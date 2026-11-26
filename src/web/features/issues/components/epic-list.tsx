@@ -36,6 +36,8 @@ interface EpicRollup {
  */
 type EpicItem = Issue & { rollup?: EpicRollup }
 
+const FIRST_PROJECT_INDEX = 0
+
 const PRIORITY_LABEL: Record<string, string> = {
   high: 'High',
   low: 'Low',
@@ -54,10 +56,11 @@ const defaultCreateProjectId = function defaultCreateProjectId(
   projectId: string | null,
   projects: Readonly<ProjectMeta[]>,
 ): string {
-  if (Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)) {
-    return projects.find((project) => project.id === projectId)?.id ?? projects[0]?.id ?? ''
-  }
-  return projects[0]?.id ?? ''
+  const selected =
+    Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)
+      ? projects.find((project) => project.id === projectId)
+      : undefined
+  return selected?.id ?? projects.at(FIRST_PROJECT_INDEX)?.id ?? ''
 }
 
 const computeDerivedStatuses = function computeDerivedStatuses(epics: Readonly<Issue[]>): TaskStatus[] {

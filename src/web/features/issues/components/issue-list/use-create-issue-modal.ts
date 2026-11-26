@@ -15,6 +15,8 @@ interface Params {
   projects: ProjectMeta[]
 }
 
+const FIRST_PROJECT_INDEX = 0
+
 const CreateIssueSchema = Schema.Struct({
   createTitle: TitleText,
   createBody: BodyText,
@@ -77,10 +79,8 @@ export const useCreateIssueModal = function useCreateIssueModal({
   }, [showCreateModal])
 
   const openCreateModal = function openCreateModal(): void {
-    const targetProjectId = filterProject
-      ? (projects.find((project) => project.key === filterProject)?.id ?? projects[0]?.id ?? '')
-      : (projects[0]?.id ?? '')
-    setCreateProjectId(targetProjectId)
+    const selected = filterProject ? projects.find((project) => project.key === filterProject) : undefined
+    setCreateProjectId(selected?.id ?? projects.at(FIRST_PROJECT_INDEX)?.id ?? '')
     setCreateTitle('')
     setCreateBody('')
     setCreatePriority('medium')
