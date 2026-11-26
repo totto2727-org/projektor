@@ -32,6 +32,50 @@ interface IssueListLayoutProps {
 }
 
 /**
+ * Main content area (search/board/backlog/list) + the create-issue modal.
+ *
+ * @param {IssueListLayoutProps} props The filtered issues and their list, search, and creation state.
+ * @returns {JSX.Element} The selected issue content and any open creation form.
+ */
+const IssueListMain = ({
+  view,
+  filtered,
+  search,
+  data,
+  filters,
+  createModal,
+}: Pick<IssueListLayoutProps, 'view' | 'filtered' | 'search' | 'data' | 'filters' | 'createModal'>): JSX.Element => (
+  <>
+    <MainContent
+      isSearchActive={search.isSearchActive}
+      searchResults={search.searchResults}
+      searchQuery={search.resultQuery}
+      view={view}
+      issues={filtered}
+      statuses={data.statuses}
+      updatingId={data.updatingId}
+      updatingPriorityId={data.updatingPriorityId}
+      changeStatus={asyncEventHandler(data.changeStatus)}
+      changePriority={asyncEventHandler(data.changePriority)}
+      sortBy={filters.sortBy}
+      sortDir={filters.sortDir}
+      onSort={filters.handleHeaderClick}
+      pagination={data.pagination}
+    />
+
+    {/* Create issue modal (PROJ-62) */}
+    {createModal.showCreateModal && (
+      <CreateIssueModal
+        modal={createModal}
+        projects={data.projects}
+        taskTypes={data.taskTypes}
+        statuses={data.statuses}
+      />
+    )}
+  </>
+)
+
+/**
  * Render the issue controls and scope bulk actions to the current results.
  *
  * @param {IssueListLayoutProps} props The issue-list state for filters, search, saved views, and creation.
@@ -114,48 +158,4 @@ export const IssueListLayout = ({
       />
     </IssueBulkProvider>
   </div>
-)
-
-/**
- * Main content area (search/board/backlog/list) + the create-issue modal.
- *
- * @param {IssueListLayoutProps} props The filtered issues and their list, search, and creation state.
- * @returns {JSX.Element} The selected issue content and any open creation form.
- */
-const IssueListMain = ({
-  view,
-  filtered,
-  search,
-  data,
-  filters,
-  createModal,
-}: Pick<IssueListLayoutProps, 'view' | 'filtered' | 'search' | 'data' | 'filters' | 'createModal'>): JSX.Element => (
-  <>
-    <MainContent
-      isSearchActive={search.isSearchActive}
-      searchResults={search.searchResults}
-      searchQuery={search.resultQuery}
-      view={view}
-      issues={filtered}
-      statuses={data.statuses}
-      updatingId={data.updatingId}
-      updatingPriorityId={data.updatingPriorityId}
-      changeStatus={asyncEventHandler(data.changeStatus)}
-      changePriority={asyncEventHandler(data.changePriority)}
-      sortBy={filters.sortBy}
-      sortDir={filters.sortDir}
-      onSort={filters.handleHeaderClick}
-      pagination={data.pagination}
-    />
-
-    {/* Create issue modal (PROJ-62) */}
-    {createModal.showCreateModal && (
-      <CreateIssueModal
-        modal={createModal}
-        projects={data.projects}
-        taskTypes={data.taskTypes}
-        statuses={data.statuses}
-      />
-    )}
-  </>
 )
