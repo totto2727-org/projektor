@@ -1128,7 +1128,7 @@ const UINT32_RANGE = 4_294_967_296
  * the small rowids migration 0065 backfilled from wiki_pages.rowid; the unique index on
  * wiki_pages.search_rowid backs it.
  */
-export function newSearchRowid(): number {
+export const newSearchRowid = function newSearchRowid(): number {
   const [hi, lo] = crypto.getRandomValues(new Uint32Array(FTS_ROWID_RANDOM_WORD_COUNT))
   // 20 + 32 = 52 random bits; + 2^40 stays below Number.MAX_SAFE_INTEGER (2^53).
   return FTS_ROWID_MINIMUM + ((hi % FTS_ROWID_HIGH_WORD_RANGE) * UINT32_RANGE + lo)
