@@ -39,35 +39,16 @@ export const feedbackTools: MCPTool[] = [
     async handler(input, ctx) {
       return createFeedbackSource(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(
-      ['projectId', 'name'],
-      fieldsInOrder([
-        ['projectId', describedInputProperty('string', 'UUID of the project this source belongs to')],
-        [
-          'name',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['minLength', MIN_SOURCE_NAME_LENGTH],
-            ['maxLength', MAX_SOURCE_NAME_LENGTH],
-          ]),
-        ],
-        [
-          'description',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['maxLength', MAX_SOURCE_DESCRIPTION_LENGTH],
-          ]),
-        ],
-        [
-          'allowedOrigins',
-          fieldsInOrder([
-            ['type', 'array'],
-            ['items', ALLOWED_ORIGIN_ITEM_SCHEMA],
-            ['description', 'Allowed CORS origins for browser submission; omit for no restriction'],
-          ]),
-        ],
-      ]),
-    ),
+    inputSchema: requiredObjectInputSchema(['projectId', 'name'], {
+      projectId: describedInputProperty('string', 'UUID of the project this source belongs to'),
+      name: { type: 'string', minLength: MIN_SOURCE_NAME_LENGTH, maxLength: MAX_SOURCE_NAME_LENGTH },
+      description: { type: 'string', maxLength: MAX_SOURCE_DESCRIPTION_LENGTH },
+      allowedOrigins: {
+        type: 'array',
+        items: ALLOWED_ORIGIN_ITEM_SCHEMA,
+        description: 'Allowed CORS origins for browser submission; omit for no restriction',
+      },
+    }),
     name: 'create_feedback_source',
   },
   {
@@ -103,28 +84,12 @@ export const feedbackTools: MCPTool[] = [
     async handler(input, ctx) {
       return updateFeedbackSource(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(
-      ['sourceId'],
-      fieldsInOrder([
-        ['sourceId', { type: 'string' }],
-        [
-          'name',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['minLength', MIN_SOURCE_NAME_LENGTH],
-            ['maxLength', MAX_SOURCE_NAME_LENGTH],
-          ]),
-        ],
-        [
-          'description',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['maxLength', MAX_SOURCE_DESCRIPTION_LENGTH],
-          ]),
-        ],
-        ['isActive', { type: 'boolean' }],
-      ]),
-    ),
+    inputSchema: requiredObjectInputSchema(['sourceId'], {
+      sourceId: { type: 'string' },
+      name: { type: 'string', minLength: MIN_SOURCE_NAME_LENGTH, maxLength: MAX_SOURCE_NAME_LENGTH },
+      description: { type: 'string', maxLength: MAX_SOURCE_DESCRIPTION_LENGTH },
+      isActive: { type: 'boolean' },
+    }),
     name: 'update_feedback_source',
   },
   {
@@ -163,20 +128,11 @@ export const feedbackTools: MCPTool[] = [
     async handler(input, ctx) {
       return listFeedback(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(
-      ['projectId'],
-      fieldsInOrder([
-        ['projectId', { type: 'string' }],
-        [
-          'status',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['enum', ['new', 'reviewed', 'actioned']],
-          ]),
-        ],
-        ['sourceId', { type: 'string' }],
-      ]),
-    ),
+    inputSchema: requiredObjectInputSchema(['projectId'], {
+      projectId: { type: 'string' },
+      status: { type: 'string', enum: ['new', 'reviewed', 'actioned'] },
+      sourceId: { type: 'string' },
+    }),
     name: 'list_feedback',
   },
   {
@@ -187,10 +143,7 @@ export const feedbackTools: MCPTool[] = [
     },
     inputSchema: requiredObjectInputSchema(['feedbackId', 'status'], {
       feedbackId: { type: 'string' },
-      status: fieldsInOrder([
-        ['type', 'string'],
-        ['enum', ['new', 'reviewed', 'actioned']],
-      ]),
+      status: { type: 'string', enum: ['new', 'reviewed', 'actioned'] },
     }),
     name: 'update_feedback_status',
   },

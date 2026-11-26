@@ -51,16 +51,13 @@ export const playbooksTools: MCPTool[] = [
       }
       return getPlaybook(ctx, name)
     },
-    inputSchema: fieldsInOrder([
-      ['type', 'object'],
-      [
-        'properties',
-        {
-          name: describedInputProperty('string', 'Playbook name, e.g. "epic-goal"'),
-        },
-      ],
-      ['required', ['name']],
-    ]),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: describedInputProperty('string', 'Playbook name, e.g. "epic-goal"'),
+      },
+      required: ['name'],
+    },
     name: 'get_playbook',
   },
   {
@@ -74,21 +71,14 @@ export const playbooksTools: MCPTool[] = [
       const result = await composePlaybook(ctx, input)
       return result
     },
-    inputSchema: fieldsInOrder([
-      ['type', 'object'],
-      [
-        'properties',
-        {
-          name: describedInputProperty('string', 'Playbook name, e.g. "epic-goal"'),
-          params: fieldsInOrder([
-            ['type', 'object'],
-            ['properties', COMPOSE_PLAYBOOK_PARAMETER_PROPERTIES],
-            ['required', ['epicRef']],
-          ]),
-        },
-      ],
-      ['required', ['name', 'params']],
-    ]),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: describedInputProperty('string', 'Playbook name, e.g. "epic-goal"'),
+        params: { type: 'object', properties: COMPOSE_PLAYBOOK_PARAMETER_PROPERTIES, required: ['epicRef'] },
+      },
+      required: ['name', 'params'],
+    },
     name: 'compose_playbook',
   },
 ]

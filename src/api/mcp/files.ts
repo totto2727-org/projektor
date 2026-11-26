@@ -5,7 +5,6 @@ import {
   listAttachments,
   setAttachmentReviewStatus,
 } from '#api/services/files.ts'
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { REVIEW_STATUSES } from '#contracts/review-targets.ts'
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, READ } from './annotations.ts'
@@ -27,21 +26,16 @@ export const filesTools: MCPTool[] = [
       const result = await setAttachmentReviewStatus(ctx, input)
       return result
     },
-    inputSchema: requiredObjectInputSchema(
-      ['issueId', 'attachmentId', 'status'],
-      fieldsInOrder([
-        ['issueId', { type: 'string' }],
-        ['attachmentId', { type: 'string' }],
-        [
-          'status',
-          fieldsInOrder([
-            ['type', ['string', 'null']],
-            // oxlint-disable-next-line unicorn/no-null -- A literal null clears the review status and must remain in the advertised enum.
-            ['enum', [...REVIEW_STATUSES, null]],
-          ]),
-        ],
-      ]),
-    ),
+    inputSchema: requiredObjectInputSchema(['issueId', 'attachmentId', 'status'], {
+      issueId: { type: 'string' },
+      attachmentId: { type: 'string' },
+      status: {
+        type: ['string', 'null'],
+
+        // oxlint-disable-next-line unicorn/no-null -- A literal null clears the review status and must remain in the advertised enum.
+        enum: [...REVIEW_STATUSES, null],
+      },
+    }),
     name: 'set_attachment_review_status',
   },
   {
@@ -50,19 +44,10 @@ export const filesTools: MCPTool[] = [
     async handler(input, ctx) {
       return listAttachments(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(
-      ['entityType', 'entityId'],
-      fieldsInOrder([
-        [
-          'entityType',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['enum', ['issue', 'wiki_page']],
-          ]),
-        ],
-        ['entityId', { type: 'string' }],
-      ]),
-    ),
+    inputSchema: requiredObjectInputSchema(['entityType', 'entityId'], {
+      entityType: { type: 'string', enum: ['issue', 'wiki_page'] },
+      entityId: { type: 'string' },
+    }),
     name: 'list_attachments',
   },
   {
@@ -83,29 +68,14 @@ export const filesTools: MCPTool[] = [
       const result = await createLinkAttachment(ctx, input)
       return result
     },
-    inputSchema: requiredObjectInputSchema(
-      ['kind', 'entityType', 'entityId'],
-      fieldsInOrder([
-        [
-          'kind',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['enum', ['wiki_ref', 'url']],
-          ]),
-        ],
-        [
-          'entityType',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['enum', ['issue', 'wiki_page']],
-          ]),
-        ],
-        ['entityId', { type: 'string' }],
-        ['wikiPageId', describedInputProperty('string', "Required when kind is 'wiki_ref'")],
-        ['url', describedInputProperty('string', "Required when kind is 'url'")],
-        ['label', describedInputProperty('string', "Optional display label when kind is 'url'")],
-      ]),
-    ),
+    inputSchema: requiredObjectInputSchema(['kind', 'entityType', 'entityId'], {
+      kind: { type: 'string', enum: ['wiki_ref', 'url'] },
+      entityType: { type: 'string', enum: ['issue', 'wiki_page'] },
+      entityId: { type: 'string' },
+      wikiPageId: describedInputProperty('string', "Required when kind is 'wiki_ref'"),
+      url: describedInputProperty('string', "Required when kind is 'url'"),
+      label: describedInputProperty('string', "Optional display label when kind is 'url'"),
+    }),
     name: 'create_link_attachment',
   },
   {
