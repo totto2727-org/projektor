@@ -56,13 +56,12 @@ const readPrefs = function readPrefs(): Prefs {
   try {
     const value = JSON.parse(localStorage.getItem('prefs') ?? 'null')
     const legacyTheme = localStorage.getItem('theme')
+    const readLegacyTheme = (): Theme => (legacyTheme === 'light' || legacyTheme === 'dark' ? legacyTheme : 'system')
     return {
       theme:
         value?.theme === 'light' || value?.theme === 'dark' || value?.theme === 'system'
           ? value.theme
-          : legacyTheme === 'light' || legacyTheme === 'dark'
-            ? legacyTheme
-            : 'system',
+          : readLegacyTheme(),
       density: value?.density === 'compact' ? 'compact' : 'comfortable',
       sidebar: value?.sidebar === 'collapsed' ? 'collapsed' : 'expanded',
     }
@@ -140,23 +139,25 @@ const Icon = ({ children }: { children: ReactNode }): JSX.Element => (
     {children}
   </svg>
 )
-const ThemeIcon = ({ theme }: { theme: Theme }): JSX.Element => (
-  <Icon>
-    {theme === 'light' ? (
+const renderThemeGlyph = (theme: Theme): JSX.Element => {
+  if (theme === 'light') {
+    return (
       <>
         <circle cx='12' cy='12' r='5' />
         <path d='M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42' />
       </>
-    ) : theme === 'dark' ? (
-      <path d='M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z' />
-    ) : (
-      <>
-        <rect x='2' y='3' width='20' height='14' rx='2' />
-        <path d='M8 21h8M12 17v4' />
-      </>
-    )}
-  </Icon>
-)
+    )
+  }
+  return theme === 'dark' ? (
+    <path d='M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z' />
+  ) : (
+    <>
+      <rect x='2' y='3' width='20' height='14' rx='2' />
+      <path d='M8 21h8M12 17v4' />
+    </>
+  )
+}
+const ThemeIcon = ({ theme }: { theme: Theme }): JSX.Element => <Icon>{renderThemeGlyph(theme)}</Icon>
 
 const GlossaryHelp = ({ term }: { term: keyof typeof glossary }): JSX.Element => {
   const info = glossary[term]

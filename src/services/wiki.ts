@@ -492,6 +492,12 @@ interface DiffOp {
   line: string
 }
 
+const diffPrefix = (op: DiffOp): string => {
+  if (op.type === 'add') {
+    return '+'
+  }
+  return op.type === 'remove' ? '-' : ' '
+}
 const buildLcsTable = function buildLcsTable(oldLines: Readonly<string[]>, newLines: Readonly<string[]>): number[][] {
   const oldCount = oldLines.length
   const newCount = newLines.length
@@ -595,7 +601,7 @@ export const buildUnifiedDiff = function buildUnifiedDiff(baseContent: string, c
     }
     const oldCount = slice.filter((op) => op.type !== 'add').length
     const newCount = slice.filter((op) => op.type !== 'remove').length
-    const lines = slice.map((op) => `${op.type === 'add' ? '+' : op.type === 'remove' ? '-' : ' '}${op.line}`)
+    const lines = slice.map((op) => `${diffPrefix(op)}${op.line}`)
     hunks.push(`@@ -${oldStart},${oldCount} +${newStart},${newCount} @@\n${lines.join('\n')}`)
   })
   return `--- base\n+++ current\n${hunks.join('\n')}`

@@ -195,17 +195,21 @@ export const ProjectLanding = ({
       </span>
     </button>
   )
+  const renderDescriptionContent = (): JSX.Element => {
+    if (editing) {
+      return renderProjectDescriptionEditor()
+    }
+    return canMutate ? (
+      renderEditableProjectDescription()
+    ) : (
+      <p className='m-0 px-2 py-[0.375rem] text-sm text-text-muted whitespace-pre-wrap'>
+        {project.description ?? 'No description.'}
+      </p>
+    )
+  }
   const renderProjectDescription = (): JSX.Element => (
     <div className='max-w-[640px]'>
-      {editing ? (
-        renderProjectDescriptionEditor()
-      ) : canMutate ? (
-        renderEditableProjectDescription()
-      ) : (
-        <p className='m-0 px-2 py-[0.375rem] text-sm text-text-muted whitespace-pre-wrap'>
-          {project.description ?? 'No description.'}
-        </p>
-      )}
+      {renderDescriptionContent()}
       {requestError && !editing && (
         <p role='alert' className='text-danger-text text-[0.8rem] my-1'>
           {requestError}

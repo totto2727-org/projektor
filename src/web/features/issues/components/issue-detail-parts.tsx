@@ -565,6 +565,24 @@ export const BodySection = ({
       <PencilIcon />
     </button>
   )
+  const renderBody = (): JSX.Element => {
+    if (editingBody) {
+      return (
+        <BodyEditForm
+          editBody={editBody}
+          updateBody={updateBody}
+          saveBody={saveBody}
+          cancelEditBody={cancelEditBody}
+          savingBody={savingBody}
+        />
+      )
+    }
+    return issue.body ? (
+      <MarkdownPreview content={issue.body} initial={issue.renderedBody} className='break-words' />
+    ) : (
+      <p className='text-text-muted italic'>No description.</p>
+    )
+  }
   return (
     <section className='mb-8'>
       <div className='flex items-center gap-3 mb-4'>
@@ -596,19 +614,7 @@ export const BodySection = ({
         </p>
       )}
 
-      {editingBody ? (
-        <BodyEditForm
-          editBody={editBody}
-          updateBody={updateBody}
-          saveBody={saveBody}
-          cancelEditBody={cancelEditBody}
-          savingBody={savingBody}
-        />
-      ) : issue.body ? (
-        <MarkdownPreview content={issue.body} initial={issue.renderedBody} className='break-words' />
-      ) : (
-        <p className='text-text-muted italic'>No description.</p>
-      )}
+      {renderBody()}
     </section>
   )
 }

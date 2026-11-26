@@ -33,6 +33,13 @@ import type { ServiceCtx } from './types.ts'
 const SORT_BEFORE = -1
 const SORT_AFTER = 1
 const SORT_EQUAL = 0
+
+const comparePageIds = (left: { id: string }, right: { id: string }): number => {
+  if (left.id < right.id) {
+    return SORT_BEFORE
+  }
+  return left.id > right.id ? SORT_AFTER : SORT_EQUAL
+}
 const MAX_TITLE_HEAL_ROUNDS = 20
 const NO_TITLE_FOLDS_HEALED = 0
 const FIRST_REPOINT_PAGE_BIND = 2
@@ -206,9 +213,7 @@ const resolveTitleTargets = async function resolveTitleTargets(
       ),
     )
   const candidates = [...rows, ...unhealed.filter((row) => wanted.has(foldWikiTitle(row.title)))].toSorted(
-    (left, right) =>
-      left.createdAt - right.createdAt ||
-      (left.id < right.id ? SORT_BEFORE : left.id > right.id ? SORT_AFTER : SORT_EQUAL),
+    (left, right) => left.createdAt - right.createdAt || comparePageIds(left, right),
   )
   /*
    * Duplicate titles: the oldest page wins (created_at, then id) — the same order the

@@ -76,6 +76,12 @@ export const filteredIssueQuery = function filteredIssueQuery(
   project: ReturnType<typeof selectedProject>,
 ): URLSearchParams {
   const queryParams = url.searchParams
+  const readDateField = (): 'completed' | 'updated' | '' => {
+    if (queryParams.get('dateField') === 'completed') {
+      return 'completed'
+    }
+    return queryParams.get('dateField') === 'updated' ? 'updated' : ''
+  }
   const query = buildFilterQueryParams(
     {
       filterStatuses: (queryParams.get('status') ?? '').split(',').filter(Boolean),
@@ -85,12 +91,7 @@ export const filteredIssueQuery = function filteredIssueQuery(
       filterEpicId: queryParams.get('epic') ?? '',
       filterSprintId: queryParams.get('sprintId') ?? '',
       hideEpics: queryParams.get('hideEpics') === '1',
-      filterDateField:
-        queryParams.get('dateField') === 'completed'
-          ? 'completed'
-          : queryParams.get('dateField') === 'updated'
-            ? 'updated'
-            : '',
+      filterDateField: readDateField(),
       filterDateFrom: queryParams.get('dateFrom') ?? '',
       filterDateTo: queryParams.get('dateTo') ?? '',
     },
@@ -177,12 +178,13 @@ export const loadIssues = function loadIssues(
       : undefined
     const query = filteredIssueQuery(url, projects, taskTypes, project)
     const epicType = taskTypes.find((entry) => entry.key === 'epic')
-    const view =
-      url.searchParams.get('view') === 'board'
-        ? 'board'
-        : url.searchParams.get('view') === 'backlog'
-          ? 'backlog'
-          : 'list'
+    const readView = (): 'board' | 'backlog' | 'list' => {
+      if (url.searchParams.get('view') === 'board') {
+        return 'board'
+      }
+      return url.searchParams.get('view') === 'backlog' ? 'backlog' : 'list'
+    }
+    const view = readView()
     if (view !== 'list') {
       query.set('limit', '100')
       query.delete('cursor')

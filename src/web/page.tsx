@@ -30,20 +30,26 @@ export type PublicRenderer = (
   params: RouteParams,
 ) => Effect.Effect<ReactNode, PageFailure, RequestServices>
 
+const pageErrorMessage = (status: number): string => {
+  if (status === HTTP_UNAUTHORIZED) {
+    return 'Your session has expired. Refresh this page to sign in.'
+  }
+  if (status === HTTP_FORBIDDEN) {
+    return 'You do not have access to this workspace or project.'
+  }
+  if (status === HTTP_NOT_FOUND) {
+    return 'The requested page was not found.'
+  }
+  if (status === HTTP_UNPROCESSABLE_CONTENT) {
+    return 'This view exceeds its supported data range. Narrow the date or issue filters, or use the paginated issue list.'
+  }
+  return status === HTTP_BAD_REQUEST
+    ? 'The page address is invalid.'
+    : 'The page is temporarily unavailable. Please try again.'
+}
 const errorResponse = function errorResponse(error: PageFailure): HttpServerResponse.HttpServerResponse {
   const { status } = error
-  const message =
-    status === HTTP_UNAUTHORIZED
-      ? 'Your session has expired. Refresh this page to sign in.'
-      : status === HTTP_FORBIDDEN
-        ? 'You do not have access to this workspace or project.'
-        : status === HTTP_NOT_FOUND
-          ? 'The requested page was not found.'
-          : status === HTTP_UNPROCESSABLE_CONTENT
-            ? 'This view exceeds its supported data range. Narrow the date or issue filters, or use the paginated issue list.'
-            : status === HTTP_BAD_REQUEST
-              ? 'The page address is invalid.'
-              : 'The page is temporarily unavailable. Please try again.'
+  const message = pageErrorMessage(status)
   return HttpServerResponse.text(
     `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Projektor</title><main><h1>${message}</h1><a href="/">View projects</a></main></html>`,
     {

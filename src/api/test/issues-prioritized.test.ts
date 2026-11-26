@@ -19,6 +19,12 @@ const NOT_READY_BODY = 'Something is off, look into it.'
 const PRIORITIES = ['urgent', 'high', 'medium', 'low', 'none'] as const
 const PRIORITY_SCORE: Record<string, number> = { high: 3, low: 1, medium: 2, none: 0, urgent: 4 }
 
+const seedStatus = (index: number): string => {
+  if (index % 7 === 0) {
+    return 'done'
+  }
+  return index % 5 === 0 ? 'backlog' : 'todo'
+}
 const seedWorkspaceWithIssues = async function seedWorkspaceWithIssues(
   issueCount: number,
 ): Promise<{ ctx: ServiceCtx }> {
@@ -31,7 +37,7 @@ const seedWorkspaceWithIssues = async function seedWorkspaceWithIssues(
     const id = crypto.randomUUID()
     ids.push(id)
     // A deterministic spread: every 7th closed, every 5th in backlog, ~60% ready.
-    const status = index % 7 === 0 ? 'done' : index % 5 === 0 ? 'backlog' : 'todo'
+    const status = seedStatus(index)
     stmts.push(
       env.DB.prepare(
         `INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, priority,

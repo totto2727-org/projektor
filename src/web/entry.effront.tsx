@@ -17,6 +17,12 @@ import { RequestServices, RequestServicesLive } from './request.ts'
 // No tenant or identity data is kept in localStorage and no router lifecycle is installed.
 const cosmeticPrefs = `(function(){try{var p=JSON.parse(localStorage.getItem('prefs')||'null')||{},t=p.theme||localStorage.getItem('theme'),r=document.documentElement;if(t==='light'||t==='dark')r.dataset.theme=t;else r.removeAttribute('data-theme');r.dataset.density=p.density==='compact'?'compact':'comfortable';r.dataset.sidebar=p.sidebar==='collapsed'?'collapsed':'expanded'}catch(e){}})();`
 
+const fallbackPageTitle = (path: string): string => {
+  if (path.startsWith('/projects/view')) {
+    return 'Overview'
+  }
+  return path.startsWith('/share/') ? 'Shared Issue' : 'Projektor'
+}
 const pageTitle = function pageTitle(pathname: string): string {
   const path = pathname.replace(/\/$/u, '') || '/'
   const titles: Record<string, string> = {
@@ -34,7 +40,7 @@ const pageTitle = function pageTitle(pathname: string): string {
     '/wiki': 'Wiki',
     '/wiki/view': 'Wiki',
   }
-  return `${titles[path] ?? (path.startsWith('/projects/view') ? 'Overview' : path.startsWith('/share/') ? 'Shared Issue' : 'Projektor')} · Projektor`
+  return `${titles[path] ?? fallbackPageTitle(path)} · Projektor`
 }
 
 const RootLayout = EFFRONT.Layout.make({

@@ -78,6 +78,18 @@ export const RevisionRow = ({
     setDiffLoading(false)
   }
 
+  const renderDiff = (): JSX.Element => {
+    if (diffLoading) {
+      return <p className='mt-2 mb-1 text-[0.75rem]'>Loading diff…</p>
+    }
+    return Predicate.isNotNullish(diffError) && String.isNonEmpty(diffError) ? (
+      <p role='alert' className='mt-2 mb-1 text-[0.75rem] text-danger-text'>
+        {diffError}
+      </p>
+    ) : (
+      <RevisionDiffView diff={diff ?? ''} />
+    )
+  }
   return (
     <li className='py-[0.375rem] border-b border-border text-[0.8rem] text-text-muted'>
       <div className='flex items-center flex-wrap gap-2'>
@@ -99,16 +111,7 @@ export const RevisionRow = ({
         </Button>
       </div>
       {revision.summary && <p className='mt-1 mb-0 italic'>{revision.summary}</p>}
-      {diffOpen &&
-        (diffLoading ? (
-          <p className='mt-2 mb-1 text-[0.75rem]'>Loading diff…</p>
-        ) : Predicate.isNotNullish(diffError) && String.isNonEmpty(diffError) ? (
-          <p role='alert' className='mt-2 mb-1 text-[0.75rem] text-danger-text'>
-            {diffError}
-          </p>
-        ) : (
-          <RevisionDiffView diff={diff ?? ''} />
-        ))}
+      {diffOpen && renderDiff()}
     </li>
   )
 }

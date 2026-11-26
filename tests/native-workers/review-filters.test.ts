@@ -117,16 +117,27 @@ describe('cross-project review filters through actual named Core bindings', () =
     for (let index = 0; index < 62; index += 1) {
       const active = index < 35
       const ownerWorkspace = index === 61 ? foreignWorkspaceId : workspaceId
-      const projectId =
-        index === 60 ? hiddenProject : index === 61 ? foreignProject : index % 2 === 0 ? firstProject : secondProject
+      const fixtureProject = (): string => {
+        if (index === 60) {
+          return hiddenProject
+        }
+        if (index === 61) {
+          return foreignProject
+        }
+        return index % 2 === 0 ? firstProject : secondProject
+      }
+      const projectId = fixtureProject()
       const id = `filter-issue-${suffix}-${globalThis.String(index).padStart(2, '0')}`
-      const status = active
-        ? (states[index % 3] ?? 'fixing')
-        : index >= 60
-          ? 'in_review'
-          : index % 2 === 0
-            ? null
-            : 'done'
+      const fixtureStatus = (): ReviewStatus | null => {
+        if (active) {
+          return states[index % 3] ?? 'fixing'
+        }
+        if (index >= 60) {
+          return 'in_review'
+        }
+        return index % 2 === 0 ? null : 'done'
+      }
+      const status = fixtureStatus()
       const title = active ? 'Needle review target' : 'Needle'
       const createdAt = index + 100
       statements.push(

@@ -18,6 +18,12 @@ export type ButtonProps = CommonProps &
     | { as: 'span'; href?: never }
   )
 
+const buttonVariant = (variant: CommonProps['variant']): 'destructive' | 'outline' | 'default' => {
+  if (variant === 'danger') {
+    return 'destructive'
+  }
+  return variant === 'outline' ? 'outline' : 'default'
+}
 /**
  * Compatibility props only. Base UI owns button interaction and native form semantics.
  *
@@ -38,7 +44,7 @@ export const Button = ({
   const classes = [
     as !== 'button' &&
       buttonVariants({
-        variant: variant === 'danger' ? 'destructive' : variant === 'outline' ? 'outline' : 'default',
+        variant: buttonVariant(variant),
         size,
       }),
     legacyClass,
@@ -64,7 +70,7 @@ export const Button = ({
     <PrimitiveButton
       {...(rest as ButtonHTMLAttributes<HTMLButtonElement>)}
       type={(rest as ButtonHTMLAttributes<HTMLButtonElement>).type ?? 'button'}
-      variant={variant === 'danger' ? 'destructive' : variant === 'outline' ? 'outline' : 'default'}
+      variant={buttonVariant(variant)}
       size={size}
       className={classes}
       style={style}

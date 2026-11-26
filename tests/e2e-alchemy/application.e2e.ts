@@ -1387,9 +1387,13 @@ test('large dataset tabs use scoped native URLs and survive reload and history',
         (url) => url.searchParams.get('tab') === value && url.searchParams.get('workspace') === 'projektor',
       )
       await expect(page.getByRole('tab', { exact: true, name })).toHaveAttribute('aria-selected', 'true')
-      await expect(page.getByRole('tabpanel')).toContainText(
-        value === 'items' ? feedbackBody : value === 'summary' ? 'acceptance-v1' : 'Created',
-      )
+      const expectedTabContent = (): string => {
+        if (value === 'items') {
+          return feedbackBody
+        }
+        return value === 'summary' ? 'acceptance-v1' : 'Created'
+      }
+      await expect(page.getByRole('tabpanel')).toContainText(expectedTabContent())
       await checkpoint(page, testInfo, `feedback-tab-${value}`)
     },
   )

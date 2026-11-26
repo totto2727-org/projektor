@@ -202,11 +202,13 @@ const sourceModule = function sourceModule(path: string, sourceOverride?: string
       return
     }
     const specifier = declaration.moduleSpecifier.text
-    const target = specifier.startsWith('#')
-      ? fileURLToPath(import.meta.resolve(specifier))
-      : specifier.startsWith('.')
-        ? nodePath.join(path, '..', `${specifier.replace(/\.ts$/u, '')}.ts`)
-        : undefined
+    const resolveTarget = (): string | undefined => {
+      if (specifier.startsWith('#')) {
+        return fileURLToPath(import.meta.resolve(specifier))
+      }
+      return specifier.startsWith('.') ? nodePath.join(path, '..', `${specifier.replace(/\.ts$/u, '')}.ts`) : undefined
+    }
+    const target = resolveTarget()
     if (Predicate.isNullish(target) || String.isEmpty(target)) {
       return
     }

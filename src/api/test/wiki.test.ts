@@ -4673,13 +4673,12 @@ describe('wiki write atomicity (PROJ-511)', () => {
         method: 'POST',
       }),
     ])
-    const statuses = [resA.status, resB.status].toSorted((left, right) =>
-      globalThis.String(left) < globalThis.String(right)
-        ? -1
-        : globalThis.String(left) > globalThis.String(right)
-          ? 1
-          : 0,
-    )
+    const statuses = [resA.status, resB.status].toSorted((left, right) => {
+      if (globalThis.String(left) < globalThis.String(right)) {
+        return -1
+      }
+      return globalThis.String(left) > globalThis.String(right) ? 1 : 0
+    })
     expect(statuses).toStrictEqual([201, 409])
 
     const brokenRes = await fetchNativeApi('http://localhost/api/wiki/broken-links', {
