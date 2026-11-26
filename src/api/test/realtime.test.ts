@@ -52,66 +52,75 @@ const hubFor = function hubFor(sockets: Socket[] = []) {
   return { hub, state }
 }
 
-describe('realtime WebSockets (Opt-In)', () => {
-  let roles: Awaited<ReturnType<typeof seedWorkspaceRoles>>
-  let projectId: string
-  let otherProjectId: string
+interface RealtimeFixture {
+  roles: Awaited<ReturnType<typeof seedWorkspaceRoles>>
+  projectId: string
+  otherProjectId: string
+}
 
-  beforeEach(async () => {
-    roles = await seedWorkspaceRoles()
+describe('realtime WebSockets (Opt-In)', () => {
+  beforeEach<RealtimeFixture>(async (scenario) => {
+    const roles = await seedWorkspaceRoles()
     const result = await seedProject(roles.workspace.id, 'SEEN')
-    projectId = result.id
+    const projectId = result.id
     const resolvedValue = await seedProject(roles.workspace.id, 'OTHER')
-    otherProjectId = resolvedValue.id
+    const otherProjectId = resolvedValue.id
     await seedGroupGrant(roles.workspace.id, roles.member.user.id, projectId, 'member')
     await seedGroupGrant(roles.workspace.id, roles.viewer.user.id, otherProjectId, 'viewer')
+    scenario.roles = roles
+    scenario.projectId = projectId
+    scenario.otherProjectId = otherProjectId
   })
 
   const attachmentFor = function attachmentFor(
+    scenario: RealtimeFixture,
     principal: 'owner' | 'member' | 'viewer' = 'member',
     overrides: Partial<SocketAttachment> = {},
   ): SocketAttachment {
     return {
-      actor: actorFor(roles[principal].token),
-      userId: roles[principal].user.id,
-      workspaceId: roles.workspace.id,
+      actor: actorFor(scenario.roles[principal].token),
+      userId: scenario.roles[principal].user.id,
+      workspaceId: scenario.roles.workspace.id,
       role: principal,
-      visibleProjectIds: principal === 'viewer' ? [otherProjectId] : [projectId],
+      visibleProjectIds: principal === 'viewer' ? [scenario.otherProjectId] : [scenario.projectId],
       subscribedAt: 1,
       snapshotAt: 1,
       ...overrides,
     }
   }
 
-  const upgradeRequest = function upgradeRequest(token: string): Request<unknown, CfProperties> {
+  const upgradeRequest = function upgradeRequest(
+    scenario: RealtimeFixture,
+    token: string,
+  ): Request<unknown, CfProperties> {
     return new Request('http://localhost/realtime', {
       headers: {
         Upgrade: 'websocket',
         [CORE_ACTOR_HEADER]: JSON.stringify(actorFor(token)),
-        'X-Internal-Workspace-Id': roles.workspace.id,
+        'X-Internal-Workspace-Id': scenario.roles.workspace.id,
       },
     })
   }
 
-  const event = function event(overrides: Partial<RealtimeEvent> = {}): RealtimeEvent {
+  const event = function event(scenario: RealtimeFixture, overrides: Partial<RealtimeEvent> = {}): RealtimeEvent {
     return {
       type: 'issue.created',
-      workspaceId: roles.workspace.id,
-      projectId,
+      workspaceId: scenario.roles.workspace.id,
+      projectId: scenario.projectId,
       data: { id: 'issue-123' },
       timestamp: currentEpochSeconds(),
       ...overrides,
     }
   }
 
-  test('returns 501 when WORKSPACE_HUB is not configured (graceful degradation)', async () => {
+  test<RealtimeFixture>('returns 501 when WORKSPACE_HUB is not configured (graceful degradation)', async (scenario) => {
     const app = new Hono<HonoEnv>()
     app.route('/api', realtimeRouter)
     const unconfigured = { ...env, WORKSPACE_HUB: undefined } as unknown as ApiEnv
     const executionContext = createExecutionContext()
     const response = await app.request(
-      `http://localhost/api/workspaces/${roles.workspace.slug}/realtime`,
-      { headers: { ...authHeaders(roles.owner.token, roles.workspace.slug), Upgrade: 'websocket' } },
+      `http://localhost/api/workspaces/${scenario.roles.workspace.slug}/realtime`,
+      { headers: { ...authHeaders(scenario.roles.owner.token, scenario.roles.workspace.slug), Upgrade: 'websocket' } },
       unconfigured,
       executionContext,
     )
@@ -123,7 +132,7 @@ describe('realtime WebSockets (Opt-In)', () => {
     })
   })
 
-  test('completes an authenticated native Hub connection and close handshake when configured', async () => {
+  test<RealtimeFixture>('completes an authenticated native Hub connection and close handshake when configured', async (scenario) => {
     const app = new Hono<HonoEnv>()
     app.route('/api', realtimeRouter)
     const configured = {
@@ -132,8 +141,8 @@ describe('realtime WebSockets (Opt-In)', () => {
     } as unknown as ApiEnv
     const executionContext = createExecutionContext()
     const response = await app.request(
-      `http://localhost/api/workspaces/${roles.workspace.slug}/realtime`,
-      { headers: { ...authHeaders(roles.owner.token, roles.workspace.slug), Upgrade: 'websocket' } },
+      `http://localhost/api/workspaces/${scenario.roles.workspace.slug}/realtime`,
+      { headers: { ...authHeaders(scenario.roles.owner.token, scenario.roles.workspace.slug), Upgrade: 'websocket' } },
       configured,
       executionContext,
     )
@@ -147,27 +156,27 @@ describe('realtime WebSockets (Opt-In)', () => {
     await expect(closed).resolves.toMatchObject({ code: 1000 })
   })
 
-  test('broadcastWorkspaceEvent is a silent no-op when WORKSPACE_HUB is undefined', async () => {
+  test<RealtimeFixture>('broadcastWorkspaceEvent is a silent no-op when WORKSPACE_HUB is undefined', async (scenario) => {
     const ctx: ServiceCtx = {
       db: env.DB,
       kv: env.KV,
       r2: env.R2,
-      workspaceId: roles.workspace.id,
-      userId: roles.owner.user.id,
+      workspaceId: scenario.roles.workspace.id,
+      userId: scenario.roles.owner.user.id,
     }
     await expect(
-      broadcastWorkspaceEvent(ctx, { type: 'issue.created', projectId, data: { id: 'test-id' } }),
+      broadcastWorkspaceEvent(ctx, { type: 'issue.created', projectId: scenario.projectId, data: { id: 'test-id' } }),
     ).resolves.toBeUndefined()
   })
 
-  test('rejects WebSocket upgrades without a Core actor even when legacy identity headers claim owner', async () => {
+  test<RealtimeFixture>('rejects WebSocket upgrades without a Core actor even when legacy identity headers claim owner', async (scenario) => {
     const { hub, state } = hubFor()
     const response = await hub.fetch(
       new Request('http://localhost/realtime', {
         headers: {
           Upgrade: 'websocket',
-          'X-Internal-User-Id': roles.owner.user.id,
-          'X-Internal-Workspace-Id': roles.workspace.id,
+          'X-Internal-User-Id': scenario.roles.owner.user.id,
+          'X-Internal-Workspace-Id': scenario.roles.workspace.id,
           'X-Internal-Role': 'owner',
         },
       }),
@@ -183,177 +192,197 @@ describe('realtime WebSockets (Opt-In)', () => {
     expect(state.acceptWebSocket).not.toHaveBeenCalled()
   })
 
-  test('computes member visibility from current Core grants rather than forged owner headers', async () => {
+  test<RealtimeFixture>('computes member visibility from current Core grants rather than forged owner headers', async (scenario) => {
     const { hub, state } = hubFor()
-    const request = upgradeRequest(roles.member.token)
-    request.headers.set('X-Internal-User-Id', roles.owner.user.id)
+    const request = upgradeRequest(scenario, scenario.roles.member.token)
+    request.headers.set('X-Internal-User-Id', scenario.roles.owner.user.id)
     request.headers.set('X-Internal-Role', 'owner')
     const response = await hub.fetch(request)
     expect(response.status).toBe(101)
     expect(state.acceptWebSocket).toHaveBeenCalledOnce()
     const [[accepted]] = state.acceptWebSocket.mock.calls
     expect(accepted.deserializeAttachment()).toMatchObject({
-      actor: actorFor(roles.member.token),
-      userId: roles.member.user.id,
-      workspaceId: roles.workspace.id,
+      actor: actorFor(scenario.roles.member.token),
+      userId: scenario.roles.member.user.id,
+      workspaceId: scenario.roles.workspace.id,
       role: 'member',
-      visibleProjectIds: [projectId],
+      visibleProjectIds: [scenario.projectId],
     })
   })
 
-  test('computes all project IDs for an owner on upgrade', async () => {
+  test<RealtimeFixture>('computes all project IDs for an owner on upgrade', async (scenario) => {
     const { hub, state } = hubFor()
-    const resolvedValue = await hub.fetch(upgradeRequest(roles.owner.token))
+    const resolvedValue = await hub.fetch(upgradeRequest(scenario, scenario.roles.owner.token))
     expect(resolvedValue.status).toBe(101)
     const [[accepted]] = state.acceptWebSocket.mock.calls
     expect(accepted.deserializeAttachment()).toMatchObject({
       role: 'owner',
-      visibleProjectIds: expect.arrayContaining([projectId, otherProjectId]),
+      visibleProjectIds: expect.arrayContaining([scenario.projectId, scenario.otherProjectId]),
     })
     expect(accepted.deserializeAttachment()).toHaveProperty('visibleProjectIds.length', 2)
   })
 
-  test('rejects a revoked credential before accepting a socket', async () => {
+  test<RealtimeFixture>('rejects a revoked credential before accepting a socket', async (scenario) => {
     await env.DB.prepare('DELETE FROM api_tokens WHERE token_hash = ?')
-      .bind(await hashToken(roles.member.token))
+      .bind(await hashToken(scenario.roles.member.token))
       .run()
     const { hub, state } = hubFor()
-    const response = await hub.fetch(upgradeRequest(roles.member.token))
+    const response = await hub.fetch(upgradeRequest(scenario, scenario.roles.member.token))
     expect(response.status).toBe(401)
     expect(state.acceptWebSocket).not.toHaveBeenCalled()
   })
 
-  test('responds to ping after refreshing a stale visibility snapshot', async () => {
-    const ws = socket(attachmentFor('member', { visibleProjectIds: [] }))
+  test<RealtimeFixture>('responds to ping after refreshing a stale visibility snapshot', async (scenario) => {
+    const ws = socket(attachmentFor(scenario, 'member', { visibleProjectIds: [] }))
     const { hub } = hubFor()
     await hub.webSocketMessage(ws as unknown as WebSocket, JSON.stringify({ action: 'ping' }))
     expect(ws.serializeAttachment).toHaveBeenCalledWith(
-      expect.objectContaining({ role: 'member', visibleProjectIds: [projectId] }),
+      expect.objectContaining({ role: 'member', visibleProjectIds: [scenario.projectId] }),
     )
     expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"type":"pong"'))
   })
 
-  test('intersects subscriptions with current project grants', async () => {
-    const ws = socket(attachmentFor())
+  test<RealtimeFixture>('intersects subscriptions with current project grants', async (scenario) => {
+    const ws = socket(attachmentFor(scenario))
     const { hub } = hubFor()
     await hub.webSocketMessage(
       ws as unknown as WebSocket,
-      JSON.stringify({ action: 'subscribe', projects: [projectId, otherProjectId], eventTypes: ['issue.*'] }),
+      JSON.stringify({
+        action: 'subscribe',
+        projects: [scenario.projectId, scenario.otherProjectId],
+        eventTypes: ['issue.*'],
+      }),
     )
-    expect(ws.deserializeAttachment().filters).toStrictEqual({ eventTypes: ['issue.*'], projects: [projectId] })
+    expect(ws.deserializeAttachment().filters).toStrictEqual({
+      eventTypes: ['issue.*'],
+      projects: [scenario.projectId],
+    })
     expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"type":"subscribed"'))
   })
 
-  test('defaults a member subscription without a project filter to current visible projects', async () => {
-    const ws = socket(attachmentFor())
+  test<RealtimeFixture>('defaults a member subscription without a project filter to current visible projects', async (scenario) => {
+    const ws = socket(attachmentFor(scenario))
     const { hub } = hubFor()
     await hub.webSocketMessage(ws as unknown as WebSocket, JSON.stringify({ action: 'subscribe' }))
-    expect(ws.deserializeAttachment().filters).toStrictEqual({ eventTypes: undefined, projects: [projectId] })
+    expect(ws.deserializeAttachment().filters).toStrictEqual({ eventTypes: undefined, projects: [scenario.projectId] })
   })
 
-  test('broadcasts to matching subscriptions and filters other projects and event types', async () => {
-    const matching = socket(attachmentFor('member', { filters: { projects: [projectId], eventTypes: ['issue.*'] } }))
-    const otherProject = socket(
-      attachmentFor('viewer', { filters: { projects: [otherProjectId], eventTypes: ['issue.*'] } }),
+  test<RealtimeFixture>('broadcasts to matching subscriptions and filters other projects and event types', async (scenario) => {
+    const matching = socket(
+      attachmentFor(scenario, 'member', { filters: { projects: [scenario.projectId], eventTypes: ['issue.*'] } }),
     )
-    const otherType = socket(attachmentFor('member', { filters: { projects: [projectId], eventTypes: ['comment.*'] } }))
+    const otherProject = socket(
+      attachmentFor(scenario, 'viewer', { filters: { projects: [scenario.otherProjectId], eventTypes: ['issue.*'] } }),
+    )
+    const otherType = socket(
+      attachmentFor(scenario, 'member', { filters: { projects: [scenario.projectId], eventTypes: ['comment.*'] } }),
+    )
     const { hub } = hubFor([matching, otherProject, otherType])
-    const broadcast = event()
+    const broadcast = event(scenario)
     await expect(hub.broadcast(broadcast)).resolves.toStrictEqual({ recipientCount: 1 })
     expect(matching.send).toHaveBeenCalledWith(JSON.stringify(broadcast))
     expect(otherProject.send).not.toHaveBeenCalled()
     expect(otherType.send).not.toHaveBeenCalled()
   })
 
-  test('enforces current server-side visibility without a client filter', async () => {
-    const allowed = socket(attachmentFor())
-    const forbidden = socket(attachmentFor('viewer'))
-    const admin = socket(attachmentFor('owner'))
+  test<RealtimeFixture>('enforces current server-side visibility without a client filter', async (scenario) => {
+    const allowed = socket(attachmentFor(scenario))
+    const forbidden = socket(attachmentFor(scenario, 'viewer'))
+    const admin = socket(attachmentFor(scenario, 'owner'))
     const { hub } = hubFor([allowed, forbidden, admin])
-    await expect(hub.broadcast(event())).resolves.toStrictEqual({ recipientCount: 2 })
+    await expect(hub.broadcast(event(scenario))).resolves.toStrictEqual({ recipientCount: 2 })
     expect(allowed.send).toHaveBeenCalledOnce()
     expect(forbidden.send).not.toHaveBeenCalled()
     expect(admin.send).toHaveBeenCalledOnce()
   })
 
-  test('does not trust a cached project list or client filter over current grants', async () => {
-    const ws = socket(attachmentFor('viewer', { visibleProjectIds: [projectId], filters: { projects: [projectId] } }))
+  test<RealtimeFixture>('does not trust a cached project list or client filter over current grants', async (scenario) => {
+    const ws = socket(
+      attachmentFor(scenario, 'viewer', {
+        visibleProjectIds: [scenario.projectId],
+        filters: { projects: [scenario.projectId] },
+      }),
+    )
     const { hub } = hubFor([ws])
-    await expect(hub.broadcast(event())).resolves.toStrictEqual({ recipientCount: 0 })
-    expect(ws.deserializeAttachment().visibleProjectIds).toStrictEqual([otherProjectId])
+    await expect(hub.broadcast(event(scenario))).resolves.toStrictEqual({ recipientCount: 0 })
+    expect(ws.deserializeAttachment().visibleProjectIds).toStrictEqual([scenario.otherProjectId])
     expect(ws.send).not.toHaveBeenCalled()
   })
 
-  test('fails closed for non-admins when an event has no projectId', async () => {
-    const member = socket(attachmentFor())
-    const admin = socket(attachmentFor('owner'))
+  test<RealtimeFixture>('fails closed for non-admins when an event has no projectId', async (scenario) => {
+    const member = socket(attachmentFor(scenario))
+    const admin = socket(attachmentFor(scenario, 'owner'))
     const { hub } = hubFor([member, admin])
-    await expect(hub.broadcast(event({ type: 'workspace.announcement', projectId: undefined }))).resolves.toStrictEqual(
-      {
-        recipientCount: 1,
-      },
-    )
+    await expect(
+      hub.broadcast(event(scenario, { type: 'workspace.announcement', projectId: undefined })),
+    ).resolves.toStrictEqual({
+      recipientCount: 1,
+    })
     expect(member.send).not.toHaveBeenCalled()
     expect(admin.send).toHaveBeenCalledOnce()
   })
 
-  test('denies a removed admin without sending a pong or a later workspace broadcast', async () => {
-    const ws = socket(attachmentFor('owner'))
+  test<RealtimeFixture>('denies a removed admin without sending a pong or a later workspace broadcast', async (scenario) => {
+    const ws = socket(attachmentFor(scenario, 'owner'))
     const { hub } = hubFor([ws])
-    await expect(hub.broadcast(event())).resolves.toStrictEqual({ recipientCount: 1 })
+    await expect(hub.broadcast(event(scenario))).resolves.toStrictEqual({ recipientCount: 1 })
     ws.send.mockClear()
     await env.DB.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
-      .bind(roles.workspace.id, roles.owner.user.id)
+      .bind(scenario.roles.workspace.id, scenario.roles.owner.user.id)
       .run()
     await hub.webSocketMessage(ws as unknown as WebSocket, JSON.stringify({ action: 'ping' }))
     expect(ws.send).not.toHaveBeenCalled()
-    await expect(hub.broadcast(event({ type: 'workspace.event', projectId: undefined }))).resolves.toStrictEqual({
+    await expect(
+      hub.broadcast(event(scenario, { type: 'workspace.event', projectId: undefined })),
+    ).resolves.toStrictEqual({
       recipientCount: 0,
     })
     expect(ws.send).not.toHaveBeenCalled()
   })
 
-  test('drops a revoked grant on a passive socket immediately without a ping or stale-snapshot delay', async () => {
-    const ws = socket(attachmentFor('member', { snapshotAt: currentEpochSeconds() }))
+  test<RealtimeFixture>('drops a revoked grant on a passive socket immediately without a ping or stale-snapshot delay', async (scenario) => {
+    const ws = socket(attachmentFor(scenario, 'member', { snapshotAt: currentEpochSeconds() }))
     const { hub } = hubFor([ws])
-    await expect(hub.broadcast(event())).resolves.toStrictEqual({ recipientCount: 1 })
+    await expect(hub.broadcast(event(scenario))).resolves.toStrictEqual({ recipientCount: 1 })
     ws.send.mockClear()
     await env.DB.prepare(
       'DELETE FROM group_project_grants WHERE project_id = ? AND group_id IN (SELECT group_id FROM user_group_members WHERE user_id = ?)',
     )
-      .bind(projectId, roles.member.user.id)
+      .bind(scenario.projectId, scenario.roles.member.user.id)
       .run()
-    await expect(hub.broadcast(event())).resolves.toStrictEqual({ recipientCount: 0 })
+    await expect(hub.broadcast(event(scenario))).resolves.toStrictEqual({ recipientCount: 0 })
     expect(ws.deserializeAttachment().visibleProjectIds).toStrictEqual([])
     expect(ws.send).not.toHaveBeenCalled()
   })
 
-  test('denies passive broadcasts immediately after token revocation', async () => {
-    const ws = socket(attachmentFor('owner', { snapshotAt: currentEpochSeconds() }))
+  test<RealtimeFixture>('denies passive broadcasts immediately after token revocation', async (scenario) => {
+    const ws = socket(attachmentFor(scenario, 'owner', { snapshotAt: currentEpochSeconds() }))
     const { hub } = hubFor([ws])
-    await expect(hub.broadcast(event())).resolves.toStrictEqual({ recipientCount: 1 })
+    await expect(hub.broadcast(event(scenario))).resolves.toStrictEqual({ recipientCount: 1 })
     ws.send.mockClear()
     await env.DB.prepare('DELETE FROM api_tokens WHERE token_hash = ?')
-      .bind(await hashToken(roles.owner.token))
+      .bind(await hashToken(scenario.roles.owner.token))
       .run()
-    await expect(hub.broadcast(event())).resolves.toStrictEqual({ recipientCount: 0 })
+    await expect(hub.broadcast(event(scenario))).resolves.toStrictEqual({ recipientCount: 0 })
     expect(ws.send).not.toHaveBeenCalled()
   })
 
-  test('drops cached elevated access immediately after an owner is demoted', async () => {
-    const ws = socket(attachmentFor('owner', { visibleProjectIds: [projectId, otherProjectId] }))
+  test<RealtimeFixture>('drops cached elevated access immediately after an owner is demoted', async (scenario) => {
+    const ws = socket(
+      attachmentFor(scenario, 'owner', { visibleProjectIds: [scenario.projectId, scenario.otherProjectId] }),
+    )
     const { hub } = hubFor([ws])
-    await expect(hub.broadcast(event())).resolves.toStrictEqual({ recipientCount: 1 })
+    await expect(hub.broadcast(event(scenario))).resolves.toStrictEqual({ recipientCount: 1 })
     ws.send.mockClear()
     await env.DB.prepare('UPDATE workspace_members SET role = ? WHERE workspace_id = ? AND user_id = ?')
-      .bind('member', roles.workspace.id, roles.owner.user.id)
+      .bind('member', scenario.roles.workspace.id, scenario.roles.owner.user.id)
       .run()
-    await expect(hub.broadcast(event())).resolves.toStrictEqual({ recipientCount: 0 })
+    await expect(hub.broadcast(event(scenario))).resolves.toStrictEqual({ recipientCount: 0 })
     expect(ws.deserializeAttachment()).toMatchObject({ role: 'member', visibleProjectIds: [] })
     expect(ws.send).not.toHaveBeenCalled()
   })
 
-  test('dispatches a broadcast event when creating an issue with a WORKSPACE_HUB stub', async () => {
+  test<RealtimeFixture>('dispatches a broadcast event when creating an issue with a WORKSPACE_HUB stub', async (scenario) => {
     const fetchMock = vi
       .fn<typeof globalThis.fetch>()
       .mockResolvedValue(
@@ -367,12 +396,12 @@ describe('realtime WebSockets (Opt-In)', () => {
       db: env.DB,
       kv: env.KV,
       r2: env.R2,
-      workspaceId: roles.workspace.id,
-      userId: roles.owner.user.id,
+      workspaceId: scenario.roles.workspace.id,
+      userId: scenario.roles.owner.user.id,
       role: 'owner',
       workspaceHub: namespace as unknown as DurableObjectNamespace,
     }
-    const created = await createIssue(ctx, { projectId, title: 'Realtime test issue' })
+    const created = await createIssue(ctx, { projectId: scenario.projectId, title: 'Realtime test issue' })
     expect(isNonEmptyText(created.id)).toBe(true)
     expect(fetchMock).toHaveBeenCalledWith(
       'http://do/broadcast',

@@ -28,60 +28,70 @@ import {
 import { fetchNativeApi } from './native-fetch.ts'
 import { readNativeJson } from './response-json.ts'
 
+interface IssueQueryFixture {
+  fixture: Awaited<ReturnType<typeof seedProjectFixture>>
+}
+
 describe('shared issue queries over the API D1 pool', () => {
-  let fixture: Awaited<ReturnType<typeof seedProjectFixture>>
-  beforeEach(async () => {
-    fixture = await seedProjectFixture({ role: 'owner' })
+  beforeEach<IssueQueryFixture>(async (scenario) => {
+    const fixture = await seedProjectFixture({ role: 'owner' })
+    scenario.fixture = fixture
   })
-  const api = async function api<S extends Schema.Constraint>(path: string, resultSchema: S): Promise<S['Type']> {
+  const api = async function api<S extends Schema.Constraint>(
+    scenario: IssueQueryFixture,
+    path: string,
+    resultSchema: S,
+  ): Promise<S['Type']> {
     const response = await fetchNativeApi(`http://localhost/api/${path}`, {
-      headers: authHeaders(fixture.token, fixture.slug),
+      headers: authHeaders(scenario.fixture.token, scenario.fixture.slug),
     })
     expect(response.status).toBe(200)
     return readNativeJson(response, resultSchema)
   }
 
-  test('preserves single row keys, JSON labels, joined nulls and extras without adding assignee_name', async () => {
-    const issue = await seedIssue(fixture.workspaceId, fixture.projectId, fixture.userId, {
-      assigneeId: fixture.userId,
+  test<IssueQueryFixture>('preserves single row keys, JSON labels, joined nulls and extras without adding assignee_name', async (scenario) => {
+    const issue = await seedIssue(scenario.fixture.workspaceId, scenario.fixture.projectId, scenario.fixture.userId, {
+      assigneeId: scenario.fixture.userId,
     })
-    const field = await seedCustomFieldDef(fixture.workspaceId, { key: 'size', type: 'number' })
+    const field = await seedCustomFieldDef(scenario.fixture.workspaceId, { key: 'size', type: 'number' })
     await seedCustomFieldValue(issue.id, field.id, '3')
-    await seedIssue(fixture.workspaceId, fixture.projectId, fixture.userId, {
+    await seedIssue(scenario.fixture.workspaceId, scenario.fixture.projectId, scenario.fixture.userId, {
       parentId: issue.id,
       status: 'done',
     })
-    await seedIssue(fixture.workspaceId, fixture.projectId, fixture.userId, {
+    await seedIssue(scenario.fixture.workspaceId, scenario.fixture.projectId, scenario.fixture.userId, {
       parentId: issue.id,
       status: 'cancelled',
     })
-    const row = await runTestEffect(queries.getIssue(env.DB, fixture.workspaceId, { ref: `PROJ-0${issue.number}` }))
+    const row = await runTestEffect(
+      queries.getIssue(env.DB, scenario.fixture.workspaceId, { ref: `PROJ-0${issue.number}` }),
+    )
     expect(row).not.toHaveProperty('assignee_name')
     expect(row?.labels).toBe('[]')
     expect(row?.status_name).toBeNull()
-    const extras = await runTestEffect(queries.getIssueExtras(env.DB, fixture.workspaceId, issue.id))
+    const extras = await runTestEffect(queries.getIssueExtras(env.DB, scenario.fixture.workspaceId, issue.id))
     expect(extras.rollup).toStrictEqual({
       byStatus: { cancelled: 1, done: 1 },
       done: 2,
       remaining: 0,
       total: 2,
     })
-    const result = await api(`issues/${issue.id}`, ApiResults.apiGetIssue)
+    const result = await api(scenario, `issues/${issue.id}`, ApiResults.apiGetIssue)
     const { url, links, ...actual } = result
     expect(url).toSatisfy(Predicate.isString)
     expect(links).toStrictEqual([])
     expect(actual).toStrictEqual({ ...row, ...extras })
   })
 
-  test('keeps cursor tie-breaking, first-page totals, optional body/rollups and assignee metadata', async () => {
+  test<IssueQueryFixture>('keeps cursor tie-breaking, first-page totals, optional body/rollups and assignee metadata', async (scenario) => {
     await runIndexedInOrder(3, async (): Promise<void> => {
-      await seedIssue(fixture.workspaceId, fixture.projectId, fixture.userId, {
+      await seedIssue(scenario.fixture.workspaceId, scenario.fixture.projectId, scenario.fixture.userId, {
         createdAt: 100,
-        assigneeId: fixture.userId,
+        assigneeId: scenario.fixture.userId,
       })
     })
     const page = await runTestEffect(
-      queries.listIssues(env.DB, fixture.workspaceId, { limit: 2, includeRollups: true }),
+      queries.listIssues(env.DB, scenario.fixture.workspaceId, { limit: 2, includeRollups: true }),
     )
     expect(page.total).toBe(3)
     expect(page.items[0]).not.toHaveProperty('body')
@@ -91,7 +101,7 @@ describe('shared issue queries over the API D1 pool', () => {
     assert.isNotNull(nextCursor)
     const [createdAt, id] = nextCursor.split(':')
     const next = await runTestEffect(
-      queries.listIssues(env.DB, fixture.workspaceId, {
+      queries.listIssues(env.DB, scenario.fixture.workspaceId, {
         limit: 2,
         cursor: { createdAt: Number(createdAt), id },
         includeBody: true,
@@ -101,40 +111,40 @@ describe('shared issue queries over the API D1 pool', () => {
     expect(next.items).toHaveLength(1)
     expect(next.items[0]).toHaveProperty('body', '')
     expect(new Set([...page.items, ...next.items].map((issue) => issue.id)).size).toBe(3)
-    const actual = await api('issues?limit=2&includeRollups=1', ApiResults.apiListIssues)
+    const actual = await api(scenario, 'issues?limit=2&includeRollups=1', ApiResults.apiListIssues)
     expect({
       ...actual,
       items: actual.items.map(({ url: _url, ...row }) => row),
     }).toStrictEqual(page)
   })
 
-  test('takes app-supplied visibility and applies numeric custom-field filters without owning authorization', async () => {
-    const visible = await seedIssue(fixture.workspaceId, fixture.projectId, fixture.userId)
-    const hiddenProject = await seedProject(fixture.workspaceId, 'HIDDEN')
-    await seedIssue(fixture.workspaceId, hiddenProject.id, fixture.userId)
-    const field = await seedCustomFieldDef(fixture.workspaceId, { key: 'size', type: 'number' })
+  test<IssueQueryFixture>('takes app-supplied visibility and applies numeric custom-field filters without owning authorization', async (scenario) => {
+    const visible = await seedIssue(scenario.fixture.workspaceId, scenario.fixture.projectId, scenario.fixture.userId)
+    const hiddenProject = await seedProject(scenario.fixture.workspaceId, 'HIDDEN')
+    await seedIssue(scenario.fixture.workspaceId, hiddenProject.id, scenario.fixture.userId)
+    const field = await seedCustomFieldDef(scenario.fixture.workspaceId, { key: 'size', type: 'number' })
     await seedCustomFieldValue(visible.id, field.id, '10')
-    const definition = await runTestEffect(queries.findIssueCustomField(env.DB, fixture.workspaceId, 'size'))
+    const definition = await runTestEffect(queries.findIssueCustomField(env.DB, scenario.fixture.workspaceId, 'size'))
     expect(definition?.id).toBe(field.id)
     const page = await runTestEffect(
       queries.listIssues(
         env.DB,
-        fixture.workspaceId,
+        scenario.fixture.workspaceId,
         { limit: 30, customField: { id: field.id, op: 'gte', value: '5' } },
-        eq(schema.issues.projectId, fixture.projectId),
+        eq(schema.issues.projectId, scenario.fixture.projectId),
       ),
     )
     expect(page.items.map((item) => item.id)).toStrictEqual([visible.id])
     await expect(
-      runTestEffect(queries.findIssueCustomField(env.DB, fixture.workspaceId, 'missing')),
+      runTestEffect(queries.findIssueCustomField(env.DB, scenario.fixture.workspaceId, 'missing')),
     ).resolves.toBeNull()
   })
 
-  test('preserves batch order, padded refs, deduplication and caller identifiers for missing rows', async () => {
-    const first = await seedIssue(fixture.workspaceId, fixture.projectId, fixture.userId)
-    const second = await seedIssue(fixture.workspaceId, fixture.projectId, fixture.userId)
+  test<IssueQueryFixture>('preserves batch order, padded refs, deduplication and caller identifiers for missing rows', async (scenario) => {
+    const first = await seedIssue(scenario.fixture.workspaceId, scenario.fixture.projectId, scenario.fixture.userId)
+    const second = await seedIssue(scenario.fixture.workspaceId, scenario.fixture.projectId, scenario.fixture.userId)
     const page = await runTestEffect(
-      queries.getIssuesBatch(env.DB, fixture.workspaceId, {
+      queries.getIssuesBatch(env.DB, scenario.fixture.workspaceId, {
         refs: [`PROJ-0${second.number}`, 'PROJ-999'],
         ids: [first.id, second.id, 'missing'],
       }),
@@ -143,6 +153,7 @@ describe('shared issue queries over the API D1 pool', () => {
     expect(page.missing).toStrictEqual(['PROJ-999', 'missing'])
     expect(page.items[0]).not.toHaveProperty('body')
     const actual = await api(
+      scenario,
       `issues/batch?refs=PROJ-0${second.number},PROJ-999&ids=${first.id},${second.id},missing`,
       ApiResults.apiGetIssuesBatch,
     )
@@ -152,76 +163,88 @@ describe('shared issue queries over the API D1 pool', () => {
     }).toStrictEqual(page)
   })
 
-  test('scopes single rows, comments, fields and links to the workspace independently', async () => {
-    const issue = await seedIssue(fixture.workspaceId, fixture.projectId, fixture.userId)
-    await seedComment(issue.id, fixture.userId, 'Shared comment')
+  test<IssueQueryFixture>('scopes single rows, comments, fields and links to the workspace independently', async (scenario) => {
+    const issue = await seedIssue(scenario.fixture.workspaceId, scenario.fixture.projectId, scenario.fixture.userId)
+    await seedComment(issue.id, scenario.fixture.userId, 'Shared comment')
     const other = await seedProjectFixture({ role: 'owner' })
     await expect(runTestEffect(queries.getIssue(env.DB, other.workspaceId, { id: issue.id }))).resolves.toBeNull()
     await expect(runTestEffect(listComments(env.DB, other.workspaceId, issue.id))).resolves.toStrictEqual([])
     await expect(runTestEffect(listLinksForIssue(env.DB, other.workspaceId, issue.id))).resolves.toStrictEqual([])
     await expect(runTestEffect(batchLoadCustomFields(env.DB, other.workspaceId, [issue.id]))).resolves.toStrictEqual({})
-    const rows = await runTestEffect(listComments(env.DB, fixture.workspaceId, issue.id))
-    const actual = await api(`issues/${issue.id}/comments`, ApiResults.apiListComments)
+    const rows = await runTestEffect(listComments(env.DB, scenario.fixture.workspaceId, issue.id))
+    const actual = await api(scenario, `issues/${issue.id}/comments`, ApiResults.apiListComments)
     expect(actual).toStrictEqual(rows)
   })
 
-  test('preserves directional links and taxonomy/definition data conversion', async () => {
-    const source = await seedIssue(fixture.workspaceId, fixture.projectId, fixture.userId)
-    const target = await seedIssue(fixture.workspaceId, fixture.projectId, fixture.userId)
+  test<IssueQueryFixture>('preserves directional links and taxonomy/definition data conversion', async (scenario) => {
+    const source = await seedIssue(scenario.fixture.workspaceId, scenario.fixture.projectId, scenario.fixture.userId)
+    const target = await seedIssue(scenario.fixture.workspaceId, scenario.fixture.projectId, scenario.fixture.userId)
     await env.DB.prepare(
       'INSERT INTO issue_links (id,workspace_id,source_issue_id,target_issue_id,type,created_by_id,created_at) VALUES (?,?,?,?,?,?,?)',
     )
-      .bind(crypto.randomUUID(), fixture.workspaceId, source.id, target.id, 'blocks', fixture.userId, 1)
+      .bind(
+        crypto.randomUUID(),
+        scenario.fixture.workspaceId,
+        source.id,
+        target.id,
+        'blocks',
+        scenario.fixture.userId,
+        1,
+      )
       .run()
-    const links = await runTestEffect(listLinksForIssue(env.DB, fixture.workspaceId, target.id))
+    const links = await runTestEffect(listLinksForIssue(env.DB, scenario.fixture.workspaceId, target.id))
     expect(links[0]).toMatchObject({
       type: 'blocked_by',
       linkedIssueId: source.id,
       linkedIssueProjectKey: 'PROJ',
     })
-    await expect(api(`issues/${target.id}/links`, ApiResults.apiListLinksForIssue)).resolves.toStrictEqual(links)
-    await seedTaskStatus(fixture.workspaceId)
-    await seedTaskType(fixture.workspaceId)
-    await seedCustomFieldDef(fixture.workspaceId, {
+    await expect(api(scenario, `issues/${target.id}/links`, ApiResults.apiListLinksForIssue)).resolves.toStrictEqual(
+      links,
+    )
+    await seedTaskStatus(scenario.fixture.workspaceId)
+    await seedTaskType(scenario.fixture.workspaceId)
+    await seedCustomFieldDef(scenario.fixture.workspaceId, {
       key: 'choice',
       options: ['A', 'B'],
       type: 'select',
     })
-    await expect(api('task-statuses', ApiResults.apiListTaskStatuses)).resolves.toStrictEqual(
-      await runTestEffect(listTaskStatuses(env.DB, fixture.workspaceId)),
+    await expect(api(scenario, 'task-statuses', ApiResults.apiListTaskStatuses)).resolves.toStrictEqual(
+      await runTestEffect(listTaskStatuses(env.DB, scenario.fixture.workspaceId)),
     )
-    await expect(api('task-types', ApiResults.apiListTaskTypes)).resolves.toStrictEqual(
-      await runTestEffect(listTaskTypes(env.DB, fixture.workspaceId)),
+    await expect(api(scenario, 'task-types', ApiResults.apiListTaskTypes)).resolves.toStrictEqual(
+      await runTestEffect(listTaskTypes(env.DB, scenario.fixture.workspaceId)),
     )
-    await expect(api('custom-fields', ApiResults.apiListCustomFieldDefs)).resolves.toStrictEqual(
-      await runTestEffect(listCustomFieldDefs(env.DB, fixture.workspaceId)),
+    await expect(api(scenario, 'custom-fields', ApiResults.apiListCustomFieldDefs)).resolves.toStrictEqual(
+      await runTestEffect(listCustomFieldDefs(env.DB, scenario.fixture.workspaceId)),
     )
   })
 
-  test('uses literal FTS sanitization and unchanged search result keys', async () => {
-    const issue = await seedIssue(fixture.workspaceId, fixture.projectId, fixture.userId, {
+  test<IssueQueryFixture>('uses literal FTS sanitization and unchanged search result keys', async (scenario) => {
+    const issue = await seedIssue(scenario.fixture.workspaceId, scenario.fixture.projectId, scenario.fixture.userId, {
       title: 'needle issue',
     })
     await env.DB.prepare('INSERT INTO issues_fts(issue_id,workspace_id,title,body) VALUES (?,?,?,?)')
-      .bind(issue.id, fixture.workspaceId, 'needle issue', '')
+      .bind(issue.id, scenario.fixture.workspaceId, 'needle issue', '')
       .run()
-    const rows = await runTestEffect(queries.searchIssues(env.DB, fixture.workspaceId, { query: 'needle', limit: 20 }))
+    const rows = await runTestEffect(
+      queries.searchIssues(env.DB, scenario.fixture.workspaceId, { query: 'needle', limit: 20 }),
+    )
     expect(rows[0]).toStrictEqual({
       id: issue.id,
       number: issue.number,
       title: 'needle issue',
       status: 'backlog',
       priority: 'none',
-      project_id: fixture.projectId,
+      project_id: scenario.fixture.projectId,
       project_key: 'PROJ',
       project_name: 'Test Project',
     })
-    await expect(api('issues/search?q=needle', ApiResults.apiSearchIssues)).resolves.toStrictEqual(rows)
+    await expect(api(scenario, 'issues/search?q=needle', ApiResults.apiSearchIssues)).resolves.toStrictEqual(rows)
     await expect(
-      runTestEffect(queries.searchIssues(env.DB, fixture.workspaceId, { query: '***', limit: 20 })),
+      runTestEffect(queries.searchIssues(env.DB, scenario.fixture.workspaceId, { query: '***', limit: 20 })),
     ).resolves.toStrictEqual([])
     await expect(
-      runTestEffect(queries.searchIssues(env.DB, fixture.workspaceId, { query: 'needle OR', limit: 20 })),
+      runTestEffect(queries.searchIssues(env.DB, scenario.fixture.workspaceId, { query: 'needle OR', limit: 20 })),
     ).resolves.toStrictEqual([])
   })
 })

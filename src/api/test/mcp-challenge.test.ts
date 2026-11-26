@@ -1,5 +1,5 @@
 import { Iterable } from 'effect'
-import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
+import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
@@ -119,15 +119,13 @@ describe('/api/* 401s are unchanged', () => {
   })
 })
 
-describe('insufficient scope is a 403 challenge, not a 200 with a JSON-RPC error', () => {
-  let workspaceId: string
-  let readToken: string
-
-  beforeEach(async () => {
-    const fixture = await seedFixture()
-    workspaceId = fixture.workspace.id
-    readToken = await seedToken(fixture.workspace.id, fixture.user.id, { scopes: ['read'] })
-  })
+const seedReadChallenge = async function seedReadChallenge(): Promise<{
+  workspaceId: string
+  callAsReadToken: (method: string, params: unknown) => Promise<Response>
+}> {
+  const fixture = await seedFixture()
+  const workspaceId = fixture.workspace.id
+  const readToken = await seedToken(fixture.workspace.id, fixture.user.id, { scopes: ['read'] })
 
   const callAsReadToken = async function callAsReadToken(method: string, params: unknown): Promise<Response> {
     return fetchNativeApi(
@@ -140,7 +138,12 @@ describe('insufficient scope is a 403 challenge, not a 200 with a JSON-RPC error
     )
   }
 
+  return { workspaceId, callAsReadToken }
+}
+
+describe('insufficient scope is a 403 challenge, not a 200 with a JSON-RPC error', () => {
   test('returns 403 with error=insufficient_scope on a write tool', async () => {
+    const { workspaceId, callAsReadToken } = await seedReadChallenge()
     const res = await callAsReadToken('tools/call', {
       name: 'create_project',
       arguments: { name: 'nope', key: 'NOPE' },
@@ -165,6 +168,7 @@ describe('insufficient scope is a 403 challenge, not a 200 with a JSON-RPC error
   })
 
   test('keeps the JSON-RPC -32003 body so existing pk_ token callers are unaffected', async () => {
+    const { callAsReadToken } = await seedReadChallenge()
     const res = await callAsReadToken('tools/call', {
       name: 'create_project',
       arguments: { name: 'nope', key: 'NOPE' },
@@ -176,6 +180,7 @@ describe('insufficient scope is a 403 challenge, not a 200 with a JSON-RPC error
   })
 
   test('treats prompts/get the same way — it is gated by the same scope check', async () => {
+    const { callAsReadToken } = await seedReadChallenge()
     const res = await callAsReadToken('prompts/get', { name: 'epic-goal', arguments: {} })
 
     expect(res.status).toBe(403)
@@ -183,6 +188,7 @@ describe('insufficient scope is a 403 challenge, not a 200 with a JSON-RPC error
   })
 
   test('still allows a read tool through on 200 with no challenge', async () => {
+    const { callAsReadToken } = await seedReadChallenge()
     const res = await callAsReadToken('tools/call', {
       name: 'list_projects',
       arguments: {},

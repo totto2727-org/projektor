@@ -16,6 +16,10 @@ import { IdListResponse, McpRpcResponse, SlugResponse, parseNativeMcpText, readN
 
 const firstContentText = (reply: typeof McpRpcResponse.Type): string | undefined => reply.result?.content?.[0].text
 
+interface ToolErrorFixture {
+  fixture: Awaited<ReturnType<typeof seedIssueFixture>>
+}
+
 describe('covers PROJ-893: MCP tool failures are isError results', () => {
   // This suite makes more calls per token than vite.config.ts's RATE_LIMIT_API_MAX.
   const prevApiMax = env.RATE_LIMIT_API_MAX
@@ -23,18 +27,22 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
     env.RATE_LIMIT_API_MAX = '1000'
   })
 
-  let fixture: Awaited<ReturnType<typeof seedIssueFixture>>
-  beforeEach(async () => {
-    fixture = await seedIssueFixture({ role: 'owner' })
+  beforeEach<ToolErrorFixture>(async (scenario) => {
+    const fixture = await seedIssueFixture({ role: 'owner' })
+    scenario.fixture = fixture
   })
 
   afterAll(() => {
     env.RATE_LIMIT_API_MAX = prevApiMax
   })
 
-  const post = async function post(body: unknown, token = fixture.token): Promise<Response> {
+  const post = async function post(
+    scenario: ToolErrorFixture,
+    body: unknown,
+    token = scenario.fixture.token,
+  ): Promise<Response> {
     return fetchNativeApi(
-      `http://localhost/mcp/${fixture.workspaceId}`,
+      `http://localhost/mcp/${scenario.fixture.workspaceId}`,
       requestOptionsWithBody(
         'POST',
         { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -44,11 +52,11 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
   }
 
   const call = async function call(
+    scenario: ToolErrorFixture,
     name: string,
     args: unknown,
-    token = fixture.token,
   ): Promise<typeof McpRpcResponse.Type> {
-    const res = await post({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, token)
+    const res = await post(scenario, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })
     expect(res.status).toBe(200)
     return readNativeJson(res, McpRpcResponse)
   }
@@ -58,11 +66,15 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
    *
    * @param {string} name The name of the MCP tool to call.
    * @param {unknown} args The arguments to send to the tool.
-   * @param {string} token The caller token. The fixture token is used by default.
+   * @param {ToolErrorFixture} scenario The seeded workspace and token used for the request.
    * @returns {Promise<ToolErrorBody>} The structured tool error body after the response assertions pass.
    */
-  const failure = async function failure(name: string, args: unknown, token = fixture.token): Promise<ToolErrorBody> {
-    const res = await call(name, args, token)
+  const failure = async function failure(
+    scenario: ToolErrorFixture,
+    name: string,
+    args: unknown,
+  ): Promise<ToolErrorBody> {
+    const res = await call(scenario, name, args)
     expect(res.error, 'must not be a JSON-RPC error').toBeUndefined()
     expect(res.result?.isError).toBe(true)
     const body = toolError(res)
@@ -70,43 +82,43 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
     return body
   }
 
-  test('not_found on an issue ref: code, message, and a hint naming the ref format and search_issues', async () => {
-    const toolFailure = await failure('get_issue', { ref: 'PROJ-99999' })
+  test<ToolErrorFixture>('not_found on an issue ref: code, message, and a hint naming the ref format and search_issues', async (scenario) => {
+    const toolFailure = await failure(scenario, 'get_issue', { ref: 'PROJ-99999' })
     expect(toolFailure.code).toBe('not_found')
     expect(toolFailure.message).toMatch(/not found/iu)
     expect(toolFailure.hint).toContain('PROJ-42')
     expect(toolFailure.hint).toContain('search_issues')
   })
 
-  test('not_found on a wiki slug: the hint points at search_wiki', async () => {
-    const toolFailure = await failure('get_wiki_page', { slug: 'no-such-page' })
+  test<ToolErrorFixture>('not_found on a wiki slug: the hint points at search_wiki', async (scenario) => {
+    const toolFailure = await failure(scenario, 'get_wiki_page', { slug: 'no-such-page' })
     expect(toolFailure.code).toBe('not_found')
     expect(toolFailure.hint).toContain('search_wiki')
   })
 
-  test('not_found on an unknown agent session hints at register_agent, not at issue refs', async () => {
-    const toolFailure = await failure('heartbeat_agent', { id: crypto.randomUUID() })
+  test<ToolErrorFixture>('not_found on an unknown agent session hints at register_agent, not at issue refs', async (scenario) => {
+    const toolFailure = await failure(scenario, 'heartbeat_agent', { id: crypto.randomUUID() })
     expect(toolFailure.code).toBe('not_found')
     expect(toolFailure.hint).toContain('register_agent')
   })
 
-  test('validation: the offending fields are named in `fields` and in the hint', async () => {
-    const toolFailure = await failure('create_wiki_page', { title: '', content: 'x' })
+  test<ToolErrorFixture>('validation: the offending fields are named in `fields` and in the hint', async (scenario) => {
+    const toolFailure = await failure(scenario, 'create_wiki_page', { title: '', content: 'x' })
     expect(toolFailure.code).toBe('validation')
     expect(toolFailure.fields).toHaveProperty('title')
     expect(toolFailure.hint).toContain('title')
   })
 
-  test('validation: a missing required argument is named', async () => {
-    const toolFailure = await failure('get_project', {})
+  test<ToolErrorFixture>('validation: a missing required argument is named', async (scenario) => {
+    const toolFailure = await failure(scenario, 'get_project', {})
     expect(toolFailure.code).toBe('validation')
     expect(toolFailure.message).toMatch(/Missing required argument/u)
     expect(toolFailure.fields).toBeDefined()
     expect(toolFailure.hint).toMatch(/^Fix /u)
   })
 
-  test('validation: a wrongly-typed argument is caught before the handler runs', async () => {
-    const toolFailure = await failure('get_issue', { ref: 42 })
+  test<ToolErrorFixture>('validation: a wrongly-typed argument is caught before the handler runs', async (scenario) => {
+    const toolFailure = await failure(scenario, 'get_issue', { ref: 42 })
     expect(toolFailure.code).toBe('validation')
     expect(toolFailure.fields).toHaveProperty('ref')
   })
@@ -133,74 +145,79 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
     expect(problem?.hint).toContain('viewer')
   })
 
-  test('conflict on a stale wiki save: re-read, then patch_wiki_page — and the current revision is in details', async () => {
+  test<ToolErrorFixture>('conflict on a stale wiki save: re-read, then patch_wiki_page — and the current revision is in details', async (scenario) => {
     const created = parseNativeMcpText(
-      firstContentText(await call('create_wiki_page', { title: 'Locked Doc', content: 'v1' })) ?? '{}',
+      firstContentText(await call(scenario, 'create_wiki_page', { title: 'Locked Doc', content: 'v1' })) ?? '{}',
       SlugResponse,
     )
-    await call('update_wiki_page', { slug: created.slug, content: 'v2' })
+    await call(scenario, 'update_wiki_page', { slug: created.slug, content: 'v2' })
     const revisions = parseNativeMcpText(
-      firstContentText(await call('list_wiki_revisions', { slug: created.slug })) ?? '[]',
+      firstContentText(await call(scenario, 'list_wiki_revisions', { slug: created.slug })) ?? '[]',
       IdListResponse,
     )
     const stale = revisions[0].id
-    await call('update_wiki_page', { slug: created.slug, content: 'v3', baseRevisionId: stale })
+    await call(scenario, 'update_wiki_page', { slug: created.slug, content: 'v3', baseRevisionId: stale })
 
-    const toolFailure = await failure('update_wiki_page', { slug: created.slug, content: 'v4', baseRevisionId: stale })
+    const toolFailure = await failure(scenario, 'update_wiki_page', {
+      slug: created.slug,
+      content: 'v4',
+      baseRevisionId: stale,
+    })
     expect(toolFailure.code).toBe('conflict')
     expect(toolFailure.hint).toContain('get_wiki_page')
     expect(toolFailure.hint).toContain('patch_wiki_page')
     expect(toolFailure.details?.currentRevisionId).toBeTypeOf('string')
   })
 
-  test('a successful call is not flagged', async () => {
-    const res = await call('get_issue', { ref: `PROJ-1` })
+  test<ToolErrorFixture>('a successful call is not flagged', async (scenario) => {
+    const res = await call(scenario, 'get_issue', { ref: `PROJ-1` })
     expect(res.error).toBeUndefined()
     expect(res.result?.isError).toBeUndefined()
   })
 
   describe('covers JSON-RPC errors stay reserved for protocol faults', () => {
-    test('an unknown tool is a -32601 protocol error, not an isError result', async () => {
-      const res = await call('no_such_tool', {})
+    test<ToolErrorFixture>('an unknown tool is a -32601 protocol error, not an isError result', async (scenario) => {
+      const res = await call(scenario, 'no_such_tool', {})
       expect(res.error?.code).toBe(-32_601)
       expect(res.result).toBeUndefined()
     })
 
-    test('an unknown method is -32601', async () => {
-      const resResponse = await post({ jsonrpc: '2.0', id: 1, method: 'nope/nope' })
+    test<ToolErrorFixture>('an unknown method is -32601', async (scenario) => {
+      const resResponse = await post(scenario, { jsonrpc: '2.0', id: 1, method: 'nope/nope' })
       const res = await readNativeJson(resResponse, McpRpcResponse)
       expect(res.error?.code).toBe(-32_601)
     })
 
-    test('malformed JSON is a -32700 parse error', async () => {
-      const res = await post('{ not json')
+    test<ToolErrorFixture>('malformed JSON is a -32700 parse error', async (scenario) => {
+      const res = await post(scenario, '{ not json')
       expect(res.status).toBe(400)
       const body = await readNativeJson(res, McpRpcResponse)
       expect(body.error?.code).toBe(-32_700)
     })
 
-    test('a body that is not a request object is a -32600 invalid request', async () => {
-      const res = await post([1, 2, 3])
+    test<ToolErrorFixture>('a body that is not a request object is a -32600 invalid request', async (scenario) => {
+      const res = await post(scenario, [1, 2, 3])
       expect(res.status).toBe(400)
       const body = await readNativeJson(res, McpRpcResponse)
       expect(body.error?.code).toBe(-32_600)
     })
 
-    test('a tools/call with no tool name is a -32602 invalid-params protocol error', async () => {
-      const resResponse = await post({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {} })
+    test<ToolErrorFixture>('a tools/call with no tool name is a -32602 invalid-params protocol error', async (scenario) => {
+      const resResponse = await post(scenario, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {} })
       const res = await readNativeJson(resResponse, McpRpcResponse)
       expect(res.error?.code).toBe(-32_602)
     })
   })
 
-  test('a scope denial stays an HTTP 403 with a WWW-Authenticate challenge', async () => {
-    const readOnly = await seedToken(fixture.workspaceId, fixture.userId, { scopes: ['read'] })
+  test<ToolErrorFixture>('a scope denial stays an HTTP 403 with a WWW-Authenticate challenge', async (scenario) => {
+    const readOnly = await seedToken(scenario.fixture.workspaceId, scenario.fixture.userId, { scopes: ['read'] })
     const res = await post(
+      scenario,
       {
         jsonrpc: '2.0',
         id: 1,
         method: 'tools/call',
-        params: { name: 'create_issue', arguments: { projectId: fixture.projectId, title: 'x' } },
+        params: { name: 'create_issue', arguments: { projectId: scenario.fixture.projectId, title: 'x' } },
       },
       readOnly,
     )
