@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/tes
 import { createIssue, updateIssue } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
+import { runIndexedInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import {
@@ -89,13 +90,13 @@ const formErrorOf = async function formErrorOf(pending: Promise<unknown>): Promi
 
 const seedChain = async function seedChain(fixture: Fixture, length: number): Promise<string[]> {
   const ids: string[] = []
-  for (let index = 0; index < length; index += 1) {
+  await runIndexedInOrder(length, async (index): Promise<void> => {
     const { id } = await seedIssue(fixture.workspaceId, fixture.projectId, fixture.userId, {
       title: `L${index}`,
       parentId: ids.at(-1),
     })
     ids.push(id)
-  }
+  })
   return ids
 }
 

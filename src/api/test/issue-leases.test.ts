@@ -2,9 +2,9 @@ import { Schema, String, Predicate } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { fetchAgentWipCap } from '#commands/issue-leases.ts'
-import type { ServiceCtx } from '#commands/types.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
+import { runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedAgentLease, seedFixture, seedIssue, seedProject, seedProjectFixture } from './helpers.ts'
@@ -42,6 +42,16 @@ const claim = function claim(
     body: JSON.stringify({ agentId }),
     headers: authHeaders(token, slug),
     method: 'POST',
+  })
+}
+
+const claimIssuesWithinLimit = async function claimIssuesWithinLimit(
+  fixture: LeaseProjectFixture,
+  agent: string,
+  issues: Readonly<{ id: string }[]>,
+): Promise<void> {
+  await runInOrder(issues, async (issue): Promise<void> => {
+    await expect(claim(fixture, issue.id, agent)).resolves.toHaveProperty('status', 201)
   })
 }
 
@@ -328,9 +338,7 @@ describe('claim_issue agent WIP limit (PROJ-253)', () => {
       ),
     )
 
-    for (const issue of issues.slice(0, 3)) {
-      await expect(claim(leaseFixture, issue.id, agent)).resolves.toHaveProperty('status', 201)
-    }
+    await claimIssuesWithinLimit(leaseFixture, agent, issues.slice(0, 3))
 
     const res = await claim(leaseFixture, issues[3].id, agent)
     expect(res.status).toBe(409)
@@ -348,7 +356,11 @@ describe('claim_issue agent WIP limit (PROJ-253)', () => {
     const leaseFixture = await seedProjectFixture({ role: 'owner' })
     const { workspaceId, projectId, userId } = leaseFixture
     const orm = drizzle(env.DB, { schema })
-    const cap = await fetchAgentWipCap(orm, { workspaceId } as ServiceCtx, projectId)
+    const cap = await fetchAgentWipCap(
+      orm,
+      { db: env.DB, kv: env.KV, r2: env.R2, workspaceId, userId, role: 'owner' },
+      projectId,
+    )
 
     const agent = await registerAgent(leaseFixture, 'worker')
     const issues = await Promise.all(
@@ -357,9 +369,7 @@ describe('claim_issue agent WIP limit (PROJ-253)', () => {
       ),
     )
 
-    for (const issue of issues.slice(0, cap)) {
-      await expect(claim(leaseFixture, issue.id, agent)).resolves.toHaveProperty('status', 201)
-    }
+    await claimIssuesWithinLimit(leaseFixture, agent, issues.slice(0, cap))
 
     const res = await claim(leaseFixture, issues[cap].id, agent)
     expect(res.status).toBe(409)
@@ -382,9 +392,7 @@ describe('claim_issue agent WIP limit (PROJ-253)', () => {
       ),
     )
 
-    for (const issue of issues.slice(0, 3)) {
-      await expect(claim(leaseFixture, issue.id, agent)).resolves.toHaveProperty('status', 201)
-    }
+    await claimIssuesWithinLimit(leaseFixture, agent, issues.slice(0, 3))
 
     await expect(claim(leaseFixture, issues[3].id, agent)).resolves.toHaveProperty('status', 409)
 
