@@ -254,8 +254,8 @@ const MESSAGE_BODY_MAX = PostMessageSchema.shape.body.maxLength ?? 5000
 const formatPathList = function formatPathList(paths: Readonly<string[]>, overhead: number): string {
   const max = MESSAGE_BODY_MAX - overhead
   let out = ''
-  for (let index = 0; index < paths.length; index++) {
-    const next = out ? `${out}, "${paths[index]}"` : `"${paths[index]}"`
+  for (const [index, path] of paths.entries()) {
+    const next = out ? `${out}, "${path}"` : `"${path}"`
     const remaining = paths.length - index - 1
     const tail = remaining > 0 ? `, …and ${remaining} more` : ''
     if (next.length + tail.length > max) {

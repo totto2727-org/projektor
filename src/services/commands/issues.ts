@@ -1,6 +1,6 @@
 import { and, eq, or, sql } from 'drizzle-orm'
 import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
-import { String, Array, Iterable, Predicate, Effect } from 'effect'
+import { String, Array, Iterable, Predicate, Effect, Number } from 'effect'
 import { z } from 'zod'
 
 import { MAX_BULK_FEEDBACK_COUNT } from '#contracts/feedback-limits.ts'
@@ -166,7 +166,7 @@ const validateParent = async function validateParent(
       throw new ValidationError(validationIssues(['Setting this parent would create a cycle'], {}))
     }
 
-    ancestorCount++
+    ancestorCount = Number.increment(ancestorCount)
     if (ancestorCount >= MAX_ISSUE_NESTING_DEPTH) {
       throw new ValidationError(validationIssues(['Maximum nesting depth (5) exceeded'], {}))
     }
@@ -1669,9 +1669,9 @@ const parsePrioritizedFilters = function parsePrioritizedFilters(raw: unknown): 
     const parsed = BooleanQueryParam.safeParse(value)
     return parsed.success ? parsed.data : fallback
   }
-  const rawLimit = Predicate.isString(input.limit) ? Number(input.limit) : input.limit
+  const rawLimit = Predicate.isString(input.limit) ? globalThis.Number(input.limit) : input.limit
   const limit =
-    Predicate.isNumber(rawLimit) && Number.isFinite(rawLimit) && rawLimit > EMPTY_PAGE_SIZE
+    Predicate.isNumber(rawLimit) && globalThis.Number.isFinite(rawLimit) && rawLimit > EMPTY_PAGE_SIZE
       ? Math.min(Math.floor(rawLimit), MAX_PRIORITIZED_ISSUE_LIMIT)
       : DEFAULT_PRIORITIZED_ISSUE_LIMIT
   const includeBacklog = flag(input.includeBacklog, true)
@@ -1697,7 +1697,7 @@ const DOR_HEAL_BATCH = 200
 const DOR_HEAL_MAX_BATCHES = 5
 
 const healDefinitionOfReady = async function healDefinitionOfReady(ctx: ServiceCtx): Promise<void> {
-  for (let index = 0; index < DOR_HEAL_MAX_BATCHES; index++) {
+  for (let index = 0; index < DOR_HEAL_MAX_BATCHES; index = Number.increment(index)) {
     const { results } = await ctx.db
       .prepare('SELECT id, body FROM issues WHERE workspace_id = ? AND dor_ready IS NULL LIMIT ?')
       .bind(ctx.workspaceId, DOR_HEAL_BATCH)

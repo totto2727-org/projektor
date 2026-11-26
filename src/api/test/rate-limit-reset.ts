@@ -1,3 +1,5 @@
+import { Number } from 'effect'
+
 import { rateLimiterObjectName } from '#api/middleware/rate-limit.ts'
 import { currentEpochMilliseconds, currentEpochSeconds } from '#contracts/time.ts'
 import { waitMilliseconds } from '#tests/run-effect.ts'
@@ -47,7 +49,7 @@ export const seedRateLimitCounter = async function seedRateLimitCounter(
   }
   const stub = ns.get(ns.idFromName(rateLimiterObjectName(env, key)))
   const nowSecs = currentEpochSeconds()
-  for (let index = 0; index < count; index++) {
+  for (let index = 0; index < count; index = Number.increment(index)) {
     await stub.increment(windowSecs, nowSecs)
   }
 }

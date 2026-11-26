@@ -1,5 +1,5 @@
 import type { OAuthProvider } from '@cloudflare/workers-oauth-provider'
-import { String, Predicate } from 'effect'
+import { String, Predicate, Number } from 'effect'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -51,7 +51,8 @@ export const purgeOAuthPage = async function purgeOAuthPage(
   let scanned: { complete: boolean; cursor?: string } | undefined
   let calls = 0
   const spend = (): void => {
-    if (++calls > KV_CALL_BUDGET) {
+    calls = Number.increment(calls)
+    if (calls > KV_CALL_BUDGET) {
       throw new Error('OAuth purge KV call budget exhausted')
     }
   }
