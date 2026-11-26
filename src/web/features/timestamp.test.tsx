@@ -1,7 +1,6 @@
 import { act } from '@testing-library/react'
 import { Fragment, createElement } from 'react'
 import { hydrateRoot } from 'react-dom/client'
-import type { Root } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
@@ -124,21 +123,22 @@ describe('covers SSR timestamp hydration', () => {
     const serverText = container.textContent
     const errors: unknown[] = []
     environment(locale, timeZone)
-    let root: Root | undefined
-    try {
-      await act(async () => {
-        root = hydrateRoot(container, element, {
-          onRecoverableError: (error) => {
-            errors.push(error)
-          },
+    await using cleanup = new AsyncDisposableStack()
+    await act(async () => {
+      const root = hydrateRoot(container, element, {
+        onRecoverableError: (error) => {
+          errors.push(error)
+        },
+      })
+      cleanup.defer(async () => {
+        await act(async () => {
+          root.unmount()
         })
       })
-      expect(errors).toStrictEqual([])
-      expect(container.textContent).toBe(serverText)
-      expect(container.querySelector('footer')?.textContent).toBe('Last updated: 2026-10-04 08:48:46 UTC')
-      expect(container.textContent).toContain('Verified 2026-10-04 UTC')
-    } finally {
-      await act(async () => root?.unmount())
-    }
+    })
+    expect(errors).toStrictEqual([])
+    expect(container.textContent).toBe(serverText)
+    expect(container.querySelector('footer')?.textContent).toBe('Last updated: 2026-10-04 08:48:46 UTC')
+    expect(container.textContent).toContain('Verified 2026-10-04 UTC')
   })
 })

@@ -72,18 +72,18 @@ describe('cross-project review filters at the Core data boundary', () => {
   test('filters before counts and cursor pagination across more than one page without leaking hidden or foreign issues', async () => {
     const testFixture = fixture()
     const seen: string[] = []
-    let cursor: string | null | undefined
+    let cursor = ''
     do {
       const params = new URLSearchParams({ review: 'active', limit: '7' })
-      if (Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor)) {
+      if (String.isNonEmpty(cursor)) {
         params.set('cursor', cursor)
       }
       const page = await testFixture.page(params.toString())
-      expect(page.total).toBe(Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) ? null : 35)
+      expect(page.total).toBe(String.isNonEmpty(cursor) ? null : 35)
       expect(page.items).toHaveLength(7)
       seen.push(...page.items.map((row) => row.id))
-      cursor = Predicate.isString(page.nextCursor) ? page.nextCursor : null
-    } while (Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor))
+      cursor = Predicate.isString(page.nextCursor) ? page.nextCursor : ''
+    } while (String.isNonEmpty(cursor))
     expect(seen).toStrictEqual(testFixture.selected.map((entry) => entry.id).toReversed())
     expect(new Set(seen).size).toBe(35)
   })
