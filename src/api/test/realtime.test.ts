@@ -193,7 +193,7 @@ describe('realtime WebSockets (Opt-In)', () => {
     const response = await hub.fetch(request)
     expect(response.status).toBe(101)
     expect(state.acceptWebSocket).toHaveBeenCalledOnce()
-    const accepted = state.acceptWebSocket.mock.calls[0][0]
+    const [[accepted]] = state.acceptWebSocket.mock.calls
     expect(accepted.deserializeAttachment()).toMatchObject({
       actor: actorFor(roles.member.token),
       userId: roles.member.user.id,
@@ -207,7 +207,7 @@ describe('realtime WebSockets (Opt-In)', () => {
     const { hub, state } = hubFor()
     const resolvedValue = await hub.fetch(upgradeRequest(roles.owner.token))
     expect(resolvedValue.status).toBe(101)
-    const accepted = state.acceptWebSocket.mock.calls[0][0]
+    const [[accepted]] = state.acceptWebSocket.mock.calls
     expect(accepted.deserializeAttachment()).toMatchObject({
       role: 'owner',
       visibleProjectIds: expect.arrayContaining([projectId, otherProjectId]),

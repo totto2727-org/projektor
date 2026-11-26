@@ -218,7 +218,7 @@ export const resolveScope = function resolveScope(
       throw new ScopeError(HTTP_NOT_FOUND, 'Selected project is not accessible.')
     }
     if (hasSingleItem(matches)) {
-      const project = matches[0]
+      const [project] = matches
       const membership = session.workspaces.find(
         (item) => item.id === project.workspace_id && item.slug === project.workspace_slug,
       )

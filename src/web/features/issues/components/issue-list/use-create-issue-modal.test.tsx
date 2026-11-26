@@ -62,7 +62,7 @@ describe('useCreateIssueModal native ActionState failures', () => {
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toMatch(/API is currently unreachable/i)
     expect(screen.getByPlaceholderText<HTMLInputElement>('Issue title').value).toBe('Fix the thing')
-    const formData = vi.mocked(createIssue).mock.calls[0][1]
+    const [[, formData]] = vi.mocked(createIssue).mock.calls
     expect(formData.get('title')).toBe('Fix the thing')
     expect(formData.get('projectId')).toBe('p1')
     expect(formData.get('priority')).toBe('medium')
