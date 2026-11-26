@@ -43,7 +43,7 @@ export const CreateTokenInputSchema = Schema.Struct({
   expiry: Schema.String.check(
     Schema.makeFilter(
       (value) =>
-        value === '' ||
+        String.isEmpty(value) ||
         (/^\d+$/u.test(value) && Number(value) >= 1 && Number(value) <= 365) ||
         'Expiry must be a whole number from 1 to 365, or blank.',
     ),

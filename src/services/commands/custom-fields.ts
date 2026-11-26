@@ -1,5 +1,5 @@
 import { and, eq, isNull, sql } from 'drizzle-orm'
-import { Iterable, Array, Predicate, Effect } from 'effect'
+import { Iterable, Array, Predicate, Effect, String } from 'effect'
 import { flattenError } from 'zod'
 
 import { IdSchema } from '#contracts/inputs/common.ts'
@@ -61,7 +61,7 @@ const assertCustomFieldKeyAvailable = async function assertCustomFieldKeyAvailab
   key: string,
 ): Promise<void> {
   const projCondition =
-    Predicate.isNotNullish(projectId) && projectId !== ''
+    Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)
       ? eq(schema.customFieldDefinitions.projectId, projectId)
       : isNull(schema.customFieldDefinitions.projectId)
 
@@ -317,12 +317,12 @@ export const validateCustomFields = async function validateCustomFields(
       throw new ValidationError(validationIssues([], { [key]: [`Unknown custom field key: ${key}`] }))
     }
 
-    if (Predicate.isNullish(rawValue) || rawValue === '') {
+    if (Predicate.isNullish(rawValue) || (Predicate.isString(rawValue) && String.isEmpty(rawValue))) {
       return
     }
 
-    // oxlint-disable-next-line @typescript-eslint/no-base-to-string -- Preserve existing custom-field coercion before validation, including object values.
-    const value = String(rawValue)
+    // Custom fields accept values that can be converted to strings, including objects.
+    const value = globalThis.String(rawValue)
     assertValidCustomFieldValue(key, value, def)
 
     writes.push({ fieldId: def.id, value })
