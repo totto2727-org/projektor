@@ -186,7 +186,7 @@ const instrumentEnvironment = function instrumentEnvironment(env: CoreEnvironmen
     KV: new Proxy(env.KV, {
       get(target, key): unknown {
         if (key === 'get') {
-          return (...args: unknown[]) => {
+          return (...args: unknown[]): unknown => {
             const [name] = args
             if (Predicate.isString(name)) {
               observation.authCacheGets.push(name)

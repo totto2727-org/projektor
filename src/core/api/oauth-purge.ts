@@ -91,7 +91,7 @@ export const purgeOAuthPage = async function purgeOAuthPage(
       if (!Predicate.isFunction(value)) {
         return value
       }
-      return async (...args: unknown[]) => {
+      return async (...args: unknown[]): Promise<unknown> => {
         spend()
         return await Reflect.apply(value, target, args)
       }
