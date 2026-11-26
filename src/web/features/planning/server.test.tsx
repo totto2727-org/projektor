@@ -120,11 +120,11 @@ describe('planning SSR named shared queries on real migrated D1', () => {
   test('rejects aggregates over the explicit budget instead of returning partial velocity', async () => {
     const database = featureDatabase()
     issueRows(database, 1001)
-    await expect(
-      runWithDatabase(database, new URL('https://front.example/sprints'), (scope) =>
-        loadSprintIssues('p1', 'alpha', scope),
-      ).result,
-    ).rejects.toMatchObject({ _tag: 'ApiError', status: 422 })
+    const operation = runWithDatabase(database, new URL('https://front.example/sprints'), (scope) =>
+      loadSprintIssues('p1', 'alpha', scope),
+    ).result
+    await expect(operation).rejects.toHaveProperty('_tag', 'ApiError')
+    await expect(operation).rejects.toMatchObject({ status: 422 })
   })
 
   test('rejects inaccessible selected projects before loading project data', async () => {
@@ -132,25 +132,26 @@ describe('planning SSR named shared queries on real migrated D1', () => {
     const run = runWithDatabase(database, new URL('https://front.example/sprints'), (scope) =>
       renderSprints({ ...scope, projects: [] }, new URL('https://front.example/sprints')),
     )
-    await expect(run.result).rejects.toMatchObject({ _tag: 'ScopeError', status: 404 })
+    await expect(run.result).rejects.toHaveProperty('_tag', 'ScopeError')
+    await expect(run.result).rejects.toMatchObject({ status: 404 })
   })
 
   test('rejects invalid sprint modes and metrics ranges rather than sending HTTP reads', async () => {
     expect.hasAssertions()
     const database = featureDatabase()
-    await expect(
-      runWithDatabase(database, new URL('https://front.example/sprints'), (scope) =>
-        renderSprints(scope, new URL('https://front.example/sprints?status=archived')),
-      ).result,
-    ).rejects.toMatchObject({ _tag: 'ScopeError', status: 400 })
+    const operation = runWithDatabase(database, new URL('https://front.example/sprints'), (scope) =>
+      renderSprints(scope, new URL('https://front.example/sprints?status=archived')),
+    ).result
+    await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
+    await expect(operation).rejects.toMatchObject({ status: 400 })
     await runInOrder(
       ['since=2026-10-04&until=2026-10-01', 'since=2026-02-30', 'since=2020-01-01&until=2026-01-01'],
       async (query): Promise<void> => {
-        await expect(
-          runWithDatabase(database, new URL('https://front.example/metrics'), (scope) =>
-            renderMetrics(scope, new URL(`https://front.example/metrics?${query}`)),
-          ).result,
-        ).rejects.toMatchObject({ _tag: 'ScopeError', status: 400 })
+        const metricsResult = runWithDatabase(database, new URL('https://front.example/metrics'), (scope) =>
+          renderMetrics(scope, new URL(`https://front.example/metrics?${query}`)),
+        ).result
+        await expect(metricsResult).rejects.toHaveProperty('_tag', 'ScopeError')
+        await expect(metricsResult).rejects.toMatchObject({ status: 400 })
       },
     )
   })
@@ -173,7 +174,8 @@ describe('planning SSR named shared queries on real migrated D1', () => {
         )
       }),
     )
-    await expect(run.result).rejects.toMatchObject({ _tag: 'ScopeError', status: 400 })
+    await expect(run.result).rejects.toHaveProperty('_tag', 'ScopeError')
+    await expect(run.result).rejects.toMatchObject({ status: 400 })
   })
 
   test('uses the exact UTC metrics window and contention prefix from the URL against real rows', async () => {
@@ -230,11 +232,9 @@ describe('planning SSR named shared queries on real migrated D1', () => {
     expect(node.props.initialHeatmap).toBeNull()
     expect(node.props.heatmapError).toContain('Failed to load')
     database.sqlite.exec('DROP TABLE task_types')
-    await expect(runWithDatabase(database, url, (scope) => renderMetrics(scope, url)).result).rejects.toMatchObject({
-      _tag: 'ApiError',
-      message: 'An unexpected error occurred.',
-      status: 500,
-    })
+    const operation = runWithDatabase(database, url, (scope) => renderMetrics(scope, url)).result
+    await expect(operation).rejects.toHaveProperty('_tag', 'ApiError')
+    await expect(operation).rejects.toMatchObject({ message: 'An unexpected error occurred.', status: 500 })
   })
 
   test('decodes the existing concrete sprint, metrics and heatmap DTO contracts', () => {

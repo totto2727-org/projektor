@@ -179,9 +179,11 @@ describe('settings authorized direct D1 SSR', () => {
   test('rejects malformed view before database queries', async () => {
     const testFixture = await fixture()
     const prepare = vi.spyOn(testFixture.db, 'prepare')
-    await expect(
-      testFixture.run(renderGroups(testFixture.scope, new URL('https://front.example/settings/groups?view=unknown'))),
-    ).rejects.toMatchObject({ _tag: 'ScopeError', status: 400 })
+    const operation = testFixture.run(
+      renderGroups(testFixture.scope, new URL('https://front.example/settings/groups?view=unknown')),
+    )
+    await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
+    await expect(operation).rejects.toMatchObject({ status: 400 })
     expect(prepare).not.toHaveBeenCalled()
   })
 
@@ -262,11 +264,8 @@ describe('settings authorized direct D1 SSR', () => {
     const error = await testFixture.run(
       renderGroups(testFixture.scope, url).pipe(Effect.catch((caughtError) => Effect.succeed(caughtError))),
     )
-    expect(error).toMatchObject({
-      _tag: 'ApiError',
-      message: 'An unexpected error occurred.',
-      status: 500,
-    })
+    expect(error).toHaveProperty('_tag', 'ApiError')
+    expect(error).toMatchObject({ message: 'An unexpected error occurred.', status: 500 })
     expect(JSON.stringify(error)).not.toContain('user_groups')
   })
 

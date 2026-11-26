@@ -133,23 +133,19 @@ describe('project pages read named shared queries against migrated D1', () => {
   test('rejects a selection absent from the authorized catalog before overview queries', async () => {
     const database = featureDatabase()
     const url = new URL('https://front.example/projects/view?projectId=p1')
-    await expect(
-      runWithDatabase(database, url, (scope) => renderOverview({ ...scope, projects: [] }, url)).result,
-    ).rejects.toMatchObject({ _tag: 'ScopeError', status: 404 })
+    const operation = runWithDatabase(database, url, (scope) => renderOverview({ ...scope, projects: [] }, url)).result
+    await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
+    await expect(operation).rejects.toMatchObject({ status: 404 })
   })
 
   test('keeps database errors private instead of synthesizing an HTTP response', async () => {
     const database = featureDatabase()
     const url = new URL('https://front.example/projects/view?projectId=p1')
-    await expect(
-      runWithDatabase(database, url, (scope) => {
-        database.sqlite.exec('DROP TABLE task_types')
-        return renderOverview(scope, url)
-      }).result,
-    ).rejects.toMatchObject({
-      _tag: 'ApiError',
-      message: 'An unexpected error occurred.',
-      status: 500,
-    })
+    const operation = runWithDatabase(database, url, (scope) => {
+      database.sqlite.exec('DROP TABLE task_types')
+      return renderOverview(scope, url)
+    }).result
+    await expect(operation).rejects.toHaveProperty('_tag', 'ApiError')
+    await expect(operation).rejects.toMatchObject({ message: 'An unexpected error occurred.', status: 500 })
   })
 })

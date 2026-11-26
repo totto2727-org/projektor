@@ -146,20 +146,19 @@ describe('feedback request-local database SSR', () => {
     }
     const testFixture = await fixture(memberScope)
     const prepare = vi.spyOn(testFixture.db, 'prepare')
-    await expect(
-      testFixture.run(renderFeedback(memberScope, new URL('https://app.test/feedback'))),
-    ).rejects.toMatchObject({
-      _tag: 'ScopeError',
-      status: 403,
-    })
+    const operation = testFixture.run(renderFeedback(memberScope, new URL('https://app.test/feedback')))
+    await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
+    await expect(operation).rejects.toMatchObject({ status: 403 })
     expect(prepare).not.toHaveBeenCalled()
   })
 
   test('rejects malformed URL status as a validation error', async () => {
     const testFixture = await fixture()
-    await expect(
-      testFixture.run(renderFeedbackDetail(scope, new URL('https://app.test/feedback?id=source&status=unknown'))),
-    ).rejects.toMatchObject({ _tag: 'ScopeError', status: 400 })
+    const operation = testFixture.run(
+      renderFeedbackDetail(scope, new URL('https://app.test/feedback?id=source&status=unknown')),
+    )
+    await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
+    await expect(operation).rejects.toMatchObject({ status: 400 })
   })
 
   test('redacts malformed stored source metadata without exposing driver or credential details', async () => {
@@ -173,11 +172,8 @@ describe('feedback request-local database SSR', () => {
         new URL('https://app.test/feedback'),
       ).pipe(Effect.catch((error) => Effect.succeed(error))),
     )
-    expect(result).toMatchObject({
-      _tag: 'ApiError',
-      message: 'An unexpected error occurred.',
-      status: 500,
-    })
+    expect(result).toHaveProperty('_tag', 'ApiError')
+    expect(result).toMatchObject({ message: 'An unexpected error occurred.', status: 500 })
     expect(JSON.stringify(result)).not.toContain('private invalid JSON')
   })
 

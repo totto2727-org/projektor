@@ -77,9 +77,7 @@ describe('feedback concrete ServerFn shared commands', () => {
       async (feedbackIds): Promise<void> => {
         await expect(
           testFixture.invoke(actions.markSelectedFeedbackReviewed, { ...scope, feedbackIds }),
-        ).rejects.toMatchObject({
-          _tag: 'SchemaError',
-        })
+        ).rejects.toHaveProperty('_tag', 'SchemaError')
       },
     )
     await expect(
@@ -88,7 +86,7 @@ describe('feedback concrete ServerFn shared commands', () => {
         null,
         formData({ ...scope, name: 'Source', description: '', origins: 'x'.repeat(2001) }),
       ),
-    ).rejects.toMatchObject({ _tag: 'SchemaError' })
+    ).rejects.toHaveProperty('_tag', 'SchemaError')
     expect(testFixture.transport).not.toHaveBeenCalled()
   })
 

@@ -53,12 +53,13 @@ describe('planning ServerFns with real D1 authentication and shared commands', (
     const testFixture = fixture()
     const missingScope = formData(draft)
     missingScope.delete('workspaceSlug')
-    await expect(testFixture.invoke(actions.createSprint, JSON_NULL, missingScope)).rejects.toMatchObject({
-      _tag: 'SchemaError',
-    })
+    await expect(testFixture.invoke(actions.createSprint, JSON_NULL, missingScope)).rejects.toHaveProperty(
+      '_tag',
+      'SchemaError',
+    )
     await expect(
       testFixture.invoke(actions.createSprint, JSON_NULL, formData({ ...draft, startOffset: 900 })),
-    ).rejects.toMatchObject({ _tag: 'SchemaError' })
+    ).rejects.toHaveProperty('_tag', 'SchemaError')
     expect(testFixture.sqlite.prepare('SELECT count(*) AS count FROM sprints').get()?.count).toBe(5)
     expect(testFixture.transport).not.toHaveBeenCalled()
   })
@@ -235,16 +236,14 @@ describe('planning ServerFns with real D1 authentication and shared commands', (
     const testFixture = fixture()
     await expect(
       testFixture.invoke(actions.createSprint, JSON_NULL, formData({ ...draft, name: '  ' })),
-    ).rejects.toMatchObject({
-      _tag: 'SchemaError',
-    })
+    ).rejects.toHaveProperty('_tag', 'SchemaError')
     await expect(
       testFixture.invoke(
         actions.editSprint,
         JSON_NULL,
         formData({ ...draft, sprintId: planningIds.source, end: '2026-10-01' }),
       ),
-    ).rejects.toMatchObject({ _tag: 'SchemaError' })
+    ).rejects.toHaveProperty('_tag', 'SchemaError')
     expect(testFixture.transport).not.toHaveBeenCalled()
   })
 })

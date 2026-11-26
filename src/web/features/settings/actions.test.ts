@@ -319,16 +319,14 @@ describe('explicit settings ServerFns use real shared commands and authoritative
     const testFixture = settingsFixture()
     await expect(
       testFixture.invoke(actions.createGroup, JSON_NULL, formData({ ...workspace, name: '  ' })),
-    ).rejects.toMatchObject({
-      _tag: 'SchemaError',
-    })
+    ).rejects.toHaveProperty('_tag', 'SchemaError')
     await expect(
       testFixture.invoke(
         actions.createToken,
         JSON_NULL,
         formData({ ...workspace, name: 'Agent', scope: 'read', expiry: '1.5' }),
       ),
-    ).rejects.toMatchObject({ _tag: 'SchemaError' })
+    ).rejects.toHaveProperty('_tag', 'SchemaError')
     await expect(
       testFixture.invoke(
         actions.createToken,
