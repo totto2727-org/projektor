@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdir, readFile } from 'node:fs/promises'
 import nodePath from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
@@ -16,13 +16,12 @@ describe('migrations', () => {
     expect(() => migratedDb()).not.toThrow()
   })
 
-  test('discovers every root migration file in filename order', () => {
-    const files = readdirSync(MIGRATIONS_DIR)
-      .filter((file) => file.endsWith('.sql'))
-      .toSorted()
+  test('discovers every root migration file in filename order', async () => {
+    const entries = await readdir(MIGRATIONS_DIR)
+    const files = entries.filter((file) => file.endsWith('.sql')).toSorted()
     expect(files.length).toBeGreaterThan(0)
     expect(loadMigrations()).toStrictEqual(
-      files.map((file) => readFileSync(nodePath.join(MIGRATIONS_DIR, file), 'utf8')),
+      await Promise.all(files.map(async (file) => readFile(nodePath.join(MIGRATIONS_DIR, file), 'utf8'))),
     )
   })
 
@@ -122,10 +121,9 @@ describe('schema constraints', () => {
    * pre-existing projects in the same workspace slugify to the same value —
    * this previously aborted the whole migration on real data (opus review finding).
    */
-  test('0035_project_slug backfill dedupes colliding slugs instead of aborting', () => {
-    const migrationFiles = readdirSync(MIGRATIONS_DIR)
-      .filter((file) => file.endsWith('.sql'))
-      .toSorted()
+  test('0035_project_slug backfill dedupes colliding slugs instead of aborting', async () => {
+    const entries = await readdir(MIGRATIONS_DIR)
+    const migrationFiles = entries.filter((file) => file.endsWith('.sql')).toSorted()
     const preSlugFiles = migrationFiles.filter((file) => file < '0035')
     const slugFile = migrationFiles.find((file) => file.startsWith('0035'))
     if (Predicate.isNullish(slugFile) || String.isEmpty(slugFile)) {
@@ -140,8 +138,10 @@ describe('schema constraints', () => {
         .split(';')
         .map((statement) => statement.trim())
         .filter((statement) => String.isNonEmpty(statement))
-    Iterable.forEach(preSlugFiles, (file): void => {
-      const sql = readFileSync(nodePath.join(MIGRATIONS_DIR, file), 'utf8')
+    const preSlugSql = await Promise.all(
+      preSlugFiles.map(async (file) => readFile(nodePath.join(MIGRATIONS_DIR, file), 'utf8')),
+    )
+    Iterable.forEach(preSlugSql, (sql): void => {
       Iterable.forEach(splitStatements(sql), (stmt) => {
         if (/\bfts5\b/i.test(stmt) || /\bissues_fts\b/i.test(stmt)) {
           return
@@ -159,7 +159,7 @@ describe('schema constraints', () => {
       'INSERT INTO projects (id, workspace_id, name, key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
     ).run('p2', 'w1', 'Start_Line', 'SL2', 1, 1)
 
-    const slugSql = readFileSync(nodePath.join(MIGRATIONS_DIR, slugFile), 'utf8')
+    const slugSql = await readFile(nodePath.join(MIGRATIONS_DIR, slugFile), 'utf8')
     expect(() => {
       Iterable.forEach(splitStatements(slugSql), (stmt) => {
         db.exec(stmt)

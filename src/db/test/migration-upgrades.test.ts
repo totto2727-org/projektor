@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs'
+import { readdir } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 
 import { Iterable } from 'effect'
@@ -15,9 +15,8 @@ import { loadMigrations } from './helpers.ts'
  */
 const pageId = 'abcdef12-0000-4000-8000-000000000001'
 const migrations = loadMigrations()
-const filenames = readdirSync(new URL('../../../migrations/', import.meta.url))
-  .filter((file) => file.endsWith('.sql'))
-  .toSorted()
+const entries = await readdir(new URL('../../../migrations/', import.meta.url))
+const filenames = entries.filter((file) => file.endsWith('.sql')).toSorted()
 
 const seedWorkspace = function seedWorkspace(db: DatabaseSync): void {
   db.exec(`INSERT INTO workspaces(id,name,slug,created_at) VALUES ('w','Workspace','workspace',0);

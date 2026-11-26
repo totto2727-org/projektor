@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 
@@ -46,12 +46,12 @@ const readDatabase = function readDatabase(sqlite: DatabaseSync): D1Database {
 describe('issue and related pure data queries', () => {
   let sqlite: DatabaseSync
   let db: D1Database
-  beforeEach(() => {
+  beforeEach(async () => {
     sqlite = migratedDb()
     db = readDatabase(sqlite)
     // The general DB fixture skips FTS. These query regressions exercise the canonical FTS migration.
     sqlite.exec(
-      readFileSync(fileURLToPath(new URL('../../../migrations/0007_issue_fts.sql', import.meta.url).href), 'utf8'),
+      await readFile(fileURLToPath(new URL('../../../migrations/0007_issue_fts.sql', import.meta.url).href), 'utf8'),
     )
     sqlite.exec(`
       INSERT INTO workspaces(id,name,slug,created_at) VALUES ('wa','A','a',1),('wb','B','b',1);

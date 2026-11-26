@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdir, readFile } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 
@@ -29,13 +29,14 @@ describe('covers standard database migration adoption', () => {
     db.exec(`
     CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);
   `)
-    const files = readdirSync(directory)
-      .filter((name) => name.endsWith('.sql') && name <= alreadyApplied)
-      .toSorted()
+    const entries = await readdir(directory)
+    const files = entries.filter((name) => name.endsWith('.sql') && name <= alreadyApplied).toSorted()
     const insertApplied = db.prepare('INSERT INTO d1_migrations (name, applied_at) VALUES (?, ?)')
     const hashes = new Map<string, string>()
-    Iterable.forEach(files, (name) => {
-      const sql = readFileSync(new URL(name, directory), 'utf8')
+    const migrations = await Promise.all(
+      files.map(async (name) => ({ name, sql: await readFile(new URL(name, directory), 'utf8') })),
+    )
+    Iterable.forEach(migrations, ({ name, sql }) => {
       hashes.set(name, createHash('sha256').update(sql).digest('hex'))
       if (name === pending) {
         return
