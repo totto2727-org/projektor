@@ -1,3 +1,4 @@
+// oxlint-disable-next-line rules/no-node-imports -- Write audits at Playwright’s output path, verify bytes saved by saveAs, and independently count numbered SQL migrations.
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 
 import { expect, test } from '@playwright/test'
