@@ -1,6 +1,6 @@
 'use client'
 import { String, Array, Iterable, Predicate, Schema } from 'effect'
-import { useActionState, useEffect, useState } from 'react'
+import { useActionState, useEffect, useId, useState } from 'react'
 import type { JSX } from 'react'
 
 import { hasMultipleItems } from '#contracts/item-count.ts'
@@ -450,19 +450,20 @@ const CreateEpicModal = ({
   epicTypeId,
   submitCreate,
 }: CreateEpicModalProps): undefined | JSX.Element => {
+  const formId = useId()
   if (!showCreate) {
     return undefined
   }
   const renderEpicTitleField = (): JSX.Element => (
     <div className='mb-[0.875rem]'>
       <label
-        htmlFor='create-epic-title'
+        htmlFor={`${formId}-title`}
         className='block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'
       >
         Title *
       </label>
       <Input
-        id='create-epic-title'
+        id={`${formId}-title`}
         name='title'
         maxLength={500}
         type='text'
@@ -476,11 +477,14 @@ const CreateEpicModal = ({
 
   const renderEpicProjectField = (): JSX.Element => (
     <div>
-      {/* Select uses ariaLabel for accessibility */}
-      <label className='block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'>
+      <label
+        htmlFor={`${formId}-project`}
+        className='block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'
+      >
         Project
       </label>
       <Select
+        id={`${formId}-project`}
         ariaLabel='Select project'
         value={createProjectId}
         onChange={setCreateProjectId}
@@ -491,11 +495,14 @@ const CreateEpicModal = ({
 
   const renderEpicPriorityField = (): JSX.Element => (
     <div>
-      {/* Select uses ariaLabel for accessibility */}
-      <label className='block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'>
+      <label
+        htmlFor={`${formId}-priority`}
+        className='block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'
+      >
         Priority
       </label>
       <Select
+        id={`${formId}-priority`}
         ariaLabel='Select priority'
         value={createPriority}
         onChange={setCreatePriority}

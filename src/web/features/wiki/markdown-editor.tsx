@@ -4,7 +4,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
-import { Array, Iterable, Number } from 'effect'
+import { Array, Iterable, Number, Predicate } from 'effect'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { JSX } from 'react'
 
@@ -35,12 +35,8 @@ export interface Props {
    * paste/drop of non-image content is never affected either way.
    */
   onImageFile?: (file: File) => Promise<string | null>
-  /*
-   * Accessible name for the editing surface. CodeMirror's `.cm-content` is a bare
-   * contenteditable div, so it has no name of its own — call sites that render a
-   * caption next to the editor (rather than a wrapping <label>, see PROJ-566) pass
-   * that caption's text here.
-   */
+  /** ID of the visible caption for the editable surface. */
+  ariaLabelledBy?: string
   ariaLabel?: string
 }
 
@@ -268,7 +264,7 @@ const useMarkdownEditorView = function useMarkdownEditorView(
   onChange: (value: string) => void,
   minHeight: string,
   onImageFile: ((file: File) => Promise<string | null>) | undefined,
-  ariaLabel: string,
+  contentAttributes: Record<string, string>,
 ) {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
@@ -296,7 +292,7 @@ const useMarkdownEditorView = function useMarkdownEditorView(
    * because the echoed update can race ahead of it).
    */
   const applyingExternal = useRef(false)
-  const initialConfigRef = useRef({ value, minHeight, ariaLabel })
+  const initialConfigRef = useRef({ value, minHeight, contentAttributes })
   const onChangeRef = useRef(onChange)
   useLayoutEffect(() => {
     onImageFileRef.current = onImageFile
@@ -358,7 +354,7 @@ const useMarkdownEditorView = function useMarkdownEditorView(
         }),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({
-          'aria-label': config.ariaLabel,
+          ...config.contentAttributes,
           role: 'textbox',
           'aria-multiline': 'true',
         }),
@@ -489,12 +485,19 @@ export const MarkdownEditor = ({
   onChange,
   minHeight = '240px',
   onImageFile,
+  ariaLabelledBy,
   ariaLabel = 'Markdown editor',
 }: Props): JSX.Element => {
   const [mobilePreview, setMobilePreview] = useState(false)
   const { html: preview } = useMarkdownPreview(value)
 
-  const { containerRef, viewRef } = useMarkdownEditorView(value, onChange, minHeight, onImageFile, ariaLabel)
+  const { containerRef, viewRef } = useMarkdownEditorView(
+    value,
+    onChange,
+    minHeight,
+    onImageFile,
+    Predicate.isNullish(ariaLabelledBy) ? { 'aria-label': ariaLabel } : { 'aria-labelledby': ariaLabelledBy },
+  )
   const { bold, italic, heading, link, codeBlock, bulletList, numberedList } = useMarkdownCommands(viewRef)
 
   return (

@@ -15,6 +15,7 @@ const EditorFallback = ({
   value,
   onChange,
   minHeight,
+  ariaLabelledBy,
   ariaLabel = 'Markdown editor',
   onFocus,
 }: MarkdownEditorModule.Props & { onFocus: () => void }): JSX.Element => (
@@ -33,6 +34,7 @@ const EditorFallback = ({
         onChange(event.currentTarget.value)
       }}
       onFocus={onFocus}
+      aria-labelledby={ariaLabelledBy}
       aria-label={ariaLabel}
       style={{ minHeight }}
       className='w-full px-3 py-2 border-0 resize-y box-border bg-bg text-text-base font-mono

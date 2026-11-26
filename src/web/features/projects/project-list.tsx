@@ -2,7 +2,7 @@
 
 import { useForm } from '@tanstack/react-form'
 import { Array, Schema, Predicate } from 'effect'
-import { useActionState, useEffect, useRef } from 'react'
+import { useActionState, useEffect, useId, useRef } from 'react'
 import type { JSX } from 'react'
 
 import { hasMultipleItems, hasSingleItem } from '#contracts/item-count.ts'
@@ -35,34 +35,6 @@ interface ProjectCreationField {
   state: { value: string }
 }
 
-const renderProjectKeyInput = (field: ProjectCreationField): JSX.Element => (
-  <label className='grid min-w-0 gap-1'>
-    Key
-    <Input
-      name='key'
-      required
-      maxLength={10}
-      placeholder='MYPROJ'
-      value={field.state.value}
-      onBlur={field.handleBlur}
-      onChange={(event) => field.handleChange(event.currentTarget.value.toUpperCase())}
-    />
-  </label>
-)
-const renderProjectDescriptionInput = (field: ProjectCreationField): JSX.Element => (
-  <label className='grid min-w-0 gap-1'>
-    Description
-    <Input
-      name='description'
-      maxLength={500}
-      placeholder='Optional description'
-      value={field.state.value}
-      onBlur={field.handleBlur}
-      onChange={(event) => field.handleChange(event.currentTarget.value)}
-    />
-  </label>
-)
-
 export const ProjectList = ({
   initialProjects,
   memberships,
@@ -72,6 +44,7 @@ export const ProjectList = ({
   memberships: Readonly<Membership[]>
   showArchived?: boolean
 }): JSX.Element => {
+  const formId = useId()
   const runtime = useRuntime()
   const url = new URL(runtime.url)
   const disclosure = useRef<HTMLDetailsElement>(null)
@@ -178,10 +151,40 @@ export const ProjectList = ({
         </p>
       </>
     )
+  const renderProjectKeyInput = (field: ProjectCreationField): JSX.Element => (
+    <label htmlFor={`${formId}-key`} className='grid min-w-0 gap-1'>
+      Key
+      <Input
+        id={`${formId}-key`}
+        name='key'
+        required
+        maxLength={10}
+        placeholder='MYPROJ'
+        value={field.state.value}
+        onBlur={field.handleBlur}
+        onChange={(event) => field.handleChange(event.currentTarget.value.toUpperCase())}
+      />
+    </label>
+  )
+  const renderProjectDescriptionInput = (field: ProjectCreationField): JSX.Element => (
+    <label htmlFor={`${formId}-description`} className='grid min-w-0 gap-1'>
+      Description
+      <Input
+        id={`${formId}-description`}
+        name='description'
+        maxLength={500}
+        placeholder='Optional description'
+        value={field.state.value}
+        onBlur={field.handleBlur}
+        onChange={(event) => field.handleChange(event.currentTarget.value)}
+      />
+    </label>
+  )
   const renderProjectNameInput = (field: ProjectCreationField): JSX.Element => (
-    <label className='grid min-w-0 gap-1'>
+    <label htmlFor={`${formId}-name`} className='grid min-w-0 gap-1'>
       Name
       <Input
+        id={`${formId}-name`}
         name='name'
         required
         maxLength={100}

@@ -220,8 +220,8 @@ const useWikiTemplates = function useWikiTemplates(_workspaceSlug: string | unde
   return useWikiSeed().templates
 }
 
-const renderCreatePageTitleLabel = (): JSX.Element => (
-  <label htmlFor='create-title' className='block font-medium text-sm text-text-base mb-1'>
+const renderCreatePageTitleLabel = (id: string): JSX.Element => (
+  <label htmlFor={id} className='block font-medium text-sm text-text-base mb-1'>
     Title <span className='text-danger-text'>*</span>
   </label>
 )
@@ -257,6 +257,7 @@ const CreatePageForm = ({
   onSubmit: () => void
   onCancel: () => void
 }): JSX.Element => {
+  const formId = useId()
   const templateOptions: SelectOption[] = [
     { label: 'No template (blank page)', value: '' },
     ...templates.map(({ slug: value, title: label }) => ({ label, value })),
@@ -265,9 +266,15 @@ const CreatePageForm = ({
 
   const renderCreatePageEditor = (): JSX.Element => (
     <>
-      {/* Caption for MarkdownEditor, which has no associable control */}
-      <label className='block font-medium text-sm text-text-base mb-1'>Content (Markdown)</label>
-      <MarkdownEditor value={content} onChange={onContentChange} minHeight='280px' />
+      <div id={`${formId}-content-caption`} className='block font-medium text-sm text-text-base mb-1'>
+        Content (Markdown)
+      </div>
+      <MarkdownEditor
+        ariaLabelledBy={`${formId}-content-caption`}
+        value={content}
+        onChange={onContentChange}
+        minHeight='280px'
+      />
     </>
   )
 
@@ -284,9 +291,9 @@ const CreatePageForm = ({
         </p>
       )}
       <div className='mb-4'>
-        {renderCreatePageTitleLabel()}
+        {renderCreatePageTitleLabel(`${formId}-title`)}
         <input
-          id='create-title'
+          id={`${formId}-title`}
           type='text'
           value={title}
           onChange={(event) => {
@@ -297,11 +304,11 @@ const CreatePageForm = ({
         />
       </div>
       <div className='mb-4'>
-        <label htmlFor='create-slug' className='block font-medium text-sm text-text-base mb-1'>
+        <label htmlFor={`${formId}-slug`} className='block font-medium text-sm text-text-base mb-1'>
           Slug
         </label>
         <input
-          id='create-slug'
+          id={`${formId}-slug`}
           type='text'
           value={slug}
           onChange={(event) => {

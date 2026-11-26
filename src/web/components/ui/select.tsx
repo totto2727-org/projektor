@@ -17,6 +17,7 @@ export interface SelectOption {
   action?: { ariaLabel: string; icon?: string; onClick: () => void }
 }
 export interface SelectProps {
+  id?: string
   value: string
   options: Readonly<SelectOption[]>
   onChange: (value: string) => void
@@ -55,6 +56,7 @@ const renderLegacySelectOptions = (
  * @returns {JSX.Element} The controlled Base UI select for the supplied choices.
  */
 export const Select = ({
+  id,
   options,
   value,
   onChange,
@@ -70,6 +72,7 @@ export const Select = ({
   const label = options.find((option) => option.value === value)?.label ?? firstNonEmptyText(value, placeholder) ?? ''
   const renderLegacySelectTrigger = (): JSX.Element => (
     <SelectTrigger
+      id={id}
       aria-label={ariaLabel}
       className={buttonClass}
       style={{ textTransform: capitalize === true ? 'capitalize' : undefined, ...buttonStyle }}

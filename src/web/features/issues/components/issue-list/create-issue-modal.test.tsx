@@ -34,17 +34,13 @@ const Harness = (): JSX.Element => {
 describe('covers CreateIssueModal — Description caption (PROJ-566)', () => {
   beforeEach(installIssueMatchMedia)
 
-  test('renders the Description label as a caption with no implicit control', () => {
+  test('names the editor from its visible caption outside the toolbar', async () => {
     render(<Harness />)
 
     const caption = screen.getByText('Description')
-    expect(caption.tagName).toBe('LABEL')
-    /*
-     * The assertion that fails on the old markup: a wrapping label captures the
-     * editor's first labelable descendant (the Bold button, or the lazy fallback's
-     * textarea before the chunk lands) as its implicit control.
-     */
-    expect((caption as HTMLLabelElement).control).toBeNull()
+    const editor = await screen.findByRole('textbox', { name: 'Description' })
+    expect(editor.getAttribute('aria-labelledby')).toBe(caption.id)
+    expect(caption.contains(editor)).toBe(false)
   })
 
   test('gives the editor its own accessible name instead', async () => {
@@ -78,11 +74,13 @@ describe('covers CreateIssueModal — Select field captions (PROJ-566)', () => {
   beforeEach(installIssueMatchMedia)
 
   test.each(['Project', 'Priority', 'Type', 'Status'])(
-    'renders the %s label as a caption with no implicit control',
+    'associates the sibling %s label with its select trigger',
     (caption) => {
       render(<FieldsHarness />)
       const label = screen.getByText<HTMLLabelElement>(caption, { selector: 'label' })
-      expect(label.control).toBeNull()
+      const trigger = screen.getByRole('combobox', { name: `Select ${caption.toLowerCase()}` })
+      expect(label.control).toBe(trigger)
+      expect(label.contains(trigger)).toBe(false)
     },
   )
 

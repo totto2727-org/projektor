@@ -1,5 +1,6 @@
 'use client'
 import { Array } from 'effect'
+import { useId } from 'react'
 import type { JSX, Dispatch, SetStateAction } from 'react'
 
 import { hasMultipleItems } from '#contracts/item-count.ts'
@@ -68,66 +69,80 @@ const CreateIssueModalFields = ({
   | 'createValid'
   | 'workspaceSlug'
   | 'setShowCreateModal'
->): JSX.Element => (
-  <div className='flex gap-3 mb-5 flex-wrap items-end'>
-    {hasMultipleItems(projects) && (
+>): JSX.Element => {
+  const formId = useId()
+  return (
+    <div className='flex gap-3 mb-5 flex-wrap items-end'>
+      {hasMultipleItems(projects) && (
+        <div>
+          <label htmlFor={`${formId}-project`} className={FIELD_CAPTION_CLASS}>
+            Project
+          </label>
+          <Select
+            id={`${formId}-project`}
+            ariaLabel='Select project'
+            value={createProjectId}
+            onChange={setCreateProjectId}
+            options={projects.map(({ id, name }) => ({ label: name, value: id }))}
+          />
+        </div>
+      )}
+
       <div>
-        {/* Select uses ariaLabel for accessibility */}
-        <label className={FIELD_CAPTION_CLASS}>Project</label>
+        <label htmlFor={`${formId}-priority`} className={FIELD_CAPTION_CLASS}>
+          Priority
+        </label>
         <Select
-          ariaLabel='Select project'
-          value={createProjectId}
-          onChange={setCreateProjectId}
-          options={projects.map(({ id, name }) => ({ label: name, value: id }))}
+          id={`${formId}-priority`}
+          ariaLabel='Select priority'
+          value={createPriority}
+          onChange={setCreatePriority}
+          capitalize
+          options={PRIORITY_OPTIONS}
+          buttonStyle={{
+            background: `var(--priority-${createPriority}-bg, var(--priority-low-bg))`,
+            color: `var(--priority-${createPriority}-text, var(--text-muted))`,
+            fontWeight: 500,
+            borderColor: 'transparent',
+          }}
         />
       </div>
-    )}
 
-    <div>
-      {/* Select uses ariaLabel for accessibility */}
-      <label className={FIELD_CAPTION_CLASS}>Priority</label>
-      <Select
-        ariaLabel='Select priority'
-        value={createPriority}
-        onChange={setCreatePriority}
-        capitalize
-        options={PRIORITY_OPTIONS}
-        buttonStyle={{
-          background: `var(--priority-${createPriority}-bg, var(--priority-low-bg))`,
-          color: `var(--priority-${createPriority}-text, var(--text-muted))`,
-          fontWeight: 500,
-          borderColor: 'transparent',
-        }}
-      />
+      {Array.isArrayNonEmpty(taskTypes) && (
+        <div>
+          <label htmlFor={`${formId}-type`} className={FIELD_CAPTION_CLASS}>
+            Type
+          </label>
+          <Select
+            id={`${formId}-type`}
+            ariaLabel='Select type'
+            value={createTypeId}
+            onChange={setCreateTypeId}
+            options={[
+              { label: 'No type', value: '' },
+              ...taskTypes.map(({ id, name }) => ({ label: name, value: id })),
+            ]}
+          />
+        </div>
+      )}
+
+      {Array.isArrayNonEmpty(statuses) && (
+        <div>
+          <label htmlFor={`${formId}-status`} className={FIELD_CAPTION_CLASS}>
+            Status
+          </label>
+          <Select
+            id={`${formId}-status`}
+            ariaLabel='Select status'
+            value={createStatusId}
+            onChange={setCreateStatusId}
+            options={[{ label: 'Default', value: '' }, ...statuses.map(({ id, name }) => ({ label: name, value: id }))]}
+          />
+        </div>
+      )}
     </div>
-
-    {Array.isArrayNonEmpty(taskTypes) && (
-      <div>
-        {/* Select uses ariaLabel for accessibility */}
-        <label className={FIELD_CAPTION_CLASS}>Type</label>
-        <Select
-          ariaLabel='Select type'
-          value={createTypeId}
-          onChange={setCreateTypeId}
-          options={[{ label: 'No type', value: '' }, ...taskTypes.map(({ id, name }) => ({ label: name, value: id }))]}
-        />
-      </div>
-    )}
-
-    {Array.isArrayNonEmpty(statuses) && (
-      <div>
-        {/* Select uses ariaLabel for accessibility */}
-        <label className={FIELD_CAPTION_CLASS}>Status</label>
-        <Select
-          ariaLabel='Select status'
-          value={createStatusId}
-          onChange={setCreateStatusId}
-          options={[{ label: 'Default', value: '' }, ...statuses.map(({ id, name }) => ({ label: name, value: id }))]}
-        />
-      </div>
-    )}
-  </div>
-)
+  )
+}
 
 const renderCreateIssueTitle = (
   createTitle: string,
@@ -166,6 +181,7 @@ export const CreateIssueModal = (props: CreateIssueModalProps): JSX.Element => {
     submitCreate,
     setShowCreateModal,
   } = props
+  const descriptionId = useId()
   const renderCreateIssueContent = (): JSX.Element => (
     <div className='flex-1 min-h-0 overflow-y-auto overscroll-contain px-6'>
       {createError && (
@@ -177,15 +193,10 @@ export const CreateIssueModal = (props: CreateIssueModalProps): JSX.Element => {
       {renderCreateIssueTitle(createTitle, setCreateTitle)}
 
       <div className='mb-[0.875rem]'>
-        {/* PROJ-566: a caption sibling, NOT a wrapper. A <label> with no `for` forwards
-         clicks on its non-interactive descendants to its first labelable control —
-         here the editor toolbar's Bold button — so every tap in the editor body ran
-         Bold. The editor names itself via ariaLabel instead. */}
-        {/* Caption for MarkdownEditor, which has no associable control */}
-        <label className='block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'>
+        <div id={descriptionId} className={FIELD_CAPTION_CLASS}>
           Description
-        </label>
-        <MarkdownEditor value={createBody} onChange={setCreateBody} minHeight='160px' ariaLabel='Description' />
+        </div>
+        <MarkdownEditor value={createBody} onChange={setCreateBody} minHeight='160px' ariaLabelledBy={descriptionId} />
       </div>
 
       <CreateIssueModalFields {...props} />
