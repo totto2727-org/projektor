@@ -32,12 +32,12 @@ interface IssueListLayoutProps {
 }
 
 /**
- * Banners + toolbar + count/view-toggle row — everything above the main content area.
+ * Render the issue controls and scope bulk actions to the current results.
  *
  * @param {IssueListLayoutProps} props The issue-list state for filters, search, saved views, and creation.
  * @returns {JSX.Element} The controls for the current issue view and its result summary.
  */
-const IssueListTop = ({
+export const IssueListLayout = ({
   workspaceSlug,
   view,
   setView,
@@ -49,7 +49,7 @@ const IssueListTop = ({
   saved,
   createModal,
 }: IssueListLayoutProps): JSX.Element => (
-  <>
+  <div>
     {/* Project description banner — shown when filtering by a specific project */}
     {filters.filterProject && projectDescription && (
       <p
@@ -103,7 +103,17 @@ const IssueListTop = ({
       projectsCount={data.projects.length}
       openCreateModal={createModal.openCreateModal}
     />
-  </>
+    <IssueBulkProvider issues={filtered} statuses={data.statuses} workspaceSlug={workspaceSlug ?? ''}>
+      <IssueListMain
+        view={view}
+        filtered={filtered}
+        search={search}
+        data={data}
+        filters={filters}
+        createModal={createModal}
+      />
+    </IssueBulkProvider>
+  </div>
 )
 
 /**
@@ -112,7 +122,14 @@ const IssueListTop = ({
  * @param {IssueListLayoutProps} props The filtered issues and their list, search, and creation state.
  * @returns {JSX.Element} The selected issue content and any open creation form.
  */
-const IssueListMain = ({ view, filtered, search, data, filters, createModal }: IssueListLayoutProps): JSX.Element => (
+const IssueListMain = ({
+  view,
+  filtered,
+  search,
+  data,
+  filters,
+  createModal,
+}: Pick<IssueListLayoutProps, 'view' | 'filtered' | 'search' | 'data' | 'filters' | 'createModal'>): JSX.Element => (
   <>
     <MainContent
       isSearchActive={search.isSearchActive}
@@ -141,19 +158,4 @@ const IssueListMain = ({ view, filtered, search, data, filters, createModal }: I
       />
     )}
   </>
-)
-
-/**
- * Assembles the toolbar, header, main content, and modals from the parent list's hook state.
- *
- * @param {IssueListLayoutProps} props The parent list's state and action callbacks.
- * @returns {JSX.Element} The issue view with bulk actions scoped to its filtered issues.
- */
-export const IssueListLayout = (props: IssueListLayoutProps): JSX.Element => (
-  <div>
-    <IssueListTop {...props} />
-    <IssueBulkProvider issues={props.filtered} statuses={props.data.statuses} workspaceSlug={props.workspaceSlug ?? ''}>
-      <IssueListMain {...props} />
-    </IssueBulkProvider>
-  </div>
 )
