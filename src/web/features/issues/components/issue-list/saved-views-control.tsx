@@ -1,5 +1,6 @@
 'use client'
 import { Array } from 'effect'
+import { useCallback, useRef } from 'react'
 import type { JSX } from 'react'
 
 import { Button } from '@/components/generated/button.tsx'
@@ -50,11 +51,22 @@ const ViewsMenu = ({ saved }: { saved: Saved }): undefined | JSX.Element => {
 const SaveViewControl = ({ saved }: { saved: Saved }): JSX.Element => {
   const { showSaveInput, setShowSaveInput, saveViewName, setSaveViewName, doSaveView } = saved
 
+  const restoreFocus = useRef(false)
+  const restoreTrigger = useCallback((button: HTMLButtonElement | null): void => {
+    if (button && restoreFocus.current) {
+      restoreFocus.current = false
+      if (button.ownerDocument.activeElement === button.ownerDocument.body) {
+        button.focus()
+      }
+    }
+  }, [])
   if (!showSaveInput) {
     return (
       <button
         type='button'
+        ref={restoreTrigger}
         onClick={() => {
+          restoreFocus.current = true
           setShowSaveInput(true)
         }}
         className='py-1 px-[0.625rem] rounded-full border border-border bg-bg text-text-muted cursor-pointer text-[0.8rem]'
@@ -82,7 +94,8 @@ const SaveViewControl = ({ saved }: { saved: Saved }): JSX.Element => {
           }
         }}
         placeholder='View name…'
-        // Intentional — triggered by user action
+        aria-label='View name'
+        // oxlint-disable-next-line jsx-a11y/no-autofocus -- Keyboard activation replaces the trigger with this field.
         autoFocus
         className='py-1 px-[0.625rem] border border-border rounded bg-bg text-text-base text-[0.8rem] outline-hidden w-32'
       />
