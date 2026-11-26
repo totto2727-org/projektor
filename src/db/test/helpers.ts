@@ -28,6 +28,11 @@ const splitStatements = function splitStatements(sql: string): string[] {
     .filter((statement) => String.isNonEmpty(statement))
 }
 
+export const listMigrationFiles = async function listMigrationFiles(): Promise<string[]> {
+  const entries = await promises.readdir(nodePath.join(MIGRATIONS_DIR, './'))
+  return entries.filter((name) => name.endsWith('.sql')).toSorted()
+}
+
 export const readMigration = async function readMigration(filename: string): Promise<string> {
   return promises.readFile(nodePath.join(MIGRATIONS_DIR, filename), 'utf8')
 }

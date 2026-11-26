@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises'
 // oxlint-disable-next-line rules/no-node-imports -- This test builds the schema before migration 0069 and seeds attachments before the review_status column exists.
 import { DatabaseSync } from 'node:sqlite'
 
@@ -6,15 +5,12 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import { sqliteRowFields, sqliteRowsFields } from '#tests/sqlite-records.ts'
 
-import { loadMigrations } from './helpers.ts'
+import { loadMigrations, readMigration } from './helpers.ts'
 
 describe('covers attachment review target migration', () => {
   test('appends review status without selecting or changing populated historical attachments', async () => {
     const db = new DatabaseSync(':memory:')
-    const migration = await readFile(
-      new URL('../../../migrations/0069_attachment_review_status.sql', import.meta.url),
-      'utf8',
-    )
+    const migration = await readMigration('0069_attachment_review_status.sql')
     try {
       db.exec('PRAGMA foreign_keys=ON')
       for (const sql of loadMigrations()) {

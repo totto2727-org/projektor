@@ -1,4 +1,4 @@
-import { readdir, readFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 // oxlint-disable-next-line rules/no-node-imports -- Each adoption case owns an empty SQLite database and builds its own Wrangler migration ledger, including the 0068 gap.
 import { DatabaseSync } from 'node:sqlite'
 
@@ -9,6 +9,7 @@ import { Iterable, Effect, Path } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
 import { sha256Hex } from '#contracts/sha256.ts'
+import { listMigrationFiles } from '#db/test/helpers.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { sqliteRowsFields } from '#tests/sqlite-records.ts'
 
@@ -25,8 +26,8 @@ describe('covers standard database migration adoption', () => {
     db.exec(`
     CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);
   `)
-    const entries = await readdir(directory)
-    const files = entries.filter((name) => name.endsWith('.sql') && name <= alreadyApplied).toSorted()
+    const filenames = await listMigrationFiles()
+    const files = filenames.filter((name) => name <= alreadyApplied)
     const insertApplied = db.prepare('INSERT INTO d1_migrations (name, applied_at) VALUES (?, ?)')
     const hashes = new Map<string, string>()
     const migrations = await Promise.all(
