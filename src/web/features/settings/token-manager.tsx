@@ -6,6 +6,7 @@ import { useActionState, useRef, useState } from 'react'
 import type { JSX } from 'react'
 
 import { hasSingleItem } from '#contracts/item-count.ts'
+import { asyncEventHandler } from '@/async-event-handler.ts'
 import { unwrapResult } from '@/client/functions.ts'
 import { Button } from '@/components/ui/button.tsx'
 import { Input } from '@/components/ui/input.tsx'
@@ -93,7 +94,7 @@ export const TokenManager = ({
     cancel: () => {
       setRevokeId(undefined)
     },
-    confirm: revoke,
+    confirm: asyncEventHandler(revoke),
   }
   interface TokenScopeField {
     state: { value: (typeof defaults)['scope'] }

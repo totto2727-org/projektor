@@ -41,7 +41,13 @@ export const NewTokenPanel = ({
       </p>
       <div className='flex items-center gap-2 my-2'>
         <code className={TOKEN_CODE}>{token.token}</code>
-        <Button variant='outline' size='sm' onClick={() => copy(token.token)}>
+        <Button
+          variant='outline'
+          size='sm'
+          onClick={() => {
+            void copy(token.token)
+          }}
+        >
           Copy
         </Button>
       </div>
@@ -49,7 +55,14 @@ export const NewTokenPanel = ({
         <div className='mt-4'>
           <p className='m-0 mb-[0.375rem] text-[0.8rem] font-semibold text-text-muted'>Connect to Claude:</p>
           <div className={MCP_COMMAND}>{command}</div>
-          <Button variant='outline' size='sm' className='mt-2' onClick={() => copy(command)}>
+          <Button
+            variant='outline'
+            size='sm'
+            className='mt-2'
+            onClick={() => {
+              void copy(command)
+            }}
+          >
             Copy command
           </Button>
           <p className='m-0 mt-[0.375rem] text-xs text-text-muted'>

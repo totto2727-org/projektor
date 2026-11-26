@@ -4,6 +4,7 @@ import { useState } from 'react'
 import type { JSX } from 'react'
 
 import { hasSingleItem } from '#contracts/item-count.ts'
+import { asyncEventHandler } from '@/async-event-handler.ts'
 import { unwrapResult } from '@/client/functions.ts'
 import { Button } from '@/components/ui/button.tsx'
 import { formatTimestampDate } from '@/features/timestamp.ts'
@@ -155,7 +156,7 @@ export const ConnectorManager = ({
     cancel: () => {
       setRevokeId(undefined)
     },
-    confirm: revoke,
+    confirm: asyncEventHandler(revoke),
   }
   if (!grants.length) {
     return (

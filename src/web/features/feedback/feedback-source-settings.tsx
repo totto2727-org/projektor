@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react'
 import type { JSX } from 'react'
 
+import { asyncEventHandler } from '@/async-event-handler.ts'
 import { unwrapResult } from '@/client/functions.ts'
 import { Button } from '@/components/ui/button.tsx'
 import { formatTimestampDate } from '@/features/timestamp.ts'
@@ -176,7 +177,7 @@ export const FeedbackSourceSettings = ({ source, projectId, workspaceSlug, onCha
 
       <div className='flex flex-col gap-1'>
         <span className='text-[0.8rem] font-semibold text-text-muted'>Status</span>
-        <Button variant='outline' size='sm' className='w-fit' onClick={toggleActive}>
+        <Button variant='outline' size='sm' className='w-fit' onClick={asyncEventHandler(toggleActive)}>
           {source.isActive ? 'Active' : 'Inactive'}
         </Button>
       </div>
@@ -195,8 +196,10 @@ export const FeedbackSourceSettings = ({ source, projectId, workspaceSlug, onCha
         onRotateCancel={() => {
           setRotating(false)
         }}
-        onRotateConfirm={confirmRotate}
-        onRevoke={revoke}
+        onRotateConfirm={() => {
+          void confirmRotate()
+        }}
+        onRevoke={asyncEventHandler(revoke)}
       />
     </section>
   )

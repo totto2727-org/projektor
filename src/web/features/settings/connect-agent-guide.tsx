@@ -4,6 +4,7 @@ import { String, Predicate } from 'effect'
 import { useState } from 'react'
 import type { JSX } from 'react'
 
+import { asyncEventHandler } from '@/async-event-handler.ts'
 import { Button } from '@/components/ui/button.tsx'
 
 const URL_CODE =
@@ -42,7 +43,7 @@ export const ConnectAgentGuide = ({
       {Predicate.isNotNullish(mcpUrl) && String.isNonEmpty(mcpUrl) ? (
         <div className='flex items-center gap-2'>
           <code className={URL_CODE}>{mcpUrl}</code>
-          <Button variant='outline' size='sm' onClick={copy}>
+          <Button variant='outline' size='sm' onClick={asyncEventHandler(copy)}>
             Copy
           </Button>
         </div>

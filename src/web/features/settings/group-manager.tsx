@@ -5,6 +5,7 @@ import { Array, Schema } from 'effect'
 import { useActionState, useEffect, useState } from 'react'
 import type { JSX } from 'react'
 
+import { asyncEventHandler } from '@/async-event-handler.ts'
 import { unwrapResult } from '@/client/functions.ts'
 import { Button } from '@/components/ui/button.tsx'
 import { EmptyState } from '@/components/ui/empty-state.tsx'
@@ -532,7 +533,13 @@ export const GroupManager = ({
             }
           />
         ) : (
-          <GroupsList groups={data.groups} admin={admin} busy={busy} onSelect={setSelected} onDelete={remove} />
+          <GroupsList
+            groups={data.groups}
+            admin={admin}
+            busy={busy}
+            onSelect={setSelected}
+            onDelete={asyncEventHandler(remove)}
+          />
         )}
       </section>
       {admin && detail && (

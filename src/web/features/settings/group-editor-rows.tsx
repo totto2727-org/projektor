@@ -31,7 +31,9 @@ export const renderGroupMemberRows = function renderGroupMemberRows({
             size='sm'
             disabled={busy}
             aria-label={`Remove ${member.name || member.email}`}
-            onClick={() => onRemove(member.userId)}
+            onClick={() => {
+              void onRemove(member.userId)
+            }}
           >
             Remove
           </Button>
@@ -85,7 +87,9 @@ export const renderGroupGrantRows = function renderGroupGrantRows({
             size='sm'
             disabled={busy}
             aria-label={`Remove grant for ${grant.projectName}`}
-            onClick={() => onRemove(grant.projectId)}
+            onClick={() => {
+              void onRemove(grant.projectId)
+            }}
           >
             Remove
           </Button>
