@@ -55,7 +55,10 @@ const dataWorkspaceId = function dataWorkspaceId(context: FunctionContext): Effe
  * @param {string} issueId The issue reference to resolve within that scope.
  * @returns {ReturnType<typeof authorizedIssue>} An effect that reads the issue using the verified workspace and project.
  */
-const authorizedIssue = function authorizedIssue(context: FunctionContext, issueId: string) {
+const authorizedIssue = function authorizedIssue(
+  context: FunctionContext,
+  issueId: string,
+): ReturnType<typeof readDataIssue> {
   return Effect.gen(function* () {
     return yield* readDataIssue(yield* dataWorkspaceId(context), issueId, context.projectId)
   })

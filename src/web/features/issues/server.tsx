@@ -60,12 +60,14 @@ const decodeIssueRouteNumber = Schema.decodeOption(IssueRouteNumber)
 const CONCURRENCY = 4
 type ReadFailure = ApiError | ScopeError
 
-const workspaceSelection = function workspaceSelection(scope: RequestScope) {
+const workspaceSelection = function workspaceSelection(
+  scope: RequestScope,
+): RequestScope['workspaces'][number] | undefined {
   return scope.selection.kind === 'project' || scope.selection.kind === 'workspace'
     ? scope.selection.workspace
     : undefined
 }
-const selectedProject = function selectedProject(scope: RequestScope) {
+const selectedProject = function selectedProject(scope: RequestScope): RequestScope['projects'][number] | null {
   return scope.selection.kind === 'project' ? scope.selection.project : null
 }
 
@@ -147,7 +149,7 @@ const allPages = function allPages(
     }
   })
 }
-const lookups = function lookups(scope: RequestScope, workspaceId: string) {
+const lookups = function lookups(scope: RequestScope, workspaceId: string): ReturnType<typeof readIssueLookups> {
   return Effect.gen(function* () {
     yield* checked(() => requireDataWorkspace(scope, workspaceId))
     return yield* readIssueLookups(workspaceId)

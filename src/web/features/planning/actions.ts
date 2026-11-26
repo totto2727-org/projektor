@@ -29,7 +29,7 @@ const sprintInProject = function sprintInProject(
   workspaceId: string,
   projectId: string,
   sprintId: string,
-) {
+): ReturnType<typeof readSprint> {
   return Effect.gen(function* () {
     yield* Effect.try({
       catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
