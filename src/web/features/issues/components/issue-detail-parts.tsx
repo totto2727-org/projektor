@@ -847,6 +847,18 @@ const RelationFormSchema = Schema.Struct({
   ref: IssueReference,
 })
 
+const resolveLinkTarget = async function resolveLinkTarget(
+  ref: string,
+  workspaceSlug?: string,
+): Promise<string | undefined> {
+  try {
+    const issue = unwrapResult(await Effect.runPromise(serverQuery(readIssue)({ issueId: ref, workspaceSlug })))
+    return issue.id
+  } catch {
+    return undefined
+  }
+}
+
 export const RelationsSection = ({
   issueId,
   workspaceSlug,
@@ -882,17 +894,15 @@ export const RelationsSection = ({
     setAddingLink(true)
     setLinkFormError(undefined)
     try {
-      let resolved: { id: string }
-      try {
-        resolved = unwrapResult(await Effect.runPromise(serverQuery(readIssue)({ issueId: ref, workspaceSlug })))
-      } catch {
+      const targetIssueId = await resolveLinkTarget(ref, workspaceSlug)
+      if (Predicate.isNullish(targetIssueId)) {
         setLinkFormError(`Issue ${ref} not found`)
         setAddingLink(false)
         return
       }
 
       const type = await Effect.runPromise(decodeIssueLinkType(linkFormType))
-      unwrapResult(await addIssueLink({ workspaceSlug, issueId, targetIssueId: resolved.id, type }))
+      unwrapResult(await addIssueLink({ workspaceSlug, issueId, targetIssueId, type }))
       setLinkFormRef('')
       setLinkFormOpen(false)
     } catch (caughtError) {
