@@ -1,6 +1,9 @@
 import { makeApplicationHttpEffect } from '@effront/alchemy/cloudflare/application'
+import type { WorkerEnvironment } from 'alchemy/Cloudflare/Workers'
 import { Request as WorkerRequest } from 'alchemy/Cloudflare/Workers'
+import type { Scope } from 'effect'
 import { String, Predicate, Effect } from 'effect'
+import type { HttpServerRequest } from 'effect/http'
 import { HttpServerResponse } from 'effect/http'
 
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
@@ -11,6 +14,14 @@ import { downloadFile } from './file-download.ts'
 import { RequestServices, RequestServicesLive } from './request.ts'
 import { ScopeError } from './server/errors.ts'
 import { sessionNavigation } from './session-navigation.ts'
+
+type WebWorker = Effect.Effect<{
+  fetch: Effect.Effect<
+    HttpServerResponse.HttpServerResponse,
+    never,
+    HttpServerRequest.HttpServerRequest | WorkerRequest | Scope.Scope | WorkerEnvironment
+  >
+}>
 
 const logoResponse = function logoResponse(request: Request) {
   return Effect.gen(function* () {
@@ -55,7 +66,7 @@ const logoResponse = function logoResponse(request: Request) {
  *
  * @returns {ReturnType<typeof makeWebWorker>} An effect that creates the Web fetch handler with session, file, and application routing.
  */
-export const makeWebWorker = () =>
+export const makeWebWorker = (): WebWorker =>
   Effect.gen(function* () {
     const applicationHttpEffect = yield* makeApplicationHttpEffect<typeof application>()
     const fetch = Effect.gen(function* () {

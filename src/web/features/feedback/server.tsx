@@ -4,6 +4,7 @@ import { HTTP_FORBIDDEN } from '#contracts/http-status.ts'
 import { FeedbackIndexSchema, FeedbackDetailSchema } from '#contracts/web-schemas/feedback.ts'
 import type { RequestScope } from '#core/web/scope.ts'
 import { browserRequest, coreResult } from '@/core.ts'
+import type { PageFailure } from '@/request.ts'
 import { RequestServices } from '@/request.ts'
 import { ScopeError } from '@/server/errors.ts'
 
@@ -11,7 +12,9 @@ import { FeedbackDetailClient } from './feedback-detail-client.tsx'
 import { NeedProject, NotFound } from './feedback-fallback.tsx'
 import { FeedbackGridClient } from './feedback-grid-client.tsx'
 
-export const renderFeedback = function renderFeedback(scope: RequestScope, _url: URL) {
+type FeedbackView = Effect.Effect<React.JSX.Element, PageFailure, RequestServices>
+
+export const renderFeedback = function renderFeedback(scope: RequestScope, _url: URL): FeedbackView {
   return Effect.gen(function* () {
     if (scope.selection.kind !== 'project') {
       return <NeedProject />
@@ -40,7 +43,7 @@ export const renderFeedbackDetail = function renderFeedbackDetail(
   scope: RequestScope,
   url: URL,
   params: Readonly<Record<string, string | undefined>> = {},
-) {
+): FeedbackView {
   return Effect.gen(function* () {
     const sourceId = params.sourceId ?? url.searchParams.get('sourceId') ?? url.searchParams.get('id')
     if (Predicate.isNullish(sourceId) || String.isEmpty(sourceId)) {

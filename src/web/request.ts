@@ -1,4 +1,5 @@
 import { Request as WorkerRequest, WorkerEnvironment } from 'alchemy/Cloudflare/Workers'
+import type { Types } from 'effect'
 import { Predicate, Cache, Context, Data, Effect, Exit, Layer, Option, Schema } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { makeCoreClient } from 'projektor/core-client'
@@ -100,7 +101,10 @@ export class RequestServices extends Context.Service<
  * @param {Env} env The Web Worker environment with its Core binding.
  * @returns {ReturnType<typeof makeRequestServices>} An effect that constructs the request services and their scope and view caches.
  */
-export const makeRequestServices = (request: Request, env: Env) =>
+export const makeRequestServices = (
+  request: Request,
+  env: Env,
+): Effect.Effect<Types.Mutable<RequestServices['Service']>> =>
   Effect.gen(function* () {
     const url = new URL(request.url)
     const scopes = yield* Cache.makeWith((options: ScopeOptions) => loadRequestScope(url, options, { env, request }), {

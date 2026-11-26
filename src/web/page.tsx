@@ -70,7 +70,7 @@ const errorResponse = function errorResponse(error: PageFailure): HttpServerResp
 export const pageRenderer = function pageRenderer(
   render: RouteRenderer | PublicRenderer,
   options: ScopeOptions & { public?: boolean; projectNav?: boolean } = {},
-) {
+): { factory: typeof EFFRONT; render: () => PreparedView } {
   const view: PreparedView = Effect.gen(function* () {
     const services = yield* RequestServices
     const params = yield* getRouteParams
@@ -110,5 +110,5 @@ export const pageRenderer = function pageRenderer(
       return yield* httpEffect
     }),
   )
-  return { factory: EFFRONT.withMiddleware(Check), render: () => prepare }
+  return { factory: EFFRONT.withMiddleware(Check), render: (): PreparedView => prepare }
 }

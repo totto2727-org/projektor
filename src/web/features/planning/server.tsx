@@ -1,4 +1,5 @@
 import { String, Predicate, Effect, Schema } from 'effect'
+import type { JSX } from 'react'
 
 import {
   HTTP_BAD_REQUEST,
@@ -10,6 +11,7 @@ import { AGGREGATE_PAGE_SIZE, MAX_AGGREGATE_ISSUES } from '#contracts/web-limits
 import { IssuePageSchema } from '#contracts/web-schemas/planning.ts'
 import type { RequestScope } from '#core/web/scope.ts'
 import { readDataIssuePage, readSprints } from '@/features/issues/data.ts'
+import type { PageFailure, RequestServices } from '@/request.ts'
 import { dataError, requireDataProject, requireDataWorkspace } from '@/server/data-context.ts'
 import { ApiError, ScopeError } from '@/server/errors.ts'
 
@@ -18,6 +20,8 @@ import { dateEpochEnd, dateEpochStart, rangeFromUrl } from './helpers.ts'
 import { MetricsWindowSchema, SprintListModeSchema } from './input-schemas.ts'
 import type { SprintIssue } from './types.ts'
 import { MetricsDashboard, SprintManager } from './widgets.tsx'
+
+type PlanningView = Effect.Effect<JSX.Element, PageFailure, RequestServices>
 
 const decodeIssuePage = Schema.decodeEffect(IssuePageSchema)
 const decodeSprintListMode = Schema.decodeEffect(Schema.String.pipe(Schema.decodeTo(SprintListModeSchema)))
@@ -51,7 +55,7 @@ export const loadSprintIssues = function loadSprintIssues(
   projectId: string,
   workspaceSlug: string,
   scope: RequestScope,
-) {
+): Effect.Effect<SprintIssue[], PageFailure, RequestServices> {
   return Effect.gen(function* () {
     const workspace = scope.workspaces.find((item) => item.slug === workspaceSlug)
     if (!workspace) {
@@ -94,7 +98,7 @@ export const loadSprintIssues = function loadSprintIssues(
     return issues
   })
 }
-export const renderSprints = function renderSprints(scope: RequestScope, url: URL) {
+export const renderSprints = function renderSprints(scope: RequestScope, url: URL): PlanningView {
   return Effect.gen(function* () {
     if (scope.selection.kind !== 'project') {
       return <p className='text-text-muted'>Select a project to view its sprints.</p>
@@ -122,7 +126,7 @@ export const renderSprints = function renderSprints(scope: RequestScope, url: UR
     )
   })
 }
-export const renderMetrics = function renderMetrics(scope: RequestScope, url: URL) {
+export const renderMetrics = function renderMetrics(scope: RequestScope, url: URL): PlanningView {
   return Effect.gen(function* () {
     if (scope.selection.kind !== 'project') {
       return <p className='text-text-muted'>Select a project to view metrics.</p>
