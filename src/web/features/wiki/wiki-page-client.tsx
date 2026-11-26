@@ -1300,11 +1300,9 @@ const useTableOfContents = function useTableOfContents(
     }
     const observer = new IntersectionObserver(
       (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            setActiveHeadingId(entry.target.id)
-            break
-          }
+        const firstVisible = entries.find((entry) => entry.isIntersecting)
+        if (firstVisible) {
+          setActiveHeadingId(firstVisible.target.id)
         }
       },
       { rootMargin: '-10% 0% -70% 0%', threshold: 0 },

@@ -50,14 +50,11 @@ const visibleCount = function visibleCount(width: number, tabs: Readonly<number[
     return tabs.length
   }
   let used = NO_TAB_WIDTH
-  for (let index = FIRST_TAB_INDEX; index < tabs.length; index = Number.increment(index)) {
-    const next = used + tabs[index] + (index ? TAB_GAP_PX : NO_TAB_WIDTH)
-    if (next + TAB_GAP_PX + MORE_TRIGGER_RESERVE_PX > width) {
-      return index
-    }
-    used = next
-  }
-  return tabs.length
+  const overflowIndex = tabs.findIndex((tabWidth, index) => {
+    used = used + tabWidth + (index ? TAB_GAP_PX : NO_TAB_WIDTH)
+    return used + TAB_GAP_PX + MORE_TRIGGER_RESERVE_PX > width
+  })
+  return overflowIndex < FIRST_TAB_INDEX ? tabs.length : overflowIndex
 }
 
 const measureAfterFonts = async ({ fonts }: Partial<Pick<Document, 'fonts'>>, measure: () => void): Promise<void> => {
