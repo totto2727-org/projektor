@@ -3786,11 +3786,11 @@ describe('wiki patch operations (PROJ-490)', () => {
     expect(res.status).toBe(400)
     const bodyShape = Schema.Struct({
       error: Schema.Struct({
-        fieldErrors: Schema.Record(Schema.String, Schema.Array(Schema.String).pipe(Schema.mutable)),
+        fieldErrors: Schema.Struct({ values: Schema.Array(Schema.String) }),
       }),
     })
     const body = await readNativeJson(res, bodyShape)
-    expect(body.error.fieldErrors.values?.length).toBeGreaterThan(0)
+    expect(body.error.fieldErrors.values.length).toBeGreaterThan(0)
   })
 
   test('covers REST: set_frontmatter rejects an empty values map', async () => {
@@ -6523,7 +6523,7 @@ describe('wiki trash (PROJ-496)', () => {
       children: TreeNode[]
     }
     const flatten = (nodes: Readonly<TreeNode[]>): string[] =>
-      nodes.flatMap((node) => [node.id, ...flatten(node.children ?? [])])
+      nodes.flatMap((node) => [node.id, ...flatten(node.children)])
     const tree = await readNativeJson(treeRes, ApiResults.apiGetWikiTree)
     expect(flatten(tree)).not.toContain(page.id)
 

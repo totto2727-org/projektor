@@ -547,7 +547,10 @@ export interface ToolErrorBody {
  * @returns {ToolErrorBody | undefined} The tool error or `undefined` if the response has no tool error text.
  */
 export const toolError = function toolError(response: unknown): ToolErrorBody | undefined {
-  const result = (response as { result?: { isError?: boolean; content?: { type: string; text: string }[] } })?.result
+  if (!Predicate.hasProperty(response, 'result')) {
+    return undefined
+  }
+  const result = response.result as { isError?: boolean; content?: { type: string; text: string }[] } | undefined
   if (result?.isError !== true) {
     return undefined
   }
