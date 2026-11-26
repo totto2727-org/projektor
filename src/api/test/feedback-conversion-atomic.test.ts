@@ -28,7 +28,7 @@ const fixture = async function fixture(concurrentBatches = 1) {
           return target.batch(statements)
         }
       }
-      const value = Reflect.get(target, key)
+      const value: unknown = Reflect.get(target, key)
       return Predicate.isFunction(value) ? value.bind(target) : value
     },
   })

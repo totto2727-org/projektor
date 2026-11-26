@@ -52,7 +52,7 @@ const countSubrequests = function countSubrequests(realEnv: typeof env): { env: 
                     })
                   }
                 }
-                const orig = Reflect.get(stmtTarget, stmtProp, stmtReceiver)
+                const orig: unknown = Reflect.get(stmtTarget, stmtProp, stmtReceiver)
                 return Predicate.isFunction(orig) ? orig.bind(stmtTarget) : orig
               },
             })
@@ -65,7 +65,7 @@ const countSubrequests = function countSubrequests(realEnv: typeof env): { env: 
             return result
           }
         }
-        const orig = Reflect.get(dbTarget, dbProp, dbReceiver)
+        const orig: unknown = Reflect.get(dbTarget, dbProp, dbReceiver)
         return Predicate.isFunction(orig) ? orig.bind(dbTarget) : orig
       },
     })

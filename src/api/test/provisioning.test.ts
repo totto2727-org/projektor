@@ -57,7 +57,7 @@ const countingDb = function countingDb(db: D1Database): {
       } else if (prop === 'batch') {
         counts.batch += 1
       }
-      const value = Reflect.get(target, prop, receiver)
+      const value: unknown = Reflect.get(target, prop, receiver)
       return Predicate.isFunction(value) ? value.bind(target) : value
     },
   })

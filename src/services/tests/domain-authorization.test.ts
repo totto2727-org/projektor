@@ -47,7 +47,7 @@ const fixture = function fixture() {
                   return prepared.bind(...values)
                 }
               }
-              const value = Reflect.get(prepared, key, preparedReceiver)
+              const value: unknown = Reflect.get(prepared, key, preparedReceiver)
               return Predicate.isFunction(value) ? value.bind(prepared) : value
             },
           })
@@ -69,7 +69,7 @@ const fixture = function fixture() {
           }
         }
       }
-      const value = Reflect.get(target, property, receiver)
+      const value: unknown = Reflect.get(target, property, receiver)
       return Predicate.isFunction(value) ? value.bind(target) : value
     },
   })

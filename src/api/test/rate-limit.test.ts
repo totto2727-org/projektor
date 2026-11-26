@@ -174,7 +174,7 @@ describe('covers PROJ-432: the D1 fallback counter costs one round trip', () => 
         if (prop === 'batch') {
           counts.batch += 1
         }
-        const value = Reflect.get(target, prop, receiver)
+        const value: unknown = Reflect.get(target, prop, receiver)
         return Predicate.isFunction(value) ? value.bind(target) : value
       },
     })
