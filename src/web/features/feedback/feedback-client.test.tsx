@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import type { ReactElement } from 'react'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { JSON_NULL } from '#tests/json-null.ts'
@@ -55,6 +56,30 @@ const source: FeedbackSource = {
   createdAt: 1,
   revokedAt: JSON_NULL,
 }
+const feedbackList = (initialRows: Feedback[] = [row], initialStatus?: string): ReactElement => (
+  <FeedbackList
+    workspaceSlug='team'
+    projectId='project'
+    sourceId='source'
+    initialRows={initialRows}
+    initialStatus={initialStatus}
+  />
+)
+const feedbackSourceDetail = (initialTab?: 'summary'): ReactElement => {
+  const fixture = { sources: [source], rows: [row] }
+  return (
+    <FeedbackSourceDetail
+      workspaceSlug='team'
+      projectId='project'
+      initialSource={source}
+      initialSources={fixture.sources}
+      initialRows={fixture.rows}
+      initialSummary={JSON_NULL}
+      initialTab={initialTab}
+    />
+  )
+}
+
 describe('feedback hydrated original controls', () => {
   afterEach(() => {
     cleanup()
@@ -91,7 +116,7 @@ describe('feedback hydrated original controls', () => {
       'matchMedia',
       vi.fn(() => ({ matches: false })),
     )
-    const view = render(<FeedbackList workspaceSlug='team' projectId='project' sourceId='source' initialRows={[row]} />)
+    const view = render(feedbackList())
     fireEvent.click(screen.getByRole('combobox', { name: 'Status' }))
     const option = await screen.findByRole('option', { name: 'Reviewed' })
     fireEvent.pointerDown(option, { pointerType: 'mouse' })
@@ -102,15 +127,7 @@ describe('feedback hydrated original controls', () => {
       )
     })
     expect(screen.getByRole('combobox', { name: 'Status' }).textContent).toContain('All')
-    view.rerender(
-      <FeedbackList
-        workspaceSlug='team'
-        projectId='project'
-        sourceId='source'
-        initialRows={[{ ...row, status: 'reviewed' }]}
-        initialStatus='reviewed'
-      />,
-    )
+    view.rerender(feedbackList([{ ...row, status: 'reviewed' }], 'reviewed'))
     expect(screen.getByRole('combobox', { name: 'Status' }).textContent).toContain('Reviewed')
   })
 
@@ -130,33 +147,14 @@ describe('feedback hydrated original controls', () => {
   })
 
   test('preserves original Arrow/Home/End roving tab keyboard behavior', () => {
-    const view = render(
-      <FeedbackSourceDetail
-        workspaceSlug='team'
-        projectId='project'
-        initialSource={source}
-        initialSources={[source]}
-        initialRows={[row]}
-        initialSummary={JSON_NULL}
-      />,
-    )
+    const view = render(feedbackSourceDetail())
     const items = screen.getByRole('tab', { name: 'Items' })
     items.focus()
     fireEvent.keyDown(items, { key: 'ArrowRight' })
     expect(navigateFeature).toHaveBeenLastCalledWith('/feedback/source?projectId=project&workspace=team&tab=summary')
     expect(screen.getByRole('tab', { name: 'Items' }).getAttribute('aria-selected')).toBe('true')
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Summary' }))
-    view.rerender(
-      <FeedbackSourceDetail
-        workspaceSlug='team'
-        projectId='project'
-        initialSource={source}
-        initialSources={[source]}
-        initialRows={[row]}
-        initialSummary={JSON_NULL}
-        initialTab='summary'
-      />,
-    )
+    view.rerender(feedbackSourceDetail('summary'))
     expect(screen.getByRole('tab', { name: 'Summary' }).getAttribute('aria-selected')).toBe('true')
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Summary' }), { key: 'End' })
     expect(navigateFeature).toHaveBeenLastCalledWith('/feedback/source?projectId=project&workspace=team&tab=settings')
@@ -187,7 +185,7 @@ describe('feedback hydrated original controls', () => {
   })
 
   test('renders initial rows without client bootstrap and expands original URL context in both responsive trees', () => {
-    render(<FeedbackList workspaceSlug='team' projectId='project' sourceId='source' initialRows={[row]} />)
+    render(feedbackList())
     expect(revokeFeedbackSource).not.toHaveBeenCalled()
     expect(rotateFeedbackSourceToken).not.toHaveBeenCalled()
     fireEvent.click(screen.getAllByText('Context (1)')[0])
@@ -205,7 +203,7 @@ describe('feedback hydrated original controls', () => {
           rejectMutation = reject
         }),
     )
-    render(<FeedbackList workspaceSlug='team' projectId='project' sourceId='source' initialRows={[row]} />)
+    render(feedbackList())
     fireEvent.click(screen.getAllByText('Mark reviewed')[0])
     expect(screen.getAllByText('reviewed').length).toBeGreaterThan(0)
     await act(async () => {
@@ -216,15 +214,8 @@ describe('feedback hydrated original controls', () => {
   })
 
   test('adopts refreshed row DTOs in-place', () => {
-    const view = render(<FeedbackList workspaceSlug='team' projectId='project' sourceId='source' initialRows={[row]} />)
-    view.rerender(
-      <FeedbackList
-        workspaceSlug='team'
-        projectId='project'
-        sourceId='source'
-        initialRows={[{ ...row, body: 'Refreshed feedback' }]}
-      />,
-    )
+    const view = render(feedbackList())
+    view.rerender(feedbackList([{ ...row, body: 'Refreshed feedback' }]))
     expect(screen.getAllByText('Refreshed feedback').length).toBeGreaterThan(0)
     expect(revokeFeedbackSource).not.toHaveBeenCalled()
     expect(rotateFeedbackSourceToken).not.toHaveBeenCalled()
