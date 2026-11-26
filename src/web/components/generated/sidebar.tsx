@@ -258,6 +258,7 @@ export const SidebarRail = ({ className, ...props }: React.ComponentProps<'butto
   const { toggleSidebar } = useSidebar()
 
   return (
+    // oxlint-disable-next-line react/button-has-type -- Preserve native automatic activation for caller-supplied command buttons inside forms.
     <button
       data-sidebar='rail'
       data-slot='sidebar-rail'

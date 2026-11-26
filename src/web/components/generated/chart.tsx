@@ -306,6 +306,7 @@ export const ChartLegendContent = ({
 
           return (
             <div
+              // oxlint-disable-next-line react/no-array-index-key -- Legend payloads can repeat or omit identifiers. Position preserves the existing icon state association.
               key={index}
               className={cn('flex items-center gap-1.5 [&>svg]:h-3 [&>svg]:w-3 [&>svg]:text-muted-foreground')}
             >
