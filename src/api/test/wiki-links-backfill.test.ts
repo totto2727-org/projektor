@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
+import { ApiResults } from '#contracts/api-results.ts'
 /*
  * PROJ-815: backfillWikiLinks batches reads/writes, skips trashed pages, and is
  * incremental/resumable via a cursor + page budget, with an updatedSince scope filter.
  */
-import { ApiResults } from '#contracts/api-results.ts'
+import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
 import { runIndexedInOrder } from '#tests/run-effect.ts'
@@ -13,6 +14,8 @@ import { env } from './fixture-api.ts'
 import { authHeaders, seedFixture } from './helpers.ts'
 import { fetchNativeApi } from './native-fetch.ts'
 import { readNativeJson } from './response-json.ts'
+
+const SELECT_PATTERN = new RegExp(`^${asciiCaseInsensitiveSource('select')}`, 'u')
 
 const insertPage = async function insertPage(
   workspaceId: string,
@@ -101,7 +104,7 @@ describe('covers PROJ-815: backfillWikiLinks batching, trash, cursor, updatedSin
     const selects: string[] = []
     const origPrepare = env.DB.prepare.bind(env.DB)
     vi.spyOn(env.DB, 'prepare').mockImplementation((sql: string) => {
-      if (/^select/i.test(sql.trim())) {
+      if (SELECT_PATTERN.test(sql.trim())) {
         selects.push(sql)
       }
       return origPrepare(sql)

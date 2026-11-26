@@ -5,9 +5,13 @@ import { DatabaseSync } from 'node:sqlite'
 import { String, Predicate, Iterable } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
+import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
 
 import { loadMigrations, migratedDb } from './helpers.ts'
+
+const FTS5_PATTERN = new RegExp(`\\b${asciiCaseInsensitiveSource('fts5')}\\b`, 'u')
+const ISSUES_FTS_PATTERN = new RegExp(`\\b${asciiCaseInsensitiveSource('issues_fts')}\\b`, 'u')
 
 const MIGRATIONS_DIR = nodePath.join(import.meta.dirname, '../../../migrations')
 
@@ -143,7 +147,7 @@ describe('schema constraints', () => {
     )
     Iterable.forEach(preSlugSql, (sql): void => {
       Iterable.forEach(splitStatements(sql), (stmt) => {
-        if (/\bfts5\b/i.test(stmt) || /\bissues_fts\b/i.test(stmt)) {
+        if (FTS5_PATTERN.test(stmt) || ISSUES_FTS_PATTERN.test(stmt)) {
           return
         }
         db.exec(stmt)

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
+import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
 import type { RequestScope } from '#core/web/scope.ts'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -11,6 +12,11 @@ import { testEnvironment } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
 import { renderFeedback, renderFeedbackDetail } from './server.tsx'
+
+const FEEDBACK_QUERY_PATTERN = new RegExp(
+  `${asciiCaseInsensitiveSource('from')}\\s+["\`]?${asciiCaseInsensitiveSource('feedback')}["\`]?\\s`,
+  'u',
+)
 
 vi.mock(import('./actions.ts'), () => ({}))
 const workspace = { id: 'workspace', name: 'Team', slug: 'team', role: 'owner' as const }
@@ -120,9 +126,7 @@ describe('feedback request-local database SSR', () => {
       }),
     )
     expect(renderToStaticMarkup(node)).toContain('Feedback source not found')
-    expect(
-      prepare.mock.calls.map(([sql]) => sql).filter((sql) => /from\s+["`]?feedback["`]?\s/i.test(sql)),
-    ).toHaveLength(0)
+    expect(prepare.mock.calls.map(([sql]) => sql).filter((sql) => FEEDBACK_QUERY_PATTERN.test(sql))).toHaveLength(0)
   })
 
   test("does not resolve another workspace's source", async () => {

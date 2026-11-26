@@ -13,6 +13,7 @@ import type { ServiceCtx } from '#commands/types.ts'
  * Conflict/force/stale semantics remain asserted at 100-path scale.
  */
 import { ApiResults } from '#contracts/api-results.ts'
+import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { runInOrder } from '#tests/run-effect.ts'
 
@@ -20,6 +21,8 @@ import { env } from './fixture-api.ts'
 import { authHeaders, seedIssue, seedIssueFixture } from './helpers.ts'
 import { stringifyOrderedFields, fetchNativeApi } from './native-fetch.ts'
 import { readNativeJson } from './response-json.ts'
+
+const UPDATE_CLAIMS_PATTERN = new RegExp(`^${asciiCaseInsensitiveSource('update "issue_file_claims"')}`, 'u')
 
 /**
  * Counts D1 round trips: each statement executed on its own (via .run()/.all()/.get()/.raw(),
@@ -281,7 +284,7 @@ describe('covers PROJ-864: claim_files/release_files write batching', () => {
     const origBatch = env.DB.batch.bind(env.DB)
     let armed = false
     vi.spyOn(env.DB, 'prepare').mockImplementation((sql: string) => {
-      if (/^update "issue_file_claims"/i.test(sql)) {
+      if (UPDATE_CLAIMS_PATTERN.test(sql)) {
         armed = true
       }
       return origPrepare(sql)

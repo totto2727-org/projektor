@@ -414,7 +414,7 @@ describe('agents API', () => {
            * (its bind args carry "ended" as the new status), leaving every other query —
            * including the earlier successful claimIssue/claimFiles calls — untouched.
            */
-          if (/update .*agent_sessions/i.test(sql)) {
+          if (/update .*agent_sessions/u.test(sql.toLowerCase())) {
             const origBind = stmt.bind.bind(stmt)
             vi.spyOn(stmt, 'bind').mockImplementation((...args: unknown[]) => {
               if (args.includes('ended')) {

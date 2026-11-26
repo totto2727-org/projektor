@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
  * PROJ-858: saving a page resolves its slug links in a fixed number of queries,
  * not 1–3 per link, and produces the same wiki_links rows as before.
  */
+import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { runIndexedInOrder } from '#tests/run-effect.ts'
 
@@ -12,6 +13,12 @@ import { env } from './fixture-api.ts'
 import { authHeaders, seedFixture } from './helpers.ts'
 import { stringifyOrderedFields, fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 import { IdResponse, readNativeJson } from './response-json.ts'
+
+const SELECT_PATTERN = new RegExp(`^${asciiCaseInsensitiveSource('select')}`, 'u')
+const WIKI_LOOKUP_PATTERN = new RegExp(
+  `${asciiCaseInsensitiveSource('from ')}"?${asciiCaseInsensitiveSource('wiki_')}(?:${asciiCaseInsensitiveSource('pages')}|${asciiCaseInsensitiveSource('redirects')})"?`,
+  'u',
+)
 
 describe('covers PROJ-858: batched slug link resolution on save', () => {
   afterEach(() => vi.restoreAllMocks())
@@ -82,9 +89,7 @@ describe('covers PROJ-858: batched slug link resolution on save', () => {
      * Every read of wiki_pages / wiki_redirects during the save — slug checks, parent
      * lookups and link resolution together. Per-link resolution made this ~300.
      */
-    const wikiReads = sqls.filter(
-      (sql) => /^select/i.test(sql.trim()) && /from "?wiki_(?:pages|redirects)"?/i.test(sql),
-    )
+    const wikiReads = sqls.filter((sql) => SELECT_PATTERN.test(sql.trim()) && WIKI_LOOKUP_PATTERN.test(sql))
     expect(wikiReads.length).toBeLessThanOrEqual(12)
 
     const { id: hubId } = await readNativeJson(res, IdResponse)

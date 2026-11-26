@@ -17,7 +17,22 @@ import nodePath from 'node:path'
 import { Iterable, Predicate } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
+import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
+
 import { FK_CLEANUP_ALLOWLIST } from './fk-cleanup-allowlist.ts'
+
+const CREATE_TABLE_PATTERN = new RegExp(
+  `${asciiCaseInsensitiveSource('create table')}\\s+(?:${asciiCaseInsensitiveSource('if not exists')}\\s+)?[\`"]?(?<name>\\w+)[\`"]?`,
+  'u',
+)
+const ALTER_TABLE_PATTERN = new RegExp(
+  `${asciiCaseInsensitiveSource('alter table')}\\s+[\`"]?(?<name>\\w+)[\`"]?\\s+${asciiCaseInsensitiveSource('add')}`,
+  'u',
+)
+const FOREIGN_KEY_PATTERN = new RegExp(
+  `[\`"]?\\w+[\`"]?\\s+\\w[^,]*?${asciiCaseInsensitiveSource('references')}\\s+[\`"]?(?<target>\\w+)[\`"]?\\s*\\([^)]*\\)[^,]*?${asciiCaseInsensitiveSource('on delete')}\\s+(?<action>${asciiCaseInsensitiveSource('cascade')}|${asciiCaseInsensitiveSource('set null')})`,
+  'gu',
+)
 
 const API_SRC = nodePath.join(import.meta.dirname, '..', '..')
 const MIGRATIONS = nodePath.join(import.meta.dirname, '..', '..', '..', '..', 'migrations')
@@ -30,16 +45,12 @@ const declaredFkActions = async function declaredFkActions(): Promise<Set<string
   Iterable.forEach(migrations, (migration): void => {
     const sql = migration.replaceAll(/--[^\n]*/gu, '')
     Iterable.forEach(sql.split(';'), (stmt) => {
-      const table =
-        /CREATE TABLE\s+(?:IF NOT EXISTS\s+)?[`"]?(?<name>\w+)[`"]?/i.exec(stmt) ??
-        /ALTER TABLE\s+[`"]?(?<name>\w+)[`"]?\s+ADD/i.exec(stmt)
+      const table = CREATE_TABLE_PATTERN.exec(stmt) ?? ALTER_TABLE_PATTERN.exec(stmt)
       if (!table?.groups) {
         return
       }
       const { name } = table.groups
-      const fk =
-        /[`"]?\w+[`"]?\s+\w[^,]*?REFERENCES\s+[`"]?(?<target>\w+)[`"]?\s*\([^)]*\)[^,]*?ON DELETE\s+(?<action>CASCADE|SET NULL)/gi
-      Iterable.forEach(stmt.matchAll(fk), (match) => {
+      Iterable.forEach(stmt.matchAll(FOREIGN_KEY_PATTERN), (match) => {
         if (match.groups) {
           const { action, target } = match.groups
           keys.add(`${name} -> ${target} (${action.toUpperCase()})`)
@@ -62,7 +73,7 @@ const declarationSource = async function declarationSource(ref: string): Promise
   } catch {
     return null
   }
-  const start = new RegExp(`^(?:export )?(?:async )?(?:function\\s+${name}\\b|const\\s+${name}\\b)`, 'm').exec(text)
+  const start = new RegExp(`^(?:export )?(?:async )?(?:function\\s+${name}\\b|const\\s+${name}\\b)`, 'mu').exec(text)
   if (!start) {
     return null
   }
@@ -82,7 +93,7 @@ const cleanupProblems = async (key: string, refs: Readonly<string[]>): Promise<s
   if (
     !sources.every(
       ({ src }) =>
-        Predicate.isNotNullish(src) && (src.includes(child) || new RegExp(`\\b${camel(child)}\\b`).test(src)),
+        Predicate.isNotNullish(src) && (src.includes(child) || new RegExp(`\\b${camel(child)}\\b`, 'u').test(src)),
     )
   ) {
     problems.push(`${key}: not every one of ${refs.join(', ')} mentions ${child}`)

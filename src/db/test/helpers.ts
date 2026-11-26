@@ -4,6 +4,14 @@ import { DatabaseSync } from 'node:sqlite'
 
 import { String, Iterable } from 'effect'
 
+import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
+
+const FTS5_PATTERN = new RegExp(`\\b${asciiCaseInsensitiveSource('fts5')}\\b`, 'u')
+const SEARCH_TABLE_PATTERN = new RegExp(
+  `\\b(?:${asciiCaseInsensitiveSource('issues')}|${asciiCaseInsensitiveSource('wiki')})${asciiCaseInsensitiveSource('_fts')}\\b`,
+  'u',
+)
+
 const MIGRATIONS_DIR = nodePath.join(import.meta.dirname, '../../../migrations')
 
 /*
@@ -45,7 +53,7 @@ export const migratedDb = function migratedDb(): DatabaseSync {
        * across Node patch versions; production D1/Cloudflare sqlite does.
        * Skip fts5-dependent statements here rather than gate tests on it.
        */
-      if (/\bfts5\b/i.test(stmt) || /\b(?:issues|wiki)_fts\b/i.test(stmt)) {
+      if (FTS5_PATTERN.test(stmt) || SEARCH_TABLE_PATTERN.test(stmt)) {
         return
       }
       db.exec(stmt)
