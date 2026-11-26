@@ -1,7 +1,7 @@
 'use client'
 import { query as serverQuery } from '@effront/core/query'
 import { String, Array, Predicate, Effect, Function, Schema } from 'effect'
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { FormEvent, JSX, ReactNode } from 'react'
 
 import { unwrapResult } from '@/client/functions.ts'
@@ -250,6 +250,7 @@ export const TitleSection = ({
   issueId: string
   workspaceSlug?: string
 }): JSX.Element => {
+  const editButtonId = useId()
   const [editingTitle, setEditingTitle] = useState(false)
   const titleForm = useIssueForm({ title: '' }, Schema.Struct({ title: TitleText }))
   const [editTitle, setEditTitle] = titleForm.field('title')
@@ -326,20 +327,15 @@ export const TitleSection = ({
 
   return (
     <div className='group flex items-start gap-2'>
-      <h1
-        className='m-0 text-2xl font-bold text-text-base leading-tight cursor-pointer'
-        onClick={startEditTitle}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            startEditTitle()
-          }
-        }}
-        title='Click to edit title'
-      >
-        {issue.title}
+      <h1 className='m-0 text-2xl font-bold text-text-base leading-tight'>
+        <label htmlFor={editButtonId} className='cursor-pointer' title='Click to edit title'>
+          {issue.title}
+        </label>
       </h1>
       <button
+        id={editButtonId}
         type='button'
+        aria-label='Edit title'
         onClick={startEditTitle}
         title='Edit title'
         className='shrink-0 mt-[0.35rem] text-text-muted opacity-0 group-hover:opacity-100

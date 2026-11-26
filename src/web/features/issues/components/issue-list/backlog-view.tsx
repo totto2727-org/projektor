@@ -83,6 +83,7 @@ export const BacklogView = ({
   const renderBacklogTable = (): JSX.Element => (
     <table className='w-full border-collapse text-[0.9rem]'>
       <BacklogTableHead sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Clear the drag highlight only when leaving the entire row group. */}
       <tbody
         onDragLeave={(event: DragEvent<HTMLElement>) => {
           if (!event.currentTarget.contains(event.relatedTarget as Node)) {

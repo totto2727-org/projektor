@@ -78,6 +78,7 @@ export const BoardView = ({
         const dropStatusId = getFirstStatusForCategory(statuses, col.category)?.id
 
         return (
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The entire named column, including its header and empty area, is a drop target.
           <section
             key={col.category}
             aria-label={`${col.label} column`}

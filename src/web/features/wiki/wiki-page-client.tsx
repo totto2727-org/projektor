@@ -2892,7 +2892,6 @@ const UndoToastBar = ({ toast, onDismiss }: { toast: UndoToast; onDismiss: () =>
 
   return (
     <div
-      role='status'
       className={[
         'fixed bottom-4 left-1/2 -translate-x-1/2 z-[200] flex items-center gap-3',
         'bg-surface border border-border rounded shadow-lg px-4 py-3 text-sm text-text-base',
@@ -2913,7 +2912,7 @@ const UndoToastBar = ({ toast, onDismiss }: { toast: UndoToast; onDismiss: () =>
         }
       }}
     >
-      <span>{undoError ?? current.message}</span>
+      <span role='status'>{undoError ?? current.message}</span>
       {(Predicate.isNullish(undoError) || String.isEmpty(undoError)) && (
         <Button variant='outline' size='sm' onClick={handleUndo} disabled={undoing}>
           {undoing ? 'Undoing…' : 'Undo'}
