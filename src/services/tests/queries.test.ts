@@ -227,6 +227,7 @@ describe('project/workspace pure queries', () => {
     )
     expect(calls).toBe(1)
     expect(failure).toBeInstanceOf(DataQueryError)
-    expect(failure).toMatchObject({ _tag: 'DataQueryError', cause, operation: 'listProjects' })
+    expect(failure).toHaveProperty('_tag', 'DataQueryError')
+    expect(failure).toMatchObject({ cause, operation: 'listProjects' })
   })
 })

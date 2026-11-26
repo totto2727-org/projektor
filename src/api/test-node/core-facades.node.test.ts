@@ -294,15 +294,16 @@ describe('covers API facade reply boundary', () => {
         },
       ],
     })
-    await expect(apiReply(ApiResults.apiGetWikiTree, Effect.succeed(wire))).rejects.toMatchObject({
-      _tag: 'CorePublicError',
+    const operation = apiReply(ApiResults.apiGetWikiTree, Effect.succeed(wire))
+    await expect(operation).rejects.toHaveProperty('_tag', 'CorePublicError')
+    await expect(operation).rejects.toMatchObject({
       message: 'The Core service returned an invalid response.',
       status: 502,
     })
   })
 
   test('does not turn cancellation into an application or transport error', async () => {
-    await expect(apiReply(PublicIssue, Effect.interrupt)).rejects.not.toMatchObject({ _tag: 'CorePublicError' })
+    await expect(apiReply(PublicIssue, Effect.interrupt)).rejects.not.toHaveProperty('_tag', 'CorePublicError')
   })
 
   test('preserves the declared public success fields', async () => {
@@ -314,8 +315,9 @@ describe('covers API facade reply boundary', () => {
     const client = clientFor(async () =>
       JSON.stringify({ _tag: 'Success', success: { ...issue, links: 'private SQL' } }),
     )
-    await expect(apiReply(PublicIssue, client.load())).rejects.toMatchObject({
-      _tag: 'CorePublicError',
+    const operation = apiReply(PublicIssue, client.load())
+    await expect(operation).rejects.toHaveProperty('_tag', 'CorePublicError')
+    await expect(operation).rejects.toMatchObject({
       message: 'The Core service returned an invalid response.',
       status: 502,
     })
@@ -328,8 +330,9 @@ describe('covers API facade reply boundary', () => {
       retryAfter: 4,
     })
     const client = clientFor(() => runTestEffect(coreReply('update', PublicIssue, Effect.fail(failure))))
-    await expect(apiReply(PublicIssue, client.load())).rejects.toMatchObject({
-      _tag: 'CorePublicError',
+    const operation = apiReply(PublicIssue, client.load())
+    await expect(operation).rejects.toHaveProperty('_tag', 'CorePublicError')
+    await expect(operation).rejects.toMatchObject({
       status: 409,
       kind: 'conflict',
       message: 'Revision changed',
@@ -344,8 +347,9 @@ describe('covers API facade reply boundary', () => {
     const client = clientFor(async () => {
       throw new Error('private storage diagnostic')
     })
-    await expect(apiReply(PublicIssue, client.load())).rejects.toMatchObject({
-      _tag: 'CorePublicError',
+    const operation = apiReply(PublicIssue, client.load())
+    await expect(operation).rejects.toHaveProperty('_tag', 'CorePublicError')
+    await expect(operation).rejects.toMatchObject({
       message: 'The Core service is temporarily unavailable.',
       status: 502,
     })

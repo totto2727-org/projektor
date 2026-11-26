@@ -187,6 +187,7 @@ describe('sprint and feedback database read models', () => {
     const result = await runTestEffect(Effect.flip(effect))
     expect(calls).toBe(1)
     expect(result).toBeInstanceOf(DataQueryError)
-    expect(result).toMatchObject({ _tag: 'DataQueryError', cause, operation: 'listFeedback' })
+    expect(result).toHaveProperty('_tag', 'DataQueryError')
+    expect(result).toMatchObject({ cause, operation: 'listFeedback' })
   })
 })

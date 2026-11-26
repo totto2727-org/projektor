@@ -79,7 +79,7 @@ describe('core native RPC public boundary', () => {
   })
 
   test('rejects malformed success payloads without including them in the local failure', async () => {
-    const wire = JSON.stringify({ _tag: 'Success', success: { id: { private: 'secret' } } })
+    const wire = '{"_tag":"Success","success":{"id":{"private":"secret"}}}'
     const result = await runTestEffect(Effect.flip(decodeCoreReply(Success, Effect.succeed(wire))))
     expect(result.status).toBe(502)
     expect(JSON.stringify(result)).not.toContain('secret')

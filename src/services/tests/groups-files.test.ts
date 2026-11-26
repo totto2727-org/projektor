@@ -178,16 +178,16 @@ describe('groups and attachment pure retrieval', () => {
     const error = await runTestEffect(Effect.flip(query))
     expect(error).toBeInstanceOf(DataQueryError)
     expect(error.operation).toBe('listGroups')
-    await expect(
-      runTestEffect(
-        Effect.flip(
-          listAttachments(db, 'wa', {
-            entityType: 'issue',
-            entityId: 'same',
-            ownerVisibility: { sql: 'invalid_column = ?', params: [1] },
-          }),
-        ),
+    const operation = runTestEffect(
+      Effect.flip(
+        listAttachments(db, 'wa', {
+          entityType: 'issue',
+          entityId: 'same',
+          ownerVisibility: { sql: 'invalid_column = ?', params: [1] },
+        }),
       ),
-    ).resolves.toMatchObject({ _tag: 'DataQueryError', operation: 'listAttachments' })
+    )
+    await expect(operation).resolves.toHaveProperty('_tag', 'DataQueryError')
+    await expect(operation).resolves.toMatchObject({ operation: 'listAttachments' })
   })
 })

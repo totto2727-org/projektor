@@ -300,9 +300,8 @@ describe('issue and related pure data queries', () => {
     const missing = {} as D1Database
     const effect = issues.getIssue(missing, 'wa', { id: 'i1' })
     const result = await runTestEffect(Effect.result(effect))
-    expect(result).toMatchObject({
-      _tag: 'Failure',
-      failure: { _tag: 'DataQueryError', operation: 'getIssue' },
-    })
+    expect(result).toHaveProperty('_tag', 'Failure')
+    expect(result).toHaveProperty('failure._tag', 'DataQueryError')
+    expect(result).toMatchObject({ failure: { operation: 'getIssue' } })
   })
 })

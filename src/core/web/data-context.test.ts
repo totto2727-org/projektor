@@ -1,6 +1,6 @@
 import type { D1Database } from '@cloudflare/workers-types'
-import { Function, Iterable } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
+import { Function, Iterable, Result } from 'effect'
+import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { ApiError } from '#contracts/errors.ts'
 import { schema } from '#db'
@@ -57,12 +57,11 @@ describe('frontend application data authorization', () => {
         [{ ...scope, workspaces: [{ ...workspace, slug: 'renamed' }] }, 'pa', 'wa'],
       ] as const,
       ([current, id, workspaceId]) => {
-        try {
-          requireDataProject(current, id, workspaceId)
-          throw new Error('Expected denial')
-        } catch (error) {
-          expect(error).toMatchObject({ _tag: 'ScopeError', status: 404 })
-        }
+        const result = Result.try(() => requireDataProject(current, id, workspaceId))
+        assert(Result.isFailure(result), 'Expected project access to be denied')
+        const denial = result.failure
+        expect(denial).toHaveProperty('_tag', 'ScopeError')
+        expect(denial).toMatchObject({ status: 404 })
       },
     )
   })
@@ -118,11 +117,8 @@ describe('frontend application data authorization', () => {
 
   test('redacts driver causes and preserves existing typed API errors', () => {
     const error = dataError(new Error('SQL private credentials'))
-    expect(error).toMatchObject({
-      _tag: 'ApiError',
-      message: 'Unable to load project data.',
-      status: 500,
-    })
+    expect(error).toHaveProperty('_tag', 'ApiError')
+    expect(error).toMatchObject({ message: 'Unable to load project data.', status: 500 })
     expect(JSON.stringify(error)).not.toContain('SQL private credentials')
     const existing = new ApiError('configuration', 500, 'Unavailable')
     expect(dataError(existing)).toBe(existing)
