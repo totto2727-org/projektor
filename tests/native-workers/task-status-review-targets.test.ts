@@ -4,6 +4,7 @@ import { env } from '#api/test/fixture-api.ts'
 import { authHeaders, seedIssue, seedProjectFixture, seedTaskStatus } from '#api/test/helpers.ts'
 import { fetchNativeApi } from '#api/test/native-fetch.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
+import { runInOrder } from '#tests/run-effect.ts'
 
 const fixture = async function fixture() {
   const owner = await seedProjectFixture({ role: 'owner' })
@@ -19,20 +20,23 @@ const fixture = async function fixture() {
   const wiki = crypto.randomUUID()
   const unrelatedAttachment = crypto.randomUUID()
   const foreignAttachment = crypto.randomUUID()
-  for (const row of [
-    { id: selected, owner, issue, kind: 'file', review: 'in_review' },
-    { id: done, owner, issue, kind: 'url', review: 'done' },
-    { id: ordinary, owner, issue, kind: 'url', review: SQL_NULL },
-    { id: wiki, owner, issue, kind: 'wiki_ref', review: SQL_NULL },
-    { id: unrelatedAttachment, owner, issue: unrelated, kind: 'url', review: 'fixing' },
-    { id: foreignAttachment, owner: foreign, issue: foreignIssue, kind: 'url', review: 'changes_requested' },
-  ]) {
-    await env.DB.prepare(`INSERT INTO attachments
+  await runInOrder(
+    [
+      { id: selected, owner, issue, kind: 'file', review: 'in_review' },
+      { id: done, owner, issue, kind: 'url', review: 'done' },
+      { id: ordinary, owner, issue, kind: 'url', review: SQL_NULL },
+      { id: wiki, owner, issue, kind: 'wiki_ref', review: SQL_NULL },
+      { id: unrelatedAttachment, owner, issue: unrelated, kind: 'url', review: 'fixing' },
+      { id: foreignAttachment, owner: foreign, issue: foreignIssue, kind: 'url', review: 'changes_requested' },
+    ],
+    async (row): Promise<void> => {
+      await env.DB.prepare(`INSERT INTO attachments
       (id,workspace_id,kind,r2_key,filename,content_type,size,url,entity_type,entity_id,created_by_id,created_at,review_status)
       VALUES (?,?,?,'retained-key','Retained attachment','text/plain',1,'https://example.test','issue',?,?,1,?)`)
-      .bind(row.id, row.owner.workspaceId, row.kind, row.issue.id, row.owner.userId, row.review)
-      .run()
-  }
+        .bind(row.id, row.owner.workspaceId, row.kind, row.issue.id, row.owner.userId, row.review)
+        .run()
+    },
+  )
   const ids = [selected, done, ordinary, wiki, unrelatedAttachment, foreignAttachment]
   const attachments = (): Promise<D1Result<{ id: string; review_status: string | null; r2_key: string }>> =>
     env.DB.prepare(

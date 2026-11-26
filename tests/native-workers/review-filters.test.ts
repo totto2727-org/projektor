@@ -1,4 +1,4 @@
-import { String, Predicate } from 'effect'
+import { String, Predicate, Iterable } from 'effect'
 import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
 import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
@@ -114,30 +114,30 @@ describe('cross-project review filters through actual named Core bindings', () =
     const statements: D1PreparedStatement[] = []
     const selected: ReviewFilterTestContext['reviewFixture']['selected'] = []
     const states = ['fixing', 'in_review', 'changes_requested'] as const
-    for (let index = 0; index < 62; index += 1) {
+    const fixtureProject = (index: number): string => {
+      if (index === 60) {
+        return hiddenProject
+      }
+      if (index === 61) {
+        return foreignProject
+      }
+      return index % 2 === 0 ? firstProject : secondProject
+    }
+    const fixtureStatus = (index: number, active: boolean): ReviewStatus | null => {
+      if (active) {
+        return states[index % 3] ?? 'fixing'
+      }
+      if (index >= 60) {
+        return 'in_review'
+      }
+      return index % 2 === 0 ? null : 'done'
+    }
+    Iterable.forEach(Iterable.range(0, 61), (index): void => {
       const active = index < 35
       const ownerWorkspace = index === 61 ? foreignWorkspaceId : workspaceId
-      const fixtureProject = (): string => {
-        if (index === 60) {
-          return hiddenProject
-        }
-        if (index === 61) {
-          return foreignProject
-        }
-        return index % 2 === 0 ? firstProject : secondProject
-      }
-      const projectId = fixtureProject()
+      const projectId = fixtureProject(index)
       const id = `filter-issue-${suffix}-${globalThis.String(index).padStart(2, '0')}`
-      const fixtureStatus = (): ReviewStatus | null => {
-        if (active) {
-          return states[index % 3] ?? 'fixing'
-        }
-        if (index >= 60) {
-          return 'in_review'
-        }
-        return index % 2 === 0 ? null : 'done'
-      }
-      const status = fixtureStatus()
+      const status = fixtureStatus(index, active)
       const title = active ? 'Needle review target' : 'Needle'
       const createdAt = index + 100
       statements.push(
@@ -157,15 +157,15 @@ describe('cross-project review filters through actual named Core bindings', () =
       if (active && status) {
         selected.push({ id, projectId, status })
       }
-    }
+    })
     statements.push(
       env.DB.prepare(
         "INSERT INTO attachments (id,workspace_id,kind,r2_key,filename,content_type,size,review_status,entity_type,entity_id,created_by_id,created_at) VALUES (?,?,'file','foreign/key','Foreign','text/plain',1,'in_review','issue',?,?,1)",
       ).bind(`cross-workspace-target-${suffix}`, foreignWorkspaceId, `filter-issue-${suffix}-35`, userId),
     )
-    for (let offset = 0; offset < statements.length; offset += 75) {
-      await env.DB.batch(statements.slice(offset, offset + 75))
-    }
+    await runInOrder(Iterable.chunksOf(statements, 75), async (batch): Promise<void> => {
+      await env.DB.batch(batch)
+    })
     context.reviewFixture = {
       ...createReviewQueries(
         { url: `https://front.test/issues?workspace=${slug}`, method: 'GET', headers: [] },
