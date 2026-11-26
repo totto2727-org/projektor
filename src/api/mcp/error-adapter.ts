@@ -65,9 +65,7 @@ const summarizeDetails = function summarizeDetails(details: Record<string, unkno
   return truncate(summary, MAX_DETAIL_SUMMARY_CHARS)
 }
 
-const hasDetails = function hasDetails(
-  details: Record<string, unknown> | undefined,
-): details is Record<string, unknown> {
+const hasDetails = function hasDetails(details: Record<string, unknown> | undefined): boolean {
   return Predicate.isNotNullish(details) && Array.isArrayNonEmpty(Object.keys(details))
 }
 
@@ -123,7 +121,7 @@ const toMcpValidationError = function toMcpValidationError(err: { issues: ZodFla
  */
 const toMcpServiceErrorWithDetails = function toMcpServiceErrorWithDetails(
   message: string,
-  details: Record<string, unknown> | undefined,
+  details: Record<string, unknown> = {},
 ): { code: number; message: string; data?: unknown } {
   if (!hasDetails(details)) {
     return { code: -32_000, message }

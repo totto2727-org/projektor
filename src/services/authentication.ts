@@ -122,7 +122,7 @@ const JwtPayloadSchema = z.object({
   iat: z.number().optional(),
   aud: z.union([z.string(), z.array(z.string())]),
   iss: z.string(),
-  email: z.string().min(MIN_JWT_EMAIL_LENGTH).optional(),
+  email: z.string().min(MIN_JWT_EMAIL_LENGTH),
 })
 type JwtHeader = z.infer<typeof JwtHeaderSchema>
 type JwtPayload = z.infer<typeof JwtPayloadSchema>
@@ -148,12 +148,12 @@ const jwtClaimsValid = function jwtClaimsValid(
   payload: JwtPayload,
   audience: string,
   issuer: string,
-): payload is JwtPayload & { email: string } {
+): boolean {
   if (header.alg !== 'RS256' || payload.exp < currentEpochSeconds()) {
     return false
   }
   const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud]
-  return audiences.includes(audience) && payload.iss === issuer && Predicate.isString(payload.email)
+  return audiences.includes(audience) && payload.iss === issuer
 }
 /**
  * Injectable keys preserve the API's native regression verifier contract.
