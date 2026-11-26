@@ -5,24 +5,28 @@ import { listLinksForIssue } from '#commands/issue-links.ts'
 import { deleteIssue } from '#commands/issues.ts'
 import { updateTaskStatus } from '#commands/task-statuses.ts'
 import { updateTaskType } from '#commands/task-types.ts'
-import type { ServiceCtx } from '#commands/types.ts'
 import { markWikiNotificationsRead } from '#commands/wiki-watchers.ts'
+import { runIndexedInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
-import { seedFixture, seedGroupGrant, seedIssue, seedProject, seedTaskStatus, seedTaskType } from './helpers.ts'
+import {
+  createFixtureServiceContext,
+  seedFixture,
+  seedGroupGrant,
+  seedIssue,
+  seedProject,
+  seedTaskStatus,
+  seedTaskType,
+} from './helpers.ts'
+
+const ATTACHMENT_COUNT = 1001
+const INSERT_BATCH_SIZE = 100
 
 const fixture = async function fixture() {
   const testFixture = await seedFixture({ role: 'member' })
   const project = await seedProject(testFixture.workspace.id)
   const issue = await seedIssue(testFixture.workspace.id, project.id, testFixture.user.id)
-  const ctx: ServiceCtx = {
-    db: env.DB,
-    kv: env.KV,
-    r2: env.R2,
-    workspaceId: testFixture.workspace.id,
-    userId: testFixture.user.id,
-    role: 'member',
-  }
+  const ctx = createFixtureServiceContext(testFixture, 'member')
   return { ...testFixture, project, issue, ctx }
 }
 
@@ -30,21 +34,25 @@ describe('native D1 domain invariants', () => {
   test('chunks issue storage cleanup at 1000 keys and continues after failure', async () => {
     const testFixture = await fixture()
     testFixture.ctx.role = 'owner'
-    for (let offset = 0; offset < 1001; offset += 100) {
-      const statements = Array.from({ length: Math.min(100, 1001 - offset) }, (_value, index) => {
-        const id = crypto.randomUUID()
-        return env.DB.prepare(`INSERT INTO attachments
+    await runIndexedInOrder(Math.ceil(ATTACHMENT_COUNT / INSERT_BATCH_SIZE), async (batchIndex): Promise<void> => {
+      const offset = batchIndex * INSERT_BATCH_SIZE
+      const statements = Array.from(
+        { length: Math.min(INSERT_BATCH_SIZE, ATTACHMENT_COUNT - offset) },
+        (_value, index) => {
+          const id = crypto.randomUUID()
+          return env.DB.prepare(`INSERT INTO attachments
           (id,workspace_id,r2_key,filename,content_type,size,entity_type,entity_id,created_by_id,created_at)
           VALUES (?, ?, ?, 'file','text/plain',1,'issue', ?, ?, 1)`).bind(
-          id,
-          testFixture.workspace.id,
-          `${testFixture.workspace.id}/key-${offset + index}`,
-          testFixture.issue.id,
-          testFixture.user.id,
-        )
-      })
+            id,
+            testFixture.workspace.id,
+            `${testFixture.workspace.id}/key-${offset + index}`,
+            testFixture.issue.id,
+            testFixture.user.id,
+          )
+        },
+      )
       await env.DB.batch(statements)
-    }
+    })
     const remove = vi.fn<(keys: string[]) => Promise<void>>().mockResolvedValue()
     remove.mockRejectedValueOnce(new Error('storage outage'))
     testFixture.ctx.r2 = { delete: remove } as unknown as R2Bucket

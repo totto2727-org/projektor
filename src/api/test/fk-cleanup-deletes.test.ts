@@ -10,13 +10,12 @@
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { deleteGroup } from '#commands/groups.ts'
-import type { ServiceCtx } from '#commands/types.ts'
 import { createWikiPage } from '#commands/wiki.ts'
 import { deleteWorkspace, revokeToken } from '#commands/workspaces.ts'
 import { runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
-import { seedFixture, seedGroupGrant, seedProject, seedTaskStatus } from './helpers.ts'
+import { createFixtureServiceContext, seedFixture, seedGroupGrant, seedProject, seedTaskStatus } from './helpers.ts'
 
 const count = async function count(sql: string, ...params: unknown[]): Promise<number> {
   const row = await env.DB.prepare(sql)
@@ -27,14 +26,7 @@ const count = async function count(sql: string, ...params: unknown[]): Promise<n
 
 const ownerCtx = async function ownerCtx() {
   const testFixture = await seedFixture({ role: 'owner' })
-  const ctx: ServiceCtx = {
-    db: env.DB,
-    kv: env.KV,
-    r2: env.R2,
-    workspaceId: testFixture.workspace.id,
-    userId: testFixture.user.id,
-    role: 'owner',
-  }
+  const ctx = createFixtureServiceContext(testFixture, 'owner')
   return { ...testFixture, ctx }
 }
 

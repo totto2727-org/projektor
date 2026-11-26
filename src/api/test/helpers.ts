@@ -1,6 +1,7 @@
 import type { Types } from 'effect'
 import { Option, Predicate } from 'effect'
 
+import type { ServiceCtx } from '#commands/types.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
 import { SQLITE_FALSE, SQLITE_TRUE } from '#db/sqlite-boolean.ts'
@@ -428,6 +429,18 @@ export const seedFixture = async function seedFixture(
   const token = await seedToken(workspace.id, user.id)
   return { workspace, user, token }
 }
+
+export const createFixtureServiceContext = (
+  fixture: Awaited<ReturnType<typeof seedFixture>>,
+  role: ServiceCtx['role'],
+): ServiceCtx => ({
+  db: env.DB,
+  kv: env.KV,
+  r2: env.R2,
+  workspaceId: fixture.workspace.id,
+  userId: fixture.user.id,
+  role,
+})
 
 /**
  * Seed a workspace fixture plus a project in it — the common `beforeEach` shape across API tests.
