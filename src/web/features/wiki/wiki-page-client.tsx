@@ -472,7 +472,7 @@ const TocList = ({
  * the viewport and crushed the title. Below 640px only Edit stays inline;
  * the rest move behind this menu. Mirrors AccountMenu's trigger+Popover shape.
  */
-const useDuplicateWikiPage = function useDuplicateWikiPage() {
+const useDuplicateWikiPage = function useDuplicateWikiPage(): { duplicate: () => Promise<void>; duplicating: boolean } {
   const seed = useWikiSeed()
   const [duplicating, setDuplicating] = useState(false)
   const duplicate = async function duplicate(): Promise<void> {
@@ -1175,7 +1175,10 @@ const WikiMainContent = (
 }
 
 // The server route DTO owns identity. The local empty-slug transition only supports optimistic deletion before native navigation completes.
-const useWikiUrlState = function useWikiUrlState(_slugProp: string | undefined) {
+const useWikiUrlState = function useWikiUrlState(_slugProp: string | undefined): {
+  slug: string
+  setSlug: React.Dispatch<React.SetStateAction<string>>
+} {
   const seed = useWikiSeed()
   const [slug, setSlug] = useState(seed.slug)
   const [previousSlug, setPreviousSlug] = useState(seed.slug)
@@ -1260,7 +1263,12 @@ const useWikiSearch = function useWikiSearch(
   _workspaceSlug: string | undefined,
   _projectId: string | undefined,
   _filters: Readonly<{ filterType: string; filterStatus: string; filterTags: string }>,
-) {
+): {
+  searchQuery: string
+  setSearchQuery: (value: string) => void
+  searchResults: SearchResult[]
+  searchLoading: boolean
+} {
   const seed = useWikiSeed()
   const searchForm = useForm({
     defaultValues: { query: seed.searchQuery },
@@ -1345,7 +1353,10 @@ const excerptOf = function excerptOf(content: string, maxLength = 200): string {
   return plain.length > maxLength ? `${plain.slice(EXCERPT_START, maxLength).trimEnd()}…` : plain
 }
 
-const useTableOfContents = function useTableOfContents(contentMount: ContentMount, rendered: RenderedMarkdown) {
+const useTableOfContents = function useTableOfContents(
+  contentMount: ContentMount,
+  rendered: RenderedMarkdown,
+): { toc: RenderedMarkdown['toc'][number][]; activeHeadingId: string } {
   const toc = useMemo(() => [...rendered.toc], [rendered])
   const [activeHeadingId, setActiveHeadingId] = useState('')
 
@@ -1865,7 +1876,7 @@ const useWikiRestore = function useWikiRestore(
   page: WikiPageData | null,
   latestRevisionId: string | null | undefined,
   editing: boolean,
-) {
+): { restoringId: string | undefined; restore: (revision: WikiRevision) => Promise<void> } {
   const [restoringId, setRestoringId] = useState<string>()
 
   const restore = async function restore(revision: WikiRevision): Promise<void> {
@@ -1973,7 +1984,10 @@ const useMovePage = function useMovePage(workspaceSlug: string | undefined, page
  * identity — nothing to pass here) and refetches the page so the header reflects the
  * new freshness state immediately.
  */
-const useWikiVerify = function useWikiVerify(workspaceSlug: string | undefined, page: WikiPageData | null) {
+const useWikiVerify = function useWikiVerify(
+  workspaceSlug: string | undefined,
+  page: WikiPageData | null,
+): { verifying: boolean; verifyError: string | undefined; verifyPage: () => Promise<void> } {
   const [verifying, setVerifying] = useState(false)
   const [verifyError, setVerifyError] = useState<string>()
 

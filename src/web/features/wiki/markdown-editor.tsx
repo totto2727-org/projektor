@@ -265,7 +265,7 @@ const useMarkdownEditorView = function useMarkdownEditorView(
   minHeight: string,
   onImageFile: ((file: File) => Promise<string | null>) | undefined,
   contentAttributes: Record<string, string>,
-) {
+): { containerRef: React.RefObject<HTMLDivElement | null>; viewRef: React.RefObject<EditorView | null> } {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   /*
