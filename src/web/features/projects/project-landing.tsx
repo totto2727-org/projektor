@@ -106,7 +106,14 @@ export const ProjectLanding = ({
       <span className={badge}>{project.key}</span>
       {Predicate.isNotNullish(project.archivedAt) && <span className={badge}>Archived</span>}
       {canMutate && (
-        <Button variant='outline' size='sm' onClick={() => void toggleArchived()} disabled={archiveBusy || pending}>
+        <Button
+          variant='outline'
+          size='sm'
+          onClick={() => {
+            void toggleArchived()
+          }}
+          disabled={archiveBusy || pending}
+        >
           {Predicate.isNotNullish(project.archivedAt) ? 'Unarchive' : 'Archive'}
         </Button>
       )}

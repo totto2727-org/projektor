@@ -88,7 +88,9 @@ const ReviewTargetRow = ({
         checked={Predicate.isNotNullish(status)}
         disabled={Predicate.isNotNullish(pending)}
         aria-label={`${name}をレビュー対象にする`}
-        onChange={(event) => void changeStatus(event.currentTarget.checked ? 'fixing' : null)}
+        onChange={(event) => {
+          void changeStatus(event.currentTarget.checked ? 'fixing' : null)
+        }}
         className='size-4 accent-accent'
       />
       <span className='text-sm'>対象</span>
