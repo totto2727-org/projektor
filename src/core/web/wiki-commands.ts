@@ -51,6 +51,11 @@ const importScope = function importScope(env: CoreEnvironment, proof: BrowserCom
   })
 }
 
+const recoverPublishedDraft = (cause: unknown): typeof Published.Type => {
+  console.error('[core] wiki draft cleanup failed after publication', cause)
+  return { ok: true, draftRevision: null }
+}
+
 export const makeWikiCommandHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, never, R>) => {
   const mutation = function mutation<S extends Schema.Top, A>(
     name: string,
@@ -129,13 +134,7 @@ export const makeWikiCommandHandlers = <R>(envSource: Effect.Effect<CoreEnvironm
       mutation('webPublishWikiPage', Published, proof, async (ctx) => {
         const reserved = await drafts.beginWikiDraftPublish(ctx, slug, input)
         await wiki.updateWikiPage(ctx, slug, reserved.input)
-        return drafts.finishWikiDraftPublish(ctx, reserved.pageId, reserved.revision).catch((error: unknown) => {
-          console.error('[core] wiki draft cleanup failed after publication', error)
-          return fieldsInOrder([
-            ['ok', true as const],
-            ['draftRevision', null],
-          ])
-        })
+        return drafts.finishWikiDraftPublish(ctx, reserved.pageId, reserved.revision).catch(recoverPublishedDraft)
       }),
     webSaveWikiDraft: (proof: BrowserCommand, slug: string, input: unknown): CoreReply<R> =>
       mutation('webSaveWikiDraft', SavedDraft, proof, async (ctx) => {

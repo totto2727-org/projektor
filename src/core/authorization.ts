@@ -66,6 +66,10 @@ const RoleSchema = Schema.Literals(['owner', 'admin', 'member', 'viewer'])
 const decodeActor = Schema.decodeUnknownResult(CoreActor)
 const decodeRole = Schema.decodeUnknownResult(RoleSchema)
 
+const reportTokenAuditFailure = (cause: unknown): void => {
+  console.error('[core]', { operation: 'tokenAudit', occurrenceId: `urn:uuid:${crypto.randomUUID()}`, cause })
+}
+
 const authenticateOpaqueToken = async function authenticateOpaqueToken(
   token: string,
   env: CoreEnvironment,
@@ -99,13 +103,7 @@ const authenticateOpaqueToken = async function authenticateOpaqueToken(
     const audit = env.DB.prepare('UPDATE api_tokens SET last_used_at = ? WHERE token_hash = ?')
       .bind(now, hash)
       .run()
-      .catch((error: unknown) => {
-        console.error('[core]', {
-          operation: 'tokenAudit',
-          occurrenceId: `urn:uuid:${crypto.randomUUID()}`,
-          cause: error,
-        })
-      })
+      .catch(reportTokenAuditFailure)
     if (env.invocation) {
       env.invocation.waitUntil(audit)
     } else {
