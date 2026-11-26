@@ -49,8 +49,8 @@ describe('project native forms invoke real shared commands', () => {
       ok: true,
       value: { ok: true },
     })
-    expect(testFixture.sqlite.prepare("SELECT archived_at FROM projects WHERE id='p1'").get()?.archived_at).toEqual(
-      expect.any(Number),
+    expect(testFixture.sqlite.prepare("SELECT archived_at FROM projects WHERE id='p1'").get()?.archived_at).toBeTypeOf(
+      'number',
     )
     await expect(
       testFixture.invoke(archiveProject, { workspaceSlug: 'alpha', projectId: 'p1', archived: false }),

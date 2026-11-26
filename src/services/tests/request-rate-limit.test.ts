@@ -94,7 +94,7 @@ describe('shared request rate-limit policy', () => {
     })
     expect(testFixture.idFromName).toHaveBeenCalledWith('ip:127.0.0.1')
     expect(testFixture.idFromName).toHaveBeenCalledWith('tok:3c469e9d6c5875d3')
-    expect(testFixture.sqlite.prepare('SELECT COUNT(*) AS count FROM rate_limit').get()).toEqual({ count: 0 })
+    expect(testFixture.sqlite.prepare('SELECT COUNT(*) AS count FROM rate_limit').get()?.count).toBe(0)
   })
 
   test('keeps OAuth grant budgets across rotation, distinct grants and IPs separate, and bearer case exact', async () => {
@@ -161,7 +161,7 @@ describe('shared request rate-limit policy', () => {
     await vi.advanceTimersByTimeAsync(LIMITER_TIMEOUT_MS)
     await expect(pending).resolves.toBeUndefined()
     expect(vi.getTimerCount()).toBe(0)
-    expect(testFixture.sqlite.prepare('SELECT COUNT(*) AS count FROM rate_limit').get()).toEqual({ count: 0 })
+    expect(testFixture.sqlite.prepare('SELECT COUNT(*) AS count FROM rate_limit').get()?.count).toBe(0)
   })
 
   test('preserves D1 transactional increments, rollover and opportunistic pruning', async () => {
@@ -174,12 +174,12 @@ describe('shared request rate-limit policy', () => {
     testFixture.sqlite.exec("INSERT INTO rate_limit (key,count,window_start) VALUES ('stale',1,-1000)")
     await expect(checkRateLimit(request(), testFixture.env)).resolves.toBeUndefined()
     await expect(checkRateLimit(request(), testFixture.env)).resolves.toStrictEqual({ retryAfter: 55 })
-    expect(testFixture.sqlite.prepare('SELECT * FROM rate_limit').all()).toEqual([
+    expect(testFixture.sqlite.prepare('SELECT key, count, window_start FROM rate_limit').all()).toMatchObject([
       { count: 2, key: 'ip:127.0.0.1', window_start: 120 },
     ])
     testFixture.env.RATE_LIMIT_TEST_NOW_MS = '180000'
     await expect(checkRateLimit(request(), testFixture.env)).resolves.toBeUndefined()
-    expect(testFixture.sqlite.prepare('SELECT count FROM rate_limit').get()).toEqual({ count: 1 })
+    expect(testFixture.sqlite.prepare('SELECT count FROM rate_limit').get()?.count).toBe(1)
     vi.spyOn(testFixture.db, 'batch').mockRejectedValueOnce(new Error('D1 unavailable'))
     vi.spyOn(console, 'error').mockImplementation(Function.constVoid)
     await expect(checkRateLimit(request(), testFixture.env)).resolves.toBeUndefined()
@@ -203,7 +203,7 @@ describe('shared request rate-limit policy', () => {
     ).toBe(pruned)
     expect(
       testFixture.sqlite.prepare('SELECT key, count, window_start FROM rate_limit WHERE key = ?').get('ip:127.0.0.1'),
-    ).toEqual({
+    ).toMatchObject({
       count: 1,
       key: 'ip:127.0.0.1',
       window_start: 120,
@@ -247,9 +247,9 @@ describe('shared request rate-limit policy', () => {
     expect(withoutDatabase).not.toHaveProperty('DB')
     await expect(apiBumpRateCounter(withoutDatabase, 'authfail:ip:test', 60)).resolves.toBe(1)
     await expect(apiBumpRateCounter(withoutDatabase, 'authfail:ip:test', 60)).resolves.toBe(2)
-    expect(testFixture.sqlite.prepare('SELECT count FROM rate_limit WHERE key = ?').get('authfail:ip:test')).toEqual({
-      count: 2,
-    })
+    expect(
+      testFixture.sqlite.prepare('SELECT count FROM rate_limit WHERE key = ?').get('authfail:ip:test')?.count,
+    ).toBe(2)
   })
 
   test('fails open when the native Core transport fails without exposing its diagnostics', async () => {
@@ -283,6 +283,6 @@ describe('shared request rate-limit policy', () => {
     )
     expect(result.status).toBe(400)
     expect(testFixture.increment).not.toHaveBeenCalled()
-    expect(testFixture.sqlite.prepare('SELECT COUNT(*) AS count FROM rate_limit').get()).toEqual({ count: 0 })
+    expect(testFixture.sqlite.prepare('SELECT COUNT(*) AS count FROM rate_limit').get()?.count).toBe(0)
   })
 })

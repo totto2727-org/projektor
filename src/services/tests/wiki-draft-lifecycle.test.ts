@@ -118,7 +118,7 @@ describe('durable Wiki draft lifecycle preconditions', () => {
         sqlite.prepare('UPDATE wiki_pages SET project_id = ? WHERE id = ?').run(projectId, 'page')
       }
       await saveWikiDraft(ctx, 'guide', snapshot('A', JSON_NULL))
-      expect(sqlite.prepare('SELECT count(*) AS count FROM wiki_draft_heads').get()).toEqual({ count: 1 })
+      expect(sqlite.prepare('SELECT count(*) AS count FROM wiki_draft_heads').get()?.count).toBe(1)
       if (parent === 'page') {
         await deleteWikiDraftsForPages(ctx, ['page'])
         sqlite.exec("DELETE FROM wiki_pages WHERE id = 'page'")
@@ -127,8 +127,8 @@ describe('durable Wiki draft lifecycle preconditions', () => {
       } else {
         await deleteWorkspace(ctx, 'workspace', 'another-default')
       }
-      expect(sqlite.prepare('SELECT count(*) AS count FROM wiki_draft_heads').get()).toEqual({ count: 0 })
-      expect(sqlite.prepare('SELECT count(*) AS count FROM wiki_drafts').get()).toEqual({ count: 0 })
+      expect(sqlite.prepare('SELECT count(*) AS count FROM wiki_draft_heads').get()?.count).toBe(0)
+      expect(sqlite.prepare('SELECT count(*) AS count FROM wiki_drafts').get()?.count).toBe(0)
     },
   )
 

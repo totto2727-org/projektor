@@ -84,7 +84,7 @@ describe('covers API facade reply boundary', () => {
           handlers.apiRevokeConnectorGrant(actor, 'facade-workspace', 'grant'),
         ),
       ).rejects.toMatchObject({ status: 403 })
-      expect(database.sqlite.prepare('SELECT count(*) AS count FROM api_tokens').get()).toEqual({ count: 1 })
+      expect(database.sqlite.prepare('SELECT count(*) AS count FROM api_tokens').get()?.count).toBe(1)
       const humanHandlers = makeApiDomainHandlers(
         Effect.succeed({ ...env, ENVIRONMENT: 'development' as const, DEV_USER_EMAIL: 'facade@example.test' }),
       )
@@ -98,7 +98,7 @@ describe('covers API facade reply boundary', () => {
       await expect(
         apiReply(ApiResults.apiRevokeToken, humanHandlers.apiRevokeToken(human, 'facade-workspace', created.id)),
       ).resolves.toStrictEqual({ ok: true })
-      expect(database.sqlite.prepare('SELECT count(*) AS count FROM api_tokens').get()).toEqual({ count: 1 })
+      expect(database.sqlite.prepare('SELECT count(*) AS count FROM api_tokens').get()?.count).toBe(1)
       const playbooks = await apiReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))
       expect(playbooks.length).toBeGreaterThan(0)
       const workflow = await apiReply(ApiResults.apiGetWorkflow, handlers.apiGetWorkflow(actor, {}))

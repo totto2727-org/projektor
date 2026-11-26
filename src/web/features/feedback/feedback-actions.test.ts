@@ -117,7 +117,7 @@ describe('feedback concrete ServerFn shared commands', () => {
     })
     expect(
       testFixture.sqlite.prepare("SELECT revoked_at FROM feedback_sources WHERE id='source'").get()?.revoked_at,
-    ).toEqual(expect.any(Number))
+    ).toBeTypeOf('number')
     await expect(testFixture.invoke(actions.rotateFeedbackSourceToken, reference)).resolves.toMatchObject({
       ok: false,
       status: 409,

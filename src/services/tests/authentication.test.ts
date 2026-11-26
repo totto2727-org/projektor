@@ -146,8 +146,8 @@ describe('shared browser authentication without API transport or signing secrets
       expect(
         database.sqlite
           .prepare('SELECT role FROM workspace_members WHERE user_id = ? AND workspace_id = ?')
-          .get(principal.user.id, 'workspace-a'),
-      ).toEqual({ role: 'member' })
+          .get(principal.user.id, 'workspace-a')?.role,
+      ).toBe('member')
       expect(env).not.toHaveProperty('JWT_SECRET')
       expect(JSON.stringify(principal)).not.toContain('CF_Authorization')
       expect(externalFetch).not.toHaveBeenCalled()
@@ -258,7 +258,7 @@ describe('shared browser authentication without API transport or signing secrets
         env,
       ),
     ).rejects.toMatchObject({ message: 'Invalid Access token', status: 401 })
-    expect(database.sqlite.prepare('SELECT COUNT(*) AS count FROM users').get()).toEqual({ count: 0 })
+    expect(database.sqlite.prepare('SELECT COUNT(*) AS count FROM users').get()?.count).toBe(0)
   })
 
   test.each(['network', 'status', 'schema'])(
@@ -299,7 +299,7 @@ describe('shared browser authentication without API transport or signing secrets
     await expect(authenticateBrowser(request, env)).rejects.toStrictEqual(
       new BrowserAuthenticationError(401, 'Unauthorized'),
     )
-    expect(database.sqlite.prepare('SELECT COUNT(*) AS count FROM users').get()).toEqual({ count: 0 })
+    expect(database.sqlite.prepare('SELECT COUNT(*) AS count FROM users').get()?.count).toBe(0)
     env.ENVIRONMENT = 'development'
     await expect(authenticateBrowser(request, env)).resolves.toMatchObject({
       auth: { kind: 'human', method: 'dev' },

@@ -445,7 +445,7 @@ describe('wiki semantic ServerFn contracts', () => {
         content: '## Canonical\n\n**Body**',
         baseRevisionId: 'revision',
       }),
-    ).resolves.toEqual({ ok: true, value: { draftRevision: expect.any(String), ok: true } })
+    ).resolves.toStrictEqual({ ok: true, value: { draftRevision: expect.any(String), ok: true } })
     await expect(testFixture.run(getWikiPage, wikiPageInput('team', 'guide'))).resolves.toMatchObject({
       ok: true,
       value: { content: '## Canonical\n\n**Body**', revisionId: expect.any(String), title: 'Published' },
