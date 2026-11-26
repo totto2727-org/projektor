@@ -75,14 +75,15 @@ export const pageRenderer = function pageRenderer(
     const services = yield* RequestServices
     const params = yield* getRouteParams
     const scope = options.public === true ? null : yield* services.scope(options)
-    let content: ReactNode
-    if (Predicate.isNullish(scope)) {
-      content = yield* (render as PublicRenderer)(services.env, null, services.url, params)
-    } else if (scope.selection.kind === 'selection-required') {
-      content = <ScopeSelection scope={scope} url={services.url} />
-    } else {
-      content = yield* (render as RouteRenderer)(scope, services.url, params)
-    }
+    const content = yield* Effect.gen(function* () {
+      if (Predicate.isNullish(scope)) {
+        return yield* (render as PublicRenderer)(services.env, null, services.url, params)
+      }
+      if (scope.selection.kind === 'selection-required') {
+        return <ScopeSelection scope={scope} url={services.url} />
+      }
+      return yield* (render as RouteRenderer)(scope, services.url, params)
+    })
     return (
       <RuntimeProvider key={services.url.href} scope={scope} url={services.url.href}>
         {options.projectNav && scope?.selection.kind === 'project' && (
