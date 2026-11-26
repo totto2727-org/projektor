@@ -2,7 +2,6 @@ import { Schema } from 'effect'
 
 import { BooleanSchema, Id, Keyed, NN, NS, NumberSchema, Ok, StringSchema, array } from './api-result-codecs.ts'
 import { Brand, TaskStatus, TaskType } from './api-workspace-results.ts'
-import { fieldsInOrder } from './ordered-fields.ts'
 import { extendStructInOrder, structInOrder } from './ordered-schema.ts'
 
 const IssueLink = structInOrder([
@@ -26,34 +25,34 @@ const Rollup = structInOrder([
 
 const FieldValue = Schema.Struct({ key: StringSchema, label: StringSchema, type: StringSchema, value: StringSchema })
 
-const IssueFields = fieldsInOrder([
-  ['id', StringSchema],
-  ['workspace_id', StringSchema],
-  ['project_id', StringSchema],
-  ['number', NumberSchema],
-  ['title', StringSchema],
-  ['status', StringSchema],
-  ['priority', StringSchema],
-  ['assignee_id', NS],
-  ['labels', StringSchema],
-  ['parent_id', NS],
-  ['type_id', NS],
-  ['status_id', NS],
-  ['status_category', NS],
-  ['sprint_id', NS],
-  ['created_by_id', StringSchema],
-  ['author_kind', NS],
-  ['created_at', NumberSchema],
-  ['updated_at', NumberSchema],
-  ['completed_at', NN],
-  ['needs_audit', BooleanSchema],
-  ['project_key', NS],
-  ['project_name', NS],
-  ['type_key', NS],
-  ['type_name', NS],
-  ['status_key', NS],
-  ['status_name', NS],
-])
+const IssueFields = {
+  id: StringSchema,
+  workspace_id: StringSchema,
+  project_id: StringSchema,
+  number: NumberSchema,
+  title: StringSchema,
+  status: StringSchema,
+  priority: StringSchema,
+  assignee_id: NS,
+  labels: StringSchema,
+  parent_id: NS,
+  type_id: NS,
+  status_id: NS,
+  status_category: NS,
+  sprint_id: NS,
+  created_by_id: StringSchema,
+  author_kind: NS,
+  created_at: NumberSchema,
+  updated_at: NumberSchema,
+  completed_at: NN,
+  needs_audit: BooleanSchema,
+  project_key: NS,
+  project_name: NS,
+  type_key: NS,
+  type_name: NS,
+  status_key: NS,
+  status_name: NS,
+}
 
 const IssueListItem = extendStructInOrder(IssueFields, [
   ['body', Schema.optional(StringSchema)],

@@ -1,7 +1,6 @@
 import { Schema } from 'effect'
 
 import { BooleanSchema, NN, NS, NumberSchema, Ok, StringSchema, array } from './api-result-codecs.ts'
-import { fieldsInOrder } from './ordered-fields.ts'
 import { extendStructInOrder, structInOrder } from './ordered-schema.ts'
 
 const Freshness = Schema.NullOr(
@@ -11,23 +10,18 @@ const Freshness = Schema.NullOr(
   ]),
 )
 
-const WikiMetadataFields = fieldsInOrder([
-  ['type', NS],
-  ['tags', array(StringSchema)],
-  ['status', NS],
-  ['verified_at', NN],
-  ['verified_by', NS],
-  ['owners', array(StringSchema)],
-  ['verify_interval', NN],
-  ['is_template', BooleanSchema],
-])
+const WikiMetadataFields = {
+  type: NS,
+  tags: array(StringSchema),
+  status: NS,
+  verified_at: NN,
+  verified_by: NS,
+  owners: array(StringSchema),
+  verify_interval: NN,
+  is_template: BooleanSchema,
+}
 
-const WikiIdentityFields = fieldsInOrder([
-  ['id', StringSchema],
-  ['slug', StringSchema],
-  ['title', StringSchema],
-  ['project_id', NS],
-])
+const WikiIdentityFields = { id: StringSchema, slug: StringSchema, title: StringSchema, project_id: NS }
 
 const WikiSummaryFields = { ...WikiIdentityFields, parent_id: NS, updated_at: NumberSchema, ...WikiMetadataFields }
 
@@ -41,13 +35,13 @@ const WikiPage = extendStructInOrder(WikiSummaryFields, [
   ['freshness', Freshness],
 ])
 
-const WikiRevisionFields = fieldsInOrder([
-  ['id', StringSchema],
-  ['title', StringSchema],
-  ['summary', NS],
-  ['author_id', StringSchema],
-  ['created_at', NumberSchema],
-])
+const WikiRevisionFields = {
+  id: StringSchema,
+  title: StringSchema,
+  summary: NS,
+  author_id: StringSchema,
+  created_at: NumberSchema,
+}
 
 type WikiTreeNode = Readonly<{
   id: string

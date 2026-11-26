@@ -1,7 +1,6 @@
 import { Schema } from 'effect'
 
 import { BooleanSchema, CreatedIssue, Id, NN, NS, NumberSchema, Ok, StringSchema, array } from './api-result-codecs.ts'
-import { fieldsInOrder } from './ordered-fields.ts'
 import { extendStructInOrder, structInOrder } from './ordered-schema.ts'
 
 const Feedback = structInOrder([
@@ -19,16 +18,16 @@ const Feedback = structInOrder([
   ['createdAt', NumberSchema],
 ])
 
-const FeedbackSourceFields = fieldsInOrder([
-  ['id', StringSchema],
-  ['name', StringSchema],
-  ['description', NS],
-  ['isActive', BooleanSchema],
-  ['allowedOrigins', Schema.NullOr(array(StringSchema))],
-  ['tokenPreview', StringSchema],
-  ['createdAt', NumberSchema],
-  ['revokedAt', NN],
-])
+const FeedbackSourceFields = {
+  id: StringSchema,
+  name: StringSchema,
+  description: NS,
+  isActive: BooleanSchema,
+  allowedOrigins: Schema.NullOr(array(StringSchema)),
+  tokenPreview: StringSchema,
+  createdAt: NumberSchema,
+  revokedAt: NN,
+}
 
 const FeedbackSource = Schema.Struct(FeedbackSourceFields)
 
@@ -76,11 +75,7 @@ const Distribution = structInOrder([
   ['p90', NN],
 ])
 
-const HeatmapEntryFields = fieldsInOrder([
-  ['path', StringSchema],
-  ['segment', StringSchema],
-  ['isLeaf', BooleanSchema],
-])
+const HeatmapEntryFields = { path: StringSchema, segment: StringSchema, isLeaf: BooleanSchema }
 
 const ClaimHeatmapEntry = extendStructInOrder(HeatmapEntryFields, [
   ['distinctIssueCount', NumberSchema],
