@@ -10,15 +10,17 @@ import type { HonoEnv } from '#types'
  * route's try).
  *
  * @param {Context<HonoEnv>} httpContext The Hono request context from the adapter.
- * @returns {Promise<any>} The parsed body for service validation. Malformed JSON rejects with a validation error.
+ * @returns {Promise<unknown>} The parsed body for service validation. Malformed JSON rejects with a validation error.
  */
-/* Same `any` as c.req.json() so call sites that spread the body keep compiling; every
- * consumer validates it with the service's Zod schema.
- * Mirrors c.req.json(); validated downstream */
-export const jsonBody = async function jsonBody(httpContext: Context<HonoEnv>): Promise<any> {
+export const jsonBody = async function jsonBody(httpContext: Context<HonoEnv>): Promise<unknown> {
   try {
-    return await httpContext.req.json()
+    return await httpContext.req.json<unknown>()
   } catch {
     throw new ValidationError(validationIssues(['Request body must be valid JSON'], {}))
   }
+}
+
+// Object spread boxes primitive strings to expose their UTF-16 indices.
+export const jsonBodyFields = async function jsonBodyFields(httpContext: Context<HonoEnv>): Promise<object> {
+  return jsonBody(httpContext).then<object>(Object)
 }

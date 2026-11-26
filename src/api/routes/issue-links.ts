@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 
-import { jsonBody } from '#api/http/body.ts'
+import { jsonBodyFields } from '#api/http/body.ts'
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { createLink, deleteLink, listLinksForIssue } from '#api/services/issue-links.ts'
 import { resolveIssueIdParam } from '#api/services/issues.ts'
@@ -27,7 +27,7 @@ issueLinksRouter.get('/:issueId/links', async (httpContext) => {
 // POST /api/issues/:issueId/links
 issueLinksRouter.post('/:issueId/links', async (httpContext) => {
   const ctx = ctxFromHono(httpContext)
-  const body = await jsonBody(httpContext)
+  const body = await jsonBodyFields(httpContext)
   try {
     return httpContext.json(
       await createLink(ctx, { sourceIssueId: httpContext.req.param('issueId'), ...body }),

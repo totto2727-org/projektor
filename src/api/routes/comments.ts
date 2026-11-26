@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 
-import { jsonBody } from '#api/http/body.ts'
+import { jsonBodyFields } from '#api/http/body.ts'
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { addComment, deleteComment, listComments, updateComment } from '#api/services/comments.ts'
 import { resolveIssueIdParam } from '#api/services/issues.ts'
@@ -28,7 +28,7 @@ commentsRouter.get('/:issueId/comments', async (httpContext) => {
 commentsRouter.post('/:issueId/comments', async (httpContext) => {
   const ctx = ctxFromHono(httpContext)
   const issueId = httpContext.req.param('issueId')
-  const raw = await jsonBody(httpContext)
+  const raw = await jsonBodyFields(httpContext)
   try {
     return httpContext.json(await addComment(ctx, { issueId, ...raw }), HTTP_CREATED)
   } catch (caughtError) {
@@ -40,7 +40,7 @@ commentsRouter.patch('/:issueId/comments/:id', async (httpContext) => {
   const ctx = ctxFromHono(httpContext)
   const issueId = httpContext.req.param('issueId')
   const commentId = httpContext.req.param('id')
-  const raw = await jsonBody(httpContext)
+  const raw = await jsonBodyFields(httpContext)
   try {
     return httpContext.json(await updateComment(ctx, { issueId, commentId, ...raw }))
   } catch (caughtError) {

@@ -84,6 +84,24 @@ describe('issue Links API', () => {
     expect(bLinks[0].linkedIssueId).toBe(issueA.id)
   })
 
+  test('uses the source issue from the JSON body when it overrides the URL', async () => {
+    const fixture = await seedIssueLinksFixture()
+    const { issueA, issueB, issueC, slug, token } = fixture
+    const res = await fetchNativeApi(
+      `http://localhost/api/issues/${issueA.id}/links`,
+      requestOptionsWithBody(
+        'POST',
+        authHeaders(token, slug),
+        JSON.stringify({ sourceIssueId: issueC.id, targetIssueId: issueB.id, type: 'blocks' }),
+      ),
+    )
+    expect(res.status).toBe(201)
+    const { links: urlLinks } = await listLinks(fixture, issueA.id)
+    const { links: bodyLinks } = await listLinks(fixture, issueC.id)
+    expect(urlLinks).toHaveLength(0)
+    expect(bodyLinks.map((link) => link.linkedIssueId)).toStrictEqual([issueB.id])
+  })
+
   test('creates a blocked_by link and stores it canonically', async () => {
     const fixture = await seedIssueLinksFixture()
     const { issueA, issueB } = fixture

@@ -4,7 +4,7 @@ import { Hono } from 'hono'
 import { logger } from 'hono/logger'
 import { makeCoreClient, CorePublicError } from 'projektor/core-client'
 
-import { jsonBody } from '#api/http/body.ts'
+import { jsonBody, jsonBodyFields } from '#api/http/body.ts'
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { bumpRateCounter } from '#api/middleware/rate-limit.ts'
 import {
@@ -182,7 +182,7 @@ feedbackRouter.patch('/:id/feedback/:feedbackId', async (httpContext) => {
   const ctx = ctxFromHono(httpContext)
   const projectId = httpContext.req.param('id')
   const feedbackId = httpContext.req.param('feedbackId')
-  const raw = await jsonBody(httpContext)
+  const raw = await jsonBodyFields(httpContext)
   try {
     return httpContext.json(await updateFeedbackStatus(ctx, { ...raw, projectId, feedbackId }))
   } catch (caughtError) {
@@ -193,7 +193,7 @@ feedbackRouter.patch('/:id/feedback/:feedbackId', async (httpContext) => {
 feedbackRouter.post('/:id/feedback/bulk-mark-reviewed', async (httpContext) => {
   const ctx = ctxFromHono(httpContext)
   const projectId = httpContext.req.param('id')
-  const raw = await jsonBody(httpContext)
+  const raw = await jsonBodyFields(httpContext)
   try {
     return httpContext.json(await bulkMarkReviewed(ctx, { ...raw, projectId }))
   } catch (caughtError) {
@@ -204,7 +204,7 @@ feedbackRouter.post('/:id/feedback/bulk-mark-reviewed', async (httpContext) => {
 feedbackRouter.post('/:id/feedback/bulk-convert-to-issue', async (httpContext) => {
   const ctx = ctxFromHono(httpContext)
   const projectId = httpContext.req.param('id')
-  const raw = await jsonBody(httpContext)
+  const raw = await jsonBodyFields(httpContext)
   try {
     return httpContext.json(await bulkConvertToIssue(ctx, { ...raw, projectId }), HTTP_CREATED)
   } catch (caughtError) {

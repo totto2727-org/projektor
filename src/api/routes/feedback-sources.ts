@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 
-import { jsonBody } from '#api/http/body.ts'
+import { jsonBodyFields } from '#api/http/body.ts'
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import {
   createFeedbackSource,
@@ -19,7 +19,7 @@ export const feedbackSourcesRouter = new Hono<HonoEnv>()
 feedbackSourcesRouter.post('/:id/feedback-sources', async (httpContext) => {
   const ctx = ctxFromHono(httpContext)
   const projectId = httpContext.req.param('id')
-  const raw = await jsonBody(httpContext)
+  const raw = await jsonBodyFields(httpContext)
   try {
     return httpContext.json(await createFeedbackSource(ctx, { ...raw, projectId }), HTTP_CREATED)
   } catch (caughtError) {
@@ -41,7 +41,7 @@ feedbackSourcesRouter.patch('/:id/feedback-sources/:sourceId', async (httpContex
   const ctx = ctxFromHono(httpContext)
   const projectId = httpContext.req.param('id')
   const sourceId = httpContext.req.param('sourceId')
-  const raw = await jsonBody(httpContext)
+  const raw = await jsonBodyFields(httpContext)
   try {
     return httpContext.json(await updateFeedbackSource(ctx, { ...raw, projectId, sourceId }))
   } catch (caughtError) {
