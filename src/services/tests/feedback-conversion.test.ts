@@ -55,7 +55,8 @@ const fixture = function fixture(concurrentBatches = 1) {
         }
         await arrivalsAtRelease.promise
         // D1 serializes atomic batches. Both callers must reach the write boundary before either runs.
-        const pending = tail.then(async () => {
+        const runBatch = async (): Promise<D1Result[]> => {
+          await tail
           database.sqlite.exec('BEGIN')
           try {
             const results = []
@@ -68,8 +69,9 @@ const fixture = function fixture(concurrentBatches = 1) {
             database.sqlite.exec('ROLLBACK')
             throw error
           }
-        })
-        tail = pending.catch(() => {})
+        }
+        const pending = runBatch()
+        tail = Promise.allSettled([pending])
         return pending
       }
     },

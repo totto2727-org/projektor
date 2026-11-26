@@ -1,6 +1,6 @@
 'use client'
 
-import { Function, Predicate } from 'effect'
+import { Predicate } from 'effect'
 import { useCallback, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 
@@ -84,6 +84,7 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
     }
     drainingRef.current = true
     const persistPendingDrafts = async (): Promise<void> => {
+      await tailRef.current
       while (pendingRef.current !== emptyQueue && !suspendedRef.current && !blockedRef.current) {
         const { page: draftPage, title, content, base } = pendingRef.current
         pendingRef.current = emptyQueue
@@ -130,10 +131,10 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
         }
       }
     }
-    const task = tailRef.current.then(persistPendingDrafts).finally(() => {
+    const task = persistPendingDrafts().finally(() => {
       drainingRef.current = false
     })
-    tailRef.current = task.catch(Function.constVoid)
+    tailRef.current = Promise.allSettled([task])
   }, [workspaceSlug])
 
   const persistDraft = useCallback(
@@ -155,10 +156,22 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
     setWriteWarning(undefined)
   }
 
-  const blockFailedWrite = (error: unknown): never => {
-    blockedRef.current = true
-    pendingRef.current = emptyQueue
-    throw error
+  const runExplicitWrite = async <Result>(write: () => Promise<Result>): Promise<Result> => {
+    try {
+      await tailRef.current
+      return await write()
+    } catch (error) {
+      blockedRef.current = true
+      pendingRef.current = emptyQueue
+      throw error
+    }
+  }
+
+  const resumeAutosave = (): void => {
+    suspendedRef.current = false
+    if (pendingRef.current !== emptyQueue) {
+      drainDrafts()
+    }
   }
 
   const discardDraftNow = function discardDraftNow(
@@ -189,62 +202,46 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
         pendingRef.current = emptyQueue
       }
     }
-    const task = tailRef.current
-      .then(discardServerDraft)
-      .catch(blockFailedWrite)
-      .finally(() => {
-        suspendedRef.current = false
-        if (pendingRef.current !== emptyQueue) {
-          drainDrafts()
-        }
-      })
-    tailRef.current = task.catch(Function.constVoid)
+    const task = runExplicitWrite(discardServerDraft).finally(resumeAutosave)
+    tailRef.current = Promise.allSettled([task])
     return task
   }
 
   const publishDraft = function publishDraft(snapshot: DraftSnapshot): Promise<PublishedPage> {
     suspendedRef.current = true
     pendingRef.current = emptyQueue
-    const task = tailRef.current
-      .then(async () => {
-        const result = await saveWikiPageEdit(
-          fieldsInOrder([
-            ['workspaceSlug', workspaceSlug],
-            ['page', snapshot.page],
-            ['editTitle', snapshot.title],
-            ['editContent', snapshot.content],
-            ['baseRevisionId', snapshot.base],
-            ['expectedDraftRevision', revisionRef.current],
-          ]),
+    const task = runExplicitWrite(async () => {
+      const result = await saveWikiPageEdit(
+        fieldsInOrder([
+          ['workspaceSlug', workspaceSlug],
+          ['page', snapshot.page],
+          ['editTitle', snapshot.title],
+          ['editContent', snapshot.content],
+          ['baseRevisionId', snapshot.base],
+          ['expectedDraftRevision', revisionRef.current],
+        ]),
+      )
+      if (Predicate.isNullish(result.draftRevision)) {
+        blockedRef.current = true
+        pendingRef.current = emptyQueue
+        setWriteWarning(
+          'The page was published, but its saved draft changed. Reopen editing to reconcile it before autosaving.',
         )
-        if (Predicate.isNullish(result.draftRevision)) {
-          blockedRef.current = true
-          pendingRef.current = emptyQueue
-          setWriteWarning(
-            'The page was published, but its saved draft changed. Reopen editing to reconcile it before autosaving.',
-          )
-        } else {
-          revisionRef.current = result.draftRevision
-          serverHasDraftRef.current = false
-          lastPersistedRef.current = ''
-        }
-        if (
-          pendingRef.current !== emptyQueue &&
-          pendingRef.current.title === snapshot.title &&
-          pendingRef.current.content === snapshot.content
-        ) {
-          pendingRef.current = emptyQueue
-        }
-        return result
-      })
-      .catch(blockFailedWrite)
-      .finally(() => {
-        suspendedRef.current = false
-        if (pendingRef.current !== emptyQueue) {
-          drainDrafts()
-        }
-      })
-    tailRef.current = task.catch(Function.constVoid)
+      } else {
+        revisionRef.current = result.draftRevision
+        serverHasDraftRef.current = false
+        lastPersistedRef.current = ''
+      }
+      if (
+        pendingRef.current !== emptyQueue &&
+        pendingRef.current.title === snapshot.title &&
+        pendingRef.current.content === snapshot.content
+      ) {
+        pendingRef.current = emptyQueue
+      }
+      return result
+    }).finally(resumeAutosave)
+    tailRef.current = Promise.allSettled([task])
     return task
   }
 

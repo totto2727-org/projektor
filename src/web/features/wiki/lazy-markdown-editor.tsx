@@ -49,7 +49,8 @@ export const LazyMarkdownEditor = (props: MarkdownEditorModule.Props): JSX.Eleme
 
   useEffect(() => {
     let cancelled = false
-    const installEditor = (selectedModule: typeof MarkdownEditorModule): void => {
+    const installEditor = async (): Promise<void> => {
+      const selectedModule = await loadMarkdownEditor()
       // Wrapped in a thunk: a bare component would be read as a state updater.
       if (!cancelled) {
         setEditor(() => selectedModule.MarkdownEditor)
@@ -67,7 +68,7 @@ export const LazyMarkdownEditor = (props: MarkdownEditorModule.Props): JSX.Eleme
         console.error('Failed to load the markdown editor', error)
       }
     }
-    loadMarkdownEditor().then(installEditor).catch(reportLoadFailure)
+    installEditor().catch(reportLoadFailure)
     return () => {
       cancelled = true
     }
