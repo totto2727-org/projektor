@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { Function, Iterable } from 'effect'
+import { Function, Iterable, Predicate } from 'effect'
 import { renderToString } from 'react-dom/server'
 import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
@@ -191,8 +191,10 @@ describe('generated Base UI Shell', () => {
     expect(container.querySelector('[data-slot="sidebar"][data-state="collapsed"]')).not.toBeNull()
     const preferences = localStorage.getItem('prefs')
     assert.isNotNull(preferences)
-    expect(JSON.parse(preferences).sidebar).toBe('collapsed')
-    expect(Object.keys(JSON.parse(preferences)).toSorted()).toStrictEqual(['density', 'sidebar', 'theme'])
+    const stored: unknown = JSON.parse(preferences)
+    assert(Predicate.isObject(stored))
+    expect(stored.sidebar).toBe('collapsed')
+    expect(Object.keys(stored).toSorted()).toStrictEqual(['density', 'sidebar', 'theme'])
   })
 
   test('opens and dismisses the generated mobile Sheet, not a manual drawer', async () => {
