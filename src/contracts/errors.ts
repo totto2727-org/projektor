@@ -1,5 +1,5 @@
 // oxlint-disable-next-line eslint/max-classes-per-file -- Domain dispatch uses the distinct constructors in this shared error hierarchy.
-import { Predicate, Data, Redacted } from 'effect'
+import { Predicate, Data, Redacted, Option } from 'effect'
 
 import { HTTP_BAD_GATEWAY } from '#contracts/http-status.ts'
 import type { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
@@ -94,11 +94,12 @@ export class ApiError extends Data.TaggedError('ApiError')<
     cause?: unknown,
     details?: Readonly<Record<string, unknown>>,
   ) {
+    const suppliedCause = Option.fromUndefinedOr(cause)
     super({
       kind,
       status,
       message,
-      ...(cause === undefined ? {} : { cause: Redacted.make(cause) }),
+      ...(Option.isSome(suppliedCause) ? { cause: Redacted.make(suppliedCause.value) } : {}),
       ...(Predicate.isNullish(details) ? {} : { details }),
     })
   }
