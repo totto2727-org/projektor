@@ -116,7 +116,7 @@ const expectNoStorage = function expectNoStorage(stack: Stack['Service'], id: 'A
   ).toBe(false)
 }
 
-describe('source-owned private Core deployment', () => {
+describe('private Core deployment topology', () => {
   test.each([
     { id: 'Core', entrypoint: CoreEntrypoint },
     { id: 'Frontend', entrypoint: FrontendWorker },
@@ -366,7 +366,9 @@ describe('source-owned private Core deployment', () => {
     expect(deployment.frontend.origin).toBe('https://projektor.totto2727.dev')
     expect(deployment.access.domain).toBe(deployment.frontend.hostname)
   })
+})
 
+describe('deployment signing secret for the API', () => {
   test('inherits the existing API signing secret without granting it to Core or Web', async () => {
     expect.hasAssertions()
     const { api, core, frontend, stack } = await register(false, null)
@@ -405,7 +407,9 @@ describe('source-owned private Core deployment', () => {
       diffBindings(inheritedSecretBindings, repeatedSecretBindings).every((entry) => entry.action === 'noop'),
     ).toBe(true)
   })
+})
 
+describe('local development credentials', () => {
   test('uses development bypass/secret only in the local aggregate Layer', async () => {
     expect.hasAssertions()
     const local = await register(true, null, undefined, { DEV_USER_EMAIL: 'local@example.com' })
@@ -437,7 +441,9 @@ describe('source-owned private Core deployment', () => {
       )
     })
   })
+})
 
+describe('deployment environment selection', () => {
   test('selects explicit aggregate Layers without leaf-level environment branching', async () => {
     const local = await register(false, null, LocalLayer)
     expect((local.core.Props.env as WorkerBindingProps).DB).toBe(local.stack.resources.LocalDatabase)
