@@ -225,7 +225,7 @@ const registerClient = function registerClient(metadata: Record<string, unknown>
   )
 }
 
-type TokenResponse = {
+interface TokenResponse {
   access_token: string
   refresh_token: string
   token_type: string

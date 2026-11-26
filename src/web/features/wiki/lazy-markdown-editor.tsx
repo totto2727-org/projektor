@@ -54,7 +54,7 @@ export const LazyMarkdownEditor = (props: MarkdownEditorModule.Props): JSX.Eleme
           setEditor(() => selectedModule.MarkdownEditor)
         }
       })
-      .catch((err: unknown) => {
+      .catch((error: unknown) => {
         /*
          * PROJ-506: an unhandled rejection here (chunk-load failure on a flaky
          * connection in prod, or the import resolving after a test's jsdom
@@ -63,7 +63,7 @@ export const LazyMarkdownEditor = (props: MarkdownEditorModule.Props): JSX.Eleme
          * working fallback textarea regardless, so there's nothing to recover.
          */
         if (!cancelled) {
-          console.error('Failed to load the markdown editor', err)
+          console.error('Failed to load the markdown editor', error)
         }
       })
     return () => {

@@ -146,7 +146,7 @@ const resolveModule = function resolveModule(
     } else {
       for (const [pattern, replacement] of Object.entries(packageImports)) {
         const wildcard = pattern.indexOf('*')
-        if (wildcard < 0) {
+        if (wildcard === -1) {
           continue
         }
         const prefix = pattern.slice(0, wildcard)

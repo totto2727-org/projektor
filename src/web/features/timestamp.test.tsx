@@ -1,20 +1,18 @@
 import { act } from '@testing-library/react'
-import { Data } from 'effect'
 import { Fragment, createElement } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { JSON_NULL } from '#tests/json-null.ts'
 // @vitest-environment jsdom
 import type * as AttachmentActions from '@/attachment-actions.ts'
+import { appendToDocumentBody } from '@/client/dom.ts'
 
 import { formatTimestamp, formatTimestampDate } from './timestamp.ts'
 import { WikiPageClient } from './wiki/wiki-page-client.tsx'
 import type { WikiSeed } from './wiki/wiki-page-client.tsx'
-
-const UnexpectedSSRBootstrap = Data.TaggedError('UnexpectedSSRBootstrap')
 
 vi.mock(import('./wiki/actions.ts'), () => ({}))
 vi.mock('../attachment-actions', () => ({
@@ -22,9 +20,7 @@ vi.mock('../attachment-actions', () => ({
   uploadInlineImage: vi.fn<typeof AttachmentActions.uploadInlineImage>(),
 }))
 vi.mock(import('@effront/core/query'), () => ({
-  query: () => {
-    throw new UnexpectedSSRBootstrap(undefined)
-  },
+  query: () => assert.fail('No client bootstrap during SSR'),
 }))
 vi.mock(import('./wiki/lazy-markdown-editor.tsx'), () => ({ LazyMarkdownEditor: () => createElement(Fragment) }))
 
@@ -124,7 +120,7 @@ describe('covers SSR timestamp hydration', () => {
     const element = <WikiPageClient initial={initial} />
     const container = document.createElement('div')
     container.innerHTML = renderToString(element)
-    document.body.appendChild(container)
+    appendToDocumentBody(container)
     const serverText = container.textContent
     const errors: unknown[] = []
     environment(locale, timeZone)

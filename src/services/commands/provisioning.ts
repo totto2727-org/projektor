@@ -124,12 +124,14 @@ const parseDomainMap = function parseDomainMap(raw?: string): Map<string, { slug
   return map
 }
 
+const MISSING_DOMAIN_SEPARATOR = -1
+
 const resolveDomainMapping = function resolveDomainMapping(
   raw: string | undefined,
   email: string,
 ): { slug: string; role: Role } | null {
   const at = email.lastIndexOf('@')
-  if (at < 0) {
+  if (at === MISSING_DOMAIN_SEPARATOR) {
     return null
   }
   return parseDomainMap(raw).get(email.slice(at + 1).toLowerCase()) ?? null

@@ -4,6 +4,8 @@ import { createRef } from 'react'
 import type { JSX } from 'react'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
+import { appendToDocumentBody } from '@/client/dom.ts'
+
 import { Badge } from './badge.tsx'
 import { Button } from './button.tsx'
 import { Card } from './card.tsx'
@@ -197,7 +199,7 @@ describe('generated UI compatibility adapters', () => {
     expect(menu.parentElement?.style.left).toBe('20px')
     cleanup()
     const host = document.createElement('div')
-    document.body.appendChild(host)
+    appendToDocumentBody(host)
     render(<Portal into={host} vnode={<span>Portaled content</span>} />)
     expect(host.textContent).toContain('Portaled content')
     cleanup()

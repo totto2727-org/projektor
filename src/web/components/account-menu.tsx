@@ -23,7 +23,11 @@ import { useSidebar } from './generated/sidebar-context.ts'
 export type Theme = 'system' | 'light' | 'dark'
 type Density = 'comfortable' | 'compact'
 type SidebarPreference = 'expanded' | 'collapsed'
-export type Prefs = { theme: Theme; density: Density; sidebar: SidebarPreference }
+export interface Prefs {
+  theme: Theme
+  density: Density
+  sidebar: SidebarPreference
+}
 
 const initials = function initials(name: string, email: string): string {
   const words = (name.trim() || email).split(/\s+/u).filter(Boolean)

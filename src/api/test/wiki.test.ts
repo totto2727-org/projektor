@@ -6749,7 +6749,10 @@ describe('wiki trash (PROJ-496)', () => {
     const treeRes = await req('http://localhost/api/wiki/tree', {
       headers: authHeaders(token, slug),
     })
-    type TreeNode = { id: string; children: TreeNode[] }
+    interface TreeNode {
+      id: string
+      children: TreeNode[]
+    }
     const flatten = (nodes: Readonly<TreeNode[]>): string[] =>
       nodes.flatMap((node) => [node.id, ...flatten(node.children ?? [])])
     const tree = await readNativeJson(treeRes, ApiResults.apiGetWikiTree)

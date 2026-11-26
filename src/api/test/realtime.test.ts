@@ -354,7 +354,9 @@ describe('realtime WebSockets (Opt-In)', () => {
   test('dispatches a broadcast event when creating an issue with a WORKSPACE_HUB stub', async () => {
     const fetchMock = vi
       .fn<typeof globalThis.fetch>()
-      .mockResolvedValue(new Response(JSON.stringify({ recipientCount: 1 })))
+      .mockResolvedValue(
+        Response.json({ recipientCount: 1 }, { headers: { 'Content-Type': 'text/plain;charset=UTF-8' } }),
+      )
     const namespace = {
       idFromName: vi.fn<(name: string) => string>().mockReturnValue('mock-do-id'),
       get: vi.fn<(id: string) => { fetch: typeof fetchMock }>().mockReturnValue({ fetch: fetchMock }),

@@ -134,7 +134,7 @@ describe('my Issues focus order', () => {
       scoped({ id: 'new', title: 'New', updated_at: 20 }),
     ])
     const { container } = show(issues)
-    const mobile = container.querySelector('.max-sm\\:flex')
+    const mobile = container.querySelector(String.raw`.max-sm\:flex`)
     expect(mobile).not.toBeNull()
     assert.exists(mobile)
     expect(

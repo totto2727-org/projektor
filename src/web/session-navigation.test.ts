@@ -35,7 +35,7 @@ describe('native session document navigation', () => {
     expect(response.headers.get('location')).toBe('/cdn-cgi/access/logout')
   })
 
-  test.each(['https://evil.example/', '//evil.example/', '/\\evil.example/', 'javascript:alert(1)'])(
+  test.each(['https://evil.example/', '//evil.example/', String.raw`/\evil.example/`, 'javascript:alert(1)'])(
     'rejects nonlocal login redirect %s',
     async (redirect_url) => {
       await expect(sessionNavigation(form({ action: 'login', redirect_url }))).rejects.toMatchObject({ status: 400 })

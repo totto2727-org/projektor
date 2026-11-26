@@ -14,6 +14,7 @@ import { apiWorkerOptions, coreServiceBinding, coreWorkerOptions, fixtureService
 
 const apiStorage = 'projektor-e2e-api-do-storage'
 const loopbackNetwork = 'projektor-e2e-loopback-only'
+const MISSING_WORKER_MODULE_INDEX = -1
 
 /** Public runtime extension hosts both actual backend artifacts in the frontend workerd. */
 export class InlineApi extends Plugin.Service<
@@ -59,7 +60,7 @@ const readWorkerModules = async function readWorkerModules(
     }
   }
   const index = modules.findIndex((module) => module.name === entryName)
-  if (index < 0) {
+  if (index === MISSING_WORKER_MODULE_INDEX) {
     throw new Error(`Build the official Worker artifact before previewing: ${entryName}`)
   }
   const [entry] = modules.splice(index, 1)

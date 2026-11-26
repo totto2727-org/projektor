@@ -55,16 +55,19 @@ export class WorkspaceHub {
     const url = new URL(request.url)
     if (url.pathname === '/broadcast' && request.method === 'POST') {
       try {
-        const event = (await request.json()) as RealtimeEvent
+        const event = await request.json<RealtimeEvent>()
         const result = await this.broadcast(event)
-        return new Response(JSON.stringify(result), {
+        return Response.json(result, {
           headers: { 'Content-Type': 'application/json' },
         })
       } catch {
-        return new Response(JSON.stringify({ error: 'Invalid broadcast payload' }), {
-          headers: { 'Content-Type': 'application/json' },
-          status: 400,
-        })
+        return Response.json(
+          { error: 'Invalid broadcast payload' },
+          {
+            headers: { 'Content-Type': 'application/json' },
+            status: 400,
+          },
+        )
       }
     }
 
