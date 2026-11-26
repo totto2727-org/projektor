@@ -19,7 +19,11 @@ const fixtureEnvironmentSource: CoreEnvironmentSource = Effect.gen(function* () 
   const resolved = resolveFixtureEnvironment(context.raw.props, env)
   const environment = {
     ...resolved,
-    invocation: { waitUntil: (promise: Promise<unknown>) => context.raw.waitUntil(promise) },
+    invocation: {
+      waitUntil: (promise: Promise<unknown>) => {
+        context.raw.waitUntil(promise)
+      },
+    },
   }
   if (!isCoreEnvironment(environment)) {
     return yield* Effect.die(new Error('Invalid native fixture bindings'))
