@@ -137,6 +137,11 @@ const listOptions = function listOptions(params: URLSearchParams, scope: Request
   )
 }
 
+const withReviewTargets = <Row extends { id: string }>(
+  issue: Row,
+  targets: ReadonlyMap<string, ReviewTarget[]>,
+): Row & { reviewTargets: ReviewTarget[] } => ({ ...issue, reviewTargets: targets.get(issue.id) ?? [] })
+
 export const readDataIssue = function readDataIssue(
   scope: RequestScope,
   workspaceId: string,
@@ -162,7 +167,7 @@ export const readDataIssue = function readDataIssue(
     }
     const extras = yield* issueQueries.getIssueExtras(db, workspaceId, row.id).pipe(Effect.mapError(dataError))
     const targets = yield* listIssueReviewTargets(db, workspaceId, [row.id]).pipe(Effect.mapError(dataError))
-    return normalizeIssue({ ...row, ...extras, reviewTargets: targets.get(row.id) ?? [] })
+    return normalizeIssue(withReviewTargets({ ...row, ...extras }, targets))
   })
 }
 export const readDataIssuePage = function readDataIssuePage(
@@ -202,7 +207,7 @@ export const readDataIssuePage = function readDataIssuePage(
     ).pipe(Effect.mapError(dataError))
     return normalizeIssuePage({
       ...page,
-      items: page.items.map((entry) => ({ ...entry, reviewTargets: targets.get(entry.id) ?? [] })),
+      items: page.items.map((entry) => withReviewTargets(entry, targets)),
     })
   })
 }
@@ -235,7 +240,7 @@ export const searchDataIssues = function searchDataIssues(
       workspaceId,
       rows.map((entry) => entry.id),
     ).pipe(Effect.mapError(dataError))
-    return rows.map((entry) => ({ ...entry, reviewTargets: targets.get(entry.id) ?? [] }))
+    return rows.map((entry) => withReviewTargets(entry, targets))
   })
 }
 export const readDataComments = function readDataComments(
@@ -279,16 +284,17 @@ export const readDataAttachments = function readDataAttachments(
       linkedWikiVisibility,
     }).pipe(Effect.mapError(dataError))
     return normalizeAttachments(
-      rows.map((row: AttachmentMetadata) => ({
-        ...row,
-        wikiPage: row.wikiPage
-          ? {
-              id: row.wikiPage.id,
-              title: row.wikiPage.title ?? '',
-              url: `/wiki/${encodeURIComponent(row.wikiPage.slug ?? '')}`,
-            }
-          : null,
-      })),
+      rows.map(({ wikiPage, ...attachment }: AttachmentMetadata) =>
+        Object.assign(attachment, {
+          wikiPage: wikiPage
+            ? {
+                id: wikiPage.id,
+                title: wikiPage.title ?? '',
+                url: `/wiki/${encodeURIComponent(wikiPage.slug ?? '')}`,
+              }
+            : null,
+        }),
+      ),
     )
   })
 }
