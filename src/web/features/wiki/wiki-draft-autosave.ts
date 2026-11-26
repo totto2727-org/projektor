@@ -156,6 +156,12 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
     setWriteWarning(undefined)
   }
 
+  const blockFailedWrite = (error: unknown): never => {
+    blockedRef.current = true
+    pendingRef.current = emptyQueue
+    throw error
+  }
+
   const discardDraftNow = function discardDraftNow(
     draftPage: WikiPageData,
     title: string,
@@ -186,11 +192,7 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
     }
     const task = tailRef.current
       .then(discardServerDraft)
-      .catch((error: unknown) => {
-        blockedRef.current = true
-        pendingRef.current = emptyQueue
-        throw error
-      })
+      .catch(blockFailedWrite)
       .finally(() => {
         suspendedRef.current = false
         if (pendingRef.current !== emptyQueue) {
@@ -236,11 +238,7 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
         }
         return result
       })
-      .catch((error: unknown) => {
-        blockedRef.current = true
-        pendingRef.current = emptyQueue
-        throw error
-      })
+      .catch(blockFailedWrite)
       .finally(() => {
         suspendedRef.current = false
         if (pendingRef.current !== emptyQueue) {

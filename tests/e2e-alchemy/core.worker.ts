@@ -19,11 +19,16 @@ let initializing: Promise<{ migrations: number }> | undefined
 export default class FixtureCore extends NativeCore {
   declare public readonly env: CoreEnvironment
   public async initializeFixture(): Promise<{ migrations: number }> {
-    initializing ??= this.applyFixtureMigrations().catch((error: unknown) => {
-      initializing = undefined
+    initializing ??= this.applyFixtureMigrations()
+    const attempt = initializing
+    try {
+      return await attempt
+    } catch (error) {
+      if (initializing === attempt) {
+        initializing = undefined
+      }
       throw error
-    })
-    return initializing
+    }
   }
 
   /**

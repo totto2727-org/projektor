@@ -58,14 +58,16 @@ import { wikiRouter } from './routes/wiki.ts'
 import { workflowRouter } from './routes/workflow.ts'
 import { workspacesRouter } from './routes/workspaces.ts'
 
-const app = new Hono<HonoEnv>()
-app.onError((error, httpContext) => {
+const handleRequestError = (error: Error, httpContext: Context<HonoEnv>): Response => {
   if (error instanceof CorePublicError || error instanceof ServiceError) {
     return serviceErrToResponse(httpContext, error)
   }
   console.error('unhandled error', { method: httpContext.req.method, path: httpContext.req.path, error })
   return httpContext.json({ error: 'Internal Server Error' }, HTTP_INTERNAL_SERVER_ERROR)
-})
+}
+
+const app = new Hono<HonoEnv>()
+app.onError(handleRequestError)
 
 // Anonymous ingestion owns its source-specific CORS, before the global allowlist.
 app.route('/api/feedback', feedbackPublicRouter)

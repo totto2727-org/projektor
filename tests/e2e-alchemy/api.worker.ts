@@ -15,11 +15,16 @@ type FixtureApiEnv = Parameters<typeof api.fetch>[1] & {
 const fixtureApi = {
   async fetch(request: Request, env: FixtureApiEnv, context: ExecutionContext): Promise<Response> {
     // The adapter only invokes Core RPC. It has no DB binding, even for fixtures.
-    ready ??= env.CORE.initializeFixture().catch((error: unknown) => {
-      ready = undefined
+    ready ??= env.CORE.initializeFixture()
+    const attempt = ready
+    try {
+      await attempt
+    } catch (error) {
+      if (ready === attempt) {
+        ready = undefined
+      }
       throw error
-    })
-    await ready
+    }
     if (new URL(request.url).pathname === '/_fixture/reinitialize' && request.method === 'POST') {
       return Response.json(await env.CORE.reinitializeFixture())
     }

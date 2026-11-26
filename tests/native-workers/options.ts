@@ -4,26 +4,31 @@ import { extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
-import { Function } from 'effect'
-
 import { deployment } from '#worker-graph'
 
 const execute = promisify(execFile)
 const buildDirectory = fileURLToPath(new URL('./.build/ssr/', import.meta.url))
 let building: Promise<void> | undefined
 
-const prepareCoreArtifact = function prepareCoreArtifact(): Promise<void> {
-  // Parallel native suites share one compilation, never concurrent output writers.
-  building ??= execute('vp', ['build', '--config', fileURLToPath(new URL('./core.vite.config.ts', import.meta.url))], {
+const buildCoreArtifact = async (): Promise<void> => {
+  await execute('vp', ['build', '--config', fileURLToPath(new URL('./core.vite.config.ts', import.meta.url))], {
     cwd: fileURLToPath(new URL('../../', import.meta.url)),
     maxBuffer: 16 * 1024 * 1024,
   })
-    .then(Function.constVoid)
-    .catch((error: unknown) => {
+}
+
+const prepareCoreArtifact = async function prepareCoreArtifact(): Promise<void> {
+  // Parallel native suites share one compilation, never concurrent output writers.
+  building ??= buildCoreArtifact()
+  const attempt = building
+  try {
+    await attempt
+  } catch (error) {
+    if (building === attempt) {
       building = undefined
-      throw error
-    })
-  return building
+    }
+    throw error
+  }
 }
 
 const nativeCoreModuleType = function nativeCoreModuleType(

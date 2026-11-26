@@ -28,6 +28,9 @@ import { checkSameOriginMutation } from './server/mutation.ts'
 
 const decodeUploadedAttachment = Schema.decodeUnknownEffect(UploadedAttachmentSchema)
 
+const toUploadError = (error: unknown): ApiError =>
+  error instanceof ApiError ? error : new ApiError('request', HTTP_BAD_GATEWAY, 'The operation could not be completed.')
+
 const uploadToCore = function uploadToCore(input: UploadAttachmentInput, workspaceId: string) {
   const form = new FormData()
   form.set('file', input.file)
@@ -54,11 +57,7 @@ const uploadToCore = function uploadToCore(input: UploadAttachmentInput, workspa
   }).pipe(
     Effect.flatMap((response) => Effect.tryPromise(() => response.json())),
     Effect.flatMap(decodeUploadedAttachment),
-    Effect.mapError((error) =>
-      error instanceof ApiError
-        ? error
-        : new ApiError('request', HTTP_BAD_GATEWAY, 'The operation could not be completed.'),
-    ),
+    Effect.mapError(toUploadError),
   )
 }
 
