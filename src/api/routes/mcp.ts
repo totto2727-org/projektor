@@ -391,7 +391,7 @@ mcpRouter.post('/:workspaceId', async (httpContext) => {
   }
 })
 
-function getAllTools(workspaceId: string): MCPTool[] {
+const getAllTools = function getAllTools(workspaceId: string): MCPTool[] {
   return [...coreMCPTools, ...pluginRegistry.getToolsForWorkspace(workspaceId)]
 }
 

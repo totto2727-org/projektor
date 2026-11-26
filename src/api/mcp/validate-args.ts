@@ -163,7 +163,12 @@ const validate = function validate(value: unknown, schema: Schema, path: string,
   }
 }
 
-function validateObject(obj: Record<string, unknown>, schema: Schema, path: string, issues: ArgIssue[]): void {
+const validateObject = function validateObject(
+  obj: Record<string, unknown>,
+  schema: Schema,
+  path: string,
+  issues: ArgIssue[],
+): void {
   const props = Predicate.isObjectOrArray(schema.properties) ? (schema.properties as Record<string, Schema>) : {}
   const prefix = path ? `${path}.` : ''
   if (globalThis.Array.isArray(schema.required)) {
