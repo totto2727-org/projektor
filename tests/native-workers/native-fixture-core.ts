@@ -185,7 +185,7 @@ function instrumentEnvironment(env: CoreEnvironment, props: unknown): CoreEnviro
       get(target, key): unknown {
         if (key === 'get') {
           return (...args: unknown[]) => {
-            const name = args[0]
+            const [name] = args
             if (Predicate.isString(name)) {
               observation.authCacheGets.push(name)
               if (matches(name, settings.FIXTURE_AUTH_KV_GET_FAILURE)) {
