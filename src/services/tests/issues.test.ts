@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises'
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
-import { fileURLToPath } from 'node:url'
 
 import { eq } from 'drizzle-orm'
 import { Iterable, Effect } from 'effect'
@@ -50,9 +49,7 @@ describe('issue and related pure data queries', () => {
     sqlite = migratedDb()
     db = readDatabase(sqlite)
     // The general DB fixture skips FTS. These query regressions exercise the canonical FTS migration.
-    sqlite.exec(
-      await readFile(fileURLToPath(new URL('../../../migrations/0007_issue_fts.sql', import.meta.url).href), 'utf8'),
-    )
+    sqlite.exec(await readFile(new URL('../../../migrations/0007_issue_fts.sql', import.meta.url), 'utf8'))
     sqlite.exec(`
       INSERT INTO workspaces(id,name,slug,created_at) VALUES ('wa','A','a',1),('wb','B','b',1);
       INSERT INTO users(id,email,name,created_at) VALUES ('u','u@example.com','User',1);

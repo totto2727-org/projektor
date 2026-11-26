@@ -1,5 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite'
-
 import type { D1Database } from '@cloudflare/workers-types'
 import { Predicate } from 'effect'
 import { assert, afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
@@ -174,14 +172,12 @@ describe('request scope selection', () => {
   })
 })
 
-interface ScopeLoaderFixture {
+interface ScopeLoaderFixture extends Pick<ReturnType<typeof createTestDatabase>, 'db' | 'sqlite'> {
   catalogReads: () => number
-  db: D1Database
   env: BrowserAuthEnvironment
   externalFetch: ReturnType<typeof vi.fn<typeof fetch>>
   load: (request?: Request, database?: D1Database) => Promise<RequestScope>
   prepare: ReturnType<typeof vi.fn>
-  sqlite: DatabaseSync
 }
 
 interface ScopeLoaderTestContext {

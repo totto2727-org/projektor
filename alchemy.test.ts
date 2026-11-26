@@ -1,5 +1,3 @@
-import assert from 'node:assert/strict'
-
 import { Credentials } from '@distilled.cloud/cloudflare/Credentials'
 import { NodeServices } from '@effect/platform-node'
 import { Stack } from 'alchemy'
@@ -10,7 +8,7 @@ import { dedupeBindings, diffBindings } from 'alchemy/Diff'
 import * as Output from 'alchemy/Output'
 import { Iterable, Predicate, ConfigProvider, Effect, Function, Redacted, Array } from 'effect'
 import { HttpClient } from 'effect/http'
-import { describe, expect, test } from 'vite-plus/test'
+import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { runTestEffect } from '#tests/run-effect.ts'
 
