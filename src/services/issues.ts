@@ -54,7 +54,8 @@ export const computeChildRollup = function computeChildRollup(
     byStatus[row.status] = row.count
     total += row.count
   })
-  const done = (byStatus.done ?? 0) + (byStatus.cancelled ?? 0)
+  const { done: completed = 0, cancelled = 0 } = byStatus
+  const done = completed + cancelled
   return { total, byStatus, done, remaining: total - done }
 }
 const issueColumns = {
