@@ -2252,21 +2252,21 @@ export const buildDefaultWikiTemplateStatements = function buildDefaultWikiTempl
     ['createdAt', now],
     ['updatedAt', now],
   ])
-  const statements: D1PreparedStatement[] = [prepareQuery(db, insertTemplateParent.values(parentValues).toSQL())]
-  /*
-   * PROJ-522: unlike the three templates below (search-excluded by is_template=0/1),
-   * this parent page is a real browsable, non-template page — it needs the same
-   * wiki_fts mirror row every other write path maintains (reindexWikiFts), or it's
-   * invisible to search_wiki until someone happens to edit it.
-   */
-  statements.push(
+  const statements: D1PreparedStatement[] = [
+    prepareQuery(db, insertTemplateParent.values(parentValues).toSQL()),
+    /*
+     * PROJ-522: unlike the three templates below (search-excluded by is_template=0/1),
+     * this parent page is a real browsable, non-template page — it needs the same
+     * wiki_fts mirror row every other write path maintains (reindexWikiFts), or it's
+     * invisible to search_wiki until someone happens to edit it.
+     */
     db
       .prepare(
         `INSERT INTO wiki_fts (rowid, page_id, workspace_id, title, content, tags)
 			 VALUES ((SELECT search_rowid FROM wiki_pages WHERE id = ?), ?, ?, ?, ?, ?)`,
       )
       .bind(parentId, parentId, workspaceId, 'Templates', '', ''),
-  )
+  ]
 
   Iterable.forEach(DEFAULT_WIKI_TEMPLATES, (template) => {
     const content = `---\ntype: ${template.type}\nstatus: draft\ntemplate: true\n---\n${template.body}`
