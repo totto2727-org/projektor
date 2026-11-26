@@ -78,7 +78,10 @@ export const authenticateBrowser = async function authenticateBrowser(
   throw new BrowserAuthenticationError(HTTP_UNAUTHORIZED, 'Unauthorized')
 }
 
-export async function authenticateAccessJwt(jwt: string, env: BrowserAuthEnvironment): Promise<BrowserPrincipal> {
+export const authenticateAccessJwt = async function authenticateAccessJwt(
+  jwt: string,
+  env: BrowserAuthEnvironment,
+): Promise<BrowserPrincipal> {
   const parts = jwt.split('.')
   const decoded = parts.length === JWT_SEGMENT_COUNT ? decodeJwtFields(parts) : null
   const issuer = `https://${env.CF_ACCESS_TEAM_DOMAIN}`
@@ -102,7 +105,9 @@ export async function authenticateAccessJwt(jwt: string, env: BrowserAuthEnviron
   return { user, auth: { kind: 'human', method: 'access' } }
 }
 
-export async function authenticateDevelopment(env: BrowserAuthEnvironment): Promise<BrowserPrincipal | null> {
+export const authenticateDevelopment = async function authenticateDevelopment(
+  env: BrowserAuthEnvironment,
+): Promise<BrowserPrincipal | null> {
   if (env.ENVIRONMENT !== 'development' || !isNonEmptyText(env.DEV_USER_EMAIL)) {
     return null
   }
@@ -121,13 +126,15 @@ const JwtPayloadSchema = z.object({
 })
 type JwtHeader = z.infer<typeof JwtHeaderSchema>
 type JwtPayload = z.infer<typeof JwtPayloadSchema>
-function base64urlDecode(value: string): string {
+const base64urlDecode = function base64urlDecode(value: string): string {
   const standardBase64 = value.replaceAll('-', '+').replaceAll('_', '/')
   const paddingLength = (BASE64_QUANTUM_WIDTH - (value.length % BASE64_QUANTUM_WIDTH)) % BASE64_QUANTUM_WIDTH
   const padded = standardBase64 + '=='.slice(BASE64_PADDING_START, paddingLength)
   return atob(padded)
 }
-function decodeJwtFields(parts: Readonly<string[]>): { header: JwtHeader; payload: JwtPayload } | null {
+const decodeJwtFields = function decodeJwtFields(
+  parts: Readonly<string[]>,
+): { header: JwtHeader; payload: JwtPayload } | null {
   try {
     const header = JwtHeaderSchema.safeParse(JSON.parse(base64urlDecode(parts[0])))
     const payload = JwtPayloadSchema.safeParse(JSON.parse(base64urlDecode(parts[1])))
@@ -136,7 +143,7 @@ function decodeJwtFields(parts: Readonly<string[]>): { header: JwtHeader; payloa
     return null
   }
 }
-function jwtClaimsValid(
+const jwtClaimsValid = function jwtClaimsValid(
   header: JwtHeader,
   payload: JwtPayload,
   audience: string,
@@ -157,7 +164,7 @@ function jwtClaimsValid(
  * @param {string} issuer Expected Access team issuer URL.
  * @returns {Promise<{ email: string } | null>} The verified email, or null if claims or signature verification fail.
  */
-export async function verifyJwtPayload(
+export const verifyJwtPayload = async function verifyJwtPayload(
   jwt: string,
   keys: JsonWebKey[],
   audience: string,
@@ -245,7 +252,10 @@ const fetchAndCacheCfAccessKeys = async function fetchAndCacheCfAccessKeys(
   inMemoryCertsCache = { keys, expiresAt: currentEpochMilliseconds() + CERTS_LOCAL_TTL_MS }
   return keys
 }
-async function getCfAccessKeys(env: BrowserAuthEnvironment, opts?: { forceRefresh?: boolean }): Promise<JsonWebKey[]> {
+const getCfAccessKeys = async function getCfAccessKeys(
+  env: BrowserAuthEnvironment,
+  opts?: { forceRefresh?: boolean },
+): Promise<JsonWebKey[]> {
   if (opts?.forceRefresh === true && currentEpochMilliseconds() - lastForcedRefreshAt >= FORCE_REFRESH_COOLDOWN_MS) {
     lastForcedRefreshAt = currentEpochMilliseconds()
     return fetchAndCacheCfAccessKeys(env)
@@ -266,7 +276,7 @@ async function getCfAccessKeys(env: BrowserAuthEnvironment, opts?: { forceRefres
   }
   return fetchAndCacheCfAccessKeys(env)
 }
-async function getCfAccessKeysOrUnavailable(
+const getCfAccessKeysOrUnavailable = async function getCfAccessKeysOrUnavailable(
   env: BrowserAuthEnvironment,
   opts?: { forceRefresh?: boolean },
 ): Promise<JsonWebKey[]> {
@@ -290,7 +300,11 @@ export const resetAuthCachesForTests = function resetAuthCachesForTests(): void 
  * @param {KVNamespace} [kv] Optional cache shared across Worker instances.
  * @returns {Promise<AuthUser>} The user record associated with the email.
  */
-export async function upsertUserByEmail(email: string, db: D1Database, kv?: KVNamespace): Promise<AuthUser> {
+export const upsertUserByEmail = async function upsertUserByEmail(
+  email: string,
+  db: D1Database,
+  kv?: KVNamespace,
+): Promise<AuthUser> {
   const local = inMemoryUserCache.get(email)
   if (local && local.expiresAt > currentEpochMilliseconds()) {
     return local.user
@@ -327,7 +341,7 @@ export async function upsertUserByEmail(email: string, db: D1Database, kv?: KVNa
   inMemoryUserCache.set(email, { user, expiresAt: currentEpochMilliseconds() + USER_LOCAL_TTL_MS })
   return user
 }
-export function parseCookie(cookieHeader: string, name: string): string | undefined {
+export const parseCookie = function parseCookie(cookieHeader: string, name: string): string | undefined {
   for (const part of cookieHeader.split(';')) {
     const [key, ...rest] = part.trim().split('=')
     if (key.trim() === name) {

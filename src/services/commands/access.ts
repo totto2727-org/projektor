@@ -207,7 +207,7 @@ export interface AssertProjectAccessOptions {
  * @param {AssertProjectAccessOptions} [opts] The 404 message and any prior workspace check.
  * @returns {Promise<Role>} The effective role after the access check.
  */
-export async function assertProjectAccess(
+export const assertProjectAccess = async function assertProjectAccess(
   ctx: ServiceCtx,
   projectId: string,
   mode: AccessMode,
@@ -283,7 +283,10 @@ export const visibleProjectFilter = function visibleProjectFilter(
  * @param {Column | SQL} projectColumn The outer query's project ID column or expression.
  * @returns {SQL | undefined} A visibility condition, or undefined for workspace owners and admins.
  */
-export function visibleProjectPredicate(ctx: ServiceCtx, projectColumn: Column | SQL): SQL | undefined {
+export const visibleProjectPredicate = function visibleProjectPredicate(
+  ctx: ServiceCtx,
+  projectColumn: Column | SQL,
+): SQL | undefined {
   if (isWorkspaceAdmin(ctx.role)) {
     return undefined
   }
