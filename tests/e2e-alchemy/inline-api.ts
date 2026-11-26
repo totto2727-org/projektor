@@ -61,11 +61,8 @@ const readWorkerModules = async function readWorkerModules(
   if (index === MISSING_WORKER_MODULE_INDEX) {
     throw new Error(`Build the official Worker artifact before previewing: ${entryName}`)
   }
-  const [entry] = modules.splice(index, 1)
-  if (!entry) {
-    throw new Error(`The official Worker entry module is missing: ${entryName}`)
-  }
-  return [entry, ...modules]
+  const entry = modules.splice(index, 1)
+  return [...entry, ...modules]
 }
 
 export const makeInlineApiLayer = async function makeInlineApiLayer(
