@@ -1,4 +1,5 @@
 export { drizzle } from 'drizzle-orm/d1'
+// oxlint-disable-next-line oxc/no-barrel-file -- #db exposes the Drizzle driver, shared schema namespace, table bindings and schema types used by database consumers.
 export * as schema from './schema/tables.ts'
 export * from './schema/attachments.ts'
 export * from './schema/core.ts'

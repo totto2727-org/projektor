@@ -9,6 +9,7 @@ export * from './task-statuses.ts'
 export * from './task-types.ts'
 export * from './flow-metrics.ts'
 export * from './code-heatmap.ts'
+// oxlint-disable-next-line oxc/no-barrel-file -- The #services package import exposes shared queries and preserves the wiki, sprint and feedback module namespaces.
 export * as wikiQueries from './wiki.ts'
 export * as sprintQueries from './sprints.ts'
 export * as feedbackQueries from './feedback.ts'

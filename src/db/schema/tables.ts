@@ -1,3 +1,4 @@
+// oxlint-disable-next-line oxc/no-barrel-file -- Drizzle registers tables from this ESM namespace in export-name order and retains their original identities.
 export * from './agent-messages.ts'
 export * from './agents.ts'
 export * from './attachments.ts'
