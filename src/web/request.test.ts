@@ -1,4 +1,4 @@
-import { Iterable, Effect } from 'effect'
+import { Iterable, Effect, Result } from 'effect'
 import { HttpRouter, HttpServerResponse } from 'effect/http'
 import { afterEach, describe, expect, test } from 'vite-plus/test'
 
@@ -187,7 +187,7 @@ describe('request-scoped native services', () => {
         return { first, second }
       }),
     )
-    expect(actual.first._tag).toBe('Failure')
+    expect(Result.isFailure(actual.first)).toBe(true)
     expect(actual.second).toBe('Recovered')
     expect(attempts).toBe(2)
   })

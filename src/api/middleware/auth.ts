@@ -1,4 +1,4 @@
-import { String, Predicate, Schema } from 'effect'
+import { String, Predicate, Schema, Option } from 'effect'
 import type { Context, Next } from 'hono'
 import { makeCoreClient, CorePublicError } from 'projektor/core-client'
 
@@ -55,7 +55,7 @@ const requestActor = function requestActor(httpContext: Context<HonoEnv>): CoreA
     ...actor,
     ...(Predicate.isNotNullish(accessJwt) ? { accessJwt } : {}),
     ...(Predicate.isNotNullish(bearer) ? { bearer } : {}),
-    ...(verified._tag === 'Some' ? { verifiedOauthGrant: verified.value } : {}),
+    ...(Option.isSome(verified) ? { verifiedOauthGrant: verified.value } : {}),
   }
 }
 

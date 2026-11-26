@@ -1,4 +1,4 @@
-import { Predicate, Effect } from 'effect'
+import { Predicate, Effect, Result } from 'effect'
 import { HttpServerResponse } from 'effect/http'
 import type { ReactNode } from 'react'
 
@@ -98,7 +98,7 @@ export const pageRenderer = function pageRenderer(
         return yield* httpEffect
       }
       const prepared = yield* prepare.pipe(Effect.result)
-      if (prepared._tag === 'Failure') {
+      if (Result.isFailure(prepared)) {
         return errorResponse(prepared.failure)
       }
       return yield* httpEffect
