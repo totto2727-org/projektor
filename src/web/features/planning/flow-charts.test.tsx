@@ -75,7 +75,8 @@ describe('flow chart public data and primitive semantics', () => {
   afterEach(cleanup)
 
   test('formats throughput tooltip dates and count labels with the original contract', () => {
-    render(<ThroughputChart data={[{ bucketStart: '2026-10-01', count: 4 }]} />)
+    const metrics = { throughput: [{ bucketStart: '2026-10-01', count: 4 }] }
+    render(<ThroughputChart data={metrics.throughput} />)
     const props = tooltipProps()
     expect(props.labelFormatter?.('2026-10-01', [])).toBe('Oct 1, 2026')
     render(props.formatter?.(4, 'count', { graphicalItemId: 'test', dataKey: 'count', name: 'count', value: 4 }, 0, []))
@@ -84,7 +85,8 @@ describe('flow chart public data and primitive semantics', () => {
   })
 
   test('uses the WIP payload date when generated tooltip passes its numeric-axis config label', () => {
-    render(<WipChart data={[{ date: '2026-10-01', count: 3 }]} />)
+    const metrics = { wip: [{ date: '2026-10-01', count: 3 }] }
+    render(<WipChart data={metrics.wip} />)
     const props = tooltipProps()
     expect(
       props.labelFormatter?.('WIP', [{ graphicalItemId: 'test', dataKey: 'count', payload: { date: '2026-10-01' } }]),
@@ -117,37 +119,40 @@ describe('flow chart public data and primitive semantics', () => {
   })
 
   test('retains fraction bounds and null gaps, including zero as a real bug-share signal', () => {
-    const data = [
-      { bucketStart: '2026-10-01', total: 4, bugCount: 0, bugSharePercent: 0 },
-      { bucketStart: '2026-10-02', total: 0, bugCount: 0, bugSharePercent: JSON_NULL },
-    ]
-    render(<BugShareChart data={data} bugTypeTracked />)
-    expect(first('LineChart').data).toBe(data)
+    const metrics = {
+      bugShare: [
+        { bucketStart: '2026-10-01', total: 4, bugCount: 0, bugSharePercent: 0 },
+        { bucketStart: '2026-10-02', total: 0, bugCount: 0, bugSharePercent: JSON_NULL },
+      ],
+    }
+    render(<BugShareChart data={metrics.bugShare} bugTypeTracked />)
+    expect(first('LineChart').data).toBe(metrics.bugShare)
     expect(first('Line').connectNulls).toBe(false)
     expect(first('YAxis').domain).toStrictEqual([0, 1])
     expect(first('Line').dataKey).toBe('bugSharePercent')
   })
 
   test('retains review p50 and null gaps rather than filling absent samples', () => {
-    const data = [
-      { bucketStart: '2026-10-01', p50: 1800 },
-      { bucketStart: '2026-10-02', p50: JSON_NULL },
-    ]
-    render(<ReviewLatencyChart data={data} />)
-    expect(first('LineChart').data).toBe(data)
+    const metrics = {
+      reviewLatency: [
+        { bucketStart: '2026-10-01', p50: 1800 },
+        { bucketStart: '2026-10-02', p50: JSON_NULL },
+      ],
+    }
+    render(<ReviewLatencyChart data={metrics.reviewLatency} />)
+    expect(first('LineChart').data).toBe(metrics.reviewLatency)
     expect(first('Line').dataKey).toBe('p50')
     expect(first('Line').connectNulls).toBe(false)
   })
 
   test('preserves elapsed-time WIP spacing instead of treating irregular dates as equidistant', () => {
-    render(
-      <WipChart
-        data={[
-          { date: '2026-10-01', count: 3 },
-          { date: '2026-10-04', count: 1 },
-        ]}
-      />,
-    )
+    const metrics = {
+      wip: [
+        { date: '2026-10-01', count: 3 },
+        { date: '2026-10-04', count: 1 },
+      ],
+    }
+    render(<WipChart data={metrics.wip} />)
     expect(first('LineChart').data).toStrictEqual([
       { date: '2026-10-01', count: 3, timestamp: Date.parse('2026-10-01') },
       { date: '2026-10-04', count: 1, timestamp: Date.parse('2026-10-04') },
@@ -157,19 +162,21 @@ describe('flow chart public data and primitive semantics', () => {
   })
 
   test('retains arrivals, completions and signed net with a dashed net line', () => {
-    const data = [{ bucketStart: '2026-10-01', created: 2, completed: 4, net: -2 }]
-    render(<ArrivalVsCompletionChart data={data} />)
-    expect(first('LineChart').data).toBe(data)
+    const metrics = { arrivals: [{ bucketStart: '2026-10-01', created: 2, completed: 4, net: -2 }] }
+    render(<ArrivalVsCompletionChart data={metrics.arrivals} />)
+    expect(first('LineChart').data).toBe(metrics.arrivals)
     expect(calls.get('Line')?.map((line) => line.dataKey)).toStrictEqual(['created', 'completed', 'net'])
     expect(calls.get('Line')?.[2].strokeDasharray).toBe('4 4')
   })
 
   test('preserves aging jitter, status groups, zero baseline, headroom and defined p50/p90 guides', () => {
-    const data = [
-      { id: 'i1', status: 'in_progress' as const, ageSeconds: 100 },
-      { id: 'i2', status: 'in_review' as const, ageSeconds: 200 },
-    ]
-    render(<AgingWipScatter data={data} p50={0} p90={300} />)
+    const metrics = {
+      aging: [
+        { id: 'i1', status: 'in_progress' as const, ageSeconds: 100 },
+        { id: 'i2', status: 'in_review' as const, ageSeconds: 200 },
+      ],
+    }
+    render(<AgingWipScatter data={metrics.aging} p50={0} p90={300} />)
     expect(first('XAxis').domain).toStrictEqual([-0.5, 1.5])
     expect(first('XAxis').ticks).toStrictEqual([0, 1])
     expect(first('YAxis').domain).toStrictEqual([0, 330])
@@ -183,9 +190,8 @@ describe('flow chart public data and primitive semantics', () => {
   })
 
   test('omits unavailable aging guides and keeps all-zero ages renderable', () => {
-    render(
-      <AgingWipScatter data={[{ id: 'i1', status: 'in_progress', ageSeconds: 0 }]} p50={JSON_NULL} p90={JSON_NULL} />,
-    )
+    const metrics = { aging: [{ id: 'i1', status: 'in_progress' as const, ageSeconds: 0 }] }
+    render(<AgingWipScatter data={metrics.aging} p50={JSON_NULL} p90={JSON_NULL} />)
     expect(calls.get('ReferenceLine')).toBeUndefined()
     expect(first('YAxis').domain).toStrictEqual([0, 1])
     const props = tooltipProps()
@@ -207,15 +213,16 @@ describe('flow chart public data and primitive semantics', () => {
 
   test('preserves empty and untracked messages instead of plotting synthetic values', () => {
     expect.hasAssertions()
+    const metrics = { throughput: [], cfd: [], bugShare: [], reviewLatency: [], wip: [], arrivals: [], aging: [] }
     render(
       <>
-        <ThroughputChart data={[]} />
-        <CfdChart data={[]} />
-        <BugShareChart data={[]} bugTypeTracked={false} />
-        <ReviewLatencyChart data={[]} />
-        <WipChart data={[]} />
-        <ArrivalVsCompletionChart data={[]} />
-        <AgingWipScatter data={[]} p50={JSON_NULL} p90={JSON_NULL} />
+        <ThroughputChart data={metrics.throughput} />
+        <CfdChart data={metrics.cfd} />
+        <BugShareChart data={metrics.bugShare} bugTypeTracked={false} />
+        <ReviewLatencyChart data={metrics.reviewLatency} />
+        <WipChart data={metrics.wip} />
+        <ArrivalVsCompletionChart data={metrics.arrivals} />
+        <AgingWipScatter data={metrics.aging} p50={JSON_NULL} p90={JSON_NULL} />
       </>,
     )
     Iterable.forEach(
