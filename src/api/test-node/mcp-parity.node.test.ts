@@ -879,13 +879,11 @@ describe('covers MCP surface parity (PROJ-623)', () => {
   test('traces concrete file I/O wrappers to metadata operations without creating binary MCP contracts', () => {
     expect.hasAssertions()
     const fileWrapperCalls = fileIoCalls(sourceModule(nodePath.join(COMMANDS, 'files.ts')))
-    expect([...(fileWrapperCalls.get('uploadStoredAttachment') ?? [])].toSorted()).toStrictEqual([
-      'assertEntityWritable',
-      'assertUploadAllowed',
-      'recordUpload',
-    ])
-    expect([...(fileWrapperCalls.get('getStoredAttachment') ?? [])]).toStrictEqual(['getAttachmentForDownload'])
-    expect([...(fileWrapperCalls.get('deleteStoredAttachment') ?? [])]).toStrictEqual(['deleteAttachment'])
+    expect(fileWrapperCalls.get('uploadStoredAttachment')).toStrictEqual(
+      new Set(['assertEntityWritable', 'assertUploadAllowed', 'recordUpload']),
+    )
+    expect(fileWrapperCalls.get('getStoredAttachment')).toStrictEqual(new Set(['getAttachmentForDownload']))
+    expect(fileWrapperCalls.get('deleteStoredAttachment')).toStrictEqual(new Set(['deleteAttachment']))
     Iterable.forEach(
       ['assertUploadAllowed', 'recordUpload', 'getAttachmentForDownload', 'deleteAttachment'],
       (fn): void => {
@@ -916,7 +914,7 @@ describe('covers MCP surface parity (PROJ-623)', () => {
     `,
       ),
     )
-    expect([...(calls.get('deleteStoredAttachment') ?? [])]).toStrictEqual(['deleteAttachment'])
+    expect(calls.get('deleteStoredAttachment')).toStrictEqual(new Set(['deleteAttachment']))
   })
 
   test('has no service function name exported from two different files', () => {

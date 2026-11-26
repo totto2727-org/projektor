@@ -2,8 +2,8 @@ import { readdir, readFile } from 'node:fs/promises'
 import nodePath from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
-import { String, Predicate, Iterable } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
+import { String, Iterable } from 'effect'
+import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
@@ -130,9 +130,7 @@ describe('schema constraints', () => {
     const migrationFiles = entries.filter((file) => file.endsWith('.sql')).toSorted()
     const preSlugFiles = migrationFiles.filter((file) => file < '0035')
     const slugFile = migrationFiles.find((file) => file.startsWith('0035'))
-    if (Predicate.isNullish(slugFile) || String.isEmpty(slugFile)) {
-      throw new Error('expected a 0035 migration file')
-    }
+    assert.exists(slugFile, 'Expected a 0035 migration file')
 
     const db = new DatabaseSync(':memory:')
     db.exec('PRAGMA foreign_keys = ON;')
