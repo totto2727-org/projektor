@@ -79,7 +79,9 @@ const renderGrantTableHeading = (): JSX.Element => (
       <th className={TH}>Access</th>
       <th className={TH}>Connected</th>
       <th className={TH}>Expires</th>
-      <th className={TH} />
+      <th className={TH} scope='col'>
+        Actions
+      </th>
     </tr>
   </thead>
 )
