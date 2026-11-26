@@ -57,25 +57,10 @@ export interface WikiSsrPage {
   url: string
 }
 
-/*
- * Best-effort: authenticates the request and resolves a workspace-scoped wiki page for
- * SSR purposes (redirect target / injected metadata). Returns null on ANY failure to
- * authenticate, resolve a workspace, or find/view the page — callers must fall back to
- * serving the plain static shell rather than erroring the page load, and must never let
- * this leak page existence/content to an unauthenticated caller.
- */
-export const resolveWikiPageForSsr = async function resolveWikiPageForSsr(
+const readAuthenticatedWikiPage = async function readAuthenticatedWikiPage(
   httpContext: Context<HonoEnv>,
   slugOrId: string,
 ): Promise<WikiSsrPage | null> {
-  let authenticated = false
-  const authResponse = await authMiddleware(httpContext, async () => {
-    authenticated = true
-  })
-  if (authResponse || !authenticated) {
-    return null
-  }
-
   const workspace = await resolveWikiWorkspaceContext(httpContext)
   if (!workspace) {
     return null
@@ -93,6 +78,24 @@ export const resolveWikiPageForSsr = async function resolveWikiPageForSsr(
      */
     return null
   }
+}
+
+/*
+ * Best-effort: authenticates the request and resolves a workspace-scoped wiki page for
+ * SSR purposes (redirect target / injected metadata). Returns null on ANY failure to
+ * authenticate, resolve a workspace, or find/view the page — callers must fall back to
+ * serving the plain static shell rather than erroring the page load, and must never let
+ * this leak page existence/content to an unauthenticated caller.
+ */
+export const resolveWikiPageForSsr = async function resolveWikiPageForSsr(
+  httpContext: Context<HonoEnv>,
+  slugOrId: string,
+): Promise<WikiSsrPage | null> {
+  let page: WikiSsrPage | null = null
+  await authMiddleware(httpContext, async () => {
+    page = await readAuthenticatedWikiPage(httpContext, slugOrId)
+  })
+  return page
 }
 
 const plainTextExcerpt = function plainTextExcerpt(markdown: string, maxLen = 200): string {
