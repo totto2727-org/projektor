@@ -30,7 +30,9 @@ const renderFeedbackHeadingRow = (allSelected: boolean, onToggleSelectAll: () =>
     <th className={TH}>Feedback</th>
     <th className={TH}>Status</th>
     <th className={TH}>Received</th>
-    <th className={TH} />
+    <th className={TH} scope='col'>
+      Actions
+    </th>
   </tr>
 )
 
