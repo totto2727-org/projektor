@@ -126,56 +126,39 @@ describe.each(['owner', 'admin'] as const)('native Core session ownership for wo
     await expect(coordinationState(testFixture)).resolves.toStrictEqual(before)
   })
 
-  test.each(['lease', 'files', 'session'] as const)(
-    'allows foreign-credential administrative %s cleanup',
-    async (target) => {
-      const testFixture = await ownershipFixture(role)
-      switch (target) {
-        case 'lease': {
-          const response = await testFixture.send(
-            `/api/issues/${testFixture.issueId}/release`,
-            {},
-            testFixture.foreignToken,
-          )
-          expect(response.status).toBe(200)
-          const result = await coordinationState(testFixture)
-          expect(result.lease).toMatchObject({ released_at: expect.any(Number) })
-          break
-        }
-        case 'files': {
-          const response = await testFixture.send(
-            '/api/file-claims/release',
-            { paths: ['src/held.ts'] },
-            testFixture.foreignToken,
-          )
-          expect(response.status).toBe(200)
-          await expect(response.json()).resolves.toMatchObject({ count: 1 })
-          const result = await coordinationState(testFixture)
-          expect(result.claims).toStrictEqual([
-            expect.objectContaining({ path: 'src/held.ts', released_at: expect.any(Number) }),
-          ])
-          break
-        }
-        case 'session': {
-          const response = await testFixture.send(
-            `/api/agents/${testFixture.sessionId}/end`,
-            {},
-            testFixture.foreignToken,
-          )
-          expect(response.status).toBe(200)
-          await expect(response.json()).resolves.toMatchObject({ id: testFixture.sessionId, status: 'ended' })
-          const state = await coordinationState(testFixture)
-          expect(state.session).toMatchObject({ ended_at: expect.any(Number), status: 'ended' })
-          expect(state.lease).toMatchObject({ released_at: expect.any(Number) })
-          expect(state.claims).toStrictEqual([
-            expect.objectContaining({ path: 'src/held.ts', released_at: expect.any(Number) }),
-          ])
-          break
-        }
-        default: {
-          break
-        }
-      }
-    },
-  )
+  test('allows foreign-credential administrative lease cleanup', async () => {
+    const testFixture = await ownershipFixture(role)
+    const response = await testFixture.send(`/api/issues/${testFixture.issueId}/release`, {}, testFixture.foreignToken)
+    expect(response.status).toBe(200)
+    const result = await coordinationState(testFixture)
+    expect(result.lease).toMatchObject({ released_at: expect.any(Number) })
+  })
+
+  test('allows foreign-credential administrative files cleanup', async () => {
+    const testFixture = await ownershipFixture(role)
+    const response = await testFixture.send(
+      '/api/file-claims/release',
+      { paths: ['src/held.ts'] },
+      testFixture.foreignToken,
+    )
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toMatchObject({ count: 1 })
+    const result = await coordinationState(testFixture)
+    expect(result.claims).toStrictEqual([
+      expect.objectContaining({ path: 'src/held.ts', released_at: expect.any(Number) }),
+    ])
+  })
+
+  test('allows foreign-credential administrative session cleanup', async () => {
+    const testFixture = await ownershipFixture(role)
+    const response = await testFixture.send(`/api/agents/${testFixture.sessionId}/end`, {}, testFixture.foreignToken)
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toMatchObject({ id: testFixture.sessionId, status: 'ended' })
+    const state = await coordinationState(testFixture)
+    expect(state.session).toMatchObject({ ended_at: expect.any(Number), status: 'ended' })
+    expect(state.lease).toMatchObject({ released_at: expect.any(Number) })
+    expect(state.claims).toStrictEqual([
+      expect.objectContaining({ path: 'src/held.ts', released_at: expect.any(Number) }),
+    ])
+  })
 })

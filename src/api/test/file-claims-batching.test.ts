@@ -67,6 +67,48 @@ const trackD1RoundTrips = function trackD1RoundTrips() {
   }
 }
 
+const rejectedClaimState = async function rejectedClaimState(issueId: string): Promise<{
+  fresh: number | undefined
+  stale: string | null | undefined
+  conflicts: number | undefined
+}> {
+  // All-or-nothing: none of the fresh paths were claimed.
+  const fresh = await env.DB.prepare('SELECT COUNT(*) AS n FROM issue_file_claims WHERE path = ?')
+    .bind('src/rfresh-0.ts')
+    .first<{ n: number }>()
+
+  /*
+   * The stale claim was still reclaimed even though the overall request was rejected —
+   * documented pre-existing behaviour (reclaim happens before conflict evaluation).
+   */
+  const staleRow = await env.DB.prepare('SELECT release_reason FROM issue_file_claims WHERE path = ?')
+    .bind('src/rstale-0.ts')
+    .first<{ release_reason: string | null }>()
+
+  // Every contended path recorded a conflict row.
+  const conflicts = await env.DB.prepare(
+    'SELECT COUNT(*) AS n FROM claim_conflicts WHERE rejected_issue_id = ? AND forced = 0',
+  )
+    .bind(issueId)
+    .first<{ n: number }>()
+  return { fresh: fresh?.n, stale: staleRow?.release_reason, conflicts: conflicts?.n }
+}
+
+const seedReleaseBatch = async function seedReleaseBatch(): Promise<
+  Awaited<ReturnType<typeof seedIssueFixture>> & { paths: string[]; claimRes: Response }
+> {
+  const fixture = await seedIssueFixture()
+  const { token, slug, issueId } = fixture
+  const paths = Array.from({ length: 100 }, (_value, index) => `src/release-${index}.ts`)
+
+  const claimRes = await fetchNativeApi('http://localhost/api/file-claims', {
+    body: JSON.stringify({ issueId, paths }),
+    headers: authHeaders(token, slug),
+    method: 'POST',
+  })
+  return { ...fixture, paths, claimRes }
+}
+
 describe('covers PROJ-864: claim_files/release_files write batching', () => {
   afterEach(() => vi.restoreAllMocks())
 
@@ -110,143 +152,98 @@ describe('covers PROJ-864: claim_files/release_files write batching', () => {
       .run()
   }
 
-  test.each(['native REST', 'shared command'] as const)(
-    'claiming 100 paths (10 conflicts + 5 stale, force:true), %s',
-    async (boundary) => {
-      const { token, slug, workspaceId, projectId, userId, issueId } = await seedIssueFixture()
-      const holder = await seedIssue(workspaceId, projectId, userId, { title: 'Holder' })
+  const seedClaimBatch = async function seedClaimBatch(
+    prefix: string,
+  ): Promise<Awaited<ReturnType<typeof seedIssueFixture>> & { paths: string[] }> {
+    const fixture = await seedIssueFixture()
+    const { workspaceId, projectId, userId } = fixture
+    const holder = await seedIssue(workspaceId, projectId, userId, { title: 'Holder' })
 
-      const conflictPaths = Array.from({ length: 10 }, (_value, index) => `src/conflict-${index}.ts`)
-      const stalePaths = Array.from({ length: 5 }, (_value, index) => `src/stale-${index}.ts`)
-      const freshPaths = Array.from({ length: 85 }, (_value, index) => `src/fresh-${index}.ts`)
-      const paths = [...conflictPaths, ...stalePaths, ...freshPaths]
-      expect(paths).toHaveLength(100)
+    const conflictPaths = Array.from({ length: 10 }, (_value, index) => `src/${prefix}conflict-${index}.ts`)
+    const stalePaths = Array.from({ length: 5 }, (_value, index) => `src/${prefix}stale-${index}.ts`)
+    const freshPaths = Array.from({ length: 85 }, (_value, index) => `src/${prefix}fresh-${index}.ts`)
+    const paths = [...conflictPaths, ...stalePaths, ...freshPaths]
 
-      await runInOrder(conflictPaths, async (path): Promise<void> => {
-        await seedLiveClaim(workspaceId, holder.id, path)
-      })
-      await runInOrder(stalePaths, async (path): Promise<void> => {
-        await seedStaleClaim(workspaceId, holder.id, path)
-      })
+    await runInOrder(conflictPaths, async (path): Promise<void> => {
+      await seedLiveClaim(workspaceId, holder.id, path)
+    })
+    await runInOrder(stalePaths, async (path): Promise<void> => {
+      await seedStaleClaim(workspaceId, holder.id, path)
+    })
 
-      if (boundary === 'shared command') {
-        const tracker = trackD1RoundTrips()
-        const body = await claimFiles(
-          { db: env.DB, kv: env.KV, r2: env.R2, workspaceId, userId, role: 'member' },
-          { issueId, paths, force: true },
-        )
-        const roundTrips = tracker.count()
-        tracker.restore()
-        expect(body.created).toHaveLength(100)
-        expect(body.overridden).toHaveLength(10)
-        expect(body.reclaimed).toHaveLength(5)
-        expect(roundTrips).toBeGreaterThan(0)
-        expect(roundTrips).toBeLessThanOrEqual(10)
-        return
-      }
-      const res = await fetchNativeApi('http://localhost/api/file-claims', {
-        body: JSON.stringify({ issueId, paths, force: true }),
-        headers: authHeaders(token, slug),
-        method: 'POST',
-      })
+    return { ...fixture, paths }
+  }
 
-      expect(res.status).toBe(201)
-      const body = await readNativeJson(res, ApiResults.apiClaimFiles)
-      expect(body.created).toHaveLength(100)
-      expect(body.overridden).toHaveLength(10)
-      expect(body.reclaimed).toHaveLength(5)
-    },
-  )
+  test('overrides contended and reclaims stale paths through native REST', async () => {
+    const { token, slug, issueId, paths } = await seedClaimBatch('')
+    expect(paths).toHaveLength(100)
+    const res = await fetchNativeApi('http://localhost/api/file-claims', {
+      body: JSON.stringify({ issueId, paths, force: true }),
+      headers: authHeaders(token, slug),
+      method: 'POST',
+    })
 
-  test.each(['native REST', 'shared command'] as const)(
-    'rejecting a conflicting 100-path claim (force:false), %s',
-    async (boundary) => {
-      const { token, slug, workspaceId, projectId, userId, issueId } = await seedIssueFixture()
-      const holder = await seedIssue(workspaceId, projectId, userId, { title: 'Holder' })
+    expect(res.status).toBe(201)
+    const body = await readNativeJson(res, ApiResults.apiClaimFiles)
+    expect({
+      created: body.created.length,
+      overridden: body.overridden.length,
+      reclaimed: body.reclaimed.length,
+    }).toStrictEqual({ created: 100, overridden: 10, reclaimed: 5 })
+  })
 
-      const conflictPaths = Array.from({ length: 10 }, (_value, index) => `src/rconflict-${index}.ts`)
-      const stalePaths = Array.from({ length: 5 }, (_value, index) => `src/rstale-${index}.ts`)
-      const freshPaths = Array.from({ length: 85 }, (_value, index) => `src/rfresh-${index}.ts`)
-      const paths = [...conflictPaths, ...stalePaths, ...freshPaths]
+  test('overrides contended and reclaims stale paths through shared command', async () => {
+    const { workspaceId, userId, issueId, paths } = await seedClaimBatch('')
+    expect(paths).toHaveLength(100)
+    const tracker = trackD1RoundTrips()
+    const body = await claimFiles(
+      { db: env.DB, kv: env.KV, r2: env.R2, workspaceId, userId, role: 'member' },
+      { issueId, paths, force: true },
+    )
+    const roundTrips = tracker.count()
+    tracker.restore()
+    expect({
+      created: body.created.length,
+      overridden: body.overridden.length,
+      reclaimed: body.reclaimed.length,
+    }).toStrictEqual({ created: 100, overridden: 10, reclaimed: 5 })
+    expect(roundTrips).toBeGreaterThan(0)
+    expect(roundTrips).toBeLessThanOrEqual(10)
+  })
 
-      await runInOrder(conflictPaths, async (path): Promise<void> => {
-        await seedLiveClaim(workspaceId, holder.id, path)
-      })
-      await runInOrder(stalePaths, async (path): Promise<void> => {
-        await seedStaleClaim(workspaceId, holder.id, path)
-      })
-
-      if (boundary === 'shared command') {
-        const tracker = trackD1RoundTrips()
-        await expect(
-          claimFiles({ db: env.DB, kv: env.KV, r2: env.R2, workspaceId, userId, role: 'member' }, { issueId, paths }),
-        ).rejects.toMatchObject({ kind: 'conflict' })
-        const roundTrips = tracker.count()
-        tracker.restore()
-        expect(roundTrips).toBeGreaterThan(0)
-        expect(roundTrips).toBeLessThanOrEqual(10)
-      } else {
-        const res = await fetchNativeApi('http://localhost/api/file-claims', {
-          body: JSON.stringify({ issueId, paths }),
-          headers: authHeaders(token, slug),
-          method: 'POST',
-        })
-        expect(res.status).toBe(409)
-      }
-
-      // All-or-nothing: none of the fresh paths were claimed.
-      const fresh = await env.DB.prepare('SELECT COUNT(*) AS n FROM issue_file_claims WHERE path = ?')
-        .bind('src/rfresh-0.ts')
-        .first<{ n: number }>()
-      expect(fresh?.n).toBe(0)
-
-      /*
-       * The stale claim was still reclaimed even though the overall request was rejected —
-       * documented pre-existing behaviour (reclaim happens before conflict evaluation).
-       */
-      const staleRow = await env.DB.prepare('SELECT release_reason FROM issue_file_claims WHERE path = ?')
-        .bind('src/rstale-0.ts')
-        .first<{ release_reason: string | null }>()
-      expect(staleRow?.release_reason).toBe('expired')
-
-      // Every contended path recorded a conflict row.
-      const conflicts = await env.DB.prepare(
-        'SELECT COUNT(*) AS n FROM claim_conflicts WHERE rejected_issue_id = ? AND forced = 0',
-      )
-        .bind(issueId)
-        .first<{ n: number }>()
-      expect(conflicts?.n).toBe(10)
-    },
-  )
-
-  /*
-   * Native REST preserves observable behavior. The paired command case measures
-   * actual D1 calls because public-isolate spies cannot observe private Core execution.
-   */
-  test.each(['native REST', 'shared command'] as const)('releasing 100 claimed paths, %s', async (boundary) => {
-    const { token, slug, issueId, workspaceId, userId } = await seedIssueFixture()
-    const paths = Array.from({ length: 100 }, (_value, index) => `src/release-${index}.ts`)
-
-    const claimRes = await fetchNativeApi('http://localhost/api/file-claims', {
+  test('rejects conflicting paths without claiming fresh paths through native REST', async () => {
+    const { token, slug, issueId, paths } = await seedClaimBatch('r')
+    const res = await fetchNativeApi('http://localhost/api/file-claims', {
       body: JSON.stringify({ issueId, paths }),
       headers: authHeaders(token, slug),
       method: 'POST',
     })
-    expect(claimRes.status).toBe(201)
+    expect(res.status).toBe(409)
 
-    if (boundary === 'shared command') {
-      const tracker = trackD1RoundTrips()
-      const body = await releaseFiles(
-        { db: env.DB, kv: env.KV, r2: env.R2, workspaceId, userId, role: 'member' },
-        { issueId, paths },
-      )
-      const roundTrips = tracker.count()
-      tracker.restore()
-      expect(body.count).toBe(100)
-      expect(roundTrips).toBeGreaterThan(0)
-      expect(roundTrips).toBeLessThanOrEqual(8)
-      return
-    }
+    await expect(rejectedClaimState(issueId)).resolves.toStrictEqual({ fresh: 0, stale: 'expired', conflicts: 10 })
+  })
+
+  test('rejects conflicting paths without claiming fresh paths through shared command', async () => {
+    const { workspaceId, userId, issueId, paths } = await seedClaimBatch('r')
+    const tracker = trackD1RoundTrips()
+    await expect(
+      claimFiles({ db: env.DB, kv: env.KV, r2: env.R2, workspaceId, userId, role: 'member' }, { issueId, paths }),
+    ).rejects.toMatchObject({ kind: 'conflict' })
+    const roundTrips = tracker.count()
+    tracker.restore()
+    expect(roundTrips).toBeGreaterThan(0)
+    expect(roundTrips).toBeLessThanOrEqual(10)
+
+    await expect(rejectedClaimState(issueId)).resolves.toStrictEqual({ fresh: 0, stale: 'expired', conflicts: 10 })
+  })
+  /*
+   * Native REST preserves observable behavior. The paired command case measures
+   * actual D1 calls because public-isolate spies cannot observe private Core execution.
+   */
+
+  test('releases 100 claimed paths through native REST', async () => {
+    const { token, slug, issueId, paths, claimRes } = await seedReleaseBatch()
+    expect(claimRes.status).toBe(201)
     const res = await fetchNativeApi('http://localhost/api/file-claims/release', {
       body: JSON.stringify({ issueId, paths }),
       headers: authHeaders(token, slug),
@@ -260,6 +257,21 @@ describe('covers PROJ-864: claim_files/release_files write batching', () => {
     })
     const body = await readNativeJson(res, bodyShape)
     expect(body.count).toBe(100)
+  })
+
+  test('releases 100 claimed paths through shared command', async () => {
+    const { workspaceId, userId, issueId, paths, claimRes } = await seedReleaseBatch()
+    expect(claimRes.status).toBe(201)
+    const tracker = trackD1RoundTrips()
+    const body = await releaseFiles(
+      { db: env.DB, kv: env.KV, r2: env.R2, workspaceId, userId, role: 'member' },
+      { issueId, paths },
+    )
+    const roundTrips = tracker.count()
+    tracker.restore()
+    expect(body.count).toBe(100)
+    expect(roundTrips).toBeGreaterThan(0)
+    expect(roundTrips).toBeLessThanOrEqual(8)
   })
 
   test('release reports only claims it actually released (a concurrent release is left alone)', async () => {
