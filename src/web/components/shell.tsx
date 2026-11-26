@@ -228,19 +228,17 @@ const workspaceHref = function workspaceHref(path: string, scope: RequestScope |
 }
 
 const renderSidebarHelpButton = (): JSX.Element => (
-  <Button
-    variant='ghost'
-    size='icon-sm'
-    render={<a href='/help' />}
-    nativeButton={false}
+  <a
+    href='/help'
     aria-label='Help, glossary of terms'
+    className='inline-flex size-7 items-center justify-center rounded-md hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring'
     title='Help'
   >
     <Icon>
       <circle cx='12' cy='12' r='10' />
       <path d='M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01' />
     </Icon>
-  </Button>
+  </a>
 )
 
 const renderSidebarControls = (prefs: Prefs, cycleTheme: () => void): JSX.Element => (
@@ -272,23 +270,20 @@ const renderPrimaryNavigation = (
       {nav.map((item) => {
         const active =
           item.href === '/' ? pathname === '/' : pathname === item.href || pathname.startsWith(`${item.href}/`)
-        const renderNavigationButton = (): JSX.Element => (
-          <SidebarMenuButton
-            isActive={active}
-            tooltip={item.label}
-            render={
-              <a
-                href={workspaceHref(item.href, scope)}
-                aria-current={active ? 'page' : undefined}
-                onClick={() => {
-                  setOpenMobile(false)
-                }}
-              />
-            }
+        const renderNavigationLink = (): JSX.Element => (
+          <a
+            href={workspaceHref(item.href, scope)}
+            aria-current={active ? 'page' : undefined}
+            onClick={() => {
+              setOpenMobile(false)
+            }}
           >
             <Icon>{item.icon}</Icon>
             <span>{item.label}</span>
-          </SidebarMenuButton>
+          </a>
+        )
+        const renderNavigationButton = (): JSX.Element => (
+          <SidebarMenuButton isActive={active} tooltip={item.label} render={renderNavigationLink()} />
         )
 
         return (
