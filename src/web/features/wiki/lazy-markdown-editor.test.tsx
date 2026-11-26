@@ -33,9 +33,9 @@ describe('covers Lazy Markdown editor', () => {
     fireEvent.focus(fallback)
     fireEvent.input(fallback, { target: { value: 'Early native draft' } })
     expect(changed).toHaveBeenLastCalledWith('Early native draft')
-    await act(async () =>
-      chunk.resolve({ MarkdownEditor: ({ value }) => <textarea aria-label='Loaded editor' value={value} readOnly /> }),
-    )
+    await act(async () => {
+      chunk.resolve({ MarkdownEditor: ({ value }) => <textarea aria-label='Loaded editor' value={value} readOnly /> })
+    })
     expect(screen.queryByRole('textbox', { name: 'Loaded editor' })).toBeNull()
     expect(screen.getByRole('textbox', { name: 'Markdown editor' })).toBe(fallback)
     fireEvent.blur(fallback)

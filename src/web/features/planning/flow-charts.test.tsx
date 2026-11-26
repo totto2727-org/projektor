@@ -70,7 +70,9 @@ const tooltipProps = function tooltipProps() {
 }
 
 describe('flow chart public data and primitive semantics', () => {
-  beforeEach(() => calls.clear())
+  beforeEach(() => {
+    calls.clear()
+  })
 
   afterEach(cleanup)
 

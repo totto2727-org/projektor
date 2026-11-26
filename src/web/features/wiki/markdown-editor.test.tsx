@@ -23,14 +23,18 @@ describe('covers Wiki Markdown editor', () => {
     const textbox = screen.getByRole('textbox', { name: 'Markdown editor' })
     const view = EditorView.findFromDOM(textbox)
     assert(view, 'Expected the real CodeMirror view')
-    act(() => view.dispatch({ selection: { anchor: 5 } }))
+    act(() => {
+      view.dispatch({ selection: { anchor: 5 } })
+    })
 
     rerender(<MarkdownEditor value='Draft' onChange={currentChange} onImageFile={currentUpload} />)
     expect(screen.getByRole('textbox', { name: 'Markdown editor' })).toBe(textbox)
     expect(EditorView.findFromDOM(textbox)).toBe(view)
     expect(view.state.selection.main.from).toBe(5)
 
-    act(() => view.dispatch({ changes: { from: 5, insert: ' newest' } }))
+    act(() => {
+      view.dispatch({ changes: { from: 5, insert: ' newest' } })
+    })
     expect(currentChange).toHaveBeenLastCalledWith('Draft newest')
     expect(originalChange).not.toHaveBeenCalled()
 
@@ -40,7 +44,9 @@ describe('covers Wiki Markdown editor', () => {
     })
     expect(currentUpload).toHaveBeenCalledWith(file)
     expect(originalUpload).not.toHaveBeenCalled()
-    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: ' while uploading' } }))
+    act(() => {
+      view.dispatch({ changes: { from: view.state.doc.length, insert: ' while uploading' } })
+    })
     await act(async () => {
       upload.resolve('/latest.png')
     })

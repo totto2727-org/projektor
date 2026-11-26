@@ -48,7 +48,9 @@ describe('local Comark preview', () => {
     view.rerender(<MarkdownPreview content='new' />)
     await act(() => vi.advanceTimersByTimeAsync(200))
     expect(screen.getByText('New preview')).toBeInstanceOf(Element)
-    await act(async () => previous.resolve(document('Stale preview')))
+    await act(async () => {
+      previous.resolve(document('Stale preview'))
+    })
     expect(screen.queryByText('Stale preview')).toBeNull()
     expect(renderDocument.mock.calls.map(([content]) => content)).toStrictEqual(['old', 'new'])
   })
