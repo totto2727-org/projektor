@@ -5,6 +5,7 @@ import migrations from 'virtual:fixture-migrations'
 import entrypoint from 'virtual:production-core-entrypoint'
 
 import type { CoreEnvironment } from '#core/environment.ts'
+import { FixtureInitialization } from '#tests/fixture-initialization.ts'
 
 // Use the configured production module's default export, just like Alchemy's bundler.
 const NativeCore = makeWorkerBridge(WorkerEntrypoint, {
@@ -12,23 +13,14 @@ const NativeCore = makeWorkerBridge(WorkerEntrypoint, {
   stack: { name: 'projektor-e2e', stage: 'test' },
 })
 
-let initializing: Promise<{ migrations: number }> | undefined
+const migrationsReady = new FixtureInitialization<{ migrations: number }>()
 
 /** Acceptance-only entrypoint. Production Core never imports or applies migrations. */
 // oxlint-disable-next-line import/no-default-export -- Workerd loads the test Core service class from the default export.
 export default class FixtureCore extends NativeCore {
   declare public readonly env: CoreEnvironment
   public async initializeFixture(): Promise<{ migrations: number }> {
-    initializing ??= this.applyFixtureMigrations()
-    const attempt = initializing
-    try {
-      return await attempt
-    } catch (error) {
-      if (initializing === attempt) {
-        initializing = undefined
-      }
-      throw error
-    }
+    return migrationsReady.run(async () => this.applyFixtureMigrations())
   }
 
   /**

@@ -5,6 +5,7 @@ import { promisify } from 'node:util'
 
 import type { Types } from 'effect'
 
+import { FixtureInitialization } from '#tests/fixture-initialization.ts'
 import { deployment } from '#worker-graph'
 
 interface NativeCoreOptions {
@@ -32,27 +33,14 @@ interface NativeCoreOptions {
 // oxlint-disable-next-line typescript/strict-void-return -- Node uses execFile’s custom promisifier to retain the child process, exit code, stdout and stderr.
 const execute = promisify(execFile)
 const buildDirectory = nodePath.join(import.meta.dirname, '.build/ssr/')
-let building: Promise<void> | undefined
+// Native suites share one compiler and its successful artifact.
+const artifactBuild = new FixtureInitialization<void>()
 
 const buildCoreArtifact = async (): Promise<void> => {
   await execute('vp', ['build', '--config', nodePath.join(import.meta.dirname, 'core.vite.config.ts')], {
     cwd: nodePath.join(import.meta.dirname, '../../'),
     maxBuffer: 16 * 1024 * 1024,
   })
-}
-
-const prepareCoreArtifact = async function prepareCoreArtifact(): Promise<void> {
-  // Parallel native suites share one compilation, never concurrent output writers.
-  building ??= buildCoreArtifact()
-  const attempt = building
-  try {
-    await attempt
-  } catch (error) {
-    if (building === attempt) {
-      building = undefined
-    }
-    throw error
-  }
 }
 
 const nativeCoreModuleType = function nativeCoreModuleType(
@@ -91,7 +79,7 @@ export const nativeCoreWorker = async function nativeCoreWorker(
   if (!runnerName) {
     throw new Error('The native API runner must be initialized before its Core service.')
   }
-  await prepareCoreArtifact()
+  await artifactBuild.run(buildCoreArtifact)
   const entries = await readdir(buildDirectory, { recursive: true, withFileTypes: true })
   const modules = await Promise.all(
     entries
