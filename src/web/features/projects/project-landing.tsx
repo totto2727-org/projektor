@@ -6,6 +6,8 @@ import { useActionState, useEffect, useState } from 'react'
 import type { JSX } from 'react'
 
 import { nativeErrorMessageOr } from '#contracts/error-message.ts'
+import { UpdateDescriptionInputSchema } from '#contracts/web-schemas/projects.ts'
+import type { FlowMetrics, Project, RecentIssue, RecentWikiPage } from '#contracts/web-schemas/projects.ts'
 import { unwrapResult } from '@/client/functions.ts'
 import { useRuntime } from '@/client/runtime.tsx'
 import { FormErrors } from '@/components/form-errors.tsx'
@@ -14,8 +16,6 @@ import { formatTimestampDate } from '@/features/timestamp.ts'
 
 import { archiveProject, updateDescription } from './actions.ts'
 import { ProjectFlowCharts } from './project-flow-charts.tsx'
-import { UpdateDescriptionInputSchema } from './schemas.ts'
-import type { FlowMetrics, Project, RecentIssue, RecentWikiPage } from './schemas.ts'
 
 const colors: Record<string, string> = {
   cancelled: 'var(--status-cancelled)',

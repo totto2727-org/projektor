@@ -2,9 +2,8 @@ import { Predicate } from 'effect'
 import type { JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import type { ProjectSummary } from '#contracts/web-schemas/projects.ts'
 import { Card } from '@/components/ui/card.tsx'
-
-import type { ProjectSummary } from './schemas.ts'
 
 const badgeClass =
   'font-mono text-[0.7rem] font-medium px-1.5 py-0.5 rounded bg-surface border border-border text-text-muted leading-6'

@@ -1,5 +1,5 @@
 'use client'
-import type { Issue, Status, TaskType } from '@/features/issues/types.ts'
+import type { Issue, Status, TaskType } from '#contracts/web-schemas/issues.ts'
 import type { IssuesInitialData } from '@/features/issues/views/issues-page.tsx'
 import type { ProjectSummary } from '@/server/request-context.ts'
 

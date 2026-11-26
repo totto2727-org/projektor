@@ -5,9 +5,9 @@ import type { JSX } from 'react'
 
 import { firstNonEmptyText } from '#contracts/non-empty-text.ts'
 import type { ReviewStatus } from '#contracts/review-targets.ts'
+import type { Attachment } from '#contracts/web-schemas/issues.ts'
 import { functionErrorMessageOr, unwrapResult } from '@/client/functions.ts'
 import { setAttachmentReviewStatus } from '@/features/issues/actions.ts'
-import type { Attachment } from '@/features/issues/types.ts'
 
 const STATUS_OPTIONS = [
   { value: 'fixing', label: '修正中', color: 'text-text-muted bg-surface' },

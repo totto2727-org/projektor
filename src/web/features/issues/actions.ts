@@ -3,6 +3,14 @@ import { Iterable, Effect, Schema } from 'effect'
 
 import { HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_BAD_GATEWAY } from '#contracts/http-status.ts'
 import { ReviewStatusSchema } from '#contracts/review-targets.ts'
+import {
+  CreateIssueSchema,
+  IssueIdentitySchema,
+  IssuePageInputSchema,
+  IssuePatchSchema,
+  OkSchema,
+  SelectorFields,
+} from '#contracts/web-schemas/issue-actions.ts'
 import { EFFRONT } from '@/effront.ts'
 import { actionFailure } from '@/function-result.ts'
 import { RequestServices } from '@/request.ts'
@@ -13,14 +21,6 @@ import { resolveFunctionContext } from '@/server/function-context.ts'
 import type { FunctionContext } from '@/server/function-context.ts'
 import { checkSameOriginMutation } from '@/server/mutation.ts'
 
-import {
-  CreateIssueSchema,
-  IssueIdentitySchema,
-  IssuePageInputSchema,
-  IssuePatchSchema,
-  OkSchema,
-  SelectorFields,
-} from './action-schemas.ts'
 import { comments, files, links, issues, createShareToken, sprints } from './commands.ts'
 import {
   readDataAttachments,

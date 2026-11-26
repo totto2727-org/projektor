@@ -1,9 +1,9 @@
 import { Hono } from 'hono'
 import type { Context, TypedResponse } from 'hono'
 
-import { OAUTH_SCOPES_SUPPORTED } from '#api/auth/scopes.ts'
 // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
 import { AUTHORIZE_ENDPOINT, REGISTRATION_ENDPOINT, TOKEN_ENDPOINT } from '#api/oauth/provider.ts'
+import { OAUTH_SCOPES_SUPPORTED } from '#contracts/auth-scopes.ts'
 import { HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import type { HonoEnv } from '#types'

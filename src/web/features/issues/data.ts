@@ -2,14 +2,7 @@ import { Effect, Schema } from 'effect'
 import type { Types } from 'effect'
 
 import type { ReviewFilter } from '#contracts/review-targets.ts'
-import { SprintSchema } from '#contracts/web-schemas/planning.ts'
-import { browserRequest, coreResult } from '@/core.ts'
-import { RequestServices } from '@/request.ts'
-import type { PageFailure } from '@/request.ts'
-import { dataError } from '@/server/data-context.ts'
-import { ScopeError } from '@/server/errors.ts'
-
-import { SearchResultsSchema, WikiSearchResultsSchema } from './action-schemas.ts'
+import { SearchResultsSchema, WikiSearchResultsSchema } from '#contracts/web-schemas/issue-actions.ts'
 import {
   AttachmentsSchema,
   CommentsSchema,
@@ -26,8 +19,22 @@ import {
   normalizeLinks,
   normalizeStatuses,
   normalizeTaskTypes,
-} from './types.ts'
-import type { Attachment, Comment, Issue, IssueLink, IssuePage, Status, TaskType } from './types.ts'
+} from '#contracts/web-schemas/issues.ts'
+import type {
+  Attachment,
+  Comment,
+  Issue,
+  IssueLink,
+  IssuePage,
+  Status,
+  TaskType,
+} from '#contracts/web-schemas/issues.ts'
+import { SprintSchema } from '#contracts/web-schemas/planning.ts'
+import { browserRequest, coreResult } from '@/core.ts'
+import { RequestServices } from '@/request.ts'
+import type { PageFailure } from '@/request.ts'
+import { dataError } from '@/server/data-context.ts'
+import { ScopeError } from '@/server/errors.ts'
 
 type IssueRead<A> = Effect.Effect<A, PageFailure, RequestServices>
 type IssueSearchResult = Types.Mutable<(typeof SearchResultsSchema.Type)[number]>

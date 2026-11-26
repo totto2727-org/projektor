@@ -8,7 +8,7 @@ import {
   OAUTH_SCOPES_SUPPORTED,
   parseScopes,
   tokenAllows,
-} from '#api/auth/scopes.ts'
+} from '#contracts/auth-scopes.ts'
 /**
  * PROJ-17 — API-token scope enforcement.
  *

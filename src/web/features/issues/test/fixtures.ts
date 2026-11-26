@@ -1,6 +1,6 @@
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import type { Issue } from '#contracts/web-schemas/issues.ts'
 import { JSON_NULL } from '#tests/json-null.ts'
-import type { Issue } from '@/features/issues/types.ts'
 import type { RequestScope } from '@/server/request-context.ts'
 
 export const workspace = {

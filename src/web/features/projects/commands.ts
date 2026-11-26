@@ -1,8 +1,7 @@
+import { CreatedProjectSchema, ProjectMutationResultSchema } from '#contracts/web-schemas/projects.ts'
 import { coreResult } from '@/core.ts'
 import type { CoreResult } from '@/core.ts'
 import type { BrowserCommandClient } from '@/server/browser-command.ts'
-
-import { CreatedProjectSchema, ProjectMutationResultSchema } from './schemas.ts'
 
 export const createProject = function createProject(
   { core, proof }: BrowserCommandClient,

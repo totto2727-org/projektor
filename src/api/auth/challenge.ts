@@ -1,4 +1,4 @@
-import { OAUTH_SCOPES_SUPPORTED } from './scopes.ts'
+import { OAUTH_SCOPES_SUPPORTED } from '#contracts/auth-scopes.ts'
 
 /*
  * PROJ-651: RFC 9728 `WWW-Authenticate` challenges for the MCP endpoint.

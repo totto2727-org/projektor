@@ -1,8 +1,8 @@
 'use client'
 import type { JSX } from 'react'
 
+import type { Issue } from '#contracts/web-schemas/issues.ts'
 import { MyIssues } from '@/features/issues/components/my-issues.tsx'
-import type { Issue } from '@/features/issues/types.ts'
 import type { RequestScope, WorkspaceMembership } from '@/server/request-context.ts'
 
 export type ScopedIssue = Issue & Readonly<{ workspaceSlug: string }>

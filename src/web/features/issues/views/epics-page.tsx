@@ -1,8 +1,8 @@
 'use client'
 import type { JSX } from 'react'
 
+import type { IssuePage, Status, TaskType } from '#contracts/web-schemas/issues.ts'
 import { EpicList } from '@/features/issues/components/epic-list.tsx'
-import type { IssuePage, Status, TaskType } from '@/features/issues/types.ts'
 import type { ProjectSummary, RequestScope } from '@/server/request-context.ts'
 
 import { SelectionRequired } from './shared.tsx'

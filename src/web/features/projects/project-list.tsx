@@ -6,6 +6,8 @@ import { useActionState, useEffect, useId, useRef } from 'react'
 import type { JSX } from 'react'
 
 import { hasMultipleItems, hasSingleItem } from '#contracts/item-count.ts'
+import { CreateProjectInputSchema } from '#contracts/web-schemas/projects.ts'
+import type { ProjectSummary } from '#contracts/web-schemas/projects.ts'
 import { useRuntime } from '@/client/runtime.tsx'
 import { FormErrors } from '@/components/form-errors.tsx'
 import { Input } from '@/components/generated/input.tsx'
@@ -14,8 +16,6 @@ import { EmptyState } from '@/components/ui/empty-state.tsx'
 
 import { createProject } from './actions.ts'
 import { ProjectTile } from './project-tile.tsx'
-import { CreateProjectInputSchema } from './schemas.ts'
-import type { ProjectSummary } from './schemas.ts'
 
 interface Membership {
   id: string

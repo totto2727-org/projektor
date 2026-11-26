@@ -6,9 +6,9 @@
 import { Predicate } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
-import { capabilityForMcpTool } from '#api/auth/scopes.ts'
 import { DESTRUCTIVE_TOOLS } from '#api/mcp/annotations.ts'
 import { coreMCPTools } from '#api/routes/mcp.ts'
+import { capabilityForMcpTool } from '#contracts/auth-scopes.ts'
 
 import { authHeaders, seedFixture } from './helpers.ts'
 import type { JsonRpcResult } from './helpers.ts'

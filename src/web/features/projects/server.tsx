@@ -1,6 +1,7 @@
 import { Effect } from 'effect'
 import type { ReactNode } from 'react'
 
+import { ProjectOverviewSchema, ProjectSummariesSchema } from '#contracts/web-schemas/projects.ts'
 import { browserRequest, coreResult } from '@/core.ts'
 import { HelpPage } from '@/features/help/help-page.tsx'
 import { RequestServices } from '@/request.ts'
@@ -17,7 +18,6 @@ import type { RequestScope } from '@/server/server-context.ts'
 
 import { ProjectLanding } from './project-landing.tsx'
 import { ProjectList } from './project-list.tsx'
-import { ProjectOverviewSchema, ProjectSummariesSchema } from './schemas.ts'
 
 export const renderProjects = function renderProjects(
   scope: RequestScope,

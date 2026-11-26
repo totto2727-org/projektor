@@ -2,9 +2,8 @@
 
 import type { JSX } from 'react'
 
+import type { FlowMetrics } from '#contracts/web-schemas/projects.ts'
 import { CfdChart, ThroughputChart } from '@/features/planning/flow-charts.tsx'
-
-import type { FlowMetrics } from './schemas.ts'
 
 const renderProjectThroughput = (flow: FlowMetrics): JSX.Element => (
   <div className='p-4 bg-surface border border-border rounded-lg overflow-x-auto'>

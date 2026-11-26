@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import type { JSX } from 'react'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
+import type { FlowMetrics, Project, RecentIssue, RecentWikiPage } from '#contracts/web-schemas/projects.ts'
 import { JSON_NULL } from '#tests/json-null.ts'
 import { RuntimeProvider } from '@/client/runtime.tsx'
 
@@ -11,7 +12,6 @@ import type * as Actions from './actions.ts'
 import { archiveProject, createProject } from './actions.ts'
 import { ProjectLanding } from './project-landing.tsx'
 import { ProjectList } from './project-list.tsx'
-import type { FlowMetrics, Project, RecentIssue, RecentWikiPage } from './schemas.ts'
 
 vi.mock('../../effront', () => ({
   EFFRONT: { ServerFn: { make: vi.fn<(definition: unknown) => () => void>(() => vi.fn<() => void>()) } },

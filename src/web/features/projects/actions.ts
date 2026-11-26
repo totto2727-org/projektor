@@ -2,6 +2,17 @@
 
 import { Effect, Schema } from 'effect'
 
+import {
+  ArchiveProjectInputSchema,
+  CreateProjectInputSchema,
+  UpdateDescriptionInputSchema,
+} from '#contracts/web-schemas/projects.ts'
+import type {
+  ArchiveProjectInput,
+  CreatedProject,
+  CreateProjectInput,
+  UpdateDescriptionInput,
+} from '#contracts/web-schemas/projects.ts'
 import { EFFRONT } from '@/effront.ts'
 import type { ActionResult } from '@/function-result.ts'
 import { actionFailure } from '@/function-result.ts'
@@ -11,8 +22,6 @@ import { resolveFunctionContext } from '@/server/function-context.ts'
 import { checkSameOriginMutation } from '@/server/mutation.ts'
 
 import * as projectCommands from './commands.ts'
-import { ArchiveProjectInputSchema, CreateProjectInputSchema, UpdateDescriptionInputSchema } from './schemas.ts'
-import type { ArchiveProjectInput, CreatedProject, CreateProjectInput, UpdateDescriptionInput } from './schemas.ts'
 
 type ProjectUpdateResult = ActionResult<Readonly<{ ok: boolean }>>
 
@@ -98,4 +107,4 @@ export const archiveProject = EFFRONT.ServerFn.make({
   input: ArchiveProjectInputSchema,
 })
 
-export type { CreatedProject } from './schemas.ts'
+export type { CreatedProject } from '#contracts/web-schemas/projects.ts'
