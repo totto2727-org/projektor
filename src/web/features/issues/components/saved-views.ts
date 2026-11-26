@@ -11,7 +11,7 @@
  * "active view" indicator. The IssueList island wires these to component state.
  */
 
-import { Iterable, String, Predicate } from 'effect'
+import { Iterable, String, Predicate, Result } from 'effect'
 
 export interface SavedViewFilters {
   statuses: string[]
@@ -83,15 +83,11 @@ export const parseSavedViews = function parseSavedViews(raw: string | null): Sav
   if (Predicate.isNullish(raw) || String.isEmpty(raw)) {
     return []
   }
-  let data: unknown
-  try {
-    data = JSON.parse(raw)
-  } catch {
+  const parsed = Result.try((): unknown => JSON.parse(raw))
+  if (Result.isFailure(parsed) || !Array.isArray(parsed.success)) {
     return []
   }
-  if (!Array.isArray(data)) {
-    return []
-  }
+  const { success: data } = parsed
   const out: SavedView[] = []
   Iterable.forEach(data, (candidate) => {
     if (!Predicate.isObjectOrArray(candidate)) {

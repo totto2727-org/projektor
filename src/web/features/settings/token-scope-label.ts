@@ -1,15 +1,11 @@
-import { Predicate } from 'effect'
+import { Predicate, Result } from 'effect'
 
 export const formatTokenScopes = function formatTokenScopes(raw: string): string {
-  let scopes: unknown
-  try {
-    scopes = JSON.parse(raw)
-  } catch {
+  const parsed = Result.try((): unknown => JSON.parse(raw))
+  if (Result.isFailure(parsed) || !Array.isArray(parsed.success)) {
     return '–'
   }
-  if (!Array.isArray(scopes)) {
-    return '–'
-  }
+  const { success: scopes } = parsed
   if (scopes.includes('*')) {
     return 'Full access (*)'
   }
