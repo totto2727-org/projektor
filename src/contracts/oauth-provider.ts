@@ -34,7 +34,7 @@ const validateNativeClient = function validateNativeClient({
       !url.password &&
       !redirect.includes('#')
     ) {
-      return
+      return undefined
     }
   }
   return { description: 'Dynamic registration requires a public client with one HTTP loopback IP redirect URI.' }

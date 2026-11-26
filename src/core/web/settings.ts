@@ -86,7 +86,7 @@ const authorizeGrantProject = function authorizeGrantProject(
     )
     const [project] = yield* listProjects(env.DB, workspaceId, { includeArchived: true, visibility })
     if (!project) {
-      return yield* coreFailure(HTTP_NOT_FOUND, 'Project not found in the selected workspace.')
+      yield* coreFailure(HTTP_NOT_FOUND, 'Project not found in the selected workspace.')
     }
   })
 }
