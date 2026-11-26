@@ -9,7 +9,6 @@ import {
   rateLimitMiddleware,
 } from '#api/middleware/rate-limit.ts'
 import { RateLimitResult } from '#contracts/request-rate-limit.ts'
-import type { RateLimitRequest, RateCounterRequest } from '#contracts/request-rate-limit.ts'
 import { makeApiRateLimitHandlers } from '#core/api/rate-limit.ts'
 import { decodeCoreReply } from '#core/client.ts'
 import {
@@ -42,7 +41,7 @@ const fixture = function fixture() {
   const idFromName = vi.fn<(key: string) => string>((key: string) => key)
   const namespace = {
     idFromName,
-    get: (key: string) => ({ increment: (windowSecs: number, nowSecs: number) => increment(key, windowSecs, nowSecs) }),
+    get: (key: string) => ({ increment: increment.bind(undefined, key) }),
   } as unknown as NonNullable<RequestRateLimitEnv['RATE_LIMITER']>
   const env: RequestRateLimitEnv = {
     DB: database.db,
@@ -54,8 +53,8 @@ const fixture = function fixture() {
   const handlers = makeApiRateLimitHandlers(Effect.sync(() => env))
   const binding = {
     fetch: async () => new Response(undefined, { status: 404 }),
-    apiCheckRateLimit: (input: typeof RateLimitRequest.Type) => runTestEffect(handlers.apiCheckRateLimit(input)),
-    apiBumpRateCounter: (input: typeof RateCounterRequest.Type) => runTestEffect(handlers.apiBumpRateCounter(input)),
+    apiCheckRateLimit: Function.flow(handlers.apiCheckRateLimit, runTestEffect),
+    apiBumpRateCounter: Function.flow(handlers.apiBumpRateCounter, runTestEffect),
   } as unknown as Fetcher
   const apiEnv: ApiEnv = {
     ...env,
@@ -233,9 +232,9 @@ describe('shared request rate-limit policy', () => {
     testFixture.env.RATE_LIMIT_AUTH_MAX = '1'
     vi.spyOn(Date, 'now').mockReturnValue(185_000)
     const input = { testPolicy: { authMax: '9999', epoch: 'untrusted', nowMs: '0', windowSecs: '1' } }
-    const reply = () => runTestEffect(decodeCoreReply(RateLimitResult, testFixture.handlers.apiCheckRateLimit(input)))
-    await expect(reply()).resolves.toBeNull()
-    await expect(reply()).resolves.toStrictEqual({ retryAfter: 55 })
+    const checkLimit = () => decodeCoreReply(RateLimitResult, testFixture.handlers.apiCheckRateLimit(input))
+    await expect(runTestEffect(checkLimit())).resolves.toBeNull()
+    await expect(runTestEffect(checkLimit())).resolves.toStrictEqual({ retryAfter: 55 })
     expect(testFixture.increment).toHaveBeenCalledWith('ip:127.0.0.1', 60, 185)
     expect(testFixture.idFromName).not.toHaveBeenCalledWith(expect.stringContaining('untrusted'))
   })

@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer'
 
-import { Predicate, Effect } from 'effect'
+import { Predicate, Effect, Function } from 'effect'
 import { Hono } from 'hono'
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
@@ -120,8 +120,7 @@ describe('shared browser authentication without API transport or signing secrets
     const coreEnv: CoreEnvironment = { ...createTestResources(), ...settings }
     const handlers = makeApiIdentityHandlers(Effect.succeed(coreEnv))
     const CORE = {
-      apiAuthenticate: (...args: Parameters<typeof handlers.apiAuthenticate>) =>
-        runTestEffect(handlers.apiAuthenticate(...args)),
+      apiAuthenticate: Function.flow(handlers.apiAuthenticate, runTestEffect),
     }
     const apiEnv = { CORE } as unknown as ApiEnv
     expect(apiEnv).not.toHaveProperty('DB')

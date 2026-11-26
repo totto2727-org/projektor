@@ -72,8 +72,7 @@ const fixture = function fixture() {
     userId: 'u',
     workspaceId: 'w',
   } as unknown as ServiceCtx
-  const state = (): ReturnType<typeof readWikiDraftState> =>
-    readWikiDraftState(db, { pageId: 'page', userId: 'u', workspaceId: 'w' })
+  const state = readWikiDraftState.bind(undefined, db, { pageId: 'page', userId: 'u', workspaceId: 'w' })
   return { ctx, sqlite, state }
 }
 const snapshot = (content: string, expectedDraftRevision: string | null) => ({
