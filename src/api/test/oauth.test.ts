@@ -1,5 +1,5 @@
 import { Predicate } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
+import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { relyingPartyHost } from '#commands/oauth.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -172,8 +172,14 @@ const authorizeUrl = function authorizeUrl(
  */
 const consentTokenFrom = function consentTokenFrom(html: string): string {
   const match = /name="consent_token" value="(?<token>[^"]+)"/u.exec(html)
-  expect(match, 'consent screen did not render a consent_token').not.toBeNull()
-  return (match as RegExpExecArray)[1]
+  assert.isNotNull(match, 'consent screen did not render a consent_token')
+  return match[1]
+}
+
+const redirectLocation = function redirectLocation(response: Response): URL {
+  const location = response.headers.get('Location')
+  assert.isNotNull(location)
+  return new URL(location)
 }
 
 const postConsent = async function postConsent(token: string, decision: string, jwt: string): Promise<Response> {
@@ -271,9 +277,9 @@ const connect = async function connect(opts: {
   expect(approved.status).toBe(302)
 
   // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
-  const callback = new URL(approved.headers.get('Location') as string)
+  const callback = redirectLocation(approved)
   const code = callback.searchParams.get('code')
-  expect(isNonEmptyText(code)).toBe(true)
+  assert(isNonEmptyText(code))
   // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
   expect(`${callback.origin}${callback.pathname}`).toBe(opts.redirectUri ?? CLIENT_REDIRECT)
   expect(callback.searchParams.get('state')).toBe('opaque-state')
@@ -281,7 +287,7 @@ const connect = async function connect(opts: {
 
   const res = await exchange({
     grant_type: 'authorization_code',
-    code: code as string,
+    code,
     redirect_uri: opts.redirectUri ?? CLIENT_REDIRECT,
     client_id: clientId,
     code_verifier: verifier,
@@ -462,7 +468,7 @@ describe('oauth authorization and grant lifecycle', () => {
        * so the client gets a real OAuth error instead of a callback that never fires.
        */
       expect(res.status).toBe(302)
-      const location = new URL(res.headers.get('Location') as string)
+      const location = redirectLocation(res)
       expect(location.origin + location.pathname).toBe(CLIENT_REDIRECT)
       expect(location.searchParams.get('error')).toBe('invalid_target')
       expect(location.searchParams.get('state')).toBe('opaque-state')
@@ -490,7 +496,7 @@ describe('oauth authorization and grant lifecycle', () => {
       )
 
       expect(res.status).toBe(302)
-      expect(new URL(res.headers.get('Location') as string).searchParams.get('error')).toBe('invalid_target')
+      expect(redirectLocation(res).searchParams.get('error')).toBe('invalid_target')
     })
 
     test('refuses a workspace the signed-in user is not a member of', async () => {
@@ -666,7 +672,7 @@ describe('oauth authorization and grant lifecycle', () => {
       const res = await postConsent(consentTokenFrom(await consentPage.text()), 'deny', jwt)
 
       expect(res.status).toBe(302)
-      const location = new URL(res.headers.get('Location') as string)
+      const location = redirectLocation(res)
       expect(location.searchParams.get('error')).toBe('access_denied')
       expect(location.searchParams.get('code')).toBeNull()
     })
@@ -976,7 +982,8 @@ describe('oauth authorization and grant lifecycle', () => {
         headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
       })
       const approved = await postConsent(consentTokenFrom(await consentPage.text()), 'approve', jwt)
-      const code = new URL(approved.headers.get('Location') as string).searchParams.get('code') as string
+      const code = redirectLocation(approved).searchParams.get('code')
+      assert(isNonEmptyText(code))
       const body = {
         grant_type: 'authorization_code',
         code,
@@ -1029,7 +1036,7 @@ describe('oauth authorization and grant lifecycle', () => {
       })
 
       expect(res.status).toBe(302)
-      expect(new URL(res.headers.get('Location') as string).searchParams.get('error')).toBe('invalid_request')
+      expect(redirectLocation(res).searchParams.get('error')).toBe('invalid_request')
     })
 
     test('rejects a code exchanged with the wrong PKCE verifier', async () => {
@@ -1043,7 +1050,8 @@ describe('oauth authorization and grant lifecycle', () => {
         headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
       })
       const approved = await postConsent(consentTokenFrom(await consentPage.text()), 'approve', jwt)
-      const code = new URL(approved.headers.get('Location') as string).searchParams.get('code') as string
+      const code = redirectLocation(approved).searchParams.get('code')
+      assert(isNonEmptyText(code))
 
       /*
        * A code intercepted from the redirect is worthless without the verifier that
