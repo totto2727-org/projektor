@@ -2,7 +2,7 @@
 
 import { query } from '@effront/core/query'
 import { useForm, useSelector } from '@tanstack/react-form'
-import { String, Array, Iterable, Predicate, Effect, Schema, Number } from 'effect'
+import { String, Array, Iterable, Predicate, Effect, Result, Schema, Number } from 'effect'
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { JSX, RefObject } from 'react'
 
@@ -2850,6 +2850,14 @@ const useAssembledWikiPageProps = function useAssembledWikiPageProps(
  */
 const UNDO_TOAST_TIMEOUT_MS = 8000
 
+const undoChange = async function undoChange(toast: UndoToast): Promise<Result.Result<string, unknown>> {
+  try {
+    return Result.succeed(await toast.undo())
+  } catch (error) {
+    return Result.fail(error)
+  }
+}
+
 const UndoToastBar = ({ toast, onDismiss }: { toast: UndoToast; onDismiss: () => void }): JSX.Element => {
   const [undoing, setUndoing] = useState(false)
   const [undoError, setUndoError] = useState<string>()
@@ -2877,17 +2885,15 @@ const UndoToastBar = ({ toast, onDismiss }: { toast: UndoToast; onDismiss: () =>
   const handleUndo = async function handleUndo(): Promise<void> {
     setUndoing(true)
     setUndoError(undefined)
-    let result: string
-    try {
-      result = await current.undo()
-    } catch (caughtError) {
-      setUndoError(`Undo failed: ${globalThis.String(caughtError)}`)
+    const result = await undoChange(current)
+    if (Result.isFailure(result)) {
+      setUndoError(`Undo failed: ${globalThis.String(result.failure)}`)
       setUndoing(false)
       return
     }
     onDismiss()
     try {
-      await current.afterUndo?.(result)
+      await current.afterUndo?.(result.success)
     } catch {
       // The undo itself succeeded — a failed refresh afterwards isn't an undo failure.
     }

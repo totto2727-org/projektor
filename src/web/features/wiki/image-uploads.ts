@@ -35,6 +35,17 @@ type ImageUploadPlugin = Omit<ImageUploads, 'anchors'> & Readonly<Pick<ImageUplo
 
 export const imageUploads = ViewPlugin.fromClass<ImageUploadPlugin>(ImageUploads)
 
+const uploadedImageUrl = async function uploadedImageUrl(
+  file: File,
+  upload: (file: File) => Promise<string | null>,
+): Promise<string | null | undefined> {
+  try {
+    return await upload(file)
+  } catch {
+    return undefined
+  }
+}
+
 export const insertUploadedImages = async function insertUploadedImages(
   view: EditorView,
   files: Readonly<File[]>,
@@ -52,14 +63,9 @@ export const insertUploadedImages = async function insertUploadedImages(
       if (!anchor.active) {
         return
       }
-      let url: string | null | undefined
-      try {
-        url = await upload(file)
-        if (!anchor.active) {
-          return
-        }
-      } catch {
-        url = undefined
+      const url = await uploadedImageUrl(file, upload)
+      if (!anchor.active) {
+        return
       }
       if (Predicate.isNotNullish(url) && String.isNonEmpty(url)) {
         const label = file.name.replaceAll(/[\\[\]]/gu, globalThis.String.raw`\$&`)
