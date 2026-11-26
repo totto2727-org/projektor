@@ -123,12 +123,13 @@ export const getIssue = function getIssue(
   return queryEffect('getIssue', async () => {
     const { ref } = options
     const match = Predicate.isNullish(ref) ? undefined : ISSUE_REF_PATTERN.exec(ref)
-    if (!isNonEmptyText(options.id) && !match) {
+    const { id } = options
+    const predicate = isNonEmptyText(id)
+      ? eq(schema.issues.id, id)
+      : match && and(eq(schema.projects.key, match[1]), eq(schema.issues.number, Number(match[2])))
+    if (Predicate.isNullish(predicate)) {
       return null
     }
-    const predicate = isNonEmptyText(options.id)
-      ? eq(schema.issues.id, options.id)
-      : and(eq(schema.projects.key, match![1]), eq(schema.issues.number, Number(match![2])))
     return (
       (await issueSelect(db)
         .where(and(eq(schema.issues.workspaceId, workspaceId), predicate))
