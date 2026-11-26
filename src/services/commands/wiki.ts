@@ -440,7 +440,9 @@ const validateParentDepth = async function validateParentDepth(
   let parentDepth = 0
   let cur = parentId
   const seen = new Set<string>([parentId])
+  // oxlint-disable-next-line rules/no-for-loops -- Follow one parent chain until it ends, repeats, or violates the nesting limit.
   for (;;) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Use this parent ID for the next lookup and stop before querying the subtree if the ancestor check fails.
     const row = await db
       .prepare('SELECT parent_id FROM wiki_pages WHERE id = ? AND workspace_id = ?')
       .bind(cur, workspaceId)
@@ -2088,15 +2090,19 @@ export const patchWikiPage = async function patchWikiPage(
   const { data } = parsed
   const retryable = data.op === 'append_to_page' || data.op === 'set_frontmatter'
 
+  // oxlint-disable-next-line rules/no-for-loops -- Only append and frontmatter patches retry stale writes, with at most three attempts in total.
   for (let attempt = 0; ; attempt = Number.increment(attempt)) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Resolve the ID or slug again after a stale write so the next attempt reads the current page.
     const page = await resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId)
     try {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Await the guarded write inside this try so a stale rejection reaches the retry check and other failures propagate.
       return await patchWikiPageOnce(ctx, page, data)
     } catch (caughtError) {
       if (!(caughtError instanceof StaleWikiWriteError)) {
         throw caughtError
       }
       if (!retryable || Number.increment(attempt) >= PATCH_RETRIES) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Read the current revision after the terminal stale write to construct the structured 409 conflict.
         throw await staleConflict(ctx, page.id)
       }
     }
@@ -2319,6 +2325,7 @@ const walkWikiDescendants = async function walkWikiDescendants(
   const descendants: string[] = []
   let frontier = [rootId]
   while (Array.isArrayNonEmpty(frontier)) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Read the children of the previous frontier and stop before issuing further queries or writes if a read fails.
     const children = await inChunks(frontier, (chunk) =>
       orm
         .select({ id: schema.wikiPages.id })
@@ -2693,7 +2700,9 @@ export const undeleteWikiPage = async function undeleteWikiPage(
    * instead of the structured ConflictError the design here promises.
    */
   await assertSlugAvailable(orm, ctx.workspaceId, page.slug, page.id)
+  // oxlint-disable-next-line rules/no-for-loops -- Check descendant slugs in order before starting any restore writes.
   for (const descendant of descendantRows) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Stop at the first slug conflict before checking another descendant or restoring the batch.
     await assertSlugAvailable(orm, ctx.workspaceId, descendant.slug, descendant.id)
   }
 
@@ -2914,7 +2923,9 @@ export const purgeExpiredWikiPages = async function purgeExpiredWikiPages(
       idsByTarget.set(target, [id])
     }
   })
+  // oxlint-disable-next-line rules/no-for-loops -- Reparent each group to its surviving ancestor in order and stop before later groups on failure.
   for (const [target, purgedIds] of idsByTarget) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Finish all D1 chunks for this target before starting the next target or attachment cleanup.
     await inChunks(purgedIds, async (chunk) => {
       await orm
         .update(schema.wikiPages)
