@@ -89,6 +89,32 @@ const declaredTypes = function declaredTypes(declared: unknown): string[] {
   return Predicate.isString(declared) ? [declared] : []
 }
 
+const validateStringLength = function validateStringLength(
+  value: string,
+  schema: Schema,
+  report: (message: string) => void,
+): void {
+  if (Predicate.isNumber(schema.minLength) && value.length < schema.minLength) {
+    report(`must be at least ${schema.minLength} characters`)
+  }
+  if (Predicate.isNumber(schema.maxLength) && value.length > schema.maxLength) {
+    report(`must be at most ${schema.maxLength} characters`)
+  }
+}
+
+const validateNumericRange = function validateNumericRange(
+  value: number,
+  schema: Schema,
+  report: (message: string) => void,
+): void {
+  if (Predicate.isNumber(schema.minimum) && value < schema.minimum) {
+    report(`must be >= ${schema.minimum}`)
+  }
+  if (Predicate.isNumber(schema.maximum) && value > schema.maximum) {
+    report(`must be <= ${schema.maximum}`)
+  }
+}
+
 const validate = function validate(value: unknown, schema: Schema, path: string, issues: ArgIssue[]): void {
   if (typeOf(value) === 'null' && schema.nullable === true) {
     return
@@ -107,23 +133,14 @@ const validate = function validate(value: unknown, schema: Schema, path: string,
     return
   }
 
-  if (Predicate.isString(value)) {
-    if (Predicate.isNumber(schema.minLength) && value.length < schema.minLength) {
-      issues.push(argumentIssue(path, `must be at least ${schema.minLength} characters`))
-    }
-    if (Predicate.isNumber(schema.maxLength) && value.length > schema.maxLength) {
-      issues.push(argumentIssue(path, `must be at most ${schema.maxLength} characters`))
-    }
+  const report = (message: string): void => {
+    issues.push(argumentIssue(path, message))
   }
-
+  if (Predicate.isString(value)) {
+    validateStringLength(value, schema, report)
+  }
   if (Predicate.isNumber(value) || isNumericString(value)) {
-    const numericValue = Number(value)
-    if (Predicate.isNumber(schema.minimum) && numericValue < schema.minimum) {
-      issues.push(argumentIssue(path, `must be >= ${schema.minimum}`))
-    }
-    if (Predicate.isNumber(schema.maximum) && numericValue > schema.maximum) {
-      issues.push(argumentIssue(path, `must be <= ${schema.maximum}`))
-    }
+    validateNumericRange(Number(value), schema, report)
   }
 
   if (globalThis.Array.isArray(value)) {

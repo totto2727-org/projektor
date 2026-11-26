@@ -297,6 +297,65 @@ export const toValidationToolError = function toValidationToolError(err: Validat
   })
 }
 
+const serviceToolError = function serviceToolError(
+  err: CorePublicError | ServiceError,
+  ctx: ToolErrorContext,
+): ToolErrorResult | null {
+  switch (err.kind) {
+    case undefined: {
+      return NO_TOOL_ERROR
+    }
+    case 'not_found': {
+      const details = err instanceof CorePublicError || err instanceof NotFoundError ? err.details : undefined
+      return toolErrorResult({
+        ...fieldsInOrder([
+          ['code', 'not_found'],
+          ['message', err.message],
+          ['hint', notFoundHint(err.message, ctx.toolName)],
+        ]),
+        ...(hasDetails(details) ? { details } : {}),
+      })
+    }
+    case 'forbidden': {
+      return toolErrorResult(
+        fieldsInOrder([
+          ['code', 'forbidden'],
+          ['message', err.message],
+          [
+            'hint',
+            isNonEmptyText(ctx.role)
+              ? `Your workspace role is ${ctx.role}; this may need a higher workspace or project role (members write, admins and owners manage).`
+              : 'Your role does not allow this; members write, admins and owners manage.',
+          ],
+        ]),
+      )
+    }
+    case 'conflict': {
+      const details = err instanceof CorePublicError || err instanceof ConflictError ? err.details : undefined
+      return toolErrorResult({
+        ...fieldsInOrder([
+          ['code', 'conflict'],
+          ['message', err.message],
+          ['hint', conflictHint(err.message, details)],
+        ]),
+        ...(hasDetails(details) ? { details } : {}),
+      })
+    }
+    case 'payload_too_large': {
+      return toolErrorResult(
+        fieldsInOrder([
+          ['code', 'payload_too_large'],
+          ['message', err.message],
+          ['hint', 'Send less data, or split it across several calls.'],
+        ]),
+      )
+    }
+    default: {
+      return NO_TOOL_ERROR
+    }
+  }
+}
+
 /**
  * The tool-result form of a failed tools/call, or null when the failure is not one the
  * model can act on (an unexpected internal error — the caller keeps the JSON-RPC
@@ -323,106 +382,10 @@ export const toToolError = function toToolError(err: unknown, ctx: ToolErrorCont
         ...(fields ? { fields, hint: `Fix ${Object.keys(fields).join(', ')} and retry.` } : {}),
       })
     }
-    if (err.kind === 'not_found') {
-      return toolErrorResult({
-        ...fieldsInOrder([
-          ['code', 'not_found'],
-          ['message', err.message],
-          ['hint', notFoundHint(err.message, ctx.toolName)],
-        ]),
-        ...(hasDetails(err.details) ? { details: err.details } : {}),
-      })
-    }
-    if (err.kind === 'conflict') {
-      return toolErrorResult({
-        ...fieldsInOrder([
-          ['code', 'conflict'],
-          ['message', err.message],
-          ['hint', conflictHint(err.message, err.details)],
-        ]),
-        ...(hasDetails(err.details) ? { details: err.details } : {}),
-      })
-    }
-    if (err.kind === 'forbidden') {
-      return toolErrorResult(
-        fieldsInOrder([
-          ['code', 'forbidden'],
-          ['message', err.message],
-          [
-            'hint',
-            isNonEmptyText(ctx.role)
-              ? `Your workspace role is ${ctx.role}; this may need a higher workspace or project role (members write, admins and owners manage).`
-              : 'Your role does not allow this; members write, admins and owners manage.',
-          ],
-        ]),
-      )
-    }
-    if (err.kind === 'payload_too_large') {
-      return toolErrorResult(
-        fieldsInOrder([
-          ['code', 'payload_too_large'],
-          ['message', err.message],
-          ['hint', 'Send less data, or split it across several calls.'],
-        ]),
-      )
-    }
-    return NO_TOOL_ERROR
+    return serviceToolError(err, ctx)
   }
   if (err instanceof ValidationError) {
     return toValidationToolError(err)
   }
-  if (!(err instanceof ServiceError)) {
-    return NO_TOOL_ERROR
-  }
-
-  switch (err.kind) {
-    case 'not_found': {
-      const details = err instanceof NotFoundError ? err.details : undefined
-      return toolErrorResult({
-        ...fieldsInOrder([
-          ['code', 'not_found'],
-          ['message', err.message],
-          ['hint', notFoundHint(err.message, ctx.toolName)],
-        ]),
-        ...(hasDetails(details) ? { details } : {}),
-      })
-    }
-    case 'forbidden': {
-      return toolErrorResult(
-        fieldsInOrder([
-          ['code', 'forbidden'],
-          ['message', err.message],
-          [
-            'hint',
-            isNonEmptyText(ctx.role)
-              ? `Your workspace role is ${ctx.role}; this may need a higher workspace or project role (members write, admins and owners manage).`
-              : 'Your role does not allow this; members write, admins and owners manage.',
-          ],
-        ]),
-      )
-    }
-    case 'conflict': {
-      const details = err instanceof ConflictError ? err.details : undefined
-      return toolErrorResult({
-        ...fieldsInOrder([
-          ['code', 'conflict'],
-          ['message', err.message],
-          ['hint', conflictHint(err.message, details)],
-        ]),
-        ...(hasDetails(details) ? { details } : {}),
-      })
-    }
-    case 'payload_too_large': {
-      return toolErrorResult(
-        fieldsInOrder([
-          ['code', 'payload_too_large'],
-          ['message', err.message],
-          ['hint', 'Send less data, or split it across several calls.'],
-        ]),
-      )
-    }
-    default: {
-      return NO_TOOL_ERROR
-    }
-  }
+  return err instanceof ServiceError ? serviceToolError(err, ctx) : NO_TOOL_ERROR
 }

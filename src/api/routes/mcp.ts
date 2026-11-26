@@ -11,6 +11,7 @@ import { TOOL_DOMAIN_SLUGS, toolNamesForDomains } from '#api/mcp/catalog.ts'
 import { codeHeatmapTools } from '#api/mcp/code-heatmap.ts'
 import { commentsTools } from '#api/mcp/comments.ts'
 import { customFieldsTools } from '#api/mcp/custom-fields.ts'
+import type { ToolErrorResult } from '#api/mcp/error-adapter.ts'
 import { toMcpError, toToolError, toValidationToolError } from '#api/mcp/error-adapter.ts'
 import { feedbackTools } from '#api/mcp/feedback.ts'
 import { fileClaimsTools } from '#api/mcp/file-claims.ts'
@@ -38,6 +39,7 @@ import { sprintsTools } from '#api/mcp/sprints.ts'
 import { taskStatusesTools } from '#api/mcp/task-statuses.ts'
 import { taskTypesTools } from '#api/mcp/task-types.ts'
 import type { MCPTool } from '#api/mcp/types.ts'
+import type { ArgIssue } from '#api/mcp/validate-args.ts'
 import { validateToolArgs } from '#api/mcp/validate-args.ts'
 import { wikiTools } from '#api/mcp/wiki.ts'
 import { workflowTools } from '#api/mcp/workflow.ts'
@@ -133,6 +135,89 @@ const dedupe = function dedupe(values: string[]): string[] {
   return [...new Set(values)]
 }
 
+const requestedDomains = function requestedDomains(domainsParam: string): string[] {
+  return dedupe(
+    domainsParam
+      .split(',')
+      .map((domain) => domain.trim())
+      .filter(Boolean),
+  )
+}
+
+const parseRequest = function parseRequest(
+  raw: unknown,
+): { body: Record<string, unknown> } | { error: ReturnType<typeof jsonRpcError> } {
+  if (!Predicate.isObject(raw) || !Predicate.isString(raw.method)) {
+    const id = Predicate.isObject(raw) ? (raw.id ?? JSON_NULL) : JSON_NULL
+    return { error: jsonRpcError(id, { code: JSON_RPC_INVALID_REQUEST, message: 'Invalid Request' }) }
+  }
+  if (raw.jsonrpc !== JSON_RPC_VERSION) {
+    return { error: jsonRpcError(raw.id, { code: JSON_RPC_INVALID_REQUEST, message: 'Invalid Request' }) }
+  }
+  return { body: raw }
+}
+
+const parseToolCall = function parseToolCall(
+  params: unknown,
+): { message: string } | { name: string; args: Record<string, unknown> } {
+  if (!Predicate.isObject(params) || !Predicate.isString(params.name)) {
+    return { message: 'Invalid params: `name` is required' }
+  }
+  const { name } = params
+  const args = params.arguments ?? {}
+  if (!Predicate.isObject(args)) {
+    return { message: 'Invalid params: `arguments` must be an object' }
+  }
+  return { name, args }
+}
+
+const argumentFailure = function argumentFailure(argIssues: ArgIssue[]): ToolErrorResult {
+  const fieldErrors: Record<string, string[]> = {}
+  Iterable.forEach(argIssues, (issue) => {
+    fieldErrors[issue.path] = [...(fieldErrors[issue.path] ?? []), issue.message]
+  })
+  const missing = argIssues.filter((issue) => issue.message === 'is required').map((issue) => issue.path)
+  const formErrors = missing.length === argIssues.length ? [`Missing required argument(s): ${missing.join(', ')}`] : []
+  return toValidationToolError(new ValidationError(validationIssues(formErrors, fieldErrors)))
+}
+
+const listTools = function listTools(httpContext: Context<HonoEnv>, workspace: { id: string }, id: unknown): Response {
+  const domainsParam = httpContext.req.query('domains')
+  let tools = getAllTools(workspace.id)
+  const requested = Predicate.isNotNullish(domainsParam) ? requestedDomains(domainsParam) : []
+  if (Array.isArrayNonEmpty(requested)) {
+    const invalid = requested.filter((slug) => !TOOL_DOMAIN_SLUGS.includes(slug))
+    if (Array.isArrayNonEmpty(invalid)) {
+      return httpContext.json(
+        jsonRpcError(id, {
+          code: JSON_RPC_INVALID_PARAMS,
+          message: `Unknown domain slug(s): ${invalid.join(', ')}. Valid domains: ${TOOL_DOMAIN_SLUGS.join(', ')}`,
+        }),
+        HTTP_BAD_REQUEST,
+      )
+    }
+    const allowed = toolNamesForDomains(requested)
+    tools = tools.filter((tool) => allowed.has(tool.name))
+  }
+  return httpContext.json(
+    jsonRpcResult(id, {
+      tools: tools.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        ...(tool.annotations ? { annotations: tool.annotations } : {}),
+      })),
+      /*
+       * PROJ-454: the tool list is workspace-scoped (core tools + the
+       * plugin registry's tools for this workspace) and changes rarely,
+       * so a short client-side cache is safe.
+       */
+      ttlMs: TOOLS_LIST_TTL_MS,
+      cacheScope: TOOLS_LIST_CACHE_SCOPE,
+    }),
+  )
+}
+
 /*
  * MCP endpoint: POST /mcp/{workspaceId}
  * Implements JSON-RPC 2.0 over HTTP (MCP Streamable HTTP transport)
@@ -163,21 +248,11 @@ mcpRouter.post('/:workspaceId', async (httpContext) => {
       HTTP_BAD_REQUEST,
     )
   }
-  if (!Predicate.isObject(raw) || !Predicate.isString(raw.method)) {
-    const id = Predicate.isObject(raw) ? (raw.id ?? JSON_NULL) : JSON_NULL
-    return httpContext.json(
-      jsonRpcError(id, { code: JSON_RPC_INVALID_REQUEST, message: 'Invalid Request' }),
-      HTTP_BAD_REQUEST,
-    )
+  const request = parseRequest(raw)
+  if ('error' in request) {
+    return httpContext.json(request.error, HTTP_BAD_REQUEST)
   }
-  const body = raw
-
-  if (body.jsonrpc !== JSON_RPC_VERSION) {
-    return httpContext.json(
-      jsonRpcError(body.id, { code: JSON_RPC_INVALID_REQUEST, message: 'Invalid Request' }),
-      HTTP_BAD_REQUEST,
-    )
-  }
+  const { body } = request
 
   /*
    * PROJ-889: the same full ServiceCtx as REST (waitUntil, realtime hub, auth method +
@@ -209,47 +284,7 @@ mcpRouter.post('/:workspaceId', async (httpContext) => {
     }
 
     case 'tools/list': {
-      const domainsParam = httpContext.req.query('domains')
-      let tools = getAllTools(workspace.id)
-      if (Predicate.isNotNullish(domainsParam)) {
-        const requested = dedupe(
-          domainsParam
-            .split(',')
-            .map((domain) => domain.trim())
-            .filter(Boolean),
-        )
-        if (Array.isArrayNonEmpty(requested)) {
-          const invalid = requested.filter((slug) => !TOOL_DOMAIN_SLUGS.includes(slug))
-          if (Array.isArrayNonEmpty(invalid)) {
-            return httpContext.json(
-              jsonRpcError(body.id, {
-                code: JSON_RPC_INVALID_PARAMS,
-                message: `Unknown domain slug(s): ${invalid.join(', ')}. Valid domains: ${TOOL_DOMAIN_SLUGS.join(', ')}`,
-              }),
-              HTTP_BAD_REQUEST,
-            )
-          }
-          const allowed = toolNamesForDomains(requested)
-          tools = tools.filter((tool) => allowed.has(tool.name))
-        }
-      }
-      return httpContext.json(
-        jsonRpcResult(body.id, {
-          tools: tools.map((tool) => ({
-            name: tool.name,
-            description: tool.description,
-            inputSchema: tool.inputSchema,
-            ...(tool.annotations ? { annotations: tool.annotations } : {}),
-          })),
-          /*
-           * PROJ-454: the tool list is workspace-scoped (core tools + the
-           * plugin registry's tools for this workspace) and changes rarely,
-           * so a short client-side cache is safe.
-           */
-          ttlMs: TOOLS_LIST_TTL_MS,
-          cacheScope: TOOLS_LIST_CACHE_SCOPE,
-        }),
-      )
+      return listTools(httpContext, workspace, body.id)
     }
 
     case 'tools/call': {
@@ -258,21 +293,11 @@ mcpRouter.post('/:workspaceId', async (httpContext) => {
        * checked against the tool's declared required fields, so a handler never
        * destructures undefined into a 500.
        */
-      if (!Predicate.isObject(body.params) || !Predicate.isString(body.params.name)) {
-        return httpContext.json(
-          jsonRpcError(body.id, { code: JSON_RPC_INVALID_PARAMS, message: 'Invalid params: `name` is required' }),
-        )
+      const call = parseToolCall(body.params)
+      if ('message' in call) {
+        return httpContext.json(jsonRpcError(body.id, { code: JSON_RPC_INVALID_PARAMS, message: call.message }))
       }
-      const { name } = body.params
-      const args = body.params.arguments ?? {}
-      if (!Predicate.isObject(args)) {
-        return httpContext.json(
-          jsonRpcError(body.id, {
-            code: JSON_RPC_INVALID_PARAMS,
-            message: 'Invalid params: `arguments` must be an object',
-          }),
-        )
-      }
+      const { name, args } = call
       const tool = getAllTools(workspace.id).find((candidate) => candidate.name === name)
       if (!tool) {
         return httpContext.json(
@@ -287,15 +312,7 @@ mcpRouter.post('/:workspaceId', async (httpContext) => {
        */
       const argIssues = validateToolArgs(tool.inputSchema, args)
       if (Array.isArrayNonEmpty(argIssues)) {
-        const fieldErrors: Record<string, string[]> = {}
-        Iterable.forEach(argIssues, (issue) => {
-          fieldErrors[issue.path] = [...(fieldErrors[issue.path] ?? []), issue.message]
-        })
-        const missing = argIssues.filter((issue) => issue.message === 'is required').map((issue) => issue.path)
-        const formErrors =
-          missing.length === argIssues.length ? [`Missing required argument(s): ${missing.join(', ')}`] : []
-        const toolError = toValidationToolError(new ValidationError(validationIssues(formErrors, fieldErrors)))
-        return httpContext.json(jsonRpcResult(body.id, toolError))
+        return httpContext.json(jsonRpcResult(body.id, argumentFailure(argIssues)))
       }
 
       /*

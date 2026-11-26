@@ -36,6 +36,54 @@ const sourceFiles = function sourceFiles(directory: string): string[] {
   })
 }
 
+const collectStaticImports = function collectStaticImports(node: ts.Node, imports: string[]): void {
+  if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+    const clause = node.importClause
+    const named = clause?.namedBindings
+    const hasValue =
+      !clause ||
+      (clause.phaseModifier !== ts.SyntaxKind.TypeKeyword &&
+        (Boolean(clause.name) ||
+          !named ||
+          ts.isNamespaceImport(named) ||
+          Array.isReadonlyArrayEmpty(named.elements) ||
+          named.elements.some((element) => !element.isTypeOnly)))
+    if (hasValue) {
+      imports.push(node.moduleSpecifier.text)
+    }
+  }
+  if (
+    ts.isExportDeclaration(node) &&
+    !node.isTypeOnly &&
+    node.moduleSpecifier &&
+    ts.isStringLiteral(node.moduleSpecifier)
+  ) {
+    const clause = node.exportClause
+    if (!clause || !ts.isNamedExports(clause) || clause.elements.some((element) => !element.isTypeOnly)) {
+      imports.push(node.moduleSpecifier.text)
+    }
+  }
+}
+
+const collectStorageCapabilities = function collectStorageCapabilities(node: ts.Node, capabilities: string[]): void {
+  if (ts.isPropertyAccessExpression(node) && STORAGE_CAPABILITIES.has(node.name.text)) {
+    capabilities.push(`direct .${node.name.text} capability`)
+  }
+  if (
+    ts.isElementAccessExpression(node) &&
+    ts.isStringLiteral(node.argumentExpression) &&
+    STORAGE_CAPABILITIES.has(node.argumentExpression.text)
+  ) {
+    capabilities.push(`direct [${node.argumentExpression.text}] capability`)
+  }
+  if (ts.isBindingElement(node)) {
+    const key = node.propertyName ?? node.name
+    if (key && (ts.isIdentifier(key) || ts.isStringLiteral(key)) && STORAGE_CAPABILITIES.has(key.text)) {
+      capabilities.push(`destructured ${key.text} capability`)
+    }
+  }
+}
+
 const analyze = function analyze(sources: Readonly<Record<string, string>>): Map<string, ModuleInfo> {
   const configFile = nodePath.join(ROOT, 'tsconfig.core-boundary.json')
   const api = new API({
@@ -61,32 +109,7 @@ const analyze = function analyze(sources: Readonly<Record<string, string>>): Map
       const imports: string[] = []
       const capabilities: string[] = []
       const visit = (node: ts.Node): void => {
-        if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
-          const clause = node.importClause
-          const named = clause?.namedBindings
-          const hasValue =
-            !clause ||
-            (clause.phaseModifier !== ts.SyntaxKind.TypeKeyword &&
-              (Boolean(clause.name) ||
-                !named ||
-                ts.isNamespaceImport(named) ||
-                Array.isReadonlyArrayEmpty(named.elements) ||
-                named.elements.some((element) => !element.isTypeOnly)))
-          if (hasValue) {
-            imports.push(node.moduleSpecifier.text)
-          }
-        }
-        if (
-          ts.isExportDeclaration(node) &&
-          !node.isTypeOnly &&
-          node.moduleSpecifier &&
-          ts.isStringLiteral(node.moduleSpecifier)
-        ) {
-          const clause = node.exportClause
-          if (!clause || !ts.isNamedExports(clause) || clause.elements.some((element) => !element.isTypeOnly)) {
-            imports.push(node.moduleSpecifier.text)
-          }
-        }
+        collectStaticImports(node, imports)
         if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
           const argument = node.arguments[0]
           if (argument && ts.isStringLiteral(argument)) {
@@ -95,22 +118,7 @@ const analyze = function analyze(sources: Readonly<Record<string, string>>): Map
             capabilities.push('non-literal dynamic import prevents static boundary verification')
           }
         }
-        if (ts.isPropertyAccessExpression(node) && STORAGE_CAPABILITIES.has(node.name.text)) {
-          capabilities.push(`direct .${node.name.text} capability`)
-        }
-        if (
-          ts.isElementAccessExpression(node) &&
-          ts.isStringLiteral(node.argumentExpression) &&
-          STORAGE_CAPABILITIES.has(node.argumentExpression.text)
-        ) {
-          capabilities.push(`direct [${node.argumentExpression.text}] capability`)
-        }
-        if (ts.isBindingElement(node)) {
-          const key = node.propertyName ?? node.name
-          if (key && (ts.isIdentifier(key) || ts.isStringLiteral(key)) && STORAGE_CAPABILITIES.has(key.text)) {
-            capabilities.push(`destructured ${key.text} capability`)
-          }
-        }
+        collectStorageCapabilities(node, capabilities)
         node.forEachChild(visit)
       }
       visit(source)

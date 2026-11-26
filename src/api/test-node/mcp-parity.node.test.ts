@@ -341,6 +341,65 @@ interface BinaryContext {
   method: string
   values: Map<string, BinaryValue>
 }
+const knownBinaryValue = function knownBinaryValue(
+  operator: ts.SyntaxKind,
+  left: string | boolean,
+  right: string | boolean,
+): BinaryValue {
+  if (operator === ts.SyntaxKind.AmpersandAmpersandToken) {
+    return isTruthyBinaryValue(left) && isTruthyBinaryValue(right)
+  }
+  if (operator === ts.SyntaxKind.BarBarToken) {
+    return isTruthyBinaryValue(left) || isTruthyBinaryValue(right)
+  }
+  if (operator === ts.SyntaxKind.EqualsEqualsEqualsToken) {
+    return left === right
+  }
+  return operator === ts.SyntaxKind.ExclamationEqualsEqualsToken ? left !== right : undefined
+}
+
+const binaryExpressionValue = function binaryExpressionValue(
+  operator: ts.SyntaxKind,
+  left: BinaryValue,
+  right: BinaryValue,
+): BinaryValue {
+  if (operator === ts.SyntaxKind.AmpersandAmpersandToken && (left === false || right === false)) {
+    return false
+  }
+  if (operator === ts.SyntaxKind.BarBarToken && (left === true || right === true)) {
+    return true
+  }
+  if (Predicate.isNullish(left) || Predicate.isNullish(right)) {
+    return undefined
+  }
+  return knownBinaryValue(operator, left, right)
+}
+
+const parseRegexLiteral = function parseRegexLiteral(text: string): RegExp {
+  const end = text.lastIndexOf('/')
+  return new RegExp(text.slice(1, end), text.slice(end + 1))
+}
+
+const regexpValue = function regexpValue(node: ts.Node, evaluate: (node: ts.Node) => BinaryValue): BinaryValue {
+  const readsGroups = ts.isPropertyAccessExpression(node) && node.name.text === 'groups'
+  const matchCall = readsGroups ? node.expression : node
+  if (
+    ts.isCallExpression(matchCall) &&
+    ts.isPropertyAccessExpression(matchCall.expression) &&
+    matchCall.expression.name.text === 'exec' &&
+    ts.isRegularExpressionLiteral(matchCall.expression.expression)
+  ) {
+    const { text } = matchCall.expression.expression
+    const argument = matchCall.arguments.at(0)
+    const input = Predicate.isNotNullish(argument) ? evaluate(argument) : undefined
+    if (Predicate.isString(input)) {
+      const match = parseRegexLiteral(text).exec(input)
+      return readsGroups ? Predicate.isNotNullish(match?.groups) : Predicate.isNotNullish(match)
+    }
+  }
+  return undefined
+}
+
 const valueOf = function valueOf(node: ts.Node, context: BinaryContext): BinaryValue {
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
     return node.text
@@ -364,52 +423,9 @@ const valueOf = function valueOf(node: ts.Node, context: BinaryContext): BinaryV
     return Predicate.isNullish(value) ? undefined : !isTruthyBinaryValue(value)
   }
   if (ts.isBinaryExpression(node)) {
-    const left = valueOf(node.left, context)
-    const right = valueOf(node.right, context)
-    const operator = node.operatorToken.kind
-    if (operator === ts.SyntaxKind.AmpersandAmpersandToken) {
-      if (left === false || right === false) {
-        return false
-      }
-      if (Predicate.isNullish(left) || Predicate.isNullish(right)) {
-        return undefined
-      }
-      return isTruthyBinaryValue(left) && isTruthyBinaryValue(right)
-    }
-    if (operator === ts.SyntaxKind.BarBarToken) {
-      if (left === true || right === true) {
-        return true
-      }
-      if (Predicate.isNullish(left) || Predicate.isNullish(right)) {
-        return undefined
-      }
-      return isTruthyBinaryValue(left) || isTruthyBinaryValue(right)
-    }
-    if (operator === ts.SyntaxKind.EqualsEqualsEqualsToken) {
-      return Predicate.isNullish(left) || Predicate.isNullish(right) ? undefined : left === right
-    }
-    if (operator === ts.SyntaxKind.ExclamationEqualsEqualsToken) {
-      return Predicate.isNullish(left) || Predicate.isNullish(right) ? undefined : left !== right
-    }
+    return binaryExpressionValue(node.operatorToken.kind, valueOf(node.left, context), valueOf(node.right, context))
   }
-  const readsGroups = ts.isPropertyAccessExpression(node) && node.name.text === 'groups'
-  const matchCall = readsGroups ? node.expression : node
-  if (
-    ts.isCallExpression(matchCall) &&
-    ts.isPropertyAccessExpression(matchCall.expression) &&
-    matchCall.expression.name.text === 'exec' &&
-    ts.isRegularExpressionLiteral(matchCall.expression.expression)
-  ) {
-    const { text } = matchCall.expression.expression
-    const end = text.lastIndexOf('/')
-    const argument = matchCall.arguments.at(0)
-    const input = Predicate.isNotNullish(argument) ? valueOf(argument, context) : undefined
-    if (Predicate.isString(input)) {
-      const match = new RegExp(text.slice(1, end), text.slice(end + 1)).exec(input)
-      return readsGroups ? Predicate.isNotNullish(match?.groups) : Predicate.isNotNullish(match)
-    }
-  }
-  return undefined
+  return regexpValue(node, (argument) => valueOf(argument, context))
 }
 
 const pathLiteral = function pathLiteral(node: ts.Node | undefined): string | undefined {
@@ -421,6 +437,41 @@ const pathLiteral = function pathLiteral(node: ts.Node | undefined): string | un
   }
   if (ts.isTemplateExpression(node)) {
     return `${node.head.text}__value__`
+  }
+  return undefined
+}
+
+const visitBranches = function visitBranches(
+  child: ts.IfStatement,
+  binaryContext: BinaryContext,
+  visit: (node: ts.Node) => boolean,
+): boolean {
+  const condition = valueOf(child.expression, binaryContext)
+  if (Predicate.isNotNullish(condition)) {
+    const branch = isTruthyBinaryValue(condition) ? child.thenStatement : child.elseStatement
+    return branch ? visit(branch) : false
+  }
+  const thenReturns = visit(child.thenStatement)
+  const elseReturns = child.elseStatement ? visit(child.elseStatement) : false
+  return thenReturns && elseReturns
+}
+
+const visitBinaryControl = function visitBinaryControl(
+  child: ts.Node,
+  binaryContext: BinaryContext,
+  visit: (node: ts.Node) => boolean,
+): boolean | undefined {
+  if (ts.isIfStatement(child)) {
+    return visitBranches(child, binaryContext, visit)
+  }
+  if (ts.isBlock(child)) {
+    return child.statements.some((statement) => visit(statement))
+  }
+  if (ts.isTryStatement(child)) {
+    return visit(child.tryBlock)
+  }
+  if (ts.isVariableDeclaration(child) && ts.isIdentifier(child.name) && child.initializer) {
+    binaryContext.values.set(child.name.text, valueOf(child.initializer, binaryContext))
   }
   return undefined
 }
@@ -501,73 +552,51 @@ const domainOperations = function domainOperations(
     }
     findFetch(worker.ast)
   }
+  const traceCall = function traceCall(child: ts.CallExpression, method: string): void {
+    const { expression } = child
+    const imported = importedSymbol(module, expression)
+    if (imported?.name === 'coreFileRequest') {
+      const pathname = pathLiteral(child.arguments[1])
+      if (Predicate.isNullish(pathname) || String.isEmpty(pathname)) {
+        assert.fail(`Unresolved Core file path in ${module.path}`)
+      }
+      binaryRequest(pathname, method)
+    } else if (ts.isPropertyAccessExpression(expression) && coreMethodName.test(expression.name.text)) {
+      native(expression.name.text)
+    } else if (
+      ts.isPropertyAccessExpression(expression) &&
+      expression.name.text === 'fetch' &&
+      ts.isPropertyAccessExpression(expression.expression) &&
+      expression.expression.name.text === 'CORE'
+    ) {
+      const request = child.arguments.at(0)
+      const pathname =
+        Predicate.isNotNullish(request) && ts.isNewExpression(request) ? pathLiteral(request.arguments?.[0]) : undefined
+      if (Predicate.isNullish(pathname) || String.isEmpty(pathname)) {
+        assert.fail(`Unresolved native fetch address in ${module.path}`)
+      }
+      binaryRequest(new URL(pathname).pathname, method)
+    } else if (imported) {
+      target(imported.path, imported.name)
+    }
+    // Factory arguments bind commands just as calls do: operation(..., agents.registerAgent).
+    Iterable.forEach(child.arguments, (argument): void => {
+      const reference = importedSymbol(module, argument)
+      if (reference) {
+        target(reference.path, reference.name)
+      }
+    })
+  }
   const visit = function visit(child: ts.Node, method = binary?.method ?? 'GET'): boolean {
-    if (binary && ts.isIfStatement(child)) {
-      const condition = valueOf(child.expression, binary)
-      if (Predicate.isNotNullish(condition)) {
-        if (isTruthyBinaryValue(condition)) {
-          return visit(child.thenStatement, method)
-        }
-        if (child.elseStatement) {
-          return visit(child.elseStatement, method)
-        }
-        return false
+    if (binary) {
+      const returns = visitBinaryControl(child, binary, (nested) => visit(nested, method))
+      if (Predicate.isNotNullish(returns)) {
+        return returns
       }
-      const thenReturns = visit(child.thenStatement, method)
-      const elseReturns = child.elseStatement ? visit(child.elseStatement, method) : false
-      return thenReturns && elseReturns
-    }
-    if (binary && ts.isBlock(child)) {
-      for (const statement of child.statements) {
-        if (visit(statement, method)) {
-          return true
-        }
-      }
-      return false
-    }
-    if (binary && ts.isTryStatement(child)) {
-      return visit(child.tryBlock, method)
-    }
-    if (binary && ts.isVariableDeclaration(child) && ts.isIdentifier(child.name) && child.initializer) {
-      binary.values.set(child.name.text, valueOf(child.initializer, binary))
     }
     const isCall = ts.isCallExpression(child)
     if (isCall) {
-      const { expression } = child
-      const imported = importedSymbol(module, expression)
-      if (imported?.name === 'coreFileRequest') {
-        const pathname = pathLiteral(child.arguments[1])
-        if (Predicate.isNullish(pathname) || String.isEmpty(pathname)) {
-          assert.fail(`Unresolved Core file path in ${module.path}`)
-        }
-        binaryRequest(pathname, method)
-      } else if (ts.isPropertyAccessExpression(expression) && coreMethodName.test(expression.name.text)) {
-        native(expression.name.text)
-      } else if (
-        ts.isPropertyAccessExpression(expression) &&
-        expression.name.text === 'fetch' &&
-        ts.isPropertyAccessExpression(expression.expression) &&
-        expression.expression.name.text === 'CORE'
-      ) {
-        const request = child.arguments.at(0)
-        const pathname =
-          Predicate.isNotNullish(request) && ts.isNewExpression(request)
-            ? pathLiteral(request.arguments?.[0])
-            : undefined
-        if (Predicate.isNullish(pathname) || String.isEmpty(pathname)) {
-          assert.fail(`Unresolved native fetch address in ${module.path}`)
-        }
-        binaryRequest(new URL(pathname).pathname, method)
-      } else if (imported) {
-        target(imported.path, imported.name)
-      }
-      // Factory arguments bind commands just as calls do: operation(..., agents.registerAgent).
-      Iterable.forEach(child.arguments, (argument): void => {
-        const reference = importedSymbol(module, argument)
-        if (reference) {
-          target(reference.path, reference.name)
-        }
-      })
+      traceCall(child, method)
     }
     const nestedMethod =
       isCall &&
