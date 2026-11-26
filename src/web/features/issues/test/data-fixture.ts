@@ -6,10 +6,18 @@ import { SQL_NULL } from '#db/sql-null.ts'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
-import { testEnvironment } from '@/server/test/resources.ts'
+import { inMemoryKV, inMemoryR2, testEnvironment } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
 import { project, scope, secondProject, workspace } from './fixtures.ts'
+
+export const issueActionResources = (
+  db: D1Database,
+): { environment: () => ReturnType<typeof testEnvironment>; r2: R2Bucket } => {
+  const kv = inMemoryKV()
+  const r2 = inMemoryR2()
+  return { environment: () => testEnvironment(db, 'user@example.test', { KV: kv, R2: r2 }), r2 }
+}
 
 /**
  * Actual migrated relational database and native SQLite FTS5, never a HTTP-shaped read fake.

@@ -3,37 +3,15 @@ import { FetchHttpClient } from 'effect/http'
 import { afterEach, vi } from 'vite-plus/test'
 
 import { runTestEffect } from '#tests/run-effect.ts'
+import { registeredDefinition } from '#tests/server-function-registration.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
 import { inMemoryKV, inMemoryR2, testEnvironment } from '@/server/test/resources.ts'
 import type { TestEnvironment } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
 type InputSchema = Schema.Constraint & Schema.Decoder<unknown>
-interface Definition {
-  input: InputSchema | Readonly<InputSchema[]>
-  handler: (...input: unknown[]) => Effect.Effect<unknown, unknown, RequestServices>
-}
 const decodeActionInput = Function.memoize(Schema.decodeUnknownEffect<InputSchema>)
 const actionTuple = Function.memoize(Schema.Tuple<Readonly<InputSchema[]>>)
-const definitions = vi.hoisted(() => new WeakMap<object, Definition>())
-/** Capture only framework registration. Real schemas, browser authentication and commands run. */
-vi.mock('../../effront', () => ({
-  EFFRONT: {
-    ServerFn: {
-      make: (definition: Definition) => {
-        const callable = (): Promise<never> => Promise.reject(new Error('Use the maintained action test boundary.'))
-        definitions.set(callable, definition)
-        return callable
-      },
-    },
-  },
-}))
-vi.mock('@effront/core/workers', async () => {
-  const { Effect: fixtureEffect } = await import('effect')
-  return {
-    getWorkersRequestContext: () => fixtureEffect.die('Host context is not used by feature action tests.'),
-  }
-})
 const databases: ReturnType<typeof createTestDatabase>[] = []
 afterEach(() => {
   Iterable.forEach(databases.splice(0), (database) => {
@@ -101,10 +79,7 @@ export const actionFixture = function actionFixture(
     operation: (...input: Input) => Promise<Output>,
     ...input: Input
   ): Promise<unknown> {
-    const definition = definitions.get(operation)
-    if (!definition) {
-      throw new Error('Unregistered feature ServerFn.')
-    }
+    const definition = registeredDefinition(operation)
     return runTestEffect(
       Effect.gen(function* () {
         const services = yield* makeRequestServices(

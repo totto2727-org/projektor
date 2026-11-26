@@ -11,6 +11,16 @@ import type { ScopeOptions } from '@/server/server-context.ts'
 import { createTestResources, testEnvironment } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
+export const wikiPageInput = function wikiPageInput(
+  workspaceSlug: string,
+  slug: string,
+): { slug: string; workspaceSlug: string } {
+  return fieldsInOrder([
+    ['workspaceSlug', workspaceSlug],
+    ['slug', slug],
+  ])
+}
+
 export type WikiActionDatabase = ReturnType<typeof createTestDatabase>
 
 export interface WikiActionOptions {

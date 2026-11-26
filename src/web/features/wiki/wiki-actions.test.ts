@@ -1,10 +1,10 @@
 import { Iterable, Effect, Function, Schema } from 'effect'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
 import { JSON_NULL } from '#tests/json-null.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
+import { registeredDefinition } from '#tests/server-function-registration.ts'
 import { sqliteRowFields, sqliteRowsFields } from '#tests/sqlite-records.ts'
 import { RequestServices } from '@/request.ts'
 
@@ -25,40 +25,10 @@ import {
   trashWikiPage,
   verifyWikiPage,
 } from './actions.ts'
-import { createWikiActionEnvironment } from './test/action-environment.ts'
+import { createWikiActionEnvironment, wikiPageInput } from './test/action-environment.ts'
 import type { WikiActionDatabase, WikiActionOptions } from './test/action-environment.ts'
 
-const wikiPageInput = function wikiPageInput(
-  workspaceSlug: string,
-  slug: string,
-): { slug: string; workspaceSlug: string } {
-  return fieldsInOrder([
-    ['workspaceSlug', workspaceSlug],
-    ['slug', slug],
-  ])
-}
-
-interface Definition {
-  input: Schema.Decoder<unknown>
-  handler: (input: never) => Effect.Effect<unknown, unknown, RequestServices>
-}
 const decodeActionInput = Function.memoize(Schema.decodeUnknownEffect<Schema.Decoder<unknown>>)
-const definitions = vi.hoisted(() => new Map<unknown, Definition>())
-vi.mock(import('@effront/core/workers'), async () => {
-  const { Effect: fixtureEffect } = await import('effect')
-  return { getWorkersRequestContext: () => fixtureEffect.die('No Workers runtime in handler unit tests') }
-})
-vi.mock('../../effront', () => ({
-  EFFRONT: {
-    ServerFn: {
-      make: (definition: Definition) => {
-        const operation = (): undefined => undefined
-        definitions.set(operation, definition)
-        return operation
-      },
-    },
-  },
-}))
 const readGuideContent = function readGuideContent(
   sqlite: WikiActionDatabase['sqlite'],
 ): ReturnType<typeof sqliteRowFields> {
@@ -69,14 +39,12 @@ const readGuideContent = function readGuideContent(
 const databases: WikiActionDatabase[] = []
 const fixture = async function fixture(options: WikiActionOptions = {}) {
   const { database, invalidate, resources, services } = await createWikiActionEnvironment(databases, options)
-  const run = function run(operation: unknown, input: unknown): Promise<unknown> {
-    const definition = definitions.get(operation)
-    if (!definition) {
-      throw new Error('Missing operation definition')
-    }
+  const run = function run(operation: object, input: unknown): Promise<unknown> {
+    const definition = registeredDefinition(operation)
+    assert(Schema.isSchema(definition.input), 'Wiki actions use one input schema.')
     return runTestEffect(
       decodeActionInput(definition.input)(input).pipe(
-        Effect.flatMap((value) => definition.handler(value as never)),
+        Effect.flatMap((value) => definition.handler(value)),
         Effect.provideService(RequestServices, services),
       ),
     )

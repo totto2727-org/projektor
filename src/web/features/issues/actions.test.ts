@@ -3,9 +3,9 @@ import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { JSON_NULL } from '#tests/json-null.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
+import { registeredDefinition } from '#tests/server-function-registration.ts'
 import { sqliteRowFields } from '#tests/sqlite-records.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
-import { inMemoryKV, inMemoryR2, testEnvironment } from '@/server/test/resources.ts'
 
 import {
   setAttachmentReviewStatus,
@@ -28,7 +28,7 @@ import {
   searchIssues,
   updateIssue,
 } from './actions.ts'
-import { issueDataFixture } from './test/data-fixture.ts'
+import { issueActionResources, issueDataFixture } from './test/data-fixture.ts'
 import { issueIdentity, project, scope, workspace } from './test/fixtures.ts'
 
 const databases: ReturnType<typeof issueDataFixture>[] = []
@@ -37,29 +37,15 @@ const databases: ReturnType<typeof issueDataFixture>[] = []
  * Capture the framework's schema boundary while exercising migrated D1, real development
  * authentication, shared domain authorization and direct command side effects.
  */
-vi.mock('../../effront', () => ({
-  EFFRONT: { ServerFn: { make: (definition: unknown) => ({ definition }) } },
-}))
-vi.mock(import('@effront/core/workers'), async () => {
-  const { Effect: fixtureEffect } = await import('effect')
-  return {
-    getWorkersRequestContext: () => fixtureEffect.die('Worker context is supplied by this operation test.'),
-  }
-})
-type Definition = Readonly<{
-  input: Schema.Decoder<unknown> | Readonly<Schema.Decoder<unknown>[]>
-  handler: (...input: Readonly<unknown[]>) => Effect.Effect<unknown, unknown, RequestServices>
-}>
 const decodeActionInput = Function.memoize(Schema.decodeUnknownEffect<Schema.Decoder<unknown>>)
 const actionTuple = Function.memoize(Schema.Tuple<Readonly<Schema.Decoder<unknown>[]>>)
 const fixture = function fixture(options: { origin?: string } = {}) {
   const database = issueDataFixture()
   databases.push(database)
   const invalidated = vi.fn<() => void>()
-  const kv = inMemoryKV()
-  const r2 = inMemoryR2()
-  const invoke = async function invoke(action: unknown, input: unknown): Promise<unknown> {
-    const { definition } = action as { definition: Definition }
+  const { environment, r2 } = issueActionResources(database.db)
+  const invoke = async function invoke(action: object, input: unknown): Promise<unknown> {
+    const definition = registeredDefinition(action)
     const multiple = Array.isArray(definition.input)
     const inputSchema = multiple
       ? actionTuple(definition.input as Readonly<Schema.Decoder<unknown>[]>)
@@ -71,9 +57,7 @@ const fixture = function fixture(options: { origin?: string } = {}) {
         origin: options.origin ?? 'https://front.test',
       },
     })
-    const services = await runTestEffect(
-      makeRequestServices(request, testEnvironment(database.db, 'user@example.test', { KV: kv, R2: r2 })),
-    )
+    const services = await runTestEffect(makeRequestServices(request, environment()))
     return runTestEffect(
       definition.handler(...(multiple ? (decoded as Readonly<unknown[]>) : [decoded])).pipe(
         Effect.provideService(RequestServices, {
