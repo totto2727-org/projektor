@@ -3,6 +3,7 @@ import { Array } from 'effect'
 import { createContext, useCallback, useContext, useMemo, useState } from 'react'
 import type { JSX, ReactNode } from 'react'
 
+import { nativeErrorMessageOr } from '#contracts/error-message.ts'
 import { unwrapResult } from '@/client/functions.ts'
 import { Button } from '@/components/ui/button.tsx'
 import { Select } from '@/components/ui/select.tsx'
@@ -70,7 +71,7 @@ export const IssueBulkProvider = ({
       }
       setSelected(new Set())
     } catch (currentError) {
-      setError(`Bulk update failed: ${currentError instanceof Error ? currentError.message : String(currentError)}`)
+      setError(`Bulk update failed: ${nativeErrorMessageOr(currentError, String)}`)
     }
     setBusy(false)
   }

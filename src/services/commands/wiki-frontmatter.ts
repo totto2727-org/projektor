@@ -2,6 +2,7 @@ import { Array, Iterable, Predicate } from 'effect'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { flattenError } from 'zod'
 
+import { nativeErrorMessageOr } from '#contracts/error-message.ts'
 import { WikiFrontmatterSchema } from '#contracts/inputs/wiki.ts'
 import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -84,9 +85,7 @@ const normalizeFrontmatterRecord = function normalizeFrontmatterRecord(raw: obje
     try {
       normalized.verified_at = normalizeVerifiedAt(normalized.verified_at)
     } catch (caughtError) {
-      throw new ValidationError(
-        validationIssues([caughtError instanceof Error ? caughtError.message : String(caughtError)], {}),
-      )
+      throw new ValidationError(validationIssues([nativeErrorMessageOr(caughtError, String)], {}))
     }
   }
   return normalized

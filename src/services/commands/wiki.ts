@@ -1021,7 +1021,7 @@ const staleWriteGuard = function staleWriteGuard(ctx: ServiceCtx, page: GuardedP
 class StaleWikiWriteError extends Error {}
 
 const isStaleWriteError = function isStaleWriteError(error: unknown): boolean {
-  return error instanceof Error && /malformed JSON|__projektor_stale_wiki_write__/i.test(error.message)
+  return Predicate.isError(error) && /malformed JSON|__projektor_stale_wiki_write__/i.test(error.message)
 }
 
 const batchGuarded = async function batchGuarded(

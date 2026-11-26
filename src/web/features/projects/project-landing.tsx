@@ -5,6 +5,7 @@ import { Array, Schema, Predicate } from 'effect'
 import { useActionState, useEffect, useState } from 'react'
 import type { JSX } from 'react'
 
+import { nativeErrorMessageOr } from '#contracts/error-message.ts'
 import { unwrapResult } from '@/client/functions.ts'
 import { useRuntime } from '@/client/runtime.tsx'
 import { FormErrors } from '@/components/form-errors.tsx'
@@ -78,7 +79,7 @@ export const ProjectLanding = ({
       unwrapResult(await archiveProject({ workspaceSlug: effectiveSlug, projectId: project.id, archived }))
     } catch (error) {
       setArchiveBusy(false)
-      setRequestError(`Save failed: ${error instanceof Error ? error.message : 'Unknown error'}`)
+      setRequestError(`Save failed: ${nativeErrorMessageOr(error, () => 'Unknown error')}`)
       return
     }
     setArchiveBusy(false)
