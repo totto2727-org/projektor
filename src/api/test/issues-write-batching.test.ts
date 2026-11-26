@@ -34,9 +34,8 @@ import {
 import { stringifyOrderedFields, fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 
 const trackD1RoundTrips = function trackD1RoundTrips() {
-  let count = 0
+  let statementCalls = 0
   const origPrepare = env.DB.prepare.bind(env.DB)
-  const origBatch = env.DB.batch.bind(env.DB)
   const EXEC_METHODS = new Set(['run', 'all', 'get', 'first', 'raw'])
 
   const wrapStmt = (stmt: D1PreparedStatement): D1PreparedStatement =>
@@ -52,7 +51,7 @@ const trackD1RoundTrips = function trackD1RoundTrips() {
         }
         if (Predicate.isString(prop) && EXEC_METHODS.has(prop)) {
           return (...args: unknown[]) => {
-            count += 1
+            statementCalls += 1
             return (value as (...parameters: unknown[]) => unknown).apply(target, args)
           }
         }
@@ -61,12 +60,9 @@ const trackD1RoundTrips = function trackD1RoundTrips() {
     })
 
   vi.spyOn(env.DB, 'prepare').mockImplementation((sql: string) => wrapStmt(origPrepare(sql)))
-  vi.spyOn(env.DB, 'batch').mockImplementation((stmts: D1PreparedStatement[]) => {
-    count += 1
-    return origBatch(stmts)
-  })
+  const batch = vi.spyOn(env.DB, 'batch')
 
-  return { count: () => count }
+  return { count: () => statementCalls + batch.mock.calls.length }
 }
 
 type Fixture = Awaited<ReturnType<typeof seedProjectFixture>>
