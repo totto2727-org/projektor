@@ -683,11 +683,12 @@ export const listFileClaims = async function listFileClaims(
     .where(and(...conditions))
     .orderBy(schema.issueFileClaims.claimedAt)
 
-  const items = rows.map(({ projectKey, issueNumber, live, ...claim }) => ({
-    ...claim,
-    issueRef: `${projectKey}-${issueNumber}`,
-    live: Boolean(live),
-  }))
+  const items = rows.map(({ projectKey, issueNumber, live, ...claim }) =>
+    Object.assign(claim, {
+      issueRef: `${projectKey}-${issueNumber}`,
+      live: Boolean(live),
+    }),
+  )
 
   return { items }
 }

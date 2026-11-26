@@ -359,14 +359,15 @@ export const listActiveAgents = async function listActiveAgents(
     .where(and(...conditions))
     .orderBy(desc(schema.agentSessions.startedAt))
 
-  const items = rows.map(({ projectKey, issueNumber, ...session }) => ({
-    ...session,
-    issueRef:
-      session.issueId && Predicate.isNotNullish(projectKey) && String.isNonEmpty(projectKey)
-        ? `${projectKey}-${issueNumber}`
-        : JSON_NULL,
-    live: session.lastHeartbeatAt > cutoff,
-  }))
+  const items = rows.map(({ projectKey, issueNumber, ...session }) =>
+    Object.assign(session, {
+      issueRef:
+        session.issueId && Predicate.isNotNullish(projectKey) && String.isNonEmpty(projectKey)
+          ? `${projectKey}-${issueNumber}`
+          : JSON_NULL,
+      live: session.lastHeartbeatAt > cutoff,
+    }),
+  )
 
   return { items }
 }

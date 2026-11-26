@@ -174,11 +174,16 @@ const validateParent = async function validateParent(
   })
 }
 
-const buildIssueUrl = function buildIssueUrl(issueRecord: Record<string, unknown>): string | null {
-  return issueRecord.project_key
-    ? issuePath(issueRecord.project_key as string, issueRecord.number as number, issueRecord.title as string)
-    : null
+type IssueLocation = Pick<issueQueries.IssueRow, 'project_key' | 'number' | 'title'>
+
+const buildIssueUrl = function buildIssueUrl(issue: IssueLocation): string | null {
+  return issue.project_key ? issuePath(issue.project_key, issue.number, issue.title) : null
 }
+
+const withIssueUrl = <Row extends IssueLocation>(item: Row): Row & { url: string | null } => ({
+  ...item,
+  url: buildIssueUrl(item),
+})
 
 type IssuePageWithUrls<Page extends { items: unknown[] }> = Omit<Page, 'items'> & {
   items: (Page['items'][number] & { url: string | null })[]
@@ -217,7 +222,7 @@ export const listIssues = async function listIssues(ctx: ServiceCtx, raw: unknow
       visibleProjectPredicate(ctx, schema.issues.projectId) ?? undefined,
     ),
   )
-  return { ...page, items: page.items.map((item) => ({ ...item, url: buildIssueUrl(item) })) }
+  return { ...page, items: page.items.map((item) => withIssueUrl(item)) }
 }
 
 /*
@@ -298,19 +303,18 @@ export const getIssue = async function getIssue(ctx: ServiceCtx, raw: unknown): 
     throw new NotFoundError('Issue not found')
   }
 
-  const issueRecord = issue as Record<string, unknown>
-  await assertIssueProjectVisible(ctx, issueRecord.project_id as string)
-  const issueId = issueRecord.id as string
+  await assertIssueProjectVisible(ctx, issue.project_id)
+  const issueId = issue.id
 
   const { rollup, customFields } = await loadIssueExtras(ctx, issueId)
   const links = await listLinksForIssue(ctx, { issueId })
 
   const full: Record<string, unknown> = {
-    ...issueRecord,
+    ...issue,
     rollup,
     links,
     customFields,
-    url: buildIssueUrl(issueRecord),
+    url: buildIssueUrl(issue),
   }
   return full
 }
@@ -343,7 +347,7 @@ export const getIssuesBatch = async function getIssuesBatch(ctx: ServiceCtx, raw
       visibleProjectPredicate(ctx, schema.issues.projectId) ?? undefined,
     ),
   )
-  return { ...page, items: page.items.map((item) => ({ ...item, url: buildIssueUrl(item) })) }
+  return { ...page, items: page.items.map((item) => withIssueUrl(item)) }
 }
 
 const resolveTypeId = async function resolveTypeId(

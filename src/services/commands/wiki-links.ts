@@ -1034,12 +1034,13 @@ export const listBrokenWikiLinks = async function listBrokenWikiLinks(
 
   // For a hidden target, show the link as written, never the hidden page's own title
   // (a slug link's target_title is the resolved page's title).
-  return rows.map(({ targetText, hidden, ...columns }) => ({
-    ...columns,
-    /*
-     * A legacy resolved row has no target_text, and its target_title may be the hidden
-     * page's own title — show nothing rather than leak it.
-     */
-    targetTitle: hidden ? (targetText ?? '') : columns.targetTitle,
-  }))
+  return rows.map(({ targetText, hidden, ...columns }) =>
+    Object.assign(columns, {
+      /*
+       * A legacy resolved row has no target_text, and its target_title may be the hidden
+       * page's own title — show nothing rather than leak it.
+       */
+      targetTitle: hidden ? (targetText ?? '') : columns.targetTitle,
+    }),
+  )
 }
