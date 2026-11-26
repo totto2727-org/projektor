@@ -319,6 +319,29 @@ const renderEpicTableBody = (sorted: EpicItem[]): JSX.Element => (
   </tbody>
 )
 
+const EpicMobileCard = ({ ep, rollup }: EpicRowProps): JSX.Element => {
+  const statusColor = CATEGORY_COLORS[ep.status_category ?? ''] ?? 'var(--text-muted)'
+  return (
+    <Card>
+      <a
+        href={issueUrl(ep.project_key, ep.number, ep.title, ep.id, ep.workspaceSlug)}
+        className='text-text-base no-underline font-medium hover:underline'
+      >
+        {ep.title}
+      </a>
+      <div className='flex justify-between items-center gap-2'>
+        <span className='font-medium text-[0.8rem]' style={{ color: statusColor }}>
+          {statusDisplayName(ep.status_name, ep.status_key)}
+        </span>
+        <span className='text-xs font-medium'>{PRIORITY_LABEL[ep.priority] ?? ep.priority}</span>
+      </div>
+      <div className='text-xs text-text-muted'>
+        {!rollup || rollup.total === 0 ? '—' : `${rollup.done} done · ${rollup.remaining} remaining`}
+      </div>
+    </Card>
+  )
+}
+
 const EpicsTable = ({ epics, filteredEpics, sortBy, sortDir, toggleSort }: EpicsTableProps): JSX.Element => {
   if (Array.isArrayEmpty(epics)) {
     return <EmptyState title='No epics found. Use the button above to create one.' />
@@ -344,29 +367,6 @@ const EpicsTable = ({ epics, filteredEpics, sortBy, sortDir, toggleSort }: Epics
         ))}
       </div>
     </>
-  )
-}
-
-const EpicMobileCard = ({ ep, rollup }: EpicRowProps): JSX.Element => {
-  const statusColor = CATEGORY_COLORS[ep.status_category ?? ''] ?? 'var(--text-muted)'
-  return (
-    <Card>
-      <a
-        href={issueUrl(ep.project_key, ep.number, ep.title, ep.id, ep.workspaceSlug)}
-        className='text-text-base no-underline font-medium hover:underline'
-      >
-        {ep.title}
-      </a>
-      <div className='flex justify-between items-center gap-2'>
-        <span className='font-medium text-[0.8rem]' style={{ color: statusColor }}>
-          {statusDisplayName(ep.status_name, ep.status_key)}
-        </span>
-        <span className='text-xs font-medium'>{PRIORITY_LABEL[ep.priority] ?? ep.priority}</span>
-      </div>
-      <div className='text-xs text-text-muted'>
-        {!rollup || rollup.total === 0 ? '—' : `${rollup.done} done · ${rollup.remaining} remaining`}
-      </div>
-    </Card>
   )
 }
 

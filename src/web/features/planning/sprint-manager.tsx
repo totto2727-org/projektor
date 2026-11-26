@@ -60,190 +60,6 @@ const StatusBadge = ({ status }: { status: Sprint['status'] }): JSX.Element => {
   )
 }
 
-/**
- * Data stays prop-owned. A same-URL server refresh changes the list, not an open draft.
- *
- * @param {{ projectId: string; workspaceSlug: string; initialSprints: Sprint[]; initialIssues?: SprintIssue[]; allSprints?: Sprint[]; mode?: SprintListMode; project?: ProjectIdentity }} props The project scope and server-supplied sprint list, canonical sprints, and issues.
- * @returns {JSX.Element} The sprint list and its creation, editing, and issue controls.
- */
-export const SprintManager = ({
-  projectId,
-  workspaceSlug,
-  initialSprints: sprints,
-  initialIssues: issues = EMPTY_SPRINT_ISSUES,
-  allSprints = sprints,
-  mode = 'all',
-  project,
-}: {
-  projectId: string
-  workspaceSlug: string
-  initialSprints: Sprint[]
-  initialIssues?: SprintIssue[]
-  /** Full canonical context for activation, moves and velocity, not list selection. */
-  allSprints?: Sprint[]
-  mode?: SprintListMode
-  project?: ProjectIdentity
-}): JSX.Element => {
-  const [showCreate, setShowCreate] = useState(false)
-  const [completeId, setCompleteId] = useState<string>()
-  const [completing, setCompleting] = useState(false)
-  const [completeError, setCompleteError] = useState<string>()
-  const [summary, setSummary] = useState<{ sprint: Sprint; issues: SprintIssue[] }>()
-  const active = allSprints.filter((sprint) => sprint.status === 'active')
-  const completed = allSprints.filter((sprint) => sprint.status === 'completed')
-  const complete = async function complete(sprint: Sprint): Promise<void> {
-    if (completing) {
-      return
-    }
-    setCompleting(true)
-    setCompleteError(undefined)
-    // Snapshot the SSR issues before the mutation refresh, as in the original summary.
-    const completedIssues = issues.filter((issue) => issue.sprint_id === sprint.id)
-    try {
-      unwrapResult(
-        await setSprintStatus({
-          workspaceSlug,
-          projectId,
-          sprintId: sprint.id,
-          status: 'completed',
-        }),
-      )
-      setCompleteId(undefined)
-      setSummary({ sprint, issues: completedIssues })
-    } catch (error) {
-      setCompleteError(globalThis.String(error))
-    }
-    setCompleting(false)
-  }
-  const scopeQuery = new URLSearchParams({ projectId, workspace: workspaceSlug })
-  return (
-    <div>
-      {project && (
-        <nav className='text-sm text-text-muted mb-2'>
-          <a href='/' className='text-text-muted no-underline'>
-            Projects
-          </a>
-          <span className='mx-[0.375rem]'>/</span>
-          <a href={`/projects/view?${scopeQuery}`} className='text-text-muted no-underline'>
-            {project.name}
-          </a>
-          <span className='mx-[0.375rem]'>/</span>Sprints
-        </nav>
-      )}
-      <div className='flex items-center gap-3 mb-5'>
-        <h1 className='m-0 text-2xl font-bold text-text-base'>Sprints</h1>
-        {project && (
-          <span className='font-mono text-xs px-2 py-[0.125rem] rounded bg-surface border border-border text-text-muted'>
-            {project.key}
-          </span>
-        )}
-      </div>
-      {summary && (
-        <CompletionSummaryPanel
-          summary={summary}
-          workspaceSlug={workspaceSlug}
-          onClose={() => {
-            setSummary(undefined)
-          }}
-        />
-      )}
-      {Array.isArrayNonEmpty(active) && !showCreate && (
-        <output className='block mb-4 px-[0.875rem] py-[0.625rem] bg-sprint-notice-bg border border-sprint-notice-border rounded-md text-sm text-status-in-progress'>
-          Sprint <strong>{active[0].name}</strong> is currently active.
-        </output>
-      )}
-      <div className='flex justify-between items-center mb-4'>
-        <p className='m-0 text-sm text-text-muted'>
-          {allSprints.length} sprint{hasSingleItem(allSprints) ? '' : 's'}
-        </p>
-        {!showCreate && (
-          <Button
-            variant='primary'
-            size='sm'
-            onClick={() => {
-              setShowCreate(true)
-            }}
-          >
-            + New sprint
-          </Button>
-        )}
-      </div>
-      {showCreate && (
-        <div className='mb-6 px-5 py-4 bg-surface border border-border rounded-lg'>
-          <h3 className='m-0 mb-4 text-base font-semibold text-text-base'>New sprint</h3>
-          {Array.isArrayNonEmpty(active) && (
-            <div
-              role='alert'
-              className='mb-[0.875rem] px-3 py-2 bg-danger-bg border border-danger-border rounded text-[0.8rem] text-danger-text'
-            >
-              A sprint is already active. Only one sprint can be active at a time. The backend will reject activating a
-              second one.
-            </div>
-          )}
-          <SprintForm
-            id='spr'
-            initialValues={{ workspaceSlug, projectId, ...emptyDraft() }}
-            onSuccess={() => {
-              setShowCreate(false)
-            }}
-            onCancel={() => {
-              setShowCreate(false)
-            }}
-            submitLabel='Create sprint'
-          />
-        </div>
-      )}
-      <nav className='flex flex-wrap gap-2 mb-4 border-0 p-0' aria-label='Sprint status views'>
-        {(['all', 'planned', 'active', 'completed'] as const).map((value) => (
-          <Button
-            key={value}
-            as='a'
-            href={`/sprints?${new URLSearchParams({ projectId, workspace: workspaceSlug, status: value })}`}
-            size='sm'
-            variant={mode === value ? 'primary' : 'outline'}
-            aria-current={mode === value ? 'page' : undefined}
-          >
-            {value === 'completed' ? 'History' : value[0].toUpperCase() + value.slice(TAB_LABEL_REMAINDER_START)}
-          </Button>
-        ))}
-      </nav>
-      {Array.isArrayEmpty(sprints) ? (
-        <div className='p-8 text-center text-text-muted bg-surface rounded-lg border border-border'>
-          <p className='m-0 mb-2'>{mode === 'all' ? 'No sprints yet.' : `No ${mode} sprints.`}</p>
-          <p className='m-0 text-sm'>Create a sprint to organise issues into time-boxed iterations.</p>
-        </div>
-      ) : (
-        sprints.map((sprint) => (
-          <SprintRow
-            key={sprint.id}
-            sprint={sprint}
-            sprints={allSprints}
-            issues={issues}
-            workspaceSlug={workspaceSlug}
-            projectId={projectId}
-            completeId={completeId}
-            completing={completing}
-            completeError={completeError}
-            onStartComplete={() => {
-              setCompleteId(sprint.id)
-              setCompleteError(undefined)
-            }}
-            onConfirmComplete={() => {
-              void complete(sprint)
-            }}
-            onCancelComplete={() => {
-              setCompleteId(undefined)
-            }}
-          />
-        ))
-      )}
-      {Array.isArrayNonEmpty(completed) && (
-        <VelocityChart sprints={completed.slice(VELOCITY_HISTORY_START)} issues={issues} />
-      )}
-    </div>
-  )
-}
-
 const SprintForm = ({
   id,
   initialValues,
@@ -428,6 +244,190 @@ const SprintForm = ({
         {renderSprintFields}
       </form.Subscribe>
     </form>
+  )
+}
+
+/**
+ * Data stays prop-owned. A same-URL server refresh changes the list, not an open draft.
+ *
+ * @param {{ projectId: string; workspaceSlug: string; initialSprints: Sprint[]; initialIssues?: SprintIssue[]; allSprints?: Sprint[]; mode?: SprintListMode; project?: ProjectIdentity }} props The project scope and server-supplied sprint list, canonical sprints, and issues.
+ * @returns {JSX.Element} The sprint list and its creation, editing, and issue controls.
+ */
+export const SprintManager = ({
+  projectId,
+  workspaceSlug,
+  initialSprints: sprints,
+  initialIssues: issues = EMPTY_SPRINT_ISSUES,
+  allSprints = sprints,
+  mode = 'all',
+  project,
+}: {
+  projectId: string
+  workspaceSlug: string
+  initialSprints: Sprint[]
+  initialIssues?: SprintIssue[]
+  /** Full canonical context for activation, moves and velocity, not list selection. */
+  allSprints?: Sprint[]
+  mode?: SprintListMode
+  project?: ProjectIdentity
+}): JSX.Element => {
+  const [showCreate, setShowCreate] = useState(false)
+  const [completeId, setCompleteId] = useState<string>()
+  const [completing, setCompleting] = useState(false)
+  const [completeError, setCompleteError] = useState<string>()
+  const [summary, setSummary] = useState<{ sprint: Sprint; issues: SprintIssue[] }>()
+  const active = allSprints.filter((sprint) => sprint.status === 'active')
+  const completed = allSprints.filter((sprint) => sprint.status === 'completed')
+  const complete = async function complete(sprint: Sprint): Promise<void> {
+    if (completing) {
+      return
+    }
+    setCompleting(true)
+    setCompleteError(undefined)
+    // Snapshot the SSR issues before the mutation refresh, as in the original summary.
+    const completedIssues = issues.filter((issue) => issue.sprint_id === sprint.id)
+    try {
+      unwrapResult(
+        await setSprintStatus({
+          workspaceSlug,
+          projectId,
+          sprintId: sprint.id,
+          status: 'completed',
+        }),
+      )
+      setCompleteId(undefined)
+      setSummary({ sprint, issues: completedIssues })
+    } catch (error) {
+      setCompleteError(globalThis.String(error))
+    }
+    setCompleting(false)
+  }
+  const scopeQuery = new URLSearchParams({ projectId, workspace: workspaceSlug })
+  return (
+    <div>
+      {project && (
+        <nav className='text-sm text-text-muted mb-2'>
+          <a href='/' className='text-text-muted no-underline'>
+            Projects
+          </a>
+          <span className='mx-[0.375rem]'>/</span>
+          <a href={`/projects/view?${scopeQuery}`} className='text-text-muted no-underline'>
+            {project.name}
+          </a>
+          <span className='mx-[0.375rem]'>/</span>Sprints
+        </nav>
+      )}
+      <div className='flex items-center gap-3 mb-5'>
+        <h1 className='m-0 text-2xl font-bold text-text-base'>Sprints</h1>
+        {project && (
+          <span className='font-mono text-xs px-2 py-[0.125rem] rounded bg-surface border border-border text-text-muted'>
+            {project.key}
+          </span>
+        )}
+      </div>
+      {summary && (
+        <CompletionSummaryPanel
+          summary={summary}
+          workspaceSlug={workspaceSlug}
+          onClose={() => {
+            setSummary(undefined)
+          }}
+        />
+      )}
+      {Array.isArrayNonEmpty(active) && !showCreate && (
+        <output className='block mb-4 px-[0.875rem] py-[0.625rem] bg-sprint-notice-bg border border-sprint-notice-border rounded-md text-sm text-status-in-progress'>
+          Sprint <strong>{active[0].name}</strong> is currently active.
+        </output>
+      )}
+      <div className='flex justify-between items-center mb-4'>
+        <p className='m-0 text-sm text-text-muted'>
+          {allSprints.length} sprint{hasSingleItem(allSprints) ? '' : 's'}
+        </p>
+        {!showCreate && (
+          <Button
+            variant='primary'
+            size='sm'
+            onClick={() => {
+              setShowCreate(true)
+            }}
+          >
+            + New sprint
+          </Button>
+        )}
+      </div>
+      {showCreate && (
+        <div className='mb-6 px-5 py-4 bg-surface border border-border rounded-lg'>
+          <h3 className='m-0 mb-4 text-base font-semibold text-text-base'>New sprint</h3>
+          {Array.isArrayNonEmpty(active) && (
+            <div
+              role='alert'
+              className='mb-[0.875rem] px-3 py-2 bg-danger-bg border border-danger-border rounded text-[0.8rem] text-danger-text'
+            >
+              A sprint is already active. Only one sprint can be active at a time. The backend will reject activating a
+              second one.
+            </div>
+          )}
+          <SprintForm
+            id='spr'
+            initialValues={{ workspaceSlug, projectId, ...emptyDraft() }}
+            onSuccess={() => {
+              setShowCreate(false)
+            }}
+            onCancel={() => {
+              setShowCreate(false)
+            }}
+            submitLabel='Create sprint'
+          />
+        </div>
+      )}
+      <nav className='flex flex-wrap gap-2 mb-4 border-0 p-0' aria-label='Sprint status views'>
+        {(['all', 'planned', 'active', 'completed'] as const).map((value) => (
+          <Button
+            key={value}
+            as='a'
+            href={`/sprints?${new URLSearchParams({ projectId, workspace: workspaceSlug, status: value })}`}
+            size='sm'
+            variant={mode === value ? 'primary' : 'outline'}
+            aria-current={mode === value ? 'page' : undefined}
+          >
+            {value === 'completed' ? 'History' : value[0].toUpperCase() + value.slice(TAB_LABEL_REMAINDER_START)}
+          </Button>
+        ))}
+      </nav>
+      {Array.isArrayEmpty(sprints) ? (
+        <div className='p-8 text-center text-text-muted bg-surface rounded-lg border border-border'>
+          <p className='m-0 mb-2'>{mode === 'all' ? 'No sprints yet.' : `No ${mode} sprints.`}</p>
+          <p className='m-0 text-sm'>Create a sprint to organise issues into time-boxed iterations.</p>
+        </div>
+      ) : (
+        sprints.map((sprint) => (
+          <SprintRow
+            key={sprint.id}
+            sprint={sprint}
+            sprints={allSprints}
+            issues={issues}
+            workspaceSlug={workspaceSlug}
+            projectId={projectId}
+            completeId={completeId}
+            completing={completing}
+            completeError={completeError}
+            onStartComplete={() => {
+              setCompleteId(sprint.id)
+              setCompleteError(undefined)
+            }}
+            onConfirmComplete={() => {
+              void complete(sprint)
+            }}
+            onCancelComplete={() => {
+              setCompleteId(undefined)
+            }}
+          />
+        ))
+      )}
+      {Array.isArrayNonEmpty(completed) && (
+        <VelocityChart sprints={completed.slice(VELOCITY_HISTORY_START)} issues={issues} />
+      )}
+    </div>
   )
 }
 

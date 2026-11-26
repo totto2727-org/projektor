@@ -2850,24 +2850,6 @@ const useAssembledWikiPageProps = function useAssembledWikiPageProps(
  */
 const UNDO_TOAST_TIMEOUT_MS = 8000
 
-/*
- * Each toast gets its own UndoToastBar instance (keyed when deletion succeeds), so undo/hover/
- * focus state always starts fresh — no reset effect that could race a hover or focus
- * arriving before it runs.
- */
-const UndoToastView = ({
-  toast,
-  onDismiss,
-}: {
-  toast: UndoToast | undefined
-  onDismiss: () => void
-}): undefined | JSX.Element => {
-  if (!toast) {
-    return undefined
-  }
-  return <UndoToastBar key={toast.id} toast={toast} onDismiss={onDismiss} />
-}
-
 const UndoToastBar = ({ toast, onDismiss }: { toast: UndoToast; onDismiss: () => void }): JSX.Element => {
   const [undoing, setUndoing] = useState(false)
   const [undoError, setUndoError] = useState<string>()
@@ -2951,16 +2933,23 @@ const UndoToastBar = ({ toast, onDismiss }: { toast: UndoToast; onDismiss: () =>
   )
 }
 
-export const WikiPageClient = ({ initial }: Readonly<{ initial: WikiSeed }>): JSX.Element => (
-  <SeedContext.Provider value={initial}>
-    <WikiPageContent
-      key={`${initial.workspaceSlug}:${initial.projectId}:${initial.slug}:${initial.mode}`}
-      workspaceSlug={initial.workspaceSlug}
-      projectId={initial.projectId}
-      slug={initial.slug}
-    />
-  </SeedContext.Provider>
-)
+/*
+ * Each toast gets its own UndoToastBar instance (keyed when deletion succeeds), so undo/hover/
+ * focus state always starts fresh — no reset effect that could race a hover or focus
+ * arriving before it runs.
+ */
+const UndoToastView = ({
+  toast,
+  onDismiss,
+}: {
+  toast: UndoToast | undefined
+  onDismiss: () => void
+}): undefined | JSX.Element => {
+  if (!toast) {
+    return undefined
+  }
+  return <UndoToastBar key={toast.id} toast={toast} onDismiss={onDismiss} />
+}
 
 const WikiPageContent = ({ workspaceSlug, projectId: projectIdProp, slug: slugProp }: Props): JSX.Element => {
   const seed = useWikiSeed()
@@ -3026,3 +3015,14 @@ const WikiPageContent = ({ workspaceSlug, projectId: projectIdProp, slug: slugPr
     </>
   )
 }
+
+export const WikiPageClient = ({ initial }: Readonly<{ initial: WikiSeed }>): JSX.Element => (
+  <SeedContext.Provider value={initial}>
+    <WikiPageContent
+      key={`${initial.workspaceSlug}:${initial.projectId}:${initial.slug}:${initial.mode}`}
+      workspaceSlug={initial.workspaceSlug}
+      projectId={initial.projectId}
+      slug={initial.slug}
+    />
+  </SeedContext.Provider>
+)
