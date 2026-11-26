@@ -18,7 +18,7 @@ describe('covers MCP tool annotations (PROJ-887)', () => {
   test('every core tool declares readOnlyHint and openWorldHint', () => {
     const missing = coreMCPTools.filter(
       (tool) =>
-        Predicate.isNullish(tool.annotations?.readOnlyHint) || Predicate.isNullish(tool.annotations?.openWorldHint),
+        Predicate.isNullish(tool.annotations?.readOnlyHint) || Predicate.isNullish(tool.annotations.openWorldHint),
     )
     expect(missing.map((tool) => tool.name)).toStrictEqual([])
   })

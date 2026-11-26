@@ -103,7 +103,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     let checked = 0
     for (const tool of tools) {
       const props = (tool.inputSchema.properties ?? {}) as Record<string, Schema>
-      const required = ((tool.inputSchema.required ?? []) as string[]).filter((key) => props[key])
+      const required = ((tool.inputSchema.required ?? []) as string[]).filter((key) => Object.hasOwn(props, key))
       const target = required.find((key) => Predicate.isNotNullish(wrongValue(props[key])))
       if (Predicate.isNotNullish(target) && String.isNonEmpty(target)) {
         const args: Record<string, unknown> = {}
@@ -136,7 +136,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     })
     const err = toolError(res)
     expect(err?.code).toBe('validation')
-    expect(err?.fields?.id?.[0]).toMatch(/must be string/u)
+    expect(err?.fields).toHaveProperty('id.0', expect.stringMatching(/must be string/u))
   })
 
   test('still reports missing required arguments by name (PROJ-877)', async () => {

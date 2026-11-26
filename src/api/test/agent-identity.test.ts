@@ -38,7 +38,7 @@ const call = async function call(
    * this suite is about identity resolution, not the error envelope.
    */
   if (body.error) {
-    return { ok: false, value: {}, message: body.error.message ?? JSON.stringify(body) }
+    return { ok: false, value: {}, message: body.error.message }
   }
   const text = body.result?.content?.[0]?.text ?? ''
   if (body.result?.isError === true) {

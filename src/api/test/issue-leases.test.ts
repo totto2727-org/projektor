@@ -85,7 +85,7 @@ const callPrioritized = async function callPrioritized(
     ),
   })
   const json = await readNativeJson(res, jsonShape)
-  const text = json.result?.content?.[0]?.text ?? '{}'
+  const text = json.result?.content.at(0)?.text ?? '{}'
   return JSON.parse(text) as { issues: { id: string }[] }
 }
 
@@ -140,7 +140,7 @@ const readFixtureLeases = async function readFixtureLeases(
     ),
   })
   const json = await readNativeJson(res, jsonShape)
-  const text = json.result?.content?.[0]?.text ?? '{}'
+  const text = json.result?.content.at(0)?.text ?? '{}'
   return JSON.parse(text) as {
     items: { id: string; issueId: string; issueRef: string; live: boolean }[]
   }

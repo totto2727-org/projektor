@@ -107,6 +107,6 @@ describe('covers MCP prompts', () => {
       name: 'does-not-exist',
     })) as JsonRpcError
     expect(json.error.message).toContain('does-not-exist')
-    expect((json.error.data as { validNames: string[] })?.validNames).toContain('epic-goal')
+    expect(json.error.data).toHaveProperty('validNames', expect.arrayContaining(['epic-goal']))
   })
 })
