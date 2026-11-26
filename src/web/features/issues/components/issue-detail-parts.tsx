@@ -1664,6 +1664,7 @@ const useCommentEditing = function useCommentEditing(issueId: string, workspaceS
   }
 
   const doDeleteComment = async function doDeleteComment(commentId: string): Promise<void> {
+    // oxlint-disable-next-line no-alert -- Let the author cancel before sending the comment deletion request.
     if (!globalThis.confirm('Delete this comment?')) {
       return
     }

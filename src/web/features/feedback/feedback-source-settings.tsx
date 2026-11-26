@@ -138,6 +138,7 @@ export const FeedbackSourceSettings = ({ source, projectId, workspaceSlug, onCha
   }
 
   const revoke = async function revoke(): Promise<void> {
+    // oxlint-disable-next-line no-alert -- Wait for approval before revoking the feedback source token.
     if (!globalThis.confirm(`Revoke ${source.name}? Its token will stop accepting feedback.`)) {
       return
     }

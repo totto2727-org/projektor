@@ -494,6 +494,7 @@ const useDuplicateWikiPage = function useDuplicateWikiPage() {
       const copy = unwrapResult(await duplicateWikiPage({ workspaceSlug: seed.workspaceSlug, slug: seed.page.slug }))
       navigateFeature(wikiHref(seed, `/wiki/${encodeURIComponent(copy.slug)}`))
     } catch (error) {
+      // oxlint-disable-next-line no-alert -- Show the duplication failure before re-enabling the duplicate action.
       globalThis.alert(`Could not duplicate page: ${globalThis.String(error)}`)
     }
     setDuplicating(false)
@@ -1471,6 +1472,7 @@ const useUnsavedChangesGuard = function useUnsavedChangesGuard(
       }
       if (
         event.cancelable &&
+        // oxlint-disable-next-line no-alert -- Cancel dirty-page navigation synchronously while the navigate event is still cancelable.
         !globalThis.confirm('Leave this page with unsaved changes? Save your changes first to avoid losing them.')
       ) {
         event.preventDefault()
@@ -1873,16 +1875,13 @@ const useWikiRestore = function useWikiRestore(
     if (!page) {
       return
     }
-    /*
-     * PROJ-808: the Restore button is disabled while editing, but guard the action
-     * itself too — restoring mid-edit races the edit's own save against this PUT,
-     * and whichever lands second 409s against a revision it created itself.
-     */
+    // PROJ-808: guard the disabled Restore action too. A mid-edit restore races the editor's save on the same revision.
     if (editing) {
       return
     }
     const when = formatTimestamp(revision.created_at)
     if (
+      // oxlint-disable-next-line no-alert -- Wait for approval before creating a revision from the selected history entry.
       !globalThis.confirm(
         `Restore this page to the version from ${when}? This creates a new revision — no history is lost.`,
       )
@@ -1901,8 +1900,10 @@ const useWikiRestore = function useWikiRestore(
       )
     } catch (caughtError) {
       if (isWikiSaveConflict(caughtError)) {
+        // oxlint-disable-next-line no-alert -- Tell the editor to reload the conflicting revision before attempting another restore.
         alert('This page was changed by someone else since you loaded it. Reload the page before restoring.')
       } else {
+        // oxlint-disable-next-line no-alert -- Show the failed restore before the history row accepts another attempt.
         alert(`Restore failed: ${globalThis.String(caughtError)}`)
       }
     }
@@ -2183,6 +2184,7 @@ const createWikiActions = function createWikiActions(
      * this used to claim the opposite.
      */
     if (
+      // oxlint-disable-next-line no-alert -- Let the user cancel before moving the page and its children to trash.
       !globalThis.confirm(
         `Delete "${page.title}"? The page (and any children) will move to trash for 30 days. You can undo this right after, or restore it from the trash later.`,
       )
@@ -2208,6 +2210,7 @@ const createWikiActions = function createWikiActions(
         },
       })
     } catch (caughtError) {
+      // oxlint-disable-next-line no-alert -- Report the failed trash request while the original page is still visible.
       alert(`Delete failed: ${globalThis.String(caughtError)}`)
     }
   }
