@@ -403,28 +403,29 @@ export const getIssuesBatch = function getIssuesBatch(
         numbers.push(number)
         numbersByKey.set(key, numbers)
       })
-      const refToId = new Map<string, string>()
-      for (const [key, numbers] of numbersByKey) {
-        const rows = await inChunks(numbers, (chunk) =>
-          orm
-            .select({ id: schema.issues.id, number: schema.issues.number })
-            .from(schema.issues)
-            .innerJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
-            .where(
-              and(
-                eq(schema.projects.key, key),
-                eq(schema.issues.workspaceId, workspaceId),
-                inArray(schema.issues.number, chunk),
-              ),
-            ),
-        )
-        Iterable.forEach(rows, (row) => {
-          refToId.set(`${key}-${row.number}`, row.id)
-        })
-      }
+      const idsByProject = new Map(
+        await Array.fromAsync(
+          numbersByKey.entries().map(async ([key, numbers]) => {
+            const rows = await inChunks(numbers, (chunk) =>
+              orm
+                .select({ id: schema.issues.id, number: schema.issues.number })
+                .from(schema.issues)
+                .innerJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
+                .where(
+                  and(
+                    eq(schema.projects.key, key),
+                    eq(schema.issues.workspaceId, workspaceId),
+                    inArray(schema.issues.number, chunk),
+                  ),
+                ),
+            )
+            return [key, new Map(rows.map(({ number, id }) => [number, id]))] as const
+          }),
+        ),
+      )
       const order = refs.map((ref) => {
         const { key, number } = parseBatchRef(ref)
-        return { requested: ref, id: refToId.get(`${key}-${number}`) }
+        return { requested: ref, id: idsByProject.get(key)?.get(number) }
       })
       Iterable.forEach(options.ids ?? [], (id) => {
         order.push({ requested: id, id })
