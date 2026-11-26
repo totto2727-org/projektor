@@ -1,3 +1,4 @@
+// oxlint-disable-next-line eslint/max-classes-per-file -- Domain dispatch uses the distinct constructors in this shared error hierarchy.
 import { Predicate, Data, Redacted } from 'effect'
 
 import { HTTP_BAD_GATEWAY } from '#contracts/http-status.ts'
