@@ -407,7 +407,7 @@ const useBodyEditor = function useBodyEditor(
       setSavingBody(false)
       return
     }
-    if ((issue.body ?? '') !== awaitingBody.body) {
+    if ((issue.body ?? '') !== awaitingBody.body || editBody !== awaitingBody.body) {
       return
     }
     clearDraft(key)

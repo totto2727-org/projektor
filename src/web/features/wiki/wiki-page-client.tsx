@@ -68,8 +68,6 @@ const PAGE_MENU_VERTICAL_GAP_PX = 4
 const PAGE_MENU_MIN_RIGHT_PX = 8
 const MENU_NEXT_ITEM_OFFSET = 1
 const MENU_PREVIOUS_ITEM_OFFSET = -1
-const INITIAL_CONTENT_MOUNT_TOKEN = 0
-const CONTENT_MOUNT_TOKEN_STEP = 1
 const EXCERPT_START = 0
 const MIN_TOC_ENTRIES = 3
 const INITIAL_EDIT_VERSION = 0
@@ -843,11 +841,7 @@ interface PageArticleProps {
   showToc: boolean
   toc: TocItem[]
   activeHeadingId: string
-  /*
-   * PROJ-803: a callback ref (not a plain RefObject) so remounting the content div
-   * (Cancel edit / Verify / Move) is observable as a mount-token bump, not just a
-   * silent `.current` update — see useWikiPageData's contentMountToken.
-   */
+  // PROJ-803: report each attachment so heading observation can follow remounts.
   setContentRef: (node: HTMLDivElement | null) => void
   editing: boolean
   editTitle: string
@@ -1279,6 +1273,10 @@ const useWikiSearch = function useWikiSearch(
   }
 }
 
+interface ContentMount {
+  contentRef: RefObject<HTMLDivElement | null>
+}
+
 const useWikiPageData = function useWikiPageData(_workspaceSlug: string | undefined, _slug: string) {
   const seed = useWikiSeed()
   const [deletedPageId, setDeletedPageId] = useState<string>()
@@ -1298,29 +1296,13 @@ const useWikiPageData = function useWikiPageData(_workspaceSlug: string | undefi
   const revisionsLoaded = true
   const [showHistory, setShowHistory] = useState(false)
   const contentRef = useRef<HTMLDivElement>(null)
-  /*
-   * PROJ-803: the content div only mounts when `!editing` (PageArticle), so Cancel
-   * edit / Verify / Move — anything that flips `editing` or otherwise remounts that
-   * div without page.content changing — used to leave the TOC pointing at detached
-   * nodes and mermaid blocks unrendered, because the post-render effects keyed only
-   * on content. A callback ref bumps this token on every mount so those effects can
-   * key on "the DOM actually changed" instead, composing with PROJ-860's HTML memo
-   * (effects now depend on [renderedHtml, contentMountToken] — either changing means
-   * there's new DOM to process).
-   *
-   * Why a counter and not the node itself in state: Preact recycles the same <div>
-   * across Edit → Cancel (it morphs the article div into MarkdownEditor's root and
-   * back, resetting innerHTML on the way), so the ref is called again with the
-   * *identical* node and a [node] dependency would never change — the original bug. It
-   * can also deliver the old mount's `null` after the new node. A bump on every non-null
-   * call survives both. The cost is one extra run of these effects on first mount (the
-   * bump lands in the commit after the HTML does).
-   */
-  const [contentMountToken, setContentMountToken] = useState(INITIAL_CONTENT_MOUNT_TOKEN)
+  // PROJ-803: each attachment renews heading observation, even if it reuses the same div.
+  // The stable ref exposes the committed node to the observer and hash scrolling in the same commit.
+  const [contentMount, setContentMount] = useState<ContentMount>(() => ({ contentRef }))
   const setContentRef = useCallback((node: HTMLDivElement | null) => {
     contentRef.current = node
     if (node) {
-      setContentMountToken((mountToken) => mountToken + CONTENT_MOUNT_TOKEN_STEP)
+      setContentMount({ contentRef })
     }
   }, [])
 
@@ -1347,7 +1329,7 @@ const useWikiPageData = function useWikiPageData(_workspaceSlug: string | undefi
     setShowHistory,
     contentRef,
     setContentRef,
-    contentMountToken,
+    contentMount,
   }
 }
 
@@ -1361,17 +1343,7 @@ const excerptOf = function excerptOf(content: string, maxLength = 200): string {
   return plain.length > maxLength ? `${plain.slice(EXCERPT_START, maxLength).trimEnd()}…` : plain
 }
 
-const useTableOfContents = function useTableOfContents(
-  _page: WikiPageData | null,
-  contentRef: RefObject<HTMLDivElement | null>,
-  rendered: RenderedMarkdown,
-  /*
-   * PROJ-803: bumped by the content div's callback ref every time it mounts, so
-   * Cancel/Verify/Move (which remount the div without page.content changing) still
-   * re-run these effects against the new DOM node.
-   */
-  contentMountToken: number,
-) {
+const useTableOfContents = function useTableOfContents(contentMount: ContentMount, rendered: RenderedMarkdown) {
   const toc = useMemo(() => [...rendered.toc], [rendered])
   const [activeHeadingId, setActiveHeadingId] = useState('')
 
@@ -1380,7 +1352,7 @@ const useTableOfContents = function useTableOfContents(
     if (toc.length < MIN_TOC_ENTRIES || typeof IntersectionObserver === 'undefined') {
       return
     }
-    const container = contentRef.current
+    const container = contentMount.contentRef.current
     if (!container) {
       return
     }
@@ -1402,7 +1374,7 @@ const useTableOfContents = function useTableOfContents(
     return () => {
       observer.disconnect()
     }
-  }, [toc, contentRef, contentMountToken])
+  }, [toc, contentMount])
 
   return { toc, activeHeadingId }
 }
@@ -2688,12 +2660,7 @@ const useWikiPageState = function useWikiPageState(
 
   const renderedMarkdown = useRenderedPageMarkdown(pageData.page?.content, wikiPages)
   const renderedHtml = renderedMarkdown.html
-  const { toc, activeHeadingId } = useTableOfContents(
-    pageData.page,
-    pageData.contentRef,
-    renderedMarkdown,
-    pageData.contentMountToken,
-  )
+  const { toc, activeHeadingId } = useTableOfContents(pageData.contentMount, renderedMarkdown)
   useHashScroll(toc, pageData.contentRef, pageData.page?.slug)
   const attach = useWikiAttachments(workspaceSlug, pageData.page)
   const editState = useWikiEditing(
