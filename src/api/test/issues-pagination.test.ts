@@ -1,9 +1,10 @@
-import { Schema, String, Predicate } from 'effect'
+import { Schema, String, Predicate, Iterable } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
 // PROJ-857: issue list pagination + query plans.
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { JSON_NULL } from '#tests/json-null.ts'
+import { runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssueFixture } from './helpers.ts'
@@ -15,7 +16,7 @@ describe('covers PROJ-857: issue list cursor', () => {
     const testFixture = await seedIssueFixture()
     // The fixture issue plus 34 more, all stamped with the same created_at.
     const createdAt = currentEpochSeconds()
-    for (let issueNumber = 2; issueNumber <= 35; issueNumber += 1) {
+    await runInOrder(Iterable.range(2, 35), async (issueNumber): Promise<void> => {
       await env.DB.prepare(
         `INSERT INTO issues (id, workspace_id, project_id, number, title, status, priority, labels, created_by_id, created_at, updated_at)
 				 VALUES (?, ?, ?, ?, ?, 'todo', 'none', '[]', ?, ?, ?)`,
@@ -31,7 +32,7 @@ describe('covers PROJ-857: issue list cursor', () => {
           createdAt,
         )
         .run()
-    }
+    })
     await env.DB.prepare('UPDATE issues SET created_at = ? WHERE workspace_id = ?')
       .bind(createdAt, testFixture.workspaceId)
       .run()

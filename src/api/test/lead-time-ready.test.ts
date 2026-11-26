@@ -2,6 +2,7 @@ import { Schema } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import m0062 from '#migrations/0062_repair_zero_lead_time.sql?raw'
+import { runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedProjectFixture } from './helpers.ts'
@@ -111,14 +112,14 @@ describe('covers PROJ-921: migration 0062 clears zero lead times', () => {
       // Still open
       { id: crypto.randomUUID(), ready: 50, done: null },
     ]
-    for (const [index, row] of rows.entries()) {
+    await runInOrder(rows.entries(), async ([index, row]): Promise<void> => {
       await env.DB.prepare(
         `INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, created_by_id, created_at, updated_at, ready_at, done_at)
 				 VALUES (?, ?, ?, ?, 't', '', 'todo', ?, 0, 0, ?, ?)`,
       )
         .bind(row.id, workspaceId, projectId, 1000 + index, userId, row.ready, row.done)
         .run()
-    }
+    })
     const repair = m0062
       .replaceAll(/--[^\n]*/gu, '')
       .split(';')

@@ -4,7 +4,7 @@ import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 import { batchLoadCustomFields } from '#commands/custom-fields.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { runIndexedInOrder } from '#tests/run-effect.ts'
+import { runIndexedInOrder, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import {
@@ -365,10 +365,10 @@ describe('custom Fields — resolved on read', () => {
       type: 'number',
     })
 
-    for (let index = 1; index <= 3; index += 1) {
+    await runInOrder([1, 2, 3], async (index): Promise<void> => {
       const issue = await seedIssue(workspaceId, projectId, userId, { title: `Issue ${index}` })
       await seedCustomFieldValue(issue.id, fieldId, String(index * 3))
-    }
+    })
 
     const res = await fetchNativeApi('http://localhost/api/issues', {
       headers: authHeaders(token, slug),
@@ -666,10 +666,9 @@ describe('covers PROJ-197: batchLoadCustomFields is workspace-scoped', () => {
     const loaded = await batchLoadCustomFields(env.DB, ws.workspace.id, issueIds)
 
     expect(Object.keys(loaded)).toHaveLength(COUNT)
-    for (let index = 0; index < COUNT; index += 1) {
-      expect(loaded[issueIds[index]]).toHaveLength(1)
-      expect(loaded[issueIds[index]][0].value).toBe(String(index))
-    }
+    expect(issueIds.map((id) => loaded[id].map((field) => field.value))).toStrictEqual(
+      Array.from({ length: COUNT }, (_value, index) => [String(index)]),
+    )
   }, 15_000)
 })
 
