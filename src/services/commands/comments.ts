@@ -137,12 +137,10 @@ export const updateComment = async function updateComment(ctx: ServiceCtx, input
 
   const orm = drizzle(ctx.db, { schema })
   const comment = await orm
-    .select(
-      fieldsInOrder([
-        ['id', schema.issueComments.id],
-        ['authorId', schema.issueComments.authorId],
-      ]),
-    )
+    .select({
+      id: schema.issueComments.id,
+      authorId: schema.issueComments.authorId,
+    })
     .from(schema.issueComments)
     .where(and(eq(schema.issueComments.id, commentId), eq(schema.issueComments.issueId, issueId)))
     .get()
@@ -182,12 +180,10 @@ export const deleteComment = async function deleteComment(ctx: ServiceCtx, input
 
   const orm = drizzle(ctx.db, { schema })
   const comment = await orm
-    .select(
-      fieldsInOrder([
-        ['id', schema.issueComments.id],
-        ['authorId', schema.issueComments.authorId],
-      ]),
-    )
+    .select({
+      id: schema.issueComments.id,
+      authorId: schema.issueComments.authorId,
+    })
     .from(schema.issueComments)
     .where(and(eq(schema.issueComments.id, commentId), eq(schema.issueComments.issueId, issueId)))
     .get()
