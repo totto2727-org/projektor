@@ -39,7 +39,7 @@ const sprintInProject = function sprintInProject(
       },
     })
     const sprint = yield* readSprint(workspaceId, sprintId)
-    if (!sprint || sprint.projectId !== projectId) {
+    if (sprint.projectId !== projectId) {
       return yield* new ScopeError(HTTP_NOT_FOUND, 'Sprint not found in the selected project.')
     }
     return sprint
@@ -187,7 +187,7 @@ export const moveSprintIssues = EFFRONT.ServerFn.make({
           input.issueIds.map((id) => readDataIssue(workspace.id, id, project.id)),
           { concurrency: 4 },
         )
-        if (issues.some((issue) => !issue || issue.project_id !== project.id || issue.sprint_id !== source.id)) {
+        if (issues.some((issue) => issue.project_id !== project.id || issue.sprint_id !== source.id)) {
           return yield* new ScopeError(HTTP_NOT_FOUND, 'An issue is no longer in the selected sprint.')
         }
         const value = yield* runCommand(context, (ctx) =>

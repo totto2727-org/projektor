@@ -60,6 +60,7 @@ import { SeedContext, usePublicViewer, useWikiSeed } from './wiki-seed-context.t
 import { useIsMobileViewport, useWikiSidebarDrawer } from './wiki-sidebar-drawer.ts'
 import { WikiSidebar } from './wiki-sidebar.tsx'
 
+const LATEST_REVISION_INDEX = 0
 const FIRST_INNER_BREADCRUMB = 1
 const LAST_BREADCRUMB_SLICE_END = -1
 const LAST_INDEX_OFFSET = 1
@@ -1451,7 +1452,7 @@ const useWikiEditing = function useWikiEditing(
   const defaultValues: typeof EditFields.Type = {
     title: seed.page?.title ?? '',
     content: seed.page?.content ?? '',
-    baseRevisionId: seed.page?.revisionId ?? seed.revisions[0]?.id ?? null,
+    baseRevisionId: seed.page?.revisionId ?? seed.revisions.at(LATEST_REVISION_INDEX)?.id ?? null,
   }
   const editForm = useForm({
     defaultValues,
@@ -2445,14 +2446,13 @@ const useWikiPageState = function useWikiPageState(
   slugProp: string | undefined,
 ) {
   const { slug, setSlug } = useWikiUrlState(slugProp)
-  const scope = useWikiScope(workspaceSlug, projectIdProp)
-  const projectId = scope ?? ''
+  const projectId = useWikiScope(workspaceSlug, projectIdProp)
   // PROJ-807: the "moved to trash" Undo toast shown after a delete.
   const [undoToast, setUndoToast] = useState<UndoToast>()
-  const { pageTree, pageMap, treeLoading } = useWikiTree(workspaceSlug, scope)
-  const filters = useWikiFilters(workspaceSlug, scope, pageTree)
-  const stale = useWikiStalePages(workspaceSlug, scope)
-  const { searchQuery, setSearchQuery, searchResults, searchLoading } = useWikiSearch(workspaceSlug, scope, {
+  const { pageTree, pageMap, treeLoading } = useWikiTree(workspaceSlug, projectId)
+  const filters = useWikiFilters(workspaceSlug, projectId, pageTree)
+  const stale = useWikiStalePages(workspaceSlug, projectId)
+  const { searchQuery, setSearchQuery, searchResults, searchLoading } = useWikiSearch(workspaceSlug, projectId, {
     filterType: filters.filterType,
     filterStatus: filters.filterStatus,
     filterTags: filters.filterTags,

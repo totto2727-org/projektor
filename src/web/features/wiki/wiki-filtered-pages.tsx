@@ -8,8 +8,6 @@ import { WIKI_PAGE_LIST_ITEM_CLASS } from './wiki-page-list-style.ts'
 import type { WikiListItem } from './wiki-page-model.ts'
 import { WikiStatusPill } from './wiki-status-pill.tsx'
 
-const EMPTY_TAG_COUNT = 0
-
 const renderFilteredWikiPageButton = (result: WikiListItem, onSelect: (slug: string) => void): JSX.Element => (
   <button
     type='button'
@@ -21,7 +19,7 @@ const renderFilteredWikiPageButton = (result: WikiListItem, onSelect: (slug: str
     <span className='font-medium'>{result.title}</span>
     {(String.isNonEmpty(result.type ?? '') ||
       String.isNonEmpty(result.status ?? '') ||
-      (result.tags?.length ?? EMPTY_TAG_COUNT) > EMPTY_TAG_COUNT) && (
+      Array.isArrayNonEmpty(result.tags)) && (
       <span className='block mt-[0.15rem]'>
         {result.status && <WikiStatusPill status={result.status} />}
         <TagChips tags={result.tags} />

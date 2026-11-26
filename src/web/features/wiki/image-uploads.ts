@@ -4,7 +4,6 @@ import { String, Predicate, Iterable } from 'effect'
 
 interface UploadAnchor {
   position: number
-  active: boolean
 }
 
 class ImageUploads {
@@ -20,9 +19,6 @@ class ImageUploads {
   }
 
   public cancel(): void {
-    Iterable.forEach(this.anchors, (anchor) => {
-      anchor.active = false
-    })
     this.anchors.clear()
   }
 
@@ -56,15 +52,15 @@ export const insertUploadedImages = async function insertUploadedImages(
   if (!uploads) {
     return
   }
-  const anchor: UploadAnchor = { position, active: true }
+  const anchor: UploadAnchor = { position }
   uploads.anchors.add(anchor)
   try {
     for (const file of files) {
-      if (!anchor.active) {
+      if (!uploads.anchors.has(anchor)) {
         return
       }
       const url = await uploadedImageUrl(file, upload)
-      if (!anchor.active) {
+      if (!uploads.anchors.has(anchor)) {
         return
       }
       if (Predicate.isNotNullish(url) && String.isNonEmpty(url)) {
