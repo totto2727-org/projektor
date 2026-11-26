@@ -190,6 +190,7 @@ describe('cross-project review filters through actual named Core bindings', () =
       if (String.isNonEmpty(cursor)) {
         query.set('cursor', cursor)
       }
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Each request uses the previous response’s nextCursor and stops when that cursor is empty.
       const result = await page(query.toString())
       expect(result.total).toBe(String.isNonEmpty(cursor) ? null : 35)
       expect(result.items).toHaveLength(7)

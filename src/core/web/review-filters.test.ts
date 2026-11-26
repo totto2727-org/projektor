@@ -78,6 +78,7 @@ describe('cross-project review filters at the Core data boundary', () => {
       if (String.isNonEmpty(cursor)) {
         params.set('cursor', cursor)
       }
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Each request uses the previous response’s nextCursor and stops when that cursor is empty.
       const page = await testFixture.page(params.toString())
       expect(page.total).toBe(String.isNonEmpty(cursor) ? null : 35)
       expect(page.items).toHaveLength(7)
