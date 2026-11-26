@@ -12,6 +12,9 @@ export class FunctionError extends Error {
   }
 }
 
+export const functionErrorMessageOr = (cause: unknown, fallback: (cause: unknown) => string): string =>
+  cause instanceof FunctionError ? cause.message : fallback(cause)
+
 /**
  * Decode a domain outcome after directly calling the relevant ServerFn.
  *

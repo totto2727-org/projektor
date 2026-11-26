@@ -5,7 +5,7 @@ import type { JSX } from 'react'
 
 import { firstNonEmptyText } from '#contracts/non-empty-text.ts'
 import type { ReviewStatus } from '#contracts/review-targets.ts'
-import { FunctionError, unwrapResult } from '@/client/functions.ts'
+import { functionErrorMessageOr, unwrapResult } from '@/client/functions.ts'
 import { setAttachmentReviewStatus } from '@/features/issues/actions.ts'
 import type { Attachment } from '@/features/issues/types.ts'
 
@@ -77,9 +77,10 @@ const ReviewTargetRow = ({
       setPending({ attachment, saved: true })
     } catch (currentError) {
       setError(
-        currentError instanceof FunctionError
-          ? currentError.message
-          : 'レビューステータスを更新できませんでした。もう一度お試しください。',
+        functionErrorMessageOr(
+          currentError,
+          () => 'レビューステータスを更新できませんでした。もう一度お試しください。',
+        ),
       )
       setPending(undefined)
       busy.current = false

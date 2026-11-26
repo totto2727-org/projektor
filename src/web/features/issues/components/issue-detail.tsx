@@ -3,7 +3,7 @@ import { Array } from 'effect'
 import { useState } from 'react'
 import type { JSX } from 'react'
 
-import { FunctionError, unwrapResult } from '@/client/functions.ts'
+import { functionErrorMessageOr, unwrapResult } from '@/client/functions.ts'
 import { updateIssue } from '@/features/issues/actions.ts'
 import { formatIssueRef } from '@/features/issues/lib/issue-ref.ts'
 import { issueUrl } from '@/features/issues/utils/issue-url.ts'
@@ -58,7 +58,7 @@ const useIssueMutations = function useIssueMutations(issueId: string, workspaceS
     try {
       unwrapResult(await updateIssue({ workspaceSlug, issueId, patch: { typeId: typeId || null } }))
     } catch (error) {
-      setTypeChangeError(error instanceof FunctionError ? error.message : String(error))
+      setTypeChangeError(functionErrorMessageOr(error, String))
     }
     setUpdatingType(false)
   }
