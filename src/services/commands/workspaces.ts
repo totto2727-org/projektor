@@ -257,7 +257,7 @@ export const createToken = async function createToken(ctx: ServiceCtx, input: un
   const { name, scopes, expiresInDays } = parsed.data
 
   const tokenBytes = crypto.getRandomValues(new Uint8Array(32))
-  const token = 'pk_' + [...tokenBytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  const token = `pk_${[...tokenBytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`
   const hash = await sha256Hex(token)
 
   const id = crypto.randomUUID()

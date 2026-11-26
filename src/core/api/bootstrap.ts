@@ -65,9 +65,9 @@ export const bootstrapDevelopment = async function bootstrapDevelopment(
   await seedDefaultTaskTypes(env.DB, workspace.id)
   await seedDefaultTaskStatuses(env.DB, workspace.id)
   await seedDefaultCustomFields(env.DB, workspace.id)
-  const token =
-    'pk_' +
-    Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  const token = `pk_${Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('')}`
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
   const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
   await env.DB.prepare(`INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash, scopes, created_at)

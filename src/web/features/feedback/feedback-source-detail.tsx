@@ -35,8 +35,9 @@ const TAB_LABELS: Record<TabId, string> = {
 
 const TAB_LIST = 'flex gap-1 border-b border-border mb-4'
 const tabBtnClass = (active: boolean): string =>
-  'px-4 py-2 text-[0.85rem] font-semibold border-b-2 -mb-px bg-transparent cursor-pointer ' +
-  (active ? 'border-accent text-text-base' : 'border-transparent text-text-muted hover:text-text-base')
+  `px-4 py-2 text-[0.85rem] font-semibold border-b-2 -mb-px bg-transparent cursor-pointer ${
+    active ? 'border-accent text-text-base' : 'border-transparent text-text-muted hover:text-text-base'
+  }`
 
 const statusLabel = function statusLabel(source: FeedbackSource): string {
   if (Predicate.isNotNullish(source.revokedAt)) {

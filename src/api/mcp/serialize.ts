@@ -74,9 +74,11 @@ export const VIEW_FIELDS_PROPS = {
         ['enum', ['summary', 'full']],
         [
           'description',
-          'summary = {ref,title,status,priority,type,parent?,assignee?,updated} per issue; ' +
-            'full (default) = every non-empty field. See ' +
+          [
+            'summary = {ref,title,status,priority,type,parent?,assignee?,updated} per issue; ',
+            'full (default) = every non-empty field. See ',
             RESPONSE_CONVENTIONS_DOC,
+          ].join(''),
         ],
       ]),
     ],

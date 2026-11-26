@@ -101,11 +101,13 @@ export const issuesTools: MCPTool[] = [
       ['name', 'list_issues'],
       [
         'description',
-        'List issues in the workspace, optionally filtered by status, priority, project, or assignee. ' +
-          'Items omit `body` by default — pass bodyChars:N (max 1000) for a preview, or includeBody:true for whole bodies. Pass includeRollups:true ' +
-          'to attach a `rollup` (child status counts: total/byStatus/done/remaining) to each item ' +
-          '(a zero rollup is omitted unless verbose:true). ' +
+        [
+          'List issues in the workspace, optionally filtered by status, priority, project, or assignee. ',
+          'Items omit `body` by default — pass bodyChars:N (max 1000) for a preview, or includeBody:true for whole bodies. Pass includeRollups:true ',
+          'to attach a `rollup` (child status counts: total/byStatus/done/remaining) to each item ',
+          '(a zero rollup is omitted unless verbose:true). ',
           OMISSION_NOTE,
+        ].join(''),
       ],
     ]),
     inputSchema: objectInputSchema({
@@ -288,12 +290,14 @@ export const issuesTools: MCPTool[] = [
       ['name', 'get_issues'],
       [
         'description',
-        'Fetch up to 50 issues in one call, by ref (e.g. PROJ-42) and/or id. Cheaper than ' +
-          'repeated get_issue calls for triage. Items carry customFields but no rollup/links/' +
-          'assignee_name, and omit `body` unless includeBody:true. Returned in the order refs/ids ' +
-          "were given; `missing` lists (once each) any requested ref/id that didn't resolve or " +
-          "isn't visible to you. " +
+        [
+          'Fetch up to 50 issues in one call, by ref (e.g. PROJ-42) and/or id. Cheaper than ',
+          'repeated get_issue calls for triage. Items carry customFields but no rollup/links/',
+          'assignee_name, and omit `body` unless includeBody:true. Returned in the order refs/ids ',
+          "were given; `missing` lists (once each) any requested ref/id that didn't resolve or ",
+          "isn't visible to you. ",
           OMISSION_NOTE,
+        ].join(''),
       ],
     ]),
     inputSchema: objectInputSchema({

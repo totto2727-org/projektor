@@ -212,6 +212,14 @@ interface ConvertFeedbackRow {
   linked_issue_id: string | null
 }
 
+const feedbackFooter = (feedback: Pick<ConvertFeedbackRow, 'submitter_label' | 'rating' | 'rating_scale'>): string => {
+  const submitter = feedback.submitter_label ? ` by ${feedback.submitter_label}` : ''
+  const rating = Predicate.isNotNullish(feedback.rating)
+    ? `, rating: ${feedback.rating} (${feedback.rating_scale})`
+    : ''
+  return `— submitted via feedback source${submitter}${rating}`
+}
+
 export const convertFeedbackToIssue = async function convertFeedbackToIssue(
   ctx: ServiceCtx,
   input: unknown,
@@ -246,9 +254,7 @@ export const convertFeedbackToIssue = async function convertFeedbackToIssue(
   const title = fb.body
     ? String.takeLeft(fb.body, CONVERTED_TITLE_MAX_LENGTH)
     : `${ratingLabel(fb.rating, fb.rating_scale)} feedback`
-  const footer =
-    `— submitted via feedback source${fb.submitter_label ? ` by ${fb.submitter_label}` : ''}` +
-    (Predicate.isNotNullish(fb.rating) ? `, rating: ${fb.rating} (${fb.rating_scale})` : '')
+  const footer = feedbackFooter(fb)
 
   return createIssueFromFeedback(
     ctx,
@@ -340,9 +346,7 @@ export const bulkConvertToIssue = async function bulkConvertToIssue(
     .filter((row): row is BulkConvertFeedbackRow => Predicate.isNotNullish(row))
   const body = orderedRows
     .map((fb, index) => {
-      const footer =
-        `— submitted via feedback source${fb.submitter_label ? ` by ${fb.submitter_label}` : ''}` +
-        (Predicate.isNotNullish(fb.rating) ? `, rating: ${fb.rating} (${fb.rating_scale})` : '')
+      const footer = feedbackFooter(fb)
       return [`${Number.increment(index)}. ${ratingLabel(fb.rating, fb.rating_scale)}`, fb.body ?? '', footer].join(
         '\n',
       )
