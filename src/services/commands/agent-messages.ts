@@ -171,7 +171,7 @@ export const listMessages = async function listMessages(ctx: ServiceCtx, raw: un
   let cursorFilter: ReturnType<typeof and> | undefined
   if (Predicate.isNotNullish(cursor)) {
     const sep = cursor.lastIndexOf(MESSAGE_CURSOR_SEPARATOR)
-    const cursorTime = parseInt(cursor.slice(CURSOR_TIMESTAMP_START, sep), CURSOR_TIMESTAMP_RADIX)
+    const cursorTime = globalThis.Number.parseInt(cursor.slice(CURSOR_TIMESTAMP_START, sep), CURSOR_TIMESTAMP_RADIX)
     const cursorId = cursor.slice(sep + MESSAGE_CURSOR_SEPARATOR.length)
     cursorFilter = and(
       eq(schema.agentMessages.workspaceId, ctx.workspaceId),

@@ -11,6 +11,7 @@ import {
   formatUtcDatePrefix,
   utcMidnightMilliseconds,
 } from '#contracts/time.ts'
+import { parseStoryPoints } from '@/features/issues/lib/story-points.ts'
 import { formatTimestampDate } from '@/features/timestamp.ts'
 
 import type { RangeState, SprintIssue } from './types.ts'
@@ -50,8 +51,7 @@ export const getStoryPoints = function getStoryPoints(issue: SprintIssue): numbe
   if (!field) {
     return DEFAULT_STORY_POINTS
   }
-  const value = Number.parseFloat(field.value)
-  return Number.isNaN(value) ? DEFAULT_STORY_POINTS : value
+  return parseStoryPoints(field.value) ?? DEFAULT_STORY_POINTS
 }
 export const issueHref = function issueHref(issue: SprintIssue, workspaceSlug: string): string {
   const query = new URLSearchParams({ id: issue.id, workspace: workspaceSlug })

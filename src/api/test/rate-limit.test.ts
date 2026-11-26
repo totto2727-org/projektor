@@ -2,6 +2,7 @@ import { Predicate } from 'effect'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { LIMITER_TIMEOUT_MS } from '#api/middleware/rate-limit.ts'
+import { parseRateLimitSetting } from '#contracts/request-rate-limit.ts'
 import { currentEpochMilliseconds } from '#contracts/time.ts'
 import { bumpRateCounter } from '#services/request-rate-limit.ts'
 import { runIndexedInOrder } from '#tests/run-effect.ts'
@@ -40,20 +41,6 @@ const seedD1Counter = async function seedD1Counter(key: string, count: number): 
     .run()
 }
 
-// Run the worker without the Durable Object binding, as a deploy that hasn't added it yet.
-const withoutLimiterBinding = function withoutLimiterBinding(): void {
-  let saved: Env['RATE_LIMITER']
-  beforeEach(async () => {
-    saved = env.RATE_LIMITER
-    env.RATE_LIMITER = undefined
-    await configureCore()
-  })
-  afterEach(async () => {
-    env.RATE_LIMITER = saved
-    await configureCore()
-  })
-}
-
 describe('covers PROJ-19: rate limiting', () => {
   const ENDPOINT = 'http://localhost/api/workspaces'
 
@@ -72,7 +59,7 @@ describe('covers PROJ-19: rate limiting', () => {
       // No CF-Connecting-IP → key = ip:127.0.0.1
       const res = await fetchNativeApi(ENDPOINT)
       expect(res.status).toBe(429)
-      const retryAfter = parseInt(res.headers.get('Retry-After') ?? '0', 10)
+      const retryAfter = parseRateLimitSetting(res.headers.get('Retry-After') ?? '0')
       expect(retryAfter).toBeGreaterThan(0)
       expect(retryAfter).toBeLessThanOrEqual(WINDOW_SECS)
     })
@@ -108,7 +95,7 @@ describe('covers PROJ-19: rate limiting', () => {
         headers: authHeaders(fixture.token, fixture.workspace.slug),
       })
       expect(res.status).toBe(429)
-      const retryAfter = parseInt(res.headers.get('Retry-After') ?? '0', 10)
+      const retryAfter = parseRateLimitSetting(res.headers.get('Retry-After') ?? '0')
       expect(retryAfter).toBeGreaterThan(0)
       expect(retryAfter).toBeLessThanOrEqual(WINDOW_SECS)
     })
@@ -309,7 +296,16 @@ describe('covers PROJ-867: counters live in the RateLimiter Durable Object, not 
   })
 
   describe('without the binding (deploys not yet updated)', () => {
-    withoutLimiterBinding()
+    let saved: Env['RATE_LIMITER']
+    beforeEach(async () => {
+      saved = env.RATE_LIMITER
+      env.RATE_LIMITER = undefined
+      await configureCore()
+    })
+    afterEach(async () => {
+      env.RATE_LIMITER = saved
+      await configureCore()
+    })
 
     test('falls back to the D1 counter and still enforces the limit', async () => {
       await seedD1Counter('ip:127.0.0.1', AUTH_LIMIT)

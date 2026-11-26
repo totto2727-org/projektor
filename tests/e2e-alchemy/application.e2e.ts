@@ -139,6 +139,7 @@ const checkpoint = async function checkpoint(page: Page, testInfo: TestInfo, nam
         nav && pageContent && !Object.hasOwn(content?.dataset ?? {}, 'fullBleed')
           ? pageContent.getBoundingClientRect().top - nav.getBoundingClientRect().bottom
           : null,
+      // oxlint-disable-next-line unicorn/prefer-number-coercion -- Computed CSS lengths include the px unit.
       gutter: content ? Number.parseFloat(getComputedStyle(content).paddingTop) : null,
       sidebarBorder:
         sidebar && sidebar.getBoundingClientRect().width > collapsedSidebarWidth

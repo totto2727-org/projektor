@@ -275,7 +275,8 @@ const assertValidCustomFieldValue = function assertValidCustomFieldValue(
   def: typeof schema.customFieldDefinitions.$inferSelect,
 ): void {
   if (def.type === 'number') {
-    if (Number.isNaN(parseFloat(value)) || !Number.isFinite(parseFloat(value))) {
+    // oxlint-disable-next-line unicorn/prefer-number-coercion -- Numeric custom fields accept a finite decimal prefix followed by text.
+    if (!Number.isFinite(Number.parseFloat(value))) {
       throw new ValidationError(validationIssues([], { [key]: [`Custom field '${key}' expects a number`] }))
     }
   } else if (def.type === 'select') {

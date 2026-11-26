@@ -4,7 +4,8 @@ export const parseStoryPoints = function parseStoryPoints(value: string): number
   if (String.isEmpty(value)) {
     return null
   }
-  const num = parseFloat(value)
+  // oxlint-disable-next-line unicorn/prefer-number-coercion -- Story points accept a decimal prefix followed by text.
+  const num = Number.parseFloat(value)
   if (Number.isNaN(num)) {
     return null
   }

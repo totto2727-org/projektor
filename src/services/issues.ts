@@ -280,7 +280,8 @@ const listConditions = function listConditions(
     conditions.push(
       op === 'eq'
         ? sql`EXISTS (SELECT 1 FROM custom_field_values WHERE issue_id = ${schema.issues.id} AND field_id = ${field.id} AND value = ${field.value ?? ''})`
-        : sql`EXISTS (SELECT 1 FROM custom_field_values WHERE issue_id = ${schema.issues.id} AND field_id = ${field.id} AND CAST(value AS REAL) ${sql.raw({ gt: '>', gte: '>=', lt: '<', lte: '<=' }[op])} ${parseFloat(field.value ?? '0')})`,
+        : // oxlint-disable-next-line unicorn/prefer-number-coercion -- Numeric custom-field filters accept a decimal prefix followed by text.
+          sql`EXISTS (SELECT 1 FROM custom_field_values WHERE issue_id = ${schema.issues.id} AND field_id = ${field.id} AND CAST(value AS REAL) ${sql.raw({ gt: '>', gte: '>=', lt: '<', lte: '<=' }[op])} ${Number.parseFloat(field.value ?? '0')})`,
     )
   }
   return conditions
