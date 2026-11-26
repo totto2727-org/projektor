@@ -20,12 +20,14 @@ const splitStatements = function splitStatements(sql: string): string[] {
 }
 
 export const loadMigrations = function loadMigrations(): string[] {
-  // oxlint-disable-next-line node/no-sync -- Each fixture discovers the current directory at call time so a missing directory throws before the database is returned.
-  return readdirSync(MIGRATIONS_DIR)
-    .filter((file) => file.endsWith('.sql'))
-    .toSorted()
-    // oxlint-disable-next-line node/no-sync -- Read the sorted migrations in order so an unreadable file throws during synchronous database setup.
-    .map((file) => readFileSync(nodePath.join(MIGRATIONS_DIR, file), 'utf8'))
+  return (
+    // oxlint-disable-next-line node/no-sync -- Each fixture discovers the current directory at call time so a missing directory throws before the database is returned.
+    readdirSync(MIGRATIONS_DIR)
+      .filter((file) => file.endsWith('.sql'))
+      .toSorted()
+      // oxlint-disable-next-line node/no-sync -- Read the sorted migrations in order so an unreadable file throws during synchronous database setup.
+      .map((file) => readFileSync(nodePath.join(MIGRATIONS_DIR, file), 'utf8'))
+  )
 }
 
 /**
