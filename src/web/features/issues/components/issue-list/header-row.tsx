@@ -16,11 +16,11 @@ const countLabel = function countLabel(view: ViewMode, filtered: Issue[], totalI
     view !== 'backlog' && Predicate.isNotNullish(totalIssues) && totalIssues !== filtered.length
       ? ` (of ${totalIssues})`
       : ''
-  return `${listCount} issue${listCount !== 1 ? 's' : ''}${suffix}`
+  return `${listCount} issue${listCount === 1 ? '' : 's'}${suffix}`
 }
 
 const searchCountLabel = function searchCountLabel(results: Readonly<SearchResult[]>, query: string): string {
-  return `${results.length} result${!hasSingleItem(results) ? 's' : ''} for «${query.trim()}»`
+  return `${results.length} result${hasSingleItem(results) ? '' : 's'} for «${query.trim()}»`
 }
 
 interface HeaderRowProps {
@@ -48,7 +48,7 @@ const renderIssueViewModes = (view: ViewMode, setView: HeaderRowProps['setView']
         }}
         className='border-none py-1 px-3 cursor-pointer text-[0.8rem] capitalize transition-colors duration-100'
         style={{
-          borderRight: mode !== 'backlog' ? '1px solid var(--border)' : 'none',
+          borderRight: mode === 'backlog' ? 'none' : '1px solid var(--border)',
           background: view === mode ? 'var(--accent)' : 'var(--bg)',
           color: view === mode ? 'var(--on-accent)' : 'var(--text-muted)',
           fontWeight: view === mode ? 600 : 400,

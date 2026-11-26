@@ -153,7 +153,7 @@ export const SprintManager = ({
       )}
       <div className='flex justify-between items-center mb-4'>
         <p className='m-0 text-sm text-text-muted'>
-          {allSprints.length} sprint{!hasSingleItem(allSprints) ? 's' : ''}
+          {allSprints.length} sprint{hasSingleItem(allSprints) ? '' : 's'}
         </p>
         {!showCreate && (
           <Button

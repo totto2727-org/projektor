@@ -193,17 +193,17 @@ export const MyIssues = ({ initialData }: { initialData: MyIssuesInitialData }):
     <div>
       <div className='flex items-center gap-3 mb-5'>
         <span className='text-sm text-text-muted'>
-          {visible.length} issue{!hasSingleItem(visible) ? 's' : ''}
+          {visible.length} issue{hasSingleItem(visible) ? '' : 's'}
         </span>
       </div>
 
-      {!hasAny ? (
+      {hasAny ? (
+        <IssuesTable issues={visible} />
+      ) : (
         <div className='text-center py-16 text-text-muted'>
           <p className='text-lg font-medium mb-1'>No open issues assigned to you</p>
           <p className='text-sm'>You have no open issues across any project.</p>
         </div>
-      ) : (
-        <IssuesTable issues={visible} />
       )}
     </div>
   )

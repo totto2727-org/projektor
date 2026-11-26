@@ -128,9 +128,8 @@ export const ProjectNav = ({ scope, url }: ProjectNavProps): JSX.Element => {
   }, [moreOpen])
   const tabs = useMemo(
     () =>
-      !project
-        ? []
-        : TABS.map((tab) => ({
+      project
+        ? TABS.map((tab) => ({
             ...tab,
             href: scopedHref(
               tab.path === '/projects/view' && isNonEmptyText(project.slug)
@@ -138,7 +137,8 @@ export const ProjectNav = ({ scope, url }: ProjectNavProps): JSX.Element => {
                 : tab.path,
               scope,
             ),
-          })),
+          }))
+        : [],
     [project, scope],
   )
   const count = tabWidths && width > NO_TAB_WIDTH ? visibleCount(width, tabWidths) : tabs.length

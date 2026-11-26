@@ -327,14 +327,14 @@ export const listIssues = function listIssues(
       const orm = drizzle(db, { schema })
       const conditions = listConditions(workspaceId, options, visibility)
       const { cursor } = options
-      const pageConditions = !cursor
-        ? conditions
-        : [
+      const pageConditions = cursor
+        ? [
             ...conditions,
             Predicate.isNullish(cursor.id)
               ? sql`${schema.issues.createdAt} < ${cursor.createdAt}`
               : sql`(${schema.issues.createdAt} < ${cursor.createdAt} OR (${schema.issues.createdAt} = ${cursor.createdAt} AND ${schema.issues.id} < ${cursor.id}))`,
           ]
+        : conditions
       const total = cursor ? null : await orm.$count(schema.issues, and(...conditions))
       const rows = await orm
         .select({ ...issueColumns, assignee_name: schema.users.name })

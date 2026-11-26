@@ -72,11 +72,11 @@ export const MetricHelp = ({ id }: { id: MetricId }): JSX.Element => {
     }
     let width = window.innerWidth
     const resize = (): void => {
-      if (window.innerWidth !== width) {
+      if (window.innerWidth === width) {
+        reposition()
+      } else {
         width = window.innerWidth
         setOpen(false)
-      } else {
-        reposition()
       }
     }
     const viewport = window.visualViewport

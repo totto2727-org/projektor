@@ -172,7 +172,7 @@ export const ConnectorManager = ({
   return (
     <div>
       <p className='m-0 mb-5 text-sm text-text-muted'>
-        {grants.length} connected application{!hasSingleItem(grants) ? 's' : ''}
+        {grants.length} connected application{hasSingleItem(grants) ? '' : 's'}
       </p>
       <div className='overflow-x-auto max-sm:hidden'>
         <table className='w-full border-collapse text-[0.9rem]'>

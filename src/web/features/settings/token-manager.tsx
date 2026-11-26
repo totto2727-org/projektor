@@ -258,7 +258,7 @@ export const TokenManager = ({
     <div>
       <div className='flex justify-between items-center mb-5'>
         <p className='m-0 text-sm text-text-muted'>
-          {tokens.length} token{!hasSingleItem(tokens) ? 's' : ''}
+          {tokens.length} token{hasSingleItem(tokens) ? '' : 's'}
         </p>
         {!showCreate && (
           <Button variant='primary' size='sm' onClick={open}>
