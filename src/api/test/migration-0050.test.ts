@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import m0050 from '#migrations/0050_wiki_slug_slash_backfill.sql?raw'
+import { runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { seedUser, seedWorkspace } from './helpers.ts'
@@ -24,9 +25,9 @@ const splitStatements = function splitStatements(sql: string): string[] {
 }
 
 const runMigration0050 = async function runMigration0050(): Promise<void> {
-  for (const stmt of splitStatements(m0050)) {
+  await runInOrder(splitStatements(m0050), async (stmt): Promise<void> => {
     await env.DB.prepare(stmt).run()
-  }
+  })
 }
 
 const insertPage = async function insertPage(

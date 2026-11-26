@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vite-plus/test'
 import { providerOptions } from '#contracts/oauth-provider.ts'
 import { OAUTH_PURGE_STATE_KEY, purgeOAuthPage } from '#core/api/oauth-purge.ts'
 import { parseStoredJson } from '#tests/kv-json.ts'
-import { runIndexedInOrder } from '#tests/run-effect.ts'
+import { runIndexedInOrder, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 
@@ -115,9 +115,9 @@ describe('official OAuth cleanup durable pagination', () => {
       await expect(env.OAUTH_KV.get(`grant:${userId}:000`)).resolves.not.toBeNull()
       await expect(purgeOAuthPage(env, provider)).resolves.toMatchObject({ done: true, phase: 'tokens' })
     } finally {
-      for (const key of keys) {
+      await runInOrder(keys, async (key): Promise<void> => {
         await env.OAUTH_KV.delete(key)
-      }
+      })
       await env.KV.delete(OAUTH_PURGE_STATE_KEY)
     }
   })

@@ -2,6 +2,7 @@ import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { SQL_NULL } from '#db/sql-null.ts'
 import m0061 from '#migrations/0061_task_status_review_step.sql?raw'
+import { runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedAgentLease, seedIssue, seedProjectFixture, seedTaskStatus } from './helpers.ts'
@@ -132,13 +133,13 @@ describe("covers PROJ-749: migration 0061 backfill preserves today's behaviour",
       .bind(ws, ws, ws)
       .run()
     const keys = ['in_review', 'code_review', 'contract_review', 'todo', 'done']
-    for (const key of keys) {
+    await runInOrder(keys, async (key): Promise<void> => {
       await env.DB.prepare(
         "INSERT INTO task_statuses (id, workspace_id, key, name, category, position, is_default, is_review_step) VALUES (?, ?, ?, ?, 'todo', 0, 0, 0)",
       )
         .bind(crypto.randomUUID(), ws, key, key)
         .run()
-    }
+    })
     const backfill = m0061
       .replaceAll(/--[^\n]*/gu, '')
       .split(';')

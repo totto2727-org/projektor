@@ -8,6 +8,7 @@ import {
   resetProvisioningCacheForTests,
 } from '#commands/provisioning.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { runInOrder } from '#tests/run-effect.ts'
 import type { Env } from '#types'
 
 import { env } from './fixture-api.ts'
@@ -381,9 +382,9 @@ describe('user provisioning', () => {
     test('costs one query for an already-owning admin, regardless of workspace count', async () => {
       const admin = await seedUser('count-admin@example.com')
       const slug = 'prov-count-default'
-      for (const workspaceSlug of [slug, 'prov-count-a', 'prov-count-b', 'prov-count-c']) {
+      await runInOrder([slug, 'prov-count-a', 'prov-count-b', 'prov-count-c'], async (workspaceSlug): Promise<void> => {
         await seedWorkspace(workspaceSlug)
-      }
+      })
       const config = envWith({
         ADMIN_EMAILS: 'count-admin@example.com',
         DEFAULT_WORKSPACE_SLUG: slug,
