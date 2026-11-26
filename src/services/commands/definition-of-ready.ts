@@ -117,11 +117,11 @@ const hasFilePathToken = function hasFilePathToken(body: string): boolean {
 export const checkDefinitionOfReady = function checkDefinitionOfReady(body: string): ReadinessCheck {
   const missing: string[] = []
 
-  if (!sectionHasContent(body, /acceptance criteria|\bAC\b/i)) {
+  if (!sectionHasContent(body, /acceptance criteria|\bAC\b/iu)) {
     missing.push('acceptance criteria')
   }
 
-  const hasScopeSection = sectionHasContent(body, /scope|files?/i)
+  const hasScopeSection = sectionHasContent(body, /scope|files?/iu)
   if (!hasScopeSection && !hasFilePathToken(body)) {
     missing.push('scope/files')
   }

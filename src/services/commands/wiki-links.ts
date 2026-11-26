@@ -75,7 +75,7 @@ const extractWikiSlugFromUrl = function extractWikiSlugFromUrl(url: string): str
   if (/^(?:[A-Za-z][A-Za-z0-9+.-]*:)?\/\//u.test(url)) {
     return null
   }
-  const pathSlug = /^\/wiki\/(?<slug>[a-z0-9-]+)\/?$/i.exec(url)?.groups?.slug
+  const pathSlug = /^\/[wW][iI][kK][iI]\/(?<slug>[A-Za-z0-9-]+)\/?$/u.exec(url)?.groups?.slug
   const raw = pathSlug ?? /[?&]slug=(?<slug>[^&]+)/u.exec(url)?.groups?.slug
   if (Predicate.isNullish(raw) || String.isEmpty(raw)) {
     return null
