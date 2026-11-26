@@ -1,4 +1,4 @@
-import { Iterable, Predicate } from 'effect'
+import { Iterable, Predicate, Schema } from 'effect'
 
 import api, { scheduled } from '#api/worker.ts'
 
@@ -17,6 +17,8 @@ type FixtureEnvironment = ApiEnvironment &
     }
   }>
 
+const isFixtureSetting = Schema.is(Schema.NullOr(Schema.String))
+
 const configuration = function configuration(value: string | undefined): FixtureConfiguration {
   const parsed: unknown = Predicate.isNullish(value) ? {} : JSON.parse(value)
   if (!Predicate.isObject(parsed)) {
@@ -24,7 +26,7 @@ const configuration = function configuration(value: string | undefined): Fixture
   }
   const settings: Record<string, string | null> = {}
   Iterable.forEach(Object.entries(parsed), ([key, item]) => {
-    if (item !== null && !Predicate.isString(item)) {
+    if (!isFixtureSetting(item)) {
       throw new Error(`Invalid fixture policy: ${key}`)
     }
     settings[key] = item

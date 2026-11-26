@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { makeWorkerBridge } from 'alchemy/Cloudflare/Bridge'
 import { WorkerEnvironment, WorkerExecutionContext } from 'alchemy/Cloudflare/Workers'
 import { WorkerEntrypoint } from 'cloudflare:workers'
-import { Iterable, Predicate, Effect, Exit } from 'effect'
+import { Iterable, Predicate, Effect, Exit, Schema } from 'effect'
 
 import { isCoreEnvironment } from '#core/environment.ts'
 import type { CoreEnvironment, CoreEnvironmentSource } from '#core/environment.ts'
@@ -30,13 +30,15 @@ const fixtureEnvironmentSource: CoreEnvironmentSource = Effect.gen(function* () 
 const fixtureRequest = new AsyncLocalStorage<unknown>()
 const nativeFetch = globalThis.fetch
 
+const isFixtureSetting = Schema.is(Schema.NullOr(Schema.String))
+
 const configuration = function configuration(props: unknown): Record<string, string | undefined> {
   if (!Predicate.isObject(props)) {
     throw new TypeError('Invalid native fixture configuration')
   }
   const result: Record<string, string | undefined> = {}
   Iterable.forEach(Object.entries(props), ([key, value]) => {
-    if (value !== null && !Predicate.isString(value)) {
+    if (!isFixtureSetting(value)) {
       throw new Error(`Invalid fixture configuration: ${key}`)
     }
     if (key === 'FIXTURE_LIMITER_MODE') {
@@ -66,7 +68,7 @@ globalThis.fetch = async (input, init) => {
   const url = fixtureRequestUrl(input)
   if (
     url === `https://${settings.CF_ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs` &&
-    (settings.FIXTURE_JWKS_BODY !== undefined || settings.FIXTURE_JWKS_MODE !== undefined)
+    (Predicate.isNotNullish(settings.FIXTURE_JWKS_BODY) || Predicate.isNotNullish(settings.FIXTURE_JWKS_MODE))
   ) {
     observationFor(props).jwksFetches.push(url)
     if (settings.FIXTURE_JWKS_MODE === 'reject') {
@@ -425,14 +427,7 @@ function resolveFixtureEnvironment(props: unknown, env: object) {
   const settings = configuration(props ?? {})
   const mode: unknown =
     Predicate.isObjectOrArray(props) && 'FIXTURE_LIMITER_MODE' in props ? props.FIXTURE_LIMITER_MODE : undefined
-  if (
-    mode !== undefined &&
-    Predicate.isNotNullish(mode) &&
-    mode !== 'native' &&
-    mode !== 'absent' &&
-    mode !== 'reject' &&
-    mode !== 'hang'
-  ) {
+  if (Predicate.isNotNullish(mode) && mode !== 'native' && mode !== 'absent' && mode !== 'reject' && mode !== 'hang') {
     throw new Error('Invalid native fixture limiter mode')
   }
   const epoch = settings.RATE_LIMIT_TEST_EPOCH ?? ''

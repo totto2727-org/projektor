@@ -1,5 +1,5 @@
 import type { OAuthProvider } from '@cloudflare/workers-oauth-provider'
-import { String, Predicate, Number } from 'effect'
+import { String, Predicate, Number, Schema } from 'effect'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -18,8 +18,11 @@ interface OAuthEnvironment {
 }
 type PurgeProvider = Pick<OAuthProvider<OAuthEnvironment>, 'purgeExpiredData'>
 
+const isMissingContinuation = Schema.is(Schema.Null)
+const isContinuationCursor = Schema.is(Schema.UndefinedOr(Schema.String))
+
 const continuation = function continuation(value: unknown): Continuation {
-  if (value === null) {
+  if (isMissingContinuation(value)) {
     return { phase: 'grants' }
   }
   if (!Predicate.isObjectOrArray(value)) {
@@ -27,7 +30,7 @@ const continuation = function continuation(value: unknown): Continuation {
   }
   const phase: unknown = Reflect.get(value, 'phase')
   const cursor: unknown = Reflect.get(value, 'cursor')
-  if ((phase !== 'grants' && phase !== 'tokens') || (cursor !== undefined && !Predicate.isString(cursor))) {
+  if ((phase !== 'grants' && phase !== 'tokens') || !isContinuationCursor(cursor)) {
     throw new Error('Invalid OAuth purge continuation')
   }
   return Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) ? { phase, cursor } : { phase }
