@@ -49,6 +49,13 @@ const configuration = function configuration(props: unknown): Record<string, str
   })
   return result
 }
+const fixtureRequestUrl = function fixtureRequestUrl(input: string | URL | Request): string {
+  if (Predicate.isString(input)) {
+    return input
+  }
+  return input instanceof URL ? input.href : input.url
+}
+
 /*
  * Installed once in this test-only artifact. Async-local invocation settings,
  * rather than mutable global policy, select a fixture for the real HTTP client.
@@ -56,7 +63,7 @@ const configuration = function configuration(props: unknown): Record<string, str
 globalThis.fetch = async (input, init) => {
   const props = fixtureRequest.getStore()
   const settings = configuration(props ?? {})
-  const url = Predicate.isString(input) ? input : input instanceof URL ? input.href : input.url
+  const url = fixtureRequestUrl(input)
   if (
     url === `https://${settings.CF_ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs` &&
     (settings.FIXTURE_JWKS_BODY !== undefined || settings.FIXTURE_JWKS_MODE !== undefined)
@@ -401,6 +408,19 @@ export class NativeFixtureCore extends FixtureCore {
   }
 }
 
+const fixtureLimiterOverride = function fixtureLimiterOverride(
+  mode: unknown,
+  epoch: string,
+): { RATE_LIMITER?: CoreEnvironment['RATE_LIMITER'] } {
+  if (mode === 'absent') {
+    return { RATE_LIMITER: undefined }
+  }
+  if (mode === 'reject' || mode === 'hang') {
+    return { RATE_LIMITER: fixtureLimiterNamespace(epoch, mode) }
+  }
+  return {}
+}
+
 function resolveFixtureEnvironment(props: unknown, env: object) {
   const settings = configuration(props ?? {})
   const mode: unknown =
@@ -416,15 +436,7 @@ function resolveFixtureEnvironment(props: unknown, env: object) {
     throw new Error('Invalid native fixture limiter mode')
   }
   const epoch = settings.RATE_LIMIT_TEST_EPOCH ?? ''
-  return {
-    ...env,
-    ...settings,
-    ...(mode === 'absent'
-      ? { RATE_LIMITER: undefined }
-      : mode === 'reject' || mode === 'hang'
-        ? { RATE_LIMITER: fixtureLimiterNamespace(epoch, mode) }
-        : {}),
-  }
+  return { ...env, ...settings, ...fixtureLimiterOverride(mode, epoch) }
 }
 
 export const sessionEnvironment = function sessionEnvironment(props: unknown, env: CoreEnvironment): CoreEnvironment {
