@@ -79,12 +79,10 @@ const assertAgentSessionLive = async function assertAgentSessionLive(
   cutoff: number,
 ): Promise<void> {
   const session = await orm
-    .select(
-      fieldsInOrder([
-        ['status', schema.agentSessions.status],
-        ['heartbeat', schema.agentSessions.lastHeartbeatAt],
-      ]),
-    )
+    .select({
+      status: schema.agentSessions.status,
+      heartbeat: schema.agentSessions.lastHeartbeatAt,
+    })
     .from(schema.agentSessions)
     .where(and(eq(schema.agentSessions.id, agentId), eq(schema.agentSessions.workspaceId, ctx.workspaceId)))
     .get()
@@ -165,14 +163,12 @@ const reclaimStaleLeaseOrThrow = async function reclaimStaleLeaseOrThrow(
   now: number,
 ): Promise<void> {
   const existing = await orm
-    .select(
-      fieldsInOrder([
-        ['id', schema.issueLeases.id],
-        ['agentSessionId', schema.issueLeases.agentSessionId],
-        ['sessionStatus', schema.agentSessions.status],
-        ['sessionHeartbeat', schema.agentSessions.lastHeartbeatAt],
-      ]),
-    )
+    .select({
+      id: schema.issueLeases.id,
+      agentSessionId: schema.issueLeases.agentSessionId,
+      sessionStatus: schema.agentSessions.status,
+      sessionHeartbeat: schema.agentSessions.lastHeartbeatAt,
+    })
     .from(schema.issueLeases)
     .innerJoin(schema.agentSessions, eq(schema.issueLeases.agentSessionId, schema.agentSessions.id))
     .where(
@@ -334,12 +330,10 @@ export const releaseIssue = async function releaseIssue(ctx: ServiceCtx, raw: un
   }
 
   const active = await orm
-    .select(
-      fieldsInOrder([
-        ['id', schema.issueLeases.id],
-        ['agentSessionId', schema.issueLeases.agentSessionId],
-      ]),
-    )
+    .select({
+      id: schema.issueLeases.id,
+      agentSessionId: schema.issueLeases.agentSessionId,
+    })
     .from(schema.issueLeases)
     .where(and(...conditions))
     .get()
@@ -607,19 +601,17 @@ export const listIssueLeases = async function listIssueLeases(
   }
 
   const rows = await orm
-    .select(
-      fieldsInOrder([
-        ['id', schema.issueLeases.id],
-        ['issueId', schema.issueLeases.issueId],
-        ['agentSessionId', schema.issueLeases.agentSessionId],
-        ['agentName', schema.agentSessions.name],
-        ['claimedAt', schema.issueLeases.claimedAt],
-        ['sessionStatus', schema.agentSessions.status],
-        ['sessionHeartbeat', schema.agentSessions.lastHeartbeatAt],
-        ['projectKey', schema.projects.key],
-        ['issueNumber', schema.issues.number],
-      ]),
-    )
+    .select({
+      id: schema.issueLeases.id,
+      issueId: schema.issueLeases.issueId,
+      agentSessionId: schema.issueLeases.agentSessionId,
+      agentName: schema.agentSessions.name,
+      claimedAt: schema.issueLeases.claimedAt,
+      sessionStatus: schema.agentSessions.status,
+      sessionHeartbeat: schema.agentSessions.lastHeartbeatAt,
+      projectKey: schema.projects.key,
+      issueNumber: schema.issues.number,
+    })
     .from(schema.issueLeases)
     .innerJoin(schema.agentSessions, eq(schema.issueLeases.agentSessionId, schema.agentSessions.id))
     .innerJoin(
