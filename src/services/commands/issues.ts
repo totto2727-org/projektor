@@ -600,6 +600,23 @@ interface CreatedIssue {
   number: number | undefined
 }
 
+const requireIssueProjectWrite = async function requireIssueProjectWrite(
+  ctx: ServiceCtx,
+  projectId: string,
+  notFoundMessage: string,
+): Promise<void> {
+  if (isWorkspaceAdmin(ctx.role)) {
+    return
+  }
+  const role = await effectiveProjectRole(ctx, projectId)
+  if (Predicate.isNullish(role)) {
+    throw new NotFoundError(notFoundMessage)
+  }
+  if (!canWriteProject(role)) {
+    throw new ForbiddenError('Insufficient permissions')
+  }
+}
+
 const createIssueInternal = async function createIssueInternal(
   ctx: ServiceCtx,
   raw: unknown,
@@ -620,19 +637,7 @@ const createIssueInternal = async function createIssueInternal(
    */
   await requireProjectInWorkspace(ctx, projectId)
 
-  /*
-   * PROJ-311: writing requires a member/admin grant on this project (owner/admin
-   * bypass). No grant → the project is invisible → 404; a viewer grant is read-only.
-   */
-  if (!isWorkspaceAdmin(ctx.role)) {
-    const projRole = await effectiveProjectRole(ctx, projectId)
-    if (Predicate.isNullish(projRole)) {
-      throw new NotFoundError('Project not found')
-    }
-    if (!canWriteProject(projRole)) {
-      throw new ForbiddenError('Insufficient permissions')
-    }
-  }
+  await requireIssueProjectWrite(ctx, projectId, 'Project not found')
 
   /*
    * PROJ-785: an assignee must be a member of this workspace — otherwise we'd
