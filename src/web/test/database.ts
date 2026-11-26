@@ -10,7 +10,11 @@ import { migratedDb } from '#db/test/helpers.ts'
  *
  * @returns {{ db: D1Database; sqlite: DatabaseSync; close: () => void }} The D1 adapter, the SQLite database, and the function to close the database.
  */
-export const createTestDatabase = function createTestDatabase() {
+export const createTestDatabase = function createTestDatabase(): {
+  db: D1Database
+  sqlite: ReturnType<typeof migratedDb>
+  close: () => void
+} {
   const sqlite = migratedDb()
   const prepare = function prepare(query: string, values: SQLInputValue[] = []): D1PreparedStatement {
     return {
@@ -35,5 +39,11 @@ export const createTestDatabase = function createTestDatabase() {
     prepare,
     batch: async (statements: D1PreparedStatement[]) => Promise.all(statements.map((statement) => statement.all())),
   } as unknown as D1Database
-  return { db, sqlite, close: () => sqlite.close() }
+  return {
+    db,
+    sqlite,
+    close: (): void => {
+      sqlite.close()
+    },
+  }
 }
