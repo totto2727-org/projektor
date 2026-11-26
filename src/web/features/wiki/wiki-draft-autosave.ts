@@ -131,6 +131,7 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
         }
       }
     }
+    // oxlint-disable-next-line promise/prefer-await-to-then -- Awaiting cleanup starts the queued publish earlier, so autosave writes the intermediate edit before newer typing can replace it.
     const task = persistPendingDrafts().finally(() => {
       drainingRef.current = false
     })
@@ -202,6 +203,7 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
         pendingRef.current = emptyQueue
       }
     }
+    // oxlint-disable-next-line promise/prefer-await-to-then -- Awaiting cleanup settles discard earlier and resumes autosave before newer typing replaces the pending edit.
     const task = runExplicitWrite(discardServerDraft).finally(resumeAutosave)
     tailRef.current = Promise.allSettled([task])
     return task
@@ -240,6 +242,7 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
         pendingRef.current = emptyQueue
       }
       return result
+      // oxlint-disable-next-line promise/prefer-await-to-then -- Awaiting cleanup settles publish earlier and starts saving the intermediate edit before the latest edit arrives.
     }).finally(resumeAutosave)
     tailRef.current = Promise.allSettled([task])
     return task
