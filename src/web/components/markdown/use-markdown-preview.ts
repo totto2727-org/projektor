@@ -40,6 +40,7 @@ export const useMarkdownPreview = function useMarkdownPreview(
       }
     }
     const timer = setTimeout(() => {
+      // oxlint-disable-next-line promise/prefer-await-to-then -- Apply a settled render before a queued cleanup, and use the fallback only for render failures.
       void renderMarkdownDocument(content, JSON.parse(key) as MarkdownOptions).then(applyPreview, () => {
         applyPreview({ html: '<p>Unable to render Markdown.</p>', toc: [] })
       })
