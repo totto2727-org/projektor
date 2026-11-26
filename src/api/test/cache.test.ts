@@ -297,6 +297,10 @@ describe('covers KV caching', () => {
   })
 
   describe('createLocalCache (PROJ-746)', () => {
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
     test('returns undefined before a set and the stored value after', () => {
       const local = cache.createLocalCache<number>(1000)
       expect(local.get('k')).toBeUndefined()
@@ -364,10 +368,6 @@ describe('covers KV caching', () => {
         .bind(issue.id)
         .first<{ title: string }>()
       expect(row?.title).toBe('After')
-    })
-
-    afterEach(() => {
-      vi.restoreAllMocks()
     })
   })
 })

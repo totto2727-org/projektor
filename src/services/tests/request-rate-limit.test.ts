@@ -157,7 +157,7 @@ describe('shared request rate-limit policy', () => {
     testFixture.increment.mockRejectedValueOnce(new Error('offline'))
     await expect(checkRateLimit(request(), testFixture.env)).resolves.toBeUndefined()
     vi.useFakeTimers()
-    testFixture.increment.mockImplementationOnce(() => new Promise(() => {}))
+    testFixture.increment.mockReturnValueOnce(Promise.withResolvers<{ count: number; slot: number }>().promise)
     const pending = checkRateLimit(request(), testFixture.env)
     await vi.advanceTimersByTimeAsync(LIMITER_TIMEOUT_MS)
     await expect(pending).resolves.toBeUndefined()
