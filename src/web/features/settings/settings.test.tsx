@@ -6,46 +6,51 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/tes
 
 import { JSON_NULL } from '#tests/json-null.ts'
 
+import type * as Actions from './actions.ts'
 import { ConnectAgentGuide } from './connect-agent-guide.tsx'
 import { ConnectorManager } from './connector-manager.tsx'
 import { GroupManager } from './group-manager.tsx'
 import { TokenManager } from './token-manager.tsx'
 import type { ConnectorGrant, GroupData, Token } from './types.ts'
 
-const request = vi.hoisted(() => vi.fn<(operation: string, input: unknown) => unknown>())
+const request = vi.hoisted(() => vi.fn<(operation: string, input: unknown) => void>())
 const nativeSubmitted = vi.hoisted(() => vi.fn<(operation: string, previous: unknown, data: FormData) => void>())
-vi.mock('./actions', () => ({
-  addGroupMember: (previous: unknown, data: FormData) => {
-    nativeSubmitted('addMember', previous, data)
-    return request('addMember', Object.fromEntries(data))
-  },
-  createGroup: (previous: unknown, data: FormData) => {
-    nativeSubmitted('createGroup', previous, data)
-    return request('createGroup', Object.fromEntries(data))
-  },
-  createGroupGrant: (previous: unknown, data: FormData) => {
-    nativeSubmitted('createGrant', previous, data)
-    return request('setGrant', Object.fromEntries(data))
-  },
-  createToken: (previous: unknown, data: FormData) => {
-    nativeSubmitted('createToken', previous, data)
-    return request('createToken', Object.fromEntries(data))
-  },
-  deleteGroup: (input: unknown) => request('deleteGroup', input),
-  describeGroup: (previous: unknown, data: FormData) => {
-    nativeSubmitted('describeGroup', previous, data)
-    return request('describeGroup', Object.fromEntries(data))
-  },
-  disconnectConnector: (input: unknown) => request('disconnect', input),
-  removeGroupGrant: (input: unknown) => request('removeGrant', input),
-  removeGroupMember: (input: unknown) => request('removeMember', input),
-  renameGroup: (previous: unknown, data: FormData) => {
-    nativeSubmitted('renameGroup', previous, data)
-    return request('renameGroup', Object.fromEntries(data))
-  },
-  revokeToken: (input: unknown) => request('revokeToken', input),
-  setGroupGrant: (input: unknown) => request('setGrant', input),
-}))
+const mutation = vi.hoisted(() => vi.fn<() => ReturnType<typeof Actions.disconnectConnector>>())
+const creation = vi.hoisted(() => vi.fn<() => ReturnType<typeof Actions.createGroup>>())
+const tokenCreation = vi.hoisted(() => vi.fn<() => ReturnType<typeof Actions.createToken>>())
+const submitForm = vi.hoisted(
+  () =>
+    <Output,>(operation: string, result: () => Promise<Output>, command = operation) =>
+    async (previous: unknown, data: FormData): Promise<Output> => {
+      nativeSubmitted(operation, previous, data)
+      request(command, Object.fromEntries(data))
+      return result()
+    },
+)
+vi.mock(import('./actions.ts'), () => {
+  const submitMutation =
+    (operation: string) =>
+    async (input: unknown): ReturnType<typeof Actions.disconnectConnector> => {
+      request(operation, input)
+      return mutation()
+    }
+  return {
+    addGroupMember: vi.fn<typeof Actions.addGroupMember>().mockImplementation(submitForm('addMember', mutation)),
+    createGroup: vi.fn<typeof Actions.createGroup>().mockImplementation(submitForm('createGroup', creation)),
+    createGroupGrant: vi
+      .fn<typeof Actions.createGroupGrant>()
+      .mockImplementation(submitForm('createGrant', mutation, 'setGrant')),
+    createToken: vi.fn<typeof Actions.createToken>().mockImplementation(submitForm('createToken', tokenCreation)),
+    deleteGroup: vi.fn<typeof Actions.deleteGroup>().mockImplementation(submitMutation('deleteGroup')),
+    describeGroup: vi.fn<typeof Actions.describeGroup>().mockImplementation(submitForm('describeGroup', mutation)),
+    disconnectConnector: vi.fn<typeof Actions.disconnectConnector>().mockImplementation(submitMutation('disconnect')),
+    removeGroupGrant: vi.fn<typeof Actions.removeGroupGrant>().mockImplementation(submitMutation('removeGrant')),
+    removeGroupMember: vi.fn<typeof Actions.removeGroupMember>().mockImplementation(submitMutation('removeMember')),
+    renameGroup: vi.fn<typeof Actions.renameGroup>().mockImplementation(submitForm('renameGroup', mutation)),
+    revokeToken: vi.fn<typeof Actions.revokeToken>().mockImplementation(submitMutation('revokeToken')),
+    setGroupGrant: vi.fn<typeof Actions.setGroupGrant>().mockImplementation(submitMutation('setGrant')),
+  }
+})
 const groupData = (): GroupData => ({
   details: [
     {
@@ -102,7 +107,11 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     request.mockReset()
     nativeSubmitted.mockReset()
     writeText.mockClear()
-    request.mockResolvedValue({ ok: true, value: { ok: true } })
+    mutation.mockReset()
+    tokenCreation.mockReset()
+    creation.mockReset()
+    creation.mockResolvedValue({ ok: true, value: { id: 'created-id' } })
+    mutation.mockResolvedValue({ ok: true, value: { ok: true } })
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: { writeText },
@@ -112,8 +121,8 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
   afterEach(cleanup)
 
   test('releases delayed member-removal failures and preserves editor drafts through canonical refresh', async () => {
-    const pending = Promise.withResolvers<unknown>()
-    request.mockReturnValueOnce(pending.promise)
+    const pending = Promise.withResolvers<never>()
+    mutation.mockReturnValueOnce(pending.promise)
     const view = render(<GroupManager workspaceSlug='alpha' initialData={groupData()} />)
     fireEvent.click(screen.getAllByRole('button', { name: 'Team' })[0])
     fireEvent.change(screen.getByLabelText('Group name'), { target: { value: 'Unsaved rename' } })
@@ -130,7 +139,7 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     expect(screen.getByRole('button', { name: 'Close' }).hasAttribute('disabled')).toBe(false)
     expect(screen.getByLabelText('Group name')).toHaveProperty('value', 'Unsaved rename')
     expect(screen.getByLabelText('New group name')).toHaveProperty('value', 'New draft while pending')
-    request.mockResolvedValueOnce({ ok: true, value: { ok: true } })
+    mutation.mockResolvedValueOnce({ ok: true, value: { ok: true } })
     await act(async () => fireEvent.click(screen.getByLabelText('Remove Alice')))
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByRole('button', { name: 'Close' }).hasAttribute('disabled')).toBe(false)
@@ -138,7 +147,7 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
 
   test('keeps native group creation drafts after typed failure and clears them only after success', async () => {
     expect.hasAssertions()
-    request.mockResolvedValueOnce({ message: 'Group conflict', ok: false, status: 409 })
+    creation.mockResolvedValueOnce({ message: 'Group conflict', ok: false, status: 409 })
     render(<GroupManager workspaceSlug='alpha' initialData={groupData()} />)
     submitNewGroup('Retry team')
     await waitFor(() => {
@@ -281,7 +290,7 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     expect(screen.getAllByText('Server token')).toHaveLength(2)
     expect(screen.getByLabelText<HTMLInputElement>('Name *').value).toBe('Unsaved agent')
     expect(request).not.toHaveBeenCalled()
-    request.mockResolvedValueOnce({
+    tokenCreation.mockResolvedValueOnce({
       ok: true,
       value: {
         expiresAt: JSON_NULL,
@@ -344,7 +353,7 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     render(<TokenManager workspaceSlug='alpha' mcpUrl={JSON_NULL} initialTokens={[token()]} />)
     fireEvent.click(screen.getAllByRole('button', { name: 'Revoke' })[0])
     expect(request).not.toHaveBeenCalled()
-    request.mockResolvedValueOnce({ message: 'Denied', ok: false, status: 403 })
+    mutation.mockResolvedValueOnce({ message: 'Denied', ok: false, status: 403 })
     fireEvent.click(screen.getAllByRole('button', { name: 'Yes' })[0])
     await waitFor(() => {
       expect(screen.getAllByRole('alert')[0].textContent).toContain('Denied')
@@ -366,7 +375,7 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     expect(request).not.toHaveBeenCalled()
     fireEvent.click(screen.getAllByRole('button', { name: 'Disconnect' })[0])
     expect(request).not.toHaveBeenCalled()
-    request.mockResolvedValueOnce({ message: 'Denied', ok: false, status: 403 })
+    mutation.mockResolvedValueOnce({ message: 'Denied', ok: false, status: 403 })
     fireEvent.click(screen.getAllByRole('button', { name: 'Yes' })[0])
     await waitFor(() => {
       expect(screen.getAllByRole('alert')[0].textContent).toContain('Denied')

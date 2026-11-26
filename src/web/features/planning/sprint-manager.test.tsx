@@ -7,34 +7,49 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/tes
 
 import { JSON_NULL } from '#tests/json-null.ts'
 
+import type * as Actions from './actions.ts'
 import { dateInputToUnix, getStoryPoints, unixToDateInput } from './helpers.ts'
 import type { SprintListMode } from './input-schemas.ts'
 import { calendarOffset, calendarTimestamp } from './input-schemas.ts'
 import { SprintManager } from './sprint-manager.tsx'
 import type { Sprint, SprintIssue } from './types.ts'
 
-const request = vi.hoisted(() => vi.fn<(operation: string, input: unknown) => unknown>())
+const request = vi.hoisted(() => vi.fn<(operation: string, input: unknown) => void>())
 const nativeSubmitted = vi.hoisted(() => vi.fn<(previous: unknown, data: FormData) => void>())
-vi.mock('./actions', () => ({
-  archiveSprint: (input: unknown) => request('archive', input),
-  createSprint: (previous: unknown, data: FormData) => {
+const mutation = vi.hoisted(() => vi.fn<() => ReturnType<typeof Actions.editSprint>>())
+const creation = vi.hoisted(() => vi.fn<() => ReturnType<typeof Actions.createSprint>>())
+vi.mock(import('./actions.ts'), () => ({
+  archiveSprint: vi.fn<typeof Actions.archiveSprint>().mockImplementation(async (input) => {
+    request('archive', input)
+    return mutation()
+  }),
+  createSprint: vi.fn<typeof Actions.createSprint>().mockImplementation(async (previous, data) => {
     nativeSubmitted(previous, data)
-    return request('create', {
+    request('create', {
       ...Object.fromEntries(data),
       startOffset: Number(data.get('startOffset')),
       endOffset: Number(data.get('endOffset')),
     })
-  },
-  editSprint: (previous: unknown, data: FormData) => {
+    return creation()
+  }),
+  editSprint: vi.fn<typeof Actions.editSprint>().mockImplementation(async (previous, data) => {
     nativeSubmitted(previous, data)
-    return request('edit', {
+    request('edit', {
       ...Object.fromEntries(data),
       startOffset: Number(data.get('startOffset')),
       endOffset: Number(data.get('endOffset')),
     })
-  },
-  moveSprintIssues: (input: unknown) => request('move', input),
-  setSprintStatus: (input: unknown) => request('status', input),
+    return mutation()
+  }),
+  moveSprintIssues: vi.fn<typeof Actions.moveSprintIssues>().mockImplementation(async (input) => {
+    request('move', input)
+    const outcome = await mutation()
+    return outcome.ok ? { ok: true as const, value: { ok: true as const, count: input.issueIds.length } } : outcome
+  }),
+  setSprintStatus: vi.fn<typeof Actions.setSprintStatus>().mockImplementation(async (input) => {
+    request('status', input)
+    return mutation()
+  }),
 }))
 const sprint = (id = 'sprint-a', status: Sprint['status'] = 'active', name = 'Sprint A'): Sprint => ({
   createdAt: 1,
@@ -75,7 +90,10 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
   beforeEach(() => {
     request.mockReset()
     nativeSubmitted.mockReset()
-    request.mockResolvedValue({ ok: true, value: { ok: true } })
+    mutation.mockReset()
+    creation.mockReset()
+    creation.mockResolvedValue({ ok: true, value: { id: 'created-id' } })
+    mutation.mockResolvedValue({ ok: true, value: { ok: true } })
   })
 
   afterEach(cleanup)
@@ -83,7 +101,7 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
   test('retains a pending native edit across canonical refresh and closes after the result arrives', async () => {
     expect.hasAssertions()
     const pending = Promise.withResolvers<{ ok: true; value: { ok: true } }>()
-    request.mockReturnValueOnce(pending.promise)
+    mutation.mockReturnValueOnce(pending.promise)
     const view = render(sprintManagerView())
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Submitted draft' } })
@@ -109,7 +127,7 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
 
   test('releases pending status and archive controls after rejected requests for a safe retry', async () => {
     expect.hasAssertions()
-    request.mockRejectedValueOnce(new Error('Status transport failure'))
+    mutation.mockRejectedValueOnce(new Error('Status transport failure'))
     const plannedSprints = [sprint('sprint-a', 'planned')]
     render(sprintManagerView(plannedSprints))
     fireEvent.click(screen.getByRole('button', { name: 'Start sprint' }))
@@ -117,7 +135,7 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
       expect(screen.getByRole('alert').textContent).toContain('Status transport failure')
     })
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start sprint' }).disabled).toBe(false)
-    request.mockRejectedValueOnce(new Error('Archive transport failure'))
+    mutation.mockRejectedValueOnce(new Error('Archive transport failure'))
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
     fireEvent.click(screen.getByRole('button', { name: 'Yes, archive' }))
     await waitFor(() => {
@@ -132,7 +150,7 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
 
   test('keeps native create drafts and exposes typed failure until a successful retry', async () => {
     expect.hasAssertions()
-    request.mockResolvedValueOnce({ message: 'Sprint conflict', ok: false, status: 409 })
+    creation.mockResolvedValueOnce({ message: 'Sprint conflict', ok: false, status: 409 })
     openSprintCreation()
     fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Retry iteration' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create sprint' }))
@@ -239,7 +257,7 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
 
   test('creates from original fields and lets canonical props, not a {id} response, own the list', async () => {
     expect.hasAssertions()
-    request.mockResolvedValueOnce({ ok: true, value: { id: 'created-id' } })
+    creation.mockResolvedValueOnce({ ok: true, value: { id: 'created-id' } })
     openSprintCreation()
     fireEvent.change(screen.getByLabelText('Name *'), { target: { value: '  Sprint 2 ' } })
     fireEvent.change(screen.getByLabelText('Start date (optional)'), {
@@ -290,7 +308,7 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
     render(sprintManagerView())
     fireEvent.click(screen.getByRole('button', { name: 'Complete sprint' }))
     expect(request).not.toHaveBeenCalled()
-    request.mockResolvedValueOnce({ message: 'Completion denied', ok: false, status: 403 })
+    mutation.mockResolvedValueOnce({ message: 'Completion denied', ok: false, status: 403 })
     fireEvent.click(screen.getByRole('button', { name: 'Yes, complete' }))
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toContain('Completion denied')
