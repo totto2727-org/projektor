@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 
 import { Iterable } from 'effect'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -58,9 +58,9 @@ describe('official Base UI component integration', () => {
     })
   })
 
-  test('keeps official Base UI generation aliases and Tailwind v4 theme integration', () => {
-    const config = JSON.parse(readFileSync(new URL('../../../../components.json', import.meta.url), 'utf8'))
-    const css = readFileSync(new URL('../../styles/shadcn.css', import.meta.url), 'utf8')
+  test('keeps official Base UI generation aliases and Tailwind v4 theme integration', async () => {
+    const config = JSON.parse(await readFile(new URL('../../../../components.json', import.meta.url), 'utf8'))
+    const css = await readFile(new URL('../../styles/shadcn.css', import.meta.url), 'utf8')
     expect(config.style).toBe('base-nova')
     expect(config.rsc).toBe(true)
     expect(config.aliases.ui).toBe('@/components/generated')

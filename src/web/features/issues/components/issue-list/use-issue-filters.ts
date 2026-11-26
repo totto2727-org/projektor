@@ -8,7 +8,7 @@ import type { SavedViewFilters } from '@/features/issues/components/saved-views.
 import { Text, useIssueForm } from '@/features/issues/forms.ts'
 
 import type { DateField } from './filters-popover.tsx'
-import { parseDateField, parseListParam, useFilterUrlSync } from './use-filter-url-sync.ts'
+import { parseDateField, parseListParam, useFilterUrlNavigation } from './use-filter-url-sync.ts'
 
 interface InitialIssueFilters {
   dateField: DateField
@@ -22,7 +22,7 @@ interface InitialIssueFilters {
   statuses: string[]
 }
 
-type IssueFilters = Parameters<typeof useFilterUrlSync>[0] & {
+type IssueFilters = Parameters<typeof useFilterUrlNavigation>[0] & {
   applyFilters: (filters: SavedViewFilters) => void
   filtersBundle: SavedViewFilters
   handleHeaderClick: (key: SortKey) => void
@@ -105,7 +105,7 @@ export const useIssueFilters = function useIssueFilters(
   const [sortBy, setSortBy] = useState<SortKey>('created_at')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
 
-  useFilterUrlSync(
+  useFilterUrlNavigation(
     {
       filterDateField,
       filterDateFrom,

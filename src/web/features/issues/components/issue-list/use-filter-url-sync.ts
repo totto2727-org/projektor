@@ -47,7 +47,7 @@ interface UrlSyncState {
  * @param {string} search The current URL query string.
  * @param {Readonly<{ key: string; id: string }[]>} projects The project keys and IDs used to resolve project selectors.
  */
-export const useFilterUrlSync = function useFilterUrlSync(
+export const useFilterUrlNavigation = function useFilterUrlNavigation(
   state: UrlSyncState,
   search: string,
   projects: Readonly<{ key: string; id: string }[]> = [],

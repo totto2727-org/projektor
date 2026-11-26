@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 
 import { describe, expect, test } from 'vite-plus/test'
 
-const tokensCss = readFileSync(new URL('tokens.css', import.meta.url), 'utf8')
+const tokensCss = await readFile(new URL('tokens.css', import.meta.url), 'utf8')
 
 const BRAND_DERIVED_PROPERTIES = [
   'priority-medium-text',
