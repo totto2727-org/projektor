@@ -177,110 +177,6 @@ const useCreateEpicForm = function useCreateEpicForm(
   }
 }
 
-export const EpicList = ({
-  workspaceSlug,
-  initialData,
-}: {
-  workspaceSlug: string
-  initialData: EpicsInitialData
-}): JSX.Element => {
-  const {
-    filterStatuses,
-    setFilterStatuses,
-    filterPriorities,
-    setFilterPriorities,
-    filterDateField,
-    setFilterDateField,
-    filterDateFrom,
-    setFilterDateFrom,
-    filterDateTo,
-    setFilterDateTo,
-  } = useIssueFilters(initialData.search, initialData.project.key, initialData.projects)
-
-  const projectId = initialData.project.id
-  const { projects } = initialData
-  const epicTypeId = initialData.taskTypes.find((entry) => entry.key === 'epic')?.id ?? null
-
-  const [sortBy, setSortBy] = useState<SortKey>('created_at')
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
-
-  const epics: EpicItem[] = initialData.page.items
-
-  const {
-    showCreate,
-    setShowCreate,
-    createTitle,
-    setCreateTitle,
-    createProjectId,
-    setCreateProjectId,
-    createPriority,
-    setCreatePriority,
-    submitting,
-    createValid,
-    createError,
-    openCreate,
-    submitCreate,
-  } = useCreateEpicForm(projectId, projects, epicTypeId)
-
-  const toggleSort = function toggleSort(key: SortKey): void {
-    if (sortBy === key) {
-      setSortDir((direction) => (direction === 'asc' ? 'desc' : 'asc'))
-    } else {
-      setSortBy(key)
-      setSortDir('asc')
-    }
-  }
-
-  const filteredEpics = epics
-  const derivedStatuses = computeDerivedStatuses(epics)
-
-  return (
-    <div>
-      <EpicListHeader
-        derivedStatuses={derivedStatuses}
-        filterStatuses={filterStatuses}
-        setFilterStatuses={setFilterStatuses}
-        filterPriorities={filterPriorities}
-        setFilterPriorities={setFilterPriorities}
-        filterDateField={filterDateField}
-        setFilterDateField={setFilterDateField}
-        filterDateFrom={filterDateFrom}
-        setFilterDateFrom={setFilterDateFrom}
-        filterDateTo={filterDateTo}
-        setFilterDateTo={setFilterDateTo}
-        epicTypeId={epicTypeId}
-        onOpenCreate={openCreate}
-      />
-
-      <EpicsTable
-        epics={epics}
-        filteredEpics={filteredEpics}
-        sortBy={sortBy}
-        sortDir={sortDir}
-        toggleSort={toggleSort}
-      />
-
-      <CreateEpicModal
-        showCreate={showCreate}
-        setShowCreate={setShowCreate}
-        createTitle={createTitle}
-        setCreateTitle={setCreateTitle}
-        createProjectId={createProjectId}
-        setCreateProjectId={setCreateProjectId}
-        createPriority={createPriority}
-        setCreatePriority={setCreatePriority}
-        submitting={submitting}
-        createError={createError}
-        createValid={createValid}
-        workspaceSlug={workspaceSlug}
-        epicTypeId={epicTypeId}
-        projects={projects}
-        submitCreate={submitCreate}
-      />
-    </div>
-  )
-}
-
 interface EpicsTableProps {
   epics: EpicItem[]
   filteredEpics: EpicItem[]
@@ -310,6 +206,46 @@ const renderEpicTableHead = (
     </tr>
   </thead>
 )
+
+interface EpicRowProps {
+  ep: Issue
+  rollup: EpicRollup | undefined
+}
+
+const EpicRow = ({ ep, rollup }: EpicRowProps): JSX.Element => {
+  const statusColor = CATEGORY_COLORS[ep.status_category ?? ''] ?? 'var(--text-muted)'
+  return (
+    <tr className='group'>
+      <td className={CELL_CLASS}>
+        <a
+          href={issueUrl(ep.project_key, ep.number, ep.title, ep.id, ep.workspaceSlug)}
+          className='text-text-base no-underline font-medium hover:underline'
+        >
+          {ep.title}
+        </a>
+      </td>
+      <td className={CELL_CLASS}>
+        <span className='font-medium text-[0.8rem]' style={{ color: statusColor }}>
+          {statusDisplayName(ep.status_name, ep.status_key)}
+        </span>
+      </td>
+      <td className={CELL_CLASS}>
+        <span className='inline-flex items-center px-[0.45rem] py-[0.1rem] rounded-[3px] text-xs font-medium'>
+          {PRIORITY_LABEL[ep.priority] ?? ep.priority}
+        </span>
+      </td>
+      <td className={CELL_CLASS}>
+        {!rollup || rollup.total === 0 ? (
+          <span className='font-mono text-xs text-text-muted'>—</span>
+        ) : (
+          <span className='text-xs text-text-muted'>
+            {rollup.done} done · {rollup.remaining} remaining
+          </span>
+        )}
+      </td>
+    </tr>
+  )
+}
 
 const renderEpicTableBody = (sorted: EpicItem[]): JSX.Element => (
   <tbody>
@@ -367,46 +303,6 @@ const EpicsTable = ({ epics, filteredEpics, sortBy, sortDir, toggleSort }: Epics
         ))}
       </div>
     </>
-  )
-}
-
-interface EpicRowProps {
-  ep: Issue
-  rollup: EpicRollup | undefined
-}
-
-const EpicRow = ({ ep, rollup }: EpicRowProps): JSX.Element => {
-  const statusColor = CATEGORY_COLORS[ep.status_category ?? ''] ?? 'var(--text-muted)'
-  return (
-    <tr className='group'>
-      <td className={CELL_CLASS}>
-        <a
-          href={issueUrl(ep.project_key, ep.number, ep.title, ep.id, ep.workspaceSlug)}
-          className='text-text-base no-underline font-medium hover:underline'
-        >
-          {ep.title}
-        </a>
-      </td>
-      <td className={CELL_CLASS}>
-        <span className='font-medium text-[0.8rem]' style={{ color: statusColor }}>
-          {statusDisplayName(ep.status_name, ep.status_key)}
-        </span>
-      </td>
-      <td className={CELL_CLASS}>
-        <span className='inline-flex items-center px-[0.45rem] py-[0.1rem] rounded-[3px] text-xs font-medium'>
-          {PRIORITY_LABEL[ep.priority] ?? ep.priority}
-        </span>
-      </td>
-      <td className={CELL_CLASS}>
-        {!rollup || rollup.total === 0 ? (
-          <span className='font-mono text-xs text-text-muted'>—</span>
-        ) : (
-          <span className='text-xs text-text-muted'>
-            {rollup.done} done · {rollup.remaining} remaining
-          </span>
-        )}
-      </td>
-    </tr>
   )
 }
 
@@ -564,5 +460,109 @@ const CreateEpicModal = ({
         {renderEpicFormActions()}
       </form>
     </Dialog>
+  )
+}
+
+export const EpicList = ({
+  workspaceSlug,
+  initialData,
+}: {
+  workspaceSlug: string
+  initialData: EpicsInitialData
+}): JSX.Element => {
+  const {
+    filterStatuses,
+    setFilterStatuses,
+    filterPriorities,
+    setFilterPriorities,
+    filterDateField,
+    setFilterDateField,
+    filterDateFrom,
+    setFilterDateFrom,
+    filterDateTo,
+    setFilterDateTo,
+  } = useIssueFilters(initialData.search, initialData.project.key, initialData.projects)
+
+  const projectId = initialData.project.id
+  const { projects } = initialData
+  const epicTypeId = initialData.taskTypes.find((entry) => entry.key === 'epic')?.id ?? null
+
+  const [sortBy, setSortBy] = useState<SortKey>('created_at')
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
+
+  const epics: EpicItem[] = initialData.page.items
+
+  const {
+    showCreate,
+    setShowCreate,
+    createTitle,
+    setCreateTitle,
+    createProjectId,
+    setCreateProjectId,
+    createPriority,
+    setCreatePriority,
+    submitting,
+    createValid,
+    createError,
+    openCreate,
+    submitCreate,
+  } = useCreateEpicForm(projectId, projects, epicTypeId)
+
+  const toggleSort = function toggleSort(key: SortKey): void {
+    if (sortBy === key) {
+      setSortDir((direction) => (direction === 'asc' ? 'desc' : 'asc'))
+    } else {
+      setSortBy(key)
+      setSortDir('asc')
+    }
+  }
+
+  const filteredEpics = epics
+  const derivedStatuses = computeDerivedStatuses(epics)
+
+  return (
+    <div>
+      <EpicListHeader
+        derivedStatuses={derivedStatuses}
+        filterStatuses={filterStatuses}
+        setFilterStatuses={setFilterStatuses}
+        filterPriorities={filterPriorities}
+        setFilterPriorities={setFilterPriorities}
+        filterDateField={filterDateField}
+        setFilterDateField={setFilterDateField}
+        filterDateFrom={filterDateFrom}
+        setFilterDateFrom={setFilterDateFrom}
+        filterDateTo={filterDateTo}
+        setFilterDateTo={setFilterDateTo}
+        epicTypeId={epicTypeId}
+        onOpenCreate={openCreate}
+      />
+
+      <EpicsTable
+        epics={epics}
+        filteredEpics={filteredEpics}
+        sortBy={sortBy}
+        sortDir={sortDir}
+        toggleSort={toggleSort}
+      />
+
+      <CreateEpicModal
+        showCreate={showCreate}
+        setShowCreate={setShowCreate}
+        createTitle={createTitle}
+        setCreateTitle={setCreateTitle}
+        createProjectId={createProjectId}
+        setCreateProjectId={setCreateProjectId}
+        createPriority={createPriority}
+        setCreatePriority={setCreatePriority}
+        submitting={submitting}
+        createError={createError}
+        createValid={createValid}
+        workspaceSlug={workspaceSlug}
+        epicTypeId={epicTypeId}
+        projects={projects}
+        submitCreate={submitCreate}
+      />
+    </div>
   )
 }
