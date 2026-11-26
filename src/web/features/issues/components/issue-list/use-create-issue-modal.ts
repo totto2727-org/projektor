@@ -7,31 +7,7 @@ import { createIssue } from '@/features/issues/actions.ts'
 import { BodyText, Priority, RequiredText, Text, TitleText, useIssueForm } from '@/features/issues/forms.ts'
 import { useUnsavedUnloadGuard } from '@/features/issues/utils/use-unsaved-unload-guard.ts'
 
-import type { ProjectMeta } from './types.ts'
-
-type StateSetter<T> = React.Dispatch<React.SetStateAction<T>>
-interface CreateIssueModalState {
-  workspaceSlug: string | undefined
-  createValid: boolean
-  showCreateModal: boolean
-  setShowCreateModal: StateSetter<boolean>
-  createTitle: string
-  setCreateTitle: StateSetter<string>
-  createBody: string
-  setCreateBody: StateSetter<string>
-  createPriority: string
-  setCreatePriority: StateSetter<string>
-  createStatusId: string
-  setCreateStatusId: StateSetter<string>
-  createProjectId: string
-  setCreateProjectId: StateSetter<string>
-  createTypeId: string
-  setCreateTypeId: StateSetter<string>
-  submittingCreate: boolean
-  createError: string | null
-  openCreateModal: () => void
-  submitCreate: (payload: FormData) => void
-}
+import type { CreateIssueModalState, ProjectMeta } from './types.ts'
 
 interface Params {
   workspaceSlug?: string

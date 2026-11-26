@@ -1,7 +1,7 @@
 'use client'
 import { Array } from 'effect'
 import { useId } from 'react'
-import type { JSX, Dispatch, SetStateAction } from 'react'
+import type { JSX } from 'react'
 
 import { hasMultipleItems } from '#contracts/item-count.ts'
 import { Button } from '@/components/ui/button.tsx'
@@ -11,7 +11,7 @@ import type { TaskStatus } from '@/features/issues/components/board-utils.ts'
 import { IssueMarkdownEditor as MarkdownEditor } from '@/features/issues/components/lazy-markdown-editor.tsx'
 import { PRIORITY_OPTIONS } from '@/features/issues/utils/issue-utils.ts'
 
-import type { ProjectMeta } from './types.ts'
+import type { CreateIssueModalState, ProjectMeta } from './types.ts'
 
 /*
  * PROJ-566: a caption *sibling*, never a wrapper. A <label> with no `for` binds to
@@ -22,54 +22,27 @@ import type { ProjectMeta } from './types.ts'
 const FIELD_CAPTION_CLASS = 'block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'
 
 interface CreateIssueModalProps {
-  createTitle: string
-  setCreateTitle: Dispatch<SetStateAction<string>>
-  createBody: string
-  setCreateBody: Dispatch<SetStateAction<string>>
-  createPriority: string
-  setCreatePriority: Dispatch<SetStateAction<string>>
-  createProjectId: string
-  setCreateProjectId: Dispatch<SetStateAction<string>>
-  createTypeId: string
-  setCreateTypeId: Dispatch<SetStateAction<string>>
-  createStatusId: string
-  setCreateStatusId: Dispatch<SetStateAction<string>>
-  createError: string | null
-  submittingCreate: boolean
-  createValid: boolean
-  workspaceSlug?: string
-  submitCreate: (formData: FormData) => void
-  setShowCreateModal: Dispatch<SetStateAction<boolean>>
+  modal: Omit<CreateIssueModalState, 'showCreateModal' | 'openCreateModal'>
   projects: ProjectMeta[]
   taskTypes: { id: string; key: string; name: string }[]
   statuses: TaskStatus[]
 }
 
 const CreateIssueModalFields = ({
-  createPriority,
-  setCreatePriority,
-  createProjectId,
-  setCreateProjectId,
-  createTypeId,
-  setCreateTypeId,
-  createStatusId,
-  setCreateStatusId,
+  modal: {
+    createPriority,
+    setCreatePriority,
+    createProjectId,
+    setCreateProjectId,
+    createTypeId,
+    setCreateTypeId,
+    createStatusId,
+    setCreateStatusId,
+  },
   projects,
   taskTypes,
   statuses,
-}: Omit<
-  CreateIssueModalProps,
-  | 'createTitle'
-  | 'setCreateTitle'
-  | 'createBody'
-  | 'setCreateBody'
-  | 'createError'
-  | 'submittingCreate'
-  | 'submitCreate'
-  | 'createValid'
-  | 'workspaceSlug'
-  | 'setShowCreateModal'
->): JSX.Element => {
+}: CreateIssueModalProps): JSX.Element => {
   const formId = useId()
   return (
     <div className='flex gap-3 mb-5 flex-wrap items-end'>
@@ -146,7 +119,7 @@ const CreateIssueModalFields = ({
 
 const renderCreateIssueTitle = (
   createTitle: string,
-  setCreateTitle: CreateIssueModalProps['setCreateTitle'],
+  setCreateTitle: CreateIssueModalState['setCreateTitle'],
 ): JSX.Element => (
   <div className='mb-[0.875rem]'>
     <label className='block text-[0.78rem] font-semibold text-text-muted uppercase tracking-[0.04em]'>
@@ -170,7 +143,7 @@ const renderCreateIssueTitle = (
   </div>
 )
 
-export const CreateIssueModal = (props: CreateIssueModalProps): JSX.Element => {
+export const CreateIssueModal = ({ modal, projects, taskTypes, statuses }: CreateIssueModalProps): JSX.Element => {
   const {
     createTitle,
     setCreateTitle,
@@ -180,7 +153,7 @@ export const CreateIssueModal = (props: CreateIssueModalProps): JSX.Element => {
     submittingCreate,
     submitCreate,
     setShowCreateModal,
-  } = props
+  } = modal
   const descriptionId = useId()
   const renderCreateIssueContent = (): JSX.Element => (
     <div className='flex-1 min-h-0 overflow-y-auto overscroll-contain px-6'>
@@ -199,7 +172,7 @@ export const CreateIssueModal = (props: CreateIssueModalProps): JSX.Element => {
         <MarkdownEditor value={createBody} onChange={setCreateBody} minHeight='160px' ariaLabelledBy={descriptionId} />
       </div>
 
-      <CreateIssueModalFields {...props} />
+      <CreateIssueModalFields modal={modal} projects={projects} taskTypes={taskTypes} statuses={statuses} />
     </div>
   )
 
@@ -210,7 +183,7 @@ export const CreateIssueModal = (props: CreateIssueModalProps): JSX.Element => {
         'pb-[max(1rem,env(safe-area-inset-bottom))]',
       ].join(' ')}
     >
-      <Button type='submit' variant='primary' disabled={submittingCreate || !props.createValid}>
+      <Button type='submit' variant='primary' disabled={submittingCreate || !modal.createValid}>
         {submittingCreate ? 'Creating…' : 'Create issue'}
       </Button>
       <Button
@@ -237,12 +210,12 @@ export const CreateIssueModal = (props: CreateIssueModalProps): JSX.Element => {
       <h2 className='shrink-0 px-6 pt-6 pb-4 text-lg font-bold text-text-base'>New issue</h2>
 
       <form action={submitCreate} className='flex flex-col flex-1 min-h-0'>
-        {props.workspaceSlug && <input type='hidden' name='workspaceSlug' value={props.workspaceSlug} />}
-        <input type='hidden' name='projectId' value={props.createProjectId} />
-        <input type='hidden' name='priority' value={props.createPriority} />
-        <input type='hidden' name='body' value={props.createBody} />
-        {props.createTypeId && <input type='hidden' name='typeId' value={props.createTypeId} />}
-        {props.createStatusId && <input type='hidden' name='statusId' value={props.createStatusId} />}
+        {modal.workspaceSlug && <input type='hidden' name='workspaceSlug' value={modal.workspaceSlug} />}
+        <input type='hidden' name='projectId' value={modal.createProjectId} />
+        <input type='hidden' name='priority' value={modal.createPriority} />
+        <input type='hidden' name='body' value={modal.createBody} />
+        {modal.createTypeId && <input type='hidden' name='typeId' value={modal.createTypeId} />}
+        {modal.createStatusId && <input type='hidden' name='statusId' value={modal.createStatusId} />}
         {renderCreateIssueContent()}
 
         {/* Stays inside the <form> so the submit button still submits it. */}

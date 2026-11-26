@@ -28,7 +28,7 @@ const Harness = (): JSX.Element => {
     filterProject: '',
     projects: PROJECTS,
   })
-  return <CreateIssueModal {...modal} projects={PROJECTS} taskTypes={[]} statuses={[]} />
+  return <CreateIssueModal modal={modal} projects={PROJECTS} taskTypes={[]} statuses={[]} />
 }
 
 describe('covers CreateIssueModal — Description caption (PROJ-566)', () => {
@@ -61,7 +61,7 @@ const FieldsHarness = (): JSX.Element => {
     filterProject: '',
     projects: TWO_PROJECTS,
   })
-  return <CreateIssueModal {...modal} projects={TWO_PROJECTS} taskTypes={TASK_TYPES} statuses={STATUSES} />
+  return <CreateIssueModal modal={modal} projects={TWO_PROJECTS} taskTypes={TASK_TYPES} statuses={STATUSES} />
 }
 
 /*

@@ -30,7 +30,7 @@ const Harness = (): JSX.Element => {
       <button type='button' onClick={handleOpenCreateModal}>
         New issue
       </button>
-      {modal.showCreateModal && <CreateIssueModal {...modal} projects={PROJECTS} taskTypes={[]} statuses={[]} />}
+      {modal.showCreateModal && <CreateIssueModal modal={modal} projects={PROJECTS} taskTypes={[]} statuses={[]} />}
     </>
   )
 }

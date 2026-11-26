@@ -157,24 +157,7 @@ const IssueListMain = ({ view, filtered, search, data, filters, createModal }: I
     {/* Create issue modal (PROJ-62) */}
     {createModal.showCreateModal && (
       <CreateIssueModal
-        createTitle={createModal.createTitle}
-        setCreateTitle={createModal.setCreateTitle}
-        createBody={createModal.createBody}
-        setCreateBody={createModal.setCreateBody}
-        createPriority={createModal.createPriority}
-        setCreatePriority={createModal.setCreatePriority}
-        createProjectId={createModal.createProjectId}
-        setCreateProjectId={createModal.setCreateProjectId}
-        createTypeId={createModal.createTypeId}
-        setCreateTypeId={createModal.setCreateTypeId}
-        createStatusId={createModal.createStatusId}
-        setCreateStatusId={createModal.setCreateStatusId}
-        createError={createModal.createError}
-        submittingCreate={createModal.submittingCreate}
-        createValid={createModal.createValid}
-        workspaceSlug={createModal.workspaceSlug}
-        submitCreate={createModal.submitCreate}
-        setShowCreateModal={createModal.setShowCreateModal}
+        modal={createModal}
         projects={data.projects}
         taskTypes={data.taskTypes}
         statuses={data.statuses}

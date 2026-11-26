@@ -2,7 +2,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Function } from 'effect'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { JSX } from 'react'
 import { describe, afterEach, expect, test, vi } from 'vite-plus/test'
 
@@ -20,6 +20,29 @@ const CreateHarness = (): JSX.Element => {
   const [project, setProject] = useState('project')
   const [type, setType] = useState('')
   const [status, setStatus] = useState('')
+  const modal = useMemo(
+    () => ({
+      workspaceSlug: undefined,
+      createTitle: title,
+      setCreateTitle: setTitle,
+      createBody: body,
+      setCreateBody: setBody,
+      createPriority: priority,
+      setCreatePriority: setPriority,
+      createProjectId: project,
+      setCreateProjectId: setProject,
+      createTypeId: type,
+      setCreateTypeId: setType,
+      createStatusId: status,
+      setCreateStatusId: setStatus,
+      createError: null,
+      submittingCreate: false,
+      createValid: true,
+      submitCreate: Function.constVoid,
+      setShowCreateModal: setOpen,
+    }),
+    [body, priority, project, status, title, type],
+  )
   return (
     <>
       <button
@@ -30,30 +53,7 @@ const CreateHarness = (): JSX.Element => {
       >
         New issue
       </button>
-      {open && (
-        <CreateIssueModal
-          createTitle={title}
-          setCreateTitle={setTitle}
-          createBody={body}
-          setCreateBody={setBody}
-          createPriority={priority}
-          setCreatePriority={setPriority}
-          createProjectId={project}
-          setCreateProjectId={setProject}
-          createTypeId={type}
-          setCreateTypeId={setType}
-          createStatusId={status}
-          setCreateStatusId={setStatus}
-          createError={null}
-          submittingCreate={false}
-          createValid
-          submitCreate={Function.constVoid}
-          setShowCreateModal={setOpen}
-          projects={[]}
-          taskTypes={[]}
-          statuses={[]}
-        />
-      )}
+      {open && <CreateIssueModal modal={modal} projects={[]} taskTypes={[]} statuses={[]} />}
     </>
   )
 }
