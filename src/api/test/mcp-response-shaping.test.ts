@@ -145,7 +145,7 @@ describe('covers PROJ-891: serializer (unit)', () => {
     const out = capPage(toPage(items, 'orig'), { max: 1000, cursorOf: (index) => `c${index}` })
     const text = JSON.stringify(out)
     expect(text.length).toBeLessThanOrEqual(1000)
-    expect(() => JSON.parse(text)).not.toThrow()
+    expect(JSON.parse(text)).toStrictEqual(out)
     expect(out.truncated).toBe(true)
     expect(out.items.length).toBeGreaterThan(0)
     expect(out.items.length).toBeLessThan(50)
