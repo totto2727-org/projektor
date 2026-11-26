@@ -610,7 +610,7 @@ const extractDeletedPageInfo = function extractDeletedPageInfo(rawDiff: string |
     [
       'deletedPageIds',
       globalThis.Array.isArray(diff.deletedPageIds)
-        ? diff.deletedPageIds.filter((id): id is string => Predicate.isString(id))
+        ? diff.deletedPageIds.filter((id) => Predicate.isString(id))
         : JSON_NULL,
     ],
     ['deletedPageIdsTruncated', diff.deletedPageIdsTruncated === true],

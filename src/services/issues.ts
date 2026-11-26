@@ -428,11 +428,7 @@ export const getIssuesBatch = function getIssuesBatch(
       Iterable.forEach(options.ids ?? [], (id) => {
         order.push({ requested: id, id })
       })
-      const ids = [
-        ...new Set(
-          order.map((entry) => entry.id).filter((id): id is string => !(Predicate.isNullish(id) || String.isEmpty(id))),
-        ),
-      ]
+      const ids = [...new Set(order.flatMap(({ id }) => (Predicate.isNullish(id) || String.isEmpty(id) ? [] : [id])))]
       const rows = await inChunks(ids, (chunk) =>
         issueSelect(db).where(
           and(eq(schema.issues.workspaceId, workspaceId), inArray(schema.issues.id, chunk), visibility),

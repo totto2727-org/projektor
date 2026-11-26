@@ -356,9 +356,10 @@ export const claimFiles = async function claimFiles(ctx: ServiceCtx, raw: unknow
   )
 
   // Every path in this request that's still (genuinely) held once stale claims are excluded.
-  const contended = paths
-    .map((path) => ({ path, existing: claimsByPath.get(path) }))
-    .filter((pathClaim): pathClaim is { path: string; existing: ActiveClaim } => Boolean(pathClaim.existing))
+  const contended = paths.flatMap((path) => {
+    const existing = claimsByPath.get(path)
+    return Predicate.isNotNullish(existing) ? [{ path, existing }] : []
+  })
 
   if (force !== true && Array.isArrayNonEmpty(contended)) {
     /*
