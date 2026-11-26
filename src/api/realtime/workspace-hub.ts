@@ -159,7 +159,7 @@ export class WorkspaceHub {
     })
   }
 
-  private loadSnapshot(actor: CoreActor, workspaceId: string) {
+  private loadSnapshot(actor: CoreActor, workspaceId: string): Promise<typeof ApiRealtimeSnapshot.Type> {
     return apiReply(ApiRealtimeSnapshot, makeCoreClient(this.env.CORE).apiRealtimeSnapshot(actor, workspaceId))
   }
 

@@ -14,7 +14,10 @@ export class MarkdownRenderError extends Data.TaggedError('MarkdownRenderError')
  * @param {MarkdownOptions} options Optional rendering and Wiki link resolution settings.
  * @returns {ReturnType<typeof renderMarkdownEffect>} An effect that yields the rendered document or a MarkdownRenderError.
  */
-export const renderMarkdownEffect = (content: string, options?: MarkdownOptions) =>
+export const renderMarkdownEffect = (
+  content: string,
+  options?: MarkdownOptions,
+): Effect.Effect<Awaited<ReturnType<typeof renderMarkdownDocument>>, MarkdownRenderError> =>
   Effect.tryPromise({
     catch: (cause) => new MarkdownRenderError({ message: 'Markdown could not be rendered.', cause }),
     try: () => renderMarkdownDocument(content, options),

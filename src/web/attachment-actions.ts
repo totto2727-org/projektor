@@ -31,7 +31,10 @@ const decodeUploadedAttachment = Schema.decodeEffect(Schema.fromJsonString(Uploa
 const toUploadError = (error: unknown): ApiError =>
   error instanceof ApiError ? error : new ApiError('request', HTTP_BAD_GATEWAY, 'The operation could not be completed.')
 
-const uploadToCore = function uploadToCore(input: UploadAttachmentInput, workspaceId: string) {
+const uploadToCore = function uploadToCore(
+  input: UploadAttachmentInput,
+  workspaceId: string,
+): Effect.Effect<UploadedAttachment, ApiError, RequestServices> {
   const form = new FormData()
   form.set('file', input.file)
   form.set('entityType', input.entityType)
