@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm'
+import { and, asc, eq, getTableColumns, inArray, isNull, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { Iterable, Predicate, Option } from 'effect'
 import type { Effect } from 'effect'
@@ -18,6 +18,14 @@ export interface CustomFieldValue {
 
 type CustomFieldDefinition = Omit<typeof schema.customFieldDefinitions.$inferSelect, 'options'> & {
   options: string[] | null
+}
+
+const definitionColumns = getTableColumns(schema.customFieldDefinitions)
+const selectedDefinition = {
+  ...definitionColumns,
+  options: sql`${definitionColumns.options}`.mapWith((value: string) =>
+    isNonEmptyText(value) ? (JSON.parse(value) as string[]) : null,
+  ),
 }
 
 /**
@@ -61,15 +69,11 @@ export const listCustomFieldDefs = function listCustomFieldDefs(
             ),
       )
     }
-    const rows = await orm
-      .select()
+    return orm
+      .select(selectedDefinition)
       .from(schema.customFieldDefinitions)
       .where(and(...conditions))
       .orderBy(asc(schema.customFieldDefinitions.createdAt))
-    return rows.map((row) => ({
-      ...row,
-      options: isNonEmptyText(row.options) ? (JSON.parse(row.options) as string[]) : null,
-    }))
   })
 }
 
