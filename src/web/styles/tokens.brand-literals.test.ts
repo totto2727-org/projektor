@@ -1,3 +1,4 @@
+// oxlint-disable-next-line rules/no-node-imports -- Read the original token stylesheet once during test collection so all cases inspect the same source text.
 import { readFile } from 'node:fs/promises'
 
 import { describe, expect, test } from 'vite-plus/test'

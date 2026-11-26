@@ -1,3 +1,4 @@
+// oxlint-disable-next-line rules/no-node-imports -- At test execution, read and parse the generator JSON before reading the integration stylesheet.
 import { readFile } from 'node:fs/promises'
 
 import { Iterable } from 'effect'
