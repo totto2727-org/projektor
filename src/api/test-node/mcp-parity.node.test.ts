@@ -525,7 +525,8 @@ const domainOperations = function domainOperations(
     if (binary && ts.isVariableDeclaration(child) && ts.isIdentifier(child.name) && child.initializer) {
       binary.values.set(child.name.text, valueOf(child.initializer, binary))
     }
-    if (ts.isCallExpression(child)) {
+    const isCall = ts.isCallExpression(child)
+    if (isCall) {
       const { expression } = child
       const imported = importedSymbol(module, expression)
       if (imported?.name === 'coreFileRequest') {
@@ -561,15 +562,15 @@ const domainOperations = function domainOperations(
           target(reference.path, reference.name)
         }
       })
-      if (
-        ts.isPropertyAccessExpression(expression) &&
-        /^(?:get|post|put|patch|delete|head|all)$/u.test(expression.name.text)
-      ) {
-        method = expression.name.text.toUpperCase()
-      }
     }
+    const nestedMethod =
+      isCall &&
+      ts.isPropertyAccessExpression(child.expression) &&
+      /^(?:get|post|put|patch|delete|head|all)$/u.test(child.expression.name.text)
+        ? child.expression.name.text.toUpperCase()
+        : method
     child.forEachChild((nested) => {
-      visit(nested, method)
+      visit(nested, nestedMethod)
     })
     return Predicate.isNotNullish(binary) && ts.isReturnStatement(child)
   }

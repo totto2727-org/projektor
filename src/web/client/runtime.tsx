@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useMemo } from 'react'
 import type { JSX, ReactNode } from 'react'
 
 import { ViewErrorBoundary } from '@/components/view-error-boundary.tsx'
@@ -22,11 +22,14 @@ const Runtime = createContext<RuntimeContext | null>(null)
  * @param {RuntimeContext & { children: ReactNode }} props The view content and its server-supplied scope and URL.
  * @returns {JSX.Element} The display context and its error boundary for the current URL.
  */
-export const RuntimeProvider = ({ children, scope, url }: RuntimeContext & { children: ReactNode }): JSX.Element => (
-  <Runtime.Provider value={{ scope, url }}>
-    <ViewErrorBoundary key={url}>{children}</ViewErrorBoundary>
-  </Runtime.Provider>
-)
+export const RuntimeProvider = ({ children, scope, url }: RuntimeContext & { children: ReactNode }): JSX.Element => {
+  const runtime = useMemo(() => ({ scope, url }), [scope, url])
+  return (
+    <Runtime.Provider value={runtime}>
+      <ViewErrorBoundary key={url}>{children}</ViewErrorBoundary>
+    </Runtime.Provider>
+  )
+}
 
 export const useRuntime = function useRuntime(): RuntimeContext {
   const runtime = useContext(Runtime)

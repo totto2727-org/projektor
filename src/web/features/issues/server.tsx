@@ -111,10 +111,10 @@ export const filteredIssueQuery = function filteredIssueQuery(
 const allPages = function allPages(
   scope: RequestScope,
   workspaceId: string,
-  query: URLSearchParams,
+  initialQuery: URLSearchParams,
 ): Effect.Effect<IssuePage, ReadFailure, RequestServices> {
   return Effect.gen(function* () {
-    query = new URLSearchParams(query)
+    const query = new URLSearchParams(initialQuery)
     query.set('limit', globalThis.String(AGGREGATE_PAGE_SIZE))
     const page = yield* readDataIssuePage(workspaceId, query)
     const items = [...page.items]

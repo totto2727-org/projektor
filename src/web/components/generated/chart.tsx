@@ -20,13 +20,9 @@ export type ChartConfig = Record<
   } & ({ color?: string; theme?: never } | { color?: never; theme: Record<keyof typeof THEMES, string> })
 >
 
-interface ChartContextProps {
-  config: ChartConfig
-}
+const ChartContext = React.createContext<ChartConfig | null>(null)
 
-const ChartContext = React.createContext<ChartContextProps | null>(null)
-
-const useChart = function useChart(): ChartContextProps {
+const useChart = function useChart(): ChartConfig {
   const context = React.useContext(ChartContext)
 
   if (!context) {
@@ -84,7 +80,7 @@ export const ChartContainer = ({
   const chartId = `chart-${id ?? uniqueId.replaceAll(':', '')}`
 
   return (
-    <ChartContext.Provider value={{ config }}>
+    <ChartContext.Provider value={config}>
       <div
         data-slot='chart'
         data-chart={chartId}
@@ -169,7 +165,7 @@ export const ChartTooltipContent = ({
     RechartsPrimitive.DefaultTooltipContentProps<TooltipValueType, TooltipNameType>,
     'accessibilityLayer'
   >): React.JSX.Element | null => {
-  const { config } = useChart()
+  const config = useChart()
 
   const tooltipLabel = React.useMemo(() => {
     if (hideLabel || !payload?.length) {
@@ -290,7 +286,7 @@ export const ChartLegendContent = ({
   hideIcon?: boolean
   nameKey?: string
 } & RechartsPrimitive.DefaultLegendContentProps): React.JSX.Element | null => {
-  const { config } = useChart()
+  const config = useChart()
 
   if (!payload?.length) {
     return null

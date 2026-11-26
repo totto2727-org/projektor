@@ -274,9 +274,9 @@ describe('covers KV caching', () => {
   describe('covers KV operation failures (PROJ-730)', () => {
     const throwingKv = function throwingKv(err: unknown): KVNamespace {
       return {
-        get: () => Promise.reject(err),
-        put: () => Promise.reject(err),
-        delete: () => Promise.reject(err),
+        get: vi.fn<() => Promise<never>>().mockRejectedValue(err),
+        put: vi.fn<() => Promise<never>>().mockRejectedValue(err),
+        delete: vi.fn<() => Promise<never>>().mockRejectedValue(err),
       } as unknown as KVNamespace
     }
 

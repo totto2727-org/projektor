@@ -494,17 +494,13 @@ export const SidebarMenuButton = ({
     return comp
   }
 
-  if (Predicate.isString(tooltip)) {
-    tooltip = {
-      children: tooltip,
-    }
-  }
+  const content = Predicate.isString(tooltip) ? { children: tooltip } : tooltip
 
   return (
     <Tooltip>
       {comp}
       {/* oxlint-disable-next-line react/jsx-props-no-spreading -- Keep the caller's TooltipContent placement, visibility and attributes after the sidebar defaults. */}
-      <TooltipContent side='right' align='center' hidden={state !== 'collapsed' || isMobile} {...tooltip} />
+      <TooltipContent side='right' align='center' hidden={state !== 'collapsed' || isMobile} {...content} />
     </Tooltip>
   )
 }

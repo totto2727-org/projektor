@@ -1,6 +1,6 @@
 'use client'
 import { Array } from 'effect'
-import { createContext, useContext, useState } from 'react'
+import { createContext, useCallback, useContext, useMemo, useState } from 'react'
 import type { JSX, ReactNode } from 'react'
 
 import { unwrapResult } from '@/client/functions.ts'
@@ -48,7 +48,7 @@ export const IssueBulkProvider = ({
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  const toggle = function toggle(id: string, checked: boolean): void {
+  const toggle = useCallback((id: string, checked: boolean): void => {
     setSelected((current) => {
       const next = new Set(current)
       if (checked) {
@@ -58,7 +58,8 @@ export const IssueBulkProvider = ({
       }
       return next
     })
-  }
+  }, [])
+  const selection = useMemo(() => ({ selected, toggle }), [selected, toggle])
   const change = async function change(changes: { statusId: string } | { priority: string }): Promise<void> {
     const ids = [...selected]
     setBusy(true)
@@ -121,7 +122,7 @@ export const IssueBulkProvider = ({
   )
 
   return (
-    <Selection.Provider value={{ selected, toggle }}>
+    <Selection.Provider value={selection}>
       <div className='flex items-center gap-2 flex-wrap text-sm mb-3' role='toolbar' aria-label='Bulk issue actions'>
         <Button
           variant='outline'
