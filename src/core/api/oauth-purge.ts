@@ -63,11 +63,10 @@ export const purgeOAuthPage = async function purgeOAuthPage(
 ): Promise<Types.Simplify<PurgePageResult>> {
   const previous = continuation(await env.KV.get(OAUTH_PURGE_STATE_KEY, 'json'))
   const prefix = previous.phase === 'grants' ? 'grant:' : 'token:'
-  let scanned: { complete: boolean; cursor?: string } | undefined
-  let calls = 0
+  const scan: { calls: number; page?: { complete: boolean; cursor?: string } } = { calls: 0 }
   const spend = (): void => {
-    calls = Number.increment(calls)
-    if (calls > KV_CALL_BUDGET) {
+    scan.calls = Number.increment(scan.calls)
+    if (scan.calls > KV_CALL_BUDGET) {
       throw new Error('OAuth purge KV call budget exhausted')
     }
   }
@@ -78,7 +77,7 @@ export const purgeOAuthPage = async function purgeOAuthPage(
     if (options?.prefix !== prefix) {
       return env.OAUTH_KV.list<Metadata>(options)
     }
-    if (scanned) {
+    if (scan.page) {
       throw new Error('OAuth purge attempted more than one scan page')
     }
     const page = await env.OAUTH_KV.list<Metadata>({
@@ -86,7 +85,7 @@ export const purgeOAuthPage = async function purgeOAuthPage(
       limit: PAGE_SIZE,
       ...(isNonEmptyText(previous.cursor) ? { cursor: previous.cursor } : {}),
     })
-    scanned = page.list_complete ? { complete: true } : { complete: false, cursor: page.cursor }
+    scan.page = page.list_complete ? { complete: true } : { complete: false, cursor: page.cursor }
     // This adapter exposes exactly the selected page, not the entire namespace.
     return fieldsInOrder([
       ['keys', page.keys],
@@ -118,6 +117,7 @@ export const purgeOAuthPage = async function purgeOAuthPage(
       purgeOrphanedTokens: previous.phase === 'tokens',
     },
   )
+  const scanned = scan.page
   if (!scanned) {
     throw new Error('OAuth purge did not scan its selected page')
   }
@@ -134,7 +134,7 @@ export const purgeOAuthPage = async function purgeOAuthPage(
       ['done', previous.phase === 'tokens' && scanned.complete],
       ['phase', previous.phase],
       ['nextPhase', next.phase],
-      ['kvCalls', calls],
+      ['kvCalls', scan.calls],
     ]),
   }
 }
