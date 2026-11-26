@@ -19,7 +19,7 @@ import {
   rateLimiterObjectName,
 } from '#services/request-rate-limit.ts'
 import type { RequestRateLimitEnv } from '#services/request-rate-limit.ts'
-import { runTestEffect } from '#tests/run-effect.ts'
+import { runIndexedInOrder, runTestEffect } from '#tests/run-effect.ts'
 import type { ApiEnv, HonoEnv } from '#types'
 import { createTestDatabase } from '@/test/database.ts'
 
@@ -71,9 +71,9 @@ const request = (headers: HeadersInit = {}): Request<unknown, CfProperties> =>
   new Request('https://example.test/api/issues', { headers })
 
 const consume = async function consume(count: number, req: Request, env: RequestRateLimitEnv): Promise<void> {
-  for (let index = 0; index < count; index += 1) {
+  await runIndexedInOrder(count, async (): Promise<void> => {
     await expect(checkRateLimit(req, env)).resolves.toBeUndefined()
-  }
+  })
 }
 
 describe('shared request rate-limit policy', () => {
