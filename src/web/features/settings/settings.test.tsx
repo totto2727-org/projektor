@@ -98,8 +98,6 @@ const submitNewGroup = function submitNewGroup(name: string): void {
 }
 
 describe('original settings controls with TanStack schemas and semantic ServerFns', () => {
-  afterEach(cleanup)
-
   beforeEach(() => {
     request.mockReset()
     nativeSubmitted.mockReset()
@@ -110,6 +108,8 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
       value: { writeText },
     })
   })
+
+  afterEach(cleanup)
 
   test('releases delayed member-removal failures and preserves editor drafts through canonical refresh', async () => {
     const pending = Promise.withResolvers<unknown>()

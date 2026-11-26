@@ -22,13 +22,13 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
     env.RATE_LIMIT_API_MAX = '1000'
   })
 
-  afterAll(() => {
-    env.RATE_LIMIT_API_MAX = prevApiMax
-  })
-
   let fixture: Awaited<ReturnType<typeof seedIssueFixture>>
   beforeEach(async () => {
     fixture = await seedIssueFixture({ role: 'owner' })
+  })
+
+  afterAll(() => {
+    env.RATE_LIMIT_API_MAX = prevApiMax
   })
 
   const post = async function post(body: unknown, token = fixture.token): Promise<Response> {

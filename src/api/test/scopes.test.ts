@@ -232,10 +232,6 @@ interface MintTokenTestContext {
 
 describe('covers PROJ-17: POST /auth/tokens', () => {
   // PROJ-903: minting requires a human session — the dev bypass here.
-  afterEach<MintTokenTestContext>(({ restoreDevEmail }) => {
-    restoreDevEmail?.()
-  })
-
   beforeEach<MintTokenTestContext>(async (context) => {
     const workspace = await seedWorkspace(`ws-${crypto.randomUUID().slice(0, 8)}`)
     const workspaceId = workspace.id
@@ -253,6 +249,10 @@ describe('covers PROJ-17: POST /auth/tokens', () => {
       env.DEV_USER_EMAIL = previousDevEmail
     }
     env.DEV_USER_EMAIL = email
+  })
+
+  afterEach<MintTokenTestContext>(({ restoreDevEmail }) => {
+    restoreDevEmail?.()
   })
 
   test<MintTokenTestContext>('a member can mint a token for their workspace', async ({ workspaceId }) => {

@@ -240,12 +240,12 @@ describe('covers PROJ-891: MCP tools', () => {
     env.RATE_LIMIT_API_MAX = '1000'
   })
 
-  afterAll(() => {
-    env.RATE_LIMIT_API_MAX = prevApiMax
-  })
-
   beforeEach<ResponseShapingTestContext>(async (context) => {
     context.fixture = await seedProjectFixture()
+  })
+
+  afterAll(() => {
+    env.RATE_LIMIT_API_MAX = prevApiMax
   })
 
   test<ResponseShapingTestContext>('list_issues: summary view, {items,next} pagination, and cursor continuation', async ({

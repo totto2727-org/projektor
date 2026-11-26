@@ -67,13 +67,13 @@ describe('covers PROJ-892: MCP tools', () => {
     env.RATE_LIMIT_API_MAX = '1000'
   })
 
-  afterAll(() => {
-    env.RATE_LIMIT_API_MAX = prevApiMax
-  })
-
   let fixture: Awaited<ReturnType<typeof seedProjectFixture>>
   beforeEach(async () => {
     fixture = await seedProjectFixture()
+  })
+
+  afterAll(() => {
+    env.RATE_LIMIT_API_MAX = prevApiMax
   })
 
   const call = async function call(name: string, args: Record<string, unknown> = {}): Promise<Rpc> {

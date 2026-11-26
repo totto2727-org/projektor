@@ -47,10 +47,6 @@ beforeAll(() => {
   env.RATE_LIMIT_API_MAX = '1000'
 })
 
-afterAll(() => {
-  env.RATE_LIMIT_API_MAX = prevApiMax
-})
-
 beforeEach<IssueCacheTestContext>(async (context) => {
   const fixture = await seedIssueFixture({ role: 'owner' })
   const result = await seedIssue(fixture.workspaceId, fixture.projectId, fixture.userId, { title: 'Other' })
@@ -66,6 +62,10 @@ beforeEach<IssueCacheTestContext>(async (context) => {
   context.issueCache = { call, fixture, get, otherId }
 })
 afterEach(() => vi.restoreAllMocks())
+
+afterAll(() => {
+  env.RATE_LIMIT_API_MAX = prevApiMax
+})
 
 describe('covers PROJ-863: no stale embedded data', () => {
   test<IssueCacheTestContext>('renaming the linked issue', async ({ issueCache: { call, fixture, get, otherId } }) => {

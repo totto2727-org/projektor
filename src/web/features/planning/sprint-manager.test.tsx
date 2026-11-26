@@ -72,13 +72,13 @@ const openSprintCreation = function openSprintCreation(): void {
 }
 
 describe('original SprintManager with TanStack schemas and semantic Effront calls', () => {
-  afterEach(cleanup)
-
   beforeEach(() => {
     request.mockReset()
     nativeSubmitted.mockReset()
     request.mockResolvedValue({ ok: true, value: { ok: true } })
   })
+
+  afterEach(cleanup)
 
   test('retains a pending native edit across canonical refresh and closes after the result arrives', async () => {
     expect.hasAssertions()

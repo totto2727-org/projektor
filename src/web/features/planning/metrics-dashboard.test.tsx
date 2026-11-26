@@ -68,8 +68,6 @@ const props = {
 }
 
 describe('full original metrics surfaces', () => {
-  afterEach(cleanup)
-
   // Jsdom has no layout. Give the real ResponsiveContainer a representative measured rectangle.
   beforeEach(() => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function measureResponsiveContainer(
@@ -78,6 +76,8 @@ describe('full original metrics surfaces', () => {
       return new DOMRect(0, 0, 600, this.classList.contains('recharts-legend-wrapper') ? 24 : 220)
     })
   })
+
+  afterEach(cleanup)
 
   test('uses the shared Effect Standard Schema to block reversed native GET ranges', async () => {
     expect.hasAssertions()

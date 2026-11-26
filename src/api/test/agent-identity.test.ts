@@ -72,12 +72,12 @@ describe('covers PROJ-894: stateless agent identity', () => {
     env.RATE_LIMIT_API_MAX = '1000'
   })
 
-  afterAll(() => {
-    env.RATE_LIMIT_API_MAX = prevApiMax
-  })
-
   beforeEach<AgentIdentityTestContext>(async (context) => {
     context.projectFixture = await seedProjectFixture()
+  })
+
+  afterAll(() => {
+    env.RATE_LIMIT_API_MAX = prevApiMax
   })
 
   test<AgentIdentityTestContext>('register_agent records the credential and auth method on the session', async ({
