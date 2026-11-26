@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import type { SelectResultFields } from 'drizzle-orm/query-builders/select.types'
-import { Array, Iterable, Predicate, Number } from 'effect'
+import { Array, Iterable, Predicate, Number, Schema } from 'effect'
 import type { Effect } from 'effect'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -352,16 +352,15 @@ export const getLatestWikiRevisionId = function getLatestWikiRevisionId(
   })
 }
 
+const isStringList = Schema.is(Schema.mutable(Schema.Array(Schema.String)))
+
 const decodeJsonArrayColumn = function decodeJsonArrayColumn(value: unknown): string[] {
-  if (globalThis.Array.isArray(value)) {
-    return value as string[]
-  }
   if (!Predicate.isString(value)) {
-    return []
+    return isStringList(value) ? value : []
   }
   try {
     const parsed: unknown = JSON.parse(value)
-    return globalThis.Array.isArray(parsed) ? parsed : []
+    return isStringList(parsed) ? parsed : []
   } catch {
     return []
   }
