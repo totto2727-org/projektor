@@ -5,7 +5,7 @@ import { JSON_NULL } from '#tests/json-null.ts'
 import { runInOrder } from '#tests/run-effect.ts'
 import { actionFixture, formData } from '@/features/planning/action-test-fixture.ts'
 
-// Only the Node host entrypoint is substituted. Real OAuth helpers and KV operations execute.
+// oxlint-disable-next-line vitest/prefer-import-in-mock -- The Node stub lacks workerd's RPC brand and protected ctx/env. Real OAuth helpers exercise KV.
 vi.mock('cloudflare:workers', async () => import('#tests/node-worker-entrypoint.ts'))
 
 const actions = await import('./actions.ts')
