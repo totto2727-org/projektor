@@ -149,7 +149,7 @@ export const listFeedbackSources = async function listFeedbackSources(
 
   const results = await Effect.runPromise(feedbackQueries.listFeedbackSources(ctx.db, ctx.workspaceId, { projectId }))
 
-  return (results ?? []).map((result) => ({
+  return results.map((result) => ({
     id: result.id,
     name: result.name,
     description: result.description,

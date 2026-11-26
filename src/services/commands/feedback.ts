@@ -129,7 +129,7 @@ export const listFeedback = async function listFeedback(ctx: ServiceCtx, input: 
     feedbackQueries.listFeedback(ctx.db, ctx.workspaceId, { projectId, status, sourceId }),
   )
 
-  return (results ?? []).map((result) => ({
+  return results.map((result) => ({
     id: result.id,
     sourceId: result.source_id,
     sourceName: result.source_name,
@@ -393,7 +393,7 @@ export const getFeedbackSummary = async function getFeedbackSummary(
   const results = await Effect.runPromise(feedbackQueries.readFeedbackSummary(ctx.db, ctx.workspaceId, { projectId }))
 
   const bySource = new Map<string, FeedbackSourceSummary>()
-  Iterable.forEach(results ?? [], (result) => {
+  Iterable.forEach(results, (result) => {
     let src = bySource.get(result.source_id)
     if (!src) {
       src = { sourceId: result.source_id, sourceName: result.source_name, totalCount: 0, versions: [] }
