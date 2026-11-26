@@ -560,9 +560,9 @@ describe('flow metrics (PROJ-252)', () => {
     })
 
     // Done is cumulative — never decreases bucket over bucket.
-    for (let index = 1; index < metrics.cfdOverTime.length; index += 1) {
-      expect(metrics.cfdOverTime[index].done).toBeGreaterThanOrEqual(metrics.cfdOverTime[index - 1].done)
-    }
+    Iterable.forEach(Iterable.drop(metrics.cfdOverTime, 1), (bucket, index): void => {
+      expect(bucket.done).toBeGreaterThanOrEqual(metrics.cfdOverTime[index].done)
+    })
 
     /*
      * PROJ-377: buckets are now sampled at their *end* (clamped to until/now), not

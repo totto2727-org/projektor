@@ -265,7 +265,7 @@ describe('covers PROJ-866: D1 query bound at scale', () => {
     Iterable.forEach(Iterable.range(0, 1000 - 1), (index): void => {
       insertIssue(index + 1, longAgo, longAgo + 100, longAgo + 200)
     })
-    for (let index = 0; index < IN_WINDOW; index += 1) {
+    Iterable.forEach(Iterable.range(0, IN_WINDOW - 1), (index): void => {
       const claimedAt = since + 60 * index
       const id = insertIssue(1001 + index, since - 86_400, claimedAt, claimedAt + 1000)
       /*
@@ -288,7 +288,7 @@ describe('covers PROJ-866: D1 query bound at scale', () => {
           ).bind(crypto.randomUUID(), workspaceId, id, agentSessionId, claimedAt, claimedAt + 500),
         )
       }
-    }
+    })
     await env.DB.batch(statements)
 
     const ctx: ServiceCtx = {
