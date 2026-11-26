@@ -85,7 +85,7 @@ describe('atomic workspace provisioning', () => {
         'wiki_fts',
       ],
       (table) => {
-        expect(testFixture.count(table), table).toBe(0)
+        expect(testFixture.count(table)).toBe(0)
       },
     )
     testFixture.sqlite.exec('DROP TRIGGER fail_template')

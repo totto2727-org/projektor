@@ -116,7 +116,7 @@ describe('feedback conversion transaction', () => {
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
     expect(results.find((result) => result.status === 'rejected')).toMatchObject({ reason: { kind: 'conflict' } })
     Iterable.forEach(['issues', 'issues_fts', 'activity'], (table) => {
-      expect(testFixture.count(table), table).toBe(1)
+      expect(testFixture.count(table)).toBe(1)
     })
     expect(testFixture.fetch).toHaveBeenCalledOnce()
     const issue = testFixture.sqlite.prepare('SELECT id,number FROM issues').get()
@@ -153,7 +153,7 @@ describe('feedback conversion transaction', () => {
       BEGIN SELECT RAISE(ABORT,'link failure'); END;`)
     await expect(convertFeedbackToIssue(testFixture.ctx, { feedbackId: 'f' })).rejects.toThrow('link failure')
     Iterable.forEach(['issues', 'issues_fts', 'activity'], (table) => {
-      expect(testFixture.count(table), table).toBe(0)
+      expect(testFixture.count(table)).toBe(0)
     })
     expect(testFixture.fetch).not.toHaveBeenCalled()
     expect(testFixture.sqlite.prepare('SELECT linked_issue_id,status FROM feedback').get()).toMatchObject({

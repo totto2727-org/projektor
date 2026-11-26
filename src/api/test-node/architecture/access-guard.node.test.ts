@@ -243,12 +243,9 @@ describe('covers PROJ-837: project-scoped service operations reach the access gu
       .filter(([key]) => !guarded.has(key) && !(key in ACCESS_GUARD_ALLOWLIST))
       .map(([key]) => key)
       .toSorted()
-    expect(
-      unguarded,
-      'These exported services take a project-scoped id but never reach services/access.ts. ' +
-        'Call assertProjectAccess/hasProjectAccess (or a helper that does), or — if the ' +
-        'function is genuinely safe, add it to src/api/test-node/architecture/access-guard-allowlist.ts with a reason.',
-    ).toStrictEqual([])
+    // Call assertProjectAccess/hasProjectAccess (or a helper that does) for each unguarded service.
+    // Document genuinely safe exceptions in access-guard-allowlist.ts.
+    expect(unguarded).toStrictEqual([])
   })
 
   test('allowlist entries are live: each names a real target that is still unguarded', () => {
