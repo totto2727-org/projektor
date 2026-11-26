@@ -52,6 +52,7 @@ export const AttachmentUpload = ({
       <p className='text-xs text-text-muted'>
         Uploads are subject to Effront’s request-body limit, currently 10 MiB including form data.
       </p>
+      {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Keep upload feedback out of form.elements alongside the controls supplied by callers. */}
       {pending && <p role='status'>Uploading…</p>}
       {result && !result.ok && (
         <p role='alert' className='text-danger-text'>

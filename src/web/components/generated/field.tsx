@@ -70,6 +70,7 @@ export const Field = ({
   ...props
 }: React.ComponentProps<'div'> & VariantProps<typeof fieldVariants>): React.JSX.Element => (
   <div
+    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Field forwards HTMLDivElement refs and native div props.
     role='group'
     data-slot='field'
     data-orientation={orientation}

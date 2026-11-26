@@ -81,6 +81,7 @@ export const ProjectList = ({
   }, [result])
   if (accessPending) {
     return (
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Keep the navigable heading and its explanation together in the live region.
       <div role='status' className='flex flex-col items-center gap-3 text-center max-w-md mx-auto py-16 px-6'>
         <div
           aria-hidden='true'
