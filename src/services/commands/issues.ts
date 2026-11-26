@@ -1289,8 +1289,11 @@ const invalidateUpdateCaches = async function invalidateUpdateCaches(
   }
 }
 
-export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown): Promise<{ ok: boolean }> {
-  const id = await resolveIssueIdParam(ctx, rawId)
+const parseIssueUpdate = async function parseIssueUpdate(
+  ctx: ServiceCtx,
+  id: string,
+  raw: unknown,
+): Promise<UpdateIssueData> {
   const result = UpdateIssueSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))
@@ -1303,9 +1306,14 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown):
   if ('parentId' in data && data.parentId) {
     await validateParent(ctx, data.parentId, id)
   }
+  return data
+}
 
-  const orm = drizzle(ctx.db, { schema })
-
+const loadIssueForUpdate = async function loadIssueForUpdate(
+  ctx: ServiceCtx,
+  orm: ReturnType<typeof drizzle>,
+  id: string,
+): Promise<ExistingIssue & { projectId: string }> {
   const existingRow = await orm
     .select(
       fieldsInOrder([
@@ -1338,24 +1346,20 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown):
   }
   // PROJ-749: a status row's flag decides; without one only the built-in "in_review" counts.
   const { statusReviewFlag, ...existingFields } = existingRow
-  const existing = {
+  return {
     ...existingFields,
     statusIsReviewStep: Predicate.isNotNullish(statusReviewFlag)
       ? statusReviewFlag === SQLITE_TRUE
       : existingRow.status === 'in_review',
   }
+}
 
-  // PROJ-311: gate the write on the effective project role (owner/admin bypass).
-  // No grant → invisible → 404; a viewer grant is read-only → 403.
-  if (!isWorkspaceAdmin(ctx.role)) {
-    const projRole = await effectiveProjectRole(ctx, existing.projectId)
-    if (Predicate.isNullish(projRole)) {
-      throw new NotFoundError('Issue not found')
-    }
-    if (!canWriteProject(projRole)) {
-      throw new ForbiddenError('Insufficient permissions')
-    }
-  }
+const authorizeIssueUpdate = async function authorizeIssueUpdate(
+  ctx: ServiceCtx,
+  projectId: string,
+  data: UpdateIssueData,
+): Promise<void> {
+  await requireIssueProjectWrite(ctx, projectId, 'Issue not found')
 
   if (data.agentSessionId) {
     await assertAgentSessionAccess(ctx, data.agentSessionId)
@@ -1369,6 +1373,15 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown):
   if ('assigneeId' in data && data.assigneeId) {
     await requireWorkspaceMember(ctx, data.assigneeId)
   }
+}
+
+export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown): Promise<{ ok: boolean }> {
+  const id = await resolveIssueIdParam(ctx, rawId)
+  const data = await parseIssueUpdate(ctx, id, raw)
+  const orm = drizzle(ctx.db, { schema })
+
+  const existing = await loadIssueForUpdate(ctx, orm, id)
+  await authorizeIssueUpdate(ctx, existing.projectId, data)
 
   const { setValues, recordCompletionReport, gateRejectionStatement, closing } = await buildUpdateSetValues(
     ctx,
