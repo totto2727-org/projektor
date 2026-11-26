@@ -115,81 +115,80 @@ const validateNumericRange = function validateNumericRange(
   }
 }
 
-const validate = function validate(value: unknown, schema: Schema, path: string, issues: ArgIssue[]): void {
-  if (typeOf(value) === 'null' && schema.nullable === true) {
-    return
-  }
+class ArgumentValidator {
+  public issues: ArgIssue[] = []
 
-  const types = declaredTypes(schema.type)
-  if (Array.isArrayNonEmpty(types) && !types.some((type) => matchesType(value, type))) {
-    issues.push(argumentIssue(path, `must be ${types.join(' or ')}, got ${typeOf(value)}`))
-    return
-  }
-
-  if (globalThis.Array.isArray(schema.enum) && !schema.enum.some((allowed) => allowed === value)) {
-    issues.push(
-      argumentIssue(path, `must be one of ${schema.enum.map((allowed) => JSON.stringify(allowed)).join(', ')}`),
-    )
-    return
-  }
-
-  const report = (message: string): void => {
-    issues.push(argumentIssue(path, message))
-  }
-  if (Predicate.isString(value)) {
-    validateStringLength(value, schema, report)
-  }
-  if (Predicate.isNumber(value) || isNumericString(value)) {
-    validateNumericRange(Number(value), schema, report)
-  }
-
-  if (globalThis.Array.isArray(value)) {
-    if (Predicate.isNumber(schema.minItems) && value.length < schema.minItems) {
-      issues.push(argumentIssue(path, `must have at least ${schema.minItems} items`))
+  private validateValue(value: unknown, schema: Schema, path: string): void {
+    if (typeOf(value) === 'null' && schema.nullable === true) {
+      return
     }
-    if (Predicate.isNumber(schema.maxItems) && value.length > schema.maxItems) {
-      issues.push(argumentIssue(path, `must have at most ${schema.maxItems} items`))
+
+    const types = declaredTypes(schema.type)
+    if (Array.isArrayNonEmpty(types) && !types.some((type) => matchesType(value, type))) {
+      this.issues.push(argumentIssue(path, `must be ${types.join(' or ')}, got ${typeOf(value)}`))
+      return
     }
-    const { items } = schema
-    if (Predicate.isObject(items)) {
-      value.forEach((item, index) => {
-        validate(item, items, `${path}[${index}]`, issues)
+
+    if (globalThis.Array.isArray(schema.enum) && !schema.enum.some((allowed) => allowed === value)) {
+      this.issues.push(
+        argumentIssue(path, `must be one of ${schema.enum.map((allowed) => JSON.stringify(allowed)).join(', ')}`),
+      )
+      return
+    }
+
+    const report = (message: string): void => {
+      this.issues.push(argumentIssue(path, message))
+    }
+    if (Predicate.isString(value)) {
+      validateStringLength(value, schema, report)
+    }
+    if (Predicate.isNumber(value) || isNumericString(value)) {
+      validateNumericRange(Number(value), schema, report)
+    }
+
+    if (globalThis.Array.isArray(value)) {
+      if (Predicate.isNumber(schema.minItems) && value.length < schema.minItems) {
+        this.issues.push(argumentIssue(path, `must have at least ${schema.minItems} items`))
+      }
+      if (Predicate.isNumber(schema.maxItems) && value.length > schema.maxItems) {
+        this.issues.push(argumentIssue(path, `must have at most ${schema.maxItems} items`))
+      }
+      const { items } = schema
+      if (Predicate.isObject(items)) {
+        value.forEach((item, index) => {
+          this.validateValue(item, items, `${path}[${index}]`)
+        })
+      }
+    }
+
+    if (Predicate.isObject(value)) {
+      this.validateObject(value, schema, path)
+    }
+  }
+
+  public validateObject(obj: Record<string, unknown>, schema: Schema, path: string): void {
+    const props = Predicate.isObjectOrArray(schema.properties) ? (schema.properties as Record<string, Schema>) : {}
+    const prefix = path ? `${path}.` : ''
+    if (globalThis.Array.isArray(schema.required)) {
+      Iterable.forEach(schema.required, (key) => {
+        if (Predicate.isString(key) && isOmittedArgument(obj[key])) {
+          this.issues.push(argumentIssue(`${prefix}${key}`, 'is required'))
+        }
       })
     }
-  }
-
-  if (Predicate.isObject(value)) {
-    validateObject(value, schema, path, issues)
-  }
-}
-
-const validateObject = function validateObject(
-  obj: Record<string, unknown>,
-  schema: Schema,
-  path: string,
-  issues: ArgIssue[],
-): void {
-  const props = Predicate.isObjectOrArray(schema.properties) ? (schema.properties as Record<string, Schema>) : {}
-  const prefix = path ? `${path}.` : ''
-  if (globalThis.Array.isArray(schema.required)) {
-    Iterable.forEach(schema.required, (key) => {
-      if (Predicate.isString(key) && isOmittedArgument(obj[key])) {
-        issues.push(argumentIssue(`${prefix}${key}`, 'is required'))
+    const required = new Set(globalThis.Array.isArray(schema.required) ? schema.required : [])
+    Iterable.forEach(Object.entries(props), ([key, sub]) => {
+      const value = obj[key]
+      if (isOmittedArgument(value) || !Predicate.isObjectOrArray(sub)) {
+        return
       }
+      if (Predicate.isNullish(value) && !required.has(key)) {
+        // Optional field cleared
+        return
+      }
+      this.validateValue(value, sub, `${prefix}${key}`)
     })
   }
-  const required = new Set(globalThis.Array.isArray(schema.required) ? schema.required : [])
-  Iterable.forEach(Object.entries(props), ([key, sub]) => {
-    const value = obj[key]
-    if (isOmittedArgument(value) || !Predicate.isObjectOrArray(sub)) {
-      return
-    }
-    if (Predicate.isNullish(value) && !required.has(key)) {
-      // Optional field cleared
-      return
-    }
-    validate(value, sub, `${prefix}${key}`, issues)
-  })
 }
 
 /**
@@ -203,7 +202,7 @@ export const validateToolArgs = function validateToolArgs(
   inputSchema: Schema,
   args: Record<string, unknown>,
 ): ArgIssue[] {
-  const issues: ArgIssue[] = []
-  validateObject(args, inputSchema, '', issues)
-  return issues
+  const validator = new ArgumentValidator()
+  validator.validateObject(args, inputSchema, '')
+  return validator.issues
 }
