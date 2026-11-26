@@ -6,7 +6,7 @@ import { runInOrder } from '#tests/run-effect.ts'
 import { actionFixture, formData } from '@/features/planning/action-test-fixture.ts'
 
 // Only the Node host entrypoint is substituted. Real OAuth helpers and KV operations execute.
-vi.mock('cloudflare:workers', () => ({ WorkerEntrypoint: class {} }))
+vi.mock('cloudflare:workers', async () => import('#tests/node-worker-entrypoint.ts'))
 
 const actions = await import('./actions.ts')
 type Fixture = ReturnType<typeof actionFixture>
