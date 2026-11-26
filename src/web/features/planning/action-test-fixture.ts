@@ -1,4 +1,4 @@
-import { Iterable, Effect, Schema } from 'effect'
+import { Iterable, Effect, Function, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { afterEach, vi } from 'vite-plus/test'
 
@@ -13,6 +13,8 @@ interface Definition {
   input: InputSchema | Readonly<InputSchema[]>
   handler: (...input: unknown[]) => Effect.Effect<unknown, unknown, RequestServices>
 }
+const decodeActionInput = Function.memoize(Schema.decodeUnknownEffect<InputSchema>)
+const actionTuple = Function.memoize(Schema.Tuple<Readonly<InputSchema[]>>)
 const definitions = vi.hoisted(() => new WeakMap<object, Definition>())
 /** Capture only framework registration. Real schemas, browser authentication and commands run. */
 vi.mock('../../effront', () => ({
@@ -113,8 +115,8 @@ export const actionFixture = function actionFixture(
           env,
         )
         const spread = Array.isArray(definition.input)
-        const schema = spread ? Schema.Tuple(definition.input as InputSchema[]) : (definition.input as InputSchema)
-        const value = yield* Schema.decodeUnknownEffect(schema)(spread ? input : input[0])
+        const schema = spread ? actionTuple(definition.input as InputSchema[]) : (definition.input as InputSchema)
+        const value = yield* decodeActionInput(schema)(spread ? input : input[0])
         return yield* (spread ? definition.handler(...(value as unknown[])) : definition.handler(value)).pipe(
           Effect.provideService(RequestServices, {
             ...services,

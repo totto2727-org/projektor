@@ -1,4 +1,4 @@
-import { Iterable, Effect, Schema } from 'effect'
+import { Iterable, Effect, Function, Schema } from 'effect'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -42,6 +42,7 @@ interface Definition {
   input: Schema.Decoder<unknown>
   handler: (input: never) => Effect.Effect<unknown, unknown, RequestServices>
 }
+const decodeActionInput = Function.memoize(Schema.decodeUnknownEffect<Schema.Decoder<unknown>>)
 const definitions = vi.hoisted(() => new Map<unknown, Definition>())
 vi.mock(import('@effront/core/workers'), async () => {
   const { Effect: fixtureEffect } = await import('effect')
@@ -74,7 +75,7 @@ const fixture = async function fixture(options: WikiActionOptions = {}) {
       throw new Error('Missing operation definition')
     }
     return runTestEffect(
-      Schema.decodeUnknownEffect(definition.input)(input).pipe(
+      decodeActionInput(definition.input)(input).pipe(
         Effect.flatMap((value) => definition.handler(value as never)),
         Effect.provideService(RequestServices, services),
       ),

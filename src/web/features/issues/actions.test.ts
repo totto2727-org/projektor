@@ -1,4 +1,4 @@
-import { String, Predicate, Iterable, Effect, Schema } from 'effect'
+import { String, Predicate, Iterable, Effect, Function, Schema } from 'effect'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { JSON_NULL } from '#tests/json-null.ts'
@@ -49,6 +49,8 @@ type Definition = Readonly<{
   input: Schema.Decoder<unknown> | Readonly<Schema.Decoder<unknown>[]>
   handler: (...input: Readonly<unknown[]>) => Effect.Effect<unknown, unknown, RequestServices>
 }>
+const decodeActionInput = Function.memoize(Schema.decodeUnknownEffect<Schema.Decoder<unknown>>)
+const actionTuple = Function.memoize(Schema.Tuple<Readonly<Schema.Decoder<unknown>[]>>)
 const fixture = function fixture(options: { origin?: string } = {}) {
   const database = issueDataFixture()
   databases.push(database)
@@ -59,9 +61,9 @@ const fixture = function fixture(options: { origin?: string } = {}) {
     const { definition } = action as { definition: Definition }
     const multiple = Array.isArray(definition.input)
     const inputSchema = multiple
-      ? Schema.Tuple(definition.input as Readonly<Schema.Decoder<unknown>[]>)
+      ? actionTuple(definition.input as Readonly<Schema.Decoder<unknown>[]>)
       : (definition.input as Schema.Decoder<unknown>)
-    const decoded = await runTestEffect(Schema.decodeUnknownEffect(inputSchema)(input))
+    const decoded = await runTestEffect(decodeActionInput(inputSchema)(input))
     const request = new Request('https://front.test/_effront/query', {
       method: 'POST',
       headers: {
