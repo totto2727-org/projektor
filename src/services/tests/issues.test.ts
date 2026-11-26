@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises'
 // oxlint-disable-next-line rules/no-node-imports -- The test adapter binds native SQLite values, including bigint and ArrayBuffer views. This type import is erased.
 import type { SQLInputValue } from 'node:sqlite'
 
@@ -8,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { schema } from '#db'
 import { SQL_NULL } from '#db/sql-null.ts'
-import { migratedDb } from '#db/test/helpers.ts'
+import { migratedDb, readMigration } from '#db/test/helpers.ts'
 import type { MigratedDatabase } from '#db/test/helpers.ts'
 import { listComments } from '#services/comments.ts'
 import { batchLoadCustomFields, listCustomFieldDefs } from '#services/custom-fields.ts'
@@ -51,7 +50,7 @@ describe('issue and related pure data queries', () => {
     sqlite = migratedDb()
     db = readDatabase(sqlite)
     // The general DB fixture skips FTS. These query regressions exercise the canonical FTS migration.
-    sqlite.exec(await readFile(new URL('../../../migrations/0007_issue_fts.sql', import.meta.url), 'utf8'))
+    sqlite.exec(await readMigration('0007_issue_fts.sql'))
     sqlite.exec(`
       INSERT INTO workspaces(id,name,slug,created_at) VALUES ('wa','A','a',1),('wb','B','b',1);
       INSERT INTO users(id,email,name,created_at) VALUES ('u','u@example.com','User',1);

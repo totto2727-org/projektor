@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { promises, readdirSync, readFileSync } from 'node:fs'
 import nodePath from 'node:path'
 // oxlint-disable-next-line rules/no-node-imports -- This fixture opens the native database, applies migrations synchronously and hands the open handle to its caller.
 import { DatabaseSync } from 'node:sqlite'
@@ -26,6 +26,10 @@ const splitStatements = function splitStatements(sql: string): string[] {
     .split(';')
     .map((statement) => statement.trim())
     .filter((statement) => String.isNonEmpty(statement))
+}
+
+export const readMigration = async function readMigration(filename: string): Promise<string> {
+  return promises.readFile(nodePath.join(MIGRATIONS_DIR, filename), 'utf8')
 }
 
 export const loadMigrations = function loadMigrations(): string[] {

@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises'
 // oxlint-disable-next-line rules/no-node-imports -- The test adapter binds native SQLite values, including bigint and ArrayBuffer views. This type import is erased.
 import type { SQLInputValue } from 'node:sqlite'
 
@@ -17,7 +16,7 @@ import {
   deleteWikiDraftsForPages,
 } from '#commands/wiki-drafts.ts'
 import { deleteWorkspace } from '#commands/workspaces.ts'
-import { migratedDb } from '#db/test/helpers.ts'
+import { migratedDb, readMigration } from '#db/test/helpers.ts'
 import { JSON_NULL } from '#tests/json-null.ts'
 
 const databases: ReturnType<typeof migratedDb>[] = []
@@ -139,7 +138,7 @@ describe('durable Wiki draft lifecycle preconditions', () => {
     sqlite.exec(
       "INSERT INTO wiki_drafts(id,workspace_id,user_id,page_id,title,content,updated_at) VALUES ('legacy','w','u','page','Legacy','Recover me',1)",
     )
-    sqlite.exec(await readFile(new URL('../../../migrations/0068_wiki_draft_heads.sql', import.meta.url), 'utf8'))
+    sqlite.exec(await readMigration('0068_wiki_draft_heads.sql'))
     await expect(state()).resolves.toMatchObject({ draft: { content: 'Recover me' }, revision: JSON_NULL })
     const saved = await saveWikiDraft(ctx, 'guide', snapshot('New', JSON_NULL))
     await expect(state()).resolves.toMatchObject({ draft: { content: 'New' }, revision: saved.revision })
