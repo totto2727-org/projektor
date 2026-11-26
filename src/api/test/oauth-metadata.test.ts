@@ -143,7 +143,7 @@ describe('covers RFC 8414 authorization server metadata', () => {
     expect(body.code_challenge_methods_supported).toStrictEqual(['S256'])
   })
 
-  // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+  // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
   test('offers dynamic registration alongside both CIMD flags', async () => {
     const res = await fetchNativeApi(AS_URL)
     const body = await res.json<{
@@ -154,7 +154,7 @@ describe('covers RFC 8414 authorization server metadata', () => {
 
     expect(body.client_id_metadata_document_supported).toBe(true)
     expect(body.token_endpoint_auth_methods_supported).toContain('none')
-    // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+    // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
     expect(body.registration_endpoint).toBe(`${HOST}/oauth/register`)
   })
 

@@ -4,7 +4,7 @@ import type {
   OAuthHelpers,
   OAuthProviderOptions,
 } from '@cloudflare/workers-oauth-provider'
-// TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+// Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
 import { Predicate } from 'effect'
 
 import { hasSingleItem } from '#contracts/item-count.ts'
@@ -13,13 +13,13 @@ import { OAUTH_SCOPES_SUPPORTED } from './auth-scopes.ts'
 
 export const TOKEN_ENDPOINT = '/oauth/token'
 export const AUTHORIZE_ENDPOINT = '/oauth/authorize'
-// TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+// Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
 export const REGISTRATION_ENDPOINT = '/oauth/register'
 export interface OAuthEnvironment {
   OAUTH_KV: KVNamespace
 }
 
-// TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+// Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
 const validateNativeClient = function validateNativeClient({
   clientMetadata,
 }: ClientRegistrationCallbackOptions): { description: string } | undefined {
@@ -55,7 +55,7 @@ export const providerOptions = function providerOptions<E extends OAuthEnvironme
     defaultHandler: app,
     authorizeEndpoint: AUTHORIZE_ENDPOINT,
     tokenEndpoint: TOKEN_ENDPOINT,
-    // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+    // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
     clientRegistrationEndpoint: REGISTRATION_ENDPOINT,
     clientRegistrationCallback: validateNativeClient,
     clientIdMetadataDocumentEnabled: true,

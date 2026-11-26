@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import type { Context, TypedResponse } from 'hono'
 
-// TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+// Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
 import { AUTHORIZE_ENDPOINT, REGISTRATION_ENDPOINT, TOKEN_ENDPOINT } from '#api/oauth/provider.ts'
 import { OAUTH_SCOPES_SUPPORTED } from '#contracts/auth-scopes.ts'
 import { HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
@@ -100,7 +100,7 @@ oauthMetadataRouter.get('/oauth-authorization-server', (httpContext) => {
       ['issuer', origin],
       ['authorization_endpoint', `${origin}${AUTHORIZE_ENDPOINT}`],
       ['token_endpoint', `${origin}${TOKEN_ENDPOINT}`],
-      // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+      // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
       ['registration_endpoint', `${origin}${REGISTRATION_ENDPOINT}`],
       /*
        * Same URL as the token endpoint, not a separate /oauth/revoke: the
@@ -130,7 +130,7 @@ oauthMetadataRouter.get('/oauth-authorization-server', (httpContext) => {
        */
       ['authorization_response_iss_parameter_supported', true],
       ['scopes_supported', [...OAUTH_SCOPES_SUPPORTED]],
-      // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+      // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
     ]),
     HTTP_OK,
     PUBLIC_HEADERS,

@@ -33,7 +33,7 @@ describe('listProjectsAcrossWorkspaces: open vs backlog counts (PROJ-849)', () =
     await seedIssue(ws.id, project.id, user.id, { status: 'cancelled' })
     // Backlog: open, and also counted as backlog.
     await seedIssue(ws.id, project.id, user.id, { status: 'backlog' })
-    // Todo and in_progress: open, not backlog.
+    // Issues with status `todo` or `in_progress` count only toward the open total.
     await seedIssue(ws.id, project.id, user.id, { status: 'todo' })
     await seedIssue(ws.id, project.id, user.id, { status: 'in_progress' })
     /* Empty-category (no status_id, a custom legacy key that isn't done/cancelled/backlog):

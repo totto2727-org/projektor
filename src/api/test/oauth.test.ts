@@ -24,7 +24,7 @@ import { fetchNativeApi, requestOptionsWithBody, stringifyOrderedFields } from '
 
 const HOST = 'https://projektor.example.com'
 const CLIENT_REDIRECT = 'https://claude.ai/api/mcp/auth_callback'
-// TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+// Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
 const ORCA_REDIRECT = 'http://127.0.0.1:40927/callback'
 
 /*
@@ -212,7 +212,7 @@ const exchange = async function exchange(body: Record<string, string>, ip?: stri
   return fetchNativeApi(requestUrl, requestOptions)
 }
 
-// TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+// Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
 const registerClient = function registerClient(metadata: Record<string, unknown> = {}): Promise<Response> {
   return fetchNativeApi(
     `${HOST}/oauth/register`,
@@ -250,13 +250,13 @@ const connect = async function connect(opts: {
   email: string
   workspaceId: string
   scope?: string
-  // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+  // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
   clientId?: string
   redirectUris?: string[]
   redirectUri?: string
 }): Promise<{ tokens: TokenResponse; clientId: string; resource: string }> {
   const jwt = await accessJwt(opts.email)
-  // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+  // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
   const clientId = opts.clientId ?? (await seedOAuthClientId(opts.redirectUris))
   const { verifier, challenge } = await pkce()
   const resource = `${HOST}/mcp/${opts.workspaceId}`
@@ -276,11 +276,11 @@ const connect = async function connect(opts: {
   const approved = await postConsent(consentTokenFrom(await consentPage.text()), 'approve', jwt)
   expect(approved.status).toBe(302)
 
-  // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+  // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
   const callback = redirectLocation(approved)
   const code = callback.searchParams.get('code')
   assert(isNonEmptyText(code))
-  // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+  // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
   expect(`${callback.origin}${callback.pathname}`).toBe(opts.redirectUri ?? CLIENT_REDIRECT)
   expect(callback.searchParams.get('state')).toBe('opaque-state')
   expect(callback.searchParams.get('iss')).toBe(HOST)
@@ -353,7 +353,7 @@ describe('oauth authorization and grant lifecycle', () => {
     await installAccessKeys()
   })
 
-  // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+  // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
   describe('dynamic client registration', () => {
     test.each([
       { redirect_uris: [CLIENT_REDIRECT] },
@@ -698,7 +698,7 @@ describe('oauth authorization and grant lifecycle', () => {
       return { email, workspaceId }
     }
 
-    // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+    // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
     test('registers Orca and completes consent, the loopback callback and an MCP call', async () => {
       const { email, workspaceId } = await seedTestData()
       const response = await registerClient()

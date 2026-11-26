@@ -1,7 +1,7 @@
 import { OAuthProvider } from '@cloudflare/workers-oauth-provider'
 
 import { bumpRateCounter } from '#api/middleware/rate-limit.ts'
-// TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+// Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
 import {
   AUTHORIZE_ENDPOINT,
   providerOptions,
@@ -11,7 +11,7 @@ import {
 import { parseRateLimitSetting } from '#contracts/request-rate-limit.ts'
 import type { ApiEnv } from '#types'
 
-// TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+// Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
 export { AUTHORIZE_ENDPOINT, oauthApi, REGISTRATION_ENDPOINT, TOKEN_ENDPOINT } from '#contracts/oauth-provider.ts'
 
 /*
@@ -51,7 +51,7 @@ export const isOAuthAccessToken = function isOAuthAccessToken(request: Request):
  * before passing authorization requests to Projektor's consent route.
  */
 export const isOAuthProviderPath = function isOAuthProviderPath(pathname: string): boolean {
-  // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+  // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
   return pathname === TOKEN_ENDPOINT || pathname === AUTHORIZE_ENDPOINT || pathname === REGISTRATION_ENDPOINT
 }
 
@@ -64,7 +64,7 @@ export const createOAuthProvider = function createOAuthProvider(app: ExportedHan
   return new OAuthProvider<ApiEnv>(providerOptions(app))
 }
 
-// TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+// Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
 /**
  * The provider serves these endpoints before Hono's rate limiter.
  *
@@ -85,15 +85,15 @@ export const oauthProviderRateLimited = async function oauthProviderRateLimited(
   const ip = request.headers.get('CF-Connecting-IP') ?? '127.0.0.1'
   const windowSecs = parseRateLimitSetting(env.RATE_LIMIT_WINDOW_SECS ?? '60')
   const limit = parseRateLimitSetting(env.RATE_LIMIT_AUTH_MAX ?? '300')
-  // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+  // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
   const endpoint = isRegistration ? 'oauth-registration' : 'oauth-token'
 
   let count: number
   try {
-    // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+    // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
     count = await bumpRateCounter(env, `${endpoint}:${ip}`, windowSecs)
   } catch (error) {
-    // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+    // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
     console.error('OAuth rate-limit counter unavailable', { endpoint, err: String(error) })
     // A registration creates a new KV record for an anonymous caller.
     if (isRegistration) {
@@ -106,7 +106,7 @@ export const oauthProviderRateLimited = async function oauthProviderRateLimited(
   }
 
   return Response.json(
-    // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+    // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
     {
       error: 'slow_down',
       error_description: isRegistration ? 'Too many registration requests' : 'Too many token requests',

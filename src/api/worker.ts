@@ -24,7 +24,7 @@ import {
   createOAuthProvider,
   isOAuthAccessToken,
   isOAuthProviderPath,
-  // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+  // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
   oauthProviderRateLimited,
 } from './oauth/provider.ts'
 import { agentMessagesRouter } from './routes/agent-messages.ts'
@@ -280,7 +280,7 @@ export default {
   async fetch(request: Request, env: ApiEnv, ctx: ExecutionContext): Promise<Response> {
     const { pathname } = new URL(request.url)
     if (isOAuthProviderPath(pathname)) {
-      // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+      // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
       const limited = await oauthProviderRateLimited(request, env)
       return limited ?? oauthProvider.fetch(request, env, ctx)
     }

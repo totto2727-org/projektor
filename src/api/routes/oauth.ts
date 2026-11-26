@@ -376,7 +376,7 @@ oauthRouter.get('/authorize', async (httpContext) => {
          </div>
        </form>
        <p class="meta">${
-         /* TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD. */
+         /* Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD. */
          identity
        }: <strong>${escapeHtml(host)}</strong>. The application's name is self-declared.</p>`,
     HTTP_OK,
