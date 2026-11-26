@@ -102,6 +102,15 @@ const submitNewGroup = function submitNewGroup(name: string): void {
   fireEvent.click(screen.getByRole('button', { name: 'Create group' }))
 }
 
+const tokenManagerView = (initialToken: Token): React.JSX.Element => (
+  <TokenManager
+    workspaceSlug='alpha'
+    mcpUrl='https://api.example/mcp/ws'
+    mcpCommandTemplate='claude --header "Authorization: Bearer {{TOKEN}}" https://api.example/mcp/ws'
+    initialTokens={[initialToken]}
+  />
+)
+
 describe('original settings controls with TanStack schemas and semantic ServerFns', () => {
   beforeEach(() => {
     request.mockReset()
@@ -273,19 +282,14 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
 
   test('preserves token form fields on refresh and reveals/copies the one-time token and SSR MCP template', async () => {
     expect.hasAssertions()
-    const props = {
-      workspaceSlug: 'alpha',
-      mcpUrl: 'https://api.example/mcp/ws',
-      mcpCommandTemplate: 'claude --header "Authorization: Bearer {{TOKEN}}" https://api.example/mcp/ws',
-    }
-    const view = render(<TokenManager {...props} initialTokens={[token()]} />)
+    const view = render(tokenManagerView(token()))
     fireEvent.click(screen.getByRole('button', { name: '+ New token' }))
     fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Unsaved agent' } })
     fireEvent.change(screen.getByLabelText('Expires in (days, optional)'), {
       target: { value: '90' },
     })
     fireEvent.click(screen.getByRole('radio', { name: 'Read-only' }))
-    view.rerender(<TokenManager {...props} initialTokens={[token('Server token')]} />)
+    view.rerender(tokenManagerView(token('Server token')))
     expect(screen.getAllByText('Server token')).toHaveLength(2)
     expect(screen.getByLabelText<HTMLInputElement>('Name *').value).toBe('Unsaved agent')
     expect(request).not.toHaveBeenCalled()
@@ -319,7 +323,7 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
         'claude --header "Authorization: Bearer pk_test_secret" https://api.example/mcp/ws',
       )
     })
-    view.rerender(<TokenManager {...props} initialTokens={[token('Refreshed token')]} />)
+    view.rerender(tokenManagerView(token('Refreshed token')))
     expect(screen.getByText('pk_test_secret')).toBeInstanceOf(Element)
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(screen.queryByText('pk_test_secret')).toBeNull()
