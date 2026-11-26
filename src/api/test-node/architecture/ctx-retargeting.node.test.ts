@@ -6,29 +6,23 @@
  * tenants' workspaces). Runs in node because it reads source off disk.
  */
 
-import { readdir, readFile } from 'node:fs/promises'
 import nodePath from 'node:path'
 
 import { describe, expect, test } from 'vite-plus/test'
+
+import { readArchitectureSources } from './source-files.ts'
 
 const SRC = nodePath.join(import.meta.dirname, '..', '..')
 const COMMANDS = nodePath.join(SRC, '..', 'services', 'commands')
 const RETARGET = /\{\s*\.\.\.ctx\s*,\s*workspaceId\s*:/u
 
-const tsFiles = async function tsFiles(dir: string): Promise<string[]> {
-  const entries = await readdir(dir)
-  return entries.filter((file) => file.endsWith('.ts')).map((file) => nodePath.join(dir, file))
-}
-
 describe('no ServiceCtx workspace retargeting', () => {
   test('covers API MCP handlers and shared commands never spread ctx with a new workspaceId', async () => {
-    const files = [
-      ...(await tsFiles(nodePath.join(SRC, 'mcp'))),
-      ...(await tsFiles(COMMANDS)),
-      ...(await tsFiles(nodePath.join(SRC, 'services'))),
-    ]
-    const sources = await Promise.all(files.map(async (file) => ({ file, text: await readFile(file, 'utf8') })))
-    const offenders = sources.filter(({ text }) => RETARGET.test(text)).map(({ file }) => file)
+    const sources = await readArchitectureSources(
+      [nodePath.join(SRC, 'mcp'), COMMANDS, nodePath.join(SRC, 'services')],
+      { includeDeclarations: true },
+    )
+    const offenders = sources.filter(({ text }) => RETARGET.test(text)).map(({ path }) => path)
     expect(offenders).toStrictEqual([])
   })
 })

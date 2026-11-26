@@ -25,7 +25,6 @@
  * This runs in node (reads source off disk) — hence the .node.test.ts suffix.
  */
 
-import { readdir, readFile } from 'node:fs/promises'
 import nodePath from 'node:path'
 
 import { Iterable, Predicate } from 'effect'
@@ -35,6 +34,7 @@ import { API } from 'typescript/unstable/sync'
 import { describe, expect, test } from 'vite-plus/test'
 
 import { ACCESS_GUARD_ALLOWLIST } from './access-guard-allowlist.ts'
+import { readArchitectureSources } from './source-files.ts'
 
 const SERVICES = nodePath.join(import.meta.dirname, '..', '..', '..', 'services', 'commands')
 
@@ -81,20 +81,12 @@ const paramName = function paramName(parameter: ts.ParameterDeclaration): string
 
 const collect = async function collect(): Promise<Map<string, FnInfo>> {
   const fns = new Map<string, FnInfo>()
-  const entries = await readdir(SERVICES)
-  const files = entries.filter((file) => file.endsWith('.ts') && !file.endsWith('.d.ts'))
+  const files = await readArchitectureSources([SERVICES], { includeDeclarations: false })
 
   // TS7 parses through its public API session, not the version-only root export.
   // Explicit roots retain the original source coverage without resolving dependencies.
   const configFile = nodePath.join(SERVICES, 'tsconfig.access-guard.json')
-  const sources = Object.fromEntries(
-    await Promise.all(
-      files.map(async (file) => {
-        const path = nodePath.join(SERVICES, file)
-        return [path, await readFile(path, 'utf8')] as const
-      }),
-    ),
-  )
+  const sources = Object.fromEntries(files.map(({ path, text }) => [path, text]))
   const api = new API({
     fs: createVirtualFileSystem({
       ...sources,
@@ -111,9 +103,9 @@ const collect = async function collect(): Promise<Map<string, FnInfo>> {
       throw new Error(`Could not load architecture sources: ${configFile}`)
     }
 
-    Iterable.forEach(files, (fileName) => {
+    Iterable.forEach(files, ({ name: fileName, path }) => {
       const file = fileName.replace(/\.ts$/u, '')
-      const src = project.program.getSourceFile(nodePath.join(SERVICES, fileName))
+      const src = project.program.getSourceFile(path)
       if (!src) {
         throw new Error(`Could not parse architecture source: ${fileName}`)
       }
