@@ -1,50 +1,42 @@
 'use client'
 import { Array } from 'effect'
-import type { JSX, Dispatch, RefObject, SetStateAction } from 'react'
+import type { ComponentProps, JSX, Dispatch, RefObject, SetStateAction } from 'react'
 
 import { Button } from '@/components/ui/button.tsx'
 import { Select } from '@/components/ui/select.tsx'
 import type { Issue, SortKey, TaskStatus } from '@/features/issues/components/board-utils.ts'
-import type { IssuesRoute } from '@/features/issues/views/issues-page.tsx'
 
-import type { DateField } from './filters-popover.tsx'
 import { FiltersPopover } from './filters-popover.tsx'
 import { SavedViewsControl } from './saved-views-control.tsx'
 import { SearchBox } from './search-box.tsx'
+import type { useIssueFilters } from './use-issue-filters.ts'
 import type { useSavedViews } from './use-saved-views.ts'
 
 interface FilterSelectsProps {
+  filters: ReturnType<typeof useIssueFilters>
   uniqueProjects: { key: string; name: string }[]
-  filterProject: string
-  setFilterProject: (project: string) => void
-  setFilterSprintId: Dispatch<SetStateAction<string>>
   sprints: { id: string; name: string; status: string }[]
-  filterSprintId: string
   uniqueTypes: [string, string][]
-  filterType: string
-  setFilterType: (type: string) => void
   epics: Issue[]
-  filterEpicId: string
-  setFilterEpicId: (epicId: string) => void
-  hideEpics: boolean
-  setHideEpics: (hide: boolean) => void
 }
 
 const FilterSelects = ({
+  filters: {
+    filterProject,
+    setFilterProject,
+    setFilterSprintId,
+    filterSprintId,
+    filterType,
+    setFilterType,
+    filterEpicId,
+    setFilterEpicId,
+    hideEpics,
+    setHideEpics,
+  },
   uniqueProjects,
-  filterProject,
-  setFilterProject,
-  setFilterSprintId,
   sprints,
-  filterSprintId,
   uniqueTypes,
-  filterType,
-  setFilterType,
   epics,
-  filterEpicId,
-  setFilterEpicId,
-  hideEpics,
-  setHideEpics,
 }: FilterSelectsProps): JSX.Element => (
   <>
     {Array.isArrayNonEmpty(uniqueProjects) && (
@@ -168,35 +160,15 @@ interface ToolbarProps extends FilterSelectsProps {
   setSearchQuery: (query: string) => void
   isSearchActive: boolean
   searchInputRef: RefObject<HTMLInputElement | null>
-  searchRoute: IssuesRoute
+  searchRoute: ComponentProps<typeof SearchBox>['route']
 
   derivedStatuses: Readonly<TaskStatus[]>
-  filterStatuses: string[]
-  setFilterStatuses: Dispatch<SetStateAction<string[]>>
-  filterPriorities: string[]
-  setFilterPriorities: Dispatch<SetStateAction<string[]>>
-  filterDateField: DateField
-  setFilterDateField: Dispatch<SetStateAction<DateField>>
-  filterDateFrom: string
-  setFilterDateFrom: Dispatch<SetStateAction<string>>
-  filterDateTo: string
-  setFilterDateTo: Dispatch<SetStateAction<string>>
-
   saved: ReturnType<typeof useSavedViews>
-
-  sortBy: SortKey
-  setSortBy: (sortKey: SortKey) => void
-  sortDir: 'asc' | 'desc'
-  setSortDir: Dispatch<SetStateAction<'asc' | 'desc'>>
 }
 
 export const Toolbar = (props: ToolbarProps): JSX.Element => {
+  const { searchQuery, setSearchQuery, isSearchActive, searchInputRef, derivedStatuses, saved, filters } = props
   const {
-    searchQuery,
-    setSearchQuery,
-    isSearchActive,
-    searchInputRef,
-    derivedStatuses,
     filterStatuses,
     setFilterStatuses,
     filterPriorities,
@@ -207,12 +179,11 @@ export const Toolbar = (props: ToolbarProps): JSX.Element => {
     setFilterDateFrom,
     filterDateTo,
     setFilterDateTo,
-    saved,
     sortBy,
     setSortBy,
     sortDir,
     setSortDir,
-  } = props
+  } = filters
 
   return (
     <div
@@ -244,7 +215,13 @@ export const Toolbar = (props: ToolbarProps): JSX.Element => {
         isSearchActive={isSearchActive}
       />
 
-      <FilterSelects {...props} />
+      <FilterSelects
+        filters={filters}
+        uniqueProjects={props.uniqueProjects}
+        sprints={props.sprints}
+        uniqueTypes={props.uniqueTypes}
+        epics={props.epics}
+      />
 
       <SavedViewsControl saved={saved} />
 

@@ -78,41 +78,18 @@ const IssueListTop = ({
     )}
 
     <Toolbar
+      filters={filters}
       searchQuery={search.searchQuery}
       setSearchQuery={search.setSearchQuery}
       isSearchActive={search.isSearchActive}
       searchInputRef={search.searchInputRef}
       searchRoute={search.route}
       derivedStatuses={deriveStatusOptions(data.issues, data.statuses)}
-      filterStatuses={filters.filterStatuses}
-      setFilterStatuses={filters.setFilterStatuses}
-      filterPriorities={filters.filterPriorities}
-      setFilterPriorities={filters.setFilterPriorities}
-      filterDateField={filters.filterDateField}
-      setFilterDateField={filters.setFilterDateField}
-      filterDateFrom={filters.filterDateFrom}
-      setFilterDateFrom={filters.setFilterDateFrom}
-      filterDateTo={filters.filterDateTo}
-      setFilterDateTo={filters.setFilterDateTo}
       uniqueProjects={data.projects.map(({ key, name }) => ({ key, name }))}
-      filterProject={filters.filterProject}
-      setFilterProject={filters.setFilterProject}
-      setFilterSprintId={filters.setFilterSprintId}
       sprints={data.sprints}
-      filterSprintId={filters.filterSprintId}
       uniqueTypes={data.taskTypes.map(({ key, name }): [string, string] => [key, name])}
-      filterType={filters.filterType}
-      setFilterType={filters.setFilterType}
       epics={data.epics}
-      filterEpicId={filters.filterEpicId}
-      setFilterEpicId={filters.setFilterEpicId}
-      hideEpics={filters.hideEpics}
-      setHideEpics={filters.setHideEpics}
       saved={saved}
-      sortBy={filters.sortBy}
-      setSortBy={filters.setSortBy}
-      sortDir={filters.sortDir}
-      setSortDir={filters.setSortDir}
     />
 
     <HeaderRow
