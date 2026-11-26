@@ -330,7 +330,16 @@ const SprintBannerView = ({
 
 const SprintBanner = (props: SprintBannerProps): JSX.Element => (
   <div className='mb-4 px-[0.875rem] py-[0.625rem] bg-surface border border-border rounded-md'>
-    {props.sprintEditing ? <SprintEditForm {...props} /> : <SprintBannerView {...props} />}
+    {props.sprintEditing ? (
+      <SprintEditForm {...props} />
+    ) : (
+      <SprintBannerView
+        sprintDetail={props.sprintDetail}
+        openSprintEdit={props.openSprintEdit}
+        setFilterSprintId={props.setFilterSprintId}
+        issues={props.issues}
+      />
+    )}
   </div>
 )
 

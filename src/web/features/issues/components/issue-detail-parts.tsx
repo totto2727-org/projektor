@@ -1071,7 +1071,8 @@ const AttachmentRow = ({
       {Predicate.isNotNullish(href) && String.isNonEmpty(href) ? (
         <a
           href={href}
-          {...(external ? { target: '_blank', rel: 'noreferrer' } : {})}
+          target={external ? '_blank' : undefined}
+          rel={external ? 'noreferrer' : undefined}
           className='text-accent text-sm no-underline hover:underline flex-1 min-w-0 truncate'
         >
           {label}

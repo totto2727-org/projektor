@@ -122,18 +122,20 @@ const IssueDetailView = (
     statuses: TaskStatus[]
     taskTypes: TaskType[]
     members: Member[]
-    updatingStatus: boolean
-    updatingPriority: boolean
-    updatingAssignee: boolean
-    updatingType: boolean
-    typeChangeError: string | undefined
-    changeStatus: (statusId: string) => void
-    changePriority: (priority: string) => void
-    changeAssignee: (assigneeId: string) => void
-    changeType: (typeId: string) => void
+    mutations: {
+      updatingStatus: boolean
+      updatingPriority: boolean
+      updatingAssignee: boolean
+      updatingType: boolean
+      typeChangeError: string | undefined
+      changeStatus: (statusId: string) => void
+      changePriority: (priority: string) => void
+      changeAssignee: (assigneeId: string) => void
+      changeType: (typeId: string) => void
+    }
   }>,
 ): JSX.Element => {
-  const { issue, issueId, workspaceSlug } = props
+  const { issue, issueId, workspaceSlug, mutations } = props
   const renderIssueBadges = (): JSX.Element => (
     <div className='flex items-center gap-2 mb-3 flex-wrap'>
       <RefChip issueRef={props.issueRef} copyUrl={props.copyUrl} />
@@ -214,15 +216,15 @@ const IssueDetailView = (
             statuses={props.statuses}
             taskTypes={props.taskTypes}
             members={props.members}
-            updatingStatus={props.updatingStatus}
-            updatingPriority={props.updatingPriority}
-            updatingAssignee={props.updatingAssignee}
-            updatingType={props.updatingType}
-            typeChangeError={props.typeChangeError}
-            changeStatus={props.changeStatus}
-            changePriority={props.changePriority}
-            changeAssignee={props.changeAssignee}
-            changeType={props.changeType}
+            updatingStatus={mutations.updatingStatus}
+            updatingPriority={mutations.updatingPriority}
+            updatingAssignee={mutations.updatingAssignee}
+            updatingType={mutations.updatingType}
+            typeChangeError={mutations.typeChangeError}
+            changeStatus={mutations.changeStatus}
+            changePriority={mutations.changePriority}
+            changeAssignee={mutations.changeAssignee}
+            changeType={mutations.changeType}
           />
         </div>
       )}
@@ -278,7 +280,7 @@ export const IssueDetail = ({
         statuses={statuses}
         taskTypes={taskTypes}
         members={members}
-        {...mutations}
+        mutations={mutations}
       />
     </>
   )

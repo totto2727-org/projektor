@@ -53,7 +53,7 @@ export const ListSection = ({
         <MobileCards issues={issues} updatingPriorityId={updatingPriorityId} changePriority={changePriority} />
       )}
 
-      <PageNavigation {...pagination} />
+      <PageNavigation route={pagination.route} nextCursor={pagination.nextCursor} />
     </>
   )
 }
