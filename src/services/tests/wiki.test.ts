@@ -2,7 +2,7 @@
 import type { SQLInputValue } from 'node:sqlite'
 
 import { eq, isNull, or } from 'drizzle-orm'
-import { afterEach, beforeEach, describe, expect, test } from 'vite-plus/test'
+import { onTestFinished, describe, expect, test } from 'vite-plus/test'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import * as apiWiki from '#commands/wiki.ts'
@@ -31,6 +31,9 @@ const readDatabase = function readDatabase(sqlite: MigratedDatabase): D1Database
 
 const wikiReadFixture = function wikiReadFixture(): { sqlite: MigratedDatabase; db: D1Database } {
   const sqlite = migratedDb()
+  onTestFinished(() => {
+    sqlite.close()
+  })
   sqlite.exec(`
 	 INSERT INTO workspaces(id,name,slug,created_at) VALUES ('wa','A','alpha',1),('wb','B','beta',1);
 	 INSERT INTO users(id,email,name,created_at) VALUES ('u','u@example.com','User',1),('v','v@example.com','Other',1);
@@ -50,14 +53,8 @@ const wikiReadFixture = function wikiReadFixture(): { sqlite: MigratedDatabase; 
 }
 
 describe('pure wiki reads', () => {
-  let sqlite: MigratedDatabase
-  let db: D1Database
-  beforeEach(() => ({ sqlite, db } = wikiReadFixture()))
-  afterEach(() => {
-    sqlite.close()
-  })
-
   test('preserves list metadata projection, JSON decoding, filters and template exclusion', async () => {
+    const { db } = wikiReadFixture()
     const rows = await runTestEffect(wiki.listWikiPages(db, 'wa'))
     expect(rows.map((row) => row.id)).toStrictEqual(['root', 'child'])
     expect(rows[0]).toStrictEqual({
@@ -84,6 +81,7 @@ describe('pure wiki reads', () => {
   })
 
   test('accepts app-authorized visibility and includes workspace pages only when requested', async () => {
+    const { db } = wikiReadFixture()
     const visibility = or(isNull(schema.wikiPages.projectId), eq(schema.wikiPages.projectId, 'other'))
     const visiblePages = await runTestEffect(wiki.listWikiPages(db, 'wa', { visibility }))
     expect(visiblePages.map((page) => page.id)).toStrictEqual(['root'])
@@ -96,6 +94,7 @@ describe('pure wiki reads', () => {
   })
 
   test('resolves id before colliding slug and live pages before redirects, excludes trash and foreign targets', async () => {
+    const { sqlite, db } = wikiReadFixture()
     const result = await runTestEffect(wiki.findWikiPage(db, 'wa', 'old-root'))
     expect(result?.content).toBe('Root content')
     await expect(runTestEffect(wiki.findWikiPage(db, 'wa', 'cross-tenant'))).resolves.toBeUndefined()
@@ -112,6 +111,7 @@ describe('pure wiki reads', () => {
   })
 
   test('preserves maintenance/trash/template filtering and pagination without presentation fields', async () => {
+    const { db } = wikiReadFixture()
     const stalePages = await runTestEffect(wiki.listStaleWikiPages(db, 'wa', { now: 100, limit: 10, offset: 0 }))
     expect(stalePages.map((page) => page.id)).toStrictEqual(['child'])
     const templates = await runTestEffect(wiki.listWikiTemplates(db, 'wa'))
@@ -131,6 +131,7 @@ describe('pure wiki reads', () => {
   })
 
   test('orders same-second revisions by rowid and scopes every revision query to the workspace/page', async () => {
+    const { db } = wikiReadFixture()
     const revisions = await runTestEffect(wiki.listWikiRevisions(db, 'wa', 'root'))
     expect(revisions.map((revision) => revision.id)).toStrictEqual(['r2', 'r1'])
     await expect(runTestEffect(wiki.getLatestWikiRevisionId(db, 'wa', 'root'))).resolves.toBe('r2')
@@ -148,6 +149,7 @@ describe('pure wiki reads', () => {
   })
 
   test('isolates drafts by workspace, user and page', async () => {
+    const { db } = wikiReadFixture()
     await expect(runTestEffect(wiki.getWikiDraft(db, 'wa', 'root', 'u'))).resolves.toStrictEqual({
       baseRevisionId: null,
       content: 'Draft text',
@@ -159,6 +161,7 @@ describe('pure wiki reads', () => {
   })
 
   test('keeps FTS weighting, stable paging, JSON mapping, templates/trash exclusion and permission fragments', async () => {
+    const { sqlite, db } = wikiReadFixture()
     sqlite.exec(
       "CREATE VIRTUAL TABLE wiki_fts USING fts5(page_id UNINDEXED, workspace_id UNINDEXED, title, content, tags); INSERT INTO wiki_fts(page_id,workspace_id,title,content,tags) SELECT id,workspace_id,title,'needle',tags FROM wiki_pages;",
     )
@@ -191,6 +194,7 @@ describe('pure wiki reads', () => {
   })
 
   test('keeps API list, template, trash and tree contracts while sharing the DB read', async () => {
+    const { db } = wikiReadFixture()
     const ctx = { db, workspaceId: 'wa', userId: 'u', role: 'owner' } as ServiceCtx
     const rows = await runTestEffect(wiki.listWikiPages(db, 'wa'))
     const pages = await apiWiki.listWikiPages(ctx, {})
@@ -248,6 +252,7 @@ describe('pure wiki reads', () => {
   })
 
   test('preserves detail redirect extras, revision contracts and API not-found errors', async () => {
+    const { db } = wikiReadFixture()
     const ctx = { db, workspaceId: 'wa', userId: 'u', role: 'owner' } as ServiceCtx
     const detail = await runTestEffect(wiki.findWikiPage(db, 'wa', 'root'))
     await expect(apiWiki.getWikiPage(ctx, 'root')).resolves.toStrictEqual({
@@ -277,6 +282,7 @@ describe('pure wiki reads', () => {
   })
 
   test('leaves validation, project authorization and search freshness in the API', async () => {
+    const { sqlite, db } = wikiReadFixture()
     const ctx = { db, workspaceId: 'wa', userId: 'u', role: 'viewer' } as ServiceCtx
     const visiblePages = await apiWiki.listWikiPages(ctx, {})
     expect(visiblePages.map((page) => page.id)).toStrictEqual(['root'])

@@ -2,7 +2,7 @@
 import type { SQLInputValue } from 'node:sqlite'
 
 import { Effect } from 'effect'
-import { afterEach, beforeEach, describe, expect, test } from 'vite-plus/test'
+import { onTestFinished, describe, expect, test } from 'vite-plus/test'
 
 import { SQL_NULL } from '#db/sql-null.ts'
 import { migratedDb } from '#db/test/helpers.ts'
@@ -34,13 +34,13 @@ const readDatabase = function readDatabase(sqlite: MigratedDatabase): D1Database
   return { prepare } as unknown as D1Database
 }
 
-describe('sprint and feedback database read models', () => {
-  let sqlite: MigratedDatabase
-  let db: D1Database
-  beforeEach(() => {
-    sqlite = migratedDb()
-    db = readDatabase(sqlite)
-    sqlite.exec(`
+const seedDatabase = function seedDatabase(): { sqlite: MigratedDatabase; db: D1Database } {
+  const sqlite = migratedDb()
+  onTestFinished(() => {
+    sqlite.close()
+  })
+  const db = readDatabase(sqlite)
+  sqlite.exec(`
 			INSERT INTO workspaces (id,name,slug,created_at) VALUES ('wa','A','a',1),('wb','B','b',1);
 			INSERT INTO users (id,email,name,created_at) VALUES ('u','u@example.com','User',1);
 			INSERT INTO projects (id,workspace_id,name,key,slug,created_at,updated_at) VALUES
@@ -60,12 +60,12 @@ describe('sprint and feedback database read models', () => {
 			 ('f5','sa2','wa','pa',3,'five_star','Other','2','new',50),
 			 ('fb','sb','wb','pb',1,'thumbs','Tenant B','1','new',60);
 		`)
-  })
-  afterEach(() => {
-    sqlite.close()
-  })
+  return { sqlite, db }
+}
 
+describe('sprint and feedback database read models', () => {
   test('retains sprint model columns, creation ordering and explicit workspace/project scope', async () => {
+    const { db } = seedDatabase()
     const rows = await runTestEffect(listSprints(db, 'wa', { projectId: 'pa' }))
     expect(rows.map((row) => row.id)).toStrictEqual(['s1', 's2'])
     expect(rows[0]).toStrictEqual({
@@ -87,6 +87,7 @@ describe('sprint and feedback database read models', () => {
   })
 
   test('retains raw feedback list rows, descending order and combined filters', async () => {
+    const { db } = seedDatabase()
     const rows = await runTestEffect(listFeedback(db, 'wa', { projectId: 'pa' }))
     expect(rows.map((row) => row.id)).toStrictEqual(['f5', 'f4', 'f3', 'f2', 'f1'])
     expect({ ...rows[4] }).toStrictEqual({
@@ -109,6 +110,7 @@ describe('sprint and feedback database read models', () => {
   })
 
   test('retains source/version aggregate counts, null groups and SQL average semantics', async () => {
+    const { db } = seedDatabase()
     const rows = await runTestEffect(readFeedbackSummary(db, 'wa', { projectId: 'pa' }))
     const columnValues = rows.map((row) => Object.fromEntries(Object.entries(row)))
     expect(columnValues).toStrictEqual([
@@ -153,6 +155,7 @@ describe('sprint and feedback database read models', () => {
   })
 
   test('retains raw source metadata and revoked rows without producing API previews', async () => {
+    const { db } = seedDatabase()
     const rows = await runTestEffect(listFeedbackSources(db, 'wa', { projectId: 'pa' }))
     expect(rows.map((row) => row.id)).toStrictEqual(['sa2', 'sa'])
     expect({ ...rows[0] }).toStrictEqual({

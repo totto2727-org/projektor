@@ -2,7 +2,7 @@
 import type { SQLInputValue } from 'node:sqlite'
 
 import { Predicate, Effect } from 'effect'
-import { afterEach, beforeEach, describe, expect, test } from 'vite-plus/test'
+import { onTestFinished, describe, expect, test } from 'vite-plus/test'
 
 import { SQL_NULL } from '#db/sql-null.ts'
 import { migratedDb } from '#db/test/helpers.ts'
@@ -35,13 +35,13 @@ const readDatabase = function readDatabase(sqlite: MigratedDatabase): D1Database
   return { prepare } as unknown as D1Database
 }
 
-describe('groups and attachment pure retrieval', () => {
-  let sqlite: MigratedDatabase
-  let db: D1Database
-  beforeEach(() => {
-    sqlite = migratedDb()
-    db = readDatabase(sqlite)
-    sqlite.exec(`
+const seedDatabase = function seedDatabase(): { sqlite: MigratedDatabase; db: D1Database } {
+  const sqlite = migratedDb()
+  onTestFinished(() => {
+    sqlite.close()
+  })
+  const db = readDatabase(sqlite)
+  sqlite.exec(`
 			INSERT INTO workspaces (id,name,slug,created_at) VALUES ('wa','A','a',1),('wb','B','b',2);
 			INSERT INTO users (id,email,name,created_at) VALUES ('u1','one@example.com','One',1),('u2','two@example.com','Two',2);
 			INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES ('wa','u1','member',1),('wa','u2','viewer',2),('wb','u1','member',1);
@@ -61,12 +61,12 @@ describe('groups and attachment pure retrieval', () => {
 			 ('a5','wb','file','other/key','Other','text/plain',1,NULL,NULL,'issue','same','u1',1),
 			 ('a6','wa','wiki_ref','','','',0,NULL,'w3','issue','same','u1',25);
 		`)
-  })
-  afterEach(() => {
-    sqlite.close()
-  })
+  return { sqlite, db }
+}
 
+describe('groups and attachment pure retrieval', () => {
   test('lists exact group summaries/counts and app-selected membership subset', async () => {
+    const { db } = seedDatabase()
     await expect(runTestEffect(listGroups(db, 'wa'))).resolves.toStrictEqual([
       {
         createdAt: 4,
@@ -84,6 +84,7 @@ describe('groups and attachment pure retrieval', () => {
   })
 
   test('retrieves domain group/member/grant rows with explicit tenant boundaries', async () => {
+    const { db } = seedDatabase()
     await expect(runTestEffect(findGroup(db, 'wa', 'g1'))).resolves.toStrictEqual({
       createdAt: 3,
       description: SQL_NULL,
@@ -104,6 +105,7 @@ describe('groups and attachment pure retrieval', () => {
   })
 
   test('includes zero-group workspace members without leaking memberships from another tenant', async () => {
+    const { sqlite, db } = seedDatabase()
     sqlite.exec("DELETE FROM user_group_members WHERE group_id = 'g1' AND user_id = 'u2'")
     await expect(runTestEffect(listMemberGroups(db, 'wa'))).resolves.toStrictEqual([
       { groups: [{ id: 'g1', name: 'Zeta' }], userId: 'u1' },
@@ -112,6 +114,7 @@ describe('groups and attachment pure retrieval', () => {
   })
 
   test('maps file/link/wiki metadata, orders by creation and filters entity type/id/workspace', async () => {
+    const { db } = seedDatabase()
     const rows = await runTestEffect(listAttachments(db, 'wa', { entityType: 'issue', entityId: 'same' }))
     expect(rows.map((row) => row.id)).toStrictEqual(['a2', 'a3', 'a6', 'a1'])
     expect(rows[0]).toStrictEqual({
@@ -146,6 +149,7 @@ describe('groups and attachment pure retrieval', () => {
   })
 
   test('applies app-owned owner and linked-page predicates without losing unavailable refs', async () => {
+    const { db } = seedDatabase()
     const rows = await runTestEffect(
       listAttachments(db, 'wa', {
         entityType: 'issue',
@@ -162,6 +166,7 @@ describe('groups and attachment pure retrieval', () => {
   })
 
   test('finds scoped metadata, missing rows remain null and internal storage keys stay absent', async () => {
+    const { db } = seedDatabase()
     await expect(runTestEffect(findAttachment(db, 'wa', 'a5'))).resolves.toBeNull()
     await expect(runTestEffect(findAttachment(db, 'wa', 'missing'))).resolves.toBeNull()
     const row = await runTestEffect(findAttachment(db, 'wa', 'a4'))
@@ -175,6 +180,7 @@ describe('groups and attachment pure retrieval', () => {
   })
 
   test('defers actual DB access until Effect execution and tags SQL failures', async () => {
+    const { sqlite, db } = seedDatabase()
     const query = listGroups(db, 'wa')
     sqlite.exec('DROP TABLE group_project_grants')
     const error = await runTestEffect(Effect.flip(query))

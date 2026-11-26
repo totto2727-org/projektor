@@ -3,7 +3,7 @@ import type { SQLInputValue } from 'node:sqlite'
 
 import { eq } from 'drizzle-orm'
 import { Effect, Function } from 'effect'
-import { afterEach, beforeEach, describe, expect, test } from 'vite-plus/test'
+import { onTestFinished, describe, expect, test } from 'vite-plus/test'
 
 import { schema } from '#db'
 import { SQL_NULL } from '#db/sql-null.ts'
@@ -46,14 +46,13 @@ const readDatabase = function readDatabase(sqlite: MigratedDatabase): D1Database
   return { prepare } as unknown as D1Database
 }
 
-describe('project/workspace pure queries', () => {
-  let sqlite: MigratedDatabase
-  let db: D1Database
-
-  beforeEach(() => {
-    sqlite = migratedDb()
-    db = readDatabase(sqlite)
-    sqlite.exec(`
+const seedDatabase = function seedDatabase(): { sqlite: MigratedDatabase; db: D1Database } {
+  const sqlite = migratedDb()
+  onTestFinished(() => {
+    sqlite.close()
+  })
+  const db = readDatabase(sqlite)
+  sqlite.exec(`
 			INSERT INTO workspaces (id,name,slug,created_at,brand) VALUES
 			 ('wa','Alpha workspace','alpha',10,'{"accent":"#abcdef","logoR2Key":"wa/brand-logo/x"}'),
 			 ('wb','Beta workspace','beta',20,'{}');
@@ -67,13 +66,12 @@ describe('project/workspace pure queries', () => {
 			 ('p3','wa','Beta','BETA','beta',112,113,NULL),
 			 ('p4','wb','Other tenant','SAME','same',200,201,NULL);
 		`)
-  })
+  return { sqlite, db }
+}
 
-  afterEach(() => {
-    sqlite.close()
-  })
-
+describe('project/workspace pure queries', () => {
   test('retains camelCase project rows, ordering, archive opt-in and app-supplied visibility', async () => {
+    const { db } = seedDatabase()
     const projects = await runTestEffect(listProjects(db, 'wa'))
     expect(projects.map((project) => project.id)).toStrictEqual(['p3', 'p1'])
     expect(projects[1]).toStrictEqual({
@@ -99,6 +97,7 @@ describe('project/workspace pure queries', () => {
   })
 
   test('scopes id, slug and key lookups to the explicit workspace and retains missing results', async () => {
+    const { db } = seedDatabase()
     await expect(runTestEffect(findProjectById(db, 'wa', 'p4'))).resolves.toBeUndefined()
     await expect(runTestEffect(findProjectById(db, 'wa', 'p1'))).resolves.toMatchObject({ id: 'p1' })
     await expect(runTestEffect(findProjectBySlug(db, 'wa', 'same'))).resolves.toMatchObject({
@@ -113,6 +112,7 @@ describe('project/workspace pure queries', () => {
   })
 
   test('retains summary column names, membership join, archive filtering and custom status counts', async () => {
+    const { sqlite, db } = seedDatabase()
     const insert = sqlite.prepare(`INSERT INTO issues
 			(id,workspace_id,project_id,number,title,status,status_category,labels,created_by_id,created_at,updated_at)
 			VALUES (?, 'wa', 'p1', ?, 'Issue', ?, ?, '[]', 'u1', 100, 101)`)
@@ -154,6 +154,7 @@ describe('project/workspace pure queries', () => {
   })
 
   test('loads workspace/membership relations without authorizing roles or selecting an implicit tenant', async () => {
+    const { db } = seedDatabase()
     await expect(runTestEffect(listWorkspaces(db, 'u2'))).resolves.toStrictEqual([
       { createdAt: 10, id: 'wa', name: 'Alpha workspace', role: 'viewer', slug: 'alpha' },
       { createdAt: 20, id: 'wb', name: 'Beta workspace', role: 'member', slug: 'beta' },
@@ -176,6 +177,7 @@ describe('project/workspace pure queries', () => {
   })
 
   test('decodes stored brand JSON but does not synthesize API URLs', async () => {
+    const { db } = seedDatabase()
     await expect(runTestEffect(readWorkspaceBrand(db, 'wa'))).resolves.toStrictEqual({
       accent: '#abcdef',
       logoR2Key: 'wa/brand-logo/x',
@@ -184,6 +186,7 @@ describe('project/workspace pure queries', () => {
   })
 
   test('returns only scoped token metadata with decoded scopes and existing descending order', async () => {
+    const { sqlite, db } = seedDatabase()
     sqlite.exec(`INSERT INTO api_tokens (id,workspace_id,user_id,name,token_hash,scopes,created_at) VALUES
 		 ('t1','wa','u1','First','secret1','["read"]',10),
 		 ('t2','wa','u1','Second','secret2','["write"]',20),
