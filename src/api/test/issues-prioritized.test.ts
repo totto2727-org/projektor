@@ -10,6 +10,7 @@ import { checkDefinitionOfReady } from '#commands/definition-of-ready.ts'
 import { getPrioritizedIssues } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { seedFixture, seedProject } from './helpers.ts'
@@ -33,7 +34,7 @@ const seedWorkspaceWithIssues = async function seedWorkspaceWithIssues(
   const now = currentEpochSeconds()
   const ids: string[] = []
   const stmts: D1PreparedStatement[] = []
-  for (let index = 0; index < issueCount; index += 1) {
+  Iterable.forEach(Iterable.take(Iterable.range(0), issueCount), (index): void => {
     const id = crypto.randomUUID()
     ids.push(id)
     // A deterministic spread: every 7th closed, every 5th in backlog, ~60% ready.
@@ -57,16 +58,16 @@ const seedWorkspaceWithIssues = async function seedWorkspaceWithIssues(
         now,
       ),
     )
-  }
+  })
   // Links: issue j points at issue (j*7 mod n) for the first third — uneven in-degrees.
-  for (let index = 0; index < Math.floor(issueCount / 3); index += 1) {
+  Iterable.forEach(ids.slice(0, Math.floor(issueCount / 3)), (id, index): void => {
     stmts.push(
       env.DB.prepare(
         `INSERT INTO issue_links (id, workspace_id, source_issue_id, target_issue_id, type, created_by_id, created_at)
 				 VALUES (?, ?, ?, ?, 'blocks', ?, ?)`,
-      ).bind(crypto.randomUUID(), workspace.id, ids[index], ids[(index * 7) % issueCount], user.id, now),
+      ).bind(crypto.randomUUID(), workspace.id, id, ids[(index * 7) % issueCount], user.id, now),
     )
-  }
+  })
   // Story points on every 4th issue.
   const fieldId = crypto.randomUUID()
   stmts.push(
@@ -75,18 +76,20 @@ const seedWorkspaceWithIssues = async function seedWorkspaceWithIssues(
 			 VALUES (?, ?, NULL, 'story_points', 'Story points', 'number', ?)`,
     ).bind(fieldId, workspace.id, now),
   )
-  for (let index = 0; index < issueCount; index += 4) {
-    stmts.push(
-      env.DB.prepare('INSERT INTO custom_field_values (issue_id, field_id, value) VALUES (?, ?, ?)').bind(
-        ids[index],
-        fieldId,
-        String((index % 8) + 1),
-      ),
-    )
-  }
-  for (let index = 0; index < stmts.length; index += 90) {
-    await env.DB.batch(stmts.slice(index, index + 90))
-  }
+  Iterable.forEach(ids, (id, index): void => {
+    if (index % 4 === 0) {
+      stmts.push(
+        env.DB.prepare('INSERT INTO custom_field_values (issue_id, field_id, value) VALUES (?, ?, ?)').bind(
+          id,
+          fieldId,
+          String((index % 8) + 1),
+        ),
+      )
+    }
+  })
+  await runInOrder(Iterable.chunksOf(stmts, 90), async (batch): Promise<void> => {
+    await env.DB.batch(batch)
+  })
 
   const ctx: ServiceCtx = {
     db: env.DB,
