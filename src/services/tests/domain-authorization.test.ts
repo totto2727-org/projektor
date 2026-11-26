@@ -1,5 +1,5 @@
 import { Iterable, Predicate } from 'effect'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 
 import { addComment, deleteComment, updateComment } from '#commands/comments.ts'
 import { getFeedbackSource } from '#commands/feedback-sources.ts'
@@ -12,16 +12,11 @@ import type { ServiceCtx } from '#commands/types.ts'
 import { markWikiNotificationsRead } from '#commands/wiki-watchers.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
-const databases: ReturnType<typeof createTestDatabase>[] = []
-afterEach(() => {
-  Iterable.forEach(databases.splice(0), (database) => {
-    database.close()
-  })
-})
-
 const fixture = function fixture() {
   const database = createTestDatabase()
-  databases.push(database)
+  onTestFinished(() => {
+    database.close()
+  })
   database.sqlite.exec(`
     INSERT INTO users (id,email,name,created_at) VALUES ('u','u@example.test','User',1),('other','other@example.test','Other',1);
     INSERT INTO workspaces (id,name,slug,created_at) VALUES ('w','Workspace','workspace',1),('other','Other','other',1);
