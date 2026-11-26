@@ -95,34 +95,23 @@ describe('public Share SSR', () => {
     expect(unknown).toContain('Link not found or expired')
   })
 
-  test.each(['archive', 'membership', 'grant', 'issue', 'token'] as const)(
-    'rechecks live token visibility after %s removal',
-    async (change) => {
-      const testFixture = await fixture()
-      if (change === 'archive') {
-        testFixture.sqlite.exec("UPDATE projects SET archived_at = 2 WHERE id = 'project'")
-      }
-      if (change === 'membership') {
-        testFixture.sqlite.exec('DELETE FROM workspace_members')
-      }
-      if (change === 'grant') {
-        testFixture.sqlite.exec("UPDATE workspace_members SET role = 'member'")
-      }
-      if (change === 'issue') {
-        testFixture.sqlite.exec('DELETE FROM issues')
-      }
-      if (change === 'token') {
-        testFixture.sqlite.exec('DELETE FROM share_tokens')
-      }
-      const html = renderToStaticMarkup(
-        await renderShare(testFixture.env, JSON_NULL, new URL('https://app.test/share/view?token=ignored'), {
-          token: testFixture.token,
-        }),
-      )
-      expect(html).toContain('Link not found or expired')
-      expect(html).not.toContain('Public issue')
-    },
-  )
+  test.each([
+    ['archive', "UPDATE projects SET archived_at = 2 WHERE id = 'project'"],
+    ['membership', 'DELETE FROM workspace_members'],
+    ['grant', "UPDATE workspace_members SET role = 'member'"],
+    ['issue', 'DELETE FROM issues'],
+    ['token', 'DELETE FROM share_tokens'],
+  ] as const)('rechecks live token visibility after %s removal', async (_change, revoke) => {
+    const testFixture = await fixture()
+    testFixture.sqlite.exec(revoke)
+    const html = renderToStaticMarkup(
+      await renderShare(testFixture.env, JSON_NULL, new URL('https://app.test/share/view?token=ignored'), {
+        token: testFixture.token,
+      }),
+    )
+    expect(html).toContain('Link not found or expired')
+    expect(html).not.toContain('Public issue')
+  })
 
   test('preserves typed database failures for the root error boundary without leaking diagnostics', async () => {
     const testFixture = await fixture()

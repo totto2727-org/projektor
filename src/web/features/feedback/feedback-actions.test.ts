@@ -1,5 +1,5 @@
 import { Predicate } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
+import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { runInOrder } from '#tests/run-effect.ts'
 import { actionFixture, formData, planningIds } from '@/features/planning/action-test-fixture.ts'
@@ -153,9 +153,7 @@ describe('feedback concrete ServerFn shared commands', () => {
     expect(result).toMatchObject({ ok: true, value: { id: expect.any(String), number: expect.any(Number) } })
     const feedback = testFixture.sqlite.prepare("SELECT status,linked_issue_id FROM feedback WHERE id='feedback'").get()
     expect(feedback).toMatchObject({ linked_issue_id: expect.any(String), status: 'actioned' })
-    if (!Predicate.isString(feedback?.linked_issue_id)) {
-      throw new TypeError('Expected linked issue ID.')
-    }
+    assert(Predicate.isString(feedback?.linked_issue_id), 'Expected linked issue ID.')
     expect(testFixture.sqlite.prepare('SELECT title FROM issues WHERE id=?').get(feedback.linked_issue_id)?.title).toBe(
       'Please improve search',
     )

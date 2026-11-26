@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 import { HttpServerResponse } from 'effect/http'
-import { describe, expect, test } from 'vite-plus/test'
+import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { REJECTED_SCRIPT_URL } from '#tests/rejected-script-url.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -24,7 +24,9 @@ describe('native session document navigation', () => {
     const path = '/issues?workspace=beta&projectId=p#active'
     const response = await sessionNavigation(form({ action: 'login', redirect_url: path }))
     expect(response.status).toBe(303)
-    const target = new URL(response.headers.get('location') ?? '', origin)
+    const location = response.headers.get('location')
+    assert.exists(location, 'Expected a redirect location')
+    const target = new URL(location, origin)
     expect(target.pathname).toBe('/auth/login')
     expect(target.searchParams.get('redirect_url')).toBe(path)
     expect(response.headers.get('cache-control')).toBe('private, no-store')

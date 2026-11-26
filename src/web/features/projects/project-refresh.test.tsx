@@ -2,7 +2,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { JSX } from 'react'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import type { FlowMetrics, Project, RecentIssue, RecentWikiPage } from '#contracts/web-schemas/projects.ts'
 import { JSON_NULL } from '#tests/json-null.ts'
@@ -122,10 +122,11 @@ describe('project server-prop refresh', () => {
     render(projectListView({ initialProjects: [], memberships: [], showArchived: true }))
     const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Show archived' })
     const { form } = checkbox
-    expect(form?.method).toBe('get')
-    expect(form?.getAttribute('action')).toBe('/projects/view')
-    expect(form && new FormData(form).get('includeArchived')).toBe('true')
-    expect(form && new FormData(form).get('projectId')).toBe('project-1')
+    assert(form, 'Expected the project filter form')
+    expect(form.method).toBe('get')
+    expect(form.getAttribute('action')).toBe('/projects/view')
+    expect(new FormData(form).get('includeArchived')).toBe('true')
+    expect(new FormData(form).get('projectId')).toBe('project-1')
   })
 
   test('bounds the native workspace selector without losing explicit second-workspace submission', async () => {
@@ -142,9 +143,7 @@ describe('project server-prop refresh', () => {
     render(projectListView({ initialProjects: [], memberships }))
     fireEvent.click(screen.getByText('+ New project'))
     const workspace = screen.getByRole('combobox', { name: 'Workspace' })
-    if (!(workspace instanceof HTMLSelectElement)) {
-      throw new Error('Workspace must remain a native select')
-    }
+    assert(workspace instanceof HTMLSelectElement, 'Workspace must remain a native select')
     // JSDOM cannot measure layout. Guard the sizing contract used by the real mobile acceptance test.
     expect(workspace.classList.contains('w-full')).toBe(true)
     expect(workspace.classList.contains('min-w-0')).toBe(true)
@@ -160,7 +159,8 @@ describe('project server-prop refresh', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Create project' }).hasAttribute('disabled')).toBe(false)
     })
-    expect(workspace.form && new FormData(workspace.form).get('workspaceSlug')).toBe('second-abc123')
+    assert(workspace.form, 'Expected the workspace selector to belong to a form')
+    expect(new FormData(workspace.form).get('workspaceSlug')).toBe('second-abc123')
   })
 
   test('adopts refreshed overview props without erasing an active description draft', () => {

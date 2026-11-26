@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { EditorView } from '@codemirror/view'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { describe, afterEach, expect, test, vi } from 'vite-plus/test'
+import { assert, describe, afterEach, expect, test, vi } from 'vite-plus/test'
 
 import { MarkdownEditor } from './markdown-editor.tsx'
 
@@ -22,9 +22,7 @@ describe('covers Wiki Markdown editor', () => {
     const { rerender } = render(<MarkdownEditor value='Draft' onChange={originalChange} onImageFile={originalUpload} />)
     const textbox = screen.getByRole('textbox', { name: 'Markdown editor' })
     const view = EditorView.findFromDOM(textbox)
-    if (!view) {
-      throw new Error('Expected the real CodeMirror view')
-    }
+    assert(view, 'Expected the real CodeMirror view')
     act(() => view.dispatch({ selection: { anchor: 5 } }))
 
     rerender(<MarkdownEditor value='Draft' onChange={currentChange} onImageFile={currentUpload} />)

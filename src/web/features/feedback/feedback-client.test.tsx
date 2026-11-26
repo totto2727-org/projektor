@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactElement } from 'react'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { JSON_NULL } from '#tests/json-null.ts'
 import { navigateFeature } from '@/features/wiki/navigation.ts'
@@ -103,9 +103,7 @@ describe('feedback hydrated original controls', () => {
     fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'New source' } })
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Notes' } })
     const form = screen.getByRole('dialog', { name: 'New feedback source' }).querySelector('form')
-    if (!form) {
-      throw new Error('Missing native source form')
-    }
+    assert(form, 'Missing native source form')
     fireEvent.submit(form)
     await expect(screen.findByText('new-token')).resolves.toBeInstanceOf(Element)
     const [[previous, data]] = vi.mocked(createFeedbackSource).mock.calls
@@ -195,9 +193,8 @@ describe('feedback hydrated original controls', () => {
     expect(rotateFeedbackSourceToken).not.toHaveBeenCalled()
     fireEvent.click(screen.getAllByText('Context (1)')[0])
     expect(screen.getAllByText('screen: home')).toHaveLength(2)
-    expect(screen.getAllByRole('link', { name: row.sourceUrl ?? '' })[0].getAttribute('rel')).toBe(
-      'noopener noreferrer',
-    )
+    assert.exists(row.sourceUrl, 'Expected the feedback source URL')
+    expect(screen.getAllByRole('link', { name: row.sourceUrl })[0].getAttribute('rel')).toBe('noopener noreferrer')
   })
 
   test('updates reviewed status optimistically and rolls back a failed mutation', async () => {

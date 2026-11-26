@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Function, Iterable } from 'effect'
 import { renderToString } from 'react-dom/server'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import type { RequestScope } from '#core/web/scope.ts'
 import { JSON_NULL } from '#tests/json-null.ts'
@@ -46,8 +46,8 @@ describe('covers ProjectNav SSR width fallback', () => {
     const container = document.createElement('div')
     container.innerHTML = renderToString(<ProjectNav scope={scope} url={url} />)
     const nav = container.querySelector('nav')
-    expect(nav?.classList.contains('overflow-x-auto')).toBe(true)
-    const links = [...(nav?.querySelectorAll('a') ?? [])]
+    assert(nav?.classList.contains('overflow-x-auto') === true, 'Expected a scrollable project navigation')
+    const links = [...nav.querySelectorAll('a')]
     expect(links.map((link) => link.textContent)).toStrictEqual([
       'Overview',
       'Issues',
@@ -58,7 +58,9 @@ describe('covers ProjectNav SSR width fallback', () => {
       'Feedback',
     ])
     Iterable.forEach(links, (link) => {
-      const href = new URL(link.getAttribute('href') ?? '', url)
+      const linkHref = link.getAttribute('href')
+      assert.exists(linkHref, 'Expected a link destination')
+      const href = new URL(linkHref, url)
       expect(href.searchParams.get('workspace')).toBe('team')
       expect(href.searchParams.get('projectId')).toBe('project-1')
     })

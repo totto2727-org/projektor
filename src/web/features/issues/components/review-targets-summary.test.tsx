@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { afterEach, describe, expect, test } from 'vite-plus/test'
+import { assert, afterEach, describe, expect, test } from 'vite-plus/test'
 
 import type { ReviewTarget } from '#contracts/review-targets.ts'
 import { JSON_NULL } from '#tests/json-null.ts'
@@ -31,7 +31,9 @@ describe('issue review target summary', () => {
     const value = { ...issue(), workspaceSlug: 'team space' }
     render(summaryView(value))
     const link = screen.getByRole('link', { name: 'Review targets: 対象なし' })
-    const url = new URL(link.getAttribute('href') ?? '', 'https://front.test')
+    const linkHref = link.getAttribute('href')
+    assert.exists(linkHref, 'Expected a link destination')
+    const url = new URL(linkHref, 'https://front.test')
     expect(url.searchParams.get('workspace')).toBe('team space')
     expect(url.searchParams.get('tab')).toBe('review-targets')
     expect(renderToStaticMarkup(summaryView(value))).toContain('対象なし')
@@ -42,8 +44,9 @@ describe('issue review target summary', () => {
     (workspaceSlug) => {
       render(summaryView({ ...issue(), workspaceSlug }))
       const href = screen.getByRole('link', { name: 'Review targets: 対象なし' }).getAttribute('href')
+      assert.exists(href, 'Expected a link destination')
       expect(href).toMatch(/^\//u)
-      const url = new URL(href ?? '', 'https://front.test')
+      const url = new URL(href, 'https://front.test')
       expect(url.origin).toBe('https://front.test')
       expect(url.pathname).toMatch(/^\/projects\//u)
       expect(url.searchParams.get('workspace')).toBe(workspaceSlug ?? null)
@@ -79,7 +82,9 @@ describe('issue review target summary', () => {
 
   test('preserves fallback issue and workspace identity when opening the focused page', () => {
     render(summaryView({ ...issue(), id: 'id /?', project_key: JSON_NULL, workspaceSlug: 'other' }))
-    const url = new URL(screen.getByRole('link').getAttribute('href') ?? '', 'https://front.test')
+    const linkHref = screen.getByRole('link').getAttribute('href')
+    assert.exists(linkHref, 'Expected a link destination')
+    const url = new URL(linkHref, 'https://front.test')
     expect(url.pathname).toBe('/issues/view')
     expect(url.searchParams.get('id')).toBe('id /?')
     expect(url.searchParams.get('workspace')).toBe('other')

@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 // @vitest-environment jsdom
 import { Iterable } from 'effect'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
+import { assert, describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 
 import { issue, project, scope, secondProject, workspace } from '@/features/issues/test/fixtures.ts'
 
@@ -33,23 +33,25 @@ const route = {
 
 describe('review filter links', () => {
   test.each([
-    ['All issues', null],
-    ['レビュー中', 'in_review'],
-    ['修正中', 'fixing'],
-    ['要修正', 'changes_requested'],
-    ['未完了の対象', 'active'],
+    ['All issues', null, 'board'],
+    ['レビュー中', 'in_review', 'list'],
+    ['修正中', 'fixing', 'list'],
+    ['要修正', 'changes_requested', 'list'],
+    ['未完了の対象', 'active', 'list'],
   ] as const)(
     'makes %s a native server navigation that clears pagination and preserves normal query scope',
-    (label, review) => {
+    (label, review, expectedView) => {
       expect.hasAssertions()
       renderView(<IssueReviewNavigation route={route} workspaceSlug={workspace.slug} project={project} />)
       const link = screen.getByRole('link', { name: label })
-      const next = new URL(link.getAttribute('href') ?? '', 'https://frontend.test')
+      const linkHref = link.getAttribute('href')
+      assert.exists(linkHref, 'Expected a link destination')
+      const next = new URL(linkHref, 'https://frontend.test')
       expect(link.tagName).toBe('A')
       expect(next.pathname).toBe('/issues')
       expect(next.searchParams.get('review')).toBe(review)
       expect(next.searchParams.has('cursor')).toBe(false)
-      expect(next.searchParams.get('view')).toBe(review ? 'list' : 'board')
+      expect(next.searchParams.get('view')).toBe(expectedView)
       Iterable.forEach(['workspace', 'projectId', 'project', 'q', 'assignee', 'epic', 'sprintId'], (key) => {
         expect(next.searchParams.get(key)).toBe(new URLSearchParams(route.search).get(key))
       })
@@ -70,7 +72,9 @@ describe('review filter links', () => {
         />,
       )
       Iterable.forEach(within(screen.getByRole('navigation')).getAllByRole('link'), (link) => {
-        const url = new URL(link.getAttribute('href') ?? '', 'https://frontend.test')
+        const linkHref = link.getAttribute('href')
+        assert.exists(linkHref, 'Expected a link destination')
+        const url = new URL(linkHref, 'https://frontend.test')
         expect(url.searchParams.get('view')).toBe(link.textContent === 'All issues' ? view : 'list')
         expect(url.searchParams.has('cursor')).toBe(false)
       })
@@ -113,7 +117,9 @@ describe('cross-project review scope', () => {
   test('offers cross-project review navigation that cannot inherit project, assignee, epic, sprint or search confinement', () => {
     renderView(<IssueReviewNavigation route={route} workspaceSlug='team space' project={project} />)
     const link = screen.getByRole('link', { name: '全プロジェクトのレビュー' })
-    const url = new URL(link.getAttribute('href') ?? '', 'https://frontend.test')
+    const linkHref = link.getAttribute('href')
+    assert.exists(linkHref, 'Expected a link destination')
+    const url = new URL(linkHref, 'https://frontend.test')
     expect(url.pathname).toBe('/issues')
     expect([...url.searchParams.entries()]).toStrictEqual([
       ['workspace', 'team space'],
@@ -144,9 +150,9 @@ describe('cross-project review scope', () => {
     expect(navigation.className).toContain('flex-wrap')
     Iterable.forEach(within(navigation).getAllByRole('link'), (link) => {
       expect(link.className).toContain('min-h-[44px]')
-      expect(new URL(link.getAttribute('href') ?? '', 'https://frontend.test').searchParams.has('projectId')).toBe(
-        false,
-      )
+      const linkHref = link.getAttribute('href')
+      assert.exists(linkHref, 'Expected a link destination')
+      expect(new URL(linkHref, 'https://frontend.test').searchParams.has('projectId')).toBe(false)
     })
   })
 })
@@ -162,9 +168,9 @@ describe('canonical workspace navigation', () => {
       />,
     )
     Iterable.forEach(screen.getAllByRole('link'), (link) => {
-      expect(new URL(link.getAttribute('href') ?? '', 'https://frontend.test').searchParams.get('workspace')).toBe(
-        'current',
-      )
+      const linkHref = link.getAttribute('href')
+      assert.exists(linkHref, 'Expected a link destination')
+      expect(new URL(linkHref, 'https://frontend.test').searchParams.get('workspace')).toBe('current')
     })
   })
 
@@ -177,9 +183,9 @@ describe('canonical workspace navigation', () => {
     expect(document.querySelectorAll('nav a')).toHaveLength(5)
     expect(document.querySelector('nav a[aria-current="page"]')?.textContent).toBe('未完了の対象')
     const review = [...document.querySelectorAll('nav a')].find((link) => link.textContent === 'レビュー中')
-    expect(new URL(review?.getAttribute('href') ?? '', 'https://frontend.test').searchParams.get('review')).toBe(
-      'in_review',
-    )
+    const linkHref = review?.getAttribute('href')
+    assert.exists(linkHref, 'Expected a link destination')
+    expect(new URL(linkHref, 'https://frontend.test').searchParams.get('review')).toBe('in_review')
     expect(document.querySelector('button, select')).toBeNull()
   })
 })

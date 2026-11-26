@@ -1,5 +1,5 @@
 import { Iterable, Cause, Effect, Exit } from 'effect'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import type { AuthSession, ProjectSummary } from '#core/web/scope.ts'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
@@ -238,7 +238,8 @@ describe('independent ServerFn authentication and semantic selection', () => {
         )
       }),
     )
-    expect(Exit.isFailure(defect) && Cause.hasDies(defect.cause)).toBe(true)
+    assert(Exit.isFailure(defect), 'Expected a failed exit')
+    expect(Cause.hasDies(defect.cause)).toBe(true)
     const interrupted = await run(
       Effect.gen(function* () {
         const services = yield* RequestServices
@@ -248,6 +249,7 @@ describe('independent ServerFn authentication and semantic selection', () => {
         )
       }),
     )
-    expect(Exit.isFailure(interrupted) && Cause.hasInterrupts(interrupted.cause)).toBe(true)
+    assert(Exit.isFailure(interrupted), 'Expected a failed exit')
+    expect(Cause.hasInterrupts(interrupted.cause)).toBe(true)
   })
 })

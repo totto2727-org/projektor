@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, test, vi } from 'vite-plus/test'
+import { assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import type * as AttachmentActions from '@/attachment-actions.ts'
 import { renderMarkdownDocument } from '@/components/markdown/render.ts'
@@ -83,7 +83,8 @@ const wikiSeed = function wikiSeed(): WikiSeed {
 describe('original Wiki React SSR', () => {
   test('renders original body, sidebar, controls and attachments without a browser effect', async () => {
     const seed = wikiSeed()
-    seed.renderedMarkdown = await renderMarkdownDocument(seed.page?.content ?? '', {
+    assert.exists(seed.page)
+    seed.renderedMarkdown = await renderMarkdownDocument(seed.page.content, {
       pages: [{ title: 'Guide', slug: 'guide' }],
       workspaceSlug: 'team',
       projectId: '',

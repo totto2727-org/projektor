@@ -5,7 +5,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Function } from 'effect'
 import type { JSX } from 'react'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+import { assert, afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import type { SavedViewFilters } from '@/features/issues/components/saved-views.ts'
 
@@ -90,7 +90,9 @@ describe('covers SavedViewsControl — generated menu', () => {
 
     expect(onApply).not.toHaveBeenCalled()
     expect(screen.queryByRole('menuitem', { name: 'Sprint board' })).toBeNull()
-    expect(JSON.parse(sessionStorage.getItem('issue-views-user-a:workspace:PROJ') ?? '[]')).toHaveLength(1)
+    const saved = sessionStorage.getItem('issue-views-user-a:workspace:PROJ')
+    assert.exists(saved, 'Expected persisted issue views')
+    expect(JSON.parse(saved)).toHaveLength(1)
   })
 
   test('deletes a view through the standard keyboard menu action without applying it', async () => {
@@ -107,6 +109,8 @@ describe('covers SavedViewsControl — generated menu', () => {
     expect(onApply).not.toHaveBeenCalled()
 
     expect(screen.queryByRole('menuitem', { name: 'Sprint board' })).toBeNull()
-    expect(JSON.parse(sessionStorage.getItem('issue-views-user-a:workspace:PROJ') ?? '[]')).toHaveLength(1)
+    const saved = sessionStorage.getItem('issue-views-user-a:workspace:PROJ')
+    assert.exists(saved, 'Expected persisted issue views')
+    expect(JSON.parse(saved)).toHaveLength(1)
   })
 })

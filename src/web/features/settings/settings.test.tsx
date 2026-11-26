@@ -2,7 +2,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Iterable } from 'effect'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+import { assert, afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { JSON_NULL } from '#tests/json-null.ts'
 
@@ -254,10 +254,9 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Groups' }), { key: 'ArrowRight' })
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Members' }))
     expect(screen.getByRole('tabpanel').id).toBe('group-tabpanel-groups')
-    const target = new URL(
-      screen.getByRole('tab', { name: 'Members' }).getAttribute('href') ?? '',
-      'https://front.example',
-    )
+    const href = screen.getByRole('tab', { name: 'Members' }).getAttribute('href')
+    assert.exists(href, 'Expected the Members tab destination')
+    const target = new URL(href, 'https://front.example')
     expect(target.pathname).toBe('/settings/groups')
     expect(target.searchParams.get('view')).toBe('members')
     expect(target.searchParams.get('workspace')).toBe('alpha')

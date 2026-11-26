@@ -139,7 +139,7 @@ describe('my Issues focus order', () => {
     assert.exists(mobile)
     expect(
       [...mobile.querySelectorAll('a')]
-        .filter((link) => ['New', 'Old'].includes(link.textContent ?? ''))
+        .filter((link) => ['New', 'Old'].includes(link.textContent))
         .map((link) => link.textContent),
     ).toStrictEqual(['New', 'Old'])
     expect(issues.map((entry) => entry.title)).toStrictEqual(['Old', 'New'])

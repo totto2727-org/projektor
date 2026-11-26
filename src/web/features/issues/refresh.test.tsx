@@ -204,13 +204,13 @@ describe('canonical issues SSR refresh', () => {
     }
     const data = listData()
     const view = render(issuesView(route, { ...data, page: { ...data.page, nextCursor: 'next-page' } }))
-    const submissions: { method: string; action: string; values: FormData }[] = []
+    const submissions: { method: string; action: string | null; values: FormData }[] = []
     view.container.addEventListener('submit', (event) => {
       event.preventDefault()
       const form = event.target as HTMLFormElement
       submissions.push({
         method: form.method,
-        action: form.getAttribute('action') ?? '',
+        action: form.getAttribute('action'),
         values: new FormData(form),
       })
     })

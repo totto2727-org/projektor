@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Iterable } from 'effect'
 import type { JSX } from 'react'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+import { assert, afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { JSON_NULL } from '#tests/json-null.ts'
 
@@ -182,7 +182,9 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
       ],
       ([label, status]) => {
         const link = screen.getByRole('link', { name: label })
-        const target = new URL(link.getAttribute('href') ?? '', 'https://front.example')
+        const linkHref = link.getAttribute('href')
+        assert.exists(linkHref, 'Expected a link destination')
+        const target = new URL(linkHref, 'https://front.example')
         expect(target.pathname).toBe('/sprints')
         expect(target.searchParams.get('status')).toBe(status)
         expect(target.searchParams.get('projectId')).toBe('project-a')

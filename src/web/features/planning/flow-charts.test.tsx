@@ -99,10 +99,13 @@ describe('flow chart public data and primitive semantics', () => {
     const data = Object.freeze([{ bucketStart: '2026-10-01', backlogTodo: 4, inProgress: 3, inReview: 2, done: 1 }])
     render(<CfdChart data={data} />)
     expect(first('AreaChart').data).toBe(data)
-    const areas = calls.get('Area') ?? []
-    expect(areas.map((area) => area.dataKey)).toStrictEqual(['done', 'inReview', 'inProgress', 'backlogTodo'])
-    expect(areas.every((area) => area.stackId === 'states' && area.type === 'linear' && area.fillOpacity === 1)).toBe(
-      true,
+    expect(calls.get('Area')).toMatchObject(
+      ['done', 'inReview', 'inProgress', 'backlogTodo'].map((dataKey) => ({
+        dataKey,
+        stackId: 'states',
+        type: 'linear',
+        fillOpacity: 1,
+      })),
     )
     const chart = screen.getByTestId('flow-chart-cfd')
     expect(chart.textContent).toContain('--color-backlogTodo: var(--chart-seq-1)')

@@ -1,7 +1,7 @@
 import { Iterable, Effect } from 'effect'
 import { isValidElement } from 'react'
 import type { ComponentProps } from 'react'
-import { describe, expect, test, vi } from 'vite-plus/test'
+import { assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
 import type { RequestScope } from '#core/web/scope.ts'
@@ -46,17 +46,21 @@ describe('project pages read named shared queries against migrated D1', () => {
     expect.hasAssertions()
     const database = featureDatabase()
     database.sqlite.exec("UPDATE projects SET archived_at=99 WHERE id='other'")
-    await runInOrder([false, true], async (archived): Promise<void> => {
-      const url = new URL(`https://front.example/projects${archived ? '?includeArchived=true' : ''}`)
-      const run = runWithDatabase(database, url, (scope) => renderProjects(scope, url))
-      const node = await run.result
-      if (!isValidElement<ComponentProps<typeof ProjectList>>(node)) {
-        throw new Error('Expected project list')
-      }
-      expect(node.props.initialProjects.map((project) => project.id)).toStrictEqual(archived ? ['other', 'p1'] : ['p1'])
-      expect(node.props.showArchived).toBe(archived)
-      expect(run.transport).toHaveBeenCalledTimes(0)
-    })
+    await runInOrder(
+      [
+        { archived: false, search: '', projectIds: ['p1'] },
+        { archived: true, search: '?includeArchived=true', projectIds: ['other', 'p1'] },
+      ],
+      async ({ archived, search, projectIds }): Promise<void> => {
+        const url = new URL(`https://front.example/projects${search}`)
+        const run = runWithDatabase(database, url, (scope) => renderProjects(scope, url))
+        const node = await run.result
+        assert(isValidElement<ComponentProps<typeof ProjectList>>(node), 'Expected project list')
+        expect(node.props.initialProjects.map((project) => project.id)).toStrictEqual(projectIds)
+        expect(node.props.showArchived).toBe(archived)
+        expect(run.transport).toHaveBeenCalledTimes(0)
+      },
+    )
   })
 
   test('restricts the archived catalog to actual membership and group grants', async () => {
@@ -69,9 +73,7 @@ describe('project pages read named shared queries against migrated D1', () => {
     const url = new URL('https://front.example/projects?includeArchived=true')
     const run = runWithDatabase(database, url, (scope) => renderProjects(scope, url))
     const node = await run.result
-    if (!isValidElement<ComponentProps<typeof ProjectList>>(node)) {
-      throw new Error('Expected project list')
-    }
+    assert(isValidElement<ComponentProps<typeof ProjectList>>(node), 'Expected project list')
     expect(node.props.initialProjects.map((project) => project.id)).toStrictEqual(['p1'])
     expect(run.transport).toHaveBeenCalledTimes(0)
   })
@@ -88,9 +90,7 @@ describe('project pages read named shared queries against migrated D1', () => {
     const url = new URL('https://front.example/projects/view?projectId=p1&workspace=alpha')
     const run = runWithDatabase(database, url, (scope) => renderOverview(scope, url))
     const node = await run.result
-    if (!isValidElement<ComponentProps<typeof ProjectLanding>>(node)) {
-      throw new Error('Expected project landing')
-    }
+    assert(isValidElement<ComponentProps<typeof ProjectLanding>>(node), 'Expected project landing')
     expect(node.props.initialProject).toStrictEqual({
       archivedAt: null,
       createdAt: 1,
@@ -120,9 +120,7 @@ describe('project pages read named shared queries against migrated D1', () => {
     insert.run('old-edited', 41, 'Old edited issue', 1, 1000)
     const url = new URL('https://front.example/projects/view?projectId=p1&workspace=alpha')
     const node = await runWithDatabase(database, url, (scope) => renderOverview(scope, url)).result
-    if (!isValidElement<ComponentProps<typeof ProjectLanding>>(node)) {
-      throw new Error('Expected project landing')
-    }
+    assert(isValidElement<ComponentProps<typeof ProjectLanding>>(node), 'Expected project landing')
     expect(node.props.initialIssues.map((issue) => issue.id)).toStrictEqual([
       'old-edited',
       'recent-39',
