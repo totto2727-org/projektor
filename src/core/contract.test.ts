@@ -22,6 +22,7 @@ describe('core native RPC public boundary', () => {
     const publicError = coreFailure(403, 'Forbidden')
     const wire = await runTestEffect(coreReply('load', Success, Effect.fail(publicError)))
     expect(JSON.parse(wire)).toStrictEqual({
+      // oxlint-disable-next-line rules/require-tagged-data -- Compare the complete public failure envelope, including its literal wire tag.
       _tag: 'Failure',
       failure: {
         status: 403,

@@ -13,6 +13,7 @@ describe('native client failure identity at the public HTTP adapter', () => {
     'preserves a validated Core %i rather than falling through to HTTP 500',
     async (status) => {
       const wire = JSON.stringify({
+        // oxlint-disable-next-line rules/require-tagged-data -- Supply the HTTP failure discriminator independently of the response encoder.
         _tag: 'Failure',
         failure: {
           status,

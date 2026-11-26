@@ -282,6 +282,7 @@ describe('covers API facade reply boundary', () => {
 
   test('validates nested Wiki children instead of trusting the outer array', async () => {
     const wire = JSON.stringify({
+      // oxlint-disable-next-line rules/require-tagged-data -- Use the wire success discriminator so the decoder reaches the invalid nested Wiki child.
       _tag: 'Success',
       success: [
         {
@@ -313,6 +314,7 @@ describe('covers API facade reply boundary', () => {
 
   test('rejects a success value that violates the operation output codec', async () => {
     const client = clientFor(async () =>
+      // oxlint-disable-next-line rules/require-tagged-data -- Supply a wire success containing invalid issue links independently of the issue codec.
       JSON.stringify({ _tag: 'Success', success: { ...issue, links: 'private SQL' } }),
     )
     const operation = apiReply(PublicIssue, client.load())

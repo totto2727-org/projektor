@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 
 import { NodeServices } from '@effect/platform-node'
 import { inlineSqlParams, MigrationError, runMigrations } from 'alchemy/SQL/Migrations/index'
-import type { SqlExecutor } from 'alchemy/SQL/Migrations/index'
+import type { MigrationRun, SqlExecutor } from 'alchemy/SQL/Migrations/index'
 import { Iterable, Effect, Path } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
@@ -19,12 +19,8 @@ const pending = '0068_wiki_draft_heads.sql'
 const alreadyApplied = '0069_attachment_review_status.sql'
 
 describe('covers standard database migration adoption', () => {
-  test.each([
-    { description: 'adopts Wrangler history and fills the 0068 gap', unknown: false },
-    { description: 'rejects an unknown Wrangler filename without writing', unknown: true },
-  ])('$description', async ({ unknown }) => {
-    expect.hasAssertions()
-    using db = new DatabaseSync(':memory:')
+  const unknownName = 'unrecognized_fixture_migration.sql'
+  const prepareHistory = async function prepareHistory(db: DatabaseSync, lastName: string) {
     db.exec(`
     CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);
   `)
@@ -46,8 +42,7 @@ describe('covers standard database migration adoption', () => {
       db.exec(sql)
       insertApplied.run(name, '2026-11-19 00:00:00')
     })
-    const unknownName = 'unrecognized_fixture_migration.sql'
-    if (unknown) {
+    if (lastName === unknownName) {
       insertApplied.run(unknownName, '2026-11-19 00:00:00')
     }
     db.exec(`
@@ -62,10 +57,10 @@ describe('covers standard database migration adoption', () => {
       db.prepare('SELECT id, name, hash, applied_at FROM __alchemy_migrations ORDER BY id').all()
     const users = (): SQLiteRows => db.prepare('SELECT * FROM users ORDER BY id').all()
     const attachments = (): SQLiteRows => db.prepare('SELECT * FROM attachments ORDER BY id').all()
-    const checkIntegrity = (): void => {
-      expect(sqliteRowsFields(db.prepare('PRAGMA integrity_check').all())).toStrictEqual([{ integrity_check: 'ok' }])
-      expect(db.prepare('PRAGMA foreign_key_check').all()).toStrictEqual([])
-    }
+    const integrity = (): [ReturnType<typeof sqliteRowsFields>, SQLiteRows] => [
+      sqliteRowsFields(db.prepare('PRAGMA integrity_check').all()),
+      db.prepare('PRAGMA foreign_key_check').all(),
+    ]
     const draftHeads = (): SQLiteColumn[] =>
       db
         .prepare('PRAGMA table_info(wiki_draft_heads)')
@@ -75,7 +70,7 @@ describe('covers standard database migration adoption', () => {
     const initialUsers = users()
     const initialAttachments = attachments()
     expect(initialAttachments).toMatchObject([{ id: 'attachment', review_status: 'in_review' }])
-    expect(initialHistory.at(-1)?.name).toBe(unknown ? unknownName : alreadyApplied)
+    expect(initialHistory.at(-1)?.name).toBe(lastName)
     expect(initialHistory.map(({ name }) => name)).not.toContain(pending)
     expect(draftHeads()).toStrictEqual([])
 
@@ -94,7 +89,7 @@ describe('covers standard database migration adoption', () => {
         })
       },
     }
-    const run = (stamped: { table?: string }) =>
+    const run = (stamped: { table?: string }): Promise<MigrationRun> =>
       runTestEffect(
         Effect.gen(function* () {
           const path = yield* Path.Path
@@ -102,39 +97,88 @@ describe('covers standard database migration adoption', () => {
           return yield* runMigrations({ input: { dir }, stamped, withExecutor: (apply) => apply(executor) })
         }).pipe(Effect.provide(NodeServices.layer)),
       )
-    if (unknown) {
-      await expect(run({})).rejects.toMatchObject({
-        _tag: 'MigrationHistoryConflictError',
-        table: 'd1_migrations',
-        unmatched: [unknownName],
-      })
-      expect(draftHeads()).toStrictEqual([])
-      expect(db.prepare('PRAGMA table_info(__alchemy_migrations)').all()).toStrictEqual([])
-      expect(originals()).toStrictEqual(initialHistory)
-      expect(users()).toStrictEqual(initialUsers)
-      expect(attachments()).toStrictEqual(initialAttachments)
-      checkIntegrity()
-      return
+    return {
+      run,
+      draftHeads,
+      originals,
+      users,
+      attachments,
+      integrity,
+      initialHistory,
+      initialUsers,
+      initialAttachments,
+      hashes,
+      ledger,
     }
+  }
 
-    const first = await run({})
-    expect(first.resolved.table).toBe('__alchemy_migrations')
-    expect(originals()).toStrictEqual(initialHistory)
-    expect(users()).toStrictEqual(initialUsers)
-    expect(attachments()).toStrictEqual(initialAttachments)
-    checkIntegrity()
-    expect(draftHeads()).toStrictEqual(['workspace_id', 'user_id', 'page_id', 'revision'])
-    const adopted = ledger()
+  test('rejects an unknown Wrangler filename without writing', async () => {
+    expect.hasAssertions()
+    using db = new DatabaseSync(':memory:')
+    const fixture = await prepareHistory(db, unknownName)
+    const operation = fixture.run({})
+    await expect(operation).rejects.toHaveProperty('_tag', 'MigrationHistoryConflictError')
+    await expect(operation).rejects.toMatchObject({ table: 'd1_migrations', unmatched: [unknownName] })
+    expect({
+      draftHeads: fixture.draftHeads(),
+      integrity: fixture.integrity(),
+      migrationColumns: db.prepare('PRAGMA table_info(__alchemy_migrations)').all(),
+      history: fixture.originals(),
+      users: fixture.users(),
+      attachments: fixture.attachments(),
+    }).toStrictEqual({
+      draftHeads: [],
+      integrity: [[{ integrity_check: 'ok' }], []],
+      migrationColumns: [],
+      history: fixture.initialHistory,
+      users: fixture.initialUsers,
+      attachments: fixture.initialAttachments,
+    })
+  })
+
+  test('adopts Wrangler history and fills the 0068 gap', async () => {
+    expect.hasAssertions()
+    using db = new DatabaseSync(':memory:')
+    const fixture = await prepareHistory(db, alreadyApplied)
+    const first = await fixture.run({})
+    expect({
+      table: first.resolved.table,
+      history: fixture.originals(),
+      users: fixture.users(),
+      attachments: fixture.attachments(),
+      integrity: fixture.integrity(),
+      draftHeads: fixture.draftHeads(),
+    }).toStrictEqual({
+      table: '__alchemy_migrations',
+      history: fixture.initialHistory,
+      users: fixture.initialUsers,
+      attachments: fixture.initialAttachments,
+      integrity: [[{ integrity_check: 'ok' }], []],
+      draftHeads: ['workspace_id', 'user_id', 'page_id', 'revision'],
+    })
+    const adopted = fixture.ledger()
     expect(adopted.map(({ name, hash, applied_at }) => ({ name, hash, applied_at }))).toStrictEqual([
-      ...initialHistory.map(({ name, applied_at }) => ({ name, hash: hashes.get(String(name)), applied_at })),
-      { name: pending, hash: hashes.get(pending), applied_at: expect.any(String) },
+      ...fixture.initialHistory.map(({ name, applied_at }) => ({
+        name,
+        hash: fixture.hashes.get(String(name)),
+        applied_at,
+      })),
+      { name: pending, hash: fixture.hashes.get(pending), applied_at: expect.any(String) },
     ])
 
-    await expect(run({ table: first.resolved.table })).resolves.toStrictEqual(first)
-    expect(ledger()).toStrictEqual(adopted)
-    expect(originals()).toStrictEqual(initialHistory)
-    expect(users()).toStrictEqual(initialUsers)
-    expect(attachments()).toStrictEqual(initialAttachments)
-    checkIntegrity()
+    await expect(fixture.run({ table: first.resolved.table })).resolves.toStrictEqual(first)
+    expect({
+      ledger: fixture.ledger(),
+      history: fixture.originals(),
+      users: fixture.users(),
+      attachments: fixture.attachments(),
+      integrity: fixture.integrity(),
+    }).toStrictEqual({
+      ledger: adopted,
+      history: fixture.initialHistory,
+      users: fixture.initialUsers,
+      attachments: fixture.initialAttachments,
+      integrity: [[{ integrity_check: 'ok' }], []],
+    })
   })
 })

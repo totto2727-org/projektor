@@ -47,6 +47,7 @@ export interface BrowserPrincipal {
 }
 export class BrowserAuthenticationError extends Error {
   public readonly status: typeof HTTP_UNAUTHORIZED | typeof HTTP_SERVICE_UNAVAILABLE
+  // oxlint-disable-next-line rules/require-tagged-data -- Keep the enumerable authentication tag and name while Error.message stays non-enumerable during serialization.
   public readonly _tag = 'BrowserAuthenticationError'
   public constructor(status: typeof HTTP_UNAUTHORIZED | typeof HTTP_SERVICE_UNAVAILABLE, message: string) {
     super(message)
