@@ -22,7 +22,7 @@ import { currentEpochSeconds } from '#contracts/time.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedProject, seedToken, seedUser, seedWorkspace } from './helpers.ts'
-import type { JsonRpcError, JsonRpcResult } from './helpers.ts'
+import type { FixtureId, JsonRpcError, JsonRpcResult } from './helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 
 /**
@@ -30,7 +30,12 @@ import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
  *
  * @returns {Promise<{ slug: string; workspaceId: string; userId: string; projectId: string }>} The workspace slug and the workspace, owner, and project IDs.
  */
-const seedScopeFixture = async function seedScopeFixture() {
+const seedScopeFixture = async function seedScopeFixture(): Promise<{
+  slug: string
+  workspaceId: FixtureId
+  userId: FixtureId
+  projectId: FixtureId
+}> {
   const ws = await seedWorkspace(`ws-${crypto.randomUUID().slice(0, 8)}`)
   const user = await seedUser(`u-${crypto.randomUUID().slice(0, 8)}@example.com`)
   await env.DB.prepare(

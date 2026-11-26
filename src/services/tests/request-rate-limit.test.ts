@@ -10,6 +10,7 @@ import {
 } from '#api/middleware/rate-limit.ts'
 import { RateLimitResult } from '#contracts/request-rate-limit.ts'
 import { makeApiRateLimitHandlers } from '#core/api/rate-limit.ts'
+import type { CorePublicError } from '#core/client.ts'
 import { decodeCoreReply } from '#core/client.ts'
 import {
   bumpRateCounter,
@@ -232,7 +233,8 @@ describe('shared request rate-limit policy', () => {
     testFixture.env.RATE_LIMIT_AUTH_MAX = '1'
     vi.spyOn(Date, 'now').mockReturnValue(185_000)
     const input = { testPolicy: { authMax: '9999', epoch: 'untrusted', nowMs: '0', windowSecs: '1' } }
-    const checkLimit = () => decodeCoreReply(RateLimitResult, testFixture.handlers.apiCheckRateLimit(input))
+    const checkLimit = (): Effect.Effect<typeof RateLimitResult.Type, CorePublicError> =>
+      decodeCoreReply(RateLimitResult, testFixture.handlers.apiCheckRateLimit(input))
     await expect(runTestEffect(checkLimit())).resolves.toBeNull()
     await expect(runTestEffect(checkLimit())).resolves.toStrictEqual({ retryAfter: 55 })
     expect(testFixture.increment).toHaveBeenCalledWith('ip:127.0.0.1', 60, 185)

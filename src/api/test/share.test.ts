@@ -5,6 +5,7 @@ import { currentEpochSeconds } from '#contracts/time.ts'
 import { runIndexedInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
+import type { FixtureId } from './helpers.ts'
 import {
   authHeaders,
   hashToken,
@@ -374,7 +375,7 @@ describe('share tokens', () => {
     const restrictedIssue = async function restrictedIssue(
       grant: 'none' | 'viewer' | 'member',
       workspaceRole = 'member',
-    ) {
+    ): Promise<{ token: string; slug: string; workspaceId: FixtureId; userId: FixtureId; issueId: FixtureId }> {
       const { workspace, user, token: fixtureToken } = await seedFixture({ role: workspaceRole })
       const project = await seedProject(workspace.id)
       if (grant !== 'none') {
@@ -455,7 +456,17 @@ describe('share tokens', () => {
    * creator's access — checked every time the link is read.
    */
   describe("covers PROJ-794: share links stop resolving when the issue or the creator's access goes", () => {
-    const sharedIssue = async function sharedIssue(workspaceRole: string, grant: 'none' | 'member') {
+    const sharedIssue = async function sharedIssue(
+      workspaceRole: string,
+      grant: 'none' | 'member',
+    ): Promise<{
+      shareToken: string
+      workspaceId: FixtureId
+      userId: FixtureId
+      projectId: FixtureId
+      issueId: FixtureId
+      groupId: string | null
+    }> {
       const { workspace, user, token: fixtureToken } = await seedFixture({ role: workspaceRole })
       const project = await seedProject(workspace.id)
       const groupGrant = grant === 'member' ? await seedGroupGrant(workspace.id, user.id, project.id, 'member') : null

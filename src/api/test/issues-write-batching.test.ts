@@ -33,7 +33,7 @@ import {
 } from './helpers.ts'
 import { stringifyOrderedFields, fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 
-const trackD1RoundTrips = function trackD1RoundTrips() {
+const trackD1RoundTrips = function trackD1RoundTrips(): { count: () => number } {
   let statementCalls = 0
   const origPrepare = env.DB.prepare.bind(env.DB)
   const EXEC_METHODS = new Set(['run', 'all', 'get', 'first', 'raw'])

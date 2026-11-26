@@ -269,7 +269,7 @@ describe('agents API', () => {
       { slug, token, workspaceId }: Pick<AgentApiTestContext['projectFixture'], 'slug' | 'token' | 'workspaceId'>,
       name: string,
       args: Record<string, unknown>,
-    ) {
+    ): Promise<{ status: number; body: typeof McpRpcResponse.Type }> {
       const res = await fetchNativeApi(
         `http://localhost/mcp/${workspaceId}`,
         requestOptionsWithBody(

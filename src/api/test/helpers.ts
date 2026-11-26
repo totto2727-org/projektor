@@ -6,6 +6,8 @@ import { SQLITE_FALSE, SQLITE_TRUE } from '#db/sqlite-boolean.ts'
 
 import { env } from './fixture-api.ts'
 
+export type FixtureId = ReturnType<typeof crypto.randomUUID>
+
 const HEX_RADIX = 16
 const HEX_DIGITS_PER_BYTE = 2
 const UUID_PREFIX_START = 0
@@ -31,7 +33,7 @@ export const hashToken = async function hashToken(token: string): Promise<string
 
 export const seedWorkspace = async function seedWorkspace(
   slug = `test-ws-${crypto.randomUUID().slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`,
-) {
+): Promise<{ id: FixtureId; slug: string }> {
   const id = crypto.randomUUID()
   const now = currentEpochSeconds()
   await env.DB.prepare('INSERT INTO workspaces (id, name, slug, created_at) VALUES (?, ?, ?, ?)')
@@ -40,7 +42,7 @@ export const seedWorkspace = async function seedWorkspace(
   return { id, slug }
 }
 
-export const seedUser = async function seedUser(email = 'user@example.com') {
+export const seedUser = async function seedUser(email = 'user@example.com'): Promise<{ id: FixtureId; email: string }> {
   const id = crypto.randomUUID()
   const now = currentEpochSeconds()
   await env.DB.prepare('INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)')
@@ -118,7 +120,10 @@ export const seedUserToken = async function seedUserToken(
   return raw
 }
 
-export const seedProject = async function seedProject(workspaceId: string, key = 'PROJ') {
+export const seedProject = async function seedProject(
+  workspaceId: string,
+  key = 'PROJ',
+): Promise<{ id: FixtureId; key: string }> {
   const id = crypto.randomUUID()
   const now = currentEpochSeconds()
   await env.DB.prepare(
@@ -185,7 +190,7 @@ export const seedComment = async function seedComment(
   authorId: string,
   body = 'Test comment',
   authorKind?: 'human' | 'agent',
-) {
+): Promise<{ id: FixtureId; body: string }> {
   const id = crypto.randomUUID()
   const now = currentEpochSeconds()
   await env.DB.prepare(
@@ -235,7 +240,7 @@ export const seedTaskStatus = async function seedTaskStatus(
     position?: number
     isReviewStep?: boolean
   }>,
-) {
+): Promise<{ id: FixtureId; key: string; name: string }> {
   const id = crypto.randomUUID()
   const key = opts?.key ?? `status-${id.slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`
   await env.DB.prepare(
@@ -270,7 +275,7 @@ export const seedIssue = async function seedIssue(
     typeId?: string
     createdAt?: number
   }>,
-) {
+): Promise<{ id: FixtureId; number: number; createdAt: number }> {
   const id = crypto.randomUUID()
   const now = opts?.createdAt ?? currentEpochSeconds()
   await env.DB.prepare(
@@ -314,7 +319,7 @@ export const seedCustomFieldDef = async function seedCustomFieldDef(
     options?: string[]
     projectId?: string | null
   }>,
-) {
+): Promise<{ id: FixtureId; key: string }> {
   const id = crypto.randomUUID()
   const now = currentEpochSeconds()
   await env.DB.prepare(
@@ -420,7 +425,9 @@ export const seedFixture = async function seedFixture(
  * @param {Readonly<{ role?: string }>} opts - The workspace role for the user. The default role is `member`.
  * @returns {Promise<{ token: string; slug: string; workspaceId: string; userId: string; projectId: string }>} The raw token, workspace slug, and IDs for the workspace, user, and project.
  */
-export const seedProjectFixture = async function seedProjectFixture(opts?: Readonly<{ role?: string }>) {
+export const seedProjectFixture = async function seedProjectFixture(
+  opts?: Readonly<{ role?: string }>,
+): Promise<{ token: string; slug: string; workspaceId: FixtureId; userId: FixtureId; projectId: FixtureId }> {
   const fixture = await seedFixture({ role: opts?.role })
   const project = await seedProject(fixture.workspace.id)
   /*
@@ -449,7 +456,14 @@ export const seedProjectFixture = async function seedProjectFixture(opts?: Reado
  */
 export const seedIssueFixture = async function seedIssueFixture(
   opts?: Readonly<{ role?: string; issueTitle?: string }>,
-) {
+): Promise<{
+  token: string
+  slug: string
+  workspaceId: FixtureId
+  userId: FixtureId
+  projectId: FixtureId
+  issueId: FixtureId
+}> {
   const base = await seedProjectFixture({ role: opts?.role })
   const issue = await seedIssue(base.workspaceId, base.projectId, base.userId, {
     title: opts?.issueTitle ?? 'Test Issue',
