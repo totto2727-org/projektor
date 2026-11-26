@@ -265,10 +265,12 @@ const filterRecipientsWithAccess = async function filterRecipientsWithAccess<
     users.add(entry.userId)
     usersByProject.set(projectId, users)
   })
-  const allowedByProject = new Map<string | undefined, Set<string>>()
-  for (const [projectId, users] of usersByProject) {
-    allowedByProject.set(projectId, await usersWithProjectReadAccess(ctx, projectId, [...users]))
-  }
+  const allowedByProject = new Map(
+    await globalThis.Array.fromAsync(
+      usersByProject,
+      async ([projectId, users]) => [projectId, await usersWithProjectReadAccess(ctx, projectId, [...users])] as const,
+    ),
+  )
 
   return entries.filter((entry) => {
     if (!projectOf.has(entry.pageId)) {
@@ -890,16 +892,13 @@ export const listWikiChanges = async function listWikiChanges(
   }
 
   let nextSince = since
-  const events: WikiChangeEvent[] = []
-  for (const row of batch) {
+  const changes = await globalThis.Array.fromAsync(batch, async (row) => {
     if (row.createdAt > nextSince) {
       nextSince = row.createdAt
     }
-    const event = await toWikiChangeEvent(row, projectId, canSeeProject)
-    if (event) {
-      events.push(event)
-    }
-  }
+    return toWikiChangeEvent(row, projectId, canSeeProject)
+  })
+  const events = changes.filter((event) => Predicate.isNotNullish(event))
 
   if (watchedOnly) {
     const watched = await watchedPageIds(

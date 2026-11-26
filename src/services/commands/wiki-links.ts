@@ -872,14 +872,14 @@ const visibleSourcePageIds = async function visibleSourcePageIds(
   const uniqueProjectIds = [
     ...new Set(rows.map((row) => row.projectId).filter((projectId) => Predicate.isNotNullish(projectId))),
   ]
-  const grantedProjectIds = new Set<string>()
-  for (const projectId of uniqueProjectIds) {
-    if (await hasProjectAccess(ctx, projectId)) {
-      grantedProjectIds.add(projectId)
-    }
-  }
+  const accessByProject = new Map(
+    await globalThis.Array.fromAsync(
+      uniqueProjectIds,
+      async (projectId) => [projectId, await hasProjectAccess(ctx, projectId)] as const,
+    ),
+  )
   return rows
-    .filter((row) => Predicate.isNotNullish(row.projectId) && grantedProjectIds.has(row.projectId))
+    .filter((row) => Predicate.isNotNullish(row.projectId) && accessByProject.get(row.projectId) === true)
     .map((row) => row.pageId)
 }
 
