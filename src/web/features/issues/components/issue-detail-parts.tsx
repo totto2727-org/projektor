@@ -126,11 +126,19 @@ const SidebarField = ({ label, children }: { label: string; children: ReactNode 
   </div>
 )
 
+const observeClipboardWrite = async (write: Promise<void>): Promise<void> => {
+  try {
+    await write
+  } catch {
+    // Clipboard permission failures leave the existing timed confirmation in place.
+  }
+}
+
 export const RefChip = ({ issueRef, copyUrl }: { issueRef: string; copyUrl: string }): JSX.Element => {
   const [copiedRef, setCopiedRef] = useState(false)
 
   const copyLink = function copyLink(): void {
-    navigator.clipboard.writeText(new URL(copyUrl, globalThis.location.origin).href).catch(Function.constVoid)
+    void observeClipboardWrite(navigator.clipboard.writeText(new URL(copyUrl, globalThis.location.origin).href))
     setCopiedRef(true)
     setTimeout(() => {
       setCopiedRef(false)
@@ -205,7 +213,7 @@ export const ShareButton = ({ issueId, workspaceSlug }: { issueId: string; works
     if (Predicate.isNullish(shareUrl) || String.isEmpty(shareUrl)) {
       return
     }
-    navigator.clipboard.writeText(shareUrl).catch(Function.constVoid)
+    void observeClipboardWrite(navigator.clipboard.writeText(shareUrl))
     setCopiedShare(true)
     setTimeout(() => {
       setCopiedShare(false)

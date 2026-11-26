@@ -1,6 +1,6 @@
 'use client'
 
-import { Array, Number } from 'effect'
+import { Array, Number, Predicate } from 'effect'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 
@@ -60,6 +60,13 @@ const visibleCount = function visibleCount(width: number, tabs: Readonly<number[
   return tabs.length
 }
 
+const measureAfterFonts = async (ready: Promise<FontFaceSet> | undefined, measure: () => void): Promise<void> => {
+  if (Predicate.isNotNullish(ready)) {
+    await ready
+    measure()
+  }
+}
+
 /**
  * Project-family header navigation. Server scope is authoritative, and no client project lookup occurs.
  *
@@ -99,7 +106,7 @@ export const ProjectNav = ({ scope, url }: ProjectNavProps): JSX.Element => {
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     const { fonts }: Partial<Pick<Document, 'fonts'>> = document
-    void fonts?.ready.then(measure)
+    void measureAfterFonts(fonts?.ready, measure)
     return () => observer.disconnect()
   }, [project])
   useEffect((): (() => void) | undefined => {
