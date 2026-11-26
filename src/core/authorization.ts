@@ -22,7 +22,7 @@ import {
   upsertUserByEmail,
 } from '#services/authentication.ts'
 import type { AuthUser } from '#services/authentication.ts'
-import type { AuthInfo, Role } from '#types'
+import type { AuthInfo } from '#types'
 
 import { coreFailure, coreFailureFromStatus } from './contract.ts'
 import type { CoreEnvironment } from './environment.ts'
@@ -147,14 +147,14 @@ export const resolveCorePrincipal = async function resolveCorePrincipal(
   input: CoreActor,
   env: CoreEnvironment,
 ): Promise<CorePrincipal> {
-  let actor: CoreActor
-  let url: URL
-  try {
-    actor = Result.getOrThrow(decodeActor(input))
-    url = new URL(actor.requestUrl)
-  } catch {
+  const request = Result.try(() => {
+    const actor = Result.getOrThrow(decodeActor(input))
+    return { actor, url: new URL(actor.requestUrl) }
+  })
+  if (Result.isFailure(request)) {
     throw coreFailure(HTTP_BAD_REQUEST, 'Invalid authentication request')
   }
+  const { actor, url } = request.success
 
   // Provider admission precedes opaque bearer lookup, as it does in the public API.
   if (actor.verifiedOauthGrant) {
@@ -261,12 +261,11 @@ export const resolveCoreServiceCtx = async function resolveCoreServiceCtx(
   if (!row) {
     throw coreFailure(HTTP_NOT_FOUND, 'Workspace not found')
   }
-  let role: Role
-  try {
-    role = Result.getOrThrow(decodeRole(row.role))
-  } catch {
+  const decoded = decodeRole(row.role)
+  if (Result.isFailure(decoded)) {
     throw coreFailure(HTTP_FORBIDDEN, 'Forbidden')
   }
+  const role = decoded.success
   const ttl = Number(env.FILE_CLAIM_TTL_SECONDS)
   return fieldsInOrder([
     ['db', env.DB],

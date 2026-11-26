@@ -181,6 +181,35 @@ export const selectedWorkspace = function selectedWorkspace(
   return matches[0]
 }
 
+const selectProject = function selectProject(
+  candidates: Readonly<ProjectSummary[]>,
+  projectHint: string | undefined,
+  session: AuthSession,
+): ScopeSelection {
+  const matches =
+    Predicate.isNotNullish(projectHint) && String.isNonEmpty(projectHint)
+      ? candidates.filter((project) => matchesProject(project, projectHint))
+      : candidates
+  if (Predicate.isNotNullish(projectHint) && String.isNonEmpty(projectHint) && Array.isReadonlyArrayEmpty(matches)) {
+    throw new ScopeError(HTTP_NOT_FOUND, 'Selected project is not accessible.')
+  }
+  if (hasSingleItem(matches)) {
+    const [project] = matches
+    const membership = session.workspaces.find(
+      (item) => item.id === project.workspace_id && item.slug === project.workspace_slug,
+    )
+    if (!membership) {
+      throw new ScopeError(HTTP_FORBIDDEN, 'Selected project is not accessible.')
+    }
+    return { kind: 'project', workspace: membership, project }
+  }
+  return {
+    kind: 'selection-required',
+    target: 'project',
+    reason: Array.isReadonlyArrayEmpty(matches) ? 'empty' : 'ambiguous',
+  }
+}
+
 /**
  * Pure selection policy, independent of browser state and framework lifecycle.
  *
@@ -200,43 +229,24 @@ export const resolveScope = function resolveScope(
   const projectHint = options.projectHint ?? readProjectHint(url)
   const workspace = selectedWorkspace(session.workspaces, workspaceHint)
   const candidates = workspace ? projects.filter((project) => project.workspace_id === workspace.id) : projects
-  let selection: ScopeSelection
-  if ((Predicate.isNotNullish(projectHint) && String.isNonEmpty(projectHint)) || options.requireProject === true) {
-    const matches =
-      Predicate.isNotNullish(projectHint) && String.isNonEmpty(projectHint)
-        ? candidates.filter((project) => matchesProject(project, projectHint))
-        : candidates
-    if (Predicate.isNotNullish(projectHint) && String.isNonEmpty(projectHint) && Array.isReadonlyArrayEmpty(matches)) {
-      throw new ScopeError(HTTP_NOT_FOUND, 'Selected project is not accessible.')
+  const selectScope = (): ScopeSelection => {
+    if ((Predicate.isNotNullish(projectHint) && String.isNonEmpty(projectHint)) || options.requireProject === true) {
+      return selectProject(candidates, projectHint, session)
     }
-    if (hasSingleItem(matches)) {
-      const [project] = matches
-      const membership = session.workspaces.find(
-        (item) => item.id === project.workspace_id && item.slug === project.workspace_slug,
-      )
-      if (!membership) {
-        throw new ScopeError(HTTP_FORBIDDEN, 'Selected project is not accessible.')
-      }
-      selection = { kind: 'project', workspace: membership, project }
-    } else {
-      selection = {
-        kind: 'selection-required',
-        target: 'project',
-        reason: Array.isReadonlyArrayEmpty(matches) ? 'empty' : 'ambiguous',
-      }
+    if (workspace) {
+      return { kind: 'workspace', workspace }
     }
-  } else if (workspace) {
-    selection = { kind: 'workspace', workspace }
-  } else if (options.requireWorkspace === true) {
-    selection = hasSingleItem(session.workspaces)
-      ? { kind: 'workspace', workspace: session.workspaces[0] }
-      : {
-          kind: 'selection-required',
-          target: 'workspace',
-          reason: Array.isReadonlyArrayEmpty(session.workspaces) ? 'empty' : 'ambiguous',
-        }
-  } else {
-    selection = { kind: 'global' }
+    if (options.requireWorkspace === true) {
+      return hasSingleItem(session.workspaces)
+        ? { kind: 'workspace', workspace: session.workspaces[0] }
+        : {
+            kind: 'selection-required',
+            target: 'workspace',
+            reason: Array.isReadonlyArrayEmpty(session.workspaces) ? 'empty' : 'ambiguous',
+          }
+    }
+    return { kind: 'global' }
   }
+  const selection = selectScope()
   return { user: session.user, workspaces: session.workspaces, projects, selection }
 }
