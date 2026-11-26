@@ -1460,29 +1460,23 @@ const finalizeWikiPageUpdate = async function finalizeWikiPageUpdate(
   }>,
 ): Promise<void> {
   const { title, content, parentId, slug, meta } = fields
-  await recordActivity(
-    ctx,
-    fieldsInOrder([
-      ['entityType', 'wiki_page'],
-      ['entityId', page.id],
-      ['action', 'updated'],
-      ['diff', buildWikiPageUpdateDiff({ content, title })],
-    ]),
-  )
+  await recordActivity(ctx, {
+    entityType: 'wiki_page',
+    entityId: page.id,
+    action: 'updated',
+    diff: buildWikiPageUpdateDiff({ content, title }),
+  })
 
   const isTemplate = meta?.isTemplate ?? page.isTemplate
   if (!isTemplate) {
     const watcherParentId = Option.getOrElse(Option.fromUndefinedOr(parentId), () => page.parentId)
-    await notifyWikiWatchers(
-      ctx,
-      fieldsInOrder([
-        ['pageId', page.id],
-        ['parentId', watcherParentId],
-        ['slug', slug ?? page.slug],
-        ['title', title ?? page.title],
-        ['action', 'updated'],
-      ]),
-    )
+    await notifyWikiWatchers(ctx, {
+      pageId: page.id,
+      parentId: watcherParentId,
+      slug: slug ?? page.slug,
+      title: title ?? page.title,
+      action: 'updated',
+    })
   }
 }
 
@@ -1616,14 +1610,7 @@ const wikiVerificationReply = function wikiVerificationReply(
     ['url', wikiPagePath(page.slug)],
     [
       'freshness',
-      computeFreshness(
-        fieldsInOrder([
-          ['verifiedAt', meta.verifiedAt],
-          ['verifyInterval', meta.verifyInterval],
-          ['status', meta.status],
-          ['now', now],
-        ]),
-      ),
+      computeFreshness({ verifiedAt: meta.verifiedAt, verifyInterval: meta.verifyInterval, status: meta.status, now }),
     ],
   ])
 }
@@ -2063,15 +2050,12 @@ const patchWikiPageOnce = async function patchWikiPageOnce(
 
   await batchGuarded(ctx, page, [revisionStatement, updateStatement, ...ftsStatements, ...linkStatements])
 
-  await recordActivity(
-    ctx,
-    fieldsInOrder([
-      ['entityType', 'wiki_page'],
-      ['entityId', page.id],
-      ['action', 'updated'],
-      ['diff', buildWikiPageUpdateDiff({ content: newContent })],
-    ]),
-  )
+  await recordActivity(ctx, {
+    entityType: 'wiki_page',
+    entityId: page.id,
+    action: 'updated',
+    diff: buildWikiPageUpdateDiff({ content: newContent }),
+  })
 
   /*
    * PROJ-493 (R11): meta is always reparsed from newContent above (patches only touch
@@ -2079,16 +2063,13 @@ const patchWikiPageOnce = async function patchWikiPageOnce(
    * consistent with the other write paths).
    */
   if (!meta.isTemplate) {
-    await notifyWikiWatchers(
-      ctx,
-      fieldsInOrder([
-        ['pageId', page.id],
-        ['parentId', page.parentId],
-        ['slug', page.slug],
-        ['title', page.title],
-        ['action', 'updated'],
-      ]),
-    )
+    await notifyWikiWatchers(ctx, {
+      pageId: page.id,
+      parentId: page.parentId,
+      slug: page.slug,
+      title: page.title,
+      action: 'updated',
+    })
   }
 
   return { ok: true, url: wikiPagePath(page.slug) }
@@ -2508,16 +2489,13 @@ export const deleteWikiPage = async function deleteWikiPage(
      */
     const linkedByCount = await countBacklinkSources(ctx, allIds)
     if (!page.isTemplate) {
-      await notifyWikiWatchers(
-        ctx,
-        fieldsInOrder([
-          ['pageId', page.id],
-          ['parentId', page.parentId],
-          ['slug', page.slug],
-          ['title', page.title],
-          ['action', 'deleted'],
-        ]),
-      )
+      await notifyWikiWatchers(ctx, {
+        pageId: page.id,
+        parentId: page.parentId,
+        slug: page.slug,
+        title: page.title,
+        action: 'deleted',
+      })
     }
     /*
      * PROJ-493: subtree watchers rooted at/above the cascade root got the single
@@ -2552,29 +2530,23 @@ export const deleteWikiPage = async function deleteWikiPage(
      * target as broken/hidden), so restore brings them back intact; a new page with the
      * same title/slug may claim them meanwhile (buildResolveIncomingLinksStatement).
      */
-    await recordActivity(
-      ctx,
-      fieldsInOrder([
-        ['entityType', 'wiki_page'],
-        ['entityId', page.id],
-        ['action', 'deleted'],
-        /*
-         * PROJ-526: descendant ids so a list_wiki_changes poller can evict them from a
-         * local mirror without a per-descendant activity row (which would make project
-         * activity feeds noisier — see the ticket's rationale for this shape).
-         */
-        [
-          'diff',
-          {
-            ...deleteDiffBase,
-            cascade: true,
-            deletedCount: allIds.length,
-            deletedPageIds: allIds.slice(PREFIX_START_INDEX, MAX_DELETED_PAGE_IDS),
-            deletedPageIdsTruncated: allIds.length > MAX_DELETED_PAGE_IDS,
-          },
-        ],
-      ]),
-    )
+    await recordActivity(ctx, {
+      entityType: 'wiki_page',
+      entityId: page.id,
+      action: 'deleted',
+      /*
+       * PROJ-526: descendant ids so a list_wiki_changes poller can evict them from a
+       * local mirror without a per-descendant activity row (which would make project
+       * activity feeds noisier — see the ticket's rationale for this shape).
+       */
+      diff: {
+        ...deleteDiffBase,
+        cascade: true,
+        deletedCount: allIds.length,
+        deletedPageIds: allIds.slice(PREFIX_START_INDEX, MAX_DELETED_PAGE_IDS),
+        deletedPageIdsTruncated: allIds.length > MAX_DELETED_PAGE_IDS,
+      },
+    })
     return fieldsInOrder([
       ['ok', true],
       ['deletedCount', allIds.length],
@@ -2597,16 +2569,13 @@ export const deleteWikiPage = async function deleteWikiPage(
 
   const linkedByCount = await countBacklinkSources(ctx, [page.id])
   if (!page.isTemplate) {
-    await notifyWikiWatchers(
-      ctx,
-      fieldsInOrder([
-        ['pageId', page.id],
-        ['parentId', page.parentId],
-        ['slug', page.slug],
-        ['title', page.title],
-        ['action', 'deleted'],
-      ]),
-    )
+    await notifyWikiWatchers(ctx, {
+      pageId: page.id,
+      parentId: page.parentId,
+      slug: page.slug,
+      title: page.title,
+      action: 'deleted',
+    })
   }
   await orm
     .update(schema.wikiPages)
@@ -2616,15 +2585,7 @@ export const deleteWikiPage = async function deleteWikiPage(
       version: sql`${schema.wikiPages.version} + 1`,
     })
     .where(eq(schema.wikiPages.id, page.id))
-  await recordActivity(
-    ctx,
-    fieldsInOrder([
-      ['entityType', 'wiki_page'],
-      ['entityId', page.id],
-      ['action', 'deleted'],
-      ['diff', deleteDiffBase],
-    ]),
-  )
+  await recordActivity(ctx, { entityType: 'wiki_page', entityId: page.id, action: 'deleted', diff: deleteDiffBase })
   return fieldsInOrder([
     ['ok', true],
     ['deletedCount', SINGLE_WIKI_PAGE_DELETED],
@@ -2784,35 +2745,26 @@ export const undeleteWikiPage = async function undeleteWikiPage(
    * restore genuinely IS "this page changed state and is worth telling watchers about",
    * which is exactly what an "updated" event already means to every consumer.
    */
-  await recordActivity(
-    ctx,
-    fieldsInOrder([
-      ['entityType', 'wiki_page'],
-      ['entityId', page.id],
-      ['action', 'updated'],
-      [
-        'diff',
-        fieldsInOrder([
-          ['restored', true],
-          ['slug', page.slug],
-          ['title', page.title],
-          ['projectId', page.projectId],
-          ['restoredCount', allIds.length],
-        ]),
-      ],
+  await recordActivity(ctx, {
+    entityType: 'wiki_page',
+    entityId: page.id,
+    action: 'updated',
+    diff: fieldsInOrder([
+      ['restored', true],
+      ['slug', page.slug],
+      ['title', page.title],
+      ['projectId', page.projectId],
+      ['restoredCount', allIds.length],
     ]),
-  )
+  })
   if (!page.isTemplate) {
-    await notifyWikiWatchers(
-      ctx,
-      fieldsInOrder([
-        ['pageId', page.id],
-        ['parentId', page.parentId],
-        ['slug', page.slug],
-        ['title', page.title],
-        ['action', 'updated'],
-      ]),
-    )
+    await notifyWikiWatchers(ctx, {
+      pageId: page.id,
+      parentId: page.parentId,
+      slug: page.slug,
+      title: page.title,
+      action: 'updated',
+    })
   }
   /*
    * PROJ-496 follow-up: mirrors deleteWikiPage's cascade branch notifying descendant
