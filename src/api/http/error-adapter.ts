@@ -21,7 +21,14 @@ import {
 } from '#contracts/http-status.ts'
 import type { HonoEnv } from '#types'
 
-export const serviceErrToResponse = function serviceErrToResponse(httpContext: Context<HonoEnv>, err: unknown) {
+export const serviceErrToResponse = function serviceErrToResponse(
+  httpContext: Context<HonoEnv>,
+  err: unknown,
+):
+  | ReturnType<
+      typeof httpContext.json<{ error: string | NonNullable<CorePublicError['details']> }, ContentfulStatusCode>
+    >
+  | ReturnType<typeof httpContext.json<{ error: ValidationError['issues'] }, typeof HTTP_BAD_REQUEST>> {
   if (err instanceof CorePublicError) {
     if (Predicate.isNotNullish(err.retryAfter)) {
       httpContext.header('Retry-After', String(err.retryAfter))

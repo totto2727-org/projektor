@@ -1,4 +1,5 @@
 import { asc, eq, getTableColumns } from 'drizzle-orm'
+import type { Types } from 'effect'
 
 import { drizzle, schema } from '#db'
 
@@ -12,7 +13,10 @@ const selectedColumns = {
   is_review_step: isReviewStep,
 }
 
-export const listTaskStatuses = function listTaskStatuses(db: D1Database, workspaceId: string) {
+export const listTaskStatuses = function listTaskStatuses(
+  db: D1Database,
+  workspaceId: string,
+): ReturnType<typeof queryEffect<Types.Simplify<TaskStatusRow>[]>> {
   return queryEffect('listTaskStatuses', () =>
     drizzle(db, { schema })
       .select(selectedColumns)

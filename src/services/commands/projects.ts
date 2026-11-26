@@ -1,4 +1,5 @@
 import { and, eq } from 'drizzle-orm'
+import type { Types } from 'effect'
 import { Array, Predicate, Effect, Number, Option } from 'effect'
 import { z } from 'zod'
 
@@ -17,6 +18,14 @@ import * as cache from './cache.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import { deleteR2Keys } from './r2-delete.ts'
 import type { ServiceCtx } from './types.ts'
+
+interface ProjectIdentity {
+  id: ReturnType<typeof crypto.randomUUID>
+  name: string
+  key: string
+  slug: string
+}
+type CreatedProject = Types.Simplify<ProjectIdentity>
 
 const WS_META_TTL = 60
 const WS_META_LOCAL_TTL_MS = 5000
@@ -187,7 +196,7 @@ const generateUniqueSlug = async function generateUniqueSlug(
   }
 }
 
-export const createProject = async function createProject(ctx: ServiceCtx, input: unknown) {
+export const createProject = async function createProject(ctx: ServiceCtx, input: unknown): Promise<CreatedProject> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     throw new ForbiddenError()
   }
