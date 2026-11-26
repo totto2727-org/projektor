@@ -64,7 +64,8 @@ describe('deferred image uploads', () => {
       [new File(['x'], 'bad.png'), new File(['x'], '[a].png'), new File(['x'], 'b.png')],
       0,
       async () => {
-        if (++calls === 1) {
+        calls += 1
+        if (calls === 1) {
           throw new Error('offline')
         }
         return '/image'

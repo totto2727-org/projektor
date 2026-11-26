@@ -73,7 +73,8 @@ describe('shared file transfer commands over migrated SQLite and bounded R2', ()
     let arrivals = 0
     testFixture.put.mockImplementation(async (key, body) => {
       testFixture.objects.set(key, await new Response(body).arrayBuffer())
-      if (++arrivals === 2) {
+      arrivals += 1
+      if (arrivals === 2) {
         ready.resolve()
       }
       await ready.promise

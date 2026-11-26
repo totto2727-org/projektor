@@ -111,13 +111,12 @@ describe('covers PROJ-921: migration 0062 clears zero lead times', () => {
       // Still open
       { id: crypto.randomUUID(), ready: 50, done: null },
     ]
-    let nextIssueNumber = 1000
-    for (const row of rows) {
+    for (const [index, row] of rows.entries()) {
       await env.DB.prepare(
         `INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, created_by_id, created_at, updated_at, ready_at, done_at)
 				 VALUES (?, ?, ?, ?, 't', '', 'todo', ?, 0, 0, ?, ?)`,
       )
-        .bind(row.id, workspaceId, projectId, nextIssueNumber++, userId, row.ready, row.done)
+        .bind(row.id, workspaceId, projectId, 1000 + index, userId, row.ready, row.done)
         .run()
     }
     const repair = m0062
@@ -129,9 +128,12 @@ describe('covers PROJ-921: migration 0062 clears zero lead times', () => {
 
     const after = await Promise.all(
       rows.map((row) =>
-        env.DB.prepare('SELECT ready_at FROM issues WHERE id = ?').bind(row.id).first<{ ready_at: number | null }>(),
+        env.DB.prepare('SELECT number, ready_at FROM issues WHERE id = ?')
+          .bind(row.id)
+          .first<{ number: number; ready_at: number | null }>(),
       ),
     )
+    expect(after.map((row) => row?.number)).toStrictEqual([1000, 1001, 1002])
     expect(after.map((row) => row?.ready_at)).toStrictEqual([null, 50, 50])
   })
 })

@@ -49,7 +49,8 @@ const fixture = function fixture(concurrentBatches = 1) {
         return Reflect.get(target, key)
       }
       return async (statements: D1PreparedStatement[]) => {
-        if (++arrivals >= concurrentBatches) {
+        arrivals += 1
+        if (arrivals >= concurrentBatches) {
           arrivalsAtRelease.resolve(arrivals)
         }
         await arrivalsAtRelease.promise

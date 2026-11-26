@@ -156,7 +156,9 @@ describe('request-scoped native services', () => {
         const services = yield* makeRequestServices(incoming(), testEnvironment(database.db))
         const view: PreparedView = Effect.gen(function* () {
           const current = yield* RequestServices
-          return `${current.url.pathname}:${++renders}`
+          const { pathname } = current.url
+          renders += 1
+          return `${pathname}:${renders}`
         })
         const prepare = services.prepare(view).pipe(Effect.provideService(RequestServices, services))
         const [prepared, cached] = yield* Effect.all([prepare, prepare], { concurrency: 2 })
@@ -176,11 +178,12 @@ describe('request-scoped native services', () => {
     const actual = await runTestEffect(
       Effect.gen(function* () {
         const services = yield* makeRequestServices(incoming(), testEnvironment(database.db))
-        const view: PreparedView = Effect.suspend(() =>
-          ++attempts === 1
+        const view: PreparedView = Effect.suspend(() => {
+          attempts += 1
+          return attempts === 1
             ? Effect.fail(new ApiError('request', 500, 'Temporarily unavailable.'))
-            : Effect.succeed('Recovered'),
-        )
+            : Effect.succeed('Recovered')
+        })
         const prepare = services.prepare(view).pipe(Effect.provideService(RequestServices, services))
         const first = yield* prepare.pipe(Effect.result)
         const second = yield* prepare

@@ -110,9 +110,9 @@ const FixtureCoreLive = CoreIdentity.make(
               >
               return withFixtureRequest(
                 key === 'apiAuthenticate'
-                  ? Effect.sync(() => observationFor(fixtureRequest.getStore()).authenticateCalls++).pipe(
-                      Effect.andThen(invocation),
-                    )
+                  ? Effect.sync(() => {
+                      observationFor(fixtureRequest.getStore()).authenticateCalls += 1
+                    }).pipe(Effect.andThen(invocation))
                   : invocation,
               )
             }
