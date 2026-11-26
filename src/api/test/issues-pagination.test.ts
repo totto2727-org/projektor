@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vite-plus/test'
 
 // PROJ-857: issue list pagination + query plans.
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { JSON_NULL } from '#tests/json-null.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssueFixture } from './helpers.ts'
@@ -38,7 +39,7 @@ describe('covers PROJ-857: issue list cursor', () => {
     const seen: string[] = []
     let cursor: string | null = null
     let pages = 0
-    let firstTotal: number | null = null
+    const totals: (number | null)[] = []
     do {
       const qs = new URLSearchParams({ projectId: testFixture.projectId, limit: '10' })
       if (Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor)) {
@@ -54,18 +55,13 @@ describe('covers PROJ-857: issue list cursor', () => {
         total: Schema.Union([Schema.Number, Schema.Null]),
       })
       const body = await readNativeJson(res, bodyShape)
-      // Count only on the first page
-      if (pages === 0) {
-        firstTotal = body.total
-      } else {
-        expect(body.total).toBeNull()
-      }
+      totals.push(body.total)
       seen.push(...body.items.map((item) => item.id))
       cursor = body.nextCursor
       pages += 1
     } while (Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) && pages < 10)
 
-    expect(firstTotal).toBe(35)
+    expect(totals).toStrictEqual([35, JSON_NULL, JSON_NULL, JSON_NULL])
     expect(seen).toHaveLength(35)
     expect(new Set(seen).size).toBe(35)
     expect(pages).toBe(4)

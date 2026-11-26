@@ -116,6 +116,53 @@ const expectNoStorage = function expectNoStorage(stack: Stack['Service'], id: 'A
   ).toBe(false)
 }
 
+const captureRuntime = async function captureRuntime<E>(
+  entrypoint: Effect.Effect<void, E, Providers>,
+  local: boolean,
+): Promise<{ stack: Stack['Service']; reads: string[]; coreEnv: unknown }> {
+  const stack: Stack['Service'] = {
+    name: 'projektor',
+    stage: 'testhost',
+    resources: {},
+    bindings: {},
+    actions: {},
+  }
+  const reads: string[] = []
+  const provider = ConfigProvider.make((path) => {
+    const key = path.join('.')
+    reads.push(key)
+    if (key === 'ALCHEMY_PHASE') {
+      return Effect.succeed(ConfigProvider.makeValue('runtime'))
+    }
+    if (key === 'ALCHEMY_DEV') {
+      return Effect.succeed(ConfigProvider.makeValue(String(local)))
+    }
+    return Effect.die(new Error(`Runtime read deployment input ${key}`))
+  })
+  await runTestEffect(
+    entrypoint.pipe(
+      Effect.provide(NodeServices.layer),
+      Effect.provideService(Credentials, Effect.die(new Error('Registration resolved Cloudflare credentials'))),
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.make(() => Effect.die(new Error('Registration called a cloud API'))),
+      ),
+      Effect.provideService(Stack, stack),
+      Effect.provideService(ConfigProvider.ConfigProvider, provider),
+      Effect.provideService(CloudflareEnvironment, Effect.die(new Error('Runtime resolved deployment profile'))),
+      Effect.provideService(Providers, {
+        kind: 'ProviderCollection',
+        providers: {},
+        get: () => {
+          throw new Error('Runtime resolved lifecycle provider')
+        },
+      }),
+    ),
+  )
+  const coreEnv: unknown = stack.resources.Core.Props.env
+  return { stack, reads, coreEnv }
+}
+
 describe('private Core deployment topology', () => {
   test.each([
     { id: 'Core', entrypoint: CoreEntrypoint },
@@ -129,63 +176,38 @@ describe('private Core deployment topology', () => {
   })
 
   test.each([
-    { local: false, entrypoint: CoreEntrypoint.pipe(Effect.asVoid), ids: ['Core'] },
-    { local: true, entrypoint: CoreEntrypoint.pipe(Effect.asVoid), ids: ['Core'] },
-    { local: false, entrypoint: FrontendWorker.pipe(Effect.asVoid), ids: ['Core', 'Frontend'] },
-    { local: true, entrypoint: FrontendWorker.pipe(Effect.asVoid), ids: ['Core', 'Frontend'] },
-  ])('captures $ids without deployment inputs (dev=$local)', async ({ local, entrypoint, ids }) => {
+    { local: false, ids: ['Core'] },
+    { local: true, ids: ['Core'] },
+  ])('captures $ids without deployment inputs (dev=$local)', async ({ local, ids }) => {
     expect.hasAssertions()
-    const stack: Stack['Service'] = {
-      name: 'projektor',
-      stage: 'testhost',
-      resources: {},
-      bindings: {},
-      actions: {},
-    }
-    const reads: string[] = []
-    const provider = ConfigProvider.make((path) => {
-      const key = path.join('.')
-      reads.push(key)
-      if (key === 'ALCHEMY_PHASE') {
-        return Effect.succeed(ConfigProvider.makeValue('runtime'))
-      }
-      if (key === 'ALCHEMY_DEV') {
-        return Effect.succeed(ConfigProvider.makeValue(String(local)))
-      }
-      return Effect.die(new Error(`Runtime read deployment input ${key}`))
-    })
-    await runTestEffect(
-      entrypoint.pipe(
-        Effect.provide(NodeServices.layer),
-        Effect.provideService(Credentials, Effect.die(new Error('Registration resolved Cloudflare credentials'))),
-        Effect.provideService(
-          HttpClient.HttpClient,
-          HttpClient.make(() => Effect.die(new Error('Registration called a cloud API'))),
-        ),
-        Effect.provideService(Stack, stack),
-        Effect.provideService(ConfigProvider.ConfigProvider, provider),
-        Effect.provideService(CloudflareEnvironment, Effect.die(new Error('Runtime resolved deployment profile'))),
-        Effect.provideService(Providers, {
-          kind: 'ProviderCollection',
-          providers: {},
-          get: () => {
-            throw new Error('Runtime resolved lifecycle provider')
-          },
-        }),
-      ),
-    )
-    expect(Object.keys(stack.resources).toSorted()).toStrictEqual(ids)
-    expect(stack.actions).toStrictEqual({})
-    expect(new Set(reads)).toStrictEqual(new Set(['ALCHEMY_PHASE']))
-    expect(stack.resources.Core.Props.env).not.toHaveProperty('DB')
+    const { stack, reads, coreEnv } = await captureRuntime(CoreEntrypoint.pipe(Effect.asVoid), local)
+    expect({
+      ids: Object.keys(stack.resources).toSorted(),
+      actions: stack.actions,
+      inputs: new Set(reads),
+    }).toStrictEqual({ ids, actions: {}, inputs: new Set(['ALCHEMY_PHASE']) })
+    expect(coreEnv).not.toHaveProperty('DB')
     expect(bindings(stack, 'Core').some((binding) => binding.type === 'd1')).toBe(false)
-    if (ids.includes('Frontend')) {
-      expectNoStorage(stack, 'Frontend')
-      expect(bindings(stack, 'Frontend')).toContainEqual(expect.objectContaining({ name: 'CORE', type: 'service' }))
-      Iterable.forEach(['API', 'API_BASE', 'JWT_SECRET'], (name) => {
-        expect(stack.resources.Frontend.Props.env).not.toHaveProperty(name)
-      })
-    }
+  })
+
+  test.each([
+    { local: false, ids: ['Core', 'Frontend'] },
+    { local: true, ids: ['Core', 'Frontend'] },
+  ])('captures $ids without deployment inputs (dev=$local)', async ({ local, ids }) => {
+    expect.hasAssertions()
+    const { stack, reads, coreEnv } = await captureRuntime(FrontendWorker.pipe(Effect.asVoid), local)
+    expect({
+      ids: Object.keys(stack.resources).toSorted(),
+      actions: stack.actions,
+      inputs: new Set(reads),
+    }).toStrictEqual({ ids, actions: {}, inputs: new Set(['ALCHEMY_PHASE']) })
+    expect(coreEnv).not.toHaveProperty('DB')
+    expect(bindings(stack, 'Core').some((binding) => binding.type === 'd1')).toBe(false)
+    expectNoStorage(stack, 'Frontend')
+    expect(bindings(stack, 'Frontend')).toContainEqual(expect.objectContaining({ name: 'CORE', type: 'service' }))
+    Iterable.forEach(['API', 'API_BASE', 'JWT_SECRET'], (name) => {
+      expect(stack.resources.Frontend.Props.env).not.toHaveProperty(name)
+    })
   })
 
   test.each([false, true])('binds both public adapters natively to the same private Core (dev=%s)', async (local) => {
@@ -305,16 +327,14 @@ describe('private Core deployment topology', () => {
         expect((core.Props.env as WorkerBindingProps)[name]).toBe(stack.resources[id])
         expect(stack.resources[id].Adopt).toBe(false)
         expect(stack.resources[id].RemovalPolicy).toBe('retain')
-        if (name === 'OAUTH_KV') {
-          expect((api.Props.env as WorkerBindingProps)[name]).toBe(stack.resources.LocalOAuth)
-        } else {
-          expect(api.Props.env).not.toHaveProperty(name)
-        }
         expect(frontend.Props.env).not.toHaveProperty(name)
       },
     )
-    expect(api.Adopt).toBe(false)
-    expect(core.Adopt).toBe(false)
+    expect((api.Props.env as WorkerBindingProps).OAUTH_KV).toBe(stack.resources.LocalOAuth)
+    Iterable.forEach(['DB', 'KV', 'R2'], (name) => {
+      expect(api.Props.env).not.toHaveProperty(name)
+    })
+    expect([api.Adopt, core.Adopt]).toStrictEqual([false, false])
     expect(bindings(stack, 'Core').some((binding) => binding.type === 'd1')).toBe(true)
   })
 
@@ -330,10 +350,9 @@ describe('private Core deployment topology', () => {
       expect(namespaces[0].transferredFrom).toBeUndefined()
       expect(namespaces[0]).not.toHaveProperty('namespaceId')
       expect(bindings(stack, id).some((binding) => binding.className === 'WorkspaceHub')).toBe(false)
-      if (id !== 'Api') {
-        expect(stack.resources[id].Props).not.toHaveProperty('crons')
-      }
     })
+    expect(stack.resources.Core.Props).not.toHaveProperty('crons')
+    expect(stack.resources.Frontend.Props).not.toHaveProperty('crons')
   })
 
   test('preserves exact public identities, compatibility, adoption and external Access policies', async () => {
