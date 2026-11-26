@@ -15,7 +15,7 @@ export default defineConfig((environment) => {
     throw new Error('The API artifact must run inside the single E2E frontend preview, not a second SQLite host.')
   }
   return {
-    root: fileURLToPath(new URL('.', import.meta.url)),
+    root: import.meta.dirname,
     publicDir: false,
     resolve: {
       alias: {

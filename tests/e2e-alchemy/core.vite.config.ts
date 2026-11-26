@@ -27,7 +27,7 @@ export const makeCoreFixtureConfig = async function makeCoreFixtureConfig(
     hash: createHash('sha256').update(JSON.stringify(migration.queries)).digest('hex'),
   }))
   return {
-    root: fileURLToPath(new URL('.', import.meta.url)),
+    root: import.meta.dirname,
     publicDir: false,
     resolve: {
       alias: {

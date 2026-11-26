@@ -1,5 +1,5 @@
 import { Iterable } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
+import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -573,7 +573,8 @@ describe('flow metrics (PROJ-252)', () => {
     expect(firstBucket.inReview).toBe(0)
     expect(firstBucket.done).toBe(0)
 
-    const lastBucket = metrics.cfdOverTime[metrics.cfdOverTime.length - 1]
+    const lastBucket = metrics.cfdOverTime.at(-1)
+    assert.isDefined(lastBucket)
     expect(lastBucket.backlogTodo).toBe(1)
     expect(lastBucket.inProgress).toBe(1)
     expect(lastBucket.done).toBe(1)
@@ -605,7 +606,8 @@ describe('flow metrics (PROJ-252)', () => {
     expect(res.status).toBe(200)
     const metrics = await readNativeJson(res, ApiResults.apiGetFlowMetrics)
 
-    const currentBucket = metrics.cfdOverTime[metrics.cfdOverTime.length - 1]
+    const currentBucket = metrics.cfdOverTime.at(-1)
+    assert.isDefined(currentBucket)
     expect(currentBucket.done).toBe(1)
   })
 

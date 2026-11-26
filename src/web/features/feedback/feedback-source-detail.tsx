@@ -187,7 +187,7 @@ export const FeedbackSourceDetail = ({
   const onTabKeyDown = function onTabKeyDown(event: React.KeyboardEvent<HTMLAnchorElement>): void {
     const focused = TABS.find((id) => tabRefs.current[id] === document.activeElement) ?? tab
     const idx = TABS.indexOf(focused)
-    let nextId: TabId | null = null
+    let nextId: TabId | undefined
     if (event.key === 'ArrowRight') {
       nextId = TABS[(idx + 1) % TABS.length]
     } else if (event.key === 'ArrowLeft') {
@@ -195,7 +195,7 @@ export const FeedbackSourceDetail = ({
     } else if (event.key === 'Home') {
       nextId = TABS[0]
     } else if (event.key === 'End') {
-      nextId = TABS[TABS.length - 1]
+      nextId = TABS.at(-1)
     }
     if (!nextId) {
       return

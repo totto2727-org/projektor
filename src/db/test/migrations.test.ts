@@ -1,7 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { fileURLToPath } from 'node:url'
 
 import { String, Predicate, Iterable } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
@@ -10,7 +9,7 @@ import { SQL_NULL } from '#db/sql-null.ts'
 
 import { loadMigrations, migratedDb } from './helpers.ts'
 
-const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../../migrations')
+const MIGRATIONS_DIR = join(import.meta.dirname, '../../../migrations')
 
 describe('migrations', () => {
   test('apply cleanly in order against a fresh database', () => {

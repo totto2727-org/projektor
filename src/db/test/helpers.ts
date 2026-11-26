@@ -1,11 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { fileURLToPath } from 'node:url'
 
 import { String, Iterable } from 'effect'
 
-const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../../migrations')
+const MIGRATIONS_DIR = join(import.meta.dirname, '../../../migrations')
 
 /*
  * Mirrors src/api/test/migrations.ts's statement splitting: DatabaseSync.exec()

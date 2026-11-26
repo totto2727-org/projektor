@@ -22,7 +22,7 @@ const storageDirectory = fileURLToPath(new URL('storage/', runDirectory))
 
 // oxlint-disable-next-line import/no-default-export -- Playwright loads its configuration from the default export.
 export default defineConfig({
-  testDir: fileURLToPath(new URL('.', import.meta.url)),
+  testDir: import.meta.dirname,
   testMatch: '*.e2e.ts',
   fullyParallel: false,
   workers: 1,
