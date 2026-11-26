@@ -294,9 +294,9 @@ export default class NativeFixtureCore extends FixtureCore {
   declare public readonly env: CoreEnvironment
   public fixtureEnvironment() {
     return {
-      database: Predicate.isFunction(this.env.DB.prepare),
-      cache: Predicate.isFunction(this.env.KV.get),
-      files: Predicate.isFunction(this.env.R2.get),
+      database: Predicate.isFunction(Reflect.get(this.env.DB, 'prepare')),
+      cache: Predicate.isFunction(Reflect.get(this.env.KV, 'get')),
+      files: Predicate.isFunction(Reflect.get(this.env.R2, 'get')),
       devEmail: this.env.DEV_USER_EMAIL ?? null,
       brandName: this.env.BRAND_NAME ?? null,
     }
