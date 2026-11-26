@@ -8,7 +8,6 @@ const INITIALS_START = 0
 const INITIALS_LENGTH = 2
 const BACKLOG_SORT_ORDER = 4
 const UNKNOWN_SORT_ORDER = 99
-const SORT_EQUAL = 0
 
 export const ISSUE_BOARD_WIDE_MIN_WIDTH = 640
 
@@ -218,7 +217,15 @@ export const sortIssues = function sortIssues(
 ): Issue[] {
   const compare = SORT_COMPARATORS[sortBy]
   return [...issues].toSorted((left, right) => {
-    const diff = compare ? compare(left, right) : SORT_EQUAL
+    const diff = compare(left, right)
     return sortDir === 'asc' ? diff : -diff
   })
 }
+
+// Synthetic drag events may lack the browser's data store.
+export const writeDraggedIssue = (transfer: DataTransfer | null | undefined, issueId: string): void => {
+  transfer?.setData('text/plain', issueId)
+}
+
+export const readDraggedIssue = (transfer: DataTransfer | null | undefined): string =>
+  transfer?.getData('text/plain') ?? ''

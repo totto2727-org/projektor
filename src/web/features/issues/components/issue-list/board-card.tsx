@@ -2,7 +2,11 @@
 import type { DragEvent, JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { assigneeInitials, ISSUE_BOARD_WIDE_MIN_WIDTH } from '@/features/issues/components/board-utils.ts'
+import {
+  writeDraggedIssue,
+  assigneeInitials,
+  ISSUE_BOARD_WIDE_MIN_WIDTH,
+} from '@/features/issues/components/board-utils.ts'
 import type { Issue, TaskStatus } from '@/features/issues/components/board-utils.ts'
 import { ReviewTargetsSummary } from '@/features/issues/components/review-targets-summary.tsx'
 import { issueUrl } from '@/features/issues/utils/issue-url.ts'
@@ -64,7 +68,7 @@ export const BoardCard = ({
             event.preventDefault()
             return
           }
-          event.dataTransfer?.setData('text/plain', issue.id)
+          writeDraggedIssue(event.dataTransfer, issue.id)
           setDragIssueId(issue.id)
         }}
         onDragEnd={() => {

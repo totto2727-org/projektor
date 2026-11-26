@@ -5,6 +5,7 @@ import type { DragEvent, JSX } from 'react'
 
 import {
   BOARD_COLUMNS,
+  readDraggedIssue,
   categoryColor,
   getBoardColumnIssues,
   getFirstStatusForCategory,
@@ -94,7 +95,7 @@ export const BoardView = ({
             }}
             onDrop={(event: DragEvent<HTMLElement>) => {
               event.preventDefault()
-              const issueId = event.dataTransfer?.getData('text/plain')
+              const issueId = readDraggedIssue(event.dataTransfer)
               if (
                 issueId &&
                 Predicate.isNotNullish(dropStatusId) &&

@@ -3,7 +3,7 @@ import { Array } from 'effect'
 import { useState } from 'react'
 import type { DragEvent, JSX } from 'react'
 
-import { getBacklogIssues } from '@/features/issues/components/board-utils.ts'
+import { readDraggedIssue, writeDraggedIssue, getBacklogIssues } from '@/features/issues/components/board-utils.ts'
 import type { Issue } from '@/features/issues/components/board-utils.ts'
 
 import { BacklogRow } from './backlog-row.tsx'
@@ -49,7 +49,7 @@ export const BacklogView = ({
   const orderedIssues = applyBacklogOrder(backlogIssues, backlogOrder)
 
   const onBacklogDragStart = function onBacklogDragStart(selectedEvent: DragEvent<HTMLElement>, issueId: string): void {
-    selectedEvent.dataTransfer?.setData('text/plain', issueId)
+    writeDraggedIssue(selectedEvent.dataTransfer, issueId)
     setBacklogDragId(issueId)
   }
 
@@ -60,7 +60,7 @@ export const BacklogView = ({
 
   const onBacklogDrop = function onBacklogDrop(event: DragEvent<HTMLElement>, targetId: string): void {
     event.preventDefault()
-    const draggedId = event.dataTransfer?.getData('text/plain')
+    const draggedId = readDraggedIssue(event.dataTransfer)
     if (!draggedId || draggedId === targetId) {
       setBacklogDragId(undefined)
       setBacklogDragOverId(undefined)
