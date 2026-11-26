@@ -117,7 +117,7 @@ const analyze = function analyze(sources: Readonly<Record<string, string>>): Map
       const visit = (node: ts.Node): void => {
         collectStaticImports(node, imports)
         if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-          const [argument] = node.arguments
+          const argument = node.arguments.at(0)
           if (argument && ts.isStringLiteral(argument)) {
             imports.push(argument.text)
           } else {

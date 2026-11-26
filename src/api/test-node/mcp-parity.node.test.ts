@@ -746,6 +746,9 @@ const indexToolOperations = (toolOperations: Map<string, Set<string>>): void => 
   })
 }
 
+const hasToolMetadata = (tool: { description?: string; inputSchema?: { type?: string } }): boolean =>
+  Boolean(tool.description?.trim()) && tool.inputSchema?.type === 'object'
+
 const catalogToolNames = TOOL_DOMAINS.flatMap((domain) => domain.tools.map((tool) => tool.name))
 const runtimeToolNames = coreMCPTools.map((tool) => tool.name)
 
@@ -972,11 +975,7 @@ describe('covers MCP surface parity (PROJ-623)', () => {
     })
 
     test('gives every tool a description and an object inputSchema', () => {
-      const bad = coreMCPTools
-        .filter(
-          (tool) => !tool.description?.trim() || (tool.inputSchema as { type?: string } | undefined)?.type !== 'object',
-        )
-        .map((tool) => tool.name)
+      const bad = coreMCPTools.filter((tool) => !hasToolMetadata(tool)).map((tool) => tool.name)
       expect(bad).toStrictEqual([])
     })
   })
