@@ -1,3 +1,4 @@
+// oxlint-disable-next-line rules/no-node-imports -- Read historical migration URLs so %23 resolves to a literal hash and an unescaped # starts a fragment.
 import { readFile } from 'node:fs/promises'
 // oxlint-disable-next-line rules/no-node-imports -- Each adoption case owns an empty SQLite database and builds its own Wrangler migration ledger, including the 0068 gap.
 import { DatabaseSync } from 'node:sqlite'

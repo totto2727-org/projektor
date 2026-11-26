@@ -1,4 +1,6 @@
+// oxlint-disable-next-line rules/no-node-imports -- Independently enumerate SQL filenames and read their UTF-8 contents in sorted order to verify loadMigrations.
 import { readdir, readFile } from 'node:fs/promises'
+// oxlint-disable-next-line rules/no-node-imports -- Resolve the migrations directory and each expected file path independently of loadMigrations.
 import nodePath from 'node:path'
 // oxlint-disable-next-line rules/no-node-imports -- The slug backfill starts from an empty database and seeds collisions before applying migration 0035.
 import { DatabaseSync } from 'node:sqlite'
