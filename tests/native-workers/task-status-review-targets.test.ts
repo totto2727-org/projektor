@@ -71,7 +71,7 @@ describe('native custom status category review-target resync', () => {
       expect(result.results).toStrictEqual(
         before.results.map((row) =>
           row.id === testFixture.selected || row.id === testFixture.done
-            ? { ...row, review_status: category === 'done' ? 'done' : null }
+            ? { id: row.id, review_status: category === 'done' ? 'done' : null, r2_key: row.r2_key }
             : row,
         ),
       )

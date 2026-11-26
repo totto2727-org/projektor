@@ -189,8 +189,9 @@ describe('pure wiki reads', () => {
   test('keeps API list, template, trash and tree contracts while sharing the DB read', async () => {
     const ctx = { db, workspaceId: 'wa', userId: 'u', role: 'owner' } as ServiceCtx
     const rows = await runTestEffect(wiki.listWikiPages(db, 'wa'))
-    await expect(apiWiki.listWikiPages(ctx, {})).resolves.toStrictEqual(
-      rows.map((row) => ({ ...row, url: `/wiki/${row.slug}` })),
+    const pages = await apiWiki.listWikiPages(ctx, {})
+    expect(pages.map(({ url, ...fields }) => [url, fields])).toStrictEqual(
+      rows.map((row) => [`/wiki/${row.slug}`, row]),
     )
     await expect(apiWiki.listWikiTemplates(ctx, {})).resolves.toStrictEqual([
       {
