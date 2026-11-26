@@ -53,17 +53,17 @@ const pages = function pages(db: DatabaseSync) {
 const cases = [
   {
     prefix: 35,
-    seed(this: void, db: DatabaseSync) {
+    seed: (db: DatabaseSync): void => {
       db.exec(`INSERT INTO projects(id,workspace_id,name,key,created_at,updated_at) VALUES
         ('first','w','Foo','FIRST',1,1),('second','w','Foo','SECOND',2,2),
         ('natural','w','Foo-2','NATURAL',3,3)`)
     },
-    repair(this: void, db: DatabaseSync) {
+    repair: (db: DatabaseSync): void => {
       expect(db.prepare("UPDATE projects SET name='Foo legacy 2' WHERE id='second' AND name='Foo'").run().changes).toBe(
         1,
       )
     },
-    verify(this: void, db: DatabaseSync) {
+    verify: (db: DatabaseSync): void => {
       expect(
         sqliteRowsFields(db.prepare('SELECT id,workspace_id,name,slug FROM projects ORDER BY id').all()),
       ).toStrictEqual([
@@ -75,16 +75,16 @@ const cases = [
   },
   {
     prefix: 41,
-    seed(this: void, db: DatabaseSync) {
+    seed: (db: DatabaseSync): void => {
       seedWiki(db, ['operations', 'operations', 'operations-other-1'])
     },
-    repair(this: void, db: DatabaseSync) {
+    repair: (db: DatabaseSync): void => {
       expect(
         db.prepare("UPDATE wiki_pages SET slug='operations-legacy-copy' WHERE id='other-1' AND slug='operations'").run()
           .changes,
       ).toBe(1)
     },
-    verify(this: void, db: DatabaseSync) {
+    verify: (db: DatabaseSync): void => {
       expect(pages(db)).toStrictEqual([
         { id: pageId, slug: 'operations', version: 0, workspace_id: 'w' },
         { id: 'other-1', slug: 'operations-legacy-copy', version: 0, workspace_id: 'w' },
@@ -94,13 +94,13 @@ const cases = [
   },
   {
     prefix: 50,
-    seed(this: void, db: DatabaseSync) {
+    seed: (db: DatabaseSync): void => {
       seedWiki(db, ['a/b', 'a-b', 'a-b-abcdef12'])
       db.exec(
         "INSERT INTO wiki_redirects(id,workspace_id,old_slug,page_id,created_at) VALUES ('prior','w','a/b','other-2',0)",
       )
     },
-    repair(this: void, db: DatabaseSync) {
+    repair: (db: DatabaseSync): void => {
       expect(
         db.prepare("UPDATE wiki_pages SET slug='a-b-legacy-copy' WHERE id=? AND slug='a/b'").run(pageId).changes,
       ).toBe(1)
@@ -112,7 +112,7 @@ const cases = [
         db.prepare("UPDATE wiki_redirects SET page_id=? WHERE id='prior' AND page_id='other-2'").run(pageId).changes,
       ).toBe(1)
     },
-    verify(this: void, db: DatabaseSync) {
+    verify: (db: DatabaseSync): void => {
       expect(pages(db)).toStrictEqual([
         { id: pageId, slug: 'a-b-legacy-copy', version: 0, workspace_id: 'w' },
         { id: 'other-1', slug: 'a-b', version: 0, workspace_id: 'w' },
@@ -125,17 +125,17 @@ const cases = [
   },
   {
     prefix: 60,
-    seed(this: void, db: DatabaseSync) {
+    seed: (db: DatabaseSync): void => {
       seedWiki(db, ['view', 'view-page', 'view-page-abcdef12'])
     },
-    repair(this: void, db: DatabaseSync) {
+    repair: (db: DatabaseSync): void => {
       expect(
         db
           .prepare("UPDATE wiki_pages SET slug='view-legacy-copy',version=version+1 WHERE id=? AND slug='view'")
           .run(pageId).changes,
       ).toBe(1)
     },
-    verify(this: void, db: DatabaseSync) {
+    verify: (db: DatabaseSync): void => {
       expect(pages(db)).toStrictEqual([
         { id: pageId, slug: 'view-legacy-copy', version: 1, workspace_id: 'w' },
         { id: 'other-1', slug: 'view-page', version: 0, workspace_id: 'w' },

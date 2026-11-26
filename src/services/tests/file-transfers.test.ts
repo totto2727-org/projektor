@@ -69,7 +69,7 @@ describe('shared file transfer commands over migrated SQLite and bounded R2', ()
 
   test('accepts only one concurrent upload when both preflights see the same remaining quota', async () => {
     const testFixture = fixture()
-    const ready = Promise.withResolvers<void>()
+    const ready: PromiseWithResolvers<void> = Promise.withResolvers()
     let arrivals = 0
     testFixture.put.mockImplementation(async (key, body) => {
       testFixture.objects.set(key, await new Response(body).arrayBuffer())

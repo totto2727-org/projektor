@@ -1,5 +1,5 @@
 import { String, Predicate } from 'effect'
-import type { Context, Next } from 'hono'
+import type { Context, MiddlewareHandler, Next } from 'hono'
 import { makeCoreClient, CorePublicError } from 'projektor/core-client'
 
 import { apiReply, publicFailureResponse } from '#api/services/reply.ts'
@@ -61,7 +61,7 @@ const warnIfIgnoredSubdomain = async function warnIfIgnoredSubdomain(
 export const workspaceMiddleware = async function workspaceMiddleware(
   httpContext: Context<HonoEnv>,
   next: Next,
-): Promise<void | Response> {
+): ReturnType<MiddlewareHandler<HonoEnv>> {
   const routingEnabled = subdomainRoutingEnabled(httpContext.env.WORKSPACE_SUBDOMAIN_ROUTING)
   const slug =
     httpContext.req.header('X-Workspace-Slug') ??

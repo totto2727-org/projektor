@@ -1,5 +1,5 @@
 import { String, Predicate, Schema, Option } from 'effect'
-import type { Context, Next } from 'hono'
+import type { Context, MiddlewareHandler, Next } from 'hono'
 import { makeCoreClient, CorePublicError } from 'projektor/core-client'
 
 import { unauthorizedChallenge } from '#api/auth/challenge.ts'
@@ -75,7 +75,7 @@ const authFailureLimited = async function authFailureLimited(httpContext: Contex
 export const authMiddleware = async function authMiddleware(
   httpContext: Context<HonoEnv>,
   next: Next,
-): Promise<void | Response> {
+): ReturnType<MiddlewareHandler<HonoEnv>> {
   const actor = requestActor(httpContext)
   try {
     const principal = await apiReply(ApiPrincipal, makeCoreClient(httpContext.env.CORE).apiAuthenticate(actor))
