@@ -1,6 +1,6 @@
 import type { AuthRequest, OAuthHelpers } from '@cloudflare/workers-oauth-provider'
 import { AuthorizationError } from '@cloudflare/workers-oauth-provider'
-import { String, Predicate } from 'effect'
+import { String, Predicate, Result } from 'effect'
 import { Hono } from 'hono'
 import type { Context } from 'hono'
 import { makeCoreClient } from 'projektor/core-client'
@@ -269,24 +269,15 @@ const NO_CONSENTER =
   'You are not signed in as a person who can authorize this. Sign in to projektor first; ' +
   'anonymous read-only visitors and API tokens cannot connect an application.'
 
-oauthRouter.get('/authorize', async (httpContext) => {
-  const user = consentingUser(httpContext)
-  if (!user) {
-    return errorPage(httpContext, HTTP_FORBIDDEN, 'Sign-in required', NO_CONSENTER)
-  }
-
-  const signingKey = consentSigningKey(httpContext)
-  if (Predicate.isNullish(signingKey) || String.isEmpty(signingKey)) {
-    return errorPage(httpContext, HTTP_INTERNAL_SERVER_ERROR, 'Not configured', NO_SIGNING_KEY)
-  }
-
+const readAuthorizationRequest = async function readAuthorizationRequest(
+  httpContext: Context<HonoEnv>,
+): Promise<AuthRequest | Response> {
   /* The parseAuthRequest function is also the client and redirect-URI validator: it resolves the
    * client (fetching and checking the CIMD document for a URL client_id) and rejects
    * a redirect_uri the client has not registered. Everything after this point can
    * therefore trust authRequest.redirectUri. */
-  let authRequest: AuthRequest
   try {
-    authRequest = await helpers(httpContext).parseAuthRequest(httpContext.req.raw)
+    return await helpers(httpContext).parseAuthRequest(httpContext.req.raw)
   } catch (error) {
     if (error instanceof AuthorizationError) {
       return authorizationFailure(httpContext, error)
@@ -298,16 +289,33 @@ oauthRouter.get('/authorize', async (httpContext) => {
       `The application could not be verified: ${globalThis.String(error)}`,
     )
   }
+}
 
-  let consent: ReturnType<typeof parseConsentRequest>
-  try {
-    consent = parseConsentRequest(authRequest)
-  } catch (error) {
+oauthRouter.get('/authorize', async (httpContext) => {
+  const user = consentingUser(httpContext)
+  if (!user) {
+    return errorPage(httpContext, HTTP_FORBIDDEN, 'Sign-in required', NO_CONSENTER)
+  }
+
+  const signingKey = consentSigningKey(httpContext)
+  if (Predicate.isNullish(signingKey) || String.isEmpty(signingKey)) {
+    return errorPage(httpContext, HTTP_INTERNAL_SERVER_ERROR, 'Not configured', NO_SIGNING_KEY)
+  }
+
+  const authRequest = await readAuthorizationRequest(httpContext)
+  if (authRequest instanceof Response) {
+    return authRequest
+  }
+
+  const parsed = Result.try(() => parseConsentRequest(authRequest))
+  if (Result.isFailure(parsed)) {
+    const error = parsed.failure
     if (!(error instanceof OAuthRequestError)) {
       throw error
     }
     return authorizationFailure(httpContext, consentAuthorizationError(error, authRequest))
   }
+  const consent = parsed.success
 
   // Read back for display only — parseAuthRequest already validated it.
   const client = await helpers(httpContext).lookupClient(authRequest.clientId)
