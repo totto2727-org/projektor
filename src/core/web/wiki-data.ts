@@ -44,11 +44,11 @@ type WikiPageData = Types.Simplify<WikiFields & Pick<WikiSeed, 'projects' | 'tre
 const wikiFilterStatus = Schema.String.pipe(
   Schema.decodeTo(Schema.Literals(['draft', 'current', 'stale', 'deprecated'])),
 )
-const wikiFilterFields = fieldsInOrder([
-  ['type', Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(50)))],
-  ['status', Schema.optional(wikiFilterStatus)],
-  ['tags', Schema.optional(Schema.mutable(Schema.Array(Schema.String).check(Schema.isMaxLength(50))))],
-])
+const wikiFilterFields = {
+  type: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(50))),
+  status: Schema.optional(wikiFilterStatus),
+  tags: Schema.optional(Schema.mutable(Schema.Array(Schema.String).check(Schema.isMaxLength(50)))),
+}
 
 const decodeWikiFilters = Schema.decodeEffect(Schema.Struct(wikiFilterFields))
 const decodeWikiPage = Schema.decodeEffect(Page)
