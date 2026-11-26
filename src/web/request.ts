@@ -29,6 +29,7 @@ export type Env = Pick<
 
 const isMissingBinding = Schema.is(Schema.Undefined)
 
+// oxlint-disable-next-line rules/no-type-predicate -- Request services need the original Core fetch binding after validating its capability on the Worker environment.
 export const isWebEnvironment = function isWebEnvironment(value: unknown): value is Env {
   if (!Predicate.isObjectOrArray(value)) {
     return false

@@ -27,6 +27,7 @@ const isMissingBinding = Schema.is(Schema.Undefined)
  * @param {unknown} value The raw bindings and configuration available to the Core Worker.
  * @returns {boolean} Whether the value implements the required Core environment.
  */
+// oxlint-disable-next-line rules/no-type-predicate -- Core callers need to narrow the original native storage bindings after validating their inherited methods.
 export const isCoreEnvironment = function isCoreEnvironment(value: unknown): value is CoreEnvironment {
   if (!Predicate.isObjectOrArray(value)) {
     return false
