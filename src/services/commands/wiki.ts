@@ -1018,7 +1018,9 @@ const staleWriteGuard = function staleWriteGuard(ctx: ServiceCtx, page: GuardedP
     .bind(page.id, ctx.workspaceId, page.content, page.version)
 }
 
-class StaleWikiWriteError extends Error {}
+class StaleWikiWriteError extends Error {
+  public override name = 'StaleWikiWriteError'
+}
 
 const isStaleWriteError = function isStaleWriteError(error: unknown): boolean {
   return Predicate.isError(error) && /malformed JSON|__projektor_stale_wiki_write__/i.test(error.message)

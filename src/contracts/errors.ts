@@ -16,6 +16,7 @@ export const validationIssues = function validationIssues(
   return { formErrors, fieldErrors }
 }
 
+// oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
 export abstract class ServiceError extends Error {
   public abstract get kind(): string
 }
@@ -23,6 +24,7 @@ export abstract class ServiceError extends Error {
 export class ValidationError extends ServiceError {
   public readonly issues: ZodFlattenOutput
   public readonly kind = 'validation' as const
+  // oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
   public constructor(issues: ZodFlattenOutput) {
     super('Validation failed')
     this.issues = issues
@@ -32,6 +34,7 @@ export class ValidationError extends ServiceError {
 export class NotFoundError extends ServiceError {
   public readonly details?: Record<string, unknown>
   public readonly kind = 'not_found' as const
+  // oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
   public constructor(message = 'Not found', details?: Record<string, unknown>) {
     super(message)
     this.details = details
@@ -40,6 +43,7 @@ export class NotFoundError extends ServiceError {
 
 export class ForbiddenError extends ServiceError {
   public readonly kind = 'forbidden' as const
+  // oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
   public constructor(message = 'Forbidden') {
     super(message)
   }
@@ -48,6 +52,7 @@ export class ForbiddenError extends ServiceError {
 export class ConflictError extends ServiceError {
   public readonly details?: Record<string, unknown>
   public readonly kind = 'conflict' as const
+  // oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
   public constructor(message = 'Conflict', details?: Record<string, unknown>) {
     super(message)
     this.details = details
@@ -56,6 +61,7 @@ export class ConflictError extends ServiceError {
 
 export class PayloadTooLargeError extends ServiceError {
   public readonly kind = 'payload_too_large' as const
+  // oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
   public constructor(message = 'Payload too large') {
     super(message)
   }
@@ -63,6 +69,7 @@ export class PayloadTooLargeError extends ServiceError {
 
 export class UnsupportedMediaTypeError extends ServiceError {
   public readonly kind = 'unsupported_media_type' as const
+  // oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
   public constructor(message = 'Unsupported media type') {
     super(message)
   }
