@@ -147,7 +147,7 @@ const incrementD1Counter = async function incrementD1Counter(
   return selected.results[0]?.count ?? FIRST_WINDOW_COUNT
 }
 
-async function incrementCounter(
+const incrementCounter = async function incrementCounter(
   env: RequestRateLimitEnv,
   key: string,
   windowSecs: number,

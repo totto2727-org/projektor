@@ -34,7 +34,7 @@ export const runMaintenance = async function runMaintenance(env: CoreEnvironment
   ])
 }
 
-export async function runFtsDedupeOnce(env: CoreEnvironment): Promise<void> {
+export const runFtsDedupeOnce = async function runFtsDedupeOnce(env: CoreEnvironment): Promise<void> {
   try {
     if (await env.KV.get(FTS_DEDUPE_ONCE_KV_KEY)) {
       return
@@ -85,7 +85,7 @@ const deleteExpiredInChunks = async function deleteExpiredInChunks(
   })
 }
 
-export async function purgeExpiredRetentionData(env: CoreEnvironment): Promise<void> {
+export const purgeExpiredRetentionData = async function purgeExpiredRetentionData(env: CoreEnvironment): Promise<void> {
   const counts: Record<string, number> = {}
   const failures: string[] = []
   const categories = [
@@ -136,7 +136,7 @@ export async function purgeExpiredRetentionData(env: CoreEnvironment): Promise<v
   console.log('scheduled retention purge complete', { deleted: counts, failed: failures })
 }
 
-export async function purgeExpiredOAuthData(env: CoreEnvironment): Promise<void> {
+export const purgeExpiredOAuthData = async function purgeExpiredOAuthData(env: CoreEnvironment): Promise<void> {
   try {
     const [{ OAuthProvider }, { providerOptions }] = await Promise.all([
       import('@cloudflare/workers-oauth-provider'),
@@ -260,7 +260,9 @@ const loadCursor = async function loadCursor(kv: KVNamespace): Promise<string[] 
   }
 }
 
-export async function purgeAllWorkspacesExpiredWikiPages(env: CoreEnvironment): Promise<void> {
+export const purgeAllWorkspacesExpiredWikiPages = async function purgeAllWorkspacesExpiredWikiPages(
+  env: CoreEnvironment,
+): Promise<void> {
   const budget = createSubrequestBudget(WIKI_TRASH_SUBREQUEST_BUDGET)
   const kv = wrapCallsWithBudget(env.KV, budget)
   const cursor = await loadCursor(kv)
