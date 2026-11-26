@@ -1,6 +1,7 @@
 import { Predicate, Schema } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 
@@ -134,21 +135,23 @@ describe('agent Messages API', () => {
     const r2 = await postMessage({ scope, body: 'message two' })
     expect(r2.status).toBe(201)
     const res3 = await postMessage({ scope, body: 'message three' })
-    expect(res3.status).toBe(201)
     const msg3 = await readNativeJson(
       res3,
       Schema.Struct({ body: Schema.String, id: Schema.String, scope: Schema.String }),
     )
-    expect({ body: msg3.body, scope: msg3.scope }).toStrictEqual({ body: 'message three', scope })
+    expect({ status: res3.status, body: msg3.body, scope: msg3.scope }).toStrictEqual({
+      status: 201,
+      body: 'message three',
+      scope,
+    })
 
     // Use token2 for list operations — verify all 3 are visible, then grab page 2
     const token2 = await seedToken(workspaceId, userId)
 
     // Confirm all 3 messages land in the scope before testing pagination
     const allRes = await listMessages({ scope }, token2, slug)
-    expect(allRes.status).toBe(200)
     const all = await readNativeJson(allRes, MessagePageResponse)
-    expect(all.items).toHaveLength(3)
+    expect({ status: allRes.status, count: all.items.length }).toStrictEqual({ status: 200, count: 3 })
 
     // Use token3 for page 1 (fresh budget)
     const token3 = await seedToken(workspaceId, userId)
@@ -159,26 +162,29 @@ describe('agent Messages API', () => {
       ['limit', '2'],
     ])
     const page1Res = await listMessages(pageScope, token3, slug)
-    expect(page1Res.status).toBe(200)
     const page1 = await readNativeJson(page1Res, MessagePageResponse)
-    expect(page1.items.map((item) => item.body)).toStrictEqual(['message one', 'message two'])
+    expect({ status: page1Res.status, messages: page1.items.map((item) => item.body) }).toStrictEqual({
+      status: 200,
+      messages: ['message one', 'message two'],
+    })
     const cursor = page1.nextCursor
     assert(Predicate.isString(cursor))
 
     // Page 2: cursor from page 1 (uses token2's remaining budget)
     const page2Res = await listMessages({ ...pageScope, cursor }, token2, slug)
-    expect(page2Res.status).toBe(200)
     const page2 = await readNativeJson(page2Res, MessagePageResponse)
-    expect(page2.items.map((item) => item.body)).toStrictEqual(['message three'])
-    expect(page2.nextCursor).toBeNull()
+    expect({
+      status: page2Res.status,
+      messages: page2.items.map((item) => item.body),
+      nextCursor: page2.nextCursor,
+    }).toStrictEqual({ status: 200, messages: ['message three'], nextCursor: JSON_NULL })
 
     // Verify via MCP
     const token4 = await seedToken(workspaceId, userId)
     const mcpRes = await mcpCall('list_messages', { scope }, token4, slug)
-    expect(mcpRes.status).toBe(200)
     const mcpBody = await readNativeJson(mcpRes, RpcTextResponse)
     const mcpData = parseNativeMcpText(mcpBody.result.content[0].text, MessageBodiesResponse)
-    expect(mcpData.items).toHaveLength(3)
+    expect({ status: mcpRes.status, count: mcpData.items.length }).toStrictEqual({ status: 200, count: 3 })
 
     /*
      * PROJ-920: MCP paging round-trip — page 1's nextCursor (a "createdAt:id" string)
@@ -194,9 +200,11 @@ describe('agent Messages API', () => {
     expect(p1.nextCursor).toSatisfy(Predicate.isString)
     const p2Res = await mcpCall('list_messages', { scope, limit: 2, cursor: p1.nextCursor }, token5, slug)
     const p2Body = await readNativeJson(p2Res, OptionalMessageResult)
-    expect(p2Body.error).toBeUndefined()
     const p2 = readOptionalMessageResult(p2Body)
-    expect(p2.items.map((item) => item.body)).toStrictEqual(['message three'])
+    expect({ rpcError: p2Body.error, messages: p2.items.map((item) => item.body) }).toStrictEqual({
+      rpcError: undefined,
+      messages: ['message three'],
+    })
   })
 
   // C2: workspace scope; messages visible via workspace scope; not returned under issue scope
@@ -207,29 +215,32 @@ describe('agent Messages API', () => {
     const issueScope = `issue:${issueId}`
 
     const res = await postMessage({ scope: wsScope, body: 'workspace-wide notice' })
-    expect(res.status).toBe(201)
     const msg = await readNativeJson(res, Schema.Struct({ body: Schema.String, scope: Schema.String }))
-    expect(msg.scope).toBe(wsScope)
+    expect({ status: res.status, scope: msg.scope }).toStrictEqual({ status: 201, scope: wsScope })
 
     const token2 = await seedToken(workspaceId, userId)
 
     // Should appear in workspace channel
     const wsListRes = await listMessages({ scope: wsScope }, token2, slug)
-    expect(wsListRes.status).toBe(200)
     const wsBodyShape = Schema.Struct({
       items: Schema.Array(Schema.Struct({ body: Schema.String, scope: Schema.String })).pipe(Schema.mutable),
     })
     const wsBody = await readNativeJson(wsListRes, wsBodyShape)
-    expect(wsBody.items.some((item) => item.body === 'workspace-wide notice')).toBe(true)
+    expect({
+      status: wsListRes.status,
+      containsNotice: wsBody.items.some((item) => item.body === 'workspace-wide notice'),
+    }).toStrictEqual({ status: 200, containsNotice: true })
 
     // Should NOT appear in issue channel
     const issueListRes = await listMessages({ scope: issueScope }, token2, slug)
-    expect(issueListRes.status).toBe(200)
     const issueBodyShape = Schema.Struct({
       items: Schema.Array(Schema.Struct({ body: Schema.String })).pipe(Schema.mutable),
     })
     const issueBody = await readNativeJson(issueListRes, issueBodyShape)
-    expect(issueBody.items.some((item) => item.body === 'workspace-wide notice')).toBe(false)
+    expect({
+      status: issueListRes.status,
+      containsNotice: issueBody.items.some((item) => item.body === 'workspace-wide notice'),
+    }).toStrictEqual({ status: 200, containsNotice: false })
   })
 
   // C3: CAPSTONE — spans agents + file-claims + agent-messages
@@ -266,10 +277,12 @@ describe('agent Messages API', () => {
       paths: ['src/coord.ts'],
       force: false,
     })
-    expect(conflictRes.status).toBe(200)
     const conflictBody = await readNativeJson(conflictRes, Schema.Struct({ error: Schema.optional(Schema.Unknown) }))
-    expect(conflictBody.error).toBeUndefined()
-    expect(toolError(conflictBody)?.code).toBe('conflict')
+    expect({
+      status: conflictRes.status,
+      rpcError: conflictBody.error,
+      toolCode: toolError(conflictBody)?.code,
+    }).toStrictEqual({ status: 200, rpcError: undefined, toolCode: 'conflict' })
 
     // Agent 2 posts a message to the issue channel
     const postMsgRes = await mcpCall('post_message', {
@@ -285,10 +298,12 @@ describe('agent Messages API', () => {
     const token2 = token
 
     const readRes = await mcpCall('list_messages', { scope }, token2, slug)
-    expect(readRes.status).toBe(200)
     const readBody = await readNativeJson(readRes, RpcTextResponse)
     const readData = parseNativeMcpText(readBody.result.content[0].text, MessageBodiesResponse)
-    expect(readData.items.some((item) => item.body.includes('can you release?'))).toBe(true)
+    expect({
+      status: readRes.status,
+      hasReleaseRequest: readData.items.some((item) => item.body.includes('can you release?')),
+    }).toStrictEqual({ status: 200, hasReleaseRequest: true })
 
     // Agent 1 releases path A
     const releaseRes = await mcpCall('release_files', { paths: ['src/coord.ts'], issueId: issue2.id }, token2, slug)
@@ -301,13 +316,15 @@ describe('agent Messages API', () => {
       token2,
       slug,
     )
-    expect(reclaimRes.status).toBe(200)
     const reclaimBody = await readNativeJson(reclaimRes, RpcTextResponse)
     const reclaimData = parseNativeMcpText(
       reclaimBody.result.content[0].text,
       Schema.Struct({ created: Schema.Array(Schema.Struct({ issueId: Schema.String })).pipe(Schema.mutable) }),
     )
-    expect(reclaimData.created[0].issueId).toBe(issue2.id)
+    expect({ status: reclaimRes.status, issueId: reclaimData.created[0].issueId }).toStrictEqual({
+      status: 200,
+      issueId: issue2.id,
+    })
 
     // Agent 1 claims path B so agent2 can force-steal it
     const claimBRes = await mcpCall(
@@ -329,13 +346,15 @@ describe('agent Messages API', () => {
       token3,
       slug,
     )
-    expect(forceRes.status).toBe(200)
     const forceBody = await readNativeJson(forceRes, RpcTextResponse)
     const forceData = parseNativeMcpText(
       forceBody.result.content[0].text,
       Schema.Struct({ overridden: Schema.Array(Schema.Unknown).pipe(Schema.mutable) }),
     )
-    expect(forceData.overridden).toHaveLength(1)
+    expect({ status: forceRes.status, overridden: forceData.overridden.length }).toStrictEqual({
+      status: 200,
+      overridden: 1,
+    })
 
     // The force-override notice should appear in the issue3 scope channel (Epic B wiring)
     const noticeScope = `issue:${issue3.id}`
@@ -379,13 +398,12 @@ describe('agent Messages API', () => {
 
     // Workspace X cannot see workspace Y messages
     const xListRes = await listMessages({ scope }, token2, slug)
-    expect(xListRes.status).toBe(200)
-    const xBodyShape = Schema.Struct({
-      items: Schema.Array(Schema.Struct({ body: Schema.String })).pipe(Schema.mutable),
-    })
-    const xBody = await readNativeJson(xListRes, xBodyShape)
-    expect(xBody.items.some((item) => item.body === 'workspace-Y message')).toBe(false)
-    expect(xBody.items.some((item) => item.body === 'workspace-X message')).toBe(true)
+    const xBody = await readNativeJson(xListRes, MessageBodiesResponse)
+    expect({
+      status: xListRes.status,
+      containsForeign: xBody.items.some((item) => item.body === 'workspace-Y message'),
+      containsOwn: xBody.items.some((item) => item.body === 'workspace-X message'),
+    }).toStrictEqual({ status: 200, containsForeign: false, containsOwn: true })
 
     // Issue-scope isolation: workspace-channel messages don't bleed into issue scope
     const wsScope = 'workspace'
@@ -393,12 +411,11 @@ describe('agent Messages API', () => {
 
     const token3 = await seedToken(workspaceId, userId)
     const isoRes = await listMessages({ scope }, token3, slug)
-    expect(isoRes.status).toBe(200)
-    const isoBodyShape = Schema.Struct({
-      items: Schema.Array(Schema.Struct({ body: Schema.String })).pipe(Schema.mutable),
-    })
-    const isoBody = await readNativeJson(isoRes, isoBodyShape)
-    expect(isoBody.items.some((item) => item.body === 'ws-channel msg')).toBe(false)
+    const isoBody = await readNativeJson(isoRes, MessageBodiesResponse)
+    expect({
+      status: isoRes.status,
+      containsNotice: isoBody.items.some((item) => item.body === 'ws-channel msg'),
+    }).toStrictEqual({ status: 200, containsNotice: false })
   })
 
   // --- Heartbeat refresh on a live agentId (PROJ-929) ---
