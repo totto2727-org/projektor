@@ -2,6 +2,7 @@ import { and, desc, eq, gt, isNull, or } from 'drizzle-orm'
 import { String, Array, Predicate } from 'effect'
 import { flattenError } from 'zod'
 
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import {
   EndAgentSchema,
   FinishWorkSchema,
@@ -155,7 +156,7 @@ export const startWork = async function startWork(ctx: ServiceCtx, raw: unknown)
     try {
       await endAgent(ctx, { id: session.id })
     } catch (compensationError) {
-      console.error('startWork: compensating endAgent failed', compensationError)
+      hostDiagnostics.error('startWork: compensating endAgent failed', compensationError)
     }
     throw error
   }

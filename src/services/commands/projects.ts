@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm'
 import { Array, Predicate, Effect, Number, Option } from 'effect'
 import { z } from 'zod'
 
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { BooleanQueryParam, IdSchema } from '#contracts/inputs/common.ts'
 import { CreateProjectSchema, UpdateProjectSchema } from '#contracts/inputs/projects.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -405,7 +406,7 @@ export const deleteProject = async function deleteProject(ctx: ServiceCtx, id: s
   )
 
   await deleteR2Keys(ctx.r2, r2Keys, (error) => {
-    console.error('deleteProject: R2 cleanup failed', { id, err: String(error) })
+    hostDiagnostics.error('deleteProject: R2 cleanup failed', { id, err: String(error) })
   })
 
   await recordActivity(ctx, { action: 'deleted', entityId: id, entityType: 'project' })

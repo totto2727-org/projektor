@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import { flattenError } from 'zod'
 
 import { BYTES_PER_GIBIBYTE, BYTES_PER_MEBIBYTE, MAX_UPLOAD_SIZE } from '#contracts/file-limits.ts'
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import {
   CreateLinkAttachmentSchema,
   DeleteAttachmentSchema,
@@ -361,7 +362,7 @@ export const uploadStoredAttachment = async function uploadStoredAttachment(
     try {
       await ctx.r2.delete(r2Key)
     } catch (cleanupError) {
-      console.error('uploadStoredAttachment: compensation failed', { r2Key, cleanupError })
+      hostDiagnostics.error('uploadStoredAttachment: compensation failed', { r2Key, cleanupError })
     }
     throw error
   }

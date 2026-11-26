@@ -1,10 +1,11 @@
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { currentEpochMilliseconds } from '#contracts/time.ts'
 
 export const get = async function get<T>(kv: KVNamespace, key: string): Promise<T | null> {
   try {
     return await kv.get<T>(key, { type: 'json' })
   } catch (error) {
-    console.error(`[cache] get failed for key "${key}", treating as a cache miss:`, error)
+    hostDiagnostics.error(`[cache] get failed for key "${key}", treating as a cache miss:`, error)
     return null
   }
 }
@@ -13,7 +14,7 @@ export const set = async function set(kv: KVNamespace, key: string, value: unkno
   try {
     await kv.put(key, JSON.stringify(value), { expirationTtl: ttlSeconds })
   } catch (error) {
-    console.error(`[cache] set failed for key "${key}", continuing without caching:`, error)
+    hostDiagnostics.error(`[cache] set failed for key "${key}", continuing without caching:`, error)
   }
 }
 
@@ -21,7 +22,7 @@ export const invalidate = async function invalidate(kv: KVNamespace, key: string
   try {
     await kv.delete(key)
   } catch (error) {
-    console.error(`[cache] invalidate failed for key "${key}", entry may be stale until TTL expiry:`, error)
+    hostDiagnostics.error(`[cache] invalidate failed for key "${key}", entry may be stale until TTL expiry:`, error)
   }
 }
 

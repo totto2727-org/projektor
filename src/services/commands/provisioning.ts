@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import { String, Iterable, Predicate } from 'effect'
 
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { trimNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochMilliseconds, currentEpochSeconds } from '#contracts/time.ts'
@@ -284,7 +285,7 @@ const alreadyProvisioned = async function alreadyProvisioned(
   try {
     marker = await env.KV.get(provisionedKey(userId))
   } catch (error) {
-    console.error(`[provisioning] failed to read provisioned marker for ${userId} from KV:`, error)
+    hostDiagnostics.error(`[provisioning] failed to read provisioned marker for ${userId} from KV:`, error)
     return false
   }
   if (Predicate.isNullish(marker) || String.isEmpty(marker)) {
@@ -299,7 +300,7 @@ const markProvisioned = async function markProvisioned(env: ProvisioningEnvironm
   try {
     await env.KV.put(provisionedKey(userId), '1', { expirationTtl: PROVISIONED_KV_TTL_SECS })
   } catch (error) {
-    console.error(
+    hostDiagnostics.error(
       `[provisioning] failed to cache provisioned marker for ${userId} in KV, continuing without it:`,
       error,
     )

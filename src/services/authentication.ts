@@ -3,6 +3,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } fr
 import { z } from 'zod'
 
 import { ensureUserProvisioned } from '#commands/provisioning.ts'
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_MULTIPLE_CHOICES, HTTP_OK, HTTP_SERVICE_UNAVAILABLE, HTTP_UNAUTHORIZED } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import {
@@ -247,7 +248,7 @@ const fetchAndCacheCfAccessKeys = async function fetchAndCacheCfAccessKeys(
   try {
     await env.KV.put('cf-access-certs', JSON.stringify(keys), { expirationTtl: 3600 })
   } catch (error) {
-    console.error('[auth] failed to cache cf-access-certs in KV, continuing without it:', error)
+    hostDiagnostics.error('[auth] failed to cache cf-access-certs in KV, continuing without it:', error)
   }
   inMemoryCertsCache = { keys, expiresAt: currentEpochMilliseconds() + CERTS_LOCAL_TTL_MS }
   return keys
@@ -267,7 +268,7 @@ const getCfAccessKeys = async function getCfAccessKeys(
   try {
     cached = await env.KV.get('cf-access-certs', 'json')
   } catch (error) {
-    console.error('[auth] failed to read cf-access-certs from KV, fetching fresh:', error)
+    hostDiagnostics.error('[auth] failed to read cf-access-certs from KV, fetching fresh:', error)
   }
   if (cached) {
     const keys = cached as JsonWebKey[]
@@ -314,7 +315,7 @@ export const upsertUserByEmail = async function upsertUserByEmail(
     try {
       cached = await kv.get(`user-by-email:${email}`, 'json')
     } catch (error) {
-      console.error(`[auth] failed to read user-by-email:${email} from KV, continuing:`, error)
+      hostDiagnostics.error(`[auth] failed to read user-by-email:${email} from KV, continuing:`, error)
     }
     if (cached) {
       const user = cached as AuthUser
@@ -335,7 +336,7 @@ export const upsertUserByEmail = async function upsertUserByEmail(
     try {
       await kv.put(`user-by-email:${email}`, JSON.stringify(user), { expirationTtl: 300 })
     } catch (error) {
-      console.error(`[auth] failed to cache user-by-email:${email} in KV, continuing without it:`, error)
+      hostDiagnostics.error(`[auth] failed to cache user-by-email:${email} in KV, continuing without it:`, error)
     }
   }
   inMemoryUserCache.set(email, { user, expiresAt: currentEpochMilliseconds() + USER_LOCAL_TTL_MS })

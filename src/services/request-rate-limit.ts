@@ -1,5 +1,6 @@
 import { Predicate } from 'effect'
 
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { LIMITER_TIMEOUT_MS, parseRateLimitSetting, rateLimiterObjectName } from '#contracts/request-rate-limit.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
@@ -73,7 +74,7 @@ export const checkRateLimit = async function checkRateLimit(
   try {
     ;({ count, slot } = await incrementCounter(env, key, windowSecs, now))
   } catch (error) {
-    console.error('rate-limit counter unavailable, failing open', { key, err: String(error) })
+    hostDiagnostics.error('rate-limit counter unavailable, failing open', { key, err: String(error) })
     return undefined
   }
 
@@ -171,7 +172,7 @@ const incrementCounter = async function incrementCounter(
   }
   if (!warnedD1Fallback) {
     warnedD1Fallback = true
-    console.warn(
+    hostDiagnostics.warn(
       'RATE_LIMITER Durable Object binding missing: using the deprecated D1 rate limiter. ' +
         'Declare the existing RateLimiter binding in the Alchemy Worker; the D1 fallback will be removed.',
     )

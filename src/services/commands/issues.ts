@@ -4,6 +4,7 @@ import { String, Array, Iterable, Predicate, Effect, Number, Option } from 'effe
 import { z } from 'zod'
 
 import { MAX_BULK_FEEDBACK_COUNT } from '#contracts/feedback-limits.ts'
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { AddCommentSchema } from '#contracts/inputs/comments.ts'
 import { BooleanQueryParam, IdSchema } from '#contracts/inputs/common.ts'
 import {
@@ -1625,7 +1626,7 @@ export const deleteIssue = async function deleteIssue(ctx: ServiceCtx, rawId: st
    */
   const r2Keys = fileAttachments.map((attachment) => attachment.r2Key).filter(Boolean)
   await deleteR2Keys(ctx.r2, r2Keys, (error, batch) => {
-    console.error('deleteIssue: R2 cleanup failed', {
+    hostDiagnostics.error('deleteIssue: R2 cleanup failed', {
       id,
       r2Keys: batch,
       err: globalThis.String(error),

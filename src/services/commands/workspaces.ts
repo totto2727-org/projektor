@@ -3,6 +3,7 @@ import { Iterable, Predicate, Effect, Struct } from 'effect'
 import { flattenError } from 'zod'
 
 import { BYTES_PER_MEBIBYTE } from '#contracts/file-limits.ts'
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { IdSchema } from '#contracts/inputs/common.ts'
 import {
   CreateTokenSchema,
@@ -413,7 +414,7 @@ export const deleteWorkspace = async function deleteWorkspace(
   const r2Keys = queryResult.results.map((result) => result.k)
   await ctx.db.batch(WORKSPACE_CLEANUP_SQL.map((sql) => ctx.db.prepare(sql).bind(ctx.workspaceId)))
   await deleteR2Keys(ctx.r2, r2Keys, (error) => {
-    console.error('deleteWorkspace: R2 cleanup failed', { err: String(error) })
+    hostDiagnostics.error('deleteWorkspace: R2 cleanup failed', { err: String(error) })
   })
   if (brand.logoR2Key) {
     try {
