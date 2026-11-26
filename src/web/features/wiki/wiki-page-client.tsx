@@ -1205,7 +1205,7 @@ const useWikiStalePages = function useWikiStalePages(
 ) {
   const seed = useWikiSeed()
   const [staleOpen, setStaleOpen] = useState(false)
-  return { staleOpen, setStaleOpen, stalePages: seed.stalePages, staleLoading: false }
+  return { staleOpen, handleToggleStale: setStaleOpen, stalePages: seed.stalePages, staleLoading: false }
 }
 
 /*
@@ -1234,15 +1234,15 @@ const useWikiFilters = function useWikiFilters(
   const typeOptions = useMemo(() => buildTypeFilterOptions(collectTreeTypes(pageTree)), [pageTree])
   return {
     filterType,
-    setFilterType: (value: string) => {
+    handleFilterTypeChange: (value: string) => {
       filterForm.setFieldValue('type', value)
     },
     filterStatus,
-    setFilterStatus: (value: string) => {
+    handleFilterStatusChange: (value: string) => {
       filterForm.setFieldValue('status', value)
     },
     filterTags,
-    setFilterTags: (value: string) => {
+    handleFilterTagsChange: (value: string) => {
       filterForm.setFieldValue('tags', value)
     },
     filteredResults: seed.filteredPages,
@@ -2452,17 +2452,17 @@ const WikiPageShell = (
         onNavigate={navigateAndClose}
         onCreate={createAndClose}
         filterType={props.filters.filterType}
-        onFilterTypeChange={props.filters.setFilterType}
+        onFilterTypeChange={props.filters.handleFilterTypeChange}
         typeOptions={props.filters.typeOptions}
         filterStatus={props.filters.filterStatus}
-        onFilterStatusChange={props.filters.setFilterStatus}
+        onFilterStatusChange={props.filters.handleFilterStatusChange}
         filterTags={props.filters.filterTags}
-        onFilterTagsChange={props.filters.setFilterTags}
+        onFilterTagsChange={props.filters.handleFilterTagsChange}
         hasActiveFilters={props.filters.hasActiveFilters}
         filteredResults={props.filters.filteredResults}
         filteredLoading={props.filters.filteredLoading}
         staleOpen={props.stale.staleOpen}
-        onToggleStale={props.stale.setStaleOpen}
+        onToggleStale={props.stale.handleToggleStale}
         stalePages={props.stale.stalePages}
         staleLoading={props.stale.staleLoading}
         drawerOpen={open}

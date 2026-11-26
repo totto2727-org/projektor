@@ -1344,7 +1344,7 @@ const useAttachmentLinks = function useAttachmentLinks(
     setLabelValue('')
   }
 
-  const linkWikiPage = async function linkWikiPage(wikiPageId: string): Promise<void> {
+  const handleLinkWikiPage = async function handleLinkWikiPage(wikiPageId: string): Promise<void> {
     setLinking(true)
     setLinkError(undefined)
     try {
@@ -1357,7 +1357,7 @@ const useAttachmentLinks = function useAttachmentLinks(
     setLinking(false)
   }
 
-  const addUrl = async function addUrl(): Promise<void> {
+  const handleAddUrl = async function handleAddUrl(): Promise<void> {
     if (!(await urlForm.validate())) {
       setLinkError('Enter a valid URL.')
       return
@@ -1388,8 +1388,8 @@ const useAttachmentLinks = function useAttachmentLinks(
     setUrlValue,
     labelValue,
     setLabelValue,
-    linkWikiPage,
-    addUrl,
+    handleLinkWikiPage,
+    handleAddUrl,
     reset,
   }
 }
@@ -1510,7 +1510,7 @@ export const AttachmentsSection = ({
           linking={links.linking}
           linkError={links.linkError}
           setLinkError={links.setLinkError}
-          onLink={links.linkWikiPage}
+          onLink={links.handleLinkWikiPage}
           onCancel={resetForms}
         />
       )}
@@ -1523,7 +1523,7 @@ export const AttachmentsSection = ({
           linkError={links.linkError}
           setLinkError={links.setLinkError}
           linking={links.linking}
-          onAdd={links.addUrl}
+          onAdd={links.handleAddUrl}
           onCancel={resetForms}
         />
       )}

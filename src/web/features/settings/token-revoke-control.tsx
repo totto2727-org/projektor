@@ -16,6 +16,7 @@ export interface RevokeState {
 }
 
 export const TokenRevokeControl = ({ token, state }: { token: Token; state: RevokeState }): JSX.Element => {
+  const { cancel: handleCancel } = state
   if (state.id === token.id) {
     return (
       <span className='inline-flex gap-[0.375rem] items-center flex-wrap'>
@@ -30,7 +31,7 @@ export const TokenRevokeControl = ({ token, state }: { token: Token; state: Revo
         >
           {state.busy ? '…' : 'Yes'}
         </Button>
-        <Button variant='outline' size='sm' disabled={state.busy} onClick={state.cancel}>
+        <Button variant='outline' size='sm' disabled={state.busy} onClick={handleCancel}>
           No
         </Button>
         {state.error && (

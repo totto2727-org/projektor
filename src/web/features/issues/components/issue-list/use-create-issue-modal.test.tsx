@@ -21,9 +21,10 @@ const Harness = (): JSX.Element => {
     filterProject: '',
     projects: PROJECTS,
   })
+  const { openCreateModal: handleOpenCreateModal } = modal
   return (
     <>
-      <button type='button' onClick={modal.openCreateModal}>
+      <button type='button' onClick={handleOpenCreateModal}>
         New issue
       </button>
       {modal.showCreateModal && <CreateIssueModal {...modal} projects={PROJECTS} taskTypes={[]} statuses={[]} />}
