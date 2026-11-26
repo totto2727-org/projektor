@@ -113,7 +113,7 @@ describe('covers pending issue drafts', () => {
     fireEvent.change(screen.getByLabelText('Markdown draft'), { target: { value: 'Canonical saved body' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => {
-      expect(updateIssue).toHaveBeenCalled()
+      expect(vi.mocked(updateIssue).mock.calls.length).toBeGreaterThan(0)
     })
     await act(async () => {
       pending.resolve({ ok: true, value: { ok: true } })
@@ -146,7 +146,7 @@ describe('covers pending issue drafts', () => {
     fireEvent.change(screen.getByLabelText('Markdown draft'), { target: { value: 'Submitted body' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => {
-      expect(updateIssue).toHaveBeenCalled()
+      expect(vi.mocked(updateIssue).mock.calls.length).toBeGreaterThan(0)
     })
     await act(async () => {
       pending.resolve({ ok: true, value: { ok: true } })

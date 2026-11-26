@@ -445,7 +445,7 @@ describe('agents API', () => {
         ).rejects.toMatchObject({ kind: 'conflict' })
 
         // The compensating-cleanup failure was logged, not thrown or swallowed silently.
-        expect(errorSpy).toHaveBeenCalled()
+        expect(errorSpy.mock.calls.length).toBeGreaterThan(0)
       })
     })
 
