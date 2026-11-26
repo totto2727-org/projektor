@@ -220,6 +220,107 @@ const assertSlugAvailable = async function assertSlugAvailable(
   }
 }
 
+const EMPTY_SUBTREE_HEIGHT = 0
+
+type WikiPageListItem = Effect.Success<ReturnType<typeof wikiData.listWikiPages>>[number] & { url: string }
+
+type WikiSearchItem = Effect.Success<ReturnType<typeof wikiData.searchWiki>>[number] & {
+  freshness: WikiFreshness | null
+}
+
+type WikiPageRead = NonNullable<Effect.Success<ReturnType<typeof wikiData.findWikiPage>>> & {
+  revisionId: string | null
+  url: string
+  freshness: WikiFreshness | null
+}
+
+type CreatedWikiPage = WikiFrontmatterMeta & {
+  id: ReturnType<typeof crypto.randomUUID>
+  slug: string
+  projectId: string | null
+  url: string
+}
+
+type StaleWikiPageItem = Effect.Success<ReturnType<typeof wikiData.listStaleWikiPages>>[number] & {
+  url: string
+  freshness: WikiFreshness | null
+}
+
+type WikiTemplateItem = Effect.Success<ReturnType<typeof wikiData.listWikiTemplates>>[number] & { url: string }
+
+interface RestoredWikiPage {
+  ok: true
+  id: string
+  slug: string
+  url: string
+  restoredCount: number
+}
+
+type WikiTrashItem = Effect.Success<ReturnType<typeof wikiData.listWikiTrash>>[number] & { purgeAfter: number }
+
+type WikiRevisionList = Effect.Success<ReturnType<typeof wikiData.listWikiRevisions>>
+
+type WikiRevisionRead = NonNullable<Effect.Success<ReturnType<typeof wikiData.getWikiRevision>>>
+interface WikiFreshnessRow {
+  status: ComputeFreshnessInput['status']
+  verified_at: ComputeFreshnessInput['verifiedAt']
+  verify_interval: ComputeFreshnessInput['verifyInterval']
+}
+const wikiPageDetailColumns = fieldsInOrder([
+  ['id', schema.wikiPages.id],
+  ['slug', schema.wikiPages.slug],
+  ['title', schema.wikiPages.title],
+  ['content', schema.wikiPages.content],
+  ['parent_id', schema.wikiPages.parentId],
+  ['project_id', schema.wikiPages.projectId],
+  ['updated_at', schema.wikiPages.updatedAt],
+  // PROJ-488 (R6): denormalized frontmatter metadata.
+  ['type', schema.wikiPages.type],
+  ['tags', schema.wikiPages.tags],
+  ['status', schema.wikiPages.status],
+  ['verified_at', schema.wikiPages.verifiedAt],
+  ['verified_by', schema.wikiPages.verifiedBy],
+  ['owners', schema.wikiPages.owners],
+  ['verify_interval', schema.wikiPages.verifyInterval],
+  ['is_template', schema.wikiPages.isTemplate],
+])
+
+/*
+ * PROJ-483: a slug with no live page may still be a former slug of one — recorded in
+ * wiki_redirects when the page was renamed (updateWikiPage below). Redirects always
+ * point at the page's current id, so this is a single hop regardless of how many
+ * times the page has been renamed since.
+ */
+const resolveWikiPageByRedirect = async function resolveWikiPageByRedirect(
+  orm: ReturnType<typeof drizzle<typeof schema>>,
+  workspaceId: string,
+  oldSlug: string,
+) {
+  const redirect = await orm
+    .select({ pageId: schema.wikiRedirects.pageId })
+    .from(schema.wikiRedirects)
+    .where(and(eq(schema.wikiRedirects.workspaceId, workspaceId), eq(schema.wikiRedirects.oldSlug, oldSlug)))
+    .get()
+  return redirect
+    ? orm
+        .select({ ...wikiPageDetailColumns, version: schema.wikiPages.version })
+        .from(schema.wikiPages)
+        .where(
+          and(
+            eq(schema.wikiPages.id, redirect.pageId),
+            eq(schema.wikiPages.workspaceId, workspaceId),
+            /*
+             * PROJ-496: a redirect to a page that's since been trashed does not resolve —
+             * a trashed page is treated as gone, same as a hard-deleted one, until it's
+             * undeleted (see the PR description for this call).
+             */
+            isNull(schema.wikiPages.deletedAt),
+          ),
+        )
+        .get()
+    : undefined
+}
+
 const resolvePageByIdOrSlug = async function resolvePageByIdOrSlug(
   db: D1Database,
   idOrSlug: string,
@@ -284,8 +385,6 @@ const resolvePageByIdOrSlug = async function resolvePageByIdOrSlug(
   }
   throw new NotFoundError('Wiki page not found')
 }
-
-const EMPTY_SUBTREE_HEIGHT = 0
 
 /*
  * PROJ-820: the height (in extra levels) of the subtree rooted at `pageId` — 0 for a
@@ -384,7 +483,6 @@ const sameWikiProject = function sameWikiProject(
 ): boolean {
   return left === right || (Predicate.isNullish(left) && Predicate.isNullish(right))
 }
-
 const validateNewPageParent = async function validateNewPageParent(
   db: D1Database,
   parentId: string,
@@ -412,7 +510,6 @@ const validateNewPageParent = async function validateNewPageParent(
   }
   await validateParentDepth(db, parentId, workspaceId)
 }
-
 const validateUpdatedPageParent = async function validateUpdatedPageParent(
   db: D1Database,
   parentId: string,
@@ -520,42 +617,6 @@ const wikiReadVisibility = function wikiReadVisibility(ctx: ServiceCtx): SQL | u
   return visible ? or(isNull(schema.wikiPages.projectId), visible) : undefined
 }
 
-type WikiPageListItem = Effect.Success<ReturnType<typeof wikiData.listWikiPages>>[number] & { url: string }
-type WikiSearchItem = Effect.Success<ReturnType<typeof wikiData.searchWiki>>[number] & {
-  freshness: WikiFreshness | null
-}
-type WikiPageRead = NonNullable<Effect.Success<ReturnType<typeof wikiData.findWikiPage>>> & {
-  revisionId: string | null
-  url: string
-  freshness: WikiFreshness | null
-}
-
-type CreatedWikiPage = WikiFrontmatterMeta & {
-  id: ReturnType<typeof crypto.randomUUID>
-  slug: string
-  projectId: string | null
-  url: string
-}
-
-type StaleWikiPageItem = Effect.Success<ReturnType<typeof wikiData.listStaleWikiPages>>[number] & {
-  url: string
-  freshness: WikiFreshness | null
-}
-
-type WikiTemplateItem = Effect.Success<ReturnType<typeof wikiData.listWikiTemplates>>[number] & { url: string }
-
-interface RestoredWikiPage {
-  ok: true
-  id: string
-  slug: string
-  url: string
-  restoredCount: number
-}
-
-type WikiTrashItem = Effect.Success<ReturnType<typeof wikiData.listWikiTrash>>[number] & { purgeAfter: number }
-type WikiRevisionList = Effect.Success<ReturnType<typeof wikiData.listWikiRevisions>>
-type WikiRevisionRead = NonNullable<Effect.Success<ReturnType<typeof wikiData.getWikiRevision>>>
-
 export const listWikiPages = async function listWikiPages(
   ctx: ServiceCtx,
   input: unknown,
@@ -571,12 +632,6 @@ export const listWikiPages = async function listWikiPages(
     }),
   )
   return rows.map((row) => withWikiPageUrl(row))
-}
-
-interface WikiFreshnessRow {
-  status: ComputeFreshnessInput['status']
-  verified_at: ComputeFreshnessInput['verifiedAt']
-  verify_interval: ComputeFreshnessInput['verifyInterval']
 }
 
 const freshnessForWikiRow = function freshnessForWikiRow(row: WikiFreshnessRow, now?: number): WikiFreshness | null {
@@ -632,61 +687,6 @@ export const searchWiki = async function searchWiki(ctx: ServiceCtx, input: unkn
   }
   const rows = await Effect.runPromise(wikiData.searchWiki(db, workspaceId, ftsQuery, options))
   return rows.map((row) => withWikiFreshness(row, now))
-}
-
-const wikiPageDetailColumns = fieldsInOrder([
-  ['id', schema.wikiPages.id],
-  ['slug', schema.wikiPages.slug],
-  ['title', schema.wikiPages.title],
-  ['content', schema.wikiPages.content],
-  ['parent_id', schema.wikiPages.parentId],
-  ['project_id', schema.wikiPages.projectId],
-  ['updated_at', schema.wikiPages.updatedAt],
-  // PROJ-488 (R6): denormalized frontmatter metadata.
-  ['type', schema.wikiPages.type],
-  ['tags', schema.wikiPages.tags],
-  ['status', schema.wikiPages.status],
-  ['verified_at', schema.wikiPages.verifiedAt],
-  ['verified_by', schema.wikiPages.verifiedBy],
-  ['owners', schema.wikiPages.owners],
-  ['verify_interval', schema.wikiPages.verifyInterval],
-  ['is_template', schema.wikiPages.isTemplate],
-])
-
-/*
- * PROJ-483: a slug with no live page may still be a former slug of one — recorded in
- * wiki_redirects when the page was renamed (updateWikiPage below). Redirects always
- * point at the page's current id, so this is a single hop regardless of how many
- * times the page has been renamed since.
- */
-const resolveWikiPageByRedirect = async function resolveWikiPageByRedirect(
-  orm: ReturnType<typeof drizzle<typeof schema>>,
-  workspaceId: string,
-  oldSlug: string,
-) {
-  const redirect = await orm
-    .select({ pageId: schema.wikiRedirects.pageId })
-    .from(schema.wikiRedirects)
-    .where(and(eq(schema.wikiRedirects.workspaceId, workspaceId), eq(schema.wikiRedirects.oldSlug, oldSlug)))
-    .get()
-  return redirect
-    ? orm
-        .select({ ...wikiPageDetailColumns, version: schema.wikiPages.version })
-        .from(schema.wikiPages)
-        .where(
-          and(
-            eq(schema.wikiPages.id, redirect.pageId),
-            eq(schema.wikiPages.workspaceId, workspaceId),
-            /*
-             * PROJ-496: a redirect to a page that's since been trashed does not resolve —
-             * a trashed page is treated as gone, same as a hard-deleted one, until it's
-             * undeleted (see the PR description for this call).
-             */
-            isNull(schema.wikiPages.deletedAt),
-          ),
-        )
-        .get()
-    : undefined
 }
 
 export const getWikiPage = async function getWikiPage(ctx: ServiceCtx, slugOrId: string): Promise<WikiPageRead> {
@@ -815,6 +815,50 @@ const toD1Statement = function toD1Statement(
   return ctx.db.prepare(query.sql).bind(...query.params)
 }
 
+/*
+ * PROJ-810: the write guard. A batch's UPDATE used to filter only on `id`, so two
+ * writers that both read content C could both pass the revision check and the second
+ * silently reverted the first. This statement goes first in every content-write batch:
+ * if the page's content is no longer what the caller read, it raises (json() on a
+ * non-JSON literal errors, and CASE only evaluates that branch when stale), which rolls
+ * back the whole batch; writeGuarded turns that into a 409.
+ */
+const STALE_WRITE_MARKER = '__projektor_stale_wiki_write__'
+
+/*
+ *
+ * PROJ-919: content alone missed metadata-only races — two writes that only changed
+ * title, slug or parent both passed and the second silently won. The guard now also
+ * compares the row's `version`, which every write to wiki_pages bumps, so any write
+ * that landed after the caller's read (metadata, trash, reparent) fails it.
+ */
+type GuardedPage = Readonly<{ id: string; content: string; version: number }>
+
+class StaleWikiWriteError extends Error {
+  public override name = 'StaleWikiWriteError'
+}
+
+export const { buildUnifiedDiff } = wikiData
+
+const FTS_ROWID_RANDOM_WORD_COUNT = 2
+
+const FTS_ROWID_MINIMUM = 1_099_511_627_776
+
+const FTS_ROWID_HIGH_WORD_RANGE = 1_048_576
+
+const UINT32_RANGE = 4_294_967_296
+
+/*
+ * PROJ-816: a new page's wiki_fts rowid. Random 52-bit (safe JS integer), offset past
+ * the small rowids migration 0065 backfilled from wiki_pages.rowid; the unique index on
+ * wiki_pages.search_rowid backs it.
+ */
+export const newSearchRowid = function newSearchRowid(): number {
+  const [hi, lo] = crypto.getRandomValues(new Uint32Array(FTS_ROWID_RANDOM_WORD_COUNT))
+  // 20 + 32 = 52 random bits; + 2^40 stays below Number.MAX_SAFE_INTEGER (2^53).
+  return FTS_ROWID_MINIMUM + ((hi % FTS_ROWID_HIGH_WORD_RANGE) * UINT32_RANGE + lo)
+}
+
 const buildCreateWikiPageInsertStatement = function buildCreateWikiPageInsertStatement(
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle<typeof schema>>,
@@ -898,6 +942,44 @@ const finalizeWikiPageCreate = async function finalizeWikiPageCreate(
   if (!meta.isTemplate) {
     await notifyWikiWatchers(ctx, { action: 'created', pageId: id, parentId, slug, title })
   }
+}
+
+/*
+ * PROJ-816: wiki_fts rows are keyed by the page's search_rowid, so both the insert and
+ * the delete below are rowid lookups instead of a scan over the UNINDEXED page_id column.
+ */
+const FTS_ROWID_OF_PAGE = '(SELECT search_rowid FROM wiki_pages WHERE id = ? AND workspace_id = ?)'
+
+/*
+ * PROJ-486/PROJ-511: builds (without executing) the INSERT that mirrors a page into
+ * wiki_fts. tags is passed in explicitly rather than re-read from the DB — callers
+ * already know the post-write title/content/tags before any statement runs, since that's
+ * what lets these statements sit alongside the content write in one atomic batch.
+ */
+const buildFtsInsertStatements = function buildFtsInsertStatements(
+  ctx: ServiceCtx,
+  id: string,
+  title: string,
+  content: string,
+  tags: Readonly<string[]>,
+): D1PreparedStatement[] {
+  /*
+   * PROJ-488: tags is space-joined — wiki_fts's default unicode61 tokenizer splits on
+   * non-alphanumeric, so a comma join would tokenize identically, but space matches how
+   * title/content are naturally tokenized.
+   */
+  return [
+    // A page written outside this module (or before 0065) may have no search_rowid yet.
+    ctx.db
+      .prepare('UPDATE wiki_pages SET search_rowid = ? WHERE id = ? AND workspace_id = ? AND search_rowid IS NULL')
+      .bind(newSearchRowid(), id, ctx.workspaceId),
+    ctx.db
+      .prepare(
+        `INSERT INTO wiki_fts (rowid, page_id, workspace_id, title, content, tags)
+				 VALUES (${FTS_ROWID_OF_PAGE}, ?, ?, ?, ?, ?)`,
+      )
+      .bind(id, ctx.workspaceId, id, ctx.workspaceId, title, content, tags.join(' ')),
+  ]
 }
 
 export const createWikiPage = async function createWikiPage(ctx: ServiceCtx, input: unknown): Promise<CreatedWikiPage> {
@@ -1002,26 +1084,6 @@ const getLatestRevisionId = async function getLatestRevisionId(db: D1Database, p
     .first<{ id: string }>()
   return row?.id ?? null
 }
-
-/*
- * PROJ-810: the write guard. A batch's UPDATE used to filter only on `id`, so two
- * writers that both read content C could both pass the revision check and the second
- * silently reverted the first. This statement goes first in every content-write batch:
- * if the page's content is no longer what the caller read, it raises (json() on a
- * non-JSON literal errors, and CASE only evaluates that branch when stale), which rolls
- * back the whole batch; writeGuarded turns that into a 409.
- */
-const STALE_WRITE_MARKER = '__projektor_stale_wiki_write__'
-
-/*
- *
- * PROJ-919: content alone missed metadata-only races — two writes that only changed
- * title, slug or parent both passed and the second silently won. The guard now also
- * compares the row's `version`, which every write to wiki_pages bumps, so any write
- * that landed after the caller's read (metadata, trash, reparent) fails it.
- */
-type GuardedPage = Readonly<{ id: string; content: string; version: number }>
-
 const staleWriteGuard = function staleWriteGuard(ctx: ServiceCtx, page: GuardedPage): D1PreparedStatement {
   return ctx.db
     .prepare(
@@ -1032,15 +1094,9 @@ const staleWriteGuard = function staleWriteGuard(ctx: ServiceCtx, page: GuardedP
     )
     .bind(page.id, ctx.workspaceId, page.content, page.version)
 }
-
-class StaleWikiWriteError extends Error {
-  public override name = 'StaleWikiWriteError'
-}
-
 const isStaleWriteError = function isStaleWriteError(error: unknown): boolean {
   return Predicate.isError(error) && STALE_WRITE_PATTERN.test(error.message)
 }
-
 const batchGuarded = async function batchGuarded(
   ctx: ServiceCtx,
   page: GuardedPage,
@@ -1128,62 +1184,6 @@ const assertRevisionBelongsToPage = async function assertRevisionBelongsToPage(
   if (!baseRow) {
     throw new ValidationError(validationIssues(['baseRevisionId does not belong to this page'], {}))
   }
-}
-
-export const { buildUnifiedDiff } = wikiData
-
-const FTS_ROWID_RANDOM_WORD_COUNT = 2
-const FTS_ROWID_MINIMUM = 1_099_511_627_776
-const FTS_ROWID_HIGH_WORD_RANGE = 1_048_576
-const UINT32_RANGE = 4_294_967_296
-
-/*
- * PROJ-816: a new page's wiki_fts rowid. Random 52-bit (safe JS integer), offset past
- * the small rowids migration 0065 backfilled from wiki_pages.rowid; the unique index on
- * wiki_pages.search_rowid backs it.
- */
-export const newSearchRowid = function newSearchRowid(): number {
-  const [hi, lo] = crypto.getRandomValues(new Uint32Array(FTS_ROWID_RANDOM_WORD_COUNT))
-  // 20 + 32 = 52 random bits; + 2^40 stays below Number.MAX_SAFE_INTEGER (2^53).
-  return FTS_ROWID_MINIMUM + ((hi % FTS_ROWID_HIGH_WORD_RANGE) * UINT32_RANGE + lo)
-}
-
-/*
- * PROJ-816: wiki_fts rows are keyed by the page's search_rowid, so both the insert and
- * the delete below are rowid lookups instead of a scan over the UNINDEXED page_id column.
- */
-const FTS_ROWID_OF_PAGE = '(SELECT search_rowid FROM wiki_pages WHERE id = ? AND workspace_id = ?)'
-
-/*
- * PROJ-486/PROJ-511: builds (without executing) the INSERT that mirrors a page into
- * wiki_fts. tags is passed in explicitly rather than re-read from the DB — callers
- * already know the post-write title/content/tags before any statement runs, since that's
- * what lets these statements sit alongside the content write in one atomic batch.
- */
-const buildFtsInsertStatements = function buildFtsInsertStatements(
-  ctx: ServiceCtx,
-  id: string,
-  title: string,
-  content: string,
-  tags: Readonly<string[]>,
-): D1PreparedStatement[] {
-  /*
-   * PROJ-488: tags is space-joined — wiki_fts's default unicode61 tokenizer splits on
-   * non-alphanumeric, so a comma join would tokenize identically, but space matches how
-   * title/content are naturally tokenized.
-   */
-  return [
-    // A page written outside this module (or before 0065) may have no search_rowid yet.
-    ctx.db
-      .prepare('UPDATE wiki_pages SET search_rowid = ? WHERE id = ? AND workspace_id = ? AND search_rowid IS NULL')
-      .bind(newSearchRowid(), id, ctx.workspaceId),
-    ctx.db
-      .prepare(
-        `INSERT INTO wiki_fts (rowid, page_id, workspace_id, title, content, tags)
-				 VALUES (${FTS_ROWID_OF_PAGE}, ?, ?, ?, ?, ?)`,
-      )
-      .bind(id, ctx.workspaceId, id, ctx.workspaceId, title, content, tags.join(' ')),
-  ]
 }
 
 /*

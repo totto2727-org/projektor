@@ -55,69 +55,8 @@ export class BrowserAuthenticationError extends Error {
   }
 }
 
-export const authenticateAccessJwt = async function authenticateAccessJwt(
-  jwt: string,
-  env: BrowserAuthEnvironment,
-): Promise<BrowserPrincipal> {
-  const parts = jwt.split('.')
-  const decoded = parts.length === JWT_SEGMENT_COUNT ? decodeJwtFields(parts) : null
-  const issuer = `https://${env.CF_ACCESS_TEAM_DOMAIN}`
-  if (!decoded || !jwtClaimsValid(decoded.header, decoded.payload, env.CF_ACCESS_AUDIENCE, issuer)) {
-    throw new BrowserAuthenticationError(HTTP_UNAUTHORIZED, 'Invalid Access token')
-  }
-  const keys = await getCfAccessKeysOrUnavailable(env)
-  let result = await verifyJwtPayload(jwt, keys, env.CF_ACCESS_AUDIENCE, issuer)
-  if (!result) {
-    // Preserve the single rate-limited refresh on signing-key rotation.
-    const freshKeys = await getCfAccessKeysOrUnavailable(env, { forceRefresh: true })
-    if (freshKeys !== keys) {
-      result = await verifyJwtPayload(jwt, freshKeys, env.CF_ACCESS_AUDIENCE, issuer)
-    }
-  }
-  if (!result) {
-    throw new BrowserAuthenticationError(HTTP_UNAUTHORIZED, 'Invalid Access token')
-  }
-  const user = await upsertUserByEmail(result.email, env.DB, env.KV)
-  await ensureUserProvisioned(env, user)
-  return { user, auth: { kind: 'human', method: 'access' } }
-}
-
-export const authenticateDevelopment = async function authenticateDevelopment(
-  env: BrowserAuthEnvironment,
-): Promise<BrowserPrincipal | null> {
-  if (env.ENVIRONMENT !== 'development' || !isNonEmptyText(env.DEV_USER_EMAIL)) {
-    return null
-  }
-  const user = await upsertUserByEmail(env.DEV_USER_EMAIL, env.DB)
-  await ensureUserProvisioned(env, user)
-  return { user, auth: { kind: 'human', method: 'dev' } }
-}
-
-/**
- * A present but invalid Access credential never falls back to a development identity.
- *
- * @param {Request} request Request carrying the Access header or authorization cookie.
- * @param {BrowserAuthEnvironment} env Browser authentication configuration and provisioning bindings.
- * @returns {Promise<BrowserPrincipal>} The verified Access principal or the configured development principal.
- */
-export const authenticateBrowser = async function authenticateBrowser(
-  request: Request,
-  env: BrowserAuthEnvironment,
-): Promise<BrowserPrincipal> {
-  const jwt =
-    request.headers.get('Cf-Access-Jwt-Assertion') ??
-    parseCookie(request.headers.get('cookie') ?? '', 'CF_Authorization')
-  if (Predicate.isNotNullish(jwt) && String.isNonEmpty(jwt)) {
-    return authenticateAccessJwt(jwt, env)
-  }
-  const principal = await authenticateDevelopment(env)
-  if (principal) {
-    return principal
-  }
-  throw new BrowserAuthenticationError(HTTP_UNAUTHORIZED, 'Unauthorized')
-}
-
 const JwtHeaderSchema = z.object({ alg: z.string(), kid: z.string().optional() })
+
 const JwtPayloadSchema = z.object({
   exp: z.number(),
   iat: z.number().optional(),
@@ -125,14 +64,14 @@ const JwtPayloadSchema = z.object({
   iss: z.string(),
   email: z.string().min(MIN_JWT_EMAIL_LENGTH),
 })
-type JwtHeader = z.infer<typeof JwtHeaderSchema>
-type JwtPayload = z.infer<typeof JwtPayloadSchema>
+
 const base64urlDecode = function base64urlDecode(value: string): string {
   const standardBase64 = value.replaceAll('-', '+').replaceAll('_', '/')
   const paddingLength = (BASE64_QUANTUM_WIDTH - (value.length % BASE64_QUANTUM_WIDTH)) % BASE64_QUANTUM_WIDTH
   const padded = standardBase64 + '=='.slice(BASE64_PADDING_START, paddingLength)
   return atob(padded)
 }
+
 const decodeJwtFields = function decodeJwtFields(
   parts: Readonly<string[]>,
 ): { header: JwtHeader; payload: JwtPayload } | null {
@@ -203,7 +142,8 @@ export const verifyJwtPayload = async function verifyJwtPayload(
   }
   return null
 }
-
+type JwtHeader = z.infer<typeof JwtHeaderSchema>
+type JwtPayload = z.infer<typeof JwtPayloadSchema>
 // Access JWKS is public, independent of the API Worker transport or JWT_SECRET.
 const JwksSchema = Schema.Struct({
   keys: Schema.Array(
@@ -220,10 +160,11 @@ const JwksSchema = Schema.Struct({
   ),
 })
 const decodeJwksResponse = HttpClientResponse.schemaBodyJson(JwksSchema)
-
 let inMemoryCertsCache: { keys: JsonWebKey[]; expiresAt: number } | null = null
+
 let lastForcedRefreshAt = 0
 const CERTS_LOCAL_TTL_MS = SECONDS_PER_HOUR * MILLISECONDS_PER_SECOND
+
 const FORCE_REFRESH_COOLDOWN_MS = SECONDS_PER_MINUTE * MILLISECONDS_PER_SECOND
 const fetchAndCacheCfAccessKeys = async function fetchAndCacheCfAccessKeys(
   env: BrowserAuthEnvironment,
@@ -288,10 +229,6 @@ const getCfAccessKeysOrUnavailable = async function getCfAccessKeysOrUnavailable
 }
 const inMemoryUserCache = new Map<string, { user: AuthUser; expiresAt: number }>()
 const USER_LOCAL_TTL_MS = 300_000
-export const resetAuthCachesForTests = function resetAuthCachesForTests(): void {
-  inMemoryCertsCache = null
-  inMemoryUserCache.clear()
-}
 /**
  * Shared by Access/dev and the API-only opt-in public identity strategy.
  *
@@ -341,6 +278,42 @@ export const upsertUserByEmail = async function upsertUserByEmail(
   inMemoryUserCache.set(email, { user, expiresAt: currentEpochMilliseconds() + USER_LOCAL_TTL_MS })
   return user
 }
+export const authenticateAccessJwt = async function authenticateAccessJwt(
+  jwt: string,
+  env: BrowserAuthEnvironment,
+): Promise<BrowserPrincipal> {
+  const parts = jwt.split('.')
+  const decoded = parts.length === JWT_SEGMENT_COUNT ? decodeJwtFields(parts) : null
+  const issuer = `https://${env.CF_ACCESS_TEAM_DOMAIN}`
+  if (!decoded || !jwtClaimsValid(decoded.header, decoded.payload, env.CF_ACCESS_AUDIENCE, issuer)) {
+    throw new BrowserAuthenticationError(HTTP_UNAUTHORIZED, 'Invalid Access token')
+  }
+  const keys = await getCfAccessKeysOrUnavailable(env)
+  let result = await verifyJwtPayload(jwt, keys, env.CF_ACCESS_AUDIENCE, issuer)
+  if (!result) {
+    // Preserve the single rate-limited refresh on signing-key rotation.
+    const freshKeys = await getCfAccessKeysOrUnavailable(env, { forceRefresh: true })
+    if (freshKeys !== keys) {
+      result = await verifyJwtPayload(jwt, freshKeys, env.CF_ACCESS_AUDIENCE, issuer)
+    }
+  }
+  if (!result) {
+    throw new BrowserAuthenticationError(HTTP_UNAUTHORIZED, 'Invalid Access token')
+  }
+  const user = await upsertUserByEmail(result.email, env.DB, env.KV)
+  await ensureUserProvisioned(env, user)
+  return { user, auth: { kind: 'human', method: 'access' } }
+}
+export const authenticateDevelopment = async function authenticateDevelopment(
+  env: BrowserAuthEnvironment,
+): Promise<BrowserPrincipal | null> {
+  if (env.ENVIRONMENT !== 'development' || !isNonEmptyText(env.DEV_USER_EMAIL)) {
+    return null
+  }
+  const user = await upsertUserByEmail(env.DEV_USER_EMAIL, env.DB)
+  await ensureUserProvisioned(env, user)
+  return { user, auth: { kind: 'human', method: 'dev' } }
+}
 export const parseCookie = function parseCookie(cookieHeader: string, name: string): string | undefined {
   for (const part of cookieHeader.split(';')) {
     const [key, ...rest] = part.trim().split('=')
@@ -349,4 +322,31 @@ export const parseCookie = function parseCookie(cookieHeader: string, name: stri
     }
   }
   return undefined
+}
+/**
+ * A present but invalid Access credential never falls back to a development identity.
+ *
+ * @param {Request} request Request carrying the Access header or authorization cookie.
+ * @param {BrowserAuthEnvironment} env Browser authentication configuration and provisioning bindings.
+ * @returns {Promise<BrowserPrincipal>} The verified Access principal or the configured development principal.
+ */
+export const authenticateBrowser = async function authenticateBrowser(
+  request: Request,
+  env: BrowserAuthEnvironment,
+): Promise<BrowserPrincipal> {
+  const jwt =
+    request.headers.get('Cf-Access-Jwt-Assertion') ??
+    parseCookie(request.headers.get('cookie') ?? '', 'CF_Authorization')
+  if (Predicate.isNotNullish(jwt) && String.isNonEmpty(jwt)) {
+    return authenticateAccessJwt(jwt, env)
+  }
+  const principal = await authenticateDevelopment(env)
+  if (principal) {
+    return principal
+  }
+  throw new BrowserAuthenticationError(HTTP_UNAUTHORIZED, 'Unauthorized')
+}
+export const resetAuthCachesForTests = function resetAuthCachesForTests(): void {
+  inMemoryCertsCache = null
+  inMemoryUserCache.clear()
 }

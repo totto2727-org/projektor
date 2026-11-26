@@ -572,42 +572,6 @@ const resolveCreateIssueDeps = async function resolveCreateIssueDeps(
   ])
 }
 
-export const createIssue = async function createIssue(
-  ctx: ServiceCtx,
-  raw: unknown,
-): ReturnType<typeof createIssueInternal> {
-  return createIssueInternal(ctx, raw)
-}
-
-/**
- * Internal workflow entry point. Its narrow input excludes parent/custom-field writes that would need their own guard.
- *
- * @param {ServiceCtx} ctx Current workspace and caller credentials.
- * @param {object} input Project, title, body and fixed priority for the issue.
- * @param {Readonly<string[]>} feedbackIds Distinct feedback records to associate with the issue.
- * @returns {ReturnType<typeof createIssueInternal>} The issue created for the selected feedback.
- */
-export const createIssueFromFeedback = async function createIssueFromFeedback(
-  ctx: ServiceCtx,
-  input: Readonly<{ projectId: string; title: string; body: string; priority: 'medium' }>,
-  feedbackIds: Readonly<string[]>,
-): ReturnType<typeof createIssueInternal> {
-  if (
-    !feedbackIds.length ||
-    feedbackIds.length > MAX_BULK_FEEDBACK_COUNT ||
-    new Set(feedbackIds).size !== feedbackIds.length
-  ) {
-    throw new ValidationError(validationIssues(['Invalid feedback selection'], {}))
-  }
-  const { projectId, title, body, priority } = input
-  return createIssueInternal(ctx, { projectId, title, body, priority }, feedbackIds)
-}
-
-interface CreatedIssue {
-  id: ReturnType<typeof crypto.randomUUID>
-  number: number | undefined
-}
-
 const requireIssueProjectWrite = async function requireIssueProjectWrite(
   ctx: ServiceCtx,
   projectId: string,
@@ -623,6 +587,25 @@ const requireIssueProjectWrite = async function requireIssueProjectWrite(
   if (!canWriteProject(role)) {
     throw new ForbiddenError('Insufficient permissions')
   }
+}
+
+const isDoneState = function isDoneState(category: string | null | undefined, key: string | null | undefined): boolean {
+  return category === 'done' || key === 'done'
+}
+
+/*
+ * PROJ-921: an issue becomes "ready" when it leaves backlog for an open status —
+ * todo/ready, or straight into in_progress (PROJ-252: a fast-tracked issue was ready the
+ * moment it was picked up, so its lead time equals its cycle time). Going straight from
+ * backlog to done or cancelled in one update is NOT a ready transition: that issue never
+ * waited to be worked, and used to get ready_at = done_at, a 0s lead time that dragged
+ * the median to zero. Issues created in an open non-backlog status are ready from creation.
+ */
+const isOpenPastBacklog = function isOpenPastBacklog(key: string, category: string | null | undefined): boolean {
+  if (key === 'backlog' || key === 'cancelled' || category === 'cancelled') {
+    return false
+  }
+  return !isDoneState(category, key)
 }
 
 const createIssueInternal = async function createIssueInternal(
@@ -733,8 +716,44 @@ const createIssueInternal = async function createIssueInternal(
   return { id, number }
 }
 
+export const createIssue = async function createIssue(
+  ctx: ServiceCtx,
+  raw: unknown,
+): ReturnType<typeof createIssueInternal> {
+  return createIssueInternal(ctx, raw)
+}
+
+/**
+ * Internal workflow entry point. Its narrow input excludes parent/custom-field writes that would need their own guard.
+ *
+ * @param {ServiceCtx} ctx Current workspace and caller credentials.
+ * @param {object} input Project, title, body and fixed priority for the issue.
+ * @param {Readonly<string[]>} feedbackIds Distinct feedback records to associate with the issue.
+ * @returns {ReturnType<typeof createIssueInternal>} The issue created for the selected feedback.
+ */
+export const createIssueFromFeedback = async function createIssueFromFeedback(
+  ctx: ServiceCtx,
+  input: Readonly<{ projectId: string; title: string; body: string; priority: 'medium' }>,
+  feedbackIds: Readonly<string[]>,
+): ReturnType<typeof createIssueInternal> {
+  if (
+    !feedbackIds.length ||
+    feedbackIds.length > MAX_BULK_FEEDBACK_COUNT ||
+    new Set(feedbackIds).size !== feedbackIds.length
+  ) {
+    throw new ValidationError(validationIssues(['Invalid feedback selection'], {}))
+  }
+  const { projectId, title, body, priority } = input
+  return createIssueInternal(ctx, { projectId, title, body, priority }, feedbackIds)
+}
+interface CreatedIssue {
+  id: ReturnType<typeof crypto.randomUUID>
+  number: number | undefined
+}
 type UpdateIssueData = z.infer<typeof UpdateIssueSchema>
+
 type CompletionReport = Readonly<NonNullable<UpdateIssueData['completionReport']>>
+
 interface ExistingIssue {
   id: string
   parentId: string | null
@@ -821,30 +840,11 @@ const isClaimedState = function isClaimedState(
   return category === 'in_progress' || key === 'in_progress' || isReviewStep
 }
 
-const isDoneState = function isDoneState(category: string | null | undefined, key: string | null | undefined): boolean {
-  return category === 'done' || key === 'done'
-}
-
 const isCancelledState = function isCancelledState(
   category: string | null | undefined,
   key: string | null | undefined,
 ): boolean {
   return category === 'cancelled' || key === 'cancelled'
-}
-
-/*
- * PROJ-921: an issue becomes "ready" when it leaves backlog for an open status —
- * todo/ready, or straight into in_progress (PROJ-252: a fast-tracked issue was ready the
- * moment it was picked up, so its lead time equals its cycle time). Going straight from
- * backlog to done or cancelled in one update is NOT a ready transition: that issue never
- * waited to be worked, and used to get ready_at = done_at, a 0s lead time that dragged
- * the median to zero. Issues created in an open non-backlog status are ready from creation.
- */
-const isOpenPastBacklog = function isOpenPastBacklog(key: string, category: string | null | undefined): boolean {
-  if (key === 'backlog' || key === 'cancelled' || category === 'cancelled') {
-    return false
-  }
-  return !isDoneState(category, key)
 }
 
 const buildFlowTimestampTransitions = function buildFlowTimestampTransitions(

@@ -165,38 +165,6 @@ export const requireProjectInWorkspace = async function requireProjectInWorkspac
 
 export type AccessMode = 'read' | 'edit'
 
-export const assertIssueAccess = async function assertIssueAccess(
-  ctx: ServiceCtx,
-  issueId: string,
-  mode: AccessMode,
-): Promise<string> {
-  const issue = await drizzle(ctx.db, { schema })
-    .select({ projectId: schema.issues.projectId })
-    .from(schema.issues)
-    .where(and(eq(schema.issues.id, issueId), eq(schema.issues.workspaceId, ctx.workspaceId)))
-    .get()
-  if (!issue) {
-    throw new NotFoundError('Issue not found')
-  }
-  await assertProjectAccess(ctx, issue.projectId, mode, {
-    notFoundMessage: 'Issue not found',
-    projectLoadedFromWorkspaceRow: true,
-  })
-  return issue.projectId
-}
-
-export interface AssertProjectAccessOptions {
-  /** Message for the 404. Default "Not found" — name the resource the caller asked for. */
-  notFoundMessage?: string
-  /**
-   * Skip the project-in-workspace query because the caller loaded `projectId`
-   * from a row it already fetched with `workspace_id = ctx.workspaceId`
-   * (projects.workspace_id is immutable, so the child row's project is in the
-   * same workspace). Never set this for a caller-supplied projectId.
-   */
-  projectLoadedFromWorkspaceRow?: boolean
-}
-
 /**
  * Throw unless the caller may `mode` the project. Returns the effective role.
  * See the policy block above for 404-vs-403.
@@ -229,6 +197,38 @@ export const assertProjectAccess = async function assertProjectAccess(
     throw new ForbiddenError('Insufficient permissions')
   }
   return role
+}
+
+export const assertIssueAccess = async function assertIssueAccess(
+  ctx: ServiceCtx,
+  issueId: string,
+  mode: AccessMode,
+): Promise<string> {
+  const issue = await drizzle(ctx.db, { schema })
+    .select({ projectId: schema.issues.projectId })
+    .from(schema.issues)
+    .where(and(eq(schema.issues.id, issueId), eq(schema.issues.workspaceId, ctx.workspaceId)))
+    .get()
+  if (!issue) {
+    throw new NotFoundError('Issue not found')
+  }
+  await assertProjectAccess(ctx, issue.projectId, mode, {
+    notFoundMessage: 'Issue not found',
+    projectLoadedFromWorkspaceRow: true,
+  })
+  return issue.projectId
+}
+
+export interface AssertProjectAccessOptions {
+  /** Message for the 404. Default "Not found" — name the resource the caller asked for. */
+  notFoundMessage?: string
+  /**
+   * Skip the project-in-workspace query because the caller loaded `projectId`
+   * from a row it already fetched with `workspace_id = ctx.workspaceId`
+   * (projects.workspace_id is immutable, so the child row's project is in the
+   * same workspace). Never set this for a caller-supplied projectId.
+   */
+  projectLoadedFromWorkspaceRow?: boolean
 }
 
 /**

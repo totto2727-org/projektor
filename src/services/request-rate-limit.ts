@@ -40,73 +40,13 @@ const oauthGrantKey = function oauthGrantKey(token: string): string | undefined 
 const RATE_LIMIT_DIGEST_PREFIX_BYTES = 8
 const NO_SECONDS_REMAINING = 0
 
-/*
- * Fixed-window policy shared by API requests and browser commands. Both adapters must
- * supply the same RATE_LIMITER namespace, not a worker-specific counter namespace.
- * Defaults: 300 IP-keyed requests, 600 bearer-keyed requests, per 60-second window.
- */
-export const checkRateLimit = async function checkRateLimit(
-  request: Request,
-  env: RequestRateLimitEnv,
-): Promise<{ retryAfter: number } | undefined> {
-  const windowSecs = parseRateLimitSetting(env.RATE_LIMIT_WINDOW_SECS ?? '60')
-  const testNow =
-    env.ENVIRONMENT !== 'production' && isNonEmptyText(env.RATE_LIMIT_TEST_NOW_MS)
-      ? Number(env.RATE_LIMIT_TEST_NOW_MS)
-      : Number.NaN
-  const nowMs = Number.isFinite(testNow) ? testNow : currentEpochMilliseconds()
-  const now = Math.floor(nowMs / MILLISECONDS_PER_SECOND)
-
-  const authHeader = request.headers.get('Authorization')
-  const bearerPrefix = 'Bearer '
-  const token = authHeader?.startsWith(bearerPrefix) === true ? authHeader.slice(bearerPrefix.length) : undefined
-  const hasBearer = Predicate.isNotNullish(token)
-  const key = hasBearer
-    ? `tok:${oauthGrantKey(token) ?? (await sha256Hex(new TextEncoder().encode(token), RATE_LIMIT_DIGEST_PREFIX_BYTES))}`
-    : `ip:${request.headers.get('CF-Connecting-IP') ?? '127.0.0.1'}`
-  const limit = parseRateLimitSetting(
-    hasBearer ? (env.RATE_LIMIT_API_MAX ?? '600') : (env.RATE_LIMIT_AUTH_MAX ?? '300'),
-  )
-
-  // PROJ-430: a limiter error or stall is an outage, not a client problem.
-  let count: number
-  let slot: number
-  try {
-    ;({ count, slot } = await incrementCounter(env, key, windowSecs, now))
-  } catch (error) {
-    hostDiagnostics.error('rate-limit counter unavailable, failing open', { key, err: String(error) })
-    return undefined
-  }
-
-  if (count > limit) {
-    const windowRemaining = slot + windowSecs - now
-    return { retryAfter: windowRemaining > NO_SECONDS_REMAINING ? windowRemaining : windowSecs }
-  }
-  return undefined
-}
-
-/**
- * Auth-failure throttling reuses the same counter backend and window math.
- *
- * @param {RequestRateLimitEnv} env The environment used to select the counter backend.
- * @param {string} key The counter key for the request subject.
- * @param {number} windowSecs The length of the active window in seconds.
- * @returns {Promise<number>} The updated request count in the active window.
- */
-export const bumpRateCounter = async function bumpRateCounter(
-  env: RequestRateLimitEnv,
-  key: string,
-  windowSecs: number,
-): Promise<number> {
-  const { count } = await incrementCounter(env, key, windowSecs, currentEpochSeconds())
-  return count
-}
-
 // PROJ-361: opportunistic pruning of rows several windows older than active ones.
 const PRUNE_PROBABILITY = 0.01
-const PRUNE_RETENTION_WINDOWS = 10
-const FIRST_WINDOW_COUNT = 1
 
+const PRUNE_RETENTION_WINDOWS = 10
+
+const FIRST_WINDOW_COUNT = 1
+let warnedD1Fallback = false
 const pruneStaleRateLimitRows = function pruneStaleRateLimitRows(
   db: D1Database,
   windowSecs: number,
@@ -114,8 +54,6 @@ const pruneStaleRateLimitRows = function pruneStaleRateLimitRows(
   const cutoff = currentEpochSeconds() - windowSecs * PRUNE_RETENTION_WINDOWS
   return db.prepare('DELETE FROM rate_limit WHERE window_start < ?').bind(cutoff)
 }
-
-let warnedD1Fallback = false
 
 const incrementD1Counter = async function incrementD1Counter(
   db: D1Database,
@@ -179,4 +117,66 @@ const incrementCounter = async function incrementCounter(
   }
   const slot = Math.floor(nowSecs / windowSecs) * windowSecs
   return { count: await incrementD1Counter(env.DB, key, slot, windowSecs), slot }
+}
+
+/*
+ * Fixed-window policy shared by API requests and browser commands. Both adapters must
+ * supply the same RATE_LIMITER namespace, not a worker-specific counter namespace.
+ * Defaults: 300 IP-keyed requests, 600 bearer-keyed requests, per 60-second window.
+ */
+export const checkRateLimit = async function checkRateLimit(
+  request: Request,
+  env: RequestRateLimitEnv,
+): Promise<{ retryAfter: number } | undefined> {
+  const windowSecs = parseRateLimitSetting(env.RATE_LIMIT_WINDOW_SECS ?? '60')
+  const testNow =
+    env.ENVIRONMENT !== 'production' && isNonEmptyText(env.RATE_LIMIT_TEST_NOW_MS)
+      ? Number(env.RATE_LIMIT_TEST_NOW_MS)
+      : Number.NaN
+  const nowMs = Number.isFinite(testNow) ? testNow : currentEpochMilliseconds()
+  const now = Math.floor(nowMs / MILLISECONDS_PER_SECOND)
+
+  const authHeader = request.headers.get('Authorization')
+  const bearerPrefix = 'Bearer '
+  const token = authHeader?.startsWith(bearerPrefix) === true ? authHeader.slice(bearerPrefix.length) : undefined
+  const hasBearer = Predicate.isNotNullish(token)
+  const key = hasBearer
+    ? `tok:${oauthGrantKey(token) ?? (await sha256Hex(new TextEncoder().encode(token), RATE_LIMIT_DIGEST_PREFIX_BYTES))}`
+    : `ip:${request.headers.get('CF-Connecting-IP') ?? '127.0.0.1'}`
+  const limit = parseRateLimitSetting(
+    hasBearer ? (env.RATE_LIMIT_API_MAX ?? '600') : (env.RATE_LIMIT_AUTH_MAX ?? '300'),
+  )
+
+  // PROJ-430: a limiter error or stall is an outage, not a client problem.
+  let count: number
+  let slot: number
+  try {
+    ;({ count, slot } = await incrementCounter(env, key, windowSecs, now))
+  } catch (error) {
+    hostDiagnostics.error('rate-limit counter unavailable, failing open', { key, err: String(error) })
+    return undefined
+  }
+
+  if (count > limit) {
+    const windowRemaining = slot + windowSecs - now
+    return { retryAfter: windowRemaining > NO_SECONDS_REMAINING ? windowRemaining : windowSecs }
+  }
+  return undefined
+}
+
+/**
+ * Auth-failure throttling reuses the same counter backend and window math.
+ *
+ * @param {RequestRateLimitEnv} env The environment used to select the counter backend.
+ * @param {string} key The counter key for the request subject.
+ * @param {number} windowSecs The length of the active window in seconds.
+ * @returns {Promise<number>} The updated request count in the active window.
+ */
+export const bumpRateCounter = async function bumpRateCounter(
+  env: RequestRateLimitEnv,
+  key: string,
+  windowSecs: number,
+): Promise<number> {
+  const { count } = await incrementCounter(env, key, windowSecs, currentEpochSeconds())
+  return count
 }
