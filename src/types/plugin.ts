@@ -1,3 +1,7 @@
+import type { Hono } from 'hono'
+
+import type { HonoEnv } from './env.ts'
+
 export interface Migration {
   version: number
   sql: string
@@ -88,8 +92,7 @@ export interface Plugin {
   name: string
   version: string
   migrations?: Migration[]
-  // Hono app type not available in this package
-  register?: (app: any) => void
+  register?: (app: Hono<HonoEnv>) => void
   mcpTools?: MCPTool[]
 }
 
