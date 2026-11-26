@@ -3230,7 +3230,7 @@ describe('wiki revision diff (PROJ-492)', () => {
       'content',
       "a colleague's edit",
     )
-    expect(await getRevisions('raced-restore-doc')).toHaveLength(2)
+    await expect(getRevisions('raced-restore-doc')).resolves.toHaveLength(2)
   })
 
   test('restoring a revision whose frontmatter no longer validates fails cleanly — 400, no partial write', async () => {
@@ -3285,7 +3285,7 @@ describe('wiki revision diff (PROJ-492)', () => {
       'content',
       'second body',
     )
-    expect(await getRevisions('legacy-frontmatter-doc')).toHaveLength(1)
+    await expect(getRevisions('legacy-frontmatter-doc')).resolves.toHaveLength(1)
   })
 })
 
@@ -6023,8 +6023,8 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
       requestOptionsWithBody('POST', authHeaders(watcher.token, slug), JSON.stringify({ all: true })),
     )
 
-    expect(await notifications(watcher.token, '?unreadOnly=true')).toHaveLength(0)
-    expect(await notifications(watcher.token, '?unreadOnly=false')).toHaveLength(1)
+    await expect(notifications(watcher.token, '?unreadOnly=true')).resolves.toHaveLength(0)
+    await expect(notifications(watcher.token, '?unreadOnly=false')).resolves.toHaveLength(1)
 
     // The watcher watches nothing but `page`; watchedOnly=false must not narrow.
     await createPage('bool-unwatched', 'Bool Unwatched', 'other')
@@ -6062,13 +6062,13 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
       'http://localhost/api/wiki/notifications/read',
       requestOptionsWithBody('POST', authHeaders(watcher.token, slug), JSON.stringify({ ids: [unread[0].id] })),
     )
-    expect(await notifications(watcher.token, '?unreadOnly=true')).toHaveLength(1)
+    await expect(notifications(watcher.token, '?unreadOnly=true')).resolves.toHaveLength(1)
 
     await req(
       'http://localhost/api/wiki/notifications/read',
       requestOptionsWithBody('POST', authHeaders(watcher.token, slug), JSON.stringify({ all: true })),
     )
-    expect(await notifications(watcher.token, '?unreadOnly=true')).toHaveLength(0)
+    await expect(notifications(watcher.token, '?unreadOnly=true')).resolves.toHaveLength(0)
   })
 
   test("list_wiki_changes: since is exclusive, nextSince advances, default scope isn't watched-only", async () => {
