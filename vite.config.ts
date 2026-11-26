@@ -27,46 +27,6 @@ export default defineConfig({
     extends: [lintPreset],
     ignorePatterns,
     options: { typeAware: true, typeCheck: true },
-    overrides: [
-      {
-        env: { node: true },
-        files: [
-          '*.ts',
-          'src/api/test-node/**/*.ts',
-          'tests/**/*.config.ts',
-          'tests/e2e-alchemy/inline-api.ts',
-          'tests/e2e-alchemy/runtime-context.ts',
-          'tests/native-workers/options.ts',
-          'tests/native-workers/project.ts',
-        ],
-      },
-      {
-        env: { serviceworker: true },
-        files: [
-          'src/api/**/*.ts',
-          'src/core/**/*.ts',
-          'src/db/**/*.ts',
-          'src/services/**/*.ts',
-          'tests/**/*.worker.ts',
-          'tests/native-workers/**/*.test.ts',
-          'workers/**/*.ts',
-        ],
-      },
-      {
-        env: { browser: true },
-        files: ['src/web/**/*.ts', 'src/web/**/*.tsx', 'tests/e2e-alchemy/**/*.e2e.ts'],
-      },
-      {
-        env: { node: true },
-        files: ['src/web/**/*.test.ts', 'src/web/**/*.test.tsx'],
-      },
-      { files: ['src/api/lib/wiki-ssr.ts'], globals: { HTMLRewriter: 'readonly' } },
-      {
-        files: ['src/api/realtime/workspace-hub.ts', 'src/api/test/realtime.test.ts'],
-        globals: { WebSocketPair: 'readonly' },
-      },
-      { files: ['src/api/routes/mcp.ts'], globals: { __PROJEKTOR_VERSION__: 'readonly' } },
-    ],
   },
   plugins: [
     effront({ application: './src/web/entry.effront.tsx' }),

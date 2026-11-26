@@ -12,7 +12,6 @@ export const validationIssues = function validationIssues(
   formErrors: ZodFlattenOutput['formErrors'],
   fieldErrors: ZodFlattenOutput['fieldErrors'],
 ): ZodFlattenOutput {
-  // oxlint-disable-next-line eslint/sort-keys -- HTTP and JSON-RPC errors retain the existing order of these fields.
   return { formErrors, fieldErrors }
 }
 
