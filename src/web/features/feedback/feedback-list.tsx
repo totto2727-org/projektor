@@ -1,6 +1,6 @@
 'use client'
 
-import { useForm, useStore } from '@tanstack/react-form'
+import { useForm, useSelector } from '@tanstack/react-form'
 import { String, Array, Predicate, Schema } from 'effect'
 import { useOptimistic, useState, useTransition } from 'react'
 import type { JSX, Dispatch, SetStateAction } from 'react'
@@ -78,7 +78,7 @@ const useSelectedFeedback = function useSelectedFeedback(): FeedbackSelection {
     defaultValues: { ids: [] as string[] },
     validators: { onChange: validator },
   })
-  const selectedIds = useStore(form.store, (state) => state.values.ids)
+  const selectedIds = useSelector(form.store, (state) => state.values.ids)
   const selected = new Set(selectedIds)
   const setSelected: Dispatch<SetStateAction<Set<string>>> = (value) => {
     const current = new Set(form.getFieldValue('ids'))

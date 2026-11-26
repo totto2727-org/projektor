@@ -53,7 +53,7 @@ export const UpdateWorkspaceBrandSchema = objectInOrder([
     'fontUrl',
     z
       .string()
-      .url()
+      .check(z.url())
       .refine((fontUrl) => fontUrl.startsWith('https://'), 'fontUrl must be an https:// URL')
       .nullable()
       .optional(),

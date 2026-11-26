@@ -1,6 +1,6 @@
 'use client'
 
-import { useForm, useStore } from '@tanstack/react-form'
+import { useForm, useSelector } from '@tanstack/react-form'
 import { Schema } from 'effect'
 import { useRef } from 'react'
 import type { JSX } from 'react'
@@ -47,11 +47,11 @@ export const AttachmentUploadForm = ({
       onChange: Schema.toStandardSchemaV1(AttachmentFields),
     },
   })
-  const uploadFile = useStore(form.store, (state) => state.values.file)
-  const valid = useStore(form.store, (state) => state.isValid)
-  const errors = useStore(form.store, (state) => state.fieldMeta.file?.errors ?? [])
+  const uploadFile = useSelector(form.store, (state) => state.values.file)
+  const valid = useSelector(form.store, (state) => state.isValid)
+  const errors = useSelector(form.store, (state) => state.fieldMeta.file?.errors ?? [])
   const validatedSubmit = useRef(false)
-  const submit = async function submit(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+  const submit = async function submit(event: React.SubmitEvent<HTMLFormElement>): Promise<void> {
     if (validatedSubmit.current) {
       validatedSubmit.current = false
       return

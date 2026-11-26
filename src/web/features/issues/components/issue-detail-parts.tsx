@@ -2,7 +2,7 @@
 import { query as serverQuery } from '@effront/core/query'
 import { String, Array, Predicate, Effect, Function, Schema } from 'effect'
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { FormEvent, JSX, ReactNode } from 'react'
+import type { SubmitEvent, JSX, ReactNode } from 'react'
 
 import { unwrapResult } from '@/client/functions.ts'
 import { AttachmentUpload } from '@/components/attachment-upload.tsx'
@@ -1721,7 +1721,7 @@ const useNewCommentForm = function useNewCommentForm(
     saveDraft(key, value)
   }
 
-  const submitComment = async function submitComment(event: FormEvent<HTMLFormElement>): Promise<void> {
+  const submitComment = async function submitComment(event: SubmitEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
     const revision = newCommentRevision.current
     const submittedBody = newComment.trim()

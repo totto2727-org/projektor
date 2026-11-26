@@ -1,6 +1,6 @@
 'use client'
 
-import { useForm, useStore } from '@tanstack/react-form'
+import { useForm, useSelector } from '@tanstack/react-form'
 import { String, Predicate, Schema } from 'effect'
 import { useActionState, useEffect } from 'react'
 import type { JSX } from 'react'
@@ -134,9 +134,9 @@ export const NewSourceModal = ({ projectId, workspaceSlug, onClose, onCreated }:
       onChange: Schema.toStandardSchemaV1(SourceFields),
     },
   })
-  const { name, description, origins } = useStore(form.store, (state) => state.values)
-  const valid = useStore(form.store, (state) => state.isValid)
-  const validationErrors = useStore(form.store, (state) => [
+  const { name, description, origins } = useSelector(form.store, (state) => state.values)
+  const valid = useSelector(form.store, (state) => state.isValid)
+  const validationErrors = useSelector(form.store, (state) => [
     state.fieldMeta.name?.errors,
     state.fieldMeta.description?.errors,
     state.fieldMeta.origins?.errors,

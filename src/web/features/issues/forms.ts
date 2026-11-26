@@ -1,5 +1,5 @@
 'use client'
-import { useForm, useStore } from '@tanstack/react-form'
+import { useForm, useSelector } from '@tanstack/react-form'
 import type { DeepValue } from '@tanstack/react-form'
 import { Predicate, Schema } from 'effect'
 import { useRef } from 'react'
@@ -37,8 +37,8 @@ export const useIssueForm = function useIssueForm<Values extends Record<string, 
     defaultValues,
     validators: { onChange: validator, onSubmit: validator },
   })
-  const values = useStore(form.store, (state) => state.values)
-  const isValid = useStore(form.store, (state) => state.isValid)
+  const values = useSelector(form.store, (state) => state.values)
+  const isValid = useSelector(form.store, (state) => state.isValid)
   const setters = useRef(new Map<string, (next: unknown) => void>())
   const field = function field<Key extends keyof Values & string>(
     name: Key,

@@ -1,7 +1,7 @@
 'use client'
 
 import { useActionState } from 'react'
-import type { JSX, FormEventHandler, ReactNode } from 'react'
+import type { JSX, ReactEventHandler, ReactNode } from 'react'
 
 import { uploadAttachment } from '@/attachment-actions.ts'
 
@@ -11,7 +11,7 @@ export interface AttachmentUploadProps {
   entityId: string
   className?: string
   children?: ReactNode
-  onSubmit?: FormEventHandler<HTMLFormElement>
+  onSubmit?: ReactEventHandler<HTMLFormElement>
 }
 
 const renderDefaultAttachmentControls = (): JSX.Element => (

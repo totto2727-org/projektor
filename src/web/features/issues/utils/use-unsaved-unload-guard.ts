@@ -12,6 +12,7 @@ export const useUnsavedUnloadGuard = function useUnsavedUnloadGuard(dirty: boole
     }
     const guard = (event: BeforeUnloadEvent): void => {
       event.preventDefault()
+      // oxlint-disable-next-line typescript/no-deprecated -- Older browsers use returnValue for the native unsaved-edits prompt.
       event.returnValue = ''
     }
     window.addEventListener('beforeunload', guard)
