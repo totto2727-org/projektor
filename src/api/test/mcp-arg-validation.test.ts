@@ -105,23 +105,22 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
       const props = (tool.inputSchema.properties ?? {}) as Record<string, Schema>
       const required = ((tool.inputSchema.required ?? []) as string[]).filter((key) => props[key])
       const target = required.find((key) => wrongValue(props[key]) !== undefined)
-      if (Predicate.isNullish(target) || String.isEmpty(target)) {
-        continue
-      }
-      const args: Record<string, unknown> = {}
-      Iterable.forEach(required, (key) => {
-        args[key] = validValue(props[key])
-      })
-      args[target] = wrongValue(props[target])
+      if (Predicate.isNotNullish(target) && String.isNonEmpty(target)) {
+        const args: Record<string, unknown> = {}
+        Iterable.forEach(required, (key) => {
+          args[key] = validValue(props[key])
+        })
+        args[target] = wrongValue(props[target])
 
-      const res = await rpc(testFixture.workspace.id, headers, 'tools/call', {
-        name: tool.name,
-        arguments: args,
-      })
-      checked += 1
-      const err = toolError(res)
-      if (err?.code !== 'validation' || !err.fields || !(target in err.fields)) {
-        failures.push(`${tool.name}.${target}: ${err?.code ?? 'ok'} ${err?.message ?? ''}`)
+        const res = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+          name: tool.name,
+          arguments: args,
+        })
+        checked += 1
+        const err = toolError(res)
+        if (err?.code !== 'validation' || !err.fields || !(target in err.fields)) {
+          failures.push(`${tool.name}.${target}: ${err?.code ?? 'ok'} ${err?.message ?? ''}`)
+        }
       }
     }
     expect(checked).toBeGreaterThan(50)

@@ -621,14 +621,13 @@ const serviceOperationsUsedIn = function serviceOperationsUsedIn(...paths: strin
       const module = sourceModule(path)
       for (const statement of module.ast.statements) {
         if (
-          ts.isImportDeclaration(statement) ||
-          (isFunctionStatement(statement) && Array.isArrayNonEmpty(declaredFunctions(statement)))
+          !ts.isImportDeclaration(statement) &&
+          !(isFunctionStatement(statement) && Array.isArrayNonEmpty(declaredFunctions(statement)))
         ) {
-          continue
+          Iterable.forEach(domainOperations(module, statement), (key): void => {
+            keys.add(key)
+          })
         }
-        Iterable.forEach(domainOperations(module, statement), (key): void => {
-          keys.add(key)
-        })
       }
     },
   )

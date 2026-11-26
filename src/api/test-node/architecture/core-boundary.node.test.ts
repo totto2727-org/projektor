@@ -152,11 +152,9 @@ const resolveModule = function resolveModule(
     if (exact) {
       target = nodePath.resolve(ROOT, exact)
     } else {
-      for (const [pattern, replacement] of Object.entries(packageImports)) {
+      const wildcardImports = Object.entries(packageImports).filter(([pattern]) => pattern.includes('*'))
+      for (const [pattern, replacement] of wildcardImports) {
         const wildcard = pattern.indexOf('*')
-        if (wildcard === -1) {
-          continue
-        }
         const prefix = pattern.slice(0, wildcard)
         const suffix = pattern.slice(wildcard + 1)
         if (specifier.startsWith(prefix) && specifier.endsWith(suffix)) {
