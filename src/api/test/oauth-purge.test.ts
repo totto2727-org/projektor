@@ -83,7 +83,7 @@ const fixture = function fixture() {
     put,
     grant,
     state,
-    run: () => purgeOAuthPage(purgeEnv, provider),
+    run: purgeOAuthPage.bind(undefined, purgeEnv, provider),
   }
 }
 

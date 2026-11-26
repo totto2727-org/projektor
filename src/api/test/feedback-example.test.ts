@@ -34,7 +34,7 @@ describe('feedback widget example', () => {
      * browser; stub it to dispatch into the worker under test instead of the
      * real network.
      */
-    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => fetchNativeApi(url, init))
+    vi.stubGlobal('fetch', fetchNativeApi)
 
     const result = await submitFeedback('http://localhost/api/feedback/submit', token, {
       rating: 1,
@@ -51,7 +51,7 @@ describe('feedback widget example', () => {
   })
 
   test('submitFeedback() surfaces a thrown error on rejection (e.g. bad token)', async () => {
-    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => fetchNativeApi(url, init))
+    vi.stubGlobal('fetch', fetchNativeApi)
 
     await expect(
       submitFeedback('http://localhost/api/feedback/submit', 'not-a-real-token', { body: 'x' }),

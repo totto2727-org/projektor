@@ -207,10 +207,10 @@ const r2Object = function r2Object(value: unknown): unknown {
     get bodyUsed() {
       return response.bodyUsed
     },
-    arrayBuffer: () => response.arrayBuffer(),
-    text: () => response.text(),
-    json: () => response.json(),
-    blob: () => response.blob(),
+    arrayBuffer: response.arrayBuffer.bind(response),
+    text: response.text.bind(response),
+    json: response.json.bind(response),
+    blob: response.blob.bind(response),
   }
 }
 
