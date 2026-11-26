@@ -753,7 +753,7 @@ describe('flow metrics (PROJ-252)', () => {
     const untyped = await seedIssue(workspaceId, projectId, userId, { title: 'Untyped' })
     await stampFlowTimestamps(untyped.id, { doneAt: now })
 
-    const since = now - 11 * DAY
+    const since = now - 21 * DAY
     const until = now
     const res = await fetchNativeApi(
       `http://localhost/api/projects/${projectId}/flow-metrics?since=${since}&until=${until}&granularity=week`,
@@ -772,9 +772,7 @@ describe('flow metrics (PROJ-252)', () => {
     })
 
     const emptyBucket = metrics.bugShareOverTime.find((bucket) => bucket.total === 0)
-    if (emptyBucket) {
-      expect(emptyBucket.bugSharePercent).toBeNull()
-    }
+    expect(emptyBucket?.bugSharePercent).toBeNull()
     expect(metrics.bugTypeTracked).toBe(true)
   })
 

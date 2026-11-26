@@ -2905,18 +2905,20 @@ describe('wiki optimistic locking (PROJ-484)', () => {
       content: 'v4 (stale attempt)',
       baseRevisionId: staleRevision.id,
     })
-    expect(isMcpError(conflictResult)).toBe(false)
     const conflictErr = toolError(conflictResult)
-    expect(conflictErr?.code).toBe('conflict')
-    if (conflictErr) {
-      const data = conflictErr.details as { currentRevisionId: string; diff: string }
-      expect(data.currentRevisionId).toBe(currentLatest.id)
-      /* The staleRevision value snapshots the pre-edit content of the FIRST edit ("v1"); the
-       * content the caller actually had is the NEXT revision's snapshot ("v2"), which
-       * is the correct diff base — not staleRevision's own "v1". */
-      expect(data.diff).toContain('v2')
-      expect(data.diff).toContain('v3')
-    }
+    // The stale revision contains v1. The caller edited v2, so compare the caller's v2 with the latest v3.
+    assert.exists(conflictErr)
+    const details = conflictErr.details as { currentRevisionId: string; diff: string }
+    expect({
+      protocolError: isMcpError(conflictResult),
+      code: conflictErr.code,
+      currentRevisionId: details.currentRevisionId,
+    }).toStrictEqual({
+      protocolError: false,
+      code: 'conflict',
+      currentRevisionId: currentLatest.id,
+    })
+    expect(details.diff).toMatch(/v2[\s\S]*v3|v3[\s\S]*v2/u)
   })
 })
 
