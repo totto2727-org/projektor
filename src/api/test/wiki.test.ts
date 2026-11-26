@@ -63,7 +63,10 @@ const wrapD1CapturingReads = function wrapD1CapturingReads(db: D1Database, captu
                   const bound = Reflect.get(stmtTarget, 'bind', stmtReceiver).call(stmtTarget, ...args)
                   return new Proxy(bound, {
                     get(boundTarget, boundProp, boundReceiver) {
-                      const orig = Reflect.get(boundTarget, boundProp, boundReceiver)
+                      const orig: unknown = Reflect.get(boundTarget, boundProp, boundReceiver)
+                      if (!Predicate.isFunction(orig)) {
+                        return orig
+                      }
                       if (Predicate.isString(boundProp) && READ_METHODS.has(boundProp)) {
                         return async (...queryArgs: unknown[]) => {
                           const result = await orig.apply(boundTarget, queryArgs)
@@ -71,18 +74,18 @@ const wrapD1CapturingReads = function wrapD1CapturingReads(db: D1Database, captu
                           return result
                         }
                       }
-                      return Predicate.isFunction(orig) ? orig.bind(boundTarget) : orig
+                      return orig.bind(boundTarget)
                     },
                   })
                 }
               }
-              const orig = Reflect.get(stmtTarget, stmtProp, stmtReceiver)
+              const orig: unknown = Reflect.get(stmtTarget, stmtProp, stmtReceiver)
               return Predicate.isFunction(orig) ? orig.bind(stmtTarget) : orig
             },
           })
         }
       }
-      const orig = Reflect.get(dbTarget, dbProp, dbReceiver)
+      const orig: unknown = Reflect.get(dbTarget, dbProp, dbReceiver)
       return Predicate.isFunction(orig) ? orig.bind(dbTarget) : orig
     },
   })

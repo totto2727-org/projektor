@@ -40,14 +40,17 @@ const countSubrequests = function countSubrequests(realEnv: typeof env): { env: 
                     const bound = Reflect.get(stmtTarget, 'bind', stmtReceiver).call(stmtTarget, ...args)
                     return new Proxy(bound, {
                       get(boundTarget, boundProp, boundReceiver) {
-                        const orig = Reflect.get(boundTarget, boundProp, boundReceiver)
+                        const orig: unknown = Reflect.get(boundTarget, boundProp, boundReceiver)
+                        if (!Predicate.isFunction(orig)) {
+                          return orig
+                        }
                         if (Predicate.isString(boundProp) && ['all', 'first', 'raw', 'run'].includes(boundProp)) {
                           return async (...parameters: unknown[]) => {
                             bump()
                             return await orig.apply(boundTarget, parameters)
                           }
                         }
-                        return Predicate.isFunction(orig) ? orig.bind(boundTarget) : orig
+                        return orig.bind(boundTarget)
                       },
                     })
                   }
