@@ -154,16 +154,14 @@ const isEmptyArray = function isEmptyArray(value: unknown): boolean {
 
 const parseLabels = function parseLabels(value: unknown): string[] | undefined {
   if (globalThis.Array.isArray(value)) {
-    return value.filter((label): label is string => Predicate.isString(label))
+    return value.filter((label) => Predicate.isString(label))
   }
   if (!Predicate.isString(value)) {
     return undefined
   }
   try {
     const parsed = JSON.parse(value)
-    return globalThis.Array.isArray(parsed)
-      ? parsed.filter((label): label is string => Predicate.isString(label))
-      : undefined
+    return globalThis.Array.isArray(parsed) ? parsed.filter((label) => Predicate.isString(label)) : undefined
   } catch {
     return undefined
   }

@@ -341,9 +341,7 @@ export const bulkConvertToIssue = async function bulkConvertToIssue(
   }
 
   const byId = new Map(rows.map((row) => [row.id, row]))
-  const orderedRows = feedbackIds
-    .map((id) => byId.get(id))
-    .filter((row): row is BulkConvertFeedbackRow => Predicate.isNotNullish(row))
+  const orderedRows = feedbackIds.map((id) => byId.get(id)).filter((row) => Predicate.isNotNullish(row))
   const body = orderedRows
     .map((fb, index) => {
       const footer = feedbackFooter(fb)

@@ -19,5 +19,5 @@ export const formatTokenScopes = function formatTokenScopes(raw: string): string
   if (scopes.includes('read')) {
     return 'Read-only'
   }
-  return scopes.filter((value): value is string => Predicate.isString(value)).join(', ') || '–'
+  return scopes.filter((value) => Predicate.isString(value)).join(', ') || '–'
 }

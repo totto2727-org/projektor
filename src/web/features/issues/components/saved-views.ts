@@ -53,7 +53,7 @@ const normalizeFilters = function normalizeFilters(
 ): SavedViewFilters {
   const filters = raw ?? {}
   const strings = (value: unknown): string[] =>
-    Array.isArray(value) ? value.filter((item): item is string => Predicate.isString(item)) : []
+    Array.isArray(value) ? value.filter((item) => Predicate.isString(item)) : []
   const str = (value: unknown): string => (Predicate.isString(value) ? value : '')
   return {
     statuses: strings(filters.statuses),

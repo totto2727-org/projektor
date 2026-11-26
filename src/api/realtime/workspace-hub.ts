@@ -201,7 +201,7 @@ export class WorkspaceHub {
       if (data.action === 'subscribe') {
         const allowedProjects = new Set(attachment.visibleProjectIds)
         const requestedProjects = globalThis.Array.isArray(data.projects)
-          ? data.projects.filter((id): id is string => Predicate.isString(id))
+          ? data.projects.filter((id) => Predicate.isString(id))
           : undefined
 
         let effectiveProjects: string[] | undefined
@@ -219,7 +219,7 @@ export class WorkspaceHub {
         const filters: SubscriptionFilters = {
           projects: effectiveProjects,
           eventTypes: globalThis.Array.isArray(data.eventTypes)
-            ? data.eventTypes.filter((eventType): eventType is string => Predicate.isString(eventType))
+            ? data.eventTypes.filter((eventType) => Predicate.isString(eventType))
             : undefined,
         }
 

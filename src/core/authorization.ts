@@ -156,9 +156,7 @@ export const resolveCorePrincipal = async function resolveCorePrincipal(
     if (!user || user.email !== grant.email) {
       throw coreFailure(HTTP_UNAUTHORIZED, 'Unauthorized')
     }
-    const scopes = grant.scopes
-      .map(capabilityForOAuthScope)
-      .filter((scope): scope is Capability => Predicate.isNotNullish(scope))
+    const scopes = grant.scopes.map(capabilityForOAuthScope).filter((scope) => Predicate.isNotNullish(scope))
     const parts = actor.bearer?.split(':')
     const credentialId = grant.credentialId ?? (parts?.length === 3 ? parts[1] : undefined)
     return fieldsInOrder([
