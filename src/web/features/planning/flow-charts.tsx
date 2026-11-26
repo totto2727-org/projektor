@@ -137,8 +137,8 @@ const valueFormatter = function valueFormatter(
   formatValue: (value: number) => string,
   onlyDataKey?: string,
 ): ComponentProps<typeof ChartTooltipContent>['formatter'] {
-  return function tooltipFormatter(value, name, item) {
-    return Predicate.isNotNullish(onlyDataKey) && item.dataKey !== onlyDataKey ? null : (
+  return (value, name, item) =>
+    Predicate.isNotNullish(onlyDataKey) && item.dataKey !== onlyDataKey ? null : (
       <div className='flex flex-1 items-center justify-between gap-3'>
         <span className='text-muted-foreground'>{config[String(item.dataKey ?? name)]?.label ?? name}</span>
         <span className='font-mono font-medium tabular-nums'>
@@ -146,7 +146,6 @@ const valueFormatter = function valueFormatter(
         </span>
       </div>
     )
-  }
 }
 const formatTooltipDate = function formatTooltipDate(label: unknown): string {
   return formatFullDate(String(label))

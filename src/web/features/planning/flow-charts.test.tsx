@@ -21,15 +21,19 @@ import {
 
 // These mocks observe the public Recharts data/primitive boundary, not visual appearance.
 // MetricsDashboard.test.tsx separately renders actual Recharts components.
+type MockPrimitive = (props: Record<string, unknown> & { children?: ReactNode }) => ReactNode
+
 const calls = vi.hoisted(() => new Map<string, Record<string, unknown>[]>())
 vi.mock(import('recharts'), () => {
-  const primitive = (name: string) =>
-    function Primitive(props: Record<string, unknown> & { children?: ReactNode }) {
+  const primitive = (name: string): MockPrimitive => {
+    const Primitive: MockPrimitive = (props) => {
       const entries = calls.get(name) ?? []
       entries.push(props)
       calls.set(name, entries)
       return <>{props.children}</>
     }
+    return Primitive
+  }
   return Object.fromEntries(
     [
       'ResponsiveContainer',
