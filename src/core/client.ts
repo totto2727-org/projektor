@@ -1,5 +1,5 @@
 import { makeRpcStub, WorkerEnvironment } from 'alchemy/Cloudflare/Workers'
-import { Cause, Effect, Result, Schema } from 'effect'
+import { Cause, Console, Effect, Result, Schema } from 'effect'
 
 import { HTTP_BAD_GATEWAY } from '#contracts/http-status.ts'
 
@@ -35,8 +35,10 @@ const decodeFailure = function decodeFailure(
       ? 'The Core service is temporarily unavailable.'
       : 'The Core service returned an invalid response.',
   )
-  console.error('[core-client]', { stage, occurrenceId: problem.occurrenceId })
-  return Effect.fail(problem)
+  return Console.consoleWith((output) => {
+    output.error('[core-client]', { stage, occurrenceId: problem.occurrenceId })
+    return Effect.fail(problem)
+  })
 }
 
 /**

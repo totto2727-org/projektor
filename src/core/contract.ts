@@ -1,5 +1,5 @@
 import type { HttpEffect, WorkerEnvironment, WorkerExecutionContext } from 'alchemy/Cloudflare/Workers'
-import { Predicate, Cause, Data, Effect, Result, Schema } from 'effect'
+import { Predicate, Cause, Console, Data, Effect, Result, Schema } from 'effect'
 
 import { HTTP_INTERNAL_SERVER_ERROR } from '#contracts/http-status.ts'
 
@@ -78,30 +78,33 @@ export const coreReply = function coreReply<E, R, S extends Schema.Top>(
       if (Cause.hasInterruptsOnly(cause)) {
         return Effect.failCause(Cause.fromReasons<never>(cause.reasons.filter(Cause.isInterruptReason)))
       }
-      const failure = Cause.findError(cause)
-      const expected = !Cause.hasDies(cause) && Result.isSuccess(failure) && failure.success instanceof CorePublicError
-      const problem = expected
-        ? failure.success
-        : coreFailure(HTTP_INTERNAL_SERVER_ERROR, 'An unexpected error occurred.')
-      if (!expected) {
-        console.error('[core]', { operation, occurrenceId: problem.occurrenceId, cause })
-      }
-      return Schema.encodeEffect(codec)(
-        Result.fail({
-          status: problem.status,
-          message: problem.message,
-          occurrenceId: problem.occurrenceId,
-          ...(Predicate.isNullish(problem.kind) ? {} : { kind: problem.kind }),
-          ...(Predicate.isNullish(problem.details) ? {} : { details: problem.details }),
-          ...(Predicate.isNullish(problem.retryAfter) ? {} : { retryAfter: problem.retryAfter }),
-        }),
-      ).pipe(
-        Effect.catchCause((encodingCause) => {
-          const fallback = coreFailure(HTTP_INTERNAL_SERVER_ERROR, 'An unexpected error occurred.')
-          console.error('[core]', { operation, occurrenceId: fallback.occurrenceId, cause: encodingCause })
-          return Schema.encodeEffect(codec)(Result.fail(fallback)).pipe(Effect.orDie)
-        }),
-      )
+      return Console.consoleWith((output) => {
+        const failure = Cause.findError(cause)
+        const expected =
+          !Cause.hasDies(cause) && Result.isSuccess(failure) && failure.success instanceof CorePublicError
+        const problem = expected
+          ? failure.success
+          : coreFailure(HTTP_INTERNAL_SERVER_ERROR, 'An unexpected error occurred.')
+        if (!expected) {
+          output.error('[core]', { operation, occurrenceId: problem.occurrenceId, cause })
+        }
+        return Schema.encodeEffect(codec)(
+          Result.fail({
+            status: problem.status,
+            message: problem.message,
+            occurrenceId: problem.occurrenceId,
+            ...(Predicate.isNullish(problem.kind) ? {} : { kind: problem.kind }),
+            ...(Predicate.isNullish(problem.details) ? {} : { details: problem.details }),
+            ...(Predicate.isNullish(problem.retryAfter) ? {} : { retryAfter: problem.retryAfter }),
+          }),
+        ).pipe(
+          Effect.catchCause((encodingCause) => {
+            const fallback = coreFailure(HTTP_INTERNAL_SERVER_ERROR, 'An unexpected error occurred.')
+            output.error('[core]', { operation, occurrenceId: fallback.occurrenceId, cause: encodingCause })
+            return Schema.encodeEffect(codec)(Result.fail(fallback)).pipe(Effect.orDie)
+          }),
+        )
+      })
     }),
   )
 }
