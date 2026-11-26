@@ -134,12 +134,13 @@ export const ProjectNav = ({ scope, url }: ProjectNavProps): JSX.Element => {
   const tabs = useMemo(
     () =>
       project
-        ? TABS.map((tab) => ({
-            ...tab,
+        ? TABS.map(({ label, path }) => ({
+            label,
+            path,
             href: scopedHref(
-              tab.path === '/projects/view' && isNonEmptyText(project.slug)
+              path === '/projects/view' && isNonEmptyText(project.slug)
                 ? `/projects/view/${encodeURIComponent(project.slug)}`
-                : tab.path,
+                : path,
               scope,
             ),
           }))

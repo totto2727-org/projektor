@@ -111,6 +111,11 @@ export const filteredIssueQuery = function filteredIssueQuery(
   return query
 }
 
+const withWorkspaceSlug = <Row extends { id: string }>(issue: Row, slug: string): Row & { workspaceSlug: string } => ({
+  ...issue,
+  workspaceSlug: slug,
+})
+
 const allPages = function allPages(
   scope: RequestScope,
   workspaceId: string,
@@ -144,7 +149,7 @@ const allPages = function allPages(
     const workspace = yield* checked(() => requireDataWorkspace(scope, workspaceId))
     return {
       ...page,
-      items: items.map((entry) => ({ ...entry, workspaceSlug: workspace.slug })),
+      items: items.map((entry) => withWorkspaceSlug(entry, workspace.slug)),
       nextCursor: cursor,
     }
   })
@@ -218,17 +223,17 @@ export const loadIssues = function loadIssues(
       initialData: {
         currentUserId: scope.user.id,
         view,
-        page: { ...page, items: page.items.map((entry) => ({ ...entry, workspaceSlug })) },
+        page: { ...page, items: page.items.map((entry) => withWorkspaceSlug(entry, workspaceSlug)) },
         statuses,
         taskTypes,
         project,
         projects,
         epics: epics.items,
-        sprints: sprints.map((entry) => ({ ...entry })),
+        sprints: [...sprints],
         sprintDetail,
         search: {
           query: searchTerm,
-          results: search?.map((entry) => ({ ...entry, workspaceSlug })) ?? null,
+          results: search?.map((entry) => withWorkspaceSlug(entry, workspaceSlug)) ?? null,
         },
       },
     }
@@ -380,7 +385,7 @@ export const loadMyIssues = function loadMyIssues(
       { concurrency: CONCURRENCY },
     )
     const issues: ScopedIssue[] = pages.flatMap(({ workspace, page }) =>
-      page.items.map((issue) => ({ ...issue, workspaceSlug: workspace.slug })),
+      page.items.map((issue) => withWorkspaceSlug(issue, workspace.slug)),
     )
     return { issues, memberships }
   })

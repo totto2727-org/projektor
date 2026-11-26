@@ -56,10 +56,14 @@ export const renderGroups = function renderGroups(scope: RequestScope, url: URL)
         view={data.role === 'owner' || data.role === 'admin' ? view : 'groups'}
         initialData={{
           ...data,
-          details: data.details.map((detail) => ({
-            ...detail,
-            memberCount: detail.members.length,
-            grantCount: detail.grants.length,
+          details: data.details.map(({ id, name, description, members, grants }) => ({
+            id,
+            name,
+            description,
+            members,
+            grants,
+            memberCount: members.length,
+            grantCount: grants.length,
           })),
         }}
       />
