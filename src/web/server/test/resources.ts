@@ -1,4 +1,4 @@
-import { Iterable, Predicate, Effect } from 'effect'
+import { Iterable, Option, Predicate, Effect } from 'effect'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { handleApiBinaryRequest } from '#core/api/files.ts'
@@ -102,7 +102,7 @@ export const inMemoryR2 = function inMemoryR2(): R2Bucket {
       const response = new Response(value.bytes)
       return {
         ...object(key, value),
-        body: response.body!,
+        body: Option.getOrThrow(Option.fromNullishOr(response.body)),
         bodyUsed: false,
         arrayBuffer: () => response.arrayBuffer(),
         text: () => response.text(),

@@ -3013,11 +3013,11 @@ export const getWikiTree = async function getWikiTree(ctx: ServiceCtx, input: un
       visibility: wikiReadVisibility(ctx),
     }),
   )
-  const map = new Map<string, TreeNode>()
+  const map = new Map<string, { node: TreeNode; parentId: string | null }>()
   Iterable.forEach(rows, (row) => {
-    map.set(
-      row.id,
-      fieldsInOrder([
+    map.set(row.id, {
+      parentId: row.parentId,
+      node: fieldsInOrder([
         ['id', row.id],
         ['slug', row.slug],
         ['title', row.title],
@@ -3025,15 +3025,14 @@ export const getWikiTree = async function getWikiTree(ctx: ServiceCtx, input: un
         ['type', row.type],
         ['children', Array.empty<TreeNode>()],
       ]),
-    )
+    })
   })
 
   const roots: TreeNode[] = []
-  Iterable.forEach(rows, (row) => {
-    // Every row was inserted into map on the previous loop
-    const node = map.get(row.id)!
-    if (row.parentId && map.has(row.parentId)) {
-      map.get(row.parentId)?.children.push(node)
+  Iterable.forEach(map.values(), ({ node, parentId }) => {
+    const parent = parentId ? map.get(parentId)?.node : undefined
+    if (parent) {
+      parent.children.push(node)
     } else {
       roots.push(node)
     }

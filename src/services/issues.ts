@@ -379,6 +379,12 @@ interface IssueBatch {
   missing: string[]
 }
 
+const parseBatchRef = function parseBatchRef(ref: string): { key: string; number: number } {
+  // oxlint-disable-next-line typescript/no-non-null-assertion -- The command validates refs; direct queries preserve the native capture-access TypeError in DataQueryError.
+  const match = ISSUE_REF_PATTERN.exec(ref)!
+  return { key: match[1], number: Number(match[2]) }
+}
+
 export const getIssuesBatch = function getIssuesBatch(
   db: D1Database,
   workspaceId: string,
@@ -391,10 +397,10 @@ export const getIssuesBatch = function getIssuesBatch(
       const orm = drizzle(db, { schema })
       const numbersByKey = new Map<string, number[]>()
       Iterable.forEach(refs, (ref) => {
-        const match = ISSUE_REF_PATTERN.exec(ref)!
-        const numbers = numbersByKey.get(match[1]) ?? []
-        numbers.push(Number(match[2]))
-        numbersByKey.set(match[1], numbers)
+        const { key, number } = parseBatchRef(ref)
+        const numbers = numbersByKey.get(key) ?? []
+        numbers.push(number)
+        numbersByKey.set(key, numbers)
       })
       const refToId = new Map<string, string>()
       for (const [key, numbers] of numbersByKey) {
@@ -416,8 +422,8 @@ export const getIssuesBatch = function getIssuesBatch(
         })
       }
       const order = refs.map((ref) => {
-        const match = ISSUE_REF_PATTERN.exec(ref)!
-        return { requested: ref, id: refToId.get(`${match[1]}-${Number(match[2])}`) }
+        const { key, number } = parseBatchRef(ref)
+        return { requested: ref, id: refToId.get(`${key}-${number}`) }
       })
       Iterable.forEach(options.ids ?? [], (id) => {
         order.push({ requested: id, id })

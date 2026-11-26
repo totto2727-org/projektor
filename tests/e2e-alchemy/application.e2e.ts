@@ -156,8 +156,8 @@ const checkpoint = async function checkpoint(page: Page, testInfo: TestInfo, nam
   })
   if (Predicate.isNotNullish(layout.gap)) {
     expect(layout.gutter, `${name}: page gutter must be positive`).toBeGreaterThan(ZERO_PIXELS)
-    expect(layout.gap, `${name}: content must not touch the project navigation border`).toBeCloseTo(
-      layout.gutter!,
+    expect(layout.gutter, `${name}: content must not touch the project navigation border`).toBeCloseTo(
+      layout.gap,
       DECIMAL_PIXEL_PRECISION,
     )
   }
@@ -930,9 +930,12 @@ test('shared Recharts render raw CFD bands and Wiki mobile drawer leaves the hea
     await expect(drawer).toBeVisible()
     const assertHeaderLayer = async (): Promise<void> => {
       const layers = await page.evaluate(() => {
-        const header = document.querySelector<HTMLElement>('.projektor-topbar')!
-        const overlay = document.querySelector<HTMLElement>('.wiki-drawer-overlay-open')!
-        const sidebar = document.querySelector<HTMLElement>('.wiki-sidebar-open')!
+        const header = document.querySelector<HTMLElement>('.projektor-topbar')
+        const overlay = document.querySelector<HTMLElement>('.wiki-drawer-overlay-open')
+        const sidebar = document.querySelector<HTMLElement>('.wiki-sidebar-open')
+        if (!header || !overlay || !sidebar) {
+          throw new DOMException('Expected the wiki drawer, overlay and top bar', 'NotFoundError')
+        }
         const midpointDivisor = 2
         const rect = header.getBoundingClientRect()
         return {

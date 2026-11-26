@@ -80,33 +80,28 @@ export const registerAgent = async function registerAgent(ctx: ServiceCtx, raw: 
    * for why it's dropped from every response. The DB column keeps its "agent"
    * default so existing rows/queries are unaffected.
    */
-  await orm.insert(schema.agentSessions).values({
-    id,
-    workspaceId: ctx.workspaceId,
-    issueId: issueId ?? SQL_NULL,
-    /*
-     * PROJ-894: the credential is recorded so an omitted agentId can later resolve to
-     * this session. token_id keeps its FK meaning (api_tokens.id), so it is only set
-     * for pk/pat credentials; an OAuth grant id lives in credential_id alone.
-     */
-    tokenId: ctx.auth?.credentialId && isApiTokenMethod(ctx.auth.method) ? ctx.auth.credentialId : SQL_NULL,
-    authMethod: ctx.auth?.method ?? SQL_NULL,
-    credentialId: agentSessionCredential(ctx) ?? SQL_NULL,
-    name,
-    status: 'active',
-    startedAt: now,
-    lastHeartbeatAt: now,
-    endedAt: SQL_NULL,
-  })
-
-  const row = await orm
-    .select(AGENT_SESSION_COLUMNS)
-    .from(schema.agentSessions)
-    .where(eq(schema.agentSessions.id, id))
+  return orm
+    .insert(schema.agentSessions)
+    .values({
+      id,
+      workspaceId: ctx.workspaceId,
+      issueId: issueId ?? SQL_NULL,
+      /*
+       * PROJ-894: the credential is recorded so an omitted agentId can later resolve to
+       * this session. token_id keeps its FK meaning (api_tokens.id), so it is only set
+       * for pk/pat credentials; an OAuth grant id lives in credential_id alone.
+       */
+      tokenId: ctx.auth?.credentialId && isApiTokenMethod(ctx.auth.method) ? ctx.auth.credentialId : SQL_NULL,
+      authMethod: ctx.auth?.method ?? SQL_NULL,
+      credentialId: agentSessionCredential(ctx) ?? SQL_NULL,
+      name,
+      status: 'active',
+      startedAt: now,
+      lastHeartbeatAt: now,
+      endedAt: SQL_NULL,
+    })
+    .returning(AGENT_SESSION_COLUMNS)
     .get()
-
-  // Row was just inserted; SELECT immediately after guarantees it exists
-  return row!
 }
 
 /**
@@ -166,7 +161,10 @@ export const startWork = async function startWork(ctx: ServiceCtx, raw: unknown)
   }
 }
 
-export const heartbeatAgent = async function heartbeatAgent(ctx: ServiceCtx, raw: unknown): Promise<AgentSession> {
+export const heartbeatAgent = async function heartbeatAgent(
+  ctx: ServiceCtx,
+  raw: unknown,
+): Promise<AgentSession | undefined> {
   const result = HeartbeatAgentSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(flattenError(result.error))
@@ -205,11 +203,10 @@ export const heartbeatAgent = async function heartbeatAgent(ctx: ServiceCtx, raw
     .where(eq(schema.agentSessions.id, id))
     .get()
 
-  // Row was just updated; SELECT immediately after guarantees it exists
-  return row!
+  return row
 }
 
-export async function endAgent(ctx: ServiceCtx, raw: unknown): Promise<AgentSession> {
+export async function endAgent(ctx: ServiceCtx, raw: unknown): Promise<AgentSession | undefined> {
   const result = EndAgentSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(flattenError(result.error))
@@ -244,8 +241,7 @@ export async function endAgent(ctx: ServiceCtx, raw: unknown): Promise<AgentSess
     .where(eq(schema.agentSessions.id, id))
     .get()
 
-  // Row was just updated; SELECT immediately after guarantees it exists
-  return row!
+  return row
 }
 
 /**
@@ -259,7 +255,7 @@ export async function endAgent(ctx: ServiceCtx, raw: unknown): Promise<AgentSess
  * @param {unknown} raw The session and issue IDs, optional status and completion report.
  * @returns {ReturnType<typeof endAgent>} The ended session after the issue update, if requested.
  */
-export const finishWork = async function finishWork(ctx: ServiceCtx, raw: unknown): Promise<AgentSession> {
+export const finishWork = async function finishWork(ctx: ServiceCtx, raw: unknown): Promise<AgentSession | undefined> {
   const result = FinishWorkSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(flattenError(result.error))

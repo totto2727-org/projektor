@@ -107,7 +107,10 @@ interface MessagePage {
   nextCursor: string | null
 }
 
-export const postMessage = async function postMessage(ctx: ServiceCtx, raw: unknown): Promise<AgentMessage> {
+export const postMessage = async function postMessage(
+  ctx: ServiceCtx,
+  raw: unknown,
+): Promise<AgentMessage | undefined> {
   const result = PostMessageSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(flattenError(result.error))
@@ -148,8 +151,7 @@ export const postMessage = async function postMessage(ctx: ServiceCtx, raw: unkn
 
   const row = await orm.select().from(schema.agentMessages).where(eq(schema.agentMessages.id, id)).get()
 
-  // Row was just inserted; SELECT immediately after guarantees it exists
-  return row!
+  return row
 }
 
 export const listMessages = async function listMessages(ctx: ServiceCtx, raw: unknown): Promise<MessagePage> {

@@ -1,4 +1,4 @@
-import { Predicate } from 'effect'
+import { Option, Predicate } from 'effect'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
@@ -302,7 +302,7 @@ export const seedIssue = async function seedIssue(
     .bind(opts?.statusId ?? SQL_NULL, id)
     .run()
   const row = await env.DB.prepare('SELECT number FROM issues WHERE id = ?').bind(id).first<{ number: number }>()
-  return { id, number: row!.number, createdAt: now }
+  return { id, number: Option.getOrThrow(Option.fromNullishOr(row)).number, createdAt: now }
 }
 
 export const seedCustomFieldDef = async function seedCustomFieldDef(

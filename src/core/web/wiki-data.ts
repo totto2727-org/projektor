@@ -142,20 +142,22 @@ export const loadWikiData = function loadWikiData(
         }).pipe(Effect.mapError(dataError))
       : null
     const treeRows = yield* wikiData.listWikiTreeRows(db, workspace.id, options).pipe(Effect.mapError(dataError))
-    const nodes = new Map<string, WikiSeed['tree'][number]>()
+    const nodes = new Map<string, { node: WikiSeed['tree'][number]; parentId: string | null }>()
     Iterable.forEach(treeRows, (item) => {
       nodes.set(item.id, {
-        id: item.id,
-        slug: item.slug,
-        title: item.title,
-        type: item.type,
-        children: [],
+        parentId: item.parentId,
+        node: {
+          id: item.id,
+          slug: item.slug,
+          title: item.title,
+          type: item.type,
+          children: [],
+        },
       })
     })
     const roots: WikiSeed['tree'] = []
-    Iterable.forEach(treeRows, (item) => {
-      const node = nodes.get(item.id)!
-      const parent = item.parentId ? nodes.get(item.parentId) : undefined
+    Iterable.forEach(nodes.values(), ({ node, parentId }) => {
+      const parent = parentId ? nodes.get(parentId)?.node : undefined
       if (parent) {
         parent.children.push(node)
       } else {

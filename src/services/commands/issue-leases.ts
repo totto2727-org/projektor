@@ -220,7 +220,7 @@ type IssueLease = Pick<
   'id' | 'workspaceId' | 'issueId' | 'claimedAt' | 'releasedAt' | 'releaseReason' | 'agentSessionId'
 >
 
-export const claimIssue = async function claimIssue(ctx: ServiceCtx, raw: unknown): Promise<IssueLease> {
+export const claimIssue = async function claimIssue(ctx: ServiceCtx, raw: unknown): Promise<IssueLease | undefined> {
   const result = ClaimIssueSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(flattenError(result.error))
@@ -303,8 +303,7 @@ export const claimIssue = async function claimIssue(ctx: ServiceCtx, raw: unknow
     ]),
   )
 
-  // Row was just inserted; SELECT immediately after guarantees it exists
-  return row!
+  return row
 }
 
 /**
