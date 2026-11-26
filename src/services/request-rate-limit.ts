@@ -1,4 +1,4 @@
-import { Predicate } from 'effect'
+import { Predicate, Result } from 'effect'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -95,17 +95,20 @@ const incrementCounter = async function incrementCounter(
   const ns = env.RATE_LIMITER
   if (ns) {
     const stub = ns.get(ns.idFromName(rateLimiterObjectName(env, key)))
-    let timer: ReturnType<typeof setTimeout> | undefined
-    // oxlint-disable-next-line promise/avoid-new -- The executor turns timer registration failures into rejections so the RPC still participates in the race.
-    const timeout = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => {
-        reject(new Error('rate limiter timed out'))
-      }, LIMITER_TIMEOUT_MS)
-    })
+    const timeout = Promise.withResolvers<never>()
+    const timer = Result.try(() =>
+      setTimeout(() => {
+        timeout.reject(new Error('rate limiter timed out'))
+      }, LIMITER_TIMEOUT_MS),
+    )
+    if (Result.isFailure(timer)) {
+      // Registration failure participates in the race with the RPC.
+      timeout.reject(timer.failure)
+    }
     try {
-      return await Promise.race([stub.increment(windowSecs, nowSecs), timeout])
+      return await Promise.race([stub.increment(windowSecs, nowSecs), timeout.promise])
     } finally {
-      clearTimeout(timer)
+      clearTimeout(Result.getOrUndefined(timer))
     }
   }
   if (!warnedD1Fallback) {
@@ -148,19 +151,17 @@ export const checkRateLimit = async function checkRateLimit(
   )
 
   // PROJ-430: a limiter error or stall is an outage, not a client problem.
-  let count: number
-  let slot: number
   try {
-    ;({ count, slot } = await incrementCounter(env, key, windowSecs, now))
+    const { count, slot } = await incrementCounter(env, key, windowSecs, now)
+    if (count > limit) {
+      const windowRemaining = slot + windowSecs - now
+      return { retryAfter: windowRemaining > NO_SECONDS_REMAINING ? windowRemaining : windowSecs }
+    }
   } catch (error) {
     hostDiagnostics.error('rate-limit counter unavailable, failing open', { key, err: String(error) })
     return undefined
   }
 
-  if (count > limit) {
-    const windowRemaining = slot + windowSecs - now
-    return { retryAfter: windowRemaining > NO_SECONDS_REMAINING ? windowRemaining : windowSecs }
-  }
   return undefined
 }
 
