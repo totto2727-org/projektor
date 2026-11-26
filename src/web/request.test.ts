@@ -144,7 +144,9 @@ describe('request-scoped native services', () => {
         return { first, recovered }
       }),
     )
-    expect(actual.first).toMatchObject({ _tag: 'Failure', failure: { _tag: 'ApiError', status: 401 } })
+    expect(actual.first).toHaveProperty('_tag', 'Failure')
+    expect(actual.first).toHaveProperty('failure._tag', 'ApiError')
+    expect(actual.first).toMatchObject({ failure: { status: 401 } })
     expect(actual.recovered.user.id).toBe('first')
   })
 

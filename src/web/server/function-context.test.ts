@@ -164,11 +164,9 @@ describe('independent ServerFn authentication and semantic selection', () => {
         ...session,
         workspaces: [session.workspaces[0]],
       })
-      await expect(run(resolveFunctionContext({}, options))).rejects.toMatchObject({
-        _tag: 'ScopeError',
-        message,
-        status: 400,
-      })
+      const operation = run(resolveFunctionContext({}, options))
+      await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
+      await expect(operation).rejects.toMatchObject({ message, status: 400 })
     },
   )
 
@@ -177,52 +175,46 @@ describe('independent ServerFn authentication and semantic selection', () => {
     async (selector) => {
       const { run, database } = fixture()
       database.sqlite.exec('DROP TABLE users')
-      await expect(run(resolveFunctionContext(selector))).rejects.toMatchObject({
-        _tag: 'ScopeError',
-        status: 400,
-      })
+      const operation = run(resolveFunctionContext(selector))
+      await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
+      await expect(operation).rejects.toMatchObject({ status: 400 })
     },
   )
 
   test('rejects a workspace outside current membership', async () => {
     const { run } = fixture()
-    await expect(run(resolveFunctionContext({ workspaceSlug: 'missing' }))).rejects.toMatchObject({
-      _tag: 'ScopeError',
-      status: 403,
-    })
+    const operation = run(resolveFunctionContext({ workspaceSlug: 'missing' }))
+    await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
+    await expect(operation).rejects.toMatchObject({ status: 403 })
   })
 
   test('rejects contradictory workspace/project selection', async () => {
     const { run } = fixture()
-    await expect(run(resolveFunctionContext({ workspaceSlug: 'beta', projectId: 'project-a' }))).rejects.toMatchObject({
-      _tag: 'ScopeError',
-      status: 404,
-    })
+    const operation = run(resolveFunctionContext({ workspaceSlug: 'beta', projectId: 'project-a' }))
+    await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
+    await expect(operation).rejects.toMatchObject({ status: 404 })
   })
 
   test('requires actual project IDs, not a matching key or slug alias', async () => {
     const { run } = fixture()
-    await expect(run(resolveFunctionContext({ projectId: 'ALPHA' }))).rejects.toMatchObject({
-      _tag: 'ScopeError',
-      status: 404,
-    })
+    const operation = run(resolveFunctionContext({ projectId: 'ALPHA' }))
+    await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
+    await expect(operation).rejects.toMatchObject({ status: 404 })
   })
 
   test('rejects catalog entities whose membership has been revoked', async () => {
     const { run } = fixture('/_effront/query', { ...session, workspaces: [] })
-    await expect(run(resolveFunctionContext({ projectId: 'project-a' }))).rejects.toMatchObject({
-      _tag: 'ScopeError',
-      status: 404,
-    })
+    const operation = run(resolveFunctionContext({ projectId: 'project-a' }))
+    await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
+    await expect(operation).rejects.toMatchObject({ status: 404 })
   })
 
   test('preserves typed authentication failures and never invalidates during resolution', async () => {
     const { run, env, invalidated } = fixture()
     env.ENVIRONMENT = 'production'
-    await expect(run(resolveFunctionContext({}))).rejects.toMatchObject({
-      _tag: 'ApiError',
-      status: 401,
-    })
+    const operation = run(resolveFunctionContext({}))
+    await expect(operation).rejects.toHaveProperty('_tag', 'ApiError')
+    await expect(operation).rejects.toMatchObject({ status: 401 })
     expect(invalidated).not.toHaveBeenCalled()
   })
 

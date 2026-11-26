@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 
 import type { D1Database } from '@cloudflare/workers-types'
 import { Predicate } from 'effect'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+import { assert, afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
 import { visibleProjectPredicate } from '#core/web/data-context.ts'
@@ -194,9 +194,9 @@ const verifyPreAuthRejection = async function verifyPreAuthRejection(
   { externalFetch, load, prepare }: ScopeLoaderFixture,
   authorization: string,
 ): Promise<void> {
-  await expect(
-    load(new Request(page('/'), { headers: { authorization, 'cf-access-jwt-assertion': 'access' } })),
-  ).rejects.toMatchObject({ _tag: 'ScopeError', status: 403 })
+  const operation = load(new Request(page('/'), { headers: { authorization, 'cf-access-jwt-assertion': 'access' } }))
+  await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
+  await expect(operation).rejects.toMatchObject({ status: 403 })
   expect(externalFetch).not.toHaveBeenCalled()
   expect(prepare).not.toHaveBeenCalled()
 }
@@ -342,9 +342,9 @@ describe('server scope loading', () => {
   test<ScopeLoaderTestContext>('fails closed on invalid Access credentials without falling back to development', async ({
     scopeFixture: { externalFetch, load, prepare },
   }) => {
-    await expect(
-      load(new Request(page('/'), { headers: { cookie: 'CF_Authorization=invalid-token' } })),
-    ).rejects.toMatchObject({ _tag: 'ApiError', message: 'Invalid Access token', status: 401 })
+    const operation = load(new Request(page('/'), { headers: { cookie: 'CF_Authorization=invalid-token' } }))
+    await expect(operation).rejects.toHaveProperty('_tag', 'ApiError')
+    await expect(operation).rejects.toMatchObject({ message: 'Invalid Access token', status: 401 })
     expect(prepare).not.toHaveBeenCalled()
     expect(externalFetch).not.toHaveBeenCalled()
   })
@@ -353,7 +353,9 @@ describe('server scope loading', () => {
     scopeFixture: { catalogReads, env, load },
   }) => {
     env.DEV_USER_EMAIL = 'public-viewer@projektor.local'
-    await expect(load()).rejects.toMatchObject({ _tag: 'ScopeError', status: 403 })
+    const operation = load()
+    await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
+    await expect(operation).rejects.toMatchObject({ status: 403 })
     expect(catalogReads()).toBe(0)
   })
 
@@ -368,10 +370,9 @@ describe('server scope loading', () => {
     const updated = await load()
     expect(updated.projects.map((item) => item.id)).toStrictEqual(['project-b'])
     expect(updated.workspaces.find((workspace) => workspace.id === 'workspace-b')?.role).toBe('admin')
-    await expect(load(new Request(page('/issues?projectId=project-hidden')))).rejects.toMatchObject({
-      _tag: 'ScopeError',
-      status: 404,
-    })
+    const operation = load(new Request(page('/issues?projectId=project-hidden')))
+    await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
+    await expect(operation).rejects.toMatchObject({ status: 404 })
   })
 
   test<ScopeLoaderTestContext>('retains current DB membership as an additional boundary even with valid identity', async ({
@@ -402,29 +403,29 @@ describe('server scope loading', () => {
     ).resolves.toStrictEqual([])
   })
 
-  test<ScopeLoaderTestContext>('fails closed on missing DB and redacts SQL failures without API catalog fallback', async ({
+  test<ScopeLoaderTestContext>('fails closed on missing or incomplete DB bindings', async ({
+    scopeFixture: { load },
+  }) => {
+    const missingDatabase = load(new Request(page('/')), null as unknown as D1Database)
+    await expect(missingDatabase).rejects.toHaveProperty('_tag', 'ApiError')
+    await expect(missingDatabase).rejects.toMatchObject({ kind: 'request', status: 500 })
+    const incompleteDatabase = load(new Request(page('/')), {} as D1Database)
+    await expect(incompleteDatabase).rejects.toHaveProperty('_tag', 'ApiError')
+    await expect(incompleteDatabase).rejects.toMatchObject({ kind: 'request', status: 500 })
+  })
+
+  test<ScopeLoaderTestContext>('redacts SQL failures without API catalog fallback', async ({
     scopeFixture: { load, prepare },
   }) => {
-    await expect(load(new Request(page('/')), null as unknown as D1Database)).rejects.toMatchObject({
-      _tag: 'ApiError',
-      kind: 'request',
-      status: 500,
-    })
-    await expect(load(new Request(page('/')), {} as D1Database)).rejects.toMatchObject({
-      _tag: 'ApiError',
-      kind: 'request',
-      status: 500,
-    })
     prepare.mockImplementationOnce(() => {
       throw new Error('secret SQL credential')
     })
-    try {
-      await load()
-      throw new Error('expected failure')
-    } catch (error) {
-      expect(error).toMatchObject({ _tag: 'ApiError', message: 'An unexpected error occurred.', status: 500 })
-      expect(JSON.stringify(error)).not.toContain('secret SQL credential')
-    }
+    const [result] = await Promise.allSettled([load()])
+    assert(result.status === 'rejected', 'Expected the SQL failure to reject the request')
+    const failure: unknown = result.reason
+    expect(failure).toHaveProperty('_tag', 'ApiError')
+    expect(failure).toMatchObject({ message: 'An unexpected error occurred.', status: 500 })
+    expect(JSON.stringify(failure)).not.toContain('secret SQL credential')
   })
 
   test('rejects weak/malformed membership and project payloads instead of casting them', () => {

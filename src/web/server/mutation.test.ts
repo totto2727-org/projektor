@@ -33,8 +33,9 @@ describe('native browser mutation origin policy', () => {
     expect(() => {
       assertSameOriginMutation(request)
     }).toThrow('A same-origin mutation request is required.')
-    await expect(runTestEffect(checkSameOriginMutation(request))).rejects.toMatchObject({
-      _tag: 'ApiError',
+    const operation = runTestEffect(checkSameOriginMutation(request))
+    await expect(operation).rejects.toHaveProperty('_tag', 'ApiError')
+    await expect(operation).rejects.toMatchObject({
       kind: 'request',
       message: 'A same-origin mutation request is required.',
       status: 403,
