@@ -2,6 +2,7 @@ import { String, Predicate, Effect } from 'effect'
 import type { JSX } from 'react'
 
 import { HTTP_FORBIDDEN } from '#contracts/http-status.ts'
+import { FeedbackIndexSchema, FeedbackDetailSchema } from '#contracts/web-schemas/feedback.ts'
 import { browserRequest, coreResult } from '@/core.ts'
 import { RequestServices } from '@/request.ts'
 import { ScopeError } from '@/server/errors.ts'
@@ -9,7 +10,6 @@ import type { RequestScope } from '@/server/request-context.ts'
 
 import { FeedbackDetailClient } from './feedback-detail-client.tsx'
 import { FeedbackGridClient } from './feedback-grid-client.tsx'
-import { FeedbackIndexSchema, FeedbackDetailSchema } from './schemas.ts'
 
 const NeedProject = (): JSX.Element => (
   <section className='p-6 bg-surface border border-border rounded-lg'>

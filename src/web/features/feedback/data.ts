@@ -1,10 +1,9 @@
 import { Schema } from 'effect'
 
+import { CreatedSource, Converted, Ok } from '#contracts/web-schemas/feedback.ts'
 import { coreResult } from '@/core.ts'
 import type { CoreResult } from '@/core.ts'
 import type { BrowserCommandClient } from '@/server/browser-command.ts'
-
-import { CreatedSource, Converted, Ok } from './schemas.ts'
 
 export const sourceCommands = {
   createFeedbackSource: (ctx: BrowserCommandClient, input: unknown): CoreResult<typeof CreatedSource.Type> =>

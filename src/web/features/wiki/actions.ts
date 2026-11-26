@@ -2,6 +2,17 @@
 
 import { Predicate, Effect, Schema } from 'effect'
 
+import {
+  Created,
+  Deleted,
+  DraftPrecondition,
+  DraftRevision,
+  Ok,
+  Published,
+  Restored,
+  SavedDraft,
+  Verified,
+} from '#contracts/web-schemas/wiki.ts'
 import { isWikiRevisionSpecified } from '#contracts/wiki-revision.ts'
 import { EFFRONT } from '@/effront.ts'
 import { actionFailure } from '@/function-result.ts'
@@ -21,17 +32,6 @@ import {
   readWikiDiff,
 } from './data.ts'
 import { EditFields } from './form-schemas.ts'
-import {
-  Created,
-  Deleted,
-  DraftPrecondition,
-  DraftRevision,
-  Ok,
-  Published,
-  Restored,
-  SavedDraft,
-  Verified,
-} from './schemas.ts'
 
 const decodeCreatedWikiPage = Schema.decodeUnknownEffect(Created)
 const decodePublishedWikiPage = Schema.decodeUnknownEffect(Published)

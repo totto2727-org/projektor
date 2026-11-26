@@ -1,5 +1,6 @@
 import { Effect, Schema } from 'effect'
 
+import { HeatmapSchema, MetricsSchema } from '#contracts/web-schemas/planning.ts'
 import { CommandIdSchema, CommandOkSchema } from '#core/web/command-contract.ts'
 import type { MetricsQuery } from '#core/web/planning.ts'
 import { browserRequest, coreResult } from '@/core.ts'
@@ -7,8 +8,6 @@ import type { CoreResult } from '@/core.ts'
 import { sprints } from '@/features/issues/commands.ts'
 import { RequestServices } from '@/request.ts'
 import type { BrowserCommandClient } from '@/server/browser-command.ts'
-
-import { HeatmapSchema, MetricsSchema } from './schemas.ts'
 
 export const sprintCommands = {
   ...sprints,

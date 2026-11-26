@@ -3,6 +3,7 @@ import { makeCoreClient } from 'projektor/core-client'
 import type React from 'react'
 
 import { HTTP_GONE, HTTP_NOT_FOUND, HTTP_INTERNAL_SERVER_ERROR } from '#contracts/http-status.ts'
+import { SharedIssue } from '#contracts/web-schemas/share.ts'
 import { deploymentBrand } from '@/brand.ts'
 import { renderMarkdownEffect } from '@/components/markdown/effect.ts'
 import { coreResult } from '@/core.ts'
@@ -10,7 +11,6 @@ import type { Env, PageFailure } from '@/request.ts'
 import { ApiError } from '@/server/errors.ts'
 
 import { layerBrand } from './brand.ts'
-import { SharedIssue } from './schemas.ts'
 import { ShareView, ErrorState } from './share-view.tsx'
 
 const SHARE_STYLES = `

@@ -3,6 +3,7 @@
 import { Effect, Schema } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import { BulkFeedbackIds, FeedbackIdentifier, SourceFields } from '#contracts/web-schemas/feedback.ts'
 import { EFFRONT } from '@/effront.ts'
 import { actionFailure } from '@/function-result.ts'
 import { RequestServices } from '@/request.ts'
@@ -11,7 +12,6 @@ import { FunctionSelectorSchema, resolveFunctionContext } from '@/server/functio
 import { checkSameOriginMutation } from '@/server/mutation.ts'
 
 import { feedbackCommands, sourceCommands } from './data.ts'
-import { BulkFeedbackIds, FeedbackIdentifier, SourceFields } from './schemas.ts'
 
 const SourceReference = Schema.Struct({
   ...FunctionSelectorSchema.fields,

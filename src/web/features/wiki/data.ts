@@ -1,13 +1,5 @@
 import { Effect, Schema } from 'effect'
 
-import { coreResult } from '@/core.ts'
-import type { CoreResult } from '@/core.ts'
-import { files } from '@/features/issues/commands.ts'
-import type { RequestServices } from '@/request.ts'
-import { runBrowserCommand } from '@/server/browser-command.ts'
-import type { BrowserCommandClient } from '@/server/browser-command.ts'
-import type { FunctionContext } from '@/server/function-context.ts'
-
 import {
   Created,
   Deleted,
@@ -19,7 +11,14 @@ import {
   Restored,
   SavedDraft,
   Verified,
-} from './schemas.ts'
+} from '#contracts/web-schemas/wiki.ts'
+import { coreResult } from '@/core.ts'
+import type { CoreResult } from '@/core.ts'
+import { files } from '@/features/issues/commands.ts'
+import type { RequestServices } from '@/request.ts'
+import { runBrowserCommand } from '@/server/browser-command.ts'
+import type { BrowserCommandClient } from '@/server/browser-command.ts'
+import type { FunctionContext } from '@/server/function-context.ts'
 
 type WikiReadResult<A> = CoreResult<A, RequestServices>
 

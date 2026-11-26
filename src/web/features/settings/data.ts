@@ -1,8 +1,7 @@
+import { CreatedGroupSchema, NewTokenSchema, SettingsOkSchema } from '#contracts/web-schemas/settings.ts'
 import { coreResult } from '@/core.ts'
 import type { CoreResult } from '@/core.ts'
 import type { BrowserCommandClient } from '@/server/browser-command.ts'
-
-import { CreatedGroupSchema, NewTokenSchema, SettingsOkSchema } from './schemas.ts'
 
 export const groupCommands = {
   createGroup: (ctx: BrowserCommandClient, input: unknown): CoreResult<typeof CreatedGroupSchema.Type> =>

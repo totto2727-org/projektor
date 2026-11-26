@@ -5,13 +5,13 @@ import { String, Predicate, Schema } from 'effect'
 import { useActionState, useEffect } from 'react'
 import type { JSX } from 'react'
 
+import { SourceFields } from '#contracts/web-schemas/feedback.ts'
 import { FormErrors } from '@/components/form-errors.tsx'
 import { Button } from '@/components/ui/button.tsx'
 import { Dialog } from '@/components/ui/dialog.tsx'
 import { Input, Textarea } from '@/components/ui/input.tsx'
 
 import { createFeedbackSource } from './actions.ts'
-import { SourceFields } from './schemas.ts'
 
 interface Props {
   projectId: string

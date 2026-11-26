@@ -7,6 +7,7 @@ import {
   HTTP_UNPROCESSABLE_CONTENT,
 } from '#contracts/http-status.ts'
 import { AGGREGATE_PAGE_SIZE, MAX_AGGREGATE_ISSUES } from '#contracts/web-limits.ts'
+import { IssuePageSchema } from '#contracts/web-schemas/planning.ts'
 import { readDataIssuePage, readSprints } from '@/features/issues/data.ts'
 import { dataError, requireDataProject, requireDataWorkspace } from '@/server/data-context.ts'
 import { ApiError, ScopeError } from '@/server/errors.ts'
@@ -15,7 +16,6 @@ import type { RequestScope } from '@/server/request-context.ts'
 import { readFlowMetrics, readCodeHeatmap } from './data.ts'
 import { dateEpochEnd, dateEpochStart, rangeFromUrl } from './helpers.ts'
 import { MetricsWindowSchema, SprintListModeSchema } from './input-schemas.ts'
-import { IssuePageSchema } from './schemas.ts'
 import type { SprintIssue } from './types.ts'
 import { MetricsDashboard, SprintManager } from './widgets.tsx'
 

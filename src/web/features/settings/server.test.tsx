@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
+import { ConnectorSchema, GroupDetailSchema, McpInfoSchema, TokenSchema } from '#contracts/web-schemas/settings.ts'
 import { apiOrigin } from '#deployment'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -12,7 +13,6 @@ import { inMemoryKV, testEnvironment } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
 import type * as Actions from './actions.ts'
-import { ConnectorSchema, GroupDetailSchema, McpInfoSchema, TokenSchema } from './schemas.ts'
 import { renderConnectAgent, renderConnectors, renderGroups, renderTokens } from './server.tsx'
 
 const decodeToken = Schema.decodeUnknownResult(TokenSchema)

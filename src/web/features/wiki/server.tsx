@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import type React from 'react'
 
 import { HTTP_INTERNAL_SERVER_ERROR } from '#contracts/http-status.ts'
+import { WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
 import { loadBrand } from '@/brand.ts'
 import { renderMarkdownEffect } from '@/components/markdown/effect.ts'
 import { browserRequest, coreResult } from '@/core.ts'
@@ -11,7 +12,6 @@ import { ApiError } from '@/server/errors.ts'
 import type { RequestScope } from '@/server/request-context.ts'
 
 import { stripFrontmatter } from './render-markdown.ts'
-import { WikiSeedDataSchema } from './schemas.ts'
 import { WikiPageClient } from './wiki-page-client.tsx'
 import type { WikiSeed } from './wiki-page-client.tsx'
 

@@ -2,6 +2,12 @@ import { Effect, Schema } from 'effect'
 import type { JSX } from 'react'
 
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN } from '#contracts/http-status.ts'
+import {
+  ConnectorsSchema,
+  McpInfoSchema,
+  SettingsGroupsSchema,
+  SettingsTokensSchema,
+} from '#contracts/web-schemas/settings.ts'
 import { browserRequest, coreResult } from '@/core.ts'
 import { RequestServices } from '@/request.ts'
 import type { PageFailure } from '@/request.ts'
@@ -11,7 +17,6 @@ import { ScopeError } from '@/server/errors.ts'
 import type { RequestScope, WorkspaceMembership } from '@/server/request-context.ts'
 
 import { GroupViewSchema } from './input-schemas.ts'
-import { ConnectorsSchema, McpInfoSchema, SettingsGroupsSchema, SettingsTokensSchema } from './schemas.ts'
 import type { ConnectorGrant, Token } from './types.ts'
 import { ConnectAgentGuide, ConnectorManager, GroupManager, TokenManager } from './widgets.tsx'
 

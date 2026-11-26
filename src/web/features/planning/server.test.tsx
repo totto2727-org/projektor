@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, test, vi } from 'vite-plus/test'
 
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
+import { HeatmapSchema, MetricsSchema, SprintsSchema } from '#contracts/web-schemas/planning.ts'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 import { coreResult, browserRequest } from '@/core.ts'
@@ -14,7 +15,6 @@ import { testEnvironment } from '@/server/test/resources.ts'
 import { featureDatabase } from './action-test-fixture.ts'
 import type * as Actions from './actions.ts'
 import { defaultRange, rangeFromUrl } from './helpers.ts'
-import { HeatmapSchema, MetricsSchema, SprintsSchema } from './schemas.ts'
 import { loadSprintIssues, renderMetrics, renderSprints } from './server.tsx'
 
 vi.mock(import('./actions.ts'), () => ({
