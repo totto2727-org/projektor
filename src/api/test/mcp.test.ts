@@ -736,11 +736,11 @@ describe('covers MCP endpoint', () => {
       }[]
     }
     expect(data.issues.length).toBeGreaterThan(0)
-    Iterable.forEach(data.issues, (issue) => {
-      expect(issue._score).toSatisfy(Predicate.isNumber)
-      expect(issue._score_breakdown).toHaveProperty('centrality')
-      expect(issue._score_breakdown).toHaveProperty('priority')
-      expect(issue._score_breakdown).toHaveProperty('story_points')
+    Iterable.forEach(data.issues, ({ _score: score, _score_breakdown: breakdown }) => {
+      expect(score).toSatisfy(Predicate.isNumber)
+      expect(breakdown).toHaveProperty('centrality')
+      expect(breakdown).toHaveProperty('priority')
+      expect(breakdown).toHaveProperty('story_points')
     })
   })
 
@@ -844,8 +844,8 @@ describe('covers MCP endpoint', () => {
     )
     const targetRow = data.issues.find((issue) => issue.title === 'Target')
     const blockerRow = data.issues.find((issue) => issue.title === 'Blocker')
-    expect(targetRow?._score_breakdown.centrality).toBe(1)
-    expect(blockerRow?._score_breakdown.centrality).toBe(0)
+    expect(targetRow).toMatchObject({ _score_breakdown: { centrality: 1 } })
+    expect(blockerRow).toMatchObject({ _score_breakdown: { centrality: 0 } })
   })
 
   test('get_prioritized_issues uses story points custom field in scoring', async () => {
@@ -883,6 +883,8 @@ describe('covers MCP endpoint', () => {
     // Smaller story points → higher score (1/sp is larger for small sp)
     assert.exists(largeRow)
     assert.exists(smallRow)
-    expect(smallRow._score).toBeGreaterThan(largeRow._score)
+    const { _score: smallScore } = smallRow
+    const { _score: largeScore } = largeRow
+    expect(smallScore).toBeGreaterThan(largeScore)
   })
 })

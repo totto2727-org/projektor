@@ -5,4 +5,5 @@
  * does not run build-release.sh, so it intentionally reports "dev" - only versioned
  * release tarballs get a real version string.
  */
+// oxlint-disable-next-line eslint/no-underscore-dangle -- Release builds define this exact identifier.
 declare const __PROJEKTOR_VERSION__: string | undefined

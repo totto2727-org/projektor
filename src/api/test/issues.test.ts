@@ -2167,11 +2167,11 @@ describe('get_prioritized_issues MCP tool', () => {
     }
     expect(data.issues.length).toBeGreaterThan(0)
     expect(data.issues.some((issue) => issue.title === 'High prio')).toBe(true)
-    Iterable.forEach(data.issues, (issue) => {
-      expect(issue._score).toSatisfy(Predicate.isNumber)
-      expect(issue._score_breakdown).toHaveProperty('centrality')
-      expect(issue._score_breakdown).toHaveProperty('priority')
-      expect(issue._score_breakdown).toHaveProperty('story_points')
+    Iterable.forEach(data.issues, ({ _score: score, _score_breakdown: breakdown }) => {
+      expect(score).toSatisfy(Predicate.isNumber)
+      expect(breakdown).toHaveProperty('centrality')
+      expect(breakdown).toHaveProperty('priority')
+      expect(breakdown).toHaveProperty('story_points')
     })
   })
 
@@ -2237,7 +2237,9 @@ describe('get_prioritized_issues MCP tool', () => {
     const largeRow = data.issues.find((issue) => issue.title === 'Large')
     assert.exists(largeRow)
     assert.exists(smallRow)
-    expect(smallRow._score).toBeGreaterThan(largeRow._score)
+    const { _score: smallScore } = smallRow
+    const { _score: largeScore } = largeRow
+    expect(smallScore).toBeGreaterThan(largeScore)
   })
 
   // ─── PROJ-253: definition-of-ready filtering ──────────────────────────────

@@ -164,9 +164,9 @@ describe('covers PROJ-859: prioritization parity with the in-memory algorithm', 
     expect(got.issues.map((issue) => issue.id)).toStrictEqual(
       wanted.slice(0, limit).map((expectedIssue) => expectedIssue.id),
     )
-    got.issues.forEach((issue, index) => {
-      expect(issue._score).toBeCloseTo(wanted[index].score, 10)
-      expect(issue.needsGrooming === true).toBe(!wanted[index].ready)
+    got.issues.forEach(({ _score: score, needsGrooming }, index) => {
+      expect(score).toBeCloseTo(wanted[index].score, 10)
+      expect(needsGrooming === true).toBe(!wanted[index].ready)
     })
     expect(got.droppedNotReady).toBe(opts.includeNotReady ? 0 : expected.filter((entry) => !entry.ready).length)
   })
