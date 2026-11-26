@@ -124,12 +124,22 @@ export const AccountMenu = ({
     <DropdownMenuContent align='end' sideOffset={8} className='w-60'>
       {renderAccountLabel()}
       <DropdownMenuSeparator />
-      <DropdownMenuItem nativeButton render={<button type='submit' form={refreshId} />}>
-        Refresh session
-      </DropdownMenuItem>
-      <DropdownMenuItem nativeButton render={<button type='submit' form={logoutId} />}>
-        Log out
-      </DropdownMenuItem>
+      <DropdownMenuItem
+        nativeButton
+        render={
+          <button type='submit' form={refreshId}>
+            Refresh session
+          </button>
+        }
+      />
+      <DropdownMenuItem
+        nativeButton
+        render={
+          <button type='submit' form={logoutId}>
+            Log out
+          </button>
+        }
+      />
       <Preferences prefs={prefs} update={update} />
     </DropdownMenuContent>
   )
