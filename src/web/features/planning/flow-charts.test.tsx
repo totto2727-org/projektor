@@ -21,7 +21,7 @@ import {
 
 // These mocks observe the public Recharts data/primitive boundary, not visual appearance.
 // MetricsDashboard.test.tsx separately renders actual Recharts components.
-type MockPrimitive = (props: Record<string, unknown> & { children?: ReactNode }) => ReactNode
+type MockPrimitive = (props: Record<string, unknown> & { children?: Awaited<ReactNode> }) => ReactNode
 
 const calls = vi.hoisted(() => new Map<string, Record<string, unknown>[]>())
 vi.mock(import('recharts'), () => {
@@ -30,7 +30,7 @@ vi.mock(import('recharts'), () => {
       const entries = calls.get(name) ?? []
       entries.push(props)
       calls.set(name, entries)
-      return <>{props.children}</>
+      return props.children
     }
     return Primitive
   }
@@ -78,11 +78,7 @@ describe('flow chart public data and primitive semantics', () => {
     render(<ThroughputChart data={[{ bucketStart: '2026-10-01', count: 4 }]} />)
     const props = tooltipProps()
     expect(props.labelFormatter?.('2026-10-01', [])).toBe('Oct 1, 2026')
-    render(
-      <>
-        {props.formatter?.(4, 'count', { graphicalItemId: 'test', dataKey: 'count', name: 'count', value: 4 }, 0, [])}
-      </>,
-    )
+    render(props.formatter?.(4, 'count', { graphicalItemId: 'test', dataKey: 'count', name: 'count', value: 4 }, 0, []))
     expect(screen.getByText('Issues completed')).toBeInstanceOf(Element)
     expect(screen.getByText('4 completed')).toBeInstanceOf(Element)
   })
@@ -93,11 +89,7 @@ describe('flow chart public data and primitive semantics', () => {
     expect(
       props.labelFormatter?.('WIP', [{ graphicalItemId: 'test', dataKey: 'count', payload: { date: '2026-10-01' } }]),
     ).toBe('Oct 1, 2026')
-    render(
-      <>
-        {props.formatter?.(3, 'count', { graphicalItemId: 'test', dataKey: 'count', name: 'count', value: 3 }, 0, [])}
-      </>,
-    )
+    render(props.formatter?.(3, 'count', { graphicalItemId: 'test', dataKey: 'count', name: 'count', value: 3 }, 0, []))
     expect(screen.getByText('3 in progress')).toBeInstanceOf(Element)
   })
 
@@ -201,15 +193,13 @@ describe('flow chart public data and primitive semantics', () => {
       props.formatter?.(0.125, 'x', { graphicalItemId: 'test', dataKey: 'x', name: 'x', value: 0.125 }, 0, []),
     ).toBeNull()
     render(
-      <>
-        {props.formatter?.(
-          3600,
-          'ageSeconds',
-          { graphicalItemId: 'test', dataKey: 'ageSeconds', name: 'ageSeconds', value: 3600 },
-          1,
-          [],
-        )}
-      </>,
+      props.formatter?.(
+        3600,
+        'ageSeconds',
+        { graphicalItemId: 'test', dataKey: 'ageSeconds', name: 'ageSeconds', value: 3600 },
+        1,
+        [],
+      ),
     )
     expect(screen.getByText('Age since claim')).toBeInstanceOf(Element)
     expect(screen.getByText('1.0h')).toBeInstanceOf(Element)
