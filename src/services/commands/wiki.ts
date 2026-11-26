@@ -757,17 +757,14 @@ const resolveTemplateContent = async function resolveTemplateContent(
   ctx: ServiceCtx,
   templateSlug: string,
 ): Promise<string> {
-  let template: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>
-  try {
-    template = await resolvePageByIdOrSlug(ctx.db, templateSlug, ctx.workspaceId)
-  } catch (caughtError) {
+  const template = await resolvePageByIdOrSlug(ctx.db, templateSlug, ctx.workspaceId).catch((caughtError: unknown) => {
     if (caughtError instanceof NotFoundError) {
       throw new ValidationError(
         validationIssues([`templateSlug '${templateSlug}' does not resolve to an existing page`], {}),
       )
     }
     throw caughtError
-  }
+  })
   await assertWikiPageVisible(ctx, template.projectId)
   const meta = parseWikiFrontmatter(template.content)
   if (!meta.isTemplate) {
@@ -1997,6 +1994,21 @@ const resolveSectionPatchContent = async function resolveSectionPatchContent(
   return applySectionOp(currentContent, currentSection, data)
 }
 
+const resolvePatchContent = async function resolvePatchContent(
+  ctx: ServiceCtx,
+  page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
+  data: PatchWikiPageInput,
+): Promise<string> {
+  const currentContent = page.content
+  if (data.op === 'append_to_page' || data.op === 'set_frontmatter') {
+    await assertRevisionBelongsToPage(ctx.db, page.id, data.baseRevisionId)
+    return data.op === 'append_to_page'
+      ? appendToPageEnd(currentContent, data.text)
+      : setWikiFrontmatterFields(currentContent, data.values)
+  }
+  return resolveSectionPatchContent(ctx, page, currentContent, data)
+}
+
 /*
  * PROJ-810: append and set_frontmatter are recomputed from whatever the page holds
  * now, so when a concurrent write wins the guard they simply re-read and re-apply
@@ -2010,18 +2022,7 @@ const patchWikiPageOnce = async function patchWikiPageOnce(
   data: PatchWikiPageInput,
 ): Promise<{ ok: boolean; url: string }> {
   await requireWikiWrite(ctx, page.projectId)
-  const currentContent = page.content
-
-  let newContent: string
-  if (data.op === 'append_to_page') {
-    await assertRevisionBelongsToPage(ctx.db, page.id, data.baseRevisionId)
-    newContent = appendToPageEnd(currentContent, data.text)
-  } else if (data.op === 'set_frontmatter') {
-    await assertRevisionBelongsToPage(ctx.db, page.id, data.baseRevisionId)
-    newContent = setWikiFrontmatterFields(currentContent, data.values)
-  } else {
-    newContent = await resolveSectionPatchContent(ctx, page, currentContent, data)
-  }
+  const newContent = await resolvePatchContent(ctx, page, data)
 
   const now = currentEpochSeconds()
   const orm = drizzle(ctx.db, { schema })
@@ -3004,6 +3005,19 @@ export const getWikiTree = async function getWikiTree(ctx: ServiceCtx, input: un
   return roots
 }
 
+const readPageRevision = async function readPageRevision(
+  ctx: ServiceCtx,
+  pageId: string,
+  revisionId: string,
+): Promise<WikiRevisionRead> {
+  const revision = await Effect.runPromise(wikiData.getWikiRevision(ctx.db, ctx.workspaceId, pageId, revisionId))
+  if (!revision) {
+    throw new NotFoundError('Revision not found')
+  }
+
+  return revision
+}
+
 /*
  * PROJ-509: resolves via resolvePageByIdOrSlug (id-or-slug + redirect fallback) so a
  * renamed page's old slug still resolves here, matching getWikiPage/updateWikiPage/
@@ -3027,12 +3041,7 @@ export const getWikiRevision = async function getWikiRevision(
 ): Promise<WikiRevisionRead> {
   const page = await resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId)
   await assertWikiPageVisible(ctx, page.projectId)
-  const revision = await Effect.runPromise(wikiData.getWikiRevision(ctx.db, ctx.workspaceId, page.id, revisionId))
-  if (!revision) {
-    throw new NotFoundError('Revision not found')
-  }
-
-  return revision
+  return readPageRevision(ctx, page.id, revisionId)
 }
 
 /*
@@ -3058,25 +3067,12 @@ export const getWikiRevisionDiff = async function getWikiRevisionDiff(
 
   const page = await resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId)
   await assertWikiPageVisible(ctx, page.projectId)
-  const fromRevision = await Effect.runPromise(wikiData.getWikiRevision(ctx.db, ctx.workspaceId, page.id, revisionId))
-  if (!fromRevision) {
-    throw new NotFoundError('Revision not found')
-  }
-
-  let toContent: string
-  if (against === 'current') {
-    toContent = page.content
-  } else {
-    const toRevision = await Effect.runPromise(wikiData.getWikiRevision(ctx.db, ctx.workspaceId, page.id, against))
-    if (!toRevision) {
-      throw new NotFoundError('Revision not found')
-    }
-    toContent = toRevision.content
-  }
+  const fromRevision = await readPageRevision(ctx, page.id, revisionId)
+  const target = against === 'current' ? page : await readPageRevision(ctx, page.id, against)
 
   return fieldsInOrder([
     ['from', revisionId],
     ['to', against],
-    ['diff', buildUnifiedDiff(fromRevision.content, toContent)],
+    ['diff', buildUnifiedDiff(fromRevision.content, target.content)],
   ])
 }
