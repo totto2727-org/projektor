@@ -333,21 +333,20 @@ const buildZip = async function buildZip(ctx: ServiceCtx, pages: ExportedPage[])
 
         for (const att of attachments) {
           const obj = await ctx.r2.get(att.r2Key)
-          if (!obj) {
-            // Orphaned row (object missing from storage) — skip, don't fail the export
-            continue
+          // Orphaned rows have no object to export.
+          if (obj) {
+            const dir = safeZipPathSegment(att.pageSlug)
+            const filename = safeZipPathSegment(att.filename)
+            const name = reserveUniqueName(
+              usedNames,
+              `attachments/${dir}/${filename}`,
+              (suffix) => `attachments/${dir}/${suffix}-${filename}`,
+            )
+            const entry = new ZipDeflate(name)
+            zip.add(entry)
+            const bytes = new Uint8Array(await obj.arrayBuffer())
+            entry.push(bytes, true)
           }
-          const dir = safeZipPathSegment(att.pageSlug)
-          const filename = safeZipPathSegment(att.filename)
-          const name = reserveUniqueName(
-            usedNames,
-            `attachments/${dir}/${filename}`,
-            (suffix) => `attachments/${dir}/${suffix}-${filename}`,
-          )
-          const entry = new ZipDeflate(name)
-          zip.add(entry)
-          const bytes = new Uint8Array(await obj.arrayBuffer())
-          entry.push(bytes, true)
         }
 
         zip.end()

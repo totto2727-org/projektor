@@ -280,35 +280,35 @@ export async function purgeAllWorkspacesExpiredWikiPages(env: CoreEnvironment): 
       }
       remaining.shift()
       remaining.push(id)
-      continue
-    }
-    const usedBefore = budget.used()
-    const ctx: ServiceCtx = {
-      db: wrapD1WithBudget(env.DB, budget),
-      kv: env.KV,
-      r2: wrapCallsWithBudget(env.R2, budget),
-      workspaceId: id,
-      userId: 'cron',
-      role: 'owner',
-    }
-    try {
-      const result = await purgeExpiredWikiPages(ctx)
-      purged++
-      if (result.moreExpired) {
+    } else {
+      const usedBefore = budget.used()
+      const ctx: ServiceCtx = {
+        db: wrapD1WithBudget(env.DB, budget),
+        kv: env.KV,
+        r2: wrapCallsWithBudget(env.R2, budget),
+        workspaceId: id,
+        userId: 'cron',
+        role: 'owner',
+      }
+      try {
+        const result = await purgeExpiredWikiPages(ctx)
+        purged++
+        if (result.moreExpired) {
+          remaining.shift()
+          remaining.push(id)
+        } else {
+          remaining.shift()
+        }
+      } catch (error) {
+        failed++
+        failedThisRun.add(id)
+        console.error('scheduled wiki trash purge failed for one workspace', { workspaceId: id, error })
         remaining.shift()
         remaining.push(id)
-      } else {
-        remaining.shift()
       }
-    } catch (error) {
-      failed++
-      failedThisRun.add(id)
-      console.error('scheduled wiki trash purge failed for one workspace', { workspaceId: id, error })
-      remaining.shift()
-      remaining.push(id)
-    }
-    if (budget.used() === usedBefore) {
-      break
+      if (budget.used() === usedBefore) {
+        break
+      }
     }
   }
   const cursorWrite = Array.isArrayEmpty(remaining)

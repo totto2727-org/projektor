@@ -92,13 +92,9 @@ const sectionHasContent = function sectionHasContent(body: string, label: RegExp
 
   for (let index = Number.increment(idx); index < lines.length; index = Number.increment(index)) {
     const line = lines[index].trim()
-    if (String.isEmpty(line)) {
-      continue
+    if (String.isNonEmpty(line)) {
+      return !isSectionBoundary(line)
     }
-    if (isSectionBoundary(line)) {
-      break
-    }
-    return true
   }
   return false
 }

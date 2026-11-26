@@ -168,70 +168,69 @@ export const makeFeedbackHandlers = <R>(envSource: Effect.Effect<CoreEnvironment
                 : scope.workspaces
             for (const workspace of candidates) {
               const row = yield* queries.findFeedbackSourceById(env.DB, workspace.id, sourceId)
-              if (!row) {
-                continue
-              }
-              const projectId = row.project_id
-              if (
-                !scope.projects.some(
-                  (project) =>
-                    project.id === projectId &&
-                    project.workspace_id === workspace.id &&
-                    project.workspace_slug === workspace.slug,
-                )
-              ) {
-                return null
-              }
-              yield* checked(() => {
-                requireDataProject(scope, projectId, workspace.id)
-                admin(workspace.role)
-              })
-              const loaded = yield* Effect.all(
-                {
-                  sources: loadSources(env, workspace.id, projectId),
-                  summaries: loadSummaries(env, workspace.id, projectId),
-                  rows: queries
-                    .listFeedback(env.DB, workspace.id, {
-                      projectId,
-                      sourceId,
-                      ...(filter.status ? { status: filter.status } : {}),
-                    })
-                    .pipe(
-                      Effect.map((rows) =>
-                        rows.map((item) =>
-                          fieldsInOrder([
-                            ['id', item.id],
-                            ['sourceId', item.source_id],
-                            ['sourceName', item.source_name],
-                            ['rating', item.rating],
-                            ['ratingScale', item.rating_scale],
-                            ['body', item.body],
-                            ['submitterLabel', item.submitter_label],
-                            ['sourceUrl', item.source_url],
-                            ['appVersion', item.app_version],
-                            ['status', item.status],
-                            ['linkedIssueId', item.linked_issue_id],
-                            ['createdAt', item.created_at],
-                          ]),
+              if (row) {
+                const projectId = row.project_id
+                if (
+                  !scope.projects.some(
+                    (project) =>
+                      project.id === projectId &&
+                      project.workspace_id === workspace.id &&
+                      project.workspace_slug === workspace.slug,
+                  )
+                ) {
+                  return null
+                }
+                yield* checked(() => {
+                  requireDataProject(scope, projectId, workspace.id)
+                  admin(workspace.role)
+                })
+                const loaded = yield* Effect.all(
+                  {
+                    sources: loadSources(env, workspace.id, projectId),
+                    summaries: loadSummaries(env, workspace.id, projectId),
+                    rows: queries
+                      .listFeedback(env.DB, workspace.id, {
+                        projectId,
+                        sourceId,
+                        ...(filter.status ? { status: filter.status } : {}),
+                      })
+                      .pipe(
+                        Effect.map((rows) =>
+                          rows.map((item) =>
+                            fieldsInOrder([
+                              ['id', item.id],
+                              ['sourceId', item.source_id],
+                              ['sourceName', item.source_name],
+                              ['rating', item.rating],
+                              ['ratingScale', item.rating_scale],
+                              ['body', item.body],
+                              ['submitterLabel', item.submitter_label],
+                              ['sourceUrl', item.source_url],
+                              ['appVersion', item.app_version],
+                              ['status', item.status],
+                              ['linkedIssueId', item.linked_issue_id],
+                              ['createdAt', item.created_at],
+                            ]),
+                          ),
                         ),
                       ),
-                    ),
-                },
-                { concurrency: 3 },
-              )
-              const source = loaded.sources.find((item) => item.id === sourceId)
-              if (!source) {
-                return null
+                  },
+                  { concurrency: 3 },
+                )
+                const source = loaded.sources.find((item) => item.id === sourceId)
+                if (!source) {
+                  return null
+                }
+                return fieldsInOrder([
+                  ['source', source],
+                  ['sources', loaded.sources],
+                  ['rows', loaded.rows],
+                  ['summary', loaded.summaries.find((item) => item.sourceId === sourceId) ?? null],
+                  ['status', filter.status],
+                  ['projectId', projectId],
+                  ['workspaceSlug', workspace.slug],
+                ])
               }
-              return fieldsInOrder([
-                ['source', source],
-                ['sources', loaded.sources],
-                ['rows', loaded.rows],
-                ['summary', loaded.summaries.find((item) => item.sourceId === sourceId) ?? null],
-                ['status', filter.status],
-                ['projectId', projectId],
-                ['workspaceSlug', workspace.slug],
-              ])
             }
             return null
           }).pipe(Effect.mapError(publicWebFailure)),
