@@ -1,4 +1,6 @@
+// oxlint-disable-next-line rules/no-node-imports -- Reread migrations on each call so missing files throw during synchronous setup and reject asynchronous reads.
 import { promises, readdirSync, readFileSync } from 'node:fs'
+// oxlint-disable-next-line rules/no-node-imports -- Join literal directory entries as native paths so names containing # or % and the path reported by ENOENT are preserved.
 import nodePath from 'node:path'
 // oxlint-disable-next-line rules/no-node-imports -- This fixture opens the native database, applies migrations synchronously and hands the open handle to its caller.
 import { DatabaseSync } from 'node:sqlite'
