@@ -3,10 +3,10 @@ import type { JSX } from 'react'
 
 import { HTTP_FORBIDDEN } from '#contracts/http-status.ts'
 import { FeedbackIndexSchema, FeedbackDetailSchema } from '#contracts/web-schemas/feedback.ts'
+import type { RequestScope } from '#core/web/scope.ts'
 import { browserRequest, coreResult } from '@/core.ts'
 import { RequestServices } from '@/request.ts'
 import { ScopeError } from '@/server/errors.ts'
-import type { RequestScope } from '@/server/request-context.ts'
 
 import { FeedbackDetailClient } from './feedback-detail-client.tsx'
 import { FeedbackGridClient } from './feedback-grid-client.tsx'

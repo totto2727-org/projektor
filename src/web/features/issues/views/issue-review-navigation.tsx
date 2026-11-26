@@ -3,7 +3,7 @@ import type { JSX } from 'react'
 
 import { ReviewFilterSchema } from '#contracts/review-targets.ts'
 import type { ReviewFilter } from '#contracts/review-targets.ts'
-import type { ProjectSummary } from '@/server/request-context.ts'
+import type { ProjectSummary } from '#core/web/scope.ts'
 
 import type { IssuesRoute } from './issues-page.tsx'
 

@@ -2,11 +2,11 @@ import { Effect, Schema } from 'effect'
 
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import type { RequestScope } from '#core/web/scope.ts'
 import { RequestServices } from '@/request.ts'
 
 import { ScopeError } from './errors.ts'
 import type { ApiError } from './errors.ts'
-import type { RequestScope } from './request-context.ts'
 
 const NonEmptyString = Schema.String.check(Schema.isMinLength(1))
 

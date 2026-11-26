@@ -3,8 +3,8 @@
 import { createContext, useContext, useMemo } from 'react'
 import type { JSX, ReactNode } from 'react'
 
+import type { RequestScope } from '#core/web/scope.ts'
 import { ViewErrorBoundary } from '@/components/view-error-boundary.tsx'
-import type { RequestScope } from '@/server/request-context.ts'
 
 export { scopedHref } from '@/urls.ts'
 

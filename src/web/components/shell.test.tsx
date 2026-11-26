@@ -5,9 +5,9 @@ import { Function, Iterable, Predicate } from 'effect'
 import { renderToString } from 'react-dom/server'
 import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
+import type { RequestScope } from '#core/web/scope.ts'
 import pkg from '#package-metadata'
 import { project as fixtureProject } from '@/features/issues/test/fixtures.ts'
-import type { RequestScope } from '@/server/request-context.ts'
 
 import { Shell } from './shell.tsx'
 

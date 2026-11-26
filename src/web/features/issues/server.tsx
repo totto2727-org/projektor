@@ -6,11 +6,11 @@ import { hasSingleItem } from '#contracts/item-count.ts'
 import { ReviewFilterSchema } from '#contracts/review-targets.ts'
 import { AGGREGATE_PAGE_SIZE, MAX_AGGREGATE_ISSUES } from '#contracts/web-limits.ts'
 import type { IssuePage } from '#contracts/web-schemas/issues.ts'
+import type { RequestScope } from '#core/web/scope.ts'
 import { renderMarkdownDocument } from '@/components/markdown/render.ts'
 import type { RequestServices } from '@/request.ts'
 import { requireDataProject, requireDataWorkspace } from '@/server/data-context.ts'
 import { ApiError, ScopeError } from '@/server/errors.ts'
-import type { RequestScope } from '@/server/request-context.ts'
 
 import { buildFilterQueryParams } from './components/issue-list-helpers.ts'
 import {

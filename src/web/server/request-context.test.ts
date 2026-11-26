@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/tes
 
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
 import { visibleProjectPredicate } from '#core/web/data-context.ts'
+import { decodeAuthSession, decodeProjectCatalog, readProjectHint, resolveScope } from '#core/web/scope.ts'
+import type { AuthSession, ProjectSummary, RequestScope } from '#core/web/scope.ts'
 import { schema } from '#db'
 import { listProjects } from '#services'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
@@ -13,14 +15,7 @@ import type { BrowserAuthEnvironment } from '#services/authentication.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
-import {
-  decodeAuthSession,
-  decodeProjectCatalog,
-  loadRequestScope,
-  readProjectHint,
-  resolveScope,
-} from './request-context.ts'
-import type { AuthSession, ProjectSummary, RequestScope } from './request-context.ts'
+import { loadRequestScope } from './request-context.ts'
 import { testEnvironment } from './test/resources.ts'
 
 const session: AuthSession = {

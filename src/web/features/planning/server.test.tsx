@@ -4,12 +4,12 @@ import { describe, expect, test, vi } from 'vite-plus/test'
 
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
 import { HeatmapSchema, MetricsSchema, SprintsSchema } from '#contracts/web-schemas/planning.ts'
+import type { RequestScope } from '#core/web/scope.ts'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 import { coreResult, browserRequest } from '@/core.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
 import type { ApiError, ScopeError } from '@/server/errors.ts'
-import type { RequestScope } from '@/server/request-context.ts'
 import { testEnvironment } from '@/server/test/resources.ts'
 
 import { featureDatabase } from './action-test-fixture.ts'

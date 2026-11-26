@@ -7,7 +7,6 @@ export {
   AuthUserSchema,
   decodeAuthSession,
   decodeProjectCatalog,
-  loadRequestScope,
   ProjectCatalogSchema,
   type ProjectSummary,
   ProjectSummarySchema,
@@ -18,4 +17,5 @@ export {
   type ScopeSelection,
   type WorkspaceMembership,
   WorkspaceMembershipSchema,
-} from './request-context.ts'
+} from '#core/web/scope.ts'
+export { loadRequestScope } from './request-context.ts'

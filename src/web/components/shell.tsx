@@ -3,9 +3,9 @@
 import { useEffect, useState } from 'react'
 import type { JSX, ReactNode } from 'react'
 
+import type { RequestScope } from '#core/web/scope.ts'
 import pkg from '#package-metadata'
 import type { BrandConfig } from '@/brand.ts'
-import type { RequestScope } from '@/server/request-context.ts'
 
 import { AccountMenu } from './account-menu.tsx'
 import type { Prefs, Theme } from './account-menu.tsx'

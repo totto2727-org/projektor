@@ -1,6 +1,7 @@
 import { Iterable, Cause, Effect, Exit } from 'effect'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
+import type { AuthSession, ProjectSummary } from '#core/web/scope.ts'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
 import { JSON_NULL } from '#tests/json-null.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -9,7 +10,6 @@ import { createTestDatabase } from '@/test/database.ts'
 
 import { resolveFunctionContext } from './function-context.ts'
 import type { FunctionOptions, FunctionSelector } from './function-context.ts'
-import type { AuthSession, ProjectSummary } from './request-context.ts'
 import { testEnvironment } from './test/resources.ts'
 
 const session: AuthSession = {

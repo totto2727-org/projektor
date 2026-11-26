@@ -3,7 +3,7 @@
 import { useId, useMemo } from 'react'
 import type { JSX } from 'react'
 
-import type { RequestScope } from '@/server/request-context.ts'
+import type { RequestScope } from '#core/web/scope.ts'
 
 import { Avatar, AvatarFallback } from './generated/avatar.tsx'
 import { Button } from './generated/button.tsx'

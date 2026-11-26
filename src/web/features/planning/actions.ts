@@ -3,6 +3,7 @@
 import { Predicate, Effect, Schema } from 'effect'
 
 import { HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+import type { RequestScope } from '#core/web/scope.ts'
 import { EFFRONT } from '@/effront.ts'
 import { readDataIssue, readSprint } from '@/features/issues/data.ts'
 import { actionFailure } from '@/function-result.ts'
@@ -12,7 +13,6 @@ import { dataError, requireDataProject, requireDataWorkspace } from '@/server/da
 import { ScopeError } from '@/server/errors.ts'
 import { resolveFunctionContext } from '@/server/function-context.ts'
 import { checkSameOriginMutation } from '@/server/mutation.ts'
-import type { RequestScope } from '@/server/request-context.ts'
 
 import { sprintCommands } from './data.ts'
 import {

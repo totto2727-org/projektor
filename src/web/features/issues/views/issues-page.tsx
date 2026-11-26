@@ -2,11 +2,11 @@
 import type { JSX } from 'react'
 
 import type { Issue, IssuePage, Status, TaskType } from '#contracts/web-schemas/issues.ts'
+import type { ProjectSummary, RequestScope } from '#core/web/scope.ts'
 import { IssueList } from '@/features/issues/components/issue-list.tsx'
 import type { SprintDetail } from '@/features/issues/components/issue-list/sprint-banner-section.tsx'
 import type { ViewMode } from '@/features/issues/components/issue-list/types-view.ts'
 import type { IssueSearchSeed } from '@/features/issues/components/issue-list/use-issue-search.ts'
-import type { ProjectSummary, RequestScope } from '@/server/request-context.ts'
 
 import { IssueReviewNavigation } from './issue-review-navigation.tsx'
 import { SelectionRequired } from './shared.tsx'

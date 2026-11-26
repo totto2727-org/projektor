@@ -7,8 +7,6 @@ import { browserRequest, coreResult } from '@/core.ts'
 
 import type { ApiError, ScopeError } from './errors.ts'
 
-export * from '#core/web/scope.ts'
-
 export const loadRequestScope = function loadRequestScope(
   _url: URL,
   options: ScopeOptions,

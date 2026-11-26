@@ -1,4 +1,4 @@
-import type { RequestScope } from './server/request-context.ts'
+import type { RequestScope } from '#core/web/scope.ts'
 
 /**
  * Pure URL construction, usable by server loaders as well as interactive components.

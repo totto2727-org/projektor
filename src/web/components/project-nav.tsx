@@ -5,7 +5,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import type { JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import type { RequestScope } from '@/server/request-context.ts'
+import type { RequestScope } from '#core/web/scope.ts'
 import { scopedHref } from '@/urls.ts'
 
 export { scopedHref } from '@/urls.ts'

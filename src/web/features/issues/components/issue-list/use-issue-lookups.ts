@@ -1,7 +1,7 @@
 'use client'
 import type { Issue, Status, TaskType } from '#contracts/web-schemas/issues.ts'
+import type { ProjectSummary } from '#core/web/scope.ts'
 import type { IssuesInitialData } from '@/features/issues/views/issues-page.tsx'
-import type { ProjectSummary } from '@/server/request-context.ts'
 
 interface IssueLookups {
   epics: Issue[]

@@ -5,8 +5,8 @@ import { Function, Iterable } from 'effect'
 import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
+import type { RequestScope } from '#core/web/scope.ts'
 import { JSON_NULL } from '#tests/json-null.ts'
-import type { RequestScope } from '@/server/request-context.ts'
 
 import { ProjectNav } from './project-nav.tsx'
 
