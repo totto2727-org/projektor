@@ -54,7 +54,7 @@ export const LazyMarkdownEditor = (props: MarkdownEditorModule.Props): JSX.Eleme
           setEditor(() => selectedModule.MarkdownEditor)
         }
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
         /*
          * PROJ-506: an unhandled rejection here (chunk-load failure on a flaky
          * connection in prod, or the import resolving after a test's jsdom
