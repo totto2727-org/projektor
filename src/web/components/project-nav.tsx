@@ -107,7 +107,9 @@ export const ProjectNav = ({ scope, url }: ProjectNavProps): JSX.Element => {
     observer.observe(element)
     const { fonts }: Partial<Pick<Document, 'fonts'>> = document
     void measureAfterFonts(fonts?.ready, measure)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+    }
   }, [project])
   useEffect((): (() => void) | undefined => {
     if (!moreOpen) {

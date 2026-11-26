@@ -45,7 +45,9 @@ const renderShellMarkup = (shell: Parameters<typeof renderToString>[0]): HTMLDiv
 
 const clickWithoutNavigation = (link: HTMLElement): void => {
   // Jsdom cannot navigate. The Shell's real close-on-navigation handler must still receive the click.
-  link.addEventListener('click', (event) => event.preventDefault())
+  link.addEventListener('click', (event) => {
+    event.preventDefault()
+  })
   fireEvent.click(link)
 }
 
@@ -183,7 +185,9 @@ describe('generated Base UI Shell', () => {
     expect(logoutForm.getAttribute('method')).toBe('post')
     expect(new FormData(refreshForm).get('redirect_url')).toBe('/settings/groups?workspace=team')
     expect(new FormData(logoutForm).get('action')).toBe('logout')
-    const submit = vi.fn<(event: Event) => void>((event: Event) => event.preventDefault())
+    const submit = vi.fn<(event: Event) => void>((event: Event) => {
+      event.preventDefault()
+    })
     refreshForm.addEventListener('submit', submit)
     fireEvent.click(refresh)
     expect(submit).toHaveBeenCalledOnce()

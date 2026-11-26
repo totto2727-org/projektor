@@ -66,10 +66,13 @@ export const SidebarProvider = ({
   )
 
   // Helper to toggle the sidebar.
-  const toggleSidebar = React.useCallback(
-    () => (isMobile ? setOpenMobile((currentOpen) => !currentOpen) : setOpen((currentOpen) => !currentOpen)),
-    [isMobile, setOpen, setOpenMobile],
-  )
+  const toggleSidebar = React.useCallback(() => {
+    if (isMobile) {
+      setOpenMobile((currentOpen) => !currentOpen)
+    } else {
+      setOpen((currentOpen) => !currentOpen)
+    }
+  }, [isMobile, setOpen, setOpenMobile])
 
   // Adds a keyboard shortcut to toggle the sidebar.
   React.useEffect(() => {
@@ -81,7 +84,9 @@ export const SidebarProvider = ({
     }
 
     globalThis.addEventListener('keydown', handleKeyDown)
-    return () => globalThis.removeEventListener('keydown', handleKeyDown)
+    return () => {
+      globalThis.removeEventListener('keydown', handleKeyDown)
+    }
   }, [toggleSidebar])
 
   // We add a state so that we can do data-state="expanded" or "collapsed".

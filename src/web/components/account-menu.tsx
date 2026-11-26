@@ -41,7 +41,9 @@ const Preferences = ({ prefs, update }: { prefs: Prefs; update: (patch: Partial<
   const renderDensityPreference = (): JSX.Element => (
     <DropdownMenuRadioGroup
       value={prefs.density}
-      onValueChange={(value) => update({ density: value === 'compact' ? 'compact' : 'comfortable' })}
+      onValueChange={(value) => {
+        update({ density: value === 'compact' ? 'compact' : 'comfortable' })
+      }}
     >
       <DropdownMenuRadioItem value='comfortable'>Comfortable</DropdownMenuRadioItem>
       <DropdownMenuRadioItem value='compact'>Compact</DropdownMenuRadioItem>
@@ -51,7 +53,9 @@ const Preferences = ({ prefs, update }: { prefs: Prefs; update: (patch: Partial<
   const renderSidebarPreference = (): JSX.Element => (
     <DropdownMenuRadioGroup
       value={open ? 'expanded' : 'collapsed'}
-      onValueChange={(value) => setOpen(value !== 'collapsed')}
+      onValueChange={(value) => {
+        setOpen(value !== 'collapsed')
+      }}
     >
       <DropdownMenuRadioItem value='expanded'>Expanded</DropdownMenuRadioItem>
       <DropdownMenuRadioItem value='collapsed'>Collapsed</DropdownMenuRadioItem>

@@ -422,7 +422,9 @@ export const Shell = (props: ShellProps): JSX.Element => {
       <TooltipProvider>
         <SidebarProvider
           open={prefs.sidebar === 'expanded'}
-          onOpenChange={(open) => update({ sidebar: open ? 'expanded' : 'collapsed' })}
+          onOpenChange={(open) => {
+            update({ sidebar: open ? 'expanded' : 'collapsed' })
+          }}
         >
           {renderShellContent()}
         </SidebarProvider>
