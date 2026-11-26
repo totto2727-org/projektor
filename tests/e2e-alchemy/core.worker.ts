@@ -62,15 +62,15 @@ export default class FixtureCore extends NativeCore {
         if (previous !== migration.hash) {
           throw new Error(`Changed fixture migration history: ${migration.name}`)
         }
-        continue
+      } else {
+        // D1 batches commit each migration and its ledger row together or roll both back.
+        await db.batch([
+          ...migration.queries.map((query) => db.prepare(query)),
+          db
+            .prepare('INSERT INTO __projektor_fixture_migrations (name, hash) VALUES (?, ?)')
+            .bind(migration.name, migration.hash),
+        ])
       }
-      // D1 batches commit each migration and its ledger row together or roll both back.
-      await db.batch([
-        ...migration.queries.map((query) => db.prepare(query)),
-        db
-          .prepare('INSERT INTO __projektor_fixture_migrations (name, hash) VALUES (?, ?)')
-          .bind(migration.name, migration.hash),
-      ])
     }
     return { migrations: migrations.length }
   }

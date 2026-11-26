@@ -42,9 +42,6 @@ const readWorkerModules = async function readWorkerModules(
     const file = nodePath.join(entry.parentPath, entry.name)
     const name = nodePath.relative(directory, file).replaceAll('\\', '/')
     const extension = nodePath.extname(file)
-    if (extension === '.map') {
-      continue
-    }
     if (extension === '.js' || extension === '.mjs') {
       modules.push({ name, esModule: await readFile(file, 'utf8') })
     } else if (extension === '.cjs') {
@@ -55,7 +52,7 @@ const readWorkerModules = async function readWorkerModules(
       modules.push({ name, wasm: await readFile(file) })
     } else if (['.txt', '.html', '.css'].includes(extension)) {
       modules.push({ name, text: await readFile(file, 'utf8') })
-    } else {
+    } else if (extension !== '.map') {
       throw new Error(`Unsupported official Worker build module: ${name}`)
     }
   }
