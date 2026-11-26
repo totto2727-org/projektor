@@ -1,4 +1,5 @@
-import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
+// oxlint-disable-next-line rules/no-node-imports -- The test adapter binds native SQLite values, including bigint and ArrayBuffer views. This type import is erased.
+import type { SQLInputValue } from 'node:sqlite'
 
 import { eq } from 'drizzle-orm'
 import { Effect, Function } from 'effect'
@@ -7,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vite-plus/test'
 import { schema } from '#db'
 import { SQL_NULL } from '#db/sql-null.ts'
 import { migratedDb } from '#db/test/helpers.ts'
+import type { MigratedDatabase } from '#db/test/helpers.ts'
 import {
   DataQueryError,
   findProjectById,
@@ -26,10 +28,10 @@ import { runTestEffect } from '#tests/run-effect.ts'
 /**
  * Read-only D1 transport over the real migrated schema. Not a Worker emulator.
  *
- * @param {DatabaseSync} sqlite - The SQLite database with migrations applied.
+ * @param {MigratedDatabase} sqlite - The SQLite database with migrations applied.
  * @returns {D1Database} The D1 read methods that use this database.
  */
-const readDatabase = function readDatabase(sqlite: DatabaseSync): D1Database {
+const readDatabase = function readDatabase(sqlite: MigratedDatabase): D1Database {
   const prepare = function prepare(sql: string, bindings: SQLInputValue[] = []) {
     return {
       bind: (...values: SQLInputValue[]) => prepare(sql, values),
@@ -45,7 +47,7 @@ const readDatabase = function readDatabase(sqlite: DatabaseSync): D1Database {
 }
 
 describe('project/workspace pure queries', () => {
-  let sqlite: DatabaseSync
+  let sqlite: MigratedDatabase
   let db: D1Database
 
   beforeEach(() => {

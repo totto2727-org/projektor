@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
-import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
+// oxlint-disable-next-line rules/no-node-imports -- The test adapter binds native SQLite values, including bigint and ArrayBuffer views. This type import is erased.
+import type { SQLInputValue } from 'node:sqlite'
 
 import { eq } from 'drizzle-orm'
 import { Iterable, Effect } from 'effect'
@@ -8,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vite-plus/test'
 import { schema } from '#db'
 import { SQL_NULL } from '#db/sql-null.ts'
 import { migratedDb } from '#db/test/helpers.ts'
+import type { MigratedDatabase } from '#db/test/helpers.ts'
 import { listComments } from '#services/comments.ts'
 import { batchLoadCustomFields, listCustomFieldDefs } from '#services/custom-fields.ts'
 import { listLinksForIssue } from '#services/issue-links.ts'
@@ -19,10 +21,10 @@ import { runTestEffect } from '#tests/run-effect.ts'
 /**
  * Maintained read transport fixture over the real migrated schema, with D1's bind cap.
  *
- * @param {DatabaseSync} sqlite The native SQLite database after the production migrations.
+ * @param {MigratedDatabase} sqlite The native SQLite database after the production migrations.
  * @returns {D1Database} A D1-shaped read fixture that enforces the bind limit.
  */
-const readDatabase = function readDatabase(sqlite: DatabaseSync): D1Database {
+const readDatabase = function readDatabase(sqlite: MigratedDatabase): D1Database {
   const prepare = function prepare(sql: string, bindings: SQLInputValue[] = []) {
     return {
       bind: (...values: SQLInputValue[]) => {
@@ -43,7 +45,7 @@ const readDatabase = function readDatabase(sqlite: DatabaseSync): D1Database {
 }
 
 describe('issue and related pure data queries', () => {
-  let sqlite: DatabaseSync
+  let sqlite: MigratedDatabase
   let db: D1Database
   beforeEach(async () => {
     sqlite = migratedDb()

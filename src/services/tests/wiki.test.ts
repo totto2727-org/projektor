@@ -1,4 +1,5 @@
-import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
+// oxlint-disable-next-line rules/no-node-imports -- The test adapter binds native SQLite values, including bigint and ArrayBuffer views. This type import is erased.
+import type { SQLInputValue } from 'node:sqlite'
 
 import { eq, isNull, or } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, test } from 'vite-plus/test'
@@ -7,11 +8,12 @@ import type { ServiceCtx } from '#commands/types.ts'
 import * as apiWiki from '#commands/wiki.ts'
 import { schema } from '#db'
 import { migratedDb } from '#db/test/helpers.ts'
+import type { MigratedDatabase } from '#db/test/helpers.ts'
 import { DataQueryError } from '#services/errors.ts'
 import * as wiki from '#services/wiki.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
-const readDatabase = function readDatabase(sqlite: DatabaseSync): D1Database {
+const readDatabase = function readDatabase(sqlite: MigratedDatabase): D1Database {
   const prepare = function prepare(query: string, bindings: SQLInputValue[] = []) {
     return {
       bind: (...values: SQLInputValue[]) => prepare(query, values),
@@ -27,7 +29,7 @@ const readDatabase = function readDatabase(sqlite: DatabaseSync): D1Database {
   return { prepare } as unknown as D1Database
 }
 
-const wikiReadFixture = function wikiReadFixture(): { sqlite: DatabaseSync; db: D1Database } {
+const wikiReadFixture = function wikiReadFixture(): { sqlite: MigratedDatabase; db: D1Database } {
   const sqlite = migratedDb()
   sqlite.exec(`
 	 INSERT INTO workspaces(id,name,slug,created_at) VALUES ('wa','A','alpha',1),('wb','B','beta',1);
@@ -48,7 +50,7 @@ const wikiReadFixture = function wikiReadFixture(): { sqlite: DatabaseSync; db: 
 }
 
 describe('pure wiki reads', () => {
-  let sqlite: DatabaseSync
+  let sqlite: MigratedDatabase
   let db: D1Database
   beforeEach(() => ({ sqlite, db } = wikiReadFixture()))
   afterEach(() => {

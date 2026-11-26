@@ -1,3 +1,4 @@
+// oxlint-disable-next-line rules/no-node-imports -- The test adapter binds native SQLite values, including bigint and ArrayBuffer views. This type import is erased.
 import type { SQLInputValue } from 'node:sqlite'
 
 import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types'

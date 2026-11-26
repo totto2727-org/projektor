@@ -61,3 +61,5 @@ export const migratedDb = function migratedDb(): DatabaseSync {
   })
   return db
 }
+
+export type MigratedDatabase = ReturnType<typeof migratedDb>

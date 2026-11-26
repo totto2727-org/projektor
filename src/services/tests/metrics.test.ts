@@ -1,10 +1,12 @@
-import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
+// oxlint-disable-next-line rules/no-node-imports -- The test adapter binds native SQLite values, including bigint and ArrayBuffer views. This type import is erased.
+import type { SQLInputValue } from 'node:sqlite'
 
 import { Effect } from 'effect'
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 
 import { SQL_NULL } from '#db/sql-null.ts'
 import { migratedDb } from '#db/test/helpers.ts'
+import type { MigratedDatabase } from '#db/test/helpers.ts'
 import { getCodeHeatmap } from '#services/code-heatmap.ts'
 import { DataQueryError } from '#services/errors.ts'
 import { getFlowMetrics } from '#services/flow-metrics.ts'
@@ -17,11 +19,11 @@ const now = 3 * DAY
 /**
  * Executes the production Drizzle SQL against the complete migrated SQLite schema.
  *
- * @param {DatabaseSync} sqlite - The SQLite database with migrations applied.
+ * @param {MigratedDatabase} sqlite - The SQLite database with migrations applied.
  * @param {() => void} onQuery - The function to call before each read.
  * @returns {D1Database} The D1 read methods that use this database.
  */
-const readDatabase = function readDatabase(sqlite: DatabaseSync, onQuery?: () => void): D1Database {
+const readDatabase = function readDatabase(sqlite: MigratedDatabase, onQuery?: () => void): D1Database {
   const prepare = function prepare(sql: string, bindings: SQLInputValue[] = []) {
     return {
       all: async () => {
@@ -48,7 +50,7 @@ const distribution = (value: number): { count: number; avg: number; p50: number;
   p90: value,
 })
 
-const seedMetricIssues = function seedMetricIssues(sqlite: DatabaseSync): void {
+const seedMetricIssues = function seedMetricIssues(sqlite: MigratedDatabase): void {
   const insert = sqlite.prepare(`INSERT INTO issues
 			(id,workspace_id,project_id,number,title,status,created_by_id,created_at,updated_at,ready_at,claimed_at,in_review_at,done_at,review_bounce_count,type_id)
 			VALUES (?,?,?,?, 'Issue',?, 'u',?,?, ?,?,?,?, ?,?)`)
@@ -73,7 +75,7 @@ const seedMetricIssues = function seedMetricIssues(sqlite: DatabaseSync): void {
   )
 }
 
-const seedMetricActivity = function seedMetricActivity(sqlite: DatabaseSync): void {
+const seedMetricActivity = function seedMetricActivity(sqlite: MigratedDatabase): void {
   sqlite.exec(`
 			INSERT INTO issue_comments (id,issue_id,author_id,body,created_at,updated_at,author_kind) VALUES
 			 ('human','done','u','Human',1,1,'human'),('agent-comment','done','u','Agent',1,1,'agent'),('legacy','done','u','Legacy',1,1,NULL);
@@ -86,7 +88,7 @@ const seedMetricActivity = function seedMetricActivity(sqlite: DatabaseSync): vo
 		`)
 }
 
-const metricFixture = function metricFixture(): { db: D1Database; sqlite: DatabaseSync } {
+const metricFixture = function metricFixture(): { db: D1Database; sqlite: MigratedDatabase } {
   const sqlite = migratedDb()
   onTestFinished(() => {
     sqlite.close()
