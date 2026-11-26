@@ -22,7 +22,7 @@ import type { PatchWikiPageInput } from '#contracts/inputs/wiki.ts'
 import { hasMultipleItems, hasSingleItem } from '#contracts/item-count.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
-import { wikiPagePath } from '#contracts/urls.ts'
+import { wikiPagePath, withWikiPageUrl } from '#contracts/urls.ts'
 import { isWikiRevisionSpecified } from '#contracts/wiki-revision.ts'
 import { SQL_NULL, drizzle, schema } from '#db'
 import { isUniqueConstraintError } from '#services/errors.ts'
@@ -564,7 +564,7 @@ export const listWikiPages = async function listWikiPages(
       visibility: wikiReadVisibility(ctx),
     }),
   )
-  return rows.map((row) => ({ ...row, url: wikiPagePath(row.slug) }))
+  return rows.map((row) => withWikiPageUrl(row))
 }
 
 interface WikiFreshnessRow {
@@ -2143,7 +2143,7 @@ export const listWikiTemplates = async function listWikiTemplates(
         Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId) ? undefined : wikiReadVisibility(ctx),
     }),
   )
-  return rows.map((row) => ({ ...row, url: wikiPagePath(row.slug) }))
+  return rows.map((row) => withWikiPageUrl(row))
 }
 
 const DEFAULT_WIKI_TEMPLATES: { slug: string; title: string; type: string; body: string }[] = [

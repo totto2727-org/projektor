@@ -30,6 +30,11 @@ export const wikiPagePath = function wikiPagePath(slug: string): string {
   return `/wiki/${encodeURIComponent(slug)}`
 }
 
+export const withWikiPageUrl = <Row extends { slug: string }>(row: Row): Row & { url: string } => ({
+  ...row,
+  url: wikiPagePath(row.slug),
+})
+
 /*
  * PROJ-510/PROJ-512: decodeURIComponent throws on a malformed percent-escape (e.g. a
  * bare "%" not followed by two hex digits). Callers that parse a slug out of a raw URL

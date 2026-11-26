@@ -11,7 +11,7 @@ import {
 import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { wikiPagePath } from '#contracts/urls.ts'
+import { wikiPagePath, withWikiPageUrl } from '#contracts/urls.ts'
 /*
  * PROJ-493 (R11): watch/unwatch per page or subtree, a per-user notification list, and
  * list_wiki_changes — cheap delta polling for agents.
@@ -194,7 +194,7 @@ export const listWikiWatches = async function listWikiWatches(ctx: ServiceCtx): 
     )
     .orderBy(desc(schema.wikiWatchers.createdAt))
 
-  return rows.map((row) => ({ ...row, url: wikiPagePath(row.slug) }))
+  return rows.map((row) => withWikiPageUrl(row))
 }
 
 /*
@@ -494,7 +494,7 @@ export const listWikiNotifications = async function listWikiNotifications(
     .limit(limit)
     .offset(offset)
 
-  return rows.map((row) => ({ ...row, url: wikiPagePath(row.slug) }))
+  return rows.map((row) => withWikiPageUrl(row))
 }
 
 export const markWikiNotificationsRead = async function markWikiNotificationsRead(
