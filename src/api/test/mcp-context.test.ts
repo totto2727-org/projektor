@@ -57,21 +57,20 @@ describe('covers PROJ-889: MCP mutations broadcast like REST', () => {
   })
 })
 
-describe('covers PROJ-889: auth middleware records method + credential', () => {
+const whoami = async function whoami(headers: Record<string, string> = {}): Promise<typeof ApiAuthInfo.Type> {
   const app = new Hono<HonoEnv>()
   app.use('*', authMiddleware)
   app.get('/whoami', (httpContext) => httpContext.json(httpContext.get('auth')))
+  const res = await app.request('/whoami', { headers }, env, {
+    waitUntil: () => {},
+    passThroughOnException: () => {},
+    props: {},
+  })
+  expect(res.status).toBe(200)
+  return readNativeJson(res, ApiAuthInfo)
+}
 
-  const whoami = async function whoami(headers: Record<string, string> = {}): Promise<typeof ApiAuthInfo.Type> {
-    const res = await app.request('/whoami', { headers }, env, {
-      waitUntil: () => {},
-      passThroughOnException: () => {},
-      props: {},
-    })
-    expect(res.status).toBe(200)
-    return readNativeJson(res, ApiAuthInfo)
-  }
-
+describe('covers PROJ-889: auth middleware records method + credential', () => {
   const prevDev = env.DEV_USER_EMAIL
   afterEach(() => {
     env.DEV_USER_EMAIL = prevDev

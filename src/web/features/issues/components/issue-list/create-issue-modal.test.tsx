@@ -72,13 +72,14 @@ const FieldsHarness = (): JSX.Element => {
  * non-interactive descendant to it, including the menu's own <li> options.
  */
 describe('covers CreateIssueModal — Select field captions (PROJ-566)', () => {
-  Iterable.forEach(['Project', 'Priority', 'Type', 'Status'], (caption) => {
-    test(`renders the ${caption} label as a caption with no implicit control`, () => {
+  test.each(['Project', 'Priority', 'Type', 'Status'])(
+    'renders the %s label as a caption with no implicit control',
+    (caption) => {
       render(<FieldsHarness />)
       const label = screen.getByText<HTMLLabelElement>(caption, { selector: 'label' })
       expect(label.control).toBeNull()
-    })
-  })
+    },
+  )
 
   test('leaves each Select named by its own ariaLabel', () => {
     render(<FieldsHarness />)

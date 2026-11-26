@@ -24,7 +24,7 @@ import { Iterable, String, Array, Predicate } from 'effect'
 import * as ts from 'typescript/unstable/ast'
 import { createVirtualFileSystem } from 'typescript/unstable/fs'
 import { API } from 'typescript/unstable/sync'
-import { assert, describe, expect, test } from 'vite-plus/test'
+import { assert, beforeAll, describe, expect, test } from 'vite-plus/test'
 
 import { TOOL_DOMAINS } from '#api/mcp/catalog.ts'
 import { coreMCPTools } from '#api/routes/mcp.ts'
@@ -306,26 +306,28 @@ const orderedFieldEntries = function orderedFieldEntries(
   })
 }
 
-Iterable.forEach(
-  expandToFiles(join(SRC, '..', 'core', 'api')).filter((path) => !path.endsWith('.test.ts')),
-  (path): void => {
-    const module = sourceModule(path)
-    const visit = function visit(node: ts.Node): void {
-      if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && coreMethodName.test(node.name.text)) {
-        recordCoreMethod(module, node.name.text, node.initializer)
+const indexCoreMethods = (): void => {
+  Iterable.forEach(
+    expandToFiles(join(SRC, '..', 'core', 'api')).filter((path) => !path.endsWith('.test.ts')),
+    (path): void => {
+      const module = sourceModule(path)
+      const visit = function visit(node: ts.Node): void {
+        if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && coreMethodName.test(node.name.text)) {
+          recordCoreMethod(module, node.name.text, node.initializer)
+        }
+        if (ts.isCallExpression(node)) {
+          Iterable.forEach(orderedFieldEntries(module, node), ({ name, value }): void => {
+            if (coreMethodName.test(name)) {
+              recordCoreMethod(module, name, value)
+            }
+          })
+        }
+        node.forEachChild(visit)
       }
-      if (ts.isCallExpression(node)) {
-        Iterable.forEach(orderedFieldEntries(module, node), ({ name, value }): void => {
-          if (coreMethodName.test(name)) {
-            recordCoreMethod(module, name, value)
-          }
-        })
-      }
-      node.forEachChild(visit)
-    }
-    visit(module.ast)
-  },
-)
+      visit(module.ast)
+    },
+  )
+}
 
 type BinaryValue = string | boolean | undefined
 
@@ -661,9 +663,6 @@ const fileIoCalls = function fileIoCalls(module: SourceModule): Map<string, Set<
   return calls
 }
 
-const fileWrapperCalls = fileIoCalls(sourceModule(join(COMMANDS, 'files.ts')))
-const restOperations = serviceOperationsUsedIn(join(SRC, 'routes'), join(SRC, 'worker.ts'))
-const mcpOperations = serviceOperationsUsedIn(join(SRC, 'mcp'))
 const sourceToolName = function sourceToolName(
   module: SourceModule,
   node: ts.ObjectLiteralExpression,
@@ -683,48 +682,30 @@ const sourceToolName = function sourceToolName(
   return Predicate.isNotNullish(name) && ts.isStringLiteral(name) ? name.text : undefined
 }
 
-const toolOperations = new Map<string, Set<string>>()
-Iterable.forEach(expandToFiles(join(SRC, 'mcp')), (path): void => {
-  const module = sourceModule(path)
-  const visit = function visit(node: ts.Node): void {
-    if (ts.isObjectLiteralExpression(node)) {
-      const name = sourceToolName(module, node)
-      const handler = node.properties.find(
-        (property) =>
-          (ts.isMethodDeclaration(property) || ts.isPropertyAssignment(property)) &&
-          ts.isIdentifier(property.name) &&
-          property.name.text === 'handler',
-      )
-      if (Predicate.isNotNullish(name) && Predicate.isNotNullish(handler)) {
-        if (toolOperations.has(name)) {
-          assert.fail(`Duplicate MCP tool source: ${name}`)
+const indexToolOperations = (toolOperations: Map<string, Set<string>>): void => {
+  Iterable.forEach(expandToFiles(join(SRC, 'mcp')), (path): void => {
+    const module = sourceModule(path)
+    const visit = function visit(node: ts.Node): void {
+      if (ts.isObjectLiteralExpression(node)) {
+        const name = sourceToolName(module, node)
+        const handler = node.properties.find(
+          (property) =>
+            (ts.isMethodDeclaration(property) || ts.isPropertyAssignment(property)) &&
+            ts.isIdentifier(property.name) &&
+            property.name.text === 'handler',
+        )
+        if (Predicate.isNotNullish(name) && Predicate.isNotNullish(handler)) {
+          if (toolOperations.has(name)) {
+            assert.fail(`Duplicate MCP tool source: ${name}`)
+          }
+          toolOperations.set(name, domainOperations(module, handler))
         }
-        toolOperations.set(name, domainOperations(module, handler))
       }
+      node.forEachChild(visit)
     }
-    node.forEachChild(visit)
-  }
-  visit(module.ast)
-})
-const restIdentifiers = new Set([...restOperations].map((key) => key.split(':')[1]))
-const mcpIdentifiers = new Set([...mcpOperations].map((key) => key.split(':')[1]))
-
-const serviceFns: ServiceFn[] = []
-Iterable.forEach(expandToFiles(COMMANDS), (path): void => {
-  const file = basename(path)
-  const exportedFunctions = sourceModule(path)
-    .ast.statements.filter(isFunctionStatement)
-    .filter((statement) => statement.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.ExportKeyword) === true)
-    .flatMap((statement) => declaredFunctions(statement))
-  Iterable.forEach(exportedFunctions, ({ name: fn }): void => {
-    serviceFns.push({
-      key: `${file}:${fn}`,
-      fn,
-      onMcp: mcpOperations.has(`${file}:${fn}`),
-      onRest: restOperations.has(`${file}:${fn}`),
-    })
+    visit(module.ast)
   })
-})
+}
 
 const catalogToolNames = TOOL_DOMAINS.flatMap((domain) => domain.tools.map((tool) => tool.name))
 const runtimeToolNames = coreMCPTools.map((tool) => tool.name)
@@ -732,6 +713,42 @@ const runtimeToolNames = coreMCPTools.map((tool) => tool.name)
 // ---------------------------------------------------------------------------
 
 describe('covers MCP surface parity (PROJ-623)', () => {
+  const toolOperations = new Map<string, Set<string>>()
+  const serviceFns: ServiceFn[] = []
+  const restIdentifiers = new Set<string>()
+  const mcpIdentifiers = new Set<string>()
+
+  beforeAll(() => {
+    indexCoreMethods()
+
+    const restOperations = serviceOperationsUsedIn(join(SRC, 'routes'), join(SRC, 'worker.ts'))
+    const mcpOperations = serviceOperationsUsedIn(join(SRC, 'mcp'))
+
+    indexToolOperations(toolOperations)
+    Iterable.forEach(restOperations, (key) => {
+      restIdentifiers.add(key.split(':')[1])
+    })
+    Iterable.forEach(mcpOperations, (key) => {
+      mcpIdentifiers.add(key.split(':')[1])
+    })
+
+    Iterable.forEach(expandToFiles(COMMANDS), (path): void => {
+      const file = basename(path)
+      const exportedFunctions = sourceModule(path)
+        .ast.statements.filter(isFunctionStatement)
+        .filter((statement) => statement.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.ExportKeyword) === true)
+        .flatMap((statement) => declaredFunctions(statement))
+      Iterable.forEach(exportedFunctions, ({ name: fn }): void => {
+        serviceFns.push({
+          key: `${file}:${fn}`,
+          fn,
+          onMcp: mcpOperations.has(`${file}:${fn}`),
+          onRest: restOperations.has(`${file}:${fn}`),
+        })
+      })
+    })
+  })
+
   test('traces qualified aliases and namespace facade calls to their actual Core commands', () => {
     const module = sourceModule(
       join(SRC, 'routes', 'parity-alias-fixture.ts'),
@@ -822,6 +839,7 @@ describe('covers MCP surface parity (PROJ-623)', () => {
 
   test('traces concrete file I/O wrappers to metadata operations without creating binary MCP contracts', () => {
     expect.hasAssertions()
+    const fileWrapperCalls = fileIoCalls(sourceModule(join(COMMANDS, 'files.ts')))
     expect([...(fileWrapperCalls.get('uploadStoredAttachment') ?? [])].toSorted()).toStrictEqual([
       'assertEntityWritable',
       'assertUploadAllowed',
@@ -958,9 +976,8 @@ describe('covers MCP surface parity (PROJ-623)', () => {
   })
 
   describe('the exception lists stay honest', () => {
-    const keys = new Set(serviceFns.map((serviceFunction) => serviceFunction.key))
-
     test('names only service functions that still exist', () => {
+      const keys = new Set(serviceFns.map((serviceFunction) => serviceFunction.key))
       const stale = [...Object.keys(MCP_ONLY), ...Object.keys(REST_ONLY), ...Object.keys(TOOL_NAME_ALIASES)].filter(
         (aliasKey) => !keys.has(aliasKey),
       )
