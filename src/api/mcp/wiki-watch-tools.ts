@@ -36,11 +36,11 @@ export const wikiWatchTools: MCPTool[] = [
     },
     inputSchema: requiredObjectInputSchema(['slug'], {
       slug: describedInputProperty('string', 'Page ID or slug'),
-      subtree: fieldsInOrder([
-        ['type', 'boolean'],
-        ['default', false],
-        ['description', "Also watch this page's current and future descendant pages"],
-      ]),
+      subtree: {
+        type: 'boolean',
+        default: false,
+        description: "Also watch this page's current and future descendant pages",
+      },
     }),
     name: 'watch_wiki_page',
   },
@@ -73,31 +73,11 @@ export const wikiWatchTools: MCPTool[] = [
     async handler(input, ctx) {
       return wikiWatchersService.listWikiNotifications(ctx, input)
     },
-    inputSchema: objectInputSchema(
-      fieldsInOrder([
-        [
-          'unreadOnly',
-          fieldsInOrder([
-            ['type', 'boolean'],
-            ['default', false],
-          ]),
-        ],
-        [
-          'limit',
-          fieldsInOrder([
-            ['type', 'number'],
-            ['default', DEFAULT_WIKI_NOTIFICATIONS_LIMIT],
-          ]),
-        ],
-        [
-          'offset',
-          fieldsInOrder([
-            ['type', 'number'],
-            ['default', DEFAULT_WIKI_NOTIFICATIONS_OFFSET],
-          ]),
-        ],
-      ]),
-    ),
+    inputSchema: objectInputSchema({
+      unreadOnly: { type: 'boolean', default: false },
+      limit: { type: 'number', default: DEFAULT_WIKI_NOTIFICATIONS_LIMIT },
+      offset: { type: 'number', default: DEFAULT_WIKI_NOTIFICATIONS_OFFSET },
+    }),
     name: 'list_wiki_notifications',
   },
   {
@@ -106,26 +86,10 @@ export const wikiWatchTools: MCPTool[] = [
     async handler(input, ctx) {
       return wikiWatchersService.markWikiNotificationsRead(ctx, input)
     },
-    inputSchema: objectInputSchema(
-      fieldsInOrder([
-        [
-          'ids',
-          fieldsInOrder([
-            ['type', 'array'],
-            ['items', { type: 'string' }],
-            ['description', 'Notification IDs to mark read'],
-          ]),
-        ],
-        [
-          'all',
-          fieldsInOrder([
-            ['type', 'boolean'],
-            ['default', false],
-            ['description', "Mark all of the caller's notifications read"],
-          ]),
-        ],
-      ]),
-    ),
+    inputSchema: objectInputSchema({
+      ids: { type: 'array', items: { type: 'string' }, description: 'Notification IDs to mark read' },
+      all: { type: 'boolean', default: false, description: "Mark all of the caller's notifications read" },
+    }),
     name: 'mark_wiki_notifications_read',
   },
   {
@@ -167,28 +131,17 @@ export const wikiWatchTools: MCPTool[] = [
         ]),
       )
     },
-    inputSchema: objectInputSchema(
-      fieldsInOrder([
-        ['since', describedInputProperty('number', 'Unix seconds; only changes strictly after this are returned')],
-        ['cursor', describedInputProperty('string', "Pass the previous page's `next` unchanged (replaces `since`)")],
-        [
-          'limit',
-          fieldsInOrder([
-            ['type', 'number'],
-            ['default', DEFAULT_WIKI_CHANGES_LIMIT],
-          ]),
-        ],
-        ['projectId', describedInputProperty('string', 'Restrict to changes on pages in this project')],
-        [
-          'watchedOnly',
-          fieldsInOrder([
-            ['type', 'boolean'],
-            ['default', false],
-            ['description', 'Restrict to pages the caller is watching (directly or via subtree)'],
-          ]),
-        ],
-      ]),
-    ),
+    inputSchema: objectInputSchema({
+      since: describedInputProperty('number', 'Unix seconds; only changes strictly after this are returned'),
+      cursor: describedInputProperty('string', "Pass the previous page's `next` unchanged (replaces `since`)"),
+      limit: { type: 'number', default: DEFAULT_WIKI_CHANGES_LIMIT },
+      projectId: describedInputProperty('string', 'Restrict to changes on pages in this project'),
+      watchedOnly: {
+        type: 'boolean',
+        default: false,
+        description: 'Restrict to pages the caller is watching (directly or via subtree)',
+      },
+    }),
     name: 'list_wiki_changes',
   },
 ]
