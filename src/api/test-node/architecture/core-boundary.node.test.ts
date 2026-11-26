@@ -134,43 +134,48 @@ const analyze = function analyze(sources: Readonly<Record<string, string>>): Map
   }
 }
 
-const resolveModule = function resolveModule(
-  from: string,
-  specifier: string,
-  graph: ReadonlyMap<string, ModuleInfo>,
-): string | undefined {
-  let target: string | undefined
+const moduleTarget = function moduleTarget(from: string, specifier: string): string | undefined {
   if (specifier.startsWith('.')) {
-    target = nodePath.resolve(nodePath.dirname(from), specifier)
-  } else if (specifier.startsWith('@/')) {
-    target = nodePath.join(SOURCE, 'web', specifier.slice(2))
-  } else if (specifier === packageDefinition.name || specifier.startsWith(`${packageDefinition.name}/`)) {
+    return nodePath.resolve(nodePath.dirname(from), specifier)
+  }
+  if (specifier.startsWith('@/')) {
+    return nodePath.join(SOURCE, 'web', specifier.slice(2))
+  }
+  if (specifier === packageDefinition.name || specifier.startsWith(`${packageDefinition.name}/`)) {
     const key = specifier === packageDefinition.name ? '.' : `.${specifier.slice(packageDefinition.name.length)}`
     const exported = packageDefinition.exports[key]
     if (!exported) {
       assert.fail(`Unresolved self-reference ${specifier} from ${nodePath.relative(ROOT, from)}`)
     }
-    target = nodePath.resolve(ROOT, exported)
-  } else if (specifier.startsWith('#')) {
+    return nodePath.resolve(ROOT, exported)
+  }
+  if (specifier.startsWith('#')) {
     const exact = packageImports[specifier]
     if (exact) {
-      target = nodePath.resolve(ROOT, exact)
-    } else {
-      const wildcardImports = Object.entries(packageImports).filter(([pattern]) => pattern.includes('*'))
-      for (const [pattern, replacement] of wildcardImports) {
-        const wildcard = pattern.indexOf('*')
-        const prefix = pattern.slice(0, wildcard)
-        const suffix = pattern.slice(wildcard + 1)
-        if (specifier.startsWith(prefix) && specifier.endsWith(suffix)) {
-          target = nodePath.resolve(
-            ROOT,
-            replacement.replace('*', specifier.slice(prefix.length, suffix ? -suffix.length : undefined)),
-          )
-          break
-        }
+      return nodePath.resolve(ROOT, exact)
+    }
+    const wildcardImports = Object.entries(packageImports).filter(([pattern]) => pattern.includes('*'))
+    for (const [pattern, replacement] of wildcardImports) {
+      const wildcard = pattern.indexOf('*')
+      const prefix = pattern.slice(0, wildcard)
+      const suffix = pattern.slice(wildcard + 1)
+      if (specifier.startsWith(prefix) && specifier.endsWith(suffix)) {
+        return nodePath.resolve(
+          ROOT,
+          replacement.replace('*', specifier.slice(prefix.length, suffix ? -suffix.length : undefined)),
+        )
       }
     }
   }
+  return undefined
+}
+
+const resolveModule = function resolveModule(
+  from: string,
+  specifier: string,
+  graph: ReadonlyMap<string, ModuleInfo>,
+): string | undefined {
+  const target = moduleTarget(from, specifier)
   if (Predicate.isNullish(target) || String.isEmpty(target)) {
     return undefined
   }

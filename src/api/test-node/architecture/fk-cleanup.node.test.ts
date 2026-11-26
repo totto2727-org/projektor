@@ -14,7 +14,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import nodePath from 'node:path'
 
-import { Iterable, Predicate } from 'effect'
+import { Iterable, Predicate, String } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
 import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
@@ -67,10 +67,8 @@ const declaredFkActions = async function declaredFkActions(): Promise<Set<string
  */
 const declarationSource = async function declarationSource(ref: string): Promise<string | null> {
   const [file, name] = ref.split('#')
-  let text: string
-  try {
-    text = await readFile(nodePath.join(API_SRC, file), 'utf8')
-  } catch {
+  const text = await readFile(nodePath.join(API_SRC, file), 'utf8').catch(() => '')
+  if (String.isEmpty(text)) {
     return null
   }
   const start = new RegExp(`^(?:export )?(?:async )?(?:function\\s+${name}\\b|const\\s+${name}\\b)`, 'mu').exec(text)
