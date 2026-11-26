@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 
 import { deployment } from '#worker-graph'
 
+// oxlint-disable-next-line typescript/strict-void-return -- Node uses execFile’s custom promisifier to retain the child process, exit code, stdout and stderr.
 const execute = promisify(execFile)
 const buildDirectory = fileURLToPath(new URL('.build/ssr/', import.meta.url))
 let building: Promise<void> | undefined
