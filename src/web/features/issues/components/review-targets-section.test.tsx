@@ -149,31 +149,36 @@ describe('covers issue review target controls', () => {
         attachmentId: 'first',
         status: to,
       })
-      expect(screen.getByRole('combobox')).toHaveProperty('value', from)
-      expect(screen.getByRole('combobox')).toHaveProperty('disabled', true)
+      expect(screen.getByRole('combobox')).toMatchObject({ value: from, disabled: true })
       rerender(reviewTargetsView([{ ...first, reviewStatus: to }]))
-      if (to === 'done') {
-        expect(screen.queryByRole('combobox')).toBeNull()
-        expect(screen.queryByRole('checkbox')).toBeNull()
-        expect(screen.queryByText('first.pdf')).toBeNull()
-        expect(screen.getByRole('heading', { name: 'レビュー対象 (0)' })).toBeInstanceOf(Element)
-        expect(screen.getByText('表示するレビュー対象はありません。')).toBeInstanceOf(Element)
-      } else {
-        expect(screen.getByRole('combobox')).toHaveProperty('value', to)
-        expect(screen.getByRole('combobox')).toHaveProperty('disabled', false)
-        expect(screen.getAllByText(label)).toHaveLength(2)
+      const select = screen.queryByRole('combobox')
+      const view = {
+        select,
+        checkbox: screen.queryByRole('checkbox'),
+        file: screen.queryByText('first.pdf'),
+        emptyHeading: screen.queryByRole('heading', { name: 'レビュー対象 (0)' }) instanceof Element,
+        emptyGuidance: screen.queryByText('表示するレビュー対象はありません。') instanceof Element,
+        labels: screen.queryAllByText(label).length,
       }
+      const emptyView = {
+        select: JSON_NULL,
+        checkbox: JSON_NULL,
+        file: JSON_NULL,
+        emptyHeading: true,
+        emptyGuidance: true,
+      }
+      expect(view).toMatchObject(to === 'done' ? emptyView : { select: { value: to, disabled: false }, labels: 2 })
     },
   )
 
   test.each([
-    ['changes_requested', 'before'],
-    ['fixing', 'before'],
-    ['changes_requested', 'after'],
-    ['fixing', 'after'],
-  ] satisfies [ReviewStatus, 'before' | 'after'][])(
+    ['changes_requested', 'before', 'changes_requested'],
+    ['fixing', 'before', 'fixing'],
+    ['changes_requested', 'after', 'fixing'],
+    ['fixing', 'after', 'fixing'],
+  ] satisfies [ReviewStatus, 'before' | 'after', ReviewStatus][])(
     'unlocks for canonical %s delivered %s save completion even when submitted in_review was superseded',
-    async (canonicalStatus, refreshTiming) => {
+    async (canonicalStatus, refreshTiming, pendingStatus) => {
       const pending = Promise.withResolvers<Awaited<ReturnType<typeof setAttachmentReviewStatus>>>()
       const saved = Promise.resolve(success)
       vi.mocked(setAttachmentReviewStatus).mockReturnValueOnce(pending.promise).mockReturnValueOnce(saved)
@@ -185,32 +190,27 @@ describe('covers issue review target controls', () => {
       }
       if (refreshTiming === 'before') {
         refresh()
-        expect(screen.getByRole('combobox')).toHaveProperty('value', canonicalStatus)
-        expect(screen.getByRole('combobox')).toHaveProperty('disabled', true)
-        fireEvent.change(screen.getByRole('combobox'), { target: { value: 'done' } })
-        expect(setAttachmentReviewStatus).toHaveBeenCalledOnce()
       }
+      expect(screen.getByRole('combobox')).toMatchObject({ value: pendingStatus, disabled: true })
+      fireEvent.change(screen.getByRole('combobox'), { target: { value: 'done' } })
+      expect(setAttachmentReviewStatus).toHaveBeenCalledOnce()
       await act(async () => {
         pending.resolve(success)
       })
+      expect(screen.getByRole('combobox')).toHaveProperty('disabled', refreshTiming === 'after')
       if (refreshTiming === 'after') {
-        expect(screen.getByRole('combobox')).toHaveProperty('disabled', true)
         refresh()
       }
-      expect(screen.getByRole('combobox')).toHaveProperty('value', canonicalStatus)
-      expect(screen.getByRole('combobox')).toHaveProperty('disabled', false)
-      expect(screen.queryByRole('status')).toBeNull()
+      expect({ select: screen.getByRole('combobox'), status: screen.queryByRole('status') }).toMatchObject({
+        select: { value: canonicalStatus, disabled: false },
+        status: JSON_NULL,
+      })
       await act(async () => {
         fireEvent.change(screen.getByRole('combobox'), { target: { value: 'in_review' } })
         await saved
       })
-      expect(setAttachmentReviewStatus).toHaveBeenCalledTimes(2)
-      expect(setAttachmentReviewStatus).toHaveBeenLastCalledWith({
-        attachmentId: 'first',
-        issueId: 'issue',
-        status: 'in_review',
-        workspaceSlug: 'workspace',
-      })
+      const submission = { attachmentId: 'first', issueId: 'issue', status: 'in_review', workspaceSlug: 'workspace' }
+      expect(vi.mocked(setAttachmentReviewStatus).mock.calls).toStrictEqual([[submission], [submission]])
     },
   )
 
@@ -368,17 +368,19 @@ describe('covers issue review target controls', () => {
       ]),
     )
     const rows = within(screen.getByRole('list', { name: '選択済みのレビュー対象' })).getAllByRole('listitem')
-    Iterable.forEach(rows, (row) => {
-      if (within(row).queryByRole('link', { name: 'review.pdf' })) {
-        expect(row.className).toContain('border-accent')
-        expect(row.className).toContain('bg-accent')
-        expect(within(row).queryByText('レビュー不要')).toBeNull()
-      } else {
-        expect(row.className).toContain('text-text-muted')
-        expect(row.className).not.toContain('border-accent')
-        expect(within(row).getByText('レビュー不要')).toBeInstanceOf(Element)
-      }
-    })
+    const appearances = rows.map((row) => ({
+      filename: within(row).getByText(/\.pdf$/u).textContent,
+      reviewLink: Boolean(within(row).queryByRole('link', { name: 'review.pdf' })),
+      accentBorder: row.className.includes('border-accent'),
+      accentBackground: row.className.includes('bg-accent'),
+      muted: row.className.includes('text-text-muted'),
+      noReview: Boolean(within(row).queryByText('レビュー不要')),
+    }))
+    expect(appearances.toSorted((left, right) => left.filename.localeCompare(right.filename))).toMatchObject([
+      { filename: 'changes.pdf', muted: true, accentBorder: false, noReview: true },
+      { filename: 'fixing.pdf', muted: true, accentBorder: false, noReview: true },
+      { filename: 'review.pdf', reviewLink: true, accentBorder: true, accentBackground: true, noReview: false },
+    ])
     expect(screen.getByText('レビュー待ち: 1件')).toBeInstanceOf(Element)
   })
 

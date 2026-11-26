@@ -156,10 +156,10 @@ describe('generated Base UI Shell', () => {
       expect(document.activeElement).toBe(link)
       if (width < 768) {
         clickWithoutNavigation(link)
-        await waitFor(() => {
-          expect(screen.queryByRole('dialog', { name: 'Sidebar' })).toBeNull()
-        })
       }
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog', { name: 'Sidebar' })).toBeNull()
+      })
     },
   )
 
