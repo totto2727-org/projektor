@@ -1,8 +1,8 @@
 import { Predicate } from 'effect'
 
-import { encodeHexBytes } from '#contracts/hex.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { LIMITER_TIMEOUT_MS, parseRateLimitSetting, rateLimiterObjectName } from '#contracts/request-rate-limit.ts'
+import { sha256HexPrefix } from '#contracts/sha256.ts'
 import { MILLISECONDS_PER_SECOND, currentEpochMilliseconds, currentEpochSeconds } from '#contracts/time.ts'
 import type { Env } from '#types'
 
@@ -36,14 +36,8 @@ const oauthGrantKey = function oauthGrantKey(token: string): string | undefined 
   return `grant:${userId}:${grantId}`
 }
 
-const FIRST_DIGEST_BYTE = 0
 const RATE_LIMIT_DIGEST_PREFIX_BYTES = 8
 const NO_SECONDS_REMAINING = 0
-
-const sha256Prefix = async function sha256Prefix(input: string): Promise<string> {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input))
-  return encodeHexBytes(new Uint8Array(buf).slice(FIRST_DIGEST_BYTE, RATE_LIMIT_DIGEST_PREFIX_BYTES))
-}
 
 /*
  * Fixed-window policy shared by API requests and browser commands. Both adapters must
@@ -67,7 +61,7 @@ export const checkRateLimit = async function checkRateLimit(
   const token = authHeader?.startsWith(bearerPrefix) === true ? authHeader.slice(bearerPrefix.length) : undefined
   const hasBearer = Predicate.isNotNullish(token)
   const key = hasBearer
-    ? `tok:${oauthGrantKey(token) ?? (await sha256Prefix(token))}`
+    ? `tok:${oauthGrantKey(token) ?? (await sha256HexPrefix(new TextEncoder().encode(token), RATE_LIMIT_DIGEST_PREFIX_BYTES))}`
     : `ip:${request.headers.get('CF-Connecting-IP') ?? '127.0.0.1'}`
   const limit = parseRateLimitSetting(
     hasBearer ? (env.RATE_LIMIT_API_MAX ?? '600') : (env.RATE_LIMIT_AUTH_MAX ?? '300'),

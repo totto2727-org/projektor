@@ -1,8 +1,8 @@
 import { String, Predicate } from 'effect'
 import type { Context, Next } from 'hono'
 
-import { encodeHexBytes } from '#contracts/hex.ts'
 import { HTTP_OK } from '#contracts/http-status.ts'
+import { sha256HexPrefix } from '#contracts/sha256.ts'
 import type { HonoEnv } from '#types'
 
 /*
@@ -26,7 +26,6 @@ import type { HonoEnv } from '#types'
  * which is the point; a max-age would risk showing one user a stale or foreign view.
  */
 const CACHE_CONTROL = 'private, no-cache'
-const FIRST_DIGEST_BYTE = 0
 const ETAG_DIGEST_PREFIX_BYTES = 16
 
 const ifNoneMatchMatches = function ifNoneMatchMatches(header: string | undefined, etag: string): boolean {
@@ -38,11 +37,6 @@ const ifNoneMatchMatches = function ifNoneMatchMatches(header: string | undefine
   }
   const stripWeak = (tag: string): string => tag.trim().replace(/^W\//u, '')
   return header.split(',').some((tag) => stripWeak(tag) === stripWeak(etag))
-}
-
-const sha256Prefix = async function sha256Prefix(input: ArrayBuffer): Promise<string> {
-  const buf = await crypto.subtle.digest('SHA-256', input)
-  return encodeHexBytes(new Uint8Array(buf).slice(FIRST_DIGEST_BYTE, ETAG_DIGEST_PREFIX_BYTES))
 }
 
 export const etagMiddleware = async function etagMiddleware(
@@ -61,7 +55,7 @@ export const etagMiddleware = async function etagMiddleware(
   }
 
   const body = await httpContext.res.clone().arrayBuffer()
-  const etag = `"${await sha256Prefix(body)}"`
+  const etag = `"${await sha256HexPrefix(body, ETAG_DIGEST_PREFIX_BYTES)}"`
 
   if (ifNoneMatchMatches(httpContext.req.header('If-None-Match'), etag)) {
     httpContext.res = new Response(undefined, {
