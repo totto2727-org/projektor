@@ -141,9 +141,15 @@ export const NewSourceModal = ({ projectId, workspaceSlug, onClose, onCreated }:
     state.fieldMeta.description?.errors,
     state.fieldMeta.origins?.errors,
   ])
-  const setName = (value: string): void => form.setFieldValue('name', value)
-  const setDescription = (value: string): void => form.setFieldValue('description', value)
-  const setOrigins = (value: string): void => form.setFieldValue('origins', value)
+  const setName = (value: string): void => {
+    form.setFieldValue('name', value)
+  }
+  const setDescription = (value: string): void => {
+    form.setFieldValue('description', value)
+  }
+  const setOrigins = (value: string): void => {
+    form.setFieldValue('origins', value)
+  }
   useEffect(() => {
     if (Predicate.isNotNullish(newToken) && String.isNonEmpty(newToken)) {
       onCreated?.()

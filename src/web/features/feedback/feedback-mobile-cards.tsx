@@ -51,7 +51,13 @@ export const FeedbackMobileCards = ({
         </div>
         <div className='text-[0.875rem] text-text-base'>{row.body ?? '—'}</div>
         {row.submitterLabel && <div className='text-[0.75rem] text-text-muted mt-1'>{row.submitterLabel}</div>}
-        <FeedbackContext row={row} expanded={expanded.has(row.id)} onToggle={() => onToggleExpanded(row.id)} />
+        <FeedbackContext
+          row={row}
+          expanded={expanded.has(row.id)}
+          onToggle={() => {
+            onToggleExpanded(row.id)
+          }}
+        />
         <div className='text-[0.75rem] text-text-muted mt-1'>{row.status}</div>
       </div>
     )
