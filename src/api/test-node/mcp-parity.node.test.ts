@@ -135,6 +135,7 @@ const TOOL_NAME_ALIASES: Record<string, string> = {
 // ---------------------------------------------------------------------------
 
 const tsFiles = function tsFiles(dir: string): string[] {
+  // oxlint-disable-next-line node/no-sync -- The synchronous parity visitor expands each directory when visited so it sees current files and reports missing roots immediately.
   return readdirSync(dir).filter((file) => file.endsWith('.ts'))
 }
 
@@ -191,6 +192,7 @@ const sourceModule = function sourceModule(path: string, sourceOverride?: string
   if (cached) {
     return cached
   }
+  // oxlint-disable-next-line node/no-sync -- The AST visitor needs the module immediately and reads disk only when neither the cache nor an in-memory fixture supplies it.
   const source = sourceOverride ?? readFileSync(path, 'utf8')
   const ast = parseSource(path, source)
   const imports: SourceModule['imports'] = new Map()

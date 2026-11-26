@@ -174,6 +174,7 @@ const resolveModule = function resolveModule(
   if (Predicate.isNullish(target) || String.isEmpty(target)) {
     return undefined
   }
+  // oxlint-disable-next-line node/no-sync -- Resolve assets at the import path so missing files and dangling symlinks fall through to the unresolved-import assertion.
   if (/\.(?:css|json|svg|png|webp|woff2)$/u.test(target) && existsSync(target)) {
     return undefined
   }
