@@ -99,16 +99,23 @@ describe('covers Cloudflare storage dependency propagation', () => {
       expect(events.slice(2).toSorted()).toStrictEqual(workers)
       events.length = 0
 
-      if (scenario === 'migration fails') {
-        await expect(deploy(2)).rejects.toThrow(/Fixture migration failed/u)
-        expect(events).toStrictEqual(['database:start'])
-      } else {
-        await deploy(2)
-        expect(events.slice(0, 2)).toStrictEqual(['database:start', 'database:complete'])
-        expect(events.slice(2).toSorted()).toStrictEqual(
-          scenario === 'Core is unchanged' ? ['Api', 'Frontend'] : workers,
-        )
-      }
+      const [result] = await Promise.allSettled([deploy(2)])
+      const expected = {
+        'migration fails': { settlement: 'rejected', events: ['database:start'], workers: [] },
+        'Core is unchanged': {
+          settlement: 'fulfilled',
+          events: ['database:start', 'database:complete'],
+          workers: ['Api', 'Frontend'],
+        },
+        'all Workers update': { settlement: 'fulfilled', events: ['database:start', 'database:complete'], workers },
+      }[scenario]
+      const reason: unknown = result.status === 'rejected' ? result.reason : undefined
+      expect(String(reason)).toMatch(scenario === 'migration fails' ? /Fixture migration failed/u : /^undefined$/u)
+      expect({
+        settlement: result.status,
+        events: events.slice(0, 2),
+        workers: events.slice(2).toSorted(),
+      }).toStrictEqual(expected)
     },
   )
 })
