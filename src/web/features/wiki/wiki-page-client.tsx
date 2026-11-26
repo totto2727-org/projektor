@@ -210,43 +210,26 @@ const renderCreatePageTitleLabel = (id: string): JSX.Element => (
   </label>
 )
 
-const CreatePageForm = ({
-  parentTitle,
-  title,
-  slug,
-  content,
-  error,
-  saving,
-  templates,
-  templateSlug,
-  onTitleChange,
-  onSlugChange,
-  onContentChange,
-  onTemplateChange,
-  onSubmit,
-  onCancel,
-}: {
+interface WikiPageCreation {
+  form: ReturnType<typeof useCreatePageForm>
   parentTitle: string | undefined
-  title: string
-  slug: string
-  content: string
-  error: string | undefined
-  saving: boolean
   templates: TemplateOption[]
-  templateSlug: string
-  onTitleChange: (value: string) => void
-  onSlugChange: (value: string) => void
-  onContentChange: (value: string) => void
-  onTemplateChange: (value: string) => void
   onSubmit: () => void
-  onCancel: () => void
-}): JSX.Element => {
+}
+
+const CreatePageForm = ({ creation }: { creation: WikiPageCreation }): JSX.Element => {
+  const { form, templates, parentTitle, onSubmit } = creation
+  const {
+    setCreateContent: handleContentChange,
+    onCreateTemplateChange: handleTemplateChange,
+    cancelCreate: handleCancel,
+  } = form
   const formId = useId()
   const templateOptions: SelectOption[] = [
     { label: 'No template (blank page)', value: '' },
     ...templates.map(({ slug: value, title: label }) => ({ label, value })),
   ]
-  const selectedTemplate = templates.find((template) => template.slug === templateSlug)
+  const selectedTemplate = templates.find((template) => template.slug === form.createTemplateSlug)
 
   const renderCreatePageEditor = (): JSX.Element => (
     <>
@@ -255,8 +238,8 @@ const CreatePageForm = ({
       </div>
       <MarkdownEditor
         ariaLabelledBy={`${formId}-content-caption`}
-        value={content}
-        onChange={onContentChange}
+        value={form.createContent}
+        onChange={handleContentChange}
         minHeight='280px'
       />
     </>
@@ -269,9 +252,9 @@ const CreatePageForm = ({
           ? `New child page under "${parentTitle}"`
           : 'New page'}
       </h2>
-      {error && (
+      {form.createError && (
         <p role='alert' className='text-danger-text mb-3'>
-          {error}
+          {form.createError}
         </p>
       )}
       <div className='mb-4'>
@@ -279,9 +262,9 @@ const CreatePageForm = ({
         <input
           id={`${formId}-title`}
           type='text'
-          value={title}
+          value={form.createTitle}
           onChange={(event) => {
-            onTitleChange(event.target.value)
+            form.onCreateTitleChange(event.target.value)
           }}
           placeholder='Page title'
           className='w-full px-3 py-2 border border-border rounded text-sm bg-bg text-text-base box-border text-base'
@@ -294,9 +277,9 @@ const CreatePageForm = ({
         <input
           id={`${formId}-slug`}
           type='text'
-          value={slug}
+          value={form.createSlug}
           onChange={(event) => {
-            onSlugChange(event.target.value)
+            form.onCreateSlugChange(event.target.value)
           }}
           placeholder='auto-derived-from-title'
           className='w-full px-3 py-2 border border-border rounded text-sm bg-bg text-text-base box-border font-mono'
@@ -306,10 +289,10 @@ const CreatePageForm = ({
         <div className='mb-4'>
           <p className='m-0 mb-1 font-medium text-sm text-text-base'>Template</p>
           <Select
-            value={templateSlug}
+            value={form.createTemplateSlug}
             options={templateOptions}
             ariaLabel='Seed content from template'
-            onChange={onTemplateChange}
+            onChange={handleTemplateChange}
           />
         </div>
       )}
@@ -323,10 +306,10 @@ const CreatePageForm = ({
         )}
       </div>
       <div className='flex gap-2'>
-        <Button variant='primary' onClick={onSubmit} disabled={saving}>
-          {saving ? 'Creating…' : 'Create page'}
+        <Button variant='primary' onClick={onSubmit} disabled={form.createSaving}>
+          {form.createSaving ? 'Creating…' : 'Create page'}
         </Button>
-        <Button variant='outline' onClick={onCancel} disabled={saving}>
+        <Button variant='outline' onClick={handleCancel} disabled={form.createSaving}>
           Cancel
         </Button>
       </div>
@@ -840,26 +823,23 @@ const DraftRestoreBanner = ({
   )
 }
 
-interface PageArticleProps {
-  page: WikiPageData
+interface ArticleHeader {
   breadcrumbs: FlatEntry[]
-  onNavigate: (slug: string) => void
+  handleNavigate: (slug: string) => void
   showToc: boolean
   toc: TocItem[]
   activeHeadingId: string
-  // PROJ-803: report each attachment so heading observation can follow remounts.
-  setContentRef: (node: HTMLDivElement | null) => void
   editing: boolean
   editTitle: string
-  onEditTitleChange: (value: string) => void
+  handleEditTitleChange: (value: string) => void
   saving: boolean
-  onSave: () => void
-  onCancelEdit: () => void
-  onStartEdit: () => void
-  onStartCreateChild: (pageId: string) => void
-  onDelete: () => void
+  handleSave: () => void
+  handleCancelEdit: () => void
+  handleStartEdit: () => void
+  handleStartCreateChild: (pageId: string) => void
+  handleDelete: () => void
   // PROJ-489 (R7): the metadata header card's Verify button.
-  onVerify: () => void
+  handleVerify: () => void
   verifying: boolean
   verifyError: string | undefined
   moving: boolean
@@ -867,35 +847,41 @@ interface PageArticleProps {
   moveTargetId: string
   moveSaving: boolean
   moveError: string | undefined
-  onStartMove: () => void
-  onMoveTargetChange: (value: string) => void
-  onSubmitMove: () => void
-  onCancelMove: () => void
+  handleStartMove: () => void
+  handleMoveTargetChange: (value: string) => void
+  handleSubmitMove: () => void
+  handleCancelMove: () => void
   latestRevision: WikiRevision | null
   saveError: string | undefined
   // PROJ-797: set only after a 409 — rebases the user's text onto the current revision.
-  onOverwriteWithMine: (() => void) | undefined
+  handleOverwriteWithMine: (() => void) | undefined
   draftBanner: ServerDraft | undefined
   draftWarning: string | undefined
-  onRestoreDraft: () => void
-  onDiscardDraft: () => void
+  handleRestoreDraft: () => void
+  handleDiscardDraft: () => void
+  workspaceSlug?: string
+}
+
+interface WikiArticle {
+  header: ArticleHeader
+  // PROJ-803: report each attachment so heading observation can follow remounts.
+  setContentRef: (node: HTMLDivElement | null) => void
   editContent: string
-  onEditContentChange: (value: string) => void
+  handleEditContentChange: (value: string) => void
   // Prepared by the request-local Comark pipeline, including sanitized scoped wiki links.
   renderedHtml: string
   revisions: WikiRevision[]
   showHistory: boolean
-  onToggleHistory: () => void
-  onRestoreRevision: (revision: WikiRevision) => void
+  handleToggleHistory: () => void
+  handleRestoreRevision: (revision: WikiRevision) => void
   restoringRevisionId: string | undefined
   attachments: Attachment[]
-  workspaceSlug?: string
   uploadFormOpen: boolean
   uploadError: string | undefined
-  onToggleUploadForm: (open: boolean) => void
-  onCancelUpload: () => void
-  onDeleteAttachment: (attachmentId: string) => void
-  onUploadInlineImage: (file: File) => Promise<string | null>
+  handleToggleUploadForm: (open: boolean) => void
+  handleCancelUpload: () => void
+  handleDeleteAttachment: (attachmentId: string) => void
+  handleUploadInlineImage: (file: File) => Promise<string | null>
 }
 
 const renderOverwriteActions = (onOverwriteWithMine: () => void): JSX.Element => (
@@ -907,139 +893,100 @@ const renderOverwriteActions = (onOverwriteWithMine: () => void): JSX.Element =>
   </div>
 )
 
-const PageArticleMeta = (
-  props: Pick<
-    PageArticleProps,
-    | 'page'
-    | 'breadcrumbs'
-    | 'onNavigate'
-    | 'showToc'
-    | 'toc'
-    | 'activeHeadingId'
-    | 'editing'
-    | 'editTitle'
-    | 'onEditTitleChange'
-    | 'saving'
-    | 'onSave'
-    | 'onCancelEdit'
-    | 'onStartEdit'
-    | 'onStartCreateChild'
-    | 'onDelete'
-    | 'onVerify'
-    | 'verifying'
-    | 'verifyError'
-    | 'moving'
-    | 'moveOptions'
-    | 'moveTargetId'
-    | 'moveSaving'
-    | 'moveError'
-    | 'onStartMove'
-    | 'onMoveTargetChange'
-    | 'onSubmitMove'
-    | 'onCancelMove'
-    | 'latestRevision'
-    | 'saveError'
-    | 'onOverwriteWithMine'
-    | 'draftBanner'
-    | 'draftWarning'
-    | 'onRestoreDraft'
-    | 'onDiscardDraft'
-    | 'workspaceSlug'
-  >,
-): JSX.Element => {
-  const isPublicViewer = usePublicViewer(props.workspaceSlug)
+const PageArticleMeta = ({ page, header }: { page: WikiPageData; header: ArticleHeader }): JSX.Element => {
+  const isPublicViewer = usePublicViewer(header.workspaceSlug)
   const renderMobileToc = (): JSX.Element => (
     <div className='pt-2'>
-      <TocList toc={props.toc} activeHeadingId={props.activeHeadingId} />
+      <TocList toc={header.toc} activeHeadingId={header.activeHeadingId} />
     </div>
   )
 
   return (
     <>
-      <PageBreadcrumbs breadcrumbs={props.breadcrumbs} onNavigate={props.onNavigate} />
+      <PageBreadcrumbs breadcrumbs={header.breadcrumbs} onNavigate={header.handleNavigate} />
 
-      {props.showToc && (
+      {header.showToc && (
         <details className='mb-4 max-[900px]:block min-[901px]:hidden'>
           <summary className='cursor-pointer text-[0.8rem] text-text-muted select-none'>
-            Contents ({props.toc.length})
+            Contents ({header.toc.length})
           </summary>
           {renderMobileToc()}
         </details>
       )}
 
       <PageHeader
-        editing={props.editing}
-        pageId={props.page.id}
-        title={props.page.title}
-        editTitle={props.editTitle}
-        onEditTitleChange={props.onEditTitleChange}
-        saving={props.saving}
-        onSave={props.onSave}
-        onCancelEdit={props.onCancelEdit}
-        onStartEdit={props.onStartEdit}
-        onStartCreateChild={props.onStartCreateChild}
-        onStartMove={props.onStartMove}
-        onDelete={props.onDelete}
+        editing={header.editing}
+        pageId={page.id}
+        title={page.title}
+        editTitle={header.editTitle}
+        onEditTitleChange={header.handleEditTitleChange}
+        saving={header.saving}
+        onSave={header.handleSave}
+        onCancelEdit={header.handleCancelEdit}
+        onStartEdit={header.handleStartEdit}
+        onStartCreateChild={header.handleStartCreateChild}
+        onStartMove={header.handleStartMove}
+        onDelete={header.handleDelete}
         isPublicViewer={isPublicViewer}
       />
 
-      {!props.editing && (
+      {!header.editing && (
         <WikiMetadataCard
-          page={props.page}
-          onVerify={props.onVerify}
-          verifying={props.verifying}
-          verifyError={props.verifyError}
+          page={page}
+          onVerify={header.handleVerify}
+          verifying={header.verifying}
+          verifyError={header.verifyError}
           isPublicViewer={isPublicViewer}
         />
       )}
 
-      {props.moving && (
+      {header.moving && (
         <MovePageForm
-          options={props.moveOptions}
-          value={props.moveTargetId}
-          saving={props.moveSaving}
-          error={props.moveError}
-          onChange={props.onMoveTargetChange}
-          onSubmit={props.onSubmitMove}
-          onCancel={props.onCancelMove}
+          options={header.moveOptions}
+          value={header.moveTargetId}
+          saving={header.moveSaving}
+          error={header.moveError}
+          onChange={header.handleMoveTargetChange}
+          onSubmit={header.handleSubmitMove}
+          onCancel={header.handleCancelMove}
         />
       )}
 
-      {props.latestRevision && (
+      {header.latestRevision && (
         <p className='text-[0.8rem] text-text-muted mt-1 mb-5'>
-          Last edited by <strong className='text-text-base'>{props.latestRevision.author_name ?? 'Unknown'}</strong> at{' '}
-          {formatTimestamp(props.latestRevision.created_at)}
+          Last edited by <strong className='text-text-base'>{header.latestRevision.author_name ?? 'Unknown'}</strong> at{' '}
+          {formatTimestamp(header.latestRevision.created_at)}
         </p>
       )}
 
-      {props.saveError && (
+      {header.saveError && (
         <div role='alert' className='text-danger-text mb-3'>
-          <p className='m-0'>{props.saveError}</p>
-          {props.onOverwriteWithMine && renderOverwriteActions(props.onOverwriteWithMine)}
+          <p className='m-0'>{header.saveError}</p>
+          {header.handleOverwriteWithMine && renderOverwriteActions(header.handleOverwriteWithMine)}
         </div>
       )}
 
-      {props.editing && props.draftWarning && (
+      {header.editing && header.draftWarning && (
         <output className='block bg-warning-bg border border-warning-border rounded px-3 py-2 text-[0.85rem] mb-3'>
-          {props.draftWarning}
+          {header.draftWarning}
         </output>
       )}
 
-      {props.editing && props.draftBanner && (
+      {header.editing && header.draftBanner && (
         <DraftRestoreBanner
-          busy={props.saving}
-          updatedAt={props.draftBanner.updatedAt}
-          pageChangedSince={props.draftBanner.pageChangedSince}
-          onRestore={props.onRestoreDraft}
-          onDiscard={props.onDiscardDraft}
+          busy={header.saving}
+          updatedAt={header.draftBanner.updatedAt}
+          pageChangedSince={header.draftBanner.pageChangedSince}
+          onRestore={header.handleRestoreDraft}
+          onDiscard={header.handleDiscardDraft}
         />
       )}
     </>
   )
 }
 
-const PageArticle = (props: PageArticleProps): JSX.Element => {
-  const { page, setContentRef, renderedHtml } = props
+const PageArticle = ({ page, article }: { page: WikiPageData; article: WikiArticle }): JSX.Element => {
+  const { setContentRef, renderedHtml } = article
   // PROJ-860: memoise the rendered-content vnode itself, keyed on the already-memoised
   // Keep the sanitized article element stable across unrelated sidebar and scroll updates.
   const articleContent = useMemo(
@@ -1056,10 +1003,10 @@ const PageArticle = (props: PageArticleProps): JSX.Element => {
   const renderWikiEditor = (): JSX.Element => (
     <div className='mb-3'>
       <MarkdownEditor
-        value={props.editContent}
-        onChange={props.onEditContentChange}
+        value={article.editContent}
+        onChange={article.handleEditContentChange}
         minHeight='320px'
-        onImageFile={props.onUploadInlineImage}
+        onImageFile={article.handleUploadInlineImage}
       />
     </div>
   )
@@ -1067,30 +1014,30 @@ const PageArticle = (props: PageArticleProps): JSX.Element => {
   return (
     <div className='flex gap-8 items-start'>
       <article className='flex-1 min-w-0'>
-        <PageArticleMeta {...props} />
+        <PageArticleMeta page={page} header={article.header} />
 
-        {props.editing ? renderWikiEditor() : articleContent}
+        {article.header.editing ? renderWikiEditor() : articleContent}
 
         <RevisionsHistory
-          revisions={props.revisions}
-          showHistory={props.showHistory}
-          onToggle={props.onToggleHistory}
-          workspaceSlug={props.workspaceSlug}
+          revisions={article.revisions}
+          showHistory={article.showHistory}
+          onToggle={article.handleToggleHistory}
+          workspaceSlug={article.header.workspaceSlug}
           pageSlug={page.slug}
-          onRestore={props.onRestoreRevision}
-          restoringId={props.restoringRevisionId}
-          editing={props.editing}
+          onRestore={article.handleRestoreRevision}
+          restoringId={article.restoringRevisionId}
+          editing={article.header.editing}
         />
 
         <AttachmentsPanel
-          attachments={props.attachments}
-          workspaceSlug={props.workspaceSlug}
-          content={props.editing ? props.editContent : page.content}
-          uploadFormOpen={props.uploadFormOpen}
-          uploadError={props.uploadError}
-          onToggleUploadForm={props.onToggleUploadForm}
-          onCancelUpload={props.onCancelUpload}
-          onDeleteAttachment={props.onDeleteAttachment}
+          attachments={article.attachments}
+          workspaceSlug={article.header.workspaceSlug}
+          content={article.header.editing ? article.editContent : page.content}
+          uploadFormOpen={article.uploadFormOpen}
+          uploadError={article.uploadError}
+          onToggleUploadForm={article.handleToggleUploadForm}
+          onCancelUpload={article.handleCancelUpload}
+          onDeleteAttachment={article.handleDeleteAttachment}
         />
 
         <footer className='mt-8 pt-4 border-t border-border text-xs text-text-muted'>
@@ -1098,7 +1045,7 @@ const PageArticle = (props: PageArticleProps): JSX.Element => {
         </footer>
       </article>
 
-      {props.showToc && (
+      {article.header.showToc && (
         <nav
           className={[
             'w-[190px] shrink-0 sticky top-6 self-start max-h-[calc(100vh-3rem)]',
@@ -1107,56 +1054,36 @@ const PageArticle = (props: PageArticleProps): JSX.Element => {
           aria-label='Table of contents'
         >
           <h3 className='m-0 mb-2 text-xs uppercase tracking-[0.05em] text-text-muted font-semibold'>Contents</h3>
-          <TocList toc={props.toc} activeHeadingId={props.activeHeadingId} />
+          <TocList toc={article.header.toc} activeHeadingId={article.header.activeHeadingId} />
         </nav>
       )}
     </div>
   )
 }
 
-interface CreateFormProps {
-  parentTitle: string | undefined
-  title: string
-  slug: string
-  content: string
-  error: string | undefined
-  saving: boolean
-  templates: TemplateOption[]
-  templateSlug: string
-  onTitleChange: (value: string) => void
-  onSlugChange: (value: string) => void
-  onContentChange: (value: string) => void
-  onTemplateChange: (value: string) => void
-  onSubmit: () => void
-  onCancel: () => void
-}
-
 const WikiMainContent = (
   props: Readonly<{
-    creating: boolean
-    createProps: CreateFormProps
+    creation: WikiPageCreation
     slug: string
-    loading: boolean
-    error: string | undefined
-    page: WikiPageData | null
-    articleProps: Omit<PageArticleProps, 'page'>
+    pageData: ReturnType<typeof useWikiPageData>
+    article: WikiArticle
   }>,
 ): undefined | JSX.Element => {
-  if (props.creating) {
-    return <CreatePageForm {...props.createProps} />
+  if (props.creation.form.creating) {
+    return <CreatePageForm creation={props.creation} />
   }
   if (!props.slug) {
     return <p className='text-text-muted'>Select a page from the sidebar or create a new one.</p>
   }
-  if (props.loading) {
+  if (props.pageData.loading) {
     return <p aria-live='polite'>Loading…</p>
   }
-  if (props.error) {
+  if (props.pageData.error) {
     /*
      * PROJ-487: a slug that resolves to nothing (not even via a PROJ-483 redirect)
      * gets a dedicated 404 message rather than the generic failure text.
      */
-    if (props.error.includes('404')) {
+    if (props.pageData.error.includes('404')) {
       return (
         <p role='alert' className='text-text-muted'>
           No wiki page found at &quot;{props.slug}&quot;.
@@ -1165,14 +1092,14 @@ const WikiMainContent = (
     }
     return (
       <p role='alert' className='text-danger-text'>
-        Failed to load page: {props.error}
+        Failed to load page: {props.pageData.error}
       </p>
     )
   }
-  if (!props.page) {
+  if (!props.pageData.page) {
     return undefined
   }
-  return <PageArticle {...props.articleProps} page={props.page} />
+  return <PageArticle page={props.pageData.page} article={props.article} />
 }
 
 // The server route DTO owns identity. The local empty-slug transition only supports optimistic deletion before native navigation completes.
@@ -2404,15 +2331,7 @@ const WikiPageShell = (
     onCreate: () => void
     filters: ReturnType<typeof useWikiFilters>
     stale: ReturnType<typeof useWikiStalePages>
-    mainContentProps: {
-      creating: boolean
-      createProps: CreateFormProps
-      slug: string
-      loading: boolean
-      error: string | undefined
-      page: WikiPageData | null
-      articleProps: Omit<PageArticleProps, 'page'>
-    }
+    children: JSX.Element
   }>,
 ): JSX.Element => {
   const { close, open, setOpen, triggerRef, sidebarRef } = useWikiSidebarDrawer()
@@ -2488,9 +2407,7 @@ const WikiPageShell = (
         sidebarRef={sidebarRef}
       />
 
-      <main className='flex-1 p-8 max-sm:p-4 min-w-0'>
-        <WikiMainContent {...props.mainContentProps} />
-      </main>
+      <main className='flex-1 p-8 max-sm:p-4 min-w-0'>{props.children}</main>
     </div>
   )
 }
@@ -2520,139 +2437,6 @@ const deriveWikiPageState = function deriveWikiPageState(
       .map(({ id: value, title: label }) => ({ label, value })),
   ]
   return { latestRevision, breadcrumbs, showToc, createParentTitle, moveOptions }
-}
-
-const buildCreateFormProps = function buildCreateFormProps(
-  create: Readonly<{
-    createParentTitle: string | undefined
-    createTitle: string
-    createSlug: string
-    createContent: string
-    createError: string | undefined
-    createSaving: boolean
-    templates: TemplateOption[]
-    createTemplateSlug: string
-    onCreateTitleChange: (title: string) => void
-    onCreateSlugChange: (slug: string) => void
-    setCreateContent: (content: string) => void
-    onCreateTemplateChange: (templateSlug: string) => void
-    submitCreate: () => void
-    cancelCreate: () => void
-  }>,
-): CreateFormProps {
-  return {
-    parentTitle: create.createParentTitle,
-    title: create.createTitle,
-    slug: create.createSlug,
-    content: create.createContent,
-    error: create.createError,
-    saving: create.createSaving,
-    templates: create.templates,
-    templateSlug: create.createTemplateSlug,
-    onTitleChange: create.onCreateTitleChange,
-    onSlugChange: create.onCreateSlugChange,
-    onContentChange: create.setCreateContent,
-    onTemplateChange: create.onCreateTemplateChange,
-    onSubmit: create.submitCreate,
-    onCancel: create.cancelCreate,
-  }
-}
-
-const buildArticleProps = function buildArticleProps(
-  article: Readonly<{
-    breadcrumbs: FlatEntry[]
-    navigateTo: (slug: string) => void
-    showToc: boolean
-    toc: TocItem[]
-    activeHeadingId: string
-    setContentRef: (node: HTMLDivElement | null) => void
-    editing: boolean
-    editTitle: string
-    setEditTitle: (title: string) => void
-    saving: boolean
-    save: () => void
-    cancelEdit: () => void
-    startEdit: () => void
-    startCreate: (parentId: string | null) => void
-    deletePage: () => void
-    onVerify: () => void
-    verifying: boolean
-    verifyError: string | undefined
-    latestRevision: WikiRevision | null
-    saveError: string | undefined
-    overwriteWithMine: (() => void) | undefined
-    draftBanner: ServerDraft | undefined
-    draftWarning: string | undefined
-    restoreDraft: () => void
-    discardDraft: () => void
-    editContent: string
-    setEditContent: (content: string) => void
-    renderedHtml: string
-    revisions: WikiRevision[]
-    showHistory: boolean
-    setShowHistory: (updater: (isShown: boolean) => boolean) => void
-    onRestoreRevision: (revision: WikiRevision) => void
-    restoringRevisionId: string | undefined
-    attach: ReturnType<typeof useWikiAttachments>
-    workspaceSlug: string | undefined
-    move: ReturnType<typeof useMovePage>
-    moveOptions: SelectOption[]
-  }>,
-): Omit<PageArticleProps, 'page'> {
-  return {
-    breadcrumbs: article.breadcrumbs,
-    onNavigate: article.navigateTo,
-    showToc: article.showToc,
-    toc: article.toc,
-    activeHeadingId: article.activeHeadingId,
-    setContentRef: article.setContentRef,
-    editing: article.editing,
-    editTitle: article.editTitle,
-    onEditTitleChange: article.setEditTitle,
-    saving: article.saving,
-    onSave: article.save,
-    onCancelEdit: article.cancelEdit,
-    onStartEdit: article.startEdit,
-    onStartCreateChild: article.startCreate,
-    onDelete: article.deletePage,
-    onVerify: article.onVerify,
-    verifying: article.verifying,
-    verifyError: article.verifyError,
-    latestRevision: article.latestRevision,
-    saveError: article.saveError,
-    onOverwriteWithMine: article.overwriteWithMine,
-    draftBanner: article.draftBanner,
-    draftWarning: article.draftWarning,
-    onRestoreDraft: article.restoreDraft,
-    onDiscardDraft: article.discardDraft,
-    editContent: article.editContent,
-    onEditContentChange: article.setEditContent,
-    renderedHtml: article.renderedHtml,
-    revisions: article.revisions,
-    showHistory: article.showHistory,
-    onToggleHistory: () => {
-      article.setShowHistory((isShown) => !isShown)
-    },
-    onRestoreRevision: article.onRestoreRevision,
-    restoringRevisionId: article.restoringRevisionId,
-    attachments: article.attach.attachments,
-    workspaceSlug: article.workspaceSlug,
-    uploadFormOpen: article.attach.uploadFormOpen,
-    uploadError: article.attach.uploadError,
-    onToggleUploadForm: article.attach.setUploadFormOpen,
-    onCancelUpload: article.attach.cancelUpload,
-    onDeleteAttachment: asyncEventHandler(article.attach.deleteAttachment),
-    onUploadInlineImage: article.attach.uploadInlineImage,
-    moving: article.move.moving,
-    moveOptions: article.moveOptions,
-    moveTargetId: article.move.moveTargetId,
-    moveSaving: article.move.moveSaving,
-    moveError: article.move.moveError,
-    onStartMove: article.move.startMove,
-    onMoveTargetChange: article.move.setMoveTargetId,
-    onSubmitMove: asyncEventHandler(article.move.submitMove),
-    onCancelMove: article.move.cancelMove,
-  }
 }
 
 const useWikiPageState = function useWikiPageState(
@@ -2783,64 +2567,71 @@ const useAssembledWikiPageProps = function useAssembledWikiPageProps(
     void editState.startEdit()
   }
 
-  const createProps = buildCreateFormProps({
-    createParentTitle,
-    createTitle: createForm.createTitle,
-    createSlug: createForm.createSlug,
-    createContent: createForm.createContent,
-    createError: createForm.createError,
-    createSaving: createForm.createSaving,
+  const creation: WikiPageCreation = {
+    form: createForm,
+    parentTitle: createParentTitle,
     templates: wikiTemplates,
-    createTemplateSlug: createForm.createTemplateSlug,
-    onCreateTitleChange: createForm.onCreateTitleChange,
-    onCreateSlugChange: createForm.onCreateSlugChange,
-    setCreateContent: createForm.setCreateContent,
-    onCreateTemplateChange: createForm.onCreateTemplateChange,
-    submitCreate: asyncEventHandler(submitCreate),
-    cancelCreate: createForm.cancelCreate,
-  })
+    onSubmit: asyncEventHandler(submitCreate),
+  }
 
-  const articleProps = buildArticleProps({
-    breadcrumbs,
-    navigateTo,
-    showToc,
-    toc,
-    activeHeadingId,
+  const article: WikiArticle = {
+    header: {
+      breadcrumbs,
+      handleNavigate: navigateTo,
+      showToc,
+      toc,
+      activeHeadingId,
+      editing: editState.editing,
+      editTitle: editState.editTitle,
+      handleEditTitleChange: editState.setEditTitle,
+      saving: editState.saving,
+      handleSave: asyncEventHandler(editState.save),
+      handleCancelEdit: editState.cancelEdit,
+      handleStartEdit: startEdit,
+      handleStartCreateChild: startCreate,
+      handleDelete: asyncEventHandler(deletePage),
+      handleVerify: asyncEventHandler(verify.verifyPage),
+      verifying: verify.verifying,
+      verifyError: verify.verifyError,
+      latestRevision,
+      saveError: editState.saveError,
+      handleOverwriteWithMine: editState.overwriteWithMine && asyncEventHandler(editState.overwriteWithMine),
+      draftBanner: editState.draftBanner,
+      draftWarning: editState.draftWarning,
+      handleRestoreDraft: editState.restoreDraft,
+      handleDiscardDraft: asyncEventHandler(editState.discardDraft),
+      workspaceSlug,
+      moving: move.moving,
+      moveOptions,
+      moveTargetId: move.moveTargetId,
+      moveSaving: move.moveSaving,
+      moveError: move.moveError,
+      handleStartMove: move.startMove,
+      handleMoveTargetChange: move.setMoveTargetId,
+      handleSubmitMove: asyncEventHandler(move.submitMove),
+      handleCancelMove: move.cancelMove,
+    },
     setContentRef: pageData.setContentRef,
-    editing: editState.editing,
-    editTitle: editState.editTitle,
-    setEditTitle: editState.setEditTitle,
-    saving: editState.saving,
-    save: asyncEventHandler(editState.save),
-    cancelEdit: editState.cancelEdit,
-    startEdit,
-    startCreate,
-    deletePage: asyncEventHandler(deletePage),
-    onVerify: asyncEventHandler(verify.verifyPage),
-    verifying: verify.verifying,
-    verifyError: verify.verifyError,
-    latestRevision,
-    saveError: editState.saveError,
-    overwriteWithMine: editState.overwriteWithMine && asyncEventHandler(editState.overwriteWithMine),
-    draftBanner: editState.draftBanner,
-    draftWarning: editState.draftWarning,
-    restoreDraft: editState.restoreDraft,
-    discardDraft: asyncEventHandler(editState.discardDraft),
     editContent: editState.editContent,
-    setEditContent: editState.setEditContent,
+    handleEditContentChange: editState.setEditContent,
     renderedHtml,
     revisions: pageData.revisions,
     showHistory: pageData.showHistory,
-    setShowHistory: pageData.setShowHistory,
-    onRestoreRevision: asyncEventHandler(restoreState.restore),
+    handleToggleHistory: () => {
+      pageData.setShowHistory((isShown) => !isShown)
+    },
+    handleRestoreRevision: asyncEventHandler(restoreState.restore),
     restoringRevisionId: restoreState.restoringId,
-    attach,
-    workspaceSlug,
-    move,
-    moveOptions,
-  })
+    attachments: attach.attachments,
+    uploadFormOpen: attach.uploadFormOpen,
+    uploadError: attach.uploadError,
+    handleToggleUploadForm: attach.setUploadFormOpen,
+    handleCancelUpload: attach.cancelUpload,
+    handleDeleteAttachment: asyncEventHandler(attach.deleteAttachment),
+    handleUploadInlineImage: attach.uploadInlineImage,
+  }
 
-  return { navigateTo, startCreate, createProps, articleProps }
+  return { navigateTo, startCreate, creation, article }
 }
 
 /*
@@ -2972,11 +2763,10 @@ const WikiPageContent = ({ workspaceSlug, projectId: projectIdProp, slug: slugPr
     searchResults,
     searchLoading,
     pageData,
-    createForm,
     undoToast,
     setUndoToast,
   } = state
-  const { navigateTo, startCreate, createProps, articleProps } = useAssembledWikiPageProps(state, workspaceSlug)
+  const { navigateTo, startCreate, creation, article } = useAssembledWikiPageProps(state, workspaceSlug)
   const dismissUndoToast = useCallback(() => {
     setUndoToast(undefined)
   }, [setUndoToast])
@@ -2999,16 +2789,9 @@ const WikiPageContent = ({ workspaceSlug, projectId: projectIdProp, slug: slugPr
         }}
         filters={filters}
         stale={stale}
-        mainContentProps={{
-          creating: createForm.creating,
-          createProps,
-          slug,
-          loading: pageData.loading,
-          error: pageData.error,
-          page: pageData.page,
-          articleProps,
-        }}
-      />
+      >
+        <WikiMainContent creation={creation} article={article} pageData={pageData} slug={slug} />
+      </WikiPageShell>
       <UndoToastView toast={undoToast} onDismiss={dismissUndoToast} />
       {pageData.page && (
         <>
