@@ -73,11 +73,11 @@ const liveCutoff = (): number => currentEpochSeconds() - SESSION_TTL_SECONDS
  * binding. This function is exported so ctxFromHono can reuse the same parsing/default
  * without duplicating it.
  */
-export const DEFAULT_FILE_CLAIM_TTL_SECONDS = SECONDS_PER_DAY
+export { SECONDS_PER_DAY as DEFAULT_FILE_CLAIM_TTL_SECONDS } from '#contracts/time.ts'
 
 export const parseFileClaimTtlSeconds = function parseFileClaimTtlSeconds(raw: string | undefined): number {
   const duration = Number(raw)
-  return Number.isFinite(duration) && duration > 0 ? duration : DEFAULT_FILE_CLAIM_TTL_SECONDS
+  return Number.isFinite(duration) && duration > 0 ? duration : SECONDS_PER_DAY
 }
 
 /*
@@ -87,7 +87,7 @@ export const parseFileClaimTtlSeconds = function parseFileClaimTtlSeconds(raw: s
  * `live` flag) so the two definitions of "stale" can't drift apart.
  */
 const fileClaimAgentlessCutoff = function fileClaimAgentlessCutoff(ctx: ServiceCtx, now: number): number {
-  return now - (ctx.config?.fileClaimTtlSeconds ?? DEFAULT_FILE_CLAIM_TTL_SECONDS)
+  return now - (ctx.config?.fileClaimTtlSeconds ?? SECONDS_PER_DAY)
 }
 
 /*

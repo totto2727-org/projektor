@@ -52,4 +52,3 @@ export const TableCell = ({
     className={[muted && 'font-mono text-xs text-muted-foreground', legacyClass, className].filter(Boolean).join(' ')}
   />
 )
-export const TableHeader = TableHeaderCell
