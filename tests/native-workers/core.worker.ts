@@ -317,6 +317,9 @@ export default class NativeFixtureCore extends FixtureCore {
       case 'raw': {
         return query.options?.columnNames === true ? statement.raw({ columnNames: true }) : statement.raw()
       }
+      default: {
+        return undefined
+      }
     }
   }
 

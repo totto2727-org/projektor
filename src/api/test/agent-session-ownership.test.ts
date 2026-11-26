@@ -30,7 +30,7 @@ const ownershipFixture = async function ownershipFixture(role: 'owner' | 'admin'
 type OwnershipFixture = Awaited<ReturnType<typeof ownershipFixture>>
 type ActAs = 'heartbeat' | 'message' | 'issue claim' | 'file claim' | 'issue attribution' | 'finish work'
 
-const actAs = function actAs(fixture: OwnershipFixture, action: ActAs): Promise<Response> {
+const actAs = function actAs(fixture: OwnershipFixture, action: string): Promise<Response> | undefined {
   const token = fixture.foreignToken
   switch (action) {
     case 'heartbeat': {
@@ -64,6 +64,9 @@ const actAs = function actAs(fixture: OwnershipFixture, action: ActAs): Promise<
     case 'finish work': {
       return fixture.send('/api/agents/finish-work', { sessionId: fixture.sessionId, issue: fixture.issueId }, token)
     }
+    default: {
+      return undefined
+    }
   }
 }
 
@@ -84,13 +87,20 @@ const coordinationState = async function coordinationState(fixture: OwnershipFix
 }
 
 describe.each(['owner', 'admin'] as const)('native Core session ownership for workspace %s', (role) => {
+  test('ignores an unknown ownership action without changing coordination state', async () => {
+    const fixture = await ownershipFixture(role)
+    const before = await coordinationState(fixture)
+    expect(actAs(fixture, 'future action')).toBeUndefined()
+    await expect(coordinationState(fixture)).resolves.toStrictEqual(before)
+  })
+
   test.each<ActAs>(['heartbeat', 'message', 'issue claim', 'file claim', 'issue attribution', 'finish work'])(
     'rejects foreign-credential %s without coordination side effects',
     async (action) => {
       const testFixture = await ownershipFixture(role)
       const before = await coordinationState(testFixture)
       const response = await actAs(testFixture, action)
-      expect(response.status).toBe(403)
+      expect(response?.status).toBe(403)
       await expect(coordinationState(testFixture)).resolves.toStrictEqual(before)
     },
   )
@@ -160,6 +170,9 @@ describe.each(['owner', 'admin'] as const)('native Core session ownership for wo
           expect(state.claims).toStrictEqual([
             expect.objectContaining({ path: 'src/held.ts', released_at: expect.any(Number) }),
           ])
+          break
+        }
+        default: {
           break
         }
       }
