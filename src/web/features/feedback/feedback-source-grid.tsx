@@ -1,5 +1,5 @@
 'use client'
-import { Predicate } from 'effect'
+import { Number, Predicate } from 'effect'
 import { useState } from 'react'
 import type { JSX } from 'react'
 
@@ -56,7 +56,8 @@ const SourceCard = ({
   projectId: string
 }): JSX.Element => {
   const total = summary?.totalCount ?? 0
-  const lastSeenAt = summary?.versions.reduce((max, version) => Math.max(max, version.lastSeenAt), 0) ?? 0
+  const timestamps = summary?.versions.flatMap((version) => version.lastSeenAt) ?? []
+  const lastSeenAt = Math.max(0, Number.ReducerMax.combineAll(timestamps))
   return (
     <a
       href={`/feedback/${encodeURIComponent(source.id)}?workspace=${encodeURIComponent(workspaceSlug)}&projectId=${encodeURIComponent(projectId)}`}
