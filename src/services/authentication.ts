@@ -55,30 +55,6 @@ export class BrowserAuthenticationError extends Error {
   }
 }
 
-/**
- * A present but invalid Access credential never falls back to a development identity.
- *
- * @param {Request} request Request carrying the Access header or authorization cookie.
- * @param {BrowserAuthEnvironment} env Browser authentication configuration and provisioning bindings.
- * @returns {Promise<BrowserPrincipal>} The verified Access principal or the configured development principal.
- */
-export const authenticateBrowser = async function authenticateBrowser(
-  request: Request,
-  env: BrowserAuthEnvironment,
-): Promise<BrowserPrincipal> {
-  const jwt =
-    request.headers.get('Cf-Access-Jwt-Assertion') ??
-    parseCookie(request.headers.get('cookie') ?? '', 'CF_Authorization')
-  if (Predicate.isNotNullish(jwt) && String.isNonEmpty(jwt)) {
-    return authenticateAccessJwt(jwt, env)
-  }
-  const principal = await authenticateDevelopment(env)
-  if (principal) {
-    return principal
-  }
-  throw new BrowserAuthenticationError(HTTP_UNAUTHORIZED, 'Unauthorized')
-}
-
 export const authenticateAccessJwt = async function authenticateAccessJwt(
   jwt: string,
   env: BrowserAuthEnvironment,
@@ -115,6 +91,30 @@ export const authenticateDevelopment = async function authenticateDevelopment(
   const user = await upsertUserByEmail(env.DEV_USER_EMAIL, env.DB)
   await ensureUserProvisioned(env, user)
   return { user, auth: { kind: 'human', method: 'dev' } }
+}
+
+/**
+ * A present but invalid Access credential never falls back to a development identity.
+ *
+ * @param {Request} request Request carrying the Access header or authorization cookie.
+ * @param {BrowserAuthEnvironment} env Browser authentication configuration and provisioning bindings.
+ * @returns {Promise<BrowserPrincipal>} The verified Access principal or the configured development principal.
+ */
+export const authenticateBrowser = async function authenticateBrowser(
+  request: Request,
+  env: BrowserAuthEnvironment,
+): Promise<BrowserPrincipal> {
+  const jwt =
+    request.headers.get('Cf-Access-Jwt-Assertion') ??
+    parseCookie(request.headers.get('cookie') ?? '', 'CF_Authorization')
+  if (Predicate.isNotNullish(jwt) && String.isNonEmpty(jwt)) {
+    return authenticateAccessJwt(jwt, env)
+  }
+  const principal = await authenticateDevelopment(env)
+  if (principal) {
+    return principal
+  }
+  throw new BrowserAuthenticationError(HTTP_UNAUTHORIZED, 'Unauthorized')
 }
 
 const JwtHeaderSchema = z.object({ alg: z.string(), kid: z.string().optional() })

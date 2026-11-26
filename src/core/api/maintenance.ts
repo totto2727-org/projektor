@@ -21,20 +21,6 @@ const WIKI_TRASH_SUBREQUEST_BUDGET = 100
 const WIKI_TRASH_MIN_BUDGET_TO_START_WORKSPACE = 45
 const WikiTrashCursor = Schema.Struct({ workspaceIds: Schema.Array(Schema.Unknown) })
 
-/**
- * Run Core maintenance with the existing budgets and continuation policy.
- *
- * @param {CoreEnvironment} env Core bindings used by the scheduled jobs.
- */
-export const runMaintenance = async function runMaintenance(env: CoreEnvironment): Promise<void> {
-  await Promise.all([
-    purgeAllWorkspacesExpiredWikiPages(env),
-    purgeExpiredOAuthData(env),
-    purgeExpiredRetentionData(env),
-    runFtsDedupeOnce(env),
-  ])
-}
-
 export const runFtsDedupeOnce = async function runFtsDedupeOnce(env: CoreEnvironment): Promise<void> {
   try {
     if (await env.KV.get(FTS_DEDUPE_ONCE_KV_KEY)) {
@@ -50,6 +36,20 @@ export const runFtsDedupeOnce = async function runFtsDedupeOnce(env: CoreEnviron
   } catch (error) {
     hostDiagnostics.error('one-off wiki_fts dedupe failed (PROJ-816)', { error })
   }
+}
+
+/**
+ * Run Core maintenance with the existing budgets and continuation policy.
+ *
+ * @param {CoreEnvironment} env Core bindings used by the scheduled jobs.
+ */
+export const runMaintenance = async function runMaintenance(env: CoreEnvironment): Promise<void> {
+  await Promise.all([
+    purgeAllWorkspacesExpiredWikiPages(env),
+    purgeExpiredOAuthData(env),
+    purgeExpiredRetentionData(env),
+    runFtsDedupeOnce(env),
+  ])
 }
 
 const retentionCutoff = function retentionCutoff(raw: string | undefined, defaultDays: number): number {
