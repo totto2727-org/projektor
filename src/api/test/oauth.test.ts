@@ -104,9 +104,9 @@ const accessJwt = async function accessJwt(email: string): Promise<string> {
  * ---------------------------------------------------------------------------
  */
 
-const seedOAuthClient = async function seedOAuthClient(
+const seedOAuthClientId = async function seedOAuthClientId(
   redirectUris: string[] = [CLIENT_REDIRECT],
-): Promise<{ clientId: string }> {
+): Promise<string> {
   /*
    * Opaque, i.e. a DCR-registered client. A CIMD client's id is an HTTPS URL the
    * provider fetches over the network, which is not seedable from a test.
@@ -129,7 +129,7 @@ const seedOAuthClient = async function seedOAuthClient(
       ['tokenEndpointAuthMethod', 'none'],
     ]),
   )
-  return { clientId }
+  return clientId
 }
 
 const pkce = async function pkce(): Promise<{ verifier: string; challenge: string }> {
@@ -251,7 +251,7 @@ const connect = async function connect(opts: {
 }): Promise<{ tokens: TokenResponse; clientId: string; resource: string }> {
   const jwt = await accessJwt(opts.email)
   // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
-  const clientId = opts.clientId ?? (await seedOAuthClient(opts.redirectUris)).clientId
+  const clientId = opts.clientId ?? (await seedOAuthClientId(opts.redirectUris))
   const { verifier, challenge } = await pkce()
   const resource = `${HOST}/mcp/${opts.workspaceId}`
 
@@ -334,7 +334,7 @@ interface ConsentTestContext {
 }
 
 const fetchConsentPage = async function fetchConsentPage({ email, workspaceId }: ConsentFixture): Promise<Response> {
-  const { clientId } = await seedOAuthClient()
+  const clientId = await seedOAuthClientId()
   const { challenge } = await pkce()
   return fetchNativeApi(
     authorizeUrl(
@@ -391,7 +391,7 @@ describe('oauth authorization and grant lifecycle', () => {
   describe('only a signed-in human reaches the consent screen', () => {
     test('401s an anonymous request', async () => {
       const { challenge } = await pkce()
-      const { clientId } = await seedOAuthClient()
+      const clientId = await seedOAuthClientId()
       const res = await fetchNativeApi(authorizeUrl({ challenge, clientId }), {
         headers: browserHeaders(),
       })
@@ -407,7 +407,7 @@ describe('oauth authorization and grant lifecycle', () => {
       const fixture = await seedFixture()
       const token = await seedToken(fixture.workspace.id, fixture.user.id)
       const { challenge } = await pkce()
-      const { clientId } = await seedOAuthClient()
+      const clientId = await seedOAuthClientId()
 
       const res = await fetchNativeApi(
         authorizeUrl(
@@ -433,7 +433,7 @@ describe('oauth authorization and grant lifecycle', () => {
       env.PUBLIC_READ_ONLY = 'true'
       try {
         const { challenge } = await pkce()
-        const { clientId } = await seedOAuthClient()
+        const clientId = await seedOAuthClientId()
         const res = await fetchNativeApi(authorizeUrl({ challenge, clientId }), {
           headers: browserHeaders(),
         })
@@ -449,7 +449,7 @@ describe('oauth authorization and grant lifecycle', () => {
   describe('the authorization request must name a workspace the user belongs to', () => {
     test('rejects a request with no resource parameter', async () => {
       const jwt = await accessJwt('resource-less@example.com')
-      const { clientId } = await seedOAuthClient()
+      const clientId = await seedOAuthClientId()
       const { challenge } = await pkce()
 
       const res = await fetchNativeApi(authorizeUrl({ challenge, clientId }), {
@@ -472,7 +472,7 @@ describe('oauth authorization and grant lifecycle', () => {
 
     test('rejects a resource that is not an MCP endpoint', async () => {
       const jwt = await accessJwt('wrong-shape@example.com')
-      const { clientId } = await seedOAuthClient()
+      const clientId = await seedOAuthClientId()
       const { challenge } = await pkce()
 
       const res = await fetchNativeApi(
@@ -497,7 +497,7 @@ describe('oauth authorization and grant lifecycle', () => {
       const outsider = 'outsider@example.com'
       const other = await seedWorkspace()
       const jwt = await accessJwt(outsider)
-      const { clientId } = await seedOAuthClient()
+      const clientId = await seedOAuthClientId()
       const { challenge } = await pkce()
 
       const res = await fetchNativeApi(
@@ -542,7 +542,7 @@ describe('oauth authorization and grant lifecycle', () => {
 
     test('names the workspace, the identity and the permissions being granted', async () => {
       const { email, jwt, workspaceId } = await seedTestData()
-      const { clientId } = await seedOAuthClient()
+      const clientId = await seedOAuthClientId()
       const { challenge } = await pkce()
 
       const res = await fetchNativeApi(
@@ -583,7 +583,7 @@ describe('oauth authorization and grant lifecycle', () => {
       const { jwt, workspaceId } = await seedTestData()
       // Claude Code's callback. Any local process can bind that port, so the
       // "application" is not something projektor can vouch for.
-      const { clientId } = await seedOAuthClient(['http://127.0.0.1:8976/callback'])
+      const clientId = await seedOAuthClientId(['http://127.0.0.1:8976/callback'])
       const { challenge } = await pkce()
 
       const res = await fetchNativeApi(
@@ -605,7 +605,7 @@ describe('oauth authorization and grant lifecycle', () => {
       const { jwt, workspaceId } = await seedTestData()
       // Claude Code registers one port and calls back on whatever it managed to bind.
       // Without the library's port-ignoring comparison this is where it breaks.
-      const { clientId } = await seedOAuthClient(['http://127.0.0.1:1/callback'])
+      const clientId = await seedOAuthClientId(['http://127.0.0.1:1/callback'])
       const { challenge } = await pkce()
 
       const res = await fetchNativeApi(
@@ -625,7 +625,7 @@ describe('oauth authorization and grant lifecycle', () => {
 
     test('refuses a redirect_uri the client never registered', async () => {
       const { jwt, workspaceId } = await seedTestData()
-      const { clientId } = await seedOAuthClient()
+      const clientId = await seedOAuthClientId()
       const { challenge } = await pkce()
 
       const res = await fetchNativeApi(
@@ -650,7 +650,7 @@ describe('oauth authorization and grant lifecycle', () => {
 
     test('declining tells the client instead of leaving it waiting', async () => {
       const { jwt, workspaceId } = await seedTestData()
-      const { clientId } = await seedOAuthClient()
+      const clientId = await seedOAuthClientId()
       const { challenge } = await pkce()
       const consentPage = await fetchNativeApi(
         authorizeUrl(
@@ -700,7 +700,7 @@ describe('oauth authorization and grant lifecycle', () => {
     test('rejects a tampered consent token', async () => {
       const { email, workspaceId } = await seedTestData()
       const jwt = await accessJwt(email)
-      const { clientId } = await seedOAuthClient()
+      const clientId = await seedOAuthClientId()
       const { challenge } = await pkce()
       const consentPage = await fetchNativeApi(
         authorizeUrl(
@@ -726,7 +726,7 @@ describe('oauth authorization and grant lifecycle', () => {
     test('rejects a consent token issued to a different user', async () => {
       const { email, workspaceId } = await seedTestData()
       const jwt = await accessJwt(email)
-      const { clientId } = await seedOAuthClient()
+      const clientId = await seedOAuthClientId()
       const { challenge } = await pkce()
       const consentPage = await fetchNativeApi(
         authorizeUrl(
@@ -968,7 +968,7 @@ describe('oauth authorization and grant lifecycle', () => {
        * leaked. Both parties lose the grant rather than one of them keeping it.
        */
       const jwt = await accessJwt(email)
-      const { clientId } = await seedOAuthClient()
+      const clientId = await seedOAuthClientId()
       const { verifier, challenge } = await pkce()
       const resource = `${HOST}/mcp/${workspaceId}`
 
@@ -1010,7 +1010,7 @@ describe('oauth authorization and grant lifecycle', () => {
        * rather than silently downgraded.
        */
       const jwt = await accessJwt(email)
-      const { clientId } = await seedOAuthClient()
+      const clientId = await seedOAuthClientId()
       const { challenge } = await pkce()
       const url = new URL(
         authorizeUrl(
@@ -1035,7 +1035,7 @@ describe('oauth authorization and grant lifecycle', () => {
     test('rejects a code exchanged with the wrong PKCE verifier', async () => {
       const { email, workspaceId } = await seedTestData()
       const jwt = await accessJwt(email)
-      const { clientId } = await seedOAuthClient()
+      const clientId = await seedOAuthClientId()
       const { challenge } = await pkce()
       const resource = `${HOST}/mcp/${workspaceId}`
 
@@ -1049,16 +1049,15 @@ describe('oauth authorization and grant lifecycle', () => {
        * A code intercepted from the redirect is worthless without the verifier that
        * only the client that started the flow holds.
        */
-      const res = await exchange(
-        fieldsInOrder([
-          ['grant_type', 'authorization_code'],
-          ['code', code],
-          ['redirect_uri', CLIENT_REDIRECT],
-          ['client_id', clientId],
-          ['code_verifier', (await pkce()).verifier],
-          ['resource', resource],
-        ]),
-      )
+      const { verifier: unrelatedVerifier } = await pkce()
+      const res = await exchange({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: CLIENT_REDIRECT,
+        client_id: clientId,
+        code_verifier: unrelatedVerifier,
+        resource,
+      })
 
       expect(res.status).toBe(400)
       await expect(res.json()).resolves.toMatchObject({ error: 'invalid_grant' })
@@ -1231,7 +1230,7 @@ describe('oauth authorization and grant lifecycle', () => {
       await seedMember(workspace.id, user.id, 'member')
 
       const jwt = await accessJwt(email)
-      const { clientId } = await seedOAuthClient()
+      const clientId = await seedOAuthClientId()
       const { challenge } = await pkce()
       const consentPage = await fetchNativeApi(
         authorizeUrl(

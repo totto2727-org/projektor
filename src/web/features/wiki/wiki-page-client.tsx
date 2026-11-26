@@ -2209,7 +2209,10 @@ const createWikiActions = function createWikiActions(
       showUndoToast({
         id: crypto.randomUUID(),
         message: `"${deletedPage.title}" moved to trash.`,
-        undo: async () => (await undeleteWikiPage(deletedPage.id, workspaceSlug)).slug,
+        undo: async () => {
+          const restored = await undeleteWikiPage(deletedPage.id, workspaceSlug)
+          return restored.slug
+        },
         afterUndo: async (restoredSlug) => {
           navigateTo(restoredSlug || deletedPage.slug)
         },
