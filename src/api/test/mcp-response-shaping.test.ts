@@ -317,12 +317,15 @@ describe('covers PROJ-891: MCP tools', () => {
       next: Schema.optional(Schema.String),
       truncated: Schema.optional(Schema.Boolean),
     })
+    // oxlint-disable-next-line rules/no-for-loops -- Follow response cursors until the final issue page, with a ten-request limit if the server keeps returning a cursor.
     for (let guard = 0; guard < 10; guard += 1) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Send the next issue request only after the preceding page supplies a nonempty cursor.
       const res = await fetchNativeMcpTool(
         fixture.workspaceId,
         { arguments: args, name: 'list_issues' },
         { Authorization: `Bearer ${fixture.token}`, 'Content-Type': 'application/json' },
       )
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Read this response before checking its text budget, parsing its cursor and deciding whether to continue.
       const reply = await readNativeJson(res, RpcTextResponse)
       const text = readNativeMcpResultText(reply.result)
       expect(text.length).toBeLessThanOrEqual(20_000)

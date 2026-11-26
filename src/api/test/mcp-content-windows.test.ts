@@ -198,6 +198,7 @@ describe('covers PROJ-892: MCP tools', () => {
     let text = first.content
     let { next } = first
     while (Predicate.isNotNullish(next) && String.isNonEmpty(next)) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Request the next Wiki window with the preceding response cursor and stop when it is absent or empty.
       const segment = await tool<{ content: string; next?: string }>(scenario, 'get_wiki_page', {
         slug,
         maxChars: 40,
