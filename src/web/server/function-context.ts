@@ -30,6 +30,40 @@ export type FunctionOptions = Readonly<{
 
 const decodeFunctionSelector = Schema.decodeUnknownEffect(FunctionSelectorSchema)
 
+const authorizedFunctionContext = function authorizedFunctionContext(
+  scope: RequestScope,
+  input: FunctionSelector,
+  options: FunctionOptions,
+): Effect.Effect<FunctionContext, ScopeError> {
+  return Effect.gen(function* () {
+    const { selection } = scope
+    if (selection.kind === 'selection-required') {
+      return yield* new ScopeError(HTTP_BAD_REQUEST, 'Select an accessible workspace or project.')
+    }
+    if (isNonEmptyText(input.projectId) && (selection.kind !== 'project' || selection.project.id !== input.projectId)) {
+      return yield* new ScopeError(HTTP_NOT_FOUND, 'Selected project is not accessible.')
+    }
+    const workspace = selection.kind === 'project' || selection.kind === 'workspace' ? selection.workspace : undefined
+    if (isNonEmptyText(input.workspaceSlug) && workspace?.slug !== input.workspaceSlug) {
+      return yield* new ScopeError(HTTP_FORBIDDEN, 'Selected workspace is not accessible.')
+    }
+    if (workspace && !scope.workspaces.some((member) => member.id === workspace.id && member.slug === workspace.slug)) {
+      return yield* new ScopeError(HTTP_FORBIDDEN, 'Selected workspace is not accessible.')
+    }
+    if (options.requireWorkspace === true && !workspace) {
+      return yield* new ScopeError(HTTP_FORBIDDEN, 'Selected workspace is not accessible.')
+    }
+    if (options.requireProject === true && selection.kind !== 'project') {
+      return yield* new ScopeError(HTTP_NOT_FOUND, 'Selected project is not accessible.')
+    }
+    return {
+      scope,
+      ...(workspace ? { workspaceSlug: workspace.slug } : {}),
+      ...(selection.kind === 'project' ? { projectId: selection.project.id } : {}),
+    }
+  })
+}
+
 /**
  * Resolve only authentication and selection, including independently callable queries.
  *
@@ -62,31 +96,7 @@ export const resolveFunctionContext = function resolveFunctionContext(
     if (options.requireWorkspace === true && !isNonEmptyText(input.workspaceSlug) && !isNonEmptyText(input.projectId)) {
       return yield* new ScopeError(HTTP_BAD_REQUEST, 'Select a workspace for this operation.')
     }
-    const { selection } = scope
-    if (selection.kind === 'selection-required') {
-      return yield* new ScopeError(HTTP_BAD_REQUEST, 'Select an accessible workspace or project.')
-    }
-    if (isNonEmptyText(input.projectId) && (selection.kind !== 'project' || selection.project.id !== input.projectId)) {
-      return yield* new ScopeError(HTTP_NOT_FOUND, 'Selected project is not accessible.')
-    }
-    const workspace = selection.kind === 'project' || selection.kind === 'workspace' ? selection.workspace : undefined
-    if (isNonEmptyText(input.workspaceSlug) && workspace?.slug !== input.workspaceSlug) {
-      return yield* new ScopeError(HTTP_FORBIDDEN, 'Selected workspace is not accessible.')
-    }
-    if (workspace && !scope.workspaces.some((member) => member.id === workspace.id && member.slug === workspace.slug)) {
-      return yield* new ScopeError(HTTP_FORBIDDEN, 'Selected workspace is not accessible.')
-    }
-    if (options.requireWorkspace === true && !workspace) {
-      return yield* new ScopeError(HTTP_FORBIDDEN, 'Selected workspace is not accessible.')
-    }
-    if (options.requireProject === true && selection.kind !== 'project') {
-      return yield* new ScopeError(HTTP_NOT_FOUND, 'Selected project is not accessible.')
-    }
-    return {
-      scope,
-      ...(workspace ? { workspaceSlug: workspace.slug } : {}),
-      ...(selection.kind === 'project' ? { projectId: selection.project.id } : {}),
-    }
+    return yield* authorizedFunctionContext(scope, input, options)
   })
 }
 

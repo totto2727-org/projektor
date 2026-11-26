@@ -59,6 +59,19 @@ const wikiRouteMode = function wikiRouteMode(url: URL): 'create' | 'edit' | 'rea
   return /\/edit\/?$/u.test(url.pathname) ? 'edit' : 'read'
 }
 
+const wikiRouteInput = function wikiRouteInput(
+  url: URL,
+  slug: string | undefined,
+): Pick<WikiSeed, 'slug' | 'filterType' | 'filterStatus' | 'filterTags' | 'searchQuery'> {
+  return {
+    slug: slug ?? url.searchParams.get('slug') ?? url.searchParams.get('id') ?? '',
+    filterType: url.searchParams.get('type') ?? '',
+    filterStatus: url.searchParams.get('status') ?? '',
+    filterTags: url.searchParams.get('tags') ?? '',
+    searchQuery: url.searchParams.get('q') ?? '',
+  }
+}
+
 /**
  * The request owns authorization, presentation and rendering. Shared queries own only SQL.
  *
@@ -85,7 +98,8 @@ export const loadWikiData = function loadWikiData(
     })
     const db = yield* Effect.try({ catch: dataError, try: () => requireDataDatabase(env.DB) })
     const workspaceSlug = workspace.slug
-    const ref = params.slug ?? url.searchParams.get('slug') ?? url.searchParams.get('id') ?? ''
+    const route = wikiRouteInput(url, params.slug)
+    const { slug: ref, filterType, filterStatus, filterTags, searchQuery } = route
     const projectId =
       selected.kind === 'project' && url.searchParams.get('scope') !== 'workspace' ? selected.project.id : ''
     const visibility = yield* Effect.try({
@@ -99,10 +113,6 @@ export const loadWikiData = function loadWikiData(
       },
     })
     const mode = wikiRouteMode(url)
-    const filterType = url.searchParams.get('type') ?? ''
-    const filterStatus = url.searchParams.get('status') ?? ''
-    const filterTags = url.searchParams.get('tags') ?? ''
-    const searchQuery = url.searchParams.get('q') ?? ''
     const now = currentEpochSeconds()
     const options = {
       ...(projectId ? { projectId, includeWorkspacePages: true } : {}),
@@ -268,11 +278,7 @@ export const loadWikiData = function loadWikiData(
         })),
       workspaceSlug,
       projectId,
-      slug: ref,
-      filterType,
-      filterStatus,
-      filterTags,
-      searchQuery,
+      ...route,
       createTitle: url.searchParams.get('createTitle') ?? '',
       mode,
       publicViewer: scope.user.email === 'public-viewer@projektor.local',

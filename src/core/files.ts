@@ -1,6 +1,7 @@
 import { Predicate, Result } from 'effect'
 
 import { getAttachmentForDownload, storageQuotaBytes, uploadStoredAttachment } from '#commands/files.ts'
+import type { ServiceCtx } from '#commands/types.ts'
 import { HTTP_BAD_REQUEST, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { hasSingleItem } from '#contracts/item-count.ts'
 
@@ -9,6 +10,57 @@ import type { CoreActor } from './authorization.ts'
 import { CORE_ACTOR_HEADER, coreFailure, CorePublicError } from './contract.ts'
 import { publicDomainFailure } from './domain-errors.ts'
 import type { CoreEnvironment } from './environment.ts'
+
+/**
+ * Resolve the single workspace selector required by Core file transfers.
+ *
+ * @param {URL} url The internal file request URL.
+ * @returns {string} The requested workspace identifier.
+ */
+export const fileWorkspaceId = function fileWorkspaceId(url: URL): string {
+  const ids = url.searchParams.getAll('workspaceId')
+  if (!hasSingleItem(ids) || !ids[0]) {
+    throw coreFailure(HTTP_BAD_REQUEST, 'Workspace not specified')
+  }
+  return ids[0]
+}
+
+/**
+ * Read the multipart file and retain its form for attachment-specific fields.
+ *
+ * @param {Request} request The authorized upload request.
+ * @returns {Promise<{ file: File; form: FormData }>} The validated file and its multipart form.
+ */
+export const readFileForm = async function readFileForm(request: Request): Promise<{ file: File; form: FormData }> {
+  const form = await request.formData().catch(() => null)
+  if (!form) {
+    throw coreFailure(HTTP_BAD_REQUEST, 'Expected multipart/form-data')
+  }
+  const file = form.get('file')
+  if (!(file instanceof File)) {
+    throw coreFailure(HTTP_BAD_REQUEST, 'Missing file field')
+  }
+  return { file, form }
+}
+
+const uploadAttachmentResponse = async function uploadAttachmentResponse(
+  ctx: ServiceCtx,
+  request: Request,
+  env: CoreEnvironment,
+): Promise<Response> {
+  const { file, form } = await readFileForm(request)
+  const entityType = form.get('entity_type') ?? form.get('entityType')
+  const entityId = form.get('entity_id') ?? form.get('entityId')
+  if (entityType !== 'issue' && entityType !== 'wiki_page') {
+    throw coreFailure(HTTP_BAD_REQUEST, 'entityType must be issue or wiki_page')
+  }
+  if (!Predicate.isString(entityId) || !entityId) {
+    throw coreFailure(HTTP_BAD_REQUEST, 'entityId is required')
+  }
+  return Response.json(await uploadStoredAttachment(ctx, { entityId, entityType, file }, storageQuotaBytes(env)), {
+    status: 201,
+  })
+}
 
 /**
  * Only file bytes use native fetch. No external request is forwarded to a Hono router.
@@ -37,31 +89,9 @@ export const handleCoreFileRequest = async function handleCoreFileRequest(
     } catch {
       throw coreFailure(HTTP_BAD_REQUEST, 'Invalid file request')
     }
-    const workspaceIds = url.searchParams.getAll('workspaceId')
-    if (!hasSingleItem(workspaceIds) || !workspaceIds[0]) {
-      throw coreFailure(HTTP_BAD_REQUEST, 'Workspace not specified')
-    }
-    const ctx = await resolveCoreServiceCtx(actor, workspaceIds[0], upload ? 'write' : 'read', env)
+    const ctx = await resolveCoreServiceCtx(actor, fileWorkspaceId(url), upload ? 'write' : 'read', env)
     if (!download) {
-      const form = await request.formData().catch(() => null)
-      if (!form) {
-        throw coreFailure(HTTP_BAD_REQUEST, 'Expected multipart/form-data')
-      }
-      const file = form.get('file')
-      const entityType = form.get('entity_type') ?? form.get('entityType')
-      const entityId = form.get('entity_id') ?? form.get('entityId')
-      if (!(file instanceof File)) {
-        throw coreFailure(HTTP_BAD_REQUEST, 'Missing file field')
-      }
-      if (entityType !== 'issue' && entityType !== 'wiki_page') {
-        throw coreFailure(HTTP_BAD_REQUEST, 'entityType must be issue or wiki_page')
-      }
-      if (!Predicate.isString(entityId) || !entityId) {
-        throw coreFailure(HTTP_BAD_REQUEST, 'entityId is required')
-      }
-      return Response.json(await uploadStoredAttachment(ctx, { entityId, entityType, file }, storageQuotaBytes(env)), {
-        status: 201,
-      })
+      return await uploadAttachmentResponse(ctx, request, env)
     }
     let id: string
     try {
