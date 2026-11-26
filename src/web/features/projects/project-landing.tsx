@@ -2,7 +2,7 @@
 
 import { useForm } from '@tanstack/react-form'
 import { Array, Schema, Predicate } from 'effect'
-import { useActionState, useEffect, useState } from 'react'
+import { useActionState, useState } from 'react'
 import type { JSX } from 'react'
 
 import { nativeErrorMessageOr } from '#contracts/error-message.ts'
@@ -45,7 +45,6 @@ export const ProjectLanding = ({
 }): JSX.Element => {
   const runtime = useRuntime()
   const project = initialProject
-  const [editing, setEditing] = useState(false)
   const [result, formAction, pending] = useActionState(updateDescription, null)
   const [archiveBusy, setArchiveBusy] = useState(false)
   const [requestError, setRequestError] = useState<string>()
@@ -65,11 +64,8 @@ export const ProjectLanding = ({
     },
   })
 
-  useEffect(() => {
-    if (result?.ok === true) {
-      setEditing(false)
-    }
-  }, [result])
+  const [editSession, setEditSession] = useState<{ initialResult: typeof result }>()
+  const editing = Predicate.isNotNullish(editSession) && (result === editSession.initialResult || result?.ok !== true)
 
   const toggleArchived = async function toggleArchived(): Promise<void> {
     setArchiveBusy(true)
@@ -92,7 +88,7 @@ export const ProjectLanding = ({
       projectId: project.id,
       description: project.description ?? '',
     })
-    setEditing(true)
+    setEditSession({ initialResult: result })
   }
 
   const renderProjectBreadcrumb = (): JSX.Element => (
@@ -147,7 +143,7 @@ export const ProjectLanding = ({
         variant='outline'
         size='sm'
         onClick={() => {
-          setEditing(false)
+          setEditSession(undefined)
           form.reset({
             workspaceSlug: effectiveSlug,
             projectId: project.id,

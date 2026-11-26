@@ -1184,9 +1184,11 @@ const WikiMainContent = (
 const useWikiUrlState = function useWikiUrlState(_slugProp: string | undefined) {
   const seed = useWikiSeed()
   const [slug, setSlug] = useState(seed.slug)
-  useEffect(() => {
+  const [previousSlug, setPreviousSlug] = useState(seed.slug)
+  if (seed.slug !== previousSlug) {
+    setPreviousSlug(seed.slug)
     setSlug(seed.slug)
-  }, [seed.slug])
+  }
   return { slug, setSlug }
 }
 const useWikiScope = function useWikiScope(
@@ -1291,6 +1293,13 @@ interface ContentMount {
 const useWikiPageData = function useWikiPageData(_workspaceSlug: string | undefined, _slug: string) {
   const seed = useWikiSeed()
   const [deletedPageId, setDeletedPageId] = useState<string>()
+  const [previousPage, setPreviousPage] = useState(seed.page)
+  if (previousPage !== seed.page) {
+    setPreviousPage(seed.page)
+    if (seed.page) {
+      setDeletedPageId(undefined)
+    }
+  }
   const page = seed.page?.id === deletedPageId && Predicate.isNotNullish(deletedPageId) ? null : seed.page
   const setPage = (value: WikiPageData | null): void => {
     setDeletedPageId(value ? undefined : seed.page?.id)
@@ -1316,18 +1325,6 @@ const useWikiPageData = function useWikiPageData(_workspaceSlug: string | undefi
       setContentMount({ contentRef })
     }
   }, [])
-
-  /*
-   * Revisions belong to the page the `slug` prop points at, so they're reset when it
-   * changes — not on every fetchPage(), which also runs as a same-page refresh (after
-   * a save or a move) and would leave the list empty until something refetched it.
-   * Same-URL ServerFn refresh updates canonical state without touching editor drafts.
-   */
-  useEffect(() => {
-    if (seed.page) {
-      setDeletedPageId(undefined)
-    }
-  }, [seed.page])
 
   return {
     page,

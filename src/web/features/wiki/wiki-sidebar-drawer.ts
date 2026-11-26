@@ -1,8 +1,10 @@
 'use client'
 
-import { Array, Function, Predicate } from 'effect'
+import { Array } from 'effect'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Dispatch, RefObject, SetStateAction } from 'react'
+
+import { useMediaQuery } from '@/features/issues/utils/use-media-query.ts'
 
 /** Matches Base.astro's mobile breakpoint. */
 const WIKI_MOBILE_QUERY = '(max-width: 640px)'
@@ -10,27 +12,8 @@ const WIKI_DESKTOP_QUERY = '(min-width: 641px)'
 const DRAWER_FOCUSABLES = 'a, button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
 const LAST_ITEM_OFFSET = 1
 
-/*
- * PROJ-664: the Wiki reader switches whole layout sections when the viewport
- * crosses the breakpoint.
- */
 export const useIsMobileViewport = function useIsMobileViewport(): boolean {
-  const [isMobile, setIsMobile] = useState(false)
-  useEffect(() => {
-    if (!Predicate.isFunction(globalThis.matchMedia)) {
-      return Function.constVoid
-    }
-    const mediaQuery = globalThis.matchMedia(WIKI_MOBILE_QUERY)
-    setIsMobile(mediaQuery.matches)
-    const onChange = (event: MediaQueryListEvent): void => {
-      setIsMobile(event.matches)
-    }
-    mediaQuery.addEventListener('change', onChange)
-    return () => {
-      mediaQuery.removeEventListener('change', onChange)
-    }
-  }, [])
-  return isMobile
+  return useMediaQuery(WIKI_MOBILE_QUERY) ?? false
 }
 
 const watchDrawerDismissal = function watchDrawerDismissal(close: () => void): () => void {

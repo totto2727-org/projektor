@@ -2,7 +2,7 @@
 
 import { useForm } from '@tanstack/react-form'
 import { Schema } from 'effect'
-import { useActionState, useEffect, useRef, useState } from 'react'
+import { useActionState, useRef, useState } from 'react'
 import type { JSX } from 'react'
 
 import { hasSingleItem } from '#contracts/item-count.ts'
@@ -17,7 +17,7 @@ import { CreateTokenInputSchema } from './input-schemas.ts'
 import { NewTokenPanel } from './new-token-panel.tsx'
 import type { RevokeState } from './token-revoke-control.tsx'
 import { TokenTable } from './token-table.tsx'
-import type { NewTokenResult, Token } from './types.ts'
+import type { Token } from './types.ts'
 
 export { formatTokenScopes } from './token-scope-label.ts'
 
@@ -38,23 +38,14 @@ export const TokenManager = ({
   mcpCommandTemplate?: string | null
 }): JSX.Element => {
   const [showCreate, setShowCreate] = useState(false)
-  const [error, setError] = useState<string>()
-  const [newToken, setNewToken] = useState<NewTokenResult>()
   const [revokeId, setRevokeId] = useState<string>()
   const [revoking, setRevoking] = useState(false)
   const [revokeError, setRevokeError] = useState<string>()
   const [createResult, createAction, creating] = useActionState(createToken, null)
-  useEffect(() => {
-    if (!createResult) {
-      return
-    }
-    if (createResult.ok) {
-      setNewToken(createResult.value)
-      setError(undefined)
-    } else {
-      setError(createResult.message)
-    }
-  }, [createResult])
+  const [dismissedResult, setDismissedResult] = useState<typeof createResult>()
+  const visibleResult = createResult === dismissedResult ? undefined : createResult
+  const newToken = visibleResult?.ok === true ? visibleResult.value : undefined
+  const error = visibleResult?.ok === false ? visibleResult.message : undefined
   const inputRef = useRef<HTMLInputElement>(null)
   const defaults = useFormDefaults(() => ({
     workspaceSlug,
@@ -70,14 +61,12 @@ export const TokenManager = ({
   const open = function open(): void {
     setShowCreate(true)
     form.reset()
-    setError(undefined)
-    setNewToken(undefined)
+    setDismissedResult(createResult)
     setTimeout(() => inputRef.current?.focus(), 0)
   }
   const close = function close(): void {
     setShowCreate(false)
-    setNewToken(undefined)
-    setError(undefined)
+    setDismissedResult(createResult)
   }
   const revoke = async function revoke(id: string): Promise<void> {
     if (revoking) {

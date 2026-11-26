@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { JSX, ReactNode } from 'react'
 
 import type { RequestScope } from '#core/web/scope.ts'
@@ -93,6 +93,36 @@ const savePrefs = function savePrefs(prefs: Prefs): void {
     localStorage.removeItem('theme')
   } catch {
     /* Cosmetic preference storage is optional. */
+  }
+}
+const serverPrefs = (): Prefs => DEFAULT_PREFS
+
+interface PreferenceStore {
+  getSnapshot: () => Prefs
+  subscribe: (notify: () => void) => () => void
+  update: (patch: Partial<Prefs>) => void
+}
+
+const createPreferenceStore = function createPreferenceStore(): PreferenceStore {
+  const state: { prefs: Prefs; notify?: () => void } = { prefs: DEFAULT_PREFS }
+  return {
+    getSnapshot: (): Prefs => state.prefs,
+    subscribe: (notify: () => void) => {
+      state.prefs = readPrefs()
+      applyPrefs(state.prefs)
+      state.notify = notify
+      notify()
+      return () => {
+        state.notify = undefined
+      }
+    },
+    update: (patch: Partial<Prefs>): void => {
+      const next = { ...readPrefs(), ...patch }
+      savePrefs(next)
+      applyPrefs(next)
+      state.prefs = next
+      state.notify?.()
+    },
   }
 }
 const Icon = ({ children }: { children: ReactNode }): JSX.Element => (
@@ -375,18 +405,9 @@ const ShellContent = ({
  * @returns {JSX.Element} The page shell with its sidebar, navigation, and main content.
  */
 export const Shell = (props: ShellProps): JSX.Element => {
-  const [prefs, setPrefs] = useState(DEFAULT_PREFS)
-  useEffect(() => {
-    const next = readPrefs()
-    setPrefs(next)
-    applyPrefs(next)
-  }, [])
-  const update = function update(patch: Partial<Prefs>): void {
-    const next = { ...readPrefs(), ...patch }
-    savePrefs(next)
-    applyPrefs(next)
-    setPrefs(next)
-  }
+  const store = useMemo(() => createPreferenceStore(), [])
+  const prefs = useSyncExternalStore(store.subscribe, store.getSnapshot, serverPrefs)
+  const { update } = store
   const renderShellContent = (): JSX.Element => <ShellContent {...props} prefs={prefs} update={update} />
 
   return (
