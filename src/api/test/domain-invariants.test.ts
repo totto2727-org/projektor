@@ -45,10 +45,10 @@ describe('native D1 domain invariants', () => {
       })
       await env.DB.batch(statements)
     }
-    const remove = vi.fn<(_keys: string[]) => Promise<void>>(async (_keys: string[]) => {})
+    const remove = vi.fn<(keys: string[]) => Promise<void>>().mockResolvedValue()
     remove.mockRejectedValueOnce(new Error('storage outage'))
     testFixture.ctx.r2 = { delete: remove } as unknown as R2Bucket
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const log = vi.spyOn(console, 'error').mockReturnValue()
     try {
       await deleteIssue(testFixture.ctx, testFixture.issue.id)
       expect(remove.mock.calls.map(([keys]) => keys.length)).toStrictEqual([1000, 1])
