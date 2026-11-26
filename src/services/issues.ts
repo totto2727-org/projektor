@@ -179,6 +179,68 @@ export const findIssueCustomField = function findIssueCustomField(
         .get()) ?? null,
   )
 }
+const reviewCondition = function reviewCondition(review: IssueListOptions['review']): SQL | undefined {
+  if (review) {
+    const status =
+      review === 'active'
+        ? sql`review_attachment.review_status IN ('fixing', 'in_review', 'changes_requested')`
+        : sql`review_attachment.review_status = ${review}`
+    return sql`EXISTS (SELECT 1 FROM attachments review_attachment
+      WHERE review_attachment.entity_id = ${schema.issues.id}
+        AND review_attachment.workspace_id = ${schema.issues.workspaceId}
+        AND review_attachment.entity_type = 'issue' AND review_attachment.kind IN ('file', 'url')
+        AND ${status})`
+  }
+  return undefined
+}
+const issueWorkflowConditions = function issueWorkflowConditions(options: IssueListOptions): (SQL | undefined)[] {
+  const statusIds = options.statusIds
+    ?.split(',')
+    .map((statusId) => statusId.trim())
+    .filter(Boolean)
+  /*
+   * Membership filters bind one JSON value instead of an input-scaled array, keeping
+   * the complete filtered count and cursor page under D1's 100-parameter cap.
+   */
+  const priorities = options.priorities
+    ?.split(',')
+    .map((priority) => priority.trim())
+    .filter(Boolean)
+  return [
+    reviewCondition(options.review),
+    options.status ? eq(schema.issues.status, options.status) : undefined,
+    isNonEmptyText(options.statusId) ? eq(schema.issues.statusId, options.statusId) : undefined,
+    statusIds?.length
+      ? sql`${schema.issues.statusId} IN (SELECT value FROM json_each(${JSON.stringify(statusIds)}))`
+      : undefined,
+    isNonEmptyText(options.category) ? eq(schema.issues.statusCategory, options.category) : undefined,
+    Predicate.isNotNullish(options.needsAudit) ? eq(schema.issues.needsAudit, options.needsAudit) : undefined,
+    options.priority ? eq(schema.issues.priority, options.priority) : undefined,
+    priorities?.length
+      ? sql`${schema.issues.priority} IN (SELECT value FROM json_each(${JSON.stringify(priorities)}))`
+      : undefined,
+  ]
+}
+const issueRelationConditions = function issueRelationConditions(options: IssueListOptions): (SQL | undefined)[] {
+  const excluded = options.excludeTypeIds
+    ?.split(',')
+    .map((typeId) => typeId.trim())
+    .filter(Boolean)
+  return [
+    isNonEmptyText(options.projectId) ? eq(schema.issues.projectId, options.projectId) : undefined,
+    isNonEmptyText(options.assignee) ? eq(schema.issues.assigneeId, options.assignee) : undefined,
+    isNonEmptyText(options.parentId) ? eq(schema.issues.parentId, options.parentId) : undefined,
+    options.noParent === true ? isNull(schema.issues.parentId) : undefined,
+    isNonEmptyText(options.typeId) ? eq(schema.issues.typeId, options.typeId) : undefined,
+    excluded?.length
+      ? or(
+          isNull(schema.issues.typeId),
+          sql`${schema.issues.typeId} NOT IN (SELECT value FROM json_each(${JSON.stringify(excluded)}))`,
+        )
+      : undefined,
+    isNonEmptyText(options.sprintId) ? eq(schema.issues.sprintId, options.sprintId) : undefined,
+  ]
+}
 const listConditions = function listConditions(
   workspaceId: string,
   options: IssueListOptions,
@@ -188,80 +250,7 @@ const listConditions = function listConditions(
   if (visibility) {
     conditions.push(visibility)
   }
-  if (options.review) {
-    const status =
-      options.review === 'active'
-        ? sql`review_attachment.review_status IN ('fixing', 'in_review', 'changes_requested')`
-        : sql`review_attachment.review_status = ${options.review}`
-    conditions.push(sql`EXISTS (SELECT 1 FROM attachments review_attachment
-      WHERE review_attachment.entity_id = ${schema.issues.id}
-        AND review_attachment.workspace_id = ${schema.issues.workspaceId}
-        AND review_attachment.entity_type = 'issue' AND review_attachment.kind IN ('file', 'url')
-        AND ${status})`)
-  }
-  if (options.status) {
-    conditions.push(eq(schema.issues.status, options.status))
-  }
-  if (isNonEmptyText(options.statusId)) {
-    conditions.push(eq(schema.issues.statusId, options.statusId))
-  }
-  const statusIds = options.statusIds
-    ?.split(',')
-    .map((statusId) => statusId.trim())
-    .filter(Boolean)
-  /*
-   * Membership filters bind one JSON value instead of an input-scaled array, keeping
-   * the complete filtered count and cursor page under D1's 100-parameter cap.
-   */
-  if (statusIds?.length) {
-    conditions.push(sql`${schema.issues.statusId} IN (SELECT value FROM json_each(${JSON.stringify(statusIds)}))`)
-  }
-  if (isNonEmptyText(options.category)) {
-    conditions.push(eq(schema.issues.statusCategory, options.category))
-  }
-  if (Predicate.isNotNullish(options.needsAudit)) {
-    conditions.push(eq(schema.issues.needsAudit, options.needsAudit))
-  }
-  if (options.priority) {
-    conditions.push(eq(schema.issues.priority, options.priority))
-  }
-  const priorities = options.priorities
-    ?.split(',')
-    .map((priority) => priority.trim())
-    .filter(Boolean) as NonNullable<IssueListOptions['priority']>[] | undefined
-  if (priorities?.length) {
-    conditions.push(sql`${schema.issues.priority} IN (SELECT value FROM json_each(${JSON.stringify(priorities)}))`)
-  }
-  if (isNonEmptyText(options.projectId)) {
-    conditions.push(eq(schema.issues.projectId, options.projectId))
-  }
-  if (isNonEmptyText(options.assignee)) {
-    conditions.push(eq(schema.issues.assigneeId, options.assignee))
-  }
-  if (isNonEmptyText(options.parentId)) {
-    conditions.push(eq(schema.issues.parentId, options.parentId))
-  }
-  if (options.noParent === true) {
-    conditions.push(isNull(schema.issues.parentId))
-  }
-  if (isNonEmptyText(options.typeId)) {
-    conditions.push(eq(schema.issues.typeId, options.typeId))
-  }
-  const excluded = options.excludeTypeIds
-    ?.split(',')
-    .map((typeId) => typeId.trim())
-    .filter(Boolean)
-  if (excluded?.length) {
-    conditions.push(
-      or(
-        isNull(schema.issues.typeId),
-        sql`${schema.issues.typeId} NOT IN (SELECT value FROM json_each(${JSON.stringify(excluded)}))`,
-      ),
-    )
-  }
-  if (isNonEmptyText(options.sprintId)) {
-    conditions.push(eq(schema.issues.sprintId, options.sprintId))
-  }
+  conditions.push(...issueWorkflowConditions(options), ...issueRelationConditions(options))
   if (options.completedAfter) {
     conditions.push(gte(schema.issues.completedAt, options.completedAfter))
   }
