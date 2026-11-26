@@ -2383,7 +2383,7 @@ const deleteWikiPageAttachments = async function deleteWikiPageAttachments(
         eq(schema.attachments.kind, 'file'),
       ),
     )
-  const r2Keys = fileAttachments.map((attachment) => attachment.r2Key).filter((key): key is string => Boolean(key))
+  const r2Keys = fileAttachments.map((attachment) => attachment.r2Key).filter(Boolean)
   await deleteR2Keys(ctx.r2, r2Keys)
 
   await orm

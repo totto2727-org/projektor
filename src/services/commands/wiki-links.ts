@@ -314,17 +314,6 @@ interface ResolvedLink {
   targetKind: 'title' | 'slug'
 }
 
-const isTitleTarget = function isTitleTarget(
-  target: ParsedLinkTarget,
-): target is Extract<ParsedLinkTarget, { kind: 'title' }> {
-  return target.kind === 'title'
-}
-const isSlugTarget = function isSlugTarget(
-  target: ParsedLinkTarget,
-): target is Extract<ParsedLinkTarget, { kind: 'slug' }> {
-  return target.kind === 'slug'
-}
-
 /*
  * Turns one page's parsed targets into its resolved wiki_links rows using ALREADY-FETCHED
  * title/slug lookup maps — no I/O. Split out from resolveLinkTargets so PROJ-815's
@@ -343,7 +332,7 @@ const resolveTargetsFromMaps = function resolveTargetsFromMaps(
    */
   const resolved = new Map<string, ResolvedLink>()
   Iterable.forEach(targets, (target) => {
-    if (isTitleTarget(target)) {
+    if (target.kind === 'title') {
       const targetPageId = titleMatches.get(foldWikiTitle(target.title)) ?? null
       const key = targetPageId ?? `title:${foldWikiTitle(target.title)}`
       if (!resolved.has(key)) {
@@ -354,7 +343,7 @@ const resolveTargetsFromMaps = function resolveTargetsFromMaps(
           targetKind: 'title',
         })
       }
-    } else if (isSlugTarget(target)) {
+    } else {
       const page = slugMatches.get(target.slug)
       const key = page?.id ?? `slug:${target.slug.toLowerCase()}`
       if (!resolved.has(key)) {
@@ -379,12 +368,12 @@ const resolveLinkTargets = async function resolveLinkTargets(
     resolveTitleTargets(
       orm,
       workspaceId,
-      targets.filter((target) => isTitleTarget(target)).map((target) => target.title),
+      targets.filter((target) => target.kind === 'title').map((target) => target.title),
     ),
     resolveSlugTargets(
       orm,
       workspaceId,
-      targets.filter((target) => isSlugTarget(target)).map((target) => target.slug),
+      targets.filter((target) => target.kind === 'slug').map((target) => target.slug),
     ),
   ])
   return resolveTargetsFromMaps(targets, titleMatches, slugMatches)
@@ -407,12 +396,12 @@ const resolveLinkTargetsForPages = async function resolveLinkTargetsForPages(
     resolveTitleTargets(
       orm,
       workspaceId,
-      allTargets.filter((target) => isTitleTarget(target)).map((target) => target.title),
+      allTargets.filter((target) => target.kind === 'title').map((target) => target.title),
     ),
     resolveSlugTargets(
       orm,
       workspaceId,
-      allTargets.filter((target) => isSlugTarget(target)).map((target) => target.slug),
+      allTargets.filter((target) => target.kind === 'slug').map((target) => target.slug),
     ),
   ])
   const byPage = new Map<string, ResolvedLink[]>()
@@ -881,9 +870,7 @@ const visibleSourcePageIds = async function visibleSourcePageIds(
     return []
   }
   const uniqueProjectIds = [
-    ...new Set(
-      rows.map((row) => row.projectId).filter((projectId): projectId is string => Predicate.isNotNullish(projectId)),
-    ),
+    ...new Set(rows.map((row) => row.projectId).filter((projectId) => Predicate.isNotNullish(projectId))),
   ]
   const grantedProjectIds = new Set<string>()
   for (const projectId of uniqueProjectIds) {

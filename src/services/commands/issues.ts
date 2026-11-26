@@ -1616,7 +1616,7 @@ export async function deleteIssue(ctx: ServiceCtx, rawId: string): Promise<{ ok:
    * The issue is gone once the batch commits. Bound each storage request, and
    * continue other chunks if one fails so a large issue does not strand every object.
    */
-  const r2Keys = fileAttachments.map((attachment) => attachment.r2Key).filter((key): key is string => Boolean(key))
+  const r2Keys = fileAttachments.map((attachment) => attachment.r2Key).filter(Boolean)
   await deleteR2Keys(ctx.r2, r2Keys, (error, batch) => {
     console.error('deleteIssue: R2 cleanup failed', {
       id,
