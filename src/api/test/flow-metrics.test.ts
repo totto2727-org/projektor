@@ -567,7 +567,7 @@ describe('flow metrics (PROJ-252)', () => {
      * their start — the "Done" issue's claimedAt (since + 10s) already falls before
      * the first bucket's end, so it reads as in_progress rather than backlog/todo.
      */
-    const firstBucket = metrics.cfdOverTime[0]
+    const [firstBucket] = metrics.cfdOverTime
     expect(firstBucket.backlogTodo).toBe(2)
     expect(firstBucket.inProgress).toBe(1)
     expect(firstBucket.inReview).toBe(0)

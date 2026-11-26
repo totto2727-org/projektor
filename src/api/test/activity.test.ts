@@ -57,7 +57,7 @@ describe('activity audit log', () => {
 
     const rows = await activityForEntity(id)
     expect(rows).toHaveLength(2)
-    const updateRow = rows[1]
+    const { 1: updateRow } = rows
     expect(updateRow.action).toBe('updated')
     const { diff } = updateRow
     assert.isNotNull(diff)

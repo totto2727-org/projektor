@@ -60,7 +60,7 @@ export const wikiDraftCommands = {
     input: unknown,
   ): CoreResult<typeof DraftRevision.Type> => coreResult(DraftRevision, core.webDiscardWikiDraft(proof, slug, input)),
 }
-export const deleteStoredAttachment = files.deleteStoredAttachment
+export const { deleteStoredAttachment } = files
 export const readWikiPage = (context: FunctionContext, slug: string): WikiReadResult<typeof Page.Type> =>
   runBrowserCommand(context, ({ core, proof }) => coreResult(Page, core.webWikiPage(proof, slug)))
 export const readWikiDraftState = (context: FunctionContext, slug: string): WikiReadResult<typeof DraftState.Type> =>

@@ -101,7 +101,7 @@ describe('covers PROJ-923: FK ON DELETE actions have explicit app cleanup', () =
       if (!('cleanedBy' in entry)) {
         return
       }
-      const child = key.split(' -> ')[0]
+      const [child] = key.split(' -> ')
       const sources = entry.cleanedBy.map((ref) => ({ ref, src: declarationSource(ref) }))
       Iterable.forEach(sources, ({ ref, src }) => {
         if (Predicate.isNullish(src)) {

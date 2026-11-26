@@ -66,7 +66,7 @@ export const loadSprintIssues = function loadSprintIssues(
         Effect.mapError(dataError),
       )
       issues.push(...page.items)
-      nextCursor = page.nextCursor
+      ;({ nextCursor } = page)
       if (
         issues.length > MAX_AGGREGATE_ISSUES ||
         (issues.length === MAX_AGGREGATE_ISSUES && Predicate.isNotNullish(nextCursor) && String.isNonEmpty(nextCursor))

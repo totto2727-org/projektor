@@ -194,7 +194,7 @@ export const FeedbackSourceDetail = ({
     } else if (event.key === 'ArrowLeft') {
       nextId = TABS[(idx - 1 + TABS.length) % TABS.length]
     } else if (event.key === 'Home') {
-      nextId = TABS[0]
+      ;[nextId] = TABS
     } else if (event.key === 'End') {
       nextId = TABS.at(-1)
     }

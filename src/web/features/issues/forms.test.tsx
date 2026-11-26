@@ -24,7 +24,7 @@ describe('covers TanStack issue forms with Effect Standard Schema validators', (
     const hook = renderHook(({ title }) => useIssueForm({ title }, Schema.Struct({ title: TitleText })), {
       initialProps: { title: 'Initial title' },
     })
-    const setter = hook.result.current.field('title')[1]
+    const [, setter] = hook.result.current.field('title')
     act(() => setter('   '))
     let valid = true
     await act(async () => {

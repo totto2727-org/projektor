@@ -36,7 +36,7 @@ export const downloadFile = function downloadFile(
     if (new Set(workspaceHints).size > 1) {
       return yield* new ScopeError(HTTP_BAD_REQUEST, 'Ambiguous workspace parameter.')
     }
-    const workspaceHint = workspaceHints[0]
+    const [workspaceHint] = workspaceHints
     const id = yield* Effect.try({
       catch: () => new ScopeError(HTTP_BAD_REQUEST, 'Invalid attachment identifier.'),
       try: () => decodeURIComponent(groups.id),

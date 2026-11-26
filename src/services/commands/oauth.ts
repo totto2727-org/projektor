@@ -97,7 +97,7 @@ export const listConnectorGrants = async function listConnectorGrants(
     if (!isNonEmptyText(result.cursor)) {
       break
     }
-    cursor = result.cursor
+    ;({ cursor } = result)
   }
   return grants.toSorted((left, right) => right.grantedAt - left.grantedAt)
 }
