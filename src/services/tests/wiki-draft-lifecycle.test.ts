@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import type { SQLInputValue } from 'node:sqlite'
 
 import { Iterable } from 'effect'
@@ -138,7 +138,7 @@ describe('durable Wiki draft lifecycle preconditions', () => {
     sqlite.exec(
       "INSERT INTO wiki_drafts(id,workspace_id,user_id,page_id,title,content,updated_at) VALUES ('legacy','w','u','page','Legacy','Recover me',1)",
     )
-    sqlite.exec(readFileSync(new URL('../../../migrations/0068_wiki_draft_heads.sql', import.meta.url), 'utf8'))
+    sqlite.exec(await readFile(new URL('../../../migrations/0068_wiki_draft_heads.sql', import.meta.url), 'utf8'))
     await expect(state()).resolves.toMatchObject({ draft: { content: 'Recover me' }, revision: JSON_NULL })
     const saved = await saveWikiDraft(ctx, 'guide', snapshot('New', JSON_NULL))
     await expect(state()).resolves.toMatchObject({ draft: { content: 'New' }, revision: saved.revision })
