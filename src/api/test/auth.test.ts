@@ -119,12 +119,15 @@ describe('covers PROJ-79: token expiry', () => {
 
 describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit tests)', () => {
   // Generate RSA key pair once for the whole describe block
-  let privateKey: CryptoKey
-  let publicJwk: JsonWebKey
   const TEST_AUDIENCE = 'test-audience-abc'
   const TEST_ISSUER = 'https://test.cloudflareaccess.com'
   const TEST_EMAIL = 'cf-user@example.com'
 
+  interface SigningKeys {
+    privateKey: CryptoKey
+    publicJwk: JsonWebKey
+  }
+  const keys = Promise.withResolvers<SigningKeys>()
   beforeAll(async () => {
     const keyPair = await crypto.subtle.generateKey(
       {
@@ -136,11 +139,11 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
       true,
       ['sign', 'verify'],
     )
-    ;({ privateKey } = keyPair)
-    publicJwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey)
+    keys.resolve({ privateKey: keyPair.privateKey, publicJwk: await crypto.subtle.exportKey('jwk', keyPair.publicKey) })
   })
 
   test('valid signed JWT with correct audience and issuer is accepted', async () => {
+    const { privateKey, publicJwk } = await keys.promise
     const now = currentEpochSeconds()
     const jwt = await signTestJwt(privateKey, [
       ['exp', now + 3600],
@@ -155,6 +158,7 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
   })
 
   test('expired JWT (exp < now) is rejected', async () => {
+    const { privateKey, publicJwk } = await keys.promise
     const now = currentEpochSeconds()
     const jwt = await signTestJwt(privateKey, [
       // Already expired
@@ -169,6 +173,7 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
   })
 
   test('covers JWT with wrong audience is rejected', async () => {
+    const { privateKey, publicJwk } = await keys.promise
     const now = currentEpochSeconds()
     const jwt = await signTestJwt(privateKey, [
       ['exp', now + 3600],
@@ -182,6 +187,7 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
   })
 
   test('covers JWT with wrong issuer is rejected', async () => {
+    const { privateKey, publicJwk } = await keys.promise
     const now = currentEpochSeconds()
     const jwt = await signTestJwt(privateKey, [
       ['exp', now + 3600],
@@ -195,6 +201,7 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
   })
 
   test('covers JWT with wrong signature (corrupt last segment) is rejected', async () => {
+    const { privateKey, publicJwk } = await keys.promise
     const now = currentEpochSeconds()
     const validJwt = await signTestJwt(privateKey, [
       ['exp', now + 3600],
@@ -211,6 +218,7 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
   })
 
   test('covers JWT with no matching key in the keyset is rejected', async () => {
+    const { privateKey } = await keys.promise
     const now = currentEpochSeconds()
     const jwt = await signTestJwt(privateKey, [
       ['exp', now + 3600],
@@ -225,11 +233,13 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
   })
 
   test('malformed JWT (wrong number of segments) is rejected', async () => {
+    const { publicJwk } = await keys.promise
     const result = await verifyJwtPayload('only.two', [publicJwk], TEST_AUDIENCE, TEST_ISSUER)
     expect(result).toBeNull()
   })
 
   test('covers JWT with non-RS256 algorithm header is rejected', async () => {
+    const { privateKey, publicJwk } = await keys.promise
     // Manually craft a JWT with alg: HS256 to bypass the alg check
     const now = currentEpochSeconds()
     const header = encodeJwtPart([
@@ -256,6 +266,7 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
     const now = (): number => currentEpochSeconds()
 
     test('missing exp is rejected (previously never expired)', async () => {
+      const { privateKey, publicJwk } = await keys.promise
       const jwt = await signTestJwt(privateKey, [
         ['aud', TEST_AUDIENCE],
         ['iss', TEST_ISSUER],
@@ -265,6 +276,7 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
     })
 
     test('missing email (Access service-token JWT) is rejected, not a crash', async () => {
+      const { privateKey, publicJwk } = await keys.promise
       const jwt = await signTestJwt(privateKey, [
         ['exp', now() + 3600],
         ['aud', TEST_AUDIENCE],
@@ -275,6 +287,7 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
     })
 
     test('expired is rejected', async () => {
+      const { privateKey, publicJwk } = await keys.promise
       const jwt = await signTestJwt(privateKey, [
         ['exp', now() - 5],
         ['aud', TEST_AUDIENCE],
@@ -285,6 +298,7 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
     })
 
     test('wrong aud is rejected', async () => {
+      const { privateKey, publicJwk } = await keys.promise
       const jwt = await signTestJwt(privateKey, [
         ['exp', now() + 3600],
         ['aud', ['someone-else']],
@@ -295,6 +309,7 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
     })
 
     test('exp of the wrong type is rejected', async () => {
+      const { privateKey, publicJwk } = await keys.promise
       const jwt = await signTestJwt(privateKey, [
         ['exp', '9999999999'],
         ['aud', TEST_AUDIENCE],
