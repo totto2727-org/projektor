@@ -1,4 +1,3 @@
-import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 
@@ -10,7 +9,7 @@ import { HTTP_FORBIDDEN, HTTP_CREATED, HTTP_NOT_FOUND, HTTP_OK } from '#contract
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { runInOrder, waitMilliseconds } from '#tests/run-effect.ts'
 
-import { createReaderFixtures } from './reader-fixtures.ts'
+import { ATTACHMENT_FIXTURE_BYTES, createReaderFixtures, textAttachment } from './reader-fixtures.ts'
 import { readAcceptanceJson } from './response-json.ts'
 
 const JSON_INDENT = 2
@@ -28,7 +27,6 @@ const CFD_BAND_COUNT = 4
 const TOOLTIP_RIGHT_INSET_PX = 15
 const TOOLTIP_TOP_INSET_PX = 80
 const WIKI_DRAWER_SCROLL_PX = 300
-const ATTACHMENT_FIXTURE_BYTES = 65_536
 const SEE_OTHER_STATUS = 303
 const READER_SCENARIO_COUNT = 21
 
@@ -362,7 +360,7 @@ test('issue review targets persist optional selection and four statuses across f
   const uploaded = await request.post('http://127.0.0.1:4392/api/files', {
     headers,
     multipart: {
-      file: { name: filename, mimeType: 'text/plain', buffer: Buffer.from('Real review attachment\n') },
+      file: textAttachment(filename, 'Real review attachment\n'),
       entityType: 'issue',
       entityId: issue.id,
     },
@@ -1071,13 +1069,9 @@ test('native create project and issue refresh canonical reads and navigation', a
   await expect(page.locator('.markdown-content').getByText(issueBody, { exact: true })).toBeVisible()
   await checkpoint(page, testInfo, 'issue-updated-body-reload')
   const filename = `native-attachment-${suffix}.txt`
-  const bytes = Buffer.alloc(ATTACHMENT_FIXTURE_BYTES, 'native-effront-attachment\n')
+  const file = textAttachment(filename, 'native-effront-attachment\n', ATTACHMENT_FIXTURE_BYTES)
   await page.getByRole('button', { name: /Attach file/u }).click()
-  await page.getByLabel('Choose file', { exact: true }).setInputFiles({
-    name: filename,
-    mimeType: 'text/plain',
-    buffer: bytes,
-  })
+  await page.getByLabel('Choose file', { exact: true }).setInputFiles(file)
   await checkpoint(page, testInfo, 'native-attachment-form')
   await page.getByRole('button', { exact: true, name: 'Upload' }).click()
   const attachment = page.locator('a[href^="/api/files/"]').filter({ hasText: filename })
@@ -1087,7 +1081,7 @@ test('native create project and issue refresh canonical reads and navigation', a
     headers: { 'X-Workspace-Slug': 'projektor' },
   })
   expect(apiFile.status()).toBe(HTTP_OK)
-  expect(await apiFile.body()).toEqual(bytes)
+  expect(await apiFile.body()).toEqual(file.buffer)
   expect(apiFile.headers()['content-type']).toBe('application/octet-stream')
   expect(apiFile.headers()['x-content-type-options']).toBe('nosniff')
   await page.reload()
@@ -1098,7 +1092,7 @@ test('native create project and issue refresh canonical reads and navigation', a
   const download = await downloadPromise
   const downloadedFile = testInfo.outputPath(filename)
   await download.saveAs(downloadedFile)
-  expect(await readFile(downloadedFile)).toEqual(bytes)
+  expect(await readFile(downloadedFile)).toEqual(file.buffer)
   await checkpoint(page, testInfo, 'native-attachment-download')
   await page.getByRole('button', { exact: true, name: `Remove ${filename}` }).click()
   await expect(attachment).toHaveCount(NO_MATCHES)

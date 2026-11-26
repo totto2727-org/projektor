@@ -1,8 +1,9 @@
 // oxlint-disable-next-line rules/no-node-imports -- Playwright's multipart upload fixture requires a Node Buffer.
-import { Buffer } from 'node:buffer'
+import * as nodeBuffer from 'node:buffer'
 
 import { expect } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
+import { Predicate } from 'effect'
 
 import { HTTP_CREATED, HTTP_NOT_FOUND, HTTP_NO_CONTENT, HTTP_OK } from '#contracts/http-status.ts'
 import { SECONDS_PER_WEEK, currentEpochSeconds } from '#contracts/time.ts'
@@ -12,7 +13,22 @@ import { readAcceptanceJson } from './response-json.ts'
 
 const FIXTURE_SUFFIX_START = 0
 const FIXTURE_SUFFIX_LENGTH = 6
-const ATTACHMENT_FIXTURE_BYTES = 65_536
+export const ATTACHMENT_FIXTURE_BYTES = 65_536
+
+// The Worker ambient globals type Buffer as any. Playwright runs on Node and consumes its native Buffer.
+const { Buffer }: { Buffer: BufferConstructor } = nodeBuffer
+
+export const textAttachment = function textAttachment(
+  name: string,
+  content: string,
+  size?: number,
+): { name: string; mimeType: string; buffer: Buffer } {
+  return {
+    name,
+    mimeType: 'text/plain',
+    buffer: Predicate.isNumber(size) ? Buffer.alloc(size, content) : Buffer.from(content),
+  }
+}
 
 type ReaderFixtures = Readonly<{
   epic: Readonly<{ title: string }>
@@ -65,11 +81,11 @@ export const createReaderFixtures = async function createReaderFixtures(
   const issue = { ...(await readAcceptanceJson(createdIssue, 'issue')), title: `Reader issue ${suffix}` }
   // Reciprocal file parity: both real adapters delegate to private Core.
   // This fixture does not replace the separate browser-native upload/delete flow.
-  const fileBytes = Buffer.alloc(ATTACHMENT_FIXTURE_BYTES, `api-web-file-${suffix}\n`)
+  const file = textAttachment(`api-file-${suffix}.txt`, `api-web-file-${suffix}\n`, ATTACHMENT_FIXTURE_BYTES)
   const uploadedFile = await request.post('http://127.0.0.1:4392/api/files', {
     headers,
     multipart: {
-      file: { name: `api-file-${suffix}.txt`, mimeType: 'text/plain', buffer: fileBytes },
+      file,
       entityType: 'issue',
       entityId: issue.id,
     },
@@ -84,7 +100,7 @@ export const createReaderFixtures = async function createReaderFixtures(
   const nativeFileUrl = `http://127.0.0.1:4393/api/files/${uploaded.id}?workspace=projektor`
   const nativeFile = await request.get(nativeFileUrl)
   expect(nativeFile.status()).toBe(HTTP_OK)
-  expect(await nativeFile.body()).toEqual(fileBytes)
+  expect(await nativeFile.body()).toEqual(file.buffer)
   expect(nativeFile.headers()['content-type']).toBe('application/octet-stream')
   expect(nativeFile.headers()['cache-control']).toBe('private, no-store')
   const deletedFile = await request.delete(`http://127.0.0.1:4392/api/files/${uploaded.id}`, { headers })
