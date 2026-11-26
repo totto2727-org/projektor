@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process'
+// oxlint-disable-next-line rules/no-node-imports -- After the native build, read the selected files in parallel and pass their original Buffers to the Worker fixture.
 import { readdir, readFile } from 'node:fs/promises'
+// oxlint-disable-next-line rules/no-node-imports -- The native Worker fixture needs an absolute path for each module and the build directory as its modulesRoot.
 import nodePath from 'node:path'
 import { promisify } from 'node:util'
 

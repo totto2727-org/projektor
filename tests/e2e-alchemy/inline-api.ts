@@ -1,4 +1,6 @@
+// oxlint-disable-next-line rules/no-node-imports -- Each backend reads modules sequentially, decoding by extension, before the host creates Durable Object storage.
 import { mkdir, readdir, readFile } from 'node:fs/promises'
+// oxlint-disable-next-line rules/no-node-imports -- Workerd identifies its entry and imports by slash-separated names relative to each backend’s build directory.
 import nodePath from 'node:path'
 
 import * as Plugin from '@alchemy.run/cloudflare-runtime/core/Plugin'
