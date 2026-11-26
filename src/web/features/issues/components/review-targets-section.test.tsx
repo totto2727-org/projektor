@@ -15,21 +15,23 @@ import { ReviewTargetsSection } from './review-targets-section.tsx'
 
 type Attachment = IssueDetailInitialData['attachments'][number]
 
+const EmptySection = (): null => JSON_NULL
+
 type ReviewStatus = NonNullable<Attachment['reviewStatus']>
 
 vi.mock(import('@/features/issues/actions.ts'), () => ({
   setAttachmentReviewStatus: vi.fn<typeof Actions.setAttachmentReviewStatus>(),
   updateIssue: vi.fn<typeof Actions.updateIssue>(),
 }))
-vi.mock('./issue-detail-parts.tsx', () => ({
+vi.mock(import('./issue-detail-parts.tsx'), () => ({
   AttachmentsSection: () => <p>Full attachments</p>,
   BodySection: () => <p>Full description</p>,
-  ChildIssuesSection: () => JSON_NULL,
+  ChildIssuesSection: () => false,
   CommentsSection: () => <p>Full comments</p>,
-  ParentBadge: () => JSON_NULL,
+  ParentBadge: () => false,
   RefChip: ({ issueRef }: { issueRef: string }) => <span>{issueRef}</span>,
-  RelationsSection: () => JSON_NULL,
-  ShareButton: () => JSON_NULL,
+  RelationsSection: () => <EmptySection />,
+  ShareButton: () => <EmptySection />,
   SidebarPanel: () => <p>Full sidebar</p>,
   TitleSection: ({ issue }: { issue: { title: string } }) => <h1>{issue.title}</h1>,
 }))
