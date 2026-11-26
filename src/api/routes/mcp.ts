@@ -3,6 +3,7 @@ import { Hono } from 'hono'
 import type { Context } from 'hono'
 
 import { insufficientScopeChallenge } from '#api/auth/challenge.ts'
+import { jsonBody } from '#api/http/body.ts'
 import { agentMessagesTools } from '#api/mcp/agent-messages.ts'
 import { agentsTools } from '#api/mcp/agents.ts'
 import { TOOL_DOMAIN_SLUGS, toolNamesForDomains } from '#api/mcp/catalog.ts'
@@ -278,16 +279,9 @@ mcpRouter.post('/:workspaceId', async (httpContext) => {
    * PROJ-877: malformed JSON is a JSON-RPC parse error (-32700), and a body that
    * isn't a request object is an invalid request (-32600) — neither is a 500.
    */
-  let raw: unknown
-  try {
-    raw = await httpContext.req.json()
-  } catch {
-    return httpContext.json(
-      jsonRpcError(JSON_NULL, { code: JSON_RPC_PARSE_ERROR, message: 'Parse error' }),
-      HTTP_BAD_REQUEST,
-    )
-  }
-  const request = parseRequest(raw)
+  const request = await jsonBody(httpContext).then(parseRequest, () => ({
+    error: jsonRpcError(JSON_NULL, { code: JSON_RPC_PARSE_ERROR, message: 'Parse error' }),
+  }))
   if ('error' in request) {
     return httpContext.json(request.error, HTTP_BAD_REQUEST)
   }

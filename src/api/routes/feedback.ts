@@ -77,21 +77,19 @@ const checkFeedbackRateLimit = async function checkFeedbackRateLimit(
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
   const tokenHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
   // PROJ-867: both counters in parallel; a limiter outage fails open rather than 500ing.
-  let tokenCount: number
-  let ipCount: number
   try {
-    ;[tokenCount, ipCount] = await Promise.all([
+    const [tokenCount, ipCount] = await Promise.all([
       bumpRateCounter(httpContext.env, `feedback:${tokenHash}`, windowSecs),
       bumpRateCounter(httpContext.env, `feedback-ip:${ip}`, windowSecs),
     ])
+    if (!(tokenCount > tokenLimit || ipCount > ipLimit)) {
+      return null
+    }
   } catch (error) {
     hostDiagnostics.error('feedback rate-limit counter unavailable, failing open', { err: globalThis.String(error) })
     return null
   }
-  if (tokenCount > tokenLimit || ipCount > ipLimit) {
-    return httpContext.json({ error: 'Too Many Requests' }, HTTP_TOO_MANY_REQUESTS)
-  }
-  return null
+  return httpContext.json({ error: 'Too Many Requests' }, HTTP_TOO_MANY_REQUESTS)
 }
 
 const parseFeedbackBody = async function parseFeedbackBody(httpContext: Context<HonoEnv>): Promise<unknown> {
