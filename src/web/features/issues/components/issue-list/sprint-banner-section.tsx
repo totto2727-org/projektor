@@ -3,6 +3,7 @@ import { Schema } from 'effect'
 import type { SubmitEvent, JSX, Dispatch, SetStateAction } from 'react'
 import { useState } from 'react'
 
+import { asyncEventHandler } from '@/async-event-handler.ts'
 import { unwrapResult } from '@/client/functions.ts'
 import { Button } from '@/components/ui/button.tsx'
 import { updateSprint } from '@/features/issues/actions.ts'
@@ -449,7 +450,7 @@ export const SprintBannerSection = ({
       setSprintEditEnd={setSprintEditEnd}
       sprintEditSaving={sprintEditSaving}
       sprintEditError={sprintEditError}
-      saveSprintEdit={saveSprintEdit}
+      saveSprintEdit={asyncEventHandler(saveSprintEdit)}
       openSprintEdit={openSprintEdit}
       setFilterSprintId={setFilterSprintId}
       issues={issues}

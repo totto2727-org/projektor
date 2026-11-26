@@ -1,6 +1,7 @@
 'use client'
 import type { JSX } from 'react'
 
+import { asyncEventHandler } from '@/async-event-handler.ts'
 import type { Issue } from '@/features/issues/components/board-utils.ts'
 
 import { IssueBulkProvider } from './bulk-actions.tsx'
@@ -145,8 +146,8 @@ const IssueListMain = ({ view, filtered, search, data, filters, createModal }: I
       statuses={data.statuses}
       updatingId={data.updatingId}
       updatingPriorityId={data.updatingPriorityId}
-      changeStatus={data.changeStatus}
-      changePriority={data.changePriority}
+      changeStatus={asyncEventHandler(data.changeStatus)}
+      changePriority={asyncEventHandler(data.changePriority)}
       sortBy={filters.sortBy}
       sortDir={filters.sortDir}
       onSort={filters.handleHeaderClick}

@@ -6,6 +6,7 @@ import { useActionState, useEffect, useEffectEvent, useState } from 'react'
 import type { JSX } from 'react'
 
 import { hasSingleItem } from '#contracts/item-count.ts'
+import { asyncEventHandler } from '@/async-event-handler.ts'
 import { unwrapResult } from '@/client/functions.ts'
 import { Badge } from '@/components/ui/badge.tsx'
 import { Button } from '@/components/ui/button.tsx'
@@ -227,7 +228,9 @@ export const SprintManager = ({
               setCompleteId(sprint.id)
               setCompleteError(undefined)
             }}
-            onConfirmComplete={() => complete(sprint)}
+            onConfirmComplete={() => {
+              void complete(sprint)
+            }}
             onCancelComplete={() => {
               setCompleteId(undefined)
             }}
@@ -531,7 +534,7 @@ const SprintRow = ({
   const renderArchivePrompt = (): JSX.Element => (
     <span className='inline-flex gap-2 items-center'>
       <span className='text-[0.8rem] text-text-muted'>Archive sprint? Issues will be unassigned.</span>
-      <Button variant='danger' size='sm' disabled={busy} onClick={archiveConfirmed}>
+      <Button variant='danger' size='sm' disabled={busy} onClick={asyncEventHandler(archiveConfirmed)}>
         Yes, archive
       </Button>
       <Button
@@ -588,7 +591,9 @@ const SprintRow = ({
               variant='primary'
               size='sm'
               disabled={busy || sprints.some((other) => other.status === 'active')}
-              onClick={() => changeStatus('active')}
+              onClick={() => {
+                void changeStatus('active')
+              }}
             >
               Start sprint
             </Button>
@@ -602,7 +607,14 @@ const SprintRow = ({
               </Button>
             ))}
           {sprint.status === 'completed' && (
-            <Button variant='outline' size='sm' disabled={busy} onClick={() => changeStatus('planned')}>
+            <Button
+              variant='outline'
+              size='sm'
+              disabled={busy}
+              onClick={() => {
+                void changeStatus('planned')
+              }}
+            >
               Return to planned
             </Button>
           )}

@@ -3,6 +3,7 @@ import { Array } from 'effect'
 import { useCallback, useRef } from 'react'
 import type { JSX } from 'react'
 
+import { asyncEventHandler } from '@/async-event-handler.ts'
 import { Button } from '@/components/generated/button.tsx'
 import {
   DropdownMenu,
@@ -101,7 +102,7 @@ const SaveViewControl = ({ saved }: { saved: Saved }): JSX.Element => {
       />
       <button
         type='button'
-        onClick={doSaveView}
+        onClick={asyncEventHandler(doSaveView)}
         className='py-1 px-[0.625rem] rounded border border-border bg-bg text-text-base text-[0.8rem] cursor-pointer'
       >
         Save

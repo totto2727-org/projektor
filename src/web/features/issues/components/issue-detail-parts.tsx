@@ -4,6 +4,7 @@ import { String, Array, Predicate, Effect, Function, Schema } from 'effect'
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { SubmitEvent, JSX, ReactNode } from 'react'
 
+import { asyncEventHandler } from '@/async-event-handler.ts'
 import { unwrapResult } from '@/client/functions.ts'
 import { AttachmentUpload } from '@/components/attachment-upload.tsx'
 import { MarkdownPreview } from '@/components/markdown/markdown-preview.tsx'
@@ -241,7 +242,13 @@ export const ShareButton = ({ issueId, workspaceSlug }: { issueId: string; works
   )
   return (
     <div className='relative'>
-      <Button onClick={createShareLink} disabled={sharingLoading} variant='outline' size='sm' title='Share issue'>
+      <Button
+        onClick={asyncEventHandler(createShareLink)}
+        disabled={sharingLoading}
+        variant='outline'
+        size='sm'
+        title='Share issue'
+      >
         {sharingLoading ? '…' : 'Share'}
       </Button>
       {shareUrl && (
@@ -360,7 +367,7 @@ export const TitleSection = ({
 						py-1.5 mb-2 focus:outline-hidden focus:ring-1 focus:ring-accent'
         />
         <div className='flex gap-2'>
-          <Button onClick={saveTitle} disabled={savingTitle} variant='primary' size='sm'>
+          <Button onClick={asyncEventHandler(saveTitle)} disabled={savingTitle} variant='primary' size='sm'>
             {savingTitle ? 'Saving…' : 'Save'}
           </Button>
           <Button onClick={cancelEditTitle} disabled={savingTitle} variant='outline' size='sm'>
@@ -579,7 +586,7 @@ export const BodySection = ({
         <BodyEditForm
           editBody={editBody}
           updateBody={updateBody}
-          saveBody={saveBody}
+          saveBody={asyncEventHandler(saveBody)}
           cancelEditBody={cancelEditBody}
           savingBody={savingBody}
         />
@@ -821,7 +828,14 @@ const renderLinkGroups = function renderLinkGroups(
       </p>
       <div className='flex flex-wrap gap-2'>
         {group.items.map((link) => (
-          <LinkItem key={link.id} link={link} workspaceSlug={workspaceSlug} onRemove={() => removeLink(link.id)} />
+          <LinkItem
+            key={link.id}
+            link={link}
+            workspaceSlug={workspaceSlug}
+            onRemove={() => {
+              void removeLink(link.id)
+            }}
+          />
         ))}
       </div>
     </div>
@@ -912,7 +926,7 @@ export const RelationsSection = ({
           linkFormError={linkFormError}
           setLinkFormError={setLinkFormError}
           addingLink={addingLink}
-          onAdd={addLink}
+          onAdd={asyncEventHandler(addLink)}
           onCancel={() => {
             setLinkFormOpen(false)
           }}
@@ -1166,7 +1180,7 @@ const WikiPageLinkForm = ({
       return undefined
     }
     let cancelled = false
-    const timer = setTimeout(async () => {
+    const search = async (): Promise<void> => {
       try {
         const data = unwrapResult(
           await Effect.runPromise(
@@ -1184,7 +1198,8 @@ const WikiPageLinkForm = ({
       if (!cancelled) {
         setCompleted(request)
       }
-    }, WIKI_ATTACHMENT_SEARCH_DELAY_MS)
+    }
+    const timer = setTimeout(asyncEventHandler(search), WIKI_ATTACHMENT_SEARCH_DELAY_MS)
     return () => {
       cancelled = true
       clearTimeout(timer)
@@ -1513,7 +1528,9 @@ export const AttachmentsSection = ({
               key={attachment.id}
               attachment={attachment}
               workspaceSlug={workspaceSlug}
-              onDelete={() => deleteAttachment(attachment.id)}
+              onDelete={() => {
+                void deleteAttachment(attachment.id)
+              }}
             />
           ))}
         </div>
@@ -1528,7 +1545,7 @@ export const AttachmentsSection = ({
           linking={links.linking}
           linkError={links.linkError}
           setLinkError={links.setLinkError}
-          onLink={links.handleLinkWikiPage}
+          onLink={asyncEventHandler(links.handleLinkWikiPage)}
           onCancel={resetForms}
         />
       )}
@@ -1541,7 +1558,7 @@ export const AttachmentsSection = ({
           linkError={links.linkError}
           setLinkError={links.setLinkError}
           linking={links.linking}
-          onAdd={links.handleAddUrl}
+          onAdd={asyncEventHandler(links.handleAddUrl)}
           onCancel={resetForms}
         />
       )}
@@ -1812,14 +1829,18 @@ export const CommentsSection = ({
               onStartEdit={() => startEditComment(comment)}
               onCancelEdit={cancelEditComment}
               onChangeBody={setEditCommentBody}
-              onSave={() => saveEditComment(comment.id)}
-              onDelete={() => doDeleteComment(comment.id)}
+              onSave={() => {
+                void saveEditComment(comment.id)
+              }}
+              onDelete={() => {
+                void doDeleteComment(comment.id)
+              }}
             />
           ))}
         </div>
       )}
 
-      <form onSubmit={submitComment}>
+      <form onSubmit={asyncEventHandler(submitComment)}>
         {commentError && (
           <p role='alert' className='text-danger-text mb-2 text-sm'>
             {commentError}
@@ -1987,7 +2008,7 @@ const PointsField = ({
               setEditingPoints(false)
             }
           }}
-          onBlur={savePoints}
+          onBlur={asyncEventHandler(savePoints)}
           disabled={savingPoints}
           aria-label='Story points'
           // oxlint-disable-next-line jsx-a11y/no-autofocus -- Keyboard activation replaces the trigger with this field.
