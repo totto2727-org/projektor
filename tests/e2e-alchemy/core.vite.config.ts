@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
 import cloudflare from '@alchemy.run/cloudflare-runtime/vite'
@@ -6,6 +5,7 @@ import { readD1Migrations } from '@cloudflare/vitest-plugin'
 import { defineConfig } from 'vite-plus'
 import type { UserConfig } from 'vite-plus'
 
+import { sha256Hex } from '#contracts/sha256.ts'
 import { deployment } from '#worker-graph'
 
 import { coreWorkerOptions } from './api-host.ts'
@@ -22,11 +22,13 @@ export const makeCoreFixtureConfig = async function makeCoreFixtureConfig(
   outDir: string,
 ): Promise<UserConfig> {
   const migrationsResult = await readD1Migrations(fileURLToPath(new URL('../../migrations/', import.meta.url)))
-  const migrations = migrationsResult.map(({ name, queries }) => ({
-    name,
-    queries,
-    hash: createHash('sha256').update(JSON.stringify(queries)).digest('hex'),
-  }))
+  const migrations = await Promise.all(
+    migrationsResult.map(async ({ name, queries }) => ({
+      name,
+      queries,
+      hash: await sha256Hex(JSON.stringify(queries)),
+    })),
+  )
   return {
     root: import.meta.dirname,
     publicDir: false,

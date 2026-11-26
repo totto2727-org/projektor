@@ -1,14 +1,13 @@
-import { createHash } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
-import { fileURLToPath } from 'node:url'
 
 import { NodeServices } from '@effect/platform-node'
 import { inlineSqlParams, MigrationError, runMigrations } from 'alchemy/SQL/Migrations/index'
 import type { SqlExecutor } from 'alchemy/SQL/Migrations/index'
-import { Iterable, Effect } from 'effect'
+import { Iterable, Effect, Path } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
+import { sha256Hex } from '#contracts/sha256.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { sqliteRowsFields } from '#tests/sqlite-records.ts'
 
@@ -34,10 +33,13 @@ describe('covers standard database migration adoption', () => {
     const insertApplied = db.prepare('INSERT INTO d1_migrations (name, applied_at) VALUES (?, ?)')
     const hashes = new Map<string, string>()
     const migrations = await Promise.all(
-      files.map(async (name) => ({ name, sql: await readFile(new URL(name, directory), 'utf8') })),
+      files.map(async (name) => {
+        const sql = await readFile(new URL(name, directory), 'utf8')
+        return { name, sql, hash: await sha256Hex(sql) }
+      }),
     )
-    Iterable.forEach(migrations, ({ name, sql }) => {
-      hashes.set(name, createHash('sha256').update(sql).digest('hex'))
+    Iterable.forEach(migrations, ({ name, sql, hash }) => {
+      hashes.set(name, hash)
       if (name === pending) {
         return
       }
@@ -94,10 +96,10 @@ describe('covers standard database migration adoption', () => {
     }
     const run = (stamped: { table?: string }) =>
       runTestEffect(
-        runMigrations({
-          input: { dir: fileURLToPath(directory) },
-          stamped,
-          withExecutor: (apply) => apply(executor),
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const dir = yield* path.fromFileUrl(directory)
+          return yield* runMigrations({ input: { dir }, stamped, withExecutor: (apply) => apply(executor) })
         }).pipe(Effect.provide(NodeServices.layer)),
       )
     if (unknown) {
