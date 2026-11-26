@@ -779,17 +779,15 @@ describe('the issued token is bound to the workspace it was granted for', () => 
   test('rotates the refresh token, keeping exactly one generation alive', async () => {
     const { email, workspaceId } = await seedTestData()
     const { tokens, clientId, resource } = await connect({ email, workspaceId })
-    const refresh = (refresh_token: string): Promise<Response> =>
-      exchange(
-        fieldsInOrder([
-          ['grant_type', 'refresh_token'],
-          ['refresh_token', refresh_token],
-          ['client_id', clientId],
-          ['resource', resource],
-        ]),
-      )
+    const refreshGrant = (refresh_token: string): Record<string, string> =>
+      fieldsInOrder([
+        ['grant_type', 'refresh_token'],
+        ['refresh_token', refresh_token],
+        ['client_id', clientId],
+        ['resource', resource],
+      ])
 
-    const first = await refresh(tokens.refresh_token)
+    const first = await exchange(refreshGrant(tokens.refresh_token))
     expect(first.status).toBe(200)
     const body = await first.json<TokenResponse>()
     const second = body.refresh_token
@@ -801,7 +799,7 @@ describe('the issued token is bound to the workspace it was granted for', () => 
      * already spent and no way back. Asserted rather than assumed, because the
      * window is exactly one generation wide and the next assertion depends on it.
      */
-    const graced = await refresh(tokens.refresh_token)
+    const graced = await exchange(refreshGrant(tokens.refresh_token))
     expect(graced.status).toBe(200)
     const responseBody = await graced.json<TokenResponse>()
     const third = responseBody.refresh_token
@@ -810,8 +808,8 @@ describe('the issued token is bound to the workspace it was granted for', () => 
      * Two rotations on, the original is out of the window. A refresh token that
      * stayed valid indefinitely would make every one ever issued a live credential.
      */
-    await refresh(third)
-    const replay = await refresh(tokens.refresh_token)
+    await exchange(refreshGrant(third))
+    const replay = await exchange(refreshGrant(tokens.refresh_token))
     expect(replay.status).toBe(400)
     const replayBody = await replay.json<{ error: string }>()
     expect(replayBody.error).toBe('invalid_grant')
