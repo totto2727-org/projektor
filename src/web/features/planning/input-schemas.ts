@@ -136,6 +136,7 @@ export const calendarOffset = function calendarOffset(value: string): number {
     return EMPTY_DATE_OFFSET_MINUTES
   }
   const [year, month, day] = value.split('-').map(Number)
+  // oxlint-disable-next-line rules/no-js-date -- Submit the browser’s integer local-midnight offset, including historical offsets and dates at the native range limit.
   return new Date(year, month - CALENDAR_MONTH_INDEX_OFFSET, day).getTimezoneOffset()
 }
 export const calendarTimestamp = function calendarTimestamp(value: string, offset: number): number | null {
