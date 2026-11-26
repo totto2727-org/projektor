@@ -8,7 +8,7 @@ import { CloudflareEnvironment, Providers } from 'alchemy/Cloudflare'
 import type { WorkerBindingProps } from 'alchemy/Cloudflare/Workers'
 import { dedupeBindings, diffBindings } from 'alchemy/Diff'
 import * as Output from 'alchemy/Output'
-import { Iterable, Predicate, ConfigProvider, Effect, Function, Redacted } from 'effect'
+import { Iterable, Predicate, ConfigProvider, Effect, Function, Redacted, Array } from 'effect'
 import { HttpClient } from 'effect/http'
 import { describe, expect, test } from 'vite-plus/test'
 
@@ -73,8 +73,29 @@ const register = async function register(
   return { ...resources, stack }
 }
 
+// Before deployment, entries can be concrete metadata or unresolved Alchemy Output expressions.
+const concreteWorkerBindings = function concreteWorkerBindings(data: unknown): Record<PropertyKey, unknown>[] {
+  assert.ok(Predicate.isObjectOrArray(data))
+  const entries: unknown = Reflect.get(data, 'bindings')
+  if (Predicate.isNullish(entries)) {
+    return []
+  }
+  assert.ok(Array.isArray(entries))
+  const concrete = entries.filter((entry) => !Output.isOutput(entry))
+  assert.ok(concrete.every((entry) => Predicate.isObject(entry)))
+  return concrete
+}
+
 const bindings = function bindings(stack: Stack['Service'], id: string) {
-  return dedupeBindings(stack.bindings[id] ?? []).flatMap((entry) => entry.data.bindings ?? [])
+  return dedupeBindings(stack.bindings[id] ?? []).flatMap((entry) => concreteWorkerBindings(entry.data))
+}
+
+const expectCoreService = function expectCoreService(service: unknown): void {
+  expect(Output.isOutput(service)).toBe(true)
+  assert.ok(Output.isPropExpr(service))
+  expect(service.identifier).toBe('workerName')
+  assert.ok(Output.isResourceExpr(service.expr))
+  expect(service.expr.src.LogicalId).toBe('Core')
 }
 
 const storageNames = ['DB', 'KV', 'OAUTH_KV', 'R2']
@@ -192,10 +213,7 @@ describe('source-owned private Core deployment', () => {
         const services = bindings(stack, id).filter((binding) => binding.type === 'service')
         expect(services).toHaveLength(1)
         expect(services[0].name).toBe('CORE')
-        expect(Output.isOutput(services[0].service)).toBe(true)
-        expect(services[0].service.kind).toBe('PropExpr')
-        expect(services[0].service.identifier).toBe('workerName')
-        expect(services[0].service.expr.src.LogicalId).toBe('Core')
+        expectCoreService(services[0].service)
         expect(adapter.Props).not.toHaveProperty('migrations')
       },
     )
@@ -379,7 +397,7 @@ describe('source-owned private Core deployment', () => {
     expect(
       changes
         .filter((entry) => entry.action !== 'delete')
-        .flatMap((entry) => entry.data.bindings ?? [])
+        .flatMap((entry) => concreteWorkerBindings(entry.data))
         .filter((binding) => binding.name === 'JWT_SECRET'),
     ).toStrictEqual([{ name: 'JWT_SECRET', type: 'inherit' }])
     expect(changes.some((entry) => entry.action === 'delete')).toBe(true)
