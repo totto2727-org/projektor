@@ -54,9 +54,15 @@ const attachment = function attachment(
   }
 }
 
-const props = { issueHref: '/issues/PROJ-1?workspace=workspace', issueId: 'issue', workspaceSlug: 'workspace' }
+const issueHref = '/issues/PROJ-1?workspace=workspace'
 const reviewTargetsView = (attachments: Readonly<Attachment[]>, focused = false): React.JSX.Element => (
-  <ReviewTargetsSection {...props} attachments={attachments} focused={focused} />
+  <ReviewTargetsSection
+    issueHref={issueHref}
+    issueId='issue'
+    workspaceSlug='workspace'
+    attachments={attachments}
+    focused={focused}
+  />
 )
 const success = { ok: true, value: { ok: true } } satisfies Awaited<ReturnType<typeof setAttachmentReviewStatus>>
 
@@ -268,7 +274,7 @@ describe('covers issue review target controls', () => {
     ).toStrictEqual(['a.pdf', 'b.pdf', 'z.pdf'])
     expect(screen.getByRole('link', { name: 'a.pdf' }).getAttribute('href')).toBe('/api/files/a?workspace=workspace')
     expect(screen.getByRole('link', { name: 'b.pdf' }).getAttribute('href')).toBe('https://example.com/b')
-    expect(screen.getByRole('link', { name: '課題全体に戻る' }).getAttribute('href')).toBe(props.issueHref)
+    expect(screen.getByRole('link', { name: '課題全体に戻る' }).getAttribute('href')).toBe(issueHref)
     expect(screen.getByText('レビュー待ち: 2件')).toBeInstanceOf(Element)
     expect(screen.getByText('レビュー対象を選択 (1)').closest('details')).toHaveProperty('open', false)
   })

@@ -72,13 +72,21 @@ const issue = (id: string, category: string, points: string): SprintIssue => ({
 })
 const rows = [issue('done', 'done', '5'), issue('open', 'in_progress', '3')]
 const scope = { projectId: 'project-a', workspaceSlug: 'alpha' }
-const props = { ...scope, initialIssues: rows }
 
 const sprintManagerView = (
   initialSprints: Sprint[] = [sprint()],
   allSprints?: Sprint[],
   mode?: SprintListMode,
-): JSX.Element => <SprintManager {...props} initialSprints={initialSprints} allSprints={allSprints} mode={mode} />
+): JSX.Element => (
+  <SprintManager
+    projectId={scope.projectId}
+    workspaceSlug={scope.workspaceSlug}
+    initialIssues={rows}
+    initialSprints={initialSprints}
+    allSprints={allSprints}
+    mode={mode}
+  />
+)
 
 const openSprintCreation = function openSprintCreation(): void {
   const initialSprints: Sprint[] = []

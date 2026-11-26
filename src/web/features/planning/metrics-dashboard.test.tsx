@@ -68,6 +68,16 @@ const props = {
   },
 }
 
+const metricsDashboardView = (initialMetrics: FlowMetrics = metrics()): JSX.Element => (
+  <MetricsDashboard
+    projectId={props.projectId}
+    workspaceSlug={props.workspaceSlug}
+    initialUrl={props.initialUrl}
+    initialHeatmap={props.initialHeatmap}
+    initialMetrics={initialMetrics}
+  />
+)
+
 describe('full original metrics surfaces', () => {
   // Jsdom has no layout. Give the real ResponsiveContainer a representative measured rectangle.
   beforeEach(() => {
@@ -83,7 +93,7 @@ describe('full original metrics surfaces', () => {
   test('uses the shared Effect Standard Schema to block reversed native GET ranges', async () => {
     expect.hasAssertions()
     const nativeSubmit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(Function.constVoid)
-    render(<MetricsDashboard {...props} initialMetrics={metrics()} />)
+    render(metricsDashboardView())
     fireEvent.change(screen.getByLabelText('From date'), { target: { value: '2026-10-05' } })
     const form = screen.getByRole('button', { name: 'Apply' }).closest('form')
     assert.isNotNull(form)
@@ -97,7 +107,7 @@ describe('full original metrics surfaces', () => {
 
   test('renders all seven real Recharts surfaces, distribution tiles, help controls, and factory signals without mount loads', async () => {
     expect.hasAssertions()
-    render(<MetricsDashboard {...props} initialMetrics={metrics()} />)
+    render(metricsDashboardView())
     expect(screen.getAllByTestId(/^flow-chart-/u)).toHaveLength(7)
     expect(document.querySelectorAll('svg.recharts-surface')).toHaveLength(7)
     await waitFor(() => {
@@ -163,11 +173,11 @@ describe('full original metrics surfaces', () => {
   })
 
   test('adopts refreshed metrics while preserving unsaved range and uses shareable normal GET forms', () => {
-    const view = render(<MetricsDashboard {...props} initialMetrics={metrics()} />)
+    const view = render(metricsDashboardView())
     fireEvent.change(screen.getByLabelText('From date'), { target: { value: '2026-08-01' } })
     const next = metrics()
     next.leadTime = { avg: 7200, count: 77, p50: 7200, p90: 7200 }
-    view.rerender(<MetricsDashboard {...props} initialMetrics={next} />)
+    view.rerender(metricsDashboardView(next))
     expect(screen.getByLabelText<HTMLInputElement>('From date').value).toBe('2026-08-01')
     expect(screen.getByText('77')).toBeInstanceOf(Element)
     const form = screen.getByRole('button', { name: 'Apply' }).closest('form')
@@ -197,7 +207,7 @@ describe('full original metrics surfaces', () => {
   })
 
   test('retains metric help toggletips and dismisses on Escape', () => {
-    render(<MetricsDashboard {...props} initialMetrics={metrics()} />)
+    render(metricsDashboardView())
     fireEvent.click(screen.getByRole('button', { name: 'About Flow efficiency' }))
     expect(screen.getByRole('dialog', { name: 'Flow efficiency definition' }).textContent).toContain(
       'lease-held time ÷ lead time',
