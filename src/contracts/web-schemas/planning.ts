@@ -2,6 +2,8 @@ import { Schema } from 'effect'
 
 import { structInOrder } from '#contracts/ordered-schema.ts'
 
+import { IssuePageSchema as SharedIssuePageSchema } from './issues.ts'
+
 const nullableText = Schema.NullOr(Schema.String)
 const nullableNumber = Schema.NullOr(Schema.Finite)
 const array = <S extends Schema.Constraint>(schema: S): Schema.mutable<Schema.$Array<S>> =>
@@ -22,7 +24,7 @@ export const SprintsSchema = Schema.Struct({ items: array(SprintSchema) })
 
 const IssueCustomFieldsSchema = array(Schema.Struct({ key: Schema.String, value: Schema.String }))
 export const IssuePageSchema = structInOrder([
-  ['nextCursor', nullableText],
+  ['nextCursor', SharedIssuePageSchema.fields.nextCursor.pipe(Schema.decodeTo(nullableText))],
   [
     'items',
     array(

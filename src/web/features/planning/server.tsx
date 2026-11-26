@@ -19,7 +19,7 @@ import { MetricsWindowSchema, SprintListModeSchema } from './input-schemas.ts'
 import type { SprintIssue } from './types.ts'
 import { MetricsDashboard, SprintManager } from './widgets.tsx'
 
-const decodeIssuePage = Schema.decodeUnknownEffect(IssuePageSchema)
+const decodeIssuePage = Schema.decodeEffect(IssuePageSchema)
 const decodeSprintListMode = Schema.decodeEffect(Schema.String.pipe(Schema.decodeTo(SprintListModeSchema)))
 const decodeMetricsWindow = Schema.decodeEffect(
   Schema.Record(Schema.String, Schema.String).pipe(Schema.decodeTo(MetricsWindowSchema)),
