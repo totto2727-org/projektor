@@ -200,6 +200,7 @@ export class WorkspaceHub {
     }
   }
 
+  // oxlint-disable-next-line class-methods-use-this -- Workerd invokes this Durable Object WebSocket handler on the instance.
   public async webSocketClose(ws: WebSocket, code: number, _reason: string, _wasClean: boolean): Promise<void> {
     const registered =
       code >= NORMAL_CLOSURE_CODE &&
@@ -210,6 +211,7 @@ export class WorkspaceHub {
     ws.close(replyCode, 'Closed')
   }
 
+  // oxlint-disable-next-line class-methods-use-this -- Workerd invokes this Durable Object WebSocket handler on the instance.
   public async webSocketError(ws: WebSocket, _error: unknown): Promise<void> {
     ws.close(INTERNAL_ERROR_CLOSE_CODE, 'Internal error')
   }

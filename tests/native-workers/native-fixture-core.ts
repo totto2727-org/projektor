@@ -371,10 +371,12 @@ export class NativeFixtureCore extends FixtureCore {
     return exports.Session({ props: settings })
   }
 
+  // oxlint-disable-next-line class-methods-use-this -- Native service bindings dispatch this fixture RPC through the WorkerEntrypoint prototype.
   public fixtureResetAuthCaches(): void {
     resetAuthCachesForTests()
   }
 
+  // oxlint-disable-next-line class-methods-use-this -- Native service bindings dispatch this fixture RPC through the WorkerEntrypoint prototype.
   public fixtureObservations(epoch: string): FixtureObservations {
     return (
       observations.get(epoch) ?? {
@@ -388,10 +390,12 @@ export class NativeFixtureCore extends FixtureCore {
     )
   }
 
+  // oxlint-disable-next-line class-methods-use-this -- Native service bindings dispatch this fixture RPC through the WorkerEntrypoint prototype.
   public fixtureResetObservations(epoch: string): void {
     observations.delete(epoch)
   }
 
+  // oxlint-disable-next-line class-methods-use-this -- Native service bindings dispatch this fixture RPC through the WorkerEntrypoint prototype.
   public fixtureLimiterCalls(epoch: string): number {
     return fixtureLimiterCalls.get(epoch) ?? 0
   }
