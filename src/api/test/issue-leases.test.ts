@@ -50,12 +50,9 @@ const release = function release(
   })
 }
 
-const backdateHeartbeat = function backdateHeartbeat(
-  agentId: string,
-  secondsAgo = 200,
-): Promise<D1Result<Record<string, unknown>>> {
+const prepareStaleHeartbeat = function prepareStaleHeartbeat(agentId: string, secondsAgo = 200): D1PreparedStatement {
   const stale = currentEpochSeconds() - secondsAgo
-  return env.DB.prepare('UPDATE agent_sessions SET last_heartbeat_at = ? WHERE id = ?').bind(stale, agentId).run()
+  return env.DB.prepare('UPDATE agent_sessions SET last_heartbeat_at = ? WHERE id = ?').bind(stale, agentId)
 }
 
 const callPrioritized = async function callPrioritized(
@@ -180,7 +177,7 @@ describe('issue leases API (PROJ-184)', () => {
     const resolvedValue = await claim(leaseFixture, issue.id, a1)
     expect(resolvedValue.status).toBe(201)
     // Session a1 goes dark — its session is now stale, so its lease is reclaimable.
-    await backdateHeartbeat(a1)
+    await prepareStaleHeartbeat(a1).run()
 
     const res = await claim(leaseFixture, issue.id, a2)
     expect(res.status).toBe(201)
@@ -193,7 +190,7 @@ describe('issue leases API (PROJ-184)', () => {
     const { workspaceId, projectId, userId } = leaseFixture
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Dead claimer' })
     const a1 = await registerAgent(leaseFixture, 'a1')
-    await backdateHeartbeat(a1)
+    await prepareStaleHeartbeat(a1).run()
 
     const res = await claim(leaseFixture, issue.id, a1)
     // ValidationError — heartbeat first
@@ -577,7 +574,7 @@ describe('covers PROJ-932: list_issue_leases live-only default', () => {
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Stale by default' })
     const agent = await registerAgent(leaseFixture, 'stale-holder')
     await expect(claim(leaseFixture, issue.id, agent)).resolves.toHaveProperty('status', 201)
-    await backdateHeartbeat(agent)
+    await prepareStaleHeartbeat(agent).run()
 
     const withoutFlag = await readFixtureLeases(leaseFixture, { issueId: issue.id })
     expect(withoutFlag.items).toHaveLength(0)
@@ -653,7 +650,7 @@ describe('covers PROJ-932: list_issue_leases live-only default', () => {
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'REST parity' })
     const agent = await registerAgent(leaseFixture, 'rest-holder')
     await expect(claim(leaseFixture, issue.id, agent)).resolves.toHaveProperty('status', 201)
-    await backdateHeartbeat(agent)
+    await prepareStaleHeartbeat(agent).run()
 
     const defaultRes = await fetchNativeApi(`http://localhost/api/issues/${issue.id}/leases`, {
       headers: authHeaders(token, slug),
@@ -721,7 +718,7 @@ describe('covers PROJ-932: list_issue_leases live-only default', () => {
     const byProjectKeyBody = await readNativeJson(byProjectKey, byProjectKeyBodyShape)
     expect(byProjectKeyBody.items.some((item) => item.issueId === issue.id)).toBe(true)
 
-    await backdateHeartbeat(agent)
+    await prepareStaleHeartbeat(agent).run()
     const defaultRes = await fetchNativeApi('http://localhost/api/issue-leases', {
       headers: authHeaders(token, slug),
     })

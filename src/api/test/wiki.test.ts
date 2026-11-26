@@ -6661,7 +6661,7 @@ describe('wiki server-side drafts (PROJ-495)', () => {
 
 const seedAdminWikiTrashFixture = async function seedAdminWikiTrashFixture(): Promise<
   WikiWorkspaceFixture & {
-    backdateTrash: (seconds?: number) => Promise<D1Result<Record<string, unknown>>>
+    prepareExpiredTrash: (seconds?: number) => D1PreparedStatement
     createPage: (
       title: string,
       content: string,
@@ -6698,15 +6698,13 @@ const seedAdminWikiTrashFixture = async function seedAdminWikiTrashFixture(): Pr
     expect(res.status).toBe(200)
   }
 
-  const backdateTrash = function backdateTrash(
-    seconds = 31 * 24 * 60 * 60,
-  ): Promise<D1Result<Record<string, unknown>>> {
-    return env.DB.prepare('UPDATE wiki_pages SET deleted_at = ? WHERE workspace_id = ? AND deleted_at IS NOT NULL')
-      .bind(currentEpochSeconds() - seconds, workspaceId)
-      .run()
+  const prepareExpiredTrash = function prepareExpiredTrash(seconds = 31 * 24 * 60 * 60): D1PreparedStatement {
+    return env.DB.prepare(
+      'UPDATE wiki_pages SET deleted_at = ? WHERE workspace_id = ? AND deleted_at IS NOT NULL',
+    ).bind(currentEpochSeconds() - seconds, workspaceId)
   }
 
-  return { backdateTrash, createPage, req, slug, token, trashPage, workspaceId }
+  return { prepareExpiredTrash, createPage, req, slug, token, trashPage, workspaceId }
 }
 
 const expectPurgedWikiDependents = async function expectPurgedWikiDependents(
@@ -7026,7 +7024,7 @@ describe('wiki trash (PROJ-496)', () => {
   })
 
   test('covers MCP list_wiki_trash / undelete_wiki_page / purge_wiki_trash mirror the REST behavior', async () => {
-    const { backdateTrash, createPage, slug, token, trashPage, workspaceId } = await seedAdminWikiTrashFixture()
+    const { prepareExpiredTrash, createPage, slug, token, trashPage, workspaceId } = await seedAdminWikiTrashFixture()
     const mcp = async function mcp<T>(name: string, args: unknown): Promise<JsonRpcError | JsonRpcResult<T>> {
       await resetRateLimits()
       return mcpCall<T>(workspaceId, name, args, authHeaders(token, slug))
@@ -7047,7 +7045,7 @@ describe('wiki trash (PROJ-496)', () => {
     expect(restored).toMatchObject({ ok: true, id: page.id })
 
     await trashPage(page.slug)
-    await backdateTrash()
+    await prepareExpiredTrash().run()
     const purged = mcpData(
       await mcp('purge_wiki_trash', {}),
       Schema.Struct({ purgedCount: Schema.Number, purgedIds: Schema.Array(Schema.String).pipe(Schema.mutable) }),
@@ -7275,7 +7273,7 @@ describe('wiki trash (PROJ-496)', () => {
   })
 
   test('purge re-parents a live child left pointing at a page that gets purged', async () => {
-    const { backdateTrash, createPage, req, slug, token, trashPage } = await seedAdminWikiTrashFixture()
+    const { prepareExpiredTrash, createPage, req, slug, token, trashPage } = await seedAdminWikiTrashFixture()
     const grandparent = await createPage('Purge Reparent Grandparent', 'content')
     const parent = await createPage('Purge Reparent Parent', 'content', {
       parentId: grandparent.id,
@@ -7294,7 +7292,7 @@ describe('wiki trash (PROJ-496)', () => {
     })
     expect(undeleteRes.status).toBe(200)
 
-    await backdateTrash()
+    await prepareExpiredTrash().run()
 
     const purgeRes = await req('http://localhost/api/wiki/purge-trash', {
       headers: authHeaders(token, slug),
@@ -7316,7 +7314,7 @@ describe('wiki trash (PROJ-496)', () => {
   })
 
   test('purge deletes wiki_revisions rows for purged pages', async () => {
-    const { backdateTrash, createPage, req, slug, token, trashPage } = await seedAdminWikiTrashFixture()
+    const { prepareExpiredTrash, createPage, req, slug, token, trashPage } = await seedAdminWikiTrashFixture()
     const page = await createPage('Purge Revisions Page', 'v1')
     await req(
       `http://localhost/api/wiki/${page.slug}`,
@@ -7328,7 +7326,7 @@ describe('wiki trash (PROJ-496)', () => {
     expect(revisionsBefore.results.length).toBeGreaterThan(0)
 
     await trashPage(page.slug)
-    await backdateTrash()
+    await prepareExpiredTrash().run()
 
     const purgeRes = await req('http://localhost/api/wiki/purge-trash', {
       headers: authHeaders(token, slug),

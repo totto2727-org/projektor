@@ -617,14 +617,6 @@ describe('agents API', () => {
     // SeedProject's default key
     const projectKey = 'PROJ'
 
-    const backdateHeartbeat = function backdateHeartbeat(
-      agentId: string,
-      secondsAgo = 200,
-    ): Promise<D1Result<Record<string, unknown>>> {
-      const stale = currentEpochSeconds() - secondsAgo
-      return env.DB.prepare('UPDATE agent_sessions SET last_heartbeat_at = ? WHERE id = ?').bind(stale, agentId).run()
-    }
-
     const listAgents = async function listAgents(
       { slug, token }: AgentRequestAuth,
       params: Record<string, string> = {},
@@ -640,7 +632,8 @@ describe('agents API', () => {
     }) => {
       const res = await registerAgent({ slug, token }, { name: 'stale-agent-932' })
       const session = await readNativeJson(res, IdResponse)
-      await backdateHeartbeat(session.id)
+      const stale = currentEpochSeconds() - 200
+      await env.DB.prepare('UPDATE agent_sessions SET last_heartbeat_at = ? WHERE id = ?').bind(stale, session.id).run()
 
       const withoutFlag = await listAgents({ slug, token })
       const withoutBodyShape = Schema.Struct({

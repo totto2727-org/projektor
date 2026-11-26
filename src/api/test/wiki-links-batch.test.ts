@@ -19,33 +19,31 @@ describe('covers PROJ-858: batched slug link resolution on save', () => {
   test('200 distinct slug links (direct, redirected, missing) resolve correctly in O(1) reads', async () => {
     const { workspace, user, token } = await seedFixture({ role: 'owner' })
     const now = currentEpochSeconds()
-    const insertPage = (
+    const preparePageInsert = (
       id: string,
       slug: string,
       title: string,
       deletedAt: number | null = null,
-    ): Promise<D1Result<Record<string, unknown>>> =>
+    ): D1PreparedStatement =>
       env.DB.prepare(
         `INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content, parent_id,
 				   created_by_id, updated_by_id, created_at, updated_at, deleted_at)
 				 VALUES (?, ?, NULL, ?, ?, '', NULL, ?, ?, ?, ?, ?)`,
-      )
-        .bind(id, workspace.id, slug, title, user.id, user.id, now, now, deletedAt)
-        .run()
+      ).bind(id, workspace.id, slug, title, user.id, user.id, now, now, deletedAt)
 
     // 80 pages linked by their current slug.
     const direct: string[] = []
     await runIndexedInOrder(80, async (index): Promise<void> => {
       const id = crypto.randomUUID()
       direct.push(id)
-      await insertPage(id, `direct-${index}`, `Direct ${index}`)
+      await preparePageInsert(id, `direct-${index}`, `Direct ${index}`).run()
     })
     // 40 pages linked by an old slug (redirect) — 5 of them trashed, so unresolved.
     const redirected: string[] = []
     await runIndexedInOrder(40, async (index): Promise<void> => {
       const id = crypto.randomUUID()
       redirected.push(id)
-      await insertPage(id, `renamed-${index}`, `Renamed ${index}`, index < 5 ? now : null)
+      await preparePageInsert(id, `renamed-${index}`, `Renamed ${index}`, index < 5 ? now : null).run()
       await env.DB.prepare(
         'INSERT INTO wiki_redirects (id, workspace_id, old_slug, page_id, created_at) VALUES (?, ?, ?, ?, ?)',
       )
