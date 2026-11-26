@@ -17,7 +17,7 @@ export const customFieldsTools: MCPTool[] = [
     annotations: READ,
     description: 'List all custom field definitions for the workspace',
     async handler(input, ctx) {
-      const { projectId } = (input as { projectId?: string }) ?? {}
+      const { projectId } = (input ?? {}) as { projectId?: string }
       return listCustomFieldDefs(ctx, projectId)
     },
     inputSchema: objectInputSchema({

@@ -133,9 +133,8 @@ export const wikiReadTools: MCPTool[] = [
         )
       }
       const page = await wikiService.getWikiPage(ctx, slug)
-      const full = page.content ?? ''
+      const { content: full, ...rest } = page
       const outline = outlineOf(full)
-      const { content: _full, ...rest } = page
       if (Predicate.isNotNullish(section)) {
         const body = sectionOf(full, section)
         // A miss is not an error: the outline says what sections exist.
