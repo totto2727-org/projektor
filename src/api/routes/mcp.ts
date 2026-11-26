@@ -110,6 +110,40 @@ const buildServerInstructions = function buildServerInstructions(workflowVersion
 export const mcpRouter = new Hono<HonoEnv>()
 
 /*
+ * Exported for the parity test in src/api/test-node, which asserts this
+ * array agrees with mcp/catalog.ts on both membership and order. Not part of the
+ * runtime surface — nothing else should import it.
+ */
+export const coreMCPTools: MCPTool[] = [
+  ...workspacesTools,
+  ...groupsTools,
+  ...projectsTools,
+  ...projectActivityTools,
+  ...issuesTools,
+  ...issueLinksTools,
+  ...commentsTools,
+  ...wikiTools,
+  ...filesTools,
+  ...taskTypesTools,
+  ...taskStatusesTools,
+  ...customFieldsTools,
+  ...sprintsTools,
+  ...feedbackTools,
+  ...agentsTools,
+  ...fileClaimsTools,
+  ...issueLeasesTools,
+  ...agentMessagesTools,
+  ...workflowTools,
+  ...playbooksTools,
+  ...flowMetricsTools,
+  ...codeHeatmapTools,
+]
+
+const getAllTools = function getAllTools(workspaceId: string): MCPTool[] {
+  return [...coreMCPTools, ...pluginRegistry.getToolsForWorkspace(workspaceId)]
+}
+
+/*
  * PROJ-651: insufficient scope is an HTTP 403 with an RFC 9728 challenge, not a
  * JSON-RPC error inside a 200. A 200 is invisible to a client's step-up flow —
  * Claude hands the error text to the model as a tool result and moves on, so the
@@ -395,37 +429,3 @@ mcpRouter.post('/:workspaceId', async (httpContext) => {
     }
   }
 })
-
-/*
- * Exported for the parity test in src/api/test-node, which asserts this
- * array agrees with mcp/catalog.ts on both membership and order. Not part of the
- * runtime surface — nothing else should import it.
- */
-export const coreMCPTools: MCPTool[] = [
-  ...workspacesTools,
-  ...groupsTools,
-  ...projectsTools,
-  ...projectActivityTools,
-  ...issuesTools,
-  ...issueLinksTools,
-  ...commentsTools,
-  ...wikiTools,
-  ...filesTools,
-  ...taskTypesTools,
-  ...taskStatusesTools,
-  ...customFieldsTools,
-  ...sprintsTools,
-  ...feedbackTools,
-  ...agentsTools,
-  ...fileClaimsTools,
-  ...issueLeasesTools,
-  ...agentMessagesTools,
-  ...workflowTools,
-  ...playbooksTools,
-  ...flowMetricsTools,
-  ...codeHeatmapTools,
-]
-
-const getAllTools = function getAllTools(workspaceId: string): MCPTool[] {
-  return [...coreMCPTools, ...pluginRegistry.getToolsForWorkspace(workspaceId)]
-}
