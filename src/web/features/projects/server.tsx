@@ -27,7 +27,9 @@ export const renderProjects = function renderProjects(
     const services = yield* RequestServices
     yield* Effect.try({
       catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
-      try: () => requireAuthenticatedDataSession(scope),
+      try: () => {
+        requireAuthenticatedDataSession(scope)
+      },
     })
     const showArchived = url.searchParams.get('includeArchived') === 'true'
     const projects = showArchived

@@ -174,7 +174,9 @@ describe('covers issue review target controls', () => {
       const first = attachment('first', 'fixing')
       const { rerender } = render(reviewTargetsView([first]))
       fireEvent.change(screen.getByRole('combobox'), { target: { value: 'in_review' } })
-      const refresh = (): void => rerender(reviewTargetsView([{ ...first, reviewStatus: canonicalStatus }]))
+      const refresh = (): void => {
+        rerender(reviewTargetsView([{ ...first, reviewStatus: canonicalStatus }]))
+      }
       if (refreshTiming === 'before') {
         refresh()
         expect(screen.getByRole('combobox')).toHaveProperty('value', canonicalStatus)

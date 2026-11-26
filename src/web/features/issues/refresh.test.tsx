@@ -97,7 +97,9 @@ describe('canonical issues SSR refresh', () => {
         statuses: [...statuses, { id: 'review', key: 'review', name: 'Review', category: 'started', color: JSON_NULL }],
       }),
     )
-    await waitFor(() => expect(screen.getAllByText('Canonical replacement').length).toBeGreaterThan(0))
+    await waitFor(() => {
+      expect(screen.getAllByText('Canonical replacement').length).toBeGreaterThan(0)
+    })
     expect(within(screen.getByRole('dialog')).getByPlaceholderText<HTMLInputElement>('Issue title').value).toBe(
       'Unsaved create title',
     )
@@ -257,7 +259,9 @@ describe('canonical issues SSR refresh', () => {
     const hook = renderHook(({ userId, workspaceSlug }) => useSavedViews('', filters, onApply, workspaceSlug, userId), {
       initialProps: { userId: 'user-a', workspaceSlug: 'workspace' },
     })
-    act(() => hook.result.current.setSaveViewName('Personal'))
+    act(() => {
+      hook.result.current.setSaveViewName('Personal')
+    })
     await act(async () => {
       await hook.result.current.doSaveView()
     })
@@ -265,7 +269,9 @@ describe('canonical issues SSR refresh', () => {
     expect(onApply).not.toHaveBeenCalled()
     expect(localStorage).toHaveLength(0)
     expect(sessionStorage.key(0)).toContain('user-a:workspace:')
-    act(() => hook.result.current.applyView(hook.result.current.savedViews[0]))
+    act(() => {
+      hook.result.current.applyView(hook.result.current.savedViews[0])
+    })
     expect(onApply).toHaveBeenCalledWith(filters)
     hook.rerender({ userId: 'user-b', workspaceSlug: 'workspace' })
     expect(hook.result.current.savedViews).toHaveLength(0)
@@ -273,14 +279,21 @@ describe('canonical issues SSR refresh', () => {
     expect(hook.result.current.savedViews).toHaveLength(0)
     hook.rerender({ userId: 'user-a', workspaceSlug: 'workspace' })
     expect(hook.result.current.savedViews).toHaveLength(1)
-    act(() => hook.result.current.deleteView('Personal'))
+    act(() => {
+      hook.result.current.deleteView('Personal')
+    })
     expect(hook.result.current.savedViews).toHaveLength(0)
   })
 
   test('uses native unload protection only while edits are dirty', () => {
-    const hook = renderHook(({ dirty }) => useUnsavedUnloadGuard(dirty), {
-      initialProps: { dirty: false },
-    })
+    const hook = renderHook(
+      ({ dirty }) => {
+        useUnsavedUnloadGuard(dirty)
+      },
+      {
+        initialProps: { dirty: false },
+      },
+    )
     const clean = new Event('beforeunload', { cancelable: true })
     globalThis.dispatchEvent(clean)
     expect(clean.defaultPrevented).toBe(false)

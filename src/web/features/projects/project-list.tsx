@@ -163,7 +163,9 @@ export const ProjectList = ({
         placeholder='MYPROJ'
         value={field.state.value}
         onBlur={field.handleBlur}
-        onChange={(event) => field.handleChange(event.currentTarget.value.toUpperCase())}
+        onChange={(event) => {
+          field.handleChange(event.currentTarget.value.toUpperCase())
+        }}
       />
     </label>
   )
@@ -177,7 +179,9 @@ export const ProjectList = ({
         placeholder='Optional description'
         value={field.state.value}
         onBlur={field.handleBlur}
-        onChange={(event) => field.handleChange(event.currentTarget.value)}
+        onChange={(event) => {
+          field.handleChange(event.currentTarget.value)
+        }}
       />
     </label>
   )

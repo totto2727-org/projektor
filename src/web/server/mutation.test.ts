@@ -12,7 +12,9 @@ describe('native browser mutation origin policy', () => {
       method,
       headers: { origin: 'https://front.example.test', 'sec-fetch-site': 'same-origin' },
     })
-    expect(() => assertSameOriginMutation(request)).not.toThrow()
+    expect(() => {
+      assertSameOriginMutation(request)
+    }).not.toThrow()
     await expect(runTestEffect(checkSameOriginMutation(request))).resolves.toBeUndefined()
   })
 
@@ -28,7 +30,9 @@ describe('native browser mutation origin policy', () => {
     ['read method HEAD', 'HEAD', { origin: 'https://front.example.test' }],
   ] satisfies Readonly<Readonly<[string, string, HeadersInit]>[]>)('rejects %s', async (_label, method, headers) => {
     const request = new Request(url, { method, headers })
-    expect(() => assertSameOriginMutation(request)).toThrow('A same-origin mutation request is required.')
+    expect(() => {
+      assertSameOriginMutation(request)
+    }).toThrow('A same-origin mutation request is required.')
     await expect(runTestEffect(checkSameOriginMutation(request))).rejects.toMatchObject({
       _tag: 'ApiError',
       kind: 'request',

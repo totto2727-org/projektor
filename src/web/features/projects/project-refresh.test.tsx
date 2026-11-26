@@ -196,7 +196,9 @@ describe('project server-prop refresh', () => {
     expect(screen.getByLabelText<HTMLTextAreaElement>('Project description').value).toBe('Unsaved draft')
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    return waitFor(() => expect(screen.getByText('Canonical server description')).toBeInstanceOf(Element))
+    return waitFor(() => {
+      expect(screen.getByText('Canonical server description')).toBeInstanceOf(Element)
+    })
   })
 
   test('releases a failed archive request without erasing the active description draft', async () => {

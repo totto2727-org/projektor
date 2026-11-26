@@ -1826,7 +1826,9 @@ export const CommentsSection = ({
                 !(Predicate.isNullish(currentUserId) || String.isEmpty(currentUserId)) &&
                 comment.author_id === currentUserId
               }
-              onStartEdit={() => startEditComment(comment)}
+              onStartEdit={() => {
+                startEditComment(comment)
+              }}
               onCancelEdit={cancelEditComment}
               onChangeBody={setEditCommentBody}
               onSave={() => {

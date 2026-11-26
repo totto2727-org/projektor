@@ -34,13 +34,24 @@ const ViewsMenu = ({ saved }: { saved: Saved }): undefined | JSX.Element => {
       <DropdownMenuTrigger render={savedViewsButton}>{activeViewName ?? 'Views'}</DropdownMenuTrigger>
       <DropdownMenuContent>
         {savedViews.map((view) => (
-          <DropdownMenuItem key={view.name} onClick={() => applyView(view)}>
+          <DropdownMenuItem
+            key={view.name}
+            onClick={() => {
+              applyView(view)
+            }}
+          >
             {view.name}
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
         {savedViews.map((view) => (
-          <DropdownMenuItem key={view.name} variant='destructive' onClick={() => deleteView(view.name)}>
+          <DropdownMenuItem
+            key={view.name}
+            variant='destructive'
+            onClick={() => {
+              deleteView(view.name)
+            }}
+          >
             Delete view {view.name}
           </DropdownMenuItem>
         ))}
