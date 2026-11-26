@@ -5,7 +5,7 @@
  * schema change would break every existing issue's readiness overnight.
  */
 
-import { Array, String, Number } from 'effect'
+import { Array, String, Number, Predicate } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SQLITE_FALSE, SQLITE_TRUE } from '#db/sqlite-boolean.ts'
@@ -90,13 +90,8 @@ const sectionHasContent = function sectionHasContent(body: string, label: RegExp
     return true
   }
 
-  for (let index = Number.increment(idx); index < lines.length; index = Number.increment(index)) {
-    const line = lines[index].trim()
-    if (String.isNonEmpty(line)) {
-      return !isSectionBoundary(line)
-    }
-  }
-  return false
+  const nextLine = lines.find((line, index) => index > idx && String.isNonEmpty(line.trim()))
+  return Predicate.isNotNullish(nextLine) && !isSectionBoundary(nextLine.trim())
 }
 
 /*
