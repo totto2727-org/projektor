@@ -38,9 +38,10 @@ export const sanitizeFtsQuery = function sanitizeFtsQuery(query: string): string
 /*
  * Conservative chunk size: leaves ~10 parameters of headroom for the other predicates in
  * the same query (a workspaceId filter, status filters, etc.). Every current caller binds
- * fewer than 10 extra params, so 90 is safe; shrink it if a query ever needs more.
+ * fewer than 10 extra params by default. A query with one fixed bind can use the remaining 99.
  */
-const CHUNK_SIZE = D1_BOUND_PARAM_LIMIT - 10
+const DEFAULT_RESERVED_BINDS = 10
+const SINGLE_FIXED_BIND = 1
 
 /**
  * Run `op` over `items` in chunks small enough that each resulting query stays under D1's
@@ -49,18 +50,22 @@ const CHUNK_SIZE = D1_BOUND_PARAM_LIMIT - 10
  *
  * @param {Readonly<I[]>} items The ordered inputs to partition for D1.
  * @param {(chunk: I[]) => Promise<O[]>} op The function that executes one chunk and returns result rows.
+ * @param {'single' | 'multiple'} [fixedBindings] Use single only for queries with one fixed bind.
  * @returns {Promise<O[]>} The concatenated result rows in chunk order.
  */
 export const inChunks = async function inChunks<I, O>(
   items: Readonly<I[]>,
   op: (chunk: I[]) => Promise<O[]>,
+  fixedBindings: 'single' | 'multiple' = 'multiple',
 ): Promise<O[]> {
   if (Array.isReadonlyArrayEmpty(items)) {
     return []
   }
+  const reserved = fixedBindings === 'single' ? SINGLE_FIXED_BIND : DEFAULT_RESERVED_BINDS
+  const chunkSize = D1_BOUND_PARAM_LIMIT - reserved
   const out: O[] = []
-  for (let index = 0; index < items.length; index += CHUNK_SIZE) {
-    out.push(...(await op(items.slice(index, index + CHUNK_SIZE))))
+  for (let index = 0; index < items.length; index += chunkSize) {
+    out.push(...(await op(items.slice(index, index + chunkSize))))
   }
   return out
 }
