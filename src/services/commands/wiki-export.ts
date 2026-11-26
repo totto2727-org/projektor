@@ -312,7 +312,7 @@ const buildZip = async function buildZip(ctx: ServiceCtx, pages: ExportedPage[])
           failStream(err)
           return
         }
-        if (chunk && chunk.length > EMPTY_EXPORT_BYTES) {
+        if (chunk.length > EMPTY_EXPORT_BYTES) {
           controller.enqueue(chunk)
         }
         if (final) {
