@@ -41,15 +41,7 @@ export const Button = ({
   children,
   ...rest
 }: ButtonProps): JSX.Element => {
-  const classes = [
-    as !== 'button' &&
-      buttonVariants({
-        variant: buttonVariant(variant),
-        size,
-      }),
-    legacyClass,
-    className,
-  ]
+  const classes = [as !== 'button' && buttonVariants({ variant: buttonVariant(variant), size }), legacyClass, className]
     .filter(Boolean)
     .join(' ')
   if (as === 'span') {
@@ -61,6 +53,7 @@ export const Button = ({
   }
   if (as === 'a') {
     return (
+      // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward native link attributes and events before setting the adapter href and presentation.
       <a {...(rest as AnchorHTMLAttributes<HTMLAnchorElement>)} href={href} className={classes} style={style}>
         {children}
       </a>
@@ -68,6 +61,7 @@ export const Button = ({
   }
   return (
     <PrimitiveButton
+      // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward native button attributes and handlers before applying the adapter defaults.
       {...(rest as ButtonHTMLAttributes<HTMLButtonElement>)}
       type={(rest as ButtonHTMLAttributes<HTMLButtonElement>).type ?? 'button'}
       variant={buttonVariant(variant)}

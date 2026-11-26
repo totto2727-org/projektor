@@ -12,8 +12,18 @@ export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElemen
   inputRef?: Ref<HTMLTextAreaElement>
 }
 export const Input = ({ class: legacyClass, className, inputRef, ...props }: InputProps): JSX.Element => (
-  <PrimitiveInput {...props} ref={inputRef} className={[legacyClass, className].filter(Boolean).join(' ')} />
+  <PrimitiveInput
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward native control attributes before assigning the inputRef and merged classes.
+    {...props}
+    ref={inputRef}
+    className={[legacyClass, className].filter(Boolean).join(' ')}
+  />
 )
 export const Textarea = ({ class: legacyClass, className, inputRef, ...props }: TextareaProps): JSX.Element => (
-  <PrimitiveTextarea {...props} ref={inputRef} className={[legacyClass, className].filter(Boolean).join(' ')} />
+  <PrimitiveTextarea
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward native control attributes before assigning the inputRef and merged classes.
+    {...props}
+    ref={inputRef}
+    className={[legacyClass, className].filter(Boolean).join(' ')}
+  />
 )

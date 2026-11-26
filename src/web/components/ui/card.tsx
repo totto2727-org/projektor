@@ -43,13 +43,24 @@ export const Card = ({
     .join(' ')
   if (as === 'a') {
     return (
-      <a {...(rest as AnchorHTMLAttributes<HTMLAnchorElement>)} href={href} className={classes} style={style}>
+      <a
+        // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward caller attributes and events to the selected card element before applying its presentation.
+        {...(rest as AnchorHTMLAttributes<HTMLAnchorElement>)}
+        href={href}
+        className={classes}
+        style={style}
+      >
         <PrimitiveCard className='p-4'>{children}</PrimitiveCard>
       </a>
     )
   }
   return (
-    <PrimitiveCard {...(rest as HTMLAttributes<HTMLDivElement>)} className={classes} style={style}>
+    <PrimitiveCard
+      // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward caller attributes and events to the selected card element before applying its presentation.
+      {...(rest as HTMLAttributes<HTMLDivElement>)}
+      className={classes}
+      style={style}
+    >
       {children}
     </PrimitiveCard>
   )

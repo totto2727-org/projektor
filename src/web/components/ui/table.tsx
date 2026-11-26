@@ -28,14 +28,22 @@ export const TableRow = ({
   className,
   ...props
 }: HTMLAttributes<HTMLTableRowElement> & { class?: string; children: ReactNode }): JSX.Element => (
-  <PrimitiveTableRow {...props} className={['border-border', legacyClass, className].filter(Boolean).join(' ')} />
+  <PrimitiveTableRow
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward table content, accessibility attributes and handlers before applying the merged classes.
+    {...props}
+    className={['border-border', legacyClass, className].filter(Boolean).join(' ')}
+  />
 )
 export const TableHeaderCell = ({
   class: legacyClass,
   className,
   ...props
 }: HTMLAttributes<HTMLTableCellElement> & { class?: string; children?: ReactNode }): JSX.Element => (
-  <PrimitiveTableHead {...props} className={[legacyClass, className].filter(Boolean).join(' ')} />
+  <PrimitiveTableHead
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward table content, accessibility attributes and handlers before applying the merged classes.
+    {...props}
+    className={[legacyClass, className].filter(Boolean).join(' ')}
+  />
 )
 export const TableCell = ({
   class: legacyClass,
@@ -48,6 +56,7 @@ export const TableCell = ({
   children: ReactNode
 }): JSX.Element => (
   <PrimitiveTableCell
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward table content, accessibility attributes and handlers before applying the merged classes.
     {...props}
     className={[muted && 'font-mono text-xs text-muted-foreground', legacyClass, className].filter(Boolean).join(' ')}
   />
