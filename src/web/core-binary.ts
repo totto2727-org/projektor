@@ -8,7 +8,7 @@ import { ApiError } from './server/errors.ts'
 
 const BinaryFailure = Schema.Struct({ error: Schema.String })
 
-const decodeBinaryFailure = Schema.decodeUnknownEffect(BinaryFailure)
+const decodeBinaryFailure = Schema.decodeEffect(Schema.fromJsonString(BinaryFailure))
 
 /**
  * Same-binding binary transport, with request-local proof and no buffering of file bytes.
@@ -53,7 +53,7 @@ export const transferCoreBinary = function transferCoreBinary(
       catch: () => new ApiError('request', HTTP_BAD_GATEWAY, 'The operation could not be completed.'),
     })
     if (!response.ok) {
-      const problem = yield* Effect.tryPromise(() => response.json()).pipe(
+      const problem = yield* Effect.tryPromise(() => response.text()).pipe(
         Effect.flatMap(decodeBinaryFailure),
         Effect.catch(() => Effect.succeed({ error: 'The operation could not be completed.' })),
       )

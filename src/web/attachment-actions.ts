@@ -26,7 +26,7 @@ import { ApiError } from './server/errors.ts'
 import { resolveFunctionContext } from './server/function-context.ts'
 import { checkSameOriginMutation } from './server/mutation.ts'
 
-const decodeUploadedAttachment = Schema.decodeUnknownEffect(UploadedAttachmentSchema)
+const decodeUploadedAttachment = Schema.decodeEffect(Schema.fromJsonString(UploadedAttachmentSchema))
 
 const toUploadError = (error: unknown): ApiError =>
   error instanceof ApiError ? error : new ApiError('request', HTTP_BAD_GATEWAY, 'The operation could not be completed.')
@@ -55,7 +55,7 @@ const uploadToCore = function uploadToCore(input: UploadAttachmentInput, workspa
       method: 'POST',
     })
   }).pipe(
-    Effect.flatMap((response) => Effect.tryPromise(() => response.json())),
+    Effect.flatMap((response) => Effect.tryPromise(() => response.text())),
     Effect.flatMap(decodeUploadedAttachment),
     Effect.mapError(toUploadError),
   )

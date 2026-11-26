@@ -5,12 +5,13 @@ import { HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
 
 import { ApiError, checkSameOriginMutation } from './server/server-context.ts'
 
+const FlatFormFields = Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Array(Schema.String)]))
 const SessionForm = Schema.Struct({
   action: Schema.Literals(['login', 'logout']),
   redirect_url: Schema.optional(Schema.String),
 })
 
-const decodeSessionForm = Schema.decodeUnknownEffect(SessionForm)
+const decodeSessionForm = Schema.decodeEffect(FlatFormFields.pipe(Schema.decodeTo(SessionForm)))
 
 /**
  * Native POST forms bypass Flight and discard the previous identity's JS runtime.
