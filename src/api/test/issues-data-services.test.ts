@@ -1,7 +1,9 @@
 import { eq } from 'drizzle-orm'
-import { Predicate, Schema } from 'effect'
+import { Predicate } from 'effect'
+import type { Schema } from 'effect'
 import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
+import { ApiResults } from '#contracts/api-results.ts'
 import { schema } from '#db'
 import { listComments } from '#services/comments.ts'
 import { batchLoadCustomFields, listCustomFieldDefs } from '#services/custom-fields.ts'
@@ -24,22 +26,19 @@ import {
   seedTaskType,
 } from './helpers.ts'
 import { fetchNativeApi } from './native-fetch.ts'
-
-const isJsonRecord = Schema.is(Schema.Record(Schema.String, Schema.Unknown))
+import { readNativeJson } from './response-json.ts'
 
 describe('shared issue queries over the API D1 pool', () => {
   let fixture: Awaited<ReturnType<typeof seedProjectFixture>>
   beforeEach(async () => {
     fixture = await seedProjectFixture({ role: 'owner' })
   })
-  const api = async function api(path: string): Promise<Record<string, unknown>> {
+  const api = async function api<S extends Schema.Constraint>(path: string, resultSchema: S): Promise<S['Type']> {
     const response = await fetchNativeApi(`http://localhost/api/${path}`, {
       headers: authHeaders(fixture.token, fixture.slug),
     })
     expect(response.status).toBe(200)
-    const body: unknown = await response.json()
-    assert(isJsonRecord(body))
-    return body
+    return readNativeJson(response, resultSchema)
   }
 
   test('preserves single row keys, JSON labels, joined nulls and extras without adding assignee_name', async () => {
@@ -67,7 +66,7 @@ describe('shared issue queries over the API D1 pool', () => {
       remaining: 0,
       total: 2,
     })
-    const result = await api(`issues/${issue.id}`)
+    const result = await api(`issues/${issue.id}`, ApiResults.apiGetIssue)
     const { url, links, ...actual } = result
     expect(url).toSatisfy(Predicate.isString)
     expect(links).toStrictEqual([])
@@ -102,10 +101,10 @@ describe('shared issue queries over the API D1 pool', () => {
     expect(next.items).toHaveLength(1)
     expect(next.items[0]).toHaveProperty('body', '')
     expect(new Set([...page.items, ...next.items].map((issue) => issue.id)).size).toBe(3)
-    const actual = await api('issues?limit=2&includeRollups=1')
+    const actual = await api('issues?limit=2&includeRollups=1', ApiResults.apiListIssues)
     expect({
       ...actual,
-      items: (actual.items as Record<string, unknown>[]).map(({ url: _url, ...row }) => row),
+      items: actual.items.map(({ url: _url, ...row }) => row),
     }).toStrictEqual(page)
   })
 
@@ -143,10 +142,13 @@ describe('shared issue queries over the API D1 pool', () => {
     expect(page.items.map((item) => item.id)).toStrictEqual([second.id, first.id])
     expect(page.missing).toStrictEqual(['PROJ-999', 'missing'])
     expect(page.items[0]).not.toHaveProperty('body')
-    const actual = await api(`issues/batch?refs=PROJ-0${second.number},PROJ-999&ids=${first.id},${second.id},missing`)
+    const actual = await api(
+      `issues/batch?refs=PROJ-0${second.number},PROJ-999&ids=${first.id},${second.id},missing`,
+      ApiResults.apiGetIssuesBatch,
+    )
     expect({
       ...actual,
-      items: (actual.items as Record<string, unknown>[]).map(({ url: _url, ...row }) => row),
+      items: actual.items.map(({ url: _url, ...row }) => row),
     }).toStrictEqual(page)
   })
 
@@ -159,7 +161,7 @@ describe('shared issue queries over the API D1 pool', () => {
     await expect(runTestEffect(listLinksForIssue(env.DB, other.workspaceId, issue.id))).resolves.toStrictEqual([])
     await expect(runTestEffect(batchLoadCustomFields(env.DB, other.workspaceId, [issue.id]))).resolves.toStrictEqual({})
     const rows = await runTestEffect(listComments(env.DB, fixture.workspaceId, issue.id))
-    const actual = await api(`issues/${issue.id}/comments`)
+    const actual = await api(`issues/${issue.id}/comments`, ApiResults.apiListComments)
     expect(actual).toStrictEqual(rows)
   })
 
@@ -177,7 +179,7 @@ describe('shared issue queries over the API D1 pool', () => {
       linkedIssueId: source.id,
       linkedIssueProjectKey: 'PROJ',
     })
-    await expect(api(`issues/${target.id}/links`)).resolves.toStrictEqual(links)
+    await expect(api(`issues/${target.id}/links`, ApiResults.apiListLinksForIssue)).resolves.toStrictEqual(links)
     await seedTaskStatus(fixture.workspaceId)
     await seedTaskType(fixture.workspaceId)
     await seedCustomFieldDef(fixture.workspaceId, {
@@ -185,13 +187,13 @@ describe('shared issue queries over the API D1 pool', () => {
       options: ['A', 'B'],
       type: 'select',
     })
-    await expect(api('task-statuses')).resolves.toStrictEqual(
+    await expect(api('task-statuses', ApiResults.apiListTaskStatuses)).resolves.toStrictEqual(
       await runTestEffect(listTaskStatuses(env.DB, fixture.workspaceId)),
     )
-    await expect(api('task-types')).resolves.toStrictEqual(
+    await expect(api('task-types', ApiResults.apiListTaskTypes)).resolves.toStrictEqual(
       await runTestEffect(listTaskTypes(env.DB, fixture.workspaceId)),
     )
-    await expect(api('custom-fields')).resolves.toStrictEqual(
+    await expect(api('custom-fields', ApiResults.apiListCustomFieldDefs)).resolves.toStrictEqual(
       await runTestEffect(listCustomFieldDefs(env.DB, fixture.workspaceId)),
     )
   })
@@ -214,7 +216,7 @@ describe('shared issue queries over the API D1 pool', () => {
       project_key: 'PROJ',
       project_name: 'Test Project',
     })
-    await expect(api('issues/search?q=needle')).resolves.toStrictEqual(rows)
+    await expect(api('issues/search?q=needle', ApiResults.apiSearchIssues)).resolves.toStrictEqual(rows)
     await expect(
       runTestEffect(queries.searchIssues(env.DB, fixture.workspaceId, { query: '***', limit: 20 })),
     ).resolves.toStrictEqual([])
