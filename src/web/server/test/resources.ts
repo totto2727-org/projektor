@@ -7,6 +7,7 @@ import type { CoreEnvironment } from '#core/environment.ts'
 import { handleCoreFileRequest } from '#core/files.ts'
 import { makeWebCoreHandlers } from '#core/web/operations.ts'
 import type { WebCoreRpcShape } from '#core/web/operations.ts'
+import { parseStoredJson } from '#tests/kv-json.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import type { Env } from '@/request.ts'
 
@@ -34,7 +35,7 @@ export const inMemoryKV = function inMemoryKV(): KVNamespace {
         return null
       }
       if (type === 'json') {
-        return JSON.parse(value)
+        return parseStoredJson(value)
       }
       if (type === 'arrayBuffer') {
         return new TextEncoder().encode(value).buffer

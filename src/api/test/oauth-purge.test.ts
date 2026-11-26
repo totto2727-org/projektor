@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import { providerOptions } from '#contracts/oauth-provider.ts'
 import { OAUTH_PURGE_STATE_KEY, purgeOAuthPage } from '#core/api/oauth-purge.ts'
+import { parseStoredJson } from '#tests/kv-json.ts'
 import { runIndexedInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -23,7 +24,7 @@ const memoryNamespace = function memoryNamespace() {
         return null
       }
       const type = Predicate.isString(options) ? options : options?.type
-      return type === 'json' ? JSON.parse(value) : value
+      return type === 'json' ? parseStoredJson(value) : value
     },
     async put(key: string, value: string) {
       if (failPut) {
@@ -74,7 +75,7 @@ const fixture = function fixture() {
   put('client:client', { clientId: 'client' })
   const grant = (id: string, userId = 'u', extra: Record<string, unknown> = {}): Map<string, string> =>
     put(`grant:${userId}:${id}`, { id, userId, clientId: 'client', ...extra })
-  const state = () => JSON.parse(checkpoints.values.get(OAUTH_PURGE_STATE_KEY) ?? 'null')
+  const state = () => parseStoredJson(checkpoints.values.get(OAUTH_PURGE_STATE_KEY) ?? 'null')
   return {
     storage,
     checkpoints,

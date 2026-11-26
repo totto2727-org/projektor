@@ -12,6 +12,7 @@ import { schema } from '#db'
 import { listProjects } from '#services'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
 import type { BrowserAuthEnvironment } from '#services/authentication.ts'
+import { parseStoredJson } from '#tests/kv-json.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
@@ -211,7 +212,7 @@ const createScopeEnvironment = function createScopeEnvironment(db: D1Database): 
           return null
         }
         if (type === 'json') {
-          return JSON.parse(value)
+          return parseStoredJson(value)
         }
         return value
       },

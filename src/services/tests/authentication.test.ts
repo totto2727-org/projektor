@@ -15,6 +15,7 @@ import {
   verifyJwtPayload,
 } from '#services/authentication.ts'
 import type { BrowserAuthEnvironment } from '#services/authentication.ts'
+import { parseStoredJson } from '#tests/kv-json.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import type { ApiEnv, HonoEnv } from '#types'
 import { createTestResources } from '@/server/test/resources.ts'
@@ -88,7 +89,7 @@ describe('shared browser authentication without API transport or signing secrets
             return null
           }
           if (type === 'json') {
-            return JSON.parse(value)
+            return parseStoredJson(value)
           }
           return value
         },
