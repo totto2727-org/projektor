@@ -1,4 +1,4 @@
-import { String, Array, Predicate } from 'effect'
+import { String, Array, Predicate, Number } from 'effect'
 import { makeCoreClient } from 'projektor/core-client'
 
 import { apiReply } from '#api/services/reply.ts'
@@ -248,7 +248,7 @@ export class WorkspaceHub {
       code <= LAST_REGISTERED_CLOSE_CODE &&
       ![RESERVED_CLOSE_CODE, NO_STATUS_CLOSE_CODE, ABNORMAL_CLOSURE_CODE].includes(code)
     const application = code >= FIRST_APPLICATION_CLOSE_CODE && code <= LAST_APPLICATION_CLOSE_CODE
-    const replyCode = Number.isInteger(code) && (registered || application) ? code : NORMAL_CLOSURE_CODE
+    const replyCode = globalThis.Number.isInteger(code) && (registered || application) ? code : NORMAL_CLOSURE_CODE
     ws.close(replyCode, 'Closed')
   }
 
@@ -270,7 +270,7 @@ export class WorkspaceHub {
           ws.serializeAttachment(refreshed)
           if (acceptsEvent(refreshed, event)) {
             ws.send(payload)
-            recipientCount++
+            recipientCount = Number.increment(recipientCount)
           }
         }
       } catch {

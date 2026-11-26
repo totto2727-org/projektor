@@ -2,7 +2,7 @@
 
 import { query } from '@effront/core/query'
 import { useForm, useStore } from '@tanstack/react-form'
-import { String, Array, Iterable, Predicate, Effect, Schema } from 'effect'
+import { String, Array, Iterable, Predicate, Effect, Schema, Number } from 'effect'
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { JSX, RefObject } from 'react'
 
@@ -1614,7 +1614,8 @@ const useWikiEditing = function useWikiEditing(
     if (!page) {
       return
     }
-    const session = ++sessionRef.current
+    const session = Number.increment(sessionRef.current)
+    sessionRef.current = session
     setSaveError(undefined)
     setDraftBanner(undefined)
     setDraftStatus('loading')

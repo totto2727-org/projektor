@@ -1,4 +1,4 @@
-import { String, Array, Predicate, Schema } from 'effect'
+import { String, Array, Predicate, Schema, Number } from 'effect'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { purgeExpiredWikiPages, WIKI_TRASH_RETENTION_SECONDS } from '#commands/wiki.ts'
@@ -52,8 +52,8 @@ export async function runFtsDedupeOnce(env: CoreEnvironment): Promise<void> {
 }
 
 const retentionCutoff = function retentionCutoff(raw: string | undefined, defaultDays: number): number {
-  const days = Predicate.isString(raw) && String.isNonEmpty(raw.trim()) ? Number(raw) : Number.NaN
-  return currentEpochSeconds() - (Number.isFinite(days) && days > 0 ? days : defaultDays) * SECONDS_PER_DAY
+  const days = Predicate.isString(raw) && String.isNonEmpty(raw.trim()) ? globalThis.Number(raw) : globalThis.Number.NaN
+  return currentEpochSeconds() - (globalThis.Number.isFinite(days) && days > 0 ? days : defaultDays) * SECONDS_PER_DAY
 }
 
 type RetentionTarget = Readonly<{
@@ -292,7 +292,7 @@ export async function purgeAllWorkspacesExpiredWikiPages(env: CoreEnvironment): 
       }
       try {
         const result = await purgeExpiredWikiPages(ctx)
-        purged++
+        purged = Number.increment(purged)
         if (result.moreExpired) {
           remaining.shift()
           remaining.push(id)
@@ -300,7 +300,7 @@ export async function purgeAllWorkspacesExpiredWikiPages(env: CoreEnvironment): 
           remaining.shift()
         }
       } catch (error) {
-        failed++
+        failed = Number.increment(failed)
         failedThisRun.add(id)
         console.error('scheduled wiki trash purge failed for one workspace', { workspaceId: id, error })
         remaining.shift()
