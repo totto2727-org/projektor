@@ -71,7 +71,7 @@ export const isWebEnvironment = function isWebEnvironment(value: unknown): value
 export type PageFailure = ApiError | ScopeError
 export type PreparedView = Effect.Effect<Awaited<ReactNode>, PageFailure, RequestServices>
 
-class ScopeKey extends Data.Class<ScopeOptions> {}
+const ScopeKey = Data.Class<ScopeOptions>
 
 export type RouteParams = Readonly<Record<string, string | undefined>>
 /** Read the framework's matched route, never match or decode the path again. */
