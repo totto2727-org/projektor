@@ -4,7 +4,7 @@ import { makeCoreClient, CorePublicError } from 'projektor/core-client'
 
 import { unauthorizedChallenge } from '#api/auth/challenge.ts'
 import { apiReply, publicFailureResponse } from '#api/services/reply.ts'
-import { ApiPrincipal, VerifiedApiOauthGrant } from '#contracts/api-auth.ts'
+import { ApiPrincipal, VerifiedApiOauthGrant, isInteractiveBrowserSession } from '#contracts/api-auth.ts'
 import type { ApiUser } from '#contracts/api-auth.ts'
 import { capabilityForMethod, tokenAllows } from '#contracts/auth-scopes.ts'
 import { HTTP_TOO_MANY_REQUESTS, HTTP_UNAUTHORIZED, HTTP_FORBIDDEN } from '#contracts/http-status.ts'
@@ -26,7 +26,7 @@ export const requireInteractiveHuman = function requireInteractiveHuman(
   message: string,
 ): Response | null {
   const auth = httpContext.get('auth')
-  if (auth?.kind !== 'human' || (auth.method !== 'access' && auth.method !== 'dev')) {
+  if (!isInteractiveBrowserSession(auth)) {
     return httpContext.json({ error: message }, HTTP_FORBIDDEN)
   }
   return null

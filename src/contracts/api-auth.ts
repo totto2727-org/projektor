@@ -15,6 +15,16 @@ export const ApiAuthInfo = structInOrder([
   ['scopes', Schema.optional(Schema.Array(Schema.String))],
   ['workspaceId', Schema.optional(Schema.NullOr(Schema.String))],
 ])
+/**
+ * @param {Pick<typeof ApiAuthInfo.Type, 'kind' | 'method'> | undefined} auth The session used to authorize an interactive browser operation.
+ * @returns {boolean} Whether a human signed in through Access or local development authentication.
+ */
+export const isInteractiveBrowserSession = function isInteractiveBrowserSession(
+  auth: Pick<typeof ApiAuthInfo.Type, 'kind' | 'method'> | undefined,
+): boolean {
+  return auth?.kind === 'human' && (auth.method === 'access' || auth.method === 'dev')
+}
+
 export const ApiPrincipal = structInOrder([
   ['user', ApiUser],
   ['auth', ApiAuthInfo],

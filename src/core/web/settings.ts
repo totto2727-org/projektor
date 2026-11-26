@@ -1,11 +1,12 @@
 import { and, eq } from 'drizzle-orm'
-import { Predicate, Effect } from 'effect'
+import { Array, Predicate, Effect } from 'effect'
 import type { Schema, Types } from 'effect'
 
 import * as groups from '#commands/groups.ts'
 import { listConnectorGrants, revokeConnectorGrant } from '#commands/oauth.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import * as workspaces from '#commands/workspaces.ts'
+import { isInteractiveBrowserSession } from '#contracts/api-auth.ts'
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import {
@@ -67,7 +68,7 @@ const readContext = function readContext(env: CoreEnvironment, proof: BrowserCom
     })
     const workspace = yield* checked(() => requireDataWorkspace(scope))
     const { auth } = scope
-    if (auth?.kind !== 'human' || (auth.method !== 'access' && auth.method !== 'dev')) {
+    if (!isInteractiveBrowserSession(auth)) {
       return yield* coreFailure(HTTP_FORBIDDEN, 'An interactive browser session is required.')
     }
     const ctx: ServiceCtx = {
@@ -98,8 +99,8 @@ const authorizeGrantProject = function authorizeGrantProject(
     const visibility = yield* checked(() =>
       and(visibleProjectPredicate(scope, workspaceId, schema.projects.id), eq(schema.projects.id, projectId)),
     )
-    const [project] = yield* listProjects(env.DB, workspaceId, { includeArchived: true, visibility })
-    if (!project) {
+    const projects = yield* listProjects(env.DB, workspaceId, { includeArchived: true, visibility })
+    if (Array.isArrayEmpty(projects)) {
       yield* coreFailure(HTTP_NOT_FOUND, 'Project not found in the selected workspace.')
     }
   })

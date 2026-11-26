@@ -1,6 +1,7 @@
 import { Effect } from 'effect'
 
 import type { ServiceCtx } from '#commands/types.ts'
+import { isInteractiveBrowserSession } from '#contracts/api-auth.ts'
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_TOO_MANY_REQUESTS } from '#contracts/http-status.ts'
 import { assertSameOriginMutation } from '#contracts/mutation.ts'
 import { requireDataWorkspace } from '#contracts/web-data.ts'
@@ -47,7 +48,7 @@ export const browserCommand = function browserCommand<A>(
       return yield* coreFailure(HTTP_FORBIDDEN, 'Selected workspace is not accessible.')
     }
     const { auth } = scope
-    if (auth?.kind !== 'human' || (auth.method !== 'access' && auth.method !== 'dev')) {
+    if (!isInteractiveBrowserSession(auth)) {
       return yield* coreFailure(HTTP_FORBIDDEN, 'An interactive browser session is required.')
     }
     const limited = yield* Effect.tryPromise({
