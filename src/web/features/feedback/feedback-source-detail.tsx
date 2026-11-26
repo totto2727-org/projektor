@@ -140,11 +140,11 @@ const FeedbackTabBar = function FeedbackTabBar({
 }: {
   tab: TabId
   tabRefs: { current: Partial<Record<TabId, HTMLAnchorElement | null>> }
-  onTabKeyDown: (selectedEvent: React.KeyboardEvent<HTMLDivElement>) => void
+  onTabKeyDown: (selectedEvent: React.KeyboardEvent<HTMLAnchorElement>) => void
   hrefForTab: (id: TabId) => string
 }): JSX.Element {
   return (
-    <div role='tablist' aria-label='Feedback source' className={TAB_LIST} onKeyDown={onTabKeyDown}>
+    <div role='tablist' aria-label='Feedback source' className={TAB_LIST}>
       {TABS.map((id) => (
         <a
           key={id}
@@ -153,6 +153,7 @@ const FeedbackTabBar = function FeedbackTabBar({
           }}
           href={hrefForTab(id)}
           role='tab'
+          onKeyDown={onTabKeyDown}
           id={`feedback-tab-${id}`}
           aria-selected={tab === id}
           aria-controls={`feedback-tabpanel-${id}`}
@@ -193,7 +194,7 @@ export function FeedbackSourceDetail({
     tabRefs.current[id]?.focus()
   }
 
-  const onTabKeyDown = function onTabKeyDown(event: React.KeyboardEvent<HTMLDivElement>): void {
+  const onTabKeyDown = function onTabKeyDown(event: React.KeyboardEvent<HTMLAnchorElement>): void {
     const focused = TABS.find((id) => tabRefs.current[id] === document.activeElement) ?? tab
     const idx = TABS.indexOf(focused)
     let nextId: TabId | null = null

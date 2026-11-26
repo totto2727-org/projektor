@@ -27,6 +27,7 @@ const MIN_POINT_AXIS_MAX = 1
 const BAR_AREA_HEIGHT_PX = 100
 const ZERO_BAR_HEIGHT_PX = 0
 const MIN_VISIBLE_BAR_HEIGHT_PX = 2
+const EMPTY_SPRINT_ISSUES: SprintIssue[] = []
 
 const CARD = 'px-5 py-4 bg-surface border border-border rounded-lg mb-3 last:mb-0'
 const LABEL = 'block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'
@@ -69,7 +70,7 @@ export const SprintManager = function SprintManager({
   projectId,
   workspaceSlug,
   initialSprints: sprints,
-  initialIssues: issues = [],
+  initialIssues: issues = EMPTY_SPRINT_ISSUES,
   allSprints = sprints,
   mode = 'all',
   project,

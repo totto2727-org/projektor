@@ -1,7 +1,7 @@
 'use client'
 import { query as serverQuery } from '@effront/core/query'
 import { String, Array, Predicate, Effect, Function, Schema } from 'effect'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { FormEvent, JSX, ReactNode } from 'react'
 
 import { unwrapResult } from '@/client/functions.ts'
@@ -368,6 +368,34 @@ export const TitleSection = function TitleSection({
   )
 }
 
+interface BodyDraftPresence {
+  getSnapshot: () => boolean
+  subscribe: (notify: () => void) => () => void
+  update: (present: boolean) => void
+}
+
+const createBodyDraftPresence = function createBodyDraftPresence(key: string): BodyDraftPresence {
+  const snapshot: { present: boolean; notify?: () => void } = { present: false }
+  return {
+    getSnapshot: (): boolean => snapshot.present,
+    subscribe: (notify: () => void) => {
+      // Loading a draft can remove expired storage entries, so read it after commit.
+      snapshot.present = Predicate.isNotNullish(loadDraft(key))
+      snapshot.notify = notify
+      notify()
+      return () => {
+        snapshot.notify = undefined
+      }
+    },
+    update: (present: boolean): void => {
+      snapshot.present = present
+      snapshot.notify?.()
+    },
+  }
+}
+
+const serverBodyDraftPresence = (): boolean => false
+
 const useBodyEditor = function useBodyEditor(
   issue: IssueData,
   issueId: string,
@@ -382,17 +410,10 @@ const useBodyEditor = function useBodyEditor(
   const [saveBodyError, setSaveBodyError] = useState<string>()
   useUnsavedUnloadGuard(editingBody && editBody !== (issue.body ?? ''))
   const key = draftKey(workspaceSlug, `${currentUserId ?? '-'}:${issueId}`, 'body')
-  const [hasDraft, setHasDraft] = useState(false)
+  const draftPresence = useMemo(() => createBodyDraftPresence(key), [key])
+  const hasDraft = useSyncExternalStore(draftPresence.subscribe, draftPresence.getSnapshot, serverBodyDraftPresence)
   const bodyRevision = useRef(INITIAL_DRAFT_REVISION)
   const bodyRef = useRef<HTMLDivElement>(null)
-
-  /*
-   * Surface an unsaved edit from a previous visit, rather than silently reopening the
-   * editor — the user may have moved on, and the issue may have changed since.
-   */
-  useEffect(() => {
-    setHasDraft(Predicate.isNotNullish(loadDraft(key)))
-  }, [key])
 
   useEffect(() => {
     if (!awaitingBody) {
@@ -407,11 +428,11 @@ const useBodyEditor = function useBodyEditor(
       return
     }
     clearDraft(key)
-    setHasDraft(false)
+    draftPresence.update(false)
     setEditingBody(false)
     setSavingBody(false)
     setAwaitingBody(undefined)
-  }, [awaitingBody, editBody, issue.body, key])
+  }, [awaitingBody, draftPresence, editBody, issue.body, key])
 
   const startEditBody = function startEditBody(fromDraft = false): void {
     setEditBody((fromDraft ? loadDraft(key) : null) ?? issue.body ?? '')
@@ -423,14 +444,14 @@ const useBodyEditor = function useBodyEditor(
     bodyRevision.current += 1
     setEditBody(value)
     saveDraft(key, value)
-    setHasDraft(Boolean(value.trim()))
+    draftPresence.update(Boolean(value.trim()))
   }
 
   const cancelEditBody = function cancelEditBody(): void {
     setEditingBody(false)
     setSaveBodyError(undefined)
     clearDraft(key)
-    setHasDraft(false)
+    draftPresence.update(false)
   }
 
   const saveBody = async function saveBody(): Promise<void> {

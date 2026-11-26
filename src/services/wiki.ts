@@ -576,13 +576,11 @@ export const buildUnifiedDiff = function buildUnifiedDiff(baseContent: string, c
   let groupStart = changeIdxs[0]
   let groupEnd = changeIdxs[0]
   Iterable.forEach(changeIdxs.slice(CHANGE_AFTER_FIRST), (idx) => {
-    if (idx - groupEnd <= CONTEXT * DIFF_CONTEXT_EDGES) {
-      groupEnd = idx
-    } else {
+    if (idx - groupEnd > CONTEXT * DIFF_CONTEXT_EDGES) {
       groups.push([groupStart, groupEnd])
       groupStart = idx
-      groupEnd = idx
     }
+    groupEnd = idx
   })
   groups.push([groupStart, groupEnd])
   const hunks: string[] = []
