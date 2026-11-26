@@ -4,6 +4,8 @@ export const runTestEffect: typeof Effect.runPromise = (program, options) =>
   // oxlint-disable-next-line rules/no-effect-runtime-run -- Vitest awaits a JavaScript promise at the test boundary.
   Effect.runPromise(program, options)
 
+export const waitMilliseconds = async (milliseconds: number): Promise<void> => runTestEffect(Effect.sleep(milliseconds))
+
 export const runInOrder = async function runInOrder<Item>(
   items: globalThis.Iterable<Item>,
   step: (item: Item) => Promise<void>,

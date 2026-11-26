@@ -8,7 +8,7 @@ import { Iterable, Predicate } from 'effect'
 
 import { HTTP_FORBIDDEN, HTTP_CREATED, HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { runInOrder } from '#tests/run-effect.ts'
+import { runInOrder, waitMilliseconds } from '#tests/run-effect.ts'
 
 import { createReaderFixtures } from './reader-fixtures.ts'
 import { readAcceptanceJson } from './response-json.ts'
@@ -272,9 +272,7 @@ test('My Issues uses one open-work table ordered by progress, priority and lates
   })
   await create({ priority: 'urgent', project: 0, status: 'todo', title: 'Unassigned hidden' }, false)
   // API timestamps have second precision. Ensure the new equal-priority work has a later persisted update.
-  await new Promise((resolve) => {
-    setTimeout(resolve, CLOCK_TICK_WAIT_MS)
-  })
+  await waitMilliseconds(CLOCK_TICK_WAIT_MS)
   await create({ priority: 'high', project: 0, status: 'in_progress', title: 'Progress high new' })
   await page.goto('/my-issues?workspace=projektor')
   await expect(page.getByRole('heading', { exact: true, name: 'My Issues' })).toBeVisible()

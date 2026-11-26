@@ -1,5 +1,6 @@
 import { rateLimiterObjectName } from '#api/middleware/rate-limit.ts'
 import { currentEpochMilliseconds, currentEpochSeconds } from '#contracts/time.ts'
+import { waitMilliseconds } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 
@@ -38,9 +39,7 @@ export const seedRateLimitCounter = async function seedRateLimitCounter(
   const intoWindow = currentEpochMilliseconds() % windowMs
   const HEADROOM_MS = 5000
   if (intoWindow > windowMs - HEADROOM_MS) {
-    await new Promise((resolve) => {
-      setTimeout(resolve, windowMs - intoWindow + 50)
-    })
+    await waitMilliseconds(windowMs - intoWindow + 50)
   }
   const ns = env.RATE_LIMITER
   if (!ns) {
