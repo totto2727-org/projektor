@@ -1,4 +1,4 @@
-import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
+import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { SQL_NULL } from '#db/sql-null.ts'
 import { JSON_NULL } from '#tests/json-null.ts'
@@ -10,99 +10,107 @@ import type { JsonRpcError, JsonRpcResult } from './helpers.ts'
 import { stringifyOrderedFields, fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 import { resetRateLimits } from './rate-limit-reset.ts'
 
-describe('attachment review targets through the real API and Core Workers', () => {
-  let fixture: Awaited<ReturnType<typeof seedIssueFixture>>
-  let attachmentId: string
+interface ReviewTargetFixture {
+  fixture: Awaited<ReturnType<typeof seedIssueFixture>>
+  attachmentId: string
+}
 
-  beforeEach(async () => {
-    await configureCore({ RATE_LIMIT_API_MAX: '100', RATE_LIMIT_AUTH_MAX: '100' })
-    fixture = await seedIssueFixture()
-    attachmentId = crypto.randomUUID()
-    await env.DB.prepare(`INSERT INTO attachments
+const seedReviewTarget = async function seedReviewTarget(): Promise<ReviewTargetFixture> {
+  await configureCore({ RATE_LIMIT_API_MAX: '100', RATE_LIMIT_AUTH_MAX: '100' })
+  const fixture = await seedIssueFixture()
+  const attachmentId = crypto.randomUUID()
+  await env.DB.prepare(`INSERT INTO attachments
     (id,workspace_id,kind,r2_key,filename,content_type,size,url,entity_type,entity_id,created_by_id,created_at)
     VALUES (?,?,'url','','Design','',0,'https://example.test','issue',?,?,1)`)
-      .bind(attachmentId, fixture.workspaceId, fixture.issueId, fixture.userId)
-      .run()
+    .bind(attachmentId, fixture.workspaceId, fixture.issueId, fixture.userId)
+    .run()
+  return { fixture, attachmentId }
+}
+
+const update = function update(
+  scenario: ReviewTargetFixture,
+  status: unknown,
+  options: { token?: string; issueId?: string; id?: string } = {},
+): Promise<Response> {
+  return fetchNativeApi(
+    `http://localhost/api/files/${options.id ?? scenario.attachmentId}/review-status`,
+    requestOptionsWithBody(
+      'PATCH',
+      authHeaders(options.token ?? scenario.fixture.token, scenario.fixture.slug),
+      JSON.stringify({ issueId: options.issueId ?? scenario.fixture.issueId, status }),
+    ),
+  )
+}
+
+const readMetadata = async function readMetadata(scenario: ReviewTargetFixture): Promise<unknown> {
+  const response = await fetchNativeApi(`http://localhost/api/files/${scenario.attachmentId}/metadata`, {
+    headers: authHeaders(scenario.fixture.token, scenario.fixture.slug),
   })
+  expect(response.status).toBe(200)
+  return response.json()
+}
 
-  const update = function update(
-    status: unknown,
-    options: { token?: string; issueId?: string; id?: string } = {},
-  ): Promise<Response> {
-    return fetchNativeApi(
-      `http://localhost/api/files/${options.id ?? attachmentId}/review-status`,
-      requestOptionsWithBody(
-        'PATCH',
-        authHeaders(options.token ?? fixture.token, fixture.slug),
-        JSON.stringify({ issueId: options.issueId ?? fixture.issueId, status }),
-      ),
-    )
-  }
+const mcpUpdate = async function mcpUpdate(
+  scenario: ReviewTargetFixture,
+  status: unknown,
+): Promise<JsonRpcResult<{ content: { text: string }[]; isError?: boolean }> | JsonRpcError> {
+  const response = await fetchNativeApi(
+    `http://localhost/mcp/${scenario.fixture.workspaceId}`,
+    requestOptionsWithBody(
+      'POST',
+      authHeaders(scenario.fixture.token, scenario.fixture.slug),
+      JSON.stringify({
+        id: 1,
+        jsonrpc: '2.0',
+        method: 'tools/call',
+        params: {
+          arguments: { issueId: scenario.fixture.issueId, attachmentId: scenario.attachmentId, status },
+          name: 'set_attachment_review_status',
+        },
+      }),
+    ),
+  )
+  expect(response.status).toBe(200)
+  return response.json()
+}
 
-  const readMetadata = async function readMetadata(): Promise<unknown> {
-    const response = await fetchNativeApi(`http://localhost/api/files/${attachmentId}/metadata`, {
-      headers: authHeaders(fixture.token, fixture.slug),
-    })
-    expect(response.status).toBe(200)
-    return response.json()
-  }
-
-  const mcpUpdate = async function mcpUpdate(
-    status: unknown,
-  ): Promise<JsonRpcResult<{ content: { text: string }[]; isError?: boolean }> | JsonRpcError> {
-    const response = await fetchNativeApi(
-      `http://localhost/mcp/${fixture.workspaceId}`,
-      requestOptionsWithBody(
-        'POST',
-        authHeaders(fixture.token, fixture.slug),
-        JSON.stringify({
-          id: 1,
-          jsonrpc: '2.0',
-          method: 'tools/call',
-          params: {
-            arguments: { issueId: fixture.issueId, attachmentId, status },
-            name: 'set_attachment_review_status',
-          },
-        }),
-      ),
-    )
-    expect(response.status).toBe(200)
-    return response.json()
-  }
-
+describe('attachment review targets through the real API and Core Workers', () => {
   describe('review target MCP tool through the real API and Core Workers', () => {
     test('sets all review statuses and clears selection with canonical metadata readback', async () => {
       expect.hasAssertions()
+      const scenario = await seedReviewTarget()
       await runInOrder(
         ['fixing', 'in_review', 'changes_requested', 'done', JSON_NULL],
         async (status): Promise<void> => {
           await resetRateLimits()
-          const reply = await mcpUpdate(status)
+          const reply = await mcpUpdate(scenario, status)
           expect(reply).not.toHaveProperty('error')
           assert(!('error' in reply), 'Expected a successful JSON-RPC response')
           expect(reply.result.isError).not.toBe(true)
           expect(reply.result.content).toHaveLength(1)
           expect(JSON.parse(reply.result.content[0].text)).toStrictEqual({ ok: true })
-          await expect(readMetadata()).resolves.toMatchObject({ reviewStatus: status })
+          await expect(readMetadata(scenario)).resolves.toMatchObject({ reviewStatus: status })
         },
       )
     })
 
     test('returns a safe validation tool error without changing selection', async () => {
-      const reply = await mcpUpdate('invalid')
+      const scenario = await seedReviewTarget()
+      const reply = await mcpUpdate(scenario, 'invalid')
       expect(toolError(reply)?.code).toBe('validation')
-      await expect(readMetadata()).resolves.toMatchObject({ reviewStatus: JSON_NULL })
+      await expect(readMetadata(scenario)).resolves.toMatchObject({ reviewStatus: JSON_NULL })
     })
 
     test('denies viewer grants and then revoked visibility without writing', async () => {
+      const scenario = await seedReviewTarget()
       await env.DB.prepare("UPDATE group_project_grants SET role='viewer' WHERE project_id=?")
-        .bind(fixture.projectId)
+        .bind(scenario.fixture.projectId)
         .run()
-      expect(toolError(await mcpUpdate('fixing'))?.code).toBe('forbidden')
-      await env.DB.prepare('DELETE FROM group_project_grants WHERE project_id=?').bind(fixture.projectId).run()
-      expect(toolError(await mcpUpdate('fixing'))?.code).toBe('not_found')
+      expect(toolError(await mcpUpdate(scenario, 'fixing'))?.code).toBe('forbidden')
+      await env.DB.prepare('DELETE FROM group_project_grants WHERE project_id=?').bind(scenario.fixture.projectId).run()
+      expect(toolError(await mcpUpdate(scenario, 'fixing'))?.code).toBe('not_found')
       await expect(
-        env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(attachmentId).first(),
+        env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(scenario.attachmentId).first(),
       ).resolves.toStrictEqual({ review_status: SQL_NULL })
     })
   })
@@ -110,65 +118,78 @@ describe('attachment review targets through the real API and Core Workers', () =
   describe('review target selection over REST', () => {
     test('selects, updates and removes a review target and exposes canonical attachment metadata', async () => {
       expect.hasAssertions()
-      await expect(readMetadata()).resolves.toMatchObject({ id: attachmentId, kind: 'url', reviewStatus: JSON_NULL })
+      const scenario = await seedReviewTarget()
+      await expect(readMetadata(scenario)).resolves.toMatchObject({
+        id: scenario.attachmentId,
+        kind: 'url',
+        reviewStatus: JSON_NULL,
+      })
       await runInOrder(
         ['fixing', 'in_review', 'changes_requested', 'done', JSON_NULL],
         async (status): Promise<void> => {
           await resetRateLimits()
-          const response = await update(status)
+          const response = await update(scenario, status)
           expect(response.status).toBe(200)
           await expect(response.json()).resolves.toStrictEqual({ ok: true })
-          await expect(readMetadata()).resolves.toMatchObject({ id: attachmentId, reviewStatus: status })
+          await expect(readMetadata(scenario)).resolves.toMatchObject({
+            id: scenario.attachmentId,
+            reviewStatus: status,
+          })
         },
       )
     })
 
     test.each(['invalid', '', 1, {}])('rejects malformed review status %j without a write', async (status) => {
-      const result = await update(status)
+      const scenario = await seedReviewTarget()
+      const result = await update(scenario, status)
       expect(result.status).toBe(400)
-      await expect(readMetadata()).resolves.toMatchObject({ reviewStatus: JSON_NULL })
+      await expect(readMetadata(scenario)).resolves.toMatchObject({ reviewStatus: JSON_NULL })
     })
 
     test('rejects malformed JSON and missing status', async () => {
       expect.hasAssertions()
-      await runInOrder(['{', JSON.stringify({ issueId: fixture.issueId })], async (body): Promise<void> => {
-        const response = await fetchNativeApi(`http://localhost/api/files/${attachmentId}/review-status`, {
+      const scenario = await seedReviewTarget()
+      await runInOrder(['{', JSON.stringify({ issueId: scenario.fixture.issueId })], async (body): Promise<void> => {
+        const response = await fetchNativeApi(`http://localhost/api/files/${scenario.attachmentId}/review-status`, {
           body,
-          headers: authHeaders(fixture.token, fixture.slug),
+          headers: authHeaders(scenario.fixture.token, scenario.fixture.slug),
           method: 'PATCH',
         })
         expect(response.status).toBe(400)
       })
-      await expect(readMetadata()).resolves.toMatchObject({ reviewStatus: JSON_NULL })
+      await expect(readMetadata(scenario)).resolves.toMatchObject({ reviewStatus: JSON_NULL })
     })
   })
 
   describe('issue and attachment identity over REST', () => {
     test('rejects an attachment belonging to another issue even in the same project', async () => {
-      const sibling = await seedIssue(fixture.workspaceId, fixture.projectId, fixture.userId)
-      const resolvedValue = await update('fixing', { issueId: sibling.id })
+      const scenario = await seedReviewTarget()
+      const sibling = await seedIssue(scenario.fixture.workspaceId, scenario.fixture.projectId, scenario.fixture.userId)
+      const resolvedValue = await update(scenario, 'fixing', { issueId: sibling.id })
       expect(resolvedValue.status).toBe(404)
-      await expect(readMetadata()).resolves.toMatchObject({ reviewStatus: JSON_NULL })
+      await expect(readMetadata(scenario)).resolves.toMatchObject({ reviewStatus: JSON_NULL })
     })
 
     test('treats the path attachment id as authoritative instead of a body override', async () => {
+      const scenario = await seedReviewTarget()
       const response = await fetchNativeApi(
         'http://localhost/api/files/missing-review-target/review-status',
         requestOptionsWithBody(
           'PATCH',
-          authHeaders(fixture.token, fixture.slug),
+          authHeaders(scenario.fixture.token, scenario.fixture.slug),
           stringifyOrderedFields([
-            ['issueId', fixture.issueId],
-            ['attachmentId', attachmentId],
+            ['issueId', scenario.fixture.issueId],
+            ['attachmentId', scenario.attachmentId],
             ['status', 'fixing'],
           ]),
         ),
       )
       expect(response.status).toBe(404)
-      await expect(readMetadata()).resolves.toMatchObject({ reviewStatus: JSON_NULL })
+      await expect(readMetadata(scenario)).resolves.toMatchObject({ reviewStatus: JSON_NULL })
     })
 
     test('confines workspace-bound credentials despite a foreign issue and attachment pair', async () => {
+      const scenario = await seedReviewTarget()
       const other = await seedIssueFixture()
       const foreignAttachmentId = crypto.randomUUID()
       await env.DB.prepare(`INSERT INTO attachments
@@ -176,7 +197,7 @@ describe('attachment review targets through the real API and Core Workers', () =
       VALUES (?,?,'file','other/key','Other','text/plain',1,'issue',?,?,1)`)
         .bind(foreignAttachmentId, other.workspaceId, other.issueId, other.userId)
         .run()
-      const response = await update('fixing', { issueId: other.issueId, id: foreignAttachmentId })
+      const response = await update(scenario, 'fixing', { issueId: other.issueId, id: foreignAttachmentId })
       expect(response.status).toBe(404)
       await expect(
         env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(foreignAttachmentId).first(),
@@ -186,51 +207,58 @@ describe('attachment review targets through the real API and Core Workers', () =
 
   describe('review target authorization over REST', () => {
     test('rechecks current project viewer grants and revoked visibility', async () => {
+      const scenario = await seedReviewTarget()
       await env.DB.prepare("UPDATE group_project_grants SET role='viewer' WHERE project_id=?")
-        .bind(fixture.projectId)
+        .bind(scenario.fixture.projectId)
         .run()
-      const response = await update('fixing')
+      const response = await update(scenario, 'fixing')
       expect(response.status).toBe(403)
-      await env.DB.prepare('DELETE FROM group_project_grants WHERE project_id=?').bind(fixture.projectId).run()
-      const apiResponse = await update('fixing')
+      await env.DB.prepare('DELETE FROM group_project_grants WHERE project_id=?').bind(scenario.fixture.projectId).run()
+      const apiResponse = await update(scenario, 'fixing')
       expect(apiResponse.status).toBe(404)
       await expect(
-        env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(attachmentId).first(),
+        env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(scenario.attachmentId).first(),
       ).resolves.toStrictEqual({ review_status: SQL_NULL })
     })
 
     test('rejects read-only credentials without writing', async () => {
-      const readOnly = await seedToken(fixture.workspaceId, fixture.userId, { scopes: ['projektor:read'] })
-      const response = await update('fixing', { token: readOnly })
+      const scenario = await seedReviewTarget()
+      const readOnly = await seedToken(scenario.fixture.workspaceId, scenario.fixture.userId, {
+        scopes: ['projektor:read'],
+      })
+      const response = await update(scenario, 'fixing', { token: readOnly })
       expect(response.status).toBe(403)
-      await expect(readMetadata()).resolves.toMatchObject({ reviewStatus: JSON_NULL })
+      await expect(readMetadata(scenario)).resolves.toMatchObject({ reviewStatus: JSON_NULL })
     })
 
     test('rejects current membership revocation without writing', async () => {
+      const scenario = await seedReviewTarget()
       await env.DB.prepare('DELETE FROM workspace_members WHERE workspace_id=? AND user_id=?')
-        .bind(fixture.workspaceId, fixture.userId)
+        .bind(scenario.fixture.workspaceId, scenario.fixture.userId)
         .run()
-      const response = await update('fixing')
+      const response = await update(scenario, 'fixing')
       expect(response.status).toBe(403)
       await expect(
-        env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(attachmentId).first(),
+        env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(scenario.attachmentId).first(),
       ).resolves.toStrictEqual({ review_status: SQL_NULL })
     })
   })
 
   describe('review target eligibility over REST', () => {
     test('does not select Wiki references for review', async () => {
-      await env.DB.prepare("UPDATE attachments SET kind='wiki_ref' WHERE id=?").bind(attachmentId).run()
-      const response = await update('fixing')
+      const scenario = await seedReviewTarget()
+      await env.DB.prepare("UPDATE attachments SET kind='wiki_ref' WHERE id=?").bind(scenario.attachmentId).run()
+      const response = await update(scenario, 'fixing')
       expect(response.status).toBe(404)
-      await expect(readMetadata()).resolves.toMatchObject({ reviewStatus: JSON_NULL })
+      await expect(readMetadata(scenario)).resolves.toMatchObject({ reviewStatus: JSON_NULL })
     })
 
     test('does not mutate archived projects', async () => {
-      await env.DB.prepare('UPDATE projects SET archived_at=2 WHERE id=?').bind(fixture.projectId).run()
-      const response = await update('fixing')
+      const scenario = await seedReviewTarget()
+      await env.DB.prepare('UPDATE projects SET archived_at=2 WHERE id=?').bind(scenario.fixture.projectId).run()
+      const response = await update(scenario, 'fixing')
       expect(response.status).toBe(404)
-      await expect(readMetadata()).resolves.toMatchObject({ reviewStatus: JSON_NULL })
+      await expect(readMetadata(scenario)).resolves.toMatchObject({ reviewStatus: JSON_NULL })
     })
   })
 })
