@@ -1,4 +1,4 @@
-import { String, Predicate, Iterable, Effect, Schema } from 'effect'
+import { String, Predicate, Iterable, Effect, Option, Schema } from 'effect'
 import type { ReactElement } from 'react'
 
 import { HTTP_BAD_REQUEST, HTTP_BAD_GATEWAY, HTTP_UNPROCESSABLE_CONTENT } from '#contracts/http-status.ts'
@@ -50,6 +50,12 @@ type EpicsLoaderData = Readonly<{
   initialData: EpicsInitialData
 }>
 const decodeReviewFilter = Schema.decodeUnknownEffect(ReviewFilterSchema)
+const IssueRouteNumber = Schema.String.pipe(
+  Schema.check(Schema.isPattern(/^\d+$/u)),
+  Schema.decodeTo(Schema.NumberFromString),
+  Schema.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)),
+)
+const decodeIssueRouteNumber = Schema.decodeOption(IssueRouteNumber)
 
 const CONCURRENCY = 4
 type ReadFailure = ApiError | ScopeError
@@ -258,11 +264,11 @@ const issueIdentifier = function issueIdentifier(
   ) {
     return undefined
   }
-  const number = Number(params.issueNumber)
-  if (!/^\d+$/u.test(params.issueNumber) || !Number.isSafeInteger(number) || number < 1) {
+  const number = decodeIssueRouteNumber(params.issueNumber)
+  if (Option.isNone(number)) {
     throw new ScopeError(HTTP_BAD_REQUEST, 'The issue reference is not valid.')
   }
-  return `${project.key}-${number}`
+  return `${project.key}-${number.value}`
 }
 export const loadIssue = function loadIssue(
   scope: RequestScope,

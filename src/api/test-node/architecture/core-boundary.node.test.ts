@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, normalize, relative, resolve } from 'node:path'
 
-import { String, Predicate, Iterable } from 'effect'
+import { Array, String, Predicate, Iterable } from 'effect'
 import * as ts from 'typescript/unstable/ast'
 import { createVirtualFileSystem } from 'typescript/unstable/fs'
 import { API } from 'typescript/unstable/sync'
@@ -70,7 +70,7 @@ const analyze = function analyze(sources: Readonly<Record<string, string>>): Map
               (Boolean(clause.name) ||
                 !named ||
                 ts.isNamespaceImport(named) ||
-                named.elements.length === 0 ||
+                Array.isReadonlyArrayEmpty(named.elements) ||
                 named.elements.some((element) => !element.isTypeOnly)))
           if (hasValue) {
             imports.push(node.moduleSpecifier.text)
