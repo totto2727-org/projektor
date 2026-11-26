@@ -87,23 +87,19 @@ export const handleCoreFileRequest = async function handleCoreFileRequest(
     if (download && request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response(undefined, { headers: { allow: 'GET, HEAD' }, status: 405 })
     }
-    let actor: CoreActor
-    try {
-      actor = readFileActor(request)
-    } catch {
+    const actor = Result.try(() => readFileActor(request))
+    if (Result.isFailure(actor)) {
       throw coreFailure(HTTP_BAD_REQUEST, 'Invalid file request')
     }
-    const ctx = await resolveCoreServiceCtx(actor, fileWorkspaceId(url), upload ? 'write' : 'read', env)
+    const ctx = await resolveCoreServiceCtx(actor.success, fileWorkspaceId(url), upload ? 'write' : 'read', env)
     if (!download) {
       return await uploadAttachmentResponse(ctx, request, env)
     }
-    let id: string
-    try {
-      id = decodeURIComponent(download.id)
-    } catch {
+    const attachmentId = Result.try(() => decodeURIComponent(download.id))
+    if (Result.isFailure(attachmentId)) {
       throw coreFailure(HTTP_BAD_REQUEST, 'Invalid attachment identifier')
     }
-    const metadata = await getAttachmentForDownload(ctx, id)
+    const metadata = await getAttachmentForDownload(ctx, attachmentId.success)
     const headers = {
       'content-type': metadata.contentType,
       'x-projektor-filename': encodeURIComponent(metadata.filename),

@@ -1,6 +1,9 @@
+import { Predicate } from 'effect'
+
 import { getSharedLogo } from '#commands/share.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_BAD_REQUEST, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+import { safeDecodeURIComponent } from '#contracts/urls.ts'
 
 import { coreFailure, CorePublicError } from './contract.ts'
 import { publicDomainFailure } from './domain-errors.ts'
@@ -25,10 +28,8 @@ export const handleSharedLogoRequest = async function handleSharedLogoRequest(
     return new Response(undefined, { headers: { allow: 'GET, HEAD' }, status: 405 })
   }
   try {
-    let token: string
-    try {
-      token = decodeURIComponent(groups.token)
-    } catch {
+    const token = safeDecodeURIComponent(groups.token)
+    if (Predicate.isNullish(token)) {
       throw coreFailure(HTTP_BAD_REQUEST, 'Invalid logo address.')
     }
     const object = await getSharedLogo(env.DB, env.R2, token)
