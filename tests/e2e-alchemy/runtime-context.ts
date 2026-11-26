@@ -8,6 +8,7 @@ import type { Plugin } from 'vite-plus'
 import { makeInlineApiLayer } from './inline-api.ts'
 
 const openPreviewRuntime = async function openPreviewRuntime() {
+  // oxlint-disable-next-line node/no-process-env -- Read the storage directory passed by Playwright when preview starts.
   const directory = process.env.PROJEKTOR_E2E_STORAGE_DIRECTORY
   if (Predicate.isNullish(directory) || String.isEmpty(directory)) {
     throw new Error(
