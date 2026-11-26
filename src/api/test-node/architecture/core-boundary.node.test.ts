@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, promises as fs } from 'node:fs'
 import nodePath from 'node:path'
 
 import { Array, String, Predicate, Iterable } from 'effect'
@@ -17,7 +17,7 @@ const packageDefinition = z
     imports: z.record(z.string(), z.string()),
     exports: z.record(z.string(), z.string()),
   })
-  .parse(JSON.parse(readFileSync(nodePath.join(ROOT, 'package.json'), 'utf8')))
+  .parse(JSON.parse(await fs.readFile(nodePath.join(ROOT, 'package.json'), 'utf8')))
 const packageImports = packageDefinition.imports
 const STORAGE_CAPABILITIES = new Set(['DB', 'KV', 'R2'])
 
@@ -26,14 +26,18 @@ type ModuleInfo = Readonly<{
   capabilities: string[]
 }>
 
-const sourceFiles = function sourceFiles(directory: string): string[] {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const path = nodePath.join(directory, entry.name)
-    if (entry.isDirectory()) {
-      return sourceFiles(path)
-    }
-    return /\.tsx?$/u.test(path) && !/\.(?:test|d)\.tsx?$/u.test(path) ? [path] : []
-  })
+const sourceFiles = async function sourceFiles(directory: string): Promise<string[]> {
+  const entries = await fs.readdir(directory, { withFileTypes: true })
+  const files = await Promise.all(
+    entries.map(async (entry) => {
+      const path = nodePath.join(directory, entry.name)
+      if (entry.isDirectory()) {
+        return sourceFiles(path)
+      }
+      return /\.tsx?$/u.test(path) && !/\.(?:test|d)\.tsx?$/u.test(path) ? [path] : []
+    }),
+  )
+  return files.flat()
 }
 
 const collectStaticImports = function collectStaticImports(node: ts.Node, imports: string[]): void {
@@ -252,9 +256,11 @@ const reverseViolations = function reverseViolations(graph: ReadonlyMap<string, 
 }
 
 describe('private Core ownership', () => {
-  test('public API and Effront runtime graphs cannot reach storage or domain implementations', () => {
-    const files = sourceFiles(SOURCE)
-    const sources = Object.fromEntries(files.map((path) => [path, readFileSync(path, 'utf8')]))
+  test('public API and Effront runtime graphs cannot reach storage or domain implementations', async () => {
+    const files = await sourceFiles(SOURCE)
+    const sources = Object.fromEntries(
+      await Promise.all(files.map(async (path) => [path, await fs.readFile(path, 'utf8')] as const)),
+    )
     const graph = analyze(sources)
     expect([...violations(graph, ENTRYPOINTS), ...reverseViolations(graph)]).toStrictEqual([])
   })

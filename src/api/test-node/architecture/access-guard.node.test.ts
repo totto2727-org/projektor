@@ -25,7 +25,7 @@
  * This runs in node (reads source off disk) — hence the .node.test.ts suffix.
  */
 
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdir, readFile } from 'node:fs/promises'
 import nodePath from 'node:path'
 
 import { Iterable, Predicate } from 'effect'
@@ -79,15 +79,21 @@ const paramName = function paramName(parameter: ts.ParameterDeclaration): string
   return ts.isIdentifier(parameter.name) ? parameter.name.text : ''
 }
 
-const collect = function collect(): Map<string, FnInfo> {
+const collect = async function collect(): Promise<Map<string, FnInfo>> {
   const fns = new Map<string, FnInfo>()
-  const files = readdirSync(SERVICES).filter((file) => file.endsWith('.ts') && !file.endsWith('.d.ts'))
+  const entries = await readdir(SERVICES)
+  const files = entries.filter((file) => file.endsWith('.ts') && !file.endsWith('.d.ts'))
 
   // TS7 parses through its public API session, not the version-only root export.
   // Explicit roots retain the original source coverage without resolving dependencies.
   const configFile = nodePath.join(SERVICES, 'tsconfig.access-guard.json')
   const sources = Object.fromEntries(
-    files.map((file) => [nodePath.join(SERVICES, file), readFileSync(nodePath.join(SERVICES, file), 'utf8')]),
+    await Promise.all(
+      files.map(async (file) => {
+        const path = nodePath.join(SERVICES, file)
+        return [path, await readFile(path, 'utf8')] as const
+      }),
+    ),
   )
   const api = new API({
     fs: createVirtualFileSystem({
@@ -229,8 +235,8 @@ const isTarget = function isTarget(fn: FnInfo): boolean {
   return PROJECT_SCOPED_FILES.has(fn.file) && rest.some((parameter) => GENERIC_ID_PARAM.test(parameter))
 }
 
-describe('covers PROJ-837: project-scoped service operations reach the access guard', () => {
-  const fns = collect()
+describe('covers PROJ-837: project-scoped service operations reach the access guard', async () => {
+  const fns = await collect()
   const guarded = guardedSet(fns)
   const targets = [...fns.entries()].filter(([, fn]) => isTarget(fn))
 

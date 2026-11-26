@@ -11,7 +11,7 @@
  * Runs in node (reads source off disk) — hence the .node.test.ts suffix.
  */
 
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdir, readFile } from 'node:fs/promises'
 import nodePath from 'node:path'
 
 import { Iterable, Predicate } from 'effect'
@@ -22,31 +22,31 @@ import { FK_CLEANUP_ALLOWLIST } from './fk-cleanup-allowlist.ts'
 const API_SRC = nodePath.join(import.meta.dirname, '..', '..')
 const MIGRATIONS = nodePath.join(import.meta.dirname, '..', '..', '..', '..', 'migrations')
 
-const declaredFkActions = function declaredFkActions(): Set<string> {
+const declaredFkActions = async function declaredFkActions(): Promise<Set<string>> {
   const keys = new Set<string>()
-  Iterable.forEach(
-    readdirSync(MIGRATIONS).filter((selectedFile) => selectedFile.endsWith('.sql')),
-    (file): void => {
-      const sql = readFileSync(nodePath.join(MIGRATIONS, file), 'utf8').replaceAll(/--[^\n]*/gu, '')
-      Iterable.forEach(sql.split(';'), (stmt) => {
-        const table =
-          /CREATE TABLE\s+(?:IF NOT EXISTS\s+)?[`"]?(?<name>\w+)[`"]?/i.exec(stmt) ??
-          /ALTER TABLE\s+[`"]?(?<name>\w+)[`"]?\s+ADD/i.exec(stmt)
-        if (!table?.groups) {
-          return
+  const entries = await readdir(MIGRATIONS)
+  const files = entries.filter((file) => file.endsWith('.sql'))
+  const migrations = await Promise.all(files.map(async (file) => readFile(nodePath.join(MIGRATIONS, file), 'utf8')))
+  Iterable.forEach(migrations, (migration): void => {
+    const sql = migration.replaceAll(/--[^\n]*/gu, '')
+    Iterable.forEach(sql.split(';'), (stmt) => {
+      const table =
+        /CREATE TABLE\s+(?:IF NOT EXISTS\s+)?[`"]?(?<name>\w+)[`"]?/i.exec(stmt) ??
+        /ALTER TABLE\s+[`"]?(?<name>\w+)[`"]?\s+ADD/i.exec(stmt)
+      if (!table?.groups) {
+        return
+      }
+      const { name } = table.groups
+      const fk =
+        /[`"]?\w+[`"]?\s+\w[^,]*?REFERENCES\s+[`"]?(?<target>\w+)[`"]?\s*\([^)]*\)[^,]*?ON DELETE\s+(?<action>CASCADE|SET NULL)/gi
+      Iterable.forEach(stmt.matchAll(fk), (match) => {
+        if (match.groups) {
+          const { action, target } = match.groups
+          keys.add(`${name} -> ${target} (${action.toUpperCase()})`)
         }
-        const { name } = table.groups
-        const fk =
-          /[`"]?\w+[`"]?\s+\w[^,]*?REFERENCES\s+[`"]?(?<target>\w+)[`"]?\s*\([^)]*\)[^,]*?ON DELETE\s+(?<action>CASCADE|SET NULL)/gi
-        Iterable.forEach(stmt.matchAll(fk), (match) => {
-          if (match.groups) {
-            const { action, target } = match.groups
-            keys.add(`${name} -> ${target} (${action.toUpperCase()})`)
-          }
-        })
       })
-    },
-  )
+    })
+  })
   return keys
 }
 
@@ -54,11 +54,11 @@ const declaredFkActions = function declaredFkActions(): Set<string> {
  * The source text of a top-level declaration (function or const): from its declaration
  * line up to the next top-level declaration.
  */
-const declarationSource = function declarationSource(ref: string): string | null {
+const declarationSource = async function declarationSource(ref: string): Promise<string | null> {
   const [file, name] = ref.split('#')
   let text: string
   try {
-    text = readFileSync(nodePath.join(API_SRC, file), 'utf8')
+    text = await readFile(nodePath.join(API_SRC, file), 'utf8')
   } catch {
     return null
   }
@@ -75,8 +75,23 @@ const camel = function camel(snake: string): string {
   return snake.replaceAll(/_(?<letter>[a-z])/gu, (_match, letter: string) => letter.toUpperCase())
 }
 
-describe('covers PROJ-923: FK ON DELETE actions have explicit app cleanup', () => {
-  const declared = declaredFkActions()
+const cleanupProblems = async (key: string, refs: Readonly<string[]>): Promise<string[]> => {
+  const [child] = key.split(' -> ')
+  const sources = await Promise.all(refs.map(async (ref) => ({ ref, src: await declarationSource(ref) })))
+  const problems = sources.filter(({ src }) => Predicate.isNullish(src)).map(({ ref }) => `${key}: ${ref} not found`)
+  if (
+    !sources.every(
+      ({ src }) =>
+        Predicate.isNotNullish(src) && (src.includes(child) || new RegExp(`\\b${camel(child)}\\b`).test(src)),
+    )
+  ) {
+    problems.push(`${key}: not every one of ${refs.join(', ')} mentions ${child}`)
+  }
+  return problems
+}
+
+describe('covers PROJ-923: FK ON DELETE actions have explicit app cleanup', async () => {
+  const declared = await declaredFkActions()
 
   test('parses the migrations (sanity)', () => {
     expect(declared.size).toBeGreaterThan(50)
@@ -95,27 +110,13 @@ describe('covers PROJ-923: FK ON DELETE actions have explicit app cleanup', () =
     expect(Object.keys(FK_CLEANUP_ALLOWLIST).filter((key) => !declared.has(key))).toStrictEqual([])
   })
 
-  test('every cleanedBy reference exists and mentions the child table', () => {
-    const problems: string[] = []
-    Iterable.forEach(Object.entries(FK_CLEANUP_ALLOWLIST), ([key, entry]) => {
-      if (!('cleanedBy' in entry)) {
-        return
-      }
-      const [child] = key.split(' -> ')
-      const sources = entry.cleanedBy.map((ref) => ({ ref, src: declarationSource(ref) }))
-      Iterable.forEach(sources, ({ ref, src }) => {
-        if (Predicate.isNullish(src)) {
-          problems.push(`${key}: ${ref} not found`)
-        }
-      })
-      const mentions = sources.every(
-        ({ src }) =>
-          Predicate.isNotNullish(src) && (src.includes(child) || new RegExp(`\\b${camel(child)}\\b`).test(src)),
-      )
-      if (!mentions) {
-        problems.push(`${key}: not every one of ${entry.cleanedBy.join(', ')} mentions ${child}`)
-      }
-    })
+  test('every cleanedBy reference exists and mentions the child table', async () => {
+    const results = await Promise.all(
+      Object.entries(FK_CLEANUP_ALLOWLIST).map(async ([key, entry]) =>
+        'cleanedBy' in entry ? cleanupProblems(key, entry.cleanedBy) : [],
+      ),
+    )
+    const problems = results.flat()
     expect(problems).toStrictEqual([])
   })
 })
