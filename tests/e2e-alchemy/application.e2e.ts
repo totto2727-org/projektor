@@ -1134,7 +1134,7 @@ test('native create project and issue refresh canonical reads and navigation', a
   await page.getByRole('button', { exact: true, name: '+ New page' }).click()
   const wikiTitle = `Native wiki ${suffix}`
   await page.getByPlaceholder('Page title', { exact: true }).fill(wikiTitle)
-  const editor = page.getByRole('textbox', { exact: true, name: 'Markdown editor' })
+  const editor = page.getByRole('textbox', { exact: true, name: 'Content (Markdown)' })
   await expect(editor).toBeVisible()
   await editor.fill(
     `## Comark acceptance ${suffix}\n\nA **strong** native paragraph.\n\n- One\n- Two\n\n| Surface | Status |\n| --- | --- |\n| Web | Ready |\n\n\`\`\`ts\nconst ready = true\n\`\`\`\n\n[Scoped project](${projectUrl})\n\n<script>window.__acceptanceInjected = true</script>`,
