@@ -241,10 +241,9 @@ const fetchAndCacheCfAccessKeys = async function fetchAndCacheCfAccessKeys(
       Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
     ),
   )
-  const keys: JsonWebKey[] = body.keys.map(({ key_ops, ...key }) => ({
-    ...key,
-    ...(key_ops ? { key_ops: [...key_ops] } : {}),
-  }))
+  const keys: JsonWebKey[] = body.keys.map(({ key_ops, ...key }) =>
+    key_ops ? Object.assign(key, { key_ops: [...key_ops] }) : key,
+  )
   try {
     await env.KV.put('cf-access-certs', JSON.stringify(keys), { expirationTtl: 3600 })
   } catch (error) {

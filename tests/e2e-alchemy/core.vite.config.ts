@@ -22,9 +22,10 @@ export const makeCoreFixtureConfig = async function makeCoreFixtureConfig(
   outDir: string,
 ): Promise<UserConfig> {
   const migrationsResult = await readD1Migrations(fileURLToPath(new URL('../../migrations/', import.meta.url)))
-  const migrations = migrationsResult.map((migration) => ({
-    ...migration,
-    hash: createHash('sha256').update(JSON.stringify(migration.queries)).digest('hex'),
+  const migrations = migrationsResult.map(({ name, queries }) => ({
+    name,
+    queries,
+    hash: createHash('sha256').update(JSON.stringify(queries)).digest('hex'),
   }))
   return {
     root: import.meta.dirname,
