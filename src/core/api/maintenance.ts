@@ -199,13 +199,13 @@ const wrapD1WithBudget = function wrapD1WithBudget(db: D1Database, budget: Subre
                 return (...args: unknown[]) => {
                   const bound = Reflect.get(statementTarget, 'bind', statementReceiver).call(statementTarget, ...args)
                   return new Proxy(bound, {
-                    get(boundTarget, boundProperty, boundReceiver) {
+                    get(boundTarget, boundProperty, boundReceiver): unknown {
                       const original: unknown = Reflect.get(boundTarget, boundProperty, boundReceiver)
                       if (!Predicate.isFunction(original)) {
                         return original
                       }
                       if (Predicate.isString(boundProperty) && reads.has(boundProperty)) {
-                        return async (...values: unknown[]) => {
+                        return async (...values: unknown[]): Promise<unknown> => {
                           budget.spend()
                           return original.apply(boundTarget, values)
                         }

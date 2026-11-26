@@ -29,23 +29,23 @@ const countSubrequests = function countSubrequests(realEnv: typeof env): { env: 
   }
   const wrapD1 = (db: D1Database): D1Database =>
     new Proxy(db, {
-      get(dbTarget, dbProp, dbReceiver) {
+      get(dbTarget, dbProp, dbReceiver): unknown {
         if (dbProp === 'prepare') {
           return (sql: string) => {
             const stmt = Reflect.get(dbTarget, 'prepare', dbReceiver).call(dbTarget, sql)
             return new Proxy(stmt, {
-              get(stmtTarget, stmtProp, stmtReceiver) {
+              get(stmtTarget, stmtProp, stmtReceiver): unknown {
                 if (stmtProp === 'bind') {
                   return (...args: unknown[]) => {
                     const bound = Reflect.get(stmtTarget, 'bind', stmtReceiver).call(stmtTarget, ...args)
                     return new Proxy(bound, {
-                      get(boundTarget, boundProp, boundReceiver) {
+                      get(boundTarget, boundProp, boundReceiver): unknown {
                         const orig: unknown = Reflect.get(boundTarget, boundProp, boundReceiver)
                         if (!Predicate.isFunction(orig)) {
                           return orig
                         }
                         if (Predicate.isString(boundProp) && ['all', 'first', 'raw', 'run'].includes(boundProp)) {
-                          return async (...parameters: unknown[]) => {
+                          return async (...parameters: unknown[]): Promise<unknown> => {
                             bump()
                             return await orig.apply(boundTarget, parameters)
                           }
@@ -79,7 +79,7 @@ const countSubrequests = function countSubrequests(realEnv: typeof env): { env: 
         if (!Predicate.isFunction(orig)) {
           return orig
         }
-        return (...args: unknown[]) => {
+        return (...args: unknown[]): unknown => {
           bump()
           return orig.apply(proxyTarget, args)
         }
@@ -471,7 +471,7 @@ describe('scheduled one-off wiki_fts dedupe (PROJ-816)', () => {
     const spyEnv = {
       ...env,
       DB: new Proxy(env.DB, {
-        get(target, prop, receiver) {
+        get(target, prop, receiver): unknown {
           if (prop === 'prepare') {
             return (sql: string) => {
               if (sql.includes('DELETE FROM wiki_fts WHERE rowid NOT IN')) {
