@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 
 import { expect, test } from '@playwright/test'
@@ -9,7 +8,12 @@ import { HTTP_FORBIDDEN, HTTP_CREATED, HTTP_NOT_FOUND, HTTP_OK } from '#contract
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { runInOrder, waitMilliseconds } from '#tests/run-effect.ts'
 
-import { ATTACHMENT_FIXTURE_BYTES, createReaderFixtures, textAttachment } from './reader-fixtures.ts'
+import {
+  ATTACHMENT_FIXTURE_BYTES,
+  createFixtureSuffix,
+  createReaderFixtures,
+  textAttachment,
+} from './reader-fixtures.ts'
 import { readAcceptanceJson } from './response-json.ts'
 
 const JSON_INDENT = 2
@@ -18,8 +22,6 @@ const SINGLE_MATCH = 1
 const ZERO_PIXELS = 0
 const DECIMAL_PIXEL_PRECISION = 1
 const WHOLE_PIXEL_PRECISION = 0
-const FIXTURE_SUFFIX_START = 0
-const FIXTURE_SUFFIX_LENGTH = 6
 const CLOCK_TICK_WAIT_MS = 1100
 const EXTENDED_SCENARIO_TIMEOUT_MS = 120_000
 const LATEST_SAMPLE_INDEX = -1
@@ -195,7 +197,7 @@ const verifyMigrationReplay = async function verifyMigrationReplay(
 }
 
 test('API and Web share private Core persistence without adapter DB bindings', async ({ request, page }, testInfo) => {
-  const suffix = randomUUID().replaceAll('-', '').slice(FIXTURE_SUFFIX_START, FIXTURE_SUFFIX_LENGTH).toUpperCase()
+  const suffix = createFixtureSuffix().toUpperCase()
   const name = `Shared D1 ${suffix}`
   const write = await request.post('http://127.0.0.1:4392/api/projects', {
     data: { name, key: `D${suffix}` },
@@ -228,7 +230,7 @@ test('My Issues uses one open-work table ordered by progress, priority and lates
   request,
   page,
 }, testInfo) => {
-  const suffix = randomUUID().replaceAll('-', '').slice(FIXTURE_SUFFIX_START, FIXTURE_SUFFIX_LENGTH).toUpperCase()
+  const suffix = createFixtureSuffix().toUpperCase()
   const headers = { 'X-Workspace-Slug': 'projektor' }
   const session = await request.get('http://127.0.0.1:4392/auth/me')
   expect(session.status()).toBe(HTTP_OK)
@@ -332,7 +334,7 @@ test('issue review targets persist optional selection and four statuses across f
   baseURL,
 }, testInfo) => {
   test.setTimeout(EXTENDED_SCENARIO_TIMEOUT_MS)
-  const suffix = randomUUID().replaceAll('-', '').slice(FIXTURE_SUFFIX_START, FIXTURE_SUFFIX_LENGTH).toUpperCase()
+  const suffix = createFixtureSuffix().toUpperCase()
   const headers = { 'X-Workspace-Slug': 'projektor' }
   const session = await request.get('http://127.0.0.1:4392/auth/me')
   expect(session.status()).toBe(HTTP_OK)
@@ -620,7 +622,7 @@ test('workspace review spans projects and unassigned issues with native filtered
   baseURL,
 }, testInfo) => {
   test.setTimeout(EXTENDED_SCENARIO_TIMEOUT_MS)
-  const suffix = randomUUID().replaceAll('-', '').slice(FIXTURE_SUFFIX_START, FIXTURE_SUFFIX_LENGTH).toUpperCase()
+  const suffix = createFixtureSuffix().toUpperCase()
   const workspaceSlug = `review-${suffix.toLowerCase()}`
   const createdWorkspace = await request.post('http://127.0.0.1:4392/api/workspaces', {
     data: { name: `Cross review workspace ${suffix}`, slug: workspaceSlug },
@@ -820,7 +822,7 @@ test('shared Recharts render raw CFD bands and Wiki mobile drawer leaves the hea
   request,
   page,
 }, testInfo) => {
-  const suffix = randomUUID().replaceAll('-', '').slice(FIXTURE_SUFFIX_START, FIXTURE_SUFFIX_LENGTH).toUpperCase()
+  const suffix = createFixtureSuffix().toUpperCase()
   const headers = { 'X-Workspace-Slug': 'projektor' }
   const created = await request.post('http://127.0.0.1:4392/api/projects', {
     data: { name: `Chart acceptance ${suffix}`, key: `C${suffix}` },
@@ -1008,7 +1010,7 @@ test('native create project and issue refresh canonical reads and navigation', a
   baseURL,
   request,
 }, testInfo) => {
-  const suffix = randomUUID().replaceAll('-', '').slice(FIXTURE_SUFFIX_START, FIXTURE_SUFFIX_LENGTH).toUpperCase()
+  const suffix = createFixtureSuffix().toUpperCase()
   const projectName = `Alchemy acceptance ${suffix}`
   const projectKey = `E${suffix}`
   const issueTitle = `Native issue ${suffix}`
@@ -1407,7 +1409,7 @@ test('two real memberships require native selection and preserve workspace acros
   request,
   page,
 }, testInfo) => {
-  const suffix = randomUUID().replaceAll('-', '').slice(FIXTURE_SUFFIX_START, FIXTURE_SUFFIX_LENGTH).toLowerCase()
+  const suffix = createFixtureSuffix()
   const slug = `second-${suffix}`
   const createdWorkspace = await request.post('http://127.0.0.1:4392/api/workspaces', {
     data: { name: `Second workspace ${suffix}`, slug },

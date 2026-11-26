@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
 import { defineConfig, devices } from '@playwright/test'
@@ -15,7 +14,7 @@ const frontendConfig = fileURLToPath(new URL('vite.config.ts', import.meta.url))
  */
 // oxlint-disable-next-line node/no-process-env -- Playwright forks workers after config load and inherits this run ID.
 const e2eEnvironment = process.env
-e2eEnvironment.PROJEKTOR_E2E_RUN_ID ??= randomUUID()
+e2eEnvironment.PROJEKTOR_E2E_RUN_ID ??= crypto.randomUUID()
 const runId = e2eEnvironment.PROJEKTOR_E2E_RUN_ID
 const runDirectory = new URL(`.runtime/${runId}/`, import.meta.url)
 const storageDirectory = fileURLToPath(new URL('storage/', runDirectory))

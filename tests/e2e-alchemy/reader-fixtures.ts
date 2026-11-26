@@ -44,6 +44,9 @@ type ReaderFixtures = Readonly<{
   wiki: Readonly<{ slug: string; title?: string }>
 }>
 
+export const createFixtureSuffix = (): string =>
+  globalThis.crypto.randomUUID().replaceAll('-', '').slice(FIXTURE_SUFFIX_START, FIXTURE_SUFFIX_LENGTH).toLowerCase()
+
 /**
  * Read-only page fixtures use the actual local API. They do not replace native create tests.
  *
@@ -53,11 +56,7 @@ type ReaderFixtures = Readonly<{
 export const createReaderFixtures = async function createReaderFixtures(
   request: APIRequestContext,
 ): Promise<ReaderFixtures> {
-  const suffix = globalThis.crypto
-    .randomUUID()
-    .replaceAll('-', '')
-    .slice(FIXTURE_SUFFIX_START, FIXTURE_SUFFIX_LENGTH)
-    .toLowerCase()
+  const suffix = createFixtureSuffix()
   const headers = { 'X-Workspace-Slug': 'projektor' }
   const sessionResponse = await request.get('http://127.0.0.1:4392/auth/me')
   expect(sessionResponse.status()).toBe(HTTP_OK)

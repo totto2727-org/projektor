@@ -1,6 +1,5 @@
 import { mkdir, readdir, readFile } from 'node:fs/promises'
 import nodePath from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 import * as Plugin from '@alchemy.run/cloudflare-runtime/core/Plugin'
 import * as PluginContext from '@alchemy.run/cloudflare-runtime/core/PluginContext'
@@ -71,8 +70,8 @@ export const makeInlineApiLayer = async function makeInlineApiLayer(
   directory: string,
 ): Promise<Layer.Layer<InlineApi>> {
   const [apiModules, coreModules] = await Promise.all([
-    readWorkerModules(fileURLToPath(new URL('dist/ssr/', import.meta.url)), 'api.worker.js'),
-    readWorkerModules(fileURLToPath(new URL('core-dist/ssr/', import.meta.url)), 'core.worker.js'),
+    readWorkerModules(nodePath.join(import.meta.dirname, 'dist/ssr/'), 'api.worker.js'),
+    readWorkerModules(nodePath.join(import.meta.dirname, 'core-dist/ssr/'), 'core.worker.js'),
   ])
   const doDirectory = nodePath.join(directory, 'api-do')
   await mkdir(doDirectory, { recursive: true })
