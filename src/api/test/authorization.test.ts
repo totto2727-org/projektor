@@ -302,7 +302,7 @@ describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes'
     )
     // Fetch member token from the same fixture
     // Second workspace — need same slug
-    const roles = await seedWorkspaceRoles()
+    await seedWorkspaceRoles()
     /*
      * Actually member is already in the fixture via seedWorkspaceRoles above —
      * but each beforeEach creates a NEW seedWorkspaceRoles. Use the memberHeaders directly.
@@ -318,8 +318,6 @@ describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes'
       method: 'DELETE',
     })
     expect(res.status).toBe(200)
-    // Suppress unused variable warning from the extra seedWorkspaceRoles call above
-    void roles
   })
 
   /*

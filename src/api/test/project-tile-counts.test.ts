@@ -113,7 +113,7 @@ describe('migration 0066: repairs drifted status_category (PROJ-849)', () => {
      * category — the repair must not cross workspaces even though status_id alone
      * would match it.
      */
-    const crossWsStatus = await seedTaskStatus(otherWs.id, {
+    await seedTaskStatus(otherWs.id, {
       category: 'cancelled',
       key: 'unrelated',
     })
@@ -130,6 +130,5 @@ describe('migration 0066: repairs drifted status_category (PROJ-849)', () => {
       .bind(issue.id)
       .first<{ status_category: string }>()
     expect(after?.status_category).toBe('done')
-    void crossWsStatus
   })
 })

@@ -52,7 +52,7 @@ const openPreviewRuntime = async function openPreviewRuntime() {
       server.httpServer.once('close', () => {
         const close = Scope.closeUnsafe(scope, Exit.void)
         if (close) {
-          void Effect.runPromiseExit(close)
+          Effect.runFork(close)
         }
       })
     },

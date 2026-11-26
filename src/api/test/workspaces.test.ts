@@ -95,7 +95,7 @@ describe('workspaces MCP', () => {
     // Add user to a second workspace
     const ws2 = await seedWorkspace(`ws2-${crypto.randomUUID().slice(0, 8)}`)
     await seedMember(ws2.id, userId, 'member')
-    const token2 = await seedToken(ws2.id, userId)
+    await seedToken(ws2.id, userId)
 
     // Call using either workspace as the path param — should still return both
     const res = await callMcpTool(workspaceId, { arguments: {}, name: 'list_workspaces' }, userHeaders)
@@ -106,8 +106,6 @@ describe('workspaces MCP', () => {
     const ids = data.map((workspace) => workspace.id)
     expect(ids).toContain(workspaceId)
     expect(ids).toContain(ws2.id)
-    // Silence unused variable warning
-    void token2
   })
 
   test<WorkspaceMcpTestContext>('list_workspaces does not expose workspaces of other users', async ({
