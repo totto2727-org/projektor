@@ -360,8 +360,8 @@ const valueOf = function valueOf(node: ts.Node, context: BinaryContext): BinaryV
     return Predicate.isNullish(value) ? undefined : !isTruthyBinaryValue(value)
   }
   if (ts.isBinaryExpression(node)) {
-    const left = valueOf(node.left, context),
-      right = valueOf(node.right, context)
+    const left = valueOf(node.left, context)
+    const right = valueOf(node.right, context)
     const operator = node.operatorToken.kind
     if (operator === ts.SyntaxKind.AmpersandAmpersandToken) {
       if (left === false || right === false) {

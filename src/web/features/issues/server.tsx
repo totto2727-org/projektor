@@ -163,9 +163,9 @@ export const loadIssues = function loadIssues(
       return null
     }
     yield* checked(() => requireDataWorkspace(scope, workspace.id))
-    const workspaceSlug = workspace.slug,
-      project = selectedProject(scope),
-      projects = scope.projects.filter((entry) => entry.workspace_id === workspace.id)
+    const workspaceSlug = workspace.slug
+    const project = selectedProject(scope)
+    const projects = scope.projects.filter((entry) => entry.workspace_id === workspace.id)
     if (project) {
       yield* checked(() => requireDataProject(scope, project.id, workspace.id))
     }
@@ -175,8 +175,8 @@ export const loadIssues = function loadIssues(
           Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Invalid review filter.')),
         )
       : undefined
-    const query = filteredIssueQuery(url, projects, taskTypes, project),
-      epicType = taskTypes.find((entry) => entry.key === 'epic')
+    const query = filteredIssueQuery(url, projects, taskTypes, project)
+    const epicType = taskTypes.find((entry) => entry.key === 'epic')
     const view =
       url.searchParams.get('view') === 'board'
         ? 'board'
@@ -191,8 +191,8 @@ export const loadIssues = function loadIssues(
     if (project) {
       epicQuery.set('project', project.id)
     }
-    const sprintId = url.searchParams.get('sprintId'),
-      searchTerm = url.searchParams.get('q') ?? ''
+    const sprintId = url.searchParams.get('sprintId')
+    const searchTerm = url.searchParams.get('q') ?? ''
     const { page, epics, sprints, sprintDetail, search } = yield* Effect.all(
       {
         page: view === 'list' ? readDataIssuePage(workspace.id, query) : allPages(scope, workspace.id, query),
@@ -393,15 +393,15 @@ export const loadEpics = function loadEpics(
   url: URL,
 ): Effect.Effect<EpicsLoaderData | null, ReadFailure, RequestServices> {
   return Effect.gen(function* () {
-    const workspace = workspaceSelection(scope),
-      project = selectedProject(scope)
+    const workspace = workspaceSelection(scope)
+    const project = selectedProject(scope)
     if (!workspace || !project) {
       return null
     }
     yield* checked(() => requireDataProject(scope, project.id, workspace.id))
     const workspaceSlug = workspace.slug
-    const { statuses, taskTypes } = yield* lookups(scope, workspace.id),
-      epic = taskTypes.find((entry) => entry.key === 'epic')
+    const { statuses, taskTypes } = yield* lookups(scope, workspace.id)
+    const epic = taskTypes.find((entry) => entry.key === 'epic')
     const qs = filteredIssueQuery(url, scope.projects, taskTypes, project)
     qs.set('includeRollups', '1')
     qs.set('limit', '100')
