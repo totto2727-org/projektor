@@ -606,11 +606,11 @@ test('issue review targets persist optional selection and four statuses across f
       })
       await expect(attachments.getByRole('link', { exact: true, name: attachment.filename })).toBeVisible()
       await expect(status(attachment.filename)).toHaveCount(NO_MATCHES)
-      if (terminal === 'cancelled' || attachment.filename === ordinaryLabel) {
-        await expect(selected(attachment.filename)).not.toBeChecked()
-      } else {
-        await expect(selected(attachment.filename)).toHaveCount(NO_MATCHES)
-      }
+      const assertion =
+        terminal === 'cancelled' || attachment.filename === ordinaryLabel
+          ? expect(selected(attachment.filename)).not.toBeChecked()
+          : expect(selected(attachment.filename)).toHaveCount(NO_MATCHES)
+      await assertion
     })
     await checkpoint(page, testInfo, `review-targets-owner-${terminal}-attachments-preserved`)
   })
@@ -698,11 +698,8 @@ test('workspace review spans projects and unassigned issues with native filtered
     await expect(visibleTitles()).toHaveCount(expected.length)
     await runInOrder(issues, async (issue): Promise<void> => {
       const link = page.getByRole('link', { exact: true, name: issue.title }).filter({ visible: true })
-      if (expected.includes(issue)) {
-        await expect(link).toBeVisible()
-      } else {
-        await expect(link).toHaveCount(NO_MATCHES)
-      }
+      const assertion = expected.includes(issue) ? expect(link).toBeVisible() : expect(link).toHaveCount(NO_MATCHES)
+      await assertion
     })
   }
   await page.goto(`/issues?workspace=${workspaceSlug}&projectId=${projects[0].id}`)
@@ -798,11 +795,11 @@ test('workspace review spans projects and unassigned issues with native filtered
     expect(coldPageResponse?.status()).toBe(HTTP_OK)
     await runInOrder(issues, async (issue): Promise<void> => {
       const link = cold.getByRole('link', { exact: true, name: issue.title }).filter({ visible: true })
-      if (Predicate.isNotNullish(issue.review) && issue.review !== 'done') {
-        await expect(link).toBeVisible()
-      } else {
-        await expect(link).toHaveCount(NO_MATCHES)
-      }
+      const assertion =
+        Predicate.isNotNullish(issue.review) && issue.review !== 'done'
+          ? expect(link).toBeVisible()
+          : expect(link).toHaveCount(NO_MATCHES)
+      await assertion
     })
     await cold
       .getByRole('navigation', { exact: true, name: 'レビューステータスで課題を絞り込む' })

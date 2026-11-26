@@ -311,11 +311,10 @@ export async function purgeAllWorkspacesExpiredWikiPages(env: CoreEnvironment): 
       break
     }
   }
-  if (Array.isArrayEmpty(remaining)) {
-    await kv.delete(WIKI_TRASH_PURGE_CURSOR_KV_KEY)
-  } else {
-    await kv.put(WIKI_TRASH_PURGE_CURSOR_KV_KEY, JSON.stringify({ workspaceIds: remaining }))
-  }
+  const cursorWrite = Array.isArrayEmpty(remaining)
+    ? kv.delete(WIKI_TRASH_PURGE_CURSOR_KV_KEY)
+    : kv.put(WIKI_TRASH_PURGE_CURSOR_KV_KEY, JSON.stringify({ workspaceIds: remaining }))
+  await cursorWrite
   console.log('scheduled wiki trash purge complete', {
     purgedWorkspaces: purged,
     failedWorkspaces: failed,

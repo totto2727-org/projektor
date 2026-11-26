@@ -523,20 +523,20 @@ export const markWikiNotificationsRead = async function markWikiNotificationsRea
     eq(schema.wikiNotifications.workspaceId, ctx.workspaceId),
     eq(schema.wikiNotifications.userId, ctx.userId),
   ]
-  if (!all && ids) {
-    await inChunks(ids, async (chunk) => {
-      await orm
-        .update(schema.wikiNotifications)
-        .set({ readAt: now })
-        .where(and(...conditions, inArray(schema.wikiNotifications.id, chunk)))
-      return []
-    })
-  } else {
-    await orm
-      .update(schema.wikiNotifications)
-      .set({ readAt: now })
-      .where(and(...conditions))
-  }
+  const markRead =
+    !all && ids
+      ? inChunks(ids, async (chunk) => {
+          await orm
+            .update(schema.wikiNotifications)
+            .set({ readAt: now })
+            .where(and(...conditions, inArray(schema.wikiNotifications.id, chunk)))
+          return []
+        })
+      : orm
+          .update(schema.wikiNotifications)
+          .set({ readAt: now })
+          .where(and(...conditions))
+  await markRead
 
   return { ok: true }
 }
