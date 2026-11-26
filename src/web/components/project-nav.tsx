@@ -60,7 +60,8 @@ const visibleCount = function visibleCount(width: number, tabs: Readonly<number[
   return tabs.length
 }
 
-const measureAfterFonts = async (ready: Promise<FontFaceSet> | undefined, measure: () => void): Promise<void> => {
+const measureAfterFonts = async ({ fonts }: Partial<Pick<Document, 'fonts'>>, measure: () => void): Promise<void> => {
+  const ready = fonts?.ready
   if (Predicate.isNotNullish(ready)) {
     await ready
     measure()
@@ -105,8 +106,7 @@ export const ProjectNav = ({ scope, url }: ProjectNavProps): JSX.Element => {
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(element)
-    const { fonts }: Partial<Pick<Document, 'fonts'>> = document
-    void measureAfterFonts(fonts?.ready, measure)
+    void measureAfterFonts(document, measure)
     return () => {
       observer.disconnect()
     }
