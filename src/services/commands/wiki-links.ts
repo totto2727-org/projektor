@@ -576,6 +576,7 @@ export const backfillWikiLinks = async function backfillWikiLinks(
   const { cursor, pageBudget, updatedSince } = parsed.data
   // PROJ-818: drain unhealed folds (bounded) so this backfill resolves against them.
   let healRounds = 0
+  // oxlint-disable-next-line eslint/no-await-in-loop -- Each repair result determines whether another round is needed, up to twenty rounds.
   while (healRounds < MAX_TITLE_HEAL_ROUNDS && (await healTitleFolds(ctx)) > NO_TITLE_FOLDS_HEALED) {
     healRounds = Number.increment(healRounds)
   }

@@ -144,6 +144,7 @@ const collectDescendantIds = async function collectDescendantIds(
   const descendants: string[] = []
   let frontier = [rootId]
   while (Array.isArrayNonEmpty(frontier)) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Each frontier supplies the next IDs and must pass the 500-page limit including the root.
     const children = await inChunks(frontier, (chunk) =>
       orm
         .select({ id: schema.wikiPages.id, projectId: schema.wikiPages.projectId })
@@ -331,7 +332,9 @@ const buildZip = async function buildZip(ctx: ServiceCtx, pages: ExportedPage[])
           entry.push(new TextEncoder().encode(ensureFrontmatter(page)), true)
         })
 
+        // oxlint-disable-next-line rules/no-for-loops -- Visit attachments in archive order so matching filenames receive stable suffixes.
         for (const att of attachments) {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Check for an R2 object before reserving its ZIP name so an orphan consumes no suffix.
           const obj = await ctx.r2.get(att.r2Key)
           // Orphaned rows have no object to export.
           if (obj) {
@@ -344,6 +347,7 @@ const buildZip = async function buildZip(ctx: ServiceCtx, pages: ExportedPage[])
             )
             const entry = new ZipDeflate(name)
             zip.add(entry)
+            // oxlint-disable-next-line eslint/no-await-in-loop -- Finish this ZIP entry before fetching the next object so a read failure stops later requests.
             const bytes = new Uint8Array(await obj.arrayBuffer())
             entry.push(bytes, true)
           }

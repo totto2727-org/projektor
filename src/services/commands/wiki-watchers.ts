@@ -216,6 +216,7 @@ const resolveAncestorChain = async function resolveAncestorChain(
   let depth = 0
   while (Predicate.isNotNullish(cur) && String.isNonEmpty(cur) && depth < Number.increment(WIKI_MAX_NESTING_DEPTH)) {
     chain.push(cur)
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Each parent lookup supplies the next ancestor ID until the chain ends or reaches the depth limit.
     const row = await db
       .prepare('SELECT parent_id FROM wiki_pages WHERE id = ? AND workspace_id = ?')
       .bind(cur, workspaceId)
@@ -321,7 +322,9 @@ const insertNotifications = async function insertNotifications(
    * multi-column inserts — same rationale as wiki-links.ts's LINK_INSERT_CHUNK_SIZE).
    */
   const NOTIFICATION_INSERT_CHUNK_SIZE = 8
+  // oxlint-disable-next-line rules/no-for-loops -- Insert eight recipients per D1 statement and stop issuing batches if a write fails.
   for (let index = 0; index < values.length; index += NOTIFICATION_INSERT_CHUNK_SIZE) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Wait for this notification batch to commit before starting the next one.
     await orm.insert(schema.wikiNotifications).values(values.slice(index, index + NOTIFICATION_INSERT_CHUNK_SIZE))
   }
 }
@@ -737,12 +740,14 @@ const matchSubtreeWatches = async function matchSubtreeWatches(
   subtreeRootIds: ReadonlySet<string>,
   matched: Set<string>,
 ): Promise<void> {
+  // oxlint-disable-next-line rules/no-for-loops -- Stop when all watches are resolved or the ancestor depth limit is reached.
   for (
     let depth = 0;
     depth < Number.increment(WIKI_MAX_NESTING_DEPTH) && pending.size > 0;
     depth = Number.increment(depth)
   ) {
     const frontier = [...new Set(pending.values())]
+    // oxlint-disable-next-line eslint/no-await-in-loop -- The returned parents determine which unmatched candidates advance to the next depth.
     const rows = await inChunks(frontier, (chunk) =>
       orm
         .select({ id: schema.wikiPages.id, parentId: schema.wikiPages.parentId })
