@@ -1,4 +1,5 @@
 import { Iterable, Effect, Exit } from 'effect'
+import { Base64Url } from 'effect/encoding'
 import { decodeCoreReply } from 'projektor/core-client'
 import { afterEach, describe, expect, test } from 'vite-plus/test'
 
@@ -8,7 +9,6 @@ import type { BrowserCommand } from '#core/web/command-contract.ts'
 import { makeWebCoreHandlers } from '#core/web/operations.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { browserRequest } from '@/core.ts'
-import { testEnvironment } from '@/server/test/resources.ts'
 
 import { issueDataFixture } from './test/data-fixture.ts'
 
@@ -17,7 +17,7 @@ const databases: ReturnType<typeof issueDataFixture>[] = []
 const fixture = function fixture() {
   const database = issueDataFixture()
   databases.push(database)
-  const env = testEnvironment(database.db, 'user@example.test')
+  const { env } = database
   const handlers = makeWebCoreHandlers(Effect.succeed(env))
   const proof: BrowserCommand = {
     request: browserRequest(
@@ -41,10 +41,10 @@ const signedAccess = async function signedAccess(email: string) {
     ['sign', 'verify'],
   )
   const jwk = await crypto.subtle.exportKey('jwk', keys.publicKey)
-  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
+  const encode = (value: unknown) => Base64Url.encode(JSON.stringify(value))
   const input = `${encode({ alg: 'RS256', kid: 'test-key' })}.${encode({ email, aud: 'test-audience', iss: 'https://team.example.test', exp: currentEpochSeconds() + 300 })}`
   const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', keys.privateKey, new TextEncoder().encode(input))
-  return { token: `${input}.${Buffer.from(signature).toString('base64url')}`, jwk: { ...jwk, kid: 'test-key' } }
+  return { token: `${input}.${Base64Url.encode(new Uint8Array(signature))}`, jwk: { ...jwk, kid: 'test-key' } }
 }
 
 describe('private browser command boundary', () => {

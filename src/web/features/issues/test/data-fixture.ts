@@ -139,5 +139,5 @@ export const issueDataFixture = function issueDataFixture() {
       }),
     )
   }
-  return { ...database, insertIssue, services, run, invalidated }
+  return { ...database, env, insertIssue, services, run, invalidated }
 }

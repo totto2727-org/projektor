@@ -1,6 +1,5 @@
-import { Buffer } from 'node:buffer'
-
 import { Predicate, Effect, Function } from 'effect'
+import { Base64Url } from 'effect/encoding'
 import { Hono } from 'hono'
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
@@ -32,8 +31,8 @@ const token = async function token(
   signingPair = pair,
   algorithm = 'RS256',
 ): Promise<string> {
-  const header = Buffer.from(JSON.stringify({ alg: algorithm })).toString('base64url')
-  const payload = Buffer.from(
+  const header = Base64Url.encode(JSON.stringify({ alg: algorithm }))
+  const payload = Base64Url.encode(
     JSON.stringify({
       exp: currentEpochSeconds() + 3600,
       aud: [audience],
@@ -41,13 +40,13 @@ const token = async function token(
       email: 'person@example.test',
       ...overrides,
     }),
-  ).toString('base64url')
+  )
   const signature = await crypto.subtle.sign(
     'RSASSA-PKCS1-v1_5',
     signingPair.privateKey,
     new TextEncoder().encode(`${header}.${payload}`),
   )
-  return `${header}.${payload}.${Buffer.from(signature).toString('base64url')}`
+  return `${header}.${payload}.${Base64Url.encode(new Uint8Array(signature))}`
 }
 const browser = function browser(jwt: string, cookie = false): Request<unknown, CfProperties> {
   return new Request('https://front.example.test/issues', {
