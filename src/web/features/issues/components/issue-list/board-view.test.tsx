@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import '@/features/issues/test/browser.ts'
+
 /*
  * BoardView — mobile viewport tests (PROJ-417).
  *
@@ -9,13 +9,15 @@ import '@/features/issues/test/browser.ts'
  * rather than relying on the `max-sm:` CSS classes alone.
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, test, vi } from 'vite-plus/test'
+import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { JSON_NULL } from '#tests/json-null.ts'
 import type { Issue, TaskStatus } from '@/features/issues/components/board-utils.ts'
 import { MOBILE_WIDTH, setViewportWidth } from '@/features/issues/test/viewport.ts'
 
 import { BoardView } from './board-view.tsx'
+
+const { installIssueMatchMedia } = await vi.hoisted(async () => import('@/features/issues/test/browser.ts'))
 
 const TODO_ISSUE: Issue = {
   id: 'i1',
@@ -71,6 +73,8 @@ const dropOnInProgress = function dropOnInProgress(dataTransfer: ReturnType<type
 }
 
 describe('covers BoardView — mobile viewport', () => {
+  beforeEach(installIssueMatchMedia)
+
   test('blocks drag-and-drop status changes below 640px', () => {
     const changeStatus = vi.fn<(issueId: string, statusId: string) => void>()
     setViewportWidth(MOBILE_WIDTH)
@@ -112,6 +116,8 @@ describe('covers BoardView — mobile viewport', () => {
 })
 
 describe('covers BoardView — mobile status menu (PROJ-416)', () => {
+  beforeEach(installIssueMatchMedia)
+
   test('renders a tap-to-open status menu on each card', () => {
     const changeStatus = vi.fn<(issueId: string, statusId: string) => void>()
     render(<BoardView issues={[TODO_ISSUE]} statuses={STATUSES} changeStatus={changeStatus} />)

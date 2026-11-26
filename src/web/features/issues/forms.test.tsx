@@ -1,14 +1,18 @@
 // @vitest-environment jsdom
-import './test/browser.ts'
+
 import { act, renderHook } from '@testing-library/react'
 import { Schema } from 'effect'
-import { describe, expect, expectTypeOf, test } from 'vite-plus/test'
+import { beforeEach, describe, expect, expectTypeOf, test, vi } from 'vite-plus/test'
 
 import { runInOrder } from '#tests/run-effect.ts'
 
 import { PointsText, TitleText, useIssueForm } from './forms.ts'
 
+const { installIssueMatchMedia } = await vi.hoisted(async () => import('./test/browser.ts'))
+
 describe('covers TanStack issue forms with Effect Standard Schema validators', () => {
+  beforeEach(installIssueMatchMedia)
+
   test('requires the schema encoded shape to match the editable fields', () => {
     type TitleSchema = Parameters<typeof useIssueForm<{ title: string }>>[1]
     expectTypeOf(Schema.Struct({ title: TitleText })).toExtend<TitleSchema>()

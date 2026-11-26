@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
-import '@/features/issues/test/browser.ts'
+
 // Native ActionState keeps typed server failures in the open form without discarding its TanStack draft.
 // Unexpected browser transport failures belong to the root React error boundary.
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { JSX } from 'react'
-import { describe, expect, test, vi } from 'vite-plus/test'
+import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { JSON_NULL } from '#tests/json-null.ts'
 import { createIssue } from '@/features/issues/actions.ts'
 
 import { CreateIssueModal } from './create-issue-modal.tsx'
 import { useCreateIssueModal } from './use-create-issue-modal.ts'
+
+const { installIssueMatchMedia } = await vi.hoisted(async () => import('@/features/issues/test/browser.ts'))
 
 const PROJECTS = [
   { id: 'p1', key: 'PROJ', name: 'Projektor', description: JSON_NULL, workspace_slug: 'test-workspace' },
@@ -41,6 +43,8 @@ const submitCreateForm = async function submitCreateForm(): Promise<void> {
 }
 
 describe('useCreateIssueModal native ActionState failures', () => {
+  beforeEach(installIssueMatchMedia)
+
   test('keeps the entered draft when the server reports backend unavailability', async () => {
     vi.mocked(createIssue).mockResolvedValueOnce({
       ok: false,

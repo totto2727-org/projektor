@@ -6,7 +6,9 @@ import type { JSX } from 'react'
 import { renderMarkdownDocument } from './render.ts'
 import type { MarkdownOptions, RenderedMarkdown } from './render.ts'
 
+// oxlint-disable-next-line import/no-unassigned-import -- Vite includes KaTeX fonts and layout with the Markdown preview.
 import 'katex/dist/katex.min.css'
+// oxlint-disable-next-line import/no-unassigned-import -- Vite loads preview styles after KaTeX when this module is used.
 import './markdown.css'
 
 const empty: RenderedMarkdown = { html: '', toc: [] }

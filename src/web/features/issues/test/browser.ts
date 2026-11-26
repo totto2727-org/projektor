@@ -1,5 +1,5 @@
 import { cleanup } from '@testing-library/react'
-import { afterEach, beforeEach, vi } from 'vite-plus/test'
+import { afterEach, vi } from 'vite-plus/test'
 
 import { ISSUE_BOARD_WIDE_MIN_WIDTH } from '@/features/issues/components/board-utils.ts'
 
@@ -34,7 +34,9 @@ vi.mock('@effront/core/query', async () => {
       Effect.tryPromise({ catch: (error) => error, try: () => operation(input) }),
   }
 })
-beforeEach(() => {
+
+/** Install the issue board's responsive media query mock for the current test. */
+export const installIssueMatchMedia = function installIssueMatchMedia(): void {
   Object.defineProperty(globalThis, 'matchMedia', {
     configurable: true,
     writable: true,
@@ -51,7 +53,9 @@ beforeEach(() => {
       dispatchEvent: () => true,
     }),
   })
-})
+}
+
+// Register cleanup with the mocks, before the viewport and suite-specific teardown hooks.
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()

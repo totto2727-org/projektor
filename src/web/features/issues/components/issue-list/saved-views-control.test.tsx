@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
+
 'use client'
 
-import '@/features/issues/test/browser.ts'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { JSX } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
@@ -10,6 +10,8 @@ import type { SavedViewFilters } from '@/features/issues/components/saved-views.
 
 import { SavedViewsControl } from './saved-views-control.tsx'
 import { useSavedViews } from './use-saved-views.ts'
+
+const { installIssueMatchMedia } = await vi.hoisted(async () => import('@/features/issues/test/browser.ts'))
 
 const EMPTY_FILTERS: SavedViewFilters = {
   statuses: [],
@@ -38,9 +40,12 @@ const Harness = ({ onApply }: { onApply: (filters: SavedViewFilters) => void }):
 
 // Standard Base UI menus own pointer, focus and keyboard interaction.
 describe('covers SavedViewsControl — generated menu', () => {
-  afterEach(cleanup)
+  beforeEach(() => {
+    installIssueMatchMedia()
+    sessionStorage.clear()
+  })
 
-  beforeEach(() => sessionStorage.clear())
+  afterEach(cleanup)
 
   test('renders nothing when there are no saved views', () => {
     render(<Harness onApply={() => {}} />)

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import './test/browser.ts'
+
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, test, vi } from 'vite-plus/test'
+import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { JSON_NULL } from '#tests/json-null.ts'
 
@@ -17,6 +17,8 @@ import { IssueDetailPage } from './views/issue-detail-page.tsx'
 import type { IssueDetailInitialData } from './views/issue-detail-page.tsx'
 import { IssuesPage } from './views/issues-page.tsx'
 import type { IssuesInitialData, IssuesRoute } from './views/issues-page.tsx'
+
+const { installIssueMatchMedia } = await vi.hoisted(async () => import('./test/browser.ts'))
 
 vi.mock(import('./components/lazy-markdown-editor.tsx'), () => ({
   IssueMarkdownEditor: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
@@ -71,6 +73,8 @@ const epicsView = (requestScope: typeof scope, initialData: EpicsInitialData): R
 )
 
 describe('canonical issues SSR refresh', () => {
+  beforeEach(installIssueMatchMedia)
+
   test('updates loaded rows and lookups without mount fetching or losing an unsaved create form', async () => {
     expect.hasAssertions()
     const fetch = vi.fn<typeof globalThis.fetch>()

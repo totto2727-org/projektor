@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
+
 'use client'
 
-import '@/features/issues/test/browser.ts'
-import { afterEach, describe, expect, test } from 'vite-plus/test'
+import { beforeEach, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { computeFiltersPopoverPosition } from './filters-popover.tsx'
+
+const { installIssueMatchMedia } = await vi.hoisted(async () => import('@/features/issues/test/browser.ts'))
 
 /**
  * The jsdom environment has no layout: every rect is 0×0 unless stubbed.
@@ -35,6 +37,8 @@ const rectAt = function rectAt(top: number, left = 10, height = 24, width = 100)
  * scroll to reach them.
  */
 describe('computeFiltersPopoverPosition (PROJ-588)', () => {
+  beforeEach(installIssueMatchMedia)
+
   const originalHeight = window.innerHeight
   const originalWidth = window.innerWidth
   afterEach(() => {

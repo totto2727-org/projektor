@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import '@/features/issues/test/browser.ts'
+
 /*
  * SearchResultsSection — mobile viewport test (PROJ-412).
  *
@@ -9,12 +9,14 @@ import '@/features/issues/test/browser.ts'
  * the `max-sm:hidden`/`max-sm:flex` CSS itself isn't evaluated here.
  */
 import { render, screen } from '@testing-library/react'
-import { describe, expect, test } from 'vite-plus/test'
+import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { MOBILE_WIDTH, setViewportWidth } from '@/features/issues/test/viewport.ts'
 
 import { SearchResultsSection } from './search-results-section.tsx'
 import type { SearchResult } from './use-issue-search.ts'
+
+const { installIssueMatchMedia } = await vi.hoisted(async () => import('@/features/issues/test/browser.ts'))
 
 const RESULTS: SearchResult[] = [
   {
@@ -31,6 +33,8 @@ const RESULTS: SearchResult[] = [
 ]
 
 describe('covers SearchResultsSection — mobile viewport', () => {
+  beforeEach(installIssueMatchMedia)
+
   test('renders mobile cards for non-empty results at narrow widths', () => {
     setViewportWidth(MOBILE_WIDTH)
     render(<SearchResultsSection searchLoading={false} searchResults={RESULTS} searchQuery='fix' />)

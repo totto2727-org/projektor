@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 /*
  * PROJ-566 / CD-294: the Description caption must not *wrap* the markdown editor.
  * A <label> with no `for` binds to its first labelable descendant, which inside
@@ -5,18 +7,17 @@
  * was forwarded to Bold and wrapped subsequent typing in `**`.
  */
 import { render, screen } from '@testing-library/react'
-
-import '@/features/issues/test/browser.ts'
-// @vitest-environment jsdom
 import { Iterable } from 'effect'
 import type { JSX } from 'react'
-import { describe, expect, test } from 'vite-plus/test'
+import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { JSON_NULL } from '#tests/json-null.ts'
 import type { TaskStatus } from '@/features/issues/components/board-utils.ts'
 
 import { CreateIssueModal } from './create-issue-modal.tsx'
 import { useCreateIssueModal } from './use-create-issue-modal.ts'
+
+const { installIssueMatchMedia } = await vi.hoisted(async () => import('@/features/issues/test/browser.ts'))
 
 const PROJECTS = [
   { id: 'p1', key: 'PROJ', name: 'Projektor', description: JSON_NULL, workspace_slug: 'test-workspace' },
@@ -31,6 +32,8 @@ const Harness = (): JSX.Element => {
 }
 
 describe('covers CreateIssueModal — Description caption (PROJ-566)', () => {
+  beforeEach(installIssueMatchMedia)
+
   test('renders the Description label as a caption with no implicit control', () => {
     render(<Harness />)
 
@@ -72,6 +75,8 @@ const FieldsHarness = (): JSX.Element => {
  * non-interactive descendant to it, including the menu's own <li> options.
  */
 describe('covers CreateIssueModal — Select field captions (PROJ-566)', () => {
+  beforeEach(installIssueMatchMedia)
+
   test.each(['Project', 'Priority', 'Type', 'Status'])(
     'renders the %s label as a caption with no implicit control',
     (caption) => {
