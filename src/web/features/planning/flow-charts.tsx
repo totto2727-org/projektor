@@ -1,5 +1,5 @@
 'use client'
-import { DateTime, Option, Predicate, Number } from 'effect'
+import { DateTime, Option, Predicate } from 'effect'
 import { useCallback, useId, useMemo } from 'react'
 import type { JSX, ComponentProps, ReactNode } from 'react'
 import {
@@ -34,6 +34,8 @@ import type { FlowMetrics } from './types.ts'
 const EMPTY_COUNT = 0
 const MIN_FRACTION = 0
 const MAX_FRACTION = 1
+const EMPTY_ID_HASH = 0
+const FIRST_CODE_UNIT = 0
 const HASH_MULTIPLIER = 31
 const UINT32_RANGE = 4_294_967_296
 const JITTER_STEPS = 1000
@@ -408,11 +410,12 @@ export const ArrivalVsCompletionChart = ({
   )
 }
 const hashJitter = function hashJitter(id: string): number {
-  let hash = 0
-  for (let index = 0; index < id.length; index = Number.increment(index)) {
+  // Splitting on the empty string preserves UTF-16 code units, including surrogate halves.
+  const hash = id.split('').reduce(
     // oxlint-disable-next-line unicorn/prefer-code-point -- Chart positions depend on the existing hash of UTF-16 code units.
-    hash = Math.imul(hash, HASH_MULTIPLIER) + id.charCodeAt(index)
-  }
+    (value, unit) => Math.imul(value, HASH_MULTIPLIER) + unit.charCodeAt(FIRST_CODE_UNIT),
+    EMPTY_ID_HASH,
+  )
   return (((hash + UINT32_RANGE) % UINT32_RANGE) % JITTER_STEPS) / JITTER_STEPS
 }
 const agingConfig = {
