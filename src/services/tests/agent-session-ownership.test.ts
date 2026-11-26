@@ -10,10 +10,13 @@ import { updateIssue } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
-import { runInOrder } from '#tests/run-effect.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
+
+const expectForbidden = async function expectForbidden(result: Promise<unknown>): Promise<void> {
+  await expect(result).rejects.toMatchObject({ kind: 'forbidden' })
+}
 
 const fixture = function fixture() {
   const database = createTestDatabase()
@@ -67,23 +70,19 @@ describe('agent session ownership at shared command boundaries', () => {
       role: 'admin',
       auth: { kind: 'agent', method: 'oauth', credentialId: 'foreign-admin' },
     }
-    const actions = [
-      () => heartbeatAgent(admin, { allowAdministrativeOverride: true, id: session.id }),
-      () => postMessage(admin, { agentId: session.id, body: 'spoofed', scope: 'workspace' }),
-      () => claimIssue(admin, { agentId: session.id, issueId: testFixture.issueId }),
-      () =>
-        claimFiles(admin, {
-          agentId: session.id,
-          force: true,
-          issueId: testFixture.issueId,
-          paths: ['src/foreign.ts'],
-        }),
-      () => updateIssue(admin, testFixture.issueId, { agentSessionId: session.id, title: 'Spoofed' }),
-      () => finishWork(admin, { issue: testFixture.issueId, sessionId: session.id, status: 'done' }),
-    ]
-    await runInOrder(actions, async (action): Promise<void> => {
-      await expect(action()).rejects.toMatchObject({ kind: 'forbidden' })
-    })
+    await expectForbidden(heartbeatAgent(admin, { allowAdministrativeOverride: true, id: session.id }))
+    await expectForbidden(postMessage(admin, { agentId: session.id, body: 'spoofed', scope: 'workspace' }))
+    await expectForbidden(claimIssue(admin, { agentId: session.id, issueId: testFixture.issueId }))
+    await expectForbidden(
+      claimFiles(admin, {
+        agentId: session.id,
+        force: true,
+        issueId: testFixture.issueId,
+        paths: ['src/foreign.ts'],
+      }),
+    )
+    await expectForbidden(updateIssue(admin, testFixture.issueId, { agentSessionId: session.id, title: 'Spoofed' }))
+    await expectForbidden(finishWork(admin, { issue: testFixture.issueId, sessionId: session.id, status: 'done' }))
     await releaseIssue(admin, { issueId: testFixture.issueId })
     await expect(releaseFiles(admin, { paths: ['src/admin.ts'] })).resolves.toMatchObject({ count: 1 })
     await expect(endAgent(admin, { id: session.id })).resolves.toMatchObject({ status: 'ended' })
@@ -117,25 +116,23 @@ describe('agent session ownership at shared command boundaries', () => {
       .run(currentEpochSeconds() - 10, session.id)
     const before = testFixture.sqlite.prepare('SELECT * FROM agent_sessions WHERE id = ?').get(session.id)
     const other: ServiceCtx = { ...testFixture.ctx, auth: { kind: 'agent', method: 'oauth', credentialId: 'grant-b' } }
-    const actions = [
-      () => heartbeatAgent(other, { id: session.id }),
-      () => endAgent(other, { id: session.id }),
-      () => claimIssue(other, { agentId: session.id, issueId: testFixture.issueId }),
-      () => claimFiles(other, { agentId: session.id, issueId: testFixture.issueId, paths: ['src/b.ts'] }),
-      () => postMessage(other, { agentId: session.id, body: 'spoofed', scope: `issue:${testFixture.issueId}` }),
-      () => releaseIssue(other, { issueId: testFixture.issueId }),
-      () => releaseFiles(other, { paths: ['src/a.ts'] }),
-      () => updateIssue(other, testFixture.issueId, { agentSessionId: session.id, title: 'Spoofed' }),
-      () =>
-        finishWork(other, {
-          completionReport: { summary: 'Spoofed', verification: 'Not performed' },
-          issue: testFixture.issueId,
-          sessionId: session.id,
-        }),
-    ]
-    await runInOrder(actions, async (action): Promise<void> => {
-      await expect(action()).rejects.toMatchObject({ kind: 'forbidden' })
-    })
+    await expectForbidden(heartbeatAgent(other, { id: session.id }))
+    await expectForbidden(endAgent(other, { id: session.id }))
+    await expectForbidden(claimIssue(other, { agentId: session.id, issueId: testFixture.issueId }))
+    await expectForbidden(claimFiles(other, { agentId: session.id, issueId: testFixture.issueId, paths: ['src/b.ts'] }))
+    await expectForbidden(
+      postMessage(other, { agentId: session.id, body: 'spoofed', scope: `issue:${testFixture.issueId}` }),
+    )
+    await expectForbidden(releaseIssue(other, { issueId: testFixture.issueId }))
+    await expectForbidden(releaseFiles(other, { paths: ['src/a.ts'] }))
+    await expectForbidden(updateIssue(other, testFixture.issueId, { agentSessionId: session.id, title: 'Spoofed' }))
+    await expectForbidden(
+      finishWork(other, {
+        completionReport: { summary: 'Spoofed', verification: 'Not performed' },
+        issue: testFixture.issueId,
+        sessionId: session.id,
+      }),
+    )
     expect(testFixture.sqlite.prepare('SELECT * FROM agent_sessions WHERE id = ?').get(session.id)).toStrictEqual(
       before,
     )
