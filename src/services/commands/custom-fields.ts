@@ -1,5 +1,5 @@
 import { and, eq, isNull, sql } from 'drizzle-orm'
-import { Iterable, Array, Predicate, Effect, String } from 'effect'
+import { Iterable, Array, Predicate, Effect, String, Option } from 'effect'
 import { flattenError } from 'zod'
 
 import { IdSchema } from '#contracts/inputs/common.ts'
@@ -158,7 +158,7 @@ const buildCustomFieldUpdateSet = function buildCustomFieldUpdateSet(
   data: ReturnType<typeof UpdateCustomFieldDefSchema.parse>,
   existingType: string,
 ): Record<string, unknown> {
-  if ('options' in data && data.options !== undefined && existingType !== 'select') {
+  if ('options' in data && Option.isSome(Option.fromUndefinedOr(data.options)) && existingType !== 'select') {
     throw new ValidationError(validationIssues(['options can only be set for select fields'], {}))
   }
 

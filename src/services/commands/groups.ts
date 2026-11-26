@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { Array, Predicate, Effect } from 'effect'
+import { Array, Predicate, Effect, Option } from 'effect'
 import { flattenError } from 'zod'
 
 import {
@@ -202,8 +202,9 @@ export const updateGroup = async function updateGroup(
   if (Predicate.isNotNullish(parsed.data.name)) {
     setObj.name = parsed.data.name
   }
-  if (parsed.data.description !== undefined) {
-    setObj.description = parsed.data.description
+  const description = Option.fromUndefinedOr(parsed.data.description)
+  if (Option.isSome(description)) {
+    setObj.description = description.value
   }
   if (Array.isArrayEmpty(Object.keys(setObj))) {
     throw new ValidationError(validationIssues(['Nothing to update'], {}))
@@ -212,7 +213,7 @@ export const updateGroup = async function updateGroup(
   const orm = drizzle(ctx.db, { schema })
   await loadGroup(orm, ctx, groupId)
 
-  if (setObj.name !== undefined) {
+  if (Predicate.isNotNullish(setObj.name)) {
     const clash = await orm
       .select({ id: schema.userGroups.id })
       .from(schema.userGroups)

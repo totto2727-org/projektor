@@ -1,4 +1,4 @@
-import { Predicate, Effect, String } from 'effect'
+import { Predicate, Effect, String, Option } from 'effect'
 import { flattenError } from 'zod'
 
 import {
@@ -220,9 +220,10 @@ export const updateFeedbackSource = async function updateFeedbackSource(
     sets.push('name = ?')
     binds.push(name)
   }
-  if (description !== undefined) {
+  const descriptionUpdate = Option.fromUndefinedOr(description)
+  if (Option.isSome(descriptionUpdate)) {
     sets.push('description = ?')
-    binds.push(description)
+    binds.push(descriptionUpdate.value)
   }
   if (Predicate.isNotNullish(isActive)) {
     sets.push('is_active = ?')

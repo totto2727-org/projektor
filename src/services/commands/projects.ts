@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { Array, Predicate, Effect, Number } from 'effect'
+import { Array, Predicate, Effect, Number, Option } from 'effect'
 import { z } from 'zod'
 
 import { BooleanQueryParam, IdSchema } from '#contracts/inputs/common.ts'
@@ -262,8 +262,9 @@ export const updateProject = async function updateProject(
   if (Predicate.isNotNullish(parsed.data.description)) {
     setObj.description = parsed.data.description
   }
-  if (parsed.data.agentWipLimit !== undefined) {
-    setObj.agentWipLimit = parsed.data.agentWipLimit
+  const agentWipLimit = Option.fromUndefinedOr(parsed.data.agentWipLimit)
+  if (Option.isSome(agentWipLimit)) {
+    setObj.agentWipLimit = agentWipLimit.value
   }
   if (Predicate.isNotNullish(parsed.data.archived)) {
     setObj.archivedAt = parsed.data.archived ? now : null

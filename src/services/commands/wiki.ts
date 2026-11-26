@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
-import { String, Array, Iterable, Predicate, Effect, Number } from 'effect'
+import { String, Array, Iterable, Predicate, Effect, Number, Option } from 'effect'
 import { flattenError } from 'zod'
 
 import { IdSchema } from '#contracts/inputs/common.ts'
@@ -460,8 +460,9 @@ const buildWikiPageUpdateSet = function buildWikiPageUpdateSet(
   if (Predicate.isNotNullish(fields.content)) {
     setData.content = fields.content
   }
-  if (fields.parentId !== undefined) {
-    setData.parentId = fields.parentId
+  const parent = Option.fromUndefinedOr(fields.parentId)
+  if (Option.isSome(parent)) {
+    setData.parentId = parent.value
   }
   if (Predicate.isNotNullish(fields.slug)) {
     setData.slug = fields.slug
@@ -1457,11 +1458,12 @@ const finalizeWikiPageUpdate = async function finalizeWikiPageUpdate(
 
   const isTemplate = meta?.isTemplate ?? page.isTemplate
   if (!isTemplate) {
+    const watcherParentId = Option.getOrElse(Option.fromUndefinedOr(parentId), () => page.parentId)
     await notifyWikiWatchers(
       ctx,
       fieldsInOrder([
         ['pageId', page.id],
-        ['parentId', parentId === undefined ? page.parentId : parentId],
+        ['parentId', watcherParentId],
         ['slug', slug ?? page.slug],
         ['title', title ?? page.title],
         ['action', 'updated'],

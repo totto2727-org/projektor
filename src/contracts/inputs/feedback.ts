@@ -1,4 +1,4 @@
-import { Predicate } from 'effect'
+import { Predicate, Option } from 'effect'
 import { z } from 'zod'
 
 import {
@@ -78,7 +78,9 @@ export const UpdateFeedbackSourceSchema = objectInOrder([
   ['isActive', z.boolean().optional()],
 ]).refine(
   (input) =>
-    Predicate.isNotNullish(input.name) || input.description !== undefined || Predicate.isNotNullish(input.isActive),
+    Predicate.isNotNullish(input.name) ||
+    Option.isSome(Option.fromUndefinedOr(input.description)) ||
+    Predicate.isNotNullish(input.isActive),
   {
     message: 'At least one of name, description, or isActive must be provided',
   },

@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
-import { Iterable, Predicate } from 'effect'
+import { Iterable, Predicate, Option } from 'effect'
 import type { Effect } from 'effect'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -50,11 +50,15 @@ export const listCustomFieldDefs = function listCustomFieldDefs(
     if (visibility) {
       conditions.push(or(isNull(schema.customFieldDefinitions.projectId), visibility))
     }
-    if (projectId !== undefined) {
+    const projectFilter = Option.fromUndefinedOr(projectId)
+    if (Option.isSome(projectFilter)) {
       conditions.push(
-        Predicate.isNullish(projectId)
+        Predicate.isNullish(projectFilter.value)
           ? isNull(schema.customFieldDefinitions.projectId)
-          : or(isNull(schema.customFieldDefinitions.projectId), eq(schema.customFieldDefinitions.projectId, projectId)),
+          : or(
+              isNull(schema.customFieldDefinitions.projectId),
+              eq(schema.customFieldDefinitions.projectId, projectFilter.value),
+            ),
       )
     }
     const rows = await orm

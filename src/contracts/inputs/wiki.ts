@@ -1,4 +1,4 @@
-import { Array, Predicate } from 'effect'
+import { Array, Predicate, Option } from 'effect'
 import { z } from 'zod'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -86,7 +86,7 @@ export const UpdatePageSchema = objectInOrder([
   (draft) =>
     Predicate.isNotNullish(draft.title) ||
     Predicate.isNotNullish(draft.content) ||
-    draft.parentId !== undefined ||
+    Option.isSome(Option.fromUndefinedOr(draft.parentId)) ||
     Predicate.isNotNullish(draft.slug),
   {
     message: 'At least one of title, content, parentId, or slug must be provided',
