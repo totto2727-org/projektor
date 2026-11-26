@@ -574,8 +574,8 @@ export const buildUnifiedDiff = function buildUnifiedDiff(baseContent: string, c
     return ''
   }
   const groups: [number, number][] = []
-  let groupStart = changeIdxs[0]
-  let groupEnd = changeIdxs[0]
+  let [groupStart] = changeIdxs
+  let groupEnd = groupStart
   Iterable.forEach(changeIdxs.slice(CHANGE_AFTER_FIRST), (idx) => {
     if (idx - groupEnd > CONTEXT * DIFF_CONTEXT_EDGES) {
       groups.push([groupStart, groupEnd])

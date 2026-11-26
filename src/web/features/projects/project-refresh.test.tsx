@@ -103,7 +103,7 @@ describe('project server-prop refresh', () => {
     await waitFor(() => {
       expect(createProject).toHaveBeenCalledOnce()
     })
-    const sent = vi.mocked(createProject).mock.calls[0][1]
+    const [[, sent]] = vi.mocked(createProject).mock.calls
     expect(sent.get('workspaceSlug')).toBe('workspace')
     expect(sent.get('name')).toBe('Created optimistically')
     await waitFor(() => {
