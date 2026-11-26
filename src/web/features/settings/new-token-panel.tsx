@@ -12,7 +12,7 @@ const TOKEN_CODE =
 const MCP_COMMAND =
   'font-mono text-xs px-3 py-2 bg-bg border border-border rounded text-text-muted break-all whitespace-pre-wrap leading-[1.6]'
 
-export function NewTokenPanel({
+export const NewTokenPanel = ({
   token,
   template,
   onDone,
@@ -20,7 +20,7 @@ export function NewTokenPanel({
   token: NewTokenResult
   template: string | null
   onDone: () => void
-}): JSX.Element {
+}): JSX.Element => {
   const command = template?.replace('{{TOKEN}}', token.token) ?? ''
   const [copyMessage, setCopyMessage] = useState<string>()
   const copy = async function copy(value: string): Promise<void> {

@@ -19,7 +19,7 @@ export type IssueDetailInitialData = Readonly<{
   currentUserId: string
   reviewTargetsFocused?: boolean
 }>
-export function IssueDetailPage({
+export const IssueDetailPage = ({
   scope,
   workspaceSlug,
   initialData,
@@ -27,7 +27,7 @@ export function IssueDetailPage({
   scope: RequestScope
   workspaceSlug: string
   initialData: IssueDetailInitialData | null
-}): JSX.Element {
+}): JSX.Element => {
   if (!initialData) {
     return <SelectionRequired scope={scope} label='Issue' />
   }

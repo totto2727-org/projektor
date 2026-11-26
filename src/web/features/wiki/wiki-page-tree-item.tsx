@@ -15,7 +15,7 @@ const ROOT_TREE_DEPTH = 0
 
 const CHILD_DEPTH_STEP = 1
 
-export function TreeNodeItem({
+export const TreeNodeItem = ({
   node,
   currentSlug,
   depth,
@@ -25,7 +25,7 @@ export function TreeNodeItem({
   currentSlug: string
   depth: number
   onNavigate: (slug: string) => void
-}): JSX.Element {
+}): JSX.Element => {
   const isActive = currentSlug === node.slug
   const style = useMemo(
     () => ({ paddingLeft: `${TREE_BASE_PADDING_REM + depth * TREE_PADDING_PER_LEVEL_REM}rem` }),

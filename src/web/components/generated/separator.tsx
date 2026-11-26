@@ -7,18 +7,20 @@ import type { JSX } from 'react'
 // Generated shadcn 4.21.1 base-nova behavior and styling are otherwise unchanged.
 import { cn } from '@/lib/utils'
 
-export function Separator({ className, orientation = 'horizontal', ...props }: SeparatorPrimitive.Props): JSX.Element {
-  return (
-    <SeparatorPrimitive
-      data-slot='separator'
-      orientation={orientation}
-      // oxlint-disable-next-line react/forbid-component-props -- Base UI receives the registry styling through className.
-      className={cn(
-        'shrink-0 bg-border data-horizontal:h-px data-horizontal:w-full data-vertical:w-px data-vertical:self-stretch',
-        className,
-      )}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward the caller’s native separator accessibility attributes and events.
-      {...props}
-    />
-  )
-}
+export const Separator = ({
+  className,
+  orientation = 'horizontal',
+  ...props
+}: SeparatorPrimitive.Props): JSX.Element => (
+  <SeparatorPrimitive
+    data-slot='separator'
+    orientation={orientation}
+    // oxlint-disable-next-line react/forbid-component-props -- Base UI receives the registry styling through className.
+    className={cn(
+      'shrink-0 bg-border data-horizontal:h-px data-horizontal:w-full data-vertical:w-px data-vertical:self-stretch',
+      className,
+    )}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward the caller’s native separator accessibility attributes and events.
+    {...props}
+  />
+)

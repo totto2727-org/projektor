@@ -13,7 +13,7 @@ import { useWikiSeed } from './wiki-seed-context.ts'
 const allProjectsOption: SelectOption = { label: 'Workspace (all projects)', value: '' }
 
 // Selecting another project navigates to reload its tree and search results.
-export function ScopeControl({ projectId }: { projectId: string }): JSX.Element {
+export const ScopeControl = ({ projectId }: { projectId: string }): JSX.Element => {
   const { projects, workspaceSlug } = useWikiSeed()
   const options = useMemo(
     () => [

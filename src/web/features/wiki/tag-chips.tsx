@@ -7,7 +7,7 @@ const WIKI_TAG_CHIP_CLASS =
   'inline-flex items-center px-2 py-[0.1rem] mr-1 mb-1 rounded-full text-[0.72rem] ' +
   'bg-bg border border-border text-text-base'
 
-export function TagChips({ tags }: { tags: string[] | undefined | null }): undefined | JSX.Element {
+export const TagChips = ({ tags }: { tags: string[] | undefined | null }): undefined | JSX.Element => {
   if (!globalThis.Array.isArray(tags) || Array.isArrayEmpty(tags)) {
     return undefined
   }

@@ -65,7 +65,7 @@ const renderGroupsTabPanel = (groups: JSX.Element): JSX.Element => (
  * @param {{ slug: string; detail: GroupDetail; members: WorkspaceMember[]; projects: ProjectLite[]; onClose: () => void }} props The selected group's details, workspace members, projects, and close action.
  * @returns {JSX.Element} The editor for the group's properties, membership, and project grants.
  */
-function GroupDetailEditor({
+const GroupDetailEditor = ({
   slug,
   detail,
   members,
@@ -77,7 +77,7 @@ function GroupDetailEditor({
   members: WorkspaceMember[]
   projects: ProjectLite[]
   onClose: () => void
-}): JSX.Element {
+}): JSX.Element => {
   const [operationBusy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [nameResult, nameAction, namePending] = useActionState(renameGroup, null)
@@ -423,7 +423,7 @@ function GroupDetailEditor({
   )
 }
 
-export function GroupManager({
+export const GroupManager = ({
   workspaceSlug,
   initialData: data,
   view = 'groups',
@@ -431,7 +431,7 @@ export function GroupManager({
   workspaceSlug: string
   initialData: GroupData
   view?: GroupView
-}): JSX.Element {
+}): JSX.Element => {
   const [selected, setSelected] = useState<string>()
   const [error, setError] = useState<string>()
   const [operationBusy, setBusy] = useState(false)

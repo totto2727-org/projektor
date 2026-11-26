@@ -63,7 +63,7 @@ const renderProjectDescriptionInput = (field: ProjectCreationField): JSX.Element
   </label>
 )
 
-export function ProjectList({
+export const ProjectList = ({
   initialProjects,
   memberships,
   showArchived = false,
@@ -71,7 +71,7 @@ export function ProjectList({
   initialProjects: Readonly<ProjectSummary[]>
   memberships: Readonly<Membership[]>
   showArchived?: boolean
-}): JSX.Element {
+}): JSX.Element => {
   const runtime = useRuntime()
   const url = new URL(runtime.url)
   const disclosure = useRef<HTMLDetailsElement>(null)

@@ -27,7 +27,7 @@ export type IssuesRoute = Readonly<{
   pathname: string
   search: string
 }>
-export function IssuesPage({
+export const IssuesPage = ({
   scope,
   route,
   workspaceSlug,
@@ -37,7 +37,7 @@ export function IssuesPage({
   route: IssuesRoute
   workspaceSlug: string
   initialData: IssuesInitialData | null
-}): JSX.Element {
+}): JSX.Element => {
   if (!initialData) {
     return <SelectionRequired scope={scope} label='Issues' />
   }

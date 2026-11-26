@@ -20,7 +20,7 @@ interface Props {
   onCreated?: () => void
 }
 
-function NewSourceForm({
+const NewSourceForm = ({
   name,
   setName,
   description,
@@ -50,82 +50,80 @@ function NewSourceForm({
   projectId: string
   workspaceSlug?: string
   onCancel: () => void
-}): JSX.Element {
-  return (
-    <form action={action}>
-      <input type='hidden' name='projectId' value={projectId} />
-      {workspaceSlug && <input type='hidden' name='workspaceSlug' value={workspaceSlug} />}
-      <FormErrors errors={validationErrors} />
-      {error && (
-        <p role='alert' className='text-danger-text mb-3 text-sm'>
-          {error}
-        </p>
-      )}
-      <div className='mb-[0.875rem]'>
-        <label
-          className='block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'
-          htmlFor='fs-name'
-        >
-          Name *
-        </label>
-        <Input
-          id='fs-name'
-          name='name'
-          value={name}
-          onChange={(event) => {
-            setName(event.target.value)
-          }}
-          required
-          maxLength={100}
-        />
-      </div>
-      <div className='mb-[0.875rem]'>
-        <label
-          className='block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'
-          htmlFor='fs-desc'
-        >
-          Description
-        </label>
-        <Input
-          id='fs-desc'
-          name='description'
-          value={description}
-          onChange={(event) => {
-            setDescription(event.target.value)
-          }}
-          maxLength={500}
-        />
-      </div>
-      <div className='mb-[0.875rem]'>
-        <label
-          className='block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'
-          htmlFor='fs-origins'
-        >
-          Allowed origins (one per line, optional)
-        </label>
-        <Textarea
-          id='fs-origins'
-          name='origins'
-          rows={2}
-          value={origins}
-          onChange={(event) => {
-            setOrigins(event.target.value)
-          }}
-        />
-      </div>
-      <div className='flex gap-2'>
-        <Button type='submit' variant='primary' size='sm' disabled={creating || !valid}>
-          {creating ? 'Creating…' : 'Create source'}
-        </Button>
-        <Button type='button' variant='outline' size='sm' onClick={onCancel} disabled={creating}>
-          Cancel
-        </Button>
-      </div>
-    </form>
-  )
-}
+}): JSX.Element => (
+  <form action={action}>
+    <input type='hidden' name='projectId' value={projectId} />
+    {workspaceSlug && <input type='hidden' name='workspaceSlug' value={workspaceSlug} />}
+    <FormErrors errors={validationErrors} />
+    {error && (
+      <p role='alert' className='text-danger-text mb-3 text-sm'>
+        {error}
+      </p>
+    )}
+    <div className='mb-[0.875rem]'>
+      <label
+        className='block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'
+        htmlFor='fs-name'
+      >
+        Name *
+      </label>
+      <Input
+        id='fs-name'
+        name='name'
+        value={name}
+        onChange={(event) => {
+          setName(event.target.value)
+        }}
+        required
+        maxLength={100}
+      />
+    </div>
+    <div className='mb-[0.875rem]'>
+      <label
+        className='block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'
+        htmlFor='fs-desc'
+      >
+        Description
+      </label>
+      <Input
+        id='fs-desc'
+        name='description'
+        value={description}
+        onChange={(event) => {
+          setDescription(event.target.value)
+        }}
+        maxLength={500}
+      />
+    </div>
+    <div className='mb-[0.875rem]'>
+      <label
+        className='block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'
+        htmlFor='fs-origins'
+      >
+        Allowed origins (one per line, optional)
+      </label>
+      <Textarea
+        id='fs-origins'
+        name='origins'
+        rows={2}
+        value={origins}
+        onChange={(event) => {
+          setOrigins(event.target.value)
+        }}
+      />
+    </div>
+    <div className='flex gap-2'>
+      <Button type='submit' variant='primary' size='sm' disabled={creating || !valid}>
+        {creating ? 'Creating…' : 'Create source'}
+      </Button>
+      <Button type='button' variant='outline' size='sm' onClick={onCancel} disabled={creating}>
+        Cancel
+      </Button>
+    </div>
+  </form>
+)
 
-export function NewSourceModal({ projectId, workspaceSlug, onClose, onCreated }: Props): JSX.Element {
+export const NewSourceModal = ({ projectId, workspaceSlug, onClose, onCreated }: Props): JSX.Element => {
   const [result, action, creating] = useActionState(createFeedbackSource, null)
   const newToken = result?.ok === true ? result.value.token : null
   const error = result && !result.ok ? result.message : null

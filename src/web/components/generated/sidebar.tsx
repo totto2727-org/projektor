@@ -29,7 +29,7 @@ const SIDEBAR_WIDTH_MOBILE = '18rem'
 const SIDEBAR_WIDTH_ICON = '3rem'
 const SIDEBAR_KEYBOARD_SHORTCUT = 'b'
 
-export function SidebarProvider({
+export const SidebarProvider = ({
   defaultOpen = true,
   open: openProp,
   onOpenChange: setOpenProp,
@@ -41,7 +41,7 @@ export function SidebarProvider({
   defaultOpen?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
-}): React.JSX.Element {
+}): React.JSX.Element => {
   const isMobile = useIsMobile()
   const [openMobile, setOpenMobile] = React.useState(false)
 
@@ -127,7 +127,7 @@ const renderSidebarMobileHeading = (): React.JSX.Element => (
   </SheetHeader>
 )
 
-export function Sidebar({
+export const Sidebar = ({
   side = 'left',
   variant = 'sidebar',
   collapsible = 'offcanvas',
@@ -139,7 +139,7 @@ export function Sidebar({
   side?: 'left' | 'right'
   variant?: 'sidebar' | 'floating' | 'inset'
   collapsible?: 'offcanvas' | 'icon' | 'none'
-}): React.JSX.Element {
+}): React.JSX.Element => {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
 
   if (collapsible === 'none') {
@@ -226,11 +226,11 @@ export function Sidebar({
   )
 }
 
-export function SidebarTrigger({
+export const SidebarTrigger = ({
   className,
   onClick,
   ...props
-}: React.ComponentProps<typeof Button>): React.JSX.Element {
+}: React.ComponentProps<typeof Button>): React.JSX.Element => {
   const { toggleSidebar } = useSidebar()
 
   return (
@@ -253,7 +253,7 @@ export function SidebarTrigger({
   )
 }
 
-export function SidebarRail({ className, ...props }: React.ComponentProps<'button'>): React.JSX.Element {
+export const SidebarRail = ({ className, ...props }: React.ComponentProps<'button'>): React.JSX.Element => {
   const { toggleSidebar } = useSidebar()
 
   return (
@@ -279,94 +279,83 @@ export function SidebarRail({ className, ...props }: React.ComponentProps<'butto
   )
 }
 
-export function SidebarInset({ className, ...props }: React.ComponentProps<'main'>): React.JSX.Element {
-  return (
-    <main
-      data-slot='sidebar-inset'
-      className={cn(
-        'relative flex w-full flex-1 flex-col bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2',
-        className,
-      )}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native main attributes and events.
-      {...props}
-    />
-  )
-}
+export const SidebarInset = ({ className, ...props }: React.ComponentProps<'main'>): React.JSX.Element => (
+  <main
+    data-slot='sidebar-inset'
+    className={cn(
+      'relative flex w-full flex-1 flex-col bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2',
+      className,
+    )}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native main attributes and events.
+    {...props}
+  />
+)
 
-export function SidebarInput({ className, ...props }: React.ComponentProps<typeof Input>): React.JSX.Element {
-  return (
-    <Input
-      data-slot='sidebar-input'
-      data-sidebar='input'
-      className={cn('h-8 w-full bg-background shadow-none', className)}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward the caller's element attributes, accessibility props and handlers through Input.
-      {...props}
-    />
-  )
-}
+export const SidebarInput = ({ className, ...props }: React.ComponentProps<typeof Input>): React.JSX.Element => (
+  <Input
+    data-slot='sidebar-input'
+    data-sidebar='input'
+    className={cn('h-8 w-full bg-background shadow-none', className)}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward the caller's element attributes, accessibility props and handlers through Input.
+    {...props}
+  />
+)
 
-export function SidebarHeader({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
-  return (
-    <div
-      data-slot='sidebar-header'
-      data-sidebar='header'
-      className={cn('flex flex-col gap-2 p-2', className)}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
-      {...props}
-    />
-  )
-}
+export const SidebarHeader = ({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element => (
+  <div
+    data-slot='sidebar-header'
+    data-sidebar='header'
+    className={cn('flex flex-col gap-2 p-2', className)}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
+    {...props}
+  />
+)
 
-export function SidebarFooter({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
-  return (
-    <div
-      data-slot='sidebar-footer'
-      data-sidebar='footer'
-      className={cn('flex flex-col gap-2 p-2', className)}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
-      {...props}
-    />
-  )
-}
+export const SidebarFooter = ({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element => (
+  <div
+    data-slot='sidebar-footer'
+    data-sidebar='footer'
+    className={cn('flex flex-col gap-2 p-2', className)}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
+    {...props}
+  />
+)
 
-export function SidebarSeparator({ className, ...props }: React.ComponentProps<typeof Separator>): React.JSX.Element {
-  return (
-    <Separator
-      data-slot='sidebar-separator'
-      data-sidebar='separator'
-      className={cn('mx-2 w-auto bg-sidebar-border', className)}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward the caller's element attributes, accessibility props and handlers through Separator.
-      {...props}
-    />
-  )
-}
+export const SidebarSeparator = ({
+  className,
+  ...props
+}: React.ComponentProps<typeof Separator>): React.JSX.Element => (
+  <Separator
+    data-slot='sidebar-separator'
+    data-sidebar='separator'
+    className={cn('mx-2 w-auto bg-sidebar-border', className)}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward the caller's element attributes, accessibility props and handlers through Separator.
+    {...props}
+  />
+)
 
-export function SidebarContent({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
-  return (
-    <div
-      data-slot='sidebar-content'
-      data-sidebar='content'
-      className={cn(
-        'no-scrollbar flex min-h-0 flex-1 flex-col gap-0 overflow-auto group-data-[collapsible=icon]:overflow-hidden',
-        className,
-      )}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
-      {...props}
-    />
-  )
-}
+export const SidebarContent = ({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element => (
+  <div
+    data-slot='sidebar-content'
+    data-sidebar='content'
+    className={cn(
+      'no-scrollbar flex min-h-0 flex-1 flex-col gap-0 overflow-auto group-data-[collapsible=icon]:overflow-hidden',
+      className,
+    )}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
+    {...props}
+  />
+)
 
-export function SidebarGroup({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
-  return (
-    <div
-      data-slot='sidebar-group'
-      data-sidebar='group'
-      className={cn('relative flex w-full min-w-0 flex-col p-2', className)}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
-      {...props}
-    />
-  )
-}
+export const SidebarGroup = ({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element => (
+  <div
+    data-slot='sidebar-group'
+    data-sidebar='group'
+    className={cn('relative flex w-full min-w-0 flex-col p-2', className)}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
+    {...props}
+  />
+)
 
 export const SidebarGroupLabel = function SidebarGroupLabel({
   className,
@@ -416,41 +405,35 @@ export const SidebarGroupAction = function SidebarGroupAction({
   })
 }
 
-export function SidebarGroupContent({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
-  return (
-    <div
-      data-slot='sidebar-group-content'
-      data-sidebar='group-content'
-      className={cn('w-full text-sm', className)}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
-      {...props}
-    />
-  )
-}
+export const SidebarGroupContent = ({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element => (
+  <div
+    data-slot='sidebar-group-content'
+    data-sidebar='group-content'
+    className={cn('w-full text-sm', className)}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
+    {...props}
+  />
+)
 
-export function SidebarMenu({ className, ...props }: React.ComponentProps<'ul'>): React.JSX.Element {
-  return (
-    <ul
-      data-slot='sidebar-menu'
-      data-sidebar='menu'
-      className={cn('flex w-full min-w-0 flex-col gap-0', className)}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native ul attributes and events.
-      {...props}
-    />
-  )
-}
+export const SidebarMenu = ({ className, ...props }: React.ComponentProps<'ul'>): React.JSX.Element => (
+  <ul
+    data-slot='sidebar-menu'
+    data-sidebar='menu'
+    className={cn('flex w-full min-w-0 flex-col gap-0', className)}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native ul attributes and events.
+    {...props}
+  />
+)
 
-export function SidebarMenuItem({ className, ...props }: React.ComponentProps<'li'>): React.JSX.Element {
-  return (
-    <li
-      data-slot='sidebar-menu-item'
-      data-sidebar='menu-item'
-      className={cn('group/menu-item relative', className)}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native li attributes and events.
-      {...props}
-    />
-  )
-}
+export const SidebarMenuItem = ({ className, ...props }: React.ComponentProps<'li'>): React.JSX.Element => (
+  <li
+    data-slot='sidebar-menu-item'
+    data-sidebar='menu-item'
+    className={cn('group/menu-item relative', className)}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native li attributes and events.
+    {...props}
+  />
+)
 
 const sidebarMenuButtonVariants = cva(
   'peer/menu-button group/menu-button flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm ring-sidebar-ring outline-hidden transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:hover:bg-sidebar-accent data-open:hover:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate',
@@ -474,7 +457,7 @@ const sidebarMenuButtonVariants = cva(
   },
 )
 
-export function SidebarMenuButton({
+export const SidebarMenuButton = ({
   render,
   isActive = false,
   variant = 'default',
@@ -486,7 +469,7 @@ export function SidebarMenuButton({
   React.ComponentProps<'button'> & {
     isActive?: boolean
     tooltip?: string | React.ComponentProps<typeof TooltipContent>
-  } & VariantProps<typeof sidebarMenuButtonVariants>): React.JSX.Element {
+  } & VariantProps<typeof sidebarMenuButtonVariants>): React.JSX.Element => {
   const { isMobile, state } = useSidebar()
   const comp = useRender({
     defaultTagName: 'button',
@@ -554,28 +537,26 @@ export const SidebarMenuAction = function SidebarMenuAction({
   })
 }
 
-export function SidebarMenuBadge({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
-  return (
-    <div
-      data-slot='sidebar-menu-badge'
-      data-sidebar='menu-badge'
-      className={cn(
-        'pointer-events-none absolute right-1 flex h-5 min-w-5 items-center justify-center rounded-md px-1 text-xs font-medium text-sidebar-foreground tabular-nums select-none group-data-[collapsible=icon]:hidden peer-hover/menu-button:text-sidebar-accent-foreground peer-data-[size=default]/menu-button:top-1.5 peer-data-[size=lg]/menu-button:top-2.5 peer-data-[size=sm]/menu-button:top-1 peer-data-active/menu-button:text-sidebar-accent-foreground',
-        className,
-      )}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
-      {...props}
-    />
-  )
-}
+export const SidebarMenuBadge = ({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element => (
+  <div
+    data-slot='sidebar-menu-badge'
+    data-sidebar='menu-badge'
+    className={cn(
+      'pointer-events-none absolute right-1 flex h-5 min-w-5 items-center justify-center rounded-md px-1 text-xs font-medium text-sidebar-foreground tabular-nums select-none group-data-[collapsible=icon]:hidden peer-hover/menu-button:text-sidebar-accent-foreground peer-data-[size=default]/menu-button:top-1.5 peer-data-[size=lg]/menu-button:top-2.5 peer-data-[size=sm]/menu-button:top-1 peer-data-active/menu-button:text-sidebar-accent-foreground',
+      className,
+    )}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
+    {...props}
+  />
+)
 
-export function SidebarMenuSkeleton({
+export const SidebarMenuSkeleton = ({
   className,
   showIcon = false,
   ...props
 }: React.ComponentProps<'div'> & {
   showIcon?: boolean
-}): React.JSX.Element {
+}): React.JSX.Element => {
   // Random width between 50 to 90%.
   const [width] = React.useState(() => {
     return `${Math.floor(Math.random() * 40) + 50}%`
@@ -603,32 +584,28 @@ export function SidebarMenuSkeleton({
   )
 }
 
-export function SidebarMenuSub({ className, ...props }: React.ComponentProps<'ul'>): React.JSX.Element {
-  return (
-    <ul
-      data-slot='sidebar-menu-sub'
-      data-sidebar='menu-sub'
-      className={cn(
-        'mx-3.5 flex min-w-0 translate-x-px flex-col gap-1 border-l border-sidebar-border px-2.5 py-0.5 group-data-[collapsible=icon]:hidden',
-        className,
-      )}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native ul attributes and events.
-      {...props}
-    />
-  )
-}
+export const SidebarMenuSub = ({ className, ...props }: React.ComponentProps<'ul'>): React.JSX.Element => (
+  <ul
+    data-slot='sidebar-menu-sub'
+    data-sidebar='menu-sub'
+    className={cn(
+      'mx-3.5 flex min-w-0 translate-x-px flex-col gap-1 border-l border-sidebar-border px-2.5 py-0.5 group-data-[collapsible=icon]:hidden',
+      className,
+    )}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native ul attributes and events.
+    {...props}
+  />
+)
 
-export function SidebarMenuSubItem({ className, ...props }: React.ComponentProps<'li'>): React.JSX.Element {
-  return (
-    <li
-      data-slot='sidebar-menu-sub-item'
-      data-sidebar='menu-sub-item'
-      className={cn('group/menu-sub-item relative', className)}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native li attributes and events.
-      {...props}
-    />
-  )
-}
+export const SidebarMenuSubItem = ({ className, ...props }: React.ComponentProps<'li'>): React.JSX.Element => (
+  <li
+    data-slot='sidebar-menu-sub-item'
+    data-sidebar='menu-sub-item'
+    className={cn('group/menu-sub-item relative', className)}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native li attributes and events.
+    {...props}
+  />
+)
 
 export const SidebarMenuSubButton = function SidebarMenuSubButton({
   render,

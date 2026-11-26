@@ -40,21 +40,19 @@ const formatDate = function formatDate(ts: number): string {
   return formatTimestampDate(ts)
 }
 
-function NewTokenReveal({ token, onDismiss }: { token: string; onDismiss: () => void }): JSX.Element {
-  return (
-    <div className='bg-surface border border-border rounded-md p-4'>
-      <p className='text-danger-text text-[0.8rem] my-1'>⚠ Copy this token now — you won't be able to see it again.</p>
-      <code className='block font-mono text-[0.8rem] px-2 py-[0.375rem] bg-bg border border-border rounded break-all'>
-        {token}
-      </code>
-      <Button variant='outline' size='sm' className='mt-2' onClick={onDismiss}>
-        Done
-      </Button>
-    </div>
-  )
-}
+const NewTokenReveal = ({ token, onDismiss }: { token: string; onDismiss: () => void }): JSX.Element => (
+  <div className='bg-surface border border-border rounded-md p-4'>
+    <p className='text-danger-text text-[0.8rem] my-1'>⚠ Copy this token now — you won't be able to see it again.</p>
+    <code className='block font-mono text-[0.8rem] px-2 py-[0.375rem] bg-bg border border-border rounded break-all'>
+      {token}
+    </code>
+    <Button variant='outline' size='sm' className='mt-2' onClick={onDismiss}>
+      Done
+    </Button>
+  </div>
+)
 
-function DangerZone({
+const DangerZone = ({
   busy,
   rotating,
   onRotateStart,
@@ -68,35 +66,33 @@ function DangerZone({
   onRotateCancel: () => void
   onRotateConfirm: () => void
   onRevoke: () => void
-}): JSX.Element {
-  return (
-    <div className='flex flex-col gap-2'>
-      <span className='text-[0.8rem] font-semibold text-text-muted'>Danger zone</span>
-      {rotating ? (
-        <span className='inline-flex gap-[0.375rem] items-center flex-wrap'>
-          <span className='text-[0.8rem] text-text-muted'>Rotate? Old token dies.</span>
-          <Button variant='danger' size='sm' onClick={onRotateConfirm} disabled={busy}>
-            {busy ? 'Rotating…' : 'Yes'}
-          </Button>
-          <Button variant='outline' size='sm' onClick={onRotateCancel} disabled={busy}>
-            No
-          </Button>
-        </span>
-      ) : (
-        <span className='inline-flex gap-[0.375rem]'>
-          <Button variant='outline' size='sm' onClick={onRotateStart}>
-            Rotate token
-          </Button>
-          <Button variant='outline' size='sm' className='text-danger-text border-danger-border' onClick={onRevoke}>
-            Revoke source
-          </Button>
-        </span>
-      )}
-    </div>
-  )
-}
+}): JSX.Element => (
+  <div className='flex flex-col gap-2'>
+    <span className='text-[0.8rem] font-semibold text-text-muted'>Danger zone</span>
+    {rotating ? (
+      <span className='inline-flex gap-[0.375rem] items-center flex-wrap'>
+        <span className='text-[0.8rem] text-text-muted'>Rotate? Old token dies.</span>
+        <Button variant='danger' size='sm' onClick={onRotateConfirm} disabled={busy}>
+          {busy ? 'Rotating…' : 'Yes'}
+        </Button>
+        <Button variant='outline' size='sm' onClick={onRotateCancel} disabled={busy}>
+          No
+        </Button>
+      </span>
+    ) : (
+      <span className='inline-flex gap-[0.375rem]'>
+        <Button variant='outline' size='sm' onClick={onRotateStart}>
+          Rotate token
+        </Button>
+        <Button variant='outline' size='sm' className='text-danger-text border-danger-border' onClick={onRevoke}>
+          Revoke source
+        </Button>
+      </span>
+    )}
+  </div>
+)
 
-export function FeedbackSourceSettings({ source, projectId, workspaceSlug, onChanged }: Props): JSX.Element {
+export const FeedbackSourceSettings = ({ source, projectId, workspaceSlug, onChanged }: Props): JSX.Element => {
   const rotationInFlight = useRef(false)
   const [rotationBusy, setRotationBusy] = useState(false)
   const [rotating, setRotating] = useState(false)

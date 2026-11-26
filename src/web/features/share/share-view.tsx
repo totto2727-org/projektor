@@ -50,7 +50,7 @@ const formatDate = function formatDate(unixSeconds: number): string {
   return `${MONTHS[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`
 }
 
-export function ErrorState({ error }: { error: string }): JSX.Element {
+export const ErrorState = ({ error }: { error: string }): JSX.Element => {
   const isExpired = error === 'not_found'
   return (
     <div className='p-8 text-center'>
@@ -68,7 +68,7 @@ export function ErrorState({ error }: { error: string }): JSX.Element {
   )
 }
 
-function IssueHeader({ issue }: { issue: SharedIssue }): JSX.Element {
+const IssueHeader = ({ issue }: { issue: SharedIssue }): JSX.Element => {
   const priorityStyle = PRIORITY_COLORS[issue.priority] ?? PRIORITY_COLORS.none
   return (
     <header className='mb-6'>
@@ -105,7 +105,7 @@ const renderSharedCustomField = (field: SharedIssue['customFields'][number]): JS
   </Fragment>
 )
 
-function CustomFieldsSection({ fields }: { fields: SharedIssue['customFields'] }): undefined | JSX.Element {
+const CustomFieldsSection = ({ fields }: { fields: SharedIssue['customFields'] }): undefined | JSX.Element => {
   if (Array.isReadonlyArrayEmpty(fields)) {
     return undefined
   }
@@ -119,35 +119,33 @@ function CustomFieldsSection({ fields }: { fields: SharedIssue['customFields'] }
   )
 }
 
-export function ShareView({
+export const ShareView = ({
   issue,
   renderedBody,
 }: Readonly<{
   issue: SharedIssue
   renderedBody?: RenderedMarkdown
-}>): JSX.Element {
-  return (
-    <div className='p-8'>
-      {/* Banner */}
-      <div className='bg-surface border border-border rounded-md py-[0.625rem] px-4 mb-6 flex items-center justify-between flex-wrap gap-2 text-[0.8125rem] text-text-muted'>
-        <span>Shared view · Expires {formatDate(issue.expires_at)}</span>
-        <a href='/' className='text-accent no-underline font-medium'>
-          Sign in to collaborate →
-        </a>
-      </div>
-
-      {/* Header */}
-      <IssueHeader issue={issue} />
-
-      {/* Body */}
-      {isNonEmptyText(issue.body) ? (
-        <MarkdownPreview content={issue.body} initial={renderedBody} className='mb-6' />
-      ) : (
-        <p className='text-text-muted italic mb-6'>No description.</p>
-      )}
-
-      {/* Custom fields */}
-      <CustomFieldsSection fields={issue.customFields} />
+}>): JSX.Element => (
+  <div className='p-8'>
+    {/* Banner */}
+    <div className='bg-surface border border-border rounded-md py-[0.625rem] px-4 mb-6 flex items-center justify-between flex-wrap gap-2 text-[0.8125rem] text-text-muted'>
+      <span>Shared view · Expires {formatDate(issue.expires_at)}</span>
+      <a href='/' className='text-accent no-underline font-medium'>
+        Sign in to collaborate →
+      </a>
     </div>
-  )
-}
+
+    {/* Header */}
+    <IssueHeader issue={issue} />
+
+    {/* Body */}
+    {isNonEmptyText(issue.body) ? (
+      <MarkdownPreview content={issue.body} initial={renderedBody} className='mb-6' />
+    ) : (
+      <p className='text-text-muted italic mb-6'>No description.</p>
+    )}
+
+    {/* Custom fields */}
+    <CustomFieldsSection fields={issue.customFields} />
+  </div>
+)

@@ -86,26 +86,24 @@ const useIssueMutations = function useIssueMutations(issueId: string, workspaceS
   }
 }
 
-function IssueBreadcrumb({ issue, backHref }: { issue: IssueData; backHref: string | null }): JSX.Element {
-  return (
-    <nav className='text-sm text-text-muted mb-5'>
-      {issue.type_key === 'epic' ? (
-        <a href={backHref ?? '/epics'} className='text-text-muted no-underline'>
-          ← Epics
-        </a>
-      ) : (
-        <a
-          href={backHref ?? `/issues${issue.project_key ? `?project=${issue.project_key}` : ''}`}
-          className='text-text-muted no-underline'
-        >
-          ← Issues
-        </a>
-      )}
-    </nav>
-  )
-}
+const IssueBreadcrumb = ({ issue, backHref }: { issue: IssueData; backHref: string | null }): JSX.Element => (
+  <nav className='text-sm text-text-muted mb-5'>
+    {issue.type_key === 'epic' ? (
+      <a href={backHref ?? '/epics'} className='text-text-muted no-underline'>
+        ← Epics
+      </a>
+    ) : (
+      <a
+        href={backHref ?? `/issues${issue.project_key ? `?project=${issue.project_key}` : ''}`}
+        className='text-text-muted no-underline'
+      >
+        ← Issues
+      </a>
+    )}
+  </nav>
+)
 
-function IssueDetailView(
+const IssueDetailView = (
   props: Readonly<{
     issue: IssueData
     issueId: string
@@ -134,7 +132,7 @@ function IssueDetailView(
     changeAssignee: (assigneeId: string) => void
     changeType: (typeId: string) => void
   }>,
-): JSX.Element {
+): JSX.Element => {
   const { issue, issueId, workspaceSlug } = props
   const renderIssueBadges = (): JSX.Element => (
     <div className='flex items-center gap-2 mb-3 flex-wrap'>
@@ -232,13 +230,13 @@ function IssueDetailView(
   )
 }
 
-export function IssueDetail({
+export const IssueDetail = ({
   workspaceSlug,
   initialData,
 }: {
   workspaceSlug: string
   initialData: IssueDetailInitialData
-}): JSX.Element {
+}): JSX.Element => {
   const { issue } = initialData
   const comments = [...initialData.comments]
   const links = [...initialData.links]

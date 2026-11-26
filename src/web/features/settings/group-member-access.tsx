@@ -9,13 +9,13 @@ import { adminRole } from './group-roles.ts'
 import { CHIP } from './group-styles.ts'
 import type { WorkspaceMember } from './types.ts'
 
-export function MemberGroupsCell({
+export const MemberGroupsCell = ({
   member,
   groups,
 }: {
   member: WorkspaceMember
   groups: { id: string; name: string }[]
-}): JSX.Element {
+}): JSX.Element => {
   if (adminRole(member.role)) {
     return <span className='text-[0.78rem] text-text-muted'>All projects (bypasses groups)</span>
   }

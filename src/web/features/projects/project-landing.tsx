@@ -27,7 +27,7 @@ const heading = 'text-xs font-semibold text-text-muted m-0 mb-3 uppercase tracki
 const badge = 'font-mono text-xs font-medium px-2 py-[0.125rem] rounded bg-surface border border-border text-text-muted'
 const date = formatTimestampDate
 
-export function ProjectLanding({
+export const ProjectLanding = ({
   initialProject,
   initialIssues,
   initialWiki,
@@ -41,7 +41,7 @@ export function ProjectLanding({
   initialFlow: FlowMetrics | null
   workspaceSlug: string
   canEdit: boolean
-}): JSX.Element {
+}): JSX.Element => {
   const runtime = useRuntime()
   const project = initialProject
   const [editing, setEditing] = useState(false)

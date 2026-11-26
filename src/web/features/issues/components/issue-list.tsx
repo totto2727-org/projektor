@@ -20,7 +20,7 @@ interface Props {
   route: IssuesRoute
 }
 
-export function IssueList({ workspaceSlug, initialData, route }: Props): JSX.Element {
+export const IssueList = ({ workspaceSlug, initialData, route }: Props): JSX.Element => {
   /*
    * The URL owns the view and its SSR-loaded working set. Browser preferences
    * cannot change the initial tree or replace primary data after hydration.

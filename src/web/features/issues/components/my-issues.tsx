@@ -166,26 +166,24 @@ const renderMyIssueBody = (issues: ScopedIssue[]): JSX.Element => (
   <tbody>{issues.map((issue) => renderMyIssueRow(issue))}</tbody>
 )
 
-function IssuesTable({ issues }: { issues: ScopedIssue[] }): JSX.Element {
-  return (
-    <section>
-      {/* Desktop table */}
-      <div className='overflow-x-auto max-sm:hidden'>
-        <table className='w-full border-collapse text-[0.9rem]'>
-          {renderMyIssueHead()}
-          {renderMyIssueBody(issues)}
-        </table>
-      </div>
+const IssuesTable = ({ issues }: { issues: ScopedIssue[] }): JSX.Element => (
+  <section>
+    {/* Desktop table */}
+    <div className='overflow-x-auto max-sm:hidden'>
+      <table className='w-full border-collapse text-[0.9rem]'>
+        {renderMyIssueHead()}
+        {renderMyIssueBody(issues)}
+      </table>
+    </div>
 
-      {/* Mobile cards */}
-      <div className='hidden max-sm:flex max-sm:flex-col max-sm:gap-3'>
-        {issues.map((issue) => renderMyIssueCard(issue))}
-      </div>
-    </section>
-  )
-}
+    {/* Mobile cards */}
+    <div className='hidden max-sm:flex max-sm:flex-col max-sm:gap-3'>
+      {issues.map((issue) => renderMyIssueCard(issue))}
+    </div>
+  </section>
+)
 
-export function MyIssues({ initialData }: { initialData: MyIssuesInitialData }): JSX.Element {
+export const MyIssues = ({ initialData }: { initialData: MyIssuesInitialData }): JSX.Element => {
   const visible = initialData.issues
     .filter((issue) => OPEN_CATEGORIES.has(issue.status_category ?? ''))
     .toSorted(compareIssues)

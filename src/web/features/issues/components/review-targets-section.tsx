@@ -36,7 +36,7 @@ const getReviewTargetDisplay = (
   return { href, name, option }
 }
 
-function ReviewTargetRow({
+const ReviewTargetRow = ({
   attachment,
   workspaceSlug,
   issueId,
@@ -44,7 +44,7 @@ function ReviewTargetRow({
   attachment: Attachment
   workspaceSlug: string
   issueId: string
-}): JSX.Element {
+}): JSX.Element => {
   const status = attachment.reviewStatus
   const [pending, setPending] = useState<{ attachment: Attachment; saved: boolean }>()
   const [error, setError] = useState<string>()
@@ -160,7 +160,7 @@ function ReviewTargetRow({
   )
 }
 
-export function ReviewTargetsSection({
+export const ReviewTargetsSection = ({
   attachments,
   workspaceSlug,
   issueId,
@@ -172,7 +172,7 @@ export function ReviewTargetsSection({
   issueId: string
   issueHref: string
   focused?: boolean
-}): JSX.Element {
+}): JSX.Element => {
   const eligible = attachments.filter((attachment) => attachment.kind === 'file' || attachment.kind === 'url')
   const selected = eligible
     .filter((attachment) => Predicate.isNotNullish(attachment.reviewStatus) && attachment.reviewStatus !== 'done')

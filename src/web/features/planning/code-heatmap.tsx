@@ -34,7 +34,7 @@ export const heatmapHref = function heatmapHref(initialUrl: string, mode: Heatma
   }
   return `${url.pathname}?${url.searchParams}`
 }
-function HeatmapRow({
+const HeatmapRow = ({
   entry,
   mode,
   ratio,
@@ -44,7 +44,7 @@ function HeatmapRow({
   mode: HeatmapMode
   ratio: number
   href: string
-}): JSX.Element {
+}): JSX.Element => {
   const count =
     mode === 'contention' ? (entry.distinctRejectedIssueCount ?? NO_ISSUES) : (entry.distinctIssueCount ?? NO_ISSUES)
   const renderHeatmapRowContent = (): JSX.Element => (
@@ -98,7 +98,7 @@ const renderClaimVolumeHelp = (): JSX.Element => (
  * @param {{ data: CodeHeatmapResponse | null; mode: HeatmapMode; initialUrl: string; error?: string | null }} props The heatmap response, active count mode, current URL, and optional error.
  * @returns {JSX.Element} The selected code heatmap with path navigation and its empty or error state.
  */
-export function CodeHeatmap({
+export const CodeHeatmap = ({
   data,
   mode,
   initialUrl,
@@ -108,7 +108,7 @@ export function CodeHeatmap({
   mode: HeatmapMode
   initialUrl: string
   error?: string | null
-}): JSX.Element {
+}): JSX.Element => {
   const countField = mode === 'contention' ? 'distinctRejectedIssueCount' : 'distinctIssueCount'
   const maxCount = data
     ? Math.max(MIN_SCALE_ISSUE_COUNT, ...data.entries.map((entry) => entry[countField] ?? NO_ISSUES))

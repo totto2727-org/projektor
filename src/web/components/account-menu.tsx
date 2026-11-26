@@ -30,7 +30,7 @@ const initials = function initials(name: string, email: string): string {
   return words.length > 1 ? `${words[0][0]}${words[1][0]}`.toUpperCase() : (words[0] ?? '?').slice(0, 2).toUpperCase()
 }
 
-function Preferences({ prefs, update }: { prefs: Prefs; update: (patch: Partial<Prefs>) => void }): JSX.Element {
+const Preferences = ({ prefs, update }: { prefs: Prefs; update: (patch: Partial<Prefs>) => void }): JSX.Element => {
   const { open, setOpen } = useSidebar()
   const renderDensityPreference = (): JSX.Element => (
     <DropdownMenuRadioGroup
@@ -68,7 +68,7 @@ function Preferences({ prefs, update }: { prefs: Prefs; update: (patch: Partial<
   )
 }
 
-export function AccountMenu({
+export const AccountMenu = ({
   scope,
   returnTo,
   prefs,
@@ -78,7 +78,7 @@ export function AccountMenu({
   returnTo: string
   prefs: Prefs
   update: (patch: Partial<Prefs>) => void
-}): JSX.Element {
+}): JSX.Element => {
   const refreshId = useId()
   const logoutId = useId()
   const user = scope?.user

@@ -17,22 +17,20 @@ export interface EmptyStateProps {
   class?: string
   className?: string
 }
-export function EmptyState({
+export const EmptyState = ({
   title,
   description,
   action,
   icon,
   class: legacyClass,
   className,
-}: EmptyStateProps): JSX.Element {
-  return (
-    <Empty className={['py-12', legacyClass, className].filter(Boolean).join(' ')}>
-      <EmptyHeader>
-        {icon && <EmptyMedia>{icon}</EmptyMedia>}
-        <EmptyTitle>{title}</EmptyTitle>
-        {description && <EmptyDescription>{description}</EmptyDescription>}
-      </EmptyHeader>
-      {action && <EmptyContent>{action}</EmptyContent>}
-    </Empty>
-  )
-}
+}: EmptyStateProps): JSX.Element => (
+  <Empty className={['py-12', legacyClass, className].filter(Boolean).join(' ')}>
+    <EmptyHeader>
+      {icon && <EmptyMedia>{icon}</EmptyMedia>}
+      <EmptyTitle>{title}</EmptyTitle>
+      {description && <EmptyDescription>{description}</EmptyDescription>}
+    </EmptyHeader>
+    {action && <EmptyContent>{action}</EmptyContent>}
+  </Empty>
+)

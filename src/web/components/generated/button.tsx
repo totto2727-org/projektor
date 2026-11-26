@@ -8,12 +8,12 @@ import { cn } from '@/lib/utils'
 
 import { buttonVariants } from './button-variants.ts'
 
-export function Button({
+export const Button = ({
   className,
   variant = 'default',
   size = 'default',
   ...props
-}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>): React.JSX.Element {
+}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>): React.JSX.Element => (
   // oxlint-disable-next-line react/jsx-props-no-spreading, react/forbid-component-props -- Forward the caller's element attributes, accessibility props and handlers through ButtonPrimitive. Base UI Button applies these classes to its own rendered element.
-  return <ButtonPrimitive data-slot='button' className={cn(buttonVariants({ variant, size, className }))} {...props} />
-}
+  <ButtonPrimitive data-slot='button' className={cn(buttonVariants({ variant, size, className }))} {...props} />
+)

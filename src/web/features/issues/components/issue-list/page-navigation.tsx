@@ -15,7 +15,7 @@ export type IssuePagination = Readonly<{
  * @param {IssuePagination} props The current issues URL and the next cursor, when available.
  * @returns {false | JSX.Element} The available pagination controls, or false when there is no page to navigate to.
  */
-export function PageNavigation({ route, nextCursor }: IssuePagination): false | JSX.Element {
+export const PageNavigation = ({ route, nextCursor }: IssuePagination): false | JSX.Element => {
   const params = new URLSearchParams(route.search)
   const hasCursor = params.has('cursor')
   params.delete('cursor')

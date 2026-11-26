@@ -11,21 +11,17 @@ import { FeedbackDetailClient } from './feedback-detail-client.tsx'
 import { FeedbackGridClient } from './feedback-grid-client.tsx'
 import { FeedbackIndexSchema, FeedbackDetailSchema } from './schemas.ts'
 
-function NeedProject(): JSX.Element {
-  return (
-    <section className='p-6 bg-surface border border-border rounded-lg'>
-      <h1 className='m-0'>Choose a project</h1>
-      <p className='text-text-muted'>Feedback sources are managed within a project.</p>
-    </section>
-  )
-}
-function NotFound(): JSX.Element {
-  return (
-    <section className='p-6 text-center text-text-muted bg-surface rounded-lg border border-border'>
-      Feedback source not found.
-    </section>
-  )
-}
+const NeedProject = (): JSX.Element => (
+  <section className='p-6 bg-surface border border-border rounded-lg'>
+    <h1 className='m-0'>Choose a project</h1>
+    <p className='text-text-muted'>Feedback sources are managed within a project.</p>
+  </section>
+)
+const NotFound = (): JSX.Element => (
+  <section className='p-6 text-center text-text-muted bg-surface rounded-lg border border-border'>
+    Feedback source not found.
+  </section>
+)
 export const renderFeedback = function renderFeedback(scope: RequestScope, _url: URL) {
   return Effect.gen(function* () {
     if (scope.selection.kind !== 'project') {

@@ -18,7 +18,7 @@ const isReferenced = function isReferenced(attachmentId: string, content: string
   return content.includes(attachmentId)
 }
 
-export function AttachmentsPanel({
+export const AttachmentsPanel = ({
   attachments,
   workspaceSlug,
   content,
@@ -36,7 +36,7 @@ export function AttachmentsPanel({
   onToggleUploadForm: (open: boolean) => void
   onCancelUpload: () => void
   onDeleteAttachment: (attachmentId: string) => void
-}): JSX.Element {
+}): JSX.Element => {
   const isPublicViewer = usePublicViewer(workspaceSlug)
   return (
     <div className='mt-8'>

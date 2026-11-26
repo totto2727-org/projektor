@@ -6,7 +6,7 @@ import { Select } from '@/components/ui/select.tsx'
 import type { Issue } from '@/features/issues/components/board-utils.ts'
 import { PRIORITY_OPTIONS } from '@/features/issues/utils/issue-utils.ts'
 
-export function PrioritySelect({
+export const PrioritySelect = ({
   issue,
   busy,
   onChange,
@@ -14,7 +14,7 @@ export function PrioritySelect({
   issue: Issue
   busy: boolean
   onChange: (value: string) => void
-}): JSX.Element {
+}): JSX.Element => {
   const ref = isNonEmptyText(issue.project_key) ? `${issue.project_key}-${issue.number}` : issue.number
   return (
     <Select

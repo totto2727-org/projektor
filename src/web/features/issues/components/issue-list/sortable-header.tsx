@@ -3,7 +3,7 @@ import type { JSX } from 'react'
 
 import type { SortKey } from '@/features/issues/components/board-utils.ts'
 
-export function SortableHeader({
+export const SortableHeader = ({
   label,
   sortKey,
   sortBy,
@@ -17,7 +17,7 @@ export function SortableHeader({
   sortDir: 'asc' | 'desc'
   onSort: (key: SortKey) => void
   extraClass?: string
-}): JSX.Element {
+}): JSX.Element => {
   const active = sortBy === sortKey
   return (
     <th

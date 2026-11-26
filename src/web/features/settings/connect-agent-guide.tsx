@@ -8,13 +8,13 @@ import { Button } from '@/components/ui/button.tsx'
 
 const URL_CODE =
   'flex-1 font-mono text-[0.8rem] px-2 py-[0.375rem] bg-bg border border-border rounded text-text-base break-all'
-export function ConnectAgentGuide({
+export const ConnectAgentGuide = ({
   workspaceSlug,
   mcpUrl,
 }: {
   workspaceSlug: string
   mcpUrl: string | null
-}): JSX.Element {
+}): JSX.Element => {
   const [message, setMessage] = useState<string>()
   const copy = async function copy(): Promise<void> {
     if (Predicate.isNullish(mcpUrl) || String.isEmpty(mcpUrl)) {

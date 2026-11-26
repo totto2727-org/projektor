@@ -64,33 +64,30 @@ const renderHelpWorkflow = (): JSX.Element => (
  *
  * @returns {ReturnType<typeof HelpPage>} The static getting-started glossary and its introductory text.
  */
-export function HelpPage(): JSX.Element {
-  return (
-    <div className='page-container' style={{ maxWidth: '42rem' }}>
-      <header style={{ marginBottom: '1.5rem' }}>
-        <h1
-          style={{
-            margin: '0 0 0.5rem',
-            fontSize: '1.5rem',
-            fontWeight: 700,
-            color: 'var(--text)',
-          }}
-        >
-          Getting started
-        </h1>
-        <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.9375rem' }}>
-          A quick reference for the terms used around Projektor — useful if you're new to this kind of team-planning
-          tool.
-        </p>
-      </header>
-      <section style={{ marginBottom: '2rem' }}>
-        <h2 style={{ fontSize: '1.0625rem', margin: '0 0 0.75rem' }}>Key concepts</h2>
-        {renderHelpKeyConcepts()}
-      </section>
-      <section>
-        <h2 style={{ fontSize: '1.0625rem', margin: '0 0 0.75rem' }}>Typical workflow</h2>
-        {renderHelpWorkflow()}
-      </section>
-    </div>
-  )
-}
+export const HelpPage = (): JSX.Element => (
+  <div className='page-container' style={{ maxWidth: '42rem' }}>
+    <header style={{ marginBottom: '1.5rem' }}>
+      <h1
+        style={{
+          margin: '0 0 0.5rem',
+          fontSize: '1.5rem',
+          fontWeight: 700,
+          color: 'var(--text)',
+        }}
+      >
+        Getting started
+      </h1>
+      <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.9375rem' }}>
+        A quick reference for the terms used around Projektor — useful if you're new to this kind of team-planning tool.
+      </p>
+    </header>
+    <section style={{ marginBottom: '2rem' }}>
+      <h2 style={{ fontSize: '1.0625rem', margin: '0 0 0.75rem' }}>Key concepts</h2>
+      {renderHelpKeyConcepts()}
+    </section>
+    <section>
+      <h2 style={{ fontSize: '1.0625rem', margin: '0 0 0.75rem' }}>Typical workflow</h2>
+      {renderHelpWorkflow()}
+    </section>
+  </div>
+)

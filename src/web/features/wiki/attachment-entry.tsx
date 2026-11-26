@@ -18,7 +18,7 @@ const REFERENCED_BADGE_CLASS =
   'inline-flex items-center px-2 py-[0.1rem] rounded-full text-[0.72rem] font-semibold ' +
   'uppercase tracking-wide shrink-0'
 
-export function AttachmentEntry({
+export const AttachmentEntry = ({
   attachment,
   workspaceSlug,
   referenced,
@@ -30,7 +30,7 @@ export function AttachmentEntry({
   referenced: boolean
   onDelete: (attachmentId: string) => void
   isPublicViewer: boolean
-}): JSX.Element {
+}): JSX.Element => {
   const qs =
     Predicate.isNotNullish(workspaceSlug) && String.isNonEmpty(workspaceSlug) ? `?workspace=${workspaceSlug}` : ''
   return (

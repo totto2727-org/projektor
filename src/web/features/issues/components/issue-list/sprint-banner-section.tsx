@@ -45,7 +45,7 @@ const sprintStatusStyle = function sprintStatusStyle(status: SprintDetail['statu
   return { background: 'var(--surface)', color: 'var(--text-muted)', borderColor: 'var(--border)' }
 }
 
-function SprintProgress({ issues }: { issues: Issue[] }): undefined | JSX.Element {
+const SprintProgress = ({ issues }: { issues: Issue[] }): undefined | JSX.Element => {
   const doneCount = issues.filter((issue) => issue.status_category === 'done').length
   const totalCount = issues.length
   if (totalCount === 0) {
@@ -167,7 +167,7 @@ const renderSprintEditEnd = (
   </label>
 )
 
-function SprintEditFields({
+const SprintEditFields = ({
   sprintEditName,
   setSprintEditName,
   sprintEditStatus,
@@ -186,16 +186,14 @@ function SprintEditFields({
   | 'setSprintEditStart'
   | 'sprintEditEnd'
   | 'setSprintEditEnd'
->): JSX.Element {
-  return (
-    <div className='flex gap-3 flex-wrap items-end'>
-      <div className='flex-1 min-w-[160px]'>{renderSprintEditName(sprintEditName, setSprintEditName)}</div>
-      <div>{renderSprintEditStatus(sprintEditStatus, setSprintEditStatus)}</div>
-      <div>{renderSprintEditStart(sprintEditStart, setSprintEditStart)}</div>
-      <div>{renderSprintEditEnd(sprintEditEnd, setSprintEditEnd)}</div>
-    </div>
-  )
-}
+>): JSX.Element => (
+  <div className='flex gap-3 flex-wrap items-end'>
+    <div className='flex-1 min-w-[160px]'>{renderSprintEditName(sprintEditName, setSprintEditName)}</div>
+    <div>{renderSprintEditStatus(sprintEditStatus, setSprintEditStatus)}</div>
+    <div>{renderSprintEditStart(sprintEditStart, setSprintEditStart)}</div>
+    <div>{renderSprintEditEnd(sprintEditEnd, setSprintEditEnd)}</div>
+  </div>
+)
 
 const renderSprintEditGoal = (
   sprintEditGoal: string,
@@ -240,7 +238,7 @@ const renderSprintEditActions = (
   </div>
 )
 
-function SprintEditForm({
+const SprintEditForm = ({
   sprintEditName,
   setSprintEditName,
   sprintEditGoal,
@@ -258,88 +256,82 @@ function SprintEditForm({
 }: Omit<
   SprintBannerProps,
   'sprintDetail' | 'openSprintEdit' | 'setFilterSprintId' | 'issues' | 'sprintEditing'
->): JSX.Element {
-  return (
-    <form onSubmit={saveSprintEdit}>
-      {sprintEditError && (
-        <p role='alert' className='text-danger-text text-sm mb-2'>
-          {sprintEditError}
-        </p>
-      )}
-      <div className='flex flex-col gap-3'>
-        <SprintEditFields
-          sprintEditName={sprintEditName}
-          setSprintEditName={setSprintEditName}
-          sprintEditStatus={sprintEditStatus}
-          setSprintEditStatus={setSprintEditStatus}
-          sprintEditStart={sprintEditStart}
-          setSprintEditStart={setSprintEditStart}
-          sprintEditEnd={sprintEditEnd}
-          setSprintEditEnd={setSprintEditEnd}
-        />
-        {renderSprintEditGoal(sprintEditGoal, setSprintEditGoal)}
-        {renderSprintEditActions(sprintEditSaving, sprintEditName, setSprintEditing)}
-      </div>
-    </form>
-  )
-}
+>): JSX.Element => (
+  <form onSubmit={saveSprintEdit}>
+    {sprintEditError && (
+      <p role='alert' className='text-danger-text text-sm mb-2'>
+        {sprintEditError}
+      </p>
+    )}
+    <div className='flex flex-col gap-3'>
+      <SprintEditFields
+        sprintEditName={sprintEditName}
+        setSprintEditName={setSprintEditName}
+        sprintEditStatus={sprintEditStatus}
+        setSprintEditStatus={setSprintEditStatus}
+        sprintEditStart={sprintEditStart}
+        setSprintEditStart={setSprintEditStart}
+        sprintEditEnd={sprintEditEnd}
+        setSprintEditEnd={setSprintEditEnd}
+      />
+      {renderSprintEditGoal(sprintEditGoal, setSprintEditGoal)}
+      {renderSprintEditActions(sprintEditSaving, sprintEditName, setSprintEditing)}
+    </div>
+  </form>
+)
 
-function SprintBannerView({
+const SprintBannerView = ({
   sprintDetail,
   openSprintEdit,
   setFilterSprintId,
   issues,
-}: Pick<SprintBannerProps, 'sprintDetail' | 'openSprintEdit' | 'setFilterSprintId' | 'issues'>): JSX.Element {
-  return (
-    <>
-      <div className='flex items-center gap-2 flex-wrap'>
-        <span className='font-semibold text-text-base'>{sprintDetail.name}</span>
-        <span
-          className='text-[0.72rem] font-semibold px-2 py-0.5 rounded-full capitalize border'
-          style={sprintStatusStyle(sprintDetail.status)}
-        >
-          {sprintDetail.status}
+}: Pick<SprintBannerProps, 'sprintDetail' | 'openSprintEdit' | 'setFilterSprintId' | 'issues'>): JSX.Element => (
+  <>
+    <div className='flex items-center gap-2 flex-wrap'>
+      <span className='font-semibold text-text-base'>{sprintDetail.name}</span>
+      <span
+        className='text-[0.72rem] font-semibold px-2 py-0.5 rounded-full capitalize border'
+        style={sprintStatusStyle(sprintDetail.status)}
+      >
+        {sprintDetail.status}
+      </span>
+      {sprintDetail.startDate && (
+        <span className='text-sm text-text-muted'>
+          {formatTimestampDate(sprintDetail.startDate)}
+          {' – '}
+          {sprintDetail.endDate ? formatTimestampDate(sprintDetail.endDate) : 'ongoing'}
         </span>
-        {sprintDetail.startDate && (
-          <span className='text-sm text-text-muted'>
-            {formatTimestampDate(sprintDetail.startDate)}
-            {' – '}
-            {sprintDetail.endDate ? formatTimestampDate(sprintDetail.endDate) : 'ongoing'}
-          </span>
-        )}
-        <button
-          type='button'
-          onClick={openSprintEdit}
-          className={[
-            'py-[0.2rem] px-2 rounded border border-border bg-bg text-text-muted cursor-pointer',
-            'text-[0.78rem] hover:text-text-base',
-          ].join(' ')}
-        >
-          Edit
-        </button>
-        <button
-          type='button'
-          onClick={() => {
-            setFilterSprintId('')
-          }}
-          className='ml-auto py-[0.2rem] px-2 rounded border border-border bg-bg text-text-muted cursor-pointer text-[0.78rem]'
-        >
-          ✕ Clear sprint
-        </button>
-      </div>
-      {sprintDetail.goal && <p className='mt-1 text-sm text-text-muted m-0'>{sprintDetail.goal}</p>}
-      <SprintProgress issues={issues} />
-    </>
-  )
-}
-
-function SprintBanner(props: SprintBannerProps): JSX.Element {
-  return (
-    <div className='mb-4 px-[0.875rem] py-[0.625rem] bg-surface border border-border rounded-md'>
-      {props.sprintEditing ? <SprintEditForm {...props} /> : <SprintBannerView {...props} />}
+      )}
+      <button
+        type='button'
+        onClick={openSprintEdit}
+        className={[
+          'py-[0.2rem] px-2 rounded border border-border bg-bg text-text-muted cursor-pointer',
+          'text-[0.78rem] hover:text-text-base',
+        ].join(' ')}
+      >
+        Edit
+      </button>
+      <button
+        type='button'
+        onClick={() => {
+          setFilterSprintId('')
+        }}
+        className='ml-auto py-[0.2rem] px-2 rounded border border-border bg-bg text-text-muted cursor-pointer text-[0.78rem]'
+      >
+        ✕ Clear sprint
+      </button>
     </div>
-  )
-}
+    {sprintDetail.goal && <p className='mt-1 text-sm text-text-muted m-0'>{sprintDetail.goal}</p>}
+    <SprintProgress issues={issues} />
+  </>
+)
+
+const SprintBanner = (props: SprintBannerProps): JSX.Element => (
+  <div className='mb-4 px-[0.875rem] py-[0.625rem] bg-surface border border-border rounded-md'>
+    {props.sprintEditing ? <SprintEditForm {...props} /> : <SprintBannerView {...props} />}
+  </div>
+)
 
 interface SprintBannerSectionProps {
   filterSprintId: string
@@ -355,13 +347,13 @@ interface SprintBannerSectionProps {
  * @param {SprintBannerSectionProps} props The selected sprint's details, filter controls, workspace, and issues.
  * @returns {false | JSX.Element} The sprint summary or editor, or false when the selection has no details.
  */
-export function SprintBannerSection({
+export const SprintBannerSection = ({
   filterSprintId,
   sprintDetail,
   setFilterSprintId,
   workspaceSlug,
   issues,
-}: SprintBannerSectionProps): false | JSX.Element {
+}: SprintBannerSectionProps): false | JSX.Element => {
   const [sprintEditing, setSprintEditing] = useState(false)
   const sprintForm = useIssueForm<{
     name: string

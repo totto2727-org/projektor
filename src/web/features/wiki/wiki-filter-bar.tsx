@@ -28,7 +28,7 @@ interface WikiFilterBarProps {
  * PROJ-488: type/status dropdowns + a comma-separated tags text filter, shared between
  * the sidebar's filtered browse view and (via useWikiSearch) text search.
  */
-export function WikiFilterBar(props: WikiFilterBarProps): JSX.Element {
+export const WikiFilterBar = (props: WikiFilterBarProps): JSX.Element => {
   const {
     filterType,
     onFilterTypeChange,

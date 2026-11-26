@@ -26,7 +26,7 @@ export { formatTokenScopes } from './token-scope-label.ts'
  * @param {{ workspaceSlug: string; initialTokens: Token[]; mcpUrl: string | null; mcpCommandTemplate?: string | null }} props The workspace, server-supplied token list, and optional MCP command template.
  * @returns {JSX.Element} The token list and controls for creating and revoking tokens.
  */
-export function TokenManager({
+export const TokenManager = ({
   workspaceSlug,
   initialTokens: tokens,
   mcpCommandTemplate = null,
@@ -35,7 +35,7 @@ export function TokenManager({
   initialTokens: Token[]
   mcpUrl: string | null
   mcpCommandTemplate?: string | null
-}): JSX.Element {
+}): JSX.Element => {
   const [showCreate, setShowCreate] = useState(false)
   const [error, setError] = useState<string>()
   const [newToken, setNewToken] = useState<NewTokenResult>()

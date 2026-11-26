@@ -23,7 +23,7 @@ const renderStaleWikiPages = (
   </div>
 )
 
-export function WikiSidebar({
+export const WikiSidebar = ({
   workspaceSlug,
   projectId,
   searchQuery,
@@ -88,7 +88,7 @@ export function WikiSidebar({
    */
   isMobile: boolean
   sidebarRef: RefObject<HTMLElement | null>
-}): JSX.Element {
+}): JSX.Element => {
   const asideClass = [
     'w-[240px] shrink-0 bg-surface border-r border-border p-4 overflow-y-auto',
     'wiki-sidebar',

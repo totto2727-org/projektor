@@ -218,13 +218,13 @@ const renderFeedbackError = function renderFeedbackError(error: string | undefin
   )
 }
 
-export function FeedbackList({
+export const FeedbackList = ({
   workspaceSlug,
   projectId,
   sourceId,
   initialRows,
   initialStatus = '',
-}: Props): JSX.Element {
+}: Props): JSX.Element => {
   const status = initialStatus
   const [error, setError] = useState<string>()
   const [pending, startTransition] = useTransition()

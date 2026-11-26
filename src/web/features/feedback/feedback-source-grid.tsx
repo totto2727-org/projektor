@@ -44,7 +44,7 @@ const CARD_CLASS =
   'flex flex-col gap-2 p-4 bg-surface border border-border rounded-lg no-underline shadow-xs ' +
   'transition-all duration-150 hover:border-accent hover:-translate-y-px'
 
-function SourceCard({
+const SourceCard = ({
   source,
   summary,
   workspaceSlug,
@@ -54,7 +54,7 @@ function SourceCard({
   summary?: SourceSummary
   workspaceSlug: string
   projectId: string
-}): JSX.Element {
+}): JSX.Element => {
   const total = summary?.totalCount ?? 0
   const lastSeenAt = summary?.versions.reduce((max, version) => Math.max(max, version.lastSeenAt), 0) ?? 0
   return (
@@ -76,19 +76,22 @@ function SourceCard({
   )
 }
 
-function NewSourceCard({ onClick }: { onClick: () => void }): JSX.Element {
-  return (
-    <button
-      type='button'
-      onClick={onClick}
-      className={`${CARD_CLASS} items-center justify-center text-text-muted font-medium min-h-[104px] cursor-pointer`}
-    >
-      + New source
-    </button>
-  )
-}
+const NewSourceCard = ({ onClick }: { onClick: () => void }): JSX.Element => (
+  <button
+    type='button'
+    onClick={onClick}
+    className={`${CARD_CLASS} items-center justify-center text-text-muted font-medium min-h-[104px] cursor-pointer`}
+  >
+    + New source
+  </button>
+)
 
-export function FeedbackSourceGrid({ workspaceSlug, projectId, initialSources, initialSummaries }: Props): JSX.Element {
+export const FeedbackSourceGrid = ({
+  workspaceSlug,
+  projectId,
+  initialSources,
+  initialSummaries,
+}: Props): JSX.Element => {
   const sources = initialSources
   const summaries = initialSummaries
   const [showCreate, setShowCreate] = useState(false)

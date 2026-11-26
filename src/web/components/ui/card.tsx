@@ -22,7 +22,7 @@ export type CardProps =
       children: ReactNode
     } & AnchorHTMLAttributes<HTMLAnchorElement>)
 
-export function Card({
+export const Card = ({
   as = 'div',
   href,
   interactive,
@@ -31,7 +31,7 @@ export function Card({
   style,
   children,
   ...rest
-}: CardProps): JSX.Element {
+}: CardProps): JSX.Element => {
   const classes = [
     'p-4',
     as === 'a' && 'no-underline',

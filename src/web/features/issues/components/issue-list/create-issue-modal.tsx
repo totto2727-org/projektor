@@ -44,7 +44,7 @@ interface CreateIssueModalProps {
   statuses: TaskStatus[]
 }
 
-function CreateIssueModalFields({
+const CreateIssueModalFields = ({
   createPriority,
   setCreatePriority,
   createProjectId,
@@ -68,71 +68,66 @@ function CreateIssueModalFields({
   | 'createValid'
   | 'workspaceSlug'
   | 'setShowCreateModal'
->): JSX.Element {
-  return (
-    <div className='flex gap-3 mb-5 flex-wrap items-end'>
-      {hasMultipleItems(projects) && (
-        <div>
-          {/* Select uses ariaLabel for accessibility */}
-          <label className={FIELD_CAPTION_CLASS}>Project</label>
-          <Select
-            ariaLabel='Select project'
-            value={createProjectId}
-            onChange={setCreateProjectId}
-            options={projects.map(({ id, name }) => ({ label: name, value: id }))}
-          />
-        </div>
-      )}
-
+>): JSX.Element => (
+  <div className='flex gap-3 mb-5 flex-wrap items-end'>
+    {hasMultipleItems(projects) && (
       <div>
         {/* Select uses ariaLabel for accessibility */}
-        <label className={FIELD_CAPTION_CLASS}>Priority</label>
+        <label className={FIELD_CAPTION_CLASS}>Project</label>
         <Select
-          ariaLabel='Select priority'
-          value={createPriority}
-          onChange={setCreatePriority}
-          capitalize
-          options={PRIORITY_OPTIONS}
-          buttonStyle={{
-            background: `var(--priority-${createPriority}-bg, var(--priority-low-bg))`,
-            color: `var(--priority-${createPriority}-text, var(--text-muted))`,
-            fontWeight: 500,
-            borderColor: 'transparent',
-          }}
+          ariaLabel='Select project'
+          value={createProjectId}
+          onChange={setCreateProjectId}
+          options={projects.map(({ id, name }) => ({ label: name, value: id }))}
         />
       </div>
+    )}
 
-      {Array.isArrayNonEmpty(taskTypes) && (
-        <div>
-          {/* Select uses ariaLabel for accessibility */}
-          <label className={FIELD_CAPTION_CLASS}>Type</label>
-          <Select
-            ariaLabel='Select type'
-            value={createTypeId}
-            onChange={setCreateTypeId}
-            options={[
-              { label: 'No type', value: '' },
-              ...taskTypes.map(({ id, name }) => ({ label: name, value: id })),
-            ]}
-          />
-        </div>
-      )}
-
-      {Array.isArrayNonEmpty(statuses) && (
-        <div>
-          {/* Select uses ariaLabel for accessibility */}
-          <label className={FIELD_CAPTION_CLASS}>Status</label>
-          <Select
-            ariaLabel='Select status'
-            value={createStatusId}
-            onChange={setCreateStatusId}
-            options={[{ label: 'Default', value: '' }, ...statuses.map(({ id, name }) => ({ label: name, value: id }))]}
-          />
-        </div>
-      )}
+    <div>
+      {/* Select uses ariaLabel for accessibility */}
+      <label className={FIELD_CAPTION_CLASS}>Priority</label>
+      <Select
+        ariaLabel='Select priority'
+        value={createPriority}
+        onChange={setCreatePriority}
+        capitalize
+        options={PRIORITY_OPTIONS}
+        buttonStyle={{
+          background: `var(--priority-${createPriority}-bg, var(--priority-low-bg))`,
+          color: `var(--priority-${createPriority}-text, var(--text-muted))`,
+          fontWeight: 500,
+          borderColor: 'transparent',
+        }}
+      />
     </div>
-  )
-}
+
+    {Array.isArrayNonEmpty(taskTypes) && (
+      <div>
+        {/* Select uses ariaLabel for accessibility */}
+        <label className={FIELD_CAPTION_CLASS}>Type</label>
+        <Select
+          ariaLabel='Select type'
+          value={createTypeId}
+          onChange={setCreateTypeId}
+          options={[{ label: 'No type', value: '' }, ...taskTypes.map(({ id, name }) => ({ label: name, value: id }))]}
+        />
+      </div>
+    )}
+
+    {Array.isArrayNonEmpty(statuses) && (
+      <div>
+        {/* Select uses ariaLabel for accessibility */}
+        <label className={FIELD_CAPTION_CLASS}>Status</label>
+        <Select
+          ariaLabel='Select status'
+          value={createStatusId}
+          onChange={setCreateStatusId}
+          options={[{ label: 'Default', value: '' }, ...statuses.map(({ id, name }) => ({ label: name, value: id }))]}
+        />
+      </div>
+    )}
+  </div>
+)
 
 const renderCreateIssueTitle = (
   createTitle: string,
@@ -160,7 +155,7 @@ const renderCreateIssueTitle = (
   </div>
 )
 
-export function CreateIssueModal(props: CreateIssueModalProps): JSX.Element {
+export const CreateIssueModal = (props: CreateIssueModalProps): JSX.Element => {
   const {
     createTitle,
     setCreateTitle,

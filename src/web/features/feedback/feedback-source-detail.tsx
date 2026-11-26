@@ -45,7 +45,7 @@ const statusLabel = function statusLabel(source: FeedbackSource): string {
   return source.isActive ? 'Active' : 'Inactive'
 }
 
-function FeedbackSourceHeader({
+const FeedbackSourceHeader = ({
   source,
   sources,
   projectId,
@@ -55,32 +55,30 @@ function FeedbackSourceHeader({
   sources: Readonly<FeedbackSource[]>
   projectId: string
   workspaceSlug: string
-}): JSX.Element {
-  return (
-    <div className='flex flex-wrap items-center justify-between gap-3 mb-4'>
-      <div className='flex items-center gap-2'>
-        <h1 className='text-xl font-bold text-text-base m-0'>{source.name}</h1>
-        <span className='text-[0.7rem] font-medium px-1.5 py-0.5 rounded bg-surface border border-border text-text-muted'>
-          {statusLabel(source)}
-        </span>
-      </div>
-      {hasMultipleItems(sources) && (
-        <Select
-          ariaLabel='Switch feedback source'
-          value={source.id}
-          onChange={(id) => {
-            navigateFeature(
-              `/feedback/${encodeURIComponent(id)}?projectId=${encodeURIComponent(projectId)}&workspace=${encodeURIComponent(workspaceSlug)}`,
-            )
-          }}
-          options={sources.map(({ id, name }) => ({ label: name, value: id }))}
-        />
-      )}
+}): JSX.Element => (
+  <div className='flex flex-wrap items-center justify-between gap-3 mb-4'>
+    <div className='flex items-center gap-2'>
+      <h1 className='text-xl font-bold text-text-base m-0'>{source.name}</h1>
+      <span className='text-[0.7rem] font-medium px-1.5 py-0.5 rounded bg-surface border border-border text-text-muted'>
+        {statusLabel(source)}
+      </span>
     </div>
-  )
-}
+    {hasMultipleItems(sources) && (
+      <Select
+        ariaLabel='Switch feedback source'
+        value={source.id}
+        onChange={(id) => {
+          navigateFeature(
+            `/feedback/${encodeURIComponent(id)}?projectId=${encodeURIComponent(projectId)}&workspace=${encodeURIComponent(workspaceSlug)}`,
+          )
+        }}
+        options={sources.map(({ id, name }) => ({ label: name, value: id }))}
+      />
+    )}
+  </div>
+)
 
-function FeedbackTabPanels({
+const FeedbackTabPanels = ({
   tab,
   workspaceSlug,
   projectId,
@@ -96,40 +94,38 @@ function FeedbackTabPanels({
   initialRows: Readonly<Feedback[]>
   initialSummary: SourceSummary | null
   initialStatus?: string
-}): JSX.Element {
-  return (
-    <>
-      {tab === 'items' && (
-        <div role='tabpanel' id='feedback-tabpanel-items' aria-labelledby='feedback-tab-items'>
-          <FeedbackList
-            workspaceSlug={workspaceSlug}
-            projectId={projectId}
-            sourceId={source.id}
-            initialRows={initialRows}
-            initialStatus={initialStatus}
-          />
-        </div>
-      )}
-      {tab === 'summary' && (
-        <div role='tabpanel' id='feedback-tabpanel-summary' aria-labelledby='feedback-tab-summary'>
-          <FeedbackSummary
-            workspaceSlug={workspaceSlug}
-            projectId={projectId}
-            sourceId={source.id}
-            initialSummary={initialSummary}
-          />
-        </div>
-      )}
-      {tab === 'settings' && (
-        <div role='tabpanel' id='feedback-tabpanel-settings' aria-labelledby='feedback-tab-settings'>
-          <FeedbackSourceSettings source={source} projectId={projectId} workspaceSlug={workspaceSlug} />
-        </div>
-      )}
-    </>
-  )
-}
+}): JSX.Element => (
+  <>
+    {tab === 'items' && (
+      <div role='tabpanel' id='feedback-tabpanel-items' aria-labelledby='feedback-tab-items'>
+        <FeedbackList
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          sourceId={source.id}
+          initialRows={initialRows}
+          initialStatus={initialStatus}
+        />
+      </div>
+    )}
+    {tab === 'summary' && (
+      <div role='tabpanel' id='feedback-tabpanel-summary' aria-labelledby='feedback-tab-summary'>
+        <FeedbackSummary
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          sourceId={source.id}
+          initialSummary={initialSummary}
+        />
+      </div>
+    )}
+    {tab === 'settings' && (
+      <div role='tabpanel' id='feedback-tabpanel-settings' aria-labelledby='feedback-tab-settings'>
+        <FeedbackSourceSettings source={source} projectId={projectId} workspaceSlug={workspaceSlug} />
+      </div>
+    )}
+  </>
+)
 
-function FeedbackTabBar({
+const FeedbackTabBar = ({
   tab,
   tabRefs,
   onTabKeyDown,
@@ -139,32 +135,30 @@ function FeedbackTabBar({
   tabRefs: { current: Partial<Record<TabId, HTMLAnchorElement | null>> }
   onTabKeyDown: (selectedEvent: React.KeyboardEvent<HTMLAnchorElement>) => void
   hrefForTab: (id: TabId) => string
-}): JSX.Element {
-  return (
-    <div role='tablist' aria-label='Feedback source' className={TAB_LIST}>
-      {TABS.map((id) => (
-        <a
-          key={id}
-          ref={(el) => {
-            tabRefs.current[id] = el
-          }}
-          href={hrefForTab(id)}
-          role='tab'
-          onKeyDown={onTabKeyDown}
-          id={`feedback-tab-${id}`}
-          aria-selected={tab === id}
-          aria-controls={`feedback-tabpanel-${id}`}
-          tabIndex={tab === id ? 0 : -1}
-          className={tabBtnClass(tab === id)}
-        >
-          {TAB_LABELS[id]}
-        </a>
-      ))}
-    </div>
-  )
-}
+}): JSX.Element => (
+  <div role='tablist' aria-label='Feedback source' className={TAB_LIST}>
+    {TABS.map((id) => (
+      <a
+        key={id}
+        ref={(el) => {
+          tabRefs.current[id] = el
+        }}
+        href={hrefForTab(id)}
+        role='tab'
+        onKeyDown={onTabKeyDown}
+        id={`feedback-tab-${id}`}
+        aria-selected={tab === id}
+        aria-controls={`feedback-tabpanel-${id}`}
+        tabIndex={tab === id ? 0 : -1}
+        className={tabBtnClass(tab === id)}
+      >
+        {TAB_LABELS[id]}
+      </a>
+    ))}
+  </div>
+)
 
-export function FeedbackSourceDetail({
+export const FeedbackSourceDetail = ({
   workspaceSlug,
   projectId,
   initialSource,
@@ -173,7 +167,7 @@ export function FeedbackSourceDetail({
   initialSummary,
   initialStatus,
   initialTab = 'items',
-}: FeedbackDetailProps): JSX.Element {
+}: FeedbackDetailProps): JSX.Element => {
   const sourceId = initialSource.id
   const sources = initialSources
   const tab = initialTab

@@ -36,7 +36,7 @@ const renderFilteredWikiPageButton = (result: WikiListItem, onSelect: (slug: str
  * scope for this ticket, so an active filter temporarily replaces the tree view instead
  * of pruning it.
  */
-export function FilteredPagesList({
+export const FilteredPagesList = ({
   loading,
   results,
   onSelect,
@@ -44,7 +44,7 @@ export function FilteredPagesList({
   loading: boolean
   results: WikiListItem[]
   onSelect: (slug: string) => void
-}): JSX.Element {
+}): JSX.Element => {
   if (loading) {
     return <p className='text-[0.8rem] text-text-muted m-0'>Loading…</p>
   }

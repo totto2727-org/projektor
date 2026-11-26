@@ -14,7 +14,7 @@ interface ListSectionProps extends IssueListTableProps {
   pagination: IssuePagination
 }
 
-export function ListSection({
+export const ListSection = ({
   issues,
   statuses,
   updatingId,
@@ -25,7 +25,7 @@ export function ListSection({
   sortDir,
   onSort,
   pagination,
-}: ListSectionProps): JSX.Element {
+}: ListSectionProps): JSX.Element => {
   // PROJ-862: render ONE layout (Tailwind's max-sm breakpoint), not both hidden by CSS.
   const isMobile = useMediaQuery('(max-width: 639.98px)')
 

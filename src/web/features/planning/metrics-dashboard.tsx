@@ -26,15 +26,13 @@ import type { MetricId } from './metric-definitions.ts'
 import { MetricHelp, SectionHeading } from './metric-help.tsx'
 import type { CodeHeatmapResponse, Distribution, FlowMetrics, HeatmapMode, RangeState } from './types.ts'
 
-function StatTile({ label, value }: { label: string; value: string }): JSX.Element {
-  return (
-    <div className='px-4 py-3 bg-surface border border-border rounded-lg min-w-0'>
-      <p className='m-0 mb-1 text-[0.72rem] font-semibold text-text-muted uppercase tracking-[0.04em]'>{label}</p>
-      <p className='m-0 text-lg font-semibold text-text-base'>{value}</p>
-    </div>
-  )
-}
-function DistributionTiles({
+const StatTile = ({ label, value }: { label: string; value: string }): JSX.Element => (
+  <div className='px-4 py-3 bg-surface border border-border rounded-lg min-w-0'>
+    <p className='m-0 mb-1 text-[0.72rem] font-semibold text-text-muted uppercase tracking-[0.04em]'>{label}</p>
+    <p className='m-0 text-lg font-semibold text-text-base'>{value}</p>
+  </div>
+)
+const DistributionTiles = ({
   metricId,
   title,
   caption,
@@ -48,26 +46,24 @@ function DistributionTiles({
   dist: Distribution
   format?: (value: number | null) => string
   showHeading?: boolean
-}): JSX.Element {
-  return (
-    <div className='mb-8'>
-      {showHeading && (
-        <h2 className='m-0 mb-1 text-base font-semibold text-text-base inline-flex items-center gap-1.5'>
-          {title ?? METRIC_DEFINITIONS[metricId].label}
-          <MetricHelp id={metricId} />
-        </h2>
-      )}
-      {showHeading && caption && <p className='m-0 mb-3 text-[0.72rem] text-text-muted'>{caption}</p>}
-      <div className='grid grid-cols-2 sm:grid-cols-4 gap-3'>
-        <StatTile label='Count' value={String(dist.count)} />
-        <StatTile label='Avg' value={format(dist.avg)} />
-        <StatTile label='p50' value={format(dist.p50)} />
-        <StatTile label='p90' value={format(dist.p90)} />
-      </div>
+}): JSX.Element => (
+  <div className='mb-8'>
+    {showHeading && (
+      <h2 className='m-0 mb-1 text-base font-semibold text-text-base inline-flex items-center gap-1.5'>
+        {title ?? METRIC_DEFINITIONS[metricId].label}
+        <MetricHelp id={metricId} />
+      </h2>
+    )}
+    {showHeading && caption && <p className='m-0 mb-3 text-[0.72rem] text-text-muted'>{caption}</p>}
+    <div className='grid grid-cols-2 sm:grid-cols-4 gap-3'>
+      <StatTile label='Count' value={String(dist.count)} />
+      <StatTile label='Avg' value={format(dist.avg)} />
+      <StatTile label='p50' value={format(dist.p50)} />
+      <StatTile label='p90' value={format(dist.p90)} />
     </div>
-  )
-}
-function HealthTile({ metricId, value }: { metricId: MetricId; value: number }): JSX.Element {
+  </div>
+)
+const HealthTile = ({ metricId, value }: { metricId: MetricId; value: number }): JSX.Element => {
   const flagged = value > 0
   return (
     <div
@@ -87,23 +83,27 @@ function HealthTile({ metricId, value }: { metricId: MetricId; value: number }):
     </div>
   )
 }
-function SectionBand({ title, children }: { title?: string; children: ReactNode }): JSX.Element {
-  return (
-    <section className='mb-10'>
-      {title && <h2 className='m-0 mb-4 pb-2 text-lg font-bold text-text-base border-b border-border'>{title}</h2>}
-      <div className='flex flex-col'>{children}</div>
-    </section>
-  )
-}
-function ChartSection({ id, caption, children }: { id: MetricId; caption?: string; children: ReactNode }): JSX.Element {
-  return (
-    <div className='mb-8'>
-      <SectionHeading metricId={id} caption={caption} />
-      <div className='p-4 bg-surface border border-border rounded-lg overflow-x-auto'>{children}</div>
-    </div>
-  )
-}
-function FlowBand({ metrics }: { metrics: FlowMetrics }): JSX.Element {
+const SectionBand = ({ title, children }: { title?: string; children: ReactNode }): JSX.Element => (
+  <section className='mb-10'>
+    {title && <h2 className='m-0 mb-4 pb-2 text-lg font-bold text-text-base border-b border-border'>{title}</h2>}
+    <div className='flex flex-col'>{children}</div>
+  </section>
+)
+const ChartSection = ({
+  id,
+  caption,
+  children,
+}: {
+  id: MetricId
+  caption?: string
+  children: ReactNode
+}): JSX.Element => (
+  <div className='mb-8'>
+    <SectionHeading metricId={id} caption={caption} />
+    <div className='p-4 bg-surface border border-border rounded-lg overflow-x-auto'>{children}</div>
+  </div>
+)
+const FlowBand = ({ metrics }: { metrics: FlowMetrics }): JSX.Element => {
   const renderCumulativeFlowChart = (): JSX.Element => (
     <div className='p-4 bg-surface border border-border rounded-lg overflow-x-auto mb-3'>
       <CfdChart data={metrics.cfdOverTime} />
@@ -153,7 +153,7 @@ function FlowBand({ metrics }: { metrics: FlowMetrics }): JSX.Element {
     </SectionBand>
   )
 }
-function EfficiencyBand({ metrics }: { metrics: FlowMetrics }): JSX.Element {
+const EfficiencyBand = ({ metrics }: { metrics: FlowMetrics }): JSX.Element => {
   const renderReviewLatencyChart = (): JSX.Element => (
     <div className='p-4 bg-surface border border-border rounded-lg overflow-x-auto mb-3'>
       <ReviewLatencyChart data={metrics.reviewLatencyOverTime} />
@@ -183,7 +183,7 @@ function EfficiencyBand({ metrics }: { metrics: FlowMetrics }): JSX.Element {
     </SectionBand>
   )
 }
-function FactoryHealthBand({ health }: { health: FlowMetrics['factoryHealth'] }): JSX.Element {
+const FactoryHealthBand = ({ health }: { health: FlowMetrics['factoryHealth'] }): JSX.Element => {
   const renderFactoryHealthTiles = (): JSX.Element => (
     <div className='grid grid-cols-2 sm:grid-cols-4 gap-3'>
       <HealthTile metricId='lease-expiries' value={health.leaseExpiries} />
@@ -211,7 +211,7 @@ function FactoryHealthBand({ health }: { health: FlowMetrics['factoryHealth'] })
  * @param {{ projectId: string; workspaceSlug: string; initialMetrics: FlowMetrics; initialUrl: string; initialRange?: RangeState; initialHeatmap?: CodeHeatmapResponse | null; heatmapMode?: HeatmapMode; heatmapError?: string | null }} props The project scope, server-rendered metrics, range, and optional heatmap result.
  * @returns {JSX.Element} The project metrics view with its URL-backed range controls.
  */
-export function MetricsDashboard({
+export const MetricsDashboard = ({
   projectId,
   workspaceSlug,
   initialMetrics: metrics,
@@ -229,7 +229,7 @@ export function MetricsDashboard({
   initialHeatmap?: CodeHeatmapResponse | null
   heatmapMode?: HeatmapMode
   heatmapError?: string | null
-}): JSX.Element {
+}): JSX.Element => {
   const [defaults] = useState(() => ({
     workspaceSlug,
     projectId,

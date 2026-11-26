@@ -7,7 +7,7 @@ import { WikiMetadataBadges } from './wiki-metadata-badges.tsx'
 import type { WikiPageData } from './wiki-page-client.tsx'
 import { WikiVerifyControls } from './wiki-verify-controls.tsx'
 
-export function WikiMetadataCard({
+export const WikiMetadataCard = ({
   page,
   onVerify,
   verifying,
@@ -19,7 +19,7 @@ export function WikiMetadataCard({
   verifying: boolean
   verifyError: string | undefined
   isPublicViewer: boolean
-}): undefined | JSX.Element {
+}): undefined | JSX.Element => {
   const hasMetadata =
     Boolean(page.type) ||
     Boolean(page.status) ||

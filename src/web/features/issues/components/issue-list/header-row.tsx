@@ -60,7 +60,7 @@ const renderIssueViewModes = (view: ViewMode, setView: HeaderRowProps['setView']
   </fieldset>
 )
 
-export function HeaderRow({
+export const HeaderRow = ({
   isSearchActive,
   searchResults,
   searchQuery,
@@ -70,7 +70,7 @@ export function HeaderRow({
   totalIssues,
   projectsCount,
   openCreateModal,
-}: HeaderRowProps): JSX.Element {
+}: HeaderRowProps): JSX.Element => {
   const label =
     isSearchActive && Predicate.isNotNullish(searchResults)
       ? searchCountLabel(searchResults, searchQuery)

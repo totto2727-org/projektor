@@ -45,7 +45,7 @@ const fromSprint = (sprint: Sprint): Draft => ({
   end: unixToDateInput(sprint.endDate),
 })
 
-function StatusBadge({ status }: { status: Sprint['status'] }): JSX.Element {
+const StatusBadge = ({ status }: { status: Sprint['status'] }): JSX.Element => {
   const style = {
     planned: { background: 'var(--surface)', color: 'var(--text-muted)' },
     active: { background: 'var(--sprint-active-bg)', color: 'var(--status-in-progress)' },
@@ -64,7 +64,7 @@ function StatusBadge({ status }: { status: Sprint['status'] }): JSX.Element {
  * @param {{ projectId: string; workspaceSlug: string; initialSprints: Sprint[]; initialIssues?: SprintIssue[]; allSprints?: Sprint[]; mode?: SprintListMode; project?: ProjectIdentity }} props The project scope and server-supplied sprint list, canonical sprints, and issues.
  * @returns {JSX.Element} The sprint list and its creation, editing, and issue controls.
  */
-export function SprintManager({
+export const SprintManager = ({
   projectId,
   workspaceSlug,
   initialSprints: sprints,
@@ -81,7 +81,7 @@ export function SprintManager({
   allSprints?: Sprint[]
   mode?: SprintListMode
   project?: ProjectIdentity
-}): JSX.Element {
+}): JSX.Element => {
   const [showCreate, setShowCreate] = useState(false)
   const [completeId, setCompleteId] = useState<string>()
   const [completing, setCompleting] = useState(false)
@@ -243,7 +243,7 @@ export function SprintManager({
   )
 }
 
-function SprintForm({
+const SprintForm = ({
   id,
   initialValues,
   sprintId,
@@ -257,7 +257,7 @@ function SprintForm({
   onSuccess: () => void
   onCancel: () => void
   submitLabel: string
-}): JSX.Element {
+}): JSX.Element => {
   const [defaults] = useState(() => initialValues)
   const [result, formAction, busy] = useActionState<ActionResult<{ id: string } | { ok: true }> | null, FormData>(
     Predicate.isNotNullish(sprintId) && String.isNonEmpty(sprintId) ? editSprint : createSprint,
@@ -443,7 +443,7 @@ interface RowProps {
   onConfirmComplete: () => void
   onCancelComplete: () => void
 }
-function SprintRow({
+const SprintRow = ({
   sprint,
   sprints,
   issues,
@@ -455,7 +455,7 @@ function SprintRow({
   onStartComplete,
   onConfirmComplete,
   onCancelComplete,
-}: RowProps): JSX.Element {
+}: RowProps): JSX.Element => {
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
@@ -664,7 +664,7 @@ interface MoveIssueField<Value> {
   state: { value: Value }
 }
 
-function MoveIssuesForm({
+const MoveIssuesForm = ({
   sprint,
   sprints,
   issues,
@@ -678,7 +678,7 @@ function MoveIssuesForm({
   workspaceSlug: string
   projectId: string
   onClose: () => void
-}): JSX.Element {
+}): JSX.Element => {
   const [defaults] = useState(() => ({
     workspaceSlug,
     projectId,
@@ -814,7 +814,7 @@ function MoveIssuesForm({
   )
 }
 
-function CompletionSummaryPanel({
+const CompletionSummaryPanel = ({
   summary,
   workspaceSlug,
   onClose,
@@ -822,7 +822,7 @@ function CompletionSummaryPanel({
   summary: { sprint: Sprint; issues: SprintIssue[] }
   workspaceSlug: string
   onClose: () => void
-}): JSX.Element {
+}): JSX.Element => {
   const { sprint, issues } = summary
   const done = issues.filter((issue) => issue.status_category === 'done')
   const totalSP = issues.reduce((sum, issue) => sum + getStoryPoints(issue), NO_STORY_POINTS)
@@ -893,7 +893,7 @@ const renderVelocityLegend = function renderVelocityLegend(): JSX.Element {
   )
 }
 
-function VelocityChart({ sprints, issues }: { sprints: Sprint[]; issues: SprintIssue[] }): JSX.Element {
+const VelocityChart = ({ sprints, issues }: { sprints: Sprint[]; issues: SprintIssue[] }): JSX.Element => {
   const data = sprints.map((sprint) => {
     const rows = issues.filter((issue) => issue.sprint_id === sprint.id)
     return {

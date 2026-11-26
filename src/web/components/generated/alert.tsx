@@ -22,44 +22,40 @@ const alertVariants = cva(
   },
 )
 
-export function Alert({
+export const Alert = ({
   className,
   variant,
   ...props
-}: React.ComponentProps<'div'> & VariantProps<typeof alertVariants>): React.JSX.Element {
+}: React.ComponentProps<'div'> & VariantProps<typeof alertVariants>): React.JSX.Element => (
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
-  return <div data-slot='alert' role='alert' className={cn(alertVariants({ variant }), className)} {...props} />
-}
+  <div data-slot='alert' role='alert' className={cn(alertVariants({ variant }), className)} {...props} />
+)
 
-export function AlertTitle({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
-  return (
-    <div
-      data-slot='alert-title'
-      className={cn(
-        'font-medium group-has-[>svg]/alert:col-start-2 [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground',
-        className,
-      )}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
-      {...props}
-    />
-  )
-}
+export const AlertTitle = ({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element => (
+  <div
+    data-slot='alert-title'
+    className={cn(
+      'font-medium group-has-[>svg]/alert:col-start-2 [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground',
+      className,
+    )}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
+    {...props}
+  />
+)
 
-export function AlertDescription({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
-  return (
-    <div
-      data-slot='alert-description'
-      className={cn(
-        'text-sm text-balance text-muted-foreground md:text-pretty [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground [&_p:not(:last-child)]:mb-4',
-        className,
-      )}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
-      {...props}
-    />
-  )
-}
+export const AlertDescription = ({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element => (
+  <div
+    data-slot='alert-description'
+    className={cn(
+      'text-sm text-balance text-muted-foreground md:text-pretty [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground [&_p:not(:last-child)]:mb-4',
+      className,
+    )}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
+    {...props}
+  />
+)
 
-export function AlertAction({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
+export const AlertAction = ({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element => (
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
-  return <div data-slot='alert-action' className={cn('absolute top-2 right-2', className)} {...props} />
-}
+  <div data-slot='alert-action' className={cn('absolute top-2 right-2', className)} {...props} />
+)

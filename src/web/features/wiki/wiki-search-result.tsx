@@ -34,13 +34,13 @@ const renderHighlightedExcerpt = function renderHighlightedExcerpt(excerpt: stri
   return fragments
 }
 
-export function SearchResultButton({
+export const SearchResultButton = ({
   result,
   onSelect,
 }: {
   result: SearchResult
   onSelect: (slug: string) => void
-}): JSX.Element {
+}): JSX.Element => {
   const excerpt = result.excerpt ?? ''
   const handleSelect = useCallback((): void => {
     onSelect(result.slug)

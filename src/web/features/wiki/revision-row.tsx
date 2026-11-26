@@ -36,7 +36,7 @@ const renderRevisionMetadata = (revision: WikiRevision): JSX.Element => (
   </span>
 )
 
-export function RevisionRow({
+export const RevisionRow = ({
   revision,
   workspaceSlug,
   pageSlug,
@@ -50,7 +50,7 @@ export function RevisionRow({
   onRestore: (revision: WikiRevision) => void
   restoring: boolean
   editing: boolean
-}): JSX.Element {
+}): JSX.Element => {
   const [diffOpen, setDiffOpen] = useState(false)
   const [diff, setDiff] = useState<string>()
   const [diffError, setDiffError] = useState<string>()

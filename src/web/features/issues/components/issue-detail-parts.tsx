@@ -56,48 +56,42 @@ const INITIAL_DRAFT_REVISION = 0
 const EMPTY_ROLLUP_TOTAL = 0
 const WIKI_ATTACHMENT_SEARCH_DELAY_MS = 250
 
-function PencilIcon(): JSX.Element {
-  return (
-    <svg
-      width='14'
-      height='14'
-      viewBox='0 0 24 24'
-      fill='none'
-      stroke='currentColor'
-      strokeWidth='2'
-      strokeLinecap='round'
-      strokeLinejoin='round'
-    >
-      <title>Edit</title>
-      <path d='M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7' />
-      <path d='M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z' />
-    </svg>
-  )
-}
+const PencilIcon = (): JSX.Element => (
+  <svg
+    width='14'
+    height='14'
+    viewBox='0 0 24 24'
+    fill='none'
+    stroke='currentColor'
+    strokeWidth='2'
+    strokeLinecap='round'
+    strokeLinejoin='round'
+  >
+    <title>Edit</title>
+    <path d='M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7' />
+    <path d='M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z' />
+  </svg>
+)
 
-function SectionDivider({ title }: { title: string }): JSX.Element {
-  return (
-    <div className='flex items-center gap-3 mb-4'>
-      <span className='text-[0.7rem] font-semibold uppercase tracking-wider text-text-muted whitespace-nowrap'>
-        {title}
-      </span>
-      <div className='flex-1 h-px bg-border' />
-    </div>
-  )
-}
+const SectionDivider = ({ title }: { title: string }): JSX.Element => (
+  <div className='flex items-center gap-3 mb-4'>
+    <span className='text-[0.7rem] font-semibold uppercase tracking-wider text-text-muted whitespace-nowrap'>
+      {title}
+    </span>
+    <div className='flex-1 h-px bg-border' />
+  </div>
+)
 
-function SidebarField({ label, children }: { label: string; children: ReactNode }): JSX.Element {
-  return (
-    <div className='flex items-start gap-2 py-2'>
-      <span className='text-[0.7rem] font-medium uppercase tracking-wider text-text-muted w-[4.5rem] shrink-0 pt-[0.2rem]'>
-        {label}
-      </span>
-      <div className='flex-1 min-w-0'>{children}</div>
-    </div>
-  )
-}
+const SidebarField = ({ label, children }: { label: string; children: ReactNode }): JSX.Element => (
+  <div className='flex items-start gap-2 py-2'>
+    <span className='text-[0.7rem] font-medium uppercase tracking-wider text-text-muted w-[4.5rem] shrink-0 pt-[0.2rem]'>
+      {label}
+    </span>
+    <div className='flex-1 min-w-0'>{children}</div>
+  </div>
+)
 
-export function RefChip({ issueRef, copyUrl }: { issueRef: string; copyUrl: string }): JSX.Element {
+export const RefChip = ({ issueRef, copyUrl }: { issueRef: string; copyUrl: string }): JSX.Element => {
   const [copiedRef, setCopiedRef] = useState(false)
 
   const copyLink = function copyLink(): void {
@@ -152,7 +146,7 @@ export function RefChip({ issueRef, copyUrl }: { issueRef: string; copyUrl: stri
   )
 }
 
-export function ShareButton({ issueId, workspaceSlug }: { issueId: string; workspaceSlug?: string }): JSX.Element {
+export const ShareButton = ({ issueId, workspaceSlug }: { issueId: string; workspaceSlug?: string }): JSX.Element => {
   const [shareUrl, setShareUrl] = useState<string>()
   const [sharingLoading, setSharingLoading] = useState(false)
   const [copiedShare, setCopiedShare] = useState(false)
@@ -220,7 +214,7 @@ export function ShareButton({ issueId, workspaceSlug }: { issueId: string; works
   )
 }
 
-export function ParentBadge({ parentEpic }: { parentEpic: IssueData | null }): false | JSX.Element {
+export const ParentBadge = ({ parentEpic }: { parentEpic: IssueData | null }): false | JSX.Element => {
   if (!parentEpic) {
     return false
   }
@@ -247,7 +241,7 @@ export function ParentBadge({ parentEpic }: { parentEpic: IssueData | null }): f
   )
 }
 
-export function TitleSection({
+export const TitleSection = ({
   issue,
   issueId,
   workspaceSlug,
@@ -255,7 +249,7 @@ export function TitleSection({
   issue: IssueData
   issueId: string
   workspaceSlug?: string
-}): JSX.Element {
+}): JSX.Element => {
   const [editingTitle, setEditingTitle] = useState(false)
   const titleForm = useIssueForm({ title: '' }, Schema.Struct({ title: TitleText }))
   const [editTitle, setEditTitle] = titleForm.field('title')
@@ -480,7 +474,7 @@ const useBodyEditor = function useBodyEditor(
   }
 }
 
-function BodyEditForm({
+const BodyEditForm = ({
   editBody,
   updateBody,
   saveBody,
@@ -492,25 +486,23 @@ function BodyEditForm({
   saveBody: () => void
   cancelEditBody: () => void
   savingBody: boolean
-}): JSX.Element {
-  return (
-    <div>
-      <div className='mb-2'>
-        <MarkdownEditor value={editBody} onChange={updateBody} minHeight='240px' />
-      </div>
-      <div className='flex gap-2'>
-        <Button onClick={saveBody} disabled={savingBody} variant='primary'>
-          {savingBody ? 'Saving…' : 'Save'}
-        </Button>
-        <Button onClick={cancelEditBody} disabled={savingBody} variant='outline'>
-          Cancel
-        </Button>
-      </div>
+}): JSX.Element => (
+  <div>
+    <div className='mb-2'>
+      <MarkdownEditor value={editBody} onChange={updateBody} minHeight='240px' />
     </div>
-  )
-}
+    <div className='flex gap-2'>
+      <Button onClick={saveBody} disabled={savingBody} variant='primary'>
+        {savingBody ? 'Saving…' : 'Save'}
+      </Button>
+      <Button onClick={cancelEditBody} disabled={savingBody} variant='outline'>
+        Cancel
+      </Button>
+    </div>
+  </div>
+)
 
-export function BodySection({
+export const BodySection = ({
   issue,
   issueId,
   workspaceSlug,
@@ -520,7 +512,7 @@ export function BodySection({
   issueId: string
   workspaceSlug?: string
   currentUserId: string | null
-}): JSX.Element {
+}): JSX.Element => {
   const {
     editingBody,
     editBody,
@@ -593,13 +585,13 @@ export function BodySection({
   )
 }
 
-export function ChildIssuesSection({
+export const ChildIssuesSection = ({
   issue,
   childIssues,
 }: {
   issue: IssueData
   childIssues: IssueData[]
-}): false | JSX.Element {
+}): false | JSX.Element => {
   if (issue.type_key !== 'epic') {
     return false
   }
@@ -666,7 +658,7 @@ export function ChildIssuesSection({
   )
 }
 
-function LinkItem({
+const LinkItem = ({
   link,
   onRemove,
   workspaceSlug,
@@ -674,7 +666,7 @@ function LinkItem({
   link: IssueLink
   onRemove: () => void
   workspaceSlug?: string
-}): JSX.Element {
+}): JSX.Element => {
   const ref = formatIssueRef(link.linkedIssueProjectKey, link.linkedIssueNumber)
   return (
     <span
@@ -714,7 +706,7 @@ function LinkItem({
   )
 }
 
-function LinkForm({
+const LinkForm = ({
   linkFormType,
   setLinkFormType,
   linkFormRef,
@@ -734,44 +726,42 @@ function LinkForm({
   addingLink: boolean
   onAdd: () => void
   onCancel: () => void
-}): JSX.Element {
-  return (
-    <div className='flex flex-wrap gap-2 items-start max-sm:flex-col'>
-      <Select ariaLabel='Link type' value={linkFormType} onChange={setLinkFormType} options={LINK_TYPE_OPTIONS} />
-      <input
-        type='text'
-        value={linkFormRef}
-        onInput={(event) => {
-          setLinkFormRef((event.target as HTMLInputElement).value)
-          setLinkFormError(undefined)
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            onAdd()
-          }
-          if (event.key === 'Escape') {
-            onCancel()
-          }
-        }}
-        placeholder='PROJ-12'
-        // Intentional focus when the inline editor opens
-        autoFocus
-        className='px-[0.625rem] py-[0.375rem] border border-border rounded text-sm w-28 max-sm:w-full bg-bg text-text-base'
-      />
-      <Button onClick={onAdd} disabled={addingLink} variant='primary'>
-        {addingLink ? 'Adding…' : 'Add'}
-      </Button>
-      <Button onClick={onCancel} variant='outline'>
-        Cancel
-      </Button>
-      {linkFormError && (
-        <span role='alert' className='text-[0.8rem] text-danger-text self-center'>
-          {linkFormError}
-        </span>
-      )}
-    </div>
-  )
-}
+}): JSX.Element => (
+  <div className='flex flex-wrap gap-2 items-start max-sm:flex-col'>
+    <Select ariaLabel='Link type' value={linkFormType} onChange={setLinkFormType} options={LINK_TYPE_OPTIONS} />
+    <input
+      type='text'
+      value={linkFormRef}
+      onInput={(event) => {
+        setLinkFormRef((event.target as HTMLInputElement).value)
+        setLinkFormError(undefined)
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          onAdd()
+        }
+        if (event.key === 'Escape') {
+          onCancel()
+        }
+      }}
+      placeholder='PROJ-12'
+      // Intentional focus when the inline editor opens
+      autoFocus
+      className='px-[0.625rem] py-[0.375rem] border border-border rounded text-sm w-28 max-sm:w-full bg-bg text-text-base'
+    />
+    <Button onClick={onAdd} disabled={addingLink} variant='primary'>
+      {addingLink ? 'Adding…' : 'Add'}
+    </Button>
+    <Button onClick={onCancel} variant='outline'>
+      Cancel
+    </Button>
+    {linkFormError && (
+      <span role='alert' className='text-[0.8rem] text-danger-text self-center'>
+        {linkFormError}
+      </span>
+    )}
+  </div>
+)
 
 const IssueLinkTypeSchema = Schema.Literals(['blocks', 'blocked_by', 'relates_to', 'duplicates'])
 const decodeIssueLinkType = Schema.decodeUnknownEffect(IssueLinkTypeSchema)
@@ -795,7 +785,7 @@ const renderLinkGroups = function renderLinkGroups(
   ))
 }
 
-export function RelationsSection({
+export const RelationsSection = ({
   issueId,
   workspaceSlug,
   links,
@@ -803,7 +793,7 @@ export function RelationsSection({
   issueId: string
   workspaceSlug?: string
   links: IssueLink[]
-}): JSX.Element {
+}): JSX.Element => {
   const [linkFormOpen, setLinkFormOpen] = useState(false)
   const relationForm = useIssueForm(
     { type: 'relates_to', ref: '' },
@@ -901,65 +891,59 @@ export function RelationsSection({
   )
 }
 
-function FileIcon(): JSX.Element {
-  return (
-    <svg
-      width='14'
-      height='14'
-      viewBox='0 0 24 24'
-      fill='none'
-      stroke='currentColor'
-      strokeWidth='2'
-      strokeLinecap='round'
-      strokeLinejoin='round'
-      className='shrink-0'
-    >
-      <title>File</title>
-      <path d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z' />
-      <path d='M14 2v6h6' />
-    </svg>
-  )
-}
+const FileIcon = (): JSX.Element => (
+  <svg
+    width='14'
+    height='14'
+    viewBox='0 0 24 24'
+    fill='none'
+    stroke='currentColor'
+    strokeWidth='2'
+    strokeLinecap='round'
+    strokeLinejoin='round'
+    className='shrink-0'
+  >
+    <title>File</title>
+    <path d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z' />
+    <path d='M14 2v6h6' />
+  </svg>
+)
 
-function WikiIcon(): JSX.Element {
-  return (
-    <svg
-      width='14'
-      height='14'
-      viewBox='0 0 24 24'
-      fill='none'
-      stroke='currentColor'
-      strokeWidth='2'
-      strokeLinecap='round'
-      strokeLinejoin='round'
-      className='shrink-0'
-    >
-      <title>Wiki page</title>
-      <path d='M4 19.5A2.5 2.5 0 0 1 6.5 17H20' />
-      <path d='M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z' />
-    </svg>
-  )
-}
+const WikiIcon = (): JSX.Element => (
+  <svg
+    width='14'
+    height='14'
+    viewBox='0 0 24 24'
+    fill='none'
+    stroke='currentColor'
+    strokeWidth='2'
+    strokeLinecap='round'
+    strokeLinejoin='round'
+    className='shrink-0'
+  >
+    <title>Wiki page</title>
+    <path d='M4 19.5A2.5 2.5 0 0 1 6.5 17H20' />
+    <path d='M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z' />
+  </svg>
+)
 
-function LinkIcon(): JSX.Element {
-  return (
-    <svg
-      width='14'
-      height='14'
-      viewBox='0 0 24 24'
-      fill='none'
-      stroke='currentColor'
-      strokeWidth='2'
-      strokeLinecap='round'
-      strokeLinejoin='round'
-      className='shrink-0'
-    >
-      <title>External link</title>
-      <path d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71' />
-      <path d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71' />
-    </svg>
-  )
-}
+const LinkIcon = (): JSX.Element => (
+  <svg
+    width='14'
+    height='14'
+    viewBox='0 0 24 24'
+    fill='none'
+    stroke='currentColor'
+    strokeWidth='2'
+    strokeLinecap='round'
+    strokeLinejoin='round'
+    className='shrink-0'
+  >
+    <title>External link</title>
+    <path d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71' />
+    <path d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71' />
+  </svg>
+)
 
 const resolveAttachmentDisplay = function resolveAttachmentDisplay(
   attachment: Attachment,
@@ -1011,7 +995,7 @@ const resolveAttachmentDisplay = function resolveAttachmentDisplay(
   }
 }
 
-function AttachmentRow({
+const AttachmentRow = ({
   attachment,
   workspaceSlug,
   onDelete,
@@ -1019,7 +1003,7 @@ function AttachmentRow({
   attachment: Attachment
   workspaceSlug?: string
   onDelete: () => void
-}): JSX.Element {
+}): JSX.Element => {
   const qs =
     Predicate.isNotNullish(workspaceSlug) && String.isNonEmpty(workspaceSlug) ? `?workspace=${workspaceSlug}` : ''
   const { icon, href, label, meta, external } = resolveAttachmentDisplay(attachment, qs)
@@ -1051,7 +1035,7 @@ function AttachmentRow({
   )
 }
 
-function AttachmentUploadForm({
+const AttachmentUploadForm = ({
   issueId,
   workspaceSlug,
   onCancel,
@@ -1059,7 +1043,7 @@ function AttachmentUploadForm({
   issueId: string
   workspaceSlug?: string
   onCancel: () => void
-}): JSX.Element {
+}): JSX.Element => {
   const selectionForm = useIssueForm({ filename: '' }, Schema.Struct({ filename: Text }))
   const [filename, setFilename] = selectionForm.field('filename')
   const renderUploadControls = (): JSX.Element => (
@@ -1108,7 +1092,7 @@ interface WikiSearchResult {
   project_id: string | null
 }
 
-function WikiPageLinkForm({
+const WikiPageLinkForm = ({
   workspaceSlug,
   linking,
   linkError,
@@ -1122,7 +1106,7 @@ function WikiPageLinkForm({
   setLinkError: (error: string | undefined) => void
   onLink: (wikiPageId: string) => void
   onCancel: () => void
-}): JSX.Element {
+}): JSX.Element => {
   const wikiSearchForm = useIssueForm({ query: '' }, Schema.Struct({ query: Text }))
   const [query, setQuery] = wikiSearchForm.field('query')
   const [results, setResults] = useState<WikiSearchResult[]>([])
@@ -1220,7 +1204,7 @@ function WikiPageLinkForm({
   )
 }
 
-function UrlLinkForm({
+const UrlLinkForm = ({
   urlValue,
   setUrlValue,
   labelValue,
@@ -1240,71 +1224,69 @@ function UrlLinkForm({
   linking: boolean
   onAdd: () => void
   onCancel: () => void
-}): JSX.Element {
-  return (
-    <div className='flex flex-wrap gap-2 items-start max-sm:flex-col'>
-      <input
-        type='url'
-        value={urlValue}
-        onInput={(event) => {
-          setUrlValue((event.target as HTMLInputElement).value)
-          setLinkError(undefined)
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            onAdd()
-          }
-          if (event.key === 'Escape') {
-            onCancel()
-          }
-        }}
-        placeholder='https://example.com/…'
-        // Intentional focus when the inline editor opens
-        autoFocus
-        disabled={linking}
-        className='px-[0.625rem] py-[0.375rem] border border-border rounded text-sm flex-1 min-w-[10rem]
+}): JSX.Element => (
+  <div className='flex flex-wrap gap-2 items-start max-sm:flex-col'>
+    <input
+      type='url'
+      value={urlValue}
+      onInput={(event) => {
+        setUrlValue((event.target as HTMLInputElement).value)
+        setLinkError(undefined)
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          onAdd()
+        }
+        if (event.key === 'Escape') {
+          onCancel()
+        }
+      }}
+      placeholder='https://example.com/…'
+      // Intentional focus when the inline editor opens
+      autoFocus
+      disabled={linking}
+      className='px-[0.625rem] py-[0.375rem] border border-border rounded text-sm flex-1 min-w-[10rem]
 					max-sm:w-full bg-bg text-text-base min-h-[44px]'
-      />
-      <input
-        type='text'
-        value={labelValue}
-        onInput={(event) => {
-          setLabelValue((event.target as HTMLInputElement).value)
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            onAdd()
-          }
-          if (event.key === 'Escape') {
-            onCancel()
-          }
-        }}
-        placeholder='Label (optional)'
-        disabled={linking}
-        className='px-[0.625rem] py-[0.375rem] border border-border rounded text-sm w-40
+    />
+    <input
+      type='text'
+      value={labelValue}
+      onInput={(event) => {
+        setLabelValue((event.target as HTMLInputElement).value)
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          onAdd()
+        }
+        if (event.key === 'Escape') {
+          onCancel()
+        }
+      }}
+      placeholder='Label (optional)'
+      disabled={linking}
+      className='px-[0.625rem] py-[0.375rem] border border-border rounded text-sm w-40
 					max-sm:w-full bg-bg text-text-base min-h-[44px]'
-      />
-      <div className='flex gap-2 max-sm:w-full'>
-        <Button
-          onClick={onAdd}
-          disabled={linking || !urlValue.trim()}
-          variant='primary'
-          className='max-sm:flex-1 max-sm:min-h-[44px]'
-        >
-          {linking ? 'Adding…' : 'Add'}
-        </Button>
-        <Button onClick={onCancel} disabled={linking} variant='outline' className='max-sm:flex-1 max-sm:min-h-[44px]'>
-          Cancel
-        </Button>
-      </div>
-      {linkError && (
-        <span role='alert' className='text-[0.8rem] text-danger-text self-center'>
-          {linkError}
-        </span>
-      )}
+    />
+    <div className='flex gap-2 max-sm:w-full'>
+      <Button
+        onClick={onAdd}
+        disabled={linking || !urlValue.trim()}
+        variant='primary'
+        className='max-sm:flex-1 max-sm:min-h-[44px]'
+      >
+        {linking ? 'Adding…' : 'Add'}
+      </Button>
+      <Button onClick={onCancel} disabled={linking} variant='outline' className='max-sm:flex-1 max-sm:min-h-[44px]'>
+        Cancel
+      </Button>
     </div>
-  )
-}
+    {linkError && (
+      <span role='alert' className='text-[0.8rem] text-danger-text self-center'>
+        {linkError}
+      </span>
+    )}
+  </div>
+)
 
 type AttachMode = 'none' | 'file' | 'wiki' | 'url'
 
@@ -1401,7 +1383,7 @@ const useAttachmentForms = function useAttachmentForms(issueId: string, workspac
   return { mode, setMode, links, resetForms, deleteAttachment, deleteError }
 }
 
-export function AttachmentsSection({
+export const AttachmentsSection = ({
   issueId,
   workspaceSlug,
   attachments,
@@ -1409,7 +1391,7 @@ export function AttachmentsSection({
   issueId: string
   workspaceSlug?: string
   attachments: Attachment[]
-}): JSX.Element {
+}): JSX.Element => {
   const { mode, setMode, links, resetForms, deleteAttachment, deleteError } = useAttachmentForms(issueId, workspaceSlug)
   const [canAddAttachment, setCanAddAttachment] = useState(false)
   useEffect(() => {
@@ -1508,7 +1490,7 @@ export function AttachmentsSection({
   )
 }
 
-function CommentItem({
+const CommentItem = ({
   comment,
   isEditing,
   editBody,
@@ -1532,7 +1514,7 @@ function CommentItem({
   onChangeBody: (body: string) => void
   onSave: () => void
   onDelete: () => void
-}): JSX.Element {
+}): JSX.Element => {
   const renderCommentActions = (): JSX.Element => (
     <div className='flex items-center gap-2'>
       <span className='text-xs text-text-muted' title={formatDate(comment.created_at)}>
@@ -1714,7 +1696,7 @@ const useNewCommentForm = function useNewCommentForm(
   return { newComment, setNewComment: updateComment, postingComment, commentError, submitComment }
 }
 
-export function CommentsSection({
+export const CommentsSection = ({
   issueId,
   workspaceSlug,
   comments,
@@ -1724,7 +1706,7 @@ export function CommentsSection({
   workspaceSlug?: string
   comments: Comment[]
   currentUserId: string | null
-}): JSX.Element {
+}): JSX.Element => {
   const {
     editingCommentId,
     editCommentBody,
@@ -1806,7 +1788,7 @@ export function CommentsSection({
   )
 }
 
-function StatusField({
+const StatusField = ({
   issue,
   statuses,
   updatingStatus,
@@ -1816,7 +1798,7 @@ function StatusField({
   statuses: TaskStatus[]
   updatingStatus: boolean
   changeStatus: (statusId: string) => void
-}): JSX.Element {
+}): JSX.Element => {
   if (Array.isArrayNonEmpty(statuses)) {
     return (
       <Select
@@ -1841,7 +1823,7 @@ function StatusField({
   return <span className='text-sm text-text-muted'>—</span>
 }
 
-function TypeField({
+const TypeField = ({
   issue,
   taskTypes,
   updatingType,
@@ -1853,7 +1835,7 @@ function TypeField({
   updatingType: boolean
   typeChangeError: string | null | undefined
   changeType: (typeId: string) => void
-}): JSX.Element {
+}): JSX.Element => {
   if (Array.isArrayNonEmpty(taskTypes)) {
     return (
       <>
@@ -1882,7 +1864,7 @@ function TypeField({
   return <span className='text-sm text-text-muted'>—</span>
 }
 
-function PointsField({
+const PointsField = ({
   issueId,
   workspaceSlug,
   storyPointsValue,
@@ -1890,7 +1872,7 @@ function PointsField({
   issueId: string
   workspaceSlug?: string
   storyPointsValue: string
-}): JSX.Element {
+}): JSX.Element => {
   const [editingPoints, setEditingPoints] = useState(false)
   const pointsForm = useIssueForm({ points: '' }, Schema.Struct({ points: PointsText }))
   const [pointsValue, setPointsValue] = pointsForm.field('points')
@@ -1967,7 +1949,7 @@ function PointsField({
   )
 }
 
-export function SidebarPanel({
+export const SidebarPanel = ({
   issue,
   issueId,
   workspaceSlug,
@@ -1999,7 +1981,7 @@ export function SidebarPanel({
   changePriority: (priority: string) => void
   changeAssignee: (assigneeId: string) => void
   changeType: (typeId: string) => void
-}): JSX.Element {
+}): JSX.Element => {
   const priorityStyle = PRIORITY_COLORS[issue.priority] ?? PRIORITY_COLORS.none
   const storyPointsField = (issue.customFields ?? []).find((field) => field.key === 'story_points')
 

@@ -21,7 +21,7 @@ const REVIEW_LINKS = [
  * @param {{ route: IssuesRoute; workspaceSlug: string; project: ProjectSummary | null }} props The issue route, its workspace, and the selected project if any.
  * @returns {JSX.Element} Native navigation links for the issue review filters.
  */
-export function IssueReviewNavigation({
+export const IssueReviewNavigation = ({
   route,
   workspaceSlug,
   project,
@@ -29,7 +29,7 @@ export function IssueReviewNavigation({
   route: IssuesRoute
   workspaceSlug: string
   project: ProjectSummary | null
-}): JSX.Element {
+}): JSX.Element => {
   const params = new URLSearchParams(route.search)
   const requestedReview = params.get('review')
   const currentReview = Schema.is(ReviewFilterSchema)(requestedReview) ? requestedReview : null

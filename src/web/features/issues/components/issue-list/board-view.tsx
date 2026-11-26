@@ -30,7 +30,7 @@ const renderBoardColumnHeader = (col: (typeof BOARD_COLUMNS)[number], colIssues:
   </div>
 )
 
-export function BoardView({
+export const BoardView = ({
   issues,
   statuses,
   changeStatus,
@@ -38,7 +38,7 @@ export function BoardView({
   issues: Issue[]
   statuses: TaskStatus[]
   changeStatus: (issueId: string, statusId: string) => void
-}): JSX.Element {
+}): JSX.Element => {
   const [dragIssueId, setDragIssueId] = useState<string>()
   const [dragOverColumn, setDragOverColumn] = useState<string>()
 

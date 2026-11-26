@@ -20,7 +20,7 @@ export interface DialogProps {
  * @param {DialogProps} props Controlled visibility, close handling, labels, styles, and dialog content.
  * @returns {JSX.Element} The Base UI dialog with the caller's body and accessible title.
  */
-export function Dialog({
+export const Dialog = ({
   open,
   onClose,
   ariaLabel,
@@ -28,23 +28,21 @@ export function Dialog({
   class: legacyClass,
   className,
   children,
-}: DialogProps): JSX.Element {
-  return (
-    <PrimitiveDialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) {
-          onClose()
-        }
-      }}
+}: DialogProps): JSX.Element => (
+  <PrimitiveDialog
+    open={open}
+    onOpenChange={(nextOpen) => {
+      if (!nextOpen) {
+        onClose()
+      }
+    }}
+  >
+    <DialogContent
+      aria-label={ariaLabel}
+      className={['max-h-[80dvh] overflow-y-auto sm:max-w-[480px]', legacyClass, className].filter(Boolean).join(' ')}
     >
-      <DialogContent
-        aria-label={ariaLabel}
-        className={['max-h-[80dvh] overflow-y-auto sm:max-w-[480px]', legacyClass, className].filter(Boolean).join(' ')}
-      >
-        <DialogTitle className='sr-only'>{title ?? ariaLabel ?? 'Dialog'}</DialogTitle>
-        {children}
-      </DialogContent>
-    </PrimitiveDialog>
-  )
-}
+      <DialogTitle className='sr-only'>{title ?? ariaLabel ?? 'Dialog'}</DialogTitle>
+      {children}
+    </DialogContent>
+  </PrimitiveDialog>
+)

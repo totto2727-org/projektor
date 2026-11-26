@@ -20,7 +20,7 @@ const parseContext = function parseContext(
   }
 }
 
-export function FeedbackContext({
+export const FeedbackContext = ({
   row,
   expanded,
   onToggle,
@@ -28,7 +28,7 @@ export function FeedbackContext({
   row: Feedback
   expanded: boolean
   onToggle: () => void
-}): undefined | JSX.Element {
+}): undefined | JSX.Element => {
   const context = parseContext(row.sourceUrl)
   if (!context) {
     return undefined

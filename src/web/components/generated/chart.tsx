@@ -36,7 +36,7 @@ const useChart = function useChart(): ChartContextProps {
   return context
 }
 
-export function ChartStyle({ id, config }: { id: string; config: ChartConfig }): React.JSX.Element | null {
+export const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }): React.JSX.Element | null => {
   const colorConfig = Object.entries(config).filter(([, seriesConfig]) => seriesConfig.theme ?? seriesConfig.color)
 
   if (!colorConfig.length) {
@@ -65,7 +65,7 @@ ${colorConfig
   )
 }
 
-export function ChartContainer({
+export const ChartContainer = ({
   id,
   className,
   children,
@@ -79,7 +79,7 @@ export function ChartContainer({
     width: number
     height: number
   }
-}): React.JSX.Element {
+}): React.JSX.Element => {
   const uniqueId = React.useId()
   const chartId = `chart-${id ?? uniqueId.replaceAll(':', '')}`
 
@@ -144,7 +144,7 @@ const getPayloadConfigFromPayload = function getPayloadConfigFromPayload(
   return configLabelKey in config ? config[configLabelKey] : config[key]
 }
 
-export function ChartTooltipContent({
+export const ChartTooltipContent = ({
   active,
   payload,
   className,
@@ -168,7 +168,7 @@ export function ChartTooltipContent({
   } & Omit<
     RechartsPrimitive.DefaultTooltipContentProps<TooltipValueType, TooltipNameType>,
     'accessibilityLayer'
-  >): React.JSX.Element | null {
+  >): React.JSX.Element | null => {
   const { config } = useChart()
 
   const tooltipLabel = React.useMemo(() => {
@@ -280,7 +280,7 @@ export function ChartTooltipContent({
 
 export const ChartLegend = RechartsPrimitive.Legend
 
-export function ChartLegendContent({
+export const ChartLegendContent = ({
   className,
   hideIcon = false,
   payload,
@@ -289,7 +289,7 @@ export function ChartLegendContent({
 }: React.ComponentProps<'div'> & {
   hideIcon?: boolean
   nameKey?: string
-} & RechartsPrimitive.DefaultLegendContentProps): React.JSX.Element | null {
+} & RechartsPrimitive.DefaultLegendContentProps): React.JSX.Element | null => {
   const { config } = useChart()
 
   if (!payload?.length) {

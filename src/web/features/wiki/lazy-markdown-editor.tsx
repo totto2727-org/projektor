@@ -11,39 +11,37 @@ const loadMarkdownEditor = (): Promise<typeof MarkdownEditorModule> => import('.
 
 // Keep the native input usable while the enhanced editor loads.
 // Once editing starts, retain that control until this editor unmounts.
-function EditorFallback({
+const EditorFallback = ({
   value,
   onChange,
   minHeight,
   ariaLabel = 'Markdown editor',
   onFocus,
-}: MarkdownEditorModule.Props & { onFocus: () => void }): JSX.Element {
-  return (
-    <div className='flex flex-col border border-border rounded overflow-hidden bg-bg normal-case font-normal'>
-      <div
-        className={
-          'px-2 py-[2px] text-[0.7rem] text-text-muted bg-surface border-b border-border ' +
-          'shrink-0 uppercase tracking-[0.06em]'
-        }
-      >
-        Markdown editor
-      </div>
-      <textarea
-        value={value}
-        onInput={(event) => {
-          onChange(event.currentTarget.value)
-        }}
-        onFocus={onFocus}
-        aria-label={ariaLabel}
-        style={{ minHeight }}
-        className='w-full px-3 py-2 border-0 resize-y box-border bg-bg text-text-base font-mono
-					text-base sm:text-sm leading-[1.6] focus:outline-hidden'
-      />
+}: MarkdownEditorModule.Props & { onFocus: () => void }): JSX.Element => (
+  <div className='flex flex-col border border-border rounded overflow-hidden bg-bg normal-case font-normal'>
+    <div
+      className={
+        'px-2 py-[2px] text-[0.7rem] text-text-muted bg-surface border-b border-border ' +
+        'shrink-0 uppercase tracking-[0.06em]'
+      }
+    >
+      Markdown editor
     </div>
-  )
-}
+    <textarea
+      value={value}
+      onInput={(event) => {
+        onChange(event.currentTarget.value)
+      }}
+      onFocus={onFocus}
+      aria-label={ariaLabel}
+      style={{ minHeight }}
+      className='w-full px-3 py-2 border-0 resize-y box-border bg-bg text-text-base font-mono
+					text-base sm:text-sm leading-[1.6] focus:outline-hidden'
+    />
+  </div>
+)
 
-export function LazyMarkdownEditor(props: MarkdownEditorModule.Props): JSX.Element {
+export const LazyMarkdownEditor = (props: MarkdownEditorModule.Props): JSX.Element => {
   const [Editor, setEditor] = useState<ComponentType<MarkdownEditorModule.Props>>()
   const [fallbackInteracted, setFallbackInteracted] = useState(false)
 

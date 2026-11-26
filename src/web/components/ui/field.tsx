@@ -14,7 +14,7 @@ export interface FieldProps {
   children: ReactNode
 }
 
-export function Field({
+export const Field = ({
   label,
   htmlFor,
   required,
@@ -24,23 +24,21 @@ export function Field({
   class: legacyClass,
   className,
   children,
-}: FieldProps): JSX.Element {
-  return (
-    <PrimitiveField
-      data-invalid={Boolean(error) || undefined}
-      className={['mb-3', legacyClass, className].filter(Boolean).join(' ')}
-    >
-      <FieldLabel htmlFor={htmlFor}>
-        {label}
-        {required && (
-          <span aria-hidden='true' className='text-accent'>
-            {' '}
-            *
-          </span>
-        )}
-      </FieldLabel>
-      {children}
-      {error ? <FieldError>{error}</FieldError> : (help ?? hint) && <FieldDescription>{help ?? hint}</FieldDescription>}
-    </PrimitiveField>
-  )
-}
+}: FieldProps): JSX.Element => (
+  <PrimitiveField
+    data-invalid={Boolean(error) || undefined}
+    className={['mb-3', legacyClass, className].filter(Boolean).join(' ')}
+  >
+    <FieldLabel htmlFor={htmlFor}>
+      {label}
+      {required && (
+        <span aria-hidden='true' className='text-accent'>
+          {' '}
+          *
+        </span>
+      )}
+    </FieldLabel>
+    {children}
+    {error ? <FieldError>{error}</FieldError> : (help ?? hint) && <FieldDescription>{help ?? hint}</FieldDescription>}
+  </PrimitiveField>
+)

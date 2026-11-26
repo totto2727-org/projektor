@@ -28,7 +28,7 @@ const VISIBLE_TARGET_COUNT = 1
  * @param {{ issue: ReviewableIssue }} props The issue identity, authorized workspace, and review targets.
  * @returns {JSX.Element} A link with the current review target summary and status.
  */
-export function ReviewTargetsSummary({ issue }: { issue: ReviewableIssue }): JSX.Element {
+export const ReviewTargetsSummary = ({ issue }: { issue: ReviewableIssue }): JSX.Element => {
   const targets = issue.reviewTargets.filter((entry) => entry.status !== 'done')
   const target = targets.find((entry) => entry.status === 'in_review') ?? targets.at(FIRST_TARGET_INDEX)
   const needsReview = target?.status === 'in_review'

@@ -6,7 +6,7 @@ import type { JSX } from 'react'
 import type { TreeNode } from './wiki-page-model.ts'
 import { TreeNodeItem } from './wiki-page-tree-item.tsx'
 
-export function PageTreeList({
+export const PageTreeList = ({
   loading,
   tree,
   slug,
@@ -16,7 +16,7 @@ export function PageTreeList({
   tree: TreeNode[]
   slug: string
   onNavigate: (slug: string) => void
-}): JSX.Element {
+}): JSX.Element => {
   if (loading) {
     return <p className='text-[0.8rem] text-text-muted m-0'>Loading…</p>
   }

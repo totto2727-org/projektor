@@ -8,7 +8,7 @@ import { WikiFreshnessBadge } from './wiki-freshness-badge.tsx'
 import type { SearchResult } from './wiki-page-model.ts'
 import { WikiStatusPill } from './wiki-status-pill.tsx'
 
-export function SearchResultMetaLine({ result }: { result: SearchResult }): undefined | JSX.Element {
+export const SearchResultMetaLine = ({ result }: { result: SearchResult }): undefined | JSX.Element => {
   const status = result.status ?? ''
   const freshness = result.freshness?.state
   const isStale = Predicate.isNotNullish(freshness) && freshness !== 'fresh'

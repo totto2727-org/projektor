@@ -9,11 +9,14 @@ export type MyIssuesInitialData = Readonly<{
   issues: Readonly<ScopedIssue[]>
   memberships: Readonly<WorkspaceMembership[]>
 }>
-export function MyIssuesPage({ initialData }: { scope: RequestScope; initialData: MyIssuesInitialData }): JSX.Element {
-  return (
-    <section>
-      <h1 className='text-2xl font-bold mb-6'>My Issues</h1>
-      <MyIssues initialData={initialData} />
-    </section>
-  )
-}
+export const MyIssuesPage = ({
+  initialData,
+}: {
+  scope: RequestScope
+  initialData: MyIssuesInitialData
+}): JSX.Element => (
+  <section>
+    <h1 className='text-2xl font-bold mb-6'>My Issues</h1>
+    <MyIssues initialData={initialData} />
+  </section>
+)

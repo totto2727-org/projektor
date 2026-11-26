@@ -32,13 +32,13 @@ const renderWikiAttachmentPicker = (
   </label>
 )
 
-export function AttachmentUploadForm({
+export const AttachmentUploadForm = ({
   uploadError,
   onCancel,
 }: {
   uploadError: string | undefined
   onCancel: () => void
-}): undefined | JSX.Element {
+}): undefined | JSX.Element => {
   const seed = useWikiSeed()
   const form = useForm({
     defaultValues: { file: null as File | null },

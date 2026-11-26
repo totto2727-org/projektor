@@ -35,7 +35,7 @@ export const computeMetricHelpPosition = function computeMetricHelpPosition(rect
  * @param {{ id: MetricId }} props The ID of the metric whose definition should be shown.
  * @returns {JSX.Element} The accessible help trigger and its positioned definition when open.
  */
-export function MetricHelp({ id }: { id: MetricId }): JSX.Element {
+export const MetricHelp = ({ id }: { id: MetricId }): JSX.Element => {
   const definition = METRIC_DEFINITIONS[id]
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState<{ top: number; left: number }>()
@@ -131,14 +131,12 @@ export function MetricHelp({ id }: { id: MetricId }): JSX.Element {
     </span>
   )
 }
-export function SectionHeading({ metricId, caption }: { metricId: MetricId; caption?: string }): JSX.Element {
-  return (
-    <>
-      <h2 className='m-0 mb-1 text-base font-semibold text-text-base inline-flex items-center gap-1.5'>
-        {METRIC_DEFINITIONS[metricId].label}
-        <MetricHelp id={metricId} />
-      </h2>
-      {caption && <p className='m-0 mb-3 text-[0.72rem] text-text-muted'>{caption}</p>}
-    </>
-  )
-}
+export const SectionHeading = ({ metricId, caption }: { metricId: MetricId; caption?: string }): JSX.Element => (
+  <>
+    <h2 className='m-0 mb-1 text-base font-semibold text-text-base inline-flex items-center gap-1.5'>
+      {METRIC_DEFINITIONS[metricId].label}
+      <MetricHelp id={metricId} />
+    </h2>
+    {caption && <p className='m-0 mb-3 text-[0.72rem] text-text-muted'>{caption}</p>}
+  </>
+)

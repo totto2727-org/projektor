@@ -64,7 +64,7 @@ export const useMarkdownPreview = function useMarkdownPreview(
   return result.content === content && result.key === key ? result.document : empty
 }
 
-export function MarkdownPreview({
+export const MarkdownPreview = ({
   content,
   initial,
   className = '',
@@ -74,7 +74,7 @@ export function MarkdownPreview({
   initial?: RenderedMarkdown
   className?: string
   options?: MarkdownOptions
-}>): JSX.Element {
+}>): JSX.Element => {
   const { html } = useMarkdownPreview(content, options, initial)
   return (
     <div

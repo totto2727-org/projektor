@@ -192,7 +192,7 @@ const renderHeadingButton = function renderHeadingButton(
   )
 }
 
-function EditorToolbar({
+const EditorToolbar = ({
   onBold,
   onItalic,
   onHeading,
@@ -200,72 +200,68 @@ function EditorToolbar({
   onCodeBlock,
   onBulletList,
   onNumberedList,
-}: EditorToolbarProps): JSX.Element {
-  return (
-    <div className='flex gap-[2px] px-[6px] py-1 bg-surface border-b border-border flex-wrap items-center'>
-      <button type='button' className={TOOLBAR_BUTTON_CLASS} onClick={direct(onBold)} title='Bold (Ctrl+B)'>
-        <strong>B</strong>
-      </button>
-      <button
-        type='button'
-        className={`${TOOLBAR_BUTTON_CLASS} italic`}
-        onClick={direct(onItalic)}
-        title='Italic (Ctrl+I)'
-      >
-        I
-      </button>
-      <div className='w-px bg-border mx-[3px] my-[2px] self-stretch min-h-[16px]' />
-      {renderHeadingButton(onHeading, HEADING_ONE)}
-      {renderHeadingButton(onHeading, HEADING_TWO)}
-      {renderHeadingButton(onHeading, HEADING_THREE)}
-      <div className='w-px bg-border mx-[3px] my-[2px] self-stretch min-h-[16px]' />
-      <button type='button' className={TOOLBAR_BUTTON_CLASS} onClick={direct(onLink)} title='Link'>
-        Link
-      </button>
-      <button type='button' className={TOOLBAR_BUTTON_CLASS} onClick={direct(onCodeBlock)} title='Code block'>
-        Code
-      </button>
-      <button type='button' className={TOOLBAR_BUTTON_CLASS} onClick={direct(onBulletList)} title='Bullet list'>
-        • List
-      </button>
-      <button type='button' className={TOOLBAR_BUTTON_CLASS} onClick={direct(onNumberedList)} title='Numbered list'>
-        1. List
-      </button>
-    </div>
-  )
-}
+}: EditorToolbarProps): JSX.Element => (
+  <div className='flex gap-[2px] px-[6px] py-1 bg-surface border-b border-border flex-wrap items-center'>
+    <button type='button' className={TOOLBAR_BUTTON_CLASS} onClick={direct(onBold)} title='Bold (Ctrl+B)'>
+      <strong>B</strong>
+    </button>
+    <button
+      type='button'
+      className={`${TOOLBAR_BUTTON_CLASS} italic`}
+      onClick={direct(onItalic)}
+      title='Italic (Ctrl+I)'
+    >
+      I
+    </button>
+    <div className='w-px bg-border mx-[3px] my-[2px] self-stretch min-h-[16px]' />
+    {renderHeadingButton(onHeading, HEADING_ONE)}
+    {renderHeadingButton(onHeading, HEADING_TWO)}
+    {renderHeadingButton(onHeading, HEADING_THREE)}
+    <div className='w-px bg-border mx-[3px] my-[2px] self-stretch min-h-[16px]' />
+    <button type='button' className={TOOLBAR_BUTTON_CLASS} onClick={direct(onLink)} title='Link'>
+      Link
+    </button>
+    <button type='button' className={TOOLBAR_BUTTON_CLASS} onClick={direct(onCodeBlock)} title='Code block'>
+      Code
+    </button>
+    <button type='button' className={TOOLBAR_BUTTON_CLASS} onClick={direct(onBulletList)} title='Bullet list'>
+      • List
+    </button>
+    <button type='button' className={TOOLBAR_BUTTON_CLASS} onClick={direct(onNumberedList)} title='Numbered list'>
+      1. List
+    </button>
+  </div>
+)
 
-function PreviewPane({ preview, mobilePreview }: { preview: string; mobilePreview: boolean }): JSX.Element {
-  return (
+const PreviewPane = ({ preview, mobilePreview }: { preview: string; mobilePreview: boolean }): JSX.Element => (
+  <div
+    className={
+      mobilePreview
+        ? 'flex-1 flex flex-col min-w-0'
+        : 'flex-1 flex flex-col border-l border-border min-w-0 max-sm:hidden'
+    }
+  >
     <div
       className={
-        mobilePreview
-          ? 'flex-1 flex flex-col min-w-0'
-          : 'flex-1 flex flex-col border-l border-border min-w-0 max-sm:hidden'
+        'px-2 py-[2px] text-[0.7rem] text-text-muted bg-surface border-b border-border ' +
+        'shrink-0 uppercase tracking-[0.06em]'
       }
     >
-      <div
-        className={
-          'px-2 py-[2px] text-[0.7rem] text-text-muted bg-surface border-b border-border ' +
-          'shrink-0 uppercase tracking-[0.06em]'
-        }
-      >
-        Preview
-      </div>
-      {preview ? (
-        <div
-          className='markdown-content flex-1 overflow-auto px-4 py-3 text-sm leading-[1.7] text-text-base prose prose-sm max-w-none'
-          // Preview uses the shared sanitized Comark pipeline.
-          dangerouslySetInnerHTML={{ __html: preview }}
-        />
-      ) : (
-        <div className='flex-1 overflow-auto px-4 py-3 text-sm leading-[1.7] text-text-muted italic'>
-          Nothing to preview.
-        </div>
-      )}
+      Preview
     </div>
-  )
-}
+    {preview ? (
+      <div
+        className='markdown-content flex-1 overflow-auto px-4 py-3 text-sm leading-[1.7] text-text-base prose prose-sm max-w-none'
+        // Preview uses the shared sanitized Comark pipeline.
+        dangerouslySetInnerHTML={{ __html: preview }}
+      />
+    ) : (
+      <div className='flex-1 overflow-auto px-4 py-3 text-sm leading-[1.7] text-text-muted italic'>
+        Nothing to preview.
+      </div>
+    )}
+  </div>
+)
 
 const useMarkdownEditorView = function useMarkdownEditorView(
   value: string,
@@ -488,13 +484,13 @@ const useMarkdownCommands = function useMarkdownCommands(viewRef: Readonly<{ cur
   return { bold, italic, heading, link, codeBlock, bulletList, numberedList }
 }
 
-export function MarkdownEditor({
+export const MarkdownEditor = ({
   value,
   onChange,
   minHeight = '240px',
   onImageFile,
   ariaLabel = 'Markdown editor',
-}: Props): JSX.Element {
+}: Props): JSX.Element => {
   const [mobilePreview, setMobilePreview] = useState(false)
   const { html: preview } = useMarkdownPreview(value)
 

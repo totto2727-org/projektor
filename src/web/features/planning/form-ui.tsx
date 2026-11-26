@@ -22,13 +22,13 @@ const messages = function messages(value: unknown): string[] {
  * @param {{ errors: Readonly<unknown[]>; children?: ReactNode }} props The validation issues and optional content to display alongside them.
  * @returns {null | JSX.Element} An alert with distinct error messages, or null when no messages are present.
  */
-export function FormErrors({
+export const FormErrors = ({
   errors,
   children,
 }: {
   errors: Readonly<unknown[]>
   children?: ReactNode
-}): null | JSX.Element {
+}): null | JSX.Element => {
   const text = [...new Set(errors.flatMap((entry) => messages(entry)))]
   return text.length ? (
     <div role='alert' className='text-danger-text text-[0.8rem] mb-3'>

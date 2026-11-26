@@ -31,7 +31,7 @@ const seedViews = function seedViews(names: string[]): void {
   )
 }
 
-function Harness({ onApply }: { onApply: (filters: SavedViewFilters) => void }): JSX.Element {
+const Harness = ({ onApply }: { onApply: (filters: SavedViewFilters) => void }): JSX.Element => {
   const saved = useSavedViews('PROJ', EMPTY_FILTERS, onApply, 'workspace', 'user-a')
   return <SavedViewsControl saved={saved} />
 }

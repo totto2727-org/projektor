@@ -53,13 +53,13 @@ const renderMemberTableBody = (
   byUser: ReadonlyMap<string, MemberGroupsRow['groups']>,
 ): JSX.Element => <TableBody>{members.map((member) => renderMemberRow(member, byUser))}</TableBody>
 
-export function MembersOverview({
+export const MembersOverview = ({
   members,
   memberGroups,
 }: {
   members: WorkspaceMember[]
   memberGroups: MemberGroupsRow[]
-}): JSX.Element {
+}): JSX.Element => {
   const byUser = new Map(memberGroups.map((row) => [row.userId, row.groups]))
   return (
     <section className={CARD}>

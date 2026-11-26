@@ -16,14 +16,12 @@ export interface BadgeProps {
  * @param {BadgeProps} props The badge content, classes, and optional inline color.
  * @returns {JSX.Element} The outlined Base UI badge.
  */
-export function Badge({ class: legacyClass, className, style, children }: BadgeProps): JSX.Element {
-  return (
-    <PrimitiveBadge
-      variant='outline'
-      className={['badge', legacyClass, className].filter(Boolean).join(' ')}
-      style={style}
-    >
-      {children}
-    </PrimitiveBadge>
-  )
-}
+export const Badge = ({ class: legacyClass, className, style, children }: BadgeProps): JSX.Element => (
+  <PrimitiveBadge
+    variant='outline'
+    className={['badge', legacyClass, className].filter(Boolean).join(' ')}
+    style={style}
+  >
+    {children}
+  </PrimitiveBadge>
+)

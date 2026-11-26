@@ -15,7 +15,7 @@ export interface RevokeState {
   confirm: (id: string) => void
 }
 
-export function TokenRevokeControl({ token, state }: { token: Token; state: RevokeState }): JSX.Element {
+export const TokenRevokeControl = ({ token, state }: { token: Token; state: RevokeState }): JSX.Element => {
   if (state.id === token.id) {
     return (
       <span className='inline-flex gap-[0.375rem] items-center flex-wrap'>

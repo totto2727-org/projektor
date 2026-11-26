@@ -105,31 +105,29 @@ interface EpicListHeaderProps {
   onOpenCreate: () => void
 }
 
-function EpicListHeader(props: EpicListHeaderProps): JSX.Element {
-  return (
-    <div className='flex items-center justify-between mb-4 gap-2 flex-wrap'>
-      <FiltersPopover
-        derivedStatuses={props.derivedStatuses}
-        filterStatuses={props.filterStatuses}
-        setFilterStatuses={props.setFilterStatuses}
-        filterPriorities={props.filterPriorities}
-        setFilterPriorities={props.setFilterPriorities}
-        filterDateField={props.filterDateField}
-        setFilterDateField={props.setFilterDateField}
-        filterDateFrom={props.filterDateFrom}
-        setFilterDateFrom={props.setFilterDateFrom}
-        filterDateTo={props.filterDateTo}
-        setFilterDateTo={props.setFilterDateTo}
-        isSearchActive={false}
-      />
-      {props.epicTypeId && (
-        <Button variant='primary' size='sm' onClick={props.onOpenCreate}>
-          + New Epic
-        </Button>
-      )}
-    </div>
-  )
-}
+const EpicListHeader = (props: EpicListHeaderProps): JSX.Element => (
+  <div className='flex items-center justify-between mb-4 gap-2 flex-wrap'>
+    <FiltersPopover
+      derivedStatuses={props.derivedStatuses}
+      filterStatuses={props.filterStatuses}
+      setFilterStatuses={props.setFilterStatuses}
+      filterPriorities={props.filterPriorities}
+      setFilterPriorities={props.setFilterPriorities}
+      filterDateField={props.filterDateField}
+      setFilterDateField={props.setFilterDateField}
+      filterDateFrom={props.filterDateFrom}
+      setFilterDateFrom={props.setFilterDateFrom}
+      filterDateTo={props.filterDateTo}
+      setFilterDateTo={props.setFilterDateTo}
+      isSearchActive={false}
+    />
+    {props.epicTypeId && (
+      <Button variant='primary' size='sm' onClick={props.onOpenCreate}>
+        + New Epic
+      </Button>
+    )}
+  </div>
+)
 
 const useCreateEpicForm = function useCreateEpicForm(
   projectId: string | null,
@@ -184,13 +182,13 @@ const useCreateEpicForm = function useCreateEpicForm(
   }
 }
 
-export function EpicList({
+export const EpicList = ({
   workspaceSlug,
   initialData,
 }: {
   workspaceSlug: string
   initialData: EpicsInitialData
-}): JSX.Element {
+}): JSX.Element => {
   const {
     filterStatuses,
     setFilterStatuses,
@@ -326,7 +324,7 @@ const renderEpicTableBody = (sorted: EpicItem[]): JSX.Element => (
   </tbody>
 )
 
-function EpicsTable({ epics, filteredEpics, sortBy, sortDir, toggleSort }: EpicsTableProps): JSX.Element {
+const EpicsTable = ({ epics, filteredEpics, sortBy, sortDir, toggleSort }: EpicsTableProps): JSX.Element => {
   if (Array.isArrayEmpty(epics)) {
     return <EmptyState title='No epics found. Use the button above to create one.' />
   }
@@ -354,7 +352,7 @@ function EpicsTable({ epics, filteredEpics, sortBy, sortDir, toggleSort }: Epics
   )
 }
 
-function EpicMobileCard({ ep, rollup }: EpicRowProps): JSX.Element {
+const EpicMobileCard = ({ ep, rollup }: EpicRowProps): JSX.Element => {
   const statusColor = CATEGORY_COLORS[ep.status_category ?? ''] ?? 'var(--text-muted)'
   return (
     <Card>
@@ -382,7 +380,7 @@ interface EpicRowProps {
   rollup: EpicRollup | undefined
 }
 
-function EpicRow({ ep, rollup }: EpicRowProps): JSX.Element {
+const EpicRow = ({ ep, rollup }: EpicRowProps): JSX.Element => {
   const statusColor = CATEGORY_COLORS[ep.status_category ?? ''] ?? 'var(--text-muted)'
   return (
     <tr className='group'>
@@ -435,7 +433,7 @@ interface CreateEpicModalProps {
   submitCreate: (formData: FormData) => void
 }
 
-function CreateEpicModal({
+const CreateEpicModal = ({
   showCreate,
   setShowCreate,
   createTitle,
@@ -451,7 +449,7 @@ function CreateEpicModal({
   workspaceSlug,
   epicTypeId,
   submitCreate,
-}: CreateEpicModalProps): undefined | JSX.Element {
+}: CreateEpicModalProps): undefined | JSX.Element => {
   if (!showCreate) {
     return undefined
   }

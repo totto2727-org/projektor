@@ -10,7 +10,7 @@ import type { WikiRevision } from './revision-row.tsx'
 
 export type { WikiRevision } from './revision-row.tsx'
 
-export function RevisionsHistory({
+export const RevisionsHistory = ({
   revisions,
   showHistory,
   onToggle,
@@ -28,7 +28,7 @@ export function RevisionsHistory({
   onRestore: (revision: WikiRevision) => void
   restoringId: string | undefined
   editing: boolean
-}): undefined | JSX.Element {
+}): undefined | JSX.Element => {
   if (Array.isArrayEmpty(revisions)) {
     return undefined
   }

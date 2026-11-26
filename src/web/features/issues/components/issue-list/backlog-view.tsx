@@ -27,7 +27,7 @@ const applyBacklogOrder = function applyBacklogOrder(
   return [...inOrder, ...rest]
 }
 
-export function BacklogView({
+export const BacklogView = ({
   issues,
   statuses,
   updatingId,
@@ -37,7 +37,7 @@ export function BacklogView({
   sortBy,
   sortDir,
   onSort,
-}: IssueListTableProps): JSX.Element {
+}: IssueListTableProps): JSX.Element => {
   const [backlogOrder, setBacklogOrder] = useState<string[]>([])
   const [backlogDragId, setBacklogDragId] = useState<string>()
   const [backlogDragOverId, setBacklogDragOverId] = useState<string>()

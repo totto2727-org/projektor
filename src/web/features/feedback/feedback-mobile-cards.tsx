@@ -22,7 +22,7 @@ const renderMobileFeedbackSummary = (selector: JSX.Element, details: JSX.Element
   </div>
 )
 
-export function FeedbackMobileCards({
+export const FeedbackMobileCards = ({
   rows,
   selected,
   expanded,
@@ -30,7 +30,7 @@ export function FeedbackMobileCards({
   onToggleExpanded,
   onMarkReviewed,
   onConvert,
-}: FeedbackMobileCardsProps): JSX.Element {
+}: FeedbackMobileCardsProps): JSX.Element => {
   const cards = rows.map((row) => {
     const selector = (
       <input

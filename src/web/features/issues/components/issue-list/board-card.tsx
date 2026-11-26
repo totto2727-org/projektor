@@ -31,7 +31,7 @@ const renderBoardCardDetails = (issue: Issue, pts: ReturnType<typeof getStoryPoi
   </div>
 )
 
-export function BoardCard({
+export const BoardCard = ({
   issue,
   statuses,
   dragIssueId,
@@ -43,7 +43,7 @@ export function BoardCard({
   dragIssueId: string | undefined
   setDragIssueId: (id: string | undefined) => void
   changeStatus: (issueId: string, statusId: string) => void
-}): JSX.Element {
+}): JSX.Element => {
   const pts = getStoryPoints(issue)
   return (
     <div

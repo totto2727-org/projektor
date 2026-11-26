@@ -32,14 +32,14 @@ const renderDefaultAttachmentControls = (): JSX.Element => (
  * @param {AttachmentUploadProps} props The attachment target, workspace, and optional form content and submit handler.
  * @returns {JSX.Element} The upload form with pending and error feedback.
  */
-export function AttachmentUpload({
+export const AttachmentUpload = ({
   workspaceSlug,
   entityType,
   entityId,
   className,
   children,
   onSubmit,
-}: AttachmentUploadProps): JSX.Element {
+}: AttachmentUploadProps): JSX.Element => {
   const [result, formAction, pending] = useActionState(uploadAttachment, null)
   return (
     <form action={formAction} className={className} onSubmit={onSubmit}>

@@ -8,22 +8,22 @@ import * as React from 'react'
 // Generated shadcn 4.21.1 base-nova behavior and styling are otherwise unchanged.
 import { cn } from '@/lib/utils'
 
-export function DropdownMenu({ ...props }: MenuPrimitive.Root.Props): React.JSX.Element {
+export const DropdownMenu = ({ ...props }: MenuPrimitive.Root.Props): React.JSX.Element => (
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve controlled state, lifecycle callbacks and children on the Base UI Root.
-  return <MenuPrimitive.Root data-slot='dropdown-menu' {...props} />
-}
+  <MenuPrimitive.Root data-slot='dropdown-menu' {...props} />
+)
 
-export function DropdownMenuPortal({ ...props }: MenuPrimitive.Portal.Props): React.JSX.Element {
+export const DropdownMenuPortal = ({ ...props }: MenuPrimitive.Portal.Props): React.JSX.Element => (
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the Base UI Portal container option and children.
-  return <MenuPrimitive.Portal data-slot='dropdown-menu-portal' {...props} />
-}
+  <MenuPrimitive.Portal data-slot='dropdown-menu-portal' {...props} />
+)
 
-export function DropdownMenuTrigger({ ...props }: MenuPrimitive.Trigger.Props): React.JSX.Element {
+export const DropdownMenuTrigger = ({ ...props }: MenuPrimitive.Trigger.Props): React.JSX.Element => (
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's render, event and accessibility props on the Base UI Trigger.
-  return <MenuPrimitive.Trigger data-slot='dropdown-menu-trigger' {...props} />
-}
+  <MenuPrimitive.Trigger data-slot='dropdown-menu-trigger' {...props} />
+)
 
-export function DropdownMenuContent({
+export const DropdownMenuContent = ({
   align = 'start',
   alignOffset = 0,
   side = 'bottom',
@@ -31,57 +31,53 @@ export function DropdownMenuContent({
   className,
   ...props
 }: MenuPrimitive.Popup.Props &
-  Pick<MenuPrimitive.Positioner.Props, 'align' | 'alignOffset' | 'side' | 'sideOffset'>): React.JSX.Element {
-  return (
-    <MenuPrimitive.Portal>
-      <MenuPrimitive.Positioner
-        // oxlint-disable-next-line react/forbid-component-props -- Base UI Menu Positioner applies these classes to its own rendered element.
-        className='isolate z-50 outline-none'
-        align={align}
-        alignOffset={alignOffset}
-        side={side}
-        sideOffset={sideOffset}
-      >
-        <MenuPrimitive.Popup
-          data-slot='dropdown-menu-content'
-          // oxlint-disable-next-line react/forbid-component-props -- Base UI Menu Popup applies these classes to its own rendered element.
-          className={cn(
-            'z-50 max-h-(--available-height) w-(--anchor-width) min-w-32 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95',
-            className,
-          )}
-          // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's focus, event and accessibility props on the Base UI Popup.
-          {...props}
-        />
-      </MenuPrimitive.Positioner>
-    </MenuPrimitive.Portal>
-  )
-}
+  Pick<MenuPrimitive.Positioner.Props, 'align' | 'alignOffset' | 'side' | 'sideOffset'>): React.JSX.Element => (
+  <MenuPrimitive.Portal>
+    <MenuPrimitive.Positioner
+      // oxlint-disable-next-line react/forbid-component-props -- Base UI Menu Positioner applies these classes to its own rendered element.
+      className='isolate z-50 outline-none'
+      align={align}
+      alignOffset={alignOffset}
+      side={side}
+      sideOffset={sideOffset}
+    >
+      <MenuPrimitive.Popup
+        data-slot='dropdown-menu-content'
+        // oxlint-disable-next-line react/forbid-component-props -- Base UI Menu Popup applies these classes to its own rendered element.
+        className={cn(
+          'z-50 max-h-(--available-height) w-(--anchor-width) min-w-32 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95',
+          className,
+        )}
+        // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's focus, event and accessibility props on the Base UI Popup.
+        {...props}
+      />
+    </MenuPrimitive.Positioner>
+  </MenuPrimitive.Portal>
+)
 
-export function DropdownMenuGroup({ ...props }: MenuPrimitive.Group.Props): React.JSX.Element {
+export const DropdownMenuGroup = ({ ...props }: MenuPrimitive.Group.Props): React.JSX.Element => (
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve caller attributes and event handlers on the Base UI Group.
-  return <MenuPrimitive.Group data-slot='dropdown-menu-group' {...props} />
-}
+  <MenuPrimitive.Group data-slot='dropdown-menu-group' {...props} />
+)
 
-export function DropdownMenuLabel({
+export const DropdownMenuLabel = ({
   className,
   inset,
   ...props
 }: MenuPrimitive.GroupLabel.Props & {
   inset?: boolean
-}): React.JSX.Element {
-  return (
-    <MenuPrimitive.GroupLabel
-      data-slot='dropdown-menu-label'
-      data-inset={inset}
-      // oxlint-disable-next-line react/forbid-component-props -- Base UI Menu GroupLabel applies these classes to its own rendered element.
-      className={cn('px-1.5 py-1 text-xs font-medium text-muted-foreground data-inset:pl-7', className)}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve caller attributes and event handlers on the Base UI GroupLabel.
-      {...props}
-    />
-  )
-}
+}): React.JSX.Element => (
+  <MenuPrimitive.GroupLabel
+    data-slot='dropdown-menu-label'
+    data-inset={inset}
+    // oxlint-disable-next-line react/forbid-component-props -- Base UI Menu GroupLabel applies these classes to its own rendered element.
+    className={cn('px-1.5 py-1 text-xs font-medium text-muted-foreground data-inset:pl-7', className)}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve caller attributes and event handlers on the Base UI GroupLabel.
+    {...props}
+  />
+)
 
-export function DropdownMenuItem({
+export const DropdownMenuItem = ({
   className,
   inset,
   variant = 'default',
@@ -89,78 +85,72 @@ export function DropdownMenuItem({
 }: MenuPrimitive.Item.Props & {
   inset?: boolean
   variant?: 'default' | 'destructive'
-}): React.JSX.Element {
-  return (
-    <MenuPrimitive.Item
-      data-slot='dropdown-menu-item'
-      data-inset={inset}
-      data-variant={variant}
-      // oxlint-disable-next-line react/forbid-component-props -- Base UI Menu Item applies these classes to its own rendered element.
-      className={cn(
-        "group/dropdown-menu-item relative flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground not-data-[variant=destructive]:focus:**:text-accent-foreground data-inset:pl-7 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 data-[variant=destructive]:focus:text-destructive dark:data-[variant=destructive]:focus:bg-destructive/20 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-[variant=destructive]:*:[svg]:text-destructive",
-        className,
-      )}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve caller attributes and event handlers on the Base UI Item.
-      {...props}
-    />
-  )
-}
+}): React.JSX.Element => (
+  <MenuPrimitive.Item
+    data-slot='dropdown-menu-item'
+    data-inset={inset}
+    data-variant={variant}
+    // oxlint-disable-next-line react/forbid-component-props -- Base UI Menu Item applies these classes to its own rendered element.
+    className={cn(
+      "group/dropdown-menu-item relative flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground not-data-[variant=destructive]:focus:**:text-accent-foreground data-inset:pl-7 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 data-[variant=destructive]:focus:text-destructive dark:data-[variant=destructive]:focus:bg-destructive/20 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-[variant=destructive]:*:[svg]:text-destructive",
+      className,
+    )}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve caller attributes and event handlers on the Base UI Item.
+    {...props}
+  />
+)
 
-export function DropdownMenuSub({ ...props }: MenuPrimitive.SubmenuRoot.Props): React.JSX.Element {
+export const DropdownMenuSub = ({ ...props }: MenuPrimitive.SubmenuRoot.Props): React.JSX.Element => (
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve controlled state, lifecycle callbacks and children on the Base UI SubmenuRoot.
-  return <MenuPrimitive.SubmenuRoot data-slot='dropdown-menu-sub' {...props} />
-}
+  <MenuPrimitive.SubmenuRoot data-slot='dropdown-menu-sub' {...props} />
+)
 
-export function DropdownMenuSubTrigger({
+export const DropdownMenuSubTrigger = ({
   className,
   inset,
   children,
   ...props
 }: MenuPrimitive.SubmenuTrigger.Props & {
   inset?: boolean
-}): React.JSX.Element {
-  return (
-    <MenuPrimitive.SubmenuTrigger
-      data-slot='dropdown-menu-sub-trigger'
-      data-inset={inset}
-      // oxlint-disable-next-line react/forbid-component-props -- Base UI Menu SubmenuTrigger applies these classes to its own rendered element.
-      className={cn(
-        "flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground not-data-[variant=destructive]:focus:**:text-accent-foreground data-inset:pl-7 data-popup-open:bg-accent data-popup-open:text-accent-foreground data-open:bg-accent data-open:text-accent-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className,
-      )}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's render, event and accessibility props on the Base UI SubmenuTrigger.
-      {...props}
-    >
-      {children}
-      <ChevronRightIcon className='ml-auto' />
-    </MenuPrimitive.SubmenuTrigger>
-  )
-}
+}): React.JSX.Element => (
+  <MenuPrimitive.SubmenuTrigger
+    data-slot='dropdown-menu-sub-trigger'
+    data-inset={inset}
+    // oxlint-disable-next-line react/forbid-component-props -- Base UI Menu SubmenuTrigger applies these classes to its own rendered element.
+    className={cn(
+      "flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground not-data-[variant=destructive]:focus:**:text-accent-foreground data-inset:pl-7 data-popup-open:bg-accent data-popup-open:text-accent-foreground data-open:bg-accent data-open:text-accent-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+      className,
+    )}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's render, event and accessibility props on the Base UI SubmenuTrigger.
+    {...props}
+  >
+    {children}
+    <ChevronRightIcon className='ml-auto' />
+  </MenuPrimitive.SubmenuTrigger>
+)
 
-export function DropdownMenuSubContent({
+export const DropdownMenuSubContent = ({
   align = 'start',
   alignOffset = -3,
   side = 'right',
   sideOffset = 0,
   className,
   ...props
-}: React.ComponentProps<typeof DropdownMenuContent>): React.JSX.Element {
-  return (
-    <DropdownMenuContent
-      data-slot='dropdown-menu-sub-content'
-      className={cn(
-        'w-auto min-w-[96px] rounded-lg bg-popover p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
-        className,
-      )}
-      align={align}
-      alignOffset={alignOffset}
-      side={side}
-      sideOffset={sideOffset}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native DropdownMenuContent attributes and events.
-      {...props}
-    />
-  )
-}
+}: React.ComponentProps<typeof DropdownMenuContent>): React.JSX.Element => (
+  <DropdownMenuContent
+    data-slot='dropdown-menu-sub-content'
+    className={cn(
+      'w-auto min-w-[96px] rounded-lg bg-popover p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+      className,
+    )}
+    align={align}
+    alignOffset={alignOffset}
+    side={side}
+    sideOffset={sideOffset}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native DropdownMenuContent attributes and events.
+    {...props}
+  />
+)
 
 const renderDropdownCheckboxIndicator = (): React.JSX.Element => (
   <span
@@ -172,7 +162,7 @@ const renderDropdownCheckboxIndicator = (): React.JSX.Element => (
     </MenuPrimitive.CheckboxItemIndicator>
   </span>
 )
-export function DropdownMenuCheckboxItem({
+export const DropdownMenuCheckboxItem = ({
   className,
   children,
   checked,
@@ -180,30 +170,28 @@ export function DropdownMenuCheckboxItem({
   ...props
 }: MenuPrimitive.CheckboxItem.Props & {
   inset?: boolean
-}): React.JSX.Element {
-  return (
-    <MenuPrimitive.CheckboxItem
-      data-slot='dropdown-menu-checkbox-item'
-      data-inset={inset}
-      // oxlint-disable-next-line react/forbid-component-props -- Base UI Menu CheckboxItem applies these classes to its own rendered element.
-      className={cn(
-        "relative flex cursor-default items-center gap-1.5 rounded-md py-1 pr-8 pl-1.5 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className,
-      )}
-      checked={checked}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve caller attributes and event handlers on the Base UI CheckboxItem.
-      {...props}
-    >
-      {renderDropdownCheckboxIndicator()}
-      {children}
-    </MenuPrimitive.CheckboxItem>
-  )
-}
+}): React.JSX.Element => (
+  <MenuPrimitive.CheckboxItem
+    data-slot='dropdown-menu-checkbox-item'
+    data-inset={inset}
+    // oxlint-disable-next-line react/forbid-component-props -- Base UI Menu CheckboxItem applies these classes to its own rendered element.
+    className={cn(
+      "relative flex cursor-default items-center gap-1.5 rounded-md py-1 pr-8 pl-1.5 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+      className,
+    )}
+    checked={checked}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve caller attributes and event handlers on the Base UI CheckboxItem.
+    {...props}
+  >
+    {renderDropdownCheckboxIndicator()}
+    {children}
+  </MenuPrimitive.CheckboxItem>
+)
 
-export function DropdownMenuRadioGroup({ ...props }: MenuPrimitive.RadioGroup.Props): React.JSX.Element {
+export const DropdownMenuRadioGroup = ({ ...props }: MenuPrimitive.RadioGroup.Props): React.JSX.Element => (
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve caller attributes and event handlers on the Base UI RadioGroup.
-  return <MenuPrimitive.RadioGroup data-slot='dropdown-menu-radio-group' {...props} />
-}
+  <MenuPrimitive.RadioGroup data-slot='dropdown-menu-radio-group' {...props} />
+)
 
 const renderDropdownRadioIndicator = (): React.JSX.Element => (
   <span
@@ -216,54 +204,48 @@ const renderDropdownRadioIndicator = (): React.JSX.Element => (
   </span>
 )
 
-export function DropdownMenuRadioItem({
+export const DropdownMenuRadioItem = ({
   className,
   children,
   inset,
   ...props
 }: MenuPrimitive.RadioItem.Props & {
   inset?: boolean
-}): React.JSX.Element {
-  return (
-    <MenuPrimitive.RadioItem
-      data-slot='dropdown-menu-radio-item'
-      data-inset={inset}
-      // oxlint-disable-next-line react/forbid-component-props -- Base UI Menu RadioItem applies these classes to its own rendered element.
-      className={cn(
-        "relative flex cursor-default items-center gap-1.5 rounded-md py-1 pr-8 pl-1.5 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className,
-      )}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve caller attributes and event handlers on the Base UI RadioItem.
-      {...props}
-    >
-      {renderDropdownRadioIndicator()}
-      {children}
-    </MenuPrimitive.RadioItem>
-  )
-}
+}): React.JSX.Element => (
+  <MenuPrimitive.RadioItem
+    data-slot='dropdown-menu-radio-item'
+    data-inset={inset}
+    // oxlint-disable-next-line react/forbid-component-props -- Base UI Menu RadioItem applies these classes to its own rendered element.
+    className={cn(
+      "relative flex cursor-default items-center gap-1.5 rounded-md py-1 pr-8 pl-1.5 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+      className,
+    )}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve caller attributes and event handlers on the Base UI RadioItem.
+    {...props}
+  >
+    {renderDropdownRadioIndicator()}
+    {children}
+  </MenuPrimitive.RadioItem>
+)
 
-export function DropdownMenuSeparator({ className, ...props }: MenuPrimitive.Separator.Props): React.JSX.Element {
-  return (
-    <MenuPrimitive.Separator
-      data-slot='dropdown-menu-separator'
-      // oxlint-disable-next-line react/forbid-component-props -- Base UI Menu Separator applies these classes to its own rendered element.
-      className={cn('-mx-1 my-1 h-px bg-border', className)}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve caller attributes and event handlers on the Base UI Separator.
-      {...props}
-    />
-  )
-}
+export const DropdownMenuSeparator = ({ className, ...props }: MenuPrimitive.Separator.Props): React.JSX.Element => (
+  <MenuPrimitive.Separator
+    data-slot='dropdown-menu-separator'
+    // oxlint-disable-next-line react/forbid-component-props -- Base UI Menu Separator applies these classes to its own rendered element.
+    className={cn('-mx-1 my-1 h-px bg-border', className)}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve caller attributes and event handlers on the Base UI Separator.
+    {...props}
+  />
+)
 
-export function DropdownMenuShortcut({ className, ...props }: React.ComponentProps<'span'>): React.JSX.Element {
-  return (
-    <span
-      data-slot='dropdown-menu-shortcut'
-      className={cn(
-        'ml-auto text-xs tracking-widest text-muted-foreground group-focus/dropdown-menu-item:text-accent-foreground',
-        className,
-      )}
-      // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native span attributes and events.
-      {...props}
-    />
-  )
-}
+export const DropdownMenuShortcut = ({ className, ...props }: React.ComponentProps<'span'>): React.JSX.Element => (
+  <span
+    data-slot='dropdown-menu-shortcut'
+    className={cn(
+      'ml-auto text-xs tracking-widest text-muted-foreground group-focus/dropdown-menu-item:text-accent-foreground',
+      className,
+    )}
+    // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native span attributes and events.
+    {...props}
+  />
+)

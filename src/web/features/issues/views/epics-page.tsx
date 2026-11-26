@@ -14,7 +14,7 @@ export type EpicsInitialData = Readonly<{
   projects: Readonly<ProjectSummary[]>
   search: string
 }>
-export function EpicsPage({
+export const EpicsPage = ({
   scope,
   workspaceSlug,
   initialData,
@@ -22,7 +22,7 @@ export function EpicsPage({
   scope: RequestScope
   workspaceSlug: string
   initialData: EpicsInitialData | null
-}): JSX.Element {
+}): JSX.Element => {
   if (!initialData) {
     return <SelectionRequired scope={scope} label='Epics' />
   }

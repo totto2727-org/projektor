@@ -15,7 +15,7 @@ describe('covers Lazy Markdown editor', () => {
 
   test('commits fallback input before blur and preserves it when the editor chunk resolves', async () => {
     const changed = vi.fn<(value: string) => void>()
-    function Editor(): JSX.Element {
+    const Editor = (): JSX.Element => {
       const [value, setValue] = useState('')
       return (
         <LazyMarkdownEditor

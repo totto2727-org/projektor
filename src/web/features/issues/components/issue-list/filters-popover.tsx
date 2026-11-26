@@ -49,7 +49,7 @@ const PILL_COLORS: Record<string, { bg: string; text: string }> = {
   low: { bg: 'var(--priority-low-solid)', text: 'var(--on-accent)' },
 }
 
-function StatusPills({
+const StatusPills = ({
   derivedStatuses,
   filterStatuses,
   setFilterStatuses,
@@ -57,76 +57,72 @@ function StatusPills({
   derivedStatuses: Readonly<TaskStatus[]>
   filterStatuses: string[]
   setFilterStatuses: Dispatch<SetStateAction<string[]>>
-}): JSX.Element {
-  return (
-    <div className='flex flex-wrap gap-1 mb-3'>
-      {derivedStatuses.map((selectedStatus) => {
-        const active = filterStatuses.includes(selectedStatus.id)
-        return (
-          <button
-            type='button'
-            key={selectedStatus.id}
-            aria-pressed={active}
-            onClick={() => {
-              setFilterStatuses((prev) =>
-                active ? prev.filter((id) => id !== selectedStatus.id) : [...prev, selectedStatus.id],
-              )
-            }}
-            className='py-1 px-[0.625rem] rounded-full cursor-pointer text-[0.8rem]'
-            style={{
-              border: active ? 'none' : '1px solid var(--border)',
-              background: active ? categoryColor(selectedStatus.category) : 'var(--bg)',
-              color: active ? 'var(--on-accent)' : 'var(--text)',
-              fontWeight: active ? ACTIVE_PILL_FONT_WEIGHT : INACTIVE_PILL_FONT_WEIGHT,
-            }}
-          >
-            {selectedStatus.name}
-          </button>
-        )
-      })}
-    </div>
-  )
-}
+}): JSX.Element => (
+  <div className='flex flex-wrap gap-1 mb-3'>
+    {derivedStatuses.map((selectedStatus) => {
+      const active = filterStatuses.includes(selectedStatus.id)
+      return (
+        <button
+          type='button'
+          key={selectedStatus.id}
+          aria-pressed={active}
+          onClick={() => {
+            setFilterStatuses((prev) =>
+              active ? prev.filter((id) => id !== selectedStatus.id) : [...prev, selectedStatus.id],
+            )
+          }}
+          className='py-1 px-[0.625rem] rounded-full cursor-pointer text-[0.8rem]'
+          style={{
+            border: active ? 'none' : '1px solid var(--border)',
+            background: active ? categoryColor(selectedStatus.category) : 'var(--bg)',
+            color: active ? 'var(--on-accent)' : 'var(--text)',
+            fontWeight: active ? ACTIVE_PILL_FONT_WEIGHT : INACTIVE_PILL_FONT_WEIGHT,
+          }}
+        >
+          {selectedStatus.name}
+        </button>
+      )
+    })}
+  </div>
+)
 
-function PriorityPills({
+const PriorityPills = ({
   filterPriorities,
   setFilterPriorities,
 }: {
   filterPriorities: string[]
   setFilterPriorities: Dispatch<SetStateAction<string[]>>
-}): JSX.Element {
-  return (
-    <div className='flex flex-wrap gap-1'>
-      {(['urgent', 'high', 'medium', 'low'] as const).map((priority) => {
-        const active = filterPriorities.includes(priority)
-        const col = PILL_COLORS[priority]
-        return (
-          <button
-            type='button'
-            key={priority}
-            aria-pressed={active}
-            onClick={() => {
-              setFilterPriorities((prev) =>
-                active ? prev.filter((selectedPriority) => selectedPriority !== priority) : [...prev, priority],
-              )
-            }}
-            className='py-1 px-[0.625rem] rounded-full cursor-pointer text-[0.8rem] capitalize'
-            style={{
-              border: active ? 'none' : '1px solid var(--border)',
-              background: active ? col.bg : 'var(--bg)',
-              color: active ? col.text : 'var(--text)',
-              fontWeight: active ? ACTIVE_PILL_FONT_WEIGHT : INACTIVE_PILL_FONT_WEIGHT,
-            }}
-          >
-            {priority}
-          </button>
-        )
-      })}
-    </div>
-  )
-}
+}): JSX.Element => (
+  <div className='flex flex-wrap gap-1'>
+    {(['urgent', 'high', 'medium', 'low'] as const).map((priority) => {
+      const active = filterPriorities.includes(priority)
+      const col = PILL_COLORS[priority]
+      return (
+        <button
+          type='button'
+          key={priority}
+          aria-pressed={active}
+          onClick={() => {
+            setFilterPriorities((prev) =>
+              active ? prev.filter((selectedPriority) => selectedPriority !== priority) : [...prev, priority],
+            )
+          }}
+          className='py-1 px-[0.625rem] rounded-full cursor-pointer text-[0.8rem] capitalize'
+          style={{
+            border: active ? 'none' : '1px solid var(--border)',
+            background: active ? col.bg : 'var(--bg)',
+            color: active ? col.text : 'var(--text)',
+            fontWeight: active ? ACTIVE_PILL_FONT_WEIGHT : INACTIVE_PILL_FONT_WEIGHT,
+          }}
+        >
+          {priority}
+        </button>
+      )
+    })}
+  </div>
+)
 
-function DateRangeFilter({
+const DateRangeFilter = ({
   filterDateField,
   setFilterDateField,
   filterDateFrom,
@@ -140,7 +136,7 @@ function DateRangeFilter({
   setFilterDateFrom: Dispatch<SetStateAction<string>>
   filterDateTo: string
   setFilterDateTo: Dispatch<SetStateAction<string>>
-}): JSX.Element {
+}): JSX.Element => {
   const renderDateRangeInputs = (): JSX.Element => (
     <div className='flex gap-2 mt-2'>
       <label className='flex-1 text-[0.7rem] text-text-muted'>
@@ -208,7 +204,7 @@ interface FiltersPopoverProps {
   isSearchActive: boolean
 }
 
-function FiltersToggleButton({
+const FiltersToggleButton = ({
   buttonRef,
   isSearchActive,
   activeFilterCount,
@@ -218,7 +214,7 @@ function FiltersToggleButton({
   isSearchActive: boolean
   activeFilterCount: number
   onToggle: () => void
-}): JSX.Element {
+}): JSX.Element => {
   const activeStyle =
     activeFilterCount > NO_ACTIVE_FILTERS
       ? { border: 'none', background: 'var(--accent)', color: 'var(--on-accent)', fontWeight: 600 }
@@ -247,7 +243,7 @@ function FiltersToggleButton({
   )
 }
 
-function FiltersPopoverContent(
+const FiltersPopoverContent = (
   props: Pick<
     FiltersPopoverProps,
     | 'derivedStatuses'
@@ -262,7 +258,7 @@ function FiltersPopoverContent(
     | 'filterDateTo'
     | 'setFilterDateTo'
   > & { activeFilterCount: number },
-): JSX.Element {
+): JSX.Element => {
   const {
     derivedStatuses,
     filterStatuses,
@@ -310,7 +306,7 @@ function FiltersPopoverContent(
   )
 }
 
-export function FiltersPopover({
+export const FiltersPopover = ({
   derivedStatuses,
   filterStatuses,
   setFilterStatuses,
@@ -323,7 +319,7 @@ export function FiltersPopover({
   filterDateTo,
   setFilterDateTo,
   isSearchActive,
-}: FiltersPopoverProps): JSX.Element {
+}: FiltersPopoverProps): JSX.Element => {
   const [showFiltersPopover, setShowFiltersPopover] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const popoverRef = useRef<HTMLDivElement>(null)

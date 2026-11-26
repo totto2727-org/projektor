@@ -29,7 +29,7 @@ const renderStaleWikiPageButton = (result: StalePageItem, onSelect: (slug: strin
  * FilteredPagesList's styling below (no existing "maintenance queue" UI precedent to
  * follow elsewhere in this codebase).
  */
-export function StalePagesList({
+export const StalePagesList = ({
   loading,
   results,
   onSelect,
@@ -37,7 +37,7 @@ export function StalePagesList({
   loading: boolean
   results: StalePageItem[]
   onSelect: (slug: string) => void
-}): JSX.Element {
+}): JSX.Element => {
   if (loading) {
     return <p className='text-[0.8rem] text-text-muted m-0'>Loading…</p>
   }

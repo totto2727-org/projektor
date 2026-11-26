@@ -93,44 +93,40 @@ const savePrefs = function savePrefs(prefs: Prefs): void {
     /* Cosmetic preference storage is optional. */
   }
 }
-function Icon({ children }: { children: ReactNode }): JSX.Element {
-  return (
-    <svg
-      width='16'
-      height='16'
-      viewBox='0 0 24 24'
-      fill='none'
-      stroke='currentColor'
-      strokeWidth='2'
-      strokeLinecap='round'
-      strokeLinejoin='round'
-      aria-hidden='true'
-    >
-      {children}
-    </svg>
-  )
-}
-function ThemeIcon({ theme }: { theme: Theme }): JSX.Element {
-  return (
-    <Icon>
-      {theme === 'light' ? (
-        <>
-          <circle cx='12' cy='12' r='5' />
-          <path d='M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42' />
-        </>
-      ) : theme === 'dark' ? (
-        <path d='M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z' />
-      ) : (
-        <>
-          <rect x='2' y='3' width='20' height='14' rx='2' />
-          <path d='M8 21h8M12 17v4' />
-        </>
-      )}
-    </Icon>
-  )
-}
+const Icon = ({ children }: { children: ReactNode }): JSX.Element => (
+  <svg
+    width='16'
+    height='16'
+    viewBox='0 0 24 24'
+    fill='none'
+    stroke='currentColor'
+    strokeWidth='2'
+    strokeLinecap='round'
+    strokeLinejoin='round'
+    aria-hidden='true'
+  >
+    {children}
+  </svg>
+)
+const ThemeIcon = ({ theme }: { theme: Theme }): JSX.Element => (
+  <Icon>
+    {theme === 'light' ? (
+      <>
+        <circle cx='12' cy='12' r='5' />
+        <path d='M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42' />
+      </>
+    ) : theme === 'dark' ? (
+      <path d='M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z' />
+    ) : (
+      <>
+        <rect x='2' y='3' width='20' height='14' rx='2' />
+        <path d='M8 21h8M12 17v4' />
+      </>
+    )}
+  </Icon>
+)
 
-function GlossaryHelp({ term }: { term: keyof typeof glossary }): JSX.Element {
+const GlossaryHelp = ({ term }: { term: keyof typeof glossary }): JSX.Element => {
   const info = glossary[term]
   return (
     <Popover>
@@ -144,7 +140,7 @@ function GlossaryHelp({ term }: { term: keyof typeof glossary }): JSX.Element {
     </Popover>
   )
 }
-function OfflineBanner(): null | JSX.Element {
+const OfflineBanner = (): null | JSX.Element => {
   const [online, setOnline] = useState(true)
   useEffect(() => {
     const update = (): void => {
@@ -314,7 +310,7 @@ const renderPrimaryNavigation = (
   )
 }
 
-function ShellContent({
+const ShellContent = ({
   children,
   scope,
   pathname,
@@ -322,7 +318,7 @@ function ShellContent({
   brand,
   prefs,
   update,
-}: ShellProps & { prefs: Prefs; update: (patch: Partial<Prefs>) => void }): JSX.Element {
+}: ShellProps & { prefs: Prefs; update: (patch: Partial<Prefs>) => void }): JSX.Element => {
   const { isMobile, setOpenMobile } = useSidebar()
   const brandName = brand?.name ?? 'Projektor'
   const brandMark = brand?.mark ?? 'P'
@@ -383,7 +379,7 @@ function ShellContent({
  * @param {ShellProps} props The page content, request scope, and navigation data for the surrounding layout.
  * @returns {JSX.Element} The page shell with its sidebar, navigation, and main content.
  */
-export function Shell(props: ShellProps): JSX.Element {
+export const Shell = (props: ShellProps): JSX.Element => {
   const [prefs, setPrefs] = useState(DEFAULT_PREFS)
   useEffect(() => {
     const next = readPrefs()

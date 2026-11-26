@@ -36,7 +36,7 @@ interface IssueListLayoutProps {
  * @param {IssueListLayoutProps} props The issue-list state for filters, search, saved views, and creation.
  * @returns {JSX.Element} The controls for the current issue view and its result summary.
  */
-function IssueListTop({
+const IssueListTop = ({
   workspaceSlug,
   view,
   setView,
@@ -47,88 +47,86 @@ function IssueListTop({
   data,
   saved,
   createModal,
-}: IssueListLayoutProps): JSX.Element {
-  return (
-    <>
-      {/* Project description banner — shown when filtering by a specific project */}
-      {filters.filterProject && projectDescription && (
-        <p
-          className={[
-            'mb-4 px-[0.875rem] py-[0.625rem] bg-surface border border-border rounded-md text-sm',
-            'text-text-muted leading-[1.5]',
-          ].join(' ')}
-        >
-          {projectDescription}
-        </p>
-      )}
+}: IssueListLayoutProps): JSX.Element => (
+  <>
+    {/* Project description banner — shown when filtering by a specific project */}
+    {filters.filterProject && projectDescription && (
+      <p
+        className={[
+          'mb-4 px-[0.875rem] py-[0.625rem] bg-surface border border-border rounded-md text-sm',
+          'text-text-muted leading-[1.5]',
+        ].join(' ')}
+      >
+        {projectDescription}
+      </p>
+    )}
 
-      {/* Sprint banner — shown when filtering by a specific sprint */}
-      <SprintBannerSection
-        filterSprintId={filters.filterSprintId}
-        sprintDetail={data.sprintDetail}
-        setFilterSprintId={filters.setFilterSprintId}
-        workspaceSlug={workspaceSlug}
-        issues={data.issues}
-      />
+    {/* Sprint banner — shown when filtering by a specific sprint */}
+    <SprintBannerSection
+      filterSprintId={filters.filterSprintId}
+      sprintDetail={data.sprintDetail}
+      setFilterSprintId={filters.setFilterSprintId}
+      workspaceSlug={workspaceSlug}
+      issues={data.issues}
+    />
 
-      {data.updateError && (
-        <p role='alert' className='text-danger-text mb-2'>
-          {data.updateError}
-        </p>
-      )}
+    {data.updateError && (
+      <p role='alert' className='text-danger-text mb-2'>
+        {data.updateError}
+      </p>
+    )}
 
-      <Toolbar
-        searchQuery={search.searchQuery}
-        setSearchQuery={search.setSearchQuery}
-        isSearchActive={search.isSearchActive}
-        searchInputRef={search.searchInputRef}
-        searchRoute={search.route}
-        derivedStatuses={deriveStatusOptions(data.issues, data.statuses)}
-        filterStatuses={filters.filterStatuses}
-        setFilterStatuses={filters.setFilterStatuses}
-        filterPriorities={filters.filterPriorities}
-        setFilterPriorities={filters.setFilterPriorities}
-        filterDateField={filters.filterDateField}
-        setFilterDateField={filters.setFilterDateField}
-        filterDateFrom={filters.filterDateFrom}
-        setFilterDateFrom={filters.setFilterDateFrom}
-        filterDateTo={filters.filterDateTo}
-        setFilterDateTo={filters.setFilterDateTo}
-        uniqueProjects={data.projects.map(({ key, name }) => ({ key, name }))}
-        filterProject={filters.filterProject}
-        setFilterProject={filters.setFilterProject}
-        setFilterSprintId={filters.setFilterSprintId}
-        sprints={data.sprints}
-        filterSprintId={filters.filterSprintId}
-        uniqueTypes={data.taskTypes.map(({ key, name }): [string, string] => [key, name])}
-        filterType={filters.filterType}
-        setFilterType={filters.setFilterType}
-        epics={data.epics}
-        filterEpicId={filters.filterEpicId}
-        setFilterEpicId={filters.setFilterEpicId}
-        hideEpics={filters.hideEpics}
-        setHideEpics={filters.setHideEpics}
-        saved={saved}
-        sortBy={filters.sortBy}
-        setSortBy={filters.setSortBy}
-        sortDir={filters.sortDir}
-        setSortDir={filters.setSortDir}
-      />
+    <Toolbar
+      searchQuery={search.searchQuery}
+      setSearchQuery={search.setSearchQuery}
+      isSearchActive={search.isSearchActive}
+      searchInputRef={search.searchInputRef}
+      searchRoute={search.route}
+      derivedStatuses={deriveStatusOptions(data.issues, data.statuses)}
+      filterStatuses={filters.filterStatuses}
+      setFilterStatuses={filters.setFilterStatuses}
+      filterPriorities={filters.filterPriorities}
+      setFilterPriorities={filters.setFilterPriorities}
+      filterDateField={filters.filterDateField}
+      setFilterDateField={filters.setFilterDateField}
+      filterDateFrom={filters.filterDateFrom}
+      setFilterDateFrom={filters.setFilterDateFrom}
+      filterDateTo={filters.filterDateTo}
+      setFilterDateTo={filters.setFilterDateTo}
+      uniqueProjects={data.projects.map(({ key, name }) => ({ key, name }))}
+      filterProject={filters.filterProject}
+      setFilterProject={filters.setFilterProject}
+      setFilterSprintId={filters.setFilterSprintId}
+      sprints={data.sprints}
+      filterSprintId={filters.filterSprintId}
+      uniqueTypes={data.taskTypes.map(({ key, name }): [string, string] => [key, name])}
+      filterType={filters.filterType}
+      setFilterType={filters.setFilterType}
+      epics={data.epics}
+      filterEpicId={filters.filterEpicId}
+      setFilterEpicId={filters.setFilterEpicId}
+      hideEpics={filters.hideEpics}
+      setHideEpics={filters.setHideEpics}
+      saved={saved}
+      sortBy={filters.sortBy}
+      setSortBy={filters.setSortBy}
+      sortDir={filters.sortDir}
+      setSortDir={filters.setSortDir}
+    />
 
-      <HeaderRow
-        isSearchActive={search.isSearchActive}
-        searchResults={search.searchResults}
-        searchQuery={search.resultQuery}
-        view={view}
-        setView={setView}
-        filtered={filtered}
-        totalIssues={data.total}
-        projectsCount={data.projects.length}
-        openCreateModal={createModal.openCreateModal}
-      />
-    </>
-  )
-}
+    <HeaderRow
+      isSearchActive={search.isSearchActive}
+      searchResults={search.searchResults}
+      searchQuery={search.resultQuery}
+      view={view}
+      setView={setView}
+      filtered={filtered}
+      totalIssues={data.total}
+      projectsCount={data.projects.length}
+      openCreateModal={createModal.openCreateModal}
+    />
+  </>
+)
 
 /**
  * Main content area (search/board/backlog/list) + the create-issue modal.
@@ -136,55 +134,53 @@ function IssueListTop({
  * @param {IssueListLayoutProps} props The filtered issues and their list, search, and creation state.
  * @returns {JSX.Element} The selected issue content and any open creation form.
  */
-function IssueListMain({ view, filtered, search, data, filters, createModal }: IssueListLayoutProps): JSX.Element {
-  return (
-    <>
-      <MainContent
-        isSearchActive={search.isSearchActive}
-        searchResults={search.searchResults}
-        searchQuery={search.resultQuery}
-        view={view}
-        issues={filtered}
-        statuses={data.statuses}
-        updatingId={data.updatingId}
-        updatingPriorityId={data.updatingPriorityId}
-        changeStatus={data.changeStatus}
-        changePriority={data.changePriority}
-        sortBy={filters.sortBy}
-        sortDir={filters.sortDir}
-        onSort={filters.handleHeaderClick}
-        pagination={data.pagination}
-      />
+const IssueListMain = ({ view, filtered, search, data, filters, createModal }: IssueListLayoutProps): JSX.Element => (
+  <>
+    <MainContent
+      isSearchActive={search.isSearchActive}
+      searchResults={search.searchResults}
+      searchQuery={search.resultQuery}
+      view={view}
+      issues={filtered}
+      statuses={data.statuses}
+      updatingId={data.updatingId}
+      updatingPriorityId={data.updatingPriorityId}
+      changeStatus={data.changeStatus}
+      changePriority={data.changePriority}
+      sortBy={filters.sortBy}
+      sortDir={filters.sortDir}
+      onSort={filters.handleHeaderClick}
+      pagination={data.pagination}
+    />
 
-      {/* Create issue modal (PROJ-62) */}
-      {createModal.showCreateModal && (
-        <CreateIssueModal
-          createTitle={createModal.createTitle}
-          setCreateTitle={createModal.setCreateTitle}
-          createBody={createModal.createBody}
-          setCreateBody={createModal.setCreateBody}
-          createPriority={createModal.createPriority}
-          setCreatePriority={createModal.setCreatePriority}
-          createProjectId={createModal.createProjectId}
-          setCreateProjectId={createModal.setCreateProjectId}
-          createTypeId={createModal.createTypeId}
-          setCreateTypeId={createModal.setCreateTypeId}
-          createStatusId={createModal.createStatusId}
-          setCreateStatusId={createModal.setCreateStatusId}
-          createError={createModal.createError}
-          submittingCreate={createModal.submittingCreate}
-          createValid={createModal.createValid}
-          workspaceSlug={createModal.workspaceSlug}
-          submitCreate={createModal.submitCreate}
-          setShowCreateModal={createModal.setShowCreateModal}
-          projects={data.projects}
-          taskTypes={data.taskTypes}
-          statuses={data.statuses}
-        />
-      )}
-    </>
-  )
-}
+    {/* Create issue modal (PROJ-62) */}
+    {createModal.showCreateModal && (
+      <CreateIssueModal
+        createTitle={createModal.createTitle}
+        setCreateTitle={createModal.setCreateTitle}
+        createBody={createModal.createBody}
+        setCreateBody={createModal.setCreateBody}
+        createPriority={createModal.createPriority}
+        setCreatePriority={createModal.setCreatePriority}
+        createProjectId={createModal.createProjectId}
+        setCreateProjectId={createModal.setCreateProjectId}
+        createTypeId={createModal.createTypeId}
+        setCreateTypeId={createModal.setCreateTypeId}
+        createStatusId={createModal.createStatusId}
+        setCreateStatusId={createModal.setCreateStatusId}
+        createError={createModal.createError}
+        submittingCreate={createModal.submittingCreate}
+        createValid={createModal.createValid}
+        workspaceSlug={createModal.workspaceSlug}
+        submitCreate={createModal.submitCreate}
+        setShowCreateModal={createModal.setShowCreateModal}
+        projects={data.projects}
+        taskTypes={data.taskTypes}
+        statuses={data.statuses}
+      />
+    )}
+  </>
+)
 
 /**
  * Assembles the toolbar, header, main content, and modals from the parent list's hook state.
@@ -192,17 +188,11 @@ function IssueListMain({ view, filtered, search, data, filters, createModal }: I
  * @param {IssueListLayoutProps} props The parent list's state and action callbacks.
  * @returns {JSX.Element} The issue view with bulk actions scoped to its filtered issues.
  */
-export function IssueListLayout(props: IssueListLayoutProps): JSX.Element {
-  return (
-    <div>
-      <IssueListTop {...props} />
-      <IssueBulkProvider
-        issues={props.filtered}
-        statuses={props.data.statuses}
-        workspaceSlug={props.workspaceSlug ?? ''}
-      >
-        <IssueListMain {...props} />
-      </IssueBulkProvider>
-    </div>
-  )
-}
+export const IssueListLayout = (props: IssueListLayoutProps): JSX.Element => (
+  <div>
+    <IssueListTop {...props} />
+    <IssueBulkProvider issues={props.filtered} statuses={props.data.statuses} workspaceSlug={props.workspaceSlug ?? ''}>
+      <IssueListMain {...props} />
+    </IssueBulkProvider>
+  </div>
+)

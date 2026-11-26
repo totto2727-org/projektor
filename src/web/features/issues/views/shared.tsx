@@ -28,25 +28,23 @@ const renderAuthorizedProjects = (scope: RequestScope, label: string): JSX.Eleme
   </ul>
 )
 
-export function SelectionRequired({ scope, label }: { scope: RequestScope; label: string }): JSX.Element {
-  return (
-    <section className='page-container'>
-      <h1>{label}</h1>
-      {label === 'Issues' ? (
-        <>
-          <p>Select a workspace to view issues across its authorized projects.</p>
-          {renderAuthorizedWorkspaces(scope)}
-        </>
-      ) : (
-        <>
-          <p>
-            {label === 'Epics'
-              ? 'Select a project to view epics.'
-              : 'The issue could not be resolved in an authorized workspace. Select a project to browse its issues.'}
-          </p>
-          {renderAuthorizedProjects(scope, label)}
-        </>
-      )}
-    </section>
-  )
-}
+export const SelectionRequired = ({ scope, label }: { scope: RequestScope; label: string }): JSX.Element => (
+  <section className='page-container'>
+    <h1>{label}</h1>
+    {label === 'Issues' ? (
+      <>
+        <p>Select a workspace to view issues across its authorized projects.</p>
+        {renderAuthorizedWorkspaces(scope)}
+      </>
+    ) : (
+      <>
+        <p>
+          {label === 'Epics'
+            ? 'Select a project to view epics.'
+            : 'The issue could not be resolved in an authorized workspace. Select a project to browse its issues.'}
+        </p>
+        {renderAuthorizedProjects(scope, label)}
+      </>
+    )}
+  </section>
+)

@@ -28,7 +28,7 @@ interface MainContentProps {
   pagination: IssuePagination
 }
 
-export function MainContent({
+export const MainContent = ({
   isSearchActive,
   searchResults,
   searchQuery,
@@ -43,7 +43,7 @@ export function MainContent({
   sortDir,
   onSort,
   pagination,
-}: MainContentProps): JSX.Element {
+}: MainContentProps): JSX.Element => {
   if (isSearchActive) {
     return <SearchResultsSection searchLoading={false} searchResults={searchResults} searchQuery={searchQuery} />
   }

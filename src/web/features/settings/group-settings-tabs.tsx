@@ -47,7 +47,7 @@ const useGroupTabFocus = function useGroupTabFocus(activeTab: Tab): GroupTabFocu
   return { handleKeyDown, refCallbacks }
 }
 
-function GroupTabList({ activeTab, workspaceSlug }: GroupSettingsTabsProps): JSX.Element {
+const GroupTabList = ({ activeTab, workspaceSlug }: GroupSettingsTabsProps): JSX.Element => {
   const { handleKeyDown, refCallbacks } = useGroupTabFocus(activeTab)
   return (
     <div role='tablist' aria-label='Groups' className='flex gap-1 border-b border-border mb-4'>

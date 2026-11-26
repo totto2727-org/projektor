@@ -30,7 +30,7 @@ const renderProjectTileDescription = function renderProjectTileDescription(
   )
 }
 
-export function ProjectTile({ project }: { project: ProjectSummary }): JSX.Element {
+export const ProjectTile = ({ project }: { project: ProjectSummary }): JSX.Element => {
   const open = project.open_issue_count
   const backlog = project.backlog_issue_count
   const count = formatOpenIssueCount(open, backlog)

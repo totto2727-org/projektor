@@ -19,7 +19,7 @@ type Saved = ReturnType<typeof useSavedViews>
  * Standard menu items keep selection and deletion keyboard-accessible without
  * nesting action buttons inside a Select option or maintaining a custom menu.
  */
-function ViewsMenu({ saved }: { saved: Saved }): undefined | JSX.Element {
+const ViewsMenu = ({ saved }: { saved: Saved }): undefined | JSX.Element => {
   const { savedViews, activeViewName, applyView, deleteView } = saved
   if (Array.isArrayEmpty(savedViews)) {
     return undefined
@@ -47,7 +47,7 @@ function ViewsMenu({ saved }: { saved: Saved }): undefined | JSX.Element {
   )
 }
 
-function SaveViewControl({ saved }: { saved: Saved }): JSX.Element {
+const SaveViewControl = ({ saved }: { saved: Saved }): JSX.Element => {
   const { showSaveInput, setShowSaveInput, saveViewName, setSaveViewName, doSaveView } = saved
 
   if (!showSaveInput) {
@@ -114,11 +114,9 @@ function SaveViewControl({ saved }: { saved: Saved }): JSX.Element {
  * @param {{ saved: Saved }} props The saved view state and its actions for the issue list.
  * @returns {JSX.Element} The saved views menu and the save control.
  */
-export function SavedViewsControl({ saved }: { saved: Saved }): JSX.Element {
-  return (
-    <>
-      <ViewsMenu saved={saved} />
-      <SaveViewControl saved={saved} />
-    </>
-  )
-}
+export const SavedViewsControl = ({ saved }: { saved: Saved }): JSX.Element => (
+  <>
+    <ViewsMenu saved={saved} />
+    <SaveViewControl saved={saved} />
+  </>
+)

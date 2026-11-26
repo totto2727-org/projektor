@@ -22,7 +22,7 @@ const PROJECTS = [
   { id: 'p1', key: 'PROJ', name: 'Projektor', description: JSON_NULL, workspace_slug: 'test-workspace' },
 ]
 
-function Harness(): JSX.Element {
+const Harness = (): JSX.Element => {
   const modal = useCreateIssueModal({
     filterProject: '',
     projects: PROJECTS,
@@ -57,7 +57,7 @@ const TWO_PROJECTS = [
 const TASK_TYPES = [{ id: 't1', key: 'BUG', name: 'Bug' }]
 const STATUSES: TaskStatus[] = [{ id: 's1', key: 'todo', name: 'To do', category: 'todo', color: JSON_NULL }]
 
-function FieldsHarness(): JSX.Element {
+const FieldsHarness = (): JSX.Element => {
   const modal = useCreateIssueModal({
     filterProject: '',
     projects: TWO_PROJECTS,

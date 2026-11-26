@@ -24,7 +24,7 @@ export type ButtonProps = CommonProps &
  * @param {ButtonProps} props The element kind, presentation, content, and native button or link attributes.
  * @returns {JSX.Element} The chosen button, anchor, or span with the configured presentation.
  */
-export function Button({
+export const Button = ({
   variant,
   size,
   as = 'button',
@@ -34,7 +34,7 @@ export function Button({
   style,
   children,
   ...rest
-}: ButtonProps): JSX.Element {
+}: ButtonProps): JSX.Element => {
   const classes = [
     as !== 'button' &&
       buttonVariants({

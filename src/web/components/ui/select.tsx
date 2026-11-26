@@ -54,7 +54,7 @@ const renderLegacySelectOptions = (
  * @param {SelectProps} props The choices, selected value, change handler, and optional appearance and accessibility settings.
  * @returns {JSX.Element} The controlled Base UI select for the supplied choices.
  */
-export function Select({
+export const Select = ({
   options,
   value,
   onChange,
@@ -66,7 +66,7 @@ export function Select({
   placeholder,
   class: legacyClass,
   className,
-}: SelectProps): JSX.Element {
+}: SelectProps): JSX.Element => {
   const label = options.find((option) => option.value === value)?.label ?? firstNonEmptyText(value, placeholder) ?? ''
   const renderLegacySelectTrigger = (): JSX.Element => (
     <SelectTrigger

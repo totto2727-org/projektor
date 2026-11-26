@@ -62,16 +62,14 @@ const renderSearchResultRow = (result: SearchResult): JSX.Element => (
   </tr>
 )
 
-function SearchResultsTable({ results }: { results: SearchResult[] }): JSX.Element {
-  return (
-    <div className='overflow-x-auto max-sm:hidden'>
-      <table className='w-full border-collapse text-[0.9rem]'>
-        {renderSearchTableHead()}
-        <tbody>{results.map((result) => renderSearchResultRow(result))}</tbody>
-      </table>
-    </div>
-  )
-}
+const SearchResultsTable = ({ results }: { results: SearchResult[] }): JSX.Element => (
+  <div className='overflow-x-auto max-sm:hidden'>
+    <table className='w-full border-collapse text-[0.9rem]'>
+      {renderSearchTableHead()}
+      <tbody>{results.map((result) => renderSearchResultRow(result))}</tbody>
+    </table>
+  </div>
+)
 
 const renderSearchResultCard = (result: SearchResult): JSX.Element => (
   <div key={result.id} className='py-3 px-4 border border-border rounded-md bg-surface'>
@@ -92,15 +90,13 @@ const renderSearchResultCard = (result: SearchResult): JSX.Element => (
   </div>
 )
 
-function SearchResultsMobileCards({ results }: { results: SearchResult[] }): JSX.Element {
-  return (
-    <div className='hidden max-sm:flex max-sm:flex-col max-sm:gap-3'>
-      {results.map((result) => renderSearchResultCard(result))}
-    </div>
-  )
-}
+const SearchResultsMobileCards = ({ results }: { results: SearchResult[] }): JSX.Element => (
+  <div className='hidden max-sm:flex max-sm:flex-col max-sm:gap-3'>
+    {results.map((result) => renderSearchResultCard(result))}
+  </div>
+)
 
-export function SearchResultsSection({
+export const SearchResultsSection = ({
   searchLoading,
   searchResults,
   searchQuery,
@@ -108,7 +104,7 @@ export function SearchResultsSection({
   searchLoading: boolean
   searchResults: SearchResult[] | null
   searchQuery: string
-}): false | JSX.Element {
+}): false | JSX.Element => {
   if (searchLoading) {
     return (
       <p aria-live='polite' className='text-text-muted'>

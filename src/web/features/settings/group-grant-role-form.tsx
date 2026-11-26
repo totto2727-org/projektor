@@ -19,7 +19,7 @@ const renderGrantRoleOption = (role: GrantRole): JSX.Element => (
   </option>
 )
 
-export function GrantRoleForm({
+export const GrantRoleForm = ({
   grant,
   workspaceSlug,
   groupId,
@@ -33,7 +33,7 @@ export function GrantRoleForm({
   busy: boolean
   onBusy: (busy: boolean) => void
   onError: (error?: string) => void
-}): JSX.Element {
+}): JSX.Element => {
   const [defaults] = useState(() => ({
     workspaceSlug,
     groupId,

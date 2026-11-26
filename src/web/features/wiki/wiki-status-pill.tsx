@@ -9,7 +9,7 @@ const WIKI_STATUS_PILL_STYLE: Record<string, { bg: string; color: string }> = {
   deprecated: { bg: 'var(--danger-bg)', color: 'var(--danger-text)' },
 }
 
-export function WikiStatusPill({ status }: { status: string }): JSX.Element {
+export const WikiStatusPill = ({ status }: { status: string }): JSX.Element => {
   const style = WIKI_STATUS_PILL_STYLE[status] ?? {
     bg: 'var(--priority-low-bg)',
     color: 'var(--priority-low-text)',

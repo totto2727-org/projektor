@@ -10,7 +10,7 @@ vi.mock(import('@/features/issues/components/lazy-markdown-editor.tsx'), () => (
   IssueMarkdownEditor: () => <textarea aria-label='Description' />,
 }))
 
-function CreateHarness(): JSX.Element {
+const CreateHarness = (): JSX.Element => {
   const [open, setOpen] = useState(false)
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')

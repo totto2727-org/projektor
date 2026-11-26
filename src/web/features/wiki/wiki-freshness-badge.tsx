@@ -25,7 +25,7 @@ const WIKI_FRESHNESS_BADGE_STYLE: Record<string, { bg: string; color: string; la
   },
 }
 
-export function WikiFreshnessBadge({ state }: { state: WikiFreshness['state'] }): undefined | JSX.Element {
+export const WikiFreshnessBadge = ({ state }: { state: WikiFreshness['state'] }): undefined | JSX.Element => {
   const style = WIKI_FRESHNESS_BADGE_STYLE[state]
   if (!style) {
     return undefined

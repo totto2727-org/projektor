@@ -80,9 +80,9 @@ export const formatFullDate = function formatFullDate(iso: string): string {
         ]),
       )
 }
-export function EmptyChartState({ message }: { message: string }): JSX.Element {
-  return <div className='flex items-center justify-center h-[220px] text-sm text-text-muted'>{message}</div>
-}
+export const EmptyChartState = ({ message }: { message: string }): JSX.Element => (
+  <div className='flex items-center justify-center h-[220px] text-sm text-text-muted'>{message}</div>
+)
 const accent = 'var(--accent)'
 const muted = 'var(--text-muted)'
 const sequential = {
@@ -107,7 +107,7 @@ const chartSeries = function chartSeries(label: string, color: string): { label:
   ])
 }
 
-function FlowChart({
+const FlowChart = ({
   name,
   config,
   children,
@@ -115,7 +115,7 @@ function FlowChart({
   name: string
   config: ChartConfig
   children: ReactNode
-}): JSX.Element {
+}): JSX.Element => {
   const id = useId()
   return (
     <ChartContainer
@@ -128,14 +128,10 @@ function FlowChart({
     </ChartContainer>
   )
 }
-function DateAxis(): JSX.Element {
-  return (
-    <XAxis dataKey='bucketStart' tickFormatter={formatShortDate} tickLine={false} axisLine={false} minTickGap={24} />
-  )
-}
-function CountAxis(): JSX.Element {
-  return <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={42} />
-}
+const DateAxis = (): JSX.Element => (
+  <XAxis dataKey='bucketStart' tickFormatter={formatShortDate} tickLine={false} axisLine={false} minTickGap={24} />
+)
+const CountAxis = (): JSX.Element => <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={42} />
 const valueFormatter = function valueFormatter(
   config: ChartConfig,
   formatValue: (value: number) => string,
@@ -160,13 +156,13 @@ const formatCompletedCount = function formatCompletedCount(value: number): strin
   return `${value} completed`
 }
 
-function DateTooltip({
+const DateTooltip = ({
   config,
   formatValue,
 }: {
   config?: ChartConfig
   formatValue?: (value: number) => string
-}): JSX.Element {
+}): JSX.Element => {
   const content = useMemo(
     () => (
       <ChartTooltipContent
@@ -179,11 +175,11 @@ function DateTooltip({
   return <ChartTooltip content={content} />
 }
 const throughputConfig = { count: chartSeries('Issues completed', accent) } satisfies ChartConfig
-export function ThroughputChart({
+export const ThroughputChart = ({
   data,
 }: {
   data: Readonly<FlowMetrics['throughputOverTime'][number][]>
-}): JSX.Element {
+}): JSX.Element => {
   if (!data.length || data.every((point) => point.count === EMPTY_COUNT)) {
     return <EmptyChartState message='No completed issues yet' />
   }
@@ -216,7 +212,7 @@ const cfdConfig = fieldsInOrder([
   ['inReview', chartSeries('In review', sequential.inReview)],
   ['done', chartSeries('Done', sequential.done)],
 ]) satisfies ChartConfig
-export function CfdChart({ data }: { data: Readonly<FlowMetrics['cfdOverTime'][number][]> }): JSX.Element {
+export const CfdChart = ({ data }: { data: Readonly<FlowMetrics['cfdOverTime'][number][]> }): JSX.Element => {
   const renderLegend = useCallback<LegendRenderer>(
     ({ payload }): JSX.Element => (
       <ChartLegendContent
@@ -262,13 +258,13 @@ export function CfdChart({ data }: { data: Readonly<FlowMetrics['cfdOverTime'][n
   )
 }
 const bugConfig = { bugSharePercent: chartSeries('Bug share', accent) } satisfies ChartConfig
-export function BugShareChart({
+export const BugShareChart = ({
   data,
   bugTypeTracked,
 }: {
   data: FlowMetrics['bugShareOverTime']
   bugTypeTracked: boolean
-}): JSX.Element {
+}): JSX.Element => {
   if (!bugTypeTracked) {
     return <EmptyChartState message='Not tracked: no task type keyed "bug" exists in this workspace' />
   }
@@ -296,7 +292,7 @@ export function BugShareChart({
   )
 }
 const reviewConfig = { p50: chartSeries('Review latency (p50)', accent) } satisfies ChartConfig
-export function ReviewLatencyChart({ data }: { data: FlowMetrics['reviewLatencyOverTime'] }): JSX.Element {
+export const ReviewLatencyChart = ({ data }: { data: FlowMetrics['reviewLatencyOverTime'] }): JSX.Element => {
   if (!data.length || data.every((point) => Predicate.isNullish(point.p50))) {
     return <EmptyChartState message='No review-latency data yet' />
   }
@@ -340,7 +336,7 @@ const wipTooltip = (
   />
 )
 
-export function WipChart({ data }: { data: FlowMetrics['wipOverTime'] }): JSX.Element {
+export const WipChart = ({ data }: { data: FlowMetrics['wipOverTime'] }): JSX.Element => {
   const points = useMemo(() => data.map((point) => ({ ...point, timestamp: new Date(point.date).getTime() })), [data])
   if (!data.length || data.every((point) => point.count === EMPTY_COUNT)) {
     return <EmptyChartState message='No WIP data yet' />
@@ -380,7 +376,11 @@ const arrivalConfig = fieldsInOrder([
 ]) satisfies ChartConfig
 const arrivalLegend = <ChartLegendContent className='flex-wrap gap-x-3 gap-y-1 text-[10px]' />
 
-export function ArrivalVsCompletionChart({ data }: { data: FlowMetrics['arrivalVsCompletionOverTime'] }): JSX.Element {
+export const ArrivalVsCompletionChart = ({
+  data,
+}: {
+  data: FlowMetrics['arrivalVsCompletionOverTime']
+}): JSX.Element => {
   if (!data.length || data.every((point) => point.created === EMPTY_COUNT && point.completed === EMPTY_COUNT)) {
     return <EmptyChartState message='No arrivals or completions yet' />
   }
@@ -479,7 +479,7 @@ const agingTooltip = (
   <ChartTooltipContent hideLabel formatter={valueFormatter(agingConfig, formatDuration, 'ageSeconds')} />
 )
 
-export function AgingWipScatter({
+export const AgingWipScatter = ({
   data,
   p50,
   p90,
@@ -487,7 +487,7 @@ export function AgingWipScatter({
   data: FlowMetrics['agingWip']
   p50: number | null
   p90: number | null
-}): JSX.Element {
+}): JSX.Element => {
   const points = useMemo(
     () =>
       data

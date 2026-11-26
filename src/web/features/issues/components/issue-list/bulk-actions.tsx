@@ -13,11 +13,11 @@ const Selection = createContext<{
   selected: ReadonlySet<string>
   toggle: (id: string, checked: boolean) => void
 } | null>(null)
-export function IssueSelectionControl({
+export const IssueSelectionControl = ({
   issue,
 }: {
   issue: Pick<Issue, 'id' | 'number' | 'project_key' | 'title'>
-}): false | JSX.Element {
+}): false | JSX.Element => {
   const selection = useContext(Selection)
   if (!selection) {
     return false
@@ -34,7 +34,7 @@ export function IssueSelectionControl({
     />
   )
 }
-export function IssueBulkProvider({
+export const IssueBulkProvider = ({
   children,
   issues,
   statuses,
@@ -44,7 +44,7 @@ export function IssueBulkProvider({
   issues: Readonly<Issue[]>
   statuses: Readonly<TaskStatus[]>
   workspaceSlug: string
-}): JSX.Element {
+}): JSX.Element => {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()

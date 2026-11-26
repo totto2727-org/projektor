@@ -22,13 +22,11 @@ const Runtime = createContext<RuntimeContext | null>(null)
  * @param {RuntimeContext & { children: ReactNode }} props The view content and its server-supplied scope and URL.
  * @returns {JSX.Element} The display context and its error boundary for the current URL.
  */
-export function RuntimeProvider({ children, scope, url }: RuntimeContext & { children: ReactNode }): JSX.Element {
-  return (
-    <Runtime.Provider value={{ scope, url }}>
-      <ViewErrorBoundary key={url}>{children}</ViewErrorBoundary>
-    </Runtime.Provider>
-  )
-}
+export const RuntimeProvider = ({ children, scope, url }: RuntimeContext & { children: ReactNode }): JSX.Element => (
+  <Runtime.Provider value={{ scope, url }}>
+    <ViewErrorBoundary key={url}>{children}</ViewErrorBoundary>
+  </Runtime.Provider>
+)
 
 export const useRuntime = function useRuntime(): RuntimeContext {
   const runtime = useContext(Runtime)

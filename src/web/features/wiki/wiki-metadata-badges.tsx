@@ -19,29 +19,27 @@ import { WikiStatusPill } from './wiki-status-pill.tsx'
  * into verification tracking (a verify_interval or a status set) — a page with neither
  * has freshness: null and nothing meaningful to verify against.
  */
-export function WikiMetadataBadges({ page }: { page: WikiPageData }): JSX.Element {
-  return (
-    <>
-      {page.type && (
-        <span
-          className={
-            'inline-flex items-center px-2 py-[0.1rem] rounded-full text-[0.72rem] font-semibold ' +
-            'uppercase tracking-wide bg-bg border border-border text-text-muted'
-          }
-        >
-          {page.type}
-        </span>
-      )}
-      {page.status && <WikiStatusPill status={page.status} />}
-      {page.freshness && page.freshness.state !== 'fresh' && <WikiFreshnessBadge state={page.freshness.state} />}
-      <TagChips tags={page.tags} />
-      {Array.isArrayNonEmpty(page.owners) && <span>Owners: {page.owners.join(', ')}</span>}
-      {page.verified_at && (
-        <span>
-          Verified {formatTimestampDate(page.verified_at)}
-          {page.verified_by ? ` by ${page.verified_by}` : ''}
-        </span>
-      )}
-    </>
-  )
-}
+export const WikiMetadataBadges = ({ page }: { page: WikiPageData }): JSX.Element => (
+  <>
+    {page.type && (
+      <span
+        className={
+          'inline-flex items-center px-2 py-[0.1rem] rounded-full text-[0.72rem] font-semibold ' +
+          'uppercase tracking-wide bg-bg border border-border text-text-muted'
+        }
+      >
+        {page.type}
+      </span>
+    )}
+    {page.status && <WikiStatusPill status={page.status} />}
+    {page.freshness && page.freshness.state !== 'fresh' && <WikiFreshnessBadge state={page.freshness.state} />}
+    <TagChips tags={page.tags} />
+    {Array.isArrayNonEmpty(page.owners) && <span>Owners: {page.owners.join(', ')}</span>}
+    {page.verified_at && (
+      <span>
+        Verified {formatTimestampDate(page.verified_at)}
+        {page.verified_by ? ` by ${page.verified_by}` : ''}
+      </span>
+    )}
+  </>
+)

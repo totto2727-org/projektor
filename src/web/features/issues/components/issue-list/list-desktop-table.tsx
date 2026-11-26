@@ -35,7 +35,7 @@ const renderDesktopTableHead = (
   </thead>
 )
 
-export function DesktopTable({
+export const DesktopTable = ({
   issues,
   statuses,
   updatingId,
@@ -45,7 +45,7 @@ export function DesktopTable({
   sortBy,
   sortDir,
   onSort,
-}: IssueListTableProps): JSX.Element {
+}: IssueListTableProps): JSX.Element => {
   const renderDesktopIssuePriority = (
     issue: IssueListTableProps['issues'][number],
     pts: ReturnType<typeof getStoryPoints>,

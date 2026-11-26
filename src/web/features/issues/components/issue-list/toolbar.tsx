@@ -30,7 +30,7 @@ interface FilterSelectsProps {
   setHideEpics: (hide: boolean) => void
 }
 
-function FilterSelects({
+const FilterSelects = ({
   uniqueProjects,
   filterProject,
   setFilterProject,
@@ -45,84 +45,82 @@ function FilterSelects({
   setFilterEpicId,
   hideEpics,
   setHideEpics,
-}: FilterSelectsProps): JSX.Element {
-  return (
-    <>
-      {Array.isArrayNonEmpty(uniqueProjects) && (
-        <Select
-          ariaLabel='Filter by project'
-          value={filterProject}
-          onChange={(value) => {
-            setFilterProject(value)
-            setFilterSprintId('')
+}: FilterSelectsProps): JSX.Element => (
+  <>
+    {Array.isArrayNonEmpty(uniqueProjects) && (
+      <Select
+        ariaLabel='Filter by project'
+        value={filterProject}
+        onChange={(value) => {
+          setFilterProject(value)
+          setFilterSprintId('')
+        }}
+        options={[
+          { label: 'All projects', value: '' },
+          ...uniqueProjects.map(({ key, name }) => ({ label: name, value: key })),
+        ]}
+      />
+    )}
+
+    {Array.isArrayNonEmpty(sprints) && (
+      <Select
+        ariaLabel='Filter by sprint'
+        value={filterSprintId}
+        onChange={setFilterSprintId}
+        options={[
+          { label: 'All sprints', value: '' },
+          ...sprints.map((sprint) => ({
+            value: sprint.id,
+            label: `${sprint.status === 'active' ? '● ' : ''}${sprint.name}`,
+          })),
+        ]}
+      />
+    )}
+
+    {Array.isArrayNonEmpty(uniqueTypes) && (
+      <Select
+        ariaLabel='Filter by type'
+        value={filterType}
+        onChange={setFilterType}
+        options={[
+          { label: 'All types', value: '' },
+          ...uniqueTypes.map(([key, name]) => ({ value: key, label: name })),
+        ]}
+      />
+    )}
+
+    {Array.isArrayNonEmpty(epics) && (
+      <Select
+        ariaLabel='Filter by epic'
+        value={filterEpicId}
+        onChange={setFilterEpicId}
+        options={[
+          { label: 'All epics', value: '' },
+          { label: 'No epic', value: 'none' },
+          ...epics.map((epic) => ({
+            value: epic.id,
+            label: `${epic.project_key ? `${epic.project_key}-${epic.number}` : `#${epic.number}`} ${epic.title}`,
+          })),
+        ]}
+      />
+    )}
+
+    {Array.isArrayNonEmpty(epics) && (
+      <label className='flex items-center gap-1.5 text-[0.8rem] text-text-muted whitespace-nowrap cursor-pointer select-none'>
+        <input
+          type='checkbox'
+          checked={hideEpics}
+          onChange={(event) => {
+            setHideEpics(event.target.checked)
           }}
-          options={[
-            { label: 'All projects', value: '' },
-            ...uniqueProjects.map(({ key, name }) => ({ label: name, value: key })),
-          ]}
         />
-      )}
+        Hide epics
+      </label>
+    )}
+  </>
+)
 
-      {Array.isArrayNonEmpty(sprints) && (
-        <Select
-          ariaLabel='Filter by sprint'
-          value={filterSprintId}
-          onChange={setFilterSprintId}
-          options={[
-            { label: 'All sprints', value: '' },
-            ...sprints.map((sprint) => ({
-              value: sprint.id,
-              label: `${sprint.status === 'active' ? '● ' : ''}${sprint.name}`,
-            })),
-          ]}
-        />
-      )}
-
-      {Array.isArrayNonEmpty(uniqueTypes) && (
-        <Select
-          ariaLabel='Filter by type'
-          value={filterType}
-          onChange={setFilterType}
-          options={[
-            { label: 'All types', value: '' },
-            ...uniqueTypes.map(([key, name]) => ({ value: key, label: name })),
-          ]}
-        />
-      )}
-
-      {Array.isArrayNonEmpty(epics) && (
-        <Select
-          ariaLabel='Filter by epic'
-          value={filterEpicId}
-          onChange={setFilterEpicId}
-          options={[
-            { label: 'All epics', value: '' },
-            { label: 'No epic', value: 'none' },
-            ...epics.map((epic) => ({
-              value: epic.id,
-              label: `${epic.project_key ? `${epic.project_key}-${epic.number}` : `#${epic.number}`} ${epic.title}`,
-            })),
-          ]}
-        />
-      )}
-
-      {Array.isArrayNonEmpty(epics) && (
-        <label className='flex items-center gap-1.5 text-[0.8rem] text-text-muted whitespace-nowrap cursor-pointer select-none'>
-          <input
-            type='checkbox'
-            checked={hideEpics}
-            onChange={(event) => {
-              setHideEpics(event.target.checked)
-            }}
-          />
-          Hide epics
-        </label>
-      )}
-    </>
-  )
-}
-
-function SortControls({
+const SortControls = ({
   sortBy,
   setSortBy,
   sortDir,
@@ -132,40 +130,38 @@ function SortControls({
   setSortBy: (sortKey: SortKey) => void
   sortDir: 'asc' | 'desc'
   setSortDir: Dispatch<SetStateAction<'asc' | 'desc'>>
-}): JSX.Element {
-  return (
-    <span className='ml-auto max-sm:ml-0 max-sm:w-full flex gap-2 items-center flex-wrap'>
-      <span className='text-sm text-text-muted'>Sort:</span>
-      <Select
-        ariaLabel='Sort by'
-        value={sortBy}
-        onChange={(value) => {
-          setSortBy(value as SortKey)
-        }}
-        options={[
-          { label: 'Created', value: 'created_at' },
-          { label: 'Updated', value: 'updated' },
-          { label: 'Priority', value: 'priority' },
-          { label: 'Status', value: 'status' },
-          { label: 'Title', value: 'title' },
-          { label: 'Assignee', value: 'assignee' },
-          { label: 'Number', value: 'number' },
-        ]}
-      />
-      <Button
-        type='button'
-        variant='outline'
-        size='sm'
-        aria-label={sortDir === 'asc' ? 'Sort descending' : 'Sort ascending'}
-        onClick={() => {
-          setSortDir((direction) => (direction === 'asc' ? 'desc' : 'asc'))
-        }}
-      >
-        {sortDir === 'asc' ? '↑' : '↓'}
-      </Button>
-    </span>
-  )
-}
+}): JSX.Element => (
+  <span className='ml-auto max-sm:ml-0 max-sm:w-full flex gap-2 items-center flex-wrap'>
+    <span className='text-sm text-text-muted'>Sort:</span>
+    <Select
+      ariaLabel='Sort by'
+      value={sortBy}
+      onChange={(value) => {
+        setSortBy(value as SortKey)
+      }}
+      options={[
+        { label: 'Created', value: 'created_at' },
+        { label: 'Updated', value: 'updated' },
+        { label: 'Priority', value: 'priority' },
+        { label: 'Status', value: 'status' },
+        { label: 'Title', value: 'title' },
+        { label: 'Assignee', value: 'assignee' },
+        { label: 'Number', value: 'number' },
+      ]}
+    />
+    <Button
+      type='button'
+      variant='outline'
+      size='sm'
+      aria-label={sortDir === 'asc' ? 'Sort descending' : 'Sort ascending'}
+      onClick={() => {
+        setSortDir((direction) => (direction === 'asc' ? 'desc' : 'asc'))
+      }}
+    >
+      {sortDir === 'asc' ? '↑' : '↓'}
+    </Button>
+  </span>
+)
 
 interface ToolbarProps extends FilterSelectsProps {
   searchQuery: string
@@ -194,7 +190,7 @@ interface ToolbarProps extends FilterSelectsProps {
   setSortDir: Dispatch<SetStateAction<'asc' | 'desc'>>
 }
 
-export function Toolbar(props: ToolbarProps): JSX.Element {
+export const Toolbar = (props: ToolbarProps): JSX.Element => {
   const {
     searchQuery,
     setSearchQuery,

@@ -9,7 +9,7 @@ import { formatIssueRef } from '@/features/issues/lib/issue-ref.ts'
 
 import { statusBadge } from './issue-render-helpers.tsx'
 
-export function StatusSelect({
+export const StatusSelect = ({
   issue,
   statuses,
   busy,
@@ -19,7 +19,7 @@ export function StatusSelect({
   statuses: TaskStatus[]
   busy: boolean
   onChange: (value: string) => void
-}): JSX.Element {
+}): JSX.Element => {
   if (Array.isArrayEmpty(statuses)) {
     return statusBadge(issue)
   }

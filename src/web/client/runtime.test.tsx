@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import { RuntimeProvider, useRuntime } from './runtime.tsx'
 
-function CurrentPage(): JSX.Element {
+const CurrentPage = (): JSX.Element => {
   const { url } = useRuntime()
   return <output>{url}</output>
 }

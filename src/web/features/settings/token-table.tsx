@@ -28,7 +28,7 @@ const renderTokenHeaderRow = (): JSX.Element => (
   </TableRow>
 )
 
-export function TokenTable({ tokens, state }: { tokens: Token[]; state: RevokeState }): JSX.Element {
+export const TokenTable = ({ tokens, state }: { tokens: Token[]; state: RevokeState }): JSX.Element => {
   if (!tokens.length) {
     return (
       <EmptyState

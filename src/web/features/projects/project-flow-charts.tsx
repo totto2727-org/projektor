@@ -26,7 +26,7 @@ const renderProjectCumulativeFlow = (flow: FlowMetrics): JSX.Element => (
  * @param {{ flow: FlowMetrics | null }} props The Flow Metrics data, when it is available.
  * @returns {false | JSX.Element} The throughput and cumulative flow charts, or false without metrics.
  */
-export function ProjectFlowCharts({ flow }: { flow: FlowMetrics | null }): false | JSX.Element {
+export const ProjectFlowCharts = ({ flow }: { flow: FlowMetrics | null }): false | JSX.Element => {
   if (!flow) {
     return false
   }

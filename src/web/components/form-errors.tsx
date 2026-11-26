@@ -43,12 +43,12 @@ const messagesFrom = function messagesFrom(error: unknown): string[] {
  * @param {FormErrorsProps} props The form errors and optional attributes for the alert.
  * @returns {ReactNode} The distinct validation messages, or false when no message is available.
  */
-export function FormErrors({
+export const FormErrors = ({
   errors,
   id,
   className,
   'aria-label': ariaLabel = 'Validation errors',
-}: FormErrorsProps): ReactNode {
+}: FormErrorsProps): ReactNode => {
   const messages = [...new Set(messagesFrom(errors))]
   if (Array.isArrayEmpty(messages)) {
     return false

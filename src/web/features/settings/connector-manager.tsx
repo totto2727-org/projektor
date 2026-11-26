@@ -32,7 +32,7 @@ interface RevokeState {
   cancel: () => void
   confirm: (id: string) => void
 }
-function RevokeControl({ id, state }: { id: string; state: RevokeState }): JSX.Element {
+const RevokeControl = ({ id, state }: { id: string; state: RevokeState }): JSX.Element => {
   if (state.id === id) {
     return (
       <span className='inline-flex gap-[0.375rem] items-center flex-wrap'>
@@ -115,13 +115,13 @@ const renderGrantTableBody = (grants: ConnectorGrant[], state: RevokeState): JSX
   <tbody>{grants.map((grant) => renderGrantRow(grant, state))}</tbody>
 )
 
-export function ConnectorManager({
+export const ConnectorManager = ({
   workspaceSlug,
   initialGrants: grants,
 }: {
   workspaceSlug: string
   initialGrants: ConnectorGrant[]
-}): JSX.Element {
+}): JSX.Element => {
   const [revokeId, setRevokeId] = useState<string>()
   const [revoking, setRevoking] = useState(false)
   const [error, setError] = useState<string>()

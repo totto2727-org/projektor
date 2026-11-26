@@ -228,7 +228,7 @@ const renderCreatePageTitleLabel = (): JSX.Element => (
   </label>
 )
 
-function CreatePageForm({
+const CreatePageForm = ({
   parentTitle,
   title,
   slug,
@@ -258,7 +258,7 @@ function CreatePageForm({
   onTemplateChange: (value: string) => void
   onSubmit: () => void
   onCancel: () => void
-}): JSX.Element {
+}): JSX.Element => {
   const templateOptions: SelectOption[] = [
     { label: 'No template (blank page)', value: '' },
     ...templates.map(({ slug: value, title: label }) => ({ label, value })),
@@ -350,13 +350,13 @@ const BREADCRUMB_BUTTON_CLASS = [
   'underline decoration-transparent hover:text-accent hover:decoration-accent',
 ].join(' ')
 
-function PageBreadcrumbs({
+const PageBreadcrumbs = ({
   breadcrumbs,
   onNavigate,
 }: {
   breadcrumbs: FlatEntry[]
   onNavigate: (slug: string) => void
-}): undefined | JSX.Element {
+}): undefined | JSX.Element => {
   if (!hasMultipleItems(breadcrumbs)) {
     return undefined
   }
@@ -401,7 +401,7 @@ function PageBreadcrumbs({
   )
 }
 
-function MovePageForm({
+const MovePageForm = ({
   options,
   value,
   saving,
@@ -417,7 +417,7 @@ function MovePageForm({
   onChange: (value: string) => void
   onSubmit: () => void
   onCancel: () => void
-}): JSX.Element {
+}): JSX.Element => {
   const renderMoveParentSelect = (): JSX.Element => (
     <div className='min-w-[220px]'>
       <Select value={value} options={options} ariaLabel='New parent page' onChange={onChange} />
@@ -449,7 +449,7 @@ const TOC_LINK_BASE_CLASS = 'block py-[0.2rem] no-underline border-l-2 transitio
 const TOC_LINK_ACTIVE_CLASS = 'text-accent border-accent font-medium'
 const TOC_LINK_INACTIVE_CLASS = 'text-text-muted border-border hover:text-accent hover:border-accent'
 
-function TocList({
+const TocList = ({
   toc,
   activeHeadingId,
   onClick,
@@ -457,28 +457,26 @@ function TocList({
   toc: TocItem[]
   activeHeadingId: string
   onClick?: () => void
-}): JSX.Element {
-  return (
-    <>
-      {toc.map((item) => {
-        const isTocActive = activeHeadingId === item.id
-        return (
-          <a
-            key={item.id}
-            href={`#${item.id}`}
-            className={`${TOC_LINK_BASE_CLASS} ${isTocActive ? TOC_LINK_ACTIVE_CLASS : TOC_LINK_INACTIVE_CLASS}`}
-            style={{
-              paddingLeft: `${(item.level - FIRST_HEADING_LEVEL) * TOC_PADDING_PER_LEVEL_REM + TOC_BASE_PADDING_REM}rem`,
-            }}
-            onClick={onClick}
-          >
-            {item.text}
-          </a>
-        )
-      })}
-    </>
-  )
-}
+}): JSX.Element => (
+  <>
+    {toc.map((item) => {
+      const isTocActive = activeHeadingId === item.id
+      return (
+        <a
+          key={item.id}
+          href={`#${item.id}`}
+          className={`${TOC_LINK_BASE_CLASS} ${isTocActive ? TOC_LINK_ACTIVE_CLASS : TOC_LINK_INACTIVE_CLASS}`}
+          style={{
+            paddingLeft: `${(item.level - FIRST_HEADING_LEVEL) * TOC_PADDING_PER_LEVEL_REM + TOC_BASE_PADDING_REM}rem`,
+          }}
+          onClick={onClick}
+        >
+          {item.text}
+        </a>
+      )
+    })}
+  </>
+)
 
 /*
  * PROJ-664: on mobile the [+ Child page]/[Move]/[Delete] buttons that used to
@@ -505,7 +503,7 @@ const useDuplicateWikiPage = function useDuplicateWikiPage() {
   return { duplicate, duplicating }
 }
 
-function PageActionOverflowMenu({
+const PageActionOverflowMenu = ({
   pageId,
   onStartCreateChild,
   onStartMove,
@@ -515,7 +513,7 @@ function PageActionOverflowMenu({
   onStartCreateChild: (pageId: string) => void
   onStartMove: () => void
   onDelete: () => void
-}): JSX.Element {
+}): JSX.Element => {
   const { duplicate, duplicating } = useDuplicateWikiPage()
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState<{ top: number; right: number }>()
@@ -687,7 +685,7 @@ function PageActionOverflowMenu({
   )
 }
 
-function PageHeader({
+const PageHeader = ({
   editing,
   pageId,
   title,
@@ -715,7 +713,7 @@ function PageHeader({
   onStartMove: () => void
   onDelete: () => void
   isPublicViewer: boolean
-}): JSX.Element {
+}): JSX.Element => {
   const isMobile = useIsMobileViewport()
   const { duplicate, duplicating } = useDuplicateWikiPage()
   const renderEditingPageActions = (): JSX.Element => (
@@ -799,7 +797,7 @@ function PageHeader({
  * PROJ-495 (R13): the draft lives server-side now, so this can surface on any device —
  * not just after a crash on the same browser.
  */
-function DraftRestoreBanner({
+const DraftRestoreBanner = ({
   updatedAt,
   pageChangedSince,
   onRestore,
@@ -811,7 +809,7 @@ function DraftRestoreBanner({
   busy: boolean
   onRestore: () => void
   onDiscard: () => void
-}): JSX.Element {
+}): JSX.Element => {
   const bannerClass = [
     'mb-3 px-3 py-2 border border-border rounded bg-surface text-sm flex items-center',
     'justify-between gap-3 flex-wrap',
@@ -909,7 +907,7 @@ const renderOverwriteActions = (onOverwriteWithMine: () => void): JSX.Element =>
   </div>
 )
 
-function PageArticleMeta(
+const PageArticleMeta = (
   props: Pick<
     PageArticleProps,
     | 'page'
@@ -948,7 +946,7 @@ function PageArticleMeta(
     | 'onDiscardDraft'
     | 'workspaceSlug'
   >,
-): JSX.Element {
+): JSX.Element => {
   const isPublicViewer = usePublicViewer(props.workspaceSlug)
   const renderMobileToc = (): JSX.Element => (
     <div className='pt-2'>
@@ -1040,7 +1038,7 @@ function PageArticleMeta(
   )
 }
 
-function PageArticle(props: PageArticleProps): JSX.Element {
+const PageArticle = (props: PageArticleProps): JSX.Element => {
   const { page, setContentRef, renderedHtml } = props
   // PROJ-860: memoise the rendered-content vnode itself, keyed on the already-memoised
   // Keep the sanitized article element stable across unrelated sidebar and scroll updates.
@@ -1133,7 +1131,7 @@ interface CreateFormProps {
   onCancel: () => void
 }
 
-function WikiMainContent(
+const WikiMainContent = (
   props: Readonly<{
     creating: boolean
     createProps: CreateFormProps
@@ -1143,7 +1141,7 @@ function WikiMainContent(
     page: WikiPageData | null
     articleProps: Omit<PageArticleProps, 'page'>
   }>,
-): undefined | JSX.Element {
+): undefined | JSX.Element => {
   if (props.creating) {
     return <CreatePageForm {...props.createProps} />
   }
@@ -2398,7 +2396,7 @@ const renderPageTreeIcon = (): JSX.Element => (
   </svg>
 )
 
-function WikiPageShell(
+const WikiPageShell = (
   props: Readonly<{
     workspaceSlug: string | undefined
     projectId: string
@@ -2423,7 +2421,7 @@ function WikiPageShell(
       articleProps: Omit<PageArticleProps, 'page'>
     }
   }>,
-): JSX.Element {
+): JSX.Element => {
   const { close, open, setOpen, triggerRef, sidebarRef } = useWikiSidebarDrawer()
   const { onNavigate, onCreate } = props
   const isMobile = useIsMobileViewport()
@@ -2869,20 +2867,20 @@ const UNDO_TOAST_TIMEOUT_MS = 8000
  * focus state always starts fresh — no reset effect that could race a hover or focus
  * arriving before it runs.
  */
-function UndoToastView({
+const UndoToastView = ({
   toast,
   onDismiss,
 }: {
   toast: UndoToast | undefined
   onDismiss: () => void
-}): undefined | JSX.Element {
+}): undefined | JSX.Element => {
   if (!toast) {
     return undefined
   }
   return <UndoToastBar key={toast.id} toast={toast} onDismiss={onDismiss} />
 }
 
-function UndoToastBar({ toast, onDismiss }: { toast: UndoToast; onDismiss: () => void }): JSX.Element {
+const UndoToastBar = ({ toast, onDismiss }: { toast: UndoToast; onDismiss: () => void }): JSX.Element => {
   const [undoing, setUndoing] = useState(false)
   const [undoError, setUndoError] = useState<string>()
   const [hovered, setHovered] = useState(false)
@@ -2966,20 +2964,18 @@ function UndoToastBar({ toast, onDismiss }: { toast: UndoToast; onDismiss: () =>
   )
 }
 
-export function WikiPageClient({ initial }: Readonly<{ initial: WikiSeed }>): JSX.Element {
-  return (
-    <SeedContext.Provider value={initial}>
-      <WikiPageContent
-        key={`${initial.workspaceSlug}:${initial.projectId}:${initial.slug}:${initial.mode}`}
-        workspaceSlug={initial.workspaceSlug}
-        projectId={initial.projectId}
-        slug={initial.slug}
-      />
-    </SeedContext.Provider>
-  )
-}
+export const WikiPageClient = ({ initial }: Readonly<{ initial: WikiSeed }>): JSX.Element => (
+  <SeedContext.Provider value={initial}>
+    <WikiPageContent
+      key={`${initial.workspaceSlug}:${initial.projectId}:${initial.slug}:${initial.mode}`}
+      workspaceSlug={initial.workspaceSlug}
+      projectId={initial.projectId}
+      slug={initial.slug}
+    />
+  </SeedContext.Provider>
+)
 
-function WikiPageContent({ workspaceSlug, projectId: projectIdProp, slug: slugProp }: Props): JSX.Element {
+const WikiPageContent = ({ workspaceSlug, projectId: projectIdProp, slug: slugProp }: Props): JSX.Element => {
   const seed = useWikiSeed()
   const state = useWikiPageState(workspaceSlug, projectIdProp, slugProp)
   const {

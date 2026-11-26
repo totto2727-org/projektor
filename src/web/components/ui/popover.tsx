@@ -11,13 +11,11 @@ import { Popover as PrimitivePopover } from '@/components/generated/popover.tsx'
  * @param {{ into: HTMLElement; vnode: ReactNode }} props The destination element and the content to render there.
  * @returns {JSX.Element} An open Base UI popover portal for the supplied content.
  */
-export function Portal({ into, vnode }: { into: HTMLElement; vnode: ReactNode }): JSX.Element {
-  return (
-    <PrimitivePopover open>
-      <PopoverPrimitive.Portal container={into}>{vnode}</PopoverPrimitive.Portal>
-    </PrimitivePopover>
-  )
-}
+export const Portal = ({ into, vnode }: { into: HTMLElement; vnode: ReactNode }): JSX.Element => (
+  <PrimitivePopover open>
+    <PopoverPrimitive.Portal container={into}>{vnode}</PopoverPrimitive.Portal>
+  </PrimitivePopover>
+)
 export interface PopoverProps {
   id?: string
   role?: 'dialog' | 'menu' | 'listbox'
@@ -44,7 +42,7 @@ const renderFixedPopover = (popup: JSX.Element): JSX.Element => (
  * @param {PopoverProps} props The popup content, accessibility metadata, and positioning strategy.
  * @returns {JSX.Element} The popover positioned according to the chosen strategy.
  */
-export function Popover({
+export const Popover = ({
   id,
   role = 'dialog',
   ariaLabel,
@@ -55,7 +53,7 @@ export function Popover({
   strategy,
   position,
   children,
-}: PopoverProps): JSX.Element {
+}: PopoverProps): JSX.Element => {
   if (strategy === 'portal-fixed' && !position) {
     throw new Error("Popover: `position` is required when strategy is 'portal-fixed'")
   }

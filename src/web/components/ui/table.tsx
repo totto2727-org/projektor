@@ -14,32 +14,30 @@ export interface TableProps {
   className?: string
   children: ReactNode
 }
-export function Table({ class: legacyClass, className, children }: TableProps): JSX.Element {
-  return <PrimitiveTable className={[legacyClass, className].filter(Boolean).join(' ')}>{children}</PrimitiveTable>
-}
-export function TableHead({ children }: { children: ReactNode }): JSX.Element {
-  return <PrimitiveTableHeader>{children}</PrimitiveTableHeader>
-}
-export function TableBody({ children }: { children: ReactNode }): JSX.Element {
-  return <PrimitiveTableBody>{children}</PrimitiveTableBody>
-}
-export function TableRow({
+export const Table = ({ class: legacyClass, className, children }: TableProps): JSX.Element => (
+  <PrimitiveTable className={[legacyClass, className].filter(Boolean).join(' ')}>{children}</PrimitiveTable>
+)
+export const TableHead = ({ children }: { children: ReactNode }): JSX.Element => (
+  <PrimitiveTableHeader>{children}</PrimitiveTableHeader>
+)
+export const TableBody = ({ children }: { children: ReactNode }): JSX.Element => (
+  <PrimitiveTableBody>{children}</PrimitiveTableBody>
+)
+export const TableRow = ({
   class: legacyClass,
   className,
   ...props
-}: HTMLAttributes<HTMLTableRowElement> & { class?: string; children: ReactNode }): JSX.Element {
-  return (
-    <PrimitiveTableRow {...props} className={['border-border', legacyClass, className].filter(Boolean).join(' ')} />
-  )
-}
-export function TableHeaderCell({
+}: HTMLAttributes<HTMLTableRowElement> & { class?: string; children: ReactNode }): JSX.Element => (
+  <PrimitiveTableRow {...props} className={['border-border', legacyClass, className].filter(Boolean).join(' ')} />
+)
+export const TableHeaderCell = ({
   class: legacyClass,
   className,
   ...props
-}: HTMLAttributes<HTMLTableCellElement> & { class?: string; children?: ReactNode }): JSX.Element {
-  return <PrimitiveTableHead {...props} className={[legacyClass, className].filter(Boolean).join(' ')} />
-}
-export function TableCell({
+}: HTMLAttributes<HTMLTableCellElement> & { class?: string; children?: ReactNode }): JSX.Element => (
+  <PrimitiveTableHead {...props} className={[legacyClass, className].filter(Boolean).join(' ')} />
+)
+export const TableCell = ({
   class: legacyClass,
   className,
   muted,
@@ -48,12 +46,10 @@ export function TableCell({
   class?: string
   muted?: boolean
   children: ReactNode
-}): JSX.Element {
-  return (
-    <PrimitiveTableCell
-      {...props}
-      className={[muted && 'font-mono text-xs text-muted-foreground', legacyClass, className].filter(Boolean).join(' ')}
-    />
-  )
-}
+}): JSX.Element => (
+  <PrimitiveTableCell
+    {...props}
+    className={[muted && 'font-mono text-xs text-muted-foreground', legacyClass, className].filter(Boolean).join(' ')}
+  />
+)
 export const TableHeader = TableHeaderCell

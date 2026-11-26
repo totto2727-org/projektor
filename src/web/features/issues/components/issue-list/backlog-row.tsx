@@ -26,7 +26,7 @@ interface RowProps {
   onDragEnd: () => void
 }
 
-export function BacklogRow({
+export const BacklogRow = ({
   issue,
   statuses,
   updatingId,
@@ -39,7 +39,7 @@ export function BacklogRow({
   onDragOver,
   onDrop,
   onDragEnd,
-}: RowProps): JSX.Element {
+}: RowProps): JSX.Element => {
   const pts = getStoryPoints(issue)
   const renderBacklogPriority = (): JSX.Element => (
     <div className='flex items-center gap-[0.375rem]'>

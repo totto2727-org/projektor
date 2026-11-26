@@ -6,7 +6,7 @@ import type { JSX } from 'react'
 import type { SearchResult } from './wiki-page-model.ts'
 import { SearchResultButton } from './wiki-search-result.tsx'
 
-export function SearchResultsList({
+export const SearchResultsList = ({
   loading,
   results,
   onSelect,
@@ -14,7 +14,7 @@ export function SearchResultsList({
   loading: boolean
   results: SearchResult[]
   onSelect: (slug: string) => void
-}): JSX.Element {
+}): JSX.Element => {
   if (loading) {
     return <p className='text-[0.8rem] text-text-muted m-0'>Searching…</p>
   }

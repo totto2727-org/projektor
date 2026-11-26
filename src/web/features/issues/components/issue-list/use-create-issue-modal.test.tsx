@@ -16,7 +16,7 @@ const PROJECTS = [
   { id: 'p1', key: 'PROJ', name: 'Projektor', description: JSON_NULL, workspace_slug: 'test-workspace' },
 ]
 
-function Harness(): JSX.Element {
+const Harness = (): JSX.Element => {
   const modal = useCreateIssueModal({
     filterProject: '',
     projects: PROJECTS,

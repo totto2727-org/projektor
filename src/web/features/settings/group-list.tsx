@@ -27,7 +27,7 @@ const renderGroupTableHead = (admin: boolean): JSX.Element => (
   </TableHead>
 )
 
-export function GroupsList({ groups, admin, busy, onSelect, onDelete }: GroupListProps): JSX.Element {
+export const GroupsList = ({ groups, admin, busy, onSelect, onDelete }: GroupListProps): JSX.Element => {
   const [deleteId, setDeleteId] = useState<string>()
   const name = (group: GroupSummary): JSX.Element =>
     admin ? (

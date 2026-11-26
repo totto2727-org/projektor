@@ -37,7 +37,7 @@ const renderFeedbackVersion = (version: FeedbackVersionSummary): JSX.Element => 
   </li>
 )
 
-export function FeedbackSummary({ initialSummary: summary }: Props): JSX.Element {
+export const FeedbackSummary = ({ initialSummary: summary }: Props): JSX.Element => {
   if (!summary || Array.isArrayEmpty(summary.versions)) {
     return (
       <div className='p-6 text-center text-text-muted bg-surface rounded-lg border border-border'>No feedback yet.</div>

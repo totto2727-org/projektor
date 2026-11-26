@@ -4,7 +4,7 @@ import type { JSX } from 'react'
 
 import { Button } from '@/components/ui/button.tsx'
 
-export function WikiVerifyControls({
+export const WikiVerifyControls = ({
   hasVerificationSignal,
   onVerify,
   verifying,
@@ -16,19 +16,17 @@ export function WikiVerifyControls({
   verifying: boolean
   verifyError: string | undefined
   isPublicViewer: boolean
-}): JSX.Element {
-  return (
-    <>
-      {hasVerificationSignal && !isPublicViewer && (
-        <Button variant='outline' size='sm' onClick={onVerify} disabled={verifying}>
-          {verifying ? 'Verifying…' : 'Verify'}
-        </Button>
-      )}
-      {verifyError && (
-        <span role='alert' className='text-danger-text'>
-          {verifyError}
-        </span>
-      )}
-    </>
-  )
-}
+}): JSX.Element => (
+  <>
+    {hasVerificationSignal && !isPublicViewer && (
+      <Button variant='outline' size='sm' onClick={onVerify} disabled={verifying}>
+        {verifying ? 'Verifying…' : 'Verify'}
+      </Button>
+    )}
+    {verifyError && (
+      <span role='alert' className='text-danger-text'>
+        {verifyError}
+      </span>
+    )}
+  </>
+)

@@ -39,7 +39,7 @@ const renderTableHeader = function renderTableHeader(allSelected: boolean, onTog
   return <thead>{headingRow}</thead>
 }
 
-export function FeedbackTable({
+export const FeedbackTable = ({
   rows,
   selected,
   expanded,
@@ -48,7 +48,7 @@ export function FeedbackTable({
   onToggleExpanded,
   onMarkReviewed,
   onConvert,
-}: FeedbackTableProps): JSX.Element {
+}: FeedbackTableProps): JSX.Element => {
   const header = renderTableHeader(Array.isArrayNonEmpty(rows) && selected.size === rows.length, onToggleSelectAll)
   const tableRows = rows.map((row) => (
     <tr key={row.id}>
