@@ -15,11 +15,16 @@ type LazyCoreClient = Readonly<{
     : never
 }>
 
+// The SDK resolves a native binding dynamically and dispatches individual RPC methods on it.
+export const invocationCoreBinding = WorkerEnvironment.pipe(
+  Effect.map((env: Readonly<Record<string, unknown>>) => env.CORE),
+)
+
 /** The SDK resolves the service binding at dispatch, never at module initialization. */
 export function makeCoreClient(): LazyCoreClient
 export function makeCoreClient(binding: unknown): CoreRpcShape
 export function makeCoreClient(binding?: unknown): CoreRpcShape | LazyCoreClient {
-  return makeRpcStub<CoreRpcShape>(binding ?? WorkerEnvironment.pipe(Effect.map((env) => env.CORE)))
+  return makeRpcStub<CoreRpcShape>(binding ?? invocationCoreBinding)
 }
 
 const decodeFailure = function decodeFailure(

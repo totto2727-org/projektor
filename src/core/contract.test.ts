@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from 'vite-plus/test'
 
 import { runTestEffect } from '#tests/run-effect.ts'
 
-import { decodeCoreReply } from './client.ts'
+import { decodeCoreReply, invocationCoreBinding } from './client.ts'
 import { coreFailure, coreReply } from './contract.ts'
 
 const Success = Schema.Struct({ id: Schema.String })
@@ -157,9 +157,7 @@ describe('core native RPC public boundary', () => {
   })
 
   test('resolves distinct invocation bindings after a single client construction', async () => {
-    const client = makeRpcStub<{ load: () => Effect.Effect<string, never, WorkerEnvironment> }>(
-      WorkerEnvironment.pipe(Effect.map((env) => env.CORE)),
-    )
+    const client = makeRpcStub<{ load: () => Effect.Effect<string, never, WorkerEnvironment> }>(invocationCoreBinding)
     const invocation = (id: string) =>
       decodeCoreReply(Success, client.load()).pipe(
         Effect.provideService(WorkerEnvironment, {
