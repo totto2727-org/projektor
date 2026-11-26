@@ -20,8 +20,10 @@ import type { SprintIssue } from './types.ts'
 import { MetricsDashboard, SprintManager } from './widgets.tsx'
 
 const decodeIssuePage = Schema.decodeUnknownEffect(IssuePageSchema)
-const decodeSprintListMode = Schema.decodeUnknownEffect(SprintListModeSchema)
-const decodeMetricsWindow = Schema.decodeUnknownEffect(MetricsWindowSchema)
+const decodeSprintListMode = Schema.decodeEffect(Schema.String.pipe(Schema.decodeTo(SprintListModeSchema)))
+const decodeMetricsWindow = Schema.decodeEffect(
+  Schema.Record(Schema.String, Schema.String).pipe(Schema.decodeTo(MetricsWindowSchema)),
+)
 
 const selectedProject = function selectedProject(scope: RequestScope, projectId: string, workspaceId: string) {
   return Effect.try({
