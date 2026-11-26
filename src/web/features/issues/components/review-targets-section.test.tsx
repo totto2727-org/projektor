@@ -53,6 +53,9 @@ const attachment = function attachment(
 }
 
 const props = { issueHref: '/issues/PROJ-1?workspace=workspace', issueId: 'issue', workspaceSlug: 'workspace' }
+const reviewTargetsView = (attachments: Readonly<Attachment[]>, focused = false): React.JSX.Element => (
+  <ReviewTargetsSection {...props} attachments={attachments} focused={focused} />
+)
 const success = { ok: true, value: { ok: true } } satisfies Awaited<ReturnType<typeof setAttachmentReviewStatus>>
 
 describe('covers issue review target controls', () => {
@@ -68,7 +71,7 @@ describe('covers issue review target controls', () => {
     const second = attachment('second')
     const wiki = attachment('wiki', JSON_NULL, 'wiki_ref')
     const attachments = [first, second, wiki]
-    const { rerender } = render(<ReviewTargetsSection {...props} attachments={attachments} />)
+    const { rerender } = render(reviewTargetsView(attachments))
     fireEvent.click(screen.getByRole('checkbox', { name: 'first.pdfをレビュー対象にする' }))
     expect(setAttachmentReviewStatus).toHaveBeenCalledExactlyOnceWith({
       attachmentId: 'first',
@@ -84,7 +87,7 @@ describe('covers issue review target controls', () => {
       pending.resolve(success)
     })
     expect(screen.getByRole('checkbox', { name: 'first.pdfをレビュー対象にする' })).toHaveProperty('disabled', true)
-    rerender(<ReviewTargetsSection {...props} attachments={[{ ...first, reviewStatus: 'fixing' }, second, wiki]} />)
+    rerender(reviewTargetsView([{ ...first, reviewStatus: 'fixing' }, second, wiki]))
     expect(screen.getByRole('checkbox', { name: 'first.pdfをレビュー対象にする' })).toHaveProperty('checked', true)
     expect(screen.getByRole('combobox', { name: 'first.pdfのレビューステータス' })).toHaveProperty('value', 'fixing')
     expect(screen.getByRole('checkbox', { name: 'second.pdfをレビュー対象にする' })).toHaveProperty('checked', false)
@@ -96,7 +99,7 @@ describe('covers issue review target controls', () => {
       vi.mocked(setAttachmentReviewStatus).mockResolvedValue(success)
       const first = attachment('first', 'fixing', kind)
       const second = attachment('second', 'in_review')
-      const { rerender } = render(<ReviewTargetsSection {...props} attachments={[first, second]} />)
+      const { rerender } = render(reviewTargetsView([first, second]))
       fireEvent.click(screen.getByRole('checkbox', { name: 'first.pdfをレビュー対象にする' }))
       await act(async () => {})
       expect(setAttachmentReviewStatus).toHaveBeenCalledExactlyOnceWith({
@@ -105,7 +108,7 @@ describe('covers issue review target controls', () => {
         status: JSON_NULL,
         workspaceSlug: 'workspace',
       })
-      rerender(<ReviewTargetsSection {...props} attachments={[{ ...first, reviewStatus: JSON_NULL }, second]} />)
+      rerender(reviewTargetsView([{ ...first, reviewStatus: JSON_NULL }, second]))
       expect(screen.getByText('first.pdf')).toBeInstanceOf(Element)
       expect(screen.queryByRole('link', { name: 'first.pdf' })).toBeNull()
       expect(screen.getByRole('checkbox', { name: 'first.pdfをレビュー対象にする' })).toHaveProperty('checked', false)
@@ -123,7 +126,7 @@ describe('covers issue review target controls', () => {
     async (from, to, label) => {
       vi.mocked(setAttachmentReviewStatus).mockResolvedValue(success)
       const first = attachment('first', from)
-      const { rerender } = render(<ReviewTargetsSection {...props} attachments={[first]} />)
+      const { rerender } = render(reviewTargetsView([first]))
       fireEvent.change(screen.getByRole('combobox'), { target: { value: to } })
       await act(async () => {})
       expect(setAttachmentReviewStatus).toHaveBeenCalledExactlyOnceWith({
@@ -134,7 +137,7 @@ describe('covers issue review target controls', () => {
       })
       expect(screen.getByRole('combobox')).toHaveProperty('value', from)
       expect(screen.getByRole('combobox')).toHaveProperty('disabled', true)
-      rerender(<ReviewTargetsSection {...props} attachments={[{ ...first, reviewStatus: to }]} />)
+      rerender(reviewTargetsView([{ ...first, reviewStatus: to }]))
       if (to === 'done') {
         expect(screen.queryByRole('combobox')).toBeNull()
         expect(screen.queryByRole('checkbox')).toBeNull()
@@ -160,10 +163,9 @@ describe('covers issue review target controls', () => {
       const pending = Promise.withResolvers<Awaited<ReturnType<typeof setAttachmentReviewStatus>>>()
       vi.mocked(setAttachmentReviewStatus).mockReturnValueOnce(pending.promise).mockResolvedValueOnce(success)
       const first = attachment('first', 'fixing')
-      const { rerender } = render(<ReviewTargetsSection {...props} attachments={[first]} />)
+      const { rerender } = render(reviewTargetsView([first]))
       fireEvent.change(screen.getByRole('combobox'), { target: { value: 'in_review' } })
-      const refresh = (): void =>
-        rerender(<ReviewTargetsSection {...props} attachments={[{ ...first, reviewStatus: canonicalStatus }]} />)
+      const refresh = (): void => rerender(reviewTargetsView([{ ...first, reviewStatus: canonicalStatus }]))
       if (refreshTiming === 'before') {
         refresh()
         expect(screen.getByRole('combobox')).toHaveProperty('value', canonicalStatus)
@@ -198,7 +200,7 @@ describe('covers issue review target controls', () => {
     vi.mocked(setAttachmentReviewStatus).mockReturnValueOnce(pending.promise).mockResolvedValueOnce(success)
     const first = attachment('first', 'in_review')
     const second = attachment('second', 'fixing')
-    const { rerender } = render(<ReviewTargetsSection {...props} attachments={[first, second]} />)
+    const { rerender } = render(reviewTargetsView([first, second]))
     fireEvent.change(screen.getByRole('combobox', { name: 'first.pdfのレビューステータス' }), {
       target: { value: 'done' },
     })
@@ -206,7 +208,7 @@ describe('covers issue review target controls', () => {
       target: { value: 'in_review' },
     })
     await act(async () => {})
-    rerender(<ReviewTargetsSection {...props} attachments={[first, { ...second, reviewStatus: 'in_review' }]} />)
+    rerender(reviewTargetsView([first, { ...second, reviewStatus: 'in_review' }]))
     await act(async () => {
       pending.resolve({ message: 'Target changed. Refresh and try again.', ok: false, status: 409 })
     })
@@ -222,7 +224,7 @@ describe('covers issue review target controls', () => {
 
   test('handles a transport failure without exposing diagnostics or changing canonical selection', async () => {
     vi.mocked(setAttachmentReviewStatus).mockRejectedValue(new Error('Private database diagnostics'))
-    render(<ReviewTargetsSection {...props} attachments={[attachment('first')]} />)
+    render(reviewTargetsView([attachment('first')]))
     fireEvent.click(screen.getByRole('checkbox'))
     await act(async () => {})
     expect(screen.getByRole('alert').textContent).toBe(
@@ -234,16 +236,15 @@ describe('covers issue review target controls', () => {
 
   test('puts in-review targets first with deterministic ties and gives access links in the focused view', () => {
     render(
-      <ReviewTargetsSection
-        {...props}
-        focused
-        attachments={[
+      reviewTargetsView(
+        [
           attachment('z', 'fixing'),
           attachment('b', 'in_review', 'url'),
           attachment('a', 'in_review'),
           attachment('unused'),
-        ]}
-      />,
+        ],
+        true,
+      ),
     )
     const list = screen.getByRole('list', { name: '選択済みのレビュー対象' })
     expect(
@@ -260,12 +261,7 @@ describe('covers issue review target controls', () => {
 
   test('renders a textual and colored no-review-needed indicator for mixed fixing and changes-requested targets', () => {
     expect.hasAssertions()
-    render(
-      <ReviewTargetsSection
-        {...props}
-        attachments={[attachment('first', 'changes_requested'), attachment('second', 'fixing')]}
-      />,
-    )
+    render(reviewTargetsView([attachment('first', 'changes_requested'), attachment('second', 'fixing')]))
     expect(screen.getByText('現在レビューが必要な対象はありません').className).toContain('bg-success-bg')
     expect(
       within(screen.getByRole('combobox', { name: 'first.pdfのレビューステータス' })).getByRole('option', {
@@ -290,16 +286,15 @@ describe('covers issue review target controls', () => {
     'hides done names, controls and counts, and never offers them as candidates (focused=%s)',
     (focused) => {
       render(
-        <ReviewTargetsSection
-          {...props}
-          focused={focused}
-          attachments={[
+        reviewTargetsView(
+          [
             attachment('finished-file', 'done'),
             attachment('finished-url', 'done', 'url'),
             attachment('active', 'fixing'),
             attachment('candidate'),
-          ]}
-        />,
+          ],
+          focused,
+        ),
       )
       expect(screen.getByRole('heading', { name: 'レビュー対象 (1)' })).toBeInstanceOf(Element)
       expect(screen.queryByText('finished-file.pdf')).toBeNull()
@@ -313,15 +308,15 @@ describe('covers issue review target controls', () => {
 
   test('retains React standard protection for executable URLs in browser and server rendering', () => {
     const target = { ...attachment('unsafe', 'in_review', 'url'), url: REJECTED_SCRIPT_URL }
-    render(<ReviewTargetsSection {...props} attachments={[target]} />)
+    render(reviewTargetsView([target]))
     const link = screen.getByRole('link', { name: 'unsafe.pdf' })
     expect(link.getAttribute('href')).not.toContain('alert(1)')
     expect(link.getAttribute('href')).toContain('React has blocked')
-    expect(renderToStaticMarkup(<ReviewTargetsSection {...props} attachments={[target]} />)).not.toContain('alert(1)')
+    expect(renderToStaticMarkup(reviewTargetsView([target]))).not.toContain('alert(1)')
   })
 
   test('shows active-empty guidance when every selected target is completed', () => {
-    render(<ReviewTargetsSection {...props} focused attachments={[attachment('finished', 'done')]} />)
+    render(reviewTargetsView([attachment('finished', 'done')], true))
     expect(screen.getByRole('heading', { name: 'レビュー対象 (0)' })).toBeInstanceOf(Element)
     expect(screen.getByText('表示するレビュー対象はありません。')).toBeInstanceOf(Element)
     expect(screen.queryByText('finished.pdf')).toBeNull()
@@ -332,7 +327,7 @@ describe('covers issue review target controls', () => {
   test.each(['file', 'url'] as const)(
     'shows an unselected %s candidate as text with selection controls but no access link',
     (kind) => {
-      render(<ReviewTargetsSection {...props} attachments={[attachment('candidate', JSON_NULL, kind)]} />)
+      render(reviewTargetsView([attachment('candidate', JSON_NULL, kind)]))
       const candidates = screen.getByRole('list', { name: '選択できる添付ファイルとURL' })
       expect(within(candidates).getByText('candidate.pdf').tagName).toBe('SPAN')
       expect(within(candidates).queryByRole('link')).toBeNull()
@@ -346,14 +341,11 @@ describe('covers issue review target controls', () => {
   test('distinguishes reviewing rows from fixing and changes-requested rows in the same target list', () => {
     expect.hasAssertions()
     render(
-      <ReviewTargetsSection
-        {...props}
-        attachments={[
-          attachment('fixing', 'fixing'),
-          attachment('review', 'in_review'),
-          attachment('changes', 'changes_requested'),
-        ]}
-      />,
+      reviewTargetsView([
+        attachment('fixing', 'fixing'),
+        attachment('review', 'in_review'),
+        attachment('changes', 'changes_requested'),
+      ]),
     )
     const rows = within(screen.getByRole('list', { name: '選択済みのレビュー対象' })).getAllByRole('listitem')
     Iterable.forEach(rows, (row) => {
