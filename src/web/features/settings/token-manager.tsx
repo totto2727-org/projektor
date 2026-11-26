@@ -10,6 +10,7 @@ import { unwrapResult } from '@/client/functions.ts'
 import { Button } from '@/components/ui/button.tsx'
 import { Input } from '@/components/ui/input.tsx'
 import { FormErrors } from '@/features/planning/form-ui.tsx'
+import { useFormDefaults } from '@/hooks/use-form-defaults.ts'
 
 import { createToken, revokeToken } from './actions.ts'
 import { CreateTokenInputSchema } from './input-schemas.ts'
@@ -55,8 +56,7 @@ export const TokenManager = ({
     }
   }, [createResult])
   const inputRef = useRef<HTMLInputElement>(null)
-  // oxlint-disable-next-line react/hook-use-state -- Keep the initial form defaults across canonical prop refreshes.
-  const [defaults] = useState(() => ({
+  const defaults = useFormDefaults(() => ({
     workspaceSlug,
     name: '',
     scope: 'readwrite' as 'read' | 'readwrite',

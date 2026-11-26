@@ -2,6 +2,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Function, Iterable } from 'effect'
+import type { JSX } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { JSON_NULL } from '#tests/json-null.ts'
@@ -171,6 +172,25 @@ describe('full original metrics surfaces', () => {
     expect(form?.method).toBe('get')
     expect(form?.getAttribute('action')).toBe('/metrics')
     expect(new FormData(form as HTMLFormElement).get('workspace')).toBe('alpha')
+  })
+
+  test('keeps the initial range of a pristine form until a different project mounts', () => {
+    const initialMetrics = metrics()
+    const refreshedUrl = 'https://front.example/metrics?since=2026-01-01&until=2026-02-01'
+    const dashboard = (projectId: string, initialUrl: string): JSX.Element => (
+      <MetricsDashboard
+        key={projectId}
+        projectId={projectId}
+        workspaceSlug={props.workspaceSlug}
+        initialUrl={initialUrl}
+        initialMetrics={initialMetrics}
+      />
+    )
+    const view = render(dashboard('p1', props.initialUrl))
+    view.rerender(dashboard('p1', refreshedUrl))
+    expect(screen.getByLabelText<HTMLInputElement>('From date').value).toBe('2026-09-01')
+    view.rerender(dashboard('p2', refreshedUrl))
+    expect(screen.getByLabelText<HTMLInputElement>('From date').value).toBe('2026-01-01')
   })
 
   test('retains metric help toggletips and dismisses on Escape', () => {

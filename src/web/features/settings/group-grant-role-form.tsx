@@ -2,10 +2,10 @@
 
 import { useForm } from '@tanstack/react-form'
 import { Schema } from 'effect'
-import { useState } from 'react'
 import type { JSX } from 'react'
 
 import { unwrapResult } from '@/client/functions.ts'
+import { useFormDefaults } from '@/hooks/use-form-defaults.ts'
 
 import { setGroupGrant } from './actions.ts'
 import { ROLES } from './group-roles.ts'
@@ -34,8 +34,7 @@ export const GrantRoleForm = ({
   onBusy: (busy: boolean) => void
   onError: (error?: string) => void
 }): JSX.Element => {
-  // oxlint-disable-next-line react/hook-use-state -- Keep the initial form defaults across canonical prop refreshes.
-  const [defaults] = useState(() => ({
+  const defaults = useFormDefaults(() => ({
     workspaceSlug,
     groupId,
     projectId: grant.projectId,

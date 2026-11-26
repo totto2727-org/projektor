@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button.tsx'
 import { EmptyState } from '@/components/ui/empty-state.tsx'
 import { Input, Textarea } from '@/components/ui/input.tsx'
 import { FormErrors } from '@/features/planning/form-ui.tsx'
+import { useFormDefaults } from '@/hooks/use-form-defaults.ts'
 
 import {
   addGroupMember,
@@ -85,8 +86,7 @@ const GroupDetailEditor = ({
   const [memberResult, memberAction, memberPending] = useActionState(addGroupMember, null)
   const [grantResult, grantAction, grantPending] = useActionState(createGroupGrant, null)
   const busy = operationBusy || namePending || descriptionPending || memberPending || grantPending
-  // oxlint-disable-next-line react/hook-use-state -- Keep the initial form defaults across canonical prop refreshes.
-  const [defaults] = useState(() => ({
+  const defaults = useFormDefaults(() => ({
     name: { workspaceSlug: slug, groupId: detail.id, name: detail.name },
     description: { workspaceSlug: slug, groupId: detail.id, description: detail.description ?? '' },
     member: { workspaceSlug: slug, groupId: detail.id, userId: '' },
@@ -441,8 +441,7 @@ export const GroupManager = ({
   const admin = adminRole(data.role)
   const activeTab = admin ? view : 'groups'
   const detail = data.details.find((item) => item.id === selected)
-  // oxlint-disable-next-line react/hook-use-state -- Keep the initial form defaults across canonical prop refreshes.
-  const [defaults] = useState(() => ({ workspaceSlug, name: '' }))
+  const defaults = useFormDefaults(() => ({ workspaceSlug, name: '' }))
   const standard = Schema.toStandardSchemaV1(CreateGroupInputSchema)
   const form = useForm({
     defaultValues: defaults,

@@ -2,11 +2,12 @@
 
 import { useForm } from '@tanstack/react-form'
 import { Schema } from 'effect'
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import type { JSX, ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button.tsx'
 import { Select } from '@/components/ui/select.tsx'
+import { useFormDefaults } from '@/hooks/use-form-defaults.ts'
 
 import { CodeHeatmap } from './code-heatmap.tsx'
 import {
@@ -230,8 +231,7 @@ export const MetricsDashboard = ({
   heatmapMode?: HeatmapMode
   heatmapError?: string | null
 }): JSX.Element => {
-  // oxlint-disable-next-line react/hook-use-state -- Keep the initial form defaults across canonical prop refreshes.
-  const [defaults] = useState(() => ({
+  const defaults = useFormDefaults(() => ({
     workspaceSlug,
     projectId,
     ...(initialRange ?? rangeFromUrl(new URL(initialUrl))),

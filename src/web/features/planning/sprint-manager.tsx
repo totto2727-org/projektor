@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge.tsx'
 import { Button } from '@/components/ui/button.tsx'
 import { Input } from '@/components/ui/input.tsx'
 import type { ActionResult } from '@/function-result.ts'
+import { useFormDefaults } from '@/hooks/use-form-defaults.ts'
 
 import { archiveSprint, createSprint, editSprint, moveSprintIssues, setSprintStatus } from './actions.ts'
 import { FormErrors } from './form-ui.tsx'
@@ -258,8 +259,7 @@ const SprintForm = ({
   onCancel: () => void
   submitLabel: string
 }): JSX.Element => {
-  // oxlint-disable-next-line react/hook-use-state -- Keep the initial form defaults across canonical prop refreshes.
-  const [defaults] = useState(() => initialValues)
+  const defaults = useFormDefaults(() => initialValues)
   const [result, formAction, busy] = useActionState<ActionResult<{ id: string } | { ok: true }> | null, FormData>(
     Predicate.isNotNullish(sprintId) && String.isNonEmpty(sprintId) ? editSprint : createSprint,
     null,
@@ -680,8 +680,7 @@ const MoveIssuesForm = ({
   projectId: string
   onClose: () => void
 }): JSX.Element => {
-  // oxlint-disable-next-line react/hook-use-state -- Keep the initial form defaults across canonical prop refreshes.
-  const [defaults] = useState(() => ({
+  const defaults = useFormDefaults(() => ({
     workspaceSlug,
     projectId,
     sprintId: sprint.id,
