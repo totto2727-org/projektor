@@ -99,8 +99,12 @@ const authenticateOpaqueToken = async function authenticateOpaqueToken(
     const audit = env.DB.prepare('UPDATE api_tokens SET last_used_at = ? WHERE token_hash = ?')
       .bind(now, hash)
       .run()
-      .catch((cause: unknown) => {
-        console.error('[core]', { operation: 'tokenAudit', occurrenceId: `urn:uuid:${crypto.randomUUID()}`, cause })
+      .catch((error: unknown) => {
+        console.error('[core]', {
+          operation: 'tokenAudit',
+          occurrenceId: `urn:uuid:${crypto.randomUUID()}`,
+          cause: error,
+        })
       })
     if (env.invocation) {
       env.invocation.waitUntil(audit)

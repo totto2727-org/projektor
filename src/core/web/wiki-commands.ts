@@ -129,8 +129,8 @@ export const makeWikiCommandHandlers = <R>(envSource: Effect.Effect<CoreEnvironm
       mutation('webPublishWikiPage', Published, proof, async (ctx) => {
         const reserved = await drafts.beginWikiDraftPublish(ctx, slug, input)
         await wiki.updateWikiPage(ctx, slug, reserved.input)
-        return drafts.finishWikiDraftPublish(ctx, reserved.pageId, reserved.revision).catch((cause: unknown) => {
-          console.error('[core] wiki draft cleanup failed after publication', cause)
+        return drafts.finishWikiDraftPublish(ctx, reserved.pageId, reserved.revision).catch((error: unknown) => {
+          console.error('[core] wiki draft cleanup failed after publication', error)
           return fieldsInOrder([
             ['ok', true as const],
             ['draftRevision', null],
