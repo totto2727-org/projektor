@@ -100,7 +100,7 @@ export const addComment = async function addComment(ctx: ServiceCtx, input: unkn
  * addComment's separate assertIssueVisible re-check and its own round trip. addComment
  * runs the same statement, so the row shape (incl. authorKind) has one source of truth.
  */
-export function buildAddCommentInsertStatement(
+export const buildAddCommentInsertStatement = function buildAddCommentInsertStatement(
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   opts: Readonly<{ id: string; issueId: string; body: string; now: number }>,

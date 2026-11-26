@@ -206,7 +206,7 @@ export const heartbeatAgent = async function heartbeatAgent(
   return row
 }
 
-export async function endAgent(ctx: ServiceCtx, raw: unknown): Promise<AgentSession | undefined> {
+export const endAgent = async function endAgent(ctx: ServiceCtx, raw: unknown): Promise<AgentSession | undefined> {
   const result = EndAgentSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(flattenError(result.error))

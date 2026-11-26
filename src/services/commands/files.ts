@@ -411,7 +411,7 @@ export const deleteStoredAttachment = async function deleteStoredAttachment(
  * @param {number} [quotaBytes] The quota to enforce on the final database write.
  * @returns {Promise<{id: string}>} The recorded attachment ID.
  */
-export async function recordUpload(
+export const recordUpload = async function recordUpload(
   ctx: ServiceCtx,
   input: unknown,
   quotaBytes = DEFAULT_STORAGE_QUOTA_BYTES,
@@ -469,7 +469,7 @@ export async function recordUpload(
  * @param {string} id The attachment ID in the caller's workspace.
  * @returns {Promise<{r2Key: string, filename: string, contentType: string}>} The authorized storage key and response metadata.
  */
-export async function getAttachmentForDownload(
+export const getAttachmentForDownload = async function getAttachmentForDownload(
   ctx: ServiceCtx,
   id: string,
 ): Promise<{ r2Key: string; filename: string; contentType: string }> {
@@ -528,7 +528,10 @@ export const getAttachment = async function getAttachment(ctx: ServiceCtx, input
  * @param {unknown} input The request containing the attachment ID.
  * @returns {Promise<{r2Key: string}>} The storage key from the deleted attachment metadata.
  */
-export async function deleteAttachment(ctx: ServiceCtx, input: unknown): Promise<{ r2Key: string }> {
+export const deleteAttachment = async function deleteAttachment(
+  ctx: ServiceCtx,
+  input: unknown,
+): Promise<{ r2Key: string }> {
   const parsed = DeleteAttachmentSchema.safeParse(input)
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))

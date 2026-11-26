@@ -186,7 +186,7 @@ type IssuePageWithUrls<Page extends { items: unknown[] }> = Omit<Page, 'items'> 
 type ListedIssuesPage = IssuePageWithUrls<Effect.Success<ReturnType<typeof issueQueries.listIssues>>>
 type BatchIssuesPage = IssuePageWithUrls<Effect.Success<ReturnType<typeof issueQueries.getIssuesBatch>>>
 
-export async function listIssues(ctx: ServiceCtx, raw: unknown): Promise<ListedIssuesPage> {
+export const listIssues = async function listIssues(ctx: ServiceCtx, raw: unknown): Promise<ListedIssuesPage> {
   const result = ListIssuesSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))
@@ -277,7 +277,7 @@ const loadIssueExtras = async function loadIssueExtras(ctx: ServiceCtx, issueId:
   return extras
 }
 
-export async function getIssue(ctx: ServiceCtx, raw: unknown): Promise<Record<string, unknown>> {
+export const getIssue = async function getIssue(ctx: ServiceCtx, raw: unknown): Promise<Record<string, unknown>> {
   const result = GetIssueSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))
@@ -324,7 +324,7 @@ export async function getIssue(ctx: ServiceCtx, raw: unknown): Promise<Record<st
  * items (customFields, no rollup/links) rather than getIssue's full shape, since loading
  * rollup/links per issue here would be an N+1 the batch is meant to avoid.
  */
-export async function getIssuesBatch(ctx: ServiceCtx, raw: unknown): Promise<BatchIssuesPage> {
+export const getIssuesBatch = async function getIssuesBatch(ctx: ServiceCtx, raw: unknown): Promise<BatchIssuesPage> {
   const result = GetIssuesBatchSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))
@@ -567,7 +567,10 @@ const resolveCreateIssueDeps = async function resolveCreateIssueDeps(
   ])
 }
 
-export async function createIssue(ctx: ServiceCtx, raw: unknown): ReturnType<typeof createIssueInternal> {
+export const createIssue = async function createIssue(
+  ctx: ServiceCtx,
+  raw: unknown,
+): ReturnType<typeof createIssueInternal> {
   return createIssueInternal(ctx, raw)
 }
 
@@ -579,7 +582,7 @@ export async function createIssue(ctx: ServiceCtx, raw: unknown): ReturnType<typ
  * @param {Readonly<string[]>} feedbackIds Distinct feedback records to associate with the issue.
  * @returns {ReturnType<typeof createIssueInternal>} The issue created for the selected feedback.
  */
-export async function createIssueFromFeedback(
+export const createIssueFromFeedback = async function createIssueFromFeedback(
   ctx: ServiceCtx,
   input: Readonly<{ projectId: string; title: string; body: string; priority: 'medium' }>,
   feedbackIds: Readonly<string[]>,
@@ -1375,7 +1378,11 @@ const authorizeIssueUpdate = async function authorizeIssueUpdate(
   }
 }
 
-export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown): Promise<{ ok: boolean }> {
+export const updateIssue = async function updateIssue(
+  ctx: ServiceCtx,
+  rawId: string,
+  raw: unknown,
+): Promise<{ ok: boolean }> {
   const id = await resolveIssueIdParam(ctx, rawId)
   const data = await parseIssueUpdate(ctx, id, raw)
   const orm = drizzle(ctx.db, { schema })
@@ -1502,7 +1509,7 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown):
   return { ok: true }
 }
 
-export async function deleteIssue(ctx: ServiceCtx, rawId: string): Promise<{ ok: boolean }> {
+export const deleteIssue = async function deleteIssue(ctx: ServiceCtx, rawId: string): Promise<{ ok: boolean }> {
   const id = await resolveIssueIdParam(ctx, rawId)
   const idCheck = IdSchema.safeParse(id)
   if (!idCheck.success) {
@@ -1861,7 +1868,16 @@ type PrioritizedIssues =
   | { issues: never[]; droppedNotReady?: undefined }
   | { issues: ReturnType<typeof toPrioritizedIssue>[]; droppedNotReady: number }
 
-export async function getPrioritizedIssues(ctx: ServiceCtx, raw: unknown): Promise<PrioritizedIssues> {
+/*
+ * PROJ-253: definition-of-ready gate. By default, issues missing acceptance
+ * criteria/scope are dropped from "what should I work on next?" — an agent that
+ * claims one is set up to guess. includeNotReady surfaces them anyway, annotated
+ * with what's missing, for grooming.
+ */
+export const getPrioritizedIssues = async function getPrioritizedIssues(
+  ctx: ServiceCtx,
+  raw: unknown,
+): Promise<PrioritizedIssues> {
   const parsed = parsePrioritizedFilters(raw)
   const { limit, includeBacklog, excludeClaimed, includeNotReady } = parsed
   const projectId = parsed.projectId ? await resolveVisibleProjectIdParam(ctx, parsed.projectId) : parsed.projectId
@@ -1869,12 +1885,6 @@ export async function getPrioritizedIssues(ctx: ServiceCtx, raw: unknown): Promi
   await healDefinitionOfReady(ctx)
   const base = { limit, includeBacklog, excludeClaimed, projectId }
 
-  /*
-   * PROJ-253: definition-of-ready gate. By default, issues missing acceptance
-   * criteria/scope are dropped from "what should I work on next?" — an agent that
-   * claims one is set up to guess. includeNotReady surfaces them anyway, annotated
-   * with what's missing, for grooming.
-   */
   if (includeNotReady) {
     const rows = await queryPrioritized(ctx, { ...base, readyOnly: false })
     if (Array.isArrayEmpty(rows)) {
@@ -1910,7 +1920,10 @@ export async function getPrioritizedIssues(ctx: ServiceCtx, raw: unknown): Promi
   ])
 }
 
-export async function searchIssues(ctx: ServiceCtx, raw: unknown): Promise<issueQueries.IssueSearchRow[]> {
+export const searchIssues = async function searchIssues(
+  ctx: ServiceCtx,
+  raw: unknown,
+): Promise<issueQueries.IssueSearchRow[]> {
   const result = SearchIssuesInputSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))
