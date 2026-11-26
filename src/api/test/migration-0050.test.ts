@@ -142,6 +142,6 @@ describe('0050 wiki slug slash backfill', () => {
       .bind(slashyId)
       .first<{ slug: string }>()
     expect(page?.slug).toBe(`${candidate.slice(0, 191)}-${slashyId.slice(0, 8)}`)
-    expect(page?.slug?.length).toBe(200)
+    expect(page?.slug).toHaveLength(200)
   })
 })

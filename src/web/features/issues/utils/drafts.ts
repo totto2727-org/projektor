@@ -5,7 +5,7 @@
  * isn't (see the ticket's caching recommendation).
  */
 
-import { Iterable, Predicate } from 'effect'
+import { Iterable, Predicate, Schema } from 'effect'
 
 import { MILLISECONDS_PER_DAY, currentEpochMilliseconds } from '#contracts/time.ts'
 
@@ -13,10 +13,8 @@ const PREFIX = 'projektor:draft:'
 const RETENTION_DAYS = 7
 const TTL_MS = RETENTION_DAYS * MILLISECONDS_PER_DAY
 
-interface StoredDraft {
-  value: string
-  at: number
-}
+const StoredDraft = Schema.Struct({ value: Schema.String, at: Schema.Number })
+const isStoredDraft = Schema.is(StoredDraft)
 
 /**
  * Build a storage key for one editable field. Scoped by workspace so a draft can never
@@ -43,8 +41,8 @@ export const loadDraft = function loadDraft(key: string): string | null {
     if (Predicate.isNullish(raw)) {
       return null
     }
-    const parsed = JSON.parse(raw) as StoredDraft
-    if (!Predicate.isString(parsed?.value) || !Predicate.isNumber(parsed?.at)) {
+    const parsed: unknown = JSON.parse(raw)
+    if (!isStoredDraft(parsed)) {
       sessionStorage.removeItem(key)
       return null
     }
@@ -71,7 +69,10 @@ export const saveDraft = function saveDraft(key: string, value: string): void {
       sessionStorage.removeItem(key)
       return
     }
-    sessionStorage.setItem(key, JSON.stringify({ value, at: currentEpochMilliseconds() } satisfies StoredDraft))
+    sessionStorage.setItem(
+      key,
+      JSON.stringify({ value, at: currentEpochMilliseconds() } satisfies typeof StoredDraft.Type),
+    )
   } catch {
     /*
      * Quota exceeded or storage blocked. Draft persistence is a convenience, never a

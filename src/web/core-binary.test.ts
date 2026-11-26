@@ -28,10 +28,10 @@ describe('web same-binding binary transport', () => {
     const response = await runTestEffect(execute(incoming, fetch))
     expect(response.body).toBe(stream)
     expect(fetch).toHaveBeenCalledOnce()
-    const forwarded = fetch.mock.calls[0]?.[0]
-    expect(forwarded?.url).toBe('https://core.internal/files/a?workspaceId=w')
-    expect(forwarded?.headers.get('x-user-id')).toBeNull()
-    expect(forwarded?.headers.get(CORE_ACTOR_HEADER)).toBe(
+    const [[forwarded]] = fetch.mock.calls
+    expect(forwarded.url).toBe('https://core.internal/files/a?workspaceId=w')
+    expect(forwarded.headers.get('x-user-id')).toBeNull()
+    expect(forwarded.headers.get(CORE_ACTOR_HEADER)).toBe(
       JSON.stringify({ requestUrl: incoming.url, method: 'GET', accessJwt: 'verified.jwt' }),
     )
   })

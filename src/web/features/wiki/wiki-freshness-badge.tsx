@@ -16,7 +16,9 @@ export interface WikiFreshness {
  * nudge; a page with no freshness signal at all (`null`) also renders nothing (handled
  * by the caller, not this component).
  */
-const WIKI_FRESHNESS_BADGE_STYLE: Record<string, { bg: string; color: string; label: string }> = {
+const WIKI_FRESHNESS_BADGE_STYLE: Partial<
+  Record<WikiFreshness['state'], { bg: string; color: string; label: string }>
+> = {
   stale: { bg: 'var(--priority-high-bg)', color: 'var(--priority-high-text)', label: 'Stale' },
   unverified: {
     bg: 'var(--priority-low-bg)',
