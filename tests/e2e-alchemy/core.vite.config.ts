@@ -9,6 +9,7 @@ import { sha256Hex } from '#contracts/sha256.ts'
 import { deployment } from '#worker-graph'
 
 import { coreWorkerOptions } from './api-host.ts'
+import { productionEntrypointAlias } from './production-entrypoints.ts'
 
 /**
  * Compile official-parser migration records into the acceptance-only Core artifact.
@@ -33,11 +34,7 @@ export const makeCoreFixtureConfig = async function makeCoreFixtureConfig(
     root: import.meta.dirname,
     publicDir: false,
     resolve: {
-      alias: {
-        'virtual:production-core-entrypoint': fileURLToPath(
-          new URL(deployment.core.main, new URL('../../', import.meta.url)),
-        ),
-      },
+      alias: productionEntrypointAlias('core'),
     },
     plugins: [
       {

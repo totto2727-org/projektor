@@ -1,11 +1,10 @@
-import { fileURLToPath } from 'node:url'
-
 import cloudflare from '@alchemy.run/cloudflare-runtime/vite'
 import { defineConfig } from 'vite-plus'
 
 import { deployment } from '#worker-graph'
 
 import { apiWorkerOptions } from './api-host.ts'
+import { productionEntrypointAlias } from './production-entrypoints.ts'
 
 /* Build the unchanged API adapter with the official host. Preview is owned by
  * the single frontend runtime, whose public extension adds the API service. */
@@ -18,11 +17,7 @@ export default defineConfig((environment) => {
     root: import.meta.dirname,
     publicDir: false,
     resolve: {
-      alias: {
-        'virtual:production-api-entrypoint': fileURLToPath(
-          new URL(deployment.api.main, new URL('../../', import.meta.url)),
-        ),
-      },
+      alias: productionEntrypointAlias('api'),
     },
     plugins: [
       cloudflare({
