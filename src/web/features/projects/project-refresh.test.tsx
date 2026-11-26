@@ -71,16 +71,21 @@ const withRuntime = function withRuntime(node: React.ReactNode): JSX.Element {
   )
 }
 
+const projectListView = ({
+  initialProjects,
+  memberships,
+  showArchived = false,
+}: React.ComponentProps<typeof ProjectList>): JSX.Element =>
+  withRuntime(<ProjectList initialProjects={initialProjects} memberships={memberships} showArchived={showArchived} />)
+
 describe('project server-prop refresh', () => {
   afterEach(cleanup)
 
   test('replaces an optimistic catalog with same-URL canonical server props', () => {
-    const view = render(
-      withRuntime(<ProjectList initialProjects={[catalogProject('Optimistic project')]} memberships={[]} />),
-    )
+    const view = render(projectListView({ initialProjects: [catalogProject('Optimistic project')], memberships: [] }))
     expect(screen.getByText('Optimistic project')).toBeInstanceOf(Element)
 
-    view.rerender(withRuntime(<ProjectList initialProjects={[catalogProject('Canonical project')]} memberships={[]} />))
+    view.rerender(projectListView({ initialProjects: [catalogProject('Canonical project')], memberships: [] }))
     expect(screen.getByText('Canonical project')).toBeInstanceOf(Element)
     expect(screen.queryByText('Optimistic project')).toBeNull()
   })
@@ -92,9 +97,7 @@ describe('project server-prop refresh', () => {
       value: { id: 'project-2', name: 'Created optimistically', key: 'NEW', slug: 'created' },
     })
     const memberships = [{ id: 'workspace-1', name: 'Workspace', slug: 'workspace', role: 'owner' as const }]
-    const view = render(
-      withRuntime(<ProjectList initialProjects={[catalogProject('Existing project')]} memberships={memberships} />),
-    )
+    const view = render(projectListView({ initialProjects: [catalogProject('Existing project')], memberships }))
     fireEvent.click(screen.getByText('+ New project'))
     fireEvent.change(screen.getByPlaceholderText('My Project'), {
       target: { value: 'Created optimistically' },
@@ -112,9 +115,7 @@ describe('project server-prop refresh', () => {
     })
     expect(screen.queryByText('Created optimistically')).toBeNull()
     expect(screen.getByText('Existing project')).toBeInstanceOf(Element)
-    view.rerender(
-      withRuntime(<ProjectList initialProjects={[catalogProject('Canonical catalog')]} memberships={memberships} />),
-    )
+    view.rerender(projectListView({ initialProjects: [catalogProject('Canonical catalog')], memberships }))
     await waitFor(() => {
       expect(screen.getByText('Canonical catalog')).toBeInstanceOf(Element)
     })
@@ -122,7 +123,7 @@ describe('project server-prop refresh', () => {
   })
 
   test('uses a native GET form for the addressable archived catalog', () => {
-    render(withRuntime(<ProjectList initialProjects={[]} memberships={[]} showArchived />))
+    render(projectListView({ initialProjects: [], memberships: [], showArchived: true }))
     const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Show archived' })
     const { form } = checkbox
     expect(form?.method).toBe('get')
@@ -142,7 +143,7 @@ describe('project server-prop refresh', () => {
         role: 'owner' as const,
       },
     ]
-    render(withRuntime(<ProjectList initialProjects={[]} memberships={memberships} />))
+    render(projectListView({ initialProjects: [], memberships }))
     fireEvent.click(screen.getByText('+ New project'))
     const workspace = screen.getByRole('combobox', { name: 'Workspace' })
     if (!(workspace instanceof HTMLSelectElement)) {
