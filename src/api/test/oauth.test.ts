@@ -342,18 +342,9 @@ interface ConsentTestContext {
 const fetchConsentPage = async function fetchConsentPage({ email, workspaceId }: ConsentFixture): Promise<Response> {
   const clientId = await seedOAuthClientId()
   const { challenge } = await pkce()
-  return fetchNativeApi(
-    authorizeUrl(
-      fieldsInOrder([
-        ['clientId', clientId],
-        ['challenge', challenge],
-        ['resource', `${HOST}/mcp/${workspaceId}`],
-      ]),
-    ),
-    {
-      headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': await accessJwt(email) }),
-    },
-  )
+  return fetchNativeApi(authorizeUrl({ clientId, challenge, resource: `${HOST}/mcp/${workspaceId}` }), {
+    headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': await accessJwt(email) }),
+  })
 }
 
 describe('oauth authorization and grant lifecycle', () => {
@@ -382,14 +373,7 @@ describe('oauth authorization and grant lifecycle', () => {
       })
       const resolvedValue = await registerClient()
       expect(resolvedValue.status).toBe(429)
-      const response = await exchange(
-        fieldsInOrder([
-          ['grant_type', 'authorization_code'],
-          ['code', 'nope'],
-          ['client_id', 'nope'],
-        ]),
-        clientIp,
-      )
+      const response = await exchange({ grant_type: 'authorization_code', code: 'nope', client_id: 'nope' }, clientIp)
       expect(response.status).toBe(401)
     })
   })
@@ -416,13 +400,7 @@ describe('oauth authorization and grant lifecycle', () => {
       const clientId = await seedOAuthClientId()
 
       const res = await fetchNativeApi(
-        authorizeUrl(
-          fieldsInOrder([
-            ['clientId', clientId],
-            ['challenge', challenge],
-            ['resource', `${HOST}/mcp/${fixture.workspace.id}`],
-          ]),
-        ),
+        authorizeUrl({ clientId, challenge, resource: `${HOST}/mcp/${fixture.workspace.id}` }),
         { headers: { Authorization: `Bearer ${token}` } },
       )
 
@@ -481,19 +459,10 @@ describe('oauth authorization and grant lifecycle', () => {
       const clientId = await seedOAuthClientId()
       const { challenge } = await pkce()
 
-      const res = await fetchNativeApi(
-        authorizeUrl(
-          fieldsInOrder([
-            ['clientId', clientId],
-            ['challenge', challenge],
-            ['resource', `${HOST}/api/projects`],
-          ]),
-        ),
-        {
-          headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
-          redirect: 'manual',
-        },
-      )
+      const res = await fetchNativeApi(authorizeUrl({ clientId, challenge, resource: `${HOST}/api/projects` }), {
+        headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
+        redirect: 'manual',
+      })
 
       expect(res.status).toBe(302)
       expect(redirectLocation(res).searchParams.get('error')).toBe('invalid_target')
@@ -506,19 +475,10 @@ describe('oauth authorization and grant lifecycle', () => {
       const clientId = await seedOAuthClientId()
       const { challenge } = await pkce()
 
-      const res = await fetchNativeApi(
-        authorizeUrl(
-          fieldsInOrder([
-            ['clientId', clientId],
-            ['challenge', challenge],
-            ['resource', `${HOST}/mcp/${other.id}`],
-          ]),
-        ),
-        {
-          headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
-          redirect: 'manual',
-        },
-      )
+      const res = await fetchNativeApi(authorizeUrl({ clientId, challenge, resource: `${HOST}/mcp/${other.id}` }), {
+        headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
+        redirect: 'manual',
+      })
 
       /*
        * Rendered locally on purpose. Bouncing back with access_denied would tell the
@@ -551,18 +511,9 @@ describe('oauth authorization and grant lifecycle', () => {
       const clientId = await seedOAuthClientId()
       const { challenge } = await pkce()
 
-      const res = await fetchNativeApi(
-        authorizeUrl(
-          fieldsInOrder([
-            ['clientId', clientId],
-            ['challenge', challenge],
-            ['resource', `${HOST}/mcp/${workspaceId}`],
-          ]),
-        ),
-        {
-          headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
-        },
-      )
+      const res = await fetchNativeApi(authorizeUrl({ clientId, challenge, resource: `${HOST}/mcp/${workspaceId}` }), {
+        headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
+      })
       const body = await res.text()
 
       expect(res.status).toBe(200)
@@ -593,14 +544,12 @@ describe('oauth authorization and grant lifecycle', () => {
       const { challenge } = await pkce()
 
       const res = await fetchNativeApi(
-        authorizeUrl(
-          fieldsInOrder([
-            ['clientId', clientId],
-            ['challenge', challenge],
-            ['resource', `${HOST}/mcp/${workspaceId}`],
-            ['redirectUri', 'http://127.0.0.1:8976/callback'],
-          ]),
-        ),
+        authorizeUrl({
+          clientId,
+          challenge,
+          resource: `${HOST}/mcp/${workspaceId}`,
+          redirectUri: 'http://127.0.0.1:8976/callback',
+        }),
         { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }) },
       )
 
@@ -615,14 +564,12 @@ describe('oauth authorization and grant lifecycle', () => {
       const { challenge } = await pkce()
 
       const res = await fetchNativeApi(
-        authorizeUrl(
-          fieldsInOrder([
-            ['clientId', clientId],
-            ['challenge', challenge],
-            ['resource', `${HOST}/mcp/${workspaceId}`],
-            ['redirectUri', 'http://127.0.0.1:54321/callback'],
-          ]),
-        ),
+        authorizeUrl({
+          clientId,
+          challenge,
+          resource: `${HOST}/mcp/${workspaceId}`,
+          redirectUri: 'http://127.0.0.1:54321/callback',
+        }),
         { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }) },
       )
 
@@ -635,14 +582,12 @@ describe('oauth authorization and grant lifecycle', () => {
       const { challenge } = await pkce()
 
       const res = await fetchNativeApi(
-        authorizeUrl(
-          fieldsInOrder([
-            ['clientId', clientId],
-            ['challenge', challenge],
-            ['resource', `${HOST}/mcp/${workspaceId}`],
-            ['redirectUri', 'https://attacker.example/steal'],
-          ]),
-        ),
+        authorizeUrl({
+          clientId,
+          challenge,
+          resource: `${HOST}/mcp/${workspaceId}`,
+          redirectUri: 'https://attacker.example/steal',
+        }),
         { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }), redirect: 'manual' },
       )
 
@@ -659,13 +604,7 @@ describe('oauth authorization and grant lifecycle', () => {
       const clientId = await seedOAuthClientId()
       const { challenge } = await pkce()
       const consentPage = await fetchNativeApi(
-        authorizeUrl(
-          fieldsInOrder([
-            ['clientId', clientId],
-            ['challenge', challenge],
-            ['resource', `${HOST}/mcp/${workspaceId}`],
-          ]),
-        ),
+        authorizeUrl({ clientId, challenge, resource: `${HOST}/mcp/${workspaceId}` }),
         { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }) },
       )
 
@@ -709,13 +648,7 @@ describe('oauth authorization and grant lifecycle', () => {
       const clientId = await seedOAuthClientId()
       const { challenge } = await pkce()
       const consentPage = await fetchNativeApi(
-        authorizeUrl(
-          fieldsInOrder([
-            ['clientId', clientId],
-            ['challenge', challenge],
-            ['resource', `${HOST}/mcp/${workspaceId}`],
-          ]),
-        ),
+        authorizeUrl({ clientId, challenge, resource: `${HOST}/mcp/${workspaceId}` }),
         { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }) },
       )
       const token = consentTokenFrom(await consentPage.text())
@@ -735,13 +668,7 @@ describe('oauth authorization and grant lifecycle', () => {
       const clientId = await seedOAuthClientId()
       const { challenge } = await pkce()
       const consentPage = await fetchNativeApi(
-        authorizeUrl(
-          fieldsInOrder([
-            ['clientId', clientId],
-            ['challenge', challenge],
-            ['resource', `${HOST}/mcp/${workspaceId}`],
-          ]),
-        ),
+        authorizeUrl({ clientId, challenge, resource: `${HOST}/mcp/${workspaceId}` }),
         { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }) },
       )
       const token = consentTokenFrom(await consentPage.text())
@@ -869,12 +796,7 @@ describe('oauth authorization and grant lifecycle', () => {
        */
       const { tokens, clientId } = await connect({ email, workspaceId })
 
-      const revoked = await exchange(
-        fieldsInOrder([
-          ['token', tokens.access_token],
-          ['client_id', clientId],
-        ]),
-      )
+      const revoked = await exchange({ token: tokens.access_token, client_id: clientId })
       expect(revoked.status).toBe(200)
 
       await expect(mcpCall(workspaceId, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 401)
@@ -1019,15 +941,7 @@ describe('oauth authorization and grant lifecycle', () => {
       const jwt = await accessJwt(email)
       const clientId = await seedOAuthClientId()
       const { challenge } = await pkce()
-      const url = new URL(
-        authorizeUrl(
-          fieldsInOrder([
-            ['clientId', clientId],
-            ['challenge', challenge],
-            ['resource', `${HOST}/mcp/${workspaceId}`],
-          ]),
-        ),
-      )
+      const url = new URL(authorizeUrl({ clientId, challenge, resource: `${HOST}/mcp/${workspaceId}` }))
       url.searchParams.delete('code_challenge_method')
 
       const res = await fetchNativeApi(url.toString(), {
@@ -1127,12 +1041,7 @@ describe('oauth authorization and grant lifecycle', () => {
       const { tokens, clientId } = await connect({ email, workspaceId: workspace.id })
       await expect(mcpCall(workspace.id, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 200)
 
-      const revoked = await exchange(
-        fieldsInOrder([
-          ['token', tokens.refresh_token],
-          ['client_id', clientId],
-        ]),
-      )
+      const revoked = await exchange({ token: tokens.refresh_token, client_id: clientId })
       expect(revoked.status).toBe(200)
 
       await expect(mcpCall(workspace.id, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 401)
@@ -1156,13 +1065,11 @@ describe('oauth authorization and grant lifecycle', () => {
         await expect(mcpCall(workspace.id, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 200)
       })
 
-      const refreshed = await exchange(
-        fieldsInOrder([
-          ['grant_type', 'refresh_token'],
-          ['refresh_token', tokens.refresh_token],
-          ['client_id', clientId],
-        ]),
-      )
+      const refreshed = await exchange({
+        grant_type: 'refresh_token',
+        refresh_token: tokens.refresh_token,
+        client_id: clientId,
+      })
       expect(refreshed.status).toBe(200)
       const rotated = await refreshed.json<TokenResponse>()
       expect(rotated.access_token).not.toBe(tokens.access_token)
@@ -1241,13 +1148,7 @@ describe('oauth authorization and grant lifecycle', () => {
       const clientId = await seedOAuthClientId()
       const { challenge } = await pkce()
       const consentPage = await fetchNativeApi(
-        authorizeUrl(
-          fieldsInOrder([
-            ['clientId', clientId],
-            ['resource', `${HOST}/mcp/${workspace.id}`],
-            ['challenge', challenge],
-          ]),
-        ),
+        authorizeUrl({ clientId, resource: `${HOST}/mcp/${workspace.id}`, challenge }),
         { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }) },
       )
       const approved = await postConsent(consentTokenFrom(await consentPage.text()), 'approve', jwt)

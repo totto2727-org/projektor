@@ -3,7 +3,6 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
 
@@ -49,10 +48,7 @@ const mcpToolResult = async function mcpToolResult<T>(
   const res = await mcpCall<{ content: { text: string }[]; isError?: boolean }>(
     workspaceId,
     'tools/call',
-    fieldsInOrder([
-      ['name', name],
-      ['arguments', toolArgs],
-    ]),
+    { name, arguments: toolArgs },
     headers,
   )
   if ('error' in res) {
@@ -873,10 +869,7 @@ describe('files MCP tools', () => {
     const list = await mcpToolResult<{ id: string; filename: string; url: string | null }[]>(
       workspaceId,
       'list_attachments',
-      fieldsInOrder([
-        ['entityType', 'issue'],
-        ['entityId', entityId],
-      ]),
+      { entityType: 'issue', entityId },
       headers,
     )
     expect(list).toHaveLength(1)
@@ -896,10 +889,7 @@ describe('files MCP tools', () => {
     const afterDelete = await mcpToolResult<unknown[]>(
       workspaceId,
       'list_attachments',
-      fieldsInOrder([
-        ['entityType', 'issue'],
-        ['entityId', entityId],
-      ]),
+      { entityType: 'issue', entityId },
       headers,
     )
     expect(afterDelete).toHaveLength(0)
@@ -910,10 +900,7 @@ describe('files MCP tools', () => {
     const res = await mcpCall(
       workspaceId,
       'tools/call',
-      fieldsInOrder([
-        ['name', 'get_attachment'],
-        ['arguments', { id: crypto.randomUUID() }],
-      ]),
+      { name: 'get_attachment', arguments: { id: crypto.randomUUID() } },
       authHeaders(token, slug),
     )
     expect('error' in (res as object)).toBe(false)
@@ -925,18 +912,15 @@ describe('files MCP tools', () => {
     const res = await mcpCall(
       workspaceId,
       'tools/call',
-      fieldsInOrder([
-        ['name', 'create_link_attachment'],
-        [
-          'arguments',
-          {
-            kind: 'wiki_ref',
-            entityType: 'issue',
-            entityId: crypto.randomUUID(),
-            wikiPageId: crypto.randomUUID(),
-          },
-        ],
-      ]),
+      {
+        name: 'create_link_attachment',
+        arguments: {
+          kind: 'wiki_ref',
+          entityType: 'issue',
+          entityId: crypto.randomUUID(),
+          wikiPageId: crypto.randomUUID(),
+        },
+      },
       authHeaders(token, slug),
     )
     expect('error' in (res as object)).toBe(false)
@@ -970,10 +954,7 @@ describe('files MCP tools', () => {
     const result = await mcpToolResult<unknown[]>(
       other.workspace.id,
       'list_attachments',
-      fieldsInOrder([
-        ['entityType', 'issue'],
-        ['entityId', ENTITY_ID],
-      ]),
+      { entityType: 'issue', entityId: ENTITY_ID },
       authHeaders(other.token, other.workspace.slug),
     )
     expect(result).toStrictEqual([])
@@ -985,18 +966,15 @@ describe('files MCP tools', () => {
     const res = await mcpCall(
       workspace.id,
       'tools/call',
-      fieldsInOrder([
-        ['name', 'create_link_attachment'],
-        [
-          'arguments',
-          {
-            kind: 'url',
-            entityType: 'issue',
-            entityId: crypto.randomUUID(),
-            url: 'https://example.com',
-          },
-        ],
-      ]),
+      {
+        name: 'create_link_attachment',
+        arguments: {
+          kind: 'url',
+          entityType: 'issue',
+          entityId: crypto.randomUUID(),
+          url: 'https://example.com',
+        },
+      },
       authHeaders(viewer.token, workspace.slug),
     )
     expect('error' in (res as object)).toBe(false)
@@ -1021,10 +999,7 @@ describe('files MCP tools', () => {
     const res = await mcpCall(
       workspace.id,
       'tools/call',
-      fieldsInOrder([
-        ['name', 'delete_attachment'],
-        ['arguments', { id: created.id }],
-      ]),
+      { name: 'delete_attachment', arguments: { id: created.id } },
       authHeaders(viewer.token, workspace.slug),
     )
     expect('error' in (res as object)).toBe(false)
@@ -1338,10 +1313,7 @@ describe('attachment project visibility', () => {
     const res = await mcpCall(
       workspaceId,
       'tools/call',
-      fieldsInOrder([
-        ['name', 'get_attachment'],
-        ['arguments', { id: hiddenAttachmentId }],
-      ]),
+      { name: 'get_attachment', arguments: { id: hiddenAttachmentId } },
       asMember(visibilityFixture),
     )
     expect('error' in (res as object)).toBe(false)

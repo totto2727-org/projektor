@@ -1,7 +1,6 @@
 import { Schema } from 'effect'
 import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 
 import { env } from './fixture-api.ts'
@@ -245,16 +244,12 @@ describe('review gating (PROJ-254/287/289/292/293/375)', () => {
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Stale session close' })
     await seedAgentLease({ token, workspaceId }, issue.id, { live: false })
 
-    await patch(
-      { slug, token },
-      issue.id,
-      fieldsInOrder([
-        ['status', 'done'],
-        // Never existed — can't resolve to a live session
-        ['agentSessionId', crypto.randomUUID()],
-        ['completionReport', report],
-      ]),
-    )
+    await patch({ slug, token }, issue.id, {
+      status: 'done',
+      // Never existed — can't resolve to a live session
+      agentSessionId: crypto.randomUUID(),
+      completionReport: report,
+    })
     await expect(needsAuditOf(issue.id)).resolves.toBe(false)
   })
 

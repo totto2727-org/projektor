@@ -6,7 +6,6 @@ import { String, Predicate } from 'effect'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { outlineOf, sectionOf, windowText } from '#api/mcp/windowing.ts'
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 import { env } from './fixture-api.ts'
 import { seedProjectFixture } from './helpers.ts'
@@ -100,22 +99,8 @@ describe('covers PROJ-892: MCP tools', () => {
   }
 
   test('list_issues: bodyChars previews and flags truncation; default has no body', async () => {
-    await tool(
-      'create_issue',
-      fieldsInOrder([
-        ['projectId', fixture.projectId],
-        ['title', 'Long'],
-        ['body', 'z'.repeat(3000)],
-      ]),
-    )
-    await tool(
-      'create_issue',
-      fieldsInOrder([
-        ['projectId', fixture.projectId],
-        ['title', 'Short'],
-        ['body', 'tiny'],
-      ]),
-    )
+    await tool('create_issue', { projectId: fixture.projectId, title: 'Long', body: 'z'.repeat(3000) })
+    await tool('create_issue', { projectId: fixture.projectId, title: 'Short', body: 'tiny' })
 
     const none = await tool<{ items: Record<string, unknown>[] }>('list_issues', {})
     expect(none.items.every((item) => !('body' in item))).toBe(true)
@@ -140,14 +125,7 @@ describe('covers PROJ-892: MCP tools', () => {
   test('get_issue: a body over 16,000 chars is windowed and continues via cursor', async () => {
     // 20,000 chars
     const body = 'abcdefghij'.repeat(2000)
-    const created = await tool<{ id: string }>(
-      'create_issue',
-      fieldsInOrder([
-        ['projectId', fixture.projectId],
-        ['title', 'Huge'],
-        ['body', body],
-      ]),
-    )
+    const created = await tool<{ id: string }>('create_issue', { projectId: fixture.projectId, title: 'Huge', body })
     const first = await tool<{
       body: string
       bodyTruncated?: boolean
@@ -157,26 +135,17 @@ describe('covers PROJ-892: MCP tools', () => {
     expect(first.body).toHaveLength(16_000)
     expect(first.bodyTruncated).toBe(true)
     expect(first.bodyTotalChars).toBe(20_000)
-    const second = await tool<{ body: string; next?: string }>(
-      'get_issue',
-      fieldsInOrder([
-        ['id', created.id],
-        ['cursor', first.next],
-      ]),
-    )
+    const second = await tool<{ body: string; next?: string }>('get_issue', { id: created.id, cursor: first.next })
     expect(second.next).toBeUndefined()
     expect(first.body + second.body).toBe(body)
   })
 
   test('get_issue: a short body is returned whole with no window fields', async () => {
-    const created = await tool<{ id: string }>(
-      'create_issue',
-      fieldsInOrder([
-        ['projectId', fixture.projectId],
-        ['title', 'Small'],
-        ['body', 'hello'],
-      ]),
-    )
+    const created = await tool<{ id: string }>('create_issue', {
+      projectId: fixture.projectId,
+      title: 'Small',
+      body: 'hello',
+    })
     const got = await tool('get_issue', { id: created.id })
     expect(got.body).toBe('hello')
     expect(got).not.toHaveProperty('next')
@@ -184,13 +153,7 @@ describe('covers PROJ-892: MCP tools', () => {
   })
 
   const makeWiki = async function makeWiki(content: string): Promise<string> {
-    const createdPage = await tool<{ slug: string }>(
-      'create_wiki_page',
-      fieldsInOrder([
-        ['title', 'Long Doc'],
-        ['content', content],
-      ]),
-    )
+    const createdPage = await tool<{ slug: string }>('create_wiki_page', { title: 'Long Doc', content })
     return createdPage.slug
   }
 
@@ -203,13 +166,7 @@ describe('covers PROJ-892: MCP tools', () => {
       outline: string[]
       next?: string
       revisionId: string
-    }>(
-      'get_wiki_page',
-      fieldsInOrder([
-        ['slug', slug],
-        ['maxChars', 40],
-      ]),
-    )
+    }>('get_wiki_page', { slug, maxChars: 40 })
     expect(first.content).toHaveLength(40)
     expect(first.totalChars).toBe(content.length)
     expect(first.outline).toStrictEqual(['# Intro', '## Details'])
@@ -218,14 +175,11 @@ describe('covers PROJ-892: MCP tools', () => {
     let text = first.content
     let { next } = first
     while (Predicate.isNotNullish(next) && String.isNonEmpty(next)) {
-      const segment = await tool<{ content: string; next?: string }>(
-        'get_wiki_page',
-        fieldsInOrder([
-          ['slug', slug],
-          ['maxChars', 40],
-          ['cursor', next],
-        ]),
-      )
+      const segment = await tool<{ content: string; next?: string }>('get_wiki_page', {
+        slug,
+        maxChars: 40,
+        cursor: next,
+      })
       text += segment.content
       ;({ next } = segment)
     }
@@ -234,13 +188,7 @@ describe('covers PROJ-892: MCP tools', () => {
 
   test('get_wiki_page: contentTruncated is set on a partial window and absent on a whole page', async () => {
     const slug = await makeWiki(`# T\n${'q'.repeat(200)}`)
-    const part = await tool<{ contentTruncated?: boolean }>(
-      'get_wiki_page',
-      fieldsInOrder([
-        ['slug', slug],
-        ['maxChars', 50],
-      ]),
-    )
+    const part = await tool<{ contentTruncated?: boolean }>('get_wiki_page', { slug, maxChars: 50 })
     expect(part.contentTruncated).toBe(true)
     const whole = await tool('get_wiki_page', { slug })
     expect(whole).not.toHaveProperty('contentTruncated')
@@ -256,22 +204,13 @@ describe('covers PROJ-892: MCP tools', () => {
 
   test('get_wiki_page: section returns just that section; a miss returns the outline', async () => {
     const slug = await makeWiki('# Top\nintro\n## Alpha\nalpha text\n## Beta\nbeta text\n')
-    const hit = await tool<{ content: string; section: string }>(
-      'get_wiki_page',
-      fieldsInOrder([
-        ['slug', slug],
-        ['section', 'alpha'],
-      ]),
-    )
+    const hit = await tool<{ content: string; section: string }>('get_wiki_page', { slug, section: 'alpha' })
     expect(hit.content).toBe('## Alpha\nalpha text')
 
-    const miss = await tool<{ sectionFound: boolean; outline: string[]; content?: string }>(
-      'get_wiki_page',
-      fieldsInOrder([
-        ['slug', slug],
-        ['section', 'gamma'],
-      ]),
-    )
+    const miss = await tool<{ sectionFound: boolean; outline: string[]; content?: string }>('get_wiki_page', {
+      slug,
+      section: 'gamma',
+    })
     expect(miss.sectionFound).toBe(false)
     expect(miss.outline).toStrictEqual(['# Top', '## Alpha', '## Beta'])
     expect(miss).not.toHaveProperty('content')
@@ -279,21 +218,9 @@ describe('covers PROJ-892: MCP tools', () => {
 
   test('get_wiki_page: maxChars is validated and a multi-byte boundary is not split', async () => {
     const slug = await makeWiki('😀'.repeat(10))
-    const bad = await call(
-      'get_wiki_page',
-      fieldsInOrder([
-        ['slug', slug],
-        ['maxChars', 99_999],
-      ]),
-    )
+    const bad = await call('get_wiki_page', { slug, maxChars: 99_999 })
     expect(bad.result?.isError).toBe(true)
-    const segment = await tool<{ content: string; next?: string }>(
-      'get_wiki_page',
-      fieldsInOrder([
-        ['slug', slug],
-        ['maxChars', 3],
-      ]),
-    )
+    const segment = await tool<{ content: string; next?: string }>('get_wiki_page', { slug, maxChars: 3 })
     expect(segment.content).toBe('😀')
     expect(segment.next).toBe('2')
   })
