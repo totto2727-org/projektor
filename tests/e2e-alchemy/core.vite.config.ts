@@ -1,3 +1,4 @@
+// oxlint-disable-next-line rules/no-node-imports -- The Core migration reader needs an explicit OS directory path so a missing directory rejects with ENOENT.
 import { fileURLToPath } from 'node:url'
 
 import cloudflare from '@alchemy.run/cloudflare-runtime/vite'

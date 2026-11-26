@@ -1,3 +1,4 @@
+// oxlint-disable-next-line rules/no-node-imports -- Vite requires the frontend root as a native filesystem path.
 import { fileURLToPath } from 'node:url'
 
 import cloudflare from '@alchemy.run/cloudflare-runtime/vite'

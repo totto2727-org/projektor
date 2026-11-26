@@ -1,3 +1,4 @@
+// oxlint-disable-next-line rules/no-node-imports -- Playwright and its server need native paths for the working directory, storage and reports.
 import { fileURLToPath } from 'node:url'
 
 import { defineConfig, devices } from '@playwright/test'
