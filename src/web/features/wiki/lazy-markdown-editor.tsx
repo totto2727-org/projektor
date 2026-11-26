@@ -45,9 +45,8 @@ const EditorFallback = ({
   </div>
 )
 
-export const LazyMarkdownEditor = (props: MarkdownEditorModule.Props): JSX.Element => {
+const useMarkdownEditor = (): ComponentType<MarkdownEditorModule.Props> | undefined => {
   const [editor, setEditor] = useState<ComponentType<MarkdownEditorModule.Props>>()
-  const [fallbackInteracted, setFallbackInteracted] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -80,12 +79,22 @@ export const LazyMarkdownEditor = (props: MarkdownEditorModule.Props): JSX.Eleme
     }
   }, [])
 
+  return editor
+}
+
+export const LazyMarkdownEditor = (props: MarkdownEditorModule.Props): JSX.Element => {
+  const editor = useMarkdownEditor()
+  const [fallbackInteracted, setFallbackInteracted] = useState(false)
   // Retain the native control after interaction, including blur before a Save click.
   return editor && !fallbackInteracted ? (
     createElement(editor, props)
   ) : (
     <EditorFallback
-      {...props}
+      value={props.value}
+      onChange={props.onChange}
+      ariaLabelledBy={props.ariaLabelledBy}
+      ariaLabel={props.ariaLabel}
+      minHeight={props.minHeight}
       onFocus={() => {
         setFallbackInteracted(true)
       }}
