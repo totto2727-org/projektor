@@ -1294,6 +1294,7 @@ describe('covers PROJ-79: MCP error contract — serviceErr → tool error codes
   test<McpErrorTestContext>('covers ValidationError (e.g. empty wiki title) maps to a validation tool error', async ({
     requestAuth,
   }) => {
+    expect.hasAssertions()
     const resp = await requestTool(requestAuth, 'create_wiki_page', { title: '', content: 'body' })
     expectToolError(resp, 'validation')
   })
@@ -1308,6 +1309,7 @@ describe('covers PROJ-79: MCP error contract — serviceErr → tool error codes
 
   // ForbiddenError (triggered by viewer calling a restricted tool)
   test('covers ForbiddenError maps to a forbidden tool error', async () => {
+    expect.hasAssertions()
     const roles = await seedWorkspaceRoles()
     const viewerHeaders = authHeaders(roles.viewer.token, roles.workspace.slug)
     const resp = await requestTool({ headers: viewerHeaders, workspaceId: roles.workspace.id }, 'create_task_type', {
