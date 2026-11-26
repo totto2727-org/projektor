@@ -56,19 +56,23 @@ export const LazyMarkdownEditor = (props: MarkdownEditorModule.Props): JSX.Eleme
         setEditor(() => selectedModule.MarkdownEditor)
       }
     }
-    const reportLoadFailure = (error: unknown): void => {
-      /*
-       * PROJ-506: an unhandled rejection here (chunk-load failure on a flaky
-       * connection in prod, or the import resolving after a test's jsdom
-       * environment has already torn down) otherwise surfaces as an uncaught
-       * error with no indication of what failed. The user already has a
-       * working fallback textarea regardless, so there's nothing to recover.
-       */
-      if (!cancelled) {
-        console.error('Failed to load the markdown editor', error)
+    const loadEditor = async (): Promise<void> => {
+      try {
+        await installEditor()
+      } catch (error) {
+        /*
+         * PROJ-506: an unhandled rejection here (chunk-load failure on a flaky
+         * connection in prod, or the import resolving after a test's jsdom
+         * environment has already torn down) otherwise surfaces as an uncaught
+         * error with no indication of what failed. The user already has a
+         * working fallback textarea regardless, so there's nothing to recover.
+         */
+        if (!cancelled) {
+          console.error('Failed to load the markdown editor', error)
+        }
       }
     }
-    installEditor().catch(reportLoadFailure)
+    void loadEditor()
     return () => {
       cancelled = true
     }
