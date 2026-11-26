@@ -63,6 +63,8 @@ const createViewStore = (storageKey: string): ViewStore => {
   }
 }
 
+const SavedViewNameSchema = Schema.Struct({ name: RequiredText })
+
 /**
  * Named entity-bearing filters remain per-tab and scoped to the authenticated identity.
  *
@@ -86,7 +88,7 @@ export const useSavedViews = function useSavedViews(
   const [selection, setSelection] = useState<{ storageKey: string; name: string }>()
   const activeViewName = selection?.name
   const [showSaveInput, setShowSaveInput] = useState(false)
-  const nameForm = useIssueForm({ name: '' }, Schema.Struct({ name: RequiredText }))
+  const nameForm = useIssueForm({ name: '' }, SavedViewNameSchema)
   const [saveViewName, setSaveViewName] = nameForm.field('name')
   if (selection) {
     const active = savedViews.find((view) => view.name === selection.name)

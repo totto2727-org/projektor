@@ -68,10 +68,12 @@ const useToggleSet = function useToggleSet(): FeedbackSelection {
 const MAX_SELECTED_FEEDBACK = 500
 const EMPTY_FEEDBACK_SELECTION = 0
 
+const FeedbackSelectionSchema = Schema.Struct({
+  ids: Schema.mutable(Schema.Array(Schema.String)).check(Schema.isMaxLength(MAX_SELECTED_FEEDBACK)),
+})
+
 const useSelectedFeedback = function useSelectedFeedback(): FeedbackSelection {
-  const ids = Schema.mutable(Schema.Array(Schema.String)).check(Schema.isMaxLength(MAX_SELECTED_FEEDBACK))
-  const selectionSchema = Schema.Struct({ ids })
-  const validator = Schema.toStandardSchemaV1(selectionSchema)
+  const validator = Schema.toStandardSchemaV1(FeedbackSelectionSchema)
   const form = useForm({
     defaultValues: { ids: [] as string[] },
     validators: { onChange: validator },

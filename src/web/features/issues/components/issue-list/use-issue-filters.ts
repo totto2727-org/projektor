@@ -48,6 +48,19 @@ const readInitialFilters = function readInitialFilters(search: string, projectKe
   }
 }
 
+const IssueFiltersSchema = Schema.Struct({
+  filterStatuses: Schema.mutable(Schema.Array(Text)),
+  filterPriorities: Schema.mutable(Schema.Array(Text)),
+  filterProject: Text,
+  filterType: Text,
+  filterEpicId: Text,
+  hideEpics: Schema.Boolean,
+  filterDateField: Schema.Literals(['', 'completed', 'updated']),
+  filterDateFrom: Text,
+  filterDateTo: Text,
+  filterSprintId: Text,
+})
+
 /**
  * Owns all issue-list filter/sort state, plus URL <-> state sync (PROJ-60/211/212).
  *
@@ -77,18 +90,7 @@ export const useIssueFilters = function useIssueFilters(
       filterDateTo: initial.dateTo,
       filterSprintId: initial.sprintId,
     },
-    Schema.Struct({
-      filterStatuses: Schema.mutable(Schema.Array(Text)),
-      filterPriorities: Schema.mutable(Schema.Array(Text)),
-      filterProject: Text,
-      filterType: Text,
-      filterEpicId: Text,
-      hideEpics: Schema.Boolean,
-      filterDateField: Schema.Literals(['', 'completed', 'updated']),
-      filterDateFrom: Text,
-      filterDateTo: Text,
-      filterSprintId: Text,
-    }),
+    IssueFiltersSchema,
   )
   const [filterStatuses, setFilterStatuses] = filterForm.field('filterStatuses')
   const [filterPriorities, setFilterPriorities] = filterForm.field('filterPriorities')

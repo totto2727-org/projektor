@@ -276,6 +276,8 @@ export const ParentBadge = ({ parentEpic }: { parentEpic: IssueData | null }): f
   )
 }
 
+const TitleFormSchema = Schema.Struct({ title: TitleText })
+
 export const TitleSection = ({
   issue,
   issueId,
@@ -287,7 +289,7 @@ export const TitleSection = ({
 }): JSX.Element => {
   const editButtonId = useId()
   const [editingTitle, setEditingTitle, restoreTrigger] = useInlineEditor()
-  const titleForm = useIssueForm({ title: '' }, Schema.Struct({ title: TitleText }))
+  const titleForm = useIssueForm({ title: '' }, TitleFormSchema)
   const [editTitle, setEditTitle] = titleForm.field('title')
   const [savingTitle, setSavingTitle] = useState(false)
   const [saveTitleError, setSaveTitleError] = useState<string>()
@@ -412,6 +414,8 @@ const createBodyDraftPresence = function createBodyDraftPresence(key: string): B
 
 const serverBodyDraftPresence = (): boolean => false
 
+const BodyFormSchema = Schema.Struct({ body: BodyText })
+
 const useBodyEditor = function useBodyEditor(
   issue: IssueData,
   issueId: string,
@@ -419,7 +423,7 @@ const useBodyEditor = function useBodyEditor(
   currentUserId: string | null,
 ) {
   const [editingBody, setEditingBody] = useState(false)
-  const bodyForm = useIssueForm({ body: '' }, Schema.Struct({ body: BodyText }))
+  const bodyForm = useIssueForm({ body: '' }, BodyFormSchema)
   const [editBody, setEditBody] = bodyForm.field('body')
   const [submittingBody, setSubmittingBody] = useState(false)
   const [awaitingBody, setAwaitingBody] = useState<{ body: string; key: string }>()
@@ -810,6 +814,11 @@ const renderLinkGroups = function renderLinkGroups(
   ))
 }
 
+const RelationFormSchema = Schema.Struct({
+  type: Schema.Literals(['blocked_by', 'blocks', 'relates_to', 'duplicates']),
+  ref: IssueReference,
+})
+
 export const RelationsSection = ({
   issueId,
   workspaceSlug,
@@ -820,13 +829,7 @@ export const RelationsSection = ({
   links: IssueLink[]
 }): JSX.Element => {
   const [linkFormOpen, setLinkFormOpen, restoreTrigger] = useInlineEditor()
-  const relationForm = useIssueForm(
-    { type: 'relates_to', ref: '' },
-    Schema.Struct({
-      type: Schema.Literals(['blocked_by', 'blocks', 'relates_to', 'duplicates']),
-      ref: IssueReference,
-    }),
-  )
+  const relationForm = useIssueForm({ type: 'relates_to', ref: '' }, RelationFormSchema)
   const [linkFormType, setLinkFormType] = relationForm.field('type')
   const [linkFormRef, setLinkFormRef] = relationForm.field('ref')
   const [addingLink, setAddingLink] = useState(false)
@@ -1061,6 +1064,8 @@ const AttachmentRow = ({
   )
 }
 
+const FileSelectionSchema = Schema.Struct({ filename: Text })
+
 const AttachmentUploadForm = ({
   issueId,
   workspaceSlug,
@@ -1070,7 +1075,7 @@ const AttachmentUploadForm = ({
   workspaceSlug?: string
   onCancel: () => void
 }): JSX.Element => {
-  const selectionForm = useIssueForm({ filename: '' }, Schema.Struct({ filename: Text }))
+  const selectionForm = useIssueForm({ filename: '' }, FileSelectionSchema)
   const [filename, setFilename] = selectionForm.field('filename')
   const renderUploadControls = (): JSX.Element => (
     <div className='flex flex-wrap gap-2 items-center max-sm:flex-col max-sm:items-stretch'>
@@ -1118,6 +1123,8 @@ interface WikiSearchResult {
   project_id: string | null
 }
 
+const WikiSearchSchema = Schema.Struct({ query: Text })
+
 const WikiPageLinkForm = ({
   workspaceSlug,
   linking,
@@ -1133,7 +1140,7 @@ const WikiPageLinkForm = ({
   onLink: (wikiPageId: string) => void
   onCancel: () => void
 }): JSX.Element => {
-  const wikiSearchForm = useIssueForm({ query: '' }, Schema.Struct({ query: Text }))
+  const wikiSearchForm = useIssueForm({ query: '' }, WikiSearchSchema)
   const [query, setQuery] = wikiSearchForm.field('query')
   const [results, setResults] = useState<WikiSearchResult[]>([])
   const request = useMemo(() => ({ query, workspaceSlug }), [query, workspaceSlug])
@@ -1323,6 +1330,8 @@ const UrlLinkForm = ({
 
 type AttachMode = 'none' | 'file' | 'wiki' | 'url'
 
+const UrlFormSchema = Schema.Struct({ url: UrlText, label: Text })
+
 const useAttachmentLinks = function useAttachmentLinks(
   issueId: string,
   workspaceSlug: string | undefined,
@@ -1330,7 +1339,7 @@ const useAttachmentLinks = function useAttachmentLinks(
 ) {
   const [linking, setLinking] = useState(false)
   const [linkError, setLinkError] = useState<string>()
-  const urlForm = useIssueForm({ url: '', label: '' }, Schema.Struct({ url: UrlText, label: Text }))
+  const urlForm = useIssueForm({ url: '', label: '' }, UrlFormSchema)
   const [urlValue, setUrlValue] = urlForm.field('url')
   const [labelValue, setLabelValue] = urlForm.field('label')
 
@@ -1610,9 +1619,11 @@ const CommentItem = ({
   )
 }
 
+const CommentFormSchema = Schema.Struct({ body: CommentText })
+
 const useCommentEditing = function useCommentEditing(issueId: string, workspaceSlug: string | undefined) {
   const [editingCommentId, setEditingCommentId] = useState<string>()
-  const editForm = useIssueForm({ body: '' }, Schema.Struct({ body: CommentText }))
+  const editForm = useIssueForm({ body: '' }, CommentFormSchema)
   const [editCommentBody, setEditCommentBody] = editForm.field('body')
   const [savingComment, setSavingComment] = useState(false)
   const [editCommentError, setEditCommentError] = useState<string>()
@@ -1688,7 +1699,7 @@ const useNewCommentForm = function useNewCommentForm(
   workspaceSlug: string | undefined,
   currentUserId: string | null,
 ) {
-  const commentForm = useIssueForm({ body: '' }, Schema.Struct({ body: CommentText }))
+  const commentForm = useIssueForm({ body: '' }, CommentFormSchema)
   const [newComment, setNewComment] = commentForm.field('body')
   const newCommentRevision = useRef(INITIAL_DRAFT_REVISION)
   const [postingComment, setPostingComment] = useState(false)
@@ -1903,6 +1914,8 @@ const TypeField = ({
   return <span className='text-sm text-text-muted'>—</span>
 }
 
+const PointsFormSchema = Schema.Struct({ points: PointsText })
+
 const PointsField = ({
   issueId,
   workspaceSlug,
@@ -1913,7 +1926,7 @@ const PointsField = ({
   storyPointsValue: string
 }): JSX.Element => {
   const [editingPoints, setEditingPoints, restoreTrigger] = useInlineEditor()
-  const pointsForm = useIssueForm({ points: '' }, Schema.Struct({ points: PointsText }))
+  const pointsForm = useIssueForm({ points: '' }, PointsFormSchema)
   const [pointsValue, setPointsValue] = pointsForm.field('points')
   const [savingPoints, setSavingPoints] = useState(false)
 

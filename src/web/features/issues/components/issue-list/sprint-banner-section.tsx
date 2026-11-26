@@ -341,6 +341,14 @@ interface SprintBannerSectionProps {
   issues: Issue[]
 }
 
+const SprintFormSchema = Schema.Struct({
+  name: RequiredText.check(Schema.isMaxLength(255)),
+  goal: Text.check(Schema.isMaxLength(2000)),
+  status: Schema.Literals(['planned', 'active', 'completed']),
+  start: Text,
+  end: Text,
+})
+
 /**
  * Wraps SprintBanner with its own edit-form state, isolated from the parent list.
  *
@@ -369,13 +377,7 @@ export const SprintBannerSection = ({
       start: '',
       end: '',
     },
-    Schema.Struct({
-      name: RequiredText.check(Schema.isMaxLength(255)),
-      goal: Text.check(Schema.isMaxLength(2000)),
-      status: Schema.Literals(['planned', 'active', 'completed']),
-      start: Text,
-      end: Text,
-    }),
+    SprintFormSchema,
   )
   const [sprintEditName, setSprintEditName] = sprintForm.field('name')
   const [sprintEditGoal, setSprintEditGoal] = sprintForm.field('goal')

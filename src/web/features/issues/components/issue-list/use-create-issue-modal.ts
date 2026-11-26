@@ -14,6 +14,15 @@ interface Params {
   projects: ProjectMeta[]
 }
 
+const CreateIssueSchema = Schema.Struct({
+  createTitle: TitleText,
+  createBody: BodyText,
+  createPriority: Priority,
+  createStatusId: Text,
+  createProjectId: RequiredText,
+  createTypeId: Text,
+})
+
 /**
  * Owns the "New issue" modal's form state and submit flow, isolated from the parent list.
  *
@@ -31,14 +40,7 @@ export const useCreateIssueModal = function useCreateIssueModal({ workspaceSlug,
       createProjectId: '',
       createTypeId: '',
     },
-    Schema.Struct({
-      createTitle: TitleText,
-      createBody: BodyText,
-      createPriority: Priority,
-      createStatusId: Text,
-      createProjectId: RequiredText,
-      createTypeId: Text,
-    }),
+    CreateIssueSchema,
   )
   const [createTitle, setCreateTitle] = createForm.field('createTitle')
   const [createBody, setCreateBody] = createForm.field('createBody')

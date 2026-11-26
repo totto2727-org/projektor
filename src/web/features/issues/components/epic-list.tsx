@@ -129,20 +129,19 @@ const EpicListHeader = (props: EpicListHeaderProps): JSX.Element => (
   </div>
 )
 
+const CreateEpicSchema = Schema.Struct({
+  createTitle: TitleText,
+  createProjectId: RequiredText,
+  createPriority: Priority,
+})
+
 const useCreateEpicForm = function useCreateEpicForm(
   projectId: string | null,
   projects: Readonly<ProjectMeta[]>,
   epicTypeId: string | null,
 ) {
   const [createRequested, setCreateRequested] = useState(false)
-  const createForm = useIssueForm(
-    { createTitle: '', createProjectId: '', createPriority: 'medium' },
-    Schema.Struct({
-      createTitle: TitleText,
-      createProjectId: RequiredText,
-      createPriority: Priority,
-    }),
-  )
+  const createForm = useIssueForm({ createTitle: '', createProjectId: '', createPriority: 'medium' }, CreateEpicSchema)
   const [createTitle, setCreateTitle] = createForm.field('createTitle')
   const [createProjectId, setCreateProjectId] = createForm.field('createProjectId')
   const [createPriority, setCreatePriority] = createForm.field('createPriority')

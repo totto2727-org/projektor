@@ -34,6 +34,8 @@ interface IssueSearch {
   setSearchQuery: Dispatch<SetStateAction<string>>
 }
 
+const IssueSearchSchema = Schema.Struct({ query: Text })
+
 /**
  * Only the editable query is local. Search results and identity come from canonical SSR props.
  *
@@ -42,7 +44,7 @@ interface IssueSearch {
  * @returns {IssueSearch} The editable query, input ref and current server-rendered results.
  */
 export const useIssueSearch = function useIssueSearch(seed: IssueSearchSeed, route: IssuesRoute): IssueSearch {
-  const searchForm = useIssueForm({ query: seed.query }, Schema.Struct({ query: Text }))
+  const searchForm = useIssueForm({ query: seed.query }, IssueSearchSchema)
   const [searchQuery, setSearchQuery] = searchForm.field('query')
   const searchInputRef = useRef<HTMLInputElement>(null)
   useEffect((): (() => void) | undefined => {
