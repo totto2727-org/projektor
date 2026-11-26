@@ -97,6 +97,7 @@ const exportZip = async function exportZip(
   }
   expect(res.headers.get('content-type')).toBe('application/zip')
   const buf = new Uint8Array(await res.arrayBuffer())
+  // oxlint-disable-next-line node/no-sync -- Decode ZIP bytes in memory because the async decoder needs a nested Worker for compressible entries of 512 KiB or more.
   return { status: res.status, entries: unzipSync(buf) }
 }
 
