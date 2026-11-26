@@ -19,8 +19,6 @@ import type { RevokeState } from './token-revoke-control.tsx'
 import { TokenTable } from './token-table.tsx'
 import type { Token } from './types.ts'
 
-export { formatTokenScopes } from './token-scope-label.ts'
-
 /**
  * The one-time secret is client-only mutation state. The token list always comes from SSR.
  *

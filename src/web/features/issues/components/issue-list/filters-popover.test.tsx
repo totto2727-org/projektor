@@ -4,7 +4,7 @@
 
 import { beforeEach, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
-import { computeFiltersPopoverPosition } from './filters-popover.tsx'
+import { computeFiltersPopoverPosition } from './filters-popover-position.ts'
 
 const { installIssueMatchMedia } = await vi.hoisted(async () => import('@/features/issues/test/browser.ts'))
 

@@ -8,7 +8,7 @@ import { Array, Iterable, Number, Predicate } from 'effect'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { JSX } from 'react'
 
-import { useMarkdownPreview } from '@/components/markdown/markdown-preview.tsx'
+import { useMarkdownPreview } from '@/components/markdown/use-markdown-preview.ts'
 
 import { imageUploads, insertUploadedImages } from './image-uploads.ts'
 

@@ -24,7 +24,7 @@ const issueCount = function issueCount(count: number): string {
 const heatBackground = function heatBackground(ratio: number): string {
   return `color-mix(in srgb, var(--accent) ${MIN_HEAT_INTENSITY_PERCENT + Math.round(HEAT_INTENSITY_RANGE_PERCENT * ratio)}%, var(--surface))`
 }
-export const heatmapHref = function heatmapHref(initialUrl: string, mode: HeatmapMode, prefix: string): string {
+const heatmapHref = function heatmapHref(initialUrl: string, mode: HeatmapMode, prefix: string): string {
   const url = new URL(initialUrl)
   url.searchParams.set('heatmapMode', mode)
   if (prefix) {

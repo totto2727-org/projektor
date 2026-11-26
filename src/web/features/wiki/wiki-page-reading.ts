@@ -5,8 +5,8 @@ import { useCallback, useEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { useMarkdownPreview } from '@/components/markdown/markdown-preview.tsx'
 import type { RenderedMarkdown } from '@/components/markdown/render.ts'
+import { useMarkdownPreview } from '@/components/markdown/use-markdown-preview.ts'
 
 import { stripFrontmatter } from './render-markdown.ts'
 import { useWikiSeed } from './wiki-seed-context.ts'

@@ -13,7 +13,7 @@ const HELP_PANEL_WIDTH_PX = 256
 const HELP_TRIGGER_GAP_PX = 4
 const ESTIMATED_HELP_HEIGHT_PX = 140
 
-export const computeMetricHelpPosition = function computeMetricHelpPosition(rect: DOMRect): {
+const computeMetricHelpPosition = function computeMetricHelpPosition(rect: DOMRect): {
   top: number
   left: number
 } {

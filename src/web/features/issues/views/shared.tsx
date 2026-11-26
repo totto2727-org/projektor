@@ -2,7 +2,7 @@ import type { JSX } from 'react'
 
 import type { ProjectSummary, RequestScope } from '#core/web/scope.ts'
 
-export const projectHref = function projectHref(project: ProjectSummary, path: 'issues' | 'epics'): string {
+const projectHref = function projectHref(project: ProjectSummary, path: 'issues' | 'epics'): string {
   return `/${path}?projectId=${encodeURIComponent(project.id)}&workspace=${encodeURIComponent(project.workspace_slug)}`
 }
 

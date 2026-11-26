@@ -3,7 +3,8 @@ import { render, screen } from '@testing-library/react'
 import type { JSX } from 'react'
 import { describe, expect, test } from 'vite-plus/test'
 
-import { RuntimeProvider, useRuntime } from './runtime.tsx'
+import { useRuntime } from './runtime-context.ts'
+import { RuntimeProvider } from './runtime.tsx'
 
 const CurrentPage = (): JSX.Element => {
   const { url } = useRuntime()

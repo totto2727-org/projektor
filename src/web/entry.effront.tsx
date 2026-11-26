@@ -189,8 +189,10 @@ const routes = EFFRONT.Routes.make({ layout: RootLayout })
       ),
   )
 
-// oxlint-disable-next-line import/no-default-export -- Effront loads the application from the configured module default export.
-export default EFFRONT.make({
+const application = EFFRONT.make({
   routes,
   layer: RequestServicesLive,
 })
+
+// oxlint-disable-next-line import/no-default-export -- Effront loads the application from the configured module default export.
+export default application

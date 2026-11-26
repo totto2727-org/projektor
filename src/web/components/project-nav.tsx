@@ -8,8 +8,6 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import type { RequestScope } from '#core/web/scope.ts'
 import { scopedHref } from '@/urls.ts'
 
-export { scopedHref } from '@/urls.ts'
-
 export interface ProjectNavProps {
   scope: RequestScope
   url: string

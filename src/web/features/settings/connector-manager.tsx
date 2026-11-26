@@ -15,7 +15,7 @@ const TD = 'px-3 py-2 border-b border-border align-middle [tr:last-child_&]:bord
 const TD_MUTED = `${TD} font-mono text-[0.8rem] text-text-muted`
 const TH = 'text-left px-3 py-2 border-b-2 border-border font-semibold text-text-base whitespace-nowrap'
 const date = formatTimestampDate
-export const formatConnectorScopes = function formatConnectorScopes(scopes: string[]): string {
+const formatConnectorScopes = function formatConnectorScopes(scopes: string[]): string {
   if (scopes.some((scope) => scope.endsWith(':write'))) {
     return 'Read + Write'
   }

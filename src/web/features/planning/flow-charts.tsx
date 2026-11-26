@@ -53,7 +53,7 @@ const agingStatusDomain: [number, number] = [MIN_STATUS_AXIS, MAX_STATUS_AXIS]
 const agingStatusTicks = [IN_PROGRESS_COLUMN, IN_REVIEW_COLUMN]
 const seriesDot = { r: 3 }
 
-export const formatShortDate = function formatShortDate(iso: string): string {
+const formatShortDate = function formatShortDate(iso: string): string {
   const date = new Date(`${iso}T00:00:00Z`)
   return globalThis.Number.isNaN(date.getTime())
     ? iso
@@ -66,7 +66,7 @@ export const formatShortDate = function formatShortDate(iso: string): string {
         ]),
       )
 }
-export const formatFullDate = function formatFullDate(iso: string): string {
+const formatFullDate = function formatFullDate(iso: string): string {
   const date = new Date(`${iso}T00:00:00Z`)
   return globalThis.Number.isNaN(date.getTime())
     ? iso
@@ -420,7 +420,7 @@ export const ArrivalVsCompletionChart = ({
     </FlowChart>
   )
 }
-export const hashJitter = function hashJitter(id: string): number {
+const hashJitter = function hashJitter(id: string): number {
   let hash = 0
   for (let index = 0; index < id.length; index = Number.increment(index)) {
     // oxlint-disable-next-line unicorn/prefer-code-point -- Chart positions depend on the existing hash of UTF-16 code units.

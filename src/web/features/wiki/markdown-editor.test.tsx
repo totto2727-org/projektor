@@ -5,7 +5,7 @@ import { describe, afterEach, expect, test, vi } from 'vite-plus/test'
 
 import { MarkdownEditor } from './markdown-editor.tsx'
 
-vi.mock(import('@/components/markdown/markdown-preview.tsx'), () => ({
+vi.mock(import('@/components/markdown/use-markdown-preview.ts'), () => ({
   useMarkdownPreview: () => ({ html: '', toc: [] }),
 }))
 

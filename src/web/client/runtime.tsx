@@ -1,20 +1,12 @@
 'use client'
 
-import { createContext, useContext, useMemo } from 'react'
+import { useMemo } from 'react'
 import type { JSX, ReactNode } from 'react'
 
-import type { RequestScope } from '#core/web/scope.ts'
 import { ViewErrorBoundary } from '@/components/view-error-boundary.tsx'
 
-export { scopedHref } from '@/urls.ts'
-
-export type RuntimeContext = Readonly<{
-  scope: RequestScope | null
-  /** Serializable URL supplied by the current Effront Page. */
-  url: string
-}>
-
-const Runtime = createContext<RuntimeContext | null>(null)
+import { Runtime } from './runtime-context.ts'
+import type { RuntimeContext } from './runtime-context.ts'
 
 /**
  * Display-only request context. Effront owns navigation, refresh and history.
@@ -29,12 +21,4 @@ export const RuntimeProvider = ({ children, scope, url }: RuntimeContext & { chi
       <ViewErrorBoundary key={url}>{children}</ViewErrorBoundary>
     </Runtime.Provider>
   )
-}
-
-export const useRuntime = function useRuntime(): RuntimeContext {
-  const runtime = useContext(Runtime)
-  if (!runtime) {
-    throw new Error('A route RuntimeProvider is required.')
-  }
-  return runtime
 }
