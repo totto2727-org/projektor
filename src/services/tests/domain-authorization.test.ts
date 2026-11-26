@@ -215,18 +215,17 @@ describe('bounded and atomic shared mutations', () => {
       const categoryValue = kind === 'status' ? ",'todo'" : ''
       testFixture.sqlite.exec(`INSERT INTO ${table} (id,workspace_id,key,name,is_default${categoryColumn})
       VALUES ('old','w','old','Old',1${categoryValue}),('target','w','target','Target',0${categoryValue})`)
+      const defaultIds = testFixture.sqlite.prepare(`SELECT id FROM ${table} WHERE is_default = 1`)
       const update = kind === 'type' ? updateTaskType : updateTaskStatus
       await expect(update(testFixture.ctx, 'missing', { isDefault: true })).rejects.toMatchObject({ kind: 'not_found' })
-      expect(testFixture.sqlite.prepare(`SELECT id FROM ${table} WHERE is_default = 1`).all()).toEqual([{ id: 'old' }])
+      expect(defaultIds.all()).toMatchObject([{ id: 'old' }])
       testFixture.sqlite.exec(`CREATE TRIGGER fail_default BEFORE UPDATE ON ${table} WHEN NEW.id = 'target'
       BEGIN SELECT RAISE(ABORT, 'injected failure'); END`)
       await expect(update(testFixture.ctx, 'target', { isDefault: true })).rejects.toThrow('injected failure')
-      expect(testFixture.sqlite.prepare(`SELECT id FROM ${table} WHERE is_default = 1`).all()).toEqual([{ id: 'old' }])
+      expect(defaultIds.all()).toMatchObject([{ id: 'old' }])
       testFixture.sqlite.exec('DROP TRIGGER fail_default')
       await update(testFixture.ctx, 'target', { isDefault: true })
-      expect(testFixture.sqlite.prepare(`SELECT id FROM ${table} WHERE is_default = 1`).all()).toEqual([
-        { id: 'target' },
-      ])
+      expect(defaultIds.all()).toMatchObject([{ id: 'target' }])
     },
   )
 })
