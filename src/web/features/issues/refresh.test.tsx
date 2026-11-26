@@ -16,7 +16,7 @@ import type { EpicsInitialData } from './views/epics-page.tsx'
 import { IssueDetailPage } from './views/issue-detail-page.tsx'
 import type { IssueDetailInitialData } from './views/issue-detail-page.tsx'
 import { IssuesPage } from './views/issues-page.tsx'
-import type { IssuesInitialData } from './views/issues-page.tsx'
+import type { IssuesInitialData, IssuesRoute } from './views/issues-page.tsx'
 
 vi.mock(import('./components/lazy-markdown-editor.tsx'), () => ({
   IssueMarkdownEditor: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
@@ -58,6 +58,18 @@ const detailData = function detailData(): IssueDetailInitialData {
     currentUserId: scope.user.id,
   }
 }
+
+const issuesView = (route: IssuesRoute, initialData: IssuesInitialData): React.JSX.Element => (
+  <IssuesPage scope={scope} route={route} workspaceSlug={workspace.slug} initialData={initialData} />
+)
+const detailView = (requestScope: typeof scope, initialData: IssueDetailInitialData): React.JSX.Element => (
+  <IssueDetailPage scope={requestScope} workspaceSlug={workspace.slug} initialData={initialData} />
+)
+const projectScope = (): typeof scope => ({ ...scope, selection: { kind: 'project', workspace, project } })
+const epicsView = (requestScope: typeof scope, initialData: EpicsInitialData): React.JSX.Element => (
+  <EpicsPage scope={requestScope} workspaceSlug={workspace.slug} initialData={initialData} />
+)
+
 describe('canonical issues SSR refresh', () => {
   test('updates loaded rows and lookups without mount fetching or losing an unsaved create form', async () => {
     expect.hasAssertions()
@@ -65,29 +77,21 @@ describe('canonical issues SSR refresh', () => {
     vi.stubGlobal('fetch', fetch)
     const route = { pathname: '/issues', search: '?workspace=workspace' }
     const data = listData()
-    const view = render(<IssuesPage scope={scope} route={route} workspaceSlug={workspace.slug} initialData={data} />)
+    const view = render(issuesView(route, data))
     fireEvent.click(screen.getByRole('button', { name: /New issue/u }))
     const dialog = screen.getByRole('dialog', { name: 'Create new issue' })
     const title = within(dialog).getByPlaceholderText('Issue title')
     fireEvent.input(title, { target: { value: 'Unsaved create title' } })
     view.rerender(
-      <IssuesPage
-        scope={scope}
-        route={route}
-        workspaceSlug={workspace.slug}
-        initialData={{
-          ...data,
-          page: {
-            items: [issue({ id: 'issue-b', title: 'Canonical replacement' })],
-            nextCursor: JSON_NULL,
-            total: 1,
-          },
-          statuses: [
-            ...statuses,
-            { id: 'review', key: 'review', name: 'Review', category: 'started', color: JSON_NULL },
-          ],
-        }}
-      />,
+      issuesView(route, {
+        ...data,
+        page: {
+          items: [issue({ id: 'issue-b', title: 'Canonical replacement' })],
+          nextCursor: JSON_NULL,
+          total: 1,
+        },
+        statuses: [...statuses, { id: 'review', key: 'review', name: 'Review', category: 'started', color: JSON_NULL }],
+      }),
     )
     await waitFor(() => expect(screen.getAllByText('Canonical replacement').length).toBeGreaterThan(0))
     expect(within(screen.getByRole('dialog')).getByPlaceholderText<HTMLInputElement>('Issue title').value).toBe(
@@ -112,20 +116,16 @@ describe('canonical issues SSR refresh', () => {
     vi.stubGlobal('fetch', fetch)
     sessionStorage.clear()
     const data = detailData()
-    const view = render(<IssueDetailPage scope={scope} workspaceSlug={workspace.slug} initialData={data} />)
+    const view = render(detailView(scope, data))
     fireEvent.click(screen.getByTitle('Edit title'))
     const title = screen.getByDisplayValue('Original issue')
     fireEvent.input(title, { target: { value: 'Unsaved edited title' } })
     view.rerender(
-      <IssueDetailPage
-        scope={scope}
-        workspaceSlug={workspace.slug}
-        initialData={{
-          ...data,
-          issue: issue({ title: 'Server canonical title', body: '**Canonical description**' }),
-          comments: [{ ...comment, body: 'Canonical comment' }],
-        }}
-      />,
+      detailView(scope, {
+        ...data,
+        issue: issue({ title: 'Server canonical title', body: '**Canonical description**' }),
+        comments: [{ ...comment, body: 'Canonical comment' }],
+      }),
     )
     await waitFor(() => {
       expect(screen.getByText('Canonical description')).toBeInstanceOf(Element)
@@ -135,17 +135,11 @@ describe('canonical issues SSR refresh', () => {
     fireEvent.input(screen.getByPlaceholderText('Add a comment…'), {
       target: { value: 'Private unsent comment' },
     })
-    view.rerender(
-      <IssueDetailPage
-        scope={{ ...scope, user: { ...scope.user, id: 'user-b' } }}
-        workspaceSlug={workspace.slug}
-        initialData={{ ...data, currentUserId: 'user-b' }}
-      />,
-    )
+    view.rerender(detailView({ ...scope, user: { ...scope.user, id: 'user-b' } }, { ...data, currentUserId: 'user-b' }))
     await waitFor(() => {
       expect(screen.getByPlaceholderText<HTMLTextAreaElement>('Add a comment…').value).toBe('')
     })
-    view.rerender(<IssueDetailPage scope={scope} workspaceSlug={workspace.slug} initialData={data} />)
+    view.rerender(detailView(scope, data))
     await waitFor(() => {
       expect(screen.getByDisplayValue('Private unsent comment')).toBeInstanceOf(Element)
     })
@@ -169,13 +163,7 @@ describe('canonical issues SSR refresh', () => {
     const fetch = vi.fn<typeof globalThis.fetch>()
     vi.stubGlobal('fetch', fetch)
     vi.mocked(createIssue).mockResolvedValue({ ok: true, value: { id: 'created', number: 2 } })
-    const view = render(
-      <EpicsPage
-        scope={{ ...scope, selection: { kind: 'project', workspace, project } }}
-        workspaceSlug={workspace.slug}
-        initialData={initialData}
-      />,
-    )
+    const view = render(epicsView(projectScope(), initialData))
     expect(fetch).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: /New Epic/u }))
     fireEvent.input(screen.getByPlaceholderText('Epic title'), {
@@ -186,21 +174,17 @@ describe('canonical issues SSR refresh', () => {
       expect(createIssue).toHaveBeenCalledOnce()
     })
     view.rerender(
-      <EpicsPage
-        scope={{ ...scope, selection: { kind: 'project', workspace, project } }}
-        workspaceSlug={workspace.slug}
-        initialData={{
-          ...initialData,
-          page: {
-            items: [
-              issue({ id: 'epic-first', title: 'First refreshed epic', type_key: 'epic' }),
-              issue({ id: 'epic-last', title: 'Last refreshed epic', type_key: 'epic' }),
-            ],
-            nextCursor: JSON_NULL,
-            total: 2,
-          },
-        }}
-      />,
+      epicsView(projectScope(), {
+        ...initialData,
+        page: {
+          items: [
+            issue({ id: 'epic-first', title: 'First refreshed epic', type_key: 'epic' }),
+            issue({ id: 'epic-last', title: 'Last refreshed epic', type_key: 'epic' }),
+          ],
+          nextCursor: JSON_NULL,
+          total: 2,
+        },
+      }),
     )
     expect(screen.getAllByText('Last refreshed epic').length).toBeGreaterThan(0)
     expect(screen.getAllByText('First refreshed epic').length).toBeGreaterThan(0)
@@ -215,14 +199,7 @@ describe('canonical issues SSR refresh', () => {
       search: '?workspace=workspace&projectId=project-a&status=todo&cursor=previous&tag=one&tag=one&tag=two',
     }
     const data = listData()
-    const view = render(
-      <IssuesPage
-        scope={scope}
-        route={route}
-        workspaceSlug={workspace.slug}
-        initialData={{ ...data, page: { ...data.page, nextCursor: 'next-page' } }}
-      />,
-    )
+    const view = render(issuesView(route, { ...data, page: { ...data.page, nextCursor: 'next-page' } }))
     const submissions: { method: string; action: string; values: FormData }[] = []
     view.container.addEventListener('submit', (event) => {
       event.preventDefault()
@@ -317,8 +294,9 @@ describe('canonical issues SSR refresh', () => {
     expect.hasAssertions()
     vi.mocked(updateIssue).mockResolvedValue({ ok: true, value: { ok: true } })
     const selected = issue()
+    const selection = { issues: [selected] }
     render(
-      <IssueBulkProvider issues={[selected]} statuses={statuses} workspaceSlug={workspace.slug}>
+      <IssueBulkProvider issues={selection.issues} statuses={statuses} workspaceSlug={workspace.slug}>
         <IssueSelectionControl issue={selected} />
       </IssueBulkProvider>,
     )

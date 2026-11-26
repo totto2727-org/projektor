@@ -20,23 +20,27 @@ const target = function target(overrides: Partial<ReviewTarget> = {}): ReviewTar
   }
 }
 
+const summaryView = (value: Parameters<typeof ReviewTargetsSummary>[0]['issue']): React.JSX.Element => (
+  <ReviewTargetsSummary issue={value} />
+)
+
 describe('issue review target summary', () => {
   afterEach(cleanup)
 
   test('always displays an unconfigured link, including server-rendered HTML', () => {
     const value = { ...issue(), workspaceSlug: 'team space' }
-    render(<ReviewTargetsSummary issue={value} />)
+    render(summaryView(value))
     const link = screen.getByRole('link', { name: 'Review targets: 対象なし' })
     const url = new URL(link.getAttribute('href') ?? '', 'https://front.test')
     expect(url.searchParams.get('workspace')).toBe('team space')
     expect(url.searchParams.get('tab')).toBe('review-targets')
-    expect(renderToStaticMarkup(<ReviewTargetsSummary issue={value} />)).toContain('対象なし')
+    expect(renderToStaticMarkup(summaryView(value))).toContain('対象なし')
   })
 
   test.each([undefined, 'team space', 'team & space?#'])(
     'opens the focused page within workspace %s',
     (workspaceSlug) => {
-      render(<ReviewTargetsSummary issue={{ ...issue(), workspaceSlug }} />)
+      render(summaryView({ ...issue(), workspaceSlug }))
       const href = screen.getByRole('link', { name: 'Review targets: 対象なし' }).getAttribute('href')
       expect(href).toMatch(/^\//u)
       const url = new URL(href ?? '', 'https://front.test')
@@ -53,7 +57,7 @@ describe('issue review target summary', () => {
       target({ id: 'review', filename: 'Review this', status: 'in_review' }),
       target({ id: 'done', filename: 'Completed', status: 'done' }),
     ])
-    render(<ReviewTargetsSummary issue={{ ...issue(), reviewTargets: targets }} />)
+    render(summaryView({ ...issue(), reviewTargets: targets }))
     const link = screen.getByRole('link', { name: 'Review targets: Review this +1 (レビュー中)' })
     expect(link.textContent).toContain('+1')
     expect(screen.queryByText('Completed')).toBeNull()
@@ -66,7 +70,7 @@ describe('issue review target summary', () => {
     ['fixing', '修正中'],
     ['changes_requested', '要修正'],
   ] as const)('shows %s as not ready for review through text and a muted treatment', (status, label) => {
-    render(<ReviewTargetsSummary issue={{ ...issue(), reviewTargets: [target({ status })] }} />)
+    render(summaryView({ ...issue(), reviewTargets: [target({ status })] }))
     const link = screen.getByRole('link', { name: `Review targets: Reference (${label})` })
     expect(link.textContent).toContain('レビュー不要')
     expect(link.className).toContain('text-text-muted')
@@ -74,7 +78,7 @@ describe('issue review target summary', () => {
   })
 
   test('preserves fallback issue and workspace identity when opening the focused page', () => {
-    render(<ReviewTargetsSummary issue={{ ...issue(), id: 'id /?', project_key: JSON_NULL, workspaceSlug: 'other' }} />)
+    render(summaryView({ ...issue(), id: 'id /?', project_key: JSON_NULL, workspaceSlug: 'other' }))
     const url = new URL(screen.getByRole('link').getAttribute('href') ?? '', 'https://front.test')
     expect(url.pathname).toBe('/issues/view')
     expect(url.searchParams.get('id')).toBe('id /?')
@@ -84,9 +88,7 @@ describe('issue review target summary', () => {
 
   test('marks a mixture of fixing and changes requested as review not needed', () => {
     render(
-      <ReviewTargetsSummary
-        issue={{ ...issue(), reviewTargets: [target(), target({ id: 'changes', status: 'changes_requested' })] }}
-      />,
+      summaryView({ ...issue(), reviewTargets: [target(), target({ id: 'changes', status: 'changes_requested' })] }),
     )
     const link = screen.getByRole('link', { name: 'Review targets: Reference +1 (修正中)' })
     expect(link.textContent).toContain('レビュー不要')
@@ -94,11 +96,7 @@ describe('issue review target summary', () => {
   })
 
   test('hides completed targets entirely, including their names, statuses and counts', () => {
-    render(
-      <ReviewTargetsSummary
-        issue={{ ...issue(), reviewTargets: [target({ filename: 'Hidden completion', status: 'done' })] }}
-      />,
-    )
+    render(summaryView({ ...issue(), reviewTargets: [target({ filename: 'Hidden completion', status: 'done' })] }))
     const link = screen.getByRole('link', { name: 'Review targets: 対象なし' })
     expect(link.textContent).not.toContain('Hidden completion')
     expect(link.textContent).not.toContain('完了')
