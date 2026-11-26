@@ -181,6 +181,16 @@ const argumentFailure = function argumentFailure(argIssues: ArgIssue[]): ToolErr
   return toValidationToolError(new ValidationError(validationIssues(formErrors, fieldErrors)))
 }
 
+type ToolDescription = Pick<MCPTool, 'name' | 'description' | 'inputSchema' | 'annotations'>
+
+const describeTool = function describeTool(tool: MCPTool): ToolDescription {
+  const description: ToolDescription = { name: tool.name, description: tool.description, inputSchema: tool.inputSchema }
+  if (tool.annotations) {
+    description.annotations = tool.annotations
+  }
+  return description
+}
+
 const listTools = function listTools(httpContext: Context<HonoEnv>, workspace: { id: string }, id: unknown): Response {
   const domainsParam = httpContext.req.query('domains')
   let tools = getAllTools(workspace.id)
@@ -201,12 +211,7 @@ const listTools = function listTools(httpContext: Context<HonoEnv>, workspace: {
   }
   return httpContext.json(
     jsonRpcResult(id, {
-      tools: tools.map((tool) => ({
-        name: tool.name,
-        description: tool.description,
-        inputSchema: tool.inputSchema,
-        ...(tool.annotations ? { annotations: tool.annotations } : {}),
-      })),
+      tools: tools.map((tool) => describeTool(tool)),
       /*
        * PROJ-454: the tool list is workspace-scoped (core tools + the
        * plugin registry's tools for this workspace) and changes rarely,
