@@ -38,9 +38,9 @@ describe('private Core browser command failure boundary', () => {
       const { problem, encoded } = await failure(cause)
       expect(problem).toMatchObject({ message, status })
       expect(problem.occurrenceId).toMatch(/^urn:uuid:/u)
-      if (cause instanceof NotFoundError || cause instanceof ConflictError) {
-        expect(problem.details).toStrictEqual(cause.details)
-      }
+      const details = 'issues' in cause ? cause.issues : undefined
+      const expectedDetails = 'details' in cause ? cause.details : details
+      expect(problem.details).toStrictEqual(expectedDetails)
       expect(encoded).not.toContain('SQL/token')
     },
   )

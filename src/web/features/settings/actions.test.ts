@@ -20,11 +20,13 @@ const checkGrant = function checkGrant(testFixture: Fixture): void {
 }
 const cases: {
   label: string
+  expectedValue?: () => unknown
   invoke: (test: Fixture) => Promise<unknown>
   check: (test: Fixture) => void | Promise<void>
 }[] = [
   {
     label: 'create group',
+    expectedValue: () => ({ id: expect.any(String) }),
     invoke: (testFixture) =>
       testFixture.invoke(actions.createGroup, JSON_NULL, formData({ ...workspace, name: ' New team ' })),
     check: (testFixture) => {
@@ -105,6 +107,13 @@ const cases: {
   },
   {
     label: 'create/reveal token',
+    expectedValue: () => ({
+      expiresAt: expect.any(Number),
+      id: expect.any(String),
+      name: 'Agent',
+      scopes: ['read'],
+      token: expect.stringMatching(/^pk_[0-9a-f]{64}$/u),
+    }),
     invoke: (testFixture) =>
       testFixture.invoke(
         actions.createToken,
@@ -259,22 +268,7 @@ describe('explicit settings ServerFns use real shared commands and authoritative
     }
     await seedConnectors(testFixture)
     const result = await operation.invoke(testFixture)
-    if (operation.label === 'create group') {
-      expect(result).toStrictEqual({ ok: true, value: { id: expect.any(String) } })
-    } else if (operation.label === 'create/reveal token') {
-      expect(result).toStrictEqual({
-        ok: true,
-        value: {
-          expiresAt: expect.any(Number),
-          id: expect.any(String),
-          name: 'Agent',
-          scopes: ['read'],
-          token: expect.stringMatching(/^pk_[0-9a-f]{64}$/u),
-        },
-      })
-    } else {
-      expect(result).toStrictEqual({ ok: true, value: { ok: true } })
-    }
+    expect(result).toStrictEqual({ ok: true, value: operation.expectedValue?.() ?? { ok: true } })
     await operation.check(testFixture)
     expect(testFixture.transport).not.toHaveBeenCalled()
     expect(testFixture.invalidated).toHaveBeenCalledOnce()

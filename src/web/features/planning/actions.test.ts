@@ -194,11 +194,16 @@ describe('planning ServerFns with real D1 authentication and shared commands', (
           issueIds,
         }),
       ).resolves.toMatchObject({ ok: false, status: 404 })
-      if (scenario !== 'missing') {
-        expect(testFixture.sqlite.prepare('SELECT sprint_id FROM issues WHERE id=?').get(issueIds[0])?.sprint_id).toBe(
-          scenario === 'stale' ? planningIds.target : planningIds.source,
-        )
+      const sprintByScenario: Record<string, string | undefined> = {
+        missing: undefined,
+        stale: planningIds.target,
+        'foreign-project': planningIds.source,
+        'completed-target': planningIds.source,
       }
+      const expectedSprint = sprintByScenario[scenario]
+      expect(testFixture.sqlite.prepare('SELECT sprint_id FROM issues WHERE id=?').get(issueIds[0])?.sprint_id).toBe(
+        expectedSprint,
+      )
       expect(testFixture.transport).not.toHaveBeenCalled()
     },
   )
