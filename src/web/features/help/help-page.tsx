@@ -52,10 +52,10 @@ const renderHelpWorkflow = (): JSX.Element => (
     }}
   >
     <li>Someone creates an issue describing work to do.</li>
-    <li>Issues are triaged and moved out of the Backlog once they're ready to start.</li>
+    <li>Issues are triaged and moved out of the Backlog once they&apos;re ready to start.</li>
     <li>Someone — or an AI agent — picks it up and works on it (In Progress).</li>
-    <li>When the work's done, it moves to In Review for a check.</li>
-    <li>Once accepted, it's marked Done.</li>
+    <li>When the work&apos;s done, it moves to In Review for a check.</li>
+    <li>Once accepted, it&apos;s marked Done.</li>
   </ol>
 )
 
@@ -78,7 +78,8 @@ export const HelpPage = (): JSX.Element => (
         Getting started
       </h1>
       <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.9375rem' }}>
-        A quick reference for the terms used around Projektor — useful if you're new to this kind of team-planning tool.
+        A quick reference for the terms used around Projektor — useful if you&apos;re new to this kind of team-planning
+        tool.
       </p>
     </header>
     <section style={{ marginBottom: '2rem' }}>

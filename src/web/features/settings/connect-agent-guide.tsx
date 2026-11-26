@@ -31,7 +31,7 @@ export const ConnectAgentGuide = ({
     <div className='mb-6 px-5 py-4 bg-surface border border-border rounded-lg'>
       <h3 className='m-0 mb-3 text-base font-semibold text-text-base'>Connect Claude Code</h3>
       <ol className='m-0 mb-3 pl-5 text-sm text-text-base [&>li]:mb-1.5'>
-        <li>In Claude, go to Settings → Connectors and click "Add custom connector."</li>
+        <li>In Claude, go to Settings → Connectors and click &quot;Add custom connector.&quot;</li>
         <li>
           Paste this server URL
           {Predicate.isNotNullish(mcpUrl) && String.isNonEmpty(mcpUrl) ? '' : ' (unavailable)'}, leave request headers

@@ -262,7 +262,7 @@ export const ProjectList = ({
       <div className='flex justify-between items-center mb-4'>
         {renderArchivedCatalogFilter()}
         {isPublicViewer ? (
-          <p className='text-xs text-text-muted m-0'>Read-only demo — projects can't be created here.</p>
+          <p className='text-xs text-text-muted m-0'>Read-only demo — projects can&apos;t be created here.</p>
         ) : (
           Array.isArrayEmpty(writable) && (
             <p className='text-xs text-text-muted m-0'>You need an owner or admin workspace role to create projects.</p>

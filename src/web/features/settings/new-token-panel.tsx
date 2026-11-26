@@ -36,7 +36,9 @@ export const NewTokenPanel = ({
       <p className='m-0 mb-2 font-semibold text-[0.9rem] text-text-base'>
         Token created: <span className='font-mono text-[0.8rem] text-text-muted'>{token.name}</span>
       </p>
-      <p className='text-danger-text text-[0.8rem] my-1'>⚠ Copy this token now. You won't be able to see it again.</p>
+      <p className='text-danger-text text-[0.8rem] my-1'>
+        ⚠ Copy this token now. You won&apos;t be able to see it again.
+      </p>
       <div className='flex items-center gap-2 my-2'>
         <code className={TOKEN_CODE}>{token.token}</code>
         <Button variant='outline' size='sm' onClick={() => copy(token.token)}>

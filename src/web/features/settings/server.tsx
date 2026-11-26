@@ -77,7 +77,7 @@ const TokenSettings = ({
     <header className='mt-10 mb-6'>
       <h2 className='m-0 mb-1 text-xl font-bold text-text-base'>API tokens, admins only</h2>
       <p className='m-0 text-sm text-text-muted'>
-        Shared workspace tokens for agents and scripts that can't use the connector sign-in flow above.
+        Shared workspace tokens for agents and scripts that can&apos;t use the connector sign-in flow above.
       </p>
     </header>
     {tokensDenied ? (

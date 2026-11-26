@@ -332,7 +332,7 @@ const CreatePageForm = ({
       <div className='mb-5'>
         {selectedTemplate ? (
           <p className='text-sm text-text-muted'>
-            Content will be seeded from the "{selectedTemplate.title}" template on create.
+            Content will be seeded from the &quot;{selectedTemplate.title}&quot; template on create.
           </p>
         ) : (
           renderCreatePageEditor()
@@ -1164,7 +1164,7 @@ const WikiMainContent = (
     if (props.error.includes('404')) {
       return (
         <p role='alert' className='text-text-muted'>
-          No wiki page found at "{props.slug}".
+          No wiki page found at &quot;{props.slug}&quot;.
         </p>
       )
     }
