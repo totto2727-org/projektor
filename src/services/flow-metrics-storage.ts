@@ -2,7 +2,6 @@ import { and, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-
 import type { SQL } from 'drizzle-orm'
 import { Data, Iterable, Predicate } from 'effect'
 
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SECONDS_PER_DAY } from '#contracts/time.ts'
 import { schema } from '#db'
 import type { drizzle } from '#db'
@@ -76,14 +75,12 @@ export const fetchLeaseHeldSeconds = async function fetchLeaseHeldSeconds(
   issueScope: SQL,
 ): Promise<Map<string, number>> {
   const rows = await orm
-    .select(
-      fieldsInOrder([
-        ['issueId', schema.issueLeases.issueId],
-        ['claimedAt', schema.issueLeases.claimedAt],
-        ['releasedAt', schema.issueLeases.releasedAt],
-        ['doneAt', schema.issues.doneAt],
-      ]),
-    )
+    .select({
+      issueId: schema.issueLeases.issueId,
+      claimedAt: schema.issueLeases.claimedAt,
+      releasedAt: schema.issueLeases.releasedAt,
+      doneAt: schema.issues.doneAt,
+    })
     .from(schema.issueLeases)
     .innerJoin(schema.issues, eq(schema.issueLeases.issueId, schema.issues.id))
     .where(and(eq(schema.issueLeases.workspaceId, workspaceId), issueScope))
@@ -154,19 +151,17 @@ export const selectFlowIssues = function selectFlowIssues(
   { projectScope, windowOrOpenIssue }: FlowIssueWindow,
 ): PromiseLike<FlowIssueRow[]> {
   return orm
-    .select(
-      fieldsInOrder([
-        ['id', schema.issues.id],
-        ['createdAt', schema.issues.createdAt],
-        ['readyAt', schema.issues.readyAt],
-        ['claimedAt', schema.issues.claimedAt],
-        ['doneAt', schema.issues.doneAt],
-        ['inReviewAt', schema.issues.inReviewAt],
-        ['reviewBounceCount', schema.issues.reviewBounceCount],
-        ['status', schema.issues.status],
-        ['typeKey', schema.taskTypes.key],
-      ]),
-    )
+    .select({
+      id: schema.issues.id,
+      createdAt: schema.issues.createdAt,
+      readyAt: schema.issues.readyAt,
+      claimedAt: schema.issues.claimedAt,
+      doneAt: schema.issues.doneAt,
+      inReviewAt: schema.issues.inReviewAt,
+      reviewBounceCount: schema.issues.reviewBounceCount,
+      status: schema.issues.status,
+      typeKey: schema.taskTypes.key,
+    })
     .from(schema.issues)
     .leftJoin(schema.taskTypes, eq(schema.issues.typeId, schema.taskTypes.id))
     .where(and(projectScope, windowOrOpenIssue))
