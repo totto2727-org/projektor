@@ -70,7 +70,9 @@ describe('issue and related pure data queries', () => {
       INSERT INTO issues_fts(issue_id,workspace_id,title,body) VALUES ('i1','wa','Needle one','Body'),('other','wb','Needle other','Body');
     `)
   })
-  afterEach(() => sqlite.close())
+  afterEach(() => {
+    sqlite.close()
+  })
 
   test('preserves exact detail selector keys, raw labels and absent assignee_name', async () => {
     const row = await runTestEffect(issues.getIssue(db, 'wa', { ref: 'A-01' }))

@@ -59,7 +59,9 @@ describe('sprint and feedback database read models', () => {
 			 ('fb','sb','wb','pb',1,'thumbs','Tenant B','1','new',60);
 		`)
   })
-  afterEach(() => sqlite.close())
+  afterEach(() => {
+    sqlite.close()
+  })
 
   test('retains sprint model columns, creation ordering and explicit workspace/project scope', async () => {
     const rows = await runTestEffect(listSprints(db, 'wa', { projectId: 'pa' }))

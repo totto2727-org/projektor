@@ -67,7 +67,9 @@ describe('project/workspace pure queries', () => {
 		`)
   })
 
-  afterEach(() => sqlite.close())
+  afterEach(() => {
+    sqlite.close()
+  })
 
   test('retains camelCase project rows, ordering, archive opt-in and app-supplied visibility', async () => {
     const projects = await runTestEffect(listProjects(db, 'wa'))

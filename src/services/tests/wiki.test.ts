@@ -51,7 +51,9 @@ describe('pure wiki reads', () => {
   let sqlite: DatabaseSync
   let db: D1Database
   beforeEach(() => ({ sqlite, db } = wikiReadFixture()))
-  afterEach(() => sqlite.close())
+  afterEach(() => {
+    sqlite.close()
+  })
 
   test('preserves list metadata projection, JSON decoding, filters and template exclusion', async () => {
     const rows = await runTestEffect(wiki.listWikiPages(db, 'wa'))

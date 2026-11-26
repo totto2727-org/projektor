@@ -60,7 +60,9 @@ describe('groups and attachment pure retrieval', () => {
 			 ('a6','wa','wiki_ref','','','',0,NULL,'w3','issue','same','u1',25);
 		`)
   })
-  afterEach(() => sqlite.close())
+  afterEach(() => {
+    sqlite.close()
+  })
 
   test('lists exact group summaries/counts and app-selected membership subset', async () => {
     await expect(runTestEffect(listGroups(db, 'wa'))).resolves.toStrictEqual([

@@ -87,7 +87,9 @@ describe('covers standard database migration adoption', () => {
       query: (sql, params) => execute(sql, () => db.prepare(inlineSqlParams(sql, params ?? [], 'sqlite')).all()),
       batch: (statements) => {
         const sql = statements.map((statement) => `${statement}\n;`).join('\n')
-        return execute(sql, () => db.exec(sql))
+        return execute(sql, () => {
+          db.exec(sql)
+        })
       },
     }
     const run = (stamped: { table?: string }) =>
