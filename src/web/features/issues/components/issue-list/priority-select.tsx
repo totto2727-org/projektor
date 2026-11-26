@@ -6,8 +6,7 @@ import { Select } from '@/components/ui/select.tsx'
 import type { Issue } from '@/features/issues/components/board-utils.ts'
 import { PRIORITY_OPTIONS } from '@/features/issues/utils/issue-utils.ts'
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const PrioritySelect = function PrioritySelect({
+export function PrioritySelect({
   issue,
   busy,
   onChange,

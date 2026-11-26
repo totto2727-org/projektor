@@ -22,7 +22,6 @@ const Runtime = createContext<RuntimeContext | null>(null)
  * @param {RuntimeContext & { children: ReactNode }} props The view content and its server-supplied scope and URL.
  * @returns {JSX.Element} The display context and its error boundary for the current URL.
  */
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function RuntimeProvider({ children, scope, url }: RuntimeContext & { children: ReactNode }): JSX.Element {
   return (
     <Runtime.Provider value={{ scope, url }}>
@@ -31,7 +30,7 @@ export function RuntimeProvider({ children, scope, url }: RuntimeContext & { chi
   )
 }
 
-export function useRuntime(): RuntimeContext {
+export const useRuntime = function useRuntime(): RuntimeContext {
   const runtime = useContext(Runtime)
   if (!runtime) {
     throw new Error('A route RuntimeProvider is required.')

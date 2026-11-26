@@ -14,8 +14,7 @@ export type EpicsInitialData = Readonly<{
   projects: Readonly<ProjectSummary[]>
   search: string
 }>
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const EpicsPage = function EpicsPage({
+export function EpicsPage({
   scope,
   workspaceSlug,
   initialData,

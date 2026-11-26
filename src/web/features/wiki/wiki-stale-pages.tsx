@@ -29,7 +29,6 @@ const renderStaleWikiPageButton = (result: StalePageItem, onSelect: (slug: strin
  * FilteredPagesList's styling below (no existing "maintenance queue" UI precedent to
  * follow elsewhere in this codebase).
  */
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function StalePagesList({
   loading,
   results,

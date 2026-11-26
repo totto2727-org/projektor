@@ -19,8 +19,7 @@ type Saved = ReturnType<typeof useSavedViews>
  * Standard menu items keep selection and deletion keyboard-accessible without
  * nesting action buttons inside a Select option or maintaining a custom menu.
  */
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const ViewsMenu = function ViewsMenu({ saved }: { saved: Saved }): undefined | JSX.Element {
+function ViewsMenu({ saved }: { saved: Saved }): undefined | JSX.Element {
   const { savedViews, activeViewName, applyView, deleteView } = saved
   if (Array.isArrayEmpty(savedViews)) {
     return undefined
@@ -48,8 +47,7 @@ const ViewsMenu = function ViewsMenu({ saved }: { saved: Saved }): undefined | J
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const SaveViewControl = function SaveViewControl({ saved }: { saved: Saved }): JSX.Element {
+function SaveViewControl({ saved }: { saved: Saved }): JSX.Element {
   const { showSaveInput, setShowSaveInput, saveViewName, setSaveViewName, doSaveView } = saved
 
   if (!showSaveInput) {
@@ -116,7 +114,6 @@ const SaveViewControl = function SaveViewControl({ saved }: { saved: Saved }): J
  * @param {{ saved: Saved }} props The saved view state and its actions for the issue list.
  * @returns {JSX.Element} The saved views menu and the save control.
  */
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function SavedViewsControl({ saved }: { saved: Saved }): JSX.Element {
   return (
     <>

@@ -86,14 +86,7 @@ const useIssueMutations = function useIssueMutations(issueId: string, workspaceS
   }
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const IssueBreadcrumb = function IssueBreadcrumb({
-  issue,
-  backHref,
-}: {
-  issue: IssueData
-  backHref: string | null
-}): JSX.Element {
+function IssueBreadcrumb({ issue, backHref }: { issue: IssueData; backHref: string | null }): JSX.Element {
   return (
     <nav className='text-sm text-text-muted mb-5'>
       {issue.type_key === 'epic' ? (
@@ -112,8 +105,7 @@ const IssueBreadcrumb = function IssueBreadcrumb({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const IssueDetailView = function IssueDetailView(
+function IssueDetailView(
   props: Readonly<{
     issue: IssueData
     issueId: string
@@ -240,7 +232,6 @@ const IssueDetailView = function IssueDetailView(
   )
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function IssueDetail({
   workspaceSlug,
   initialData,

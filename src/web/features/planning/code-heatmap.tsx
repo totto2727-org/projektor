@@ -34,8 +34,7 @@ export const heatmapHref = function heatmapHref(initialUrl: string, mode: Heatma
   }
   return `${url.pathname}?${url.searchParams}`
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const HeatmapRow = function HeatmapRow({
+function HeatmapRow({
   entry,
   mode,
   ratio,
@@ -99,8 +98,7 @@ const renderClaimVolumeHelp = (): JSX.Element => (
  * @param {{ data: CodeHeatmapResponse | null; mode: HeatmapMode; initialUrl: string; error?: string | null }} props The heatmap response, active count mode, current URL, and optional error.
  * @returns {JSX.Element} The selected code heatmap with path navigation and its empty or error state.
  */
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const CodeHeatmap = function CodeHeatmap({
+export function CodeHeatmap({
   data,
   mode,
   initialUrl,

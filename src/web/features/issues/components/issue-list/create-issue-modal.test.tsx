@@ -22,8 +22,7 @@ const PROJECTS = [
   { id: 'p1', key: 'PROJ', name: 'Projektor', description: JSON_NULL, workspace_slug: 'test-workspace' },
 ]
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const Harness = function Harness(): JSX.Element {
+function Harness(): JSX.Element {
   const modal = useCreateIssueModal({
     filterProject: '',
     projects: PROJECTS,
@@ -58,7 +57,6 @@ const TWO_PROJECTS = [
 const TASK_TYPES = [{ id: 't1', key: 'BUG', name: 'Bug' }]
 const STATUSES: TaskStatus[] = [{ id: 's1', key: 'todo', name: 'To do', category: 'todo', color: JSON_NULL }]
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function FieldsHarness(): JSX.Element {
   const modal = useCreateIssueModal({
     filterProject: '',

@@ -3,8 +3,7 @@ import type { JSX } from 'react'
 
 import type { SortKey } from '@/features/issues/components/board-utils.ts'
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const SortableHeader = function SortableHeader({
+export function SortableHeader({
   label,
   sortKey,
   sortBy,

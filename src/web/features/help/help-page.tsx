@@ -64,8 +64,7 @@ const renderHelpWorkflow = (): JSX.Element => (
  *
  * @returns {ReturnType<typeof HelpPage>} The static getting-started glossary and its introductory text.
  */
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const HelpPage = function HelpPage(): JSX.Element {
+export function HelpPage(): JSX.Element {
   return (
     <div className='page-container' style={{ maxWidth: '42rem' }}>
       <header style={{ marginBottom: '1.5rem' }}>

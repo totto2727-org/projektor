@@ -6,7 +6,6 @@ import type { JSX } from 'react'
 import type { TreeNode } from './wiki-page-model.ts'
 import { TreeNodeItem } from './wiki-page-tree-item.tsx'
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function PageTreeList({
   loading,
   tree,

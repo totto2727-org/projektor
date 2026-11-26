@@ -105,8 +105,7 @@ interface EpicListHeaderProps {
   onOpenCreate: () => void
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const EpicListHeader = function EpicListHeader(props: EpicListHeaderProps): JSX.Element {
+function EpicListHeader(props: EpicListHeaderProps): JSX.Element {
   return (
     <div className='flex items-center justify-between mb-4 gap-2 flex-wrap'>
       <FiltersPopover
@@ -185,7 +184,6 @@ const useCreateEpicForm = function useCreateEpicForm(
   }
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function EpicList({
   workspaceSlug,
   initialData,
@@ -328,7 +326,6 @@ const renderEpicTableBody = (sorted: EpicItem[]): JSX.Element => (
   </tbody>
 )
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function EpicsTable({ epics, filteredEpics, sortBy, sortDir, toggleSort }: EpicsTableProps): JSX.Element {
   if (Array.isArrayEmpty(epics)) {
     return <EmptyState title='No epics found. Use the button above to create one.' />
@@ -357,7 +354,6 @@ function EpicsTable({ epics, filteredEpics, sortBy, sortDir, toggleSort }: Epics
   )
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function EpicMobileCard({ ep, rollup }: EpicRowProps): JSX.Element {
   const statusColor = CATEGORY_COLORS[ep.status_category ?? ''] ?? 'var(--text-muted)'
   return (
@@ -386,7 +382,6 @@ interface EpicRowProps {
   rollup: EpicRollup | undefined
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function EpicRow({ ep, rollup }: EpicRowProps): JSX.Element {
   const statusColor = CATEGORY_COLORS[ep.status_category ?? ''] ?? 'var(--text-muted)'
   return (
@@ -440,7 +435,6 @@ interface CreateEpicModalProps {
   submitCreate: (formData: FormData) => void
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function CreateEpicModal({
   showCreate,
   setShowCreate,

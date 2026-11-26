@@ -27,8 +27,7 @@ export type IssuesRoute = Readonly<{
   pathname: string
   search: string
 }>
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const IssuesPage = function IssuesPage({
+export function IssuesPage({
   scope,
   route,
   workspaceSlug,

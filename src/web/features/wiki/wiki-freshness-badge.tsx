@@ -25,7 +25,6 @@ const WIKI_FRESHNESS_BADGE_STYLE: Record<string, { bg: string; color: string; la
   },
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function WikiFreshnessBadge({ state }: { state: WikiFreshness['state'] }): undefined | JSX.Element {
   const style = WIKI_FRESHNESS_BADGE_STYLE[state]
   if (!style) {

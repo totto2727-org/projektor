@@ -19,7 +19,6 @@ const renderGrantRoleOption = (role: GrantRole): JSX.Element => (
   </option>
 )
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function GrantRoleForm({
   grant,
   workspaceSlug,

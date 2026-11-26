@@ -36,7 +36,6 @@ const renderFilteredWikiPageButton = (result: WikiListItem, onSelect: (slug: str
  * scope for this ticket, so an active filter temporarily replaces the tree view instead
  * of pruning it.
  */
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function FilteredPagesList({
   loading,
   results,

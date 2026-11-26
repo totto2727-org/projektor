@@ -37,7 +37,6 @@ const renderFeedbackVersion = (version: FeedbackVersionSummary): JSX.Element => 
   </li>
 )
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function FeedbackSummary({ initialSummary: summary }: Props): JSX.Element {
   if (!summary || Array.isArrayEmpty(summary.versions)) {
     return (

@@ -7,8 +7,7 @@ import * as React from 'react'
 // Generated shadcn 4.21.1 base-nova behavior and styling are otherwise unchanged.
 import { cn } from '@/lib/utils'
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const Avatar = function Avatar({
+export function Avatar({
   className,
   size = 'default',
   ...props
@@ -30,11 +29,7 @@ export const Avatar = function Avatar({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const AvatarImage = function AvatarImage({
-  className,
-  ...props
-}: AvatarPrimitive.Image.Props): React.JSX.Element {
+export function AvatarImage({ className, ...props }: AvatarPrimitive.Image.Props): React.JSX.Element {
   return (
     <AvatarPrimitive.Image
       data-slot='avatar-image'
@@ -46,11 +41,7 @@ export const AvatarImage = function AvatarImage({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const AvatarFallback = function AvatarFallback({
-  className,
-  ...props
-}: AvatarPrimitive.Fallback.Props): React.JSX.Element {
+export function AvatarFallback({ className, ...props }: AvatarPrimitive.Fallback.Props): React.JSX.Element {
   return (
     <AvatarPrimitive.Fallback
       data-slot='avatar-fallback'
@@ -65,11 +56,7 @@ export const AvatarFallback = function AvatarFallback({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const AvatarBadge = function AvatarBadge({
-  className,
-  ...props
-}: React.ComponentProps<'span'>): React.JSX.Element {
+export function AvatarBadge({ className, ...props }: React.ComponentProps<'span'>): React.JSX.Element {
   return (
     <span
       data-slot='avatar-badge'
@@ -86,11 +73,7 @@ export const AvatarBadge = function AvatarBadge({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const AvatarGroup = function AvatarGroup({
-  className,
-  ...props
-}: React.ComponentProps<'div'>): React.JSX.Element {
+export function AvatarGroup({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   return (
     <div
       data-slot='avatar-group'
@@ -104,11 +87,7 @@ export const AvatarGroup = function AvatarGroup({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const AvatarGroupCount = function AvatarGroupCount({
-  className,
-  ...props
-}: React.ComponentProps<'div'>): React.JSX.Element {
+export function AvatarGroupCount({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   return (
     <div
       data-slot='avatar-group-count'

@@ -20,7 +20,6 @@ interface Props {
   route: IssuesRoute
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function IssueList({ workspaceSlug, initialData, route }: Props): JSX.Element {
   /*
    * The URL owns the view and its SSR-loaded working set. Browser preferences

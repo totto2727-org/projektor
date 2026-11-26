@@ -36,7 +36,6 @@ const renderRevisionMetadata = (revision: WikiRevision): JSX.Element => (
   </span>
 )
 
-// oxlint-disable-next-line eslint/func-style -- react/function-component-definition requires a function declaration.
 export function RevisionRow({
   revision,
   workspaceSlug,

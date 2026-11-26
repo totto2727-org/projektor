@@ -19,7 +19,6 @@ import { WikiStatusPill } from './wiki-status-pill.tsx'
  * into verification tracking (a verify_interval or a status set) — a page with neither
  * has freshness: null and nothing meaningful to verify against.
  */
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function WikiMetadataBadges({ page }: { page: WikiPageData }): JSX.Element {
   return (
     <>

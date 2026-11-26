@@ -14,7 +14,6 @@ interface ListSectionProps extends IssueListTableProps {
   pagination: IssuePagination
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function ListSection({
   issues,
   statuses,

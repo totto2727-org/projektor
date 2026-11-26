@@ -166,7 +166,6 @@ const renderMyIssueBody = (issues: ScopedIssue[]): JSX.Element => (
   <tbody>{issues.map((issue) => renderMyIssueRow(issue))}</tbody>
 )
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function IssuesTable({ issues }: { issues: ScopedIssue[] }): JSX.Element {
   return (
     <section>
@@ -186,7 +185,6 @@ function IssuesTable({ issues }: { issues: ScopedIssue[] }): JSX.Element {
   )
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function MyIssues({ initialData }: { initialData: MyIssuesInitialData }): JSX.Element {
   const visible = initialData.issues
     .filter((issue) => OPEN_CATEGORIES.has(issue.status_category ?? ''))

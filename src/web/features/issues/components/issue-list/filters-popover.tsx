@@ -49,8 +49,7 @@ const PILL_COLORS: Record<string, { bg: string; text: string }> = {
   low: { bg: 'var(--priority-low-solid)', text: 'var(--on-accent)' },
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const StatusPills = function StatusPills({
+function StatusPills({
   derivedStatuses,
   filterStatuses,
   setFilterStatuses,
@@ -89,8 +88,7 @@ const StatusPills = function StatusPills({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const PriorityPills = function PriorityPills({
+function PriorityPills({
   filterPriorities,
   setFilterPriorities,
 }: {
@@ -128,8 +126,7 @@ const PriorityPills = function PriorityPills({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const DateRangeFilter = function DateRangeFilter({
+function DateRangeFilter({
   filterDateField,
   setFilterDateField,
   filterDateFrom,
@@ -211,8 +208,7 @@ interface FiltersPopoverProps {
   isSearchActive: boolean
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const FiltersToggleButton = function FiltersToggleButton({
+function FiltersToggleButton({
   buttonRef,
   isSearchActive,
   activeFilterCount,
@@ -251,8 +247,7 @@ const FiltersToggleButton = function FiltersToggleButton({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const FiltersPopoverContent = function FiltersPopoverContent(
+function FiltersPopoverContent(
   props: Pick<
     FiltersPopoverProps,
     | 'derivedStatuses'
@@ -315,7 +310,6 @@ const FiltersPopoverContent = function FiltersPopoverContent(
   )
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function FiltersPopover({
   derivedStatuses,
   filterStatuses,

@@ -60,7 +60,6 @@ const renderIssueViewModes = (view: ViewMode, setView: HeaderRowProps['setView']
   </fieldset>
 )
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function HeaderRow({
   isSearchActive,
   searchResults,

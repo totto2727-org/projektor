@@ -9,32 +9,27 @@ import { Button } from '@/components/generated/button'
 // Generated shadcn 4.21.1 base-nova behavior and styling are otherwise unchanged.
 import { cn } from '@/lib/utils'
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const Sheet = function Sheet({ ...props }: SheetPrimitive.Root.Props): React.JSX.Element {
+export function Sheet({ ...props }: SheetPrimitive.Root.Props): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve controlled state, lifecycle callbacks and children on the Base UI Root.
   return <SheetPrimitive.Root data-slot='sheet' {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const SheetTrigger = function SheetTrigger({ ...props }: SheetPrimitive.Trigger.Props): React.JSX.Element {
+export function SheetTrigger({ ...props }: SheetPrimitive.Trigger.Props): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's render, event and accessibility props on the Base UI Trigger.
   return <SheetPrimitive.Trigger data-slot='sheet-trigger' {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const SheetClose = function SheetClose({ ...props }: SheetPrimitive.Close.Props): React.JSX.Element {
+export function SheetClose({ ...props }: SheetPrimitive.Close.Props): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's render, event and accessibility props on the Base UI Close.
   return <SheetPrimitive.Close data-slot='sheet-close' {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const SheetPortal = function SheetPortal({ ...props }: SheetPrimitive.Portal.Props): React.JSX.Element {
+function SheetPortal({ ...props }: SheetPrimitive.Portal.Props): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the Base UI Portal container option and children.
   return <SheetPrimitive.Portal data-slot='sheet-portal' {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const SheetOverlay = function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props): React.JSX.Element {
+function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props): React.JSX.Element {
   return (
     <SheetPrimitive.Backdrop
       data-slot='sheet-overlay'
@@ -59,8 +54,7 @@ const renderSheetCloseButton = (): React.JSX.Element => (
   </SheetPrimitive.Close>
 )
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const SheetContent = function SheetContent({
+export function SheetContent({
   className,
   children,
   side = 'right',
@@ -91,26 +85,17 @@ export const SheetContent = function SheetContent({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const SheetHeader = function SheetHeader({
-  className,
-  ...props
-}: React.ComponentProps<'div'>): React.JSX.Element {
+export function SheetHeader({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
   return <div data-slot='sheet-header' className={cn('flex flex-col gap-0.5 p-4', className)} {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const SheetFooter = function SheetFooter({
-  className,
-  ...props
-}: React.ComponentProps<'div'>): React.JSX.Element {
+export function SheetFooter({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
   return <div data-slot='sheet-footer' className={cn('mt-auto flex flex-col gap-2 p-4', className)} {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const SheetTitle = function SheetTitle({ className, ...props }: SheetPrimitive.Title.Props): React.JSX.Element {
+export function SheetTitle({ className, ...props }: SheetPrimitive.Title.Props): React.JSX.Element {
   return (
     <SheetPrimitive.Title
       data-slot='sheet-title'
@@ -122,11 +107,7 @@ export const SheetTitle = function SheetTitle({ className, ...props }: SheetPrim
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const SheetDescription = function SheetDescription({
-  className,
-  ...props
-}: SheetPrimitive.Description.Props): React.JSX.Element {
+export function SheetDescription({ className, ...props }: SheetPrimitive.Description.Props): React.JSX.Element {
   return (
     <SheetPrimitive.Description
       data-slot='sheet-description'

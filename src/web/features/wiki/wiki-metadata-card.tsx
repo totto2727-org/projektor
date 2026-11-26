@@ -7,7 +7,6 @@ import { WikiMetadataBadges } from './wiki-metadata-badges.tsx'
 import type { WikiPageData } from './wiki-page-client.tsx'
 import { WikiVerifyControls } from './wiki-verify-controls.tsx'
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function WikiMetadataCard({
   page,
   onVerify,

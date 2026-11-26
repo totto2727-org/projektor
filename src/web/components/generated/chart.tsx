@@ -36,8 +36,7 @@ const useChart = function useChart(): ChartContextProps {
   return context
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }): React.JSX.Element | null => {
+export function ChartStyle({ id, config }: { id: string; config: ChartConfig }): React.JSX.Element | null {
   const colorConfig = Object.entries(config).filter(([, seriesConfig]) => seriesConfig.theme ?? seriesConfig.color)
 
   if (!colorConfig.length) {
@@ -66,8 +65,7 @@ ${colorConfig
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const ChartContainer = function ChartContainer({
+export function ChartContainer({
   id,
   className,
   children,
@@ -146,7 +144,6 @@ const getPayloadConfigFromPayload = function getPayloadConfigFromPayload(
   return configLabelKey in config ? config[configLabelKey] : config[key]
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function ChartTooltipContent({
   active,
   payload,
@@ -283,7 +280,6 @@ export function ChartTooltipContent({
 
 export const ChartLegend = RechartsPrimitive.Legend
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function ChartLegendContent({
   className,
   hideIcon = false,

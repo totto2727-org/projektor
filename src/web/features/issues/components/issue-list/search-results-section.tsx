@@ -62,8 +62,7 @@ const renderSearchResultRow = (result: SearchResult): JSX.Element => (
   </tr>
 )
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const SearchResultsTable = function SearchResultsTable({ results }: { results: SearchResult[] }): JSX.Element {
+function SearchResultsTable({ results }: { results: SearchResult[] }): JSX.Element {
   return (
     <div className='overflow-x-auto max-sm:hidden'>
       <table className='w-full border-collapse text-[0.9rem]'>
@@ -93,12 +92,7 @@ const renderSearchResultCard = (result: SearchResult): JSX.Element => (
   </div>
 )
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const SearchResultsMobileCards = function SearchResultsMobileCards({
-  results,
-}: {
-  results: SearchResult[]
-}): JSX.Element {
+function SearchResultsMobileCards({ results }: { results: SearchResult[] }): JSX.Element {
   return (
     <div className='hidden max-sm:flex max-sm:flex-col max-sm:gap-3'>
       {results.map((result) => renderSearchResultCard(result))}
@@ -106,7 +100,6 @@ const SearchResultsMobileCards = function SearchResultsMobileCards({
   )
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function SearchResultsSection({
   searchLoading,
   searchResults,

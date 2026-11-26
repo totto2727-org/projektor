@@ -5,8 +5,7 @@ import type { VariantProps } from 'class-variance-authority'
 // Generated shadcn 4.21.1 base-nova behavior and styling are otherwise unchanged.
 import { cn } from '@/lib/utils'
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const Empty = function Empty({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
+export function Empty({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   return (
     <div
       data-slot='empty'
@@ -20,11 +19,7 @@ export const Empty = function Empty({ className, ...props }: React.ComponentProp
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const EmptyHeader = function EmptyHeader({
-  className,
-  ...props
-}: React.ComponentProps<'div'>): React.JSX.Element {
+export function EmptyHeader({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   return (
     // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
     <div data-slot='empty-header' className={cn('flex max-w-sm flex-col items-center gap-2', className)} {...props} />
@@ -46,8 +41,7 @@ const emptyMediaVariants = cva(
   },
 )
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const EmptyMedia = function EmptyMedia({
+export function EmptyMedia({
   className,
   variant = 'default',
   ...props
@@ -63,8 +57,7 @@ export const EmptyMedia = function EmptyMedia({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const EmptyTitle = function EmptyTitle({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
+export function EmptyTitle({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   return (
     <div
       data-slot='empty-title'
@@ -75,11 +68,7 @@ export const EmptyTitle = function EmptyTitle({ className, ...props }: React.Com
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const EmptyDescription = function EmptyDescription({
-  className,
-  ...props
-}: React.ComponentProps<'p'>): React.JSX.Element {
+export function EmptyDescription({ className, ...props }: React.ComponentProps<'p'>): React.JSX.Element {
   return (
     <div
       data-slot='empty-description'
@@ -93,11 +82,7 @@ export const EmptyDescription = function EmptyDescription({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const EmptyContent = function EmptyContent({
-  className,
-  ...props
-}: React.ComponentProps<'div'>): React.JSX.Element {
+export function EmptyContent({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   return (
     <div
       data-slot='empty-content'

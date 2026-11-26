@@ -28,7 +28,6 @@ interface MainContentProps {
   pagination: IssuePagination
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function MainContent({
   isSearchActive,
   searchResults,

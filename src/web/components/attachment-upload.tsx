@@ -32,8 +32,7 @@ const renderDefaultAttachmentControls = (): JSX.Element => (
  * @param {AttachmentUploadProps} props The attachment target, workspace, and optional form content and submit handler.
  * @returns {JSX.Element} The upload form with pending and error feedback.
  */
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const AttachmentUpload = function AttachmentUpload({
+export function AttachmentUpload({
   workspaceSlug,
   entityType,
   entityId,

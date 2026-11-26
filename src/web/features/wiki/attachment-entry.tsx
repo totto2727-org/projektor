@@ -18,7 +18,6 @@ const REFERENCED_BADGE_CLASS =
   'inline-flex items-center px-2 py-[0.1rem] rounded-full text-[0.72rem] font-semibold ' +
   'uppercase tracking-wide shrink-0'
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function AttachmentEntry({
   attachment,
   workspaceSlug,

@@ -45,8 +45,7 @@ const sprintStatusStyle = function sprintStatusStyle(status: SprintDetail['statu
   return { background: 'var(--surface)', color: 'var(--text-muted)', borderColor: 'var(--border)' }
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const SprintProgress = function SprintProgress({ issues }: { issues: Issue[] }): undefined | JSX.Element {
+function SprintProgress({ issues }: { issues: Issue[] }): undefined | JSX.Element {
   const doneCount = issues.filter((issue) => issue.status_category === 'done').length
   const totalCount = issues.length
   if (totalCount === 0) {
@@ -168,7 +167,6 @@ const renderSprintEditEnd = (
   </label>
 )
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function SprintEditFields({
   sprintEditName,
   setSprintEditName,
@@ -242,7 +240,6 @@ const renderSprintEditActions = (
   </div>
 )
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function SprintEditForm({
   sprintEditName,
   setSprintEditName,
@@ -287,7 +284,6 @@ function SprintEditForm({
   )
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function SprintBannerView({
   sprintDetail,
   openSprintEdit,
@@ -337,7 +333,6 @@ function SprintBannerView({
   )
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function SprintBanner(props: SprintBannerProps): JSX.Element {
   return (
     <div className='mb-4 px-[0.875rem] py-[0.625rem] bg-surface border border-border rounded-md'>
@@ -360,7 +355,6 @@ interface SprintBannerSectionProps {
  * @param {SprintBannerSectionProps} props The selected sprint's details, filter controls, workspace, and issues.
  * @returns {false | JSX.Element} The sprint summary or editor, or false when the selection has no details.
  */
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function SprintBannerSection({
   filterSprintId,
   sprintDetail,

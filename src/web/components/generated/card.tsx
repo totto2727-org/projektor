@@ -4,8 +4,7 @@ import * as React from 'react'
 // Generated shadcn 4.21.1 base-nova behavior and styling are otherwise unchanged.
 import { cn } from '@/lib/utils'
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const Card = function Card({
+export function Card({
   className,
   size = 'default',
   ...props
@@ -24,8 +23,7 @@ export const Card = function Card({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const CardHeader = function CardHeader({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
+export function CardHeader({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   return (
     <div
       data-slot='card-header'
@@ -39,8 +37,7 @@ export const CardHeader = function CardHeader({ className, ...props }: React.Com
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const CardTitle = function CardTitle({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
+export function CardTitle({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   return (
     <div
       data-slot='card-title'
@@ -51,17 +48,12 @@ export const CardTitle = function CardTitle({ className, ...props }: React.Compo
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const CardDescription = function CardDescription({
-  className,
-  ...props
-}: React.ComponentProps<'div'>): React.JSX.Element {
+export function CardDescription({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
   return <div data-slot='card-description' className={cn('text-sm text-muted-foreground', className)} {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const CardAction = function CardAction({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
+export function CardAction({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   return (
     <div
       data-slot='card-action'
@@ -72,17 +64,12 @@ export const CardAction = function CardAction({ className, ...props }: React.Com
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const CardContent = function CardContent({
-  className,
-  ...props
-}: React.ComponentProps<'div'>): React.JSX.Element {
+export function CardContent({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
   return <div data-slot='card-content' className={cn('px-(--card-spacing)', className)} {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const CardFooter = function CardFooter({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
+export function CardFooter({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   return (
     <div
       data-slot='card-footer'

@@ -23,7 +23,6 @@ const renderStaleWikiPages = (
   </div>
 )
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function WikiSidebar({
   workspaceSlug,
   projectId,

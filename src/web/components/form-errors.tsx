@@ -43,8 +43,7 @@ const messagesFrom = function messagesFrom(error: unknown): string[] {
  * @param {FormErrorsProps} props The form errors and optional attributes for the alert.
  * @returns {ReactNode} The distinct validation messages, or false when no message is available.
  */
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const FormErrors = function FormErrors({
+export function FormErrors({
   errors,
   id,
   className,

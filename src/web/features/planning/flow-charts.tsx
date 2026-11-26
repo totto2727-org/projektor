@@ -80,8 +80,7 @@ export const formatFullDate = function formatFullDate(iso: string): string {
         ]),
       )
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const EmptyChartState = function EmptyChartState({ message }: { message: string }): JSX.Element {
+export function EmptyChartState({ message }: { message: string }): JSX.Element {
   return <div className='flex items-center justify-center h-[220px] text-sm text-text-muted'>{message}</div>
 }
 const accent = 'var(--accent)'
@@ -108,8 +107,7 @@ const chartSeries = function chartSeries(label: string, color: string): { label:
   ])
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const FlowChart = function FlowChart({
+function FlowChart({
   name,
   config,
   children,
@@ -130,14 +128,12 @@ const FlowChart = function FlowChart({
     </ChartContainer>
   )
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const DateAxis = function DateAxis(): JSX.Element {
+function DateAxis(): JSX.Element {
   return (
     <XAxis dataKey='bucketStart' tickFormatter={formatShortDate} tickLine={false} axisLine={false} minTickGap={24} />
   )
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const CountAxis = function CountAxis(): JSX.Element {
+function CountAxis(): JSX.Element {
   return <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={42} />
 }
 const valueFormatter = function valueFormatter(
@@ -145,9 +141,8 @@ const valueFormatter = function valueFormatter(
   formatValue: (value: number) => string,
   onlyDataKey?: string,
 ): ComponentProps<typeof ChartTooltipContent>['formatter'] {
-  // oxlint-disable-next-line react/function-component-definition -- Recharts uses this callback for tooltip formatting. eslint/func-style requires an expression.
-  return (value, name, item) =>
-    Predicate.isNotNullish(onlyDataKey) && item.dataKey !== onlyDataKey ? null : (
+  return function tooltipFormatter(value, name, item) {
+    return Predicate.isNotNullish(onlyDataKey) && item.dataKey !== onlyDataKey ? null : (
       <div className='flex flex-1 items-center justify-between gap-3'>
         <span className='text-muted-foreground'>{config[String(item.dataKey ?? name)]?.label ?? name}</span>
         <span className='font-mono font-medium tabular-nums'>
@@ -155,6 +150,7 @@ const valueFormatter = function valueFormatter(
         </span>
       </div>
     )
+  }
 }
 const formatTooltipDate = function formatTooltipDate(label: unknown): string {
   return formatFullDate(String(label))
@@ -164,8 +160,7 @@ const formatCompletedCount = function formatCompletedCount(value: number): strin
   return `${value} completed`
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const DateTooltip = function DateTooltip({
+function DateTooltip({
   config,
   formatValue,
 }: {
@@ -184,8 +179,7 @@ const DateTooltip = function DateTooltip({
   return <ChartTooltip content={content} />
 }
 const throughputConfig = { count: chartSeries('Issues completed', accent) } satisfies ChartConfig
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const ThroughputChart = function ThroughputChart({
+export function ThroughputChart({
   data,
 }: {
   data: Readonly<FlowMetrics['throughputOverTime'][number][]>
@@ -222,7 +216,6 @@ const cfdConfig = fieldsInOrder([
   ['inReview', chartSeries('In review', sequential.inReview)],
   ['done', chartSeries('Done', sequential.done)],
 ]) satisfies ChartConfig
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function CfdChart({ data }: { data: Readonly<FlowMetrics['cfdOverTime'][number][]> }): JSX.Element {
   const renderLegend = useCallback<LegendRenderer>(
     ({ payload }): JSX.Element => (
@@ -269,7 +262,6 @@ export function CfdChart({ data }: { data: Readonly<FlowMetrics['cfdOverTime'][n
   )
 }
 const bugConfig = { bugSharePercent: chartSeries('Bug share', accent) } satisfies ChartConfig
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function BugShareChart({
   data,
   bugTypeTracked,
@@ -304,7 +296,6 @@ export function BugShareChart({
   )
 }
 const reviewConfig = { p50: chartSeries('Review latency (p50)', accent) } satisfies ChartConfig
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function ReviewLatencyChart({ data }: { data: FlowMetrics['reviewLatencyOverTime'] }): JSX.Element {
   if (!data.length || data.every((point) => Predicate.isNullish(point.p50))) {
     return <EmptyChartState message='No review-latency data yet' />
@@ -349,7 +340,6 @@ const wipTooltip = (
   />
 )
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function WipChart({ data }: { data: FlowMetrics['wipOverTime'] }): JSX.Element {
   const points = useMemo(() => data.map((point) => ({ ...point, timestamp: new Date(point.date).getTime() })), [data])
   if (!data.length || data.every((point) => point.count === EMPTY_COUNT)) {
@@ -390,7 +380,6 @@ const arrivalConfig = fieldsInOrder([
 ]) satisfies ChartConfig
 const arrivalLegend = <ChartLegendContent className='flex-wrap gap-x-3 gap-y-1 text-[10px]' />
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function ArrivalVsCompletionChart({ data }: { data: FlowMetrics['arrivalVsCompletionOverTime'] }): JSX.Element {
   if (!data.length || data.every((point) => point.created === EMPTY_COUNT && point.completed === EMPTY_COUNT)) {
     return <EmptyChartState message='No arrivals or completions yet' />
@@ -432,7 +421,7 @@ export function ArrivalVsCompletionChart({ data }: { data: FlowMetrics['arrivalV
     </FlowChart>
   )
 }
-export function hashJitter(id: string): number {
+export const hashJitter = function hashJitter(id: string): number {
   let hash = 0
   for (let index = 0; index < id.length; index++) {
     hash = Math.imul(hash, HASH_MULTIPLIER) + id.charCodeAt(index)
@@ -490,7 +479,6 @@ const agingTooltip = (
   <ChartTooltipContent hideLabel formatter={valueFormatter(agingConfig, formatDuration, 'ageSeconds')} />
 )
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function AgingWipScatter({
   data,
   p50,

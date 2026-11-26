@@ -30,7 +30,6 @@ const renderBoardColumnHeader = (col: (typeof BOARD_COLUMNS)[number], colIssues:
   </div>
 )
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function BoardView({
   issues,
   statuses,

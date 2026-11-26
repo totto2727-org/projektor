@@ -36,8 +36,7 @@ interface IssueListLayoutProps {
  * @param {IssueListLayoutProps} props The issue-list state for filters, search, saved views, and creation.
  * @returns {JSX.Element} The controls for the current issue view and its result summary.
  */
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const IssueListTop = function IssueListTop({
+function IssueListTop({
   workspaceSlug,
   view,
   setView,
@@ -137,15 +136,7 @@ const IssueListTop = function IssueListTop({
  * @param {IssueListLayoutProps} props The filtered issues and their list, search, and creation state.
  * @returns {JSX.Element} The selected issue content and any open creation form.
  */
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const IssueListMain = function IssueListMain({
-  view,
-  filtered,
-  search,
-  data,
-  filters,
-  createModal,
-}: IssueListLayoutProps): JSX.Element {
+function IssueListMain({ view, filtered, search, data, filters, createModal }: IssueListLayoutProps): JSX.Element {
   return (
     <>
       <MainContent
@@ -201,7 +192,6 @@ const IssueListMain = function IssueListMain({
  * @param {IssueListLayoutProps} props The parent list's state and action callbacks.
  * @returns {JSX.Element} The issue view with bulk actions scoped to its filtered issues.
  */
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function IssueListLayout(props: IssueListLayoutProps): JSX.Element {
   return (
     <div>

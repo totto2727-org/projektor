@@ -26,8 +26,7 @@ import type { MetricId } from './metric-definitions.ts'
 import { MetricHelp, SectionHeading } from './metric-help.tsx'
 import type { CodeHeatmapResponse, Distribution, FlowMetrics, HeatmapMode, RangeState } from './types.ts'
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const StatTile = function StatTile({ label, value }: { label: string; value: string }): JSX.Element {
+function StatTile({ label, value }: { label: string; value: string }): JSX.Element {
   return (
     <div className='px-4 py-3 bg-surface border border-border rounded-lg min-w-0'>
       <p className='m-0 mb-1 text-[0.72rem] font-semibold text-text-muted uppercase tracking-[0.04em]'>{label}</p>
@@ -35,8 +34,7 @@ const StatTile = function StatTile({ label, value }: { label: string; value: str
     </div>
   )
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const DistributionTiles = function DistributionTiles({
+function DistributionTiles({
   metricId,
   title,
   caption,
@@ -69,8 +67,7 @@ const DistributionTiles = function DistributionTiles({
     </div>
   )
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const HealthTile = function HealthTile({ metricId, value }: { metricId: MetricId; value: number }): JSX.Element {
+function HealthTile({ metricId, value }: { metricId: MetricId; value: number }): JSX.Element {
   const flagged = value > 0
   return (
     <div
@@ -90,8 +87,7 @@ const HealthTile = function HealthTile({ metricId, value }: { metricId: MetricId
     </div>
   )
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const SectionBand = function SectionBand({ title, children }: { title?: string; children: ReactNode }): JSX.Element {
+function SectionBand({ title, children }: { title?: string; children: ReactNode }): JSX.Element {
   return (
     <section className='mb-10'>
       {title && <h2 className='m-0 mb-4 pb-2 text-lg font-bold text-text-base border-b border-border'>{title}</h2>}
@@ -99,16 +95,7 @@ const SectionBand = function SectionBand({ title, children }: { title?: string; 
     </section>
   )
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const ChartSection = function ChartSection({
-  id,
-  caption,
-  children,
-}: {
-  id: MetricId
-  caption?: string
-  children: ReactNode
-}): JSX.Element {
+function ChartSection({ id, caption, children }: { id: MetricId; caption?: string; children: ReactNode }): JSX.Element {
   return (
     <div className='mb-8'>
       <SectionHeading metricId={id} caption={caption} />
@@ -116,8 +103,7 @@ const ChartSection = function ChartSection({
     </div>
   )
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const FlowBand = function FlowBand({ metrics }: { metrics: FlowMetrics }): JSX.Element {
+function FlowBand({ metrics }: { metrics: FlowMetrics }): JSX.Element {
   const renderCumulativeFlowChart = (): JSX.Element => (
     <div className='p-4 bg-surface border border-border rounded-lg overflow-x-auto mb-3'>
       <CfdChart data={metrics.cfdOverTime} />
@@ -167,8 +153,7 @@ const FlowBand = function FlowBand({ metrics }: { metrics: FlowMetrics }): JSX.E
     </SectionBand>
   )
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const EfficiencyBand = function EfficiencyBand({ metrics }: { metrics: FlowMetrics }): JSX.Element {
+function EfficiencyBand({ metrics }: { metrics: FlowMetrics }): JSX.Element {
   const renderReviewLatencyChart = (): JSX.Element => (
     <div className='p-4 bg-surface border border-border rounded-lg overflow-x-auto mb-3'>
       <ReviewLatencyChart data={metrics.reviewLatencyOverTime} />
@@ -198,12 +183,7 @@ const EfficiencyBand = function EfficiencyBand({ metrics }: { metrics: FlowMetri
     </SectionBand>
   )
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const FactoryHealthBand = function FactoryHealthBand({
-  health,
-}: {
-  health: FlowMetrics['factoryHealth']
-}): JSX.Element {
+function FactoryHealthBand({ health }: { health: FlowMetrics['factoryHealth'] }): JSX.Element {
   const renderFactoryHealthTiles = (): JSX.Element => (
     <div className='grid grid-cols-2 sm:grid-cols-4 gap-3'>
       <HealthTile metricId='lease-expiries' value={health.leaseExpiries} />
@@ -231,8 +211,7 @@ const FactoryHealthBand = function FactoryHealthBand({
  * @param {{ projectId: string; workspaceSlug: string; initialMetrics: FlowMetrics; initialUrl: string; initialRange?: RangeState; initialHeatmap?: CodeHeatmapResponse | null; heatmapMode?: HeatmapMode; heatmapError?: string | null }} props The project scope, server-rendered metrics, range, and optional heatmap result.
  * @returns {JSX.Element} The project metrics view with its URL-backed range controls.
  */
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const MetricsDashboard = function MetricsDashboard({
+export function MetricsDashboard({
   projectId,
   workspaceSlug,
   initialMetrics: metrics,

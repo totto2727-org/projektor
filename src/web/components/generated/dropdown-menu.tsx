@@ -8,30 +8,22 @@ import * as React from 'react'
 // Generated shadcn 4.21.1 base-nova behavior and styling are otherwise unchanged.
 import { cn } from '@/lib/utils'
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DropdownMenu = function DropdownMenu({ ...props }: MenuPrimitive.Root.Props): React.JSX.Element {
+export function DropdownMenu({ ...props }: MenuPrimitive.Root.Props): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve controlled state, lifecycle callbacks and children on the Base UI Root.
   return <MenuPrimitive.Root data-slot='dropdown-menu' {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DropdownMenuPortal = function DropdownMenuPortal({
-  ...props
-}: MenuPrimitive.Portal.Props): React.JSX.Element {
+export function DropdownMenuPortal({ ...props }: MenuPrimitive.Portal.Props): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the Base UI Portal container option and children.
   return <MenuPrimitive.Portal data-slot='dropdown-menu-portal' {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DropdownMenuTrigger = function DropdownMenuTrigger({
-  ...props
-}: MenuPrimitive.Trigger.Props): React.JSX.Element {
+export function DropdownMenuTrigger({ ...props }: MenuPrimitive.Trigger.Props): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's render, event and accessibility props on the Base UI Trigger.
   return <MenuPrimitive.Trigger data-slot='dropdown-menu-trigger' {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DropdownMenuContent = function DropdownMenuContent({
+export function DropdownMenuContent({
   align = 'start',
   alignOffset = 0,
   side = 'bottom',
@@ -65,16 +57,12 @@ export const DropdownMenuContent = function DropdownMenuContent({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DropdownMenuGroup = function DropdownMenuGroup({
-  ...props
-}: MenuPrimitive.Group.Props): React.JSX.Element {
+export function DropdownMenuGroup({ ...props }: MenuPrimitive.Group.Props): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve caller attributes and event handlers on the Base UI Group.
   return <MenuPrimitive.Group data-slot='dropdown-menu-group' {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DropdownMenuLabel = function DropdownMenuLabel({
+export function DropdownMenuLabel({
   className,
   inset,
   ...props
@@ -93,8 +81,7 @@ export const DropdownMenuLabel = function DropdownMenuLabel({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DropdownMenuItem = function DropdownMenuItem({
+export function DropdownMenuItem({
   className,
   inset,
   variant = 'default',
@@ -119,16 +106,12 @@ export const DropdownMenuItem = function DropdownMenuItem({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DropdownMenuSub = function DropdownMenuSub({
-  ...props
-}: MenuPrimitive.SubmenuRoot.Props): React.JSX.Element {
+export function DropdownMenuSub({ ...props }: MenuPrimitive.SubmenuRoot.Props): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve controlled state, lifecycle callbacks and children on the Base UI SubmenuRoot.
   return <MenuPrimitive.SubmenuRoot data-slot='dropdown-menu-sub' {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DropdownMenuSubTrigger = function DropdownMenuSubTrigger({
+export function DropdownMenuSubTrigger({
   className,
   inset,
   children,
@@ -154,8 +137,7 @@ export const DropdownMenuSubTrigger = function DropdownMenuSubTrigger({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DropdownMenuSubContent = function DropdownMenuSubContent({
+export function DropdownMenuSubContent({
   align = 'start',
   alignOffset = -3,
   side = 'right',
@@ -190,8 +172,7 @@ const renderDropdownCheckboxIndicator = (): React.JSX.Element => (
     </MenuPrimitive.CheckboxItemIndicator>
   </span>
 )
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DropdownMenuCheckboxItem = function DropdownMenuCheckboxItem({
+export function DropdownMenuCheckboxItem({
   className,
   children,
   checked,
@@ -219,10 +200,7 @@ export const DropdownMenuCheckboxItem = function DropdownMenuCheckboxItem({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DropdownMenuRadioGroup = function DropdownMenuRadioGroup({
-  ...props
-}: MenuPrimitive.RadioGroup.Props): React.JSX.Element {
+export function DropdownMenuRadioGroup({ ...props }: MenuPrimitive.RadioGroup.Props): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve caller attributes and event handlers on the Base UI RadioGroup.
   return <MenuPrimitive.RadioGroup data-slot='dropdown-menu-radio-group' {...props} />
 }
@@ -238,8 +216,7 @@ const renderDropdownRadioIndicator = (): React.JSX.Element => (
   </span>
 )
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DropdownMenuRadioItem = function DropdownMenuRadioItem({
+export function DropdownMenuRadioItem({
   className,
   children,
   inset,
@@ -265,11 +242,7 @@ export const DropdownMenuRadioItem = function DropdownMenuRadioItem({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DropdownMenuSeparator = function DropdownMenuSeparator({
-  className,
-  ...props
-}: MenuPrimitive.Separator.Props): React.JSX.Element {
+export function DropdownMenuSeparator({ className, ...props }: MenuPrimitive.Separator.Props): React.JSX.Element {
   return (
     <MenuPrimitive.Separator
       data-slot='dropdown-menu-separator'
@@ -281,11 +254,7 @@ export const DropdownMenuSeparator = function DropdownMenuSeparator({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DropdownMenuShortcut = function DropdownMenuShortcut({
-  className,
-  ...props
-}: React.ComponentProps<'span'>): React.JSX.Element {
+export function DropdownMenuShortcut({ className, ...props }: React.ComponentProps<'span'>): React.JSX.Element {
   return (
     <span
       data-slot='dropdown-menu-shortcut'

@@ -10,7 +10,6 @@ import type { WikiRevision } from './revision-row.tsx'
 
 export type { WikiRevision } from './revision-row.tsx'
 
-// oxlint-disable-next-line eslint/func-style -- react/function-component-definition requires a function declaration.
 export function RevisionsHistory({
   revisions,
   showHistory,

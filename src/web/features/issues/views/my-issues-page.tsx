@@ -9,13 +9,7 @@ export type MyIssuesInitialData = Readonly<{
   issues: Readonly<ScopedIssue[]>
   memberships: Readonly<WorkspaceMembership[]>
 }>
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const MyIssuesPage = function MyIssuesPage({
-  initialData,
-}: {
-  scope: RequestScope
-  initialData: MyIssuesInitialData
-}): JSX.Element {
+export function MyIssuesPage({ initialData }: { scope: RequestScope; initialData: MyIssuesInitialData }): JSX.Element {
   return (
     <section>
       <h1 className='text-2xl font-bold mb-6'>My Issues</h1>

@@ -28,7 +28,6 @@ interface WikiFilterBarProps {
  * PROJ-488: type/status dropdowns + a comma-separated tags text filter, shared between
  * the sidebar's filtered browse view and (via useWikiSearch) text search.
  */
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function WikiFilterBar(props: WikiFilterBarProps): JSX.Element {
   const {
     filterType,

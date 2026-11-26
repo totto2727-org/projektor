@@ -13,7 +13,6 @@ import { useWikiSeed } from './wiki-seed-context.ts'
 const allProjectsOption: SelectOption = { label: 'Workspace (all projects)', value: '' }
 
 // Selecting another project navigates to reload its tree and search results.
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function ScopeControl({ projectId }: { projectId: string }): JSX.Element {
   const { projects, workspaceSlug } = useWikiSeed()
   const options = useMemo(

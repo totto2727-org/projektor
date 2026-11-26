@@ -5,8 +5,7 @@ import type { SortKey } from '@/features/issues/components/board-utils.ts'
 
 import { SortableHeader } from './sortable-header.tsx'
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const BacklogTableHead = function BacklogTableHead({
+export function BacklogTableHead({
   sortBy,
   sortDir,
   onSort,

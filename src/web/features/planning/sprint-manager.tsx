@@ -45,8 +45,7 @@ const fromSprint = (sprint: Sprint): Draft => ({
   end: unixToDateInput(sprint.endDate),
 })
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const StatusBadge = function StatusBadge({ status }: { status: Sprint['status'] }): JSX.Element {
+function StatusBadge({ status }: { status: Sprint['status'] }): JSX.Element {
   const style = {
     planned: { background: 'var(--surface)', color: 'var(--text-muted)' },
     active: { background: 'var(--sprint-active-bg)', color: 'var(--status-in-progress)' },
@@ -65,8 +64,7 @@ const StatusBadge = function StatusBadge({ status }: { status: Sprint['status'] 
  * @param {{ projectId: string; workspaceSlug: string; initialSprints: Sprint[]; initialIssues?: SprintIssue[]; allSprints?: Sprint[]; mode?: SprintListMode; project?: ProjectIdentity }} props The project scope and server-supplied sprint list, canonical sprints, and issues.
  * @returns {JSX.Element} The sprint list and its creation, editing, and issue controls.
  */
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const SprintManager = function SprintManager({
+export function SprintManager({
   projectId,
   workspaceSlug,
   initialSprints: sprints,
@@ -245,7 +243,6 @@ export const SprintManager = function SprintManager({
   )
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function SprintForm({
   id,
   initialValues,
@@ -446,7 +443,6 @@ interface RowProps {
   onConfirmComplete: () => void
   onCancelComplete: () => void
 }
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function SprintRow({
   sprint,
   sprints,
@@ -668,7 +664,6 @@ interface MoveIssueField<Value> {
   state: { value: Value }
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function MoveIssuesForm({
   sprint,
   sprints,
@@ -819,7 +814,6 @@ function MoveIssuesForm({
   )
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function CompletionSummaryPanel({
   summary,
   workspaceSlug,
@@ -899,7 +893,6 @@ const renderVelocityLegend = function renderVelocityLegend(): JSX.Element {
   )
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function VelocityChart({ sprints, issues }: { sprints: Sprint[]; issues: SprintIssue[] }): JSX.Element {
   const data = sprints.map((sprint) => {
     const rows = issues.filter((issue) => issue.sprint_id === sprint.id)

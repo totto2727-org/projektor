@@ -20,8 +20,7 @@ export interface DialogProps {
  * @param {DialogProps} props Controlled visibility, close handling, labels, styles, and dialog content.
  * @returns {JSX.Element} The Base UI dialog with the caller's body and accessible title.
  */
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const Dialog = function Dialog({
+export function Dialog({
   open,
   onClose,
   ariaLabel,

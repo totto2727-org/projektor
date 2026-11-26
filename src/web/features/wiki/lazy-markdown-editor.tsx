@@ -11,8 +11,7 @@ const loadMarkdownEditor = (): Promise<typeof MarkdownEditorModule> => import('.
 
 // Keep the native input usable while the enhanced editor loads.
 // Once editing starts, retain that control until this editor unmounts.
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const EditorFallback = function EditorFallback({
+function EditorFallback({
   value,
   onChange,
   minHeight,
@@ -44,7 +43,6 @@ const EditorFallback = function EditorFallback({
   )
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function LazyMarkdownEditor(props: MarkdownEditorModule.Props): JSX.Element {
   const [Editor, setEditor] = useState<ComponentType<MarkdownEditorModule.Props>>()
   const [fallbackInteracted, setFallbackInteracted] = useState(false)

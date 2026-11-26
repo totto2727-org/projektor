@@ -10,7 +10,6 @@ vi.mock(import('@/features/issues/components/lazy-markdown-editor.tsx'), () => (
   IssueMarkdownEditor: () => <textarea aria-label='Description' />,
 }))
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function CreateHarness(): JSX.Element {
   const [open, setOpen] = useState(false)
   const [title, setTitle] = useState('')

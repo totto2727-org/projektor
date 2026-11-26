@@ -29,8 +29,7 @@ const selected = function selected(scope: RequestScope): Effect.Effect<Workspace
     try: () => requireDataWorkspace(scope),
   })
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const TokenSettings = function TokenSettings({
+function TokenSettings({
   workspaceSlug,
   initialTokens,
   initialGrants,

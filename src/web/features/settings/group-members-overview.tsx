@@ -53,8 +53,7 @@ const renderMemberTableBody = (
   byUser: ReadonlyMap<string, MemberGroupsRow['groups']>,
 ): JSX.Element => <TableBody>{members.map((member) => renderMemberRow(member, byUser))}</TableBody>
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const MembersOverview = function MembersOverview({
+export function MembersOverview({
   members,
   memberGroups,
 }: {

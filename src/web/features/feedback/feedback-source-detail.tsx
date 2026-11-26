@@ -45,8 +45,7 @@ const statusLabel = function statusLabel(source: FeedbackSource): string {
   return source.isActive ? 'Active' : 'Inactive'
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const FeedbackSourceHeader = function FeedbackSourceHeader({
+function FeedbackSourceHeader({
   source,
   sources,
   projectId,
@@ -81,8 +80,7 @@ const FeedbackSourceHeader = function FeedbackSourceHeader({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const FeedbackTabPanels = function FeedbackTabPanels({
+function FeedbackTabPanels({
   tab,
   workspaceSlug,
   projectId,
@@ -131,8 +129,7 @@ const FeedbackTabPanels = function FeedbackTabPanels({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const FeedbackTabBar = function FeedbackTabBar({
+function FeedbackTabBar({
   tab,
   tabRefs,
   onTabKeyDown,
@@ -167,7 +164,6 @@ const FeedbackTabBar = function FeedbackTabBar({
   )
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function FeedbackSourceDetail({
   workspaceSlug,
   projectId,

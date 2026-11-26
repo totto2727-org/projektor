@@ -8,7 +8,6 @@ import type { JSX } from 'react'
 // Generated shadcn 4.21.1 base-nova behavior and styling are otherwise unchanged.
 import { cn } from '@/lib/utils'
 
-// oxlint-disable-next-line eslint/func-style -- The application React rule requires component declarations.
 export function Checkbox({ className, ...props }: CheckboxPrimitive.Root.Props): JSX.Element {
   return (
     <CheckboxPrimitive.Root

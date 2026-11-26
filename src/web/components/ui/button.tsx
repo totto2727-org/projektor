@@ -24,8 +24,7 @@ export type ButtonProps = CommonProps &
  * @param {ButtonProps} props The element kind, presentation, content, and native button or link attributes.
  * @returns {JSX.Element} The chosen button, anchor, or span with the configured presentation.
  */
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const Button = function Button({
+export function Button({
   variant,
   size,
   as = 'button',

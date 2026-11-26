@@ -11,16 +11,9 @@ export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElemen
   class?: string
   inputRef?: Ref<HTMLTextAreaElement>
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const Input = function Input({ class: legacyClass, className, inputRef, ...props }: InputProps): JSX.Element {
+export function Input({ class: legacyClass, className, inputRef, ...props }: InputProps): JSX.Element {
   return <PrimitiveInput {...props} ref={inputRef} className={[legacyClass, className].filter(Boolean).join(' ')} />
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const Textarea = function Textarea({
-  class: legacyClass,
-  className,
-  inputRef,
-  ...props
-}: TextareaProps): JSX.Element {
+export function Textarea({ class: legacyClass, className, inputRef, ...props }: TextareaProps): JSX.Element {
   return <PrimitiveTextarea {...props} ref={inputRef} className={[legacyClass, className].filter(Boolean).join(' ')} />
 }

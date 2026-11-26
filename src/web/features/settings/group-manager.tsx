@@ -65,8 +65,7 @@ const renderGroupsTabPanel = (groups: JSX.Element): JSX.Element => (
  * @param {{ slug: string; detail: GroupDetail; members: WorkspaceMember[]; projects: ProjectLite[]; onClose: () => void }} props The selected group's details, workspace members, projects, and close action.
  * @returns {JSX.Element} The editor for the group's properties, membership, and project grants.
  */
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const GroupDetailEditor = function GroupDetailEditor({
+function GroupDetailEditor({
   slug,
   detail,
   members,
@@ -424,8 +423,7 @@ const GroupDetailEditor = function GroupDetailEditor({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const GroupManager = function GroupManager({
+export function GroupManager({
   workspaceSlug,
   initialData: data,
   view = 'groups',

@@ -15,14 +15,7 @@ export interface RevokeState {
   confirm: (id: string) => void
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const TokenRevokeControl = function TokenRevokeControl({
-  token,
-  state,
-}: {
-  token: Token
-  state: RevokeState
-}): JSX.Element {
+export function TokenRevokeControl({ token, state }: { token: Token; state: RevokeState }): JSX.Element {
   if (state.id === token.id) {
     return (
       <span className='inline-flex gap-[0.375rem] items-center flex-wrap'>

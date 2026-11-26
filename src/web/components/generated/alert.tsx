@@ -22,8 +22,7 @@ const alertVariants = cva(
   },
 )
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const Alert = function Alert({
+export function Alert({
   className,
   variant,
   ...props
@@ -32,8 +31,7 @@ export const Alert = function Alert({
   return <div data-slot='alert' role='alert' className={cn(alertVariants({ variant }), className)} {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const AlertTitle = function AlertTitle({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
+export function AlertTitle({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   return (
     <div
       data-slot='alert-title'
@@ -47,11 +45,7 @@ export const AlertTitle = function AlertTitle({ className, ...props }: React.Com
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const AlertDescription = function AlertDescription({
-  className,
-  ...props
-}: React.ComponentProps<'div'>): React.JSX.Element {
+export function AlertDescription({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   return (
     <div
       data-slot='alert-description'
@@ -65,11 +59,7 @@ export const AlertDescription = function AlertDescription({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const AlertAction = function AlertAction({
-  className,
-  ...props
-}: React.ComponentProps<'div'>): React.JSX.Element {
+export function AlertAction({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
   return <div data-slot='alert-action' className={cn('absolute top-2 right-2', className)} {...props} />
 }

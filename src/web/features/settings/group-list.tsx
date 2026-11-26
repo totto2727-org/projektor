@@ -27,14 +27,7 @@ const renderGroupTableHead = (admin: boolean): JSX.Element => (
   </TableHead>
 )
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const GroupsList = function GroupsList({
-  groups,
-  admin,
-  busy,
-  onSelect,
-  onDelete,
-}: GroupListProps): JSX.Element {
+export function GroupsList({ groups, admin, busy, onSelect, onDelete }: GroupListProps): JSX.Element {
   const [deleteId, setDeleteId] = useState<string>()
   const name = (group: GroupSummary): JSX.Element =>
     admin ? (

@@ -228,7 +228,6 @@ const renderCreatePageTitleLabel = (): JSX.Element => (
   </label>
 )
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function CreatePageForm({
   parentTitle,
   title,
@@ -351,7 +350,6 @@ const BREADCRUMB_BUTTON_CLASS = [
   'underline decoration-transparent hover:text-accent hover:decoration-accent',
 ].join(' ')
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function PageBreadcrumbs({
   breadcrumbs,
   onNavigate,
@@ -403,7 +401,6 @@ function PageBreadcrumbs({
   )
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function MovePageForm({
   options,
   value,
@@ -452,7 +449,6 @@ const TOC_LINK_BASE_CLASS = 'block py-[0.2rem] no-underline border-l-2 transitio
 const TOC_LINK_ACTIVE_CLASS = 'text-accent border-accent font-medium'
 const TOC_LINK_INACTIVE_CLASS = 'text-text-muted border-border hover:text-accent hover:border-accent'
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function TocList({
   toc,
   activeHeadingId,
@@ -509,7 +505,6 @@ const useDuplicateWikiPage = function useDuplicateWikiPage() {
   return { duplicate, duplicating }
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function PageActionOverflowMenu({
   pageId,
   onStartCreateChild,
@@ -692,7 +687,6 @@ function PageActionOverflowMenu({
   )
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function PageHeader({
   editing,
   pageId,
@@ -805,7 +799,6 @@ function PageHeader({
  * PROJ-495 (R13): the draft lives server-side now, so this can surface on any device —
  * not just after a crash on the same browser.
  */
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function DraftRestoreBanner({
   updatedAt,
   pageChangedSince,
@@ -916,7 +909,6 @@ const renderOverwriteActions = (onOverwriteWithMine: () => void): JSX.Element =>
   </div>
 )
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function PageArticleMeta(
   props: Pick<
     PageArticleProps,
@@ -1048,7 +1040,6 @@ function PageArticleMeta(
   )
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function PageArticle(props: PageArticleProps): JSX.Element {
   const { page, setContentRef, renderedHtml } = props
   // PROJ-860: memoise the rendered-content vnode itself, keyed on the already-memoised
@@ -1142,7 +1133,6 @@ interface CreateFormProps {
   onCancel: () => void
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function WikiMainContent(
   props: Readonly<{
     creating: boolean
@@ -2408,7 +2398,6 @@ const renderPageTreeIcon = (): JSX.Element => (
   </svg>
 )
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function WikiPageShell(
   props: Readonly<{
     workspaceSlug: string | undefined
@@ -2880,7 +2869,6 @@ const UNDO_TOAST_TIMEOUT_MS = 8000
  * focus state always starts fresh — no reset effect that could race a hover or focus
  * arriving before it runs.
  */
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function UndoToastView({
   toast,
   onDismiss,
@@ -2894,7 +2882,6 @@ function UndoToastView({
   return <UndoToastBar key={toast.id} toast={toast} onDismiss={onDismiss} />
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function UndoToastBar({ toast, onDismiss }: { toast: UndoToast; onDismiss: () => void }): JSX.Element {
   const [undoing, setUndoing] = useState(false)
   const [undoError, setUndoError] = useState<string>()
@@ -2979,7 +2966,6 @@ function UndoToastBar({ toast, onDismiss }: { toast: UndoToast; onDismiss: () =>
   )
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function WikiPageClient({ initial }: Readonly<{ initial: WikiSeed }>): JSX.Element {
   return (
     <SeedContext.Provider value={initial}>
@@ -2993,7 +2979,6 @@ export function WikiPageClient({ initial }: Readonly<{ initial: WikiSeed }>): JS
   )
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function WikiPageContent({ workspaceSlug, projectId: projectIdProp, slug: slugProp }: Props): JSX.Element {
   const seed = useWikiSeed()
   const state = useWikiPageState(workspaceSlug, projectIdProp, slugProp)

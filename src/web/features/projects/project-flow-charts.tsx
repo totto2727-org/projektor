@@ -26,12 +26,7 @@ const renderProjectCumulativeFlow = (flow: FlowMetrics): JSX.Element => (
  * @param {{ flow: FlowMetrics | null }} props The Flow Metrics data, when it is available.
  * @returns {false | JSX.Element} The throughput and cumulative flow charts, or false without metrics.
  */
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const ProjectFlowCharts = function ProjectFlowCharts({
-  flow,
-}: {
-  flow: FlowMetrics | null
-}): false | JSX.Element {
+export function ProjectFlowCharts({ flow }: { flow: FlowMetrics | null }): false | JSX.Element {
   if (!flow) {
     return false
   }

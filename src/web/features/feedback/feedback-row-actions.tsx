@@ -5,8 +5,7 @@ import { Button } from '@/components/ui/button.tsx'
 
 import type { Feedback } from './feedback-list.tsx'
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const FeedbackRowActions = function FeedbackRowActions({
+export function FeedbackRowActions({
   row,
   onMarkReviewed,
   onConvert,

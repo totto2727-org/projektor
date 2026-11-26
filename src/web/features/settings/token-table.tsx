@@ -28,8 +28,7 @@ const renderTokenHeaderRow = (): JSX.Element => (
   </TableRow>
 )
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const TokenTable = function TokenTable({ tokens, state }: { tokens: Token[]; state: RevokeState }): JSX.Element {
+export function TokenTable({ tokens, state }: { tokens: Token[]; state: RevokeState }): JSX.Element {
   if (!tokens.length) {
     return (
       <EmptyState

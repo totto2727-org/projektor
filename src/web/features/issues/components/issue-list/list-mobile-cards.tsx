@@ -49,12 +49,7 @@ const renderMobileIssueCard = (
   </div>
 )
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const MobileCards = function MobileCards({
-  issues,
-  updatingPriorityId,
-  changePriority,
-}: MobileCardsProps): JSX.Element {
+export function MobileCards({ issues, updatingPriorityId, changePriority }: MobileCardsProps): JSX.Element {
   return (
     <div className='hidden max-sm:flex max-sm:flex-col max-sm:gap-3'>
       {issues.map((issue) => renderMobileIssueCard(issue, updatingPriorityId, changePriority))}

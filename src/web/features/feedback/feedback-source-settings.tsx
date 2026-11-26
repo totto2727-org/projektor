@@ -40,14 +40,7 @@ const formatDate = function formatDate(ts: number): string {
   return formatTimestampDate(ts)
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const NewTokenReveal = function NewTokenReveal({
-  token,
-  onDismiss,
-}: {
-  token: string
-  onDismiss: () => void
-}): JSX.Element {
+function NewTokenReveal({ token, onDismiss }: { token: string; onDismiss: () => void }): JSX.Element {
   return (
     <div className='bg-surface border border-border rounded-md p-4'>
       <p className='text-danger-text text-[0.8rem] my-1'>⚠ Copy this token now — you won't be able to see it again.</p>
@@ -61,8 +54,7 @@ const NewTokenReveal = function NewTokenReveal({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const DangerZone = function DangerZone({
+function DangerZone({
   busy,
   rotating,
   onRotateStart,
@@ -104,7 +96,6 @@ const DangerZone = function DangerZone({
   )
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function FeedbackSourceSettings({ source, projectId, workspaceSlug, onChanged }: Props): JSX.Element {
   const rotationInFlight = useRef(false)
   const [rotationBusy, setRotationBusy] = useState(false)

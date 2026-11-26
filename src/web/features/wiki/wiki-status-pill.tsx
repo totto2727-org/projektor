@@ -9,7 +9,6 @@ const WIKI_STATUS_PILL_STYLE: Record<string, { bg: string; color: string }> = {
   deprecated: { bg: 'var(--danger-bg)', color: 'var(--danger-text)' },
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function WikiStatusPill({ status }: { status: string }): JSX.Element {
   const style = WIKI_STATUS_PILL_STYLE[status] ?? {
     bg: 'var(--priority-low-bg)',

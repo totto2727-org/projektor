@@ -31,8 +31,7 @@ const renderBoardCardDetails = (issue: Issue, pts: ReturnType<typeof getStoryPoi
   </div>
 )
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const BoardCard = function BoardCard({
+export function BoardCard({
   issue,
   statuses,
   dragIssueId,

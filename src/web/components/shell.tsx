@@ -93,8 +93,7 @@ const savePrefs = function savePrefs(prefs: Prefs): void {
     /* Cosmetic preference storage is optional. */
   }
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const Icon = function Icon({ children }: { children: ReactNode }): JSX.Element {
+function Icon({ children }: { children: ReactNode }): JSX.Element {
   return (
     <svg
       width='16'
@@ -111,8 +110,7 @@ const Icon = function Icon({ children }: { children: ReactNode }): JSX.Element {
     </svg>
   )
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const ThemeIcon = function ThemeIcon({ theme }: { theme: Theme }): JSX.Element {
+function ThemeIcon({ theme }: { theme: Theme }): JSX.Element {
   return (
     <Icon>
       {theme === 'light' ? (
@@ -132,8 +130,7 @@ const ThemeIcon = function ThemeIcon({ theme }: { theme: Theme }): JSX.Element {
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const GlossaryHelp = function GlossaryHelp({ term }: { term: keyof typeof glossary }): JSX.Element {
+function GlossaryHelp({ term }: { term: keyof typeof glossary }): JSX.Element {
   const info = glossary[term]
   return (
     <Popover>
@@ -147,8 +144,7 @@ const GlossaryHelp = function GlossaryHelp({ term }: { term: keyof typeof glossa
     </Popover>
   )
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const OfflineBanner = function OfflineBanner(): null | JSX.Element {
+function OfflineBanner(): null | JSX.Element {
   const [online, setOnline] = useState(true)
   useEffect(() => {
     const update = (): void => {
@@ -227,7 +223,7 @@ const nav = [
   },
 ] as const
 
-function workspaceHref(path: string, scope: RequestScope | null): string {
+const workspaceHref = function workspaceHref(path: string, scope: RequestScope | null): string {
   const selection = scope?.selection
   if (selection?.kind !== 'workspace' && selection?.kind !== 'project') {
     return path
@@ -318,7 +314,6 @@ const renderPrimaryNavigation = (
   )
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function ShellContent({
   children,
   scope,
@@ -388,7 +383,6 @@ function ShellContent({
  * @param {ShellProps} props The page content, request scope, and navigation data for the surrounding layout.
  * @returns {JSX.Element} The page shell with its sidebar, navigation, and main content.
  */
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function Shell(props: ShellProps): JSX.Element {
   const [prefs, setPrefs] = useState(DEFAULT_PREFS)
   useEffect(() => {

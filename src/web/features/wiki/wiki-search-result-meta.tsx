@@ -8,7 +8,6 @@ import { WikiFreshnessBadge } from './wiki-freshness-badge.tsx'
 import type { SearchResult } from './wiki-page-model.ts'
 import { WikiStatusPill } from './wiki-status-pill.tsx'
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function SearchResultMetaLine({ result }: { result: SearchResult }): undefined | JSX.Element {
   const status = result.status ?? ''
   const freshness = result.freshness?.state

@@ -39,8 +39,7 @@ const renderTableHeader = function renderTableHeader(allSelected: boolean, onTog
   return <thead>{headingRow}</thead>
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const FeedbackTable = function FeedbackTable({
+export function FeedbackTable({
   rows,
   selected,
   expanded,

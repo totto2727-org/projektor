@@ -34,7 +34,6 @@ const renderHighlightedExcerpt = function renderHighlightedExcerpt(excerpt: stri
   return fragments
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function SearchResultButton({
   result,
   onSelect,

@@ -47,7 +47,6 @@ const useGroupTabFocus = function useGroupTabFocus(activeTab: Tab): GroupTabFocu
   return { handleKeyDown, refCallbacks }
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 function GroupTabList({ activeTab, workspaceSlug }: GroupSettingsTabsProps): JSX.Element {
   const { handleKeyDown, refCallbacks } = useGroupTabFocus(activeTab)
   return (

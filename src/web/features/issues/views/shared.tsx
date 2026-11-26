@@ -28,14 +28,7 @@ const renderAuthorizedProjects = (scope: RequestScope, label: string): JSX.Eleme
   </ul>
 )
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const SelectionRequired = function SelectionRequired({
-  scope,
-  label,
-}: {
-  scope: RequestScope
-  label: string
-}): JSX.Element {
+export function SelectionRequired({ scope, label }: { scope: RequestScope; label: string }): JSX.Element {
   return (
     <section className='page-container'>
       <h1>{label}</h1>

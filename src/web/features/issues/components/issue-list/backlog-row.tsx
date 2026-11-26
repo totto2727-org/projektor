@@ -26,8 +26,7 @@ interface RowProps {
   onDragEnd: () => void
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const BacklogRow = function BacklogRow({
+export function BacklogRow({
   issue,
   statuses,
   updatingId,

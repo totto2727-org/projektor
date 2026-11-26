@@ -20,8 +20,7 @@ const parseContext = function parseContext(
   }
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const FeedbackContext = function FeedbackContext({
+export function FeedbackContext({
   row,
   expanded,
   onToggle,

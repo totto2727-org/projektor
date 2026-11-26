@@ -56,26 +56,26 @@ const INITIAL_DRAFT_REVISION = 0
 const EMPTY_ROLLUP_TOTAL = 0
 const WIKI_ATTACHMENT_SEARCH_DELAY_MS = 250
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const PencilIcon = (): JSX.Element => (
-  <svg
-    width='14'
-    height='14'
-    viewBox='0 0 24 24'
-    fill='none'
-    stroke='currentColor'
-    strokeWidth='2'
-    strokeLinecap='round'
-    strokeLinejoin='round'
-  >
-    <title>Edit</title>
-    <path d='M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7' />
-    <path d='M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z' />
-  </svg>
-)
+function PencilIcon(): JSX.Element {
+  return (
+    <svg
+      width='14'
+      height='14'
+      viewBox='0 0 24 24'
+      fill='none'
+      stroke='currentColor'
+      strokeWidth='2'
+      strokeLinecap='round'
+      strokeLinejoin='round'
+    >
+      <title>Edit</title>
+      <path d='M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7' />
+      <path d='M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z' />
+    </svg>
+  )
+}
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const SectionDivider = function SectionDivider({ title }: { title: string }): JSX.Element {
+function SectionDivider({ title }: { title: string }): JSX.Element {
   return (
     <div className='flex items-center gap-3 mb-4'>
       <span className='text-[0.7rem] font-semibold uppercase tracking-wider text-text-muted whitespace-nowrap'>
@@ -86,8 +86,7 @@ const SectionDivider = function SectionDivider({ title }: { title: string }): JS
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const SidebarField = function SidebarField({ label, children }: { label: string; children: ReactNode }): JSX.Element {
+function SidebarField({ label, children }: { label: string; children: ReactNode }): JSX.Element {
   return (
     <div className='flex items-start gap-2 py-2'>
       <span className='text-[0.7rem] font-medium uppercase tracking-wider text-text-muted w-[4.5rem] shrink-0 pt-[0.2rem]'>
@@ -98,8 +97,7 @@ const SidebarField = function SidebarField({ label, children }: { label: string;
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const RefChip = function RefChip({ issueRef, copyUrl }: { issueRef: string; copyUrl: string }): JSX.Element {
+export function RefChip({ issueRef, copyUrl }: { issueRef: string; copyUrl: string }): JSX.Element {
   const [copiedRef, setCopiedRef] = useState(false)
 
   const copyLink = function copyLink(): void {
@@ -154,14 +152,7 @@ export const RefChip = function RefChip({ issueRef, copyUrl }: { issueRef: strin
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const ShareButton = function ShareButton({
-  issueId,
-  workspaceSlug,
-}: {
-  issueId: string
-  workspaceSlug?: string
-}): JSX.Element {
+export function ShareButton({ issueId, workspaceSlug }: { issueId: string; workspaceSlug?: string }): JSX.Element {
   const [shareUrl, setShareUrl] = useState<string>()
   const [sharingLoading, setSharingLoading] = useState(false)
   const [copiedShare, setCopiedShare] = useState(false)
@@ -229,8 +220,7 @@ export const ShareButton = function ShareButton({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const ParentBadge = function ParentBadge({ parentEpic }: { parentEpic: IssueData | null }): false | JSX.Element {
+export function ParentBadge({ parentEpic }: { parentEpic: IssueData | null }): false | JSX.Element {
   if (!parentEpic) {
     return false
   }
@@ -257,8 +247,7 @@ export const ParentBadge = function ParentBadge({ parentEpic }: { parentEpic: Is
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const TitleSection = function TitleSection({
+export function TitleSection({
   issue,
   issueId,
   workspaceSlug,
@@ -491,8 +480,7 @@ const useBodyEditor = function useBodyEditor(
   }
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const BodyEditForm = function BodyEditForm({
+function BodyEditForm({
   editBody,
   updateBody,
   saveBody,
@@ -522,8 +510,7 @@ const BodyEditForm = function BodyEditForm({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const BodySection = function BodySection({
+export function BodySection({
   issue,
   issueId,
   workspaceSlug,
@@ -606,8 +593,7 @@ export const BodySection = function BodySection({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const ChildIssuesSection = function ChildIssuesSection({
+export function ChildIssuesSection({
   issue,
   childIssues,
 }: {
@@ -680,8 +666,7 @@ export const ChildIssuesSection = function ChildIssuesSection({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const LinkItem = function LinkItem({
+function LinkItem({
   link,
   onRemove,
   workspaceSlug,
@@ -729,8 +714,7 @@ const LinkItem = function LinkItem({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const LinkForm = function LinkForm({
+function LinkForm({
   linkFormType,
   setLinkFormType,
   linkFormRef,
@@ -811,8 +795,7 @@ const renderLinkGroups = function renderLinkGroups(
   ))
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const RelationsSection = function RelationsSection({
+export function RelationsSection({
   issueId,
   workspaceSlug,
   links,
@@ -918,62 +901,65 @@ export const RelationsSection = function RelationsSection({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const FileIcon = (): JSX.Element => (
-  <svg
-    width='14'
-    height='14'
-    viewBox='0 0 24 24'
-    fill='none'
-    stroke='currentColor'
-    strokeWidth='2'
-    strokeLinecap='round'
-    strokeLinejoin='round'
-    className='shrink-0'
-  >
-    <title>File</title>
-    <path d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z' />
-    <path d='M14 2v6h6' />
-  </svg>
-)
+function FileIcon(): JSX.Element {
+  return (
+    <svg
+      width='14'
+      height='14'
+      viewBox='0 0 24 24'
+      fill='none'
+      stroke='currentColor'
+      strokeWidth='2'
+      strokeLinecap='round'
+      strokeLinejoin='round'
+      className='shrink-0'
+    >
+      <title>File</title>
+      <path d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z' />
+      <path d='M14 2v6h6' />
+    </svg>
+  )
+}
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const WikiIcon = (): JSX.Element => (
-  <svg
-    width='14'
-    height='14'
-    viewBox='0 0 24 24'
-    fill='none'
-    stroke='currentColor'
-    strokeWidth='2'
-    strokeLinecap='round'
-    strokeLinejoin='round'
-    className='shrink-0'
-  >
-    <title>Wiki page</title>
-    <path d='M4 19.5A2.5 2.5 0 0 1 6.5 17H20' />
-    <path d='M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z' />
-  </svg>
-)
+function WikiIcon(): JSX.Element {
+  return (
+    <svg
+      width='14'
+      height='14'
+      viewBox='0 0 24 24'
+      fill='none'
+      stroke='currentColor'
+      strokeWidth='2'
+      strokeLinecap='round'
+      strokeLinejoin='round'
+      className='shrink-0'
+    >
+      <title>Wiki page</title>
+      <path d='M4 19.5A2.5 2.5 0 0 1 6.5 17H20' />
+      <path d='M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z' />
+    </svg>
+  )
+}
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const LinkIcon = (): JSX.Element => (
-  <svg
-    width='14'
-    height='14'
-    viewBox='0 0 24 24'
-    fill='none'
-    stroke='currentColor'
-    strokeWidth='2'
-    strokeLinecap='round'
-    strokeLinejoin='round'
-    className='shrink-0'
-  >
-    <title>External link</title>
-    <path d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71' />
-    <path d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71' />
-  </svg>
-)
+function LinkIcon(): JSX.Element {
+  return (
+    <svg
+      width='14'
+      height='14'
+      viewBox='0 0 24 24'
+      fill='none'
+      stroke='currentColor'
+      strokeWidth='2'
+      strokeLinecap='round'
+      strokeLinejoin='round'
+      className='shrink-0'
+    >
+      <title>External link</title>
+      <path d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71' />
+      <path d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71' />
+    </svg>
+  )
+}
 
 const resolveAttachmentDisplay = function resolveAttachmentDisplay(
   attachment: Attachment,
@@ -1025,8 +1011,7 @@ const resolveAttachmentDisplay = function resolveAttachmentDisplay(
   }
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const AttachmentRow = function AttachmentRow({
+function AttachmentRow({
   attachment,
   workspaceSlug,
   onDelete,
@@ -1066,8 +1051,7 @@ const AttachmentRow = function AttachmentRow({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const AttachmentUploadForm = function AttachmentUploadForm({
+function AttachmentUploadForm({
   issueId,
   workspaceSlug,
   onCancel,
@@ -1124,8 +1108,7 @@ interface WikiSearchResult {
   project_id: string | null
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const WikiPageLinkForm = function WikiPageLinkForm({
+function WikiPageLinkForm({
   workspaceSlug,
   linking,
   linkError,
@@ -1237,8 +1220,7 @@ const WikiPageLinkForm = function WikiPageLinkForm({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const UrlLinkForm = function UrlLinkForm({
+function UrlLinkForm({
   urlValue,
   setUrlValue,
   labelValue,
@@ -1419,8 +1401,7 @@ const useAttachmentForms = function useAttachmentForms(issueId: string, workspac
   return { mode, setMode, links, resetForms, deleteAttachment, deleteError }
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const AttachmentsSection = function AttachmentsSection({
+export function AttachmentsSection({
   issueId,
   workspaceSlug,
   attachments,
@@ -1527,8 +1508,7 @@ export const AttachmentsSection = function AttachmentsSection({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const CommentItem = function CommentItem({
+function CommentItem({
   comment,
   isEditing,
   editBody,
@@ -1734,8 +1714,7 @@ const useNewCommentForm = function useNewCommentForm(
   return { newComment, setNewComment: updateComment, postingComment, commentError, submitComment }
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const CommentsSection = function CommentsSection({
+export function CommentsSection({
   issueId,
   workspaceSlug,
   comments,
@@ -1827,8 +1806,7 @@ export const CommentsSection = function CommentsSection({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const StatusField = function StatusField({
+function StatusField({
   issue,
   statuses,
   updatingStatus,
@@ -1863,8 +1841,7 @@ const StatusField = function StatusField({
   return <span className='text-sm text-text-muted'>—</span>
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const TypeField = function TypeField({
+function TypeField({
   issue,
   taskTypes,
   updatingType,
@@ -1905,8 +1882,7 @@ const TypeField = function TypeField({
   return <span className='text-sm text-text-muted'>—</span>
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const PointsField = function PointsField({
+function PointsField({
   issueId,
   workspaceSlug,
   storyPointsValue,
@@ -1991,8 +1967,7 @@ const PointsField = function PointsField({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const SidebarPanel = function SidebarPanel({
+export function SidebarPanel({
   issue,
   issueId,
   workspaceSlug,

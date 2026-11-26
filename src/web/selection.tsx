@@ -20,8 +20,7 @@ const renderScopeChoiceOption = (item: { value: string; label: string }): JSX.El
  * @param {ScopeSelectionProps} props The request scope and URL whose non-selection parameters are preserved.
  * @returns {JSX.Element | false} The required workspace or project chooser, or false when no selection is required.
  */
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const ScopeSelection = function ScopeSelection({ scope, url }: ScopeSelectionProps): JSX.Element | false {
+export function ScopeSelection({ scope, url }: ScopeSelectionProps): JSX.Element | false {
   const { selection } = scope
   if (selection.kind !== 'selection-required') {
     return false

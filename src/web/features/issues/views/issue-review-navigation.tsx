@@ -21,8 +21,7 @@ const REVIEW_LINKS = [
  * @param {{ route: IssuesRoute; workspaceSlug: string; project: ProjectSummary | null }} props The issue route, its workspace, and the selected project if any.
  * @returns {JSX.Element} Native navigation links for the issue review filters.
  */
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const IssueReviewNavigation = function IssueReviewNavigation({
+export function IssueReviewNavigation({
   route,
   workspaceSlug,
   project,

@@ -68,8 +68,7 @@ const visibleCount = function visibleCount(width: number, tabs: Readonly<number[
  * @param {ProjectNavProps} props The server-selected request scope and the current URL.
  * @returns {JSX.Element} The scoped project navigation with overflow controls when needed.
  */
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const ProjectNav = function ProjectNav({ scope, url }: ProjectNavProps): JSX.Element {
+export function ProjectNav({ scope, url }: ProjectNavProps): JSX.Element {
   const [width, setWidth] = useState(NO_TAB_WIDTH)
   const [tabWidths, setTabWidths] = useState<number[]>()
   const [moreOpen, setMoreOpen] = useState(false)

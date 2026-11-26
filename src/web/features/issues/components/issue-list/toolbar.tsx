@@ -30,8 +30,7 @@ interface FilterSelectsProps {
   setHideEpics: (hide: boolean) => void
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const FilterSelects = function FilterSelects({
+function FilterSelects({
   uniqueProjects,
   filterProject,
   setFilterProject,
@@ -123,8 +122,7 @@ const FilterSelects = function FilterSelects({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const SortControls = function SortControls({
+function SortControls({
   sortBy,
   setSortBy,
   sortDir,
@@ -196,7 +194,6 @@ interface ToolbarProps extends FilterSelectsProps {
   setSortDir: Dispatch<SetStateAction<'asc' | 'desc'>>
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function Toolbar(props: ToolbarProps): JSX.Element {
   const {
     searchQuery,

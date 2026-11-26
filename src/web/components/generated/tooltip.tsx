@@ -7,23 +7,17 @@ import type * as React from 'react'
 // Generated shadcn 4.21.1 base-nova behavior and styling are otherwise unchanged.
 import { cn } from '@/lib/utils'
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const TooltipProvider = function TooltipProvider({
-  delay = 0,
-  ...props
-}: TooltipPrimitive.Provider.Props): React.JSX.Element {
+export function TooltipProvider({ delay = 0, ...props }: TooltipPrimitive.Provider.Props): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve caller attributes and event handlers on the Base UI Provider.
   return <TooltipPrimitive.Provider data-slot='tooltip-provider' delay={delay} {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const Tooltip = function Tooltip({ ...props }: TooltipPrimitive.Root.Props): React.JSX.Element {
+export function Tooltip({ ...props }: TooltipPrimitive.Root.Props): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve controlled state, lifecycle callbacks and children on the Base UI Root.
   return <TooltipPrimitive.Root data-slot='tooltip' {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const TooltipTrigger = function TooltipTrigger({ ...props }: TooltipPrimitive.Trigger.Props): React.JSX.Element {
+export function TooltipTrigger({ ...props }: TooltipPrimitive.Trigger.Props): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's render, event and accessibility props on the Base UI Trigger.
   return <TooltipPrimitive.Trigger data-slot='tooltip-trigger' {...props} />
 }
@@ -33,8 +27,7 @@ const renderTooltipArrow = (): React.JSX.Element => (
   <TooltipPrimitive.Arrow className='z-50 size-2.5 translate-y-[calc(-50%-2px)] rotate-45 rounded-[2px] bg-foreground fill-foreground data-[side=bottom]:top-1 data-[side=inline-end]:top-1/2! data-[side=inline-end]:-left-1 data-[side=inline-end]:-translate-y-1/2 data-[side=inline-start]:top-1/2! data-[side=inline-start]:-right-1 data-[side=inline-start]:-translate-y-1/2 data-[side=left]:top-1/2! data-[side=left]:-right-1 data-[side=left]:-translate-y-1/2 data-[side=right]:top-1/2! data-[side=right]:-left-1 data-[side=right]:-translate-y-1/2 data-[side=top]:-bottom-2.5' />
 )
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const TooltipContent = function TooltipContent({
+export function TooltipContent({
   className,
   side = 'top',
   sideOffset = 4,

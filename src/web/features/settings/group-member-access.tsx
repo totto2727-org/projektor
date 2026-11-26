@@ -9,8 +9,7 @@ import { adminRole } from './group-roles.ts'
 import { CHIP } from './group-styles.ts'
 import type { WorkspaceMember } from './types.ts'
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const MemberGroupsCell = function MemberGroupsCell({
+export function MemberGroupsCell({
   member,
   groups,
 }: {

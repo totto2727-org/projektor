@@ -35,8 +35,7 @@ const renderDesktopTableHead = (
   </thead>
 )
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DesktopTable = function DesktopTable({
+export function DesktopTable({
   issues,
   statuses,
   updatingId,

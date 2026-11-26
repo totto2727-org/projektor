@@ -63,8 +63,7 @@ const renderProjectDescriptionInput = (field: ProjectCreationField): JSX.Element
   </label>
 )
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const ProjectList = function ProjectList({
+export function ProjectList({
   initialProjects,
   memberships,
   showArchived = false,

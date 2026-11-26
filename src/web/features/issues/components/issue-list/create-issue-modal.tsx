@@ -44,8 +44,7 @@ interface CreateIssueModalProps {
   statuses: TaskStatus[]
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const CreateIssueModalFields = function CreateIssueModalFields({
+function CreateIssueModalFields({
   createPriority,
   setCreatePriority,
   createProjectId,
@@ -161,7 +160,6 @@ const renderCreateIssueTitle = (
   </div>
 )
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function CreateIssueModal(props: CreateIssueModalProps): JSX.Element {
   const {
     createTitle,

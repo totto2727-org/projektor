@@ -15,7 +15,6 @@ const ROOT_TREE_DEPTH = 0
 
 const CHILD_DEPTH_STEP = 1
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function TreeNodeItem({
   node,
   currentSlug,

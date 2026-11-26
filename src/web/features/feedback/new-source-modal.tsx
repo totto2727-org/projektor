@@ -20,8 +20,7 @@ interface Props {
   onCreated?: () => void
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const NewSourceForm = function NewSourceForm({
+function NewSourceForm({
   name,
   setName,
   description,
@@ -126,7 +125,6 @@ const NewSourceForm = function NewSourceForm({
   )
 }
 
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function NewSourceModal({ projectId, workspaceSlug, onClose, onCreated }: Props): JSX.Element {
   const [result, action, creating] = useActionState(createFeedbackSource, null)
   const newToken = result?.ok === true ? result.value.token : null

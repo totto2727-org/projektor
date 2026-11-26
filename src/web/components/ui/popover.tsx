@@ -11,8 +11,7 @@ import { Popover as PrimitivePopover } from '@/components/generated/popover.tsx'
  * @param {{ into: HTMLElement; vnode: ReactNode }} props The destination element and the content to render there.
  * @returns {JSX.Element} An open Base UI popover portal for the supplied content.
  */
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const Portal = function Portal({ into, vnode }: { into: HTMLElement; vnode: ReactNode }): JSX.Element {
+export function Portal({ into, vnode }: { into: HTMLElement; vnode: ReactNode }): JSX.Element {
   return (
     <PrimitivePopover open>
       <PopoverPrimitive.Portal container={into}>{vnode}</PopoverPrimitive.Portal>
@@ -45,8 +44,7 @@ const renderFixedPopover = (popup: JSX.Element): JSX.Element => (
  * @param {PopoverProps} props The popup content, accessibility metadata, and positioning strategy.
  * @returns {JSX.Element} The popover positioned according to the chosen strategy.
  */
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const Popover = function Popover({
+export function Popover({
   id,
   role = 'dialog',
   ariaLabel,

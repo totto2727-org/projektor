@@ -14,20 +14,16 @@ export interface TableProps {
   className?: string
   children: ReactNode
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const Table = function Table({ class: legacyClass, className, children }: TableProps): JSX.Element {
+export function Table({ class: legacyClass, className, children }: TableProps): JSX.Element {
   return <PrimitiveTable className={[legacyClass, className].filter(Boolean).join(' ')}>{children}</PrimitiveTable>
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const TableHead = function TableHead({ children }: { children: ReactNode }): JSX.Element {
+export function TableHead({ children }: { children: ReactNode }): JSX.Element {
   return <PrimitiveTableHeader>{children}</PrimitiveTableHeader>
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const TableBody = function TableBody({ children }: { children: ReactNode }): JSX.Element {
+export function TableBody({ children }: { children: ReactNode }): JSX.Element {
   return <PrimitiveTableBody>{children}</PrimitiveTableBody>
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const TableRow = function TableRow({
+export function TableRow({
   class: legacyClass,
   className,
   ...props
@@ -36,7 +32,6 @@ export const TableRow = function TableRow({
     <PrimitiveTableRow {...props} className={['border-border', legacyClass, className].filter(Boolean).join(' ')} />
   )
 }
-// oxlint-disable-next-line eslint/func-style -- The React component-definition rule requires a function declaration.
 export function TableHeaderCell({
   class: legacyClass,
   className,
@@ -44,8 +39,7 @@ export function TableHeaderCell({
 }: HTMLAttributes<HTMLTableCellElement> & { class?: string; children?: ReactNode }): JSX.Element {
   return <PrimitiveTableHead {...props} className={[legacyClass, className].filter(Boolean).join(' ')} />
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const TableCell = function TableCell({
+export function TableCell({
   class: legacyClass,
   className,
   muted,

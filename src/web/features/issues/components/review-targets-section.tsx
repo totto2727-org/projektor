@@ -36,8 +36,7 @@ const getReviewTargetDisplay = (
   return { href, name, option }
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-const ReviewTargetRow = function ReviewTargetRow({
+function ReviewTargetRow({
   attachment,
   workspaceSlug,
   issueId,
@@ -161,8 +160,7 @@ const ReviewTargetRow = function ReviewTargetRow({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const ReviewTargetsSection = function ReviewTargetsSection({
+export function ReviewTargetsSection({
   attachments,
   workspaceSlug,
   issueId,

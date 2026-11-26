@@ -9,35 +9,27 @@ import { Button } from '@/components/generated/button'
 // Generated shadcn 4.21.1 base-nova behavior and styling are otherwise unchanged.
 import { cn } from '@/lib/utils'
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const Dialog = function Dialog({ ...props }: DialogPrimitive.Root.Props): React.JSX.Element {
+export function Dialog({ ...props }: DialogPrimitive.Root.Props): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve controlled state, lifecycle callbacks and children on the Base UI Root.
   return <DialogPrimitive.Root data-slot='dialog' {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DialogTrigger = function DialogTrigger({ ...props }: DialogPrimitive.Trigger.Props): React.JSX.Element {
+export function DialogTrigger({ ...props }: DialogPrimitive.Trigger.Props): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's render, event and accessibility props on the Base UI Trigger.
   return <DialogPrimitive.Trigger data-slot='dialog-trigger' {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DialogPortal = function DialogPortal({ ...props }: DialogPrimitive.Portal.Props): React.JSX.Element {
+export function DialogPortal({ ...props }: DialogPrimitive.Portal.Props): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the Base UI Portal container option and children.
   return <DialogPrimitive.Portal data-slot='dialog-portal' {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DialogClose = function DialogClose({ ...props }: DialogPrimitive.Close.Props): React.JSX.Element {
+export function DialogClose({ ...props }: DialogPrimitive.Close.Props): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's render, event and accessibility props on the Base UI Close.
   return <DialogPrimitive.Close data-slot='dialog-close' {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DialogOverlay = function DialogOverlay({
-  className,
-  ...props
-}: DialogPrimitive.Backdrop.Props): React.JSX.Element {
+export function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props): React.JSX.Element {
   return (
     <DialogPrimitive.Backdrop
       data-slot='dialog-overlay'
@@ -62,8 +54,7 @@ const renderDialogCloseButton = (): React.JSX.Element => (
   </DialogPrimitive.Close>
 )
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DialogContent = function DialogContent({
+export function DialogContent({
   className,
   children,
   showCloseButton = true,
@@ -91,17 +82,12 @@ export const DialogContent = function DialogContent({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DialogHeader = function DialogHeader({
-  className,
-  ...props
-}: React.ComponentProps<'div'>): React.JSX.Element {
+export function DialogHeader({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
   return <div data-slot='dialog-header' className={cn('flex flex-col gap-2', className)} {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DialogFooter = function DialogFooter({
+export function DialogFooter({
   className,
   showCloseButton = false,
   children,
@@ -125,11 +111,7 @@ export const DialogFooter = function DialogFooter({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DialogTitle = function DialogTitle({
-  className,
-  ...props
-}: DialogPrimitive.Title.Props): React.JSX.Element {
+export function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props): React.JSX.Element {
   return (
     <DialogPrimitive.Title
       data-slot='dialog-title'
@@ -141,11 +123,7 @@ export const DialogTitle = function DialogTitle({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const DialogDescription = function DialogDescription({
-  className,
-  ...props
-}: DialogPrimitive.Description.Props): React.JSX.Element {
+export function DialogDescription({ className, ...props }: DialogPrimitive.Description.Props): React.JSX.Element {
   return (
     <DialogPrimitive.Description
       data-slot='dialog-description'

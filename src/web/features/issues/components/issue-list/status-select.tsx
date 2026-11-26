@@ -9,8 +9,7 @@ import { formatIssueRef } from '@/features/issues/lib/issue-ref.ts'
 
 import { statusBadge } from './issue-render-helpers.tsx'
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const StatusSelect = function StatusSelect({
+export function StatusSelect({
   issue,
   statuses,
   busy,

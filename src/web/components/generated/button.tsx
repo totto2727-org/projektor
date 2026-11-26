@@ -8,8 +8,7 @@ import { cn } from '@/lib/utils'
 
 import { buttonVariants } from './button-variants.ts'
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const Button = function Button({
+export function Button({
   className,
   variant = 'default',
   size = 'default',

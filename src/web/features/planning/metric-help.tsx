@@ -35,8 +35,7 @@ export const computeMetricHelpPosition = function computeMetricHelpPosition(rect
  * @param {{ id: MetricId }} props The ID of the metric whose definition should be shown.
  * @returns {JSX.Element} The accessible help trigger and its positioned definition when open.
  */
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const MetricHelp = function MetricHelp({ id }: { id: MetricId }): JSX.Element {
+export function MetricHelp({ id }: { id: MetricId }): JSX.Element {
   const definition = METRIC_DEFINITIONS[id]
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState<{ top: number; left: number }>()
@@ -132,14 +131,7 @@ export const MetricHelp = function MetricHelp({ id }: { id: MetricId }): JSX.Ele
     </span>
   )
 }
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const SectionHeading = function SectionHeading({
-  metricId,
-  caption,
-}: {
-  metricId: MetricId
-  caption?: string
-}): JSX.Element {
+export function SectionHeading({ metricId, caption }: { metricId: MetricId; caption?: string }): JSX.Element {
   return (
     <>
       <h2 className='m-0 mb-1 text-base font-semibold text-text-base inline-flex items-center gap-1.5'>

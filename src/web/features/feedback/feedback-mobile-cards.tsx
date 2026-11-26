@@ -22,8 +22,7 @@ const renderMobileFeedbackSummary = (selector: JSX.Element, details: JSX.Element
   </div>
 )
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const FeedbackMobileCards = function FeedbackMobileCards({
+export function FeedbackMobileCards({
   rows,
   selected,
   expanded,

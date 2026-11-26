@@ -11,11 +11,7 @@ import { Separator } from '@/components/generated/separator'
 // Generated shadcn 4.21.1 base-nova behavior and styling are otherwise unchanged.
 import { cn } from '@/lib/utils'
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const FieldSet = function FieldSet({
-  className,
-  ...props
-}: React.ComponentProps<'fieldset'>): React.JSX.Element {
+export function FieldSet({ className, ...props }: React.ComponentProps<'fieldset'>): React.JSX.Element {
   return (
     <fieldset
       data-slot='field-set'
@@ -29,8 +25,7 @@ export const FieldSet = function FieldSet({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const FieldLegend = function FieldLegend({
+export function FieldLegend({
   className,
   variant = 'legend',
   ...props
@@ -46,8 +41,7 @@ export const FieldLegend = function FieldLegend({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const FieldGroup = function FieldGroup({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
+export function FieldGroup({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   return (
     <div
       data-slot='field-group'
@@ -76,8 +70,7 @@ const fieldVariants = cva('group/field flex w-full gap-2 data-[invalid=true]:tex
   },
 })
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const Field = function Field({
+export function Field({
   className,
   orientation = 'vertical',
   ...props
@@ -94,11 +87,7 @@ export const Field = function Field({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const FieldContent = function FieldContent({
-  className,
-  ...props
-}: React.ComponentProps<'div'>): React.JSX.Element {
+export function FieldContent({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   return (
     <div
       data-slot='field-content'
@@ -109,11 +98,7 @@ export const FieldContent = function FieldContent({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const FieldLabel = function FieldLabel({
-  className,
-  ...props
-}: React.ComponentProps<typeof Label>): React.JSX.Element {
+export function FieldLabel({ className, ...props }: React.ComponentProps<typeof Label>): React.JSX.Element {
   return (
     <Label
       data-slot='field-label'
@@ -128,8 +113,7 @@ export const FieldLabel = function FieldLabel({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const FieldTitle = function FieldTitle({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
+export function FieldTitle({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   return (
     <div
       data-slot='field-label'
@@ -143,11 +127,7 @@ export const FieldTitle = function FieldTitle({ className, ...props }: React.Com
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const FieldDescription = function FieldDescription({
-  className,
-  ...props
-}: React.ComponentProps<'p'>): React.JSX.Element {
+export function FieldDescription({ className, ...props }: React.ComponentProps<'p'>): React.JSX.Element {
   return (
     <p
       data-slot='field-description'
@@ -163,8 +143,7 @@ export const FieldDescription = function FieldDescription({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const FieldSeparator = function FieldSeparator({
+export function FieldSeparator({
   children,
   className,
   ...props
@@ -192,8 +171,7 @@ export const FieldSeparator = function FieldSeparator({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const FieldError = function FieldError({
+export function FieldError({
   className,
   children,
   errors,

@@ -19,8 +19,7 @@ export type IssueDetailInitialData = Readonly<{
   currentUserId: string
   reviewTargetsFocused?: boolean
 }>
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const IssueDetailPage = function IssueDetailPage({
+export function IssueDetailPage({
   scope,
   workspaceSlug,
   initialData,

@@ -20,7 +20,6 @@ const diffLineClass = function diffLineClass(line: string): string {
  * hunks, +/- lines) with per-line coloring. An empty diff means the two sides are
  * identical (services/wiki.ts#buildUnifiedDiff returns "" in that case).
  */
-// oxlint-disable-next-line eslint/func-style -- react/function-component-definition requires a function declaration.
 export function RevisionDiffView({ diff }: { diff: string }): JSX.Element {
   if (String.isEmpty(diff)) {
     return <p className='mt-2 mb-1 text-[0.75rem] text-text-muted italic'>No changes.</p>

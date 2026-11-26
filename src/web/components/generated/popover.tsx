@@ -7,20 +7,17 @@ import * as React from 'react'
 // Generated shadcn 4.21.1 base-nova behavior and styling are otherwise unchanged.
 import { cn } from '@/lib/utils'
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const Popover = function Popover({ ...props }: PopoverPrimitive.Root.Props): React.JSX.Element {
+export function Popover({ ...props }: PopoverPrimitive.Root.Props): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve controlled state, lifecycle callbacks and children on the Base UI Root.
   return <PopoverPrimitive.Root data-slot='popover' {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const PopoverTrigger = function PopoverTrigger({ ...props }: PopoverPrimitive.Trigger.Props): React.JSX.Element {
+export function PopoverTrigger({ ...props }: PopoverPrimitive.Trigger.Props): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's render, event and accessibility props on the Base UI Trigger.
   return <PopoverPrimitive.Trigger data-slot='popover-trigger' {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const PopoverContent = function PopoverContent({
+export function PopoverContent({
   className,
   align = 'center',
   alignOffset = 0,
@@ -54,29 +51,17 @@ export const PopoverContent = function PopoverContent({
   )
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const PopoverHeader = function PopoverHeader({
-  className,
-  ...props
-}: React.ComponentProps<'div'>): React.JSX.Element {
+export function PopoverHeader({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve the caller's native div attributes and events.
   return <div data-slot='popover-header' className={cn('flex flex-col gap-0.5 text-sm', className)} {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const PopoverTitle = function PopoverTitle({
-  className,
-  ...props
-}: PopoverPrimitive.Title.Props): React.JSX.Element {
+export function PopoverTitle({ className, ...props }: PopoverPrimitive.Title.Props): React.JSX.Element {
   // oxlint-disable-next-line react/jsx-props-no-spreading, react/forbid-component-props -- Preserve caller attributes and event handlers on the Base UI Title. Base UI Popover Title applies these classes to its own rendered element.
   return <PopoverPrimitive.Title data-slot='popover-title' className={cn('font-medium', className)} {...props} />
 }
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const PopoverDescription = function PopoverDescription({
-  className,
-  ...props
-}: PopoverPrimitive.Description.Props): React.JSX.Element {
+export function PopoverDescription({ className, ...props }: PopoverPrimitive.Description.Props): React.JSX.Element {
   return (
     <PopoverPrimitive.Description
       data-slot='popover-description'

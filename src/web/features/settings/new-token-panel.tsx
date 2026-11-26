@@ -12,8 +12,7 @@ const TOKEN_CODE =
 const MCP_COMMAND =
   'font-mono text-xs px-3 py-2 bg-bg border border-border rounded text-text-muted break-all whitespace-pre-wrap leading-[1.6]'
 
-// oxlint-disable-next-line react/function-component-definition -- eslint/func-style requires a function expression.
-export const NewTokenPanel = function NewTokenPanel({
+export function NewTokenPanel({
   token,
   template,
   onDone,
