@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import m0028 from '#migrations/0028_downgrade_viewer_grants.sql?raw'
+import { runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { seedMember, seedProject, seedUser, seedWorkspace } from './helpers.ts'
@@ -21,9 +22,9 @@ const splitStatements = function splitStatements(sql: string): string[] {
 }
 
 const runMigration0028 = async function runMigration0028(): Promise<void> {
-  for (const stmt of splitStatements(m0028)) {
+  await runInOrder(splitStatements(m0028), async (stmt): Promise<void> => {
     await env.DB.prepare(stmt).run()
-  }
+  })
 }
 
 /*
@@ -46,16 +47,16 @@ const seed0027Backfill = async function seed0027Backfill() {
   )
     .bind(memberGroupId, ws.id, now)
     .run()
-  for (const project of [pX, pY]) {
+  await runInOrder([pX, pY], async (project): Promise<void> => {
     await env.DB.prepare("INSERT INTO group_project_grants (group_id, project_id, role) VALUES (?, ?, 'member')")
       .bind(memberGroupId, project.id)
       .run()
-  }
-  for (const user of [viewer, member]) {
+  })
+  await runInOrder([viewer, member], async (user): Promise<void> => {
     await env.DB.prepare('INSERT INTO user_group_members (group_id, user_id, added_by, added_at) VALUES (?, ?, ?, ?)')
       .bind(memberGroupId, user.id, user.id, now)
       .run()
-  }
+  })
   return { ws, memberGroupId, viewersGroupId: `grp-allproj-viewers-${ws.id}`, viewer, member }
 }
 

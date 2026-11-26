@@ -2,6 +2,7 @@ import { String, Array, Iterable, Predicate } from 'effect'
 import { afterAll, beforeAll, describe, expect, test } from 'vite-plus/test'
 
 import { validateToolArgs } from '#api/mcp/validate-args.ts'
+import { runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedFixture, toolError } from './helpers.ts'
@@ -101,7 +102,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
 
     const failures: string[] = []
     let checked = 0
-    for (const tool of tools) {
+    await runInOrder(tools, async (tool): Promise<void> => {
       const props = (tool.inputSchema.properties ?? {}) as Record<string, Schema>
       const required = ((tool.inputSchema.required ?? []) as string[]).filter((key) => Object.hasOwn(props, key))
       const target = required.find((key) => Predicate.isNotNullish(wrongValue(props[key])))
@@ -122,7 +123,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
           failures.push(`${tool.name}.${target}: ${err?.code ?? 'ok'} ${err?.message ?? ''}`)
         }
       }
-    }
+    })
     expect(checked).toBeGreaterThan(50)
     expect(failures).toStrictEqual([])
   })
