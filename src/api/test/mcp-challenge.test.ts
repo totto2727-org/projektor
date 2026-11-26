@@ -37,8 +37,8 @@ const parseChallenge = function parseChallenge(header: string | null): Record<st
   assert(isNonEmptyText(header))
   expect(header.startsWith('Bearer ')).toBe(true)
   const out: Record<string, string> = {}
-  Iterable.forEach(header.slice(7).matchAll(/(?<key>[a-z_]+)="(?<value>(?:[^"\\]|\\.)*)"/g), ([, key, value]) => {
-    out[key] = value.replaceAll(/\\(?<character>.)/g, '$<character>')
+  Iterable.forEach(header.slice(7).matchAll(/(?<key>[a-z_]+)="(?<value>(?:[^"\\]|\\.)*)"/gu), ([, key, value]) => {
+    out[key] = value.replaceAll(/\\(?<character>.)/gu, '$<character>')
   })
   return out
 }

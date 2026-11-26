@@ -194,7 +194,7 @@ describe('workspaces MCP', () => {
       userHeaders,
     )
     expect(toolError(res)?.code).toBe('conflict')
-    expect(toolError(res)?.message).toMatch(/slug already taken/i)
+    expect(toolError(res)?.message).toBe('Slug already taken')
   })
 
   test<WorkspaceMcpTestContext>('create_workspace returns error when required fields missing', async ({
@@ -299,7 +299,7 @@ describe('workspaces MCP', () => {
       extraHeaders,
     )
     expect(toolError(res)?.code).toBe('conflict')
-    expect(toolError(res)?.message).toMatch(/delete all projects/i)
+    expect(toolError(res)?.message).toBe('Delete all projects before deleting the workspace')
   })
 
   test<WorkspaceMcpTestContext>('update_workspace renames the workspace (PROJ-246)', async ({

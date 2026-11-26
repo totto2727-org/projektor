@@ -3,6 +3,7 @@ import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
 import { assert, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { ApiPrincipal } from '#contracts/api-auth.ts'
+import { asciiCaseInsensitivePattern } from '#contracts/ascii-case.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { verifyJwtPayload } from '#services/authentication.ts'
 /**
@@ -851,7 +852,7 @@ describe('covers PROJ-274: read-scoped token is denied write on every request', 
     )
     expect(res.status).toBe(403)
     const body = await readNativeJson(res, ErrorMessageResponse)
-    expect(body.error).toMatch(/scope/i)
+    expect(body.error).toMatch(asciiCaseInsensitivePattern('scope'))
   })
 
   test('read-only token gets a JSON-RPC scope error calling a write MCP tool, never a cached bypass', async () => {
@@ -879,7 +880,7 @@ describe('covers PROJ-274: read-scoped token is denied write on every request', 
     const body = await readNativeJson(res, bodyShape)
     expect(body.error).toBeDefined()
     expect(body.error?.code).toBe(-32_003)
-    expect(body.error?.message).toMatch(/scope/i)
+    expect(body.error?.message).toMatch(asciiCaseInsensitivePattern('scope'))
   })
 
   test('workspace-scoped token used against a different member workspace returns 403 (PROJ-16 confinement)', async () => {
@@ -1304,7 +1305,7 @@ describe('covers PROJ-79: MCP error contract — serviceErr → tool error codes
     // Create again with same slug → ConflictError
     const resp = await requestTool(requestAuth, 'create_workspace', { slug: 'conflict-slug', name: 'Second' })
     const err = expectToolError(resp, 'conflict')
-    expect(err?.message).toMatch(/slug already taken/i)
+    expect(err?.message).toMatch(asciiCaseInsensitivePattern('slug already taken'))
   })
 })
 

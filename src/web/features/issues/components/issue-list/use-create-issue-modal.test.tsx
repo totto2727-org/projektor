@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { JSX } from 'react'
 import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
+import { asciiCaseInsensitivePattern } from '#contracts/ascii-case.ts'
 import { JSON_NULL } from '#tests/json-null.ts'
 import { createIssue } from '@/features/issues/actions.ts'
 
@@ -35,7 +36,7 @@ const Harness = (): JSX.Element => {
 }
 
 const submitCreateForm = async function submitCreateForm(): Promise<void> {
-  const submit = screen.getByRole('button', { name: /create issue/i })
+  const submit = screen.getByRole('button', { name: asciiCaseInsensitivePattern('create issue') })
   await waitFor(() => {
     expect(submit).toHaveProperty('disabled', false)
   })
@@ -60,7 +61,7 @@ describe('useCreateIssueModal native ActionState failures', () => {
     await submitCreateForm()
 
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toMatch(/API is currently unreachable/i)
+    expect(alert.textContent).toMatch(asciiCaseInsensitivePattern('API is currently unreachable'))
     expect(screen.getByPlaceholderText<HTMLInputElement>('Issue title').value).toBe('Fix the thing')
     const [[, formData]] = vi.mocked(createIssue).mock.calls
     expect(formData.get('title')).toBe('Fix the thing')
@@ -83,7 +84,7 @@ describe('useCreateIssueModal native ActionState failures', () => {
     await submitCreateForm()
 
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toMatch(/failed to create issue/i)
+    expect(alert.textContent).toMatch(asciiCaseInsensitivePattern('failed to create issue'))
     expect(alert.textContent).not.toMatch(/you're offline/iu)
   })
 
