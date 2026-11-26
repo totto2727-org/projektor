@@ -1,8 +1,6 @@
-import { Number } from 'effect'
-
 import { rateLimiterObjectName } from '#api/middleware/rate-limit.ts'
 import { currentEpochMilliseconds, currentEpochSeconds } from '#contracts/time.ts'
-import { waitMilliseconds } from '#tests/run-effect.ts'
+import { runIndexedInOrder, waitMilliseconds } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 
@@ -49,7 +47,7 @@ export const seedRateLimitCounter = async function seedRateLimitCounter(
   }
   const stub = ns.get(ns.idFromName(rateLimiterObjectName(env, key)))
   const nowSecs = currentEpochSeconds()
-  for (let index = 0; index < count; index = Number.increment(index)) {
+  await runIndexedInOrder(Math.ceil(count), async () => {
     await stub.increment(windowSecs, nowSecs)
-  }
+  })
 }

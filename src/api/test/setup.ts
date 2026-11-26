@@ -1,6 +1,8 @@
 import { String } from 'effect'
 import { beforeAll, beforeEach } from 'vite-plus/test'
 
+import { runInOrder } from '#tests/run-effect.ts'
+
 import { configureCore, env } from './fixture-api.ts'
 import { MIGRATIONS } from './migrations.ts'
 import { resetRateLimits } from './rate-limit-reset.ts'
@@ -22,11 +24,11 @@ const splitStatements = function splitStatements(sql: string): string[] {
 // Migrations run through the test-only Core fixture entrypoint. The actual public
 // API Worker has no persistent storage bindings.
 beforeAll(async () => {
-  for (const sql of MIGRATIONS) {
-    for (const stmt of splitStatements(sql)) {
+  await runInOrder(MIGRATIONS, async (sql) => {
+    await runInOrder(splitStatements(sql), async (stmt) => {
       await env.DB.prepare(stmt).run()
-    }
-  }
+    })
+  })
 })
 
 /* The @cloudflare/vitest-pool-workers package has isolated storage per file since version 0.13.
