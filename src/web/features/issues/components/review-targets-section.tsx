@@ -1,6 +1,6 @@
 'use client'
 import { String, Array, Predicate } from 'effect'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import type { JSX } from 'react'
 
 import { firstNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -19,21 +19,19 @@ const STATUS_OPTIONS = [
 interface ReviewTargetDisplay {
   href: Attachment['url']
   name: string
+  status: Attachment['reviewStatus']
   option: (typeof STATUS_OPTIONS)[number] | undefined
 }
 
-const getReviewTargetDisplay = (
-  attachment: Attachment,
-  status: Attachment['reviewStatus'],
-  workspaceSlug: string,
-): ReviewTargetDisplay => {
+const getReviewTargetDisplay = (attachment: Attachment, workspaceSlug: string): ReviewTargetDisplay => {
+  const status = attachment.reviewStatus
   const name = firstNonEmptyText(attachment.filename, attachment.url) ?? 'Attachment'
   const option = STATUS_OPTIONS.find((entry) => entry.value === status)
   const href =
     attachment.kind === 'file'
       ? `/api/files/${encodeURIComponent(attachment.id)}?${new URLSearchParams({ workspace: workspaceSlug })}`
       : attachment.url
-  return { href, name, option }
+  return { href, name, option, status }
 }
 
 const ReviewTargetRow = ({
@@ -45,21 +43,17 @@ const ReviewTargetRow = ({
   workspaceSlug: string
   issueId: string
 }): JSX.Element => {
-  const status = attachment.reviewStatus
   const [pending, setPending] = useState<{ attachment: Attachment; saved: boolean }>()
   const [error, setError] = useState<string>()
   const busy = useRef(false)
-  const { href, name, option } = getReviewTargetDisplay(attachment, status, workspaceSlug)
+  const { href, name, option, status } = getReviewTargetDisplay(attachment, workspaceSlug)
 
-  useEffect(() => {
-    if (pending?.saved === true && pending.attachment !== attachment) {
-      setPending(undefined)
-      busy.current = false
-    }
-  }, [attachment, pending])
+  if (pending?.saved === true && pending.attachment !== attachment) {
+    setPending(undefined)
+  }
 
   const changeStatus = async function changeStatus(nextStatus: ReviewStatus | null): Promise<void> {
-    if (busy.current) {
+    if (busy.current || pending) {
       return
     }
     busy.current = true
@@ -83,8 +77,8 @@ const ReviewTargetRow = ({
         ),
       )
       setPending(undefined)
-      busy.current = false
     }
+    busy.current = false
   }
 
   const renderReviewTargetToggle = (): JSX.Element => (

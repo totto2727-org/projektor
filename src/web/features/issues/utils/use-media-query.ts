@@ -1,6 +1,6 @@
 'use client'
-import { Predicate } from 'effect'
-import { useEffect, useState } from 'react'
+import { Function, Predicate } from 'effect'
+import { useMemo, useSyncExternalStore } from 'react'
 
 type MediaQueryResult = Pick<MediaQueryList, 'matches'> &
   Partial<Pick<MediaQueryList, 'addEventListener' | 'removeEventListener'>>
@@ -12,19 +12,19 @@ type MediaQueryResult = Pick<MediaQueryList, 'matches'> &
  * @returns {boolean | undefined} The current match, or undefined before the browser has evaluated the query.
  */
 export const useMediaQuery = function useMediaQuery(query: string): boolean | undefined {
-  const [matches, setMatches] = useState<boolean>()
-  useEffect(() => {
-    if (!Predicate.isFunction(globalThis.matchMedia)) {
-      setMatches(false)
-      return
+  const store = useMemo(() => {
+    const snapshot: { media?: MediaQueryResult } = {}
+    return {
+      subscribe: (notify: () => void) => {
+        const media: MediaQueryResult = Predicate.isFunction(globalThis.matchMedia)
+          ? globalThis.matchMedia(query)
+          : { matches: false }
+        snapshot.media = media
+        media.addEventListener?.('change', notify)
+        return () => media.removeEventListener?.('change', notify)
+      },
+      matches: (): boolean | undefined => snapshot.media?.matches,
     }
-    const mql: MediaQueryResult = globalThis.matchMedia(query)
-    const onChange = (): void => {
-      setMatches(mql.matches)
-    }
-    onChange()
-    mql.addEventListener?.('change', onChange)
-    return () => mql.removeEventListener?.('change', onChange)
   }, [query])
-  return matches
+  return useSyncExternalStore(store.subscribe, store.matches, Function.constUndefined)
 }

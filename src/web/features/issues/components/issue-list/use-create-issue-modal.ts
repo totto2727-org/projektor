@@ -21,7 +21,7 @@ interface Params {
  * @returns {ReturnType<typeof useCreateIssueModal>} The modal state, field controls, and issue creation submission state.
  */
 export const useCreateIssueModal = function useCreateIssueModal({ workspaceSlug, filterProject, projects }: Params) {
-  const [showCreateModal, setShowCreateModal] = useState(false)
+  const [createRequested, setCreateRequested] = useState(false)
   const createForm = useIssueForm(
     {
       createTitle: '',
@@ -50,11 +50,7 @@ export const useCreateIssueModal = function useCreateIssueModal({ workspaceSlug,
   const [openedResult, setOpenedResult] = useState(result)
   const createError =
     result && result !== openedResult && !result.ok ? `Failed to create issue: ${result.message}` : null
-  useEffect(() => {
-    if (result?.ok === true) {
-      setShowCreateModal(false)
-    }
-  }, [result])
+  const showCreateModal = createRequested && (result === openedResult || result?.ok !== true)
   useUnsavedUnloadGuard(showCreateModal && Boolean(createTitle.trim() || createBody.trim()))
 
   // Escape closes the create modal
@@ -64,7 +60,7 @@ export const useCreateIssueModal = function useCreateIssueModal({ workspaceSlug,
     }
     const handler = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
-        setShowCreateModal(false)
+        setCreateRequested(false)
       }
     }
     globalThis.addEventListener('keydown', handler)
@@ -84,14 +80,14 @@ export const useCreateIssueModal = function useCreateIssueModal({ workspaceSlug,
     setCreateStatusId('')
     setCreateTypeId('')
     setOpenedResult(result)
-    setShowCreateModal(true)
+    setCreateRequested(true)
   }
 
   return {
     workspaceSlug,
     createValid: createForm.isValid,
     showCreateModal,
-    setShowCreateModal,
+    setShowCreateModal: setCreateRequested,
     createTitle,
     setCreateTitle,
     createBody,

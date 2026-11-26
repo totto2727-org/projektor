@@ -421,8 +421,8 @@ const useBodyEditor = function useBodyEditor(
   const [editingBody, setEditingBody] = useState(false)
   const bodyForm = useIssueForm({ body: '' }, Schema.Struct({ body: BodyText }))
   const [editBody, setEditBody] = bodyForm.field('body')
-  const [savingBody, setSavingBody] = useState(false)
-  const [awaitingBody, setAwaitingBody] = useState<{ body: string; revision: number }>()
+  const [submittingBody, setSubmittingBody] = useState(false)
+  const [awaitingBody, setAwaitingBody] = useState<{ body: string; key: string }>()
   const [saveBodyError, setSaveBodyError] = useState<string>()
   useUnsavedUnloadGuard(editingBody && editBody !== (issue.body ?? ''))
   const key = draftKey(workspaceSlug, `${currentUserId ?? '-'}:${issueId}`, 'body')
@@ -431,32 +431,25 @@ const useBodyEditor = function useBodyEditor(
   const bodyRevision = useRef(INITIAL_DRAFT_REVISION)
   const bodyRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    if (!awaitingBody) {
-      return
-    }
-    if (bodyRevision.current !== awaitingBody.revision) {
-      setAwaitingBody(undefined)
-      setSavingBody(false)
-      return
-    }
-    if ((issue.body ?? '') !== awaitingBody.body || editBody !== awaitingBody.body) {
-      return
-    }
-    clearDraft(key)
-    draftPresence.update(false)
+  if (editingBody && awaitingBody?.key === key && (issue.body ?? '') === awaitingBody.body) {
     setEditingBody(false)
-    setSavingBody(false)
-    setAwaitingBody(undefined)
-  }, [awaitingBody, draftPresence, editBody, issue.body, key])
+  }
+  useEffect(() => {
+    if (!editingBody && awaitingBody?.key === key) {
+      clearDraft(key)
+      draftPresence.update(false)
+    }
+  }, [awaitingBody, draftPresence, editingBody, key])
 
   const startEditBody = function startEditBody(fromDraft = false): void {
+    setAwaitingBody(undefined)
     setEditBody((fromDraft ? loadDraft(key) : null) ?? issue.body ?? '')
     setSaveBodyError(undefined)
     setEditingBody(true)
   }
 
   const updateBody = function updateBody(value: string): void {
+    setAwaitingBody(undefined)
     bodyRevision.current += 1
     setEditBody(value)
     saveDraft(key, value)
@@ -476,27 +469,25 @@ const useBodyEditor = function useBodyEditor(
     if (!(await bodyForm.validate())) {
       return
     }
-    setSavingBody(true)
+    setSubmittingBody(true)
     setSaveBodyError(undefined)
     try {
       unwrapResult(await updateIssue({ workspaceSlug, issueId, patch: { body: submittedBody } }))
       // Native ServerFn results settle before the refreshed React tree commits.
       // Keep the draft visible until canonical props acknowledge this exact save.
-      if (bodyRevision.current !== revision) {
-        setSavingBody(false)
-        return
+      if (bodyRevision.current === revision) {
+        setAwaitingBody({ body: submittedBody, key })
       }
-      setAwaitingBody({ body: submittedBody, revision })
     } catch (caughtError) {
       setSaveBodyError(`Save failed: ${globalThis.String(caughtError)}`)
-      setSavingBody(false)
     }
+    setSubmittingBody(false)
   }
 
   return {
     editingBody,
     editBody,
-    savingBody,
+    savingBody: submittingBody || (editingBody && Boolean(awaitingBody)),
     saveBodyError,
     hasDraft,
     bodyRef,
@@ -1145,20 +1136,21 @@ const WikiPageLinkForm = ({
   const wikiSearchForm = useIssueForm({ query: '' }, Schema.Struct({ query: Text }))
   const [query, setQuery] = wikiSearchForm.field('query')
   const [results, setResults] = useState<WikiSearchResult[]>([])
-  const [searching, setSearching] = useState(false)
+  const request = useMemo(() => ({ query, workspaceSlug }), [query, workspaceSlug])
+  const [completed, setCompleted] = useState<typeof request>()
+  const searching = Boolean(query.trim()) && completed !== request
 
   useEffect(() => {
-    if (!query.trim()) {
-      setResults([])
-      setSearching(false)
+    if (!request.query.trim()) {
       return
     }
     let cancelled = false
-    setSearching(true)
     const timer = setTimeout(async () => {
       try {
         const data = unwrapResult(
-          await Effect.runPromise(serverQuery(searchWikiAttachments)({ query: query.trim(), workspaceSlug })),
+          await Effect.runPromise(
+            serverQuery(searchWikiAttachments)({ query: request.query.trim(), workspaceSlug: request.workspaceSlug }),
+          ),
         )
         if (!cancelled) {
           setResults(globalThis.Array.isArray(data) ? data : [])
@@ -1169,14 +1161,14 @@ const WikiPageLinkForm = ({
         }
       }
       if (!cancelled) {
-        setSearching(false)
+        setCompleted(request)
       }
     }, WIKI_ATTACHMENT_SEARCH_DELAY_MS)
     return () => {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [query, workspaceSlug])
+  }, [request])
 
   const renderWikiSearchResults = (): JSX.Element => (
     <ul className='list-none m-0 p-0 flex flex-col gap-1 max-h-56 overflow-y-auto'>
@@ -1203,7 +1195,11 @@ const WikiPageLinkForm = ({
         type='text'
         value={query}
         onInput={(event) => {
-          setQuery((event.target as HTMLInputElement).value)
+          const { value } = event.currentTarget
+          setQuery(value)
+          if (!value.trim()) {
+            setResults([])
+          }
           setLinkError(undefined)
         }}
         onKeyDown={(event) => {
@@ -1420,6 +1416,8 @@ const useAttachmentForms = function useAttachmentForms(issueId: string, workspac
   return { mode, setMode, links, resetForms, deleteAttachment, deleteError }
 }
 
+const subscribeHydration = (): (() => void) => Function.constVoid
+
 export const AttachmentsSection = ({
   issueId,
   workspaceSlug,
@@ -1432,10 +1430,7 @@ export const AttachmentsSection = ({
   const { mode, setMode, links, resetForms, deleteAttachment, deleteError } = useAttachmentForms(issueId, workspaceSlug)
   const wikiTrigger = useEditorTrigger()
   const urlTrigger = useEditorTrigger()
-  const [canAddAttachment, setCanAddAttachment] = useState(false)
-  useEffect(() => {
-    setCanAddAttachment(true)
-  }, [])
+  const canAddAttachment = useSyncExternalStore(subscribeHydration, Function.constTrue, Function.constFalse)
 
   const renderAttachmentOptions = (): JSX.Element => (
     <fieldset

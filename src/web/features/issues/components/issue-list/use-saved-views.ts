@@ -1,6 +1,6 @@
 'use client'
-import { String, Predicate, Schema } from 'effect'
-import { useEffect, useState } from 'react'
+import { Schema } from 'effect'
+import { useMemo, useState, useSyncExternalStore } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 
 import {
@@ -26,6 +26,43 @@ interface SavedViews {
   showSaveInput: boolean
 }
 
+const emptyViews: SavedView[] = []
+const serverViews = (): SavedView[] => emptyViews
+
+interface ViewStore {
+  snapshot: () => SavedView[]
+  subscribe: (notify: () => void) => () => void
+  persist: (updated: SavedView[]) => void
+}
+
+const createViewStore = (storageKey: string): ViewStore => {
+  const state: { views: SavedView[]; listener?: () => void } = { views: emptyViews }
+  return {
+    snapshot: (): SavedView[] => state.views,
+    subscribe: (notify: () => void) => {
+      state.listener = notify
+      try {
+        state.views = parseSavedViews(sessionStorage.getItem(storageKey))
+      } catch {
+        // Storage is optional. Keep the in-memory views when access is denied.
+      }
+      notify()
+      return () => {
+        state.listener = undefined
+      }
+    },
+    persist: (updated: SavedView[]): void => {
+      state.views = updated
+      try {
+        sessionStorage.setItem(storageKey, JSON.stringify(updated))
+      } catch {
+        // The controls still work in memory.
+      }
+      state.listener?.()
+    },
+  }
+}
+
 /**
  * Named entity-bearing filters remain per-tab and scoped to the authenticated identity.
  *
@@ -44,34 +81,17 @@ export const useSavedViews = function useSavedViews(
   userId: string,
 ): SavedViews {
   const storageKey = viewsStorageKey(`${userId}:${workspaceSlug}:${filterProject}`)
-  const [savedViews, setSavedViews] = useState<SavedView[]>([])
-  const [activeViewName, setActiveViewName] = useState<string>()
+  const store = useMemo(() => createViewStore(storageKey), [storageKey])
+  const savedViews = useSyncExternalStore(store.subscribe, store.snapshot, serverViews)
+  const [selection, setSelection] = useState<{ storageKey: string; name: string }>()
+  const activeViewName = selection?.name
   const [showSaveInput, setShowSaveInput] = useState(false)
   const nameForm = useIssueForm({ name: '' }, Schema.Struct({ name: RequiredText }))
   const [saveViewName, setSaveViewName] = nameForm.field('name')
-  useEffect(() => {
-    try {
-      setSavedViews(parseSavedViews(sessionStorage.getItem(storageKey)))
-    } catch {
-      setSavedViews([])
-    }
-    setActiveViewName(undefined)
-  }, [storageKey])
-  useEffect(() => {
-    if (Predicate.isNullish(activeViewName) || String.isEmpty(activeViewName)) {
-      return
-    }
-    const active = savedViews.find((view) => view.name === activeViewName)
-    if (!active || !filtersMatch(currentFilters, active.filters)) {
-      setActiveViewName(undefined)
-    }
-  }, [currentFilters, activeViewName, savedViews])
-  const persist = function persist(updated: SavedView[]): void {
-    setSavedViews(updated)
-    try {
-      sessionStorage.setItem(storageKey, JSON.stringify(updated))
-    } catch {
-      /* Storage is optional, controls still work in memory. */
+  if (selection) {
+    const active = savedViews.find((view) => view.name === selection.name)
+    if (selection.storageKey !== storageKey || !active || !filtersMatch(currentFilters, active.filters)) {
+      setSelection(undefined)
     }
   }
   const doSaveView = async function doSaveView(): Promise<void> {
@@ -79,20 +99,20 @@ export const useSavedViews = function useSavedViews(
       return
     }
     const name = saveViewName.trim()
-    persist(upsertView(savedViews, captureView(name, currentFilters)))
-    setActiveViewName(name)
+    store.persist(upsertView(savedViews, captureView(name, currentFilters)))
+    setSelection({ storageKey, name })
     setSaveViewName('')
     setShowSaveInput(false)
   }
   const deleteView = function deleteView(name: string): void {
-    persist(removeView(savedViews, name))
+    store.persist(removeView(savedViews, name))
     if (activeViewName === name) {
-      setActiveViewName(undefined)
+      setSelection(undefined)
     }
   }
   const applyView = function applyView(view: SavedView): void {
     onApply(view.filters)
-    setActiveViewName(view.name)
+    setSelection({ storageKey, name: view.name })
   }
   return {
     savedViews,

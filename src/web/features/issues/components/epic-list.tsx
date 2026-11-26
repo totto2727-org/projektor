@@ -1,6 +1,6 @@
 'use client'
 import { String, Array, Iterable, Predicate, Schema } from 'effect'
-import { useActionState, useEffect, useId, useState } from 'react'
+import { useActionState, useId, useState } from 'react'
 import type { JSX } from 'react'
 
 import { hasMultipleItems } from '#contracts/item-count.ts'
@@ -134,7 +134,7 @@ const useCreateEpicForm = function useCreateEpicForm(
   projects: Readonly<ProjectMeta[]>,
   epicTypeId: string | null,
 ) {
-  const [showCreate, setShowCreate] = useState(false)
+  const [createRequested, setCreateRequested] = useState(false)
   const createForm = useIssueForm(
     { createTitle: '', createProjectId: '', createPriority: 'medium' },
     Schema.Struct({
@@ -150,11 +150,7 @@ const useCreateEpicForm = function useCreateEpicForm(
   const [openedResult, setOpenedResult] = useState(result)
   const createError =
     result && result !== openedResult && !result.ok ? `Failed to create epic: ${result.message}` : null
-  useEffect(() => {
-    if (result?.ok === true) {
-      setShowCreate(false)
-    }
-  }, [result])
+  const showCreate = createRequested && (result === openedResult || result?.ok !== true)
   useUnsavedUnloadGuard(showCreate && Boolean(createTitle.trim()))
 
   const openCreate = function openCreate(): void {
@@ -162,12 +158,12 @@ const useCreateEpicForm = function useCreateEpicForm(
     setCreateTitle('')
     setCreatePriority('medium')
     setOpenedResult(result)
-    setShowCreate(true)
+    setCreateRequested(true)
   }
 
   return {
     showCreate,
-    setShowCreate,
+    setShowCreate: setCreateRequested,
     createTitle,
     setCreateTitle,
     createProjectId,
