@@ -38,12 +38,14 @@ const fixture = function fixture() {
   }
 }
 
-describe('server-rendered native brand', () => {
-  afterEach(() => {
-    Iterable.forEach(databases.splice(0), (database) => {
-      database.close()
-    })
+const closeBrandDatabases = (): void => {
+  Iterable.forEach(databases.splice(0), (database) => {
+    database.close()
   })
+}
+
+describe('deployment and workspace brand styles', () => {
+  afterEach(closeBrandDatabases)
 
   test('normalizes deployment bindings and derives a Unicode mark', () => {
     expect(deploymentBrand({})).toStrictEqual(defaultBrand)
@@ -75,6 +77,10 @@ describe('server-rendered native brand', () => {
       '--light-on-accent': '#ffffff',
     })
   })
+})
+
+describe('workspace brand lookup', () => {
+  afterEach(closeBrandDatabases)
 
   test('does not look up a tenant on global or public pages', async () => {
     const { env, database } = fixture()
