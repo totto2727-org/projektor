@@ -307,7 +307,7 @@ const useMarkdownEditorView = function useMarkdownEditorView(
      * when it fires. `new EditorView` internally touches `document`, so guard both
      * halves of that race rather than just the DOM node.
      */
-    if (!containerRef.current || typeof document === 'undefined') {
+    if (!containerRef.current || Predicate.isNullish(globalThis.document)) {
       return undefined
     }
 

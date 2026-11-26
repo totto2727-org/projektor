@@ -1351,7 +1351,7 @@ const useTableOfContents = function useTableOfContents(contentMount: ContentMoun
 
   // PROJ-113: IntersectionObserver for active heading
   useEffect((): (() => void) | undefined => {
-    if (toc.length < MIN_TOC_ENTRIES || typeof IntersectionObserver === 'undefined') {
+    if (toc.length < MIN_TOC_ENTRIES || Predicate.isNullish(globalThis.IntersectionObserver)) {
       return undefined
     }
     const container = contentMount.contentRef.current
