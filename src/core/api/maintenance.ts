@@ -67,7 +67,7 @@ type RetentionProgress = Readonly<{ chunksRemaining: number; totalDeleted: numbe
 const deleteExpiredInChunks = async function deleteExpiredInChunks(
   db: D1Database,
   target: RetentionTarget,
-  progress: RetentionProgress = { chunksRemaining: RETENTION_MAX_CHUNKS_PER_CATEGORY, totalDeleted: NO_ROWS_DELETED },
+  progress: RetentionProgress,
 ): Promise<number> {
   const { params, table, whereSql } = target
   const result = await db
@@ -124,7 +124,10 @@ export async function purgeExpiredRetentionData(env: CoreEnvironment): Promise<v
           ].map((sql) => env.DB.prepare(sql).bind(...category.params)),
         )
       }
-      counts[category.name] = await deleteExpiredInChunks(env.DB, category)
+      counts[category.name] = await deleteExpiredInChunks(env.DB, category, {
+        chunksRemaining: RETENTION_MAX_CHUNKS_PER_CATEGORY,
+        totalDeleted: NO_ROWS_DELETED,
+      })
     } catch (error) {
       failures.push(category.name)
       console.error('scheduled retention purge failed', { category: category.name, error })

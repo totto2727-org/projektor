@@ -10,11 +10,10 @@ import { readNativeJson } from './response-json.ts'
 
 const mintSource = async function mintSource(
   fixture: Readonly<{ projectId: string; token: string; slug: string }>,
-  body: Record<string, unknown> = { name: 'Widget' },
 ): Promise<void> {
   await fetchNativeApi(
     `http://localhost/api/projects/${fixture.projectId}/feedback-sources`,
-    requestOptionsWithBody('POST', authHeaders(fixture.token, fixture.slug), JSON.stringify(body)),
+    requestOptionsWithBody('POST', authHeaders(fixture.token, fixture.slug), JSON.stringify({ name: 'Widget' })),
   )
 }
 

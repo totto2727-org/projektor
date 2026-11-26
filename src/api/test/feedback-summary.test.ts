@@ -12,11 +12,11 @@ import { TokenResponse, readNativeJson } from './response-json.ts'
 
 const mintSource = async function mintSource(
   fixture: Readonly<{ projectId: string; token: string; slug: string }>,
-  body: Record<string, unknown> = { name: 'Widget' },
+  name = 'Widget',
 ): Promise<string> {
   const res = await fetchNativeApi(
     `http://localhost/api/projects/${fixture.projectId}/feedback-sources`,
-    requestOptionsWithBody('POST', authHeaders(fixture.token, fixture.slug), JSON.stringify(body)),
+    requestOptionsWithBody('POST', authHeaders(fixture.token, fixture.slug), JSON.stringify({ name })),
   )
   const response = await readNativeJson(res, TokenResponse)
   return response.token
@@ -59,7 +59,7 @@ const seedFeedbackRow = async function seedFeedbackRow(
 describe('handles GET /api/projects/:id/feedback/summary', () => {
   test('aggregates thumbs %, five-star avg, and comment counts per source+version', async () => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
-    await mintSource(testFixture, { name: 'Widget A' })
+    await mintSource(testFixture, 'Widget A')
     const src = await env.DB.prepare('SELECT id FROM feedback_sources WHERE project_id = ?')
       .bind(testFixture.projectId)
       .first<{ id: string }>()

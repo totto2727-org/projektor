@@ -153,9 +153,11 @@ describe('feedback sources REST', () => {
 
 type FeedbackSourceFixture = Readonly<{ projectId: string; token: string; slug: string }>
 
+const DEFAULT_SOURCE_BODY = Object.freeze({ name: 'Widget' })
+
 const postSource = async function postSource(
   fixture: FeedbackSourceFixture,
-  body: Record<string, unknown> = { name: 'Widget' },
+  body: Record<string, unknown> = DEFAULT_SOURCE_BODY,
 ): Promise<Response> {
   return fetchNativeApi(
     `http://localhost/api/projects/${fixture.projectId}/feedback-sources`,

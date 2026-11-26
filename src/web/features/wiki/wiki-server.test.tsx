@@ -93,8 +93,8 @@ const fixture = async function fixture(currentScope: RequestScope = scope) {
   const services = await runTestEffect(makeRequestServices(request, testEnvironment(database.db, 'alice@example.test')))
   const authenticated = await runTestEffect(services.scope({ workspaceHint: 'team' }))
   expect(authenticated.user.id).toBe(currentScope.user.id)
-  const effect = (path = 'https://app.test/wiki/guide', params = { slug: 'guide' }) =>
-    renderWiki(currentScope, new URL(path), params).pipe(Effect.provideService(RequestServices, services))
+  const effect = (path = 'https://app.test/wiki/guide', slug = 'guide') =>
+    renderWiki(currentScope, new URL(path), { slug }).pipe(Effect.provideService(RequestServices, services))
   return { ...database, calls, effect }
 }
 
@@ -169,7 +169,7 @@ describe('wiki direct request-owned queries', () => {
         .run(role, 'workspace', 'user')
       testFixture.sqlite.exec("UPDATE projects SET archived_at=99 WHERE id='allowed'")
       const initial = initialData(
-        await runTestEffect(testFixture.effect('https://app.test/wiki/allowed-guide', { slug: 'allowed-guide' })),
+        await runTestEffect(testFixture.effect('https://app.test/wiki/allowed-guide', 'allowed-guide')),
       )
       expect(initial.page).toMatchObject({ id: 'visible-page', project_id: 'allowed' })
     },
@@ -179,7 +179,7 @@ describe('wiki direct request-owned queries', () => {
     const testFixture = await fixture()
     testFixture.sqlite.exec("UPDATE projects SET archived_at=99 WHERE id='allowed'; DELETE FROM group_project_grants")
     await expect(
-      runTestEffect(testFixture.effect('https://app.test/wiki/allowed-guide', { slug: 'allowed-guide' })),
+      runTestEffect(testFixture.effect('https://app.test/wiki/allowed-guide', 'allowed-guide')),
     ).rejects.toMatchObject({ status: 404 })
   })
 
@@ -195,14 +195,14 @@ describe('wiki direct request-owned queries', () => {
   test('rejects a fetched project page outside the authorized catalog before loading lookup data', async () => {
     const testFixture = await fixture()
     await expect(
-      runTestEffect(testFixture.effect('https://app.test/wiki/hidden-guide', { slug: 'hidden-guide' })),
+      runTestEffect(testFixture.effect('https://app.test/wiki/hidden-guide', 'hidden-guide')),
     ).rejects.toMatchObject({ status: 404 })
     expect(testFixture.calls).not.toHaveBeenCalled()
   })
 
   test('applies the existing FTS and browse visibility policy with workspace pages and computed freshness', async () => {
     const testFixture = await fixture()
-    const rendered = await runTestEffect(testFixture.effect('https://app.test/wiki?q=Guide', { slug: '' }))
+    const rendered = await runTestEffect(testFixture.effect('https://app.test/wiki?q=Guide', ''))
     const initial = initialData(rendered)
     expect(initial.searchResults.map((page) => page.id).toSorted()).toStrictEqual(['child', 'page', 'visible-page'])
     expect(initial.searchResults.find((page) => page.id === 'visible-page')?.freshness).toStrictEqual({
@@ -214,23 +214,19 @@ describe('wiki direct request-owned queries', () => {
 
   test('retains explicit project scope plus workspace pages and validates bounded filters', async () => {
     const testFixture = await fixture({ ...scope, selection: { kind: 'project', workspace, project } })
-    const rendered = await runTestEffect(
-      testFixture.effect('https://app.test/wiki?type=guide&tags=docs&q=Guide', { slug: '' }),
-    )
+    const rendered = await runTestEffect(testFixture.effect('https://app.test/wiki?type=guide&tags=docs&q=Guide', ''))
     const initial = initialData(rendered)
     expect(initial.projectId).toBe('allowed')
     expect(initial.filteredPages.map((page) => page.id)).toStrictEqual(['page'])
     expect(initial.searchResults.map((page) => page.id)).toStrictEqual(['page'])
-    await expect(
-      runTestEffect(testFixture.effect('https://app.test/wiki?status=invalid', { slug: '' })),
-    ).rejects.toMatchObject({ status: 400 })
+    await expect(runTestEffect(testFixture.effect('https://app.test/wiki?status=invalid', ''))).rejects.toMatchObject({
+      status: 400,
+    })
     await expect(
       runTestEffect(
         testFixture.effect(
           `https://app.test/wiki?tags=${Array.from({ length: 51 }, (_value, index) => `tag${index}`).join(',')}`,
-          {
-            slug: '',
-          },
+          '',
         ),
       ),
     ).rejects.toMatchObject({ status: 400 })
