@@ -1,9 +1,8 @@
 import { Effect, Iterable } from 'effect'
 
-export const runTestEffect: typeof Effect.runPromise = (program, options) => {
+export const runTestEffect: typeof Effect.runPromise = (program, options) =>
   // oxlint-disable-next-line rules/no-effect-runtime-run -- Vitest awaits a JavaScript promise at the test boundary.
-  return Effect.runPromise(program, options)
-}
+  Effect.runPromise(program, options)
 
 export const runInOrder = async function runInOrder<Item>(
   items: globalThis.Iterable<Item>,

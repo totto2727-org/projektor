@@ -520,9 +520,10 @@ const PageActionOverflowMenu = ({
   const popoverRef = useRef<HTMLDivElement>(null)
   const menuId = useId()
 
-  const isInside = useCallback((node: Node) => {
-    return rootRef.current?.contains(node) === true || popoverRef.current?.contains(node) === true
-  }, [])
+  const isInside = useCallback(
+    (node: Node) => rootRef.current?.contains(node) === true || popoverRef.current?.contains(node) === true,
+    [],
+  )
 
   const openMenu = function openMenu(): void {
     const rect = triggerRef.current?.getBoundingClientRect()
@@ -535,9 +536,11 @@ const PageActionOverflowMenu = ({
     setOpen(true)
   }
 
-  const menuItems = useCallback((): HTMLElement[] => {
-    return globalThis.Array.from(popoverRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
-  }, [])
+  const menuItems = useCallback(
+    (): HTMLElement[] =>
+      globalThis.Array.from(popoverRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []),
+    [],
+  )
 
   const closeToTrigger = useCallback(() => {
     setOpen(false)
