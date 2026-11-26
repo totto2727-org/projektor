@@ -24,7 +24,7 @@ vi.mock(import('@effront/core/query'), () => ({
 }))
 vi.mock(import('./wiki/lazy-markdown-editor.tsx'), () => ({ LazyMarkdownEditor: () => createElement(Fragment) }))
 
-const timestamp = Date.parse('2026-10-04T08:48:46Z') / 1000
+const timestamp = 1_791_103_726
 const seed = function seed(): WikiSeed {
   return {
     workspaceSlug: 'team',
@@ -99,7 +99,7 @@ describe('covers SSR timestamp hydration', () => {
   test.each([
     [0, '1970-01-01', '00:00:00'],
     [timestamp, '2026-10-04', '08:48:46'],
-    [Date.parse('2026-12-31T23:59:59Z') / 1000, '2026-12-31', '23:59:59'],
+    [1_798_761_599, '2026-12-31', '23:59:59'],
   ])('formats %s as explicit UTC without locale defaults', (seconds, date, time) => {
     expect(formatTimestamp(seconds)).toBe(`${date} ${time} UTC`)
     expect(formatTimestampDate(seconds)).toBe(`${date} UTC`)

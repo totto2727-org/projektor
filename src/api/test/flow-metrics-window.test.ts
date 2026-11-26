@@ -122,7 +122,7 @@ describe('covers PROJ-866: bucket-rewrite fidelity (snapshot on a representative
      * sample time) never applies, and every issue is in backlog, so agingWip is empty.
      */
     // 2026-06-01T00:00:00Z, a Monday
-    const windowEnd = Date.UTC(2026, 5, 1) / 1000
+    const windowEnd = 1_780_272_000
     /*
      * An hour into a day, not day-aligned: wipOverTime's first sample is at that day's
      * start, before `since`, so the fixture covers the SQL lower bound being pushed

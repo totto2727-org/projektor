@@ -154,8 +154,8 @@ describe('flow chart public data and primitive semantics', () => {
     }
     render(<WipChart data={metrics.wip} />)
     expect(first('LineChart').data).toStrictEqual([
-      { date: '2026-10-01', count: 3, timestamp: Date.parse('2026-10-01') },
-      { date: '2026-10-04', count: 1, timestamp: Date.parse('2026-10-04') },
+      { date: '2026-10-01', count: 3, timestamp: 1_790_812_800_000 },
+      { date: '2026-10-04', count: 1, timestamp: 1_791_072_000_000 },
     ])
     expect(first('XAxis').scale).toBe('time')
     expect(first('XAxis').type).toBe('number')

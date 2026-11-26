@@ -56,7 +56,7 @@ describe('parseWikiFrontmatter (PROJ-488)', () => {
   test('normalizes a YAML date verified_at to unix seconds', () => {
     const content = '---\nverified_at: 2026-01-01\n---\nbody'
     const result = parseWikiFrontmatter(content)
-    expect(result.verifiedAt).toBe(Math.floor(new Date('2026-01-01').getTime() / 1000))
+    expect(result.verifiedAt).toBe(1_767_225_600)
   })
 
   test('throws ValidationError for invalid YAML', () => {

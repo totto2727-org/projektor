@@ -17,7 +17,7 @@ describe('covers UTC calendar issue filters', () => {
       filterDateFrom: '2026-03-08',
       filterDateTo: '2026-03-08',
     })
-    expect(query.get('updatedAfter')).toBe(String(Date.parse('2026-03-08T00:00:00Z') / 1000))
+    expect(query.get('updatedAfter')).toBe('1772928000')
     expect(Number(query.get('updatedBefore')) - Number(query.get('updatedAfter'))).toBe(86_399)
   })
 
