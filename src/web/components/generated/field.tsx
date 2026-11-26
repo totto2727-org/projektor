@@ -170,15 +170,15 @@ export const FieldError = ({
       return null
     }
 
-    const uniqueErrors = [...new Map(errors.map((error) => [error?.message, error])).values()]
+    const uniqueErrors = [...new Map(errors.map((error) => [error?.message, error]))]
 
     if (hasSingleItem(uniqueErrors)) {
-      return uniqueErrors[0]?.message
+      return uniqueErrors[0][1]?.message
     }
 
     return (
       <ul className='ml-4 flex list-disc flex-col gap-1'>
-        {uniqueErrors.map((error, index) => error?.message && <li key={index}>{error.message}</li>)}
+        {uniqueErrors.map(([message, error]) => error?.message && <li key={message}>{error.message}</li>)}
       </ul>
     )
   }, [children, errors])
