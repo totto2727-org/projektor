@@ -312,1023 +312,17 @@ const mcpCall = function mcpCall(
   )
 }
 
-beforeEach(async () => {
-  clientIp = `203.0.113.${Math.floor(Math.random() * 200) + 10}`
-  await installAccessKeys()
-})
-
-// TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
-describe('dynamic client registration', () => {
-  test.each([
-    { redirect_uris: [CLIENT_REDIRECT] },
-    { redirect_uris: [ORCA_REDIRECT, CLIENT_REDIRECT] },
-    { token_endpoint_auth_method: 'client_secret_basic' },
-  ])('rejects metadata outside the public loopback flow: %j', async (metadata) => {
-    const response = await registerClient(metadata)
-    expect(response.status).toBe(400)
-    await expect(response.json()).resolves.toMatchObject({ error: 'invalid_client_metadata' })
-  })
-
-  test('rate limits anonymous registrations independently of token requests', async () => {
-    expect.hasAssertions()
-    await runIndexedInOrder(3, async (): Promise<void> => {
-      const result = await registerClient()
-      expect(result.status).toBe(201)
-    })
-    const resolvedValue = await registerClient()
-    expect(resolvedValue.status).toBe(429)
-    const response = await exchange(
-      fieldsInOrder([
-        ['grant_type', 'authorization_code'],
-        ['code', 'nope'],
-        ['client_id', 'nope'],
-      ]),
-      clientIp,
-    )
-    expect(response.status).toBe(401)
-  })
-})
-
-describe('only a signed-in human reaches the consent screen', () => {
-  test('401s an anonymous request', async () => {
-    const { challenge } = await pkce()
-    const { clientId } = await seedOAuthClient()
-    const res = await fetchNativeApi(authorizeUrl({ challenge, clientId }), {
-      headers: browserHeaders(),
-    })
-
-    expect(res.status).toBe(401)
-  })
-
-  test('refuses an API token — a pk_ credential cannot mint an OAuth grant', async () => {
-    /*
-     * The escalation this blocks: a leaked read-scoped API token being spent on a
-     * consent screen to obtain a longer-lived credential in the user's name.
-     */
-    const fixture = await seedFixture()
-    const token = await seedToken(fixture.workspace.id, fixture.user.id)
-    const { challenge } = await pkce()
-    const { clientId } = await seedOAuthClient()
-
-    const res = await fetchNativeApi(
-      authorizeUrl(
-        fieldsInOrder([
-          ['clientId', clientId],
-          ['challenge', challenge],
-          ['resource', `${HOST}/mcp/${fixture.workspace.id}`],
-        ]),
-      ),
-      { headers: { Authorization: `Bearer ${token}` } },
-    )
-
-    expect(res.status).toBe(403)
-    await expect(res.text()).resolves.toContain('Sign-in required')
-  })
-
-  test('refuses the shared PUBLIC_READ_ONLY viewer', async () => {
-    /*
-     * An instance running as a public demo has nobody who can authorize a
-     * connector. Consenting as the shared viewer would hand every anonymous visitor
-     * on the internet a token for the demo workspace.
-     */
-    env.PUBLIC_READ_ONLY = 'true'
-    try {
-      const { challenge } = await pkce()
-      const { clientId } = await seedOAuthClient()
-      const res = await fetchNativeApi(authorizeUrl({ challenge, clientId }), {
-        headers: browserHeaders(),
-      })
-
-      expect(res.status).toBe(403)
-      await expect(res.text()).resolves.toContain('Sign-in required')
-    } finally {
-      env.PUBLIC_READ_ONLY = undefined as unknown as string
-    }
-  })
-})
-
-describe('the authorization request must name a workspace the user belongs to', () => {
-  test('rejects a request with no resource parameter', async () => {
-    const jwt = await accessJwt('resource-less@example.com')
-    const { clientId } = await seedOAuthClient()
-    const { challenge } = await pkce()
-
-    const res = await fetchNativeApi(authorizeUrl({ challenge, clientId }), {
-      headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
-      redirect: 'manual',
-    })
-
-    /*
-     * Redirected, not rendered: the redirect_uri was validated by parseAuthRequest,
-     * so the client gets a real OAuth error instead of a callback that never fires.
-     */
-    expect(res.status).toBe(302)
-    const location = new URL(res.headers.get('Location') as string)
-    expect(location.origin + location.pathname).toBe(CLIENT_REDIRECT)
-    expect(location.searchParams.get('error')).toBe('invalid_target')
-    expect(location.searchParams.get('state')).toBe('opaque-state')
-    // RFC 9207 — advertised in the AS metadata, so it has to actually be emitted.
-    expect(location.searchParams.get('iss')).toBe(HOST)
-  })
-
-  test('rejects a resource that is not an MCP endpoint', async () => {
-    const jwt = await accessJwt('wrong-shape@example.com')
-    const { clientId } = await seedOAuthClient()
-    const { challenge } = await pkce()
-
-    const res = await fetchNativeApi(
-      authorizeUrl(
-        fieldsInOrder([
-          ['clientId', clientId],
-          ['challenge', challenge],
-          ['resource', `${HOST}/api/projects`],
-        ]),
-      ),
-      {
-        headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
-        redirect: 'manual',
-      },
-    )
-
-    expect(res.status).toBe(302)
-    expect(new URL(res.headers.get('Location') as string).searchParams.get('error')).toBe('invalid_target')
-  })
-
-  test('refuses a workspace the signed-in user is not a member of', async () => {
-    const outsider = 'outsider@example.com'
-    const other = await seedWorkspace()
-    const jwt = await accessJwt(outsider)
-    const { clientId } = await seedOAuthClient()
-    const { challenge } = await pkce()
-
-    const res = await fetchNativeApi(
-      authorizeUrl(
-        fieldsInOrder([
-          ['clientId', clientId],
-          ['challenge', challenge],
-          ['resource', `${HOST}/mcp/${other.id}`],
-        ]),
-      ),
-      {
-        headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
-        redirect: 'manual',
-      },
-    )
-
-    /*
-     * Rendered locally on purpose. Bouncing back with access_denied would tell the
-     * client whether this user is a member of that workspace.
-     */
-    expect(res.status).toBe(403)
-    await expect(res.text()).resolves.toContain('Workspace unavailable')
-  })
-})
-
-describe('the consent screen', () => {
-  type TestData = Readonly<{
-    email: string
-    jwt: string
-    workspaceId: string
-  }>
-
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const workspace = await seedWorkspace()
-    const workspaceId = workspace.id
-    const email = `member-${crypto.randomUUID().slice(0, 8)}@example.com`
-    const user = await seedUser(email)
-    await seedMember(workspaceId, user.id, 'member')
-    const jwt = await accessJwt(email)
-    return { email, jwt, workspaceId }
-  }
-
-  test('names the workspace, the identity and the permissions being granted', async () => {
-    const { email, jwt, workspaceId } = await seedTestData()
-    const { clientId } = await seedOAuthClient()
-    const { challenge } = await pkce()
-
-    const res = await fetchNativeApi(
-      authorizeUrl(
-        fieldsInOrder([
-          ['clientId', clientId],
-          ['challenge', challenge],
-          ['resource', `${HOST}/mcp/${workspaceId}`],
-        ]),
-      ),
-      {
-        headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
-      },
-    )
-    const body = await res.text()
-
-    expect(res.status).toBe(200)
-    expect(res.headers.get('Content-Type')).toContain('text/html')
-    /*
-     * PROJ-660: wrapped so Cloudflare's Email Address Obfuscation leaves it alone.
-     * Rewritten, it becomes a placeholder plus a /cdn-cgi/ script this page's CSP
-     * blocks, and the line naming the account being handed out reads as a redaction.
-     */
-    expect(body).toContain(`<!--email_off-->${email}<!--/email_off-->`)
-    expect(body).toContain('Test Connector')
-    expect(body).toContain('Read issues')
-    expect(body).toContain('Create and change issues')
-    /*
-     * The footer has to wrap the long client_id and resource URLs, but `break-all`
-     * does it to ordinary prose too — on a phone the sentence beside them breaks
-     * mid-word. `anywhere` only breaks a token that cannot fit on its own.
-     */
-    expect(body).toContain('overflow-wrap:anywhere')
-    expect(body).not.toContain('word-break:break-all')
-  })
-
-  test("warns when the client collects its response on the user's own machine", async () => {
-    const { jwt, workspaceId } = await seedTestData()
-    // Claude Code's callback. Any local process can bind that port, so the
-    // "application" is not something projektor can vouch for.
-    const { clientId } = await seedOAuthClient(['http://127.0.0.1:8976/callback'])
-    const { challenge } = await pkce()
-
-    const res = await fetchNativeApi(
-      authorizeUrl(
-        fieldsInOrder([
-          ['clientId', clientId],
-          ['challenge', challenge],
-          ['resource', `${HOST}/mcp/${workspaceId}`],
-          ['redirectUri', 'http://127.0.0.1:8976/callback'],
-        ]),
-      ),
-      { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }) },
-    )
-
-    await expect(res.text()).resolves.toContain('your own machine')
-  })
-
-  test('matches a loopback callback on a different ephemeral port (RFC 8252 §7.3)', async () => {
-    const { jwt, workspaceId } = await seedTestData()
-    // Claude Code registers one port and calls back on whatever it managed to bind.
-    // Without the library's port-ignoring comparison this is where it breaks.
-    const { clientId } = await seedOAuthClient(['http://127.0.0.1:1/callback'])
-    const { challenge } = await pkce()
-
-    const res = await fetchNativeApi(
-      authorizeUrl(
-        fieldsInOrder([
-          ['clientId', clientId],
-          ['challenge', challenge],
-          ['resource', `${HOST}/mcp/${workspaceId}`],
-          ['redirectUri', 'http://127.0.0.1:54321/callback'],
-        ]),
-      ),
-      { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }) },
-    )
-
-    expect(res.status).toBe(200)
-  })
-
-  test('refuses a redirect_uri the client never registered', async () => {
-    const { jwt, workspaceId } = await seedTestData()
-    const { clientId } = await seedOAuthClient()
-    const { challenge } = await pkce()
-
-    const res = await fetchNativeApi(
-      authorizeUrl(
-        fieldsInOrder([
-          ['clientId', clientId],
-          ['challenge', challenge],
-          ['resource', `${HOST}/mcp/${workspaceId}`],
-          ['redirectUri', 'https://attacker.example/steal'],
-        ]),
-      ),
-      { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }), redirect: 'manual' },
-    )
-
-    /*
-     * Rendered, never redirected — this is the open-redirect case, and the
-     * unvalidated URI is exactly where an error bounce must not go.
-     */
-    expect(res.status).toBe(400)
-    expect(res.headers.get('Location')).toBeNull()
-  })
-
-  test('declining tells the client instead of leaving it waiting', async () => {
-    const { jwt, workspaceId } = await seedTestData()
-    const { clientId } = await seedOAuthClient()
-    const { challenge } = await pkce()
-    const consentPage = await fetchNativeApi(
-      authorizeUrl(
-        fieldsInOrder([
-          ['clientId', clientId],
-          ['challenge', challenge],
-          ['resource', `${HOST}/mcp/${workspaceId}`],
-        ]),
-      ),
-      { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }) },
-    )
-
-    const res = await postConsent(consentTokenFrom(await consentPage.text()), 'deny', jwt)
-
-    expect(res.status).toBe(302)
-    const location = new URL(res.headers.get('Location') as string)
-    expect(location.searchParams.get('error')).toBe('access_denied')
-    expect(location.searchParams.get('code')).toBeNull()
-  })
-})
-
-describe('the consent POST cannot be forged or replayed', () => {
-  type TestData = Readonly<{
-    email: string
-    workspaceId: string
-  }>
-
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const workspace = await seedWorkspace()
-    const workspaceId = workspace.id
-    const email = `csrf-${crypto.randomUUID().slice(0, 8)}@example.com`
-    const user = await seedUser(email)
-    await seedMember(workspaceId, user.id, 'member')
-    return { email, workspaceId }
-  }
-
-  test('rejects a POST with no consent token', async () => {
-    const { email } = await seedTestData()
-    /*
-     * The CSRF case: another site can make the browser POST here with its cookies,
-     * but it cannot produce this field.
-     */
-    const res = await postConsent('', 'approve', await accessJwt(email))
-    expect(res.status).toBe(400)
-  })
-
-  test('rejects a tampered consent token', async () => {
-    const { email, workspaceId } = await seedTestData()
-    const jwt = await accessJwt(email)
-    const { clientId } = await seedOAuthClient()
-    const { challenge } = await pkce()
-    const consentPage = await fetchNativeApi(
-      authorizeUrl(
-        fieldsInOrder([
-          ['clientId', clientId],
-          ['challenge', challenge],
-          ['resource', `${HOST}/mcp/${workspaceId}`],
-        ]),
-      ),
-      { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }) },
-    )
-    const token = consentTokenFrom(await consentPage.text())
-    const [body, sig] = token.split('.')
-
-    /*
-     * Same signature, different payload. Without the HMAC check this would consent
-     * to whatever the altered payload says.
-     */
-    const forged = `${body.slice(0, -4)}AAAA.${sig}`
-    await expect(postConsent(forged, 'approve', jwt)).resolves.toHaveProperty('status', 400)
-  })
-
-  test('rejects a consent token issued to a different user', async () => {
-    const { email, workspaceId } = await seedTestData()
-    const jwt = await accessJwt(email)
-    const { clientId } = await seedOAuthClient()
-    const { challenge } = await pkce()
-    const consentPage = await fetchNativeApi(
-      authorizeUrl(
-        fieldsInOrder([
-          ['clientId', clientId],
-          ['challenge', challenge],
-          ['resource', `${HOST}/mcp/${workspaceId}`],
-        ]),
-      ),
-      { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }) },
-    )
-    const token = consentTokenFrom(await consentPage.text())
-
-    const victim = `victim-${crypto.randomUUID().slice(0, 8)}@example.com`
-    const victimUser = await seedUser(victim)
-    await seedMember(workspaceId, victimUser.id, 'member')
-
-    // An intact, correctly-signed token, presented by someone else's session.
-    const res = await postConsent(token, 'approve', await accessJwt(victim))
-    expect(res.status).toBe(400)
-  })
-})
-
-describe('the issued token is bound to the workspace it was granted for', () => {
-  type TestData = Readonly<{
-    email: string
-    workspaceId: string
-  }>
-
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const workspace = await seedWorkspace()
-    const workspaceId = workspace.id
-    const email = `grantee-${crypto.randomUUID().slice(0, 8)}@example.com`
-    const user = await seedUser(email)
-    await seedMember(workspaceId, user.id, 'admin')
-    return { email, workspaceId }
-  }
-
-  // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
-  test('registers Orca and completes consent, the loopback callback and an MCP call', async () => {
-    const { email, workspaceId } = await seedTestData()
-    const response = await registerClient()
-    expect(response.status).toBe(201)
-    const client = await response.json<{ client_id: string }>()
-    expect(client).toMatchObject({ redirect_uris: [ORCA_REDIRECT], token_endpoint_auth_method: 'none' })
-    expect(client).not.toHaveProperty('client_secret')
-    const { tokens } = await connect({ email, workspaceId, clientId: client.client_id, redirectUri: ORCA_REDIRECT })
-
-    expect(tokens.token_type).toBe('bearer')
-    // `<userId>:<grantId>:<secret>` — the shape worker.ts's dispatcher keys on.
-    expect(tokens.access_token.split(':')).toHaveLength(3)
-
-    const res = await mcpCall(workspaceId, tokens.access_token, 'list_projects')
-    expect(res.status).toBe(200)
-    await expect(res.json<{ error?: unknown }>()).resolves.not.toHaveProperty('error')
-  })
-
-  test("refuses the same token against another workspace's MCP endpoint", async () => {
-    const { email, workspaceId } = await seedTestData()
-    /*
-     * The whole point of RFC 8707 audience binding. The grant names one workspace;
-     * spending it anywhere else must fail, even though the user is a real member of
-     * this second workspace too.
-     */
-    const second = await seedWorkspace()
-    const user = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first<{ id: string }>()
-    await seedMember(second.id, (user as { id: string }).id, 'admin')
-
-    const { tokens } = await connect({ email, workspaceId })
-    const res = await mcpCall(second.id, tokens.access_token, 'list_projects')
-
-    expect(res.status).toBe(401)
-  })
-
-  test('grants only the scopes that were asked for', async () => {
-    const { email, workspaceId } = await seedTestData()
-    const { tokens } = await connect({ email, scope: 'projektor:read', workspaceId })
-
-    await expect(mcpCall(workspaceId, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 200)
-
-    const write = await mcpCall(workspaceId, tokens.access_token, 'create_project', {
-      key: 'NOPE',
-      name: 'nope',
-    })
-    expect(write.status).toBe(403)
-    expect(write.headers.get('WWW-Authenticate')).toContain('insufficient_scope')
-  })
-
-  test('rotates the refresh token, keeping exactly one generation alive', async () => {
-    const { email, workspaceId } = await seedTestData()
-    const { tokens, clientId, resource } = await connect({ email, workspaceId })
-    const refreshGrant = (refresh_token: string): Record<string, string> =>
-      fieldsInOrder([
-        ['grant_type', 'refresh_token'],
-        ['refresh_token', refresh_token],
-        ['client_id', clientId],
-        ['resource', resource],
-      ])
-
-    const first = await exchange(refreshGrant(tokens.refresh_token))
-    expect(first.status).toBe(200)
-    const body = await first.json<TokenResponse>()
-    const second = body.refresh_token
-    expect(second).not.toBe(tokens.refresh_token)
-
-    /*
-     * The library keeps the immediately-previous token usable on purpose: a refresh
-     * response lost in transit would otherwise leave the client holding a token it
-     * already spent and no way back. Asserted rather than assumed, because the
-     * window is exactly one generation wide and the next assertion depends on it.
-     */
-    const graced = await exchange(refreshGrant(tokens.refresh_token))
-    expect(graced.status).toBe(200)
-    const responseBody = await graced.json<TokenResponse>()
-    const third = responseBody.refresh_token
-
-    /*
-     * Two rotations on, the original is out of the window. A refresh token that
-     * stayed valid indefinitely would make every one ever issued a live credential.
-     */
-    await exchange(refreshGrant(third))
-    const replay = await exchange(refreshGrant(tokens.refresh_token))
-    expect(replay.status).toBe(400)
-    const replayBody = await replay.json<{ error: string }>()
-    expect(replayBody.error).toBe('invalid_grant')
-  })
-
-  test('revokes a token at the endpoint the discovery document advertises', async () => {
-    const { email, workspaceId } = await seedTestData()
-    /*
-     * The AS metadata names the token endpoint as revocation_endpoint. If that ever
-     * drifts to a path nothing serves, the SPA fallback answers 200 and a client
-     * reports a token revoked that is still live.
-     */
-    const { tokens, clientId } = await connect({ email, workspaceId })
-
-    const revoked = await exchange(
-      fieldsInOrder([
-        ['token', tokens.access_token],
-        ['client_id', clientId],
-      ]),
-    )
-    expect(revoked.status).toBe(200)
-
-    await expect(mcpCall(workspaceId, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 401)
-  })
-})
-
-describe('an OAuth grant cannot mint a personal access token (PROJ-903)', () => {
-  test('handles POST /auth/tokens with an OAuth access token is refused and mints nothing', async () => {
-    const workspace = await seedWorkspace()
-    const email = `pat-${crypto.randomUUID().slice(0, 8)}@example.com`
-    const user = await seedUser(email)
-    await seedMember(workspace.id, user.id, 'owner')
-    const { tokens } = await connect({ email, workspaceId: workspace.id })
-
-    const res = await fetchNativeApi(
-      `${HOST}/auth/tokens`,
-      requestOptionsWithBody(
-        'POST',
-        {
-          Authorization: `Bearer ${tokens.access_token}`,
-          'Content-Type': 'application/json',
-          'CF-Connecting-IP': clientIp,
-        },
-        JSON.stringify({ name: 'oauth-escape', scopes: ['*'] }),
-      ),
-    )
-    expect(res.status).not.toBe(201)
-    expect([401, 403]).toContain(res.status)
-    const row = await env.DB.prepare('SELECT id FROM api_tokens WHERE name = ?').bind('oauth-escape').first()
-    expect(row).toBeNull()
-  })
-})
-
-describe('an OAuth grant cannot mint or revoke a workspace token (PROJ-917)', () => {
-  test('handles POST /api/workspaces/:slug/tokens with an OAuth access token is refused', async () => {
-    const workspace = await seedWorkspace()
-    const email = `wstok-${crypto.randomUUID().slice(0, 8)}@example.com`
-    const user = await seedUser(email)
-    await seedMember(workspace.id, user.id, 'owner')
-    const { tokens } = await connect({ email, workspaceId: workspace.id })
-
-    const res = await fetchNativeApi(
-      `${HOST}/api/workspaces/${workspace.slug}/tokens`,
-      requestOptionsWithBody(
-        'POST',
-        {
-          Authorization: `Bearer ${tokens.access_token}`,
-          'X-Workspace-Slug': workspace.slug,
-          'Content-Type': 'application/json',
-          'CF-Connecting-IP': clientIp,
-        },
-        JSON.stringify({ name: 'oauth-ws-escape', scopes: ['*'] }),
-      ),
-    )
-    expect(res.status).not.toBe(201)
-    expect([401, 403]).toContain(res.status)
-    const row = await env.DB.prepare('SELECT id FROM api_tokens WHERE name = ?').bind('oauth-ws-escape').first()
-    expect(row).toBeNull()
-  })
-
-  test('handles DELETE /api/workspaces/:slug/tokens/:id with an OAuth access token is refused', async () => {
-    const workspace = await seedWorkspace()
-    const email = `wsrev-${crypto.randomUUID().slice(0, 8)}@example.com`
-    const user = await seedUser(email)
-    await seedMember(workspace.id, user.id, 'owner')
-    await seedToken(workspace.id, user.id)
-    const target = await env.DB.prepare('SELECT id FROM api_tokens WHERE workspace_id = ? AND user_id = ?')
-      .bind(workspace.id, user.id)
-      .first<{ id: string }>()
-    const { tokens } = await connect({ email, workspaceId: workspace.id })
-
-    const res = await fetchNativeApi(`${HOST}/api/workspaces/${workspace.slug}/tokens/${target?.id}`, {
-      headers: {
-        Authorization: `Bearer ${tokens.access_token}`,
-        'X-Workspace-Slug': workspace.slug,
-        'CF-Connecting-IP': clientIp,
-      },
-      method: 'DELETE',
-    })
-    expect([401, 403]).toContain(res.status)
-    const still = await env.DB.prepare('SELECT id FROM api_tokens WHERE id = ?').bind(target?.id).first()
-    expect(still).not.toBeNull()
-  })
-})
-
-describe("the token endpoint's failure modes", () => {
-  type TestData = Readonly<{
-    email: string
-    workspaceId: string
-  }>
-
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const workspace = await seedWorkspace()
-    const workspaceId = workspace.id
-    const email = `token-${crypto.randomUUID().slice(0, 8)}@example.com`
-    const user = await seedUser(email)
-    await seedMember(workspaceId, user.id, 'member')
-    return { email, workspaceId }
-  }
-
-  test('replaying an authorization code revokes everything the grant produced', async () => {
-    const { email, workspaceId } = await seedTestData()
-    /*
-     * OAuth 2.1's response to a stolen code: a second presentation means either the
-     * client or an attacker is replaying, and the safe reading is that the code
-     * leaked. Both parties lose the grant rather than one of them keeping it.
-     */
-    const jwt = await accessJwt(email)
-    const { clientId } = await seedOAuthClient()
-    const { verifier, challenge } = await pkce()
-    const resource = `${HOST}/mcp/${workspaceId}`
-
-    const consentPage = await fetchNativeApi(authorizeUrl({ challenge, clientId, resource }), {
-      headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
-    })
-    const approved = await postConsent(consentTokenFrom(await consentPage.text()), 'approve', jwt)
-    const code = new URL(approved.headers.get('Location') as string).searchParams.get('code') as string
-    const body = {
-      grant_type: 'authorization_code',
-      code,
-      redirect_uri: CLIENT_REDIRECT,
-      client_id: clientId,
-      code_verifier: verifier,
-      resource,
-    }
-
-    const first = await exchange(body)
-    expect(first.status).toBe(200)
-    const tokens = await first.json<TokenResponse>()
-
-    const replay = await exchange(body)
-    expect(replay.status).toBe(400)
-    // RFC 6749 §5.2 wire shape. Claude's refresh path keys off this exact code.
-    await expect(replay.json()).resolves.toMatchObject({ error: 'invalid_grant' })
-
-    /*
-     * The access token already handed out is gone too — that is what makes this a
-     * revocation rather than just a rejected second exchange.
-     */
-    await expect(mcpCall(workspaceId, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 401)
-  })
-
-  test('rejects an authorization request that omits code_challenge_method', async () => {
-    const { email, workspaceId } = await seedTestData()
-    /*
-     * RFC 7636 says an absent method means `plain`. OAuth 2.1 does not offer plain,
-     * and the metadata document advertises S256 only, so this must be refused
-     * rather than silently downgraded.
-     */
-    const jwt = await accessJwt(email)
-    const { clientId } = await seedOAuthClient()
-    const { challenge } = await pkce()
-    const url = new URL(
-      authorizeUrl(
-        fieldsInOrder([
-          ['clientId', clientId],
-          ['challenge', challenge],
-          ['resource', `${HOST}/mcp/${workspaceId}`],
-        ]),
-      ),
-    )
-    url.searchParams.delete('code_challenge_method')
-
-    const res = await fetchNativeApi(url.toString(), {
-      headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
-      redirect: 'manual',
-    })
-
-    expect(res.status).toBe(302)
-    expect(new URL(res.headers.get('Location') as string).searchParams.get('error')).toBe('invalid_request')
-  })
-
-  test('rejects a code exchanged with the wrong PKCE verifier', async () => {
-    const { email, workspaceId } = await seedTestData()
-    const jwt = await accessJwt(email)
-    const { clientId } = await seedOAuthClient()
-    const { challenge } = await pkce()
-    const resource = `${HOST}/mcp/${workspaceId}`
-
-    const consentPage = await fetchNativeApi(authorizeUrl({ challenge, clientId, resource }), {
-      headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
-    })
-    const approved = await postConsent(consentTokenFrom(await consentPage.text()), 'approve', jwt)
-    const code = new URL(approved.headers.get('Location') as string).searchParams.get('code') as string
-
-    /*
-     * A code intercepted from the redirect is worthless without the verifier that
-     * only the client that started the flow holds.
-     */
-    const res = await exchange(
-      fieldsInOrder([
-        ['grant_type', 'authorization_code'],
-        ['code', code],
-        ['redirect_uri', CLIENT_REDIRECT],
-        ['client_id', clientId],
-        ['code_verifier', (await pkce()).verifier],
-        ['resource', resource],
-      ]),
-    )
-
-    expect(res.status).toBe(400)
-    await expect(res.json()).resolves.toMatchObject({ error: 'invalid_grant' })
-  })
-})
-
-describe('the token endpoint is rate-limited', () => {
-  test('429s once the per-IP limit is exceeded', async () => {
-    /*
-     * It never passes through Hono, so rateLimitMiddleware does not cover it — and
-     * it is unauthenticated by definition, since public clients have no secret.
-     * vite.config.ts sets RATE_LIMIT_AUTH_MAX=3 and setup.ts clears the counter
-     * before each test, so the 4th request here is the first over the line.
-     */
-    expect.hasAssertions()
-    const ip = '192.0.2.44'
-    const body = { grant_type: 'authorization_code', code: 'nope', client_id: 'nope' }
-    await runIndexedInOrder(3, async (): Promise<void> => {
-      const exchangeResponse = await exchange(body, ip)
-      expect(exchangeResponse.status).not.toBe(429)
-    })
-    await expect(exchange(body, ip)).resolves.toHaveProperty('status', 429)
-  })
-})
-
-describe('a grant is only as live as the membership behind it (PROJ-658)', () => {
-  test('stops working the moment the user is removed from the workspace', async () => {
-    /*
-     * The property that makes a connector token safe to hold for a long time: role
-     * and membership are read from D1 on every request, so offboarding someone kills
-     * their connectors with no token bookkeeping at all.
-     */
-    const workspace = await seedWorkspace()
-    const email = `offboard-${crypto.randomUUID().slice(0, 8)}@example.com`
-    const user = await seedUser(email)
-    await seedMember(workspace.id, user.id, 'member')
-
-    const { tokens } = await connect({ email, workspaceId: workspace.id })
-    await expect(mcpCall(workspace.id, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 200)
-
-    await env.DB.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
-      .bind(workspace.id, user.id)
-      .run()
-
-    await expect(mcpCall(workspace.id, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 403)
-  })
-
-  test('revoking the refresh token takes the access token with it', async () => {
-    /*
-     * RFC 7009 §2.1: revoking a refresh token invalidates the access tokens issued
-     * from the same grant. Without the cascade a user who clicks "disconnect" would
-     * still be reachable for up to the access token's remaining lifetime.
-     */
-    const workspace = await seedWorkspace()
-    const email = `cascade-${crypto.randomUUID().slice(0, 8)}@example.com`
-    const user = await seedUser(email)
-    await seedMember(workspace.id, user.id, 'member')
-
-    const { tokens, clientId } = await connect({ email, workspaceId: workspace.id })
-    await expect(mcpCall(workspace.id, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 200)
-
-    const revoked = await exchange(
-      fieldsInOrder([
-        ['token', tokens.refresh_token],
-        ['client_id', clientId],
-      ]),
-    )
-    expect(revoked.status).toBe(200)
-
-    await expect(mcpCall(workspace.id, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 401)
-  })
-})
-
-describe('the request limiter keys on the grant, not the token (PROJ-658)', () => {
-  // RATE_LIMIT_API_MAX in vite.config.ts.
-  const API_LIMIT = 5
-
-  test("survives a token rotation, and does not spill onto the user's other grants", async () => {
-    expect.hasAssertions()
-    const workspace = await seedWorkspace()
-    const email = `limited-${crypto.randomUUID().slice(0, 8)}@example.com`
-    const user = await seedUser(email)
-    await seedMember(workspace.id, user.id, 'member')
-
-    env.RATE_LIMIT_TEST_NOW_MS = String(currentEpochMilliseconds())
-    const { tokens, clientId } = await connect({ email, workspaceId: workspace.id })
-    await runIndexedInOrder(API_LIMIT, async (): Promise<void> => {
-      await expect(mcpCall(workspace.id, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 200)
-    })
-
-    const refreshed = await exchange(
-      fieldsInOrder([
-        ['grant_type', 'refresh_token'],
-        ['refresh_token', tokens.refresh_token],
-        ['client_id', clientId],
-      ]),
-    )
-    expect(refreshed.status).toBe(200)
-    const rotated = await refreshed.json<TokenResponse>()
-    expect(rotated.access_token).not.toBe(tokens.access_token)
-    await expect(mcpCall(workspace.id, rotated.access_token, 'list_projects')).resolves.toHaveProperty('status', 429)
-    env.RATE_LIMIT_TEST_NOW_MS = undefined
-
-    /*
-     * And the other direction: a second connector for the same person gets its own
-     * budget, so one noisy client cannot lock the user out of the rest.
-     */
-    // The consent screen's own IP budget is 3 per window
-    clientIp = '203.0.113.251'
-    const second = await connect({ email, workspaceId: workspace.id })
-    await expect(mcpCall(workspace.id, second.tokens.access_token, 'list_projects')).resolves.toHaveProperty(
-      'status',
-      200,
-    )
-  })
-})
-
-describe('settings lists and withdraws connectors (PROJ-659)', () => {
-  const settings = function settings(slug: string, jwt: string, path = '', init: RequestInit = {}): Promise<Response> {
-    return fetchNativeApi(`${HOST}/api/workspaces/${slug}/connectors${path}`, {
-      ...init,
-      headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt, 'X-Workspace-Slug': slug }),
-    })
-  }
-
-  test('shows the grant by the host of its client_id, not a name the client chose', async () => {
-    const workspace = await seedWorkspace()
-    const email = `settings-${crypto.randomUUID().slice(0, 8)}@example.com`
-    const user = await seedUser(email)
-    await seedMember(workspace.id, user.id, 'member')
-
-    const { clientId } = await connect({
-      email,
-      workspaceId: workspace.id,
-      scope: 'projektor:read',
-    })
-
-    clientIp = '203.0.113.240'
-    const res = await settings(workspace.slug, await accessJwt(email))
-    expect(res.status).toBe(200)
-    const grants = await res.json<{ id: string; client: string; clientId: string; scopes: string[] }[]>()
-    expect(grants).toHaveLength(1)
-    expect(grants[0].clientId).toBe(clientId)
-    expect(grants[0].scopes).toStrictEqual(['projektor:read'])
-    /*
-     * This client's id is opaque, so it is shown verbatim. A CIMD client's id is a
-     * URL, and only its host is shown — never the client_name, which the client
-     * asserts about itself and nothing verifies.
-     */
-    expect(grants[0].client).toBe(clientId)
-    expect(relyingPartyHost('https://claude.ai/.well-known/oauth-client')).toBe('claude.ai')
-  })
-
-  /*
-   * PROJ-660. The library stamps expiresAt when the code is redeemed, so an abandoned
-   * consent leaves a grant with none. Listing it would tell the user an application is
-   * connected when it holds no credential, and the Disconnect beside it withdraws
-   * nothing. This also pins the assumption the filter rests on: a grant that did
-   * complete always has an expiry, because refreshTokenTTL is left at its default.
-   */
-  test('hides a consent the client never came back to redeem', async () => {
-    const workspace = await seedWorkspace()
-    const email = `abandoned-${crypto.randomUUID().slice(0, 8)}@example.com`
-    const user = await seedUser(email)
-    await seedMember(workspace.id, user.id, 'member')
-
-    const jwt = await accessJwt(email)
-    const { clientId } = await seedOAuthClient()
-    const { challenge } = await pkce()
-    const consentPage = await fetchNativeApi(
-      authorizeUrl(
-        fieldsInOrder([
-          ['clientId', clientId],
-          ['resource', `${HOST}/mcp/${workspace.id}`],
-          ['challenge', challenge],
-        ]),
-      ),
-      { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }) },
-    )
-    const approved = await postConsent(consentTokenFrom(await consentPage.text()), 'approve', jwt)
-    expect(approved.status).toBe(302)
-
-    clientIp = '203.0.113.244'
-    const settingsResponse = await settings(workspace.slug, jwt)
-    await expect(settingsResponse.json()).resolves.toStrictEqual([])
-
-    clientIp = '203.0.113.245'
-    await connect({ email, workspaceId: workspace.id })
-    clientIp = '203.0.113.246'
-    const grantsResponse = await settings(workspace.slug, jwt)
-    const grants = await grantsResponse.json<{ expiresAt: number }[]>()
-    expect(grants).toHaveLength(1)
-    expect(grants[0].expiresAt).toBeGreaterThan(currentEpochSeconds())
-  })
-
-  test('withdrawing a connector kills its token on the next request', async () => {
-    const workspace = await seedWorkspace()
-    const email = `withdraw-${crypto.randomUUID().slice(0, 8)}@example.com`
-    const user = await seedUser(email)
-    await seedMember(workspace.id, user.id, 'member')
-
-    const { tokens } = await connect({ email, workspaceId: workspace.id })
-    await expect(mcpCall(workspace.id, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 200)
-
-    clientIp = '203.0.113.241'
-    const jwt = await accessJwt(email)
-    const listed = await settings(workspace.slug, jwt)
-    const [grant] = await listed.json<{ id: string }[]>()
-
-    const revoked = await settings(workspace.slug, jwt, `/${grant.id}`, { method: 'DELETE' })
-    expect(revoked.status).toBe(200)
-
-    /*
-     * No cache extends a revoked grant: middleware/auth.ts caches the *user*, but the
-     * grant lookup that produces the props is per-request, in the provider.
-     */
-    await expect(mcpCall(workspace.id, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 401)
-    const settingsResponse = await settings(workspace.slug, jwt)
-    await expect(settingsResponse.json()).resolves.toStrictEqual([])
-  })
-
-  test("keeps grants for another workspace off this workspace's page, and out of its reach", async () => {
-    const email = `two-ws-${crypto.randomUUID().slice(0, 8)}@example.com`
-    const user = await seedUser(email)
-    const first = await seedWorkspace()
-    const second = await seedWorkspace()
-    await seedMember(first.id, user.id, 'member')
-    await seedMember(second.id, user.id, 'member')
-
-    await connect({ email, workspaceId: second.id })
-
-    clientIp = '203.0.113.242'
-    const jwt = await accessJwt(email)
-    const listed = await settings(second.slug, jwt)
-    const [grant] = await listed.json<{ id: string }[]>()
-    expect(isNonEmptyText(grant.id)).toBe(true)
-
-    const settingsResponse = await settings(first.slug, jwt)
-    await expect(settingsResponse.json()).resolves.toStrictEqual([])
-    /*
-     * Revoking it from the wrong workspace would disconnect a client this page never
-     * showed the user.
-     */
-    const crossed = await settings(first.slug, jwt, `/${grant.id}`, { method: 'DELETE' })
-    expect(crossed.status).toBe(404)
-  })
-
-  test('refuses the shared PUBLIC_READ_ONLY viewer outright', async () => {
-    /*
-     * Not "returns an empty list": the shared viewer is one identity for every
-     * anonymous visitor, so "your connectors" has no meaning for it. It cannot
-     * consent today, which makes the list empty anyway — this asserts the endpoint
-     * does not rely on that.
-     */
-    const workspace = await seedWorkspace()
-    env.PUBLIC_READ_ONLY = 'true'
-    try {
-      const res = await fetchNativeApi(`${HOST}/api/workspaces/${workspace.slug}/connectors`, {
-        headers: browserHeaders({ 'X-Workspace-Slug': workspace.slug }),
-      })
-      expect(res.status).toBe(403)
-    } finally {
-      env.PUBLIC_READ_ONLY = undefined as unknown as string
-    }
-  })
-
-  test("does not show one member's connectors to another", async () => {
-    const workspace = await seedWorkspace()
-    const owner = `grantee-${crypto.randomUUID().slice(0, 8)}@example.com`
-    const other = `bystander-${crypto.randomUUID().slice(0, 8)}@example.com`
-    const granteeUser = await seedUser(owner)
-    const otherUser = await seedUser(other)
-    await seedMember(workspace.id, granteeUser.id, 'member')
-    await seedMember(workspace.id, otherUser.id, 'admin')
-
-    await connect({ email: owner, workspaceId: workspace.id })
-
-    clientIp = '203.0.113.243'
-    /*
-     * An admin, deliberately: a grant is a personal credential, so seniority in the
-     * workspace does not confer visibility into it.
-     */
-    const settingsResponse = await settings(workspace.slug, await accessJwt(other))
-    await expect(settingsResponse.json()).resolves.toStrictEqual([])
-  })
-})
-
-describe('the scheduled purge', () => {
-  test('clears dead OAuth records without touching a live grant', async () => {
-    const workspace = await seedWorkspace()
-    const email = `purge-${crypto.randomUUID().slice(0, 8)}@example.com`
-    const user = await seedUser(email)
-    await seedMember(workspace.id, user.id, 'member')
-    const { tokens } = await connect({ email, workspaceId: workspace.id })
-
-    await purgeExpiredOAuthData(env)
-
-    await expect(mcpCall(workspace.id, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 200)
-  })
-})
+const seedWorkspaceOwner = async function seedWorkspaceOwner(prefix: string): Promise<{
+  workspace: Awaited<ReturnType<typeof seedWorkspace>>
+  user: Awaited<ReturnType<typeof seedUser>>
+  email: string
+}> {
+  const workspace = await seedWorkspace()
+  const email = `${prefix}-${crypto.randomUUID().slice(0, 8)}@example.com`
+  const user = await seedUser(email)
+  await seedMember(workspace.id, user.id, 'owner')
+  return { workspace, user, email }
+}
 
 interface ConsentFixture {
   email: string
@@ -1339,7 +333,7 @@ interface ConsentTestContext {
   consentFixture: ConsentFixture
 }
 
-const consentPage = async function consentPage({ email, workspaceId }: ConsentFixture): Promise<Response> {
+const fetchConsentPage = async function fetchConsentPage({ email, workspaceId }: ConsentFixture): Promise<Response> {
   const { clientId } = await seedOAuthClient()
   const { challenge } = await pkce()
   return fetchNativeApi(
@@ -1356,153 +350,1169 @@ const consentPage = async function consentPage({ email, workspaceId }: ConsentFi
   )
 }
 
-describe('hardening the consent screen itself', () => {
-  beforeEach<ConsentTestContext>(async (context) => {
-    const workspace = await seedWorkspace()
-    const workspaceId = workspace.id
-    const email = `hardening-${crypto.randomUUID().slice(0, 8)}@example.com`
-    const user = await seedUser(email)
-    await seedMember(workspaceId, user.id, 'member')
-    context.consentFixture = { email, workspaceId }
+describe('oauth authorization and grant lifecycle', () => {
+  beforeEach(async () => {
+    clientIp = `203.0.113.${Math.floor(Math.random() * 200) + 10}`
+    await installAccessKeys()
   })
 
-  test<ConsentTestContext>('cannot be framed, and its form cannot be retargeted', async ({
-    consentFixture: { email, workspaceId },
-  }) => {
-    /*
-     * Clickjacking is the attack a consent screen exists to be protected from:
-     * frame it invisibly under something the user wants to click and "Allow access"
-     * gets pressed on their behalf.
-     */
-    const res = await consentPage({ email, workspaceId })
-    const csp = res.headers.get('Content-Security-Policy') ?? ''
-
-    expect(csp).toContain("frame-ancestors 'none'")
-    expect(csp).toContain("form-action 'self'")
-    expect(res.headers.get('X-Frame-Options')).toBe('DENY')
-    expect(res.headers.get('Cache-Control')).toBe('no-store')
-  })
-
-  test<ConsentTestContext>("lets the approval reach the client's redirect origin, and nowhere else", async ({
-    consentFixture: { email, workspaceId },
-  }) => {
-    /* The form-action directive is enforced on the redirect the POST lands on, not just the URL
-     * the form names. With 'self' alone the browser blocks the submission and
-     * reports it against /oauth/authorize — which is same-origin, so the report
-     * reads as a false positive while the connector flow is dead in every browser. */
-    const consentResponse = await consentPage({ email, workspaceId })
-    const csp = consentResponse.headers.get('Content-Security-Policy') ?? ''
-
-    expect(csp).toContain(`form-action 'self' ${new URL(CLIENT_REDIRECT).origin}`)
-    // The origin, not the callback path, and nothing wildcarded.
-    expect(csp).not.toContain(CLIENT_REDIRECT)
-    expect(csp).not.toContain('*')
-  })
-
-  test<ConsentTestContext>('does not name a redirect origin on a page with no form to submit', async ({
-    consentFixture: { email },
-  }) => {
-    /*
-     * An error page carries no consent form, so widening its policy would grant
-     * reach that nothing on the page needs.
-     */
-    const res = await fetchNativeApi(authorizeUrl({ challenge: 'x', clientId: 'nope' }), {
-      headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': await accessJwt(email) }),
+  // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+  describe('dynamic client registration', () => {
+    test.each([
+      { redirect_uris: [CLIENT_REDIRECT] },
+      { redirect_uris: [ORCA_REDIRECT, CLIENT_REDIRECT] },
+      { token_endpoint_auth_method: 'client_secret_basic' },
+    ])('rejects metadata outside the public loopback flow: %j', async (metadata) => {
+      const response = await registerClient(metadata)
+      expect(response.status).toBe(400)
+      await expect(response.json()).resolves.toMatchObject({ error: 'invalid_client_metadata' })
     })
-    const csp = res.headers.get('Content-Security-Policy') ?? ''
 
-    expect(res.status).not.toBe(200)
-    expect(csp).toContain("form-action 'self';")
+    test('rate limits anonymous registrations independently of token requests', async () => {
+      expect.hasAssertions()
+      await runIndexedInOrder(3, async (): Promise<void> => {
+        const result = await registerClient()
+        expect(result.status).toBe(201)
+      })
+      const resolvedValue = await registerClient()
+      expect(resolvedValue.status).toBe(429)
+      const response = await exchange(
+        fieldsInOrder([
+          ['grant_type', 'authorization_code'],
+          ['code', 'nope'],
+          ['client_id', 'nope'],
+        ]),
+        clientIp,
+      )
+      expect(response.status).toBe(401)
+    })
   })
 
-  test<ConsentTestContext>('refuses to process consent at all when JWT_SECRET is unset', async ({
-    consentFixture: { email, workspaceId },
-  }) => {
-    /*
-     * Without this the secret stringifies into the HMAC key as "undefined", which
-     * is the same key on every deployment that skipped `wrangler secret put` — and
-     * a forgeable consent token is a working CSRF against the one screen that
-     * grants standing access.
-     */
-    const saved = env.JWT_SECRET
-    env.JWT_SECRET = ''
-    try {
-      const res = await consentPage({ email, workspaceId })
-      expect(res.status).toBe(500)
-      await expect(res.text()).resolves.toContain('JWT_SECRET')
-    } finally {
-      env.JWT_SECRET = saved
-    }
+  describe('only a signed-in human reaches the consent screen', () => {
+    test('401s an anonymous request', async () => {
+      const { challenge } = await pkce()
+      const { clientId } = await seedOAuthClient()
+      const res = await fetchNativeApi(authorizeUrl({ challenge, clientId }), {
+        headers: browserHeaders(),
+      })
+
+      expect(res.status).toBe(401)
+    })
+
+    test('refuses an API token — a pk_ credential cannot mint an OAuth grant', async () => {
+      /*
+       * The escalation this blocks: a leaked read-scoped API token being spent on a
+       * consent screen to obtain a longer-lived credential in the user's name.
+       */
+      const fixture = await seedFixture()
+      const token = await seedToken(fixture.workspace.id, fixture.user.id)
+      const { challenge } = await pkce()
+      const { clientId } = await seedOAuthClient()
+
+      const res = await fetchNativeApi(
+        authorizeUrl(
+          fieldsInOrder([
+            ['clientId', clientId],
+            ['challenge', challenge],
+            ['resource', `${HOST}/mcp/${fixture.workspace.id}`],
+          ]),
+        ),
+        { headers: { Authorization: `Bearer ${token}` } },
+      )
+
+      expect(res.status).toBe(403)
+      await expect(res.text()).resolves.toContain('Sign-in required')
+    })
+
+    test('refuses the shared PUBLIC_READ_ONLY viewer', async () => {
+      /*
+       * An instance running as a public demo has nobody who can authorize a
+       * connector. Consenting as the shared viewer would hand every anonymous visitor
+       * on the internet a token for the demo workspace.
+       */
+      env.PUBLIC_READ_ONLY = 'true'
+      try {
+        const { challenge } = await pkce()
+        const { clientId } = await seedOAuthClient()
+        const res = await fetchNativeApi(authorizeUrl({ challenge, clientId }), {
+          headers: browserHeaders(),
+        })
+
+        expect(res.status).toBe(403)
+        await expect(res.text()).resolves.toContain('Sign-in required')
+      } finally {
+        env.PUBLIC_READ_ONLY = undefined as unknown as string
+      }
+    })
   })
-})
 
-describe('workspace confinement survives a header that says otherwise', () => {
-  test('403s an OAuth token aimed at its own workspace but labelled as another', async () => {
-    /*
-     * The provider's audience check looks at the URL path, and workspaceMiddleware
-     * resolves the workspace from X-Workspace-Slug in preference to that path. A
-     * token for workspace A on /mcp/A carrying `X-Workspace-Slug: B` therefore
-     * passes the audience check and lands in B — unless the grant's workspace is
-     * also enforced independently, which is what tokenWorkspaceId is for.
-     */
-    const first = await seedWorkspace()
-    const second = await seedWorkspace()
-    const email = `confined-${crypto.randomUUID().slice(0, 8)}@example.com`
-    const user = await seedUser(email)
-    await seedMember(first.id, user.id, 'admin')
-    await seedMember(second.id, user.id, 'admin')
+  describe('the authorization request must name a workspace the user belongs to', () => {
+    test('rejects a request with no resource parameter', async () => {
+      const jwt = await accessJwt('resource-less@example.com')
+      const { clientId } = await seedOAuthClient()
+      const { challenge } = await pkce()
 
-    const { tokens } = await connect({ email, workspaceId: first.id })
+      const res = await fetchNativeApi(authorizeUrl({ challenge, clientId }), {
+        headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
+        redirect: 'manual',
+      })
 
-    const res = await fetchNativeApi(
-      `${HOST}/mcp/${first.id}`,
-      requestOptionsWithBody(
-        'POST',
+      /*
+       * Redirected, not rendered: the redirect_uri was validated by parseAuthRequest,
+       * so the client gets a real OAuth error instead of a callback that never fires.
+       */
+      expect(res.status).toBe(302)
+      const location = new URL(res.headers.get('Location') as string)
+      expect(location.origin + location.pathname).toBe(CLIENT_REDIRECT)
+      expect(location.searchParams.get('error')).toBe('invalid_target')
+      expect(location.searchParams.get('state')).toBe('opaque-state')
+      // RFC 9207 — advertised in the AS metadata, so it has to actually be emitted.
+      expect(location.searchParams.get('iss')).toBe(HOST)
+    })
+
+    test('rejects a resource that is not an MCP endpoint', async () => {
+      const jwt = await accessJwt('wrong-shape@example.com')
+      const { clientId } = await seedOAuthClient()
+      const { challenge } = await pkce()
+
+      const res = await fetchNativeApi(
+        authorizeUrl(
+          fieldsInOrder([
+            ['clientId', clientId],
+            ['challenge', challenge],
+            ['resource', `${HOST}/api/projects`],
+          ]),
+        ),
         {
-          Authorization: `Bearer ${tokens.access_token}`,
-          'Content-Type': 'application/json',
-          'X-Workspace-Slug': second.slug,
+          headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
+          redirect: 'manual',
         },
-        JSON.stringify({
-          id: 1,
-          jsonrpc: '2.0',
-          method: 'tools/call',
-          params: { name: 'list_projects', arguments: {} },
-        }),
-      ),
-    )
+      )
 
-    expect(res.status).toBe(403)
+      expect(res.status).toBe(302)
+      expect(new URL(res.headers.get('Location') as string).searchParams.get('error')).toBe('invalid_target')
+    })
+
+    test('refuses a workspace the signed-in user is not a member of', async () => {
+      const outsider = 'outsider@example.com'
+      const other = await seedWorkspace()
+      const jwt = await accessJwt(outsider)
+      const { clientId } = await seedOAuthClient()
+      const { challenge } = await pkce()
+
+      const res = await fetchNativeApi(
+        authorizeUrl(
+          fieldsInOrder([
+            ['clientId', clientId],
+            ['challenge', challenge],
+            ['resource', `${HOST}/mcp/${other.id}`],
+          ]),
+        ),
+        {
+          headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
+          redirect: 'manual',
+        },
+      )
+
+      /*
+       * Rendered locally on purpose. Bouncing back with access_denied would tell the
+       * client whether this user is a member of that workspace.
+       */
+      expect(res.status).toBe(403)
+      await expect(res.text()).resolves.toContain('Workspace unavailable')
+    })
   })
-})
 
-describe('existing credentials are untouched by the provider', () => {
-  test('a pk_ API token still reaches the MCP endpoint', async () => {
+  describe('the consent screen', () => {
+    type TestData = Readonly<{
+      email: string
+      jwt: string
+      workspaceId: string
+    }>
+
+    const seedTestData = async function seedTestData(): Promise<TestData> {
+      const workspace = await seedWorkspace()
+      const workspaceId = workspace.id
+      const email = `member-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const user = await seedUser(email)
+      await seedMember(workspaceId, user.id, 'member')
+      const jwt = await accessJwt(email)
+      return { email, jwt, workspaceId }
+    }
+
+    test('names the workspace, the identity and the permissions being granted', async () => {
+      const { email, jwt, workspaceId } = await seedTestData()
+      const { clientId } = await seedOAuthClient()
+      const { challenge } = await pkce()
+
+      const res = await fetchNativeApi(
+        authorizeUrl(
+          fieldsInOrder([
+            ['clientId', clientId],
+            ['challenge', challenge],
+            ['resource', `${HOST}/mcp/${workspaceId}`],
+          ]),
+        ),
+        {
+          headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
+        },
+      )
+      const body = await res.text()
+
+      expect(res.status).toBe(200)
+      expect(res.headers.get('Content-Type')).toContain('text/html')
+      /*
+       * PROJ-660: wrapped so Cloudflare's Email Address Obfuscation leaves it alone.
+       * Rewritten, it becomes a placeholder plus a /cdn-cgi/ script this page's CSP
+       * blocks, and the line naming the account being handed out reads as a redaction.
+       */
+      expect(body).toContain(`<!--email_off-->${email}<!--/email_off-->`)
+      expect(body).toContain('Test Connector')
+      expect(body).toContain('Read issues')
+      expect(body).toContain('Create and change issues')
+      /*
+       * The footer has to wrap the long client_id and resource URLs, but `break-all`
+       * does it to ordinary prose too — on a phone the sentence beside them breaks
+       * mid-word. `anywhere` only breaks a token that cannot fit on its own.
+       */
+      expect(body).toContain('overflow-wrap:anywhere')
+      expect(body).not.toContain('word-break:break-all')
+    })
+
+    test("warns when the client collects its response on the user's own machine", async () => {
+      const { jwt, workspaceId } = await seedTestData()
+      // Claude Code's callback. Any local process can bind that port, so the
+      // "application" is not something projektor can vouch for.
+      const { clientId } = await seedOAuthClient(['http://127.0.0.1:8976/callback'])
+      const { challenge } = await pkce()
+
+      const res = await fetchNativeApi(
+        authorizeUrl(
+          fieldsInOrder([
+            ['clientId', clientId],
+            ['challenge', challenge],
+            ['resource', `${HOST}/mcp/${workspaceId}`],
+            ['redirectUri', 'http://127.0.0.1:8976/callback'],
+          ]),
+        ),
+        { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }) },
+      )
+
+      await expect(res.text()).resolves.toContain('your own machine')
+    })
+
+    test('matches a loopback callback on a different ephemeral port (RFC 8252 §7.3)', async () => {
+      const { jwt, workspaceId } = await seedTestData()
+      // Claude Code registers one port and calls back on whatever it managed to bind.
+      // Without the library's port-ignoring comparison this is where it breaks.
+      const { clientId } = await seedOAuthClient(['http://127.0.0.1:1/callback'])
+      const { challenge } = await pkce()
+
+      const res = await fetchNativeApi(
+        authorizeUrl(
+          fieldsInOrder([
+            ['clientId', clientId],
+            ['challenge', challenge],
+            ['resource', `${HOST}/mcp/${workspaceId}`],
+            ['redirectUri', 'http://127.0.0.1:54321/callback'],
+          ]),
+        ),
+        { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }) },
+      )
+
+      expect(res.status).toBe(200)
+    })
+
+    test('refuses a redirect_uri the client never registered', async () => {
+      const { jwt, workspaceId } = await seedTestData()
+      const { clientId } = await seedOAuthClient()
+      const { challenge } = await pkce()
+
+      const res = await fetchNativeApi(
+        authorizeUrl(
+          fieldsInOrder([
+            ['clientId', clientId],
+            ['challenge', challenge],
+            ['resource', `${HOST}/mcp/${workspaceId}`],
+            ['redirectUri', 'https://attacker.example/steal'],
+          ]),
+        ),
+        { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }), redirect: 'manual' },
+      )
+
+      /*
+       * Rendered, never redirected — this is the open-redirect case, and the
+       * unvalidated URI is exactly where an error bounce must not go.
+       */
+      expect(res.status).toBe(400)
+      expect(res.headers.get('Location')).toBeNull()
+    })
+
+    test('declining tells the client instead of leaving it waiting', async () => {
+      const { jwt, workspaceId } = await seedTestData()
+      const { clientId } = await seedOAuthClient()
+      const { challenge } = await pkce()
+      const consentPage = await fetchNativeApi(
+        authorizeUrl(
+          fieldsInOrder([
+            ['clientId', clientId],
+            ['challenge', challenge],
+            ['resource', `${HOST}/mcp/${workspaceId}`],
+          ]),
+        ),
+        { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }) },
+      )
+
+      const res = await postConsent(consentTokenFrom(await consentPage.text()), 'deny', jwt)
+
+      expect(res.status).toBe(302)
+      const location = new URL(res.headers.get('Location') as string)
+      expect(location.searchParams.get('error')).toBe('access_denied')
+      expect(location.searchParams.get('code')).toBeNull()
+    })
+  })
+
+  describe('the consent POST cannot be forged or replayed', () => {
+    type TestData = Readonly<{
+      email: string
+      workspaceId: string
+    }>
+
+    const seedTestData = async function seedTestData(): Promise<TestData> {
+      const workspace = await seedWorkspace()
+      const workspaceId = workspace.id
+      const email = `csrf-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const user = await seedUser(email)
+      await seedMember(workspaceId, user.id, 'member')
+      return { email, workspaceId }
+    }
+
+    test('rejects a POST with no consent token', async () => {
+      const { email } = await seedTestData()
+      /*
+       * The CSRF case: another site can make the browser POST here with its cookies,
+       * but it cannot produce this field.
+       */
+      const res = await postConsent('', 'approve', await accessJwt(email))
+      expect(res.status).toBe(400)
+    })
+
+    test('rejects a tampered consent token', async () => {
+      const { email, workspaceId } = await seedTestData()
+      const jwt = await accessJwt(email)
+      const { clientId } = await seedOAuthClient()
+      const { challenge } = await pkce()
+      const consentPage = await fetchNativeApi(
+        authorizeUrl(
+          fieldsInOrder([
+            ['clientId', clientId],
+            ['challenge', challenge],
+            ['resource', `${HOST}/mcp/${workspaceId}`],
+          ]),
+        ),
+        { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }) },
+      )
+      const token = consentTokenFrom(await consentPage.text())
+      const [body, sig] = token.split('.')
+
+      /*
+       * Same signature, different payload. Without the HMAC check this would consent
+       * to whatever the altered payload says.
+       */
+      const forged = `${body.slice(0, -4)}AAAA.${sig}`
+      await expect(postConsent(forged, 'approve', jwt)).resolves.toHaveProperty('status', 400)
+    })
+
+    test('rejects a consent token issued to a different user', async () => {
+      const { email, workspaceId } = await seedTestData()
+      const jwt = await accessJwt(email)
+      const { clientId } = await seedOAuthClient()
+      const { challenge } = await pkce()
+      const consentPage = await fetchNativeApi(
+        authorizeUrl(
+          fieldsInOrder([
+            ['clientId', clientId],
+            ['challenge', challenge],
+            ['resource', `${HOST}/mcp/${workspaceId}`],
+          ]),
+        ),
+        { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }) },
+      )
+      const token = consentTokenFrom(await consentPage.text())
+
+      const victim = `victim-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const victimUser = await seedUser(victim)
+      await seedMember(workspaceId, victimUser.id, 'member')
+
+      // An intact, correctly-signed token, presented by someone else's session.
+      const res = await postConsent(token, 'approve', await accessJwt(victim))
+      expect(res.status).toBe(400)
+    })
+  })
+
+  describe('the issued token is bound to the workspace it was granted for', () => {
+    type TestData = Readonly<{
+      email: string
+      workspaceId: string
+    }>
+
+    const seedTestData = async function seedTestData(): Promise<TestData> {
+      const workspace = await seedWorkspace()
+      const workspaceId = workspace.id
+      const email = `grantee-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const user = await seedUser(email)
+      await seedMember(workspaceId, user.id, 'admin')
+      return { email, workspaceId }
+    }
+
+    // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
+    test('registers Orca and completes consent, the loopback callback and an MCP call', async () => {
+      const { email, workspaceId } = await seedTestData()
+      const response = await registerClient()
+      expect(response.status).toBe(201)
+      const client = await response.json<{ client_id: string }>()
+      expect(client).toMatchObject({ redirect_uris: [ORCA_REDIRECT], token_endpoint_auth_method: 'none' })
+      expect(client).not.toHaveProperty('client_secret')
+      const { tokens } = await connect({ email, workspaceId, clientId: client.client_id, redirectUri: ORCA_REDIRECT })
+
+      expect(tokens.token_type).toBe('bearer')
+      // `<userId>:<grantId>:<secret>` — the shape worker.ts's dispatcher keys on.
+      expect(tokens.access_token.split(':')).toHaveLength(3)
+
+      const res = await mcpCall(workspaceId, tokens.access_token, 'list_projects')
+      expect(res.status).toBe(200)
+      await expect(res.json<{ error?: unknown }>()).resolves.not.toHaveProperty('error')
+    })
+
+    test("refuses the same token against another workspace's MCP endpoint", async () => {
+      const { email, workspaceId } = await seedTestData()
+      /*
+       * The whole point of RFC 8707 audience binding. The grant names one workspace;
+       * spending it anywhere else must fail, even though the user is a real member of
+       * this second workspace too.
+       */
+      const second = await seedWorkspace()
+      const user = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first<{ id: string }>()
+      await seedMember(second.id, (user as { id: string }).id, 'admin')
+
+      const { tokens } = await connect({ email, workspaceId })
+      const res = await mcpCall(second.id, tokens.access_token, 'list_projects')
+
+      expect(res.status).toBe(401)
+    })
+
+    test('grants only the scopes that were asked for', async () => {
+      const { email, workspaceId } = await seedTestData()
+      const { tokens } = await connect({ email, scope: 'projektor:read', workspaceId })
+
+      await expect(mcpCall(workspaceId, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 200)
+
+      const write = await mcpCall(workspaceId, tokens.access_token, 'create_project', {
+        key: 'NOPE',
+        name: 'nope',
+      })
+      expect(write.status).toBe(403)
+      expect(write.headers.get('WWW-Authenticate')).toContain('insufficient_scope')
+    })
+
+    test('rotates the refresh token, keeping exactly one generation alive', async () => {
+      const { email, workspaceId } = await seedTestData()
+      const { tokens, clientId, resource } = await connect({ email, workspaceId })
+      const refreshGrant = (refresh_token: string): Record<string, string> =>
+        fieldsInOrder([
+          ['grant_type', 'refresh_token'],
+          ['refresh_token', refresh_token],
+          ['client_id', clientId],
+          ['resource', resource],
+        ])
+
+      const first = await exchange(refreshGrant(tokens.refresh_token))
+      expect(first.status).toBe(200)
+      const body = await first.json<TokenResponse>()
+      const second = body.refresh_token
+      expect(second).not.toBe(tokens.refresh_token)
+
+      /*
+       * The library keeps the immediately-previous token usable on purpose: a refresh
+       * response lost in transit would otherwise leave the client holding a token it
+       * already spent and no way back. Asserted rather than assumed, because the
+       * window is exactly one generation wide and the next assertion depends on it.
+       */
+      const graced = await exchange(refreshGrant(tokens.refresh_token))
+      expect(graced.status).toBe(200)
+      const responseBody = await graced.json<TokenResponse>()
+      const third = responseBody.refresh_token
+
+      /*
+       * Two rotations on, the original is out of the window. A refresh token that
+       * stayed valid indefinitely would make every one ever issued a live credential.
+       */
+      await exchange(refreshGrant(third))
+      const replay = await exchange(refreshGrant(tokens.refresh_token))
+      expect(replay.status).toBe(400)
+      const replayBody = await replay.json<{ error: string }>()
+      expect(replayBody.error).toBe('invalid_grant')
+    })
+
+    test('revokes a token at the endpoint the discovery document advertises', async () => {
+      const { email, workspaceId } = await seedTestData()
+      /*
+       * The AS metadata names the token endpoint as revocation_endpoint. If that ever
+       * drifts to a path nothing serves, the SPA fallback answers 200 and a client
+       * reports a token revoked that is still live.
+       */
+      const { tokens, clientId } = await connect({ email, workspaceId })
+
+      const revoked = await exchange(
+        fieldsInOrder([
+          ['token', tokens.access_token],
+          ['client_id', clientId],
+        ]),
+      )
+      expect(revoked.status).toBe(200)
+
+      await expect(mcpCall(workspaceId, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 401)
+    })
+  })
+
+  describe('an OAuth grant cannot mint a personal access token (PROJ-903)', () => {
+    test('handles POST /auth/tokens with an OAuth access token is refused and mints nothing', async () => {
+      const { workspace, email } = await seedWorkspaceOwner('pat')
+      const { tokens } = await connect({ email, workspaceId: workspace.id })
+
+      const res = await fetchNativeApi(
+        `${HOST}/auth/tokens`,
+        requestOptionsWithBody(
+          'POST',
+          {
+            Authorization: `Bearer ${tokens.access_token}`,
+            'Content-Type': 'application/json',
+            'CF-Connecting-IP': clientIp,
+          },
+          JSON.stringify({ name: 'oauth-escape', scopes: ['*'] }),
+        ),
+      )
+      expect(res.status).not.toBe(201)
+      expect([401, 403]).toContain(res.status)
+      const row = await env.DB.prepare('SELECT id FROM api_tokens WHERE name = ?').bind('oauth-escape').first()
+      expect(row).toBeNull()
+    })
+  })
+
+  describe('an OAuth grant cannot mint or revoke a workspace token (PROJ-917)', () => {
+    test('handles POST /api/workspaces/:slug/tokens with an OAuth access token is refused', async () => {
+      const { workspace, email } = await seedWorkspaceOwner('wstok')
+      const { tokens } = await connect({ email, workspaceId: workspace.id })
+
+      const res = await fetchNativeApi(
+        `${HOST}/api/workspaces/${workspace.slug}/tokens`,
+        requestOptionsWithBody(
+          'POST',
+          {
+            Authorization: `Bearer ${tokens.access_token}`,
+            'X-Workspace-Slug': workspace.slug,
+            'Content-Type': 'application/json',
+            'CF-Connecting-IP': clientIp,
+          },
+          JSON.stringify({ name: 'oauth-ws-escape', scopes: ['*'] }),
+        ),
+      )
+      expect(res.status).not.toBe(201)
+      expect([401, 403]).toContain(res.status)
+      const row = await env.DB.prepare('SELECT id FROM api_tokens WHERE name = ?').bind('oauth-ws-escape').first()
+      expect(row).toBeNull()
+    })
+
+    test('handles DELETE /api/workspaces/:slug/tokens/:id with an OAuth access token is refused', async () => {
+      const { workspace, user, email } = await seedWorkspaceOwner('wsrev')
+      await seedToken(workspace.id, user.id)
+      const target = await env.DB.prepare('SELECT id FROM api_tokens WHERE workspace_id = ? AND user_id = ?')
+        .bind(workspace.id, user.id)
+        .first<{ id: string }>()
+      const { tokens } = await connect({ email, workspaceId: workspace.id })
+
+      const res = await fetchNativeApi(`${HOST}/api/workspaces/${workspace.slug}/tokens/${target?.id}`, {
+        headers: {
+          Authorization: `Bearer ${tokens.access_token}`,
+          'X-Workspace-Slug': workspace.slug,
+          'CF-Connecting-IP': clientIp,
+        },
+        method: 'DELETE',
+      })
+      expect([401, 403]).toContain(res.status)
+      const still = await env.DB.prepare('SELECT id FROM api_tokens WHERE id = ?').bind(target?.id).first()
+      expect(still).not.toBeNull()
+    })
+  })
+
+  describe("the token endpoint's failure modes", () => {
+    type TestData = Readonly<{
+      email: string
+      workspaceId: string
+    }>
+
+    const seedTestData = async function seedTestData(): Promise<TestData> {
+      const workspace = await seedWorkspace()
+      const workspaceId = workspace.id
+      const email = `token-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const user = await seedUser(email)
+      await seedMember(workspaceId, user.id, 'member')
+      return { email, workspaceId }
+    }
+
+    test('replaying an authorization code revokes everything the grant produced', async () => {
+      const { email, workspaceId } = await seedTestData()
+      /*
+       * OAuth 2.1's response to a stolen code: a second presentation means either the
+       * client or an attacker is replaying, and the safe reading is that the code
+       * leaked. Both parties lose the grant rather than one of them keeping it.
+       */
+      const jwt = await accessJwt(email)
+      const { clientId } = await seedOAuthClient()
+      const { verifier, challenge } = await pkce()
+      const resource = `${HOST}/mcp/${workspaceId}`
+
+      const consentPage = await fetchNativeApi(authorizeUrl({ challenge, clientId, resource }), {
+        headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
+      })
+      const approved = await postConsent(consentTokenFrom(await consentPage.text()), 'approve', jwt)
+      const code = new URL(approved.headers.get('Location') as string).searchParams.get('code') as string
+      const body = {
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: CLIENT_REDIRECT,
+        client_id: clientId,
+        code_verifier: verifier,
+        resource,
+      }
+
+      const first = await exchange(body)
+      expect(first.status).toBe(200)
+      const tokens = await first.json<TokenResponse>()
+
+      const replay = await exchange(body)
+      expect(replay.status).toBe(400)
+      // RFC 6749 §5.2 wire shape. Claude's refresh path keys off this exact code.
+      await expect(replay.json()).resolves.toMatchObject({ error: 'invalid_grant' })
+
+      /*
+       * The access token already handed out is gone too — that is what makes this a
+       * revocation rather than just a rejected second exchange.
+       */
+      await expect(mcpCall(workspaceId, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 401)
+    })
+
+    test('rejects an authorization request that omits code_challenge_method', async () => {
+      const { email, workspaceId } = await seedTestData()
+      /*
+       * RFC 7636 says an absent method means `plain`. OAuth 2.1 does not offer plain,
+       * and the metadata document advertises S256 only, so this must be refused
+       * rather than silently downgraded.
+       */
+      const jwt = await accessJwt(email)
+      const { clientId } = await seedOAuthClient()
+      const { challenge } = await pkce()
+      const url = new URL(
+        authorizeUrl(
+          fieldsInOrder([
+            ['clientId', clientId],
+            ['challenge', challenge],
+            ['resource', `${HOST}/mcp/${workspaceId}`],
+          ]),
+        ),
+      )
+      url.searchParams.delete('code_challenge_method')
+
+      const res = await fetchNativeApi(url.toString(), {
+        headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
+        redirect: 'manual',
+      })
+
+      expect(res.status).toBe(302)
+      expect(new URL(res.headers.get('Location') as string).searchParams.get('error')).toBe('invalid_request')
+    })
+
+    test('rejects a code exchanged with the wrong PKCE verifier', async () => {
+      const { email, workspaceId } = await seedTestData()
+      const jwt = await accessJwt(email)
+      const { clientId } = await seedOAuthClient()
+      const { challenge } = await pkce()
+      const resource = `${HOST}/mcp/${workspaceId}`
+
+      const consentPage = await fetchNativeApi(authorizeUrl({ challenge, clientId, resource }), {
+        headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }),
+      })
+      const approved = await postConsent(consentTokenFrom(await consentPage.text()), 'approve', jwt)
+      const code = new URL(approved.headers.get('Location') as string).searchParams.get('code') as string
+
+      /*
+       * A code intercepted from the redirect is worthless without the verifier that
+       * only the client that started the flow holds.
+       */
+      const res = await exchange(
+        fieldsInOrder([
+          ['grant_type', 'authorization_code'],
+          ['code', code],
+          ['redirect_uri', CLIENT_REDIRECT],
+          ['client_id', clientId],
+          ['code_verifier', (await pkce()).verifier],
+          ['resource', resource],
+        ]),
+      )
+
+      expect(res.status).toBe(400)
+      await expect(res.json()).resolves.toMatchObject({ error: 'invalid_grant' })
+    })
+  })
+
+  describe('the token endpoint is rate-limited', () => {
+    test('429s once the per-IP limit is exceeded', async () => {
+      /*
+       * It never passes through Hono, so rateLimitMiddleware does not cover it — and
+       * it is unauthenticated by definition, since public clients have no secret.
+       * vite.config.ts sets RATE_LIMIT_AUTH_MAX=3 and setup.ts clears the counter
+       * before each test, so the 4th request here is the first over the line.
+       */
+      expect.hasAssertions()
+      const ip = '192.0.2.44'
+      const body = { grant_type: 'authorization_code', code: 'nope', client_id: 'nope' }
+      await runIndexedInOrder(3, async (): Promise<void> => {
+        const exchangeResponse = await exchange(body, ip)
+        expect(exchangeResponse.status).not.toBe(429)
+      })
+      await expect(exchange(body, ip)).resolves.toHaveProperty('status', 429)
+    })
+  })
+
+  describe('a grant is only as live as the membership behind it (PROJ-658)', () => {
+    test('stops working the moment the user is removed from the workspace', async () => {
+      /*
+       * The property that makes a connector token safe to hold for a long time: role
+       * and membership are read from D1 on every request, so offboarding someone kills
+       * their connectors with no token bookkeeping at all.
+       */
+      const workspace = await seedWorkspace()
+      const email = `offboard-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const user = await seedUser(email)
+      await seedMember(workspace.id, user.id, 'member')
+
+      const { tokens } = await connect({ email, workspaceId: workspace.id })
+      await expect(mcpCall(workspace.id, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 200)
+
+      await env.DB.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
+        .bind(workspace.id, user.id)
+        .run()
+
+      await expect(mcpCall(workspace.id, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 403)
+    })
+
+    test('revoking the refresh token takes the access token with it', async () => {
+      /*
+       * RFC 7009 §2.1: revoking a refresh token invalidates the access tokens issued
+       * from the same grant. Without the cascade a user who clicks "disconnect" would
+       * still be reachable for up to the access token's remaining lifetime.
+       */
+      const workspace = await seedWorkspace()
+      const email = `cascade-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const user = await seedUser(email)
+      await seedMember(workspace.id, user.id, 'member')
+
+      const { tokens, clientId } = await connect({ email, workspaceId: workspace.id })
+      await expect(mcpCall(workspace.id, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 200)
+
+      const revoked = await exchange(
+        fieldsInOrder([
+          ['token', tokens.refresh_token],
+          ['client_id', clientId],
+        ]),
+      )
+      expect(revoked.status).toBe(200)
+
+      await expect(mcpCall(workspace.id, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 401)
+    })
+  })
+
+  describe('the request limiter keys on the grant, not the token (PROJ-658)', () => {
+    // RATE_LIMIT_API_MAX in vite.config.ts.
+    const API_LIMIT = 5
+
+    test("survives a token rotation, and does not spill onto the user's other grants", async () => {
+      expect.hasAssertions()
+      const workspace = await seedWorkspace()
+      const email = `limited-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const user = await seedUser(email)
+      await seedMember(workspace.id, user.id, 'member')
+
+      env.RATE_LIMIT_TEST_NOW_MS = String(currentEpochMilliseconds())
+      const { tokens, clientId } = await connect({ email, workspaceId: workspace.id })
+      await runIndexedInOrder(API_LIMIT, async (): Promise<void> => {
+        await expect(mcpCall(workspace.id, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 200)
+      })
+
+      const refreshed = await exchange(
+        fieldsInOrder([
+          ['grant_type', 'refresh_token'],
+          ['refresh_token', tokens.refresh_token],
+          ['client_id', clientId],
+        ]),
+      )
+      expect(refreshed.status).toBe(200)
+      const rotated = await refreshed.json<TokenResponse>()
+      expect(rotated.access_token).not.toBe(tokens.access_token)
+      await expect(mcpCall(workspace.id, rotated.access_token, 'list_projects')).resolves.toHaveProperty('status', 429)
+      env.RATE_LIMIT_TEST_NOW_MS = undefined
+
+      /*
+       * And the other direction: a second connector for the same person gets its own
+       * budget, so one noisy client cannot lock the user out of the rest.
+       */
+      // The consent screen's own IP budget is 3 per window
+      clientIp = '203.0.113.251'
+      const second = await connect({ email, workspaceId: workspace.id })
+      await expect(mcpCall(workspace.id, second.tokens.access_token, 'list_projects')).resolves.toHaveProperty(
+        'status',
+        200,
+      )
+    })
+  })
+
+  describe('settings lists and withdraws connectors (PROJ-659)', () => {
+    const settings = function settings(
+      slug: string,
+      jwt: string,
+      path = '',
+      init: RequestInit = {},
+    ): Promise<Response> {
+      return fetchNativeApi(`${HOST}/api/workspaces/${slug}/connectors${path}`, {
+        ...init,
+        headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt, 'X-Workspace-Slug': slug }),
+      })
+    }
+
+    test('shows the grant by the host of its client_id, not a name the client chose', async () => {
+      const workspace = await seedWorkspace()
+      const email = `settings-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const user = await seedUser(email)
+      await seedMember(workspace.id, user.id, 'member')
+
+      const { clientId } = await connect({
+        email,
+        workspaceId: workspace.id,
+        scope: 'projektor:read',
+      })
+
+      clientIp = '203.0.113.240'
+      const res = await settings(workspace.slug, await accessJwt(email))
+      expect(res.status).toBe(200)
+      const grants = await res.json<{ id: string; client: string; clientId: string; scopes: string[] }[]>()
+      expect(grants).toHaveLength(1)
+      expect(grants[0].clientId).toBe(clientId)
+      expect(grants[0].scopes).toStrictEqual(['projektor:read'])
+      /*
+       * This client's id is opaque, so it is shown verbatim. A CIMD client's id is a
+       * URL, and only its host is shown — never the client_name, which the client
+       * asserts about itself and nothing verifies.
+       */
+      expect(grants[0].client).toBe(clientId)
+      expect(relyingPartyHost('https://claude.ai/.well-known/oauth-client')).toBe('claude.ai')
+    })
+
     /*
-     * The regression this guards: declaring /mcp/ an apiRoute makes the provider
-     * answer every request there itself, 401ing anything that is not one of its own
-     * tokens. worker.ts only routes OAuth-shaped bearers into it for this reason.
+     * PROJ-660. The library stamps expiresAt when the code is redeemed, so an abandoned
+     * consent leaves a grant with none. Listing it would tell the user an application is
+     * connected when it holds no credential, and the Disconnect beside it withdraws
+     * nothing. This also pins the assumption the filter rests on: a grant that did
+     * complete always has an expiry, because refreshTokenTTL is left at its default.
      */
-    const fixture = await seedFixture()
-    const res = await mcpCall(fixture.workspace.id, fixture.token, 'list_projects')
+    test('hides a consent the client never came back to redeem', async () => {
+      const workspace = await seedWorkspace()
+      const email = `abandoned-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const user = await seedUser(email)
+      await seedMember(workspace.id, user.id, 'member')
 
-    expect(res.status).toBe(200)
+      const jwt = await accessJwt(email)
+      const { clientId } = await seedOAuthClient()
+      const { challenge } = await pkce()
+      const consentPage = await fetchNativeApi(
+        authorizeUrl(
+          fieldsInOrder([
+            ['clientId', clientId],
+            ['resource', `${HOST}/mcp/${workspace.id}`],
+            ['challenge', challenge],
+          ]),
+        ),
+        { headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': jwt }) },
+      )
+      const approved = await postConsent(consentTokenFrom(await consentPage.text()), 'approve', jwt)
+      expect(approved.status).toBe(302)
+
+      clientIp = '203.0.113.244'
+      const settingsResponse = await settings(workspace.slug, jwt)
+      await expect(settingsResponse.json()).resolves.toStrictEqual([])
+
+      clientIp = '203.0.113.245'
+      await connect({ email, workspaceId: workspace.id })
+      clientIp = '203.0.113.246'
+      const grantsResponse = await settings(workspace.slug, jwt)
+      const grants = await grantsResponse.json<{ expiresAt: number }[]>()
+      expect(grants).toHaveLength(1)
+      expect(grants[0].expiresAt).toBeGreaterThan(currentEpochSeconds())
+    })
+
+    test('withdrawing a connector kills its token on the next request', async () => {
+      const workspace = await seedWorkspace()
+      const email = `withdraw-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const user = await seedUser(email)
+      await seedMember(workspace.id, user.id, 'member')
+
+      const { tokens } = await connect({ email, workspaceId: workspace.id })
+      await expect(mcpCall(workspace.id, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 200)
+
+      clientIp = '203.0.113.241'
+      const jwt = await accessJwt(email)
+      const listed = await settings(workspace.slug, jwt)
+      const [grant] = await listed.json<{ id: string }[]>()
+
+      const revoked = await settings(workspace.slug, jwt, `/${grant.id}`, { method: 'DELETE' })
+      expect(revoked.status).toBe(200)
+
+      /*
+       * No cache extends a revoked grant: middleware/auth.ts caches the *user*, but the
+       * grant lookup that produces the props is per-request, in the provider.
+       */
+      await expect(mcpCall(workspace.id, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 401)
+      const settingsResponse = await settings(workspace.slug, jwt)
+      await expect(settingsResponse.json()).resolves.toStrictEqual([])
+    })
+
+    test("keeps grants for another workspace off this workspace's page, and out of its reach", async () => {
+      const email = `two-ws-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const user = await seedUser(email)
+      const first = await seedWorkspace()
+      const second = await seedWorkspace()
+      await seedMember(first.id, user.id, 'member')
+      await seedMember(second.id, user.id, 'member')
+
+      await connect({ email, workspaceId: second.id })
+
+      clientIp = '203.0.113.242'
+      const jwt = await accessJwt(email)
+      const listed = await settings(second.slug, jwt)
+      const [grant] = await listed.json<{ id: string }[]>()
+      expect(isNonEmptyText(grant.id)).toBe(true)
+
+      const settingsResponse = await settings(first.slug, jwt)
+      await expect(settingsResponse.json()).resolves.toStrictEqual([])
+      /*
+       * Revoking it from the wrong workspace would disconnect a client this page never
+       * showed the user.
+       */
+      const crossed = await settings(first.slug, jwt, `/${grant.id}`, { method: 'DELETE' })
+      expect(crossed.status).toBe(404)
+    })
+
+    test('refuses the shared PUBLIC_READ_ONLY viewer outright', async () => {
+      /*
+       * Not "returns an empty list": the shared viewer is one identity for every
+       * anonymous visitor, so "your connectors" has no meaning for it. It cannot
+       * consent today, which makes the list empty anyway — this asserts the endpoint
+       * does not rely on that.
+       */
+      const workspace = await seedWorkspace()
+      env.PUBLIC_READ_ONLY = 'true'
+      try {
+        const res = await fetchNativeApi(`${HOST}/api/workspaces/${workspace.slug}/connectors`, {
+          headers: browserHeaders({ 'X-Workspace-Slug': workspace.slug }),
+        })
+        expect(res.status).toBe(403)
+      } finally {
+        env.PUBLIC_READ_ONLY = undefined as unknown as string
+      }
+    })
+
+    test("does not show one member's connectors to another", async () => {
+      const workspace = await seedWorkspace()
+      const owner = `grantee-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const other = `bystander-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const granteeUser = await seedUser(owner)
+      const otherUser = await seedUser(other)
+      await seedMember(workspace.id, granteeUser.id, 'member')
+      await seedMember(workspace.id, otherUser.id, 'admin')
+
+      await connect({ email: owner, workspaceId: workspace.id })
+
+      clientIp = '203.0.113.243'
+      /*
+       * An admin, deliberately: a grant is a personal credential, so seniority in the
+       * workspace does not confer visibility into it.
+       */
+      const settingsResponse = await settings(workspace.slug, await accessJwt(other))
+      await expect(settingsResponse.json()).resolves.toStrictEqual([])
+    })
   })
 
-  test("an unauthenticated MCP request still gets projektor's own 401 challenge", async () => {
-    const fixture = await seedFixture()
-    const res = await fetchNativeApi(
-      `${HOST}/mcp/${fixture.workspace.id}`,
-      requestOptionsWithBody(
-        'POST',
-        browserHeaders({ 'Content-Type': 'application/json' }),
-        JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'initialize' }),
-      ),
-    )
+  describe('the scheduled purge', () => {
+    test('clears dead OAuth records without touching a live grant', async () => {
+      const workspace = await seedWorkspace()
+      const email = `purge-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const user = await seedUser(email)
+      await seedMember(workspace.id, user.id, 'member')
+      const { tokens } = await connect({ email, workspaceId: workspace.id })
 
-    expect(res.status).toBe(401)
-    expect(res.headers.get('WWW-Authenticate')).toContain(
-      `${HOST}/.well-known/oauth-protected-resource/mcp/${fixture.workspace.id}`,
-    )
+      await purgeExpiredOAuthData(env)
+
+      await expect(mcpCall(workspace.id, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 200)
+    })
+  })
+
+  describe('hardening the consent screen itself', () => {
+    beforeEach<ConsentTestContext>(async (context) => {
+      const workspace = await seedWorkspace()
+      const workspaceId = workspace.id
+      const email = `hardening-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const user = await seedUser(email)
+      await seedMember(workspaceId, user.id, 'member')
+      context.consentFixture = { email, workspaceId }
+    })
+
+    test<ConsentTestContext>('cannot be framed, and its form cannot be retargeted', async ({
+      consentFixture: { email, workspaceId },
+    }) => {
+      /*
+       * Clickjacking is the attack a consent screen exists to be protected from:
+       * frame it invisibly under something the user wants to click and "Allow access"
+       * gets pressed on their behalf.
+       */
+      const res = await fetchConsentPage({ email, workspaceId })
+      const csp = res.headers.get('Content-Security-Policy') ?? ''
+
+      expect(csp).toContain("frame-ancestors 'none'")
+      expect(csp).toContain("form-action 'self'")
+      expect(res.headers.get('X-Frame-Options')).toBe('DENY')
+      expect(res.headers.get('Cache-Control')).toBe('no-store')
+    })
+
+    test<ConsentTestContext>("lets the approval reach the client's redirect origin, and nowhere else", async ({
+      consentFixture: { email, workspaceId },
+    }) => {
+      /* The form-action directive is enforced on the redirect the POST lands on, not just the URL
+       * the form names. With 'self' alone the browser blocks the submission and
+       * reports it against /oauth/authorize — which is same-origin, so the report
+       * reads as a false positive while the connector flow is dead in every browser. */
+      const consentResponse = await fetchConsentPage({ email, workspaceId })
+      const csp = consentResponse.headers.get('Content-Security-Policy') ?? ''
+
+      expect(csp).toContain(`form-action 'self' ${new URL(CLIENT_REDIRECT).origin}`)
+      // The origin, not the callback path, and nothing wildcarded.
+      expect(csp).not.toContain(CLIENT_REDIRECT)
+      expect(csp).not.toContain('*')
+    })
+
+    test<ConsentTestContext>('does not name a redirect origin on a page with no form to submit', async ({
+      consentFixture: { email },
+    }) => {
+      /*
+       * An error page carries no consent form, so widening its policy would grant
+       * reach that nothing on the page needs.
+       */
+      const res = await fetchNativeApi(authorizeUrl({ challenge: 'x', clientId: 'nope' }), {
+        headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': await accessJwt(email) }),
+      })
+      const csp = res.headers.get('Content-Security-Policy') ?? ''
+
+      expect(res.status).not.toBe(200)
+      expect(csp).toContain("form-action 'self';")
+    })
+
+    test<ConsentTestContext>('refuses to process consent at all when JWT_SECRET is unset', async ({
+      consentFixture: { email, workspaceId },
+    }) => {
+      /*
+       * Without this the secret stringifies into the HMAC key as "undefined", which
+       * is the same key on every deployment that skipped `wrangler secret put` — and
+       * a forgeable consent token is a working CSRF against the one screen that
+       * grants standing access.
+       */
+      const saved = env.JWT_SECRET
+      env.JWT_SECRET = ''
+      try {
+        const res = await fetchConsentPage({ email, workspaceId })
+        expect(res.status).toBe(500)
+        await expect(res.text()).resolves.toContain('JWT_SECRET')
+      } finally {
+        env.JWT_SECRET = saved
+      }
+    })
+  })
+
+  describe('workspace confinement survives a header that says otherwise', () => {
+    test('403s an OAuth token aimed at its own workspace but labelled as another', async () => {
+      /*
+       * The provider's audience check looks at the URL path, and workspaceMiddleware
+       * resolves the workspace from X-Workspace-Slug in preference to that path. A
+       * token for workspace A on /mcp/A carrying `X-Workspace-Slug: B` therefore
+       * passes the audience check and lands in B — unless the grant's workspace is
+       * also enforced independently, which is what tokenWorkspaceId is for.
+       */
+      const first = await seedWorkspace()
+      const second = await seedWorkspace()
+      const email = `confined-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const user = await seedUser(email)
+      await seedMember(first.id, user.id, 'admin')
+      await seedMember(second.id, user.id, 'admin')
+
+      const { tokens } = await connect({ email, workspaceId: first.id })
+
+      const res = await fetchNativeApi(
+        `${HOST}/mcp/${first.id}`,
+        requestOptionsWithBody(
+          'POST',
+          {
+            Authorization: `Bearer ${tokens.access_token}`,
+            'Content-Type': 'application/json',
+            'X-Workspace-Slug': second.slug,
+          },
+          JSON.stringify({
+            id: 1,
+            jsonrpc: '2.0',
+            method: 'tools/call',
+            params: { name: 'list_projects', arguments: {} },
+          }),
+        ),
+      )
+
+      expect(res.status).toBe(403)
+    })
+  })
+
+  describe('existing credentials are untouched by the provider', () => {
+    test('a pk_ API token still reaches the MCP endpoint', async () => {
+      /*
+       * The regression this guards: declaring /mcp/ an apiRoute makes the provider
+       * answer every request there itself, 401ing anything that is not one of its own
+       * tokens. worker.ts only routes OAuth-shaped bearers into it for this reason.
+       */
+      const fixture = await seedFixture()
+      const res = await mcpCall(fixture.workspace.id, fixture.token, 'list_projects')
+
+      expect(res.status).toBe(200)
+    })
+
+    test("an unauthenticated MCP request still gets projektor's own 401 challenge", async () => {
+      const fixture = await seedFixture()
+      const res = await fetchNativeApi(
+        `${HOST}/mcp/${fixture.workspace.id}`,
+        requestOptionsWithBody(
+          'POST',
+          browserHeaders({ 'Content-Type': 'application/json' }),
+          JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'initialize' }),
+        ),
+      )
+
+      expect(res.status).toBe(401)
+      expect(res.headers.get('WWW-Authenticate')).toContain(
+        `${HOST}/.well-known/oauth-protected-resource/mcp/${fixture.workspace.id}`,
+      )
+    })
   })
 })
