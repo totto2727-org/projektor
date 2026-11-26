@@ -147,12 +147,7 @@ export const saveWikiDraft = async function saveWikiDraft(
       ),
   ])
   requireAdvanced(results[0], revision)
-  return fieldsInOrder([
-    ['ok', true as const],
-    ['pageId', page.id],
-    ['updatedAt', now],
-    ['revision', revision],
-  ])
+  return { ok: true as const, pageId: page.id, updatedAt: now, revision }
 }
 
 const discardResolvedDraft = async function discardResolvedDraft(
@@ -211,11 +206,7 @@ export const beginWikiDraftPublish = async function beginWikiDraftPublish(
   const revision = crypto.randomUUID()
   const result = await advanceHead(ctx, page.id, { expected: parsed.data.expectedDraftRevision, revision }).all()
   requireAdvanced(result, revision)
-  return fieldsInOrder([
-    ['pageId', page.id],
-    ['revision', revision],
-    ['input', parsed.data],
-  ])
+  return { pageId: page.id, revision, input: parsed.data }
 }
 
 export const finishWikiDraftPublish = async function finishWikiDraftPublish(
@@ -226,10 +217,7 @@ export const finishWikiDraftPublish = async function finishWikiDraftPublish(
   const page = await resolveDraftTarget(ctx, pageId)
   try {
     const result = await discardResolvedDraft(ctx, page.id, reservedRevision)
-    return fieldsInOrder([
-      ['ok', true as const],
-      ['draftRevision', result.revision],
-    ])
+    return { ok: true as const, draftRevision: result.revision }
   } catch (error) {
     if (!(error instanceof ConflictError)) {
       throw error
@@ -238,10 +226,7 @@ export const finishWikiDraftPublish = async function finishWikiDraftPublish(
      * Another editor has advanced the head. Publication succeeded, but this
      * caller must reconcile that draft rather than overwrite it automatically.
      */
-    return fieldsInOrder([
-      ['ok', true as const],
-      ['draftRevision', JSON_NULL],
-    ])
+    return { ok: true as const, draftRevision: JSON_NULL }
   }
 }
 

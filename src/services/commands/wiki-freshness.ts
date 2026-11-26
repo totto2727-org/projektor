@@ -12,7 +12,6 @@
 import { Predicate } from 'effect'
 
 import { JSON_NULL } from '#contracts/json-null.ts'
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
 
 export type WikiFreshnessState = 'fresh' | 'stale' | 'unverified'
@@ -54,15 +53,9 @@ const computeTimeBasedFreshness = function computeTimeBasedFreshness(
   now: number,
 ): WikiFreshness {
   if (Predicate.isNotNullish(dueAt) && dueAt <= now) {
-    return fieldsInOrder([
-      ['state', 'stale'],
-      ['staleSince', dueAt],
-    ])
+    return { state: 'stale', staleSince: dueAt }
   }
-  return fieldsInOrder([
-    ['state', 'fresh'],
-    ['staleSince', JSON_NULL],
-  ])
+  return { state: 'fresh', staleSince: JSON_NULL }
 }
 
 /*
@@ -89,10 +82,7 @@ export const computeFreshness = function computeFreshness(input: ComputeFreshnes
    * scheduled re-verification).
    */
   if (status === 'stale' || status === 'deprecated') {
-    return fieldsInOrder([
-      ['state', 'stale'],
-      ['staleSince', Predicate.isNotNullish(dueAt) && dueAt <= now ? dueAt : JSON_NULL],
-    ])
+    return { state: 'stale', staleSince: Predicate.isNotNullish(dueAt) && dueAt <= now ? dueAt : JSON_NULL }
   }
 
   /*
@@ -100,10 +90,7 @@ export const computeFreshness = function computeFreshness(input: ComputeFreshnes
    * distinct from "verified, but overdue" (below).
    */
   if (Predicate.isNotNullish(verifyInterval) && Predicate.isNullish(verifiedAt)) {
-    return fieldsInOrder([
-      ['state', 'unverified'],
-      ['staleSince', JSON_NULL],
-    ])
+    return { state: 'unverified', staleSince: JSON_NULL }
   }
 
   return computeTimeBasedFreshness(dueAt, now)

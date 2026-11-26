@@ -591,30 +591,28 @@ const extractDeletedPageInfo = function extractDeletedPageInfo(rawDiff: string |
 } {
   const diff = parseJsonObject(rawDiff)
   if (!diff) {
-    return fieldsInOrder([
-      ['slug', JSON_NULL],
-      ['title', JSON_NULL],
-      ['projectId', JSON_NULL],
-      ['deletedPageIds', JSON_NULL],
-      ['deletedPageIdsTruncated', false],
-    ])
+    return {
+      slug: JSON_NULL,
+      title: JSON_NULL,
+      projectId: JSON_NULL,
+      deletedPageIds: JSON_NULL,
+      deletedPageIdsTruncated: false,
+    }
   }
-  return fieldsInOrder([
-    ['slug', Predicate.isString(diff.slug) ? diff.slug : JSON_NULL],
-    ['title', Predicate.isString(diff.title) ? diff.title : JSON_NULL],
-    ['projectId', Predicate.isString(diff.projectId) ? diff.projectId : JSON_NULL],
+  return {
+    slug: Predicate.isString(diff.slug) ? diff.slug : JSON_NULL,
+    title: Predicate.isString(diff.title) ? diff.title : JSON_NULL,
+    projectId: Predicate.isString(diff.projectId) ? diff.projectId : JSON_NULL,
+
     /*
      * PROJ-526: only present on a cascade root's diff (services/wiki.ts#deleteWikiPage);
      * includes the root's own id — see WikiChangeEvent's doc for the full contract.
      */
-    [
-      'deletedPageIds',
-      globalThis.Array.isArray(diff.deletedPageIds)
-        ? diff.deletedPageIds.filter((id) => Predicate.isString(id))
-        : JSON_NULL,
-    ],
-    ['deletedPageIdsTruncated', diff.deletedPageIdsTruncated === true],
-  ])
+    deletedPageIds: globalThis.Array.isArray(diff.deletedPageIds)
+      ? diff.deletedPageIds.filter((id) => Predicate.isString(id))
+      : JSON_NULL,
+    deletedPageIdsTruncated: diff.deletedPageIdsTruncated === true,
+  }
 }
 
 interface WikiActivityRow {
@@ -648,12 +646,12 @@ const eventFieldsFor = function eventFieldsFor(
   deleted: ReturnType<typeof extractDeletedPageInfo> | undefined
 } {
   const deleted = action === 'deleted' ? extractDeletedPageInfo(row.diff) : undefined
-  return fieldsInOrder([
-    ['slug', deleted ? deleted.slug : row.pageSlug],
-    ['title', deleted ? deleted.title : row.pageTitle],
-    ['eventProjectId', deleted ? deleted.projectId : row.pageProjectId],
-    ['deleted', deleted],
-  ])
+  return {
+    slug: deleted ? deleted.slug : row.pageSlug,
+    title: deleted ? deleted.title : row.pageTitle,
+    eventProjectId: deleted ? deleted.projectId : row.pageProjectId,
+    deleted,
+  }
 }
 
 const isEventVisible = async function isEventVisible(
@@ -689,18 +687,18 @@ const toWikiChangeEvent = async function toWikiChangeEvent(
     return undefined
   }
 
-  return fieldsInOrder([
-    ['id', row.id],
-    ['action', action],
-    ['pageId', row.entityId],
-    ['slug', slug],
-    ['title', title],
-    ['projectId', eventProjectId],
-    ['actorId', row.actorId],
-    ['createdAt', row.createdAt],
-    ['deletedPageIds', deleted?.deletedPageIds ?? JSON_NULL],
-    ['deletedPageIdsTruncated', deleted?.deletedPageIdsTruncated ?? false],
-  ])
+  return {
+    id: row.id,
+    action,
+    pageId: row.entityId,
+    slug,
+    title,
+    projectId: eventProjectId,
+    actorId: row.actorId,
+    createdAt: row.createdAt,
+    deletedPageIds: deleted?.deletedPageIds ?? JSON_NULL,
+    deletedPageIdsTruncated: deleted?.deletedPageIdsTruncated ?? false,
+  }
 }
 
 /*
