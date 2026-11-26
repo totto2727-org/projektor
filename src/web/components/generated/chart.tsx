@@ -248,6 +248,7 @@ export const ChartTooltipContent = ({
       >
         {/* oxlint-disable-next-line rules/prefer-is-nullish -- Pass explicit null data through to the registered formatter. */}
         {formatter && Predicate.isNotUndefined(item.value) && item.name ? (
+          // oxlint-disable-next-line typescript/no-unsafe-argument -- Forward the original Recharts row by identity, although its formatter declares the fifth parameter as a payload array.
           formatter(item.value, item.name, item, index, item.payload)
         ) : (
           <>
