@@ -20,8 +20,7 @@ const decodeConnector = Schema.decodeUnknownResult(ConnectorSchema)
 const decodeGroupDetail = Schema.decodeUnknownResult(GroupDetailSchema)
 const decodeMcpInfo = Schema.decodeUnknownResult(McpInfoSchema)
 
-// oxlint-disable-next-line vitest/prefer-import-in-mock -- The Node stub lacks workerd's RPC brand and protected ctx/env. Real OAuth helpers exercise KV.
-vi.mock('cloudflare:workers', async () => import('#tests/node-worker-entrypoint.ts'))
+vi.mock('cloudflare:workers', async () => import('#tests/node-worker-entrypoint.ts')) // oxlint-disable-line vitest/prefer-import-in-mock -- The Node stub lacks workerd's RPC brand and protected ctx/env.
 vi.mock(import('./actions.ts'), () => ({
   createGroup: vi.fn<typeof Actions.createGroup>(),
   renameGroup: vi.fn<typeof Actions.renameGroup>(),
