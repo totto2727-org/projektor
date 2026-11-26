@@ -32,7 +32,7 @@ export const runFtsDedupeOnce = async function runFtsDedupeOnce(env: CoreEnviron
       'DELETE FROM wiki_fts WHERE rowid NOT IN (SELECT search_rowid FROM wiki_pages WHERE search_rowid IS NOT NULL)',
     ).run()
     await env.KV.put(FTS_DEDUPE_ONCE_KV_KEY, '1')
-    hostDiagnostics.log('one-off wiki_fts dedupe complete (PROJ-816)', { deleted: result.meta.changes ?? 0 })
+    hostDiagnostics.log('one-off wiki_fts dedupe complete (PROJ-816)', { deleted: result.meta.changes })
   } catch (error) {
     hostDiagnostics.error('one-off wiki_fts dedupe failed (PROJ-816)', { error })
   }
@@ -53,7 +53,7 @@ const deleteExpiredInChunks = async function deleteExpiredInChunks(
     .prepare(`DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE ${whereSql} LIMIT ?)`)
     .bind(...params, RETENTION_CHUNK_SIZE)
     .run()
-  const changes = result.meta.changes ?? NO_ROWS_DELETED
+  const { changes } = result.meta
   const totalDeleted = progress.totalDeleted + changes
   if (changes < RETENTION_CHUNK_SIZE || progress.chunksRemaining === RETENTION_CHUNKS_PER_STEP) {
     return totalDeleted
@@ -246,7 +246,7 @@ export const purgeAllWorkspacesExpiredWikiPages = async function purgeAllWorkspa
     .prepare('SELECT DISTINCT workspace_id AS id FROM wiki_pages WHERE deleted_at IS NOT NULL AND deleted_at < ?')
     .bind(currentEpochSeconds() - WIKI_TRASH_RETENTION_SECONDS)
     .all<{ id: string }>()
-  const remaining = [...new Set([...(cursor ?? []), ...(results ?? []).map((row) => row.id)])]
+  const remaining = [...new Set([...(cursor ?? []), ...results.map((row) => row.id)])]
   let purged = 0
   let failed = 0
   const failedThisRun = new Set<string>()
