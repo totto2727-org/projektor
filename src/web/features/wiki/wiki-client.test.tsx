@@ -46,9 +46,11 @@ vi.mock(import('./actions.ts'), () => ({
   trashWikiPage: vi.fn<typeof Actions.trashWikiPage>(),
   verifyWikiPage: vi.fn<typeof Actions.verifyWikiPage>(),
 }))
-vi.mock('@effront/core/query', () => ({
-  query: (operation: (input: unknown) => Promise<unknown>) => (input: unknown) =>
-    Effect.promise(() => operation(input)),
+vi.mock(import('@effront/core/query'), () => ({
+  query:
+    <Args extends Readonly<unknown[]>, Output>(operation: (...args: Args) => Promise<Output>) =>
+    (...args: Args) =>
+      Effect.promise(() => operation(...args)),
 }))
 vi.mock(import('./lazy-markdown-editor.tsx'), () => ({
   LazyMarkdownEditor: ({

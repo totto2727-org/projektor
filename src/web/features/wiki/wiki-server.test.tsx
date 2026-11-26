@@ -10,6 +10,7 @@ import { discardWikiDraft, saveWikiDraft } from '#commands/wiki-drafts.ts'
 import type { RequestScope } from '#core/web/scope.ts'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
+import type * as AttachmentActions from '@/attachment-actions.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
 import { testEnvironment } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
@@ -19,9 +20,9 @@ import { WikiPageClient } from './wiki-page-client.tsx'
 import type { WikiSeed } from './wiki-page-model.ts'
 
 vi.mock(import('./actions.ts'), () => ({}))
-vi.mock('../../attachment-actions', () => ({
-  uploadAttachment: () => {},
-  uploadInlineImage: () => {},
+vi.mock(import('@/attachment-actions.ts'), () => ({
+  uploadAttachment: vi.fn<typeof AttachmentActions.uploadAttachment>(),
+  uploadInlineImage: vi.fn<typeof AttachmentActions.uploadInlineImage>(),
 }))
 vi.mock(import('@effront/core/query'), () => ({
   query: () => {
