@@ -151,11 +151,14 @@ app.use('/api/issues/*', authMiddleware, workspaceMiddleware)
 app.use('/api/issue-links/*', authMiddleware, workspaceMiddleware)
 app.use('/api/wiki/*', authMiddleware, workspaceMiddleware)
 app.use('/mcp/*', authMiddleware, workspaceMiddleware)
-const allowFilesQueryWorkspaceFallback = async (httpContext: Context<HonoEnv>, next: Next): Promise<void> => {
+const allowFilesQueryWorkspaceFallback = async (
+  httpContext: Context<HonoEnv>,
+  continueRequest: Next,
+): Promise<void> => {
   if (httpContext.req.method === 'GET') {
     httpContext.set('allowQueryWorkspaceFallback', true)
   }
-  await next()
+  await continueRequest()
 }
 app.use('/api/files/*', allowFilesQueryWorkspaceFallback)
 app.use('/api/files/*', authMiddleware, workspaceMiddleware)

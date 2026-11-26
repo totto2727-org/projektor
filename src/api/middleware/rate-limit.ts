@@ -32,12 +32,12 @@ export const bumpRateCounter = function bumpRateCounter(env: ApiEnv, key: string
  * HTTP response shaping stays at the API boundary, policy and storage do not.
  *
  * @param {Context<HonoEnv>} httpContext The request and API bindings.
- * @param {Next} next The next handler for an allowed request.
+ * @param {Next} continueRequest The next handler for an allowed request.
  * @returns {Promise<Response | undefined>} The rejection response when limited, or undefined after continuing.
  */
 export const rateLimitMiddleware = async function rateLimitMiddleware(
   httpContext: Context<HonoEnv>,
-  next: Next,
+  continueRequest: Next,
 ): Promise<Response | undefined> {
   let limited: typeof RateLimitResult.Type = null
   try {
@@ -57,6 +57,6 @@ export const rateLimitMiddleware = async function rateLimitMiddleware(
     httpContext.header('Retry-After', String(limited.retryAfter))
     return httpContext.json({ error: 'Too Many Requests' }, HTTP_TOO_MANY_REQUESTS)
   }
-  await next()
+  await continueRequest()
   return undefined
 }

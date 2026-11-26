@@ -45,8 +45,11 @@ const sha256Prefix = async function sha256Prefix(input: ArrayBuffer): Promise<st
   return encodeHexBytes(new Uint8Array(buf).slice(FIRST_DIGEST_BYTE, ETAG_DIGEST_PREFIX_BYTES))
 }
 
-export const etagMiddleware = async function etagMiddleware(httpContext: Context<HonoEnv>, next: Next): Promise<void> {
-  await next()
+export const etagMiddleware = async function etagMiddleware(
+  httpContext: Context<HonoEnv>,
+  continueRequest: Next,
+): Promise<void> {
+  await continueRequest()
 
   /*
    * Registered after authMiddleware/workspaceMiddleware on the same prefixes, so an
