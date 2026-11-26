@@ -44,7 +44,7 @@ import { ErrorMessageResponse, TokenResponse, readNativeJson } from './response-
 // ---------------------------------------------------------------------------
 
 const b64urlEncode = function b64urlEncode(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes))
+  return btoa(String.fromCodePoint(...bytes))
     .replaceAll('+', '-')
     .replaceAll('/', '_')
     .replaceAll('=', '')

@@ -173,7 +173,10 @@ export async function verifyJwtPayload(
   }
   let sig: Uint8Array<ArrayBuffer>
   try {
-    sig = Uint8Array.from(base64urlDecode(parts[2]), (character) => character.charCodeAt(DECODED_BYTE_INDEX))
+    sig = Uint8Array.from(
+      base64urlDecode(parts[2]),
+      (character) => character.codePointAt(DECODED_BYTE_INDEX) ?? Number.NaN,
+    )
   } catch {
     return null
   }

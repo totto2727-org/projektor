@@ -33,14 +33,14 @@ export interface ConsentPayload {
 const b64urlEncode = function b64urlEncode(bytes: Uint8Array): string {
   let binary = ''
   Iterable.forEach(bytes, (byte) => {
-    binary += String.fromCharCode(byte)
+    binary += String.fromCodePoint(byte)
   })
   return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/u, '')
 }
 
 const b64urlDecode = function b64urlDecode(value: string): Uint8Array<ArrayBuffer> {
   const padded = value.replaceAll('-', '+').replaceAll('_', '/') + '=='.slice(0, (4 - (value.length % 4)) % 4)
-  return Uint8Array.from(atob(padded), (ch) => ch.charCodeAt(0))
+  return Uint8Array.from(atob(padded), (ch) => ch.codePointAt(0) ?? Number.NaN)
 }
 
 const hmacKey = async function hmacKey(secret: string): Promise<CryptoKey> {
