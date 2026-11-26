@@ -230,6 +230,7 @@ export const MetricsDashboard = ({
   heatmapMode?: HeatmapMode
   heatmapError?: string | null
 }): JSX.Element => {
+  // oxlint-disable-next-line react/hook-use-state -- Keep the initial form defaults across canonical prop refreshes.
   const [defaults] = useState(() => ({
     workspaceSlug,
     projectId,

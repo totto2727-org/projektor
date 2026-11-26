@@ -47,15 +47,15 @@ export const SidebarProvider = ({
 
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
-  const [_open, _setOpen] = React.useState(defaultOpen)
-  const open = openProp ?? _open
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen)
+  const open = openProp ?? uncontrolledOpen
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
       const openState = Predicate.isFunction(value) ? value(open) : value
       if (setOpenProp) {
         setOpenProp(openState)
       } else {
-        _setOpen(openState)
+        setUncontrolledOpen(openState)
       }
 
       // This sets the cookie to keep the sidebar state.
@@ -557,6 +557,7 @@ export const SidebarMenuSkeleton = ({
   showIcon?: boolean
 }): React.JSX.Element => {
   // Random width between 50 to 90%.
+  // oxlint-disable-next-line react/hook-use-state -- Each mounted skeleton keeps its initial random width.
   const [width] = React.useState(() => `${Math.floor(Math.random() * 40) + 50}%`)
 
   return (

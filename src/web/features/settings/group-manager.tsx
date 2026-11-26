@@ -78,13 +78,14 @@ const GroupDetailEditor = ({
   projects: ProjectLite[]
   onClose: () => void
 }): JSX.Element => {
-  const [operationBusy, setBusy] = useState(false)
+  const [operationBusy, setOperationBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [nameResult, nameAction, namePending] = useActionState(renameGroup, null)
   const [descriptionResult, descriptionAction, descriptionPending] = useActionState(describeGroup, null)
   const [memberResult, memberAction, memberPending] = useActionState(addGroupMember, null)
   const [grantResult, grantAction, grantPending] = useActionState(createGroupGrant, null)
   const busy = operationBusy || namePending || descriptionPending || memberPending || grantPending
+  // oxlint-disable-next-line react/hook-use-state -- Keep the initial form defaults across canonical prop refreshes.
   const [defaults] = useState(() => ({
     name: { workspaceSlug: slug, groupId: detail.id, name: detail.name },
     description: { workspaceSlug: slug, groupId: detail.id, description: detail.description ?? '' },
@@ -133,31 +134,31 @@ const GroupDetailEditor = ({
     if (busy) {
       return
     }
-    setBusy(true)
+    setOperationBusy(true)
     setError(undefined)
     try {
       unwrapResult(await removeGroupMember({ workspaceSlug: slug, groupId: detail.id, userId }))
     } catch (currentError) {
-      setBusy(false)
+      setOperationBusy(false)
       setError(String(currentError))
       return
     }
-    setBusy(false)
+    setOperationBusy(false)
   }
   const removeGrant = async function removeGrant(projectId: string): Promise<void> {
     if (busy) {
       return
     }
-    setBusy(true)
+    setOperationBusy(true)
     setError(undefined)
     try {
       unwrapResult(await removeGroupGrant({ workspaceSlug: slug, groupId: detail.id, projectId }))
     } catch (currentError) {
-      setBusy(false)
+      setOperationBusy(false)
       setError(String(currentError))
       return
     }
-    setBusy(false)
+    setOperationBusy(false)
   }
   const renderGroupNameField = (): JSX.Element => (
     <nameForm.Field name='name'>
@@ -413,7 +414,7 @@ const GroupDetailEditor = ({
         busy,
         grants: detail.grants,
         groupId: detail.id,
-        onBusy: setBusy,
+        onBusy: setOperationBusy,
         onError: setError,
         onRemove: removeGrant,
         workspaceSlug: slug,
@@ -434,12 +435,13 @@ export const GroupManager = ({
 }): JSX.Element => {
   const [selected, setSelected] = useState<string>()
   const [error, setError] = useState<string>()
-  const [operationBusy, setBusy] = useState(false)
+  const [operationBusy, setOperationBusy] = useState(false)
   const [createResult, createAction, createPending] = useActionState(createGroup, null)
   const busy = operationBusy || createPending
   const admin = adminRole(data.role)
   const activeTab = admin ? view : 'groups'
   const detail = data.details.find((item) => item.id === selected)
+  // oxlint-disable-next-line react/hook-use-state -- Keep the initial form defaults across canonical prop refreshes.
   const [defaults] = useState(() => ({ workspaceSlug, name: '' }))
   const standard = Schema.toStandardSchemaV1(CreateGroupInputSchema)
   const form = useForm({
@@ -455,7 +457,7 @@ export const GroupManager = ({
     if (busy) {
       return
     }
-    setBusy(true)
+    setOperationBusy(true)
     setError(undefined)
     try {
       unwrapResult(await deleteGroup({ workspaceSlug, groupId: id }))
@@ -463,11 +465,11 @@ export const GroupManager = ({
         setSelected(undefined)
       }
     } catch (currentError) {
-      setBusy(false)
+      setOperationBusy(false)
       setError(String(currentError))
       return
     }
-    setBusy(false)
+    setOperationBusy(false)
   }
   const renderNewGroupNameField = (): JSX.Element => (
     <form.Field name='name'>

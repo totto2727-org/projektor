@@ -34,6 +34,7 @@ export const GrantRoleForm = ({
   onBusy: (busy: boolean) => void
   onError: (error?: string) => void
 }): JSX.Element => {
+  // oxlint-disable-next-line react/hook-use-state -- Keep the initial form defaults across canonical prop refreshes.
   const [defaults] = useState(() => ({
     workspaceSlug,
     groupId,

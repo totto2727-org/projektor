@@ -55,6 +55,7 @@ export const TokenManager = ({
     }
   }, [createResult])
   const inputRef = useRef<HTMLInputElement>(null)
+  // oxlint-disable-next-line react/hook-use-state -- Keep the initial form defaults across canonical prop refreshes.
   const [defaults] = useState(() => ({
     workspaceSlug,
     name: '',

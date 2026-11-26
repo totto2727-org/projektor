@@ -1,7 +1,7 @@
 'use client'
 
 import type { JSX, ComponentType } from 'react'
-import { useEffect, useState } from 'react'
+import { createElement, useEffect, useState } from 'react'
 
 import type * as MarkdownEditorModule from './markdown-editor.tsx'
 
@@ -42,7 +42,7 @@ const EditorFallback = ({
 )
 
 export const LazyMarkdownEditor = (props: MarkdownEditorModule.Props): JSX.Element => {
-  const [Editor, setEditor] = useState<ComponentType<MarkdownEditorModule.Props>>()
+  const [editor, setEditor] = useState<ComponentType<MarkdownEditorModule.Props>>()
   const [fallbackInteracted, setFallbackInteracted] = useState(false)
 
   useEffect(() => {
@@ -72,8 +72,8 @@ export const LazyMarkdownEditor = (props: MarkdownEditorModule.Props): JSX.Eleme
   }, [])
 
   // Retain the native control after interaction, including blur before a Save click.
-  return Editor && !fallbackInteracted ? (
-    <Editor {...props} />
+  return editor && !fallbackInteracted ? (
+    createElement(editor, props)
   ) : (
     <EditorFallback
       {...props}

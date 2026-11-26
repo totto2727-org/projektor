@@ -258,6 +258,7 @@ const SprintForm = ({
   onCancel: () => void
   submitLabel: string
 }): JSX.Element => {
+  // oxlint-disable-next-line react/hook-use-state -- Keep the initial form defaults across canonical prop refreshes.
   const [defaults] = useState(() => initialValues)
   const [result, formAction, busy] = useActionState<ActionResult<{ id: string } | { ok: true }> | null, FormData>(
     Predicate.isNotNullish(sprintId) && String.isNonEmpty(sprintId) ? editSprint : createSprint,
@@ -679,6 +680,7 @@ const MoveIssuesForm = ({
   projectId: string
   onClose: () => void
 }): JSX.Element => {
+  // oxlint-disable-next-line react/hook-use-state -- Keep the initial form defaults across canonical prop refreshes.
   const [defaults] = useState(() => ({
     workspaceSlug,
     projectId,
