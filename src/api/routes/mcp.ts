@@ -11,7 +11,7 @@ import { TOOL_DOMAIN_SLUGS, toolNamesForDomains } from '#api/mcp/catalog.ts'
 import { codeHeatmapTools } from '#api/mcp/code-heatmap.ts'
 import { commentsTools } from '#api/mcp/comments.ts'
 import { customFieldsTools } from '#api/mcp/custom-fields.ts'
-import { toMcpError, toToolError } from '#api/mcp/error-adapter.ts'
+import { toMcpError, toToolError, toValidationToolError } from '#api/mcp/error-adapter.ts'
 import { feedbackTools } from '#api/mcp/feedback.ts'
 import { fileClaimsTools } from '#api/mcp/file-claims.ts'
 import { filesTools } from '#api/mcp/files.ts'
@@ -294,9 +294,8 @@ mcpRouter.post('/:workspaceId', async (httpContext) => {
         const missing = argIssues.filter((issue) => issue.message === 'is required').map((issue) => issue.path)
         const formErrors =
           missing.length === argIssues.length ? [`Missing required argument(s): ${missing.join(', ')}`] : []
-        const toolError = toToolError(new ValidationError(validationIssues(formErrors, fieldErrors)))
-        // A ValidationError always maps
-        return httpContext.json(jsonRpcResult(body.id, toolError!))
+        const toolError = toValidationToolError(new ValidationError(validationIssues(formErrors, fieldErrors)))
+        return httpContext.json(jsonRpcResult(body.id, toolError))
       }
 
       /*

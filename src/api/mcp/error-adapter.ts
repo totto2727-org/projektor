@@ -281,6 +281,23 @@ const conflictHint = function conflictHint(message: string, details: Record<stri
 }
 
 /**
+ * Convert a known validation failure into an MCP tool error result.
+ *
+ * @param {ValidationError} err The validation failure with form and field errors.
+ * @returns {ToolErrorResult} The validation error and available recovery details.
+ */
+export const toValidationToolError = function toValidationToolError(err: ValidationError): ToolErrorResult {
+  const fields = definedFields(err.issues.fieldErrors)
+  const message = Array.isArrayNonEmpty(err.issues.formErrors) ? err.issues.formErrors.join('; ') : 'Invalid arguments'
+  return toolErrorResult({
+    code: 'validation',
+    message,
+    ...(fields ? { fields } : {}),
+    ...(fields ? { hint: `Fix ${Object.keys(fields).join(', ')} and retry.` } : {}),
+  })
+}
+
+/**
  * The tool-result form of a failed tools/call, or null when the failure is not one the
  * model can act on (an unexpected internal error — the caller keeps the JSON-RPC
  * "Internal error (request: …)" for those, which never leaks internals).
@@ -352,16 +369,7 @@ export const toToolError = function toToolError(err: unknown, ctx: ToolErrorCont
     return NO_TOOL_ERROR
   }
   if (err instanceof ValidationError) {
-    const fields = definedFields(err.issues.fieldErrors)
-    const message = Array.isArrayNonEmpty(err.issues.formErrors)
-      ? err.issues.formErrors.join('; ')
-      : 'Invalid arguments'
-    return toolErrorResult({
-      code: 'validation',
-      message,
-      ...(fields ? { fields } : {}),
-      ...(fields ? { hint: `Fix ${Object.keys(fields).join(', ')} and retry.` } : {}),
-    })
+    return toValidationToolError(err)
   }
   if (!(err instanceof ServiceError)) {
     return NO_TOOL_ERROR
