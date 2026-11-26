@@ -2,21 +2,20 @@ import { Schema } from 'effect'
 
 import { ApiPrincipal, ApiUserBootstrap, ApiWorkspace } from './api-auth.ts'
 import { BooleanSchema, Id, NN, NS, Named, NumberSchema, Ok, StringSchema, array } from './api-result-codecs.ts'
-import { fieldsInOrder } from './ordered-fields.ts'
 import { extendStructInOrder, structInOrder } from './ordered-schema.ts'
 import { ReviewStatusSchema } from './review-targets.ts'
 
-const SessionFields = fieldsInOrder([
-  ['id', StringSchema],
-  ['workspaceId', StringSchema],
-  ['issueId', NS],
-  ['tokenId', NS],
-  ['name', StringSchema],
-  ['status', Schema.Literals(['active', 'ended'])],
-  ['startedAt', NumberSchema],
-  ['lastHeartbeatAt', NumberSchema],
-  ['endedAt', NN],
-])
+const SessionFields = {
+  id: StringSchema,
+  workspaceId: StringSchema,
+  issueId: NS,
+  tokenId: NS,
+  name: StringSchema,
+  status: Schema.Literals(['active', 'ended']),
+  startedAt: NumberSchema,
+  lastHeartbeatAt: NumberSchema,
+  endedAt: NN,
+}
 
 const Session = Schema.Struct(SessionFields)
 
@@ -30,15 +29,15 @@ const Lease = structInOrder([
   ['releaseReason', NS],
 ])
 
-const ClaimFields = fieldsInOrder([
-  ['id', StringSchema],
-  ['workspaceId', StringSchema],
-  ['issueId', StringSchema],
-  ['agentId', NS],
-  ['path', StringSchema],
-  ['claimedAt', NumberSchema],
-  ['releasedAt', NN],
-])
+const ClaimFields = {
+  id: StringSchema,
+  workspaceId: StringSchema,
+  issueId: StringSchema,
+  agentId: NS,
+  path: StringSchema,
+  claimedAt: NumberSchema,
+  releasedAt: NN,
+}
 
 const Claim = Schema.Struct(ClaimFields)
 
@@ -98,12 +97,7 @@ const CustomField = structInOrder([
   ['isInternal', BooleanSchema],
 ])
 
-const GroupFields = fieldsInOrder([
-  ['id', StringSchema],
-  ['name', StringSchema],
-  ['description', NS],
-  ['createdAt', NumberSchema],
-])
+const GroupFields = { id: StringSchema, name: StringSchema, description: NS, createdAt: NumberSchema }
 
 const Group = extendStructInOrder(GroupFields, [
   ['memberCount', NumberSchema],
