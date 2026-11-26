@@ -3,7 +3,6 @@ import { String, Predicate } from 'effect'
 import { flattenError } from 'zod'
 
 import { ClaimIssueSchema, ListIssueLeasesSchema, ReleaseIssueSchema } from '#contracts/inputs/issue-leases.ts'
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 import { isUniqueConstraintError } from '#services/errors.ts'
@@ -290,14 +289,7 @@ export const claimIssue = async function claimIssue(ctx: ServiceCtx, raw: unknow
 
   const row = await orm.select().from(schema.issueLeases).where(eq(schema.issueLeases.id, id)).get()
 
-  await broadcastWorkspaceEvent(
-    ctx,
-    fieldsInOrder([
-      ['type', 'lease.claimed'],
-      ['projectId', projectId],
-      ['data', { issueId, agentId, id }],
-    ]),
-  )
+  await broadcastWorkspaceEvent(ctx, { type: 'lease.claimed', projectId, data: { issueId, agentId, id } })
 
   return row
 }

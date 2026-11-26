@@ -169,14 +169,7 @@ export const makeFeedbackHandlers = <R>(
           'webFeedbackDetail',
           FeedbackDetailSchema,
           Effect.gen(function* () {
-            const scope = yield* loadBrowserScope(
-              env,
-              request,
-              fieldsInOrder([
-                ['workspaceHint', ''],
-                ['projectHint', ''],
-              ]),
-            )
+            const scope = yield* loadBrowserScope(env, request, { workspaceHint: '', projectHint: '' })
             const feedbackStatus = yield* decodeFeedbackStatusQuery(status).pipe(
               Effect.mapError(() => coreFailure(HTTP_BAD_REQUEST, 'Invalid feedback status.')),
             )

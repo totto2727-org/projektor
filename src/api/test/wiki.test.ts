@@ -4748,27 +4748,12 @@ describe('wiki write atomicity (PROJ-511)', () => {
 // PROJ-489 (R7): verification stamps + computed staleness surfacing.
 describe('computeFreshness (PROJ-489)', () => {
   test('returns null when the page has neither verify_interval nor status', () => {
-    expect(
-      computeFreshness(
-        fieldsInOrder([
-          ['verifiedAt', SQL_NULL],
-          ['verifyInterval', SQL_NULL],
-          ['status', SQL_NULL],
-        ]),
-      ),
-    ).toBeNull()
+    expect(computeFreshness({ verifiedAt: SQL_NULL, verifyInterval: SQL_NULL, status: SQL_NULL })).toBeNull()
   })
 
   test("returns 'unverified' when verify_interval is set but verified_at is null", () => {
     expect(
-      computeFreshness(
-        fieldsInOrder([
-          ['verifiedAt', SQL_NULL],
-          ['verifyInterval', 30],
-          ['status', SQL_NULL],
-          ['now', 1_000_000],
-        ]),
-      ),
+      computeFreshness({ verifiedAt: SQL_NULL, verifyInterval: 30, status: SQL_NULL, now: 1_000_000 }),
     ).toStrictEqual({
       staleSince: JSON_NULL,
       state: 'unverified',
@@ -4779,16 +4764,7 @@ describe('computeFreshness (PROJ-489)', () => {
     const now = 1_000_000
     // 10 days ago
     const verifiedAt = now - 10 * 86_400
-    expect(
-      computeFreshness(
-        fieldsInOrder([
-          ['verifiedAt', verifiedAt],
-          ['verifyInterval', 30],
-          ['status', SQL_NULL],
-          ['now', now],
-        ]),
-      ),
-    ).toStrictEqual({
+    expect(computeFreshness({ verifiedAt, verifyInterval: 30, status: SQL_NULL, now })).toStrictEqual({
       staleSince: JSON_NULL,
       state: 'fresh',
     })
@@ -4799,16 +4775,7 @@ describe('computeFreshness (PROJ-489)', () => {
     // 40 days ago
     const verifiedAt = now - 40 * 86_400
     const dueAt = verifiedAt + 30 * 86_400
-    expect(
-      computeFreshness(
-        fieldsInOrder([
-          ['verifiedAt', verifiedAt],
-          ['verifyInterval', 30],
-          ['status', SQL_NULL],
-          ['now', now],
-        ]),
-      ),
-    ).toStrictEqual({
+    expect(computeFreshness({ verifiedAt, verifyInterval: 30, status: SQL_NULL, now })).toStrictEqual({
       staleSince: dueAt,
       state: 'stale',
     })
@@ -4816,14 +4783,7 @@ describe('computeFreshness (PROJ-489)', () => {
 
   test('treats an explicit status: stale as stale regardless of verify_interval', () => {
     expect(
-      computeFreshness(
-        fieldsInOrder([
-          ['verifiedAt', SQL_NULL],
-          ['verifyInterval', SQL_NULL],
-          ['status', 'stale'],
-          ['now', 1_000_000],
-        ]),
-      ),
+      computeFreshness({ verifiedAt: SQL_NULL, verifyInterval: SQL_NULL, status: 'stale', now: 1_000_000 }),
     ).toStrictEqual({
       staleSince: JSON_NULL,
       state: 'stale',
@@ -4834,16 +4794,7 @@ describe('computeFreshness (PROJ-489)', () => {
     const now = 1_000_000
     // Verified yesterday
     const verifiedAt = now - 1 * 86_400
-    expect(
-      computeFreshness(
-        fieldsInOrder([
-          ['verifiedAt', verifiedAt],
-          ['verifyInterval', 365],
-          ['status', 'deprecated'],
-          ['now', now],
-        ]),
-      ),
-    ).toStrictEqual({
+    expect(computeFreshness({ verifiedAt, verifyInterval: 365, status: 'deprecated', now })).toStrictEqual({
       staleSince: JSON_NULL,
       state: 'stale',
     })
@@ -4851,14 +4802,7 @@ describe('computeFreshness (PROJ-489)', () => {
 
   test('treats status: current with no verify_interval as fresh', () => {
     expect(
-      computeFreshness(
-        fieldsInOrder([
-          ['verifiedAt', SQL_NULL],
-          ['verifyInterval', SQL_NULL],
-          ['status', 'current'],
-          ['now', 1_000_000],
-        ]),
-      ),
+      computeFreshness({ verifiedAt: SQL_NULL, verifyInterval: SQL_NULL, status: 'current', now: 1_000_000 }),
     ).toStrictEqual({ staleSince: JSON_NULL, state: 'fresh' })
   })
 })

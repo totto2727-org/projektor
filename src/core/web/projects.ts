@@ -60,14 +60,7 @@ export const makeProjectHandlers = <R>(
         'webProjectCatalog',
         ProjectSummariesSchema,
         Effect.gen(function* () {
-          const scope = yield* loadBrowserScope(
-            env,
-            request,
-            fieldsInOrder([
-              ['workspaceHint', ''],
-              ['projectHint', ''],
-            ]),
-          )
+          const scope = yield* loadBrowserScope(env, request, { workspaceHint: '', projectHint: '' })
           return yield* listProjectSummaries(
             env.DB,
             scope.user.id,
