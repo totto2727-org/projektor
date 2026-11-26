@@ -93,7 +93,7 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
   test('validation: the offending fields are named in `fields` and in the hint', async () => {
     const toolFailure = await failure('create_wiki_page', { title: '', content: 'x' })
     expect(toolFailure.code).toBe('validation')
-    expect(Object.keys(toolFailure.fields ?? {})).toContain('title')
+    expect(toolFailure.fields).toHaveProperty('title')
     expect(toolFailure.hint).toContain('title')
   })
 
@@ -108,7 +108,7 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
   test('validation: a wrongly-typed argument is caught before the handler runs', async () => {
     const toolFailure = await failure('get_issue', { ref: 42 })
     expect(toolFailure.code).toBe('validation')
-    expect(Object.keys(toolFailure.fields ?? {})).toContain('ref')
+    expect(toolFailure.fields).toHaveProperty('ref')
   })
 
   test('forbidden: the hint says what role is needed', async () => {

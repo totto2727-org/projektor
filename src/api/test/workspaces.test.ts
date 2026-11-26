@@ -863,7 +863,8 @@ describe('workspace brand R2 cleanup (review finding 5)', () => {
     const row = await fixtureEnv.DB.prepare('SELECT brand FROM workspaces WHERE id = ?')
       .bind(owner.workspace.id)
       .first<{ brand: string }>()
-    const storedBrand: unknown = JSON.parse(row?.brand ?? '{}')
+    assert.exists(row?.brand, 'Expected the persisted brand JSON')
+    const storedBrand: unknown = JSON.parse(row.brand)
     assert(isStoredBrandLogo(storedBrand), 'Expected stored workspace logo key')
     const { logoR2Key } = storedBrand
     await expect(fixtureEnv.R2.get(logoR2Key)).resolves.not.toBeNull()

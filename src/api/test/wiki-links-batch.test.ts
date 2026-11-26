@@ -97,13 +97,13 @@ describe('covers PROJ-858: batched slug link resolution on save', () => {
       .bind(hubId)
       .all<{ target_page_id: string | null; target_title: string }>()
     const resolvedIds = new Set(
-      (rows.results ?? []).map((result) => result.target_page_id).filter((pageId) => Predicate.isNotNullish(pageId)),
+      rows.results.map((result) => result.target_page_id).filter((pageId) => Predicate.isNotNullish(pageId)),
     )
-    const unresolved = (rows.results ?? []).filter((result) => Predicate.isNullish(result.target_page_id))
+    const unresolved = rows.results.filter((result) => Predicate.isNullish(result.target_page_id))
 
     expect(resolvedIds).toStrictEqual(new Set([...direct, ...redirected.slice(5)]))
     // 80 missing slugs + 5 redirects whose page is trashed.
     expect(unresolved).toHaveLength(85)
-    expect(rows.results ?? []).toHaveLength(80 + 35 + 85)
+    expect(rows.results).toHaveLength(80 + 35 + 85)
   })
 })

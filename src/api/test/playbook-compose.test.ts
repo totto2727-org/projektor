@@ -83,7 +83,7 @@ describe('compose_playbook', () => {
      * artifact from a malformed line-join
      */
     Iterable.forEach(body.directive.split('\n'), (line) => {
-      expect(line === '>' || line.startsWith('> ')).toBe(true)
+      expect(line).toMatch(/^>(?: |$)/u)
     })
     expect(body.directive).not.toMatch(/[^\n]>\s*$/mu)
   })

@@ -9,7 +9,14 @@ import { drizzle, schema } from '#db'
 import { env } from './fixture-api.ts'
 import { authHeaders, seedAgentLease, seedFixture, seedIssue, seedProject, seedProjectFixture } from './helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
-import { parseNativeMcpText, IdResponse, ItemsResponse, RpcTextResponse, readNativeJson } from './response-json.ts'
+import {
+  parseNativeMcpText,
+  IdResponse,
+  ItemsResponse,
+  RpcTextResponse,
+  readNativeMcpResultText,
+  readNativeJson,
+} from './response-json.ts'
 
 type LeaseProjectFixture = Awaited<ReturnType<typeof seedProjectFixture>>
 
@@ -793,7 +800,7 @@ describe('covers PROJ-932: list_issue_leases projectId + visibility for a non-ad
         ),
       })
       const json = await readNativeJson(res, jsonShape)
-      const text = json.result?.content?.[0]?.text ?? '{}'
+      const text = readNativeMcpResultText(json.result)
       return JSON.parse(text) as { items: unknown[] }
     }
 

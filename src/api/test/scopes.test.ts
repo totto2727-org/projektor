@@ -1,5 +1,5 @@
 import { Iterable } from 'effect'
-import { afterEach, beforeEach, describe, expect, test } from 'vite-plus/test'
+import { assert, afterEach, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import {
   capabilityForMcpTool,
@@ -207,10 +207,9 @@ describe('covers PROJ-17: MCP scope enforcement', () => {
 
     const created = await mcpCall(workspaceId, 'create_issue', { projectId, title: 'blocked' }, headers)
     expect(isMcpError(created)).toBe(true)
-    if ('error' in created) {
-      expect(created.error.code).toBe(-32_003)
-      expect(created.error.message).toContain('write')
-    }
+    assert('error' in created, 'Expected a JSON-RPC error')
+    expect(created.error.code).toBe(-32_003)
+    expect(created.error.message).toContain('write')
   })
 
   test('write token: write tool works', async () => {

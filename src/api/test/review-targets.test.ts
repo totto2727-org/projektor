@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
+import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { SQL_NULL } from '#db/sql-null.ts'
 import { JSON_NULL } from '#tests/json-null.ts'
@@ -79,9 +79,7 @@ describe('attachment review targets through the real API and Core Workers', () =
           await resetRateLimits()
           const reply = await mcpUpdate(status)
           expect(reply).not.toHaveProperty('error')
-          if ('error' in reply) {
-            throw new Error(reply.error.message)
-          }
+          assert(!('error' in reply), 'Expected a successful JSON-RPC response')
           expect(reply.result.isError).not.toBe(true)
           expect(reply.result.content).toHaveLength(1)
           expect(JSON.parse(reply.result.content[0].text)).toStrictEqual({ ok: true })

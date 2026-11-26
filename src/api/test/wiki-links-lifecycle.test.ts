@@ -114,11 +114,7 @@ describe("covers PROJ-814: lifecycle events re-resolve other pages' wiki links",
     const linker = await createPage(token, workspace.slug, 'Linker', 'See [[Onboarding]].')
 
     const beforeCreate = await brokenLinks(token, workspace.slug)
-    expect(
-      beforeCreate.some(
-        (brokenLink) => brokenLink.sourcePageId === linker.id && brokenLink.targetTitle === 'Onboarding',
-      ),
-    ).toBe(true)
+    expect(beforeCreate).toContainEqual(expect.objectContaining({ sourcePageId: linker.id, targetTitle: 'Onboarding' }))
 
     const target = await createPage(token, workspace.slug, 'Onboarding')
 
@@ -140,9 +136,7 @@ describe("covers PROJ-814: lifecycle events re-resolve other pages' wiki links",
     await updatePage(token, workspace.slug, target.slug, { title: 'Bar' })
 
     const afterRename = await brokenLinks(token, workspace.slug)
-    expect(
-      afterRename.some((brokenLink) => brokenLink.sourcePageId === linker.id && brokenLink.targetTitle === 'Foo'),
-    ).toBe(true)
+    expect(afterRename).toContainEqual(expect.objectContaining({ sourcePageId: linker.id, targetTitle: 'Foo' }))
     // Slug is unchanged (only the title was renamed) — target.slug still resolves the page.
     expect(hasBacklinkFrom(await backlinks(token, workspace.slug, target.slug), linker)).toBe(false)
 
@@ -163,9 +157,7 @@ describe("covers PROJ-814: lifecycle events re-resolve other pages' wiki links",
     // Written while "Vault" is trashed (treated as gone) — the link is unresolved.
     const linker = await createPage(token, workspace.slug, 'Linker3', 'See [[Vault]].')
     const beforeRestore = await brokenLinks(token, workspace.slug)
-    expect(
-      beforeRestore.some((brokenLink) => brokenLink.sourcePageId === linker.id && brokenLink.targetTitle === 'Vault'),
-    ).toBe(true)
+    expect(beforeRestore).toContainEqual(expect.objectContaining({ sourcePageId: linker.id, targetTitle: 'Vault' }))
 
     await undeletePage(token, workspace.slug, target.id)
 
@@ -181,9 +173,7 @@ describe("covers PROJ-814: lifecycle events re-resolve other pages' wiki links",
 
     await deletePage(token, workspace.slug, target.slug)
     const broken = await brokenLinks(token, workspace.slug)
-    expect(
-      broken.some((brokenLink) => brokenLink.sourcePageId === linker.id && brokenLink.targetTitle === 'Doomed'),
-    ).toBe(true)
+    expect(broken).toContainEqual(expect.objectContaining({ sourcePageId: linker.id, targetTitle: 'Doomed' }))
     await expect(targetOf(linker.id)).resolves.toBe(target.id)
 
     await undeletePage(token, workspace.slug, target.id)

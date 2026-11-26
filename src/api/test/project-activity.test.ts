@@ -271,9 +271,7 @@ describe('list_project_activity MCP tool', () => {
     const res = await callProjectActivity(workspaceId, { projectId }, headers)
     const events = parseEvents(res)
 
-    const created = events.filter(
-      (selectedEvent) => selectedEvent.summary === 'Older' || selectedEvent.summary === 'Newer',
-    )
+    const created = events.filter((selectedEvent) => ['Older', 'Newer'].includes(selectedEvent.summary))
     expect(created[0].summary).toBe('Newer')
     expect(created[1].summary).toBe('Older')
   })

@@ -1292,7 +1292,7 @@ describe('oauth authorization and grant lifecycle', () => {
        * gets pressed on their behalf.
        */
       const res = await fetchConsentPage({ email, workspaceId })
-      const csp = res.headers.get('Content-Security-Policy') ?? ''
+      const csp = res.headers.get('Content-Security-Policy')
 
       expect(csp).toContain("frame-ancestors 'none'")
       expect(csp).toContain("form-action 'self'")
@@ -1308,7 +1308,7 @@ describe('oauth authorization and grant lifecycle', () => {
        * reports it against /oauth/authorize — which is same-origin, so the report
        * reads as a false positive while the connector flow is dead in every browser. */
       const consentResponse = await fetchConsentPage({ email, workspaceId })
-      const csp = consentResponse.headers.get('Content-Security-Policy') ?? ''
+      const csp = consentResponse.headers.get('Content-Security-Policy')
 
       expect(csp).toContain(`form-action 'self' ${new URL(CLIENT_REDIRECT).origin}`)
       // The origin, not the callback path, and nothing wildcarded.
@@ -1326,7 +1326,7 @@ describe('oauth authorization and grant lifecycle', () => {
       const res = await fetchNativeApi(authorizeUrl({ challenge: 'x', clientId: 'nope' }), {
         headers: browserHeaders({ 'Cf-Access-Jwt-Assertion': await accessJwt(email) }),
       })
-      const csp = res.headers.get('Content-Security-Policy') ?? ''
+      const csp = res.headers.get('Content-Security-Policy')
 
       expect(res.status).not.toBe(200)
       expect(csp).toContain("form-action 'self';")

@@ -299,7 +299,8 @@ describe('covers MCP endpoint', () => {
     )
     const err = toolError(res)
     expect(err?.code).toBe('not_found')
-    expect(err && 'details' in err).toBe(false)
+    assert(err, 'Expected a tool error')
+    expect('details' in err).toBe(false)
   })
 
   // --- Issues: REST/MCP parity tests ---

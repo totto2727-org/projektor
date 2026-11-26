@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vite-plus/test'
+import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedFixture } from './helpers.ts'
@@ -38,9 +38,7 @@ describe('native Wiki draft lifecycle preconditions', () => {
       const row = await env.DB.prepare('SELECT revision FROM wiki_draft_heads WHERE workspace_id = ? AND user_id = ?')
         .bind(fixture.workspace.id, fixture.user.id)
         .first<{ revision: string }>()
-      if (!row) {
-        throw new Error('Missing persisted draft head')
-      }
+      assert(row, 'Missing persisted draft head')
       return row.revision
     }
     const result = await save('A', null)

@@ -150,7 +150,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     expect(err?.code).toBe('validation')
     expect(err?.message).toContain('Missing required argument(s)')
     expect(err?.fields).toBeDefined()
-    expect(Object.keys(err?.fields ?? {})).toContain('title')
+    expect(err?.fields).toHaveProperty('title')
   })
 })
 

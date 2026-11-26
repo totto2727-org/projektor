@@ -1,5 +1,5 @@
 import { Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
+import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -941,11 +941,12 @@ describe('files MCP tools', () => {
     const { id } = await readNativeJson(uploadRes, IdResponse)
 
     const row = await env.DB.prepare('SELECT r2_key FROM attachments WHERE id = ?').bind(id).first<{ r2_key: string }>()
-    await expect(env.R2.get(row?.r2_key ?? '')).resolves.not.toBeNull()
+    assert(row, 'Expected the stored attachment row')
+    await expect(env.R2.get(row.r2_key)).resolves.not.toBeNull()
 
     await mcpToolResult<{ ok: true }>(workspaceId, 'delete_attachment', { id }, authHeaders(token, slug))
 
-    await expect(env.R2.get(row?.r2_key ?? '')).resolves.toBeNull()
+    await expect(env.R2.get(row.r2_key)).resolves.toBeNull()
   })
 
   test('list_attachments scopes by workspace — another workspace sees no rows for the same entityId', async () => {

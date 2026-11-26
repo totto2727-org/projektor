@@ -349,6 +349,7 @@ describe('covers PROJ-866 review: window defaults and aging WIP', () => {
   })
 
   test('agingWip keeps currently open issues outside the window without changing the windowed series', async () => {
+    expect.hasAssertions()
     const fixture = await seedProjectFixture({ role: 'owner' })
     const { workspaceId, projectId, userId } = fixture
     const DAY = 86_400
@@ -403,9 +404,13 @@ describe('covers PROJ-866 review: window defaults and aging WIP', () => {
      * and the reopened one sits in the CFD done band (done before since) only.
      */
     expect(metrics.wipOverTime.every((bucket) => bucket.count === 0)).toBe(true)
-    expect(metrics.arrivalVsCompletionOverTime.every((bucket) => bucket.created === 0 && bucket.completed === 0)).toBe(
-      true,
-    )
-    expect(metrics.cfdOverTime.every((bucket) => bucket.done === 1 && bucket.inProgress === 0)).toBe(true)
+    expect(metrics.arrivalVsCompletionOverTime.length).toBeGreaterThan(0)
+    Iterable.forEach(metrics.arrivalVsCompletionOverTime, (bucket) => {
+      expect(bucket).toMatchObject({ created: 0, completed: 0 })
+    })
+    expect(metrics.cfdOverTime.length).toBeGreaterThan(0)
+    Iterable.forEach(metrics.cfdOverTime, (bucket) => {
+      expect(bucket).toMatchObject({ done: 1, inProgress: 0 })
+    })
   })
 })

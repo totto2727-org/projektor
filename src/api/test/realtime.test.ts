@@ -1,6 +1,6 @@
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { Hono } from 'hono'
-import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+import { assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { WorkspaceHub } from '#api/realtime/workspace-hub.ts'
 import type { SocketAttachment } from '#api/realtime/workspace-hub.ts'
@@ -140,9 +140,7 @@ describe('realtime WebSockets (Opt-In)', () => {
     await waitOnExecutionContext(executionContext)
     expect(response.status).toBe(101)
     const client = response.webSocket
-    if (!client) {
-      throw new Error('Expected an upgraded WebSocket')
-    }
+    assert(client, 'Expected an upgraded WebSocket')
     client.accept()
     const closed = socketClosed(client)
     client.close(1000, 'Finished')
