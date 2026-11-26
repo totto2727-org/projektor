@@ -245,10 +245,9 @@ describe('wiki delayed draft lifecycle', () => {
     await act(async () => {
       draft.resolve({ ok: true, value: { ok: true, pageId: 'page', revision: 'A-head', updatedAt: 1 } })
     })
-    expect(saveWikiPage).toHaveBeenCalledWith(
+    expect(saveWikiPage).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ content: 'A', expectedDraftRevision: 'A-head' }),
     )
-    expect(saveWikiPage).toHaveBeenCalledOnce()
     fireEvent.change(screen.getByLabelText('Markdown'), { target: { value: 'Newer B' } })
     await act(async () => {
       publication.resolve({ ok: true, value: { draftRevision: 'published-head', ok: true } })
@@ -278,8 +277,7 @@ describe('wiki delayed draft lifecycle', () => {
     await act(async () => {
       publication.resolve({ ok: true, value: { draftRevision: 'published-head', ok: true } })
     })
-    expect(saveWikiDraft).toHaveBeenCalledOnce()
-    expect(saveWikiDraft).toHaveBeenCalledWith(
+    expect(saveWikiDraft).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ content: 'Leaving B', expectedDraftRevision: 'published-head' }),
     )
   })

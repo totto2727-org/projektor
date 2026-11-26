@@ -255,7 +255,7 @@ const collectAttachments = async function collectAttachments(
 
 const safeZipPathSegment = function safeZipPathSegment(value: string): string {
   // oxlint-disable-next-line no-control-regex -- Intentionally strip control characters from ZIP entry names.
-  const stripped = value.replaceAll(/[\\/]/gu, '_').replaceAll(/[\x00-\x1F]/gu, '')
+  const stripped = value.replaceAll(/[\\/]/gu, '_').replaceAll(/[\u0000-\u001F]/gu, '')
   return /^\.+$/u.test(stripped) ? '_' : stripped
 }
 

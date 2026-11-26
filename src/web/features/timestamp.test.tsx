@@ -1,4 +1,5 @@
 import { act } from '@testing-library/react'
+import { Data } from 'effect'
 import { Fragment, createElement } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
@@ -13,12 +14,18 @@ import { formatTimestamp, formatTimestampDate } from './timestamp.ts'
 import { WikiPageClient } from './wiki/wiki-page-client.tsx'
 import type { WikiSeed } from './wiki/wiki-page-client.tsx'
 
+const UnexpectedSSRBootstrap = Data.TaggedError('UnexpectedSSRBootstrap')
+
 vi.mock(import('./wiki/actions.ts'), () => ({}))
 vi.mock('../attachment-actions', () => ({
   uploadAttachment: vi.fn<typeof AttachmentActions.uploadAttachment>(),
   uploadInlineImage: vi.fn<typeof AttachmentActions.uploadInlineImage>(),
 }))
-vi.mock(import('@effront/core/query'), () => ({ query: vi.fn() }))
+vi.mock(import('@effront/core/query'), () => ({
+  query: () => {
+    throw new UnexpectedSSRBootstrap(undefined)
+  },
+}))
 vi.mock(import('./wiki/lazy-markdown-editor.tsx'), () => ({ LazyMarkdownEditor: () => createElement(Fragment) }))
 
 const timestamp = Date.parse('2026-10-04T08:48:46Z') / 1000
@@ -71,10 +78,18 @@ const localeString = Date.prototype.toLocaleString
 // oxlint-disable-next-line typescript/unbound-method -- Each mock calls this original on its own Date instance.
 const localeDateString = Date.prototype.toLocaleDateString
 const environment = function environment(locale: string, timeZone: string): void {
-  vi.spyOn(Date.prototype, 'toLocaleString').mockImplementation(function (this: Date, locales, options) {
+  vi.spyOn(Date.prototype, 'toLocaleString').mockImplementation(function formatInEnvironment(
+    this: Date,
+    locales,
+    options,
+  ) {
     return localeString.call(this, locales ?? locale, { timeZone, ...options })
   })
-  vi.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(function (this: Date, locales, options) {
+  vi.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(function formatDateInEnvironment(
+    this: Date,
+    locales,
+    options,
+  ) {
     return localeDateString.call(this, locales ?? locale, { timeZone, ...options })
   })
 }

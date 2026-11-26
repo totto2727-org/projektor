@@ -339,7 +339,7 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
     })
     const count = request.mock.calls.length
     fireEvent.click(screen.getAllByRole('button', { name: 'Archive' })[0])
-    expect(request.mock.calls).toHaveLength(count)
+    expect(request).toHaveBeenCalledTimes(count)
     fireEvent.click(screen.getByRole('button', { name: 'Yes, archive' }))
     await waitFor(() => {
       expect(request).toHaveBeenLastCalledWith('archive', { ...scope, sprintId: 'sprint-a' })

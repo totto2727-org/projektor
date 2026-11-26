@@ -57,8 +57,8 @@ const readInitialFilters = function readInitialFilters(search: string, projectKe
  * @returns {IssueFilters} Editable filters, sort state and saved-view controls.
  */
 export const useIssueFilters = function useIssueFilters(
-  search: string = '',
-  projectKey: string = '',
+  search = '',
+  projectKey = '',
   projects: Readonly<{ key: string; id: string }[]> = [],
 ): IssueFilters {
   // Server route DTOs seed filters deterministically for SSR and first hydration.

@@ -84,7 +84,7 @@ describe('cross-project review filters at the Core data boundary', () => {
       seen.push(...page.items.map((row) => row.id))
       cursor = Predicate.isString(page.nextCursor) ? page.nextCursor : null
     } while (Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor))
-    expect(seen).toStrictEqual(testFixture.selected.map((entry) => entry.id).reverse())
+    expect(seen).toStrictEqual(testFixture.selected.map((entry) => entry.id).toReversed())
     expect(new Set(seen).size).toBe(35)
   })
 

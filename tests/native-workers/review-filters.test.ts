@@ -189,7 +189,7 @@ describe('cross-project review filters through actual named Core bindings', () =
       seen.push(...result.items.map((row) => row.id))
       cursor = Predicate.isString(result.nextCursor) ? result.nextCursor : null
     } while (Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor))
-    expect(seen).toStrictEqual(selected.map((row) => row.id).reverse())
+    expect(seen).toStrictEqual(selected.map((row) => row.id).toReversed())
   })
 
   test<ReviewFilterTestContext>('uses the same fixing filter for list and native FTS search across projects', async ({

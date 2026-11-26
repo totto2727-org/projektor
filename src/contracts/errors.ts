@@ -1,11 +1,7 @@
 import { Predicate, Data, Redacted } from 'effect'
 
-import {
-  type HTTP_BAD_REQUEST,
-  type HTTP_FORBIDDEN,
-  type HTTP_NOT_FOUND,
-  HTTP_BAD_GATEWAY,
-} from '#contracts/http-status.ts'
+import { HTTP_BAD_GATEWAY } from '#contracts/http-status.ts'
+import type { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 
 export interface ZodFlattenOutput {
   formErrors: string[]
