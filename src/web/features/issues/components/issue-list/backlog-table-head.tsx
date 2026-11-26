@@ -16,7 +16,7 @@ export const BacklogTableHead = ({
 }): JSX.Element => (
   <thead>
     <tr className='bg-surface'>
-      <th className='w-8 px-2 py-2 border-b-2 border-border' />
+      <th className='w-8 px-2 py-2 border-b-2 border-border' scope='col' aria-label='Reorder' />
       <SortableHeader label='#' sortKey='number' sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
       <SortableHeader
         label='Title'
