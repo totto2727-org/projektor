@@ -102,6 +102,12 @@ const fixture = function fixture(concurrentBatches = 1) {
   return { ...database, ctx, seed, count, fetch, binds }
 }
 
+const singleFeedbackFixture = (concurrentBatches = 1): ReturnType<typeof fixture> => {
+  const testFixture = fixture(concurrentBatches)
+  testFixture.seed('f')
+  return testFixture
+}
+
 describe('feedback conversion transaction', () => {
   afterEach(() => {
     Iterable.forEach(databases.splice(0), (database) => {
@@ -110,8 +116,8 @@ describe('feedback conversion transaction', () => {
   })
 
   test('permits exactly one concurrent single conversion without orphan issues, mirrors, activity or events', async () => {
-    const testFixture = fixture(2)
-    testFixture.seed('f')
+    expect.hasAssertions()
+    const testFixture = singleFeedbackFixture(2)
     const results = await Promise.allSettled([
       convertFeedbackToIssue(testFixture.ctx, { feedbackId: 'f' }),
       convertFeedbackToIssue(testFixture.ctx, { feedbackId: 'f' }),
@@ -151,8 +157,7 @@ describe('feedback conversion transaction', () => {
 
   test('rolls back issue number, FTS and activity when linking fails, then retries cleanly', async () => {
     expect.hasAssertions()
-    const testFixture = fixture()
-    testFixture.seed('f')
+    const testFixture = singleFeedbackFixture()
     testFixture.sqlite.exec(`CREATE TRIGGER fail_link BEFORE UPDATE OF linked_issue_id ON feedback
       BEGIN SELECT RAISE(ABORT,'link failure'); END;`)
     await expect(convertFeedbackToIssue(testFixture.ctx, { feedbackId: 'f' })).rejects.toThrow('link failure')

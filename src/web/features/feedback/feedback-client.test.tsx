@@ -80,6 +80,13 @@ const feedbackSourceDetail = (initialTab?: 'summary'): ReactElement => {
   )
 }
 
+const selectFeedbackStatus = async (name: string): Promise<void> => {
+  fireEvent.click(screen.getByRole('combobox', { name: 'Status' }))
+  const option = await screen.findByRole('option', { name })
+  fireEvent.pointerDown(option, { pointerType: 'mouse' })
+  fireEvent.click(option)
+}
+
 describe('feedback hydrated original controls', () => {
   afterEach(() => {
     cleanup()
@@ -112,15 +119,13 @@ describe('feedback hydrated original controls', () => {
   })
 
   test('navigates status through the URL and waits for canonical server status props', async () => {
+    expect.hasAssertions()
     vi.stubGlobal(
       'matchMedia',
       vi.fn(() => ({ matches: false })),
     )
     const view = render(feedbackList())
-    fireEvent.click(screen.getByRole('combobox', { name: 'Status' }))
-    const option = await screen.findByRole('option', { name: 'Reviewed' })
-    fireEvent.pointerDown(option, { pointerType: 'mouse' })
-    fireEvent.click(option)
+    await selectFeedbackStatus('Reviewed')
     await waitFor(() => {
       expect(navigateFeature).toHaveBeenLastCalledWith(
         '/feedback/source?projectId=project&tab=items&workspace=team&status=reviewed',

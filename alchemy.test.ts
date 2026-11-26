@@ -222,6 +222,7 @@ describe('source-owned private Core deployment', () => {
   })
 
   test('grants business storage only to Core and shares only official OAuth protocol KV with API', async () => {
+    expect.hasAssertions()
     const { core, api, stack } = await register(false)
     expect(Object.keys(stack.resources).toSorted()).toStrictEqual([
       'Api',
@@ -259,8 +260,9 @@ describe('source-owned private Core deployment', () => {
       name: 'projektor-files',
       publicAccess: false,
     })
-    expectNoStorage(stack, 'Api')
-    expectNoStorage(stack, 'Frontend')
+    Iterable.forEach(['Api', 'Frontend'] as const, (adapter) => {
+      expectNoStorage(stack, adapter)
+    })
   })
 
   test('declares retained local storage once, only on Core, with local migrations', async () => {

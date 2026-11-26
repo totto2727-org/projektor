@@ -33,6 +33,14 @@ import {
 
 // ─── Definition CRUD ──────────────────────────────────────────────────────────
 
+const IssueListCustomFieldsSchema = Schema.Struct({
+  items: Schema.Array(
+    Schema.Struct({
+      customFields: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.String })).pipe(Schema.mutable),
+    }),
+  ).pipe(Schema.mutable),
+})
+
 describe('custom Field Definitions API', () => {
   type TestData = Readonly<{
     slug: string
@@ -349,6 +357,7 @@ describe('custom Fields — resolved on read', () => {
   })
 
   test('handles GET /api/issues list returns customFields per issue (batch-loaded, no N+1)', async () => {
+    expect.hasAssertions()
     const { projectId, slug, token, userId, workspaceId } = await seedProjectFixture({ role: 'owner' })
     const { id: fieldId } = await seedCustomFieldDef(workspaceId, {
       key: 'sp',
@@ -364,14 +373,7 @@ describe('custom Fields — resolved on read', () => {
     const res = await fetchNativeApi('http://localhost/api/issues', {
       headers: authHeaders(token, slug),
     })
-    const pageShape = Schema.Struct({
-      items: Schema.Array(
-        Schema.Struct({
-          customFields: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.String })).pipe(Schema.mutable),
-        }),
-      ).pipe(Schema.mutable),
-    })
-    const page = await readNativeJson(res, pageShape)
+    const page = await readNativeJson(res, IssueListCustomFieldsSchema)
     expect(page.items).toHaveLength(3)
     Iterable.forEach(page.items, (item) => {
       expect(Array.isArray(item.customFields)).toBe(true)

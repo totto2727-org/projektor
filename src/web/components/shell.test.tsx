@@ -37,6 +37,18 @@ const viewport = function viewport(width: number): void {
   }))
 }
 
+const renderShellMarkup = (shell: Parameters<typeof renderToString>[0]): HTMLDivElement => {
+  const element = document.createElement('div')
+  element.innerHTML = renderToString(shell)
+  return element
+}
+
+const clickWithoutNavigation = (link: HTMLElement): void => {
+  // Jsdom cannot navigate. The Shell's real close-on-navigation handler must still receive the click.
+  link.addEventListener('click', (event) => event.preventDefault())
+  fireEvent.click(link)
+}
+
 describe('generated Base UI Shell', () => {
   beforeEach(() => {
     localStorage.clear()
@@ -67,8 +79,8 @@ describe('generated Base UI Shell', () => {
   })
 
   test('server renders generated sidebar landmarks and request-local workspace links', () => {
-    const element = document.createElement('div')
-    element.innerHTML = renderToString(
+    expect.hasAssertions()
+    const element = renderShellMarkup(
       <Shell scope={scope} pathname='/settings/groups'>
         <h1>Groups</h1>
       </Shell>,
@@ -102,8 +114,7 @@ describe('generated Base UI Shell', () => {
   })
 
   test('server renders a workspace-wide Issues entry even while a project is selected', () => {
-    const element = document.createElement('div')
-    element.innerHTML = renderToString(
+    const element = renderShellMarkup(
       <Shell
         scope={projectScope}
         pathname='/issues'
@@ -142,8 +153,7 @@ describe('generated Base UI Shell', () => {
       link.focus()
       expect(document.activeElement).toBe(link)
       if (width < 768) {
-        link.addEventListener('click', (event) => event.preventDefault())
-        fireEvent.click(link)
+        clickWithoutNavigation(link)
         await waitFor(() => {
           expect(screen.queryByRole('dialog', { name: 'Sidebar' })).toBeNull()
         })
@@ -200,6 +210,7 @@ describe('generated Base UI Shell', () => {
   })
 
   test('opens and dismisses the generated mobile Sheet, not a manual drawer', async () => {
+    expect.hasAssertions()
     viewport(390)
     render(
       <Shell scope={scope} pathname='/'>
@@ -211,12 +222,7 @@ describe('generated Base UI Shell', () => {
     expect(dialog.dataset.mobile).toBe('true')
     const link = screen.getByRole('link', { name: 'My Issues' })
     expect(link.getAttribute('href')).toBe('/my-issues?workspace=team')
-    /*
-     * Jsdom cannot perform native document navigation. Only suppress its default navigation,
-     * leaving the real generated Sheet and the Shell's close-on-navigation handler intact.
-     */
-    link.addEventListener('click', (event) => event.preventDefault())
-    fireEvent.click(link)
+    clickWithoutNavigation(link)
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Sidebar' })).toBeNull()
     })
