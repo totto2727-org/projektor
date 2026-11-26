@@ -1,4 +1,4 @@
-import { String, Predicate, Iterable, Effect, Schema } from 'effect'
+import { String, Predicate, Iterable, Effect, Schema, Option, Result } from 'effect'
 import type { Types } from 'effect'
 
 import * as sources from '#commands/feedback-sources.ts'
@@ -177,73 +177,79 @@ export const makeFeedbackHandlers = <R>(
               Predicate.isNotNullish(workspaceId) && String.isNonEmpty(workspaceId)
                 ? scope.workspaces.filter((workspace) => workspace.id === workspaceId)
                 : scope.workspaces
-            for (const workspace of candidates) {
-              const row = yield* queries.findFeedbackSourceById(env.DB, workspace.id, sourceId)
-              if (row) {
-                const projectId = row.project_id
-                if (
-                  !scope.projects.some(
-                    (project) =>
-                      project.id === projectId &&
-                      project.workspace_id === workspace.id &&
-                      project.workspace_slug === workspace.slug,
-                  )
-                ) {
-                  return null
-                }
-                yield* checked(() => {
-                  requireDataProject(scope, projectId, workspace.id)
-                  admin(workspace.role)
-                })
-                const loaded = yield* Effect.all(
-                  {
-                    sources: loadSources(env, workspace.id, projectId),
-                    summaries: loadSummaries(env, workspace.id, projectId),
-                    rows: queries
-                      .listFeedback(env.DB, workspace.id, {
-                        projectId,
-                        sourceId,
-                        ...(feedbackStatus ? { status: feedbackStatus } : {}),
-                      })
-                      .pipe(
-                        Effect.map((rows) =>
-                          rows.map((item) =>
-                            fieldsInOrder([
-                              ['id', item.id],
-                              ['sourceId', item.source_id],
-                              ['sourceName', item.source_name],
-                              ['rating', item.rating],
-                              ['ratingScale', item.rating_scale],
-                              ['body', item.body],
-                              ['submitterLabel', item.submitter_label],
-                              ['sourceUrl', item.source_url],
-                              ['appVersion', item.app_version],
-                              ['status', item.status],
-                              ['linkedIssueId', item.linked_issue_id],
-                              ['createdAt', item.created_at],
-                            ]),
-                          ),
-                        ),
-                      ),
-                  },
-                  { concurrency: 3 },
-                )
-                const source = loaded.sources.find((item) => item.id === sourceId)
-                if (!source) {
-                  return null
-                }
-                return fieldsInOrder([
-                  ['source', source],
-                  ['sources', loaded.sources],
-                  ['rows', loaded.rows],
-                  ['summary', loaded.summaries.find((item) => item.sourceId === sourceId) ?? null],
-                  ['status', feedbackStatus],
-                  ['projectId', projectId],
-                  ['workspaceSlug', workspace.slug],
-                ])
-              }
+            const match = yield* Effect.findFirstFilter(candidates, (workspace) =>
+              queries
+                .findFeedbackSourceById(env.DB, workspace.id, sourceId)
+                .pipe(
+                  Effect.map((row) =>
+                    row ? Result.succeed({ workspace, projectId: row.project_id }) : Result.failVoid,
+                  ),
+                ),
+            )
+            if (Option.isNone(match)) {
+              return null
             }
-            return null
+            const { workspace, projectId } = match.value
+            if (
+              !scope.projects.some(
+                (project) =>
+                  project.id === projectId &&
+                  project.workspace_id === workspace.id &&
+                  project.workspace_slug === workspace.slug,
+              )
+            ) {
+              return null
+            }
+            yield* checked(() => {
+              requireDataProject(scope, projectId, workspace.id)
+              admin(workspace.role)
+            })
+            const loaded = yield* Effect.all(
+              {
+                sources: loadSources(env, workspace.id, projectId),
+                summaries: loadSummaries(env, workspace.id, projectId),
+                rows: queries
+                  .listFeedback(env.DB, workspace.id, {
+                    projectId,
+                    sourceId,
+                    ...(feedbackStatus ? { status: feedbackStatus } : {}),
+                  })
+                  .pipe(
+                    Effect.map((rows) =>
+                      rows.map((item) =>
+                        fieldsInOrder([
+                          ['id', item.id],
+                          ['sourceId', item.source_id],
+                          ['sourceName', item.source_name],
+                          ['rating', item.rating],
+                          ['ratingScale', item.rating_scale],
+                          ['body', item.body],
+                          ['submitterLabel', item.submitter_label],
+                          ['sourceUrl', item.source_url],
+                          ['appVersion', item.app_version],
+                          ['status', item.status],
+                          ['linkedIssueId', item.linked_issue_id],
+                          ['createdAt', item.created_at],
+                        ]),
+                      ),
+                    ),
+                  ),
+              },
+              { concurrency: 3 },
+            )
+            const source = loaded.sources.find((item) => item.id === sourceId)
+            if (!source) {
+              return null
+            }
+            return fieldsInOrder([
+              ['source', source],
+              ['sources', loaded.sources],
+              ['rows', loaded.rows],
+              ['summary', loaded.summaries.find((item) => item.sourceId === sourceId) ?? null],
+              ['status', feedbackStatus],
+              ['projectId', projectId],
+              ['workspaceSlug', workspace.slug],
+            ])
           }).pipe(Effect.mapError(publicWebFailure)),
         ),
       ),
