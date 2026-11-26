@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import { parseDateField } from './use-filter-url-sync.ts'
 
-describe('parseDateField', () => {
+describe('parseDateField from the issue list URL', () => {
   test("passes through 'completed'", () => {
     expect(parseDateField('completed')).toBe('completed')
   })

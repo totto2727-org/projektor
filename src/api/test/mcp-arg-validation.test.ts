@@ -155,7 +155,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
   })
 })
 
-describe('validateToolArgs', () => {
+describe('validateToolArgs against the registered input schema', () => {
   const schema: Schema = {
     type: 'object',
     properties: {

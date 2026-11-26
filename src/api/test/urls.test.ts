@@ -6,7 +6,7 @@ import { safeDecodeURIComponent, wikiPagePath } from '#contracts/urls.ts'
 // (worker.ts's SSR fallback) is unreachable in this test env — ASSETS is absent, so
 // `if (!c.env.ASSETS) return c.notFound()` fires before it (see health.test.ts).
 // Test the pure function directly against a spread of malformed percent-escapes.
-describe('safeDecodeURIComponent', () => {
+describe('safeDecodeURIComponent with valid and malformed escapes', () => {
   test('decodes a well-formed percent-escape', () => {
     expect(safeDecodeURIComponent('100%25')).toBe('100%')
   })
@@ -32,7 +32,7 @@ describe('safeDecodeURIComponent', () => {
   })
 })
 
-describe('wikiPagePath', () => {
+describe('wikiPagePath for encoded wiki slugs', () => {
   test('percent-encodes the slug into the path', () => {
     expect(wikiPagePath('my-page')).toBe('/wiki/my-page')
   })

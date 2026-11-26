@@ -31,7 +31,7 @@ const makeIssue = function makeIssue(overrides: Partial<Issue> = {}): Issue {
   }
 }
 
-describe('getStoryPoints', () => {
+describe('getStoryPoints from custom field values', () => {
   test('returns null when the issue has no custom fields', () => {
     expect(getStoryPoints(makeIssue())).toBeNull()
   })

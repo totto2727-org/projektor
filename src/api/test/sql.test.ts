@@ -25,7 +25,7 @@ describe('sanitizeFtsQuery (PROJ-518)', () => {
   })
 })
 
-describe('inChunks', () => {
+describe('inChunks for bounded database operations', () => {
   test('returns an empty array without calling op for an empty input', async () => {
     let called = false
     const result = await inChunks([], async () => {

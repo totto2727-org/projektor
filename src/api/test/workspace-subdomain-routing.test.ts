@@ -12,7 +12,7 @@ import { seedFixture } from './helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 import { ErrorMessageResponse, readNativeJson } from './response-json.ts'
 
-describe('subdomainRoutingEnabled', () => {
+describe('subdomainRoutingEnabled configuration values', () => {
   test.each(['true', '1', 'yes', 'TRUE', 'Yes', ' true ', '1 '])('accepts %j', (value) => {
     expect(subdomainRoutingEnabled(value)).toBe(true)
   })

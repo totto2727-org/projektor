@@ -19,7 +19,7 @@ describe('handles GET /api/config/brand', () => {
   })
 })
 
-describe('deriveBrandMark', () => {
+describe('deriveBrandMark for workspace names', () => {
   test('uppercases the first character of the brand name', () => {
     expect(deriveBrandMark('acme')).toBe('A')
   })

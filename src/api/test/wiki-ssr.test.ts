@@ -8,7 +8,7 @@ const SHELL_HTML = `<!doctype html><html><head><title>Wiki — Projektor</title>
 <meta property="og:url" content="https://example.test/wiki/view" />
 </head><body></body></html>`
 
-describe('injectWikiMetadata', () => {
+describe('injectWikiMetadata in rendered wiki pages', () => {
   test("rewrites title and og tags with the resolved page's real values", async () => {
     const response = new Response(SHELL_HTML, { headers: { 'content-type': 'text/html' } })
     const rewritten = injectWikiMetadata(

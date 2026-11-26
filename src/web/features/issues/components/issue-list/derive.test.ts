@@ -47,7 +47,7 @@ const makeIssue = function makeIssue(overrides: Partial<Issue> = {}): Issue {
 
 // ─── deriveProjectDescription ──────────────────────────────────────────────
 
-describe('deriveProjectDescription', () => {
+describe('deriveProjectDescription for the selected project filter', () => {
   test('returns null when no project filter is active', () => {
     expect(deriveProjectDescription([makeProject()], '')).toBeNull()
   })
@@ -63,7 +63,7 @@ describe('deriveProjectDescription', () => {
 
 // ─── deriveStatusOptions ────────────────────────────────────────────────────
 
-describe('deriveStatusOptions', () => {
+describe('deriveStatusOptions from workflow statuses and issue data', () => {
   test('prefers the statuses endpoint result when non-empty', () => {
     const statuses: TaskStatus[] = [{ id: 's1', key: 'todo', name: 'To Do', category: 'todo', color: JSON_NULL }]
     expect(deriveStatusOptions([makeIssue()], statuses)).toBe(statuses)
@@ -94,7 +94,7 @@ describe('deriveStatusOptions', () => {
 
 // ─── deriveProjectOptions ───────────────────────────────────────────────────
 
-describe('deriveProjectOptions', () => {
+describe('deriveProjectOptions from available issues', () => {
   test('derives unique project options from issues', () => {
     const issues = [
       makeIssue({ project_key: 'A', project_name: 'Alpha' }),
@@ -120,7 +120,7 @@ describe('deriveProjectOptions', () => {
 
 // ─── deriveTypeOptions ──────────────────────────────────────────────────────
 
-describe('deriveTypeOptions', () => {
+describe('deriveTypeOptions from issue types', () => {
   test('derives unique type options as [key, name] entries', () => {
     const issues = [
       makeIssue({ type_key: 'bug', type_name: 'Bug' }),
