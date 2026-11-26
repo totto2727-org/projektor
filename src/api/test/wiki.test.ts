@@ -52,24 +52,24 @@ import {
 const wrapD1CapturingReads = function wrapD1CapturingReads(db: D1Database, captured: unknown[]): D1Database {
   const READ_METHODS = new Set(['all', 'first', 'raw'])
   return new Proxy(db, {
-    get(dbTarget, dbProp, dbReceiver) {
+    get(dbTarget, dbProp, dbReceiver): unknown {
       if (dbProp === 'prepare') {
         return (sql: string) => {
           const stmt = Reflect.get(dbTarget, 'prepare', dbReceiver).call(dbTarget, sql)
           return new Proxy(stmt, {
-            get(stmtTarget, stmtProp, stmtReceiver) {
+            get(stmtTarget, stmtProp, stmtReceiver): unknown {
               if (stmtProp === 'bind') {
                 return (...args: unknown[]) => {
                   const bound = Reflect.get(stmtTarget, 'bind', stmtReceiver).call(stmtTarget, ...args)
                   return new Proxy(bound, {
-                    get(boundTarget, boundProp, boundReceiver) {
+                    get(boundTarget, boundProp, boundReceiver): unknown {
                       const orig: unknown = Reflect.get(boundTarget, boundProp, boundReceiver)
                       if (!Predicate.isFunction(orig)) {
                         return orig
                       }
                       if (Predicate.isString(boundProp) && READ_METHODS.has(boundProp)) {
                         return async (...queryArgs: unknown[]) => {
-                          const result = await orig.apply(boundTarget, queryArgs)
+                          const result: unknown = await orig.apply(boundTarget, queryArgs)
                           captured.push(boundProp === 'all' ? (result as { results: unknown[] }).results : result)
                           return result
                         }
