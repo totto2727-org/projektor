@@ -1,4 +1,4 @@
-import { String, Predicate, Effect, Schema } from 'effect'
+import { String, Predicate, Effect, Schema, Result } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 import { z } from 'zod'
 
@@ -119,13 +119,10 @@ export const verifyJwtPayload = async function verifyJwtPayload(
   if (!decoded || !jwtClaimsValid(decoded.header, decoded.payload, audience, issuer)) {
     return null
   }
-  let sig: Uint8Array<ArrayBuffer>
-  try {
-    sig = Uint8Array.from(
-      base64urlDecode(parts[2]),
-      (character) => character.codePointAt(DECODED_BYTE_INDEX) ?? Number.NaN,
-    )
-  } catch {
+  const signature = Result.try(() =>
+    Uint8Array.from(base64urlDecode(parts[2]), (character) => character.codePointAt(DECODED_BYTE_INDEX) ?? Number.NaN),
+  )
+  if (Result.isFailure(signature)) {
     return null
   }
   const input = new TextEncoder().encode(`${parts[0]}.${parts[1]}`)
@@ -134,7 +131,7 @@ export const verifyJwtPayload = async function verifyJwtPayload(
       const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, [
         'verify',
       ])
-      if (await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, sig, input)) {
+      if (await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, signature.success, input)) {
         return { email: decoded.payload.email }
       }
     } catch {
@@ -167,6 +164,18 @@ let lastForcedRefreshAt = 0
 const CERTS_LOCAL_TTL_MS = SECONDS_PER_HOUR * MILLISECONDS_PER_SECOND
 
 const FORCE_REFRESH_COOLDOWN_MS = SECONDS_PER_MINUTE * MILLISECONDS_PER_SECOND
+const readCachedAuthValue = async function readCachedAuthValue(
+  read: () => Promise<unknown>,
+  failureMessage: string,
+): Promise<unknown> {
+  try {
+    return await read()
+  } catch (error) {
+    hostDiagnostics.error(failureMessage, error)
+    return undefined
+  }
+}
+
 const fetchAndCacheCfAccessKeys = async function fetchAndCacheCfAccessKeys(
   env: BrowserAuthEnvironment,
 ): Promise<JsonWebKey[]> {
@@ -205,12 +214,10 @@ const getCfAccessKeys = async function getCfAccessKeys(
   if (inMemoryCertsCache && inMemoryCertsCache.expiresAt > currentEpochMilliseconds()) {
     return inMemoryCertsCache.keys
   }
-  let cached: unknown
-  try {
-    cached = await env.KV.get('cf-access-certs', 'json')
-  } catch (error) {
-    hostDiagnostics.error('[auth] failed to read cf-access-certs from KV, fetching fresh:', error)
-  }
+  const cached = await readCachedAuthValue(
+    async () => env.KV.get('cf-access-certs', 'json'),
+    '[auth] failed to read cf-access-certs from KV, fetching fresh:',
+  )
   if (cached) {
     const keys = cached as JsonWebKey[]
     inMemoryCertsCache = { keys, expiresAt: currentEpochMilliseconds() + CERTS_LOCAL_TTL_MS }
@@ -248,12 +255,10 @@ export const upsertUserByEmail = async function upsertUserByEmail(
     return local.user
   }
   if (kv) {
-    let cached: unknown
-    try {
-      cached = await kv.get(`user-by-email:${email}`, 'json')
-    } catch (error) {
-      hostDiagnostics.error(`[auth] failed to read user-by-email:${email} from KV, continuing:`, error)
-    }
+    const cached = await readCachedAuthValue(
+      async () => kv.get(`user-by-email:${email}`, 'json'),
+      `[auth] failed to read user-by-email:${email} from KV, continuing:`,
+    )
     if (cached) {
       const user = cached as AuthUser
       inMemoryUserCache.set(email, { user, expiresAt: currentEpochMilliseconds() + USER_LOCAL_TTL_MS })
