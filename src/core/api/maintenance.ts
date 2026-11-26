@@ -38,32 +38,10 @@ export const runFtsDedupeOnce = async function runFtsDedupeOnce(env: CoreEnviron
   }
 }
 
-/**
- * Run Core maintenance with the existing budgets and continuation policy.
- *
- * @param {CoreEnvironment} env Core bindings used by the scheduled jobs.
- */
-export const runMaintenance = async function runMaintenance(env: CoreEnvironment): Promise<void> {
-  await Promise.all([
-    purgeAllWorkspacesExpiredWikiPages(env),
-    purgeExpiredOAuthData(env),
-    purgeExpiredRetentionData(env),
-    runFtsDedupeOnce(env),
-  ])
-}
-
 const retentionCutoff = function retentionCutoff(raw: string | undefined, defaultDays: number): number {
   const days = Predicate.isString(raw) && String.isNonEmpty(raw.trim()) ? globalThis.Number(raw) : globalThis.Number.NaN
   return currentEpochSeconds() - (globalThis.Number.isFinite(days) && days > 0 ? days : defaultDays) * SECONDS_PER_DAY
 }
-
-type RetentionTarget = Readonly<{
-  params: Readonly<unknown[]>
-  table: string
-  whereSql: string
-}>
-
-type RetentionProgress = Readonly<{ chunksRemaining: number; totalDeleted: number }>
 
 const deleteExpiredInChunks = async function deleteExpiredInChunks(
   db: D1Database,
@@ -160,12 +138,6 @@ export const purgeExpiredOAuthData = async function purgeExpiredOAuthData(env: C
   } catch (error) {
     hostDiagnostics.error('scheduled OAuth purge failed', { error })
   }
-}
-
-interface SubrequestBudget {
-  spend: (count?: number) => void
-  remaining: () => number
-  used: () => number
 }
 
 const createSubrequestBudget = function createSubrequestBudget(limit: number): SubrequestBudget {
@@ -327,4 +299,32 @@ export const purgeAllWorkspacesExpiredWikiPages = async function purgeAllWorkspa
     remainingWorkspaces: remaining.length,
     subrequestsUsed: budget.used(),
   })
+}
+
+/**
+ * Run Core maintenance with the existing budgets and continuation policy.
+ *
+ * @param {CoreEnvironment} env Core bindings used by the scheduled jobs.
+ */
+export const runMaintenance = async function runMaintenance(env: CoreEnvironment): Promise<void> {
+  await Promise.all([
+    purgeAllWorkspacesExpiredWikiPages(env),
+    purgeExpiredOAuthData(env),
+    purgeExpiredRetentionData(env),
+    runFtsDedupeOnce(env),
+  ])
+}
+
+type RetentionTarget = Readonly<{
+  params: Readonly<unknown[]>
+  table: string
+  whereSql: string
+}>
+
+type RetentionProgress = Readonly<{ chunksRemaining: number; totalDeleted: number }>
+
+interface SubrequestBudget {
+  spend: (count?: number) => void
+  remaining: () => number
+  used: () => number
 }

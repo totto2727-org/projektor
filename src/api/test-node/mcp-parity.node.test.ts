@@ -480,6 +480,31 @@ const visitBinaryControl = function visitBinaryControl(
   return undefined
 }
 
+const isFunctionStatement = Predicate.or(ts.isFunctionDeclaration, ts.isVariableStatement)
+
+interface ServiceFn {
+  /** `issues.ts:listIssues` — the key used by every exception map above. */
+  key: string
+  fn: string
+  onMcp: boolean
+  onRest: boolean
+}
+
+/*
+ * The API Worker registers eight REST endpoints directly.
+ * Three call service functions for GET and POST /api/workspaces and GET /api/projects.
+ * Scanning only routes/ made those read as unwired, which is how two
+ * MCP_ONLY entries came to claim a REST equivalent was missing when one existed, and how
+ * listAllProjects got swallowed by the internal-by-construction rule. PROJ-638.
+ */
+/**
+ * The concrete R2 wrappers replace route-local I/O, not the metadata contracts.
+ * Follow their actual local calls instead of treating an import as the entire path.
+ * Only these HTTP I/O entry points are expanded: ordinary domain helpers are not
+ * independent surface operations merely because another command calls them.
+ */
+const FILE_IO_WRAPPERS = ['uploadStoredAttachment', 'getStoredAttachment', 'deleteStoredAttachment'] as const
+
 /**
  * Trace named functions, native method bindings and only the selected binary request branch.
  *
@@ -617,6 +642,19 @@ const domainOperations = function domainOperations(
   return keys
 }
 
+const declaredFunctions = function declaredFunctions(
+  statement: ts.FunctionDeclaration | ts.VariableStatement,
+): { name: string; body: ts.Node }[] {
+  if (ts.isFunctionDeclaration(statement)) {
+    return statement.name && statement.body ? [{ body: statement.body, name: statement.name.text }] : []
+  }
+  return statement.declarationList.declarations.flatMap(({ name, initializer }) =>
+    ts.isIdentifier(name) && initializer && ts.isFunctionExpression(initializer) && initializer.name?.text === name.text
+      ? [{ body: initializer.body, name: name.text }]
+      : [],
+  )
+}
+
 const serviceOperationsUsedIn = function serviceOperationsUsedIn(...paths: string[]): Set<string> {
   const keys = new Set<string>()
   Iterable.forEach(
@@ -637,44 +675,6 @@ const serviceOperationsUsedIn = function serviceOperationsUsedIn(...paths: strin
   )
   return keys
 }
-
-const isFunctionStatement = Predicate.or(ts.isFunctionDeclaration, ts.isVariableStatement)
-
-const declaredFunctions = function declaredFunctions(
-  statement: ts.FunctionDeclaration | ts.VariableStatement,
-): { name: string; body: ts.Node }[] {
-  if (ts.isFunctionDeclaration(statement)) {
-    return statement.name && statement.body ? [{ body: statement.body, name: statement.name.text }] : []
-  }
-  return statement.declarationList.declarations.flatMap(({ name, initializer }) =>
-    ts.isIdentifier(name) && initializer && ts.isFunctionExpression(initializer) && initializer.name?.text === name.text
-      ? [{ body: initializer.body, name: name.text }]
-      : [],
-  )
-}
-
-interface ServiceFn {
-  /** `issues.ts:listIssues` — the key used by every exception map above. */
-  key: string
-  fn: string
-  onMcp: boolean
-  onRest: boolean
-}
-
-/*
- * The API Worker registers eight REST endpoints directly.
- * Three call service functions for GET and POST /api/workspaces and GET /api/projects.
- * Scanning only routes/ made those read as unwired, which is how two
- * MCP_ONLY entries came to claim a REST equivalent was missing when one existed, and how
- * listAllProjects got swallowed by the internal-by-construction rule. PROJ-638.
- */
-/**
- * The concrete R2 wrappers replace route-local I/O, not the metadata contracts.
- * Follow their actual local calls instead of treating an import as the entire path.
- * Only these HTTP I/O entry points are expanded: ordinary domain helpers are not
- * independent surface operations merely because another command calls them.
- */
-const FILE_IO_WRAPPERS = ['uploadStoredAttachment', 'getStoredAttachment', 'deleteStoredAttachment'] as const
 
 const fileIoCalls = function fileIoCalls(module: SourceModule): Map<string, Set<string>> {
   const calls = new Map<string, Set<string>>()

@@ -396,10 +396,6 @@ mcpRouter.post('/:workspaceId', async (httpContext) => {
   }
 })
 
-const getAllTools = function getAllTools(workspaceId: string): MCPTool[] {
-  return [...coreMCPTools, ...pluginRegistry.getToolsForWorkspace(workspaceId)]
-}
-
 /*
  * Exported for the parity test in src/api/test-node, which asserts this
  * array agrees with mcp/catalog.ts on both membership and order. Not part of the
@@ -429,3 +425,7 @@ export const coreMCPTools: MCPTool[] = [
   ...flowMetricsTools,
   ...codeHeatmapTools,
 ]
+
+const getAllTools = function getAllTools(workspaceId: string): MCPTool[] {
+  return [...coreMCPTools, ...pluginRegistry.getToolsForWorkspace(workspaceId)]
+}
