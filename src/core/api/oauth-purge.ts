@@ -1,8 +1,20 @@
 import type { OAuthProvider } from '@cloudflare/workers-oauth-provider'
+import type { Types } from 'effect'
 import { String, Predicate, Number, Schema } from 'effect'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+
+interface PurgePageResult {
+  grantsChecked: number
+  grantsPurged: number
+  tokensChecked: number
+  tokensPurged: number
+  done: boolean
+  kvCalls: number
+  nextPhase: Phase
+  phase: Phase
+}
 
 export const OAUTH_PURGE_STATE_KEY = 'cron:oauth-purge:continuation:v1'
 const PAGE_SIZE = 200
@@ -48,7 +60,7 @@ const continuation = function continuation(value: unknown): Continuation {
 export const purgeOAuthPage = async function purgeOAuthPage(
   env: OAuthEnvironment & { KV: KVNamespace },
   provider: PurgeProvider,
-) {
+): Promise<Types.Simplify<PurgePageResult>> {
   const previous = continuation(await env.KV.get(OAUTH_PURGE_STATE_KEY, 'json'))
   const prefix = previous.phase === 'grants' ? 'grant:' : 'token:'
   let scanned: { complete: boolean; cursor?: string } | undefined

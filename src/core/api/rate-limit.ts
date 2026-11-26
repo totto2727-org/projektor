@@ -1,3 +1,4 @@
+import type { Types } from 'effect'
 import { Predicate, Effect, Schema } from 'effect'
 
 import { HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
@@ -9,6 +10,11 @@ import { coreFailure, coreReply } from '#core/contract.ts'
 import { publicDomainFailure } from '#core/domain-errors.ts'
 import { bumpRateCounter, checkRateLimit } from '#services/request-rate-limit.ts'
 import type { RequestRateLimitEnv } from '#services/request-rate-limit.ts'
+
+interface RateLimitHandlers<R> {
+  apiCheckRateLimit: (input: typeof RateLimitRequest.Type) => CoreReply<R>
+  apiBumpRateCounter: (input: typeof RateCounterRequest.Type) => CoreReply<R>
+}
 
 const decodeRateLimitRequest = Schema.decodeEffect(RateLimitRequest)
 const decodeRateCounterRequest = Schema.decodeEffect(RateCounterRequest)
@@ -40,7 +46,7 @@ const policyEnvironment = function policyEnvironment(
  */
 export const makeApiRateLimitHandlers = function makeApiRateLimitHandlers<R>(
   envSource: Effect.Effect<RequestRateLimitEnv, never, R>,
-) {
+): Types.Simplify<RateLimitHandlers<R>> {
   return {
     apiCheckRateLimit: (input: typeof RateLimitRequest.Type): CoreReply<R> =>
       coreReply(

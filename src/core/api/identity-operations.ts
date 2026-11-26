@@ -1,3 +1,4 @@
+import type { Types } from 'effect'
 import { Effect, Schema, Predicate, Result } from 'effect'
 
 import { listProjectsAcrossWorkspaces } from '#commands/projects.ts'
@@ -15,6 +16,18 @@ import { publicDomainFailure } from '#core/domain-errors.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
 
 import { bootstrapDevelopment } from './bootstrap.ts'
+
+interface IdentityHandlers<R> {
+  apiBootstrap: (provided: string | undefined, requestUrl: string) => CoreReply<R>
+  apiAuthenticate: (actor: CoreActor) => CoreReply<R>
+  apiResolveWorkspace: (actor: CoreActor, target: { kind: 'slug' | 'id'; value: string }) => CoreReply<R>
+  apiListWorkspaces: (actor: CoreActor) => CoreReply<R>
+  apiUserBootstrap: (actor: CoreActor) => CoreReply<R>
+  apiListProjects: (actor: CoreActor, includeArchived: boolean) => CoreReply<R>
+  apiCreateWorkspace: (actor: CoreActor, input: unknown) => CoreReply<R>
+  apiCreateUserToken: (actor: CoreActor, input: unknown) => CoreReply<R>
+  apiDeleteUserToken: (actor: CoreActor, id: string) => CoreReply<R>
+}
 
 const User = Schema.Struct(
   fieldsInOrder([
@@ -59,7 +72,7 @@ const requireInteractive = function requireInteractive(auth: { method: string; k
  */
 export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
-) {
+): Types.Simplify<IdentityHandlers<R>> {
   const attempt = function attempt<A>(operation: (env: CoreEnvironment) => Promise<A>): Effect.Effect<A, unknown, R> {
     return Effect.flatMap(envSource, (env) =>
       Effect.tryPromise({ catch: publicDomainFailure, try: () => operation(env) }),

@@ -1,4 +1,5 @@
 import { Request as WorkerRequest } from 'alchemy/Cloudflare/Workers'
+import type { Types } from 'effect'
 import { Effect } from 'effect'
 import { HttpServerResponse } from 'effect/http'
 
@@ -11,13 +12,21 @@ import { handleCoreFileRequest } from './files.ts'
 import { handleSharedLogoRequest } from './shared-logo.ts'
 import { makeWebCoreHandlers } from './web/operations.ts'
 
+type InvocationServices = Effect.Services<CoreEnvironmentSource>
+type HandlerGroups = ReturnType<typeof makeApiCoreHandlers<InvocationServices>> &
+  ReturnType<typeof makeWebCoreHandlers<InvocationServices>> & {
+    fetch: Effect.Effect<HttpServerResponse.HttpServerResponse, never, InvocationServices | WorkerRequest>
+  }
+
 /**
  * Build Core handlers that resolve the environment for each invocation.
  *
  * @param {CoreEnvironmentSource} environment Effect that provides the Core bindings.
  * @returns {Effect.Effect<CoreShape>} An effect that creates the named handlers and the binary fetch handler.
  */
-export const makeCoreHandlersWithEnvironment = (environment: CoreEnvironmentSource) =>
+export const makeCoreHandlersWithEnvironment = (
+  environment: CoreEnvironmentSource,
+): Effect.Effect<Types.Simplify<HandlerGroups>> =>
   Effect.sync(
     () =>
       ({

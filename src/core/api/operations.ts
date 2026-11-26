@@ -1,3 +1,4 @@
+import type { Types } from 'effect'
 import { Effect, Schema } from 'effect'
 
 import type { CoreReply } from '#core/contract.ts'
@@ -11,6 +12,11 @@ import { runMaintenance } from './maintenance.ts'
 import { makeApiPublicHandlers } from './public-operations.ts'
 import { makeApiRateLimitHandlers } from './rate-limit.ts'
 
+type ApiHandlerGroups<R> = ReturnType<typeof makeApiIdentityHandlers<R>> &
+  ReturnType<typeof makeApiDomainHandlers<R>> &
+  ReturnType<typeof makeApiPublicHandlers<R>> &
+  ReturnType<typeof makeApiRateLimitHandlers<R>> & { apiMaintenance: () => CoreReply<R> }
+
 /**
  * Compose the named API operation families.
  *
@@ -19,7 +25,7 @@ import { makeApiRateLimitHandlers } from './rate-limit.ts'
  */
 export const makeApiCoreHandlers = function makeApiCoreHandlers<R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
-) {
+): Types.Simplify<ApiHandlerGroups<R>> {
   return {
     ...makeApiIdentityHandlers(envSource),
     ...makeApiDomainHandlers(envSource),

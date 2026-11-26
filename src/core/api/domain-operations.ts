@@ -51,6 +51,7 @@ const requireInteractive = function requireInteractive(ctx: ServiceCtx): void {
  * @param {Effect.Effect<CoreEnvironment, never, R>} envSource An effect that resolves the private Core bindings for each call.
  * @returns {ReturnType<typeof makeApiDomainHandlers>} Named domain handlers that resolve the actor and enforce each capability.
  */
+// oxlint-disable-next-line typescript/explicit-module-boundary-types -- The public RPC shape derives its method signatures and environment from this catalogue.
 export const makeApiDomainHandlers = function makeApiDomainHandlers<R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
 ) {
