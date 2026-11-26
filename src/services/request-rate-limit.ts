@@ -157,6 +157,7 @@ async function incrementCounter(
   if (ns) {
     const stub = ns.get(ns.idFromName(rateLimiterObjectName(env, key)))
     let timer: ReturnType<typeof setTimeout> | undefined
+    // oxlint-disable-next-line promise/avoid-new -- The executor turns timer registration failures into rejections so the RPC still participates in the race.
     const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         reject(new Error('rate limiter timed out'))

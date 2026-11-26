@@ -37,6 +37,12 @@ const socket = function socket(initial: SocketAttachment) {
 
 type Socket = ReturnType<typeof socket>
 
+const socketClosed = async (client: WebSocket): Promise<CloseEvent> => {
+  const closed = Promise.withResolvers<CloseEvent>()
+  client.addEventListener('close', closed.resolve, { once: true })
+  return closed.promise
+}
+
 const hubFor = function hubFor(sockets: Socket[] = []) {
   const state = {
     acceptWebSocket: vi.fn<(ws: WebSocket) => void>(),
@@ -138,9 +144,7 @@ describe('realtime WebSockets (Opt-In)', () => {
       throw new Error('Expected an upgraded WebSocket')
     }
     client.accept()
-    const closed = new Promise<CloseEvent>((resolve) => {
-      client.addEventListener('close', resolve, { once: true })
-    })
+    const closed = socketClosed(client)
     client.close(1000, 'Finished')
     await expect(closed).resolves.toMatchObject({ code: 1000 })
   })
@@ -399,9 +403,7 @@ describe('covers WorkspaceHub native WebSocket close handling', () => {
     const [client, server] = Object.values(pair)
     client.accept()
     server.accept()
-    const closed = new Promise<CloseEvent>((resolve) => {
-      client.addEventListener('close', resolve, { once: true })
-    })
+    const closed = socketClosed(client)
     const { hub } = hubFor()
     try {
       await expect(hub.webSocketClose(server, peerCode, 'Peer disconnected', false)).resolves.toBeUndefined()

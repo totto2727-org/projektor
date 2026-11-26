@@ -196,18 +196,14 @@ describe('feedback hydrated original controls', () => {
   })
 
   test('updates reviewed status optimistically and rolls back a failed mutation', async () => {
-    let rejectMutation!: (cause: Error) => void
-    vi.mocked(markFeedbackReviewed).mockImplementation(
-      () =>
-        new Promise((_resolve, reject) => {
-          rejectMutation = reject
-        }),
-    )
+    const mutation = Promise.withResolvers<Awaited<ReturnType<typeof markFeedbackReviewed>>>()
+    vi.mocked(markFeedbackReviewed).mockReturnValueOnce(mutation.promise)
     render(feedbackList())
     fireEvent.click(screen.getAllByText('Mark reviewed')[0])
+    expect(markFeedbackReviewed).toHaveBeenCalledOnce()
     expect(screen.getAllByText('reviewed').length).toBeGreaterThan(0)
     await act(async () => {
-      rejectMutation(new Error('Denied'))
+      mutation.reject(new Error('Denied'))
     })
     expect(screen.getAllByText('new').length).toBeGreaterThan(0)
     expect(screen.getByRole('alert').textContent).toContain('Denied')
