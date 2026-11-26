@@ -54,9 +54,9 @@ export const useCreateIssueModal = function useCreateIssueModal({ workspaceSlug,
   useUnsavedUnloadGuard(showCreateModal && Boolean(createTitle.trim() || createBody.trim()))
 
   // Escape closes the create modal
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (!showCreateModal) {
-      return
+      return undefined
     }
     const handler = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {

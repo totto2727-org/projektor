@@ -81,10 +81,10 @@ export const ProjectNav = ({ scope, url }: ProjectNavProps): JSX.Element => {
   const pathname = normalPath(parsed.pathname)
   const project = scope.selection.kind === 'project' ? scope.selection.project : undefined
   const workspace = scope.selection.kind === 'project' ? scope.selection.workspace : undefined
-  useLayoutEffect(() => {
+  useLayoutEffect((): (() => void) | undefined => {
     const element = navRef.current
     if (!element || !project) {
-      return
+      return undefined
     }
     const measure = (): void => {
       setWidth(
@@ -104,9 +104,9 @@ export const ProjectNav = ({ scope, url }: ProjectNavProps): JSX.Element => {
     void fonts?.ready.then(measure)
     return () => observer.disconnect()
   }, [project])
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (!moreOpen) {
-      return
+      return undefined
     }
     const outside = (event: MouseEvent): void => {
       if (event.target instanceof Node && moreRef.current?.contains(event.target) !== true) {

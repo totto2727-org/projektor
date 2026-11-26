@@ -49,9 +49,9 @@ export const MetricHelp = ({ id }: { id: MetricId }): JSX.Element => {
       setPosition(computeMetricHelpPosition(rect))
     }
   }, [])
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (!open) {
-      return
+      return undefined
     }
     const inside = (node: Node): undefined | boolean =>
       root.current?.contains(node) === true ? true : panel.current?.contains(node)

@@ -299,7 +299,7 @@ const useMarkdownEditorView = function useMarkdownEditorView(
     onChangeRef.current = onChange
   }, [onImageFile, onChange])
 
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     /*
      * PROJ-506: this effect is scheduled via Preact's rAF-batched effect flush, so it
      * can still run after the environment it was scheduled in has gone away — e.g. a
@@ -308,7 +308,7 @@ const useMarkdownEditorView = function useMarkdownEditorView(
      * halves of that race rather than just the DOM node.
      */
     if (!containerRef.current || typeof document === 'undefined') {
-      return
+      return undefined
     }
 
     const customKeymap = [

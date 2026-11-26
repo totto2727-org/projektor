@@ -565,9 +565,9 @@ const PageActionOverflowMenu = ({
    * on would jump to wherever the portal sits in the document, not the next control
    * after ⋯.
    */
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (!open) {
-      return
+      return undefined
     }
     menuItems()[0]?.focus()
     const onPointerDown = function onPointerDown(event: MouseEvent): void {
@@ -1356,13 +1356,13 @@ const useTableOfContents = function useTableOfContents(contentMount: ContentMoun
   const [activeHeadingId, setActiveHeadingId] = useState('')
 
   // PROJ-113: IntersectionObserver for active heading
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (toc.length < MIN_TOC_ENTRIES || typeof IntersectionObserver === 'undefined') {
-      return
+      return undefined
     }
     const container = contentMount.contentRef.current
     if (!container) {
-      return
+      return undefined
     }
     const observer = new IntersectionObserver(
       (entries) => {
@@ -1456,9 +1456,9 @@ const useUnsavedChangesGuard = function useUnsavedChangesGuard(
   editContent: string,
 ): void {
   const dirty = editing && Predicate.isNotNullish(page) && differsFromPublished(page, editTitle, editContent)
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (!dirty) {
-      return
+      return undefined
     }
     const onBeforeUnload = (event: BeforeUnloadEvent): void => {
       event.preventDefault()
@@ -2085,16 +2085,16 @@ const useCreatePageForm = function useCreatePageForm(workspaceSlug: string | und
     await createForm.validate('change')
     if (!createForm.state.isValid) {
       setCreateError('Check the title, slug, and content limits.')
-      return
+      return undefined
     }
     if (!createTitle.trim()) {
       setCreateError('Title is required.')
-      return
+      return undefined
     }
     const finalSlug = createSlug.trim() || slugify(createTitle)
     if (!finalSlug) {
       setCreateError('Slug could not be derived from title.')
-      return
+      return undefined
     }
     setCreateSaving(true)
     setCreateError(undefined)
@@ -2870,9 +2870,9 @@ const UndoToastBar = ({ toast, onDismiss }: { toast: UndoToast; onDismiss: () =>
    */
   const paused = undoing || hovered || focusWithin
 
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (paused) {
-      return
+      return undefined
     }
     const timer = setTimeout(onDismiss, UNDO_TOAST_TIMEOUT_MS)
     return () => {

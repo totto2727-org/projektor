@@ -45,9 +45,9 @@ export const useIssueSearch = function useIssueSearch(seed: IssueSearchSeed, rou
   const searchForm = useIssueForm({ query: seed.query }, Schema.Struct({ query: Text }))
   const [searchQuery, setSearchQuery] = searchForm.field('query')
   const searchInputRef = useRef<HTMLInputElement>(null)
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (searchQuery === seed.query) {
-      return
+      return undefined
     }
     const timer = setTimeout(() => searchInputRef.current?.form?.requestSubmit(), 300)
     return () => {

@@ -333,9 +333,9 @@ export const FiltersPopover = ({
     }
   }, [])
 
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (!showFiltersPopover) {
-      return
+      return undefined
     }
     const onPointer = function onPointer(event: MouseEvent): void {
       const target = event.target as Node

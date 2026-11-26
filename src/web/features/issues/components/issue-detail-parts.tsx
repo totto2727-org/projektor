@@ -1140,9 +1140,9 @@ const WikiPageLinkForm = ({
   const [completed, setCompleted] = useState<typeof request>()
   const searching = Boolean(query.trim()) && completed !== request
 
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (!request.query.trim()) {
-      return
+      return undefined
     }
     let cancelled = false
     const timer = setTimeout(async () => {

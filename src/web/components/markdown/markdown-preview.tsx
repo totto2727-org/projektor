@@ -30,9 +30,9 @@ export const useMarkdownPreview = function useMarkdownPreview(
 ): RenderedMarkdown {
   const key = JSON.stringify(options)
   const [result, setResult] = useState(() => ({ content, key, document: empty }))
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (initial || (result.content === content && result.key === key && result.document !== empty)) {
-      return
+      return undefined
     }
     let active = true
     const applyPreview = (document: RenderedMarkdown): void => {

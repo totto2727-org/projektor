@@ -6,9 +6,9 @@ import { useEffect } from 'react'
  * @param {boolean} dirty Whether unsaved edits require the native unload prompt.
  */
 export const useUnsavedUnloadGuard = function useUnsavedUnloadGuard(dirty: boolean): void {
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (!dirty) {
-      return
+      return undefined
     }
     const guard = (event: BeforeUnloadEvent): void => {
       event.preventDefault()
