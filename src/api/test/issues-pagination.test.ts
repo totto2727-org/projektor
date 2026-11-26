@@ -46,6 +46,7 @@ describe('covers PROJ-857: issue list cursor', () => {
       if (Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor)) {
         qs.set('cursor', cursor)
       }
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Each request uses the nextCursor validated from the preceding response.
       const res = await fetchNativeApi(`http://localhost/api/issues?${qs}`, {
         headers: authHeaders(testFixture.token, testFixture.slug),
       })
@@ -55,6 +56,7 @@ describe('covers PROJ-857: issue list cursor', () => {
         nextCursor: Schema.Union([Schema.String, Schema.Null]),
         total: Schema.Union([Schema.Number, Schema.Null]),
       })
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Validate this page before choosing the next URL or stopping at the end.
       const body = await readNativeJson(res, bodyShape)
       totals.push(body.total)
       seen.push(...body.items.map((item) => item.id))
