@@ -1,7 +1,7 @@
 'use client'
 
 import { query } from '@effront/core/query'
-import { useForm, useStore } from '@tanstack/react-form'
+import { useForm, useSelector } from '@tanstack/react-form'
 import { String, Array, Iterable, Predicate, Effect, Schema, Number } from 'effect'
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { JSX, RefObject } from 'react'
@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button.tsx'
 import { Popover } from '@/components/ui/popover.tsx'
 import { Select } from '@/components/ui/select.tsx'
 import type { SelectOption } from '@/components/ui/select.tsx'
+import { useUnsavedUnloadGuard } from '@/features/issues/utils/use-unsaved-unload-guard.ts'
 import { formatTimestamp } from '@/features/timestamp.ts'
 
 import {
@@ -73,24 +74,6 @@ const MIN_TOC_ENTRIES = 3
 const INITIAL_EDIT_VERSION = 0
 const INITIAL_EDIT_SESSION = 0
 
-/*
- * PROJ-804: pure and exported so it's unit-testable without mounting WikiPage. Turns
- * heading text into a URL-safe id and de-duplicates within one pass over the page's
- * headings — repeated text (two "Overview" headings) gets `-1`, `-2`, … suffixes
- * instead of two headings sharing an id (which broke the second TOC entry's link and
- * its React/Preact list key). A heading whose text produces an empty slug (e.g. all
- * punctuation, or a script `[^a-z0-9]` strips entirely) falls back to `section-N`
- * (1-based, N = that heading's position) rather than `id=""`.
- *
- * Uniqueness is checked against every id handed out so far, not a per-base counter:
- * ["Overview", "Overview", "Overview 1"] must not give `overview-1` twice, so a suffix
- * is only taken once it's actually free. An id the author wrote (`<h2 id="install">`,
- * which DOMPurify keeps) is reserved up front and left as-is — links elsewhere point
- * at it — and generated ids steer around it. Only a *repeated* authored id is
- * re-suffixed, since two elements can't share it either. Because kept ids are left
- * alone, running this again over headings it already labelled is a no-op.
- */
-export { assignHeadingIds } from './headings.ts'
 export type { DraftStatus, ServerDraft, WikiPageData, WikiSeed } from './wiki-page-model.ts'
 
 const slugify = function slugify(title: string): string {
@@ -776,6 +759,8 @@ const PageHeader = ({
     </>
   )
 
+  const renderBrowsingActions = isMobile ? renderMobilePageActions : renderDesktopPageActions
+
   return (
     <header className='wiki-page-header flex items-start justify-between gap-4 mb-1'>
       {editing ? (
@@ -795,7 +780,7 @@ const PageHeader = ({
 
       {!isPublicViewer && (
         <div className='flex gap-2 shrink-0 max-sm:shrink'>
-          {editing ? renderEditingPageActions() : isMobile ? renderMobilePageActions() : renderDesktopPageActions()}
+          {editing ? renderEditingPageActions() : renderBrowsingActions()}
         </div>
       )}
     </header>
@@ -1237,7 +1222,7 @@ const useWikiFilters = function useWikiFilters(
     type: filterType,
     status: filterStatus,
     tags: filterTags,
-  } = useStore(filterForm.store, (state) => state.values)
+  } = useSelector(filterForm.store, (state) => state.values)
   useEffect(() => {
     filterForm.reset({ type: seed.filterType, status: seed.filterStatus, tags: seed.filterTags })
   }, [filterForm, seed.filterType, seed.filterStatus, seed.filterTags])
@@ -1272,7 +1257,7 @@ const useWikiSearch = function useWikiSearch(
     defaultValues: { query: seed.searchQuery },
     validators: { onChange: Schema.toStandardSchemaV1(SearchFields) },
   })
-  const searchQuery = useStore(searchForm.store, (state) => state.values.query)
+  const searchQuery = useSelector(searchForm.store, (state) => state.values.query)
   useEffect(() => {
     searchForm.reset({ query: seed.searchQuery })
   }, [searchForm, seed.searchQuery])
@@ -1456,14 +1441,10 @@ const useUnsavedChangesGuard = function useUnsavedChangesGuard(
   editContent: string,
 ): void {
   const dirty = editing && Predicate.isNotNullish(page) && differsFromPublished(page, editTitle, editContent)
+  useUnsavedUnloadGuard(dirty)
   useEffect((): (() => void) | undefined => {
     if (!dirty) {
       return undefined
-    }
-    const onBeforeUnload = (event: BeforeUnloadEvent): void => {
-      event.preventDefault()
-      // Legacy browsers only show the prompt when returnValue is set.
-      event.returnValue = ''
     }
     const onNavigate = (event: NavigateEvent): void => {
       const destination = new URL(event.destination.url)
@@ -1483,10 +1464,8 @@ const useUnsavedChangesGuard = function useUnsavedChangesGuard(
       }
     }
     const browserWindow: NavigationWindow = globalThis
-    globalThis.addEventListener('beforeunload', onBeforeUnload)
     browserWindow.navigation?.addEventListener('navigate', onNavigate)
     return () => {
-      globalThis.removeEventListener('beforeunload', onBeforeUnload)
       browserWindow.navigation?.removeEventListener('navigate', onNavigate)
     }
   }, [dirty])
@@ -1530,7 +1509,11 @@ const useWikiEditing = function useWikiEditing(
     defaultValues,
     validators: { onChange: Schema.toStandardSchemaV1(EditFields) },
   })
-  const { title: editTitle, content: editContent, baseRevisionId } = useStore(editForm.store, (state) => state.values)
+  const {
+    title: editTitle,
+    content: editContent,
+    baseRevisionId,
+  } = useSelector(editForm.store, (state) => state.values)
   const editVersionRef = useRef(INITIAL_EDIT_VERSION)
   const operationRef = useRef(false)
   const sessionRef = useRef(INITIAL_EDIT_SESSION)
@@ -1928,7 +1911,7 @@ const useMovePage = function useMovePage(workspaceSlug: string | undefined, page
     defaultValues: { parentId: '' },
     validators: { onChange: Schema.toStandardSchemaV1(MoveFields) },
   })
-  const moveTargetId = useStore(moveForm.store, (state) => state.values.parentId)
+  const moveTargetId = useSelector(moveForm.store, (state) => state.values.parentId)
   const setMoveTargetId = (value: string): void => {
     moveForm.setFieldValue('parentId', value)
   }
@@ -2021,7 +2004,7 @@ const useCreatePageForm = function useCreatePageForm(workspaceSlug: string | und
     content: createContent,
     parentId: createParentId,
     templateSlug: createTemplateSlug,
-  } = useStore(createForm.store, (state) => state.values)
+  } = useSelector(createForm.store, (state) => state.values)
   const setCreateTitle = (value: string): void => {
     createForm.setFieldValue('title', value)
   }

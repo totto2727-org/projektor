@@ -24,6 +24,23 @@ const availableHeadingId = function availableHeadingId(base: string, used: Reado
   return Option.getOrThrow(Iterable.findFirst(candidates, (candidate) => !used.has(candidate)))
 }
 
+/*
+ * PROJ-804: pure and exported so it's unit-testable without mounting WikiPage. Turns
+ * heading text into a URL-safe id and de-duplicates within one pass over the page's
+ * headings — repeated text (two "Overview" headings) gets `-1`, `-2`, … suffixes
+ * instead of two headings sharing an id (which broke the second TOC entry's link and
+ * its React/Preact list key). A heading whose text produces an empty slug (e.g. all
+ * punctuation, or a script `[^a-z0-9]` strips entirely) falls back to `section-N`
+ * (1-based, N = that heading's position) rather than `id=""`.
+ *
+ * Uniqueness is checked against every id handed out so far, not a per-base counter:
+ * ["Overview", "Overview", "Overview 1"] must not give `overview-1` twice, so a suffix
+ * is only taken once it's actually free. An id the author wrote (`<h2 id="install">`,
+ * which DOMPurify keeps) is reserved up front and left as-is — links elsewhere point
+ * at it — and generated ids steer around it. Only a *repeated* authored id is
+ * re-suffixed, since two elements can't share it either. Because kept ids are left
+ * alone, running this again over headings it already labelled is a no-op.
+ */
 /**
  * Allocate stable Wiki heading IDs and reserve author-provided IDs before assigning automatic ones.
  *
