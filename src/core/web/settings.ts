@@ -53,7 +53,7 @@ const readContext = function readContext(env: CoreEnvironment, proof: BrowserCom
     )
     const workspace = yield* checked(() => requireDataWorkspace(scope))
     const { auth } = scope
-    if (!auth || auth.kind !== 'human' || (auth.method !== 'access' && auth.method !== 'dev')) {
+    if (auth?.kind !== 'human' || (auth.method !== 'access' && auth.method !== 'dev')) {
       return yield* coreFailure(HTTP_FORBIDDEN, 'An interactive browser session is required.')
     }
     const ctx: ServiceCtx = {

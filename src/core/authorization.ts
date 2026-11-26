@@ -91,7 +91,7 @@ const authenticateOpaqueToken = async function authenticateOpaqueToken(
       email: string | null
       name: string | null
     }>()
-  if (!row || !row.user_id || !row.email || Predicate.isNullish(row.name)) {
+  if (!row?.user_id || !row.email || Predicate.isNullish(row.name)) {
     throw coreFailure(HTTP_UNAUTHORIZED, 'Unauthorized')
   }
   if (Predicate.isNotNullish(row.expires_at) && row.expires_at < currentEpochMilliseconds() / MILLISECONDS_PER_SECOND) {

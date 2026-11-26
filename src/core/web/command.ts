@@ -47,7 +47,7 @@ export const browserCommand = function browserCommand<A>(
       return yield* coreFailure(HTTP_FORBIDDEN, 'Selected workspace is not accessible.')
     }
     const { auth } = scope
-    if (!auth || auth.kind !== 'human' || (auth.method !== 'access' && auth.method !== 'dev')) {
+    if (auth?.kind !== 'human' || (auth.method !== 'access' && auth.method !== 'dev')) {
       return yield* coreFailure(HTTP_FORBIDDEN, 'An interactive browser session is required.')
     }
     const limited = yield* Effect.tryPromise({
