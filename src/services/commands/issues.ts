@@ -47,6 +47,7 @@ import {
   SESSION_TTL_SECONDS,
 } from './issue-leases.ts'
 import { listLinksForIssue } from './issue-links.ts'
+import { resolveIssueIdParam } from './issue-lookup.ts'
 import { resolveProjectIdParam, resolveVisibleProjectIdParam } from './projects.ts'
 import { deleteR2Keys } from './r2-delete.ts'
 import { broadcastWorkspaceEvent } from './realtime.ts'
@@ -223,43 +224,7 @@ export async function listIssues(ctx: ServiceCtx, raw: unknown): Promise<ListedI
  * than this isn't a ref, so it falls through to being treated as an id and 404s.
  */
 export const { ISSUE_REF_PATTERN } = issueQueries
-
-/**
- * Accept either identifier in an `:issueId` path segment.
- *
- * PROJ-438: only `GET /api/issues/:id` understood a ref, so a browser landing on
- * /projects/KEY/N/… had to resolve the UUID and only then ask for that issue's comments
- * and links — a full round trip of dead time on the critical path, per sub-resource.
- *
- * This resolves within `ctx.workspaceId` only, and answers "not found" for a ref that
- * doesn't, so it can't be used to probe for issues in another workspace.
- *
- * It does NOT check project visibility. Both current callers hand the returned id
- * straight to a service that does (PROJ-311), and duplicating the check here would be a
- * second place to get it wrong. If you add a caller, confirm that holds for yours too —
- * an id from this function is workspace-scoped and nothing more.
- *
- * @param {ServiceCtx} ctx Current workspace and caller credentials.
- * @param {string} param Issue ID or project reference.
- * @param {string} [notFoundMessage] Message for a reference with no issue in the workspace.
- * @returns {Promise<string>} The original ID or the resolved reference ID.
- */
-export async function resolveIssueIdParam(
-  ctx: ServiceCtx,
-  param: string,
-  notFoundMessage = 'Issue not found',
-): Promise<string> {
-  const match = param.match(ISSUE_REF_PATTERN)
-  if (!match) {
-    return param
-  }
-
-  const id = await Effect.runPromise(issueQueries.findIssueIdByRef(ctx.db, ctx.workspaceId, param))
-  if (Predicate.isNullish(id) || String.isEmpty(id)) {
-    throw new NotFoundError(notFoundMessage)
-  }
-  return id
-}
+export { resolveIssueIdParam } from './issue-lookup.ts'
 
 const { computeChildRollup } = issueQueries
 

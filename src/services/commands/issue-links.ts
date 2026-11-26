@@ -13,7 +13,7 @@ import type { IssueLinkRow } from '#services/issue-links.ts'
 import { canWriteProject, effectiveProjectRole, isWorkspaceAdmin, visibleProjectPredicate } from './access.ts'
 import * as cache from './cache.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
-import { resolveIssueIdParam } from './issues.ts'
+import { resolveIssueIdParam } from './issue-lookup.ts'
 import type { ServiceCtx } from './types.ts'
 
 /*
