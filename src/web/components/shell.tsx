@@ -411,7 +411,18 @@ export const Shell = (props: ShellProps): JSX.Element => {
   const store = useMemo(() => createPreferenceStore(), [])
   const prefs = useSyncExternalStore(store.subscribe, store.getSnapshot, serverPrefs)
   const { update } = store
-  const renderShellContent = (): JSX.Element => <ShellContent {...props} prefs={prefs} update={update} />
+  const renderShellContent = (): JSX.Element => (
+    <ShellContent
+      scope={props.scope}
+      pathname={props.pathname}
+      returnTo={props.returnTo}
+      brand={props.brand}
+      prefs={prefs}
+      update={update}
+    >
+      {props.children}
+    </ShellContent>
+  )
 
   return (
     <>

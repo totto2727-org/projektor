@@ -249,7 +249,8 @@ export const renderIssues = function renderIssues(
       <IssuesPage
         scope={scope}
         route={{ pathname: url.pathname, search: url.search }}
-        {...(data ?? { workspaceSlug: '', initialData: null })}
+        workspaceSlug={data?.workspaceSlug ?? ''}
+        initialData={data?.initialData ?? null}
       />
     )
   })
@@ -367,7 +368,13 @@ export const renderIssue = function renderIssue(
 ): Effect.Effect<ReactElement, ReadFailure, RequestServices> {
   return Effect.gen(function* () {
     const data = yield* loadIssue(scope, url, params)
-    return <IssueDetailPage scope={data?.scope ?? scope} {...(data ?? { workspaceSlug: '', initialData: null })} />
+    return (
+      <IssueDetailPage
+        scope={data?.scope ?? scope}
+        workspaceSlug={data?.workspaceSlug ?? ''}
+        initialData={data?.initialData ?? null}
+      />
+    )
   })
 }
 export const loadMyIssues = function loadMyIssues(
@@ -438,6 +445,6 @@ export const renderEpics = function renderEpics(
 ): Effect.Effect<ReactElement, ReadFailure, RequestServices> {
   return Effect.gen(function* () {
     const data = yield* loadEpics(scope, url)
-    return <EpicsPage scope={scope} {...(data ?? { workspaceSlug: '', initialData: null })} />
+    return <EpicsPage scope={scope} workspaceSlug={data?.workspaceSlug ?? ''} initialData={data?.initialData ?? null} />
   })
 }
