@@ -1,5 +1,7 @@
+import type { Types } from 'effect'
 import { Iterable, Effect, Function, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
+import type { Mock } from 'vite-plus/test'
 import { afterEach, vi } from 'vite-plus/test'
 
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -8,6 +10,22 @@ import { makeRequestServices, RequestServices } from '@/request.ts'
 import { inMemoryKV, inMemoryR2, testEnvironment } from '@/server/test/resources.ts'
 import type { TestEnvironment } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
+
+interface ActionFixture {
+  invoke: <Input extends unknown[], Output>(
+    operation: (...input: Input) => Promise<Output>,
+    ...input: Input
+  ) => Promise<unknown>
+  transport: ReturnType<typeof vi.fn<typeof fetch>>
+  invalidated: Mock
+  env: TestEnvironment
+  kv: KVNamespace
+  r2: R2Bucket
+  oauthKV: KVNamespace
+  db: ReturnType<typeof featureDatabase>['db']
+  sqlite: ReturnType<typeof featureDatabase>['sqlite']
+  close: () => void
+}
 
 type InputSchema = Schema.Constraint & Schema.Decoder<unknown>
 const decodeActionInput = Function.memoize(Schema.decodeUnknownEffect<InputSchema>)
@@ -24,7 +42,7 @@ afterEach(() => {
  *
  * @returns {ReturnType<typeof featureDatabase>} The migrated test database seeded with planning entities and registered for teardown.
  */
-export const featureDatabase = function featureDatabase() {
+export const featureDatabase = function featureDatabase(): ReturnType<typeof createTestDatabase> {
   const database = createTestDatabase()
   databases.push(database)
   database.sqlite.exec(`
@@ -55,7 +73,7 @@ export const actionFixture = function actionFixture(
   },
   origin = 'https://front.example',
   overrides: Partial<TestEnvironment> = {},
-) {
+): Types.Simplify<ActionFixture> {
   const database = featureDatabase()
   const kv = inMemoryKV()
   const r2 = inMemoryR2()

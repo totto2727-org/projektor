@@ -1,4 +1,6 @@
+import type { Types } from 'effect'
 import { Effect } from 'effect'
+import type { Mock } from 'vite-plus/test'
 import { vi } from 'vite-plus/test'
 
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
@@ -10,6 +12,33 @@ import { inMemoryKV, inMemoryR2, testEnvironment } from '@/server/test/resources
 import { createTestDatabase } from '@/test/database.ts'
 
 import { project, scope, secondProject, workspace } from './fixtures.ts'
+
+interface IssueSeed {
+  id: string
+  number?: number
+  projectId?: string
+  workspaceId?: string
+  title?: string
+  body?: string
+  assigneeId?: string | null
+  parentId?: string | null
+  typeId?: string | null
+  createdAt?: number
+  statusId?: string
+  priority?: string
+  completedAt?: number | null
+  updatedAt?: number
+}
+interface IssueDataFixture {
+  db: ReturnType<typeof createTestDatabase>['db']
+  sqlite: ReturnType<typeof createTestDatabase>['sqlite']
+  close: () => void
+  env: ReturnType<typeof testEnvironment>
+  insertIssue: (values: Types.Simplify<IssueSeed>) => void
+  services: () => ReturnType<typeof makeRequestServices>
+  run: <A, E>(operation: Effect.Effect<A, E, RequestServices>) => Promise<A>
+  invalidated: Mock
+}
 
 export const issueActionResources = (
   db: D1Database,
@@ -24,7 +53,7 @@ export const issueActionResources = (
  *
  * @returns {ReturnType<typeof issueDataFixture>} The migrated database, issue seed helper, native request services, and invalidation log.
  */
-export const issueDataFixture = function issueDataFixture() {
+export const issueDataFixture = function issueDataFixture(): Types.Simplify<IssueDataFixture> {
   resetAuthCachesForTests()
   resetProvisioningCacheForTests()
   const database = createTestDatabase()
@@ -45,22 +74,7 @@ export const issueDataFixture = function issueDataFixture() {
 		CREATE VIRTUAL TABLE issues_fts USING fts5(issue_id UNINDEXED, workspace_id UNINDEXED, title, body);
 		CREATE VIRTUAL TABLE wiki_fts USING fts5(page_id UNINDEXED, workspace_id UNINDEXED, title, content, tags);
 	`)
-  const insertIssue = function insertIssue(values: {
-    id: string
-    number?: number
-    projectId?: string
-    workspaceId?: string
-    title?: string
-    body?: string
-    assigneeId?: string | null
-    parentId?: string | null
-    typeId?: string | null
-    createdAt?: number
-    statusId?: string
-    priority?: string
-    completedAt?: number | null
-    updatedAt?: number
-  }): void {
+  const insertIssue = function insertIssue(values: Types.Simplify<IssueSeed>): void {
     const workspaceId = values.workspaceId ?? workspace.id
     const title = values.title ?? 'Original issue'
     const body = values.body ?? '**Original description**'
