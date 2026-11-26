@@ -3,6 +3,7 @@
 'use client'
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { Function } from 'effect'
 import type { JSX } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
@@ -13,6 +14,7 @@ import { useSavedViews } from './use-saved-views.ts'
 
 const { installIssueMatchMedia } = await vi.hoisted(async () => import('@/features/issues/test/browser.ts'))
 
+const handleApply = Function.constVoid
 const EMPTY_FILTERS: SavedViewFilters = {
   statuses: [],
   priorities: [],
@@ -48,13 +50,13 @@ describe('covers SavedViewsControl — generated menu', () => {
   afterEach(cleanup)
 
   test('renders nothing when there are no saved views', () => {
-    render(<Harness onApply={() => {}} />)
+    render(<Harness onApply={handleApply} />)
     expect(screen.queryByRole('button', { name: 'Saved views' })).toBeNull()
   })
 
   test('shows the placeholder label until a view is applied', async () => {
     seedViews(['Sprint board'])
-    render(<Harness onApply={() => {}} />)
+    render(<Harness onApply={handleApply} />)
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Saved views' }).textContent).toContain('Views')
     })

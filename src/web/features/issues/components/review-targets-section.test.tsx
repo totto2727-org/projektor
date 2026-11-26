@@ -98,12 +98,15 @@ describe('covers issue review target controls', () => {
   test.each(['file', 'url'] as const)(
     'unselects one %s target without removing the attachment or other targets',
     async (kind) => {
-      vi.mocked(setAttachmentReviewStatus).mockResolvedValue(success)
+      const saved = Promise.resolve(success)
+      vi.mocked(setAttachmentReviewStatus).mockReturnValue(saved)
       const first = attachment('first', 'fixing', kind)
       const second = attachment('second', 'in_review')
       const { rerender } = render(reviewTargetsView([first, second]))
-      fireEvent.click(screen.getByRole('checkbox', { name: 'first.pdfをレビュー対象にする' }))
-      await act(async () => {})
+      await act(async () => {
+        fireEvent.click(screen.getByRole('checkbox', { name: 'first.pdfをレビュー対象にする' }))
+        await saved
+      })
       expect(setAttachmentReviewStatus).toHaveBeenCalledExactlyOnceWith({
         attachmentId: 'first',
         issueId: 'issue',
@@ -126,11 +129,14 @@ describe('covers issue review target controls', () => {
   ] satisfies [ReviewStatus, ReviewStatus, string][])(
     'changes %s to %s only after canonical props acknowledge it',
     async (from, to, label) => {
-      vi.mocked(setAttachmentReviewStatus).mockResolvedValue(success)
+      const saved = Promise.resolve(success)
+      vi.mocked(setAttachmentReviewStatus).mockReturnValue(saved)
       const first = attachment('first', from)
       const { rerender } = render(reviewTargetsView([first]))
-      fireEvent.change(screen.getByRole('combobox'), { target: { value: to } })
-      await act(async () => {})
+      await act(async () => {
+        fireEvent.change(screen.getByRole('combobox'), { target: { value: to } })
+        await saved
+      })
       expect(setAttachmentReviewStatus).toHaveBeenCalledExactlyOnceWith({
         workspaceSlug: 'workspace',
         issueId: 'issue',
@@ -163,7 +169,8 @@ describe('covers issue review target controls', () => {
     'unlocks for canonical %s delivered %s save completion even when submitted in_review was superseded',
     async (canonicalStatus, refreshTiming) => {
       const pending = Promise.withResolvers<Awaited<ReturnType<typeof setAttachmentReviewStatus>>>()
-      vi.mocked(setAttachmentReviewStatus).mockReturnValueOnce(pending.promise).mockResolvedValueOnce(success)
+      const saved = Promise.resolve(success)
+      vi.mocked(setAttachmentReviewStatus).mockReturnValueOnce(pending.promise).mockReturnValueOnce(saved)
       const first = attachment('first', 'fixing')
       const { rerender } = render(reviewTargetsView([first]))
       fireEvent.change(screen.getByRole('combobox'), { target: { value: 'in_review' } })
@@ -185,8 +192,10 @@ describe('covers issue review target controls', () => {
       expect(screen.getByRole('combobox')).toHaveProperty('value', canonicalStatus)
       expect(screen.getByRole('combobox')).toHaveProperty('disabled', false)
       expect(screen.queryByRole('status')).toBeNull()
-      fireEvent.change(screen.getByRole('combobox'), { target: { value: 'in_review' } })
-      await act(async () => {})
+      await act(async () => {
+        fireEvent.change(screen.getByRole('combobox'), { target: { value: 'in_review' } })
+        await saved
+      })
       expect(setAttachmentReviewStatus).toHaveBeenCalledTimes(2)
       expect(setAttachmentReviewStatus).toHaveBeenLastCalledWith({
         attachmentId: 'first',
@@ -199,17 +208,20 @@ describe('covers issue review target controls', () => {
 
   test('preserves canonical selection on delayed failure, while a separate target remains editable', async () => {
     const pending = Promise.withResolvers<Awaited<ReturnType<typeof setAttachmentReviewStatus>>>()
-    vi.mocked(setAttachmentReviewStatus).mockReturnValueOnce(pending.promise).mockResolvedValueOnce(success)
+    const saved = Promise.resolve(success)
+    vi.mocked(setAttachmentReviewStatus).mockReturnValueOnce(pending.promise).mockReturnValueOnce(saved)
     const first = attachment('first', 'in_review')
     const second = attachment('second', 'fixing')
     const { rerender } = render(reviewTargetsView([first, second]))
     fireEvent.change(screen.getByRole('combobox', { name: 'first.pdfのレビューステータス' }), {
       target: { value: 'done' },
     })
-    fireEvent.change(screen.getByRole('combobox', { name: 'second.pdfのレビューステータス' }), {
-      target: { value: 'in_review' },
+    await act(async () => {
+      fireEvent.change(screen.getByRole('combobox', { name: 'second.pdfのレビューステータス' }), {
+        target: { value: 'in_review' },
+      })
+      await saved
     })
-    await act(async () => {})
     rerender(reviewTargetsView([first, { ...second, reviewStatus: 'in_review' }]))
     await act(async () => {
       pending.resolve({ message: 'Target changed. Refresh and try again.', ok: false, status: 409 })
@@ -228,10 +240,8 @@ describe('covers issue review target controls', () => {
     vi.mocked(setAttachmentReviewStatus).mockRejectedValue(new Error('Private database diagnostics'))
     render(reviewTargetsView([attachment('first')]))
     fireEvent.click(screen.getByRole('checkbox'))
-    await act(async () => {})
-    expect(screen.getByRole('alert').textContent).toBe(
-      'レビューステータスを更新できませんでした。もう一度お試しください。',
-    )
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe('レビューステータスを更新できませんでした。もう一度お試しください。')
     expect(screen.getByRole('checkbox')).toHaveProperty('checked', false)
     expect(screen.getByRole('checkbox')).toHaveProperty('disabled', false)
   })

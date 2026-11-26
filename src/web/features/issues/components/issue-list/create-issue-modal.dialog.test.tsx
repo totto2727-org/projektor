@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
+
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { Function } from 'effect'
 import { useState } from 'react'
 import type { JSX } from 'react'
 import { describe, afterEach, expect, test, vi } from 'vite-plus/test'
@@ -45,7 +47,7 @@ const CreateHarness = (): JSX.Element => {
           createError={null}
           submittingCreate={false}
           createValid
-          submitCreate={() => {}}
+          submitCreate={Function.constVoid}
           setShowCreateModal={setOpen}
           projects={[]}
           taskTypes={[]}
