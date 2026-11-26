@@ -77,7 +77,7 @@ describe('realtime WebSockets (Opt-In)', () => {
     }
   }
 
-  const upgradeRequest = function upgradeRequest(token: string): Request<unknown, CfProperties<unknown>> {
+  const upgradeRequest = function upgradeRequest(token: string): Request<unknown, CfProperties> {
     return new Request('http://localhost/realtime', {
       headers: {
         Upgrade: 'websocket',

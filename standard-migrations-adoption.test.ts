@@ -76,7 +76,7 @@ describe('covers standard database migration adoption', () => {
     expect(initialHistory.map(({ name }) => name)).not.toContain(pending)
     expect(draftHeads()).toStrictEqual([])
 
-    const execute = <A>(sql: string, body: () => A): Effect.Effect<A, MigrationError, never> =>
+    const execute = <A>(sql: string, body: () => A): Effect.Effect<A, MigrationError> =>
       Effect.try({
         catch: (cause) => new MigrationError({ message: `SQLite fixture failed: ${sql}`, cause }),
         try: body,

@@ -49,7 +49,7 @@ const token = async function token(
   )
   return `${header}.${payload}.${Buffer.from(signature).toString('base64url')}`
 }
-const browser = function browser(jwt: string, cookie = false): Request<unknown, CfProperties<unknown>> {
+const browser = function browser(jwt: string, cookie = false): Request<unknown, CfProperties> {
   return new Request('https://front.example.test/issues', {
     headers: cookie
       ? { cookie: `unrelated=private; CF_Authorization=${jwt}; other=value` }

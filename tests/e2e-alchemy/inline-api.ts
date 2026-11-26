@@ -72,7 +72,7 @@ const readWorkerModules = async function readWorkerModules(
 
 export const makeInlineApiLayer = async function makeInlineApiLayer(
   directory: string,
-): Promise<Layer.Layer<InlineApi, never>> {
+): Promise<Layer.Layer<InlineApi>> {
   const [apiModules, coreModules] = await Promise.all([
     readWorkerModules(fileURLToPath(new URL('./dist/ssr/', import.meta.url)), 'api.worker.js'),
     readWorkerModules(fileURLToPath(new URL('./core-dist/ssr/', import.meta.url)), 'core.worker.js'),
