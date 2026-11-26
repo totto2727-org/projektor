@@ -321,90 +321,6 @@ export const assertUploadAllowed = async function assertUploadAllowed(
 }
 
 /**
- * The shared command owns R2 bytes and compensates if metadata recording fails.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {Readonly<{file: File, entityType: 'issue' | 'wiki_page', entityId: string}>} input The file and its owning entity.
- * @param {number} [quotaBytes] The workspace's configured storage quota in bytes.
- * @returns {Promise<{id: string, filename: string, contentType: string, size: number}>} The saved file's public metadata.
- */
-export const uploadStoredAttachment = async function uploadStoredAttachment(
-  ctx: ServiceCtx,
-  input: Readonly<{ file: File; entityType: 'issue' | 'wiki_page'; entityId: string }>,
-  quotaBytes?: number,
-): Promise<{ id: string; filename: string; contentType: string; size: number }> {
-  const { file, entityType, entityId } = input
-  await assertEntityWritable(ctx, entityType, entityId)
-  await assertUploadAllowed(ctx, { size: file.size, contentType: file.type, quotaBytes })
-  const contentType = file.type || 'application/octet-stream'
-  const r2Key = `${ctx.workspaceId}/${crypto.randomUUID()}`
-  await ctx.r2.put(r2Key, file.stream(), { httpMetadata: { contentType } })
-  try {
-    const { id } = await recordUpload(
-      ctx,
-      {
-        entityType,
-        entityId,
-        filename: file.name,
-        contentType,
-        size: file.size,
-        r2Key,
-      },
-      quotaBytes,
-    )
-    return fieldsInOrder([
-      ['id', id],
-      ['filename', file.name],
-      ['contentType', contentType],
-      ['size', file.size],
-    ])
-  } catch (error) {
-    try {
-      await ctx.r2.delete(r2Key)
-    } catch (cleanupError) {
-      hostDiagnostics.error('uploadStoredAttachment: compensation failed', { r2Key, cleanupError })
-    }
-    throw error
-  }
-}
-
-/**
- * Fully consume the object so callers do not retain an R2 handle across response delivery.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {string} id The attachment ID in the caller's workspace.
- * @returns {Promise<{body: ArrayBuffer, filename: string, contentType: string} | null>} The file bytes and metadata, or null when the stored object is missing.
- */
-export const getStoredAttachment = async function getStoredAttachment(
-  ctx: ServiceCtx,
-  id: string,
-): Promise<{ body: ArrayBuffer; filename: string; contentType: string } | null> {
-  const metadata = await getAttachmentForDownload(ctx, id)
-  const object = await ctx.r2.get(metadata.r2Key)
-  if (!object) {
-    return null
-  }
-  return fieldsInOrder([
-    ['body', await object.arrayBuffer()],
-    ['filename', metadata.filename],
-    ['contentType', metadata.contentType],
-  ])
-}
-
-/**
- * The shared deletion owns both storage and metadata cleanup.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {string} id The attachment ID in the caller's workspace.
- */
-export const deleteStoredAttachment = async function deleteStoredAttachment(
-  ctx: ServiceCtx,
-  id: string,
-): Promise<void> {
-  await deleteAttachment(ctx, { id })
-}
-
-/**
  * Records metadata for a file already written to R2 by the shared upload command.
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
@@ -464,6 +380,54 @@ export const recordUpload = async function recordUpload(
 }
 
 /**
+ * The shared command owns R2 bytes and compensates if metadata recording fails.
+ *
+ * @param {ServiceCtx} ctx The caller and workspace database.
+ * @param {Readonly<{file: File, entityType: 'issue' | 'wiki_page', entityId: string}>} input The file and its owning entity.
+ * @param {number} [quotaBytes] The workspace's configured storage quota in bytes.
+ * @returns {Promise<{id: string, filename: string, contentType: string, size: number}>} The saved file's public metadata.
+ */
+export const uploadStoredAttachment = async function uploadStoredAttachment(
+  ctx: ServiceCtx,
+  input: Readonly<{ file: File; entityType: 'issue' | 'wiki_page'; entityId: string }>,
+  quotaBytes?: number,
+): Promise<{ id: string; filename: string; contentType: string; size: number }> {
+  const { file, entityType, entityId } = input
+  await assertEntityWritable(ctx, entityType, entityId)
+  await assertUploadAllowed(ctx, { size: file.size, contentType: file.type, quotaBytes })
+  const contentType = file.type || 'application/octet-stream'
+  const r2Key = `${ctx.workspaceId}/${crypto.randomUUID()}`
+  await ctx.r2.put(r2Key, file.stream(), { httpMetadata: { contentType } })
+  try {
+    const { id } = await recordUpload(
+      ctx,
+      {
+        entityType,
+        entityId,
+        filename: file.name,
+        contentType,
+        size: file.size,
+        r2Key,
+      },
+      quotaBytes,
+    )
+    return fieldsInOrder([
+      ['id', id],
+      ['filename', file.name],
+      ['contentType', contentType],
+      ['size', file.size],
+    ])
+  } catch (error) {
+    try {
+      await ctx.r2.delete(r2Key)
+    } catch (cleanupError) {
+      hostDiagnostics.error('uploadStoredAttachment: compensation failed', { r2Key, cleanupError })
+    }
+    throw error
+  }
+}
+
+/**
  * Authorized metadata used by the shared R2 download command.
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
@@ -495,31 +459,26 @@ export const getAttachmentForDownload = async function getAttachmentForDownload(
 }
 
 /**
- * Attachment metadata in the same shape `listAttachments` returns, for the MCP get_attachment tool.
+ * Fully consume the object so callers do not retain an R2 handle across response delivery.
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {unknown} input The request containing the attachment ID.
- * @returns {Promise<AttachmentDto>} The visible attachment's metadata.
+ * @param {string} id The attachment ID in the caller's workspace.
+ * @returns {Promise<{body: ArrayBuffer, filename: string, contentType: string} | null>} The file bytes and metadata, or null when the stored object is missing.
  */
-export const getAttachment = async function getAttachment(ctx: ServiceCtx, input: unknown): Promise<AttachmentDto> {
-  const parsed = GetAttachmentSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+export const getStoredAttachment = async function getStoredAttachment(
+  ctx: ServiceCtx,
+  id: string,
+): Promise<{ body: ArrayBuffer; filename: string; contentType: string } | null> {
+  const metadata = await getAttachmentForDownload(ctx, id)
+  const object = await ctx.r2.get(metadata.r2Key)
+  if (!object) {
+    return null
   }
-
-  const visible = visibleProjectSqlFragment(ctx, 'w.project_id')
-  const owner = ownerVisibleFilter(ctx)
-  const row = await Effect.runPromise(
-    attachmentData.findAttachment(ctx.db, ctx.workspaceId, parsed.data.id, {
-      linkedWikiVisibility: visible,
-      ownerVisibility: owner,
-    }),
-  )
-
-  if (!row) {
-    throw new NotFoundError('Not found')
-  }
-  return toDto(row)
+  return fieldsInOrder([
+    ['body', await object.arrayBuffer()],
+    ['filename', metadata.filename],
+    ['contentType', metadata.contentType],
+  ])
 }
 
 /**
@@ -562,4 +521,45 @@ export const deleteAttachment = async function deleteAttachment(
     .run()
 
   return { r2Key: row.r2_key }
+}
+
+/**
+ * The shared deletion owns both storage and metadata cleanup.
+ *
+ * @param {ServiceCtx} ctx The caller and workspace database.
+ * @param {string} id The attachment ID in the caller's workspace.
+ */
+export const deleteStoredAttachment = async function deleteStoredAttachment(
+  ctx: ServiceCtx,
+  id: string,
+): Promise<void> {
+  await deleteAttachment(ctx, { id })
+}
+
+/**
+ * Attachment metadata in the same shape `listAttachments` returns, for the MCP get_attachment tool.
+ *
+ * @param {ServiceCtx} ctx The caller and workspace database.
+ * @param {unknown} input The request containing the attachment ID.
+ * @returns {Promise<AttachmentDto>} The visible attachment's metadata.
+ */
+export const getAttachment = async function getAttachment(ctx: ServiceCtx, input: unknown): Promise<AttachmentDto> {
+  const parsed = GetAttachmentSchema.safeParse(input)
+  if (!parsed.success) {
+    throw new ValidationError(flattenError(parsed.error))
+  }
+
+  const visible = visibleProjectSqlFragment(ctx, 'w.project_id')
+  const owner = ownerVisibleFilter(ctx)
+  const row = await Effect.runPromise(
+    attachmentData.findAttachment(ctx.db, ctx.workspaceId, parsed.data.id, {
+      linkedWikiVisibility: visible,
+      ownerVisibility: owner,
+    }),
+  )
+
+  if (!row) {
+    throw new NotFoundError('Not found')
+  }
+  return toDto(row)
 }

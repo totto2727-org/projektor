@@ -236,56 +236,6 @@ const ACTION_LABEL: Record<'created' | 'updated' | 'deleted', string> = {
 }
 
 /*
- * PROJ-493: called from services/wiki.ts after every create/update/patch/delete write
- * (not called at all when the affected page is currently flagged `is_template` — R9
- * template pages are scaffolding, not content watchers signed up to be notified about;
- * see the PR description for this reasoned call). A watch on page P matches a change to
- * page X when either P === X (a direct watch, regardless of its subtree flag) or P is a
- * PROPER ancestor of X and the watch has subtree=true. The actor is never notified of
- * their own change.
- */
-export const notifyWikiWatchers = async function notifyWikiWatchers(
-  ctx: ServiceCtx,
-  opts: Readonly<{
-    pageId: string
-    parentId: string | null
-    slug: string
-    title: string
-    action: 'created' | 'updated' | 'deleted'
-  }>,
-): Promise<void> {
-  const ancestorIds = await resolveAncestorChain(ctx.db, opts.pageId, opts.parentId, ctx.workspaceId)
-  const orm = drizzle(ctx.db, { schema })
-  const rows = await orm
-    .select({ userId: schema.wikiWatchers.userId })
-    .from(schema.wikiWatchers)
-    .where(
-      and(
-        eq(schema.wikiWatchers.workspaceId, ctx.workspaceId),
-        inArray(schema.wikiWatchers.pageId, ancestorIds),
-        or(eq(schema.wikiWatchers.pageId, opts.pageId), eq(schema.wikiWatchers.subtree, true)),
-      ),
-    )
-
-  const userIds = [...new Set(rows.map((row) => row.userId))].filter((id) => id !== ctx.userId)
-  if (Array.isArrayEmpty(userIds)) {
-    return
-  }
-
-  await insertNotifications(
-    ctx,
-    orm,
-    userIds.map((userId) => ({
-      userId,
-      pageId: opts.pageId,
-      slug: opts.slug,
-      title: opts.title,
-      action: opts.action,
-    })),
-  )
-}
-
-/*
  * PROJ-821: a watch row outlives the watcher's access — a removed member, or one whose
  * group lost its grant on the page's project, must not keep receiving notifications
  * (which carry the page title). Access is checked per recipient at send time; watch
@@ -372,6 +322,56 @@ const insertNotifications = async function insertNotifications(
   for (let index = 0; index < values.length; index += NOTIFICATION_INSERT_CHUNK_SIZE) {
     await orm.insert(schema.wikiNotifications).values(values.slice(index, index + NOTIFICATION_INSERT_CHUNK_SIZE))
   }
+}
+
+/*
+ * PROJ-493: called from services/wiki.ts after every create/update/patch/delete write
+ * (not called at all when the affected page is currently flagged `is_template` — R9
+ * template pages are scaffolding, not content watchers signed up to be notified about;
+ * see the PR description for this reasoned call). A watch on page P matches a change to
+ * page X when either P === X (a direct watch, regardless of its subtree flag) or P is a
+ * PROPER ancestor of X and the watch has subtree=true. The actor is never notified of
+ * their own change.
+ */
+export const notifyWikiWatchers = async function notifyWikiWatchers(
+  ctx: ServiceCtx,
+  opts: Readonly<{
+    pageId: string
+    parentId: string | null
+    slug: string
+    title: string
+    action: 'created' | 'updated' | 'deleted'
+  }>,
+): Promise<void> {
+  const ancestorIds = await resolveAncestorChain(ctx.db, opts.pageId, opts.parentId, ctx.workspaceId)
+  const orm = drizzle(ctx.db, { schema })
+  const rows = await orm
+    .select({ userId: schema.wikiWatchers.userId })
+    .from(schema.wikiWatchers)
+    .where(
+      and(
+        eq(schema.wikiWatchers.workspaceId, ctx.workspaceId),
+        inArray(schema.wikiWatchers.pageId, ancestorIds),
+        or(eq(schema.wikiWatchers.pageId, opts.pageId), eq(schema.wikiWatchers.subtree, true)),
+      ),
+    )
+
+  const userIds = [...new Set(rows.map((row) => row.userId))].filter((id) => id !== ctx.userId)
+  if (Array.isArrayEmpty(userIds)) {
+    return
+  }
+
+  await insertNotifications(
+    ctx,
+    orm,
+    userIds.map((userId) => ({
+      userId,
+      pageId: opts.pageId,
+      slug: opts.slug,
+      title: opts.title,
+      action: opts.action,
+    })),
+  )
 }
 
 /*

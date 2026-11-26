@@ -105,6 +105,44 @@ export const registerAgent = async function registerAgent(ctx: ServiceCtx, raw: 
     .get()
 }
 
+export const endAgent = async function endAgent(ctx: ServiceCtx, raw: unknown): Promise<AgentSession | undefined> {
+  const result = EndAgentSchema.safeParse(raw)
+  if (!result.success) {
+    throw new ValidationError(flattenError(result.error))
+  }
+  const id = await resolveAgentSessionId(ctx, result.data.id, {
+    includeStale: true,
+    allowAdministrativeOverride: true,
+  })
+
+  const orm = drizzle(ctx.db, { schema })
+  const existing = await orm
+    .select({ id: schema.agentSessions.id })
+    .from(schema.agentSessions)
+    .where(and(eq(schema.agentSessions.id, id), eq(schema.agentSessions.workspaceId, ctx.workspaceId)))
+    .get()
+  if (!existing) {
+    throw new NotFoundError('Agent session not found')
+  }
+
+  const now = currentEpochSeconds()
+  await orm
+    .update(schema.agentSessions)
+    .set({ endedAt: now, status: 'ended' })
+    .where(and(eq(schema.agentSessions.id, id), eq(schema.agentSessions.workspaceId, ctx.workspaceId)))
+
+  await releaseClaimsForAgent(ctx, id)
+  await releaseLeasesForAgent(ctx, id)
+
+  const row = await orm
+    .select(AGENT_SESSION_COLUMNS)
+    .from(schema.agentSessions)
+    .where(eq(schema.agentSessions.id, id))
+    .get()
+
+  return row
+}
+
 /**
  * PROJ-929: register_agent + claim_issue + claim_files (if paths given) + post_message
  * in one call, replacing that 4-call sequence with the caller's own conflict handling
@@ -197,44 +235,6 @@ export const heartbeatAgent = async function heartbeatAgent(
     .update(schema.agentSessions)
     .set({ lastHeartbeatAt: now })
     .where(and(eq(schema.agentSessions.id, id), eq(schema.agentSessions.workspaceId, ctx.workspaceId)))
-
-  const row = await orm
-    .select(AGENT_SESSION_COLUMNS)
-    .from(schema.agentSessions)
-    .where(eq(schema.agentSessions.id, id))
-    .get()
-
-  return row
-}
-
-export const endAgent = async function endAgent(ctx: ServiceCtx, raw: unknown): Promise<AgentSession | undefined> {
-  const result = EndAgentSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
-  }
-  const id = await resolveAgentSessionId(ctx, result.data.id, {
-    includeStale: true,
-    allowAdministrativeOverride: true,
-  })
-
-  const orm = drizzle(ctx.db, { schema })
-  const existing = await orm
-    .select({ id: schema.agentSessions.id })
-    .from(schema.agentSessions)
-    .where(and(eq(schema.agentSessions.id, id), eq(schema.agentSessions.workspaceId, ctx.workspaceId)))
-    .get()
-  if (!existing) {
-    throw new NotFoundError('Agent session not found')
-  }
-
-  const now = currentEpochSeconds()
-  await orm
-    .update(schema.agentSessions)
-    .set({ endedAt: now, status: 'ended' })
-    .where(and(eq(schema.agentSessions.id, id), eq(schema.agentSessions.workspaceId, ctx.workspaceId)))
-
-  await releaseClaimsForAgent(ctx, id)
-  await releaseLeasesForAgent(ctx, id)
 
   const row = await orm
     .select(AGENT_SESSION_COLUMNS)

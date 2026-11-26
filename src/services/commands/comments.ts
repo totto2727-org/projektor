@@ -66,33 +66,6 @@ export const listComments = async function listComments(ctx: ServiceCtx, input: 
   return Effect.runPromise(queryComments(ctx.db, ctx.workspaceId, issueId))
 }
 
-export const addComment = async function addComment(ctx: ServiceCtx, input: unknown): Promise<{ id: string }> {
-  const parsed = AddCommentSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { issueId, body } = parsed.data
-
-  const projectId = await assertIssueVisible(ctx, issueId, 'edit')
-
-  const id = crypto.randomUUID()
-  const now = currentEpochSeconds()
-  const orm = drizzle(ctx.db, { schema })
-
-  await buildAddCommentInsertStatement(ctx, orm, { body, id, issueId, now }).run()
-
-  await broadcastWorkspaceEvent(
-    ctx,
-    fieldsInOrder([
-      ['type', 'comment.created'],
-      ['projectId', projectId],
-      ['data', { id, issueId, authorId: ctx.userId }],
-    ]),
-  )
-
-  return { id }
-}
-
 /*
  * PROJ-870: build (without executing) the comment INSERT, for a caller that has already
  * validated issue visibility/permissions itself (e.g. updateIssue, recording a completion
@@ -124,6 +97,33 @@ export const buildAddCommentInsertStatement = function buildAddCommentInsertStat
     )
     .toSQL()
   return ctx.db.prepare(query.sql).bind(...query.params)
+}
+
+export const addComment = async function addComment(ctx: ServiceCtx, input: unknown): Promise<{ id: string }> {
+  const parsed = AddCommentSchema.safeParse(input)
+  if (!parsed.success) {
+    throw new ValidationError(flattenError(parsed.error))
+  }
+  const { issueId, body } = parsed.data
+
+  const projectId = await assertIssueVisible(ctx, issueId, 'edit')
+
+  const id = crypto.randomUUID()
+  const now = currentEpochSeconds()
+  const orm = drizzle(ctx.db, { schema })
+
+  await buildAddCommentInsertStatement(ctx, orm, { body, id, issueId, now }).run()
+
+  await broadcastWorkspaceEvent(
+    ctx,
+    fieldsInOrder([
+      ['type', 'comment.created'],
+      ['projectId', projectId],
+      ['data', { id, issueId, authorId: ctx.userId }],
+    ]),
+  )
+
+  return { id }
 }
 
 export const updateComment = async function updateComment(ctx: ServiceCtx, input: unknown): Promise<{ ok: true }> {

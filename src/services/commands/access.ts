@@ -256,22 +256,6 @@ export const hasProjectAccess = async function hasProjectAccess(
 }
 
 /**
- * List-query filter: keep only rows whose project the caller can see. Returns
- * `undefined` for owner/admin (no filter). Alias of `visibleProjectPredicate`
- * under the PROJ-837 name; defaults to filtering `projects.id`.
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {Column | SQL} [projectColumn] The outer query's project ID column or expression.
- * @returns {SQL | undefined} A visibility condition, or undefined for workspace owners and admins.
- */
-export const visibleProjectFilter = function visibleProjectFilter(
-  ctx: ServiceCtx,
-  projectColumn: Column | SQL = schema.projects.id,
-): SQL | undefined {
-  return visibleProjectPredicate(ctx, projectColumn)
-}
-
-/**
  * A drizzle `EXISTS(...)` predicate that keeps only projects visible to the user,
  * for use in a list query's WHERE clause. Returns `undefined` for workspace
  * owner/admin (they see everything, so no filter is applied).
@@ -295,6 +279,22 @@ export const visibleProjectPredicate = function visibleProjectPredicate(
 		JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
 		WHERE ugm.user_id = ${ctx.userId} AND gpg.project_id = ${projectColumn}
 	)`
+}
+
+/**
+ * List-query filter: keep only rows whose project the caller can see. Returns
+ * `undefined` for owner/admin (no filter). Alias of `visibleProjectPredicate`
+ * under the PROJ-837 name; defaults to filtering `projects.id`.
+ *
+ * @param {ServiceCtx} ctx The caller and workspace database.
+ * @param {Column | SQL} [projectColumn] The outer query's project ID column or expression.
+ * @returns {SQL | undefined} A visibility condition, or undefined for workspace owners and admins.
+ */
+export const visibleProjectFilter = function visibleProjectFilter(
+  ctx: ServiceCtx,
+  projectColumn: Column | SQL = schema.projects.id,
+): SQL | undefined {
+  return visibleProjectPredicate(ctx, projectColumn)
 }
 
 /**
