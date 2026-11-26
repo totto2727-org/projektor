@@ -21,6 +21,7 @@ const CreateHarness = (): JSX.Element => {
   return (
     <>
       <button
+        type='button'
         onClick={() => {
           setOpen(true)
         }}

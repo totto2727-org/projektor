@@ -13,11 +13,11 @@ const editor = function editor(doc = 'before after'): EditorView {
   return view
 }
 const deferred = function deferred() {
-  let resolve!: (url: string | null) => void
-  const promise = new Promise<string | null>((done) => {
-    resolve = done
+  let resolveUpload!: (url: string | null) => void
+  const promise = new Promise<string | null>((resolve) => {
+    resolveUpload = resolve
   })
-  return { promise, resolve }
+  return { promise, resolve: resolveUpload }
 }
 
 describe('deferred image uploads', () => {
