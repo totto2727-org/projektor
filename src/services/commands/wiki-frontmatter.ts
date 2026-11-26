@@ -1,4 +1,4 @@
-import { Array, Iterable, Predicate } from 'effect'
+import { DateTime, Array, Iterable, Predicate } from 'effect'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { flattenError } from 'zod'
 
@@ -6,7 +6,7 @@ import { nativeErrorMessageOr } from '#contracts/error-message.ts'
 import { WikiFrontmatterSchema } from '#contracts/inputs/wiki.ts'
 import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { MILLISECONDS_PER_SECOND } from '#contracts/time.ts'
+import { MILLISECONDS_PER_SECOND, parseDateMilliseconds } from '#contracts/time.ts'
 
 import { ValidationError, validationIssues } from './errors.ts'
 
@@ -57,11 +57,11 @@ const normalizeVerifiedAt = function normalizeVerifiedAt(value: unknown): number
     return Math.floor(value)
   }
   if (Predicate.isString(value)) {
-    const parsed = new Date(value)
-    if (Number.isNaN(parsed.getTime())) {
+    const parsed = parseDateMilliseconds(value)
+    if (Number.isNaN(parsed)) {
       throw new TypeError(`verified_at is not a valid date: '${value}'`)
     }
-    return Math.floor(parsed.getTime() / MILLISECONDS_PER_SECOND)
+    return Math.floor(parsed / MILLISECONDS_PER_SECOND)
   }
   throw new Error('verified_at must be a date or a unix-seconds number')
 }
@@ -220,7 +220,7 @@ export const stampWikiFrontmatterVerification = function stampWikiFrontmatterVer
   const rest = match ? content.slice(match[0].length) : content
 
   const raw = editableFrontmatterRecord(match)
-  raw.verified_at = new Date(verifiedAtSeconds * MILLISECONDS_PER_SECOND).toISOString()
+  raw.verified_at = DateTime.formatIso(DateTime.fromEpochSeconds(verifiedAtSeconds))
   raw.verified_by = verifiedBy
 
   const yamlText = stringifyYaml(raw).trimEnd()

@@ -1,4 +1,4 @@
-import { DateTime, Option } from 'effect'
+import { DateTime, Option, Schema } from 'effect'
 
 export const MILLISECONDS_PER_SECOND = 1000
 export const MILLISECONDS_PER_DAY = 86_400_000
@@ -21,6 +21,19 @@ const CALENDAR_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/u
  */
 export const formatUtcDatePrefix = function formatUtcDatePrefix(date: Date): string {
   return date.toISOString().slice(ISO_DATE_START, ISO_DATE_LENGTH)
+}
+
+const decodeDateString = Schema.decodeOption(Schema.DateFromString)
+
+/**
+ * Preserve the host's local interpretation of date-time strings without an offset.
+ *
+ * @param {string} text The timestamp supplied by the caller.
+ * @returns {number} Epoch milliseconds, or NaN for an invalid date.
+ */
+export const parseDateMilliseconds = function parseDateMilliseconds(text: string): number {
+  const date = decodeDateString(text)
+  return Option.isSome(date) ? date.value.getTime() : Number.NaN
 }
 
 export const currentEpochMilliseconds = function currentEpochMilliseconds(): number {

@@ -1,5 +1,5 @@
 'use client'
-import { Predicate, Number } from 'effect'
+import { DateTime, Option, Predicate, Number } from 'effect'
 import { useCallback, useId, useMemo } from 'react'
 import type { JSX, ComponentProps, ReactNode } from 'react'
 import {
@@ -18,7 +18,7 @@ import {
 } from 'recharts'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { formatUtcDatePrefix } from '#contracts/time.ts'
+import { formatUtcDatePrefix, MILLISECONDS_PER_SECOND, parseDateMilliseconds } from '#contracts/time.ts'
 import {
   ChartContainer,
   ChartLegend,
@@ -53,33 +53,14 @@ const agingStatusDomain: [number, number] = [MIN_STATUS_AXIS, MAX_STATUS_AXIS]
 const agingStatusTicks = [IN_PROGRESS_COLUMN, IN_REVIEW_COLUMN]
 const seriesDot = { r: 3 }
 
-const formatShortDate = function formatShortDate(iso: string): string {
-  const date = new Date(`${iso}T00:00:00Z`)
-  return globalThis.Number.isNaN(date.getTime())
-    ? iso
-    : date.toLocaleDateString(
-        'en-US',
-        fieldsInOrder([
-          ['month', 'short'],
-          ['day', 'numeric'],
-          ['timeZone', 'UTC'],
-        ]),
-      )
+const formatChartDate = function formatChartDate(iso: string, options: Intl.DateTimeFormatOptions): string {
+  const instant = DateTime.make(`${iso}T00:00:00Z`)
+  return Option.isSome(instant) ? DateTime.formatUtc(instant.value, { ...options, locale: 'en-US' }) : iso
 }
-const formatFullDate = function formatFullDate(iso: string): string {
-  const date = new Date(`${iso}T00:00:00Z`)
-  return globalThis.Number.isNaN(date.getTime())
-    ? iso
-    : date.toLocaleDateString(
-        'en-US',
-        fieldsInOrder([
-          ['month', 'short'],
-          ['day', 'numeric'],
-          ['year', 'numeric'],
-          ['timeZone', 'UTC'],
-        ]),
-      )
-}
+
+const formatShortDate = (iso: string): string => formatChartDate(iso, { month: 'short', day: 'numeric' })
+const formatFullDate = (iso: string): string =>
+  formatChartDate(iso, { month: 'short', day: 'numeric', year: 'numeric' })
 export const EmptyChartState = ({ message }: { message: string }): JSX.Element => (
   <div className='flex items-center justify-center h-[220px] text-sm text-text-muted'>{message}</div>
 )
@@ -316,7 +297,10 @@ export const ReviewLatencyChart = ({ data }: { data: FlowMetrics['reviewLatencyO
   )
 }
 const wipConfig = { count: chartSeries('WIP', accent) } satisfies ChartConfig
-const timestampDate = (value: number): string => formatUtcDatePrefix(new Date(value))
+const timestampDate = (value: number): string => {
+  const seconds = Math.trunc(value) / MILLISECONDS_PER_SECOND
+  return formatUtcDatePrefix(DateTime.toDateUtc(DateTime.fromEpochSeconds(seconds)))
+}
 
 const formatWipTick = function formatWipTick(value: number): string {
   return formatShortDate(timestampDate(value))
@@ -336,7 +320,10 @@ const wipTooltip = (
 )
 
 export const WipChart = ({ data }: { data: FlowMetrics['wipOverTime'] }): JSX.Element => {
-  const points = useMemo(() => data.map((point) => ({ ...point, timestamp: new Date(point.date).getTime() })), [data])
+  const points = useMemo(
+    () => data.map((point) => ({ ...point, timestamp: parseDateMilliseconds(point.date) })),
+    [data],
+  )
   if (!data.length || data.every((point) => point.count === EMPTY_COUNT)) {
     return <EmptyChartState message='No WIP data yet' />
   }

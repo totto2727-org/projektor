@@ -5,7 +5,7 @@ import { flattenError } from 'zod'
 import { IdSchema } from '#contracts/inputs/common.ts'
 import { CreateCustomFieldDefSchema, UpdateCustomFieldDefSchema } from '#contracts/inputs/custom-fields.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { currentEpochSeconds } from '#contracts/time.ts'
+import { currentEpochSeconds, parseDateMilliseconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 import * as fieldQueries from '#services/custom-fields.ts'
 
@@ -286,11 +286,8 @@ const assertValidCustomFieldValue = function assertValidCustomFieldValue(
         validationIssues([], { [key]: [`Value '${value}' is not a valid option for field '${key}'`] }),
       )
     }
-  } else if (def.type === 'date') {
-    const date = new Date(value)
-    if (Number.isNaN(date.getTime())) {
-      throw new ValidationError(validationIssues([], { [key]: [`Custom field '${key}' expects a valid date`] }))
-    }
+  } else if (def.type === 'date' && Number.isNaN(parseDateMilliseconds(value))) {
+    throw new ValidationError(validationIssues([], { [key]: [`Custom field '${key}' expects a valid date`] }))
   }
 }
 

@@ -1,4 +1,4 @@
-import { Effect, Schema } from 'effect'
+import { DateTime, Effect, Schema } from 'effect'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import * as drafts from '#commands/wiki-drafts.ts'
@@ -7,7 +7,6 @@ import { ApiError } from '#contracts/errors.ts'
 import { HTTP_BAD_REQUEST, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { VersionedWikiDraftInputSchema, WikiDraftRevisionInputSchema } from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { MILLISECONDS_PER_SECOND } from '#contracts/time.ts'
 import { requireDataWorkspace } from '#contracts/web-data.ts'
 import {
   Created,
@@ -176,7 +175,7 @@ export const makeWikiCommandHandlers = <R>(envSource: Effect.Effect<CoreEnvironm
         return wiki.updateWikiPage(ctx, slug, {
           content: revision.content,
           baseRevisionId,
-          summary: `Restored from revision dated ${new Date(revision.created_at * MILLISECONDS_PER_SECOND).toISOString()}`,
+          summary: `Restored from revision dated ${DateTime.formatIso(DateTime.fromEpochSeconds(revision.created_at))}`,
         })
       }),
   }
