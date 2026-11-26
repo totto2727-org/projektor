@@ -1,6 +1,6 @@
 import { and, eq, or, sql } from 'drizzle-orm'
 import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
-import { String, Array, Iterable, Predicate, Effect, Number } from 'effect'
+import { String, Array, Iterable, Predicate, Effect, Number, Option } from 'effect'
 import { z } from 'zod'
 
 import { MAX_BULK_FEEDBACK_COUNT } from '#contracts/feedback-limits.ts'
@@ -349,7 +349,7 @@ const resolveTypeId = async function resolveTypeId(
   ctx: ServiceCtx,
   typeId: string | null | undefined,
 ): Promise<string | null> {
-  if (typeId === null) {
+  if (Option.isNone(Option.fromNullOr(typeId))) {
     return SQL_NULL
   }
   const orm = drizzle(ctx.db, { schema })
@@ -1489,7 +1489,7 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown):
 
   await invalidateUpdateCaches(ctx, id, data, existing)
 
-  const isStatusChange = Predicate.isNotNullish(data.status) || data.statusId !== undefined
+  const isStatusChange = Predicate.isNotNullish(data.status) || Option.isSome(Option.fromUndefinedOr(data.statusId))
   await broadcastWorkspaceEvent(
     ctx,
     fieldsInOrder([

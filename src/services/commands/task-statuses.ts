@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { String, Predicate, Effect } from 'effect'
+import { String, Predicate, Effect, Option } from 'effect'
 import { z } from 'zod'
 
 import { IdSchema } from '#contracts/inputs/common.ts'
@@ -164,7 +164,7 @@ export const updateTaskStatus = async function updateTaskStatus(
    * same batch as the status update, so the two never drift (open/backlog tile counts
    * and anything else reading status_category depend on it staying in sync).
    */
-  const categoryChanged = setObj.category !== undefined && setObj.category !== existing.category
+  const categoryChanged = Predicate.isNotNullish(setObj.category) && setObj.category !== existing.category
 
   const statusUpdate = orm
     .update(schema.taskStatuses)
@@ -343,14 +343,16 @@ export const resolveStatus = async function resolveStatus(
     isReviewStep: key === 'in_review',
   })
 
-  if (statusId === null) {
+  const selection = Option.fromNullOr(statusId)
+  if (Option.isNone(selection)) {
     return fromKey(isNonEmptyText(legacyStatus) ? legacyStatus : 'backlog')
   }
-  if (Predicate.isNotNullish(statusId) && String.isNonEmpty(statusId)) {
+  const selectedId = selection.value
+  if (Predicate.isNotNullish(selectedId) && String.isNonEmpty(selectedId)) {
     const found = await orm
       .select(cols)
       .from(schema.taskStatuses)
-      .where(and(eq(schema.taskStatuses.id, statusId), eq(schema.taskStatuses.workspaceId, ctx.workspaceId)))
+      .where(and(eq(schema.taskStatuses.id, selectedId), eq(schema.taskStatuses.workspaceId, ctx.workspaceId)))
       .get()
     if (!found) {
       throw new ValidationError(validationIssues(['Task status not found in this workspace'], {}))
