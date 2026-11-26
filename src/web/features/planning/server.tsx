@@ -25,7 +25,11 @@ const decodeMetricsWindow = Schema.decodeEffect(
   Schema.Record(Schema.String, Schema.String).pipe(Schema.decodeTo(MetricsWindowSchema)),
 )
 
-const selectedProject = function selectedProject(scope: RequestScope, projectId: string, workspaceId: string) {
+const selectedProject = function selectedProject(
+  scope: RequestScope,
+  projectId: string,
+  workspaceId: string,
+): Effect.Effect<ReturnType<typeof requireDataProject>, ApiError | ScopeError> {
   return Effect.try({
     catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
     try: () => {
