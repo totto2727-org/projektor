@@ -28,7 +28,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import nodePath from 'node:path'
 
-import { Iterable } from 'effect'
+import { Iterable, Predicate } from 'effect'
 import * as ts from 'typescript/unstable/ast'
 import { createVirtualFileSystem } from 'typescript/unstable/fs'
 import { API } from 'typescript/unstable/sync'
@@ -166,12 +166,13 @@ const collect = function collect(): Map<string, FnInfo> {
           // Any reference counts (call, or passed as a callback / predicate).
           if (ts.isIdentifier(node) && node !== (local.node as ts.FunctionDeclaration).name) {
             const id = node.text
+            const imported = imports.get(id)
             if (file === 'access' && GUARDS.has(id)) {
               calls.push(`guard:${id}`)
             } else if (localNames.has(id)) {
               calls.push(`${file}:${id}`)
-            } else if (imports.has(id)) {
-              calls.push(imports.get(id) as string)
+            } else if (Predicate.isString(imported)) {
+              calls.push(imported)
             }
           }
           node.forEachChild(visit)

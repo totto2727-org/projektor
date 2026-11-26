@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Function, Iterable } from 'effect'
 import type { JSX } from 'react'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { JSON_NULL } from '#tests/json-null.ts'
 
@@ -85,7 +85,9 @@ describe('full original metrics surfaces', () => {
     const nativeSubmit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(Function.constVoid)
     render(<MetricsDashboard {...props} initialMetrics={metrics()} />)
     fireEvent.change(screen.getByLabelText('From date'), { target: { value: '2026-10-05' } })
-    fireEvent.submit(screen.getByRole('button', { name: 'Apply' }).closest('form') as HTMLFormElement)
+    const form = screen.getByRole('button', { name: 'Apply' }).closest('form')
+    assert.isNotNull(form)
+    fireEvent.submit(form)
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toContain('To date must not precede')
     })
@@ -169,9 +171,10 @@ describe('full original metrics surfaces', () => {
     expect(screen.getByLabelText<HTMLInputElement>('From date').value).toBe('2026-08-01')
     expect(screen.getByText('77')).toBeInstanceOf(Element)
     const form = screen.getByRole('button', { name: 'Apply' }).closest('form')
-    expect(form?.method).toBe('get')
-    expect(form?.getAttribute('action')).toBe('/metrics')
-    expect(new FormData(form as HTMLFormElement).get('workspace')).toBe('alpha')
+    assert.isNotNull(form)
+    expect(form.method).toBe('get')
+    expect(form.getAttribute('action')).toBe('/metrics')
+    expect(new FormData(form).get('workspace')).toBe('alpha')
   })
 
   test('keeps the initial range of a pristine form until a different project mounts', () => {

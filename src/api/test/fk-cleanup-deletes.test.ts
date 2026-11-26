@@ -7,7 +7,7 @@
  * fk-cleanup.node.test.ts is the guard that the app-level cleanup exists.
  */
 
-import { describe, expect, test } from 'vite-plus/test'
+import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { deleteGroup } from '#commands/groups.ts'
 import type { ServiceCtx } from '#commands/types.ts'
@@ -52,13 +52,14 @@ describe('covers PROJ-923: explicit cleanup on delete', () => {
     const tokenRow = await env.DB.prepare('SELECT id FROM api_tokens WHERE workspace_id = ? LIMIT 1')
       .bind(workspace.id)
       .first<{ id: string }>()
+    assert.isNotNull(tokenRow)
     const sessionId = crypto.randomUUID()
     await env.DB.prepare(
       "INSERT INTO agent_sessions (id, workspace_id, token_id, name, status, started_at, last_heartbeat_at) VALUES (?, ?, ?, 'a', 'active', 0, 0)",
     )
-      .bind(sessionId, workspace.id, tokenRow?.id)
+      .bind(sessionId, workspace.id, tokenRow.id)
       .run()
-    await revokeToken(ctx, tokenRow?.id as string)
+    await revokeToken(ctx, tokenRow.id)
     const row = await env.DB.prepare('SELECT token_id AS t FROM agent_sessions WHERE id = ?')
       .bind(sessionId)
       .first<{ t: string | null }>()

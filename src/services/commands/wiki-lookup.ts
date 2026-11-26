@@ -1,4 +1,4 @@
-import { eq, or, sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 
 import { schema } from '#db'
@@ -31,7 +31,7 @@ export const WIKI_MAX_NESTING_DEPTH = 5
  * still carry one, so the ordering is what guarantees a single, unambiguous result.
  */
 export const idOrSlugMatch = function idOrSlugMatch(value: string): SQL {
-  return or(eq(schema.wikiPages.id, value), eq(schema.wikiPages.slug, value)) as SQL
+  return sql`(${eq(schema.wikiPages.id, value)} or ${eq(schema.wikiPages.slug, value)})`
 }
 
 export const idFirst = function idFirst(value: string): SQL {

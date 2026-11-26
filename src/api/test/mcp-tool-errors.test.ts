@@ -4,7 +4,7 @@
  * faults; scope denials stay an HTTP 403 with a WWW-Authenticate challenge (PROJ-651).
  */
 import { Predicate } from 'effect'
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vite-plus/test'
+import { afterAll, assert, beforeAll, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -75,8 +75,8 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
     expect(res.error, 'must not be a JSON-RPC error').toBeUndefined()
     expect(res.result?.isError).toBe(true)
     const body = toolError(res)
-    expect(body).toBeDefined()
-    return body as ToolErrorBody
+    assert.isDefined(body)
+    return body
   }
 
   test('not_found on an issue ref: code, message, and a hint naming the ref format and search_issues', async () => {

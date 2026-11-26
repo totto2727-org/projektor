@@ -1,5 +1,5 @@
 import { Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
+import { assert, describe, expect, test } from 'vite-plus/test'
 
 import m0062 from '#migrations/0062_repair_zero_lead_time.sql?raw'
 
@@ -124,7 +124,8 @@ describe('covers PROJ-921: migration 0062 clears zero lead times', () => {
       .split(';')
       .map((statement) => statement.trim())
       .find((statement) => statement.startsWith('UPDATE'))
-    await env.DB.prepare(repair as string).run()
+    assert.isDefined(repair)
+    await env.DB.prepare(repair).run()
 
     const after = await Promise.all(
       rows.map((row) =>

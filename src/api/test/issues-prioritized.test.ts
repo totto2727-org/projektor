@@ -4,7 +4,7 @@
  */
 
 import { Iterable } from 'effect'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { checkDefinitionOfReady } from '#commands/definition-of-ready.ts'
 import { getPrioritizedIssues } from '#commands/issues.ts'
@@ -202,10 +202,11 @@ describe('covers PROJ-859: bounded query count', () => {
     const row = await env.DB.prepare('SELECT id FROM issues WHERE workspace_id = ? AND dor_ready = 0 LIMIT 1')
       .bind(ctx.workspaceId)
       .first<{ id: string }>()
+    assert.isNotNull(row)
     const { updateIssue } = await import('#commands/issues.ts')
-    await updateIssue(ctx, row?.id as string, { body: READY_BODY })
+    await updateIssue(ctx, row.id, { body: READY_BODY })
     const after = await env.DB.prepare('SELECT dor_ready, dor_missing FROM issues WHERE id = ?')
-      .bind(row?.id)
+      .bind(row.id)
       .first<{ dor_ready: number; dor_missing: string }>()
     expect(after).toStrictEqual({ dor_missing: '[]', dor_ready: 1 })
   })

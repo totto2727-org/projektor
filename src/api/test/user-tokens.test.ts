@@ -1,5 +1,5 @@
 import { Predicate } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
+import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
@@ -263,7 +263,8 @@ describe('covers PROJ-903: only a human session can mint or revoke a PAT', () =>
     const row = await env.DB.prepare('SELECT id FROM api_tokens WHERE name = ? AND user_id = ?')
       .bind('to-revoke', fixture.user.id)
       .first<{ id: string }>()
-    const id = row?.id as string
+    assert.isNotNull(row)
+    const { id } = row
 
     const byToken = await fetchNativeApi(`http://localhost/auth/tokens/${id}`, {
       headers: { Authorization: `Bearer ${fixture.token}` },

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
+import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
@@ -152,8 +152,8 @@ describe("covers PROJ-749: migration 0061 backfill preserves today's behaviour",
       .split(';')
       .map((statement) => statement.trim())
       .find((statement) => statement.startsWith('UPDATE'))
-    expect(backfill).toBeDefined()
-    await env.DB.prepare(backfill as string).run()
+    assert.isDefined(backfill)
+    await env.DB.prepare(backfill).run()
 
     const rows = await env.DB.prepare(
       'SELECT key, is_review_step AS f FROM task_statuses WHERE workspace_id = ? ORDER BY key',

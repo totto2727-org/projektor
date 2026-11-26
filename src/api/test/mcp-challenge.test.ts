@@ -1,5 +1,5 @@
 import { Iterable } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
+import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
@@ -34,11 +34,10 @@ const rpc = function rpc(method: string, params?: unknown): string {
  * @returns {Record<string, string>} The decoded Bearer challenge parameters by name.
  */
 const parseChallenge = function parseChallenge(header: string | null): Record<string, string> {
-  expect(isNonEmptyText(header)).toBe(true)
-  const bearer = header as string
-  expect(bearer.startsWith('Bearer ')).toBe(true)
+  assert(isNonEmptyText(header))
+  expect(header.startsWith('Bearer ')).toBe(true)
   const out: Record<string, string> = {}
-  Iterable.forEach(bearer.slice(7).matchAll(/(?<key>[a-z_]+)="(?<value>(?:[^"\\]|\\.)*)"/g), ([, key, value]) => {
+  Iterable.forEach(header.slice(7).matchAll(/(?<key>[a-z_]+)="(?<value>(?:[^"\\]|\\.)*)"/g), ([, key, value]) => {
     out[key] = value.replaceAll(/\\(?<character>.)/g, '$<character>')
   })
   return out
