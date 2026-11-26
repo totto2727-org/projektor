@@ -11,6 +11,10 @@ import { runInOrder } from '#tests/run-effect.ts'
 import { env } from './fixture-api.ts'
 import { seedFixture, seedGroupGrant, seedIssue, seedProject } from './helpers.ts'
 
+const expectHidden = async function expectHidden(result: Promise<unknown>): Promise<void> {
+  await expect(result).rejects.toMatchObject({ kind: 'not_found' })
+}
+
 const fixture = async function fixture() {
   const testFixture = await seedFixture({ role: 'member' })
   const project = await seedProject(testFixture.workspace.id)
@@ -61,18 +65,13 @@ describe('coordination project authorization', () => {
   test('rejects hidden project coordination before any side effect', async () => {
     expect.hasAssertions()
     const testFixture = await fixture()
-    const actions = [
-      () => registerAgent(testFixture.ctx, { name: 'agent', issueId: testFixture.issue.id }),
-      () => claimIssue(testFixture.ctx, { issueId: testFixture.issue.id, agentId: crypto.randomUUID() }),
-      () => releaseIssue(testFixture.ctx, { issueId: testFixture.issue.id }),
-      () => claimFiles(testFixture.ctx, { issueId: testFixture.issue.id, paths: ['src/a.ts'] }),
-      () => releaseFiles(testFixture.ctx, { issueId: testFixture.issue.id, paths: ['src/a.ts'] }),
-      () => postMessage(testFixture.ctx, { scope: `issue:${testFixture.issue.id}`, body: 'secret' }),
-      () => listMessages(testFixture.ctx, { scope: `issue:${testFixture.issue.id}` }),
-    ]
-    await runInOrder(actions, async (action): Promise<void> => {
-      await expect(action()).rejects.toMatchObject({ kind: 'not_found' })
-    })
+    await expectHidden(registerAgent(testFixture.ctx, { name: 'agent', issueId: testFixture.issue.id }))
+    await expectHidden(claimIssue(testFixture.ctx, { issueId: testFixture.issue.id, agentId: crypto.randomUUID() }))
+    await expectHidden(releaseIssue(testFixture.ctx, { issueId: testFixture.issue.id }))
+    await expectHidden(claimFiles(testFixture.ctx, { issueId: testFixture.issue.id, paths: ['src/a.ts'] }))
+    await expectHidden(releaseFiles(testFixture.ctx, { issueId: testFixture.issue.id, paths: ['src/a.ts'] }))
+    await expectHidden(postMessage(testFixture.ctx, { scope: `issue:${testFixture.issue.id}`, body: 'secret' }))
+    await expectHidden(listMessages(testFixture.ctx, { scope: `issue:${testFixture.issue.id}` }))
     await runInOrder(
       ['agent_sessions', 'issue_leases', 'issue_file_claims', 'agent_messages'],
       async (table): Promise<void> => {
