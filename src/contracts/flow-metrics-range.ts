@@ -1,7 +1,12 @@
+import { DateTime, Option } from 'effect'
+
 import { DAYS_PER_WEEK, SECONDS_PER_DAY, SECONDS_PER_WEEK } from './time.ts'
 
+const FIRST_SHORT_YEAR = 0
+const YEARS_PER_CENTURY = 100
+const SHORT_YEAR_BASE = 1900
+const CALENDAR_MONTH_OFFSET = 1
 const FIRST_MONDAY_EPOCH_DAY = 4
-const SUNDAY_TO_MONDAY_INDEX_OFFSET = 6
 const DEFAULT_BUCKET_HISTORY_WEEKS = 5
 const DEFAULT_WIP_HISTORY_DAYS = 30
 
@@ -17,6 +22,16 @@ export const mondayAtOrBefore = function mondayAtOrBefore(timestamp: number): nu
   return (dayIndex - daysSinceMonday) * SECONDS_PER_DAY
 }
 
+export const flowMetricsUtcMidnight = function flowMetricsUtcMidnight(now: Date): Option.Option<DateTime.Utc> {
+  const year = now.getUTCFullYear()
+  // Preserve the reporting window's historical Date.UTC interpretation of years 0–99.
+  return DateTime.make({
+    year: year >= FIRST_SHORT_YEAR && year < YEARS_PER_CENTURY ? year + SHORT_YEAR_BASE : year,
+    month: now.getUTCMonth() + CALENDAR_MONTH_OFFSET,
+    day: now.getUTCDate(),
+  })
+}
+
 /**
  * Return the Monday that starts the default reporting window, five weeks before the current Monday.
  *
@@ -24,11 +39,12 @@ export const mondayAtOrBefore = function mondayAtOrBefore(timestamp: number): nu
  * @returns {Date} The start of the reporting window at midnight UTC.
  */
 export const defaultFlowMetricsStartDate = function defaultFlowMetricsStartDate(now: Date): Date {
-  const monday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
-  const dayOfMonth = monday.getUTCDate()
-  const daysSinceMonday = (monday.getUTCDay() + SUNDAY_TO_MONDAY_INDEX_OFFSET) % DAYS_PER_WEEK
-  monday.setUTCDate(dayOfMonth - daysSinceMonday - DEFAULT_BUCKET_HISTORY_WEEKS * DAYS_PER_WEEK)
-  return monday
+  const midnight = flowMetricsUtcMidnight(now)
+  if (Option.isNone(midnight)) {
+    return structuredClone(now)
+  }
+  const monday = DateTime.startOf(midnight.value, 'week', { weekStartsOn: 1 })
+  return DateTime.toDateUtc(DateTime.subtract(monday, { weeks: DEFAULT_BUCKET_HISTORY_WEEKS }))
 }
 
 /**

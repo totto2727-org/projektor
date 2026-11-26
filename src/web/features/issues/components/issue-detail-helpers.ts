@@ -8,6 +8,7 @@ import {
   currentEpochMilliseconds,
 } from '#contracts/time.ts'
 import type { RenderedMarkdown } from '@/components/markdown/render.ts'
+import { formatLocalDate } from '@/features/timestamp.ts'
 
 import type { CustomFieldValue } from './board-utils.ts'
 
@@ -110,12 +111,7 @@ export const LINK_TYPE_OPTIONS = [
 ]
 
 const RELATIVE_DATE_WINDOW_DAYS = 7
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-export const formatDate = function formatDate(unixSeconds: number): string {
-  const date = new Date(unixSeconds * MILLISECONDS_PER_SECOND)
-  return `${MONTHS[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`
-}
+export { formatLocalDate as formatDate } from '@/features/timestamp.ts'
 
 export const relativeTime = function relativeTime(unixSeconds: number): string {
   const diff = currentEpochMilliseconds() / MILLISECONDS_PER_SECOND - unixSeconds
@@ -131,5 +127,5 @@ export const relativeTime = function relativeTime(unixSeconds: number): string {
   if (diff < RELATIVE_DATE_WINDOW_DAYS * SECONDS_PER_DAY) {
     return `${Math.floor(diff / SECONDS_PER_DAY)}d ago`
   }
-  return formatDate(unixSeconds)
+  return formatLocalDate(unixSeconds)
 }

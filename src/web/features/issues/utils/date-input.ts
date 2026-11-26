@@ -1,7 +1,7 @@
-import { Predicate } from 'effect'
+import { DateTime, Option, Predicate } from 'effect'
 
 import { MILLISECONDS_PER_SECOND } from '#contracts/time.ts'
-import { formatTimestampDate } from '@/features/timestamp.ts'
+import { formatTimestampDate, localCalendarParts } from '@/features/timestamp.ts'
 
 /*
  * PROJ-875: one conversion pair between <input type="date"> strings ("YYYY-MM-DD") and
@@ -22,8 +22,13 @@ export const dateInputToUnix = function dateInputToUnix(value: string): number |
   if (!parts) {
     return null
   }
-  const date = new Date(Number(parts.year), Number(parts.month) - 1, Number(parts.day))
-  return Number.isNaN(date.getTime()) ? null : Math.floor(date.getTime() / MILLISECONDS_PER_SECOND)
+  const year = Number(parts.year)
+  // The date input historically interprets two-digit years as 1900–1999.
+  const instant = DateTime.makeZoned(
+    { year: year < 100 ? year + 1900 : year, month: Number(parts.month), day: Number(parts.day) },
+    { timeZone: DateTime.zoneMakeLocal(), adjustForTimeZone: true },
+  )
+  return Option.isSome(instant) ? Math.floor(DateTime.toEpochMillis(instant.value) / MILLISECONDS_PER_SECOND) : null
 }
 
 /**
@@ -36,11 +41,8 @@ export const unixToDateInput = function unixToDateInput(ts: number | null | unde
   if (Predicate.isNullish(ts)) {
     return ''
   }
-  const date = new Date(ts * MILLISECONDS_PER_SECOND)
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
+  const { year, month, day } = localCalendarParts(ts)
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 }
 
 /**

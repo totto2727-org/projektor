@@ -1,4 +1,4 @@
-import { String, Predicate } from 'effect'
+import { DateTime, String, Predicate } from 'effect'
 
 import { defaultFlowMetricsStartDate } from '#contracts/flow-metrics-range.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -16,33 +16,12 @@ import { formatTimestampDate } from '@/features/timestamp.ts'
 
 import type { RangeState, SprintIssue } from './types.ts'
 
-const CALENDAR_MONTH_INDEX_OFFSET = 1
-const CALENDAR_FIELD_WIDTH = 2
+export { dateInputToUnix, unixToDateInput } from '@/features/issues/utils/date-input.ts'
+
 const DEFAULT_STORY_POINTS = 0
 const DISPLAY_DECIMAL_PLACES = 1
 const PERCENT_SCALE = 100
 
-/**
- * Original local-midnight date input contract, including timezone-safe round trips.
- *
- * @param {string} value The date input in year-month-day form.
- * @returns {number | null} The Unix timestamp in seconds at local midnight, or null if the input cannot be parsed.
- */
-export const dateInputToUnix = function dateInputToUnix(value: string): number | null {
-  const parts = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/u.exec(value.trim())?.groups
-  if (!parts) {
-    return null
-  }
-  const date = new Date(Number(parts.year), Number(parts.month) - CALENDAR_MONTH_INDEX_OFFSET, Number(parts.day))
-  return Number.isNaN(date.getTime()) ? null : Math.floor(date.getTime() / MILLISECONDS_PER_SECOND)
-}
-export const unixToDateInput = function unixToDateInput(ts: number | null): string {
-  if (Predicate.isNullish(ts)) {
-    return ''
-  }
-  const date = new Date(ts * MILLISECONDS_PER_SECOND)
-  return `${date.getFullYear()}-${globalThis.String(date.getMonth() + CALENDAR_MONTH_INDEX_OFFSET).padStart(CALENDAR_FIELD_WIDTH, '0')}-${globalThis.String(date.getDate()).padStart(CALENDAR_FIELD_WIDTH, '0')}`
-}
 export const formatUnixDate = function formatUnixDate(ts: number | null): string {
   return Predicate.isNullish(ts) ? '\u2013' : formatTimestampDate(ts)
 }
@@ -64,7 +43,7 @@ export const issueHref = function issueHref(issue: SprintIssue, workspaceSlug: s
     .replaceAll(/^-|-$/gu, '')
   return `/projects/${encodeURIComponent(issue.project_key)}/issues/${issue.number}/${slug}?workspace=${encodeURIComponent(workspaceSlug)}`
 }
-export const defaultRange = function defaultRange(now = new Date()): RangeState {
+export const defaultRange = function defaultRange(now = DateTime.toDateUtc(DateTime.nowUnsafe())): RangeState {
   const monday = defaultFlowMetricsStartDate(now)
   return {
     since: formatUtcDatePrefix(monday),
@@ -78,7 +57,10 @@ export const dateEpochStart = function dateEpochStart(date: string): number {
 export const dateEpochEnd = function dateEpochEnd(date: string): number {
   return dateEpochStart(date) + LAST_SECOND_OF_DAY
 }
-export const rangeFromUrl = function rangeFromUrl(url: URL, now = new Date()): RangeState {
+export const rangeFromUrl = function rangeFromUrl(
+  url: URL,
+  now = DateTime.toDateUtc(DateTime.nowUnsafe()),
+): RangeState {
   const fallback = defaultRange(now)
   const date = (key: 'since' | 'until'): string => {
     const value = url.searchParams.get(key)

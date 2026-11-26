@@ -1,8 +1,8 @@
 import { and, desc, eq, sql } from 'drizzle-orm'
-import { Effect } from 'effect'
+import { DateTime, Effect, Option } from 'effect'
 
 import * as commands from '#commands/projects.ts'
-import { defaultFlowMetricsStartDate } from '#contracts/flow-metrics-range.ts'
+import { defaultFlowMetricsStartDate, flowMetricsUtcMidnight } from '#contracts/flow-metrics-range.ts'
 import { HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { LAST_SECOND_OF_DAY, MILLISECONDS_PER_SECOND } from '#contracts/time.ts'
@@ -28,13 +28,18 @@ import { checked } from './issue-data.ts'
 import { webRead } from './issue-operations.ts'
 import type { WebRequest } from './scope.ts'
 
-const sixWeekRange = function sixWeekRange(now = new Date()): { since: number; until: number } {
+const sixWeekRange = function sixWeekRange(now = DateTime.toDateUtc(DateTime.nowUnsafe())): {
+  since: number
+  until: number
+} {
   const monday = defaultFlowMetricsStartDate(now)
+  const midnight = flowMetricsUtcMidnight(now)
   return {
     since: Math.floor(monday.getTime() / MILLISECONDS_PER_SECOND),
     until:
-      Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) / MILLISECONDS_PER_SECOND) +
-      LAST_SECOND_OF_DAY,
+      Math.floor(
+        (Option.isSome(midnight) ? DateTime.toEpochMillis(midnight.value) : Number.NaN) / MILLISECONDS_PER_SECOND,
+      ) + LAST_SECOND_OF_DAY,
   }
 }
 

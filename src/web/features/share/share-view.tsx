@@ -5,10 +5,10 @@ import { Fragment } from 'react'
 import type { JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { MILLISECONDS_PER_SECOND } from '#contracts/time.ts'
 import { MarkdownPreview } from '@/components/markdown/markdown-preview.tsx'
 import type { RenderedMarkdown } from '@/components/markdown/render.ts'
 import { Badge } from '@/components/ui/badge.tsx'
+import { formatLocalDate } from '@/features/timestamp.ts'
 
 import type { WorkspaceBrandDto } from './brand.ts'
 
@@ -41,13 +41,6 @@ const PRIORITY_COLORS: Record<string, { bg: string; text: string }> = {
   medium: { bg: 'var(--priority-medium-bg)', text: 'var(--priority-medium-text)' },
   low: { bg: 'var(--priority-low-bg)', text: 'var(--priority-low-text)' },
   none: { bg: 'var(--priority-none-bg)', text: 'var(--priority-none-text)' },
-}
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-const formatDate = function formatDate(unixSeconds: number): string {
-  const date = new Date(unixSeconds * MILLISECONDS_PER_SECOND)
-  return `${MONTHS[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`
 }
 
 export const ErrorState = ({ error }: { error: string }): JSX.Element => {
@@ -92,7 +85,7 @@ const IssueHeader = ({ issue }: { issue: SharedIssue }): JSX.Element => {
       <h1 className='m-0 text-[1.375rem] font-bold leading-[1.3]'>{issue.title}</h1>
       <div className='mt-2 text-[0.8rem] text-text-muted flex gap-4 flex-wrap'>
         {issue.assignee_name && <span>Assignee: {issue.assignee_name}</span>}
-        <span>Created {formatDate(issue.created_at)}</span>
+        <span>Created {formatLocalDate(issue.created_at)}</span>
       </div>
     </header>
   )
@@ -129,7 +122,7 @@ export const ShareView = ({
   <div className='p-8'>
     {/* Banner */}
     <div className='bg-surface border border-border rounded-md py-[0.625rem] px-4 mb-6 flex items-center justify-between flex-wrap gap-2 text-[0.8125rem] text-text-muted'>
-      <span>Shared view · Expires {formatDate(issue.expires_at)}</span>
+      <span>Shared view · Expires {formatLocalDate(issue.expires_at)}</span>
       <a href='/' className='text-accent no-underline font-medium'>
         Sign in to collaborate →
       </a>
