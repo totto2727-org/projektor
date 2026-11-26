@@ -1459,7 +1459,7 @@ const finalizeWikiPageUpdate = async function finalizeWikiPageUpdate(
       ctx,
       fieldsInOrder([
         ['pageId', page.id],
-        ['parentId', parentId !== undefined ? parentId : page.parentId],
+        ['parentId', parentId === undefined ? page.parentId : parentId],
         ['slug', slug ?? page.slug],
         ['title', title ?? page.title],
         ['action', 'updated'],
