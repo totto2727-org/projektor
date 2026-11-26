@@ -1,5 +1,5 @@
 import type { AuthRequest } from '@cloudflare/workers-oauth-provider'
-import { Iterable } from 'effect'
+import { Iterable, Result } from 'effect'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 
@@ -81,23 +81,28 @@ export const verifyConsentToken = async function verifyConsentToken(
     return null
   }
 
-  let valid: boolean
   try {
-    valid = await crypto.subtle.verify('HMAC', await hmacKey(secret), b64urlDecode(sig), new TextEncoder().encode(body))
-  } catch {
-    return null
-  }
-  if (!valid) {
-    return null
-  }
-
-  let payload: ConsentPayload
-  try {
-    payload = JSON.parse(new TextDecoder().decode(b64urlDecode(body)))
+    const valid = await crypto.subtle.verify(
+      'HMAC',
+      await hmacKey(secret),
+      b64urlDecode(sig),
+      new TextEncoder().encode(body),
+    )
+    if (!valid) {
+      return null
+    }
   } catch {
     return null
   }
 
+  const decoded = Result.try(() => {
+    const payload: ConsentPayload = JSON.parse(new TextDecoder().decode(b64urlDecode(body)))
+    return payload
+  })
+  if (Result.isFailure(decoded)) {
+    return null
+  }
+  const payload = decoded.success
   if (payload.exp < currentEpochSeconds()) {
     return null
   }

@@ -89,10 +89,12 @@ export const oauthProviderRateLimited = async function oauthProviderRateLimited(
   // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
   const endpoint = isRegistration ? 'oauth-registration' : 'oauth-token'
 
-  let count: number
   try {
     // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
-    count = await bumpRateCounter(env, `${endpoint}:${ip}`, windowSecs)
+    const count = await bumpRateCounter(env, `${endpoint}:${ip}`, windowSecs)
+    if (count <= limit) {
+      return null
+    }
   } catch (error) {
     // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
     hostDiagnostics.error('OAuth rate-limit counter unavailable', { endpoint, err: String(error) })
@@ -100,9 +102,6 @@ export const oauthProviderRateLimited = async function oauthProviderRateLimited(
     if (isRegistration) {
       return Response.json({ error: 'temporarily_unavailable' }, { status: 503 })
     }
-    return null
-  }
-  if (count <= limit) {
     return null
   }
 
