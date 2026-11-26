@@ -375,6 +375,7 @@ describe('sprints API', () => {
     beforeAll(() => {
       env.RATE_LIMIT_API_MAX = '1000'
     })
+
     afterAll(() => {
       env.RATE_LIMIT_API_MAX = prevApiMax
     })

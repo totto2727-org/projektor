@@ -479,6 +479,7 @@ describe('wiki export (PROJ-497)', () => {
       originalMax = (env as unknown as Record<string, unknown>).RATE_LIMIT_API_MAX
       ;(env as unknown as Record<string, unknown>).RATE_LIMIT_API_MAX = '1000'
     })
+
     afterAll(() => {
       ;(env as unknown as Record<string, unknown>).RATE_LIMIT_API_MAX = originalMax
     })

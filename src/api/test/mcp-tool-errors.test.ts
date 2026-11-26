@@ -21,6 +21,7 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
   beforeAll(() => {
     env.RATE_LIMIT_API_MAX = '1000'
   })
+
   afterAll(() => {
     env.RATE_LIMIT_API_MAX = prevApiMax
   })

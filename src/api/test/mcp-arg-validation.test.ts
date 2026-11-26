@@ -87,6 +87,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     // One call per tool below
     env.RATE_LIMIT_API_MAX = '10000'
   })
+
   afterAll(() => {
     env.RATE_LIMIT_API_MAX = prevMax
   })

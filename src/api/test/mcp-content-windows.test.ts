@@ -18,9 +18,8 @@ interface Rpc {
 
 describe('covers PROJ-892: windowing (unit)', () => {
   test('never splits a surrogate pair at the window edge, and the cursor continues losslessly', () => {
-    // 😀 is two UTF-16 units
     const text = `ab${'😀'.repeat(5)}cd`
-    // Would land mid-pair
+    // A three-unit window would split the first two-unit emoji.
     const first = windowText(text, { max: 3 })
     expect(first.text).toBe('ab')
     expect(first.next).toBe('2')
@@ -67,6 +66,7 @@ describe('covers PROJ-892: MCP tools', () => {
   beforeAll(() => {
     env.RATE_LIMIT_API_MAX = '1000'
   })
+
   afterAll(() => {
     env.RATE_LIMIT_API_MAX = prevApiMax
   })
