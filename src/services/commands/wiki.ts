@@ -1117,7 +1117,7 @@ export const { buildUnifiedDiff } = wikiData
 
 const FTS_ROWID_RANDOM_WORD_COUNT = 2
 const FTS_ROWID_MINIMUM = 1_099_511_627_776
-const FTS_ROWID_HIGH_WORD_MASK = 0b1111_1111_1111_1111_1111
+const FTS_ROWID_HIGH_WORD_RANGE = 1_048_576
 const UINT32_RANGE = 4_294_967_296
 
 /*
@@ -1128,7 +1128,7 @@ const UINT32_RANGE = 4_294_967_296
 export function newSearchRowid(): number {
   const [hi, lo] = crypto.getRandomValues(new Uint32Array(FTS_ROWID_RANDOM_WORD_COUNT))
   // 20 + 32 = 52 random bits; + 2^40 stays below Number.MAX_SAFE_INTEGER (2^53).
-  return FTS_ROWID_MINIMUM + ((hi & FTS_ROWID_HIGH_WORD_MASK) * UINT32_RANGE + lo)
+  return FTS_ROWID_MINIMUM + ((hi % FTS_ROWID_HIGH_WORD_RANGE) * UINT32_RANGE + lo)
 }
 
 /*

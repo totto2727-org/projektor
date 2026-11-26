@@ -35,7 +35,7 @@ const EMPTY_COUNT = 0
 const MIN_FRACTION = 0
 const MAX_FRACTION = 1
 const HASH_MULTIPLIER = 31
-const UNSIGNED_SHIFT_BITS = 0
+const UINT32_RANGE = 4_294_967_296
 const JITTER_STEPS = 1000
 const IN_PROGRESS_COLUMN = 0
 const IN_REVIEW_COLUMN = 1
@@ -425,7 +425,7 @@ export const hashJitter = function hashJitter(id: string): number {
   for (let index = 0; index < id.length; index++) {
     hash = Math.imul(hash, HASH_MULTIPLIER) + id.charCodeAt(index)
   }
-  return ((hash >>> UNSIGNED_SHIFT_BITS) % JITTER_STEPS) / JITTER_STEPS
+  return (((hash + UINT32_RANGE) % UINT32_RANGE) % JITTER_STEPS) / JITTER_STEPS
 }
 const agingConfig = {
   ageSeconds: chartSeries('Age since claim', sequential.inProgress),
