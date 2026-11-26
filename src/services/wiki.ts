@@ -366,6 +366,14 @@ const decodeJsonArrayColumn = function decodeJsonArrayColumn(value: unknown): st
   }
 }
 
+type WikiSearchRow = Omit<WikiSearchResult, 'tags' | 'owners'> & { tags: unknown; owners: unknown }
+
+const decodeWikiSearchRow = (row: WikiSearchRow): WikiSearchResult => ({
+  ...row,
+  tags: decodeJsonArrayColumn(row.tags),
+  owners: decodeJsonArrayColumn(row.owners),
+})
+
 const appendWikiSearchScope = function appendWikiSearchScope(
   clauses: string[],
   params: unknown[],
@@ -441,12 +449,8 @@ export const searchWiki = function searchWiki(
     const { results } = await db
       .prepare(clauses.join(''))
       .bind(...params)
-      .all<Omit<WikiSearchResult, 'tags' | 'owners'> & { tags: unknown; owners: unknown }>()
-    return results.map((row) => ({
-      ...row,
-      tags: decodeJsonArrayColumn(row.tags),
-      owners: decodeJsonArrayColumn(row.owners),
-    }))
+      .all<WikiSearchRow>()
+    return results.map((row) => decodeWikiSearchRow(row))
   })
 }
 

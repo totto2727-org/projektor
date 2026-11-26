@@ -588,6 +588,14 @@ const freshnessForWikiRow = function freshnessForWikiRow(row: WikiFreshnessRow, 
   return computeFreshness(Predicate.isNullish(now) ? metadata : { ...metadata, now })
 }
 
+const withWikiFreshness = <Row extends WikiFreshnessRow>(
+  row: Row,
+  now: number,
+): Row & { freshness: WikiFreshness | null } => ({
+  ...row,
+  freshness: freshnessForWikiRow(row, now),
+})
+
 export const searchWiki = async function searchWiki(ctx: ServiceCtx, input: unknown): Promise<WikiSearchItem[]> {
   const parsed = SearchWikiInputSchema.safeParse(input)
   if (!parsed.success) {
@@ -623,7 +631,7 @@ export const searchWiki = async function searchWiki(ctx: ServiceCtx, input: unkn
       : undefined,
   }
   const rows = await Effect.runPromise(wikiData.searchWiki(db, workspaceId, ftsQuery, options))
-  return rows.map((row) => ({ ...row, freshness: freshnessForWikiRow(row, now) }))
+  return rows.map((row) => withWikiFreshness(row, now))
 }
 
 const wikiPageDetailColumns = fieldsInOrder([
@@ -1717,13 +1725,7 @@ export const listStaleWikiPages = async function listStaleWikiPages(
           : undefined,
     }),
   )
-  return rows.map((row) => ({
-    ...row,
-    ...fieldsInOrder([
-      ['url', wikiPagePath(row.slug)],
-      ['freshness', freshnessForWikiRow(row, now)],
-    ]),
-  }))
+  return rows.map((row) => withWikiFreshness(withWikiPageUrl(row), now))
 }
 
 /*
@@ -2855,12 +2857,13 @@ export const listWikiTrash = async function listWikiTrash(ctx: ServiceCtx, input
         Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId) ? undefined : wikiReadVisibility(ctx),
     }),
   )
-  return rows.map((row) => ({
-    ...row,
-    // PROJ-496: purge is due 30 days after deletedAt — surfaced so a UI/agent can show
-    // "N days left" without re-deriving the retention constant.
-    purgeAfter: (row.deleted_at ?? MISSING_DELETION_TIMESTAMP) + WIKI_TRASH_RETENTION_SECONDS,
-  }))
+  return rows.map((row) =>
+    Object.assign(row, {
+      // PROJ-496: purge is due 30 days after deletedAt — surfaced so a UI/agent can show
+      // "N days left" without re-deriving the retention constant.
+      purgeAfter: (row.deleted_at ?? MISSING_DELETION_TIMESTAMP) + WIKI_TRASH_RETENTION_SECONDS,
+    }),
+  )
 }
 
 /*
