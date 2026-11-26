@@ -21,6 +21,9 @@ type InvocationShape<T> = Readonly<{
 }>
 export type CoreShape = InvocationShape<CoreRpcShape> & Readonly<{ fetch: HttpEffect }>
 
+// oxlint-disable-next-line eslint/no-redeclare -- CoreProblem is both the RPC problem schema and its decoded problem type under the same import name.
+export type CoreProblem = typeof CoreProblem.Type
+
 export const CoreProblem = Schema.Struct({
   status: Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 400, maximum: 599 })),
   message: Schema.String,
@@ -29,7 +32,6 @@ export const CoreProblem = Schema.Struct({
   details: Schema.optional(Schema.JsonObject),
   retryAfter: Schema.optional(Schema.Number),
 })
-export type CoreProblem = typeof CoreProblem.Type
 
 export type CoreReply<R, S extends Schema.Top = never> = Effect.Effect<
   string,

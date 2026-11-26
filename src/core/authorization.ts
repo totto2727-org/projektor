@@ -26,6 +26,9 @@ import type { AuthInfo, Role } from '#types'
 import { coreFailure } from './contract.ts'
 import type { CoreEnvironment } from './environment.ts'
 
+// oxlint-disable-next-line eslint/no-redeclare -- CoreActor is both the request schema and its decoded request type under the same import name.
+export type CoreActor = typeof CoreActor.Type
+
 /** OAuth admission is supplied only by the bound API after provider verification. */
 export const CoreActor = Schema.Struct({
   requestUrl: Schema.String,
@@ -34,7 +37,6 @@ export const CoreActor = Schema.Struct({
   bearer: Schema.optional(Schema.String),
   verifiedOauthGrant: Schema.optional(VerifiedApiOauthGrant),
 })
-export type CoreActor = typeof CoreActor.Type
 
 const CoreActorHeader = Schema.fromJsonString(CoreActor)
 export const decodeCoreActorHeader = Schema.decodeUnknownResult(CoreActorHeader)
