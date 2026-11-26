@@ -1,6 +1,7 @@
 import { isNull, or, sql } from 'drizzle-orm'
 import type { QueryWithTypings, SQL } from 'drizzle-orm'
 import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
+import type { Types } from 'effect'
 import { Iterable, Effect, Schema, String } from 'effect'
 
 import { readWikiDraftState } from '#commands/wiki-drafts.ts'
@@ -8,6 +9,7 @@ import { ApiError, ScopeError } from '#contracts/errors.ts'
 import { HTTP_FORBIDDEN, HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import type { WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
 import {
   Attachment,
   DraftState,
@@ -34,6 +36,10 @@ import {
 } from './data-context.ts'
 import type { RequestScope } from './scope.ts'
 import { pageFreshness as freshness, readAuthorizedWikiPage } from './wiki-policy.ts'
+
+type Seed = typeof WikiSeedDataSchema.Type
+type WikiFields = Types.Mutable<Required<Omit<Seed, 'projects' | 'tree' | 'draftRevision'>>>
+type WikiPageData = Types.Simplify<WikiFields & Pick<WikiSeed, 'projects' | 'tree'> & { draftRevision: string | null }>
 
 const wikiFilterStatus = Schema.String.pipe(
   Schema.decodeTo(Schema.Literals(['draft', 'current', 'stale', 'deprecated'])),
@@ -89,7 +95,7 @@ export const loadWikiData = function loadWikiData(
   scope: RequestScope,
   url: URL,
   params: Readonly<Record<string, string | undefined>> = {},
-) {
+): Effect.Effect<WikiPageData, ApiError | ScopeError> {
   return Effect.gen(function* () {
     const selected = scope.selection
     if (selected.kind !== 'project' && selected.kind !== 'workspace') {

@@ -1,3 +1,4 @@
+import type { Types } from 'effect'
 import { Effect, Schema } from 'effect'
 
 import * as sprints from '#commands/sprints.ts'
@@ -18,6 +19,14 @@ import type { BrowserCommand } from './command-contract.ts'
 import { browserCommand } from './command.ts'
 import { webRead } from './issue-operations.ts'
 import type { WebRequest } from './scope.ts'
+
+interface PlanningHandlers<R> {
+  webFlowMetrics: (request: WebRequest, workspaceId: string, input: MetricsQuery) => Effect.Effect<string, never, R>
+  webCodeHeatmap: (request: WebRequest, workspaceId: string, input: MetricsQuery) => Effect.Effect<string, never, R>
+  webCreateSprint: (proof: BrowserCommand, input: unknown) => Effect.Effect<string, never, R>
+  webDeleteSprint: (proof: BrowserCommand, id: string) => Effect.Effect<string, never, R>
+  webMoveSprintIssues: (proof: BrowserCommand, input: unknown) => Effect.Effect<string, never, R>
+}
 
 const metricsQueryFields = fieldsInOrder([
   ['projectId', Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))],
@@ -42,7 +51,9 @@ const moveSprintIssuesResultFields = fieldsInOrder([
   ['count', Schema.Number],
 ])
 
-export const makePlanningHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, never, R>) => ({
+export const makePlanningHandlers = <R>(
+  envSource: Effect.Effect<CoreEnvironment, never, R>,
+): Types.Simplify<PlanningHandlers<R>> => ({
   webFlowMetrics: (request: WebRequest, workspaceId: string, input: MetricsQuery) =>
     Effect.flatMap(envSource, (env) =>
       coreReply(

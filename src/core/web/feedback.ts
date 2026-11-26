@@ -32,6 +32,22 @@ import { checked } from './issue-data.ts'
 import { webRead } from './issue-operations.ts'
 import type { WebRequest } from './scope.ts'
 
+type FeedbackCommand<R, Args extends unknown[] = []> = (proof: BrowserCommand, ...args: Args) => CoreReply<R>
+interface FeedbackHandlers<R> {
+  webFeedbackIndex: (request: WebRequest, workspaceId: string, projectId: string) => CoreReply<R>
+  webFeedbackDetail: (
+    ...args: [request: WebRequest, sourceId: string, status: string, workspaceId?: string]
+  ) => CoreReply<R>
+  webCreateFeedbackSource: FeedbackCommand<R, [input: unknown]>
+  webUpdateFeedbackSource: FeedbackCommand<R, [input: unknown]>
+  webRotateFeedbackSourceToken: FeedbackCommand<R, [input: unknown]>
+  webRevokeFeedbackSource: FeedbackCommand<R, [input: unknown]>
+  webUpdateFeedbackStatus: FeedbackCommand<R, [input: unknown]>
+  webConvertFeedback: FeedbackCommand<R, [input: unknown]>
+  webBulkReviewFeedback: FeedbackCommand<R, [input: unknown]>
+  webBulkConvertFeedback: FeedbackCommand<R, [input: unknown]>
+}
+
 const decodeFeedbackStatusQuery = Schema.decodeEffect(Schema.String.pipe(Schema.decodeTo(StatusFields.fields.status)))
 
 const admin = function admin(role: string): void {
@@ -107,7 +123,9 @@ const loadSummaries = function loadSummaries(
   return queries.readFeedbackSummary(env.DB, workspaceId, { projectId }).pipe(Effect.map(summaryDtos))
 }
 
-export const makeFeedbackHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, never, R>) => {
+export const makeFeedbackHandlers = <R>(
+  envSource: Effect.Effect<CoreEnvironment, never, R>,
+): Types.Simplify<FeedbackHandlers<R>> => {
   const mutation = function mutation<S extends Schema.Top, A>(
     name: string,
     schema: S,

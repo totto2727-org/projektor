@@ -1,3 +1,4 @@
+import type { Types } from 'effect'
 import { DateTime, Effect, Schema } from 'effect'
 
 import type { ServiceCtx } from '#commands/types.ts'
@@ -33,6 +34,22 @@ import { checked } from './issue-data.ts'
 import type { RequestScope } from './scope.ts'
 import { pageFreshness, readAuthorizedWikiPage } from './wiki-policy.ts'
 
+type WikiCommand<R, Args extends unknown[] = []> = (proof: BrowserCommand, ...args: Args) => CoreReply<R>
+interface WikiCommandHandlers<R> {
+  webWikiPage: WikiCommand<R, [slug: string]>
+  webWikiDiff: WikiCommand<R, [slug: string, revisionId: string]>
+  webWikiDraft: WikiCommand<R, [slug: string]>
+  webCreateWikiPage: WikiCommand<R, [input: unknown]>
+  webUpdateWikiPage: WikiCommand<R, [slug: string, input: unknown]>
+  webPublishWikiPage: WikiCommand<R, [slug: string, input: unknown]>
+  webSaveWikiDraft: WikiCommand<R, [slug: string, input: unknown]>
+  webDiscardWikiDraft: WikiCommand<R, [slug: string, input: unknown]>
+  webVerifyWikiPage: WikiCommand<R, [slug: string]>
+  webDeleteWikiPage: WikiCommand<R, [slug: string, input: unknown]>
+  webUndeleteWikiPage: WikiCommand<R, [id: string]>
+  webRestoreWikiRevision: WikiCommand<R, [slug: string, revisionId: string, baseRevisionId: string | null]>
+}
+
 export const WikiDiffSchema = Schema.Struct({ diff: Schema.String })
 
 const importScope = function importScope(env: CoreEnvironment, proof: BrowserCommand) {
@@ -56,7 +73,9 @@ const recoverPublishedDraft = (cause: unknown): typeof Published.Type => {
   return { ok: true, draftRevision: null }
 }
 
-export const makeWikiCommandHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, never, R>) => {
+export const makeWikiCommandHandlers = <R>(
+  envSource: Effect.Effect<CoreEnvironment, never, R>,
+): Types.Simplify<WikiCommandHandlers<R>> => {
   const mutation = function mutation<S extends Schema.Top, A>(
     name: string,
     schema: S,

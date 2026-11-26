@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
 import { Predicate, Effect } from 'effect'
-import type { Schema } from 'effect'
+import type { Schema, Types } from 'effect'
 
 import * as groups from '#commands/groups.ts'
 import { listConnectorGrants, revokeConnectorGrant } from '#commands/oauth.ts'
@@ -35,6 +35,24 @@ import { requireDataWorkspace, visibleProjectPredicate } from './data-context.ts
 import { checked } from './issue-data.ts'
 import { webRead } from './issue-operations.ts'
 import type { RequestScope, WebRequest } from './scope.ts'
+
+type SettingsCommand<R, Args extends unknown[] = []> = (proof: BrowserCommand, ...args: Args) => CoreReply<R>
+interface SettingsHandlers<R> {
+  webSettingsGroups: (request: WebRequest, workspaceId: string) => CoreReply<R>
+  webSettingsTokens: SettingsCommand<R>
+  webSettingsConnectors: SettingsCommand<R>
+  webSettingsMcp: SettingsCommand<R>
+  webCreateGroup: SettingsCommand<R, [input: unknown]>
+  webUpdateGroup: SettingsCommand<R, [groupId: string, input: unknown]>
+  webDeleteGroup: SettingsCommand<R, [groupId: string]>
+  webAddGroupMember: SettingsCommand<R, [groupId: string, input: unknown]>
+  webRemoveGroupMember: SettingsCommand<R, [groupId: string, userId: string]>
+  webSetGroupGrant: SettingsCommand<R, [groupId: string, projectId: string, role: 'viewer' | 'member' | 'admin']>
+  webRemoveGroupGrant: SettingsCommand<R, [groupId: string, projectId: string]>
+  webCreateToken: SettingsCommand<R, [input: unknown]>
+  webRevokeToken: SettingsCommand<R, [tokenId: string]>
+  webDisconnectConnector: SettingsCommand<R, [connectorId: string]>
+}
 
 const admin = (role: string | undefined): boolean => role === 'owner' || role === 'admin'
 const readContext = function readContext(env: CoreEnvironment, proof: BrowserCommand) {
@@ -90,7 +108,9 @@ const authorizeGrantProject = function authorizeGrantProject(
     }
   })
 }
-export const makeSettingsHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, never, R>) => {
+export const makeSettingsHandlers = <R>(
+  envSource: Effect.Effect<CoreEnvironment, never, R>,
+): Types.Simplify<SettingsHandlers<R>> => {
   const mutation = function mutation<S extends Schema.Top, A>(
     name: string,
     codec: S,

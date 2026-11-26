@@ -1,4 +1,5 @@
 import { and, desc, eq, sql } from 'drizzle-orm'
+import type { Types } from 'effect'
 import { DateTime, Effect, Option } from 'effect'
 
 import * as commands from '#commands/projects.ts'
@@ -28,6 +29,13 @@ import { checked } from './issue-data.ts'
 import { webRead } from './issue-operations.ts'
 import type { WebRequest } from './scope.ts'
 
+interface ProjectHandlers<R> {
+  webProjectCatalog: (request: WebRequest, includeArchived: boolean) => Effect.Effect<string, never, R>
+  webProjectOverview: (request: WebRequest, workspaceId: string, projectId: string) => Effect.Effect<string, never, R>
+  webCreateProject: (proof: BrowserCommand, input: unknown) => Effect.Effect<string, never, R>
+  webUpdateProject: (proof: BrowserCommand, id: string, input: unknown) => Effect.Effect<string, never, R>
+}
+
 const sixWeekRange = function sixWeekRange(now = DateTime.toDateUtc(DateTime.nowUnsafe())): {
   since: number
   until: number
@@ -43,7 +51,9 @@ const sixWeekRange = function sixWeekRange(now = DateTime.toDateUtc(DateTime.now
   }
 }
 
-export const makeProjectHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, never, R>) => ({
+export const makeProjectHandlers = <R>(
+  envSource: Effect.Effect<CoreEnvironment, never, R>,
+): Types.Simplify<ProjectHandlers<R>> => ({
   webProjectCatalog: (request: WebRequest, includeArchived: boolean) =>
     Effect.flatMap(envSource, (env) =>
       coreReply(
