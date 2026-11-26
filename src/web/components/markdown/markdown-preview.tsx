@@ -71,6 +71,7 @@ export const MarkdownPreview = ({
   return (
     <div
       className={`markdown-content prose prose-sm max-w-none ${className}`}
+      // oxlint-disable-next-line react/no-danger -- Canonical HTML and local previews come from the sanitized Comark renderer.
       dangerouslySetInnerHTML={{ __html: html }}
     />
   )

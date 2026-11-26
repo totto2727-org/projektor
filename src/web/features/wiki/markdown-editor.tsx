@@ -252,7 +252,7 @@ const PreviewPane = ({ preview, mobilePreview }: { preview: string; mobilePrevie
     {preview ? (
       <div
         className='markdown-content flex-1 overflow-auto px-4 py-3 text-sm leading-[1.7] text-text-base prose prose-sm max-w-none'
-        // Preview uses the shared sanitized Comark pipeline.
+        // oxlint-disable-next-line react/no-danger -- The editor preview displays sanitized Comark output from useMarkdownPreview.
         dangerouslySetInnerHTML={{ __html: preview }}
       />
     ) : (

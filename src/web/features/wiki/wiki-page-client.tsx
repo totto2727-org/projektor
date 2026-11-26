@@ -1041,7 +1041,7 @@ const PageArticle = (props: PageArticleProps): JSX.Element => {
       <div
         ref={setContentRef}
         className='markdown-content prose prose-sm max-w-none'
-        // Comark output is sanitized after plugins, heading IDs and scoped wiki links.
+        // oxlint-disable-next-line react/no-danger -- The wiki seed and local preview carry Comark HTML sanitized after heading and link decoration.
         dangerouslySetInnerHTML={{ __html: renderedHtml }}
       />
     ),
