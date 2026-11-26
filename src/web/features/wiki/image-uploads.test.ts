@@ -12,14 +12,6 @@ const editor = function editor(doc = 'before after'): EditorView {
   views.push(view)
   return view
 }
-const deferred = function deferred() {
-  let resolveUpload!: (url: string | null) => void
-  const promise = new Promise<string | null>((resolve) => {
-    resolveUpload = resolve
-  })
-  return { promise, resolve: resolveUpload }
-}
-
 describe('deferred image uploads', () => {
   afterEach(() => {
     Iterable.forEach(views.splice(0), (view) => {
@@ -29,7 +21,7 @@ describe('deferred image uploads', () => {
 
   test('maps the insertion point through concurrent edits and deletion', async () => {
     const view = editor()
-    const upload = deferred()
+    const upload = Promise.withResolvers<string | null>()
     const pending = insertUploadedImages(view, [new File(['x'], 'image.png')], 7, () => upload.promise)
     view.dispatch({ changes: { from: 0, to: 7, insert: 'new ' } })
     upload.resolve('/image')
@@ -39,7 +31,7 @@ describe('deferred image uploads', () => {
 
   test('does not dispatch into a destroyed editor or start another upload', async () => {
     const view = editor()
-    const upload = deferred()
+    const upload = Promise.withResolvers<string | null>()
     let calls = 0
     const pending = insertUploadedImages(view, [new File(['x'], 'a.png'), new File(['x'], 'b.png')], 7, () => {
       calls += 1
@@ -55,7 +47,7 @@ describe('deferred image uploads', () => {
 
   test('cancels pending insertions when the editor switches documents', async () => {
     const view = editor()
-    const upload = deferred()
+    const upload = Promise.withResolvers<string | null>()
     const pending = insertUploadedImages(view, [new File(['x'], 'a.png')], 7, () => upload.promise)
     view.plugin(imageUploads)?.cancel()
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'another page' } })

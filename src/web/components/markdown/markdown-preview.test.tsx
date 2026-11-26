@@ -39,15 +39,8 @@ describe('local Comark preview', () => {
     vi.useFakeTimers({
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     })
-    let resolveOld!: (document: RenderedMarkdown) => void
-    renderDocument
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            resolveOld = resolve
-          }),
-      )
-      .mockResolvedValueOnce(document('New preview'))
+    const previous = Promise.withResolvers<RenderedMarkdown>()
+    renderDocument.mockReturnValueOnce(previous.promise).mockResolvedValueOnce(document('New preview'))
     const view = render(<MarkdownPreview content='old' />)
     await act(() => vi.advanceTimersByTimeAsync(200))
     view.rerender(<MarkdownPreview content='intermediate' />)
@@ -55,7 +48,7 @@ describe('local Comark preview', () => {
     view.rerender(<MarkdownPreview content='new' />)
     await act(() => vi.advanceTimersByTimeAsync(200))
     expect(screen.getByText('New preview')).toBeInstanceOf(Element)
-    await act(async () => resolveOld(document('Stale preview')))
+    await act(async () => previous.resolve(document('Stale preview')))
     expect(screen.queryByText('Stale preview')).toBeNull()
     expect(renderDocument.mock.calls.map(([content]) => content)).toStrictEqual(['old', 'new'])
   })

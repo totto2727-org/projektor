@@ -260,7 +260,7 @@ const fixtureLimiterNamespace = function fixtureLimiterNamespace(
         fixtureLimiterCalls.set(epoch, (fixtureLimiterCalls.get(epoch) ?? 0) + 1)
         return mode === 'reject'
           ? Promise.reject(new Error('Fixture rate limiter unavailable'))
-          : new Promise<never>(() => {})
+          : Promise.withResolvers<never>().promise
       },
     }),
   } as unknown as NonNullable<CoreEnvironment['RATE_LIMITER']>

@@ -15,18 +15,15 @@ const fixture = async function fixture(concurrentBatches = 1) {
     .bind(sourceId, crypto.randomUUID(), testFixture.workspaceId, testFixture.projectId, 'Source', testFixture.userId)
     .run()
   let arrivals = 0
-  let release = (): void => {}
-  const barrier = new Promise<void>((resolve) => {
-    release = resolve
-  })
+  const arrivalsAtRelease = Promise.withResolvers<number>()
   const db = new Proxy(env.DB, {
     get(target, key) {
       if (key === 'batch') {
         return async (statements: D1PreparedStatement[]) => {
           if (++arrivals >= concurrentBatches) {
-            release()
+            arrivalsAtRelease.resolve(arrivals)
           }
-          await barrier
+          await arrivalsAtRelease.promise
           return target.batch(statements)
         }
       }

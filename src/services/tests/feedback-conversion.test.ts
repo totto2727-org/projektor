@@ -21,10 +21,7 @@ const fixture = function fixture(concurrentBatches = 1) {
     INSERT INTO feedback_sources (id,token_hash,workspace_id,project_id,name,created_by,created_at)
       VALUES ('s','hash','w','p','Source','u',1);`)
   let arrivals = 0
-  let release = (): void => {}
-  const barrier = new Promise<void>((resolve) => {
-    release = resolve
-  })
+  const arrivalsAtRelease = Promise.withResolvers<number>()
   let tail: Promise<unknown> = Promise.resolve()
   const binds: number[] = []
   const db = new Proxy(database.db, {
@@ -53,9 +50,9 @@ const fixture = function fixture(concurrentBatches = 1) {
       }
       return async (statements: D1PreparedStatement[]) => {
         if (++arrivals >= concurrentBatches) {
-          release()
+          arrivalsAtRelease.resolve(arrivals)
         }
-        await barrier
+        await arrivalsAtRelease.promise
         // D1 serializes atomic batches. Both callers must reach the write boundary before either runs.
         const pending = tail.then(async () => {
           database.sqlite.exec('BEGIN')
