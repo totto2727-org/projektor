@@ -64,7 +64,9 @@ export const inChunks = async function inChunks<I, O>(
   const reserved = fixedBindings === 'single' ? SINGLE_FIXED_BIND : DEFAULT_RESERVED_BINDS
   const chunkSize = D1_BOUND_PARAM_LIMIT - reserved
   const out: O[] = []
+  // oxlint-disable-next-line rules/no-for-loops -- Read the current length and slice the next chunk only after the previous operation succeeds.
   for (let index = 0; index < items.length; index += chunkSize) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Await this chunk so a failure stops before later input getters or SQL requests run.
     out.push(...(await op(items.slice(index, index + chunkSize))))
   }
   return out
