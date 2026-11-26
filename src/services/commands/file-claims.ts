@@ -252,6 +252,7 @@ const MESSAGE_BODY_MAX = PostMessageSchema.shape.body.maxLength ?? 5000
 const formatPathList = function formatPathList(paths: Readonly<string[]>, overhead: number): string {
   const max = MESSAGE_BODY_MAX - overhead
   let out = ''
+  // oxlint-disable-next-line rules/no-for-loops -- Stop reading paths at the first one that would exceed the notification limit including the omitted count.
   for (const [index, path] of paths.entries()) {
     const next = out ? `${out}, "${path}"` : `"${path}"`
     const remaining = paths.length - index - 1
@@ -328,7 +329,9 @@ export const claimFiles = async function claimFiles(ctx: ServiceCtx, raw: unknow
     fileClaimAgentlessCutoff(ctx, now),
   )
 
+  // oxlint-disable-next-line rules/no-for-loops -- Check distinct holders in first-seen order before recording conflicts or changing claims.
   for (const issue of new Set([...claimsByPath.values()].map((claim) => claim.issueId))) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- A denied holder must stop later permission queries and claim writes.
     await assertIssueAccess(ctx, issue, force === true ? 'edit' : 'read')
   }
 
@@ -523,12 +526,16 @@ export const releaseFiles = async function releaseFiles(
     return { released: [], count: 0 }
   }
 
+  // oxlint-disable-next-line rules/no-for-loops -- Check projects in first-seen order before checking sessions or releasing claims.
   for (const projectId of new Set(toRelease.map((claim) => claim.projectId))) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- A denied project must stop later project and session checks and release writes.
     await assertProjectAccess(ctx, projectId, 'edit', { projectLoadedFromWorkspaceRow: true })
   }
 
+  // oxlint-disable-next-line rules/no-for-loops -- Check each distinct nonempty agent in first-seen order before releasing claims.
   for (const agentId of new Set(toRelease.map((claim) => claim.agentId))) {
     if (Predicate.isNotNullish(agentId) && String.isNonEmpty(agentId)) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- A denied session must stop later session queries and release writes.
       await assertAgentSessionAccess(ctx, agentId, { allowAdministrativeOverride: true })
     }
   }
@@ -570,7 +577,9 @@ export const releaseFiles = async function releaseFiles(
       list.push(row.path)
       grouped.set(row.projectId, list)
     })
+    // oxlint-disable-next-line rules/no-for-loops -- Dispatch one release event per project in the order its first released claim was returned.
     for (const [projectId, projectPaths] of grouped) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Register each delivery with waitUntil before the next dispatch, or await settlement when waitUntil is absent.
       await broadcastWorkspaceEvent(ctx, {
         type: 'claims.released',
         projectId,
