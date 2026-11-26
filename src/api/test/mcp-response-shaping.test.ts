@@ -1,4 +1,4 @@
-import { Schema, String, Predicate, Iterable } from 'effect'
+import { Schema, Iterable } from 'effect'
 import { afterAll, assert, beforeAll, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { capPage, shapeIssue, splitShapeOpts, toPage } from '#api/mcp/serialize.ts'
@@ -310,7 +310,7 @@ describe('covers PROJ-891: MCP tools', () => {
       })
     })
     const seen = new Set<string>()
-    let cursor: string | undefined
+    const args: { limit: number; cursor?: string } = { limit: 60 }
     let truncatedPages = 0
     const issuePage = Schema.Struct({
       items: Schema.Array(Schema.Struct({ ref: Schema.String })),
@@ -318,10 +318,6 @@ describe('covers PROJ-891: MCP tools', () => {
       truncated: Schema.optional(Schema.Boolean),
     })
     for (let guard = 0; guard < 10; guard += 1) {
-      const args = {
-        limit: 60,
-        ...(Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) ? { cursor } : {}),
-      }
       const res = await fetchNativeMcpTool(
         fixture.workspaceId,
         { arguments: args, name: 'list_issues' },
@@ -340,7 +336,7 @@ describe('covers PROJ-891: MCP tools', () => {
       if (!isNonEmptyText(page.next)) {
         break
       }
-      cursor = page.next
+      args.cursor = page.next
     }
     expect(truncatedPages).toBeGreaterThan(0)
     // Nothing skipped, nothing repeated

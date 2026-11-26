@@ -12,11 +12,10 @@ import { env } from './fixture-api.ts'
 const memoryNamespace = function memoryNamespace() {
   const values = new Map<string, string>()
   const scans: { prefix: string; cursor?: string }[] = []
-  let failGet: string | undefined
-  let failPut = false
+  const faults: { readKey?: string; put: boolean } = { put: false }
   const namespace = {
     async get(key: string, options?: string | { type?: string }) {
-      if (key === failGet) {
+      if (key === faults.readKey) {
         throw new Error('Injected KV read failure')
       }
       const value = values.get(key)
@@ -27,7 +26,7 @@ const memoryNamespace = function memoryNamespace() {
       return type === 'json' ? parseStoredJson(value) : value
     },
     async put(key: string, value: string) {
-      if (failPut) {
+      if (faults.put) {
         throw new Error('Injected KV checkpoint failure')
       }
       values.set(key, value)
@@ -56,10 +55,10 @@ const memoryNamespace = function memoryNamespace() {
     scans,
     namespace,
     failGet(key?: string) {
-      failGet = key
+      faults.readKey = key
     },
     failPut(value: boolean) {
-      failPut = value
+      faults.put = value
     },
   }
 }

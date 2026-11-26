@@ -89,14 +89,12 @@ const formErrorOf = async function formErrorOf(pending: Promise<unknown>): Promi
 
 const seedChain = async function seedChain(fixture: Fixture, length: number): Promise<string[]> {
   const ids: string[] = []
-  let parentId: string | undefined
   for (let index = 0; index < length; index += 1) {
     const { id } = await seedIssue(fixture.workspaceId, fixture.projectId, fixture.userId, {
       title: `L${index}`,
-      parentId,
+      parentId: ids.at(-1),
     })
     ids.push(id)
-    parentId = id
   }
   return ids
 }

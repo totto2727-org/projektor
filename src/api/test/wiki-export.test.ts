@@ -1,5 +1,5 @@
 import { unzipSync } from 'fflate'
-import { afterAll, assert, beforeAll, beforeEach, describe, expect, test } from 'vite-plus/test'
+import { assert, beforeAll, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 
@@ -368,14 +368,12 @@ describe('wiki export (PROJ-497)', () => {
   // PROJ-813: trashed pages must never leave the workspace via export.
   describe('trashed pages (PROJ-813)', () => {
     // Each test here makes more than RATE_LIMIT_API_MAX (5) calls on one token.
-    let originalMax: unknown
     beforeAll(() => {
-      originalMax = (env as unknown as Record<string, unknown>).RATE_LIMIT_API_MAX
-      ;(env as unknown as Record<string, unknown>).RATE_LIMIT_API_MAX = '1000'
-    })
-
-    afterAll(() => {
-      ;(env as unknown as Record<string, unknown>).RATE_LIMIT_API_MAX = originalMax
+      const originalMax = env.RATE_LIMIT_API_MAX
+      env.RATE_LIMIT_API_MAX = '1000'
+      return () => {
+        env.RATE_LIMIT_API_MAX = originalMax
+      }
     })
 
     test<WikiExportTestContext>('omits a trashed page from a space export', async ({ identity: { slug, token } }) => {

@@ -1,5 +1,5 @@
 import { Predicate } from 'effect'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { LIMITER_TIMEOUT_MS } from '#api/middleware/rate-limit.ts'
 import { parseRateLimitSetting } from '#contracts/request-rate-limit.ts'
@@ -245,13 +245,14 @@ describe('covers PROJ-867: counters live in the RateLimiter Durable Object, not 
     await configureCore()
     try {
       const ip = `203.0.113.${Math.floor(Math.random() * 200) + 1}`
-      let res: Response | undefined
-      await runIndexedInOrder(AUTH_LIMIT + 1, async () => {
-        res = await fetchNativeApi(ENDPOINT, { headers: { 'CF-Connecting-IP': ip } })
+      const request = async (): Promise<Response> => fetchNativeApi(ENDPOINT, { headers: { 'CF-Connecting-IP': ip } })
+      await runIndexedInOrder(AUTH_LIMIT, async () => {
+        await request()
       })
-      expect(res?.status).toBe(429)
-      expect(res?.headers.get('Retry-After')).toBe(String(WINDOW_SECS - 20))
-      await expect(res?.json()).resolves.toStrictEqual({ error: 'Too Many Requests' })
+      const res = await request()
+      expect(res.status).toBe(429)
+      expect(res.headers.get('Retry-After')).toBe(String(WINDOW_SECS - 20))
+      await expect(res.json()).resolves.toStrictEqual({ error: 'Too Many Requests' })
     } finally {
       env.RATE_LIMIT_TEST_NOW_MS = undefined
       await configureCore()
@@ -296,21 +297,18 @@ describe('covers PROJ-867: counters live in the RateLimiter Durable Object, not 
   })
 
   describe('without the binding (deploys not yet updated)', () => {
-    let saved: Env['RATE_LIMITER']
-    beforeEach(async () => {
-      saved = env.RATE_LIMITER
-      env.RATE_LIMITER = undefined
-      await configureCore()
-    })
-    afterEach(async () => {
-      env.RATE_LIMITER = saved
-      await configureCore()
-    })
-
     test('falls back to the D1 counter and still enforces the limit', async () => {
-      await seedD1Counter('ip:127.0.0.1', AUTH_LIMIT)
-      const res = await fetchNativeApi(ENDPOINT)
-      expect(res.status).toBe(429)
+      const saved = env.RATE_LIMITER
+      try {
+        env.RATE_LIMITER = undefined
+        await configureCore()
+        await seedD1Counter('ip:127.0.0.1', AUTH_LIMIT)
+        const res = await fetchNativeApi(ENDPOINT)
+        expect(res.status).toBe(429)
+      } finally {
+        env.RATE_LIMITER = saved
+        await configureCore()
+      }
     })
   })
 })
