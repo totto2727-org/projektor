@@ -39,7 +39,7 @@ const trackD1RoundTrips = function trackD1RoundTrips() {
 
   const wrapStmt = (stmt: D1PreparedStatement): D1PreparedStatement =>
     new Proxy(stmt, {
-      get(target, prop, receiver) {
+      get(target, prop, receiver): unknown {
         const value: unknown = Reflect.get(target, prop, receiver)
         if (!Predicate.isFunction(value)) {
           return value

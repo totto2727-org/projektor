@@ -17,7 +17,7 @@ const fixture = async function fixture(concurrentBatches = 1) {
   let arrivals = 0
   const arrivalsAtRelease = Promise.withResolvers<number>()
   const db = new Proxy(env.DB, {
-    get(target, key) {
+    get(target, key): unknown {
       if (key === 'batch') {
         return async (statements: D1PreparedStatement[]) => {
           arrivals += 1

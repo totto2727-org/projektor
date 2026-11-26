@@ -51,7 +51,7 @@ const countingDb = function countingDb(db: D1Database): {
 } {
   const counts = { prepare: 0, batch: 0 }
   const proxy = new Proxy(db, {
-    get(target, prop, receiver) {
+    get(target, prop, receiver): unknown {
       if (prop === 'prepare') {
         counts.prepare += 1
       } else if (prop === 'batch') {

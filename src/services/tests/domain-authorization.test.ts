@@ -32,12 +32,12 @@ const fixture = function fixture() {
   `)
   const binds: number[] = []
   const db = new Proxy(database.db, {
-    get(target, property, receiver) {
+    get(target, property, receiver): unknown {
       if (property === 'prepare') {
         return (query: string) => {
           const statement = target.prepare(query)
           return new Proxy(statement, {
-            get(prepared, key, preparedReceiver) {
+            get(prepared, key, preparedReceiver): unknown {
               if (key === 'bind') {
                 return (...values: unknown[]) => {
                   binds.push(values.length)
