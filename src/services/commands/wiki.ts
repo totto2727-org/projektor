@@ -3,6 +3,7 @@ import type { SQL } from 'drizzle-orm'
 import { String, Array, Iterable, Predicate, Effect, Number, Option } from 'effect'
 import { flattenError } from 'zod'
 
+import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
 import { IdSchema } from '#contracts/inputs/common.ts'
 import {
   CreatePageSchema,
@@ -65,6 +66,11 @@ import {
 import type { WikiBacklink } from './wiki-links.ts'
 import { idFirst, idOrSlugMatch, isIdShapedSlug, WIKI_MAX_NESTING_DEPTH } from './wiki-lookup.ts'
 import { deleteWikiWatchersForPages, notifyCascadeDescendantWatchers, notifyWikiWatchers } from './wiki-watchers.ts'
+
+const STALE_WRITE_PATTERN = new RegExp(
+  `${asciiCaseInsensitiveSource('malformed JSON')}|${asciiCaseInsensitiveSource('__projektor_stale_wiki_write__')}`,
+  'u',
+)
 
 interface TreeNode {
   id: string
@@ -1024,7 +1030,7 @@ class StaleWikiWriteError extends Error {
 }
 
 const isStaleWriteError = function isStaleWriteError(error: unknown): boolean {
-  return Predicate.isError(error) && /malformed JSON|__projektor_stale_wiki_write__/i.test(error.message)
+  return Predicate.isError(error) && STALE_WRITE_PATTERN.test(error.message)
 }
 
 const batchGuarded = async function batchGuarded(
