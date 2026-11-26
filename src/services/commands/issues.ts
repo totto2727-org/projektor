@@ -1,4 +1,5 @@
-import { and, eq, or } from 'drizzle-orm'
+import { and, eq, or, sql } from 'drizzle-orm'
+import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
 import { String, Array, Iterable, Predicate, Effect } from 'effect'
 import { z } from 'zod'
 
@@ -739,8 +740,7 @@ interface ExistingIssue {
   statusIsReviewStep: boolean
 }
 
-// Drizzle set() requires typed columns; setValues is safe
-type SetValues = Record<string, any>
+type SetValues = SQLiteUpdateSetSource<typeof schema.issues>
 
 const buildSimpleFields = function buildSimpleFields(data: UpdateIssueData): SetValues {
   const setValues: SetValues = {}
@@ -1043,7 +1043,8 @@ const applyStatusFields = async function applyStatusFields(
   await assertReviewGate(ctx, data, existing, transition)
 
   const setValues: SetValues = {
-    status: resolvedStatusKey,
+    // Workspace status keys can extend the legacy enum on the issues column.
+    status: sql`${resolvedStatusKey}`,
     statusId: resolvedStatusId,
     statusCategory: resolved.category ?? '',
   }
