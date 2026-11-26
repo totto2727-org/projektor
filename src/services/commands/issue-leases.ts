@@ -242,11 +242,11 @@ export const claimIssue = async function claimIssue(ctx: ServiceCtx, raw: unknow
   await reclaimStaleLeaseOrThrow(orm, ctx, issueId, cutoff, now)
 
   const id = crypto.randomUUID()
-  let res: D1Result
-  try {
-    res = await ctx.db
-      .prepare(
-        `INSERT INTO issue_leases (id, workspace_id, issue_id, agent_session_id, claimed_at, released_at, release_reason)
+  const insertLeaseIfBelowCap = async function insertLeaseIfBelowCap(): Promise<D1Result> {
+    try {
+      return await ctx.db
+        .prepare(
+          `INSERT INTO issue_leases (id, workspace_id, issue_id, agent_session_id, claimed_at, released_at, release_reason)
 				 SELECT ?, ?, ?, ?, ?, NULL, NULL
 				 WHERE (
 				   SELECT COUNT(*) FROM issue_leases il
@@ -255,22 +255,24 @@ export const claimIssue = async function claimIssue(ctx: ServiceCtx, raw: unknow
 				   WHERE il.workspace_id = ? AND il.released_at IS NULL
 				     AND i.project_id = ? AND s.status = 'active' AND s.last_heartbeat_at > ?
 				 ) < ?`,
-      )
-      .bind(id, ctx.workspaceId, issueId, agentId, now, ctx.workspaceId, projectId, cutoff, cap)
-      .run()
-  } catch (caughtError) {
-    /*
-     * Lost a genuine race: another claim inserted the active lease for THIS
-     * issue first and the partial UNIQUE index rejected ours.
-     */
-    if (isUniqueConstraintError(caughtError)) {
-      throw new ConflictError('Issue was just leased by another agent')
+        )
+        .bind(id, ctx.workspaceId, issueId, agentId, now, ctx.workspaceId, projectId, cutoff, cap)
+        .run()
+    } catch (caughtError) {
+      /*
+       * Lost a genuine race: another claim inserted the active lease for THIS
+       * issue first and the partial UNIQUE index rejected ours.
+       */
+      if (isUniqueConstraintError(caughtError)) {
+        throw new ConflictError('Issue was just leased by another agent')
+      }
+      throw caughtError
     }
-    throw caughtError
   }
+  const { meta } = await insertLeaseIfBelowCap()
 
   // No row inserted and no UNIQUE violation ⇒ the WIP-cap guard subquery held.
-  if (res.meta.changes === 0) {
+  if (meta.changes === 0) {
     /*
      * PROJ-342: record the denial — issue, project, timestamp, requesting agent —
      * so the factory-health tile has fault data instead of nothing tracked.

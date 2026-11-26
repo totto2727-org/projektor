@@ -281,14 +281,13 @@ const alreadyProvisioned = async function alreadyProvisioned(
     return true
   }
 
-  let marker: string | null
   try {
-    marker = await env.KV.get(provisionedKey(userId))
+    const marker = await env.KV.get(provisionedKey(userId))
+    if (Predicate.isNullish(marker) || String.isEmpty(marker)) {
+      return false
+    }
   } catch (error) {
     hostDiagnostics.error(`[provisioning] failed to read provisioned marker for ${userId} from KV:`, error)
-    return false
-  }
-  if (Predicate.isNullish(marker) || String.isEmpty(marker)) {
     return false
   }
   inMemoryProvisionedCache.set(userId, currentEpochMilliseconds() + PROVISIONED_LOCAL_TTL_MS)
