@@ -107,28 +107,6 @@ const plainTextExcerpt = function plainTextExcerpt(markdown: string, maxLen = 20
   return plain.length > maxLen ? `${plain.slice(0, maxLen - 1)}…` : plain
 }
 
-class AttrSetter {
-  private attr: string
-  private value: string
-  public constructor(attr: string, value: string) {
-    this.attr = attr
-    this.value = value
-  }
-  public element(el: Element): void {
-    el.setAttribute(this.attr, this.value)
-  }
-}
-
-class TextSetter {
-  private value: string
-  public constructor(value: string) {
-    this.value = value
-  }
-  public element(el: Element): void {
-    el.setInnerContent(this.value)
-  }
-}
-
 /*
  * Rewrites <title> and og:title/og:description/og:url on the static wiki shell response
  * with real values for a resolved page. Never throws — a rewrite failure just means the
@@ -139,11 +117,28 @@ export const injectWikiMetadata = function injectWikiMetadata(
   page: WikiSsrPage,
   pageUrl: string,
 ): Response {
+  const { title } = page
   const description = plainTextExcerpt(page.content)
   return new HTMLRewriter()
-    .on('title', new TextSetter(`${page.title} — Projektor Wiki`))
-    .on('meta[property="og:title"]', new AttrSetter('content', page.title))
-    .on('meta[property="og:description"]', new AttrSetter('content', description))
-    .on('meta[property="og:url"]', new AttrSetter('content', pageUrl))
+    .on('title', {
+      element: (el) => {
+        el.setInnerContent(`${title} — Projektor Wiki`)
+      },
+    })
+    .on('meta[property="og:title"]', {
+      element: (el) => {
+        el.setAttribute('content', title)
+      },
+    })
+    .on('meta[property="og:description"]', {
+      element: (el) => {
+        el.setAttribute('content', description)
+      },
+    })
+    .on('meta[property="og:url"]', {
+      element: (el) => {
+        el.setAttribute('content', pageUrl)
+      },
+    })
     .transform(response)
 }
