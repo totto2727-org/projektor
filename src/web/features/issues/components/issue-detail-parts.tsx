@@ -2075,7 +2075,7 @@ export const SidebarPanel = ({
   changeType: (typeId: string) => void
 }): JSX.Element => {
   const priorityStyle = PRIORITY_COLORS[issue.priority] ?? PRIORITY_COLORS.none
-  const storyPointsField = (issue.customFields ?? []).find((field) => field.key === 'story_points')
+  const storyPointsField = issue.customFields.find((field) => field.key === 'story_points')
 
   const renderPriorityField = (): JSX.Element => (
     <SidebarField label='Priority'>
