@@ -40,83 +40,109 @@ const renderTableAdapterBody = (): JSX.Element => (
 describe('generated UI compatibility adapters', () => {
   afterEach(cleanup)
 
-  test('keeps button, native form, anchor and noninteractive span modes', () => {
+  test('uses a native default button and merges both class props', () => {
     render(
-      <>
-        <Button class='old' className='new'>
-          Default
-        </Button>
-        <Button type='submit' name='action' value='save'>
-          Save
-        </Button>
-        <Button as='a' href='/issues?projectId=p' target='_blank'>
-          Issues
-        </Button>
-        <Button as='span' variant='danger' size='sm'>
-          Label
-        </Button>
-      </>,
+      <Button class='old' className='new'>
+        Default
+      </Button>,
     )
     const button = screen.getByRole('button', { name: 'Default' })
     expect(button.getAttribute('type')).toBe('button')
     expect(button.classList.contains('old')).toBe(true)
     expect(button.classList.contains('new')).toBe(true)
+  })
+
+  test('forwards the native submit button attributes', () => {
+    render(
+      <Button type='submit' name='action' value='save'>
+        Save
+      </Button>,
+    )
     expect(screen.getByRole('button', { name: 'Save' }).getAttribute('type')).toBe('submit')
     expect(screen.getByRole('button', { name: 'Save' }).getAttribute('name')).toBe('action')
+  })
+
+  test('forwards the destination and target in anchor mode', () => {
+    render(
+      <Button as='a' href='/issues?projectId=p' target='_blank'>
+        Issues
+      </Button>,
+    )
     const link = screen.getByRole('link', { name: 'Issues' })
     expect(link.getAttribute('href')).toBe('/issues?projectId=p')
     expect(link.getAttribute('target')).toBe('_blank')
+  })
+
+  test('renders a noninteractive span without a role', () => {
+    render(
+      <Button as='span' variant='danger' size='sm'>
+        Label
+      </Button>,
+    )
     expect(screen.getByText('Label').tagName).toBe('SPAN')
     expect(screen.getByText('Label').hasAttribute('role')).toBe(false)
   })
 
-  test('preserves labels, native input names, refs and help/error precedence', () => {
+  test('forwards the native input ref, name and value and prefers help to the fallback hint', () => {
     const inputRef = createRef<HTMLInputElement>()
-    const textRef = createRef<HTMLTextAreaElement>()
     render(
-      <>
-        <Field label='Name' htmlFor='name' required help='Helpful' hint='Fallback'>
-          <Input id='name' name='name' inputRef={inputRef} class='old' className='new' defaultValue='Initial' />
-        </Field>
-        <Field label='Notes' htmlFor='notes' error='Required' help='Hidden'>
-          <Textarea id='notes' name='notes' inputRef={textRef} />
-        </Field>
-      </>,
+      <Field label='Name' htmlFor='name' required help='Helpful' hint='Fallback'>
+        <Input id='name' name='name' inputRef={inputRef} class='old' className='new' defaultValue='Initial' />
+      </Field>,
     )
-    expect(screen.getByRole('textbox', { name: 'Name' })).toBe(inputRef.current)
-    expect(inputRef.current?.name).toBe('name')
-    expect(inputRef.current?.value).toBe('Initial')
-    expect(inputRef.current?.classList.contains('old')).toBe(true)
-    expect(inputRef.current?.classList.contains('new')).toBe(true)
-    expect(screen.getByRole('textbox', { name: 'Notes' })).toBe(textRef.current)
+    const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' })
+    expect(input).toBe(inputRef.current)
+    expect(input).toMatchObject({ name: 'name', value: 'Initial' })
+    expect([...input.classList]).toStrictEqual(expect.arrayContaining(['old', 'new']))
     expect(screen.getByText('Helpful')).toBeInstanceOf(Element)
     expect(screen.queryByText('Fallback')).toBeNull()
+  })
+
+  test('forwards the textarea ref and displays its error in place of help', () => {
+    const textRef = createRef<HTMLTextAreaElement>()
+    render(
+      <Field label='Notes' htmlFor='notes' error='Required' help='Hidden'>
+        <Textarea id='notes' name='notes' inputRef={textRef} />
+      </Field>,
+    )
+    expect(screen.getByRole('textbox', { name: 'Notes' })).toBe(textRef.current)
     expect(screen.getByRole('alert').textContent).toBe('Required')
     expect(screen.queryByText('Hidden')).toBeNull()
   })
 
-  test('uses generated structural primitives and retains legacy table header alias', () => {
+  test('forwards badge slot and color', () => {
     render(
-      <>
-        <Badge style={{ color: 'red' }} class='old' className='new'>
-          Priority
-        </Badge>
-        <Card as='a' href='/projects?id=p' interactive>
-          Project
-        </Card>
-        <EmptyState title='No issues' description='Create one' icon={emptyStateIcon} action={emptyStateAction} />
-        <Table class='old' className='new'>
-          {renderTableAdapterHead()}
-          {renderTableAdapterBody()}
-        </Table>
-      </>,
+      <Badge style={{ color: 'red' }} class='old' className='new'>
+        Priority
+      </Badge>,
     )
     expect(screen.getByText('Priority').dataset.slot).toBe('badge')
     expect(screen.getByText('Priority').style.color).toBe('red')
+  })
+
+  test('renders the card primitive inside its link', () => {
+    render(
+      <Card as='a' href='/projects?id=p' interactive>
+        Project
+      </Card>,
+    )
     expect(screen.getByRole('link', { name: 'Project' }).querySelector('[data-slot="card"]')).toBeInstanceOf(Element)
+  })
+
+  test('renders the empty state title, description and action', () => {
+    render(<EmptyState title='No issues' description='Create one' icon={emptyStateIcon} action={emptyStateAction} />)
     expect(screen.getByText('No issues').dataset.slot).toBe('empty-title')
     expect(screen.getByText('Create one')).toBeInstanceOf(Element)
     expect(screen.getByRole('button', { name: 'Create' })).toBeInstanceOf(Element)
+  })
+
+  test('retains the legacy table header alias and merged classes', () => {
+    render(
+      <Table class='old' className='new'>
+        {renderTableAdapterHead()}
+        {renderTableAdapterBody()}
+      </Table>,
+    )
     expect(screen.getByRole('columnheader').tagName).toBe('TH')
     expect(screen.getByRole('cell').classList.contains('font-mono')).toBe(true)
     expect(screen.getByRole('table').classList.contains('old')).toBe(true)
@@ -172,7 +198,7 @@ describe('generated UI compatibility adapters', () => {
     expect(screen.getByRole<HTMLButtonElement>('combobox', { name: 'Status' }).disabled).toBe(true)
   })
 
-  test('supports legacy positioned popovers, refs and named framework Portal', async () => {
+  test('supports legacy positioned popovers and refs', async () => {
     const ref = createRef<HTMLDivElement>()
     const { container } = render(
       <Popover
@@ -192,11 +218,11 @@ describe('generated UI compatibility adapters', () => {
     const menu = await screen.findByRole('menu', { name: 'Actions' })
     expect(menu).toBe(ref.current)
     expect(container.contains(menu)).toBe(false)
-    expect(menu.classList.contains('old')).toBe(true)
-    expect(menu.classList.contains('new')).toBe(true)
-    expect(menu.parentElement?.style.top).toBe('30px')
-    expect(menu.parentElement?.style.left).toBe('20px')
-    cleanup()
+    expect([...menu.classList]).toStrictEqual(expect.arrayContaining(['old', 'new']))
+    expect(menu.parentElement?.style).toMatchObject({ top: '30px', left: '20px' })
+  })
+
+  test('renders the framework Portal into the supplied host', () => {
     const host = document.createElement('div')
     appendToDocumentBody(host)
     render(<Portal into={host} vnode={portalContent} />)
