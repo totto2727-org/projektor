@@ -3,7 +3,7 @@ import type { SQLInputValue } from 'node:sqlite'
 
 import { eq } from 'drizzle-orm'
 import { Iterable, Effect } from 'effect'
-import { afterEach, beforeEach, describe, expect, test } from 'vite-plus/test'
+import { onTestFinished, describe, expect, test } from 'vite-plus/test'
 
 import { schema } from '#db'
 import { SQL_NULL } from '#db/sql-null.ts'
@@ -43,15 +43,15 @@ const readDatabase = function readDatabase(sqlite: MigratedDatabase): D1Database
   return { prepare } as unknown as D1Database
 }
 
-describe('issue and related pure data queries', () => {
-  let sqlite: MigratedDatabase
-  let db: D1Database
-  beforeEach(async () => {
-    sqlite = migratedDb()
-    db = readDatabase(sqlite)
-    // The general DB fixture skips FTS. These query regressions exercise the canonical FTS migration.
-    sqlite.exec(await readMigration('0007_issue_fts.sql'))
-    sqlite.exec(`
+const seedDatabase = async function seedDatabase(): Promise<{ sqlite: MigratedDatabase; db: D1Database }> {
+  const sqlite = migratedDb()
+  onTestFinished(() => {
+    sqlite.close()
+  })
+  const db = readDatabase(sqlite)
+  // The general DB fixture skips FTS. These query regressions exercise the canonical FTS migration.
+  sqlite.exec(await readMigration('0007_issue_fts.sql'))
+  sqlite.exec(`
       INSERT INTO workspaces(id,name,slug,created_at) VALUES ('wa','A','a',1),('wb','B','b',1);
       INSERT INTO users(id,email,name,created_at) VALUES ('u','u@example.com','User',1);
       INSERT INTO projects(id,workspace_id,name,key,created_at,updated_at) VALUES ('pa','wa','Project A','A',1,1),('pb','wb','Project B','A',1,1),('hidden','wa','Hidden','H',1,1);
@@ -67,12 +67,12 @@ describe('issue and related pure data queries', () => {
       INSERT INTO issue_links(id,workspace_id,source_issue_id,target_issue_id,type,created_by_id,created_at) VALUES ('l','wa','i1','i2','blocks','u',1);
       INSERT INTO issues_fts(issue_id,workspace_id,title,body) VALUES ('i1','wa','Needle one','Body'),('other','wb','Needle other','Body');
     `)
-  })
-  afterEach(() => {
-    sqlite.close()
-  })
+  return { sqlite, db }
+}
 
+describe('issue and related pure data queries', () => {
   test('preserves exact detail selector keys, raw labels and absent assignee_name', async () => {
+    const { db } = await seedDatabase()
     const row = await runTestEffect(issues.getIssue(db, 'wa', { ref: 'A-01' }))
     expect(row).toStrictEqual({
       assignee_id: 'u',
@@ -108,6 +108,7 @@ describe('issue and related pure data queries', () => {
   })
 
   test('preserves pagination tie-break, cursor total null, body omission and optional rollups', async () => {
+    const { db } = await seedDatabase()
     const visibility = eq(schema.issues.projectId, 'pa')
     const page = await runTestEffect(issues.listIssues(db, 'wa', { limit: 1, includeRollups: true }, visibility))
     expect(page.total).toBe(2)
@@ -132,6 +133,7 @@ describe('issue and related pure data queries', () => {
   })
 
   test('applies shared association, status, numeric field and date predicates', async () => {
+    const { db } = await seedDatabase()
     const page = await runTestEffect(
       issues.listIssues(db, 'wa', {
         limit: 30,
@@ -156,6 +158,7 @@ describe('issue and related pure data queries', () => {
   })
 
   test('preserves batch ordering, canonical padded refs, dedup and missing literals', async () => {
+    const { db } = await seedDatabase()
     const page = await runTestEffect(
       issues.getIssuesBatch(
         db,
@@ -170,6 +173,7 @@ describe('issue and related pure data queries', () => {
   })
 
   test('preserves comments keys, link direction and empty workspace-scoped reads', async () => {
+    const { db } = await seedDatabase()
     await expect(runTestEffect(listComments(db, 'wa', 'i1'))).resolves.toStrictEqual([
       {
         author_email: 'u@example.com',
@@ -200,6 +204,7 @@ describe('issue and related pure data queries', () => {
   })
 
   test('returns the existing search keys and sanitizes FTS operators literally', async () => {
+    const { db } = await seedDatabase()
     const rows = await runTestEffect(
       issues.searchIssues(db, 'wa', { query: 'needle', limit: 20 }, { sql: 'i.project_id = ?', params: ['pa'] }),
     )
@@ -223,6 +228,7 @@ describe('issue and related pure data queries', () => {
   })
 
   test('retains taxonomy aliases and definition option decoding', async () => {
+    const { sqlite, db } = await seedDatabase()
     sqlite.exec(`INSERT INTO task_types(id,workspace_id,key,name,position,is_default) VALUES ('t','wa','bug','Bug',0,1);
       INSERT INTO task_statuses(id,workspace_id,key,name,category,position,is_default,is_review_step) VALUES ('s','wa','review','Review','in_progress',0,1,1);
       INSERT INTO custom_field_definitions(id,workspace_id,key,label,type,options,created_at) VALUES ('choice','wa','choice','Choice','select','["A","B"]',2);`)
@@ -257,6 +263,7 @@ describe('issue and related pure data queries', () => {
   })
 
   test("chunks variable-length field, rollup and link metadata loads below D1's bind cap", async () => {
+    const { sqlite, db } = await seedDatabase()
     const ids = Array.from({ length: 195 }, (_value, index) => `missing-${index}`)
     await expect(runTestEffect(batchLoadCustomFields(db, 'wa', [...ids, 'i1']))).resolves.toHaveProperty('i1')
     const rollups = await runTestEffect(issues.getChildRollups(db, 'wa', [...ids, 'i1']))
@@ -278,6 +285,7 @@ describe('issue and related pure data queries', () => {
   })
 
   test("keeps long taxonomy membership filters below D1's bind cap", async () => {
+    const { sqlite, db } = await seedDatabase()
     sqlite.exec(
       "INSERT INTO task_statuses(id,workspace_id,key,name,category,position,is_default,is_review_step) VALUES ('s','wa','todo','Todo','todo',0,1,0); UPDATE issues SET status_id='s' WHERE id='i1';",
     )
