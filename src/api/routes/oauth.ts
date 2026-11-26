@@ -237,14 +237,16 @@ const authorizationFailure = function authorizationFailure(
  * @returns {AuthUser | null} The Access or development user who can consent, or null for other identities.
  */
 const consentingUser = function consentingUser(httpContext: Context<HonoEnv>): AuthUser | null {
-  if (httpContext.get('authKind') !== 'human' || !['access', 'dev'].includes(httpContext.get('auth')?.method ?? '')) {
-    return null
+  if (httpContext.get('authKind') === 'human') {
+    const auth = httpContext.get('auth')
+    if (Predicate.hasProperty(auth, 'method') && (auth.method === 'access' || auth.method === 'dev')) {
+      const user = httpContext.get('user') as AuthUser | undefined
+      if (user && !isPublicViewer(user)) {
+        return user
+      }
+    }
   }
-  const user = httpContext.get('user') as AuthUser | undefined
-  if (!user || isPublicViewer(user)) {
-    return null
-  }
-  return user
+  return null
 }
 
 const consentWorkspace = async function consentWorkspace(
