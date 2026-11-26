@@ -87,11 +87,13 @@ const expectNoStorage = function expectNoStorage(stack: Stack['Service'], id: 'A
     expect(bindings(stack, id).some((binding) => binding.name === name)).toBe(false)
   })
   expect(
-    bindings(stack, id).some(
-      (binding) =>
-        ['d1', 'kv_namespace', 'r2_bucket'].includes(binding.type) &&
-        !(id === 'Api' && binding.type === 'kv_namespace' && binding.name === 'OAUTH_KV'),
-    ),
+    bindings(stack, id).some((binding) => {
+      const type: unknown = binding.type
+      return (
+        (type === 'd1' || type === 'kv_namespace' || type === 'r2_bucket') &&
+        !(id === 'Api' && binding.type === 'kv_namespace' && binding.name === 'OAUTH_KV')
+      )
+    }),
   ).toBe(false)
 }
 
