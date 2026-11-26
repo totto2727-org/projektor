@@ -28,7 +28,7 @@ export type FunctionOptions = Readonly<{
   requireProject?: boolean
 }>
 
-const decodeFunctionSelector = Schema.decodeUnknownEffect(FunctionSelectorSchema)
+const decodeFunctionSelector = Schema.decodeEffect(FunctionSelectorSchema)
 
 const authorizedFunctionContext = function authorizedFunctionContext(
   scope: RequestScope,

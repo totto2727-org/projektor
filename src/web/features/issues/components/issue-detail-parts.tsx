@@ -807,7 +807,7 @@ const LinkForm = ({
 )
 
 const IssueLinkTypeSchema = Schema.Literals(['blocks', 'blocked_by', 'relates_to', 'duplicates'])
-const decodeIssueLinkType = Schema.decodeUnknownEffect(IssueLinkTypeSchema)
+const decodeIssueLinkType = Schema.decodeEffect(Schema.String.pipe(Schema.decodeTo(IssueLinkTypeSchema)))
 
 const renderLinkGroups = function renderLinkGroups(
   linksByType: { type: IssueLink['type']; label: string; items: IssueLink[] }[],

@@ -33,14 +33,14 @@ import {
 } from './data.ts'
 import { EditFields } from './form-schemas.ts'
 
-const decodeCreatedWikiPage = Schema.decodeUnknownEffect(Created)
-const decodePublishedWikiPage = Schema.decodeUnknownEffect(Published)
-const decodeSavedWikiDraft = Schema.decodeUnknownEffect(SavedDraft)
-const decodeWikiDraftRevision = Schema.decodeUnknownEffect(DraftRevision)
-const decodeWikiCommandOk = Schema.decodeUnknownEffect(Ok)
-const decodeVerifiedWikiPage = Schema.decodeUnknownEffect(Verified)
-const decodeDeletedWikiPage = Schema.decodeUnknownEffect(Deleted)
-const decodeRestoredWikiPage = Schema.decodeUnknownEffect(Restored)
+const decodeCreatedWikiPage = Schema.decodeEffect(Created)
+const decodePublishedWikiPage = Schema.decodeEffect(Published)
+const decodeSavedWikiDraft = Schema.decodeEffect(SavedDraft)
+const decodeWikiDraftRevision = Schema.decodeEffect(DraftRevision)
+const decodeWikiCommandOk = Schema.decodeEffect(Schema.Struct({ ok: Schema.Boolean }).pipe(Schema.decodeTo(Ok)))
+const decodeVerifiedWikiPage = Schema.decodeEffect(Verified)
+const decodeDeletedWikiPage = Schema.decodeEffect(Deleted)
+const decodeRestoredWikiPage = Schema.decodeEffect(Restored)
 
 const identifier = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))
 const Reference = Schema.Struct({ ...FunctionSelectorSchema.fields, slug: identifier })

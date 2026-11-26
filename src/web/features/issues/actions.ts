@@ -34,8 +34,8 @@ import {
 
 const MIN_REQUIRED_INPUT_LENGTH = 1
 
-const decodeCreatedIssue = Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String, number: Schema.Number }))
-const decodeIssueCommandOk = Schema.decodeUnknownEffect(OkSchema)
+const decodeCreatedIssue = Schema.decodeEffect(Schema.Struct({ id: Schema.String, number: Schema.Number }))
+const decodeIssueCommandOk = Schema.decodeEffect(OkSchema)
 
 const dataWorkspaceId = function dataWorkspaceId(context: FunctionContext): Effect.Effect<string, ScopeError> {
   return Effect.try({

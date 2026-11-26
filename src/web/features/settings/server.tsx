@@ -22,7 +22,7 @@ import { ConnectAgentGuide, ConnectorManager, GroupManager } from './widgets.tsx
 
 type SettingsView = Effect.Effect<JSX.Element, PageFailure, RequestServices>
 
-const decodeGroupView = Schema.decodeUnknownEffect(GroupViewSchema)
+const decodeGroupView = Schema.decodeEffect(Schema.String.pipe(Schema.decodeTo(GroupViewSchema)))
 
 const choose = (scope: RequestScope): WorkspaceMembership | null =>
   scope.selection.kind === 'workspace' || scope.selection.kind === 'project' ? scope.selection.workspace : null

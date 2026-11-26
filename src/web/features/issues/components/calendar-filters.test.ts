@@ -2,11 +2,12 @@ import { Schema } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
 import { MetricsQuerySchema } from '#core/web/planning.ts'
+import type { MetricsQuery } from '#core/web/planning.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import { applyDateRangeParams } from './issue-list-helpers.ts'
 
-const decodeMetricsQuery = Schema.decodeUnknownEffect(MetricsQuerySchema)
+const decodeMetricsQuery = Schema.decodeEffect(MetricsQuerySchema)
 
 // Both initial SSR and client pagination use this exact calendar conversion.
 describe('covers UTC calendar issue filters', () => {
@@ -29,7 +30,14 @@ describe('covers UTC calendar issue filters', () => {
 })
 
 describe('private metrics input budget', () => {
-  const base = { projectId: 'p1', since: 0, until: 86_400, granularity: 'day', mode: 'claims', prefix: '' }
+  const base: MetricsQuery = {
+    projectId: 'p1',
+    since: 0,
+    until: 86_400,
+    granularity: 'day',
+    mode: 'claims',
+    prefix: '',
+  }
 
   test.each([Number.NaN, Infinity, -1, 0.5, 366 * 86_400, 253_402_300_800])(
     'rejects invalid or excessive until %s',

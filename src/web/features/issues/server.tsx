@@ -49,7 +49,7 @@ type EpicsLoaderData = Readonly<{
   workspaceSlug: string
   initialData: EpicsInitialData
 }>
-const decodeReviewFilter = Schema.decodeUnknownEffect(ReviewFilterSchema)
+const decodeReviewFilter = Schema.decodeEffect(Schema.String.pipe(Schema.decodeTo(ReviewFilterSchema)))
 const IssueRouteNumber = Schema.String.pipe(
   Schema.check(Schema.isPattern(/^\d+$/u)),
   Schema.decodeTo(Schema.NumberFromString),
@@ -171,8 +171,9 @@ export const loadIssues = function loadIssues(
       yield* checked(() => requireDataProject(scope, project.id, workspace.id))
     }
     const { statuses, taskTypes } = yield* lookups(scope, workspace.id)
-    const review = url.searchParams.has('review')
-      ? yield* decodeReviewFilter(url.searchParams.get('review')).pipe(
+    const reviewParam = url.searchParams.get('review')
+    const review = Predicate.isNotNullish(reviewParam)
+      ? yield* decodeReviewFilter(reviewParam).pipe(
           Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Invalid review filter.')),
         )
       : undefined
