@@ -1,10 +1,10 @@
-import { String } from 'effect'
 import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { wikiRouter } from '#api/routes/wiki.ts'
 import { RESERVED_WIKI_SLUGS } from '#commands/wiki.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import m0060 from '#migrations/0060_wiki_reserved_slug_rename.sql?raw'
+import { runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedFixture } from './helpers.ts'
@@ -20,10 +20,10 @@ const applyReservedSlugMigration = async function applyReservedSlugMigration(): 
     .replaceAll(/--[^\n]*/gu, '')
     .split(';')
     .map((statement) => statement.trim())
-    .filter((statement) => String.isNonEmpty(statement))
-  for (const stmt of statements) {
+    .filter(Boolean)
+  await runInOrder(statements, async (stmt): Promise<void> => {
     await env.DB.prepare(stmt).run()
-  }
+  })
 }
 
 /*
@@ -44,7 +44,8 @@ describe('reserved wiki slugs (PROJ-811)', () => {
     const fixedSegments = new Set(
       wikiRouter.routes
         .map((route) => route.path.split('/')[1] ?? '')
-        .filter((seg) => String.isNonEmpty(seg) && !seg.startsWith(':') && seg !== '*'),
+        .filter(Boolean)
+        .filter((seg) => !seg.startsWith(':') && seg !== '*'),
     )
     expect(fixedSegments.size).toBeGreaterThan(5)
     const missing = [...fixedSegments].filter((seg) => !RESERVED_WIKI_SLUGS.has(seg))
