@@ -76,16 +76,16 @@ describe('tools/list response carries annotations (PROJ-887)', () => {
   test('returns readOnlyHint/openWorldHint/destructiveHint in the wire payload', async () => {
     const fixture = await seedFixture()
     const headers = authHeaders(fixture.token, fixture.workspace.slug)
-    const res = (await fetchNativeApi(
+    const response = await fetchNativeApi(
       `http://localhost/mcp/${fixture.workspace.id}`,
       requestOptionsWithBody(
         'POST',
         headers,
         JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list', params: {} }),
       ),
-    ).then((response) => response.json())) as JsonRpcResult<{
-      tools: { name: string; annotations?: Record<string, unknown> }[]
-    }>
+    )
+    const res =
+      await response.json<JsonRpcResult<{ tools: { name: string; annotations?: Record<string, unknown> }[] }>>()
 
     const listIssues = res.result.tools.find((tool) => tool.name === 'list_issues')
     expect(listIssues?.annotations).toMatchObject({ openWorldHint: false, readOnlyHint: true })
