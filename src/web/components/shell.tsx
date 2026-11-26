@@ -77,7 +77,7 @@ const readPrefs = function readPrefs(): Prefs {
 const applyPrefs = function applyPrefs(prefs: Prefs): void {
   const root = document.documentElement
   if (prefs.theme === 'system') {
-    root.removeAttribute('data-theme')
+    delete root.dataset.theme
   } else {
     root.dataset.theme = prefs.theme
   }

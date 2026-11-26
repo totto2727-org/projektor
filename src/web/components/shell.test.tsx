@@ -54,9 +54,9 @@ describe('generated Base UI Shell', () => {
   afterEach(() => {
     cleanup()
     localStorage.clear()
-    document.documentElement.removeAttribute('data-theme')
-    document.documentElement.removeAttribute('data-density')
-    document.documentElement.removeAttribute('data-sidebar')
+    delete document.documentElement.dataset.theme
+    delete document.documentElement.dataset.density
+    delete document.documentElement.dataset.sidebar
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
@@ -206,7 +206,7 @@ describe('generated Base UI Shell', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Toggle Sidebar' }))
     const dialog = await screen.findByRole('dialog', { name: 'Sidebar' })
-    expect(dialog.getAttribute('data-mobile')).toBe('true')
+    expect(dialog.dataset.mobile).toBe('true')
     const link = screen.getByRole('link', { name: 'My Issues' })
     expect(link.getAttribute('href')).toBe('/my-issues?workspace=team')
     /*
@@ -226,12 +226,14 @@ describe('generated Base UI Shell', () => {
         <div>Wiki</div>
       </Shell>,
     )
-    expect(container.querySelector('.projektor-page-content')?.getAttribute('data-full-bleed')).toBe('true')
+    expect(container.querySelector<HTMLDivElement>('.projektor-page-content')?.dataset.fullBleed).toBe('true')
     rerender(
       <Shell scope={scope} pathname='/help'>
         <div className='page-container'>Help</div>
       </Shell>,
     )
-    expect(container.querySelector('.projektor-page-content')?.hasAttribute('data-full-bleed')).toBe(false)
+    const content = container.querySelector('.projektor-page-content')
+    assert.instanceOf(content, HTMLDivElement)
+    expect(Object.hasOwn(content.dataset, 'fullBleed')).toBe(false)
   })
 })
