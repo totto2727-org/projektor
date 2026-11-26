@@ -88,46 +88,45 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
         const { page: draftPage, title, content, base } = pendingRef.current
         pendingRef.current = emptyQueue
         const fingerprint = JSON.stringify([draftPage.id, title, content, base ?? JSON_NULL])
-        if (lastPersistedRef.current === fingerprint) {
-          continue
-        }
-        try {
-          if (differsFromPublished(draftPage, title, content)) {
-            const result = unwrapResult(
-              await saveWikiDraft(
-                fieldsInOrder([
-                  ['workspaceSlug', workspaceSlug],
-                  ['slug', draftPage.slug],
-                  ['title', title],
-                  ['content', content],
-                  ['baseRevisionId', base ?? JSON_NULL],
-                  ['expectedDraftRevision', revisionRef.current],
-                ]),
-              ),
-            )
-            revisionRef.current = result.revision
-            serverHasDraftRef.current = true
-          } else if (serverHasDraftRef.current) {
-            const result = unwrapResult(
-              await discardWikiDraft(
-                fieldsInOrder([
-                  ['workspaceSlug', workspaceSlug],
-                  ['slug', draftPage.slug],
-                  ['expectedDraftRevision', revisionRef.current],
-                ]),
-              ),
-            )
-            revisionRef.current = result.revision
-            serverHasDraftRef.current = false
+        if (lastPersistedRef.current !== fingerprint) {
+          try {
+            if (differsFromPublished(draftPage, title, content)) {
+              const result = unwrapResult(
+                await saveWikiDraft(
+                  fieldsInOrder([
+                    ['workspaceSlug', workspaceSlug],
+                    ['slug', draftPage.slug],
+                    ['title', title],
+                    ['content', content],
+                    ['baseRevisionId', base ?? JSON_NULL],
+                    ['expectedDraftRevision', revisionRef.current],
+                  ]),
+                ),
+              )
+              revisionRef.current = result.revision
+              serverHasDraftRef.current = true
+            } else if (serverHasDraftRef.current) {
+              const result = unwrapResult(
+                await discardWikiDraft(
+                  fieldsInOrder([
+                    ['workspaceSlug', workspaceSlug],
+                    ['slug', draftPage.slug],
+                    ['expectedDraftRevision', revisionRef.current],
+                  ]),
+                ),
+              )
+              revisionRef.current = result.revision
+              serverHasDraftRef.current = false
+            }
+            // Failed or unacknowledged writes never mark a fingerprint persisted.
+            lastPersistedRef.current = fingerprint
+            setWriteWarning(undefined)
+          } catch {
+            blockedRef.current = true
+            setWriteWarning('Autosave did not complete. Your text is still here. Save before leaving this page.')
+            pendingRef.current = emptyQueue
+            break
           }
-          // Failed or unacknowledged writes never mark a fingerprint persisted.
-          lastPersistedRef.current = fingerprint
-          setWriteWarning(undefined)
-        } catch {
-          blockedRef.current = true
-          setWriteWarning('Autosave did not complete. Your text is still here. Save before leaving this page.')
-          pendingRef.current = emptyQueue
-          break
         }
       }
     }

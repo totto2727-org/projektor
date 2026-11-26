@@ -50,20 +50,19 @@ export const insertUploadedImages = async function insertUploadedImages(
       if (!anchor.active) {
         return
       }
-      let url: string | null
+      let url: string | null | undefined
       try {
         url = await upload(file)
+        if (!anchor.active) {
+          return
+        }
       } catch {
-        continue
+        url = undefined
       }
-      if (!anchor.active) {
-        return
+      if (Predicate.isNotNullish(url) && String.isNonEmpty(url)) {
+        const label = file.name.replaceAll(/[\\[\]]/gu, globalThis.String.raw`\$&`)
+        view.dispatch({ changes: { from: anchor.position, insert: `![${label}](${url})\n` } })
       }
-      if (Predicate.isNullish(url) || String.isEmpty(url)) {
-        continue
-      }
-      const label = file.name.replaceAll(/[\\[\]]/gu, globalThis.String.raw`\$&`)
-      view.dispatch({ changes: { from: anchor.position, insert: `![${label}](${url})\n` } })
     }
   } finally {
     uploads.anchors.delete(anchor)
