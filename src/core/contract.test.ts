@@ -9,7 +9,7 @@ import { coreFailure, coreReply } from './contract.ts'
 
 const Success = Schema.Struct({ id: Schema.String })
 
-describe('core native RPC public boundary', () => {
+describe('encoding Core replies', () => {
   test('round trips a validated success through the SDK native envelope', async () => {
     const binding = {
       load: async () => runTestEffect(coreReply('load', Success, Effect.succeed({ id: 'project' }))),
@@ -55,7 +55,9 @@ describe('core native RPC public boundary', () => {
       log.mockRestore()
     }
   })
+})
 
+describe('validating Core reply schemas', () => {
   test('discards secret-bearing malformed peer responses', async () => {
     const secret = 'private-malformed-wire'
     const result = await runTestEffect(Effect.flip(decodeCoreReply(Success, Effect.succeed(secret))))
@@ -85,7 +87,9 @@ describe('core native RPC public boundary', () => {
     expect(result.status).toBe(502)
     expect(JSON.stringify(result)).not.toContain('secret')
   })
+})
 
+describe('sanitizing errors at the Core origin', () => {
   test('treats mixed defect and checked failures as unexpected at the origin', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(Function.constVoid)
     try {
@@ -110,7 +114,9 @@ describe('core native RPC public boundary', () => {
       log.mockRestore()
     }
   })
+})
 
+describe('handling Core client transport failures', () => {
   test('sanitizes native SDK errors before application reply decoding', async () => {
     const secret = 'private-native-error'
     const binding = {
@@ -143,7 +149,9 @@ describe('core native RPC public boundary', () => {
       log.mockRestore()
     }
   })
+})
 
+describe('isolating Core invocations', () => {
   test('preserves interruption rather than returning an application failure', async () => {
     const isOnlyInterruption = Exit.match({
       onFailure: Cause.hasInterruptsOnly,
