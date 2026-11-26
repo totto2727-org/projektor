@@ -11,26 +11,6 @@ import { makeCoreHandlersWithEnvironment } from '#core/worker.ts'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
 import { Core as CoreIdentity } from '#worker-identities'
 
-// Test-only composition uses the same named domain handlers and official bridge.
-// Loopback props must be resolved during invocation, not from the SDK's shared build.
-const fixtureEnvironmentSource: CoreEnvironmentSource = Effect.gen(function* () {
-  const env = yield* WorkerEnvironment
-  const context = yield* WorkerExecutionContext
-  const resolved = resolveFixtureEnvironment(context.raw.props, env)
-  const environment = {
-    ...resolved,
-    invocation: {
-      waitUntil: (promise: Promise<unknown>) => {
-        context.raw.waitUntil(promise)
-      },
-    },
-  }
-  if (!isCoreEnvironment(environment)) {
-    return yield* Effect.die(new Error('Invalid native fixture bindings'))
-  }
-  return instrumentEnvironment(environment, context.raw.props)
-})
-
 const fixtureRequest = new AsyncLocalStorage<unknown>()
 const nativeFetch = globalThis.fetch
 
@@ -60,6 +40,33 @@ const fixtureRequestUrl = function fixtureRequestUrl(input: string | URL | Reque
     return input
   }
   return input instanceof URL ? input.href : input.url
+}
+
+export interface FixtureObservations {
+  authenticateCalls: number
+  jwksFetches: string[]
+  authCacheGets: string[]
+  authCachePuts: string[]
+  cacheDeletes: string[]
+  broadcasts: { url: string; body: string }[]
+}
+
+const observations = new Map<string, FixtureObservations>()
+const observationFor = function observationFor(props: unknown): FixtureObservations {
+  const epoch = configuration(props ?? {}).RATE_LIMIT_TEST_EPOCH ?? ''
+  let observation = observations.get(epoch)
+  if (!observation) {
+    observation = {
+      authenticateCalls: 0,
+      jwksFetches: [],
+      authCacheGets: [],
+      authCachePuts: [],
+      cacheDeletes: [],
+      broadcasts: [],
+    }
+    observations.set(epoch, observation)
+  }
+  return observation
 }
 
 /*
@@ -104,41 +111,6 @@ const withFixtureRequest = function withFixtureRequest<A, E>(
   })
 }
 
-const FixtureCoreLive = CoreIdentity.make(
-  Effect.succeed({ name: 'projektor-native-core', main: import.meta.url }),
-  makeCoreHandlersWithEnvironment(fixtureEnvironmentSource).pipe(
-    Effect.map(
-      (handlers) =>
-        new Proxy(handlers, {
-          get(target, key, receiver): unknown {
-            const method: unknown = Reflect.get(target, key, receiver)
-            if (key === 'fetch' || !Predicate.isFunction(method)) {
-              return method
-            }
-            return (...args: unknown[]) => {
-              const invocation = Reflect.apply(method, target, args) as Effect.Effect<
-                unknown,
-                unknown,
-                WorkerEnvironment | WorkerExecutionContext
-              >
-              return withFixtureRequest(
-                key === 'apiAuthenticate'
-                  ? Effect.sync(() => {
-                      observationFor(fixtureRequest.getStore()).authenticateCalls += 1
-                    }).pipe(Effect.andThen(invocation))
-                  : invocation,
-              )
-            }
-          },
-        }),
-    ),
-  ),
-)
-const FixtureCore = makeWorkerBridge(WorkerEntrypoint, {
-  entrypoint: CoreIdentity.pipe(Effect.provide(FixtureCoreLive)),
-  stack: { name: 'projektor-native', stage: 'test' },
-})
-
 export type FixtureStatement = Readonly<{ sql: string; params: unknown[] }>
 
 export type FixtureQuery = FixtureStatement &
@@ -151,33 +123,6 @@ export type FixtureQuery = FixtureStatement &
 export type FixtureConfiguration = Readonly<Record<string, string | null>>
 
 export type FixtureLimiterMode = 'native' | 'absent' | 'reject' | 'hang'
-
-export interface FixtureObservations {
-  authenticateCalls: number
-  jwksFetches: string[]
-  authCacheGets: string[]
-  authCachePuts: string[]
-  cacheDeletes: string[]
-  broadcasts: { url: string; body: string }[]
-}
-
-const observations = new Map<string, FixtureObservations>()
-const observationFor = function observationFor(props: unknown): FixtureObservations {
-  const epoch = configuration(props ?? {}).RATE_LIMIT_TEST_EPOCH ?? ''
-  let observation = observations.get(epoch)
-  if (!observation) {
-    observation = {
-      authenticateCalls: 0,
-      jwksFetches: [],
-      authCacheGets: [],
-      authCachePuts: [],
-      cacheDeletes: [],
-      broadcasts: [],
-    }
-    observations.set(epoch, observation)
-  }
-  return observation
-}
 
 const instrumentEnvironment = function instrumentEnvironment(env: CoreEnvironment, props: unknown): CoreEnvironment {
   const observation = observationFor(props)
@@ -278,6 +223,85 @@ const fixtureLimiterNamespace = function fixtureLimiterNamespace(
     }),
   } as unknown as NonNullable<CoreEnvironment['RATE_LIMITER']>
 }
+
+const fixtureLimiterOverride = function fixtureLimiterOverride(
+  mode: unknown,
+  epoch: string,
+): { RATE_LIMITER?: CoreEnvironment['RATE_LIMITER'] } {
+  if (mode === 'absent') {
+    return { RATE_LIMITER: undefined }
+  }
+  if (mode === 'reject' || mode === 'hang') {
+    return { RATE_LIMITER: fixtureLimiterNamespace(epoch, mode) }
+  }
+  return {}
+}
+
+const resolveFixtureEnvironment = function resolveFixtureEnvironment(props: unknown, env: object) {
+  const settings = configuration(props ?? {})
+  const mode: unknown =
+    Predicate.isObjectOrArray(props) && 'FIXTURE_LIMITER_MODE' in props ? props.FIXTURE_LIMITER_MODE : undefined
+  if (Predicate.isNotNullish(mode) && mode !== 'native' && mode !== 'absent' && mode !== 'reject' && mode !== 'hang') {
+    throw new Error('Invalid native fixture limiter mode')
+  }
+  const epoch = settings.RATE_LIMIT_TEST_EPOCH ?? ''
+  return { ...env, ...settings, ...fixtureLimiterOverride(mode, epoch) }
+}
+
+// Test-only composition uses the same named domain handlers and official bridge.
+// Loopback props must be resolved during invocation, not from the SDK's shared build.
+const fixtureEnvironmentSource: CoreEnvironmentSource = Effect.gen(function* () {
+  const env = yield* WorkerEnvironment
+  const context = yield* WorkerExecutionContext
+  const resolved = resolveFixtureEnvironment(context.raw.props, env)
+  const environment = {
+    ...resolved,
+    invocation: {
+      waitUntil: (promise: Promise<unknown>) => {
+        context.raw.waitUntil(promise)
+      },
+    },
+  }
+  if (!isCoreEnvironment(environment)) {
+    return yield* Effect.die(new Error('Invalid native fixture bindings'))
+  }
+  return instrumentEnvironment(environment, context.raw.props)
+})
+
+const FixtureCoreLive = CoreIdentity.make(
+  Effect.succeed({ name: 'projektor-native-core', main: import.meta.url }),
+  makeCoreHandlersWithEnvironment(fixtureEnvironmentSource).pipe(
+    Effect.map(
+      (handlers) =>
+        new Proxy(handlers, {
+          get(target, key, receiver): unknown {
+            const method: unknown = Reflect.get(target, key, receiver)
+            if (key === 'fetch' || !Predicate.isFunction(method)) {
+              return method
+            }
+            return (...args: unknown[]) => {
+              const invocation = Reflect.apply(method, target, args) as Effect.Effect<
+                unknown,
+                unknown,
+                WorkerEnvironment | WorkerExecutionContext
+              >
+              return withFixtureRequest(
+                key === 'apiAuthenticate'
+                  ? Effect.sync(() => {
+                      observationFor(fixtureRequest.getStore()).authenticateCalls += 1
+                    }).pipe(Effect.andThen(invocation))
+                  : invocation,
+              )
+            }
+          },
+        }),
+    ),
+  ),
+)
+const FixtureCore = makeWorkerBridge(WorkerEntrypoint, {
+  entrypoint: CoreIdentity.pipe(Effect.provide(FixtureCoreLive)),
+  stack: { name: 'projektor-native', stage: 'test' },
+})
 
 const objectMetadata = function objectMetadata(object: R2Object) {
   return {
@@ -418,30 +442,6 @@ export class NativeFixtureCore extends FixtureCore {
   public fixtureLimiterCalls(epoch: string): number {
     return fixtureLimiterCalls.get(epoch) ?? 0
   }
-}
-
-const fixtureLimiterOverride = function fixtureLimiterOverride(
-  mode: unknown,
-  epoch: string,
-): { RATE_LIMITER?: CoreEnvironment['RATE_LIMITER'] } {
-  if (mode === 'absent') {
-    return { RATE_LIMITER: undefined }
-  }
-  if (mode === 'reject' || mode === 'hang') {
-    return { RATE_LIMITER: fixtureLimiterNamespace(epoch, mode) }
-  }
-  return {}
-}
-
-const resolveFixtureEnvironment = function resolveFixtureEnvironment(props: unknown, env: object) {
-  const settings = configuration(props ?? {})
-  const mode: unknown =
-    Predicate.isObjectOrArray(props) && 'FIXTURE_LIMITER_MODE' in props ? props.FIXTURE_LIMITER_MODE : undefined
-  if (Predicate.isNotNullish(mode) && mode !== 'native' && mode !== 'absent' && mode !== 'reject' && mode !== 'hang') {
-    throw new Error('Invalid native fixture limiter mode')
-  }
-  const epoch = settings.RATE_LIMIT_TEST_EPOCH ?? ''
-  return { ...env, ...settings, ...fixtureLimiterOverride(mode, epoch) }
 }
 
 export const sessionEnvironment = function sessionEnvironment(props: unknown, env: CoreEnvironment): CoreEnvironment {
