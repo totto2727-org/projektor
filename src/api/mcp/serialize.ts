@@ -1,4 +1,4 @@
-import { String, Array, Iterable, Predicate, Number, Option } from 'effect'
+import { String, Array, Iterable, Predicate, Number, Option, Struct } from 'effect'
 import { z } from 'zod'
 
 import { ValidationError } from '#contracts/errors.ts'
@@ -308,26 +308,19 @@ export const shapeIssue = function shapeIssue(
   if (out.needs_audit === false || out.needs_audit === 0) {
     delete out.needs_audit
   }
-  Iterable.forEach(NULLABLE_DEFAULT_KEYS, (key) => {
+  const emptyDefaults = NULLABLE_DEFAULT_KEYS.filter((key) => {
     const value = out[key]
-    if (Predicate.isNullish(value) || (Predicate.isString(value) && String.isEmpty(value))) {
-      delete out[key]
-    }
+    return Predicate.isNullish(value) || (Predicate.isString(value) && String.isEmpty(value))
   })
-  Iterable.forEach(INTERNAL_ID_KEYS, (key) => {
-    delete out[key]
-  })
-  Iterable.forEach(DUPLICATE_KEYS, (key) => {
-    delete out[key]
-  })
+  const compacted = Struct.omit(out, [...INTERNAL_ID_KEYS, ...DUPLICATE_KEYS, ...emptyDefaults])
   /*
    * `status` is the legacy enum; a custom workflow status (e.g. "qa" within in_progress)
    * is only distinguishable by its key, so keep it whenever it adds information.
    */
   if (Predicate.isString(issue.status_key) && issue.status_key !== issue.status) {
-    out.status_key = issue.status_key
+    compacted.status_key = issue.status_key
   }
-  return out
+  return compacted
 }
 
 /**

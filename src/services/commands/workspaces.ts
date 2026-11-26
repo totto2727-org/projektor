@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { Iterable, Predicate, Effect } from 'effect'
+import { Iterable, Predicate, Effect, Struct } from 'effect'
 import { flattenError } from 'zod'
 
 import { BYTES_PER_MEBIBYTE } from '#contracts/file-limits.ts'
@@ -517,15 +517,11 @@ export const updateWorkspaceBrand = async function updateWorkspaceBrand(
   }
 
   const current = await readBrand(ctx)
-  const next: WorkspaceBrand = { ...current }
+  const cleared = BRAND_FIELDS.filter((key) => key in parsed.data && Predicate.isNullish(parsed.data[key]))
+  const next: WorkspaceBrand = Struct.omit(current, cleared)
   Iterable.forEach(BRAND_FIELDS, (key) => {
-    if (!(key in parsed.data)) {
-      return
-    }
     const value = parsed.data[key]
-    if (Predicate.isNullish(value)) {
-      delete next[key]
-    } else {
+    if (Predicate.isNotNullish(value)) {
       next[key] = value
     }
   })
