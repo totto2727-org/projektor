@@ -75,8 +75,7 @@ export const makeInlineApiLayer = async function makeInlineApiLayer(
   ])
   const doDirectory = nodePath.join(directory, 'api-do')
   await mkdir(doDirectory, { recursive: true })
-  let apiBindings: WorkerdConfig.Worker_Binding[] | undefined
-  let coreBindings: WorkerdConfig.Worker_Binding[] | undefined
+  const bindings: { api?: WorkerdConfig.Worker_Binding[]; core?: WorkerdConfig.Worker_Binding[] } = {}
   return Layer.succeed(
     InlineApi,
     InlineApi.of({
@@ -84,8 +83,8 @@ export const makeInlineApiLayer = async function makeInlineApiLayer(
         bind: Effect.gen(function* () {
           const context = yield* PluginContext.PluginContext
           // Resolve native storage hooks only for Core, in this runtime's plugin map.
-          coreBindings = yield* Effect.all(coreWorkerOptions.bindings)
-          apiBindings = yield* Effect.all(apiWorkerOptions.bindings).pipe(
+          bindings.core = yield* Effect.all(coreWorkerOptions.bindings)
+          bindings.api = yield* Effect.all(apiWorkerOptions.bindings).pipe(
             Effect.provideService(PluginContext.PluginContext, {
               ...context,
               worker: {
@@ -96,7 +95,7 @@ export const makeInlineApiLayer = async function makeInlineApiLayer(
               },
             }),
           )
-          Iterable.forEach(apiBindings, (binding) => {
+          Iterable.forEach(bindings.api, (binding) => {
             if (Predicate.isNotNullish(binding.name) && ['DB', 'KV', 'R2'].includes(binding.name)) {
               throw new Error(`Public API fixture unexpectedly received storage: ${binding.name}`)
             }
@@ -105,7 +104,7 @@ export const makeInlineApiLayer = async function makeInlineApiLayer(
         }),
       },
       defer: Effect.sync((): Plugin.PluginConfig => {
-        if (!apiBindings || !coreBindings) {
+        if (!bindings.api || !bindings.core) {
           throw new Error('The native three-Worker graph was not initialized.')
         }
         return {
@@ -119,7 +118,7 @@ export const makeInlineApiLayer = async function makeInlineApiLayer(
                 modules: coreModules,
                 compatibilityDate: deployment.core.compatibility.date,
                 compatibilityFlags: deployment.core.compatibility.flags,
-                bindings: coreBindings,
+                bindings: bindings.core,
                 globalOutbound: { name: loopbackNetwork },
               },
             },
@@ -129,7 +128,7 @@ export const makeInlineApiLayer = async function makeInlineApiLayer(
                 modules: apiModules,
                 compatibilityDate: deployment.api.compatibility.date,
                 compatibilityFlags: deployment.api.compatibility.flags,
-                bindings: apiBindings,
+                bindings: bindings.api,
                 globalOutbound: { name: loopbackNetwork },
                 durableObjectStorage: { localDisk: apiStorage },
                 durableObjectNamespaces: apiWorkerOptions.durableObjectNamespaces.map((namespace) => ({
