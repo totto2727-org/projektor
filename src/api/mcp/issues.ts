@@ -97,127 +97,71 @@ const withBodyPreview = function withBodyPreview(
 
 export const issuesTools: MCPTool[] = [
   {
-    ...fieldsInOrder([
-      ['name', 'list_issues'],
-      [
-        'description',
-        [
-          'List issues in the workspace, optionally filtered by status, priority, project, or assignee. ',
-          'Items omit `body` by default — pass bodyChars:N (max 1000) for a preview, or includeBody:true for whole bodies. Pass includeRollups:true ',
-          'to attach a `rollup` (child status counts: total/byStatus/done/remaining) to each item ',
-          '(a zero rollup is omitted unless verbose:true). ',
-          OMISSION_NOTE,
-        ].join(''),
-      ],
-    ]),
+    name: 'list_issues',
+    description: [
+      'List issues in the workspace, optionally filtered by status, priority, project, or assignee. ',
+      'Items omit `body` by default — pass bodyChars:N (max 1000) for a preview, or includeBody:true for whole bodies. Pass includeRollups:true ',
+      'to attach a `rollup` (child status counts: total/byStatus/done/remaining) to each item ',
+      '(a zero rollup is omitted unless verbose:true). ',
+      OMISSION_NOTE,
+    ].join(''),
     inputSchema: objectInputSchema({
-      ...fieldsInOrder([
-        ['projectId', describedInputProperty('string', 'UUID of the project, or a project key like PROJ')],
-        [
-          'status',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['enum', ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'cancelled']],
-          ]),
-        ],
-        ['statusId', describedInputProperty('string', 'Filter by task status ID')],
-        ['statusIds', describedInputProperty('string', 'Comma-separated task status IDs (OR-matched)')],
-        [
-          'category',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['enum', ['todo', 'in_progress', 'done', 'cancelled']],
-            ['description', 'Filter by status category'],
-          ]),
-        ],
-        [
-          'priority',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['enum', ['urgent', 'high', 'medium', 'low', 'none']],
-          ]),
-        ],
-        ['priorities', describedInputProperty('string', 'Comma-separated priorities (OR-matched), e.g. urgent,high')],
-        ['assignee', describedInputProperty('string', 'Filter by assignee user ID, or "me" for the calling user')],
-        [
-          'parentId',
-          describedInputProperty(
-            'string',
-            'Filter by parent issue ID, or a ref like PROJ-42 (returns direct children only)',
-          ),
-        ],
-        ['noParent', describedInputProperty('boolean', 'Only return issues with no parent (top-level issues)')],
-        ['typeId', describedInputProperty('string', 'Filter by task type ID')],
-        [
-          'excludeTypeIds',
-          describedInputProperty('string', 'Comma-separated task type IDs to exclude (e.g. the epic type)'),
-        ],
-        ['sprintId', describedInputProperty('string', 'Filter by sprint ID')],
-        ['cfKey', describedInputProperty('string', 'Custom field key to filter by')],
-        [
-          'cfOp',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['enum', ['eq', 'gt', 'gte', 'lt', 'lte']],
-            ['description', 'Comparison operator for the custom field filter (requires cfKey)'],
-          ]),
-        ],
-        ['cfValue', describedInputProperty('string', 'Value to compare the custom field against (requires cfKey)')],
-        [
-          'completedAfter',
-          describedInputProperty('number', 'Only issues marked completed at or after this epoch-seconds time'),
-        ],
-        [
-          'completedBefore',
-          describedInputProperty('number', 'Only issues marked completed at or before this epoch-seconds time'),
-        ],
-        [
-          'updatedAfter',
-          describedInputProperty('number', 'Only issues last edited at or after this epoch-seconds time'),
-        ],
-        [
-          'updatedBefore',
-          describedInputProperty('number', 'Only issues last edited at or before this epoch-seconds time'),
-        ],
-        [
-          'needsAudit',
-          describedInputProperty(
-            'boolean',
-            'Filter to agent-initiated done-closures flagged for human audit — true for ' +
-              'unverifiable evidence, false for externally-checkable evidence',
-          ),
-        ],
-        [
-          'includeRollups',
-          describedInputProperty(
-            'boolean',
-            'Attach a `rollup` of child status counts (total/byStatus/done/remaining) to each returned item',
-          ),
-        ],
-        [
-          'includeBody',
-          describedInputProperty('boolean', 'Include the `body` field on each item (omitted by default)'),
-        ],
-        [
-          'cursor',
-          fieldsInOrder([
-            ['type', ['string', 'integer']],
-            ['description', "Pagination cursor: pass the previous page's `next` unchanged"],
-          ]),
-        ],
-        [
-          'limit',
-          fieldsInOrder([
-            ['type', 'number'],
-            ['default', DEFAULT_ISSUE_LIST_LIMIT],
-            ['description', 'Max 100'],
-          ]),
-        ],
-      ]),
+      projectId: describedInputProperty('string', 'UUID of the project, or a project key like PROJ'),
+      status: { type: 'string', enum: ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'cancelled'] },
+      statusId: describedInputProperty('string', 'Filter by task status ID'),
+      statusIds: describedInputProperty('string', 'Comma-separated task status IDs (OR-matched)'),
+      category: {
+        type: 'string',
+        enum: ['todo', 'in_progress', 'done', 'cancelled'],
+        description: 'Filter by status category',
+      },
+      priority: { type: 'string', enum: ['urgent', 'high', 'medium', 'low', 'none'] },
+      priorities: describedInputProperty('string', 'Comma-separated priorities (OR-matched), e.g. urgent,high'),
+      assignee: describedInputProperty('string', 'Filter by assignee user ID, or "me" for the calling user'),
+      parentId: describedInputProperty(
+        'string',
+        'Filter by parent issue ID, or a ref like PROJ-42 (returns direct children only)',
+      ),
+      noParent: describedInputProperty('boolean', 'Only return issues with no parent (top-level issues)'),
+      typeId: describedInputProperty('string', 'Filter by task type ID'),
+      excludeTypeIds: describedInputProperty('string', 'Comma-separated task type IDs to exclude (e.g. the epic type)'),
+      sprintId: describedInputProperty('string', 'Filter by sprint ID'),
+      cfKey: describedInputProperty('string', 'Custom field key to filter by'),
+      cfOp: {
+        type: 'string',
+        enum: ['eq', 'gt', 'gte', 'lt', 'lte'],
+        description: 'Comparison operator for the custom field filter (requires cfKey)',
+      },
+      cfValue: describedInputProperty('string', 'Value to compare the custom field against (requires cfKey)'),
+      completedAfter: describedInputProperty(
+        'number',
+        'Only issues marked completed at or after this epoch-seconds time',
+      ),
+      completedBefore: describedInputProperty(
+        'number',
+        'Only issues marked completed at or before this epoch-seconds time',
+      ),
+      updatedAfter: describedInputProperty('number', 'Only issues last edited at or after this epoch-seconds time'),
+      updatedBefore: describedInputProperty('number', 'Only issues last edited at or before this epoch-seconds time'),
+      needsAudit: describedInputProperty(
+        'boolean',
+        'Filter to agent-initiated done-closures flagged for human audit — true for ' +
+          'unverifiable evidence, false for externally-checkable evidence',
+      ),
+      includeRollups: describedInputProperty(
+        'boolean',
+        'Attach a `rollup` of child status counts (total/byStatus/done/remaining) to each returned item',
+      ),
+      includeBody: describedInputProperty('boolean', 'Include the `body` field on each item (omitted by default)'),
+      cursor: {
+        type: ['string', 'integer'],
+        description: "Pagination cursor: pass the previous page's `next` unchanged",
+      },
+      limit: { type: 'number', default: DEFAULT_ISSUE_LIST_LIMIT, description: 'Max 100' },
       ...BODY_CHARS_PROP,
       ...VIEW_FIELDS_PROPS,
     }),
-    ...fieldsInOrder([['annotations', READ]]),
+    annotations: READ,
     async handler(input, ctx) {
       const { rest: shapeRest, ...shape } = splitShapeOpts(input)
       const { rest, bodyChars } = splitBodyChars(shapeRest)
@@ -243,27 +187,18 @@ export const issuesTools: MCPTool[] = [
     },
   },
   {
-    ...fieldsInOrder([
-      ['name', 'get_issue'],
-      [
-        'description',
-        `Get a single issue by ID or project key + number (e.g. "PROJ-42"). \`body\` is returned ` +
-          `up to ${ISSUE_BODY_MAX_CHARS} chars; if it is longer the result has \`bodyTruncated:true\`, ` +
-          `\`bodyTotalChars\` and \`next\` — pass \`next\` back as \`cursor\` for the rest. ${OMISSION_NOTE}`,
-      ],
-    ]),
+    name: 'get_issue',
+    description:
+      `Get a single issue by ID or project key + number (e.g. "PROJ-42"). \`body\` is returned ` +
+      `up to ${ISSUE_BODY_MAX_CHARS} chars; if it is longer the result has \`bodyTruncated:true\`, ` +
+      `\`bodyTotalChars\` and \`next\` — pass \`next\` back as \`cursor\` for the rest. ${OMISSION_NOTE}`,
     inputSchema: objectInputSchema({
-      ...fieldsInOrder([
-        ['id', { type: 'string' }],
-        ['ref', describedInputProperty('string', 'Project key and number, e.g. PROJ-42')],
-        [
-          'cursor',
-          describedInputProperty('string', "Continue a long body: pass the previous result's `next` unchanged"),
-        ],
-      ]),
+      id: { type: 'string' },
+      ref: describedInputProperty('string', 'Project key and number, e.g. PROJ-42'),
+      cursor: describedInputProperty('string', "Continue a long body: pass the previous result's `next` unchanged"),
       ...VIEW_FIELDS_PROPS,
     }),
-    ...fieldsInOrder([['annotations', READ]]),
+    annotations: READ,
     async handler(input, ctx) {
       const { rest: shapeRest, ...shape } = splitShapeOpts(input)
       const { cursor, ...rest } = shapeRest as { cursor?: string } & Record<string, unknown>
@@ -286,44 +221,23 @@ export const issuesTools: MCPTool[] = [
     },
   },
   {
-    ...fieldsInOrder([
-      ['name', 'get_issues'],
-      [
-        'description',
-        [
-          'Fetch up to 50 issues in one call, by ref (e.g. PROJ-42) and/or id. Cheaper than ',
-          'repeated get_issue calls for triage. Items carry customFields but no rollup/links/',
-          'assignee_name, and omit `body` unless includeBody:true. Returned in the order refs/ids ',
-          "were given; `missing` lists (once each) any requested ref/id that didn't resolve or ",
-          "isn't visible to you. ",
-          OMISSION_NOTE,
-        ].join(''),
-      ],
-    ]),
+    name: 'get_issues',
+    description: [
+      'Fetch up to 50 issues in one call, by ref (e.g. PROJ-42) and/or id. Cheaper than ',
+      'repeated get_issue calls for triage. Items carry customFields but no rollup/links/',
+      'assignee_name, and omit `body` unless includeBody:true. Returned in the order refs/ids ',
+      "were given; `missing` lists (once each) any requested ref/id that didn't resolve or ",
+      "isn't visible to you. ",
+      OMISSION_NOTE,
+    ].join(''),
     inputSchema: objectInputSchema({
-      ...fieldsInOrder([
-        [
-          'refs',
-          fieldsInOrder([
-            ['type', 'array'],
-            ['items', { type: 'string' }],
-            ['description', 'Refs like PROJ-42 (max 50 combined with ids)'],
-          ]),
-        ],
-        [
-          'ids',
-          fieldsInOrder([
-            ['type', 'array'],
-            ['items', { type: 'string' }],
-            ['description', 'Issue UUIDs (max 50 combined with refs)'],
-          ]),
-        ],
-        ['includeBody', describedInputProperty('boolean', "Include each issue's `body` (omitted by default)")],
-      ]),
+      refs: { type: 'array', items: { type: 'string' }, description: 'Refs like PROJ-42 (max 50 combined with ids)' },
+      ids: { type: 'array', items: { type: 'string' }, description: 'Issue UUIDs (max 50 combined with refs)' },
+      includeBody: describedInputProperty('boolean', "Include each issue's `body` (omitted by default)"),
       ...BODY_CHARS_PROP,
       ...VIEW_FIELDS_PROPS,
     }),
-    ...fieldsInOrder([['annotations', READ]]),
+    annotations: READ,
     async handler(input, ctx) {
       const { rest: shapeRest, ...shape } = splitShapeOpts(input)
       const { rest, bodyChars } = splitBodyChars(shapeRest)
@@ -348,42 +262,21 @@ export const issuesTools: MCPTool[] = [
     async handler(input, ctx) {
       return createIssue(ctx, input)
     },
-    inputSchema: requiredObjectInputSchema(
-      ['projectId', 'title'],
-      fieldsInOrder([
-        ['projectId', describedInputProperty('string', 'UUID of the project, or a project key like PROJ')],
-        ['title', { type: 'string' }],
-        ['body', { type: 'string' }],
-        [
-          'priority',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['enum', ['urgent', 'high', 'medium', 'low', 'none']],
-          ]),
-        ],
-        [
-          'status',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['enum', ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'cancelled']],
-          ]),
-        ],
-        ['statusId', describedInputProperty('string', 'UUID of the task status to assign')],
-        ['assigneeId', describedInputProperty('string', 'UUID of the user to assign')],
-        [
-          'labels',
-          fieldsInOrder([
-            ['type', 'array'],
-            ['items', { type: 'string' }],
-          ]),
-        ],
-        [
-          'parentId',
-          describedInputProperty('string', 'UUID of the parent issue, or a ref like PROJ-42 (optional; max depth 5)'),
-        ],
-        ['typeId', describedInputProperty('string', 'UUID of the task type to assign')],
-      ]),
-    ),
+    inputSchema: requiredObjectInputSchema(['projectId', 'title'], {
+      projectId: describedInputProperty('string', 'UUID of the project, or a project key like PROJ'),
+      title: { type: 'string' },
+      body: { type: 'string' },
+      priority: { type: 'string', enum: ['urgent', 'high', 'medium', 'low', 'none'] },
+      status: { type: 'string', enum: ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'cancelled'] },
+      statusId: describedInputProperty('string', 'UUID of the task status to assign'),
+      assigneeId: describedInputProperty('string', 'UUID of the user to assign'),
+      labels: { type: 'array', items: { type: 'string' } },
+      parentId: describedInputProperty(
+        'string',
+        'UUID of the parent issue, or a ref like PROJ-42 (optional; max depth 5)',
+      ),
+      typeId: describedInputProperty('string', 'UUID of the task type to assign'),
+    }),
     name: 'create_issue',
   },
   {
@@ -401,80 +294,31 @@ export const issuesTools: MCPTool[] = [
       }
       return updateIssue(ctx, id, fields)
     },
-    inputSchema: requiredObjectInputSchema(
-      ['id'],
-      fieldsInOrder([
-        ['id', describedInputProperty('string', 'UUID of the issue, or a ref like PROJ-42')],
-        ['title', { type: 'string' }],
-        ['body', { type: 'string' }],
-        [
-          'status',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['enum', ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'cancelled']],
-          ]),
-        ],
-        [
-          'statusId',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['nullable', true],
-            ['description', 'UUID of the task status (null to clear)'],
-          ]),
-        ],
-        [
-          'priority',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['enum', ['urgent', 'high', 'medium', 'low', 'none']],
-          ]),
-        ],
-        [
-          'assigneeId',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['nullable', true],
-          ]),
-        ],
-        [
-          'labels',
-          fieldsInOrder([
-            ['type', 'array'],
-            ['items', { type: 'string' }],
-          ]),
-        ],
-        [
-          'parentId',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['nullable', true],
-            ['description', 'Set or clear the parent issue — UUID or ref like PROJ-42 (null to remove)'],
-          ]),
-        ],
-        [
-          'typeId',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['nullable', true],
-          ]),
-        ],
-        [
-          'agentSessionId',
-          describedInputProperty(
-            'string',
-            'Your agent session id (from register_agent) — identifies this update as agent-initiated',
-          ),
-        ],
-        [
-          'completionReport',
-          fieldsInOrder([
-            ['type', 'object'],
-            ['description', 'Required when an agent moves an issue into in_review; also gates the done transition'],
-            ['properties', COMPLETION_REPORT_PROPERTIES],
-          ]),
-        ],
-      ]),
-    ),
+    inputSchema: requiredObjectInputSchema(['id'], {
+      id: describedInputProperty('string', 'UUID of the issue, or a ref like PROJ-42'),
+      title: { type: 'string' },
+      body: { type: 'string' },
+      status: { type: 'string', enum: ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'cancelled'] },
+      statusId: { type: 'string', nullable: true, description: 'UUID of the task status (null to clear)' },
+      priority: { type: 'string', enum: ['urgent', 'high', 'medium', 'low', 'none'] },
+      assigneeId: { type: 'string', nullable: true },
+      labels: { type: 'array', items: { type: 'string' } },
+      parentId: {
+        type: 'string',
+        nullable: true,
+        description: 'Set or clear the parent issue — UUID or ref like PROJ-42 (null to remove)',
+      },
+      typeId: { type: 'string', nullable: true },
+      agentSessionId: describedInputProperty(
+        'string',
+        'Your agent session id (from register_agent) — identifies this update as agent-initiated',
+      ),
+      completionReport: {
+        type: 'object',
+        description: 'Required when an agent moves an issue into in_review; also gates the done transition',
+        properties: COMPLETION_REPORT_PROPERTIES,
+      },
+    }),
     name: 'update_issue',
   },
   {
@@ -483,30 +327,14 @@ export const issuesTools: MCPTool[] = [
     async handler(input, ctx) {
       return toPage((await searchIssues(ctx, input)) as unknown[])
     },
-    inputSchema: requiredObjectInputSchema(
-      ['query'],
-      fieldsInOrder([
-        [
-          'query',
-          fieldsInOrder([
-            ['type', 'string'],
-            ['minLength', MIN_ISSUE_SEARCH_QUERY_LENGTH],
-          ]),
-        ],
-        [
-          'projectId',
-          describedInputProperty('string', 'Restrict search to a specific project — UUID or project key like PROJ'),
-        ],
-        [
-          'limit',
-          fieldsInOrder([
-            ['type', 'number'],
-            ['default', DEFAULT_ISSUE_SEARCH_LIMIT],
-            ['description', 'Max 50'],
-          ]),
-        ],
-      ]),
-    ),
+    inputSchema: requiredObjectInputSchema(['query'], {
+      query: { type: 'string', minLength: MIN_ISSUE_SEARCH_QUERY_LENGTH },
+      projectId: describedInputProperty(
+        'string',
+        'Restrict search to a specific project — UUID or project key like PROJ',
+      ),
+      limit: { type: 'number', default: DEFAULT_ISSUE_SEARCH_LIMIT, description: 'Max 50' },
+    }),
     name: 'search_issues',
   },
   {
@@ -536,53 +364,30 @@ export const issuesTools: MCPTool[] = [
     async handler(input, ctx) {
       return getPrioritizedIssues(ctx, input)
     },
-    inputSchema: objectInputSchema(
-      fieldsInOrder([
-        [
-          'limit',
-          fieldsInOrder([
-            ['type', 'number'],
-            ['default', DEFAULT_PRIORITIZED_ISSUE_LIMIT],
-            ['description', 'Max issues to return (default 10, max 100)'],
-          ]),
-        ],
-        [
-          'includeBacklog',
-          fieldsInOrder([
-            ['type', 'boolean'],
-            ['default', true],
-            ['description', 'Include backlog-status issues (default true)'],
-          ]),
-        ],
-        [
-          'excludeClaimed',
-          fieldsInOrder([
-            ['type', 'boolean'],
-            ['default', false],
-            ['description', 'Skip issues currently held by a live lease (default false)'],
-          ]),
-        ],
-        [
-          'includeNotReady',
-          fieldsInOrder([
-            ['type', 'boolean'],
-            ['default', false],
-            [
-              'description',
-              'Include issues that fail the definition-of-ready check, annotated with ' +
-                'needsGrooming and missingCriteria (default false)',
-            ],
-          ]),
-        ],
-        [
-          'projectId',
-          describedInputProperty(
-            'string',
-            "Scope ranking to a single project's issues (default: workspace-wide, all visible projects)",
-          ),
-        ],
-      ]),
-    ),
+    inputSchema: objectInputSchema({
+      limit: {
+        type: 'number',
+        default: DEFAULT_PRIORITIZED_ISSUE_LIMIT,
+        description: 'Max issues to return (default 10, max 100)',
+      },
+      includeBacklog: { type: 'boolean', default: true, description: 'Include backlog-status issues (default true)' },
+      excludeClaimed: {
+        type: 'boolean',
+        default: false,
+        description: 'Skip issues currently held by a live lease (default false)',
+      },
+      includeNotReady: {
+        type: 'boolean',
+        default: false,
+        description:
+          'Include issues that fail the definition-of-ready check, annotated with ' +
+          'needsGrooming and missingCriteria (default false)',
+      },
+      projectId: describedInputProperty(
+        'string',
+        "Scope ranking to a single project's issues (default: workspace-wide, all visible projects)",
+      ),
+    }),
     name: 'get_prioritized_issues',
   },
 ]
