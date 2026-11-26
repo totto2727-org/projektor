@@ -11,7 +11,9 @@
  * Runs in node (reads source off disk) — hence the .node.test.ts suffix.
  */
 
+// oxlint-disable-next-line rules/no-node-imports -- Read root SQL in directory order at registration. During the test, report an unreadable cleanup declaration by its reference.
 import { readdir, readFile } from 'node:fs/promises'
+// oxlint-disable-next-line rules/no-node-imports -- Resolve SQL from the root migrations directory and cleanup declarations from their separate src/api base.
 import nodePath from 'node:path'
 
 import { Iterable, Predicate, String } from 'effect'

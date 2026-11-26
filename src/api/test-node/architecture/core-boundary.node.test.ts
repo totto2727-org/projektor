@@ -1,4 +1,6 @@
+// oxlint-disable-next-line rules/no-node-imports -- Walk the actual TS and TSX sources and check referenced assets on disk during synchronous module resolution.
 import { existsSync, promises as fs } from 'node:fs'
+// oxlint-disable-next-line rules/no-node-imports -- Resolve imports against the source tree and report each violation as a chain of repository-relative paths.
 import nodePath from 'node:path'
 
 import { Array, String, Predicate, Iterable } from 'effect'
