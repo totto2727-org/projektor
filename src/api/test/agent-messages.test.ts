@@ -129,26 +129,11 @@ describe('agent Messages API', () => {
     const scope = `issue:${issueId}`
 
     // Post 3 messages so we can page with limit=2
-    const r1 = await postMessage(
-      fieldsInOrder([
-        ['scope', scope],
-        ['body', 'message one'],
-      ]),
-    )
+    const r1 = await postMessage({ scope, body: 'message one' })
     expect(r1.status).toBe(201)
-    const r2 = await postMessage(
-      fieldsInOrder([
-        ['scope', scope],
-        ['body', 'message two'],
-      ]),
-    )
+    const r2 = await postMessage({ scope, body: 'message two' })
     expect(r2.status).toBe(201)
-    const res3 = await postMessage(
-      fieldsInOrder([
-        ['scope', scope],
-        ['body', 'message three'],
-      ]),
-    )
+    const res3 = await postMessage({ scope, body: 'message three' })
     expect(res3.status).toBe(201)
     const msg3 = await readNativeJson(
       res3,
@@ -200,31 +185,14 @@ describe('agent Messages API', () => {
      * must be accepted back by the argument validator.
      */
     const token5 = await seedToken(workspaceId, userId)
-    const p1Res = await mcpCall(
-      'list_messages',
-      fieldsInOrder([
-        ['scope', scope],
-        ['limit', 2],
-      ]),
-      token5,
-      slug,
-    )
+    const p1Res = await mcpCall('list_messages', { scope, limit: 2 }, token5, slug)
     const p1Body = await readNativeJson(p1Res, RpcTextResponse)
     const p1 = parseNativeMcpText(
       p1Body.result.content[0].text,
       Schema.Struct({ nextCursor: Schema.Union([Schema.String, Schema.Null]) }),
     )
     expect(p1.nextCursor).toSatisfy(Predicate.isString)
-    const p2Res = await mcpCall(
-      'list_messages',
-      fieldsInOrder([
-        ['scope', scope],
-        ['limit', 2],
-        ['cursor', p1.nextCursor],
-      ]),
-      token5,
-      slug,
-    )
+    const p2Res = await mcpCall('list_messages', { scope, limit: 2, cursor: p1.nextCursor }, token5, slug)
     const p2Body = await readNativeJson(p2Res, OptionalMessageResult)
     expect(p2Body.error).toBeUndefined()
     const p2 = readOptionalMessageResult(p2Body)
@@ -284,14 +252,7 @@ describe('agent Messages API', () => {
     const agent2 = parseNativeMcpText(a2Body.result.content[0].text, IdResponse)
 
     // Agent 1 claims path A
-    const claimRes = await mcpCall(
-      'claim_files',
-      fieldsInOrder([
-        ['issueId', issue2.id],
-        ['agentId', agent1.id],
-        ['paths', ['src/coord.ts']],
-      ]),
-    )
+    const claimRes = await mcpCall('claim_files', { issueId: issue2.id, agentId: agent1.id, paths: ['src/coord.ts'] })
     expect(claimRes.status).toBe(200)
     const claimBody = await readNativeJson(claimRes, RpcTextResponse)
     expect(JSON.parse(claimBody.result.content[0].text)).toMatchObject({
@@ -299,29 +260,23 @@ describe('agent Messages API', () => {
     })
 
     // Agent 2 tries to claim path A without force — expect conflict
-    const conflictRes = await mcpCall(
-      'claim_files',
-      fieldsInOrder([
-        ['issueId', issue2.id],
-        ['agentId', agent2.id],
-        ['paths', ['src/coord.ts']],
-        ['force', false],
-      ]),
-    )
+    const conflictRes = await mcpCall('claim_files', {
+      issueId: issue2.id,
+      agentId: agent2.id,
+      paths: ['src/coord.ts'],
+      force: false,
+    })
     expect(conflictRes.status).toBe(200)
     const conflictBody = await readNativeJson(conflictRes, Schema.Struct({ error: Schema.optional(Schema.Unknown) }))
     expect(conflictBody.error).toBeUndefined()
     expect(toolError(conflictBody)?.code).toBe('conflict')
 
     // Agent 2 posts a message to the issue channel
-    const postMsgRes = await mcpCall(
-      'post_message',
-      fieldsInOrder([
-        ['scope', scope],
-        ['agentId', agent2.id],
-        ['body', 'agent2 needs src/coord.ts — can you release?'],
-      ]),
-    )
+    const postMsgRes = await mcpCall('post_message', {
+      scope,
+      agentId: agent2.id,
+      body: 'agent2 needs src/coord.ts — can you release?',
+    })
     expect(postMsgRes.status).toBe(200)
 
     // A fleet session belongs to its credential, not every token owned by this user.
@@ -336,25 +291,13 @@ describe('agent Messages API', () => {
     expect(readData.items.some((item) => item.body.includes('can you release?'))).toBe(true)
 
     // Agent 1 releases path A
-    const releaseRes = await mcpCall(
-      'release_files',
-      fieldsInOrder([
-        ['paths', ['src/coord.ts']],
-        ['issueId', issue2.id],
-      ]),
-      token2,
-      slug,
-    )
+    const releaseRes = await mcpCall('release_files', { paths: ['src/coord.ts'], issueId: issue2.id }, token2, slug)
     expect(releaseRes.status).toBe(200)
 
     // Agent 2 re-claims path A successfully
     const reclaimRes = await mcpCall(
       'claim_files',
-      fieldsInOrder([
-        ['issueId', issue2.id],
-        ['agentId', agent2.id],
-        ['paths', ['src/coord.ts']],
-      ]),
+      { issueId: issue2.id, agentId: agent2.id, paths: ['src/coord.ts'] },
       token2,
       slug,
     )
@@ -369,11 +312,7 @@ describe('agent Messages API', () => {
     // Agent 1 claims path B so agent2 can force-steal it
     const claimBRes = await mcpCall(
       'claim_files',
-      fieldsInOrder([
-        ['issueId', issue2.id],
-        ['agentId', agent1.id],
-        ['paths', ['src/forced.ts']],
-      ]),
+      { issueId: issue2.id, agentId: agent1.id, paths: ['src/forced.ts'] },
       token2,
       slug,
     )
@@ -386,12 +325,7 @@ describe('agent Messages API', () => {
 
     const forceRes = await mcpCall(
       'claim_files',
-      fieldsInOrder([
-        ['issueId', issue3.id],
-        ['agentId', agent2.id],
-        ['paths', ['src/forced.ts']],
-        ['force', true],
-      ]),
+      { issueId: issue3.id, agentId: agent2.id, paths: ['src/forced.ts'], force: true },
       token3,
       slug,
     )
