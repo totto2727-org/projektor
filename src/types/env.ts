@@ -1,3 +1,4 @@
+import type { RateLimiter } from '#api/lib/rate-limiter-do.ts'
 import type { CoreActor } from '#core/authorization.ts'
 
 import type { AuthInfo } from './plugin.ts'
@@ -166,6 +167,4 @@ export interface HonoEnv {
 }
 
 /** RPC surface of the RateLimiter Durable Object (src/api/lib/rate-limiter-do.ts). */
-export interface RateLimiterRpc extends Rpc.DurableObjectBranded {
-  increment(windowSecs: number, nowSecs: number): { count: number; slot: number }
-}
+export interface RateLimiterRpc extends Rpc.DurableObjectBranded, Pick<RateLimiter, 'increment'> {}

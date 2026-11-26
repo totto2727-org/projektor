@@ -14,7 +14,7 @@ describe('core native RPC public boundary', () => {
     const binding = {
       load: async () => runTestEffect(coreReply('load', Success, Effect.succeed({ id: 'project' }))),
     }
-    const client = makeRpcStub<{ load(): Effect.Effect<string> }>(binding)
+    const client = makeRpcStub<{ load: () => Effect.Effect<string> }>(binding)
     await expect(runTestEffect(decodeCoreReply(Success, client.load()))).resolves.toStrictEqual({ id: 'project' })
   })
 
@@ -117,7 +117,7 @@ describe('core native RPC public boundary', () => {
         throw new Error(secret)
       },
     }
-    const client = makeRpcStub<{ load(): Effect.Effect<string> }>(binding)
+    const client = makeRpcStub<{ load: () => Effect.Effect<string> }>(binding)
     const result = await runTestEffect(Effect.flip(decodeCoreReply(Success, client.load())))
     expect(result.status).toBe(502)
     expect(JSON.stringify(result)).not.toContain(secret)
@@ -157,7 +157,7 @@ describe('core native RPC public boundary', () => {
   })
 
   test('resolves distinct invocation bindings after a single client construction', async () => {
-    const client = makeRpcStub<{ load(): Effect.Effect<string, never, WorkerEnvironment> }>(
+    const client = makeRpcStub<{ load: () => Effect.Effect<string, never, WorkerEnvironment> }>(
       WorkerEnvironment.pipe(Effect.map((env) => env.CORE)),
     )
     const invocation = (id: string) =>

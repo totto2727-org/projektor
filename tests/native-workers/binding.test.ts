@@ -9,7 +9,7 @@ import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 import type NativeFixtureCore from './core.worker'
 
 interface FixtureBinding {
-  fixtureEnvironment(): Promise<ReturnType<NativeFixtureCore['fixtureEnvironment']>>
+  fixtureEnvironment: () => Promise<ReturnType<NativeFixtureCore['fixtureEnvironment']>>
   fixtureSession(settings: Readonly<Record<string, string | null>>): Promise<FixtureBinding>
 }
 

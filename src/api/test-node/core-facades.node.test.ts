@@ -31,7 +31,7 @@ const PublicIssue = Schema.Struct({
 
 // These substitute bindings test adapter execution, not workerd/native binding acceptance.
 const clientFor = function clientFor(wire: () => Promise<string>) {
-  return makeRpcStub<{ load(): Effect.Effect<string> }>({ load: wire })
+  return makeRpcStub<{ load: () => Effect.Effect<string> }>({ load: wire })
 }
 
 const issue = { id: 'issue', title: 'Public issue', links: [{ id: 'linked', title: 'Linked issue' }] }
