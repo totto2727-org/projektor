@@ -1,7 +1,6 @@
 import { execFile } from 'node:child_process'
 import { readdir, readFile } from 'node:fs/promises'
 import nodePath from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
 import type { Types } from 'effect'
@@ -32,12 +31,12 @@ interface NativeCoreOptions {
 
 // oxlint-disable-next-line typescript/strict-void-return -- Node uses execFile’s custom promisifier to retain the child process, exit code, stdout and stderr.
 const execute = promisify(execFile)
-const buildDirectory = fileURLToPath(new URL('.build/ssr/', import.meta.url))
+const buildDirectory = nodePath.join(import.meta.dirname, '.build/ssr/')
 let building: Promise<void> | undefined
 
 const buildCoreArtifact = async (): Promise<void> => {
-  await execute('vp', ['build', '--config', fileURLToPath(new URL('core.vite.config.ts', import.meta.url))], {
-    cwd: fileURLToPath(new URL('../../', import.meta.url)),
+  await execute('vp', ['build', '--config', nodePath.join(import.meta.dirname, 'core.vite.config.ts')], {
+    cwd: nodePath.join(import.meta.dirname, '../../'),
     maxBuffer: 16 * 1024 * 1024,
   })
 }
