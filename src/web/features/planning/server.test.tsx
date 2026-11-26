@@ -11,11 +11,13 @@ import { coreResult, browserRequest } from '@/core.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
 import type { ApiError, ScopeError } from '@/server/errors.ts'
 import { testEnvironment } from '@/server/test/resources.ts'
+import { renderedComponent } from '@/test/rendered-component.ts'
 
 import { featureDatabase } from './action-test-fixture.ts'
 import type * as Actions from './actions.ts'
 import { defaultRange, rangeFromUrl } from './helpers.ts'
 import { loadSprintIssues, renderMetrics, renderSprints } from './server.tsx'
+import { SprintManager } from './sprint-manager.tsx'
 
 vi.mock(import('./actions.ts'), () => ({
   createSprint: vi.fn<typeof Actions.createSprint>(),
@@ -81,10 +83,10 @@ describe('planning SSR named shared queries on real migrated D1', () => {
       const run = runWithDatabase(database, new URL(`https://front.example/sprints?status=${mode}`), (scope) =>
         renderSprints(scope, new URL(`https://front.example/sprints?status=${mode}`)),
       )
-      const node = await run.result
+      const node = renderedComponent(await run.result, SprintManager)
       expect(node.props.mode).toBe(mode)
-      expect(node.props.allSprints.map((item: { id: string }) => item.id)).toStrictEqual(['s1', 's2'])
-      expect(node.props.initialSprints.map((item: { status: string }) => item.status)).toStrictEqual(
+      expect(node.props.allSprints?.map((item) => item.id)).toStrictEqual(['s1', 's2'])
+      expect(node.props.initialSprints.map((item) => item.status)).toStrictEqual(
         ['completed', 'active'].filter((status) => mode === 'all' || status === mode),
       )
       expect(node.props.initialIssues).toHaveLength(1)

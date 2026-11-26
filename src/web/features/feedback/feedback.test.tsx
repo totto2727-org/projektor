@@ -10,7 +10,9 @@ import { runTestEffect } from '#tests/run-effect.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
 import { testEnvironment } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
+import { renderedComponent } from '@/test/rendered-component.ts'
 
+import { FeedbackDetailClient } from './feedback-detail-client.tsx'
 import { renderFeedback, renderFeedbackDetail } from './server.tsx'
 
 const FEEDBACK_QUERY_PATTERN = new RegExp(
@@ -90,16 +92,13 @@ describe('feedback request-local database SSR', () => {
 
   test('derives source project independently of URL and preserves canonical DTOs without exposing credentials', async () => {
     const testFixture = await fixture()
-    const node = await testFixture.run(
-      renderFeedbackDetail(
-        scope,
-        new URL('https://app.test/feedback/view?sourceId=source&projectId=wrong&status=new&tab=summary'),
-      ),
+    const detail = renderFeedbackDetail(
+      scope,
+      new URL('https://app.test/feedback/view?sourceId=source&projectId=wrong&status=new&tab=summary'),
     )
-    expect(node.props.projectId).toBe('actual')
-    expect(node.props.initialStatus).toBe('new')
-    expect(node.props.initialTab).toBe('summary')
-    expect(node.props.initialRows.map((row: { id: string }) => row.id)).toStrictEqual(['row'])
+    const node = renderedComponent(await testFixture.run(detail), FeedbackDetailClient)
+    expect(node.props).toMatchObject({ projectId: 'actual', initialStatus: 'new', initialTab: 'summary' })
+    expect(node.props.initialRows.map((row) => row.id)).toStrictEqual(['row'])
     expect(node.props.initialSource).toMatchObject({
       isActive: true,
       allowedOrigins: ['https://example.test'],

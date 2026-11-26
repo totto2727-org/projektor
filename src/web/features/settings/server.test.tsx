@@ -11,8 +11,10 @@ import { runTestEffect } from '#tests/run-effect.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
 import { inMemoryKV, testEnvironment } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
+import { renderedComponent } from '@/test/rendered-component.ts'
 
 import type * as Actions from './actions.ts'
+import { GroupManager } from './group-manager.tsx'
 import { renderConnectAgent, renderConnectors, renderGroups, renderTokens } from './server.tsx'
 
 const decodeToken = Schema.decodeUnknownResult(TokenSchema)
@@ -56,6 +58,14 @@ const scope: RequestScope = {
   workspaces: [workspace],
   projects: [project],
   selection: { kind: 'workspace', workspace },
+}
+const memberScope = function memberScope(): RequestScope {
+  const member = { ...workspace, role: 'member' as const }
+  return {
+    ...scope,
+    workspaces: [member],
+    selection: { kind: 'workspace', workspace: member },
+  }
 }
 const token = {
   id: 't1',
@@ -146,21 +156,21 @@ describe('settings authorized direct D1 SSR', () => {
 
   test.each(['groups', 'members'] as const)('keeps canonical native URL %s view and original DTOs', async (view) => {
     const testFixture = await fixture()
-    const node = await testFixture.run(
-      renderGroups(testFixture.scope, new URL(`https://front.example/settings/groups?workspace=alpha&view=${view}`)),
+    const operation = renderGroups(
+      testFixture.scope,
+      new URL(`https://front.example/settings/groups?workspace=alpha&view=${view}`),
     )
+    const node = renderedComponent(await testFixture.run(operation), GroupManager)
     expect(node.props.view).toBe(view)
-    expect(node.props.initialData.groups.map((group: { id: string }) => group.id)).toStrictEqual(['g2', 'g1'])
-    expect(node.props.initialData.details.find((group: { id: string }) => group.id === 'g1')).toMatchObject({
+    expect(node.props.initialData.groups.map((group) => group.id)).toStrictEqual(['g2', 'g1'])
+    expect(node.props.initialData.details.find((group) => group.id === 'g1')).toMatchObject({
       grantCount: 1,
       grants: [{ projectId: 'p1', projectKey: 'PROJ', projectName: 'Project', role: 'member' }],
       id: 'g1',
       memberCount: 1,
       members: [{ email: 'owner@example.test', name: 'owner', userId: 'u1' }],
     })
-    expect(node.props.initialData.projects.map((listedProject: { id: string }) => listedProject.id)).toStrictEqual([
-      'p1',
-    ])
+    expect(node.props.initialData.projects.map((listedProject) => listedProject.id)).toStrictEqual(['p1'])
     expect(node.props.initialData.memberGroups).toStrictEqual([{ groups: [{ id: 'g1', name: 'Team' }], userId: 'u1' }])
     expect(testFixture.calls).not.toHaveBeenCalled()
     expect(renderToStaticMarkup(node)).toContain(`id="group-tabpanel-${view}"`)
@@ -176,19 +186,12 @@ describe('settings authorized direct D1 SSR', () => {
   })
 
   test('filters member groups and avoids every management detail/member-group query for nonadmins', async () => {
-    const member = { ...workspace, role: 'member' as const }
-    const memberScope: RequestScope = {
-      ...scope,
-      workspaces: [member],
-      selection: { kind: 'workspace', workspace: member },
-    }
-    const testFixture = await fixture(memberScope)
+    const testFixture = await fixture(memberScope())
     const prepare = vi.spyOn(testFixture.db, 'prepare')
-    const node = await testFixture.run(
-      renderGroups(testFixture.scope, new URL('https://front.example/settings/groups?view=members')),
-    )
+    const operation = renderGroups(testFixture.scope, new URL('https://front.example/settings/groups?view=members'))
+    const node = renderedComponent(await testFixture.run(operation), GroupManager)
     expect(node.props.view).toBe('groups')
-    expect(node.props.initialData.groups.map((group: { id: string }) => group.id)).toStrictEqual(['g1'])
+    expect(node.props.initialData.groups.map((group) => group.id)).toStrictEqual(['g1'])
     expect(node.props.initialData.details).toStrictEqual([])
     expect(node.props.initialData.memberGroups).toStrictEqual([])
     expect(prepare.mock.calls.some(([sql]) => sql.toLowerCase().includes('left join "user_group_members"'))).toBe(false)
@@ -209,13 +212,7 @@ describe('settings authorized direct D1 SSR', () => {
   })
 
   test('denies member token reads before credential DB access while preserving personal connector and guide controls', async () => {
-    const member = { ...workspace, role: 'member' as const }
-    const memberScope: RequestScope = {
-      ...scope,
-      workspaces: [member],
-      selection: { kind: 'workspace', workspace: member },
-    }
-    const testFixture = await fixture(memberScope)
+    const testFixture = await fixture(memberScope())
     const prepare = vi.spyOn(testFixture.db, 'prepare')
     const node = await testFixture.run(renderTokens(testFixture.scope, url))
     // Core rechecks live membership, but must not load token metadata for a member.
