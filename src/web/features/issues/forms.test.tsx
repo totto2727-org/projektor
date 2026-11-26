@@ -25,38 +25,31 @@ describe('covers TanStack issue forms with Effect Standard Schema validators', (
       initialProps: { title: 'Initial title' },
     })
     const [, setter] = hook.result.current.field('title')
-    act(() => setter('   '))
-    let valid = true
-    await act(async () => {
-      valid = await hook.result.current.validate()
+    act(() => {
+      setter('   ')
     })
-    expect(valid).toBe(false)
-    act(() => setter('Unsaved title'))
+    await expect(act(hook.result.current.validate)).resolves.toBe(false)
+    act(() => {
+      setter('Unsaved title')
+    })
     hook.rerender({ title: 'Canonical title' })
     expect(hook.result.current.field('title')[0]).toBe('Unsaved title')
     expect(hook.result.current.field('title')[1]).toBe(setter)
-    await act(async () => {
-      valid = await hook.result.current.validate()
-    })
-    expect(valid).toBe(true)
+    await expect(act(hook.result.current.validate)).resolves.toBe(true)
   })
 
   test('keeps original signed, decimal, exponent and empty story point editing', async () => {
     expect.hasAssertions()
     const hook = renderHook(() => useIssueForm({ points: '' }, Schema.Struct({ points: PointsText })))
     await runInOrder(['', '-1', '.5', '1e2'], async (points): Promise<void> => {
-      act(() => hook.result.current.field('points')[1](points))
-      let valid = false
-      await act(async () => {
-        valid = await hook.result.current.validate()
+      act(() => {
+        hook.result.current.field('points')[1](points)
       })
-      expect(valid).toBe(true)
+      await expect(act(hook.result.current.validate)).resolves.toBe(true)
     })
-    act(() => hook.result.current.field('points')[1]('not-a-number'))
-    let valid = true
-    await act(async () => {
-      valid = await hook.result.current.validate()
+    act(() => {
+      hook.result.current.field('points')[1]('not-a-number')
     })
-    expect(valid).toBe(false)
+    await expect(act(hook.result.current.validate)).resolves.toBe(false)
   })
 })
