@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import type { Column, SQL } from 'drizzle-orm'
-import { Array, Iterable, Predicate } from 'effect'
+import { Array, Iterable, Order, Predicate } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { drizzle, schema } from '#db'
@@ -38,11 +38,10 @@ const PROJECT_ROLE_RANK: Record<'viewer' | 'member' | 'admin', number> = {
   viewer: 1,
 }
 
-const strongestGrant = function strongestGrant(
-  roles: Readonly<('viewer' | 'member' | 'admin')[]>,
-): 'viewer' | 'member' | 'admin' {
-  return roles.reduce((best, role) => (PROJECT_ROLE_RANK[role] > PROJECT_ROLE_RANK[best] ? role : best))
-}
+const grantOrder = Order.mapInput(
+  Order.Number,
+  (grant: { role: keyof typeof PROJECT_ROLE_RANK }) => PROJECT_ROLE_RANK[grant.role],
+)
 
 /**
  * The effective role a user has *inside* a given project.
@@ -73,7 +72,7 @@ export const effectiveProjectRole = async function effectiveProjectRole(
     .innerJoin(schema.userGroupMembers, eq(schema.userGroupMembers.groupId, schema.groupProjectGrants.groupId))
     .where(and(eq(schema.userGroupMembers.userId, ctx.userId), eq(schema.groupProjectGrants.projectId, projectId)))
 
-  if (Array.isArrayEmpty(rows)) {
+  if (!Array.isArrayNonEmpty(rows)) {
     return null
   }
   /*
@@ -84,7 +83,7 @@ export const effectiveProjectRole = async function effectiveProjectRole(
   if (ctx.auth?.method === 'public') {
     return 'viewer'
   }
-  return strongestGrant(rows.map((row) => row.role))
+  return Array.max(rows, grantOrder).role
 }
 
 /**
