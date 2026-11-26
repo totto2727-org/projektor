@@ -294,7 +294,7 @@ test('My Issues uses one open-work table ordered by progress, priority and lates
     'Todo high',
     'Backlog last',
   ].map((title) => `${title} ${suffix}`)
-  const titles = page.getByRole('link', { name: new RegExp(` ${suffix}$`) })
+  const titles = page.getByRole('link', { name: new RegExp(` ${suffix}$`, 'u') })
   await expect(titles).toHaveText(expected)
   await runInOrder(await titles.all(), async (link): Promise<void> => {
     expect(new URL((await link.getAttribute('href')) ?? '', page.url()).searchParams.get('workspace')).toBe('projektor')
@@ -306,7 +306,7 @@ test('My Issues uses one open-work table ordered by progress, priority and lates
 
 const assertShell = async function assertShell(page: Page): Promise<void> {
   await expect(page.locator('main#main-content')).toBeVisible()
-  await expect(page.getByRole('link', { name: /skip to (?:main )?content/i })).toBeAttached()
+  await expect(page.getByRole('link', { name: /(?-i:[sS][kK])ip to (?:main )?content/iu })).toBeAttached()
   await expect(page.getByRole('button', { name: /^Account(?::|$)/u })).toBeVisible()
   const menu = page.locator('header.projektor-topbar').getByRole('button', { exact: true, name: 'Toggle Sidebar' })
   if (await menu.isVisible()) {
@@ -450,7 +450,7 @@ test('issue review targets persist optional selection and four statuses across f
           .getByRole('listitem')
           .filter({ has: page.getByRole('checkbox', { exact: true, name: `${filename}をレビュー対象にする` }) })
           .locator('span')
-          .filter({ hasText: new RegExp(`^${label}$`) }),
+          .filter({ hasText: new RegExp(`^${label}$`, 'u') }),
       ).toBeVisible()
       await page.reload()
       await expect(status(filename)).toHaveValue(value)
@@ -689,7 +689,7 @@ test('workspace review spans projects and unassigned issues with native filtered
     issues.push({ id: issue.id, number: issue.number, title, targetLabel, review: fixture.review, project })
   })
   const visibleTitles = (): Locator =>
-    page.getByRole('link', { name: new RegExp(`^Cross review ${suffix} `) }).filter({ visible: true })
+    page.getByRole('link', { name: new RegExp(`^Cross review ${suffix} `, 'u') }).filter({ visible: true })
   const assertReviewResults = async (review: string): Promise<void> => {
     const expected = issues.filter((issue) =>
       review === 'active' ? Predicate.isNotNullish(issue.review) && issue.review !== 'done' : issue.review === review,
@@ -995,7 +995,9 @@ test('cold protected initial HTML is usable without JavaScript', async ({ browse
       await expect(menu).toBeVisible()
       await expect(menu).toBeDisabled()
     }
-    await expect(page.getByText(/temporarily unavailable|session has expired/i)).toHaveCount(NO_MATCHES)
+    await expect(page.getByText('temporarily unavailable').or(page.getByText('session has expired'))).toHaveCount(
+      NO_MATCHES,
+    )
     await checkpoint(page, testInfo, 'initial-no-js')
   } finally {
     await context.close()
