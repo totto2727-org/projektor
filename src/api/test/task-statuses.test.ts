@@ -13,7 +13,7 @@ import {
   seedToken,
   seedUser,
 } from './helpers.ts'
-import { stringifyOrderedFields, fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 import {
   KeyListResponse,
   OkResponse,
@@ -57,12 +57,7 @@ describe('task Statuses API', () => {
   test('handles POST /api/task-statuses creates a new status (owner)', async () => {
     const { slug, token } = await seedProjectFixture({ role: 'owner' })
     const res = await fetchNativeApi('http://localhost/api/task-statuses', {
-      body: stringifyOrderedFields([
-        ['key', 'in_progress'],
-        ['name', 'In Progress'],
-        ['category', 'in_progress'],
-        ['position', 1],
-      ]),
+      body: JSON.stringify({ key: 'in_progress', name: 'In Progress', category: 'in_progress', position: 1 }),
       headers: authHeaders(token, slug),
       method: 'POST',
     })
@@ -76,11 +71,7 @@ describe('task Statuses API', () => {
     const { slug, token, workspaceId } = await seedProjectFixture({ role: 'owner' })
     await seedTaskStatus(workspaceId, { category: 'done', key: 'done', name: 'Done' })
     const res = await fetchNativeApi('http://localhost/api/task-statuses', {
-      body: stringifyOrderedFields([
-        ['key', 'done'],
-        ['name', 'Done 2'],
-        ['category', 'done'],
-      ]),
+      body: JSON.stringify({ key: 'done', name: 'Done 2', category: 'done' }),
       headers: authHeaders(token, slug),
       method: 'POST',
     })
@@ -90,11 +81,7 @@ describe('task Statuses API', () => {
   test('handles POST /api/task-statuses rejects invalid key format', async () => {
     const { slug, token } = await seedProjectFixture({ role: 'owner' })
     const res = await fetchNativeApi('http://localhost/api/task-statuses', {
-      body: stringifyOrderedFields([
-        ['key', 'Bad Key!'],
-        ['name', 'Bad'],
-        ['category', 'todo'],
-      ]),
+      body: JSON.stringify({ key: 'Bad Key!', name: 'Bad', category: 'todo' }),
       headers: authHeaders(token, slug),
       method: 'POST',
     })
@@ -111,12 +98,7 @@ describe('task Statuses API', () => {
     })
 
     await fetchNativeApi('http://localhost/api/task-statuses', {
-      body: stringifyOrderedFields([
-        ['key', 'backlog'],
-        ['name', 'Backlog'],
-        ['category', 'todo'],
-        ['isDefault', true],
-      ]),
+      body: JSON.stringify({ key: 'backlog', name: 'Backlog', category: 'todo', isDefault: true }),
       headers: authHeaders(token, slug),
       method: 'POST',
     })
@@ -140,11 +122,7 @@ describe('task Statuses API', () => {
     const memberToken = await seedToken(workspaceId, memberUser.id)
 
     const res = await fetchNativeApi('http://localhost/api/task-statuses', {
-      body: stringifyOrderedFields([
-        ['key', 'done'],
-        ['name', 'Done'],
-        ['category', 'done'],
-      ]),
+      body: JSON.stringify({ key: 'done', name: 'Done', category: 'done' }),
       headers: authHeaders(memberToken, slug),
       method: 'POST',
     })
@@ -578,12 +556,7 @@ const mcpCall = async function mcpCall(
     requestOptionsWithBody(
       'POST',
       { ...authHeaders(token, slug), 'Content-Type': 'application/json' },
-      stringifyOrderedFields([
-        ['jsonrpc', '2.0'],
-        ['id', 1],
-        ['method', method],
-        ['params', params],
-      ]),
+      JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     ),
   )
   return res.json()

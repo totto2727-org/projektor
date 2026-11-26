@@ -23,7 +23,7 @@ import { currentEpochSeconds } from '#contracts/time.ts'
 import { env } from './fixture-api.ts'
 import { authHeaders, seedProject, seedToken, seedUser, seedWorkspace } from './helpers.ts'
 import type { JsonRpcError, JsonRpcResult } from './helpers.ts'
-import { stringifyOrderedFields, fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 
 /**
  * Seed a workspace + owner + a project in it, for scope-enforcement tests.
@@ -257,11 +257,7 @@ describe('covers PROJ-17: POST /auth/tokens', () => {
 
   test<MintTokenTestContext>('a member can mint a token for their workspace', async ({ workspaceId }) => {
     const res = await fetchNativeApi('http://localhost/auth/tokens', {
-      body: stringifyOrderedFields([
-        ['name', 'mine'],
-        ['workspaceId', workspaceId],
-        ['scopes', ['read']],
-      ]),
+      body: JSON.stringify({ name: 'mine', workspaceId, scopes: ['read'] }),
       headers: { 'Content-Type': 'application/json' },
       method: 'POST',
     })
@@ -272,11 +268,7 @@ describe('covers PROJ-17: POST /auth/tokens', () => {
   test("minting a token for a workspace you don't belong to is forbidden", async () => {
     const other = await seedWorkspace(`ws-${crypto.randomUUID().slice(0, 8)}`)
     const res = await fetchNativeApi('http://localhost/auth/tokens', {
-      body: stringifyOrderedFields([
-        ['name', 'sneaky'],
-        ['workspaceId', other.id],
-        ['scopes', ['*']],
-      ]),
+      body: JSON.stringify({ name: 'sneaky', workspaceId: other.id, scopes: ['*'] }),
       headers: { 'Content-Type': 'application/json' },
       method: 'POST',
     })
@@ -285,11 +277,7 @@ describe('covers PROJ-17: POST /auth/tokens', () => {
 
   test<MintTokenTestContext>('rejects invalid scope values', async ({ workspaceId }) => {
     const res = await fetchNativeApi('http://localhost/auth/tokens', {
-      body: stringifyOrderedFields([
-        ['name', 'bad'],
-        ['workspaceId', workspaceId],
-        ['scopes', ['admin']],
-      ]),
+      body: JSON.stringify({ name: 'bad', workspaceId, scopes: ['admin'] }),
       headers: { 'Content-Type': 'application/json' },
       method: 'POST',
     })
