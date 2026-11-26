@@ -51,6 +51,41 @@ import {
 } from './issue-detail-helpers.ts'
 import { IssueMarkdownEditor as MarkdownEditor } from './lazy-markdown-editor.tsx'
 
+// Inline editors unmount their trigger. Return focus when it reappears unless the user moved elsewhere.
+interface EditorTrigger {
+  opened: () => void
+  restore: (button: HTMLButtonElement | null) => void
+}
+
+const useEditorTrigger = (): EditorTrigger => {
+  const pending = useRef(false)
+  return {
+    opened: () => {
+      pending.current = true
+    },
+    restore: (button: HTMLButtonElement | null) => {
+      if (button && pending.current) {
+        pending.current = false
+        if (button.ownerDocument.activeElement === button.ownerDocument.body) {
+          button.focus()
+        }
+      }
+    },
+  }
+}
+
+const useInlineEditor = (): [boolean, (open: boolean) => void, EditorTrigger['restore']] => {
+  const [open, setOpen] = useState(false)
+  const { opened, restore } = useEditorTrigger()
+  const changeOpen = (next: boolean): void => {
+    if (next) {
+      opened()
+    }
+    setOpen(next)
+  }
+  return [open, changeOpen, restore]
+}
+
 const COPY_CONFIRMATION_MS = 2000
 const INITIAL_DRAFT_REVISION = 0
 const EMPTY_ROLLUP_TOTAL = 0
@@ -251,7 +286,7 @@ export const TitleSection = ({
   workspaceSlug?: string
 }): JSX.Element => {
   const editButtonId = useId()
-  const [editingTitle, setEditingTitle] = useState(false)
+  const [editingTitle, setEditingTitle, restoreTrigger] = useInlineEditor()
   const titleForm = useIssueForm({ title: '' }, Schema.Struct({ title: TitleText }))
   const [editTitle, setEditTitle] = titleForm.field('title')
   const [savingTitle, setSavingTitle] = useState(false)
@@ -308,7 +343,8 @@ export const TitleSection = ({
             }
           }}
           disabled={savingTitle}
-          // Intentional focus when the inline editor opens
+          aria-label='Issue title'
+          // oxlint-disable-next-line jsx-a11y/no-autofocus -- Keyboard activation replaces the trigger with this field.
           autoFocus
           className='w-full text-2xl font-bold text-text-base bg-bg border border-border rounded-md px-3
 						py-1.5 mb-2 focus:outline-hidden focus:ring-1 focus:ring-accent'
@@ -333,6 +369,7 @@ export const TitleSection = ({
         </label>
       </h1>
       <button
+        ref={restoreTrigger}
         id={editButtonId}
         type='button'
         aria-label='Edit title'
@@ -741,7 +778,8 @@ const LinkForm = ({
         }
       }}
       placeholder='PROJ-12'
-      // Intentional focus when the inline editor opens
+      aria-label='Related issue reference'
+      // oxlint-disable-next-line jsx-a11y/no-autofocus -- Keyboard activation replaces the trigger with this field.
       autoFocus
       className='px-[0.625rem] py-[0.375rem] border border-border rounded text-sm w-28 max-sm:w-full bg-bg text-text-base'
     />
@@ -790,7 +828,7 @@ export const RelationsSection = ({
   workspaceSlug?: string
   links: IssueLink[]
 }): JSX.Element => {
-  const [linkFormOpen, setLinkFormOpen] = useState(false)
+  const [linkFormOpen, setLinkFormOpen, restoreTrigger] = useInlineEditor()
   const relationForm = useIssueForm(
     { type: 'relates_to', ref: '' },
     Schema.Struct({
@@ -873,6 +911,7 @@ export const RelationsSection = ({
         />
       ) : (
         <button
+          ref={restoreTrigger}
           type='button'
           onClick={() => {
             setLinkFormOpen(true)
@@ -1173,7 +1212,8 @@ const WikiPageLinkForm = ({
           }
         }}
         placeholder='Search wiki pages…'
-        // Intentional focus when the inline picker opens
+        aria-label='Search wiki pages'
+        // oxlint-disable-next-line jsx-a11y/no-autofocus -- Keyboard activation replaces the trigger with this field.
         autoFocus
         disabled={linking}
         className='px-[0.625rem] py-[0.5rem] border border-border rounded text-sm bg-bg text-text-base min-h-[44px]'
@@ -1238,7 +1278,8 @@ const UrlLinkForm = ({
         }
       }}
       placeholder='https://example.com/…'
-      // Intentional focus when the inline editor opens
+      aria-label='Attachment URL'
+      // oxlint-disable-next-line jsx-a11y/no-autofocus -- Keyboard activation replaces the trigger with this field.
       autoFocus
       disabled={linking}
       className='px-[0.625rem] py-[0.375rem] border border-border rounded text-sm flex-1 min-w-[10rem]
@@ -1389,6 +1430,8 @@ export const AttachmentsSection = ({
   attachments: Attachment[]
 }): JSX.Element => {
   const { mode, setMode, links, resetForms, deleteAttachment, deleteError } = useAttachmentForms(issueId, workspaceSlug)
+  const wikiTrigger = useEditorTrigger()
+  const urlTrigger = useEditorTrigger()
   const [canAddAttachment, setCanAddAttachment] = useState(false)
   useEffect(() => {
     setCanAddAttachment(true)
@@ -1411,8 +1454,10 @@ export const AttachmentsSection = ({
         <span>Attach file</span>
       </button>
       <button
+        ref={wikiTrigger.restore}
         type='button'
         onClick={() => {
+          wikiTrigger.opened()
           setMode('wiki')
         }}
         className='text-sm text-text-muted hover:text-text-base transition-colors flex items-center gap-1 max-sm:min-h-[44px]'
@@ -1421,8 +1466,10 @@ export const AttachmentsSection = ({
         <span>Link wiki page</span>
       </button>
       <button
+        ref={urlTrigger.restore}
         type='button'
         onClick={() => {
+          urlTrigger.opened()
           setMode('url')
         }}
         className='text-sm text-text-muted hover:text-text-base transition-colors flex items-center gap-1 max-sm:min-h-[44px]'
@@ -1869,7 +1916,7 @@ const PointsField = ({
   workspaceSlug?: string
   storyPointsValue: string
 }): JSX.Element => {
-  const [editingPoints, setEditingPoints] = useState(false)
+  const [editingPoints, setEditingPoints, restoreTrigger] = useInlineEditor()
   const pointsForm = useIssueForm({ points: '' }, Schema.Struct({ points: PointsText }))
   const [pointsValue, setPointsValue] = pointsForm.field('points')
   const [savingPoints, setSavingPoints] = useState(false)
@@ -1919,7 +1966,8 @@ const PointsField = ({
           }}
           onBlur={savePoints}
           disabled={savingPoints}
-          // Intentional focus when the inline editor opens
+          aria-label='Story points'
+          // oxlint-disable-next-line jsx-a11y/no-autofocus -- Keyboard activation replaces the trigger with this field.
           autoFocus
           className='w-16 px-[0.375rem] py-[0.125rem] border border-border rounded text-[0.8rem]
 						text-center bg-bg text-text-base'
@@ -1932,6 +1980,7 @@ const PointsField = ({
   return (
     <button
       type='button'
+      ref={restoreTrigger}
       onClick={startEditPoints}
       title='Edit story points'
       className='inline-flex items-center gap-1.5 text-sm text-text-base hover:text-accent
