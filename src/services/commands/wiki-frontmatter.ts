@@ -44,8 +44,7 @@ const EMPTY_WIKI_FRONTMATTER: WikiFrontmatterMeta = fieldsInOrder([
  * `verified_at: 2026-01-01`-shaped scalar into a JS Date — Zod's z.number() would reject
  * that outright, so normalize before validation. A plain number is treated as an
  * already-unix-seconds value (matching this repo's timestamp convention); a string is
- * parsed as an ISO date. Throws a plain Error (caller wraps it as a ValidationError) on
- * anything else, or an unparseable string.
+ * parsed as an ISO date. The caller reports unsupported values and unparseable strings as validation issues.
  */
 const normalizeVerifiedAt = function normalizeVerifiedAt(value: unknown): number | null {
   if (value === JSON_NULL) {
@@ -60,7 +59,7 @@ const normalizeVerifiedAt = function normalizeVerifiedAt(value: unknown): number
   if (Predicate.isString(value)) {
     const parsed = new Date(value)
     if (Number.isNaN(parsed.getTime())) {
-      throw new Error(`verified_at is not a valid date: '${value}'`)
+      throw new TypeError(`verified_at is not a valid date: '${value}'`)
     }
     return Math.floor(parsed.getTime() / MILLISECONDS_PER_SECOND)
   }

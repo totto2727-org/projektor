@@ -32,7 +32,7 @@ const nativeFetch = globalThis.fetch
 
 const configuration = function configuration(props: unknown): Record<string, string | undefined> {
   if (!Predicate.isObject(props)) {
-    throw new Error('Invalid native fixture configuration')
+    throw new TypeError('Invalid native fixture configuration')
   }
   const result: Record<string, string | undefined> = {}
   Iterable.forEach(Object.entries(props), ([key, value]) => {
@@ -187,7 +187,7 @@ function instrumentEnvironment(env: CoreEnvironment, props: unknown): CoreEnviro
             }
             const get: unknown = Reflect.get(target, 'get')
             if (!Predicate.isFunction(get)) {
-              throw new Error('Missing native KV get')
+              throw new TypeError('Missing native KV get')
             }
             return Reflect.apply(get, target, args)
           }

@@ -18,7 +18,7 @@ type FixtureEnvironment = ApiEnvironment &
 const configuration = function configuration(value: string | undefined): FixtureConfiguration {
   const parsed: unknown = Predicate.isNullish(value) ? {} : JSON.parse(value)
   if (!Predicate.isObject(parsed)) {
-    throw new Error('Invalid native API fixture policy')
+    throw new TypeError('Invalid native API fixture policy')
   }
   const settings: Record<string, string | null> = {}
   Iterable.forEach(Object.entries(parsed), ([key, item]) => {

@@ -154,7 +154,7 @@ describe('feedback concrete ServerFn shared commands', () => {
     const feedback = testFixture.sqlite.prepare("SELECT status,linked_issue_id FROM feedback WHERE id='feedback'").get()
     expect(feedback).toMatchObject({ linked_issue_id: expect.any(String), status: 'actioned' })
     if (!Predicate.isString(feedback?.linked_issue_id)) {
-      throw new Error('Expected linked issue ID.')
+      throw new TypeError('Expected linked issue ID.')
     }
     expect(testFixture.sqlite.prepare('SELECT title FROM issues WHERE id=?').get(feedback.linked_issue_id)?.title).toBe(
       'Please improve search',

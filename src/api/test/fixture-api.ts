@@ -84,7 +84,7 @@ const directCore = new Proxy(
         const session = await originalCore.fixtureSession({ ...settingsSnapshot })
         const method: unknown = Reflect.get(session, key)
         if (!Predicate.isFunction(method)) {
-          throw new Error(`Missing native fixture method: ${String(key)}`)
+          throw new TypeError(`Missing native fixture method: ${String(key)}`)
         }
         return Reflect.apply(method, session, args)
       }
