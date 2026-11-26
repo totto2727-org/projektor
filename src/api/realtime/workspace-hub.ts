@@ -83,6 +83,18 @@ const acceptsEvent = function acceptsEvent(attachment: SocketAttachment, event: 
   return true
 }
 
+const subscriptionProjects = function subscriptionProjects(
+  attachment: SocketAttachment,
+  projects: unknown,
+): string[] | undefined {
+  if (globalThis.Array.isArray(projects)) {
+    const allowed = new Set(attachment.visibleProjectIds)
+    return projects.filter((id) => Predicate.isString(id)).filter((id) => allowed.has(id))
+  }
+  // Without a client filter, non-admins still receive only their visible projects.
+  return isWorkspaceAdmin(attachment.role) ? undefined : attachment.visibleProjectIds
+}
+
 export class WorkspaceHub {
   public ctx: DurableObjectState
   public env: ApiEnv
@@ -117,24 +129,11 @@ export class WorkspaceHub {
       return new Response('Expected Upgrade: websocket', { status: 426 })
     }
 
-    let snapshot: typeof ApiRealtimeSnapshot.Type
-    let actor: CoreActor
-    try {
-      const serialized = request.headers.get(CORE_ACTOR_HEADER)
-      const workspaceId = request.headers.get(INTERNAL_WORKSPACE_ID_HEADER)
-      if (
-        Predicate.isNullish(serialized) ||
-        String.isEmpty(serialized) ||
-        Predicate.isNullish(workspaceId) ||
-        String.isEmpty(workspaceId)
-      ) {
-        return new Response('Unauthorized', { status: 401 })
-      }
-      actor = JSON.parse(serialized) as CoreActor
-      snapshot = await this.loadSnapshot(actor, workspaceId)
-    } catch {
+    const authorization = await this.authorizeUpgrade(request)
+    if (!authorization) {
       return new Response('Unauthorized', { status: 401 })
     }
+    const { actor, snapshot } = authorization
 
     const pair = new WebSocketPair()
     const [client, server] = Object.values(pair)
@@ -157,6 +156,28 @@ export class WorkspaceHub {
       status: 101,
       webSocket: client,
     })
+  }
+
+  private async authorizeUpgrade(
+    request: Request,
+  ): Promise<{ actor: CoreActor; snapshot: typeof ApiRealtimeSnapshot.Type } | undefined> {
+    try {
+      const serialized = request.headers.get(CORE_ACTOR_HEADER)
+      const workspaceId = request.headers.get(INTERNAL_WORKSPACE_ID_HEADER)
+      if (
+        Predicate.isNullish(serialized) ||
+        String.isEmpty(serialized) ||
+        Predicate.isNullish(workspaceId) ||
+        String.isEmpty(workspaceId)
+      ) {
+        return undefined
+      }
+      const actor = JSON.parse(serialized) as CoreActor
+      const snapshot = await this.loadSnapshot(actor, workspaceId)
+      return { actor, snapshot }
+    } catch {
+      return undefined
+    }
   }
 
   private loadSnapshot(actor: CoreActor, workspaceId: string): Promise<typeof ApiRealtimeSnapshot.Type> {
@@ -199,25 +220,8 @@ export class WorkspaceHub {
       }
 
       if (data.action === 'subscribe') {
-        const allowedProjects = new Set(attachment.visibleProjectIds)
-        const requestedProjects = globalThis.Array.isArray(data.projects)
-          ? data.projects.filter((id) => Predicate.isString(id))
-          : undefined
-
-        let effectiveProjects: string[] | undefined
-        if (requestedProjects) {
-          // Intersect the client-supplied list with the server-side visible set.
-          effectiveProjects = requestedProjects.filter((id) => allowedProjects.has(id))
-        } else if (!isWorkspaceAdmin(attachment.role)) {
-          /*
-           * Non-admin with no explicit filter defaults to their visible set,
-           * never "every project in the workspace".
-           */
-          effectiveProjects = attachment.visibleProjectIds
-        }
-
         const filters: SubscriptionFilters = {
-          projects: effectiveProjects,
+          projects: subscriptionProjects(attachment, data.projects),
           eventTypes: globalThis.Array.isArray(data.eventTypes)
             ? data.eventTypes.filter((eventType) => Predicate.isString(eventType))
             : undefined,
