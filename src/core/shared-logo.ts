@@ -1,4 +1,5 @@
 import { getSharedLogo } from '#commands/share.ts'
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_BAD_REQUEST, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 
 import { coreFailure, CorePublicError } from './contract.ts'
@@ -51,7 +52,7 @@ export const handleSharedLogoRequest = async function handleSharedLogoRequest(
         ? selected
         : coreFailure(HTTP_INTERNAL_SERVER_ERROR, 'An unexpected error occurred.')
     if (!(selected instanceof CorePublicError)) {
-      console.error('[core]', { operation: 'shareLogo', occurrenceId: problem.occurrenceId, cause: error })
+      hostDiagnostics.error('[core]', { operation: 'shareLogo', occurrenceId: problem.occurrenceId, cause: error })
     }
     return Response.json(
       { error: problem.message, occurrenceId: problem.occurrenceId },

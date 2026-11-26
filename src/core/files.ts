@@ -2,6 +2,7 @@ import { Predicate, Result } from 'effect'
 
 import { getAttachmentForDownload, storageQuotaBytes, uploadStoredAttachment } from '#commands/files.ts'
 import type { ServiceCtx } from '#commands/types.ts'
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_BAD_REQUEST, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { hasSingleItem } from '#contracts/item-count.ts'
 
@@ -10,6 +11,9 @@ import type { CoreActor } from './authorization.ts'
 import { CORE_ACTOR_HEADER, coreFailure, CorePublicError } from './contract.ts'
 import { publicDomainFailure } from './domain-errors.ts'
 import type { CoreEnvironment } from './environment.ts'
+
+export const readFileActor = (request: Request): CoreActor =>
+  Result.getOrThrow(decodeCoreActorHeader(request.headers.get(CORE_ACTOR_HEADER)))
 
 /**
  * Resolve the single workspace selector required by Core file transfers.
@@ -85,7 +89,7 @@ export const handleCoreFileRequest = async function handleCoreFileRequest(
     }
     let actor: CoreActor
     try {
-      actor = Result.getOrThrow(decodeCoreActorHeader(request.headers.get(CORE_ACTOR_HEADER)))
+      actor = readFileActor(request)
     } catch {
       throw coreFailure(HTTP_BAD_REQUEST, 'Invalid file request')
     }
@@ -122,7 +126,7 @@ export const handleCoreFileRequest = async function handleCoreFileRequest(
         ? selected
         : coreFailure(HTTP_INTERNAL_SERVER_ERROR, 'An unexpected error occurred.')
     if (!(selected instanceof CorePublicError)) {
-      console.error('[core]', { operation: 'fileTransfer', occurrenceId: problem.occurrenceId, cause: error })
+      hostDiagnostics.error('[core]', { operation: 'fileTransfer', occurrenceId: problem.occurrenceId, cause: error })
     }
     return Response.json(
       { error: problem.message, occurrenceId: problem.occurrenceId },

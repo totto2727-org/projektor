@@ -5,6 +5,7 @@ import type { ServiceCtx } from '#commands/types.ts'
 import { VerifiedApiOauthGrant } from '#contracts/api-auth.ts'
 import { capabilityForOAuthScope, parseScopes, tokenAllows } from '#contracts/auth-scopes.ts'
 import type { Capability } from '#contracts/auth-scopes.ts'
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_UNAUTHORIZED } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import {
@@ -70,7 +71,11 @@ const observeTokenAudit = async (write: Promise<D1Result>): Promise<D1Result | u
   try {
     return await write
   } catch (error) {
-    console.error('[core]', { operation: 'tokenAudit', occurrenceId: `urn:uuid:${crypto.randomUUID()}`, cause: error })
+    hostDiagnostics.error('[core]', {
+      operation: 'tokenAudit',
+      occurrenceId: `urn:uuid:${crypto.randomUUID()}`,
+      cause: error,
+    })
     return undefined
   }
 }

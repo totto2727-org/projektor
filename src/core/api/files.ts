@@ -1,14 +1,13 @@
-import { Predicate, Result } from 'effect'
-
 import type { ServiceCtx } from '#commands/types.ts'
 import { exportWiki } from '#commands/wiki-export.ts'
 import { getWorkspaceLogoObject, uploadWorkspaceLogo } from '#commands/workspaces.ts'
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
-import { decodeCoreActorHeader, resolveCoreServiceCtx } from '#core/authorization.ts'
-import { CORE_ACTOR_HEADER, coreFailure, CorePublicError } from '#core/contract.ts'
+import { resolveCoreServiceCtx } from '#core/authorization.ts'
+import { coreFailure, CorePublicError } from '#core/contract.ts'
 import { publicDomainFailure } from '#core/domain-errors.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
-import { fileWorkspaceId, readFileForm } from '#core/files.ts'
+import { fileWorkspaceId, readFileActor, readFileForm } from '#core/files.ts'
 
 const workspaceLogoResponse = async function workspaceLogoResponse(
   ctx: ServiceCtx,
@@ -54,7 +53,7 @@ export const handleApiBinaryRequest = async function handleApiBinaryRequest(
     if (!methods.includes(request.method)) {
       return new Response(undefined, { status: 405 })
     }
-    const actor = Result.getOrThrow(decodeCoreActorHeader(request.headers.get(CORE_ACTOR_HEADER)))
+    const actor = readFileActor(request)
     const ctx = await resolveCoreServiceCtx(
       actor,
       fileWorkspaceId(url),
@@ -83,12 +82,11 @@ export const handleApiBinaryRequest = async function handleApiBinaryRequest(
         ? mapped
         : coreFailure(HTTP_INTERNAL_SERVER_ERROR, 'An unexpected error occurred.')
     if (!(mapped instanceof CorePublicError)) {
-      console.error('[core]', { operation: 'workspaceLogo', occurrenceId: problem.occurrenceId, error })
+      hostDiagnostics.error('[core]', { operation: 'workspaceLogo', occurrenceId: problem.occurrenceId, error })
     }
     return Response.json(
       {
-        error:
-          problem.kind === 'validation' && Predicate.isNotNullish(problem.details) ? problem.details : problem.message,
+        error: problem.kind === 'validation' ? (problem.details ?? problem.message) : problem.message,
         ...(problem.kind === 'validation' ? {} : problem.details),
       },
       { status: problem.status },

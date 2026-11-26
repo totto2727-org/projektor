@@ -2,6 +2,7 @@ import { String, Array, Predicate, Schema, Number } from 'effect'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { purgeExpiredWikiPages, WIKI_TRASH_RETENTION_SECONDS } from '#commands/wiki.ts'
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
 
@@ -45,9 +46,9 @@ export const runFtsDedupeOnce = async function runFtsDedupeOnce(env: CoreEnviron
       'DELETE FROM wiki_fts WHERE rowid NOT IN (SELECT search_rowid FROM wiki_pages WHERE search_rowid IS NOT NULL)',
     ).run()
     await env.KV.put(FTS_DEDUPE_ONCE_KV_KEY, '1')
-    console.log('one-off wiki_fts dedupe complete (PROJ-816)', { deleted: result.meta.changes ?? 0 })
+    hostDiagnostics.log('one-off wiki_fts dedupe complete (PROJ-816)', { deleted: result.meta.changes ?? 0 })
   } catch (error) {
-    console.error('one-off wiki_fts dedupe failed (PROJ-816)', { error })
+    hostDiagnostics.error('one-off wiki_fts dedupe failed (PROJ-816)', { error })
   }
 }
 
@@ -130,10 +131,10 @@ export const purgeExpiredRetentionData = async function purgeExpiredRetentionDat
       })
     } catch (error) {
       failures.push(category.name)
-      console.error('scheduled retention purge failed', { category: category.name, error })
+      hostDiagnostics.error('scheduled retention purge failed', { category: category.name, error })
     }
   }
-  console.log('scheduled retention purge complete', { deleted: counts, failed: failures })
+  hostDiagnostics.log('scheduled retention purge complete', { deleted: counts, failed: failures })
 }
 
 export const purgeExpiredOAuthData = async function purgeExpiredOAuthData(env: CoreEnvironment): Promise<void> {
@@ -148,7 +149,7 @@ export const purgeExpiredOAuthData = async function purgeExpiredOAuthData(env: C
       }),
     )
     const result = await purgeOAuthPage(env, oauthProvider)
-    console.log('scheduled OAuth purge complete', {
+    hostDiagnostics.log('scheduled OAuth purge complete', {
       done: result.done,
       phase: result.phase,
       nextPhase: result.nextPhase,
@@ -157,7 +158,7 @@ export const purgeExpiredOAuthData = async function purgeExpiredOAuthData(env: C
       tokensPurged: result.tokensPurged,
     })
   } catch (error) {
-    console.error('scheduled OAuth purge failed', { error })
+    hostDiagnostics.error('scheduled OAuth purge failed', { error })
   }
 }
 
@@ -304,7 +305,7 @@ export const purgeAllWorkspacesExpiredWikiPages = async function purgeAllWorkspa
       } catch (error) {
         failed = Number.increment(failed)
         failedThisRun.add(id)
-        console.error('scheduled wiki trash purge failed for one workspace', { workspaceId: id, error })
+        hostDiagnostics.error('scheduled wiki trash purge failed for one workspace', { workspaceId: id, error })
         remaining.shift()
         remaining.push(id)
       }
@@ -317,7 +318,7 @@ export const purgeAllWorkspacesExpiredWikiPages = async function purgeAllWorkspa
     ? kv.delete(WIKI_TRASH_PURGE_CURSOR_KV_KEY)
     : kv.put(WIKI_TRASH_PURGE_CURSOR_KV_KEY, JSON.stringify({ workspaceIds: remaining }))
   await cursorWrite
-  console.log('scheduled wiki trash purge complete', {
+  hostDiagnostics.log('scheduled wiki trash purge complete', {
     purgedWorkspaces: purged,
     failedWorkspaces: failed,
     remainingWorkspaces: remaining.length,

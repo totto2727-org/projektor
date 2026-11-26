@@ -4,6 +4,7 @@ import type { ServiceCtx } from '#commands/types.ts'
 import * as drafts from '#commands/wiki-drafts.ts'
 import * as wiki from '#commands/wiki.ts'
 import { ApiError } from '#contracts/errors.ts'
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_BAD_REQUEST, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { VersionedWikiDraftInputSchema, WikiDraftRevisionInputSchema } from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -51,7 +52,7 @@ const importScope = function importScope(env: CoreEnvironment, proof: BrowserCom
 }
 
 const recoverPublishedDraft = (cause: unknown): typeof Published.Type => {
-  console.error('[core] wiki draft cleanup failed after publication', cause)
+  hostDiagnostics.error('[core] wiki draft cleanup failed after publication', cause)
   return { ok: true, draftRevision: null }
 }
 
