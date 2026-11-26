@@ -7,7 +7,7 @@ import toc from '@comark/html/plugins/toc'
 import type { TocLink } from '@comark/html/plugins/toc'
 import { createMarkdownParser } from 'comark'
 import type { ComarkPlugin } from 'comark'
-import { String, Predicate, Iterable } from 'effect'
+import { String, Predicate } from 'effect'
 import sanitizeHtml from 'sanitize-html'
 import githubDark from 'shiki/themes/github-dark.mjs'
 import githubLight from 'shiki/themes/github-light.mjs'
@@ -142,25 +142,25 @@ export const sanitizeMarkdownHtml = function sanitizeMarkdownHtml(html: string):
     },
     transformTags: {
       '*': (tagName, attribs) => {
-        Iterable.forEach(['fill', 'stroke'], (key) => {
-          const paint = attribs[key]
-          if (
-            paint &&
-            !/^(?:[a-zA-Z]+|#[\da-fA-F]{3,8}|[vV][aA][rR]\(--[\w-]+\)|[uU][rR][lL]\(#[\w-]+\))$/u.test(paint)
-          ) {
-            delete attribs[key]
-          }
-        })
-        Iterable.forEach(['marker-end', 'marker-start'], (key) => {
-          if (attribs[key] && !/^(?:none|url\(#[\w-]+\))$/u.test(attribs[key])) {
-            delete attribs[key]
-          }
-        })
+        const retained = Object.fromEntries(
+          Object.entries(attribs).filter(([key, value]) => {
+            if (key === 'fill' || key === 'stroke') {
+              return (
+                !value ||
+                /^(?:[a-zA-Z]+|#[\da-fA-F]{3,8}|[vV][aA][rR]\(--[\w-]+\)|[uU][rR][lL]\(#[\w-]+\))$/u.test(value)
+              )
+            }
+            if (key === 'marker-end' || key === 'marker-start') {
+              return !value || /^(?:none|url\(#[\w-]+\))$/u.test(value)
+            }
+            return true
+          }),
+        )
         if (tagName === 'input') {
-          attribs.type = 'checkbox'
-          attribs.disabled = ''
+          retained.type = 'checkbox'
+          retained.disabled = ''
         }
-        return { tagName, attribs }
+        return { tagName, attribs: retained }
       },
     },
   })

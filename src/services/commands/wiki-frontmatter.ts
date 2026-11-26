@@ -194,12 +194,11 @@ export const setWikiFrontmatterFields = function setWikiFrontmatterFields(
   const match = FRONTMATTER_RE.exec(content)
   const rest = match ? content.slice(match[0].length) : content
 
-  const raw = editableFrontmatterRecord(match)
-
-  Iterable.forEach(Object.entries(values), ([key, value]) => {
-    if (value === JSON_NULL) {
-      delete raw[key]
-    } else {
+  const existing = editableFrontmatterRecord(match)
+  const updates = new Map(Object.entries(values))
+  const raw = Object.fromEntries(Object.entries(existing).filter(([key]) => updates.get(key) !== JSON_NULL))
+  Iterable.forEach(updates, ([key, value]) => {
+    if (value !== JSON_NULL) {
       raw[key] = value
     }
   })
