@@ -1,6 +1,12 @@
+import { Array } from 'effect'
+
 export type Tab = 'groups' | 'members'
 
-export const nextTabId = function nextTabId(tabs: Readonly<Tab[]>, active: Tab, key: string): Tab | null {
+export const nextTabId = function nextTabId(
+  tabs: Array.NonEmptyReadonlyArray<Tab>,
+  active: Tab,
+  key: string,
+): Tab | null {
   const index = tabs.indexOf(active)
   if (key === 'ArrowRight') {
     return tabs[(index + 1) % tabs.length]
@@ -12,7 +18,7 @@ export const nextTabId = function nextTabId(tabs: Readonly<Tab[]>, active: Tab, 
     return tabs[0]
   }
   if (key === 'End') {
-    return tabs[tabs.length - 1]
+    return Array.lastNonEmpty(tabs)
   }
   return null
 }

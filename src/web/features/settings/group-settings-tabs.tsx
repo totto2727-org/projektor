@@ -7,7 +7,7 @@ import type { JSX, KeyboardEvent } from 'react'
 import { nextTabId } from './group-tab-navigation.ts'
 import type { Tab } from './group-tab-navigation.ts'
 
-const GROUP_TABS: Readonly<Tab[]> = ['members', 'groups']
+const GROUP_TABS = ['members', 'groups'] as const
 const TAB_IN_SEQUENCE = 0
 const TAB_OUTSIDE_SEQUENCE = -1
 
