@@ -27,11 +27,11 @@ import { issue, project, scope, secondProject, taskTypes, workspace } from './te
 
 const decodeAttachment = Schema.decodeUnknownResult(AttachmentSchema)
 
-vi.mock(import('../../attachment-actions'), () => ({
+vi.mock(import('@/attachment-actions.ts'), () => ({
   uploadAttachment: vi.fn<typeof AttachmentActions.uploadAttachment>(),
   uploadInlineImage: vi.fn<typeof AttachmentActions.uploadInlineImage>(),
 }))
-vi.mock(import('./actions'), () => ({
+vi.mock(import('./actions.ts'), () => ({
   createIssue: vi.fn<typeof Actions.createIssue>(),
   updateIssue: vi.fn<typeof Actions.updateIssue>(),
   readIssue: vi.fn<typeof Actions.readIssue>(),

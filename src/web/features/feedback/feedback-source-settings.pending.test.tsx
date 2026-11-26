@@ -8,7 +8,7 @@ import type * as Actions from './actions.ts'
 import { rotateFeedbackSourceToken } from './actions.ts'
 import { FeedbackSourceSettings } from './feedback-source-settings.tsx'
 
-vi.mock(import('./actions'), () => ({
+vi.mock(import('./actions.ts'), () => ({
   rotateFeedbackSourceToken: vi.fn<typeof Actions.rotateFeedbackSourceToken>(),
   revokeFeedbackSource: vi.fn<typeof Actions.revokeFeedbackSource>(),
   setFeedbackSourceActive: vi.fn<typeof Actions.setFeedbackSourceActive>(),

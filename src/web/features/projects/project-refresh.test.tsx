@@ -17,7 +17,7 @@ vi.mock('../../effront', () => ({
   EFFRONT: { ServerFn: { make: vi.fn<(definition: unknown) => () => void>(() => vi.fn<() => void>()) } },
 }))
 
-vi.mock(import('./actions'), () => ({
+vi.mock(import('./actions.ts'), () => ({
   createProject: vi.fn<typeof Actions.createProject>(),
   updateDescription: vi.fn<typeof Actions.updateDescription>(),
   archiveProject: vi.fn<typeof Actions.archiveProject>(),

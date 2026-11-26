@@ -17,7 +17,7 @@ import type { ProjectLanding } from './project-landing.tsx'
 import type { ProjectList } from './project-list.tsx'
 import { renderOverview, renderProjects } from './server.tsx'
 
-vi.mock(import('./actions'), () => ({
+vi.mock(import('./actions.ts'), () => ({
   createProject: vi.fn<typeof Actions.createProject>(),
   updateDescription: vi.fn<typeof Actions.updateDescription>(),
   archiveProject: vi.fn<typeof Actions.archiveProject>(),

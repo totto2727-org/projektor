@@ -21,7 +21,7 @@ const decodeGroupDetail = Schema.decodeUnknownResult(GroupDetailSchema)
 const decodeMcpInfo = Schema.decodeUnknownResult(McpInfoSchema)
 
 vi.mock('cloudflare:workers', async () => import('#tests/node-worker-entrypoint.ts'))
-vi.mock(import('./actions'), () => ({
+vi.mock(import('./actions.ts'), () => ({
   createGroup: vi.fn<typeof Actions.createGroup>(),
   renameGroup: vi.fn<typeof Actions.renameGroup>(),
   describeGroup: vi.fn<typeof Actions.describeGroup>(),

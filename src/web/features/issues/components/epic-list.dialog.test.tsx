@@ -7,7 +7,7 @@ import type * as Actions from '@/features/issues/actions.ts'
 
 import { EpicList } from './epic-list.tsx'
 
-vi.mock(import('../actions'), () => ({ createIssue: vi.fn<typeof Actions.createIssue>() }))
+vi.mock(import('@/features/issues/actions.ts'), () => ({ createIssue: vi.fn<typeof Actions.createIssue>() }))
 
 const project = {
   id: 'project',
