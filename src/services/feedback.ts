@@ -84,7 +84,7 @@ export const listFeedback = function listFeedback(
        ORDER BY f.created_at DESC`)
       .bind(...binds)
       .all<FeedbackJoinRow>()
-    return results ?? []
+    return results
   })
 }
 
@@ -119,7 +119,7 @@ export const readFeedbackSummary = function readFeedbackSummary(
        ORDER BY last_seen_at DESC`)
       .bind(opts.projectId, workspaceId)
       .all<FeedbackSummaryRow>()
-    return results ?? []
+    return results
   })
 }
 
@@ -134,7 +134,7 @@ export const listFeedbackSources = function listFeedbackSources(
        FROM feedback_sources WHERE project_id = ? AND workspace_id = ? ORDER BY created_at DESC`)
       .bind(opts.projectId, workspaceId)
       .all<FeedbackSourceListRow>()
-    return results ?? []
+    return results
   })
 }
 

@@ -115,7 +115,7 @@ export const listAttachments = function listAttachments(
       [options.entityType, options.entityId],
       options,
     ).all<AttachmentRow>()
-    return (rows.results ?? []).map((row) => toMetadata(row))
+    return rows.results.map((row) => toMetadata(row))
   })
 }
 export const findAttachment = function findAttachment(
@@ -157,7 +157,7 @@ export const listIssueReviewTargets = function listIssueReviewTargets(
       ORDER BY CASE WHEN a.review_status = 'in_review' THEN 0 ELSE 1 END, a.created_at ASC, a.id ASC`)
         .bind(workspaceId, ...batch)
         .all<{ entity_id: string } & ReviewTarget>()
-      Iterable.forEach(rows.results ?? [], (row) => {
+      Iterable.forEach(rows.results, (row) => {
         const target = Result.getOrThrow(decodeReviewTarget(row))
         const issueTargets = targets.get(row.entity_id) ?? []
         issueTargets.push(target)

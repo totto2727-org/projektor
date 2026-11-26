@@ -176,7 +176,7 @@ export const getSharedIssue = async function getSharedIssue(
   return {
     ...rest,
     ...fieldsInOrder([
-      ['customFields', cfRows.results ?? []],
+      ['customFields', cfRows.results],
       ['brand', brand],
     ]),
   }
