@@ -38,6 +38,8 @@ export interface ShellProps {
   brand?: BrandConfig
 }
 
+const glossaryAction = <SidebarMenuAction />
+
 const DEFAULT_PREFS: Prefs = { theme: 'system', density: 'comfortable', sidebar: 'expanded' }
 const glossary = {
   groups: {
@@ -130,7 +132,7 @@ const GlossaryHelp = ({ term }: { term: keyof typeof glossary }): JSX.Element =>
   const info = glossary[term]
   return (
     <Popover>
-      <PopoverTrigger render={<SidebarMenuAction aria-label={`About ${info.label}`} />}>
+      <PopoverTrigger aria-label={`About ${info.label}`} render={glossaryAction}>
         <span aria-hidden='true'>ⓘ</span>
       </PopoverTrigger>
       <PopoverContent side='right' align='start' sideOffset={8} className='w-64'>

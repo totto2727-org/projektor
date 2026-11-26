@@ -9,6 +9,8 @@ import { Button } from '@/components/generated/button'
 // Generated shadcn 4.21.1 base-nova behavior and styling are otherwise unchanged.
 import { cn } from '@/lib/utils'
 
+const closeIconButton = <Button variant='ghost' className='absolute top-3 right-3' size='icon-sm' />
+
 export const Sheet = ({ ...props }: SheetPrimitive.Root.Props): React.JSX.Element => (
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve controlled state, lifecycle callbacks and children on the Base UI Root.
   <SheetPrimitive.Root data-slot='sheet' {...props} />
@@ -43,10 +45,7 @@ const SheetOverlay = ({ className, ...props }: SheetPrimitive.Backdrop.Props): R
 )
 
 const renderSheetCloseButton = (): React.JSX.Element => (
-  <SheetPrimitive.Close
-    data-slot='sheet-close'
-    render={<Button variant='ghost' className='absolute top-3 right-3' size='icon-sm' />}
-  >
+  <SheetPrimitive.Close data-slot='sheet-close' render={closeIconButton}>
     <XIcon />
     <span className='sr-only'>Close</span>
   </SheetPrimitive.Close>

@@ -17,6 +17,10 @@ import { Popover, Portal } from './popover.tsx'
 import { Select } from './select.tsx'
 import { Table, TableHead, TableBody, TableRow, TableHeaderCell, TableCell } from './table.tsx'
 
+const emptyStateIcon = <span>Icon</span>
+const emptyStateAction = <Button>Create</Button>
+const portalContent = <span>Portaled content</span>
+
 const renderTableAdapterHead = (): JSX.Element => (
   <TableHead>
     <TableRow>
@@ -100,12 +104,7 @@ describe('generated UI compatibility adapters', () => {
         <Card as='a' href='/projects?id=p' interactive>
           Project
         </Card>
-        <EmptyState
-          title='No issues'
-          description='Create one'
-          icon={<span>Icon</span>}
-          action={<Button>Create</Button>}
-        />
+        <EmptyState title='No issues' description='Create one' icon={emptyStateIcon} action={emptyStateAction} />
         <Table class='old' className='new'>
           {renderTableAdapterHead()}
           {renderTableAdapterBody()}
@@ -200,7 +199,7 @@ describe('generated UI compatibility adapters', () => {
     cleanup()
     const host = document.createElement('div')
     appendToDocumentBody(host)
-    render(<Portal into={host} vnode={<span>Portaled content</span>} />)
+    render(<Portal into={host} vnode={portalContent} />)
     expect(host.textContent).toContain('Portaled content')
     cleanup()
     host.remove()

@@ -1,6 +1,6 @@
 'use client'
 
-import { useId } from 'react'
+import { useId, useMemo } from 'react'
 import type { JSX } from 'react'
 
 import type { RequestScope } from '@/server/request-context.ts'
@@ -28,6 +28,8 @@ export interface Prefs {
   density: Density
   sidebar: SidebarPreference
 }
+
+const accountButton = <Button variant='ghost' className='max-w-full gap-2' />
 
 const initials = function initials(name: string, email: string): string {
   const words = (name.trim() || email).split(/\s+/u).filter(Boolean)
@@ -72,6 +74,19 @@ const Preferences = ({ prefs, update }: { prefs: Prefs; update: (patch: Partial<
   )
 }
 
+const useSessionSubmit = (label: string): { formId: string; button: JSX.Element } => {
+  const formId = useId()
+  const button = useMemo(
+    () => (
+      <button type='submit' form={formId}>
+        {label}
+      </button>
+    ),
+    [formId, label],
+  )
+  return { formId, button }
+}
+
 export const AccountMenu = ({
   scope,
   returnTo,
@@ -83,8 +98,8 @@ export const AccountMenu = ({
   prefs: Prefs
   update: (patch: Partial<Prefs>) => void
 }): JSX.Element => {
-  const refreshId = useId()
-  const logoutId = useId()
+  const refresh = useSessionSubmit('Refresh session')
+  const logout = useSessionSubmit('Log out')
   const user = scope?.user
   if (!user) {
     return (
@@ -98,11 +113,7 @@ export const AccountMenu = ({
     )
   }
   const renderAccountTrigger = (): JSX.Element => (
-    <DropdownMenuTrigger
-      render={
-        <Button variant='ghost' aria-label={`Account: ${user.name || user.email}`} className='max-w-full gap-2' />
-      }
-    >
+    <DropdownMenuTrigger aria-label={`Account: ${user.name || user.email}`} render={accountButton}>
       <Avatar className='size-7'>
         <AvatarFallback>{initials(user.name, user.email)}</AvatarFallback>
       </Avatar>
@@ -124,22 +135,8 @@ export const AccountMenu = ({
     <DropdownMenuContent align='end' sideOffset={8} className='w-60'>
       {renderAccountLabel()}
       <DropdownMenuSeparator />
-      <DropdownMenuItem
-        nativeButton
-        render={
-          <button type='submit' form={refreshId}>
-            Refresh session
-          </button>
-        }
-      />
-      <DropdownMenuItem
-        nativeButton
-        render={
-          <button type='submit' form={logoutId}>
-            Log out
-          </button>
-        }
-      />
+      <DropdownMenuItem nativeButton render={refresh.button} />
+      <DropdownMenuItem nativeButton render={logout.button} />
       <Preferences prefs={prefs} update={update} />
     </DropdownMenuContent>
   )
@@ -147,11 +144,11 @@ export const AccountMenu = ({
   return (
     <>
       {/* Keep native auth forms outside the portalled menu so closing it cannot discard the form. */}
-      <form hidden id={refreshId} method='post' action='/auth/session'>
+      <form hidden id={refresh.formId} method='post' action='/auth/session'>
         <input type='hidden' name='action' value='login' />
         <input type='hidden' name='redirect_url' value={returnTo} />
       </form>
-      <form hidden id={logoutId} method='post' action='/auth/session'>
+      <form hidden id={logout.formId} method='post' action='/auth/session'>
         <input type='hidden' name='action' value='logout' />
       </form>
       <DropdownMenu>

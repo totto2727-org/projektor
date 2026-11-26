@@ -9,6 +9,9 @@ import { Button } from '@/components/generated/button'
 // Generated shadcn 4.21.1 base-nova behavior and styling are otherwise unchanged.
 import { cn } from '@/lib/utils'
 
+const closeIconButton = <Button variant='ghost' className='absolute top-2 right-2' size='icon-sm' />
+const footerCloseButton = <Button variant='outline' />
+
 export const Dialog = ({ ...props }: DialogPrimitive.Root.Props): React.JSX.Element => (
   // oxlint-disable-next-line react/jsx-props-no-spreading -- Preserve controlled state, lifecycle callbacks and children on the Base UI Root.
   <DialogPrimitive.Root data-slot='dialog' {...props} />
@@ -43,10 +46,7 @@ export const DialogOverlay = ({ className, ...props }: DialogPrimitive.Backdrop.
 )
 
 const renderDialogCloseButton = (): React.JSX.Element => (
-  <DialogPrimitive.Close
-    data-slot='dialog-close'
-    render={<Button variant='ghost' className='absolute top-2 right-2' size='icon-sm' />}
-  >
+  <DialogPrimitive.Close data-slot='dialog-close' render={closeIconButton}>
     <XIcon />
     <span className='sr-only'>Close</span>
   </DialogPrimitive.Close>
@@ -101,7 +101,7 @@ export const DialogFooter = ({
     {...props}
   >
     {children}
-    {showCloseButton && <DialogPrimitive.Close render={<Button variant='outline' />}>Close</DialogPrimitive.Close>}
+    {showCloseButton && <DialogPrimitive.Close render={footerCloseButton}>Close</DialogPrimitive.Close>}
   </div>
 )
 

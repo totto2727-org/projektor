@@ -8,6 +8,9 @@ import * as React from 'react'
 // Generated shadcn 4.21.1 base-nova behavior and styling are otherwise unchanged.
 import { cn } from '@/lib/utils'
 
+const triggerChevron = <ChevronDownIcon className='pointer-events-none size-4 text-muted-foreground' />
+const itemIndicator = <span className='pointer-events-none absolute right-2 flex size-4 items-center justify-center' />
+
 export const Select = SelectPrimitive.Root
 
 export const SelectGroup = ({ className, ...props }: SelectPrimitive.Group.Props): React.JSX.Element => (
@@ -40,7 +43,7 @@ export const SelectTrigger = ({
     {...props}
   >
     {children}
-    <SelectPrimitive.Icon render={<ChevronDownIcon className='pointer-events-none size-4 text-muted-foreground' />} />
+    <SelectPrimitive.Icon render={triggerChevron} />
   </SelectPrimitive.Trigger>
 )
 
@@ -154,9 +157,7 @@ export const SelectItem = ({ className, children, ...props }: SelectPrimitive.It
     <SelectPrimitive.ItemText className='flex flex-1 shrink-0 gap-2 whitespace-nowrap'>
       {children}
     </SelectPrimitive.ItemText>
-    <SelectPrimitive.ItemIndicator
-      render={<span className='pointer-events-none absolute right-2 flex size-4 items-center justify-center' />}
-    >
+    <SelectPrimitive.ItemIndicator render={itemIndicator}>
       <CheckIcon className='pointer-events-none' />
     </SelectPrimitive.ItemIndicator>
   </SelectPrimitive.Item>

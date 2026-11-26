@@ -16,6 +16,8 @@ import type { useSavedViews } from './use-saved-views.ts'
 
 type Saved = ReturnType<typeof useSavedViews>
 
+const savedViewsButton = <Button variant='outline' aria-label='Saved views' />
+
 /*
  * Standard menu items keep selection and deletion keyboard-accessible without
  * nesting action buttons inside a Select option or maintaining a custom menu.
@@ -28,9 +30,7 @@ const ViewsMenu = ({ saved }: { saved: Saved }): undefined | JSX.Element => {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant='outline' aria-label='Saved views' />}>
-        {activeViewName ?? 'Views'}
-      </DropdownMenuTrigger>
+      <DropdownMenuTrigger render={savedViewsButton}>{activeViewName ?? 'Views'}</DropdownMenuTrigger>
       <DropdownMenuContent>
         {savedViews.map((view) => (
           <DropdownMenuItem key={view.name} onClick={() => applyView(view)}>
