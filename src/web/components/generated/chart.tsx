@@ -170,8 +170,8 @@ export const ChartTooltipContent = ({
       return null
     }
 
-    const [item]: Readonly<((typeof payload)[number] | undefined)[]> = payload
-    const key = String(labelKey ?? item?.dataKey ?? item?.name ?? 'value')
+    const [item] = payload
+    const key = String(labelKey ?? (Predicate.isNullish(item) ? 'value' : (item.dataKey ?? item.name ?? 'value')))
     const itemConfig = getPayloadConfigFromPayload(config, item, key)
     const value = !labelKey && Predicate.isString(label) ? (config[label]?.label ?? label) : itemConfig?.label
 
