@@ -64,11 +64,10 @@ export const loadSprintIssues = function loadSprintIssues(
     yield* selectedProject(scope, projectId, workspace.id)
     const issues: SprintIssue[] = []
     const cursors = new Set<string>()
-    let cursor: string | undefined
-    let nextCursor: string | null
+    let cursor = ''
     do {
       const query = new URLSearchParams({ project: projectId, limit: globalThis.String(AGGREGATE_PAGE_SIZE) })
-      if (Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor)) {
+      if (String.isNonEmpty(cursor)) {
         query.set('cursor', cursor)
       }
       const page = yield* readDataIssuePage(workspace.id, query).pipe(
@@ -76,7 +75,7 @@ export const loadSprintIssues = function loadSprintIssues(
         Effect.mapError(dataError),
       )
       issues.push(...page.items)
-      ;({ nextCursor } = page)
+      const { nextCursor } = page
       if (
         issues.length > MAX_AGGREGATE_ISSUES ||
         (issues.length === MAX_AGGREGATE_ISSUES && Predicate.isNotNullish(nextCursor) && String.isNonEmpty(nextCursor))
@@ -92,9 +91,9 @@ export const loadSprintIssues = function loadSprintIssues(
       }
       if (Predicate.isNotNullish(nextCursor) && String.isNonEmpty(nextCursor)) {
         cursors.add(nextCursor)
-        cursor = nextCursor
       }
-    } while (Predicate.isNotNullish(nextCursor) && String.isNonEmpty(nextCursor))
+      cursor = nextCursor ?? ''
+    } while (String.isNonEmpty(cursor))
     return issues
   })
 }
