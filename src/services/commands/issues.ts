@@ -147,7 +147,7 @@ const validateParent = async function validateParent(
     .bind(parentId, ctx.workspaceId, ctx.workspaceId)
     .all<{ id: string; project_id: string; depth: number }>()
 
-  const [parentRow] = chain
+  const parentRow = Option.getOrUndefined(Array.head(chain))
   if (!parentRow) {
     throw new NotFoundError('Parent issue not found')
   }
