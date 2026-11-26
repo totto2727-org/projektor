@@ -268,7 +268,7 @@ interface CachedIssueExtras {
 
 const loadIssueExtras = async function loadIssueExtras(ctx: ServiceCtx, issueId: string): Promise<CachedIssueExtras> {
   const key = `issue:${ctx.workspaceId}:${issueId}`
-  const cached = await cache.get<CachedIssueExtras>(ctx.kv, key)
+  const cached = await cache.get<Partial<CachedIssueExtras>>(ctx.kv, key)
   if (cached?.rollup && cached.customFields) {
     return fieldsInOrder([
       ['rollup', cached.rollup],
@@ -445,7 +445,7 @@ const buildInsertIssueStatement = function buildInsertIssueStatement(
       params.resolvedStatusCategory ?? '',
       params.priority ?? 'none',
       params.assigneeId ?? SQL_NULL,
-      JSON.stringify(params.labels ?? []),
+      JSON.stringify(params.labels),
       params.parentId ?? SQL_NULL,
       params.resolvedTypeId,
       ctx.userId,
@@ -707,7 +707,7 @@ const createIssueInternal = async function createIssueInternal(
   await broadcastWorkspaceEvent(ctx, {
     type: 'issue.created',
     projectId: data.projectId,
-    data: { id, number, title: data.title, status: resolvedStatusKey ?? 'todo' },
+    data: { id, number, title: data.title, status: resolvedStatusKey },
   })
 
   return { id, number }
@@ -1498,7 +1498,7 @@ export const updateIssue = async function updateIssue(
   const isStatusChange = Predicate.isNotNullish(data.status) || Option.isSome(Option.fromUndefinedOr(data.statusId))
   await broadcastWorkspaceEvent(ctx, {
     type: isStatusChange ? 'issue.status_changed' : 'issue.updated',
-    projectId: existing.projectId ?? undefined,
+    projectId: existing.projectId,
     data: { id, updates: data },
   })
 
@@ -1694,11 +1694,10 @@ const DOR_HEAL_MAX_BATCHES = 5
 
 const healDefinitionOfReady = async function healDefinitionOfReady(ctx: ServiceCtx): Promise<void> {
   for (let index = 0; index < DOR_HEAL_MAX_BATCHES; index = Number.increment(index)) {
-    const { results } = await ctx.db
+    const { results: rows } = await ctx.db
       .prepare('SELECT id, body FROM issues WHERE workspace_id = ? AND dor_ready IS NULL LIMIT ?')
       .bind(ctx.workspaceId, DOR_HEAL_BATCH)
       .all<{ id: string; body: string | null }>()
-    const rows = results ?? []
     if (Array.isArrayEmpty(rows)) {
       return
     }
@@ -1821,7 +1820,7 @@ const queryPrioritized = async function queryPrioritized(
     .prepare(sqlText)
     .bind(...params)
     .all<PrioritizedRow>()
-  return results ?? []
+  return results
 }
 
 const toPrioritizedIssue = function toPrioritizedIssue(row: PrioritizedRow) {
