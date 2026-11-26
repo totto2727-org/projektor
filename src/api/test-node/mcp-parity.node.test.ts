@@ -362,31 +362,30 @@ const valueOf = function valueOf(node: ts.Node, context: BinaryContext): BinaryV
   if (ts.isBinaryExpression(node)) {
     const left = valueOf(node.left, context),
       right = valueOf(node.right, context)
-    switch (node.operatorToken.kind) {
-      case ts.SyntaxKind.AmpersandAmpersandToken: {
-        if (left === false || right === false) {
-          return false
-        }
-        if (Predicate.isNullish(left) || Predicate.isNullish(right)) {
-          return undefined
-        }
-        return isTruthyBinaryValue(left) && isTruthyBinaryValue(right)
+    const operator = node.operatorToken.kind
+    if (operator === ts.SyntaxKind.AmpersandAmpersandToken) {
+      if (left === false || right === false) {
+        return false
       }
-      case ts.SyntaxKind.BarBarToken: {
-        if (left === true || right === true) {
-          return true
-        }
-        if (Predicate.isNullish(left) || Predicate.isNullish(right)) {
-          return undefined
-        }
-        return isTruthyBinaryValue(left) || isTruthyBinaryValue(right)
+      if (Predicate.isNullish(left) || Predicate.isNullish(right)) {
+        return undefined
       }
-      case ts.SyntaxKind.EqualsEqualsEqualsToken: {
-        return Predicate.isNullish(left) || Predicate.isNullish(right) ? undefined : left === right
+      return isTruthyBinaryValue(left) && isTruthyBinaryValue(right)
+    }
+    if (operator === ts.SyntaxKind.BarBarToken) {
+      if (left === true || right === true) {
+        return true
       }
-      case ts.SyntaxKind.ExclamationEqualsEqualsToken: {
-        return Predicate.isNullish(left) || Predicate.isNullish(right) ? undefined : left !== right
+      if (Predicate.isNullish(left) || Predicate.isNullish(right)) {
+        return undefined
       }
+      return isTruthyBinaryValue(left) || isTruthyBinaryValue(right)
+    }
+    if (operator === ts.SyntaxKind.EqualsEqualsEqualsToken) {
+      return Predicate.isNullish(left) || Predicate.isNullish(right) ? undefined : left === right
+    }
+    if (operator === ts.SyntaxKind.ExclamationEqualsEqualsToken) {
+      return Predicate.isNullish(left) || Predicate.isNullish(right) ? undefined : left !== right
     }
   }
   const readsGroups = ts.isPropertyAccessExpression(node) && node.name.text === 'groups'

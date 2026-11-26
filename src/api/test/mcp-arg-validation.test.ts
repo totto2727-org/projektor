@@ -23,7 +23,7 @@ const validValue = function validValue(schema: Schema): unknown {
   if (globalThis.Array.isArray(schema.enum) && Array.isArrayNonEmpty(schema.enum)) {
     return schema.enum[0]
   }
-  switch (schemaType(schema)) {
+  switch (schemaType(schema) ?? 'unknown') {
     case 'string': {
       return 'x'.repeat(Math.max(1, Predicate.isNumber(schema.minLength) ? schema.minLength : 1))
     }
@@ -47,7 +47,7 @@ const validValue = function validValue(schema: Schema): unknown {
 }
 
 const wrongValue = function wrongValue(schema: Schema): unknown {
-  switch (schemaType(schema)) {
+  switch (schemaType(schema) ?? 'unknown') {
     case 'string': {
       return 42
     }
