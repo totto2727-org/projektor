@@ -61,7 +61,7 @@ describe('native custom status category review-target resync', () => {
       const testFixture = await fixture()
       const before = await testFixture.attachments()
       const response = await testFixture.patch({ category, isDefault })
-      expect(response.status, await response.text()).toBe(200)
+      expect({ status: response.status, body: await response.text() }).toMatchObject({ status: 200 })
       await expect(
         env.DB.prepare('SELECT status_category FROM issues WHERE id=?').bind(testFixture.issue.id).first(),
       ).resolves.toStrictEqual({

@@ -89,7 +89,7 @@ describe('covers PROJ-891: serializer (unit)', () => {
         'completed_at',
       ],
       (field) => {
-        expect(out, field).not.toHaveProperty(field)
+        expect(out).not.toHaveProperty(field)
       },
     )
     expect(out.status).toBe('todo')
@@ -230,7 +230,7 @@ const tool = async function tool<S extends Schema.Constraint>(
     'Content-Type': 'application/json',
   })
   const body = await readNativeJson(response, McpRpcResponse)
-  expect(body.result?.isError, JSON.stringify(body)).toBeUndefined()
+  expect(body.result?.isError).toBeUndefined()
   return parseNativeMcpText(body.result?.content?.[0].text ?? 'null', shape)
 }
 

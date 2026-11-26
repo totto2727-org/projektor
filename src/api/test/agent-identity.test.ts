@@ -128,8 +128,8 @@ describe('covers PROJ-894: stateless agent identity', () => {
       ['end_agent', {}],
     ] as const) {
       const rpcResult = await call({ bearer: token, workspaceId }, tool, { ...args })
-      expect(rpcResult.ok, tool).toBe(false)
-      expect(rpcResult.message, tool).toContain('pass agentId from register_agent')
+      expect(rpcResult.ok).toBe(false)
+      expect(rpcResult.message).toContain('pass agentId from register_agent')
     }
 
     const claim = await call({ bearer: token, workspaceId }, 'claim_issue', { issueId: issue.id, agentId: firstAgent })

@@ -95,7 +95,7 @@ describe('covers PROJ-892: MCP tools', () => {
   }
   const tool = async function tool<T = Record<string, unknown>>(name: string, args = {}): Promise<T> {
     const body = await call(name, args)
-    expect(body.result?.isError, JSON.stringify(body)).toBeUndefined()
+    expect(body.result?.isError).toBeUndefined()
     return JSON.parse(body.result?.content?.[0].text ?? 'null') as T
   }
 

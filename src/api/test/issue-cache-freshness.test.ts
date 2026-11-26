@@ -115,14 +115,14 @@ describe('covers PROJ-863: no stale embedded data', () => {
   test<IssueCacheTestContext>("deleting the issue's sprint", async ({ issueCache: { call, fixture, get } }) => {
     const created = await call('POST', '/api/sprints', { projectId: fixture.projectId, name: 'S1' })
     const sprint = await readNativeJson(created, IdResponse)
-    expect(created.status, JSON.stringify(sprint)).toBe(201)
+    expect(created.status).toBe(201)
     await env.DB.prepare('UPDATE issues SET sprint_id = ? WHERE id = ?').bind(sprint.id, fixture.issueId).run()
     const response = await get(fixture.issueId)
     expect(response.sprint_id).toBe(sprint.id)
     const del = await call('DELETE', `/api/sprints/${sprint.id}`)
-    expect(del.status, await del.text()).toBe(200)
+    expect({ status: del.status, body: await del.text() }).toMatchObject({ status: 200 })
     const after = await get(fixture.issueId)
-    expect(after.sprint_id, JSON.stringify(after).slice(0, 300)).toBeNull()
+    expect(after.sprint_id).toBeNull()
   })
 })
 
