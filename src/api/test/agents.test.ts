@@ -416,14 +416,11 @@ describe('agents API', () => {
            */
           if (/update .*agent_sessions/i.test(sql)) {
             const origBind = stmt.bind.bind(stmt)
-            // Copy only the same enumerable own properties as the original spread, not prototype methods.
-            return Object.assign({}, stmt, {
-              bind: (...args: unknown[]) => {
-                if (args.includes('ended')) {
-                  throw new Error('simulated D1 outage during compensating endAgent')
-                }
-                return origBind(...args)
-              },
+            vi.spyOn(stmt, 'bind').mockImplementation((...args: unknown[]) => {
+              if (args.includes('ended')) {
+                throw new Error('simulated D1 outage during compensating endAgent')
+              }
+              return origBind(...args)
             })
           }
           return stmt

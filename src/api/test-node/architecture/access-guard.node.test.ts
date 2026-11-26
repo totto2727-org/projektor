@@ -198,17 +198,18 @@ const guardedSet = function guardedSet(fns: Map<string, FnInfo>): Set<string> {
     guarded.add(`access:${guard}`)
   })
   let changed = true
+  const addGuarded = function addGuarded([key, fn]: [string, FnInfo]): void {
+    if (guarded.has(key)) {
+      return
+    }
+    if (fn.calls.some((call) => call.startsWith('guard:') || guarded.has(call))) {
+      guarded.add(key)
+      changed = true
+    }
+  }
   while (changed) {
     changed = false
-    Iterable.forEach(fns, ([key, fn]) => {
-      if (guarded.has(key)) {
-        return
-      }
-      if (fn.calls.some((call) => call.startsWith('guard:') || guarded.has(call))) {
-        guarded.add(key)
-        changed = true
-      }
-    })
+    Iterable.forEach(fns, addGuarded)
   }
   return guarded
 }

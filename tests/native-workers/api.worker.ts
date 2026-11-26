@@ -1,6 +1,6 @@
 import { Iterable, Predicate } from 'effect'
 
-import api from '#api/worker.ts'
+import api, { scheduled } from '#api/worker.ts'
 
 import type { FixtureConfiguration } from './core.worker'
 
@@ -49,6 +49,6 @@ export default {
     return api.fetch(request, await requestEnvironment(env), context)
   },
   async scheduled(controller: ScheduledController, env: FixtureEnvironment, context: ExecutionContext): Promise<void> {
-    return api.scheduled(controller, await requestEnvironment(env), context)
+    return scheduled(controller, await requestEnvironment(env), context)
   },
 } satisfies ExportedHandler<FixtureEnvironment>

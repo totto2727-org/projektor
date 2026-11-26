@@ -1,5 +1,6 @@
 import { OAuthProvider } from '@cloudflare/workers-oauth-provider'
 
+import { bumpRateCounter } from '#api/middleware/rate-limit.ts'
 // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
 import {
   AUTHORIZE_ENDPOINT,
@@ -12,7 +13,6 @@ import type { ApiEnv } from '#types'
 
 // TODO: Orca lacks CIMD, so DCR is temporary. Restore the pre-fix code once Orca supports CIMD.
 export { AUTHORIZE_ENDPOINT, oauthApi, REGISTRATION_ENDPOINT, TOKEN_ENDPOINT } from '#contracts/oauth-provider.ts'
-import { bumpRateCounter } from '#api/middleware/rate-limit.ts'
 
 /*
  * PROJ-656/657: the OAuth 2.1 token lifecycle, delegated to Cloudflare's provider.

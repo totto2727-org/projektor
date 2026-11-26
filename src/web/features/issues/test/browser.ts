@@ -1,7 +1,7 @@
 import { cleanup } from '@testing-library/react'
 import { afterEach, beforeEach, vi } from 'vite-plus/test'
 
-import { ISSUE_BOARD_WIDE_MIN_WIDTH } from '../components/board-utils.ts'
+import { ISSUE_BOARD_WIDE_MIN_WIDTH } from '@/features/issues/components/board-utils.ts'
 
 vi.mock('../../../attachment-actions', () => ({
   uploadAttachment: vi.fn(),
