@@ -32,7 +32,7 @@ import { checked } from './issue-data.ts'
 import { webRead } from './issue-operations.ts'
 import type { WebRequest } from './scope.ts'
 
-const decodeFeedbackStatusQuery = Schema.decodeUnknownEffect(StatusFields)
+const decodeFeedbackStatusQuery = Schema.decodeEffect(Schema.String.pipe(Schema.decodeTo(StatusFields.fields.status)))
 
 const admin = function admin(role: string): void {
   if (role !== 'owner' && role !== 'admin') {
@@ -159,7 +159,7 @@ export const makeFeedbackHandlers = <R>(envSource: Effect.Effect<CoreEnvironment
                 ['projectHint', ''],
               ]),
             )
-            const filter = yield* decodeFeedbackStatusQuery({ status }).pipe(
+            const feedbackStatus = yield* decodeFeedbackStatusQuery(status).pipe(
               Effect.mapError(() => coreFailure(HTTP_BAD_REQUEST, 'Invalid feedback status.')),
             )
             const candidates =
@@ -192,7 +192,7 @@ export const makeFeedbackHandlers = <R>(envSource: Effect.Effect<CoreEnvironment
                       .listFeedback(env.DB, workspace.id, {
                         projectId,
                         sourceId,
-                        ...(filter.status ? { status: filter.status } : {}),
+                        ...(feedbackStatus ? { status: feedbackStatus } : {}),
                       })
                       .pipe(
                         Effect.map((rows) =>
@@ -226,7 +226,7 @@ export const makeFeedbackHandlers = <R>(envSource: Effect.Effect<CoreEnvironment
                   ['sources', loaded.sources],
                   ['rows', loaded.rows],
                   ['summary', loaded.summaries.find((item) => item.sourceId === sourceId) ?? null],
-                  ['status', filter.status],
+                  ['status', feedbackStatus],
                   ['projectId', projectId],
                   ['workspaceSlug', workspace.slug],
                 ])

@@ -35,7 +35,7 @@ export const MetricsQuerySchema = Schema.Struct(metricsQueryFields).check(
 )
 export type MetricsQuery = typeof MetricsQuerySchema.Type
 
-const decodeMetricsQuery = Schema.decodeUnknownEffect(MetricsQuerySchema)
+const decodeMetricsQuery = Schema.decodeEffect(MetricsQuerySchema)
 
 const moveSprintIssuesResultFields = fieldsInOrder([
   ['ok', Schema.Boolean],

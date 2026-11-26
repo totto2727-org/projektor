@@ -35,22 +35,25 @@ import {
 import type { RequestScope } from './scope.ts'
 import { pageFreshness as freshness, readAuthorizedWikiPage } from './wiki-policy.ts'
 
+const wikiFilterStatus = Schema.String.pipe(
+  Schema.decodeTo(Schema.Literals(['draft', 'current', 'stale', 'deprecated'])),
+)
 const wikiFilterFields = fieldsInOrder([
   ['type', Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(50)))],
-  ['status', Schema.optional(Schema.Literals(['draft', 'current', 'stale', 'deprecated']))],
+  ['status', Schema.optional(wikiFilterStatus)],
   ['tags', Schema.optional(Schema.mutable(Schema.Array(Schema.String).check(Schema.isMaxLength(50))))],
 ])
 
-const decodeWikiFilters = Schema.decodeUnknownEffect(Schema.Struct(wikiFilterFields))
-const decodeWikiPage = Schema.decodeUnknownEffect(Page)
-const decodeWikiTree = Schema.decodeUnknownEffect(Tree)
-const decodeWikiTemplates = Schema.decodeUnknownEffect(Schema.mutable(Schema.Array(Template)))
-const decodeStaleWikiPages = Schema.decodeUnknownEffect(Schema.mutable(Schema.Array(StalePage)))
-const decodeWikiListItems = Schema.decodeUnknownEffect(Schema.mutable(Schema.Array(ListItem)))
-const decodeWikiSearchResults = Schema.decodeUnknownEffect(Schema.mutable(Schema.Array(SearchResult)))
-const decodeWikiRevisions = Schema.decodeUnknownEffect(Schema.mutable(Schema.Array(Revision)))
-const decodeWikiAttachments = Schema.decodeUnknownEffect(Schema.mutable(Schema.Array(Attachment)))
-const decodeWikiDraftState = Schema.decodeUnknownEffect(DraftState)
+const decodeWikiFilters = Schema.decodeEffect(Schema.Struct(wikiFilterFields))
+const decodeWikiPage = Schema.decodeEffect(Page)
+const decodeWikiTree = Schema.decodeEffect(Tree)
+const decodeWikiTemplates = Schema.decodeEffect(Schema.mutable(Schema.Array(Template)))
+const decodeStaleWikiPages = Schema.decodeEffect(Schema.mutable(Schema.Array(StalePage)))
+const decodeWikiListItems = Schema.decodeEffect(Schema.mutable(Schema.Array(ListItem)))
+const decodeWikiSearchResults = Schema.decodeEffect(Schema.mutable(Schema.Array(SearchResult)))
+const decodeWikiRevisions = Schema.decodeEffect(Schema.mutable(Schema.Array(Revision)))
+const decodeWikiAttachments = Schema.decodeEffect(Schema.mutable(Schema.Array(Attachment)))
+const decodeWikiDraftState = Schema.decodeEffect(DraftState)
 
 const wikiRouteMode = function wikiRouteMode(url: URL): 'create' | 'edit' | 'read' {
   if (/\/wiki\/new\/?$/u.test(url.pathname) || String.isNonEmpty(url.searchParams.get('createTitle') ?? '')) {

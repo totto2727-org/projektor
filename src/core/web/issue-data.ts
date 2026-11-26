@@ -99,9 +99,9 @@ const IssueListQuerySchema = Schema.fromURLSearchParams(
     ),
   ),
 )
-const decodeIssueListQuery = Schema.decodeUnknownEffect(IssueListQuerySchema)
-const decodeOptionalReviewFilter = Schema.decodeUnknownEffect(Schema.optional(ReviewFilterSchema))
-const decodeWikiSearchResults = Schema.decodeUnknownEffect(WikiSearchResultsSchema)
+const decodeIssueListQuery = Schema.decodeEffect(IssueListQuerySchema)
+const decodeOptionalReviewFilter = Schema.decodeEffect(Schema.optional(ReviewFilterSchema))
+const decodeWikiSearchResults = Schema.decodeEffect(WikiSearchResultsSchema)
 
 const listOptions = function listOptions(params: URLSearchParams, scope: RequestScope) {
   return decodeIssueListQuery(params).pipe(

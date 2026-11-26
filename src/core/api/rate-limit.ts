@@ -10,8 +10,8 @@ import { publicDomainFailure } from '#core/domain-errors.ts'
 import { bumpRateCounter, checkRateLimit } from '#services/request-rate-limit.ts'
 import type { RequestRateLimitEnv } from '#services/request-rate-limit.ts'
 
-const decodeRateLimitRequest = Schema.decodeUnknownEffect(RateLimitRequest)
-const decodeRateCounterRequest = Schema.decodeUnknownEffect(RateCounterRequest)
+const decodeRateLimitRequest = Schema.decodeEffect(RateLimitRequest)
+const decodeRateCounterRequest = Schema.decodeEffect(RateCounterRequest)
 
 const policyEnvironment = function policyEnvironment(
   env: RequestRateLimitEnv,
