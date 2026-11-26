@@ -1,4 +1,4 @@
-import { Schema, String, Iterable, Predicate } from 'effect'
+import { DateTime, Schema, String, Iterable, Predicate } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { computeFreshness } from '#commands/wiki-freshness.ts'
@@ -4881,7 +4881,7 @@ describe('wiki freshness model (PROJ-489)', () => {
     return { slug, token, userEmail, workspaceId }
   }
 
-  const today = (): string => new Date().toISOString().slice(0, 10)
+  const today = (): string => DateTime.formatIso(DateTime.nowUnsafe()).slice(0, 10)
 
   const overdueContent = function overdueContent(intervalDays = 30): string {
     return ['---', `verify_interval: ${intervalDays}`, 'verified_at: 2020-01-01', '---', '# Overdue page'].join('\n')

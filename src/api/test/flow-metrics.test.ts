@@ -1,8 +1,8 @@
-import { Iterable } from 'effect'
+import { DateTime, Iterable, Option } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
-import { currentEpochSeconds } from '#contracts/time.ts'
+import { currentEpochSeconds, utcMidnightMilliseconds } from '#contracts/time.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
 
 import { env } from './fixture-api.ts'
@@ -305,9 +305,10 @@ describe('flow metrics (PROJ-252)', () => {
     const metrics = await readNativeJson(res, ApiResults.apiGetFlowMetrics)
 
     Iterable.forEach(metrics.throughputOverTime, (bucket) => {
-      const weekday = new Date(`${bucket.bucketStart}T00:00:00Z`).getUTCDay()
+      const instant = DateTime.make(`${bucket.bucketStart}T00:00:00Z`)
+      const weekday = Option.map(instant, DateTime.getPartUtc('weekDay'))
       // 1 === Monday
-      expect(weekday).toBe(1)
+      expect(weekday).toStrictEqual(Option.some(1))
     })
   })
 
@@ -376,7 +377,7 @@ describe('flow metrics (PROJ-252)', () => {
 
     const earliestBucket = metrics.throughputOverTime[0]?.bucketStart
     expect(earliestBucket).toBeDefined()
-    const dayIndex = Math.floor(new Date(`${earliestBucket}T00:00:00Z`).getTime() / 1000 / DAY)
+    const dayIndex = Math.floor(utcMidnightMilliseconds(earliestBucket) / 1000 / DAY)
     const daysSinceMonday = ((dayIndex % 7) + 7 - 4) % 7
     const mondayIndex = dayIndex - daysSinceMonday
     const nowDayIndex = Math.floor(now / DAY)

@@ -1,4 +1,4 @@
-import { Effect, Result, Schema, pipe } from 'effect'
+import { DateTime, Effect, Result, Schema, pipe } from 'effect'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, test, vi } from 'vite-plus/test'
 
@@ -177,7 +177,7 @@ describe('planning SSR named shared queries on real migrated D1', () => {
   test('uses the exact UTC metrics window and contention prefix from the URL against real rows', async () => {
     const database = featureDatabase()
     issueRows(database, 1)
-    const doneAt = Date.parse('2026-09-02T12:00:00Z') / 1000
+    const doneAt = DateTime.toEpochMillis(DateTime.makeUnsafe('2026-09-02T12:00:00Z')) / 1000
     database.sqlite
       .prepare("UPDATE issues SET ready_at=?, claimed_at=?, done_at=? WHERE id='i000'")
       .run(doneAt - 3600, doneAt - 1800, doneAt)
@@ -253,7 +253,7 @@ describe('planning SSR named shared queries on real migrated D1', () => {
   })
 
   test('keeps the six-week weekly default and date normalization', () => {
-    const now = new Date('2026-10-04T12:00:00Z')
+    const now = DateTime.toDateUtc(DateTime.makeUnsafe('2026-10-04T12:00:00Z'))
     expect(defaultRange(now)).toStrictEqual({
       granularity: 'week',
       since: '2026-08-24',

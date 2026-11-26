@@ -1,4 +1,4 @@
-import { Iterable, Option, Predicate, Effect } from 'effect'
+import { DateTime, Iterable, Option, Predicate, Effect } from 'effect'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { handleApiBinaryRequest } from '#core/api/files.ts'
@@ -68,7 +68,7 @@ export const inMemoryR2 = function inMemoryR2(): R2Bucket {
     version: 'test',
     etag: 'test',
     httpEtag: '"test"',
-    uploaded: new Date(0),
+    uploaded: DateTime.toDateUtc(DateTime.makeUnsafe(0)),
     checksums: { toJSON: () => ({}) },
     httpMetadata: value.httpMetadata,
     customMetadata: {},
