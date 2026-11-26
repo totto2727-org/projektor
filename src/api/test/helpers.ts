@@ -1,3 +1,4 @@
+import type { Types } from 'effect'
 import { Option, Predicate } from 'effect'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -5,6 +6,11 @@ import { SQL_NULL } from '#db/sql-null.ts'
 import { SQLITE_FALSE, SQLITE_TRUE } from '#db/sqlite-boolean.ts'
 
 import { env } from './fixture-api.ts'
+
+interface SeededPrincipal {
+  user: Awaited<ReturnType<typeof seedUser>>
+  token: string
+}
 
 export type FixtureId = ReturnType<typeof crypto.randomUUID>
 
@@ -407,7 +413,11 @@ export const seedAgentLease = async function seedAgentLease(
  */
 export const seedFixture = async function seedFixture(
   opts?: Readonly<{ slug?: string; email?: string; role?: string }>,
-) {
+): Promise<{
+  workspace: Awaited<ReturnType<typeof seedWorkspace>>
+  user: Awaited<ReturnType<typeof seedUser>>
+  token: string
+}> {
   const workspace = await seedWorkspace(
     opts?.slug ?? `ws-${crypto.randomUUID().slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`,
   )
@@ -480,7 +490,12 @@ export const seedIssueFixture = async function seedIssueFixture(
  *
  * @returns {Promise<{ workspace: Awaited<ReturnType<typeof seedWorkspace>> } & Record<'owner' | 'member' | 'viewer', { user: Awaited<ReturnType<typeof seedUser>>; token: string }>>} The workspace and the user and raw token for each role.
  */
-export const seedWorkspaceRoles = async function seedWorkspaceRoles() {
+export const seedWorkspaceRoles = async function seedWorkspaceRoles(): Promise<{
+  workspace: Awaited<ReturnType<typeof seedWorkspace>>
+  owner: Types.Simplify<SeededPrincipal>
+  member: Types.Simplify<SeededPrincipal>
+  viewer: Types.Simplify<SeededPrincipal>
+}> {
   const workspace = await seedWorkspace(`ws-${crypto.randomUUID().slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`)
 
   const ownerUser = await seedUser(

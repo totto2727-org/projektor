@@ -304,7 +304,13 @@ const objectMetadata = function objectMetadata(object: R2Object) {
 /** Only this native-test artifact exports fixture storage operations, never production Core. */
 export class NativeFixtureCore extends FixtureCore {
   declare public readonly env: CoreEnvironment
-  public fixtureEnvironment() {
+  public fixtureEnvironment(): {
+    database: boolean
+    cache: boolean
+    files: boolean
+    devEmail: string | null
+    brandName: string | null
+  } {
     return {
       database: Predicate.isFunction(Reflect.get(this.env.DB, 'prepare')),
       cache: Predicate.isFunction(Reflect.get(this.env.KV, 'get')),
@@ -377,7 +383,7 @@ export class NativeFixtureCore extends FixtureCore {
    * @param {FixtureConfiguration} settings The storage and policy settings isolated to this fixture session.
    * @returns {Fetcher} The native session binding configured with the supplied settings.
    */
-  public fixtureSession(settings: FixtureConfiguration) {
+  public fixtureSession(settings: FixtureConfiguration): Fetcher {
     const exports = this.ctx.exports as unknown as {
       Session: (options: { props: FixtureConfiguration }) => Fetcher
     }

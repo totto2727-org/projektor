@@ -4,7 +4,31 @@ import nodePath from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
+import type { Types } from 'effect'
+
 import { deployment } from '#worker-graph'
+
+interface NativeCoreOptions {
+  name: string
+  modules: { type: NonNullable<ReturnType<typeof nativeCoreModuleType>>; path: string; contents: Buffer<ArrayBuffer> }[]
+  modulesRoot: string
+  compatibilityDate: typeof deployment.core.compatibility.date
+  compatibilityFlags: (typeof deployment.core.compatibility.flags)[number][]
+  d1Databases: { DB: string }
+  kvNamespaces: { KV: string; OAUTH_KV: string }
+  r2Buckets: { R2: string }
+  durableObjects: Record<'RATE_LIMITER' | 'WORKSPACE_HUB', { className: string; scriptName: string }>
+  bindings: Record<
+    | 'ENVIRONMENT'
+    | 'CF_ACCESS_TEAM_DOMAIN'
+    | 'CF_ACCESS_AUDIENCE'
+    | 'DEV_USER_EMAIL'
+    | 'BOOTSTRAP_SECRET'
+    | 'ALCHEMY_STACK_NAME'
+    | 'ALCHEMY_STAGE',
+    string
+  >
+}
 
 // oxlint-disable-next-line typescript/strict-void-return -- Node uses execFile’s custom promisifier to retain the child process, exit code, stdout and stderr.
 const execute = promisify(execFile)
@@ -62,7 +86,9 @@ const nativeCoreModuleType = function nativeCoreModuleType(
  * @param {string} runnerName The initialized native API runner that hosts the Durable Object classes.
  * @returns {ReturnType<typeof nativeCoreWorker>} The native Core fixture options, including its compiled modules and storage bindings.
  */
-export const nativeCoreWorker = async function nativeCoreWorker(runnerName: string) {
+export const nativeCoreWorker = async function nativeCoreWorker(
+  runnerName: string,
+): Promise<Types.Simplify<NativeCoreOptions>> {
   if (!runnerName) {
     throw new Error('The native API runner must be initialized before its Core service.')
   }

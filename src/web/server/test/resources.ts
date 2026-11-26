@@ -131,7 +131,14 @@ export const inMemoryR2 = function inMemoryR2(): R2Bucket {
   } as R2Bucket
 }
 
-export const createTestResources = function createTestResources() {
+export const createTestResources = function createTestResources(): {
+  kv: KVNamespace
+  oauthKv: KVNamespace
+  r2: R2Bucket
+  KV: KVNamespace
+  OAUTH_KV: KVNamespace
+  R2: R2Bucket
+} {
   const kv = inMemoryKV()
   const oauthKv = inMemoryKV()
   const r2 = inMemoryR2()
