@@ -42,6 +42,47 @@ const isWorkspaceAdmin = function isWorkspaceAdmin(role: Role | undefined): bool
   return role === 'owner' || role === 'admin'
 }
 
+const acceptsEvent = function acceptsEvent(attachment: SocketAttachment, event: RealtimeEvent): boolean {
+  /*
+   * Server-side project visibility check: non-admins must receive only
+   * events scoped to a project they can see. Missing projectId is treated
+   * as "deny" for non-admins (fail-closed).
+   */
+  if (
+    !isWorkspaceAdmin(attachment.role) &&
+    (!isNonEmptyText(event.projectId) || !attachment.visibleProjectIds.includes(event.projectId))
+  ) {
+    return false
+  }
+
+  const { filters } = attachment
+
+  /*
+   * Apply the client-requested project filter (already intersected with
+   * visibility at subscribe time, but re-checking is cheap and robust).
+   */
+  if (
+    filters?.projects &&
+    Array.isArrayNonEmpty(filters.projects) &&
+    isNonEmptyText(event.projectId) &&
+    !filters.projects.includes(event.projectId)
+  ) {
+    return false
+  }
+
+  if (filters?.eventTypes && Array.isArrayNonEmpty(filters.eventTypes)) {
+    return filters.eventTypes.some((pattern) => {
+      if (pattern.endsWith('.*')) {
+        const prefix = pattern.slice(TOPIC_PREFIX_START, WILDCARD_SUFFIX_START)
+        return event.type.startsWith(`${prefix}.`) || event.type === prefix
+      }
+      return pattern === event.type
+    })
+  }
+
+  return true
+}
+
 export class WorkspaceHub {
   public ctx: DurableObjectState
   public env: ApiEnv
@@ -223,58 +264,15 @@ export class WorkspaceHub {
 
     for (const ws of sockets) {
       try {
-        let attachment = ws.deserializeAttachment() as SocketAttachment | null
-        if (!attachment || attachment.workspaceId !== event.workspaceId) {
-          continue
-        }
-        attachment = await this.refreshSnapshot(attachment)
-        ws.serializeAttachment(attachment)
-
-        /*
-         * Server-side project visibility check: non-admins must receive only
-         * events scoped to a project they can see. Missing projectId is treated
-         * as "deny" for non-admins (fail-closed).
-         */
-        if (!isWorkspaceAdmin(attachment.role)) {
-          if (!isNonEmptyText(event.projectId)) {
-            continue
-          }
-          const visible = new Set(attachment.visibleProjectIds)
-          if (!visible.has(event.projectId)) {
-            continue
+        const attachment = ws.deserializeAttachment() as SocketAttachment | null
+        if (attachment && attachment.workspaceId === event.workspaceId) {
+          const refreshed = await this.refreshSnapshot(attachment)
+          ws.serializeAttachment(refreshed)
+          if (acceptsEvent(refreshed, event)) {
+            ws.send(payload)
+            recipientCount++
           }
         }
-
-        const { filters } = attachment
-
-        /*
-         * Apply the client-requested project filter (already intersected with
-         * visibility at subscribe time, but re-checking is cheap and robust).
-         */
-        if (
-          filters?.projects &&
-          Array.isArrayNonEmpty(filters.projects) &&
-          isNonEmptyText(event.projectId) &&
-          !filters.projects.includes(event.projectId)
-        ) {
-          continue
-        }
-
-        if (filters?.eventTypes && Array.isArrayNonEmpty(filters.eventTypes)) {
-          const matched = filters.eventTypes.some((pattern) => {
-            if (pattern.endsWith('.*')) {
-              const prefix = pattern.slice(TOPIC_PREFIX_START, WILDCARD_SUFFIX_START)
-              return event.type.startsWith(`${prefix}.`) || event.type === prefix
-            }
-            return pattern === event.type
-          })
-          if (!matched) {
-            continue
-          }
-        }
-
-        ws.send(payload)
-        recipientCount++
       } catch {
         // Socket closed or failed to send
       }
