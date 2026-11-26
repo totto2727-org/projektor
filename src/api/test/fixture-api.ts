@@ -117,8 +117,8 @@ export const getCoreLimiterCalls = async function getCoreLimiterCalls(): Promise
 }
 
 class FixturePreparedStatement {
-  public readonly sql: string
-  public readonly params: unknown[]
+  public sql: string
+  public params: unknown[]
 
   public constructor(sql: string, params: unknown[] = []) {
     this.sql = sql
