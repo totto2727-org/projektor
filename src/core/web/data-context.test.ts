@@ -1,5 +1,5 @@
 import type { D1Database } from '@cloudflare/workers-types'
-import { Iterable } from 'effect'
+import { Function, Iterable } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
 import { ApiError } from '#contracts/errors.ts'
@@ -95,7 +95,7 @@ describe('frontend application data authorization', () => {
   })
 
   test('binds data context to request services and rejects missing bindings', () => {
-    const db = { prepare: () => {} } as unknown as D1Database
+    const db = { prepare: Function.constVoid } as unknown as D1Database
     expect(makeDataContext({ db }, scope, 'wa')).toMatchObject({
       db,
       scope,

@@ -130,8 +130,8 @@ describe('shared browser authentication without API transport or signing secrets
     application.get('*', (context) => context.json({ user: context.get('user'), auth: context.get('auth') }))
     return application.fetch(request, apiEnv, {
       props: {},
-      waitUntil: () => {},
-      passThroughOnException: () => {},
+      waitUntil: vi.fn<ExecutionContext['waitUntil']>(),
+      passThroughOnException: vi.fn<ExecutionContext['passThroughOnException']>(),
     })
   }
 

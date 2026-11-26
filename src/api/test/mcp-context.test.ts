@@ -1,6 +1,6 @@
 import { Predicate, Schema } from 'effect'
 import { Hono } from 'hono'
-import { afterEach, describe, expect, test } from 'vite-plus/test'
+import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { authMiddleware } from '#api/middleware/auth.ts'
 /*
@@ -67,8 +67,8 @@ const whoami = async function whoami(headers: Record<string, string> = {}): Prom
   app.use('*', authMiddleware)
   app.get('/whoami', (httpContext) => httpContext.json(httpContext.get('auth')))
   const res = await app.request('/whoami', { headers }, env, {
-    waitUntil: () => {},
-    passThroughOnException: () => {},
+    waitUntil: vi.fn<ExecutionContext['waitUntil']>(),
+    passThroughOnException: vi.fn<ExecutionContext['passThroughOnException']>(),
     props: {},
   })
   expect(res.status).toBe(200)

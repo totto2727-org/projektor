@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import type { SQLInputValue } from 'node:sqlite'
 
 import { Iterable } from 'effect'
-import { afterEach, describe, expect, test } from 'vite-plus/test'
+import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { ConflictError, NotFoundError } from '#commands/errors.ts'
 import { deleteProject } from '#commands/projects.ts'
@@ -67,7 +67,7 @@ const fixture = function fixture() {
   } as unknown as D1Database
   const ctx = {
     db,
-    kv: { delete: async () => {} },
+    kv: { delete: vi.fn<KVNamespace['delete']>().mockResolvedValue() },
     role: 'owner',
     userId: 'u',
     workspaceId: 'w',

@@ -1,5 +1,5 @@
 import { Iterable } from 'effect'
-import { afterEach, describe, expect, test } from 'vite-plus/test'
+import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { ForbiddenError, NotFoundError, ValidationError } from '#commands/errors.ts'
 import { setAttachmentReviewStatus } from '#commands/files.ts'
@@ -42,8 +42,8 @@ const fixture = function fixture() {
     db: database.db,
     kv: {
       get: async () => null,
-      put: async () => {},
-      delete: async () => {},
+      put: vi.fn<KVNamespace['put']>().mockResolvedValue(),
+      delete: vi.fn<KVNamespace['delete']>().mockResolvedValue(),
     } as unknown as KVNamespace,
     r2: {} as R2Bucket,
     workspaceId: 'w',
