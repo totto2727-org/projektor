@@ -184,18 +184,18 @@ describe('cross-project review filters through actual named Core bindings', () =
     reviewFixture: { page, selected },
   }) => {
     const seen: string[] = []
-    let cursor: string | null | undefined
+    let cursor = ''
     do {
       const query = new URLSearchParams({ review: 'active', limit: '7' })
-      if (Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor)) {
+      if (String.isNonEmpty(cursor)) {
         query.set('cursor', cursor)
       }
       const result = await page(query.toString())
-      expect(result.total).toBe(Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) ? null : 35)
+      expect(result.total).toBe(String.isNonEmpty(cursor) ? null : 35)
       expect(result.items).toHaveLength(7)
       seen.push(...result.items.map((row) => row.id))
-      cursor = Predicate.isString(result.nextCursor) ? result.nextCursor : null
-    } while (Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor))
+      cursor = Predicate.isString(result.nextCursor) ? result.nextCursor : ''
+    } while (String.isNonEmpty(cursor))
     expect(seen).toStrictEqual(selected.map((row) => row.id).toReversed())
   })
 
