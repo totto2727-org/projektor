@@ -563,12 +563,7 @@ export const buildUnifiedDiff = function buildUnifiedDiff(baseContent: string, c
   }
   const ops = computeLineDiff(baseContent.split('\n'), currentContent.split('\n'))
   const CONTEXT = 3
-  const changeIdxs = ops.reduce<number[]>((acc, op, idx) => {
-    if (op.type !== 'equal') {
-      acc.push(idx)
-    }
-    return acc
-  }, [])
+  const changeIdxs = ops.flatMap((op, index) => (op.type === 'equal' ? [] : [index]))
   if (Array.isArrayEmpty(changeIdxs)) {
     return ''
   }
