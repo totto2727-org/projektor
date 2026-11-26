@@ -28,11 +28,7 @@ const issueRequests = function issueRequests(fixture: IssueFixture): IssueReques
   const call = (method: string, path: string, body?: unknown): Promise<Response> =>
     fetchNativeApi(
       `http://localhost${path}`,
-      requestOptionsWithBody(
-        method,
-        authHeaders(fixture.token, fixture.slug),
-        body === undefined ? undefined : JSON.stringify(body),
-      ),
+      requestOptionsWithBody(method, authHeaders(fixture.token, fixture.slug), JSON.stringify(body)),
     )
   const get = async function get(id: string): Promise<typeof ApiResults.apiGetIssue.Type> {
     const response = await call('GET', `/api/issues/${id}`)

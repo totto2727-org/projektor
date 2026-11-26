@@ -104,7 +104,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     for (const tool of tools) {
       const props = (tool.inputSchema.properties ?? {}) as Record<string, Schema>
       const required = ((tool.inputSchema.required ?? []) as string[]).filter((key) => props[key])
-      const target = required.find((key) => wrongValue(props[key]) !== undefined)
+      const target = required.find((key) => Predicate.isNotNullish(wrongValue(props[key])))
       if (Predicate.isNotNullish(target) && String.isNonEmpty(target)) {
         const args: Record<string, unknown> = {}
         Iterable.forEach(required, (key) => {
