@@ -1,5 +1,5 @@
 import { mkdir, readdir, readFile } from 'node:fs/promises'
-import { extname, join, relative } from 'node:path'
+import nodePath from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import * as Plugin from '@alchemy.run/cloudflare-runtime/core/Plugin'
@@ -39,9 +39,9 @@ const readWorkerModules = async function readWorkerModules(
   const files = await readdir(directory, { recursive: true, withFileTypes: true })
   const modules: WorkerdConfig.Worker_Module[] = []
   for (const entry of files.filter((file) => file.isFile())) {
-    const file = join(entry.parentPath, entry.name)
-    const name = relative(directory, file).replaceAll('\\', '/')
-    const extension = extname(file)
+    const file = nodePath.join(entry.parentPath, entry.name)
+    const name = nodePath.relative(directory, file).replaceAll('\\', '/')
+    const extension = nodePath.extname(file)
     if (extension === '.map') {
       continue
     }
@@ -74,10 +74,10 @@ export const makeInlineApiLayer = async function makeInlineApiLayer(
   directory: string,
 ): Promise<Layer.Layer<InlineApi>> {
   const [apiModules, coreModules] = await Promise.all([
-    readWorkerModules(fileURLToPath(new URL('./dist/ssr/', import.meta.url)), 'api.worker.js'),
-    readWorkerModules(fileURLToPath(new URL('./core-dist/ssr/', import.meta.url)), 'core.worker.js'),
+    readWorkerModules(fileURLToPath(new URL('dist/ssr/', import.meta.url)), 'api.worker.js'),
+    readWorkerModules(fileURLToPath(new URL('core-dist/ssr/', import.meta.url)), 'core.worker.js'),
   ])
-  const doDirectory = join(directory, 'api-do')
+  const doDirectory = nodePath.join(directory, 'api-do')
   await mkdir(doDirectory, { recursive: true })
   let apiBindings: WorkerdConfig.Worker_Binding[] | undefined
   let coreBindings: WorkerdConfig.Worker_Binding[] | undefined

@@ -26,7 +26,7 @@
  */
 
 import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import nodePath from 'node:path'
 
 import { Iterable } from 'effect'
 import * as ts from 'typescript/unstable/ast'
@@ -36,7 +36,7 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import { ACCESS_GUARD_ALLOWLIST } from './access-guard-allowlist.ts'
 
-const SERVICES = join(import.meta.dirname, '..', '..', '..', 'services', 'commands')
+const SERVICES = nodePath.join(import.meta.dirname, '..', '..', '..', 'services', 'commands')
 
 /** Exports of services/access.ts that actually decide access (not pure predicates). */
 const GUARDS = new Set([
@@ -85,9 +85,9 @@ const collect = function collect(): Map<string, FnInfo> {
 
   // TS7 parses through its public API session, not the version-only root export.
   // Explicit roots retain the original source coverage without resolving dependencies.
-  const configFile = join(SERVICES, 'tsconfig.access-guard.json')
+  const configFile = nodePath.join(SERVICES, 'tsconfig.access-guard.json')
   const sources = Object.fromEntries(
-    files.map((file) => [join(SERVICES, file), readFileSync(join(SERVICES, file), 'utf8')]),
+    files.map((file) => [nodePath.join(SERVICES, file), readFileSync(nodePath.join(SERVICES, file), 'utf8')]),
   )
   const api = new API({
     fs: createVirtualFileSystem({
@@ -107,7 +107,7 @@ const collect = function collect(): Map<string, FnInfo> {
 
     Iterable.forEach(files, (fileName) => {
       const file = fileName.replace(/\.ts$/u, '')
-      const src = project.program.getSourceFile(join(SERVICES, fileName))
+      const src = project.program.getSourceFile(nodePath.join(SERVICES, fileName))
       if (!src) {
         throw new Error(`Could not parse architecture source: ${fileName}`)
       }

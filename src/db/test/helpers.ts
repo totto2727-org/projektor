@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import nodePath from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 import { String, Iterable } from 'effect'
 
-const MIGRATIONS_DIR = join(import.meta.dirname, '../../../migrations')
+const MIGRATIONS_DIR = nodePath.join(import.meta.dirname, '../../../migrations')
 
 /*
  * Mirrors src/api/test/migrations.ts's statement splitting: DatabaseSync.exec()
@@ -23,7 +23,7 @@ export const loadMigrations = function loadMigrations(): string[] {
   return readdirSync(MIGRATIONS_DIR)
     .filter((file) => file.endsWith('.sql'))
     .toSorted()
-    .map((file) => readFileSync(join(MIGRATIONS_DIR, file), 'utf8'))
+    .map((file) => readFileSync(nodePath.join(MIGRATIONS_DIR, file), 'utf8'))
 }
 
 /**

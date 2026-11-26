@@ -17,7 +17,7 @@
  */
 
 import { readdirSync, readFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import nodePath from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { Iterable, String, Array, Predicate } from 'effect'
@@ -29,8 +29,8 @@ import { assert, beforeAll, describe, expect, test } from 'vite-plus/test'
 import { TOOL_DOMAINS } from '#api/mcp/catalog.ts'
 import { coreMCPTools } from '#api/routes/mcp.ts'
 
-const SRC = join(import.meta.dirname, '..')
-const COMMANDS = join(SRC, '..', 'services', 'commands')
+const SRC = nodePath.join(import.meta.dirname, '..')
+const COMMANDS = nodePath.join(SRC, '..', 'services', 'commands')
 
 /*
  * ---------------------------------------------------------------------------
@@ -145,7 +145,7 @@ const tsFiles = function tsFiles(dir: string): string[] {
  * @returns {string[]} The source paths to scan for MCP parity.
  */
 const expandToFiles = function expandToFiles(path: string): string[] {
-  return path.endsWith('.ts') ? [path] : tsFiles(path).map((fileName) => join(path, fileName))
+  return path.endsWith('.ts') ? [path] : tsFiles(path).map((fileName) => nodePath.join(path, fileName))
 }
 
 const snakeCase = function snakeCase(name: string): string {
@@ -205,7 +205,7 @@ const sourceModule = function sourceModule(path: string, sourceOverride?: string
     const target = specifier.startsWith('#')
       ? fileURLToPath(import.meta.resolve(specifier))
       : specifier.startsWith('.')
-        ? join(path, '..', `${specifier.replace(/\.ts$/u, '')}.ts`)
+        ? nodePath.join(path, '..', `${specifier.replace(/\.ts$/u, '')}.ts`)
         : undefined
     if (Predicate.isNullish(target) || String.isEmpty(target)) {
       return
@@ -274,7 +274,9 @@ const recordCoreMethod = function recordCoreMethod(module: SourceModule, name: s
 
 const usesOrderedFields = function usesOrderedFields(module: SourceModule, expression: ts.Node): boolean {
   const factory = importedSymbol(module, expression)
-  return factory?.path === join(SRC, '..', 'contracts', 'ordered-fields.ts') && factory.name === 'fieldsInOrder'
+  return (
+    factory?.path === nodePath.join(SRC, '..', 'contracts', 'ordered-fields.ts') && factory.name === 'fieldsInOrder'
+  )
 }
 
 interface OrderedFieldEntry {
@@ -308,7 +310,7 @@ const orderedFieldEntries = function orderedFieldEntries(
 
 const indexCoreMethods = (): void => {
   Iterable.forEach(
-    expandToFiles(join(SRC, '..', 'core', 'api')).filter((path) => !path.endsWith('.test.ts')),
+    expandToFiles(nodePath.join(SRC, '..', 'core', 'api')).filter((path) => !path.endsWith('.test.ts')),
     (path): void => {
       const module = sourceModule(path)
       const visit = function visit(node: ts.Node): void {
@@ -450,15 +452,18 @@ const domainOperations = function domainOperations(
       return
     }
     if (path.startsWith(`${COMMANDS}/`)) {
-      keys.add(`${basename(path)}:${name}`)
+      keys.add(`${nodePath.basename(path)}:${name}`)
       if (!(FILE_IO_WRAPPERS as Readonly<string[]>).includes(name)) {
         return
       }
     } else if (
       !(
-        path.startsWith(join(SRC, 'services')) ||
-        path.startsWith(join(SRC, '..', 'core', 'api')) ||
-        (binary && [join(SRC, '..', 'core', 'files.ts'), join(SRC, '..', 'core', 'shared-logo.ts')].includes(path))
+        path.startsWith(nodePath.join(SRC, 'services')) ||
+        path.startsWith(nodePath.join(SRC, '..', 'core', 'api')) ||
+        (binary &&
+          [nodePath.join(SRC, '..', 'core', 'files.ts'), nodePath.join(SRC, '..', 'core', 'shared-logo.ts')].includes(
+            path,
+          ))
       )
     ) {
       return
@@ -484,7 +489,7 @@ const domainOperations = function domainOperations(
     }
   }
   const binaryRequest = function binaryRequest(pathname: string, method: string): void {
-    const worker = sourceModule(join(SRC, '..', 'core', 'worker.ts'))
+    const worker = sourceModule(nodePath.join(SRC, '..', 'core', 'worker.ts'))
     const findFetch = function findFetch(child: ts.Node): void {
       if (ts.isPropertyAssignment(child) && ts.isIdentifier(child.name) && child.name.text === 'fetch') {
         merge(
@@ -683,7 +688,7 @@ const sourceToolName = function sourceToolName(
 }
 
 const indexToolOperations = (toolOperations: Map<string, Set<string>>): void => {
-  Iterable.forEach(expandToFiles(join(SRC, 'mcp')), (path): void => {
+  Iterable.forEach(expandToFiles(nodePath.join(SRC, 'mcp')), (path): void => {
     const module = sourceModule(path)
     const visit = function visit(node: ts.Node): void {
       if (ts.isObjectLiteralExpression(node)) {
@@ -721,8 +726,8 @@ describe('covers MCP surface parity (PROJ-623)', () => {
   beforeAll(() => {
     indexCoreMethods()
 
-    const restOperations = serviceOperationsUsedIn(join(SRC, 'routes'), join(SRC, 'worker.ts'))
-    const mcpOperations = serviceOperationsUsedIn(join(SRC, 'mcp'))
+    const restOperations = serviceOperationsUsedIn(nodePath.join(SRC, 'routes'), nodePath.join(SRC, 'worker.ts'))
+    const mcpOperations = serviceOperationsUsedIn(nodePath.join(SRC, 'mcp'))
 
     indexToolOperations(toolOperations)
     Iterable.forEach(restOperations, (key) => {
@@ -733,7 +738,7 @@ describe('covers MCP surface parity (PROJ-623)', () => {
     })
 
     Iterable.forEach(expandToFiles(COMMANDS), (path): void => {
-      const file = basename(path)
+      const file = nodePath.basename(path)
       const exportedFunctions = sourceModule(path)
         .ast.statements.filter(isFunctionStatement)
         .filter((statement) => statement.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.ExportKeyword) === true)
@@ -751,7 +756,7 @@ describe('covers MCP surface parity (PROJ-623)', () => {
 
   test('traces qualified aliases and namespace facade calls to their actual Core commands', () => {
     const module = sourceModule(
-      join(SRC, 'routes', 'parity-alias-fixture.ts'),
+      nodePath.join(SRC, 'routes', 'parity-alias-fixture.ts'),
       `
       import { getIssue as load } from '../services/issues'
       import * as wiki from '../services/wiki'
@@ -771,11 +776,11 @@ describe('covers MCP surface parity (PROJ-623)', () => {
 
   test('follows facade reexports without conflating equal local function names', () => {
     const facade = sourceModule(
-      join(SRC, 'services', 'parity-reexport-fixture.ts'),
+      nodePath.join(SRC, 'services', 'parity-reexport-fixture.ts'),
       `export { getProject as load } from './projects'`,
     )
     const module = sourceModule(
-      join(SRC, 'routes', 'parity-reexport-fixture.ts'),
+      nodePath.join(SRC, 'routes', 'parity-reexport-fixture.ts'),
       `
       import { getIssue as load } from '../services/issues'
       import { load as project } from '../services/parity-reexport-fixture'
@@ -791,14 +796,17 @@ describe('covers MCP surface parity (PROJ-623)', () => {
   })
 
   test('fails closed for an unresolved native named operation', () => {
-    const module = sourceModule(join(SRC, 'routes', 'parity-missing-fixture.ts'), `client.apiMissingOperation(actor)`)
+    const module = sourceModule(
+      nodePath.join(SRC, 'routes', 'parity-missing-fixture.ts'),
+      `client.apiMissingOperation(actor)`,
+    )
     expect(() => domainOperations(module, module.ast)).toThrow('No concrete Core handler for apiMissingOperation')
   })
 
   test('traces only the selected native binary pathname and HTTP method', () => {
     const operations = function operations(method: string, pathname: string): Set<string> {
       const module = sourceModule(
-        join(SRC, 'routes', `parity-binary-${method}-${encodeURIComponent(pathname)}.ts`),
+        nodePath.join(SRC, 'routes', `parity-binary-${method}-${encodeURIComponent(pathname)}.ts`),
         `
         import { coreFileRequest } from '../http/core-files'
         router.${method}('/surface', (ctx) => coreFileRequest(ctx, '${pathname}'))
@@ -839,7 +847,7 @@ describe('covers MCP surface parity (PROJ-623)', () => {
 
   test('traces concrete file I/O wrappers to metadata operations without creating binary MCP contracts', () => {
     expect.hasAssertions()
-    const fileWrapperCalls = fileIoCalls(sourceModule(join(COMMANDS, 'files.ts')))
+    const fileWrapperCalls = fileIoCalls(sourceModule(nodePath.join(COMMANDS, 'files.ts')))
     expect([...(fileWrapperCalls.get('uploadStoredAttachment') ?? [])].toSorted()).toStrictEqual([
       'assertEntityWritable',
       'assertUploadAllowed',
@@ -866,7 +874,7 @@ describe('covers MCP surface parity (PROJ-623)', () => {
   test('ignores comments, type references and unrelated function bodies when tracing wrapper calls', () => {
     const calls = fileIoCalls(
       sourceModule(
-        join(COMMANDS, 'parity-wrappers-fixture.ts'),
+        nodePath.join(COMMANDS, 'parity-wrappers-fixture.ts'),
         `
       export async function deleteStoredAttachment(ctx: unknown, id: string): Promise<void> {
         // getAttachmentForDownload(ctx, id) is not a call.

@@ -3,9 +3,9 @@ import { fileURLToPath } from 'node:url'
 
 import { defineConfig, devices } from '@playwright/test'
 
-const coreConfig = fileURLToPath(new URL('./core.vite.config.ts', import.meta.url))
-const apiConfig = fileURLToPath(new URL('./api.vite.config.ts', import.meta.url))
-const frontendConfig = fileURLToPath(new URL('./vite.config.ts', import.meta.url))
+const coreConfig = fileURLToPath(new URL('core.vite.config.ts', import.meta.url))
+const apiConfig = fileURLToPath(new URL('api.vite.config.ts', import.meta.url))
+const frontendConfig = fileURLToPath(new URL('vite.config.ts', import.meta.url))
 /*
  * One workerd hosts three actual user Workers. Only private Core has D1.
  * Every run gets fresh disk storage. No second process opens its SQLite file.
@@ -17,7 +17,7 @@ const frontendConfig = fileURLToPath(new URL('./vite.config.ts', import.meta.url
 const e2eEnvironment = process.env
 e2eEnvironment.PROJEKTOR_E2E_RUN_ID ??= randomUUID()
 const runId = e2eEnvironment.PROJEKTOR_E2E_RUN_ID
-const runDirectory = new URL(`./.runtime/${runId}/`, import.meta.url)
+const runDirectory = new URL(`.runtime/${runId}/`, import.meta.url)
 const storageDirectory = fileURLToPath(new URL('storage/', runDirectory))
 
 // oxlint-disable-next-line import/no-default-export -- Playwright loads its configuration from the default export.

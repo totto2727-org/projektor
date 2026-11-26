@@ -12,22 +12,22 @@
  */
 
 import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import nodePath from 'node:path'
 
 import { Iterable, Predicate } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
 import { FK_CLEANUP_ALLOWLIST } from './fk-cleanup-allowlist.ts'
 
-const API_SRC = join(import.meta.dirname, '..', '..')
-const MIGRATIONS = join(import.meta.dirname, '..', '..', '..', '..', 'migrations')
+const API_SRC = nodePath.join(import.meta.dirname, '..', '..')
+const MIGRATIONS = nodePath.join(import.meta.dirname, '..', '..', '..', '..', 'migrations')
 
 const declaredFkActions = function declaredFkActions(): Set<string> {
   const keys = new Set<string>()
   Iterable.forEach(
     readdirSync(MIGRATIONS).filter((selectedFile) => selectedFile.endsWith('.sql')),
     (file): void => {
-      const sql = readFileSync(join(MIGRATIONS, file), 'utf8').replaceAll(/--[^\n]*/gu, '')
+      const sql = readFileSync(nodePath.join(MIGRATIONS, file), 'utf8').replaceAll(/--[^\n]*/gu, '')
       Iterable.forEach(sql.split(';'), (stmt) => {
         const table =
           /CREATE TABLE\s+(?:IF NOT EXISTS\s+)?[`"]?(?<name>\w+)[`"]?/i.exec(stmt) ??
@@ -58,7 +58,7 @@ const declarationSource = function declarationSource(ref: string): string | null
   const [file, name] = ref.split('#')
   let text: string
   try {
-    text = readFileSync(join(API_SRC, file), 'utf8')
+    text = readFileSync(nodePath.join(API_SRC, file), 'utf8')
   } catch {
     return null
   }

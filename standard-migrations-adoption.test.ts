@@ -15,7 +15,7 @@ import { sqliteRowsFields } from '#tests/sqlite-records.ts'
 type SQLiteRows = ReturnType<ReturnType<DatabaseSync['prepare']>['all']>
 type SQLiteColumn = SQLiteRows[number][string]
 
-const directory = new URL('./migrations/', import.meta.url)
+const directory = new URL('migrations/', import.meta.url)
 const pending = '0068_wiki_draft_heads.sql'
 const alreadyApplied = '0069_attachment_review_status.sql'
 

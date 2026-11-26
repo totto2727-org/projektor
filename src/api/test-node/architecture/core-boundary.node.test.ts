@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { dirname, join, normalize, relative, resolve } from 'node:path'
+import nodePath from 'node:path'
 
 import { Array, String, Predicate, Iterable } from 'effect'
 import * as ts from 'typescript/unstable/ast'
@@ -8,8 +8,8 @@ import { API } from 'typescript/unstable/sync'
 import { assert, describe, expect, test } from 'vite-plus/test'
 import { z } from 'zod'
 
-const ROOT = resolve(import.meta.dirname, '../../../..')
-const SOURCE = join(ROOT, 'src')
+const ROOT = nodePath.resolve(import.meta.dirname, '../../../..')
+const SOURCE = nodePath.join(ROOT, 'src')
 const ENTRYPOINTS = ['src/api/worker.ts', 'src/web/worker.ts', 'src/web/entry.effront.tsx']
 const packageDefinition = z
   .object({
@@ -17,7 +17,7 @@ const packageDefinition = z
     imports: z.record(z.string(), z.string()),
     exports: z.record(z.string(), z.string()),
   })
-  .parse(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')))
+  .parse(JSON.parse(readFileSync(nodePath.join(ROOT, 'package.json'), 'utf8')))
 const packageImports = packageDefinition.imports
 const STORAGE_CAPABILITIES = new Set(['DB', 'KV', 'R2'])
 
@@ -28,7 +28,7 @@ type ModuleInfo = Readonly<{
 
 const sourceFiles = function sourceFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(directory, entry.name)
+    const path = nodePath.join(directory, entry.name)
     if (entry.isDirectory()) {
       return sourceFiles(path)
     }
@@ -37,7 +37,7 @@ const sourceFiles = function sourceFiles(directory: string): string[] {
 }
 
 const analyze = function analyze(sources: Readonly<Record<string, string>>): Map<string, ModuleInfo> {
-  const configFile = join(ROOT, 'tsconfig.core-boundary.json')
+  const configFile = nodePath.join(ROOT, 'tsconfig.core-boundary.json')
   const api = new API({
     fs: createVirtualFileSystem({
       ...sources,
@@ -114,7 +114,7 @@ const analyze = function analyze(sources: Readonly<Record<string, string>>): Map
         node.forEachChild(visit)
       }
       visit(source)
-      graph.set(normalize(path), { imports, capabilities })
+      graph.set(nodePath.normalize(path), { imports, capabilities })
     })
     return graph
   } finally {
@@ -129,20 +129,20 @@ const resolveModule = function resolveModule(
 ): string | undefined {
   let target: string | undefined
   if (specifier.startsWith('.')) {
-    target = resolve(dirname(from), specifier)
+    target = nodePath.resolve(nodePath.dirname(from), specifier)
   } else if (specifier.startsWith('@/')) {
-    target = join(SOURCE, 'web', specifier.slice(2))
+    target = nodePath.join(SOURCE, 'web', specifier.slice(2))
   } else if (specifier === packageDefinition.name || specifier.startsWith(`${packageDefinition.name}/`)) {
     const key = specifier === packageDefinition.name ? '.' : `.${specifier.slice(packageDefinition.name.length)}`
     const exported = packageDefinition.exports[key]
     if (!exported) {
-      assert.fail(`Unresolved self-reference ${specifier} from ${relative(ROOT, from)}`)
+      assert.fail(`Unresolved self-reference ${specifier} from ${nodePath.relative(ROOT, from)}`)
     }
-    target = resolve(ROOT, exported)
+    target = nodePath.resolve(ROOT, exported)
   } else if (specifier.startsWith('#')) {
     const exact = packageImports[specifier]
     if (exact) {
-      target = resolve(ROOT, exact)
+      target = nodePath.resolve(ROOT, exact)
     } else {
       for (const [pattern, replacement] of Object.entries(packageImports)) {
         const wildcard = pattern.indexOf('*')
@@ -152,7 +152,7 @@ const resolveModule = function resolveModule(
         const prefix = pattern.slice(0, wildcard)
         const suffix = pattern.slice(wildcard + 1)
         if (specifier.startsWith(prefix) && specifier.endsWith(suffix)) {
-          target = resolve(
+          target = nodePath.resolve(
             ROOT,
             replacement.replace('*', specifier.slice(prefix.length, suffix ? -suffix.length : undefined)),
           )
@@ -167,10 +167,16 @@ const resolveModule = function resolveModule(
   if (/\.(?:css|json|svg|png|webp|woff2)$/u.test(target) && existsSync(target)) {
     return undefined
   }
-  const candidates = [target, `${target}.ts`, `${target}.tsx`, join(target, 'index.ts'), join(target, 'index.tsx')]
+  const candidates = [
+    target,
+    `${target}.ts`,
+    `${target}.tsx`,
+    nodePath.join(target, 'index.ts'),
+    nodePath.join(target, 'index.tsx'),
+  ]
   const found = candidates.find((candidate) => graph.has(candidate))
   if (Predicate.isNullish(found) || String.isEmpty(found)) {
-    assert.fail(`Unresolved application import ${specifier} from ${relative(ROOT, from)}`)
+    assert.fail(`Unresolved application import ${specifier} from ${nodePath.relative(ROOT, from)}`)
   }
   return found
 }
@@ -190,7 +196,7 @@ const violations = function violations(
     if (!info) {
       assert.fail(`Missing application entrypoint ${path}`)
     }
-    const localPath = relative(ROOT, path)
+    const localPath = nodePath.relative(ROOT, path)
     const next = [...chain, localPath]
     if (/^src\/(?:services|db|plugins|plugin-sdk)\//u.test(localPath)) {
       failures.push(`${next.join(' -> ')}: Core implementation reached from a public adapter`)
@@ -211,7 +217,7 @@ const violations = function violations(
     })
   }
   Iterable.forEach(entrypoints, (entrypoint) => {
-    walk(resolve(ROOT, entrypoint), [])
+    walk(nodePath.resolve(ROOT, entrypoint), [])
   })
   return failures
 }
@@ -219,7 +225,7 @@ const violations = function violations(
 const reverseViolations = function reverseViolations(graph: ReadonlyMap<string, ModuleInfo>): string[] {
   const failures: string[] = []
   Iterable.forEach(graph, ([path, info]) => {
-    const localPath = relative(ROOT, path)
+    const localPath = nodePath.relative(ROOT, path)
     if (!/^src\/(?:core|contracts|services|db|plugins|plugin-sdk)\//u.test(localPath)) {
       return
     }
@@ -228,10 +234,10 @@ const reverseViolations = function reverseViolations(graph: ReadonlyMap<string, 
       if (
         Predicate.isNotNullish(dependency) &&
         String.isNonEmpty(dependency) &&
-        /^src\/(?:api|web)\//u.test(relative(ROOT, dependency))
+        /^src\/(?:api|web)\//u.test(nodePath.relative(ROOT, dependency))
       ) {
         failures.push(
-          `${localPath} -> ${relative(ROOT, dependency)}: shared implementation depends on a public adapter`,
+          `${localPath} -> ${nodePath.relative(ROOT, dependency)}: shared implementation depends on a public adapter`,
         )
       }
     })
@@ -248,9 +254,9 @@ describe('private Core ownership', () => {
   })
 
   test('follows value re-exports and dynamic imports but ignores erased type imports', () => {
-    const entry = join(SOURCE, 'api', 'boundary-fixture.ts')
-    const barrel = join(SOURCE, 'core', 'boundary-fixture.ts')
-    const domain = join(SOURCE, 'services', 'boundary-fixture.ts')
+    const entry = nodePath.join(SOURCE, 'api', 'boundary-fixture.ts')
+    const barrel = nodePath.join(SOURCE, 'core', 'boundary-fixture.ts')
+    const domain = nodePath.join(SOURCE, 'services', 'boundary-fixture.ts')
     const source = (text: string): Map<string, ModuleInfo> =>
       analyze({
         [entry]: text,
@@ -277,8 +283,8 @@ describe('private Core ownership', () => {
   })
 
   test('rejects shared runtime dependencies on adapters without rejecting shared type references', () => {
-    const adapter = join(SOURCE, 'web', 'boundary-fixture.ts')
-    const shared = join(SOURCE, 'contracts', 'boundary-fixture.ts')
+    const adapter = nodePath.join(SOURCE, 'web', 'boundary-fixture.ts')
+    const shared = nodePath.join(SOURCE, 'contracts', 'boundary-fixture.ts')
     const source = (text: string): Map<string, ModuleInfo> =>
       analyze({
         [adapter]: 'export const value = 1',
@@ -292,9 +298,9 @@ describe('private Core ownership', () => {
   })
 
   test('follows the package self-reference used by the native client prebundle', () => {
-    const entry = join(SOURCE, 'api', 'boundary-fixture.ts')
-    const client = join(SOURCE, 'core', 'client.ts')
-    const domain = join(SOURCE, 'services', 'boundary-fixture.ts')
+    const entry = nodePath.join(SOURCE, 'api', 'boundary-fixture.ts')
+    const client = nodePath.join(SOURCE, 'core', 'client.ts')
+    const domain = nodePath.join(SOURCE, 'services', 'boundary-fixture.ts')
     const graph = analyze({
       [entry]: "import { query } from 'projektor/core-client'",
       [client]: "export { query } from '../services/boundary-fixture'",

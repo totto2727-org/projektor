@@ -1,17 +1,17 @@
 import { execFile } from 'node:child_process'
 import { readdir, readFile } from 'node:fs/promises'
-import { extname, join } from 'node:path'
+import nodePath from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
 import { deployment } from '#worker-graph'
 
 const execute = promisify(execFile)
-const buildDirectory = fileURLToPath(new URL('./.build/ssr/', import.meta.url))
+const buildDirectory = fileURLToPath(new URL('.build/ssr/', import.meta.url))
 let building: Promise<void> | undefined
 
 const buildCoreArtifact = async (): Promise<void> => {
-  await execute('vp', ['build', '--config', fileURLToPath(new URL('./core.vite.config.ts', import.meta.url))], {
+  await execute('vp', ['build', '--config', fileURLToPath(new URL('core.vite.config.ts', import.meta.url))], {
     cwd: fileURLToPath(new URL('../../', import.meta.url)),
     maxBuffer: 16 * 1024 * 1024,
   })
@@ -71,8 +71,8 @@ export const nativeCoreWorker = async function nativeCoreWorker(runnerName: stri
     entries
       .filter((entry) => entry.isFile() && !entry.name.endsWith('.map'))
       .map(async (entry) => {
-        const path = join(entry.parentPath, entry.name)
-        const extension = extname(path)
+        const path = nodePath.join(entry.parentPath, entry.name)
+        const extension = nodePath.extname(path)
         const type = nativeCoreModuleType(extension)
         if (!type) {
           throw new Error(`Unsupported native Core build artifact: ${path}`)
