@@ -18,6 +18,7 @@ import {
 import { apiReply } from '#api/services/reply.ts'
 import { ctxFromHono } from '#api/services/types.ts'
 import { ApiSubmittedFeedback } from '#contracts/api-public.ts'
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import {
   HTTP_FORBIDDEN,
   HTTP_NOT_FOUND,
@@ -84,7 +85,7 @@ const checkFeedbackRateLimit = async function checkFeedbackRateLimit(
       bumpRateCounter(httpContext.env, `feedback-ip:${ip}`, windowSecs),
     ])
   } catch (error) {
-    console.error('feedback rate-limit counter unavailable, failing open', { err: globalThis.String(error) })
+    hostDiagnostics.error('feedback rate-limit counter unavailable, failing open', { err: globalThis.String(error) })
     return null
   }
   if (tokenCount > tokenLimit || ipCount > ipLimit) {

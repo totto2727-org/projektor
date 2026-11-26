@@ -4,6 +4,7 @@ import { makeCoreClient, CorePublicError } from 'projektor/core-client'
 
 import { apiReply, publicFailureResponse } from '#api/services/reply.ts'
 import { ApiWorkspace } from '#contracts/api-auth.ts'
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
 import type { HonoEnv } from '#types'
 
@@ -43,7 +44,7 @@ const warnIfIgnoredSubdomain = async function warnIfIgnoredSubdomain(
         value: labels[0],
       }),
     )
-    console.warn(
+    hostDiagnostics.warn(
       'An authorized workspace subdomain was ignored because WORKSPACE_SUBDOMAIN_ROUTING is off; rejecting request',
     )
   } catch {

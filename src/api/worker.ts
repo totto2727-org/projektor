@@ -9,6 +9,7 @@ import { apiReply } from '#api/services/reply.ts'
 import { ApiDevelopmentBootstrap } from '#contracts/api-auth.ts'
 import { ApiResults } from '#contracts/api-results.ts'
 import { ServiceError } from '#contracts/errors.ts'
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_CREATED, HTTP_INTERNAL_SERVER_ERROR, HTTP_MOVED_PERMANENTLY } from '#contracts/http-status.ts'
 import { safeDecodeURIComponent } from '#contracts/urls.ts'
 import type { ApiEnv, HonoEnv } from '#types'
@@ -62,7 +63,7 @@ const handleRequestError = (error: Error, httpContext: Context<HonoEnv>): Respon
   if (error instanceof CorePublicError || error instanceof ServiceError) {
     return serviceErrToResponse(httpContext, error)
   }
-  console.error('unhandled error', { method: httpContext.req.method, path: httpContext.req.path, error })
+  hostDiagnostics.error('unhandled error', { method: httpContext.req.method, path: httpContext.req.path, error })
   return httpContext.json({ error: 'Internal Server Error' }, HTTP_INTERNAL_SERVER_ERROR)
 }
 

@@ -3,6 +3,7 @@ import type { Context, Next } from 'hono'
 import { makeCoreClient } from 'projektor/core-client'
 
 import { apiReply } from '#api/services/reply.ts'
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_TOO_MANY_REQUESTS } from '#contracts/http-status.ts'
 import { RateLimitResult, rateLimitTestPolicy } from '#contracts/request-rate-limit.ts'
 import type { ApiEnv, HonoEnv } from '#types'
@@ -51,7 +52,7 @@ export const rateLimitMiddleware = async function rateLimitMiddleware(
     )
   } catch {
     // Preserve fail-open outage policy without logging credentials or remote diagnostics.
-    console.error('Core rate-limit service unavailable, failing open')
+    hostDiagnostics.error('Core rate-limit service unavailable, failing open')
   }
   if (limited) {
     httpContext.header('Retry-After', String(limited.retryAfter))

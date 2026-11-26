@@ -4,6 +4,7 @@ import { z } from 'zod'
 
 import { ConflictError, NotFoundError, ServiceError, ValidationError } from '#contracts/errors.ts'
 import type { ZodFlattenOutput } from '#contracts/errors.ts'
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_INTERNAL_SERVER_ERROR } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -165,12 +166,12 @@ export const toMcpError = function toMcpError(
         return toMcpServiceErrorWithDetails(err.message, err instanceof ConflictError ? err.details : undefined)
       }
       default: {
-        console.error(`[mcp] unhandled ServiceError kind (request ${requestId}):`, err.kind, err)
+        hostDiagnostics.error(`[mcp] unhandled ServiceError kind (request ${requestId}):`, err.kind, err)
         return rpcErrorWithData(MCP_SERVER_ERROR_CODE, `Internal error (request: ${requestId})`, { requestId })
       }
     }
   }
-  console.error(`[mcp] unhandled error in tools/call (request ${requestId}):`, err)
+  hostDiagnostics.error(`[mcp] unhandled error in tools/call (request ${requestId}):`, err)
   return rpcErrorWithData(MCP_SERVER_ERROR_CODE, `Internal error (request: ${requestId})`, { requestId })
 }
 

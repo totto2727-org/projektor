@@ -1,6 +1,7 @@
 import { OAuthProvider } from '@cloudflare/workers-oauth-provider'
 
 import { bumpRateCounter } from '#api/middleware/rate-limit.ts'
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
 import {
   AUTHORIZE_ENDPOINT,
@@ -94,7 +95,7 @@ export const oauthProviderRateLimited = async function oauthProviderRateLimited(
     count = await bumpRateCounter(env, `${endpoint}:${ip}`, windowSecs)
   } catch (error) {
     // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
-    console.error('OAuth rate-limit counter unavailable', { endpoint, err: String(error) })
+    hostDiagnostics.error('OAuth rate-limit counter unavailable', { endpoint, err: String(error) })
     // A registration creates a new KV record for an anonymous caller.
     if (isRegistration) {
       return Response.json({ error: 'temporarily_unavailable' }, { status: 503 })
