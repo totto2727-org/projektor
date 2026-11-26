@@ -33,23 +33,15 @@ export const useMarkdownPreview = function useMarkdownPreview(
       return
     }
     let active = true
+    const applyPreview = (document: RenderedMarkdown): void => {
+      if (active) {
+        setResult({ content, key, document })
+      }
+    }
     const timer = setTimeout(() => {
-      void renderMarkdownDocument(content, JSON.parse(key) as MarkdownOptions).then(
-        (document) => {
-          if (active) {
-            setResult({ content, key, document })
-          }
-        },
-        () => {
-          if (active) {
-            setResult({
-              content,
-              key,
-              document: { html: '<p>Unable to render Markdown.</p>', toc: [] },
-            })
-          }
-        },
-      )
+      void renderMarkdownDocument(content, JSON.parse(key) as MarkdownOptions).then(applyPreview, () => {
+        applyPreview({ html: '<p>Unable to render Markdown.</p>', toc: [] })
+      })
     }, delay)
     return () => {
       active = false

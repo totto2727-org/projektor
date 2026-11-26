@@ -83,58 +83,57 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
       return
     }
     drainingRef.current = true
-    const task = tailRef.current
-      .then(async () => {
-        while (pendingRef.current !== emptyQueue && !suspendedRef.current && !blockedRef.current) {
-          const { page: draftPage, title, content, base } = pendingRef.current
-          pendingRef.current = emptyQueue
-          const fingerprint = JSON.stringify([draftPage.id, title, content, base ?? JSON_NULL])
-          if (lastPersistedRef.current === fingerprint) {
-            continue
-          }
-          try {
-            if (differsFromPublished(draftPage, title, content)) {
-              const result = unwrapResult(
-                await saveWikiDraft(
-                  fieldsInOrder([
-                    ['workspaceSlug', workspaceSlug],
-                    ['slug', draftPage.slug],
-                    ['title', title],
-                    ['content', content],
-                    ['baseRevisionId', base ?? JSON_NULL],
-                    ['expectedDraftRevision', revisionRef.current],
-                  ]),
-                ),
-              )
-              revisionRef.current = result.revision
-              serverHasDraftRef.current = true
-            } else if (serverHasDraftRef.current) {
-              const result = unwrapResult(
-                await discardWikiDraft(
-                  fieldsInOrder([
-                    ['workspaceSlug', workspaceSlug],
-                    ['slug', draftPage.slug],
-                    ['expectedDraftRevision', revisionRef.current],
-                  ]),
-                ),
-              )
-              revisionRef.current = result.revision
-              serverHasDraftRef.current = false
-            }
-            // Failed or unacknowledged writes never mark a fingerprint persisted.
-            lastPersistedRef.current = fingerprint
-            setWriteWarning(undefined)
-          } catch {
-            blockedRef.current = true
-            setWriteWarning('Autosave did not complete. Your text is still here. Save before leaving this page.')
-            pendingRef.current = emptyQueue
-            break
-          }
+    const persistPendingDrafts = async (): Promise<void> => {
+      while (pendingRef.current !== emptyQueue && !suspendedRef.current && !blockedRef.current) {
+        const { page: draftPage, title, content, base } = pendingRef.current
+        pendingRef.current = emptyQueue
+        const fingerprint = JSON.stringify([draftPage.id, title, content, base ?? JSON_NULL])
+        if (lastPersistedRef.current === fingerprint) {
+          continue
         }
-      })
-      .finally(() => {
-        drainingRef.current = false
-      })
+        try {
+          if (differsFromPublished(draftPage, title, content)) {
+            const result = unwrapResult(
+              await saveWikiDraft(
+                fieldsInOrder([
+                  ['workspaceSlug', workspaceSlug],
+                  ['slug', draftPage.slug],
+                  ['title', title],
+                  ['content', content],
+                  ['baseRevisionId', base ?? JSON_NULL],
+                  ['expectedDraftRevision', revisionRef.current],
+                ]),
+              ),
+            )
+            revisionRef.current = result.revision
+            serverHasDraftRef.current = true
+          } else if (serverHasDraftRef.current) {
+            const result = unwrapResult(
+              await discardWikiDraft(
+                fieldsInOrder([
+                  ['workspaceSlug', workspaceSlug],
+                  ['slug', draftPage.slug],
+                  ['expectedDraftRevision', revisionRef.current],
+                ]),
+              ),
+            )
+            revisionRef.current = result.revision
+            serverHasDraftRef.current = false
+          }
+          // Failed or unacknowledged writes never mark a fingerprint persisted.
+          lastPersistedRef.current = fingerprint
+          setWriteWarning(undefined)
+        } catch {
+          blockedRef.current = true
+          setWriteWarning('Autosave did not complete. Your text is still here. Save before leaving this page.')
+          pendingRef.current = emptyQueue
+          break
+        }
+      }
+    }
+    const task = tailRef.current.then(persistPendingDrafts).finally(() => {
+      drainingRef.current = false
+    })
     tailRef.current = task.catch(Function.constVoid)
   }, [workspaceSlug])
 
@@ -164,28 +163,29 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
   ): Promise<void> {
     suspendedRef.current = true
     pendingRef.current = emptyQueue
+    const discardServerDraft = async (): Promise<void> => {
+      const result = unwrapResult(
+        await discardWikiDraft(
+          fieldsInOrder([
+            ['workspaceSlug', workspaceSlug],
+            ['slug', draftPage.slug],
+            ['expectedDraftRevision', revisionRef.current],
+          ]),
+        ),
+      )
+      revisionRef.current = result.revision
+      serverHasDraftRef.current = false
+      lastPersistedRef.current = ''
+      if (
+        pendingRef.current !== emptyQueue &&
+        pendingRef.current.title === title &&
+        pendingRef.current.content === content
+      ) {
+        pendingRef.current = emptyQueue
+      }
+    }
     const task = tailRef.current
-      .then(async () => {
-        const result = unwrapResult(
-          await discardWikiDraft(
-            fieldsInOrder([
-              ['workspaceSlug', workspaceSlug],
-              ['slug', draftPage.slug],
-              ['expectedDraftRevision', revisionRef.current],
-            ]),
-          ),
-        )
-        revisionRef.current = result.revision
-        serverHasDraftRef.current = false
-        lastPersistedRef.current = ''
-        if (
-          pendingRef.current !== emptyQueue &&
-          pendingRef.current.title === title &&
-          pendingRef.current.content === content
-        ) {
-          pendingRef.current = emptyQueue
-        }
-      })
+      .then(discardServerDraft)
       .catch((error: unknown) => {
         blockedRef.current = true
         pendingRef.current = emptyQueue

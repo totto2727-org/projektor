@@ -47,13 +47,14 @@ export const LazyMarkdownEditor = (props: MarkdownEditorModule.Props): JSX.Eleme
 
   useEffect(() => {
     let cancelled = false
+    const installEditor = (selectedModule: typeof MarkdownEditorModule): void => {
+      // Wrapped in a thunk: a bare component would be read as a state updater.
+      if (!cancelled) {
+        setEditor(() => selectedModule.MarkdownEditor)
+      }
+    }
     loadMarkdownEditor()
-      .then((selectedModule) => {
-        // Wrapped in a thunk: a bare component would be read as a state updater.
-        if (!cancelled) {
-          setEditor(() => selectedModule.MarkdownEditor)
-        }
-      })
+      .then(installEditor)
       .catch((error: unknown) => {
         /*
          * PROJ-506: an unhandled rejection here (chunk-load failure on a flaky
