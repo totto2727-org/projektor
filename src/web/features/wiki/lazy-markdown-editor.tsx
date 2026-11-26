@@ -3,6 +3,8 @@
 import type { JSX, ComponentType } from 'react'
 import { createElement, useEffect, useState } from 'react'
 
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
+
 import type * as MarkdownEditorModule from './markdown-editor.tsx'
 
 // React Compiler does not yet lower dynamic imports inside components or effects.
@@ -68,7 +70,7 @@ export const LazyMarkdownEditor = (props: MarkdownEditorModule.Props): JSX.Eleme
          * working fallback textarea regardless, so there's nothing to recover.
          */
         if (!cancelled) {
-          console.error('Failed to load the markdown editor', error)
+          hostDiagnostics.error('Failed to load the markdown editor', error)
         }
       }
     }
