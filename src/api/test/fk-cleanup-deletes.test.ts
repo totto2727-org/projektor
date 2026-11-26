@@ -13,6 +13,7 @@ import { deleteGroup } from '#commands/groups.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { createWikiPage } from '#commands/wiki.ts'
 import { deleteWorkspace, revokeToken } from '#commands/workspaces.ts'
+import { runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { seedFixture, seedGroupGrant, seedProject, seedTaskStatus } from './helpers.ts'
@@ -67,6 +68,7 @@ describe('covers PROJ-923: explicit cleanup on delete', () => {
   })
 
   test('deleteWorkspace leaves no row referencing the workspace', async () => {
+    expect.assertions(9)
     const { ctx, workspace, user } = await ownerCtx()
     await seedTaskStatus(workspace.id, { key: 'doing' })
     const project = await seedProject(workspace.id, 'TMP')
@@ -87,11 +89,11 @@ describe('covers PROJ-923: explicit cleanup on delete', () => {
       'wiki_fts',
       'activity',
     ]
-    for (const table of tables) {
+    await runInOrder(tables, async (table): Promise<void> => {
       expect(
         `${table}: ${await count(`SELECT COUNT(*) AS n FROM ${table} WHERE workspace_id = ?`, workspace.id)}`,
       ).toBe(`${table}: 0`)
-    }
+    })
     await expect(count('SELECT COUNT(*) AS n FROM wiki_revisions WHERE page_id = ?', page.id)).resolves.toBe(0)
     await expect(count('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', workspace.id)).resolves.toBe(0)
   })
