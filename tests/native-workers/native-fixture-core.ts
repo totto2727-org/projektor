@@ -158,7 +158,7 @@ export interface FixtureObservations {
 }
 
 const observations = new Map<string, FixtureObservations>()
-function observationFor(props: unknown): FixtureObservations {
+const observationFor = function observationFor(props: unknown): FixtureObservations {
   const epoch = configuration(props ?? {}).RATE_LIMIT_TEST_EPOCH ?? ''
   let observation = observations.get(epoch)
   if (!observation) {
@@ -175,7 +175,7 @@ function observationFor(props: unknown): FixtureObservations {
   return observation
 }
 
-function instrumentEnvironment(env: CoreEnvironment, props: unknown): CoreEnvironment {
+const instrumentEnvironment = function instrumentEnvironment(env: CoreEnvironment, props: unknown): CoreEnvironment {
   const observation = observationFor(props)
   const settings = configuration(props ?? {})
   const rejectDelete = settings.FIXTURE_CACHE_DELETE_MODE === 'reject'
@@ -423,7 +423,7 @@ const fixtureLimiterOverride = function fixtureLimiterOverride(
   return {}
 }
 
-function resolveFixtureEnvironment(props: unknown, env: object) {
+const resolveFixtureEnvironment = function resolveFixtureEnvironment(props: unknown, env: object) {
   const settings = configuration(props ?? {})
   const mode: unknown =
     Predicate.isObjectOrArray(props) && 'FIXTURE_LIMITER_MODE' in props ? props.FIXTURE_LIMITER_MODE : undefined
