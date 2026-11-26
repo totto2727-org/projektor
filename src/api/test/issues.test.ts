@@ -3138,7 +3138,7 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     expect(data.items.map((item) => item.title).toSorted()).toStrictEqual(['REST Batch A', 'REST Batch B'])
   })
 
-  test('covers PROJ-931: get_issue MCP bytes drop by at least 40% vs the full pretty shape', async () => {
+  test('covers PROJ-931: get_issue MCP bytes drop by at least 40% vs the full pretty shape', async ({ annotate }) => {
     const issueMcpFixture = await seedProjectFixture({
       role: 'owner',
     })
@@ -3167,7 +3167,7 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     const afterBytes = readNativeMcpResultText(mcpRes.result).length
 
     const reduction = (beforeBytes - afterBytes) / beforeBytes
-    console.log(`PROJ-931 get_issue bytes: before=${beforeBytes} after=${afterBytes}`)
+    await annotate(`PROJ-931 get_issue bytes: before=${beforeBytes} after=${afterBytes}`)
     expect(reduction).toBeGreaterThanOrEqual(0.4)
     // Omission must pull its own weight, not hide behind minification alone.
     expect(afterBytes).toBeLessThan(JSON.stringify(fullIssue).length * 0.8)
