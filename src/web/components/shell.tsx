@@ -155,9 +155,7 @@ const OfflineBanner = (): null | JSX.Element => {
     }
   }, [])
   return online ? null : (
-    <div role='status' className='offline-banner'>
-      You're offline. Changes won't save until your connection returns.
-    </div>
+    <output className='offline-banner'>You're offline. Changes won't save until your connection returns.</output>
   )
 }
 

@@ -1025,9 +1025,9 @@ const PageArticleMeta = (
       )}
 
       {props.editing && props.draftWarning && (
-        <p role='status' className='bg-warning-bg border border-warning-border rounded px-3 py-2 text-[0.85rem] mb-3'>
+        <output className='block bg-warning-bg border border-warning-border rounded px-3 py-2 text-[0.85rem] mb-3'>
           {props.draftWarning}
-        </p>
+        </output>
       )}
 
       {props.editing && props.draftBanner && (
@@ -2925,7 +2925,7 @@ const UndoToastBar = ({ toast, onDismiss }: { toast: UndoToast; onDismiss: () =>
         }
       }}
     >
-      <span role='status'>{undoError ?? current.message}</span>
+      <output>{undoError ?? current.message}</output>
       {(Predicate.isNullish(undoError) || String.isEmpty(undoError)) && (
         <Button variant='outline' size='sm' onClick={handleUndo} disabled={undoing}>
           {undoing ? 'Undoing…' : 'Undo'}

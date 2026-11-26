@@ -55,11 +55,7 @@ export const NewTokenPanel = ({
           </p>
         </div>
       )}
-      {copyMessage && (
-        <p role='status' className='text-xs text-text-muted'>
-          {copyMessage}
-        </p>
-      )}
+      {copyMessage && <output className='block text-xs text-text-muted'>{copyMessage}</output>}
       <div className='mt-4'>
         <Button variant='outline' size='sm' onClick={onDone}>
           Done

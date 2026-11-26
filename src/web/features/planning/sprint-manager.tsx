@@ -147,12 +147,9 @@ export const SprintManager = ({
         />
       )}
       {Array.isArrayNonEmpty(active) && !showCreate && (
-        <div
-          role='status'
-          className='mb-4 px-[0.875rem] py-[0.625rem] bg-sprint-notice-bg border border-sprint-notice-border rounded-md text-sm text-status-in-progress'
-        >
+        <output className='block mb-4 px-[0.875rem] py-[0.625rem] bg-sprint-notice-bg border border-sprint-notice-border rounded-md text-sm text-status-in-progress'>
           Sprint <strong>{active[0].name}</strong> is currently active.
-        </div>
+        </output>
       )}
       <div className='flex justify-between items-center mb-4'>
         <p className='m-0 text-sm text-text-muted'>

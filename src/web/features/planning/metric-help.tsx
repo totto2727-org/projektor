@@ -118,7 +118,6 @@ export const MetricHelp = ({ id }: { id: MetricId }): JSX.Element => {
           id={popoverId}
           strategy='portal-fixed'
           className='popover-metric-help'
-          role='dialog'
           ariaModal={false}
           ariaLabel={`${definition.label} definition`}
           elementRef={panel}

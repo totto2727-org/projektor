@@ -47,15 +47,9 @@ export const ConnectAgentGuide = ({
           </Button>
         </div>
       ) : (
-        <p role='status' className='text-sm text-text-muted'>
-          MCP URL unavailable for {workspaceSlug}.
-        </p>
+        <output className='block text-sm text-text-muted'>MCP URL unavailable for {workspaceSlug}.</output>
       )}
-      {message && (
-        <p role='status' className='text-xs text-text-muted'>
-          {message}
-        </p>
-      )}
+      {message && <output className='block text-xs text-text-muted'>{message}</output>}
       <p className='m-0 mt-3 text-xs text-text-muted'>
         What you can see and do is automatically scoped to your workspace role and group access. No token or admin step
         needed.

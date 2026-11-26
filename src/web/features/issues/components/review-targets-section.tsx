@@ -147,11 +147,7 @@ const ReviewTargetRow = ({
         )}
         {option ? renderReviewStatusControls(option) : <span className='text-sm text-text-muted'>対象外</span>}
       </div>
-      {pending && (
-        <p role='status' className='mt-2 text-sm text-text-muted'>
-          更新中…
-        </p>
-      )}
+      {pending && <output className='block mt-2 text-sm text-text-muted'>更新中…</output>}
       {error && (
         <p role='alert' className='mt-2 text-sm text-danger-text'>
           {error}
