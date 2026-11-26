@@ -1,8 +1,10 @@
+// oxlint-disable-next-line rules/no-node-imports -- Run vp without a shell, in the repository working directory, with explicit arguments and a 16 MiB output limit.
 import { execFile } from 'node:child_process'
 // oxlint-disable-next-line rules/no-node-imports -- After the native build, read the selected files in parallel and pass their original Buffers to the Worker fixture.
 import { readdir, readFile } from 'node:fs/promises'
 // oxlint-disable-next-line rules/no-node-imports -- The native Worker fixture needs an absolute path for each module and the build directory as its modulesRoot.
 import nodePath from 'node:path'
+// oxlint-disable-next-line rules/no-node-imports -- execFile’s custom promisifier preserves the exit code, stdout and stderr on rejected builds.
 import { promisify } from 'node:util'
 
 import type { Types } from 'effect'
