@@ -8,7 +8,7 @@ interface UploadAnchor {
 }
 
 class ImageUploads {
-  public readonly anchors = new Set<UploadAnchor>()
+  public anchors = new Set<UploadAnchor>()
 
   public update(update: ViewUpdate): void {
     if (!update.docChanged) {
@@ -31,7 +31,9 @@ class ImageUploads {
   }
 }
 
-export const imageUploads = ViewPlugin.fromClass(ImageUploads)
+type ImageUploadPlugin = Omit<ImageUploads, 'anchors'> & Readonly<Pick<ImageUploads, 'anchors'>>
+
+export const imageUploads = ViewPlugin.fromClass<ImageUploadPlugin>(ImageUploads)
 
 export const insertUploadedImages = async function insertUploadedImages(
   view: EditorView,
