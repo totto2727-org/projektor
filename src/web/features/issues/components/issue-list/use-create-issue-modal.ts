@@ -1,4 +1,5 @@
 'use client'
+import type { Types } from 'effect'
 import { Schema } from 'effect'
 import { useActionState, useEffect, useState } from 'react'
 
@@ -7,6 +8,30 @@ import { BodyText, Priority, RequiredText, Text, TitleText, useIssueForm } from 
 import { useUnsavedUnloadGuard } from '@/features/issues/utils/use-unsaved-unload-guard.ts'
 
 import type { ProjectMeta } from './types.ts'
+
+type StateSetter<T> = React.Dispatch<React.SetStateAction<T>>
+interface CreateIssueModalState {
+  workspaceSlug: string | undefined
+  createValid: boolean
+  showCreateModal: boolean
+  setShowCreateModal: StateSetter<boolean>
+  createTitle: string
+  setCreateTitle: StateSetter<string>
+  createBody: string
+  setCreateBody: StateSetter<string>
+  createPriority: string
+  setCreatePriority: StateSetter<string>
+  createStatusId: string
+  setCreateStatusId: StateSetter<string>
+  createProjectId: string
+  setCreateProjectId: StateSetter<string>
+  createTypeId: string
+  setCreateTypeId: StateSetter<string>
+  submittingCreate: boolean
+  createError: string | null
+  openCreateModal: () => void
+  submitCreate: (payload: FormData) => void
+}
 
 interface Params {
   workspaceSlug?: string
@@ -29,7 +54,11 @@ const CreateIssueSchema = Schema.Struct({
  * @param {Params} params The active workspace, project filter, and projects to offer when creating an issue.
  * @returns {ReturnType<typeof useCreateIssueModal>} The modal state, field controls, and issue creation submission state.
  */
-export const useCreateIssueModal = function useCreateIssueModal({ workspaceSlug, filterProject, projects }: Params) {
+export const useCreateIssueModal = function useCreateIssueModal({
+  workspaceSlug,
+  filterProject,
+  projects,
+}: Params): Types.Simplify<CreateIssueModalState> {
   const [createRequested, setCreateRequested] = useState(false)
   const createForm = useIssueForm(
     {

@@ -1,11 +1,36 @@
 'use client'
 import { useForm, useSelector } from '@tanstack/react-form'
-import type { DeepValue } from '@tanstack/react-form'
+import type { DeepValue, FormValidateOrFn, FormAsyncValidateOrFn, ReactFormExtendedApi } from '@tanstack/react-form'
+import type { Types } from 'effect'
 import { Predicate, Schema } from 'effect'
 import { useRef } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 
 import { MAX_ISSUE_BODY_LENGTH, MAX_ISSUE_COMMENT_LENGTH, MAX_ISSUE_TITLE_LENGTH } from '#contracts/issue-limits.ts'
+
+type IssueValidator<V> = ReturnType<typeof Schema.toStandardSchemaV1<Schema.Codec<unknown, NoInfer<V>>>>
+type SyncValidator<V> = FormValidateOrFn<V> | undefined
+type AsyncValidator<V> = FormAsyncValidateOrFn<V> | undefined
+interface IssueForm<V> {
+  form: ReactFormExtendedApi<
+    V,
+    SyncValidator<V>,
+    IssueValidator<V>,
+    AsyncValidator<V>,
+    SyncValidator<V>,
+    AsyncValidator<V>,
+    IssueValidator<V>,
+    AsyncValidator<V>,
+    SyncValidator<V>,
+    AsyncValidator<V>,
+    AsyncValidator<V>,
+    unknown
+  >
+  values: V
+  isValid: boolean
+  field: <K extends keyof V & string>(name: K) => [V[K], Dispatch<SetStateAction<V[K]>>]
+  validate: () => Promise<boolean>
+}
 
 export const Text = Schema.String
 export const RequiredText = Schema.String.check(Schema.isPattern(/\S/u, { toJsonSchema: () => [{}, true] }))
@@ -31,7 +56,7 @@ export const UrlText = Schema.URLFromString
 export const useIssueForm = function useIssueForm<Values extends Record<string, unknown>>(
   defaultValues: Values,
   schema: Schema.Codec<unknown, NoInfer<Values>>,
-) {
+): Types.Simplify<IssueForm<Values>> {
   const validator = Schema.toStandardSchemaV1(schema)
   const form = useForm({
     defaultValues,

@@ -1,6 +1,17 @@
+import type { Types } from 'effect'
 import { Schema } from 'effect'
 
 import { firstCodePoint, isNonEmptyText } from '#contracts/non-empty-text.ts'
+
+interface LayeredBrand {
+  name: string
+  mark: string
+  accent: string | null
+  onAccent: string | null
+  logoUrl: string | null
+  fontFamily: string | null
+  fontUrl: string | null
+}
 
 const nullable = Schema.NullOr(Schema.String)
 export const WorkspaceBrand = Schema.Struct({
@@ -28,7 +39,10 @@ export const DEFAULT_BRAND: DeploymentBrandDto = {
   logoUrl: null,
 }
 
-export const layerBrand = function layerBrand(base: DeploymentBrandDto, workspace: WorkspaceBrandDto) {
+export const layerBrand = function layerBrand(
+  base: DeploymentBrandDto,
+  workspace: WorkspaceBrandDto,
+): Types.Simplify<LayeredBrand> {
   return {
     name: workspace.displayName ?? base.name,
     mark: isNonEmptyText(workspace.displayName)

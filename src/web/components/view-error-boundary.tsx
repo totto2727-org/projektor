@@ -13,7 +13,7 @@ export class ViewErrorBoundary extends Component<{ children: ReactNode }, { fail
   public static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true }
   }
-  public override render() {
+  public override render(): Exclude<ReactNode, React.ReactElement | React.ReactPortal> | React.JSX.Element {
     if (!this.state.failed) {
       return this.props.children
     }
