@@ -2,11 +2,13 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Iterable } from 'effect'
+import type { JSX } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { JSON_NULL } from '#tests/json-null.ts'
 
 import { dateInputToUnix, getStoryPoints, unixToDateInput } from './helpers.ts'
+import type { SprintListMode } from './input-schemas.ts'
 import { calendarOffset, calendarTimestamp } from './input-schemas.ts'
 import { SprintManager } from './sprint-manager.tsx'
 import type { Sprint, SprintIssue } from './types.ts'
@@ -57,8 +59,15 @@ const rows = [issue('done', 'done', '5'), issue('open', 'in_progress', '3')]
 const scope = { projectId: 'project-a', workspaceSlug: 'alpha' }
 const props = { ...scope, initialIssues: rows }
 
+const sprintManagerView = (
+  initialSprints: Sprint[] = [sprint()],
+  allSprints?: Sprint[],
+  mode?: SprintListMode,
+): JSX.Element => <SprintManager {...props} initialSprints={initialSprints} allSprints={allSprints} mode={mode} />
+
 const openSprintCreation = function openSprintCreation(): void {
-  render(<SprintManager {...props} initialSprints={[]} />)
+  const initialSprints: Sprint[] = []
+  render(sprintManagerView(initialSprints))
   fireEvent.click(screen.getByRole('button', { name: '+ New sprint' }))
 }
 
@@ -75,14 +84,15 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
     expect.hasAssertions()
     const pending = Promise.withResolvers<{ ok: true; value: { ok: true } }>()
     request.mockReturnValueOnce(pending.promise)
-    const view = render(<SprintManager {...props} initialSprints={[sprint()]} />)
+    const view = render(sprintManagerView())
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Submitted draft' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save sprint' }))
     await waitFor(() => {
       expect(request).toHaveBeenCalledOnce()
     })
-    view.rerender(<SprintManager {...props} initialSprints={[sprint('sprint-a', 'active', 'Canonical refresh')]} />)
+    const refreshedSprints = [sprint('sprint-a', 'active', 'Canonical refresh')]
+    view.rerender(sprintManagerView(refreshedSprints))
     const name = screen.getByLabelText<HTMLInputElement>('Name *')
     expect(name.value).toBe('Submitted draft')
     expect(name.disabled).toBe(true)
@@ -100,7 +110,8 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
   test('releases pending status and archive controls after rejected requests for a safe retry', async () => {
     expect.hasAssertions()
     request.mockRejectedValueOnce(new Error('Status transport failure'))
-    render(<SprintManager {...props} initialSprints={[sprint('sprint-a', 'planned')]} />)
+    const plannedSprints = [sprint('sprint-a', 'planned')]
+    render(sprintManagerView(plannedSprints))
     fireEvent.click(screen.getByRole('button', { name: 'Start sprint' }))
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toContain('Status transport failure')
@@ -141,9 +152,9 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
     const planned = sprint('sprint-b', 'planned', 'Planned row')
     const active = sprint()
     const history = sprint('sprint-c', 'completed', 'Historical row')
-    const view = render(
-      <SprintManager {...props} mode='planned' initialSprints={[planned]} allSprints={[active, planned, history]} />,
-    )
+    const plannedSprints = [planned]
+    const allSprints = [active, planned, history]
+    const view = render(sprintManagerView(plannedSprints, allSprints, 'planned'))
     Iterable.forEach(
       [
         ['All', 'all'],
@@ -165,21 +176,17 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start sprint' }).disabled).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Draft retained' } })
-    view.rerender(
-      <SprintManager
-        {...props}
-        mode='planned'
-        initialSprints={[{ ...planned, name: 'Refreshed planned row' }]}
-        allSprints={[active, { ...planned, name: 'Refreshed planned row' }, history]}
-      />,
-    )
+    const refreshedPlannedSprints = [{ ...planned, name: 'Refreshed planned row' }]
+    const refreshedAllSprints = [active, { ...planned, name: 'Refreshed planned row' }, history]
+    view.rerender(sprintManagerView(refreshedPlannedSprints, refreshedAllSprints, 'planned'))
     expect(screen.getByText('Refreshed planned row')).toBeInstanceOf(Element)
     expect(screen.getByLabelText<HTMLInputElement>('Name *').value).toBe('Draft retained')
     expect(request).not.toHaveBeenCalled()
   })
 
   test('renders canonical SSR issues and velocity without primary browser requests', () => {
-    render(<SprintManager {...props} initialSprints={[sprint('sprint-a', 'completed')]} />)
+    const completedSprints = [sprint('sprint-a', 'completed')]
+    render(sprintManagerView(completedSprints))
     expect(screen.getByRole('heading', { name: 'Velocity' })).toBeInstanceOf(Element)
     expect(screen.getAllByText('5').length).toBeGreaterThan(0)
     expect(screen.getByRole('link', { name: 'View issues →' }).getAttribute('href')).toContain('sprintId=sprint-a')
@@ -187,21 +194,17 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
   })
 
   test('adopts same-URL rows without erasing active create fields owned by TanStack', () => {
-    const view = render(<SprintManager {...props} initialSprints={[sprint()]} />)
+    const view = render(sprintManagerView())
     fireEvent.click(screen.getByRole('button', { name: '+ New sprint' }))
     fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Unsaved iteration' } })
     fireEvent.change(screen.getByLabelText('Goal (optional)'), {
       target: { value: 'Unsaved goal' },
     })
-    view.rerender(
-      <SprintManager
-        {...props}
-        initialSprints={[
-          sprint('sprint-a', 'active', 'Canonical A'),
-          sprint('sprint-b', 'planned', 'New server sprint'),
-        ]}
-      />,
-    )
+    const refreshedSprints = [
+      sprint('sprint-a', 'active', 'Canonical A'),
+      sprint('sprint-b', 'planned', 'New server sprint'),
+    ]
+    view.rerender(sprintManagerView(refreshedSprints))
     expect(screen.getByText('Canonical A')).toBeInstanceOf(Element)
     expect(screen.getByText('New server sprint')).toBeInstanceOf(Element)
     expect(screen.getByLabelText<HTMLInputElement>('Name *').value).toBe('Unsaved iteration')
@@ -210,13 +213,14 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
 
   test('preserves edit drafts and sends semantic calendar values plus their original local offsets', async () => {
     expect.hasAssertions()
-    const view = render(<SprintManager {...props} initialSprints={[sprint()]} />)
+    const view = render(sprintManagerView())
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Local edit' } })
     fireEvent.change(screen.getByLabelText('Start date (optional)'), {
       target: { value: '2026-10-01' },
     })
-    view.rerender(<SprintManager {...props} initialSprints={[sprint('sprint-a', 'active', 'Canonical title')]} />)
+    const refreshedSprints = [sprint('sprint-a', 'active', 'Canonical title')]
+    view.rerender(sprintManagerView(refreshedSprints))
     expect(screen.getByLabelText<HTMLInputElement>('Name *').value).toBe('Local edit')
     fireEvent.click(screen.getByRole('button', { name: 'Save sprint' }))
     await waitFor(() => {
@@ -283,7 +287,7 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
 
   test('retains failed completion confirmation and original completed issues/story-point summary', async () => {
     expect.hasAssertions()
-    render(<SprintManager {...props} initialSprints={[sprint()]} />)
+    render(sprintManagerView())
     fireEvent.click(screen.getByRole('button', { name: 'Complete sprint' }))
     expect(request).not.toHaveBeenCalled()
     request.mockResolvedValueOnce({ message: 'Completion denied', ok: false, status: 403 })
@@ -309,12 +313,8 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
 
   test('starts planned sprints, moves the initially selected incomplete issues, and confirms archive', async () => {
     expect.hasAssertions()
-    const view = render(
-      <SprintManager
-        {...props}
-        initialSprints={[sprint('sprint-a', 'planned'), sprint('sprint-b', 'planned', 'Destination')]}
-      />,
-    )
+    const plannedSprints = [sprint('sprint-a', 'planned'), sprint('sprint-b', 'planned', 'Destination')]
+    const view = render(sprintManagerView(plannedSprints))
     fireEvent.click(screen.getAllByRole('button', { name: 'Start sprint' })[0])
     await waitFor(() => {
       expect(request).toHaveBeenCalledWith('status', {
@@ -323,9 +323,8 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
         status: 'active',
       })
     })
-    view.rerender(
-      <SprintManager {...props} initialSprints={[sprint(), sprint('sprint-b', 'planned', 'Destination')]} />,
-    )
+    const startedSprints = [sprint(), sprint('sprint-b', 'planned', 'Destination')]
+    view.rerender(sprintManagerView(startedSprints))
     fireEvent.click(screen.getAllByRole('button', { name: 'Move issues' })[0])
     fireEvent.change(screen.getByLabelText('Destination'), { target: { value: 'sprint-b' } })
     fireEvent.click(screen.getByRole('button', { name: 'Move 1 issues' }))
