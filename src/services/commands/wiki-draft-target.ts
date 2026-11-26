@@ -1,7 +1,6 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import { Predicate } from 'effect'
 
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { drizzle, schema } from '#db'
 
 import { assertProjectAccess } from './access.ts'
@@ -31,13 +30,11 @@ const findRedirectedDraftPage = async function findRedirectedDraftPage(
     return undefined
   }
   return orm
-    .select(
-      fieldsInOrder([
-        ['id', schema.wikiPages.id],
-        ['slug', schema.wikiPages.slug],
-        ['projectId', schema.wikiPages.projectId],
-      ]),
-    )
+    .select({
+      id: schema.wikiPages.id,
+      slug: schema.wikiPages.slug,
+      projectId: schema.wikiPages.projectId,
+    })
     .from(schema.wikiPages)
     .where(
       and(
@@ -59,13 +56,11 @@ export const resolveDraftTarget = async function resolveDraftTarget(
 ): Promise<ResolvedDraftTarget> {
   const orm = drizzle(ctx.db, { schema })
   const direct = await orm
-    .select(
-      fieldsInOrder([
-        ['id', schema.wikiPages.id],
-        ['slug', schema.wikiPages.slug],
-        ['projectId', schema.wikiPages.projectId],
-      ]),
-    )
+    .select({
+      id: schema.wikiPages.id,
+      slug: schema.wikiPages.slug,
+      projectId: schema.wikiPages.projectId,
+    })
     .from(schema.wikiPages)
     .where(
       and(

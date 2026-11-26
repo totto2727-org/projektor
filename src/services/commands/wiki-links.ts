@@ -241,13 +241,11 @@ const resolveSlugTargets = async function resolveSlugTargets(
 
   const direct = await inChunks(unique, (chunk) =>
     orm
-      .select(
-        fieldsInOrder([
-          ['id', schema.wikiPages.id],
-          ['title', schema.wikiPages.title],
-          ['slug', schema.wikiPages.slug],
-        ]),
-      )
+      .select({
+        id: schema.wikiPages.id,
+        title: schema.wikiPages.title,
+        slug: schema.wikiPages.slug,
+      })
       .from(schema.wikiPages)
       .where(
         and(
@@ -609,13 +607,11 @@ export const backfillWikiLinks = async function backfillWikiLinks(
   }
 
   const pages = await orm
-    .select(
-      fieldsInOrder([
-        ['id', schema.wikiPages.id],
-        ['content', schema.wikiPages.content],
-        ['updatedAt', schema.wikiPages.updatedAt],
-      ]),
-    )
+    .select({
+      id: schema.wikiPages.id,
+      content: schema.wikiPages.content,
+      updatedAt: schema.wikiPages.updatedAt,
+    })
     .from(schema.wikiPages)
     .where(and(...conditions))
     .orderBy(asc(schema.wikiPages.updatedAt), asc(schema.wikiPages.id))
@@ -1031,17 +1027,15 @@ export const listBrokenWikiLinks = async function listBrokenWikiLinks(
   }
 
   const rows = await orm
-    .select(
-      fieldsInOrder([
-        ['linkId', schema.wikiLinks.id],
-        ['sourcePageId', schema.wikiPages.id],
-        ['sourceSlug', schema.wikiPages.slug],
-        ['sourceTitle', schema.wikiPages.title],
-        ['targetTitle', schema.wikiLinks.targetTitle],
-        ['targetText', schema.wikiLinks.targetText],
-        ['hidden', sql<number>`${targetHidden}`],
-      ]),
-    )
+    .select({
+      linkId: schema.wikiLinks.id,
+      sourcePageId: schema.wikiPages.id,
+      sourceSlug: schema.wikiPages.slug,
+      sourceTitle: schema.wikiPages.title,
+      targetTitle: schema.wikiLinks.targetTitle,
+      targetText: schema.wikiLinks.targetText,
+      hidden: sql<number>`${targetHidden}`,
+    })
     .from(schema.wikiLinks)
     .innerJoin(schema.wikiPages, eq(schema.wikiPages.id, schema.wikiLinks.sourcePageId))
     .where(and(...conditions))
