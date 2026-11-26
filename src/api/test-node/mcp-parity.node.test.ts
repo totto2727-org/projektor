@@ -16,8 +16,11 @@
  * has no node:fs. See the `projects` block in root vite.config.ts.
  */
 
+// oxlint-disable-next-line rules/no-node-imports -- The parity visitor enumerates directories synchronously and reads source only after checking its cache and in-memory override.
 import { readdirSync, readFileSync } from 'node:fs'
+// oxlint-disable-next-line rules/no-node-imports -- Resolve relative imports to native paths so disk modules and in-memory fixtures share the same keys.
 import nodePath from 'node:path'
+// oxlint-disable-next-line rules/no-node-imports -- Decode resolved package file URLs to exact native filenames, including escaped spaces, hashes and percent signs.
 import { fileURLToPath } from 'node:url'
 
 import { Iterable, String, Array, Predicate } from 'effect'
