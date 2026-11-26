@@ -16,3 +16,12 @@ export const apiReply = function apiReply<S extends Schema.Top & Readonly<{ Deco
   // oxlint-disable-next-line rules/no-effect-runtime-run -- Hono and the Worker runtime await this promise at their request boundaries.
   return Effect.runPromise(decodeCoreReply(schema, invocation))
 }
+
+/**
+ * Serialize an expected Core failure for an API client.
+ *
+ * @param {{ message: string; status: number }} failure The public message and its HTTP status.
+ * @returns {Response} The JSON error response.
+ */
+export const publicFailureResponse = (failure: { message: string; status: number }): Response =>
+  Response.json({ error: failure.message }, { status: failure.status })

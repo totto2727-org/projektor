@@ -50,6 +50,9 @@ export const coreFailure = function coreFailure(
   return new CorePublicError({ status, message, occurrenceId: `urn:uuid:${crypto.randomUUID()}`, ...metadata })
 }
 
+export const coreFailureFromStatus = (failure: Pick<CoreProblem, 'status' | 'message'>): CorePublicError =>
+  coreFailure(failure.status, failure.message)
+
 export const coreReplyCodec = <S extends Schema.Top>(
   success: S,
 ): Schema.fromJsonString<Schema.toCodecJson<Schema.Result<S, typeof CoreProblem>>> =>

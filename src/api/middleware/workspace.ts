@@ -2,7 +2,7 @@ import { String, Predicate } from 'effect'
 import type { Context, Next } from 'hono'
 import { makeCoreClient, CorePublicError } from 'projektor/core-client'
 
-import { apiReply } from '#api/services/reply.ts'
+import { apiReply, publicFailureResponse } from '#api/services/reply.ts'
 import { ApiWorkspace } from '#contracts/api-auth.ts'
 import { HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
 import type { HonoEnv } from '#types'
@@ -98,6 +98,6 @@ export const workspaceMiddleware = async function workspaceMiddleware(
     if (!(error instanceof CorePublicError)) {
       throw error
     }
-    return Response.json({ error: error.message }, { status: error.status })
+    return publicFailureResponse(error)
   }
 }

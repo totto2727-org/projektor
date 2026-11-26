@@ -23,7 +23,7 @@ import {
 import type { AuthUser } from '#services/authentication.ts'
 import type { AuthInfo, Role } from '#types'
 
-import { coreFailure } from './contract.ts'
+import { coreFailure, coreFailureFromStatus } from './contract.ts'
 import type { CoreEnvironment } from './environment.ts'
 
 // oxlint-disable-next-line eslint/no-redeclare -- CoreActor is both the request schema and its decoded request type under the same import name.
@@ -191,7 +191,7 @@ export const resolveCorePrincipal = async function resolveCorePrincipal(
       }
     } catch (error) {
       if (error instanceof BrowserAuthenticationError) {
-        throw coreFailure(error.status, error.message)
+        throw coreFailureFromStatus(error)
       }
       throw error
     }

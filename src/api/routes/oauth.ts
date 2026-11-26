@@ -257,6 +257,14 @@ const consentWorkspace = async function consentWorkspace(
   )
 }
 
+const consentAuthorizationError = (failure: OAuthRequestError, request: AuthRequest): AuthorizationError =>
+  new AuthorizationError(failure.code, {
+    description: failure.reason,
+    redirectUri: request.redirectUri,
+    state: request.state,
+    issuer: request.issuer,
+  })
+
 const NO_CONSENTER =
   'You are not signed in as a person who can authorize this. Sign in to projektor first; ' +
   'anonymous read-only visitors and API tokens cannot connect an application.'
@@ -298,15 +306,7 @@ oauthRouter.get('/authorize', async (httpContext) => {
     if (!(error instanceof OAuthRequestError)) {
       throw error
     }
-    return authorizationFailure(
-      httpContext,
-      new AuthorizationError(error.code, {
-        description: error.reason,
-        redirectUri: authRequest.redirectUri,
-        state: authRequest.state,
-        issuer: authRequest.issuer,
-      }),
-    )
+    return authorizationFailure(httpContext, consentAuthorizationError(error, authRequest))
   }
 
   // Read back for display only — parseAuthRequest already validated it.

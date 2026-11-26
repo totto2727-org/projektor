@@ -4,7 +4,7 @@ import { getUserWorkspaces } from '#commands/user-tokens.ts'
 import { ApiError, ScopeError } from '#contracts/errors.ts'
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { coreFailure } from '#core/contract.ts'
+import { coreFailure, coreFailureFromStatus } from '#core/contract.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
 import { authenticateBrowser, BrowserAuthenticationError } from '#services/authentication.ts'
 import type { BrowserPrincipal } from '#services/authentication.ts'
@@ -36,11 +36,8 @@ export const nativeRequest = function nativeRequest(input: WebRequest): Request<
 }
 
 export const publicWebFailure = function publicWebFailure(error: unknown): unknown {
-  if (error instanceof ApiError || error instanceof ScopeError) {
-    return coreFailure(error.status, error.message)
-  }
-  if (error instanceof BrowserAuthenticationError) {
-    return coreFailure(error.status, error.message)
+  if (error instanceof ApiError || error instanceof ScopeError || error instanceof BrowserAuthenticationError) {
+    return coreFailureFromStatus(error)
   }
   return error
 }

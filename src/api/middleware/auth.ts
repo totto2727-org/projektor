@@ -3,7 +3,7 @@ import type { Context, Next } from 'hono'
 import { makeCoreClient, CorePublicError } from 'projektor/core-client'
 
 import { unauthorizedChallenge } from '#api/auth/challenge.ts'
-import { apiReply } from '#api/services/reply.ts'
+import { apiReply, publicFailureResponse } from '#api/services/reply.ts'
 import { ApiPrincipal, VerifiedApiOauthGrant } from '#contracts/api-auth.ts'
 import type { ApiUser } from '#contracts/api-auth.ts'
 import { capabilityForMethod, tokenAllows } from '#contracts/auth-scopes.ts'
@@ -111,7 +111,7 @@ export const authMiddleware = async function authMiddleware(
       status = HTTP_TOO_MANY_REQUESTS
       message = 'Too Many Requests'
     }
-    const response = Response.json({ error: message }, { status })
+    const response = publicFailureResponse({ message, status })
     const workspaceId = mcpWorkspaceIdFromPath(httpContext.req.path)
     if (status === HTTP_UNAUTHORIZED && Predicate.isNotNullish(workspaceId) && String.isNonEmpty(workspaceId)) {
       response.headers.set('WWW-Authenticate', unauthorizedChallenge(httpContext.req.url, workspaceId))
