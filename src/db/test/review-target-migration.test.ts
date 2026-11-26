@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+// oxlint-disable-next-line rules/no-node-imports -- This test builds the schema before migration 0069 and seeds attachments before the review_status column exists.
 import { DatabaseSync } from 'node:sqlite'
 
 import { describe, expect, test } from 'vite-plus/test'

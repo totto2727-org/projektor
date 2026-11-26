@@ -1,4 +1,5 @@
 import { readdir } from 'node:fs/promises'
+// oxlint-disable-next-line rules/no-node-imports -- These upgrades start with an empty native database to seed historical rows and replay the original FTS migrations.
 import { DatabaseSync } from 'node:sqlite'
 
 import { Iterable } from 'effect'

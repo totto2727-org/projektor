@@ -1,5 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises'
 import nodePath from 'node:path'
+// oxlint-disable-next-line rules/no-node-imports -- The slug backfill starts from an empty database and seeds collisions before applying migration 0035.
 import { DatabaseSync } from 'node:sqlite'
 
 import { String, Iterable } from 'effect'

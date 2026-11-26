@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import nodePath from 'node:path'
+// oxlint-disable-next-line rules/no-node-imports -- This fixture opens the native database, applies migrations synchronously and hands the open handle to its caller.
 import { DatabaseSync } from 'node:sqlite'
 
 import { String, Iterable } from 'effect'
