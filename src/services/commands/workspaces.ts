@@ -14,6 +14,7 @@ import {
 } from '#contracts/inputs/workspaces.ts'
 import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import { sha256Hex } from '#contracts/sha256.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
 import type { WorkspaceBrand } from '#db'
 import { drizzle, schema } from '#db'
@@ -37,11 +38,6 @@ import { buildDefaultTaskStatusStatements } from './task-statuses.ts'
 import { buildDefaultTaskTypeStatements } from './task-types.ts'
 import type { ServiceCtx } from './types.ts'
 import { buildDefaultWikiTemplateStatements } from './wiki.ts'
-
-const sha256hex = async function sha256hex(value: string): Promise<string> {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
-  return [...new Uint8Array(buf)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
-}
 
 export const listWorkspaces = async function listWorkspaces(
   db: D1Database,
@@ -262,7 +258,7 @@ export const createToken = async function createToken(ctx: ServiceCtx, input: un
 
   const tokenBytes = crypto.getRandomValues(new Uint8Array(32))
   const token = 'pk_' + [...tokenBytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
-  const hash = await sha256hex(token)
+  const hash = await sha256Hex(token)
 
   const id = crypto.randomUUID()
   const now = currentEpochSeconds()

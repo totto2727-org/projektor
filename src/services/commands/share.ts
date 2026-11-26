@@ -3,6 +3,7 @@ import { String, Predicate } from 'effect'
 import { encodeHexBytes } from '#contracts/hex.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import { sha256Hex } from '#contracts/sha256.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
 
 import { assertProjectAccess, usersWithProjectReadAccess } from './access.ts'
@@ -10,11 +11,6 @@ import { NotFoundError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 import { getWorkspaceBrandForShare, getWorkspaceBrandLogoR2Key } from './workspaces.ts'
 import type { WorkspaceBrandDto } from './workspaces.ts'
-
-const hashToken = async function hashToken(token: string): Promise<string> {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
-  return encodeHexBytes(new Uint8Array(buf))
-}
 
 /**
  * PROJ-792: creating or revoking a public link needs *edit* access to the
@@ -54,7 +50,7 @@ export const createShareToken = async function createShareToken(
   const expiresAt = now + SHARE_LINK_LIFETIME_DAYS * SECONDS_PER_DAY
 
   // Table share_tokens.id stores sha256(token), never the raw token — see PROJ-239
-  const id = await hashToken(token)
+  const id = await sha256Hex(token)
   await ctx.db
     .prepare(
       'INSERT INTO share_tokens (id, issue_id, workspace_id, created_by, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)',
@@ -132,7 +128,7 @@ export const getSharedIssue = async function getSharedIssue(
     brand: WorkspaceBrandDto
   }
 > {
-  const id = await hashToken(token)
+  const id = await sha256Hex(token)
   const live = await resolveLiveShareToken(db, id)
   if (!live) {
     throw new NotFoundError('Share link not found or expired')
@@ -191,7 +187,7 @@ export const getSharedLogo = async function getSharedLogo(
   r2: R2Bucket,
   token: string,
 ): Promise<R2ObjectBody | null> {
-  const live = await resolveLiveShareToken(db, await hashToken(token))
+  const live = await resolveLiveShareToken(db, await sha256Hex(token))
   if (!live) {
     return null
   }

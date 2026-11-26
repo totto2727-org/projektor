@@ -2,7 +2,7 @@ import { String, Predicate } from 'effect'
 import type { Context, Next } from 'hono'
 
 import { HTTP_OK } from '#contracts/http-status.ts'
-import { sha256HexPrefix } from '#contracts/sha256.ts'
+import { sha256Hex } from '#contracts/sha256.ts'
 import type { HonoEnv } from '#types'
 
 /*
@@ -55,7 +55,7 @@ export const etagMiddleware = async function etagMiddleware(
   }
 
   const body = await httpContext.res.clone().arrayBuffer()
-  const etag = `"${await sha256HexPrefix(body, ETAG_DIGEST_PREFIX_BYTES)}"`
+  const etag = `"${await sha256Hex(body, ETAG_DIGEST_PREFIX_BYTES)}"`
 
   if (ifNoneMatchMatches(httpContext.req.header('If-None-Match'), etag)) {
     httpContext.res = new Response(undefined, {

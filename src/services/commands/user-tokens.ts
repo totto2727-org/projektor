@@ -1,8 +1,8 @@
 import { Predicate } from 'effect'
 import { flattenError } from 'zod'
 
-import { encodeHexBytes } from '#contracts/hex.ts'
 import { CreateUserTokenSchema } from '#contracts/inputs/user-tokens.ts'
+import { sha256Hex } from '#contracts/sha256.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
 
@@ -15,11 +15,6 @@ import { ForbiddenError, ValidationError } from './errors.ts'
 export interface UserCtx {
   db: D1Database
   userId: string
-}
-
-const hashToken = async function hashToken(token: string): Promise<string> {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
-  return encodeHexBytes(new Uint8Array(buf))
 }
 
 export const getUserWorkspaces = async function getUserWorkspaces(ctx: UserCtx): Promise<Record<string, unknown>[]> {
@@ -59,7 +54,7 @@ export const createUserToken = async function createUserToken(ctx: UserCtx, raw:
   }
 
   const rawToken = crypto.randomUUID() + crypto.randomUUID()
-  const hash = await hashToken(rawToken)
+  const hash = await sha256Hex(rawToken)
 
   await ctx.db
     .prepare(
