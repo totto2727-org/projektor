@@ -1,4 +1,4 @@
-import { Iterable } from 'effect'
+import { Array, Iterable } from 'effect'
 import { afterEach, describe, expect, test } from 'vite-plus/test'
 
 import { seedDefaultCustomFields } from '#commands/custom-fields.ts'
@@ -24,10 +24,9 @@ const fixture = function fixture() {
         batches += 1
         database.sqlite.exec('BEGIN')
         try {
-          const results = []
-          for (const statement of statements) {
-            results.push(await statement.all())
-          }
+          const results = Array.isArrayEmpty(statements)
+            ? []
+            : await globalThis.Array.fromAsync(statements.values().map(async (statement) => statement.all()))
           database.sqlite.exec('COMMIT')
           return results
         } catch (error) {

@@ -1,4 +1,4 @@
-import { Iterable } from 'effect'
+import { Array, Iterable } from 'effect'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { bulkConvertToIssue, convertFeedbackToIssue } from '#commands/feedback.ts'
@@ -59,10 +59,9 @@ const fixture = function fixture(concurrentBatches = 1) {
           await tail
           database.sqlite.exec('BEGIN')
           try {
-            const results = []
-            for (const statement of statements) {
-              results.push(await statement.all())
-            }
+            const results = Array.isArrayEmpty(statements)
+              ? []
+              : await globalThis.Array.fromAsync(statements.values().map(async (statement) => statement.all()))
             database.sqlite.exec('COMMIT')
             return results
           } catch (error) {
@@ -175,7 +174,7 @@ describe('feedback conversion transaction', () => {
 
   test('converts the 500-ID maximum without crossing the D1 bind cap', async () => {
     const testFixture = fixture()
-    const ids = Array.from({ length: 500 }, (_value, index) => `f${index}`)
+    const ids = globalThis.Array.from({ length: 500 }, (_value, index) => `f${index}`)
     Iterable.forEach(ids, (id) => {
       testFixture.seed(id)
     })

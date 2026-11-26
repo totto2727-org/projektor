@@ -1,4 +1,4 @@
-import { Iterable, Predicate } from 'effect'
+import { Array, Iterable, Predicate } from 'effect'
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 
 import { addComment, deleteComment, updateComment } from '#commands/comments.ts'
@@ -57,10 +57,9 @@ const fixture = function fixture() {
         return async (statements: D1PreparedStatement[]) => {
           database.sqlite.exec('BEGIN')
           try {
-            const results = []
-            for (const statement of statements) {
-              results.push(await statement.all())
-            }
+            const results = Array.isArrayEmpty(statements)
+              ? []
+              : await globalThis.Array.fromAsync(statements.values().map(async (statement) => statement.all()))
             database.sqlite.exec('COMMIT')
             return results
           } catch (error) {
@@ -186,7 +185,7 @@ describe('bounded and atomic shared mutations', () => {
     const insert = testFixture.sqlite.prepare(`INSERT INTO wiki_notifications
       (id,workspace_id,user_id,page_id,page_slug,page_title,action,summary,created_at)
       VALUES (?, ?, ?, 'page','page','Page','updated','Changed',1)`)
-    const ids = Array.from({ length: count }, (_value, index) => `n${index}`)
+    const ids = globalThis.Array.from({ length: count }, (_value, index) => `n${index}`)
     Iterable.forEach(ids, (id) => {
       insert.run(id, 'w', 'u')
     })

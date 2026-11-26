@@ -1,7 +1,7 @@
 // oxlint-disable-next-line rules/no-node-imports -- The test adapter binds native SQLite values, including bigint and ArrayBuffer views. This type import is erased.
 import type { SQLInputValue } from 'node:sqlite'
 
-import { Iterable } from 'effect'
+import { Array, Iterable } from 'effect'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { ConflictError, NotFoundError } from '#commands/errors.ts'
@@ -52,10 +52,9 @@ const fixture = function fixture() {
     batch: async (statements: ReturnType<typeof prepare>[]) => {
       sqlite.exec('BEGIN')
       try {
-        const results = []
-        for (const statement of statements) {
-          results.push(await statement.all())
-        }
+        const results = Array.isArrayEmpty(statements)
+          ? []
+          : await globalThis.Array.fromAsync(statements.values().map(async (statement) => statement.all()))
         sqlite.exec('COMMIT')
         return results
       } catch (error) {
