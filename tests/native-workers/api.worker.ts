@@ -2,16 +2,18 @@ import { Iterable, Predicate } from 'effect'
 
 import api, { scheduled } from '#api/worker.ts'
 
+import type NativeFixtureCore from './core.worker'
 import type { FixtureConfiguration } from './core.worker'
 
 export { RateLimiter, WorkspaceHub } from '#api/worker.ts'
 
 type ApiEnvironment = Parameters<typeof api.fetch>[1]
+type SessionFactory = NativeFixtureCore['fixtureSession']
 type FixtureEnvironment = ApiEnvironment &
   Readonly<{
     CORE_FIXTURE_CONFIGURATION?: string
     CORE: ApiEnvironment['CORE'] & {
-      fixtureSession(settings: FixtureConfiguration): Promise<ApiEnvironment['CORE']>
+      fixtureSession: (...args: Parameters<SessionFactory>) => Promise<ReturnType<SessionFactory>>
     }
   }>
 

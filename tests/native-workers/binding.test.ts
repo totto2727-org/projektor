@@ -10,7 +10,7 @@ import type NativeFixtureCore from './core.worker'
 
 interface FixtureBinding {
   fixtureEnvironment: () => Promise<ReturnType<NativeFixtureCore['fixtureEnvironment']>>
-  fixtureSession(settings: Readonly<Record<string, string | null>>): Promise<FixtureBinding>
+  fixtureSession: (...args: Parameters<NativeFixtureCore['fixtureSession']>) => Promise<FixtureBinding>
 }
 
 const fixtureBinding = function fixtureBinding(value: unknown): FixtureBinding {

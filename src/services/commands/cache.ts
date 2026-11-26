@@ -26,9 +26,9 @@ export const invalidate = async function invalidate(kv: KVNamespace, key: string
 }
 
 export interface LocalCache<T> {
-  get(key: string): T | undefined
-  set(key: string, value: T): void
-  invalidate(key: string): void
+  get: (key: string) => T | undefined
+  set: (key: string, value: T) => void
+  invalidate: (key: string) => void
 }
 
 export const createLocalCache = function createLocalCache<T>(ttlMs: number): LocalCache<T> {
