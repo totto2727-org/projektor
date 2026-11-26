@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
-import { readdir, writeFile } from 'node:fs/promises'
+import { readdir, readFile, writeFile } from 'node:fs/promises'
 
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Locator, Page, TestInfo } from '@playwright/test'
@@ -1095,15 +1095,9 @@ test('native create project and issue refresh canonical reads and navigation', a
   const downloadPromise = page.waitForEvent('download')
   await attachment.click()
   const download = await downloadPromise
-  const stream = await download.createReadStream()
-  if (!stream) {
-    throw new Error('The native attachment download returned no stream.')
-  }
-  const chunks: Buffer[] = []
-  for await (const chunk of stream) {
-    chunks.push(Buffer.from(chunk))
-  }
-  expect(Buffer.concat(chunks)).toEqual(bytes)
+  const downloadedFile = testInfo.outputPath(filename)
+  await download.saveAs(downloadedFile)
+  expect(await readFile(downloadedFile)).toEqual(bytes)
   await checkpoint(page, testInfo, 'native-attachment-download')
   await page.getByRole('button', { exact: true, name: `Remove ${filename}` }).click()
   await expect(attachment).toHaveCount(NO_MATCHES)
