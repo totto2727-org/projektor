@@ -66,8 +66,13 @@ const RoleSchema = Schema.Literals(['owner', 'admin', 'member', 'viewer'])
 const decodeActor = Schema.decodeUnknownResult(CoreActor)
 const decodeRole = Schema.decodeUnknownResult(RoleSchema)
 
-const reportTokenAuditFailure = (cause: unknown): void => {
-  console.error('[core]', { operation: 'tokenAudit', occurrenceId: `urn:uuid:${crypto.randomUUID()}`, cause })
+const observeTokenAudit = async (write: Promise<D1Result>): Promise<D1Result | undefined> => {
+  try {
+    return await write
+  } catch (error) {
+    console.error('[core]', { operation: 'tokenAudit', occurrenceId: `urn:uuid:${crypto.randomUUID()}`, cause: error })
+    return undefined
+  }
 }
 
 const authenticateOpaqueToken = async function authenticateOpaqueToken(
@@ -100,10 +105,9 @@ const authenticateOpaqueToken = async function authenticateOpaqueToken(
   const scopes = parseScopes(row.scopes)
   const now = currentEpochSeconds()
   if (!row.last_used_at || now - row.last_used_at >= TOKEN_USAGE_WRITE_INTERVAL_SECONDS) {
-    const audit = env.DB.prepare('UPDATE api_tokens SET last_used_at = ? WHERE token_hash = ?')
-      .bind(now, hash)
-      .run()
-      .catch(reportTokenAuditFailure)
+    const audit = observeTokenAudit(
+      env.DB.prepare('UPDATE api_tokens SET last_used_at = ? WHERE token_hash = ?').bind(now, hash).run(),
+    )
     if (env.invocation) {
       env.invocation.waitUntil(audit)
     } else {

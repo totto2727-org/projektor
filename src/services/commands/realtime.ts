@@ -1,10 +1,18 @@
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import type { RealtimeEvent } from '#types'
 
 import type { ServiceCtx } from './types.ts'
 
 export type EventInput = Omit<RealtimeEvent, 'workspaceId' | 'timestamp'>
+
+const settleBroadcast = async (delivery: Promise<Response>): Promise<Response | undefined> => {
+  try {
+    return await delivery
+  } catch {
+    // A failed broadcast must not affect the service write.
+    return undefined
+  }
+}
 
 /**
  * Dispatches a realtime event to the workspace's Durable Object hub.
@@ -31,18 +39,12 @@ export const broadcastWorkspaceEvent = async function broadcastWorkspaceEvent(
 
   try {
     const stub = ctx.workspaceHub.get(ctx.workspaceHub.idFromName(ctx.workspaceId))
-    const sendPromise = stub
-      .fetch(
-        'http://do/broadcast',
-        fieldsInOrder([
-          ['method', 'POST'],
-          ['headers', { 'Content-Type': 'application/json' }],
-          ['body', JSON.stringify(fullEvent)],
-        ]),
-      )
-      .catch(() => {
-        // Prevent broadcast errors from affecting the calling service
-      })
+    const request = stub.fetch('http://do/broadcast', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(fullEvent),
+    })
+    const sendPromise = settleBroadcast(request)
 
     if (ctx.waitUntil) {
       ctx.waitUntil(sendPromise)
