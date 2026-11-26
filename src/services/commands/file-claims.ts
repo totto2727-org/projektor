@@ -433,16 +433,18 @@ export const claimFiles = async function claimFiles(ctx: ServiceCtx, raw: unknow
     Iterable.forEach(displacedPaths, ([displacedIssueId, displacedIssuePaths]) => {
       const toHolder = (list: string): string => `force-claimed ${list}, overriding issue ${displacedIssueId}`
       const toDisplaced = (list: string): string => `issue ${issueId} force-claimed ${list}, which this issue held`
-      messages.push({
-        scope: `issue:${issueId}`,
-        agentId: agentId ?? undefined,
-        body: formatClaimOverrideMessage(displacedIssuePaths, toHolder),
-      })
-      messages.push({
-        scope: `issue:${displacedIssueId}`,
-        agentId: agentId ?? undefined,
-        body: formatClaimOverrideMessage(displacedIssuePaths, toDisplaced),
-      })
+      messages.push(
+        {
+          scope: `issue:${issueId}`,
+          agentId: agentId ?? undefined,
+          body: formatClaimOverrideMessage(displacedIssuePaths, toHolder),
+        },
+        {
+          scope: `issue:${displacedIssueId}`,
+          agentId: agentId ?? undefined,
+          body: formatClaimOverrideMessage(displacedIssuePaths, toDisplaced),
+        },
+      )
     })
     statements.push(...buildPostMessageStatements(ctx, orm, messages))
   }

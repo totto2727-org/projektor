@@ -593,8 +593,7 @@ export const listIssueLeases = async function listIssueLeases(
     conditions.push(eq(schema.issues.projectId, projectId))
   }
   if (includeStale !== true) {
-    conditions.push(eq(schema.agentSessions.status, 'active'))
-    conditions.push(gt(schema.agentSessions.lastHeartbeatAt, cutoff))
+    conditions.push(eq(schema.agentSessions.status, 'active'), gt(schema.agentSessions.lastHeartbeatAt, cutoff))
   }
 
   /*

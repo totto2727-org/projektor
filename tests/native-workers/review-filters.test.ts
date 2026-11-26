@@ -133,16 +133,12 @@ describe('cross-project review filters through actual named Core bindings', () =
         env.DB.prepare(
           "INSERT INTO issues (id,workspace_id,project_id,number,title,status,priority,created_by_id,created_at,updated_at) VALUES (?,?,?,?,?,'todo','medium',?,?,?)",
         ).bind(id, ownerWorkspace, projectId, index + 1, title, userId, createdAt, createdAt),
-      )
-      statements.push(
         env.DB.prepare('INSERT INTO issues_fts (issue_id,workspace_id,title,body) VALUES (?,?,?,?)').bind(
           id,
           ownerWorkspace,
           title,
           '',
         ),
-      )
-      statements.push(
         env.DB.prepare(
           "INSERT INTO attachments (id,workspace_id,kind,r2_key,filename,content_type,size,url,review_status,entity_type,entity_id,created_by_id,created_at) VALUES (?,?,'url','','Design','',0,'https://example.test',?,'issue',?,?,1)",
         ).bind(`target-${id}`, ownerWorkspace, status, id, userId),
