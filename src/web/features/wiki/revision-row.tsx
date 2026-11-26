@@ -5,6 +5,7 @@ import { Effect, Predicate, String } from 'effect'
 import { useState } from 'react'
 import type { JSX } from 'react'
 
+import { asyncEventHandler } from '@/async-event-handler.ts'
 import { unwrapResult } from '@/client/functions.ts'
 import { Button } from '@/components/ui/button.tsx'
 import { formatTimestamp } from '@/features/timestamp.ts'
@@ -94,7 +95,12 @@ export const RevisionRow = ({
     <li className='py-[0.375rem] border-b border-border text-[0.8rem] text-text-muted'>
       <div className='flex items-center flex-wrap gap-2'>
         {renderRevisionMetadata(revision)}
-        <Button variant='outline' size='sm' onClick={toggleDiff} className='text-text-muted py-0 px-2'>
+        <Button
+          variant='outline'
+          size='sm'
+          onClick={asyncEventHandler(toggleDiff)}
+          className='text-text-muted py-0 px-2'
+        >
           {diffOpen ? 'Hide diff' : 'Diff vs current'}
         </Button>
         <Button

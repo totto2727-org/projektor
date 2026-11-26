@@ -10,6 +10,7 @@ import { HTTP_CONFLICT } from '#contracts/http-status.ts'
 import { hasMultipleItems } from '#contracts/item-count.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { isWikiRevisionSpecified } from '#contracts/wiki-revision.ts'
+import { asyncEventHandler } from '@/async-event-handler.ts'
 import { uploadInlineImage as uploadEditorImage } from '@/attachment-actions.ts'
 import { FunctionError, unwrapResult } from '@/client/functions.ts'
 import type { RenderedMarkdown } from '@/components/markdown/render.ts'
@@ -2640,7 +2641,7 @@ const buildArticleProps = function buildArticleProps(
     uploadError: article.attach.uploadError,
     onToggleUploadForm: article.attach.setUploadFormOpen,
     onCancelUpload: article.attach.cancelUpload,
-    onDeleteAttachment: article.attach.deleteAttachment,
+    onDeleteAttachment: asyncEventHandler(article.attach.deleteAttachment),
     onUploadInlineImage: article.attach.uploadInlineImage,
     moving: article.move.moving,
     moveOptions: article.moveOptions,
@@ -2649,7 +2650,7 @@ const buildArticleProps = function buildArticleProps(
     moveError: article.move.moveError,
     onStartMove: article.move.startMove,
     onMoveTargetChange: article.move.setMoveTargetId,
-    onSubmitMove: article.move.submitMove,
+    onSubmitMove: asyncEventHandler(article.move.submitMove),
     onCancelMove: article.move.cancelMove,
   }
 }
@@ -2795,7 +2796,7 @@ const useAssembledWikiPageProps = function useAssembledWikiPageProps(
     onCreateSlugChange: createForm.onCreateSlugChange,
     setCreateContent: createForm.setCreateContent,
     onCreateTemplateChange: createForm.onCreateTemplateChange,
-    submitCreate,
+    submitCreate: asyncEventHandler(submitCreate),
     cancelCreate: createForm.cancelCreate,
   })
 
@@ -2810,28 +2811,28 @@ const useAssembledWikiPageProps = function useAssembledWikiPageProps(
     editTitle: editState.editTitle,
     setEditTitle: editState.setEditTitle,
     saving: editState.saving,
-    save: editState.save,
+    save: asyncEventHandler(editState.save),
     cancelEdit: editState.cancelEdit,
     startEdit,
     startCreate,
-    deletePage,
-    onVerify: verify.verifyPage,
+    deletePage: asyncEventHandler(deletePage),
+    onVerify: asyncEventHandler(verify.verifyPage),
     verifying: verify.verifying,
     verifyError: verify.verifyError,
     latestRevision,
     saveError: editState.saveError,
-    overwriteWithMine: editState.overwriteWithMine,
+    overwriteWithMine: editState.overwriteWithMine && asyncEventHandler(editState.overwriteWithMine),
     draftBanner: editState.draftBanner,
     draftWarning: editState.draftWarning,
     restoreDraft: editState.restoreDraft,
-    discardDraft: editState.discardDraft,
+    discardDraft: asyncEventHandler(editState.discardDraft),
     editContent: editState.editContent,
     setEditContent: editState.setEditContent,
     renderedHtml,
     revisions: pageData.revisions,
     showHistory: pageData.showHistory,
     setShowHistory: pageData.setShowHistory,
-    onRestoreRevision: restoreState.restore,
+    onRestoreRevision: asyncEventHandler(restoreState.restore),
     restoringRevisionId: restoreState.restoringId,
     attach,
     workspaceSlug,
@@ -2934,7 +2935,7 @@ const UndoToastBar = ({ toast, onDismiss }: { toast: UndoToast; onDismiss: () =>
     >
       <output>{undoError ?? current.message}</output>
       {(Predicate.isNullish(undoError) || String.isEmpty(undoError)) && (
-        <Button variant='outline' size='sm' onClick={handleUndo} disabled={undoing}>
+        <Button variant='outline' size='sm' onClick={asyncEventHandler(handleUndo)} disabled={undoing}>
           {undoing ? 'Undoing…' : 'Undo'}
         </Button>
       )}

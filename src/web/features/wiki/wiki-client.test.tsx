@@ -5,6 +5,7 @@ import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 // @vitest-environment jsdom
 import { JSON_NULL } from '#tests/json-null.ts'
+import { asyncEventHandler } from '@/async-event-handler.ts'
 import type * as AttachmentActions from '@/attachment-actions.ts'
 import { uploadInlineImage } from '@/attachment-actions.ts'
 
@@ -72,12 +73,12 @@ vi.mock(import('./lazy-markdown-editor.tsx'), () => ({
       />
       <button
         type='button'
-        onClick={async () => {
+        onClick={asyncEventHandler(async () => {
           const url = await onImageFile?.(new File(['image'], 'inline.png', { type: 'image/png' }))
           if (Predicate.isNotNullish(url) && String.isNonEmpty(url)) {
             onChange(`${value}\n![inline](${url})`)
           }
-        }}
+        })}
       >
         Paste inline image
       </button>

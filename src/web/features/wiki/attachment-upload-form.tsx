@@ -52,7 +52,7 @@ export const AttachmentUploadForm = ({
   const valid = useSelector(form.store, (state) => state.isValid)
   const errors = useSelector(form.store, (state): ValidationError[] => state.fieldMeta.file?.errors ?? [])
   const validatedSubmit = useRef(false)
-  const submit = async function submit(event: React.SubmitEvent<HTMLFormElement>): Promise<void> {
+  const submit = async function submit(event: React.SyntheticEvent<HTMLFormElement>): Promise<void> {
     if (validatedSubmit.current) {
       validatedSubmit.current = false
       return
@@ -74,7 +74,9 @@ export const AttachmentUploadForm = ({
       workspaceSlug={seed.workspaceSlug}
       entityType='wiki_page'
       entityId={seed.page.id}
-      onSubmit={submit}
+      onSubmit={(event) => {
+        void submit(event)
+      }}
     >
       <div className='flex flex-wrap gap-2 items-center'>
         {renderWikiAttachmentPicker(form, uploadFile)}
