@@ -59,7 +59,7 @@ beforeEach<IssueCacheTestContext>(async (context) => {
     targetIssueId: otherId,
     type: 'blocks',
   })
-  expect(link.status).toBeLessThan(300)
+  context.expect(link.status).toBeLessThan(300)
   // Warm the cache
   await get(fixture.issueId)
   context.issueCache = { call, fixture, get, otherId }

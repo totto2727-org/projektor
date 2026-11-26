@@ -745,7 +745,7 @@ test('workspace review spans projects and unassigned issues with native filtered
   paged.searchParams.set('limit', '1')
   await page.goto(paged.href)
   await expect(visibleTitles()).toHaveCount(SINGLE_MATCH)
-  const firstTitle = await visibleTitles().innerText()
+  const firstTitle = (await visibleTitles().textContent()) ?? ''
   const pagination = page.getByRole('navigation', { exact: true, name: 'Issue pagination' })
   await pagination.getByRole('button', { exact: true, name: 'Next page' }).click()
   await expect(page).toHaveURL(
