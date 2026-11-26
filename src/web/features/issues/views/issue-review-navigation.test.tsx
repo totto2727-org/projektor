@@ -61,6 +61,7 @@ describe('review filter links', () => {
   test.each(['backlog', 'board', 'list'])(
     'enters every review filter in paginated list view from %s without retaining a stale cursor',
     (view) => {
+      expect.hasAssertions()
       renderView(
         <IssueReviewNavigation
           route={{ pathname: '/issues', search: `?workspace=workspace&view=${view}&cursor=old` }}
@@ -152,6 +153,7 @@ describe('cross-project review scope', () => {
 
 describe('canonical workspace navigation', () => {
   test('uses the canonical workspace when the incoming route contains an obsolete workspace selector', () => {
+    expect.hasAssertions()
     renderView(
       <IssueReviewNavigation
         route={{ pathname: '/issues', search: '?workspace=old&projectId=project-a' }}

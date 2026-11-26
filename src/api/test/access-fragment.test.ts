@@ -29,6 +29,7 @@ describe('visibleProjectSqlFragment column-expression guard', () => {
   })
 
   test('throws on anything that is not a column identifier', () => {
+    expect.hasAssertions()
     Iterable.forEach(
       ['i.project_id; DROP TABLE issues', '(SELECT 1)', 'i.project_id OR 1=1', 'i.project_id, name', '', '1'],
       (bad) => {

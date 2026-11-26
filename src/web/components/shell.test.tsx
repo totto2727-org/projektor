@@ -120,6 +120,7 @@ describe('generated Base UI Shell', () => {
   test.each([1440, 390])(
     'offers native workspace-wide Issues navigation without project or assignee leakage at %spx',
     async (width) => {
+      expect.hasAssertions()
       viewport(width)
       render(
         <Shell
@@ -151,6 +152,7 @@ describe('generated Base UI Shell', () => {
   )
 
   test('uses the generated portal menu while auth controls stay associated with persistent native forms', async () => {
+    expect.hasAssertions()
     render(
       <Shell scope={scope} pathname='/settings/groups' returnTo='/settings/groups?workspace=team'>
         <h1>Groups</h1>

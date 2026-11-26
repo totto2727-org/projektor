@@ -55,6 +55,7 @@ describe('covers SavedViewsControl — generated menu', () => {
   })
 
   test('shows the placeholder label until a view is applied', async () => {
+    expect.hasAssertions()
     seedViews(['Sprint board'])
     render(<Harness onApply={handleApply} />)
     await waitFor(() => {

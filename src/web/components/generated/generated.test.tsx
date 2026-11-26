@@ -43,6 +43,7 @@ describe('official Base UI component integration', () => {
   })
 
   test('renders generated card and badge slots without legacy UI implementations', () => {
+    expect.hasAssertions()
     const html = renderToStaticMarkup(
       <Card>
         <CardHeader>

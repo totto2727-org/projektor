@@ -115,6 +115,7 @@ describe('source-owned private Core deployment', () => {
     { local: false, entrypoint: FrontendWorker.pipe(Effect.asVoid), ids: ['Core', 'Frontend'] },
     { local: true, entrypoint: FrontendWorker.pipe(Effect.asVoid), ids: ['Core', 'Frontend'] },
   ])('captures $ids without deployment inputs (dev=$local)', async ({ local, entrypoint, ids }) => {
+    expect.hasAssertions()
     const stack: Stack['Service'] = {
       name: 'projektor',
       stage: 'testhost',
@@ -169,6 +170,7 @@ describe('source-owned private Core deployment', () => {
   })
 
   test.each([false, true])('binds both public adapters natively to the same private Core (dev=%s)', async (local) => {
+    expect.hasAssertions()
     const { core, api, frontend, stack } = await register(local)
     expect(core.RemovalPolicy).toBe('retain')
     expect(core.Props).toMatchObject({
@@ -204,6 +206,7 @@ describe('source-owned private Core deployment', () => {
   })
 
   test('uses native D1 migrations without custom Actions and directly gates every Worker update', async () => {
+    expect.hasAssertions()
     const { stack } = await register(false)
     expect(stack.actions).toStrictEqual({})
     expect(stack.resources.Database.Props).toStrictEqual({ migrations: './migrations', name: 'projektor' })
@@ -261,6 +264,7 @@ describe('source-owned private Core deployment', () => {
   })
 
   test('declares retained local storage once, only on Core, with local migrations', async () => {
+    expect.hasAssertions()
     const { core, api, frontend, stack } = await register(true)
     expect(Object.keys(stack.resources).toSorted()).toStrictEqual([
       'Api',
@@ -297,6 +301,7 @@ describe('source-owned private Core deployment', () => {
   })
 
   test.each([false, true])('keeps the API-owned RateLimiter namespace and sole cron (dev=%s)', async (local) => {
+    expect.hasAssertions()
     const { api, stack } = await register(local)
     expect(api.Props.crons).toStrictEqual(['0 3 * * *'])
     Iterable.forEach(['Api', 'Core', 'Frontend'], (id) => {
@@ -314,6 +319,7 @@ describe('source-owned private Core deployment', () => {
   })
 
   test('preserves exact public identities, compatibility, adoption and external Access policies', async () => {
+    expect.hasAssertions()
     const { api, frontend } = await register(false)
     expect(api.Props).toMatchObject({
       compatibility: {
@@ -344,6 +350,7 @@ describe('source-owned private Core deployment', () => {
   })
 
   test('inherits the existing API signing secret without granting it to Core or Web', async () => {
+    expect.hasAssertions()
     const { api, core, frontend, stack } = await register(false, null)
     Iterable.forEach([api, core, frontend], (resource) => {
       expect(resource.Props.env).not.toHaveProperty('JWT_SECRET')
@@ -382,6 +389,7 @@ describe('source-owned private Core deployment', () => {
   })
 
   test('uses development bypass/secret only in the local aggregate Layer', async () => {
+    expect.hasAssertions()
     const local = await register(true, null, undefined, { DEV_USER_EMAIL: 'local@example.com' })
     Iterable.forEach([local.api, local.core, local.frontend], (resource) => {
       expect(resource.Props.env).toMatchObject({

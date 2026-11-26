@@ -150,6 +150,7 @@ describe('feedback conversion transaction', () => {
   })
 
   test('rolls back issue number, FTS and activity when linking fails, then retries cleanly', async () => {
+    expect.hasAssertions()
     const testFixture = fixture()
     testFixture.seed('f')
     testFixture.sqlite.exec(`CREATE TRIGGER fail_link BEFORE UPDATE OF linked_issue_id ON feedback

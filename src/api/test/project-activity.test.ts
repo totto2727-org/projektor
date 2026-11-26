@@ -307,6 +307,7 @@ describe('list_project_activity MCP tool', () => {
   })
 
   test('response shape is flat (no nested objects)', async () => {
+    expect.hasAssertions()
     const { headers, projectId, userId, workspaceId } = await seedTestData()
     await seedIssue(workspaceId, projectId, userId, { title: 'Flat check' })
 

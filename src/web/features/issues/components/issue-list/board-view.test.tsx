@@ -125,6 +125,7 @@ describe('covers BoardView — mobile status menu (PROJ-416)', () => {
   })
 
   test('changes status when a different option is chosen from the menu', async () => {
+    expect.hasAssertions()
     const changeStatus = vi.fn<(issueId: string, statusId: string) => void>()
     render(<BoardView issues={[TODO_ISSUE]} statuses={STATUSES} changeStatus={changeStatus} />)
 

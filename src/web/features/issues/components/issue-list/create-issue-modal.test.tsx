@@ -85,6 +85,7 @@ describe('covers CreateIssueModal — Select field captions (PROJ-566)', () => {
   )
 
   test('leaves each Select named by its own ariaLabel', () => {
+    expect.hasAssertions()
     render(<FieldsHarness />)
     Iterable.forEach(['Select project', 'Select priority', 'Select type', 'Select status'], (name) => {
       expect(screen.getByRole('combobox', { name })).toBeInstanceOf(Element)

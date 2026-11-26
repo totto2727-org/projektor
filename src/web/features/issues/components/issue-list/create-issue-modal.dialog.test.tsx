@@ -62,6 +62,7 @@ describe('covers create issue dialog', () => {
   afterEach(cleanup)
 
   test('keeps priority options interactive inside the dialog and dismisses with Escape', async () => {
+    expect.hasAssertions()
     render(<CreateHarness />)
     const trigger = screen.getByRole('button', { name: 'New issue' })
     trigger.focus()

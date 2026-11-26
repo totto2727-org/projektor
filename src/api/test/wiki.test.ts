@@ -4176,6 +4176,7 @@ describe('wiki slug dedup algorithm (0041_wiki_slug_unique.sql)', () => {
   }
 
   test("keeps the oldest page's slug and appends an id-derived suffix to newer duplicates", async () => {
+    expect.hasAssertions()
     await withScratchTable(async () => {
       await env.DB.prepare(
         'INSERT INTO dedup_scratch (id, workspace_id, slug, created_at) VALUES ' +
@@ -4199,6 +4200,7 @@ describe('wiki slug dedup algorithm (0041_wiki_slug_unique.sql)', () => {
   })
 
   test("doesn't collide with a pre-existing slug that looks like a row-number suffix", async () => {
+    expect.hasAssertions()
     /*
      * Regression case: a plain `-2` / `-3` row-number suffix would collide with an
      * unrelated page that already happens to be named e.g. "operations-2", aborting

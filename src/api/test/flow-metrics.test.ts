@@ -394,6 +394,7 @@ describe('flow metrics (PROJ-252)', () => {
   })
 
   test('returns null (not NaN/throw) percentiles for a project with zero issues (PROJ-301)', async () => {
+    expect.hasAssertions()
     const { getFlowMetrics } = await seedFlowMetricsFixture()
     const metrics = await getFlowMetrics()
 

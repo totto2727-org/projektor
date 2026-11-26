@@ -3081,6 +3081,7 @@ describe('covers PROJ-931 — compact MCP responses', () => {
   })
 
   test("every compacting tool's description states the omission contract", async () => {
+    expect.hasAssertions()
     await seedProjectFixture({
       role: 'owner',
     })

@@ -110,6 +110,7 @@ describe('workspace subdomain routing (WORKSPACE_SUBDOMAIN_ROUTING)', () => {
   })
 
   test('flag off + no header + a resolvable subdomain warns before the 400', async () => {
+    expect.hasAssertions()
     const fixture = await seedFixture()
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(Function.constVoid)
     try {

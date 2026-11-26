@@ -307,6 +307,7 @@ describe('covers OAuth wire scope names (PROJ-655)', () => {
   })
 
   test('fails closed on a scope it does not issue', () => {
+    expect.hasAssertions()
     /*
      * Notably the bare internal names: they are NOT valid on the wire, so a
      * client that guesses them gets nothing rather than accidental read access.
