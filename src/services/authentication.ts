@@ -186,7 +186,9 @@ export async function verifyJwtPayload(
       if (await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, sig, input)) {
         return { email: decoded.payload.email }
       }
-    } catch {}
+    } catch {
+      // A key can be unusable during rotation. Try the remaining public keys.
+    }
   }
   return null
 }

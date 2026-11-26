@@ -422,7 +422,9 @@ export const deleteWorkspace = async function deleteWorkspace(
   if (brand.logoR2Key) {
     try {
       await ctx.r2.delete(brand.logoR2Key)
-    } catch {}
+    } catch {
+      // Workspace deletion has committed. A failed logo cleanup cannot roll it back.
+    }
   }
   return { ok: true }
 }
@@ -566,7 +568,9 @@ export const uploadWorkspaceLogo = async function uploadWorkspaceLogo(
   if (current.logoR2Key) {
     try {
       await ctx.r2.delete(current.logoR2Key)
-    } catch {}
+    } catch {
+      // The new logo is already active. Keep it if removing the old object fails.
+    }
   }
 
   return { ok: true }

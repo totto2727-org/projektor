@@ -83,7 +83,9 @@ export const saveDraft = function saveDraft(key: string, value: string): void {
 export const clearDraft = function clearDraft(key: string): void {
   try {
     sessionStorage.removeItem(key)
-  } catch {}
+  } catch {
+    // Keep the editor usable if the browser denies access to draft storage.
+  }
 }
 
 /**
@@ -97,5 +99,7 @@ export const clearAllDrafts = function clearAllDrafts(): void {
         sessionStorage.removeItem(key)
       }
     })
-  } catch {}
+  } catch {
+    // Continue logout if the browser denies access to session storage.
+  }
 }
