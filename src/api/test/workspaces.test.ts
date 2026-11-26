@@ -4,6 +4,7 @@ import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 import { ApiResults } from '#contracts/api-results.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { JSON_NULL } from '#tests/json-null.ts'
+import { REJECTED_SCRIPT_URL } from '#tests/rejected-script-url.ts'
 
 import { env } from './fixture-api.ts'
 import {
@@ -766,7 +767,7 @@ describe('workspace brand (PROJ-761)', () => {
     const { ownerHeaders, slug } = await seedTestData()
     const res = await fetchNativeApi(
       `http://localhost/api/workspaces/${slug}/brand`,
-      requestOptionsWithBody('PATCH', ownerHeaders, JSON.stringify({ fontUrl: 'javascript:alert(1)' })),
+      requestOptionsWithBody('PATCH', ownerHeaders, JSON.stringify({ fontUrl: REJECTED_SCRIPT_URL })),
     )
     expect(res.status).toBe(400)
   })

@@ -5,13 +5,15 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, afterEach, expect, test, vi } from 'vite-plus/test'
 
 import { JSON_NULL } from '#tests/json-null.ts'
+import { REJECTED_SCRIPT_URL } from '#tests/rejected-script-url.ts'
 import type * as Actions from '@/features/issues/actions.ts'
 import { setAttachmentReviewStatus } from '@/features/issues/actions.ts'
-import type { Attachment } from '@/features/issues/types.ts'
 import type { IssueDetailInitialData } from '@/features/issues/views/issue-detail-page.tsx'
 
 import { IssueDetail } from './issue-detail.tsx'
 import { ReviewTargetsSection } from './review-targets-section.tsx'
+
+type Attachment = IssueDetailInitialData['attachments'][number]
 
 type ReviewStatus = NonNullable<Attachment['reviewStatus']>
 
@@ -310,7 +312,7 @@ describe('covers issue review target controls', () => {
   )
 
   test('retains React standard protection for executable URLs in browser and server rendering', () => {
-    const target = { ...attachment('unsafe', 'in_review', 'url'), url: 'javascript:alert(1)' }
+    const target = { ...attachment('unsafe', 'in_review', 'url'), url: REJECTED_SCRIPT_URL }
     render(<ReviewTargetsSection {...props} attachments={[target]} />)
     const link = screen.getByRole('link', { name: 'unsafe.pdf' })
     expect(link.getAttribute('href')).not.toContain('alert(1)')

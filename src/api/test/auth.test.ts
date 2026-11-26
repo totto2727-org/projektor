@@ -14,6 +14,7 @@ import { verifyJwtPayload } from '#services/authentication.ts'
  *  3. /auth endpoints — GET /auth/me, POST /auth/tokens, DELETE /auth/tokens/:id
  *  4. MCP error contract — serviceErr → JSON-RPC error codes, malformed bodies, unknown workspace
  */
+import { REJECTED_SCRIPT_URL } from '#tests/rejected-script-url.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import {
@@ -1559,7 +1560,7 @@ describe('covers PROJ-430: CF Access certs fetch failure', () => {
 
     test('falls back to / for a javascript: redirect_url', async () => {
       const res = await fetchNativeApi(
-        `http://localhost/auth/login?redirect_url=${encodeURIComponent('javascript:alert(1)')}`,
+        `http://localhost/auth/login?redirect_url=${encodeURIComponent(REJECTED_SCRIPT_URL)}`,
         { redirect: 'manual' },
       )
       expect(res.status).toBe(302)

@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import { HttpServerResponse } from 'effect/http'
 import { describe, expect, test } from 'vite-plus/test'
 
+import { REJECTED_SCRIPT_URL } from '#tests/rejected-script-url.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import { sessionNavigation as navigate } from './session-navigation.ts'
@@ -35,7 +36,7 @@ describe('native session document navigation', () => {
     expect(response.headers.get('location')).toBe('/cdn-cgi/access/logout')
   })
 
-  test.each(['https://evil.example/', '//evil.example/', String.raw`/\evil.example/`, 'javascript:alert(1)'])(
+  test.each(['https://evil.example/', '//evil.example/', String.raw`/\evil.example/`, REJECTED_SCRIPT_URL])(
     'rejects nonlocal login redirect %s',
     async (redirect_url) => {
       await expect(sessionNavigation(form({ action: 'login', redirect_url }))).rejects.toMatchObject({ status: 400 })
