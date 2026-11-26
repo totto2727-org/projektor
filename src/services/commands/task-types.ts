@@ -146,14 +146,14 @@ export const updateTaskType = async function updateTaskType(
     .update(schema.taskTypes)
     .set(setObj)
     .where(and(eq(schema.taskTypes.id, id), eq(schema.taskTypes.workspaceId, ctx.workspaceId)))
-  if (data.isDefault === true) {
-    await orm.batch([
-      orm.update(schema.taskTypes).set({ isDefault: 0 }).where(eq(schema.taskTypes.workspaceId, ctx.workspaceId)),
-      update,
-    ])
-  } else {
-    await update
-  }
+  const write =
+    data.isDefault === true
+      ? orm.batch([
+          orm.update(schema.taskTypes).set({ isDefault: 0 }).where(eq(schema.taskTypes.workspaceId, ctx.workspaceId)),
+          update,
+        ])
+      : update
+  await write
 
   await invalidateTaskTypesCache(ctx)
   return { ok: true }
