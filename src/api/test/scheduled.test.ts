@@ -95,6 +95,24 @@ const countSubrequests = function countSubrequests(realEnv: typeof env): { env: 
   return { env: wrappedEnv, count: () => used }
 }
 
+const runBudgetedWikiPurge = async function runBudgetedWikiPurge(
+  initialPages: number,
+  countRemainingPages: () => Promise<number>,
+): Promise<{ iterations: number; remainingPages: number }> {
+  let iterations = 0
+  let remainingPages = initialPages
+  while (remainingPages > 0 && iterations < 20) {
+    const { env: countedEnv, count } = countSubrequests(env)
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Await this cron fire before checking its subrequest budget and querying outstanding pages.
+    await purgeAllWorkspacesExpiredWikiPages(countedEnv)
+    expect(count()).toBeLessThanOrEqual(100)
+    iterations += 1
+    // oxlint-disable-next-line eslint/no-await-in-loop -- The count after this fire determines whether another fire is needed.
+    remainingPages = await countRemainingPages()
+  }
+  return { iterations, remainingPages }
+}
+
 /*
  * PROJ-496: the Workers Cron Trigger itself can't be exercised locally (no local cron
  * firing in dev/test), so this calls the exported `purgeAllWorkspacesExpiredWikiPages`
@@ -350,25 +368,14 @@ describe('scheduled wiki trash purge scaling (PROJ-865)', () => {
         .run()
     })
 
-    /*
-     * Run the real cron function repeatedly (as separate scheduled fires would),
-     * checking every single invocation's subrequest count, until nothing is left.
-     */
-    let iterations = 0
-    let remainingPages = 300
-    while (remainingPages > 0 && iterations < 20) {
-      const { env: countedEnv, count } = countSubrequests(env)
-      await purgeAllWorkspacesExpiredWikiPages(countedEnv)
-      expect(count()).toBeLessThanOrEqual(100)
-      iterations += 1
-
+    const { remainingPages } = await runBudgetedWikiPurge(300, async () => {
       const row = await env.DB.prepare(
         'SELECT COUNT(*) AS n FROM wiki_pages WHERE deleted_at IS NOT NULL AND deleted_at < ?',
       )
         .bind(currentEpochSeconds() - 30 * 24 * 60 * 60)
         .first<{ n: number }>()
-      remainingPages = row?.n ?? 0
-    }
+      return row?.n ?? 0
+    })
 
     expect(remainingPages).toBe(0)
     const leftoverPages = await env.DB.prepare(
@@ -426,21 +433,14 @@ describe('scheduled wiki trash purge scaling (PROJ-865)', () => {
       pageIds.push(id)
     })
 
-    let iterations = 0
-    let remainingPages = 500
-    while (remainingPages > 0 && iterations < 20) {
-      const { env: countedEnv, count } = countSubrequests(env)
-      await purgeAllWorkspacesExpiredWikiPages(countedEnv)
-      expect(count()).toBeLessThanOrEqual(100)
-      iterations += 1
-
+    const { iterations, remainingPages } = await runBudgetedWikiPurge(500, async () => {
       const row = await env.DB.prepare(
         'SELECT COUNT(*) AS n FROM wiki_pages WHERE workspace_id = ? AND deleted_at IS NOT NULL AND deleted_at < ?',
       )
         .bind(ws.id, currentEpochSeconds() - 30 * 24 * 60 * 60)
         .first<{ n: number }>()
-      remainingPages = row?.n ?? 0
-    }
+      return row?.n ?? 0
+    })
 
     expect(remainingPages).toBe(0)
     // 500 pages couldn't have drained in a single call
