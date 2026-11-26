@@ -1271,15 +1271,19 @@ describe('issues API', () => {
 
     await patch(id, { status: 'todo' })
     const afterReady = await flowTimestampsOf(id)
-    expect(afterReady.ready_at).toSatisfy(Predicate.isNumber)
-    expect(afterReady.claimed_at).toBeNull()
-    expect(afterReady.done_at).toBeNull()
+    expect({
+      hasReadyTime: Predicate.isNumber(afterReady.ready_at),
+      claimed_at: afterReady.claimed_at,
+      done_at: afterReady.done_at,
+    }).toStrictEqual({ hasReadyTime: true, claimed_at: SQL_NULL, done_at: SQL_NULL })
 
     await patch(id, { status: 'in_progress' })
     const afterClaimed = await flowTimestampsOf(id)
-    expect(afterClaimed.ready_at).toBe(afterReady.ready_at)
-    expect(afterClaimed.claimed_at).toSatisfy(Predicate.isNumber)
-    expect(afterClaimed.done_at).toBeNull()
+    expect({
+      hasClaimTime: Predicate.isNumber(afterClaimed.claimed_at),
+      ready_at: afterClaimed.ready_at,
+      done_at: afterClaimed.done_at,
+    }).toStrictEqual({ ready_at: afterReady.ready_at, hasClaimTime: true, done_at: SQL_NULL })
 
     await patch(id, {
       status: 'done',
@@ -1291,9 +1295,11 @@ describe('issues API', () => {
     // Reopening does not clear done_at (unlike completed_at) — it's write-once history.
     await patch(id, { status: 'in_progress' })
     const afterReopen = await flowTimestampsOf(id)
-    expect(afterReopen.ready_at).toBe(afterReady.ready_at)
-    expect(afterReopen.claimed_at).toBe(afterClaimed.claimed_at)
-    expect(afterReopen.done_at).toBe(afterDone.done_at)
+    expect(afterReopen).toStrictEqual({
+      ready_at: afterReady.ready_at,
+      claimed_at: afterClaimed.claimed_at,
+      done_at: afterDone.done_at,
+    })
   })
 
   test('stamps ready_at even when an issue skips straight from backlog to in_progress', async () => {
@@ -1327,19 +1333,19 @@ describe('issues API', () => {
 
     await patch(id, { status: 'in_review' })
     const afterReview = await reviewFieldsOf(id)
-    expect(afterReview.in_review_at).toSatisfy(Predicate.isNumber)
-    expect(afterReview.review_bounce_count).toBe(0)
+    expect({
+      hasReviewTime: Predicate.isNumber(afterReview.in_review_at),
+      review_bounce_count: afterReview.review_bounce_count,
+    }).toStrictEqual({ hasReviewTime: true, review_bounce_count: 0 })
 
     await patch(id, { status: 'in_progress' })
     const afterBounce = await reviewFieldsOf(id)
-    expect(afterBounce.in_review_at).toBe(afterReview.in_review_at)
-    expect(afterBounce.review_bounce_count).toBe(1)
+    expect(afterBounce).toStrictEqual({ in_review_at: afterReview.in_review_at, review_bounce_count: 1 })
 
     await patch(id, { status: 'in_review' })
     const afterReReview = await reviewFieldsOf(id)
     // Write-once: re-entering review does not restamp in_review_at.
-    expect(afterReReview.in_review_at).toBe(afterReview.in_review_at)
-    expect(afterReReview.review_bounce_count).toBe(1)
+    expect(afterReReview).toStrictEqual({ in_review_at: afterReview.in_review_at, review_bounce_count: 1 })
 
     await patch(id, {
       status: 'done',
@@ -1428,12 +1434,7 @@ describe('issues API — includeRollups/includeBody/assignee=me (perf sweep)', (
     const parentItem = page.items.find((item) => item.id === parentId) as {
       rollup: { total: number; byStatus: Record<string, number>; done: number; remaining: number }
     }
-    expect(parentItem).toBeDefined()
-    expect(parentItem.rollup.total).toBe(3)
-    expect(parentItem.rollup.byStatus.backlog).toBe(2)
-    expect(parentItem.rollup.byStatus.done).toBe(1)
-    expect(parentItem.rollup.done).toBe(1)
-    expect(parentItem.rollup.remaining).toBe(2)
+    expect(parentItem).toMatchObject({ rollup: { total: 3, byStatus: { backlog: 2, done: 1 }, done: 1, remaining: 2 } })
   })
 
   test('without includeRollups, items carry no rollup key', async () => {
@@ -2632,9 +2633,11 @@ describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => 
     const missingErr = toolError(missingRes)
     const invisibleErr = toolError(invisibleRes)
     expect(missingErr).toBeDefined()
-    expect(invisibleErr?.code).toBe(missingErr?.code)
-    expect(invisibleErr?.message).toBe(missingErr?.message)
-    expect(invisibleErr?.hint).toBe(missingErr?.hint)
+    expect({ code: invisibleErr?.code, message: invisibleErr?.message, hint: invisibleErr?.hint }).toStrictEqual({
+      code: missingErr?.code,
+      message: missingErr?.message,
+      hint: missingErr?.hint,
+    })
   })
 
   test("list_issues with a project key the caller can't see returns an empty page, not a 404, same as a nonexistent key", async () => {
@@ -2912,12 +2915,14 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     const res = await callIssueFixtureMcpTool(issueMcpFixture, { arguments: { id, verbose: true }, name: 'get_issue' })
     expect(res.error).toBeUndefined()
     const issue = parseNativeMcpText(readNativeMcpResultText(res.result), JsonRecordResponse)
-    expect(issue).toHaveProperty('links', [])
+    expect(issue).toMatchObject({
+      links: [],
+      customFields: [],
+      sprint_id: JSON_NULL,
+      assignee_id: JSON_NULL,
+      parent_id: JSON_NULL,
+    })
     expect(issue).toHaveProperty('rollup')
-    expect(issue).toHaveProperty('customFields', [])
-    expect(issue).toHaveProperty('sprint_id', JSON_NULL)
-    expect(issue).toHaveProperty('assignee_id', JSON_NULL)
-    expect(issue).toHaveProperty('parent_id', JSON_NULL)
   })
 
   test('get_issue keeps non-empty links/customFields/rollup/assignee/parent/labels', async () => {
@@ -3030,15 +3035,9 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     })
     expect(res.error).toBeUndefined()
     const issue = parseNativeMcpText(readNativeMcpResultText(res.result), JsonRecordResponse)
+    // Requested fields retain their values and unrequested fields stay absent.
     expect(Object.keys(issue).toSorted()).toStrictEqual(['assignee_id', 'id', 'links', 'rollup', 'sprint_id'])
-    expect({ assignee_id: issue.assignee_id, sprint_id: issue.sprint_id }).toStrictEqual({
-      assignee_id: JSON_NULL,
-      sprint_id: JSON_NULL,
-    })
-    // Requested fields keep their real value — empty/zero is not the same as absent.
-    expect(issue.links).toStrictEqual([])
-    expect(issue.rollup).toMatchObject({ total: 0 })
-    expect(issue.id).toBe(id)
+    expect(issue).toMatchObject({ id, assignee_id: JSON_NULL, sprint_id: JSON_NULL, links: [], rollup: { total: 0 } })
   })
 
   test('get_issues rejects more than 50 combined ids', async () => {
