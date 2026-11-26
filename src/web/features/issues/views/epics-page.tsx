@@ -6,6 +6,7 @@ import type { IssuePage, Status, TaskType } from '@/features/issues/types.ts'
 import type { ProjectSummary, RequestScope } from '@/server/request-context.ts'
 
 import { SelectionRequired } from './shared.tsx'
+
 export type EpicsInitialData = Readonly<{
   page: IssuePage
   statuses: Readonly<Status[]>

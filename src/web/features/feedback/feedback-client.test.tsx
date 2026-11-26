@@ -21,7 +21,7 @@ import { NewSourceModal } from './new-source-modal.tsx'
 
 vi.mock(import('@/features/wiki/navigation.ts'), () => ({ navigateFeature: vi.fn<typeof navigateFeature>() }))
 
-vi.mock('./actions', () => ({
+vi.mock(import('./actions'), () => ({
   markFeedbackReviewed: vi.fn<typeof Actions.markFeedbackReviewed>(),
   revokeFeedbackSource: vi.fn<typeof Actions.revokeFeedbackSource>(),
   rotateFeedbackSourceToken: vi.fn<typeof Actions.rotateFeedbackSourceToken>(),

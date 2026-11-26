@@ -15,7 +15,7 @@ vi.mock(import('@/components/attachment-upload.tsx'), () => ({ AttachmentUpload:
 vi.mock('../../../effront', () => ({
   EFFRONT: { ServerFn: { make: vi.fn<(definition: unknown) => () => void>(() => vi.fn<() => void>()) } },
 }))
-vi.mock('../actions', () => ({
+vi.mock(import('../actions'), () => ({
   updateIssue: vi.fn<typeof Actions.updateIssue>(),
   addComment: vi.fn<typeof Actions.addComment>(),
   editComment: vi.fn<typeof Actions.editComment>(),

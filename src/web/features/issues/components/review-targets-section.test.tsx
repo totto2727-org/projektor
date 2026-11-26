@@ -15,7 +15,7 @@ import { ReviewTargetsSection } from './review-targets-section.tsx'
 
 type ReviewStatus = NonNullable<Attachment['reviewStatus']>
 
-vi.mock('../actions', () => ({
+vi.mock(import('../actions'), () => ({
   setAttachmentReviewStatus: vi.fn<typeof Actions.setAttachmentReviewStatus>(),
   updateIssue: vi.fn<typeof Actions.updateIssue>(),
 }))

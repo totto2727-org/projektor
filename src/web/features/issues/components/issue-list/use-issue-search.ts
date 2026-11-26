@@ -6,6 +6,7 @@ import type { Dispatch, RefObject, SetStateAction } from 'react'
 import type { ReviewTarget } from '#contracts/review-targets.ts'
 import { Text, useIssueForm } from '@/features/issues/forms.ts'
 import type { IssuesRoute } from '@/features/issues/views/issues-page.tsx'
+
 export interface SearchResult {
   id: string
   number: number

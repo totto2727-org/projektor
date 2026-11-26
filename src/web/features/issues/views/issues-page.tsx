@@ -10,6 +10,7 @@ import type { ProjectSummary, RequestScope } from '@/server/request-context.ts'
 
 import { IssueReviewNavigation } from './issue-review-navigation.tsx'
 import { SelectionRequired } from './shared.tsx'
+
 export type IssuesInitialData = Readonly<{
   currentUserId: string
   view: ViewMode

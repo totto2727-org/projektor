@@ -6,6 +6,7 @@ import type { Attachment, Comment, Issue, IssueLink, Member, Status, TaskType } 
 import type { RequestScope } from '@/server/request-context.ts'
 
 import { SelectionRequired } from './shared.tsx'
+
 export type IssueDetailInitialData = Readonly<{
   issue: Issue
   comments: Readonly<Comment[]>

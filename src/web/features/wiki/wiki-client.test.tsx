@@ -14,14 +14,14 @@ import { navigateFeature } from './navigation.ts'
 import { WikiPageClient } from './wiki-page-client.tsx'
 import type { WikiSeed } from './wiki-page-client.tsx'
 
-vi.mock('../../attachment-actions', () => ({
+vi.mock(import('../../attachment-actions'), () => ({
   uploadAttachment: vi.fn<typeof AttachmentActions.uploadAttachment>(),
   uploadInlineImage: vi.fn<typeof AttachmentActions.uploadInlineImage>(),
 }))
 
 vi.mock(import('./navigation.ts'), () => ({ navigateFeature: vi.fn<typeof navigateFeature>() }))
 
-vi.mock('./actions', () => ({
+vi.mock(import('./actions'), () => ({
   createWikiPage: vi.fn<typeof Actions.createWikiPage>(),
   deleteWikiAttachment: vi.fn<typeof Actions.deleteWikiAttachment>(),
   discardWikiDraft: vi

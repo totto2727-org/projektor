@@ -17,7 +17,7 @@ import { defaultRange, rangeFromUrl } from './helpers.ts'
 import { HeatmapSchema, MetricsSchema, SprintsSchema } from './schemas.ts'
 import { loadSprintIssues, renderMetrics, renderSprints } from './server.tsx'
 
-vi.mock('./actions', () => ({
+vi.mock(import('./actions'), () => ({
   createSprint: vi.fn<typeof Actions.createSprint>(),
   editSprint: vi.fn<typeof Actions.editSprint>(),
   setSprintStatus: vi.fn<typeof Actions.setSprintStatus>(),

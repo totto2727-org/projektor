@@ -12,6 +12,7 @@
  */
 
 import { Iterable, String, Predicate } from 'effect'
+
 export interface SavedViewFilters {
   statuses: string[]
   priorities: string[]

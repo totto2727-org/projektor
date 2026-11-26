@@ -15,7 +15,7 @@ import { WikiPageClient } from './wiki/wiki-page-client.tsx'
 import type { WikiSeed } from './wiki/wiki-page-client.tsx'
 
 vi.mock(import('./wiki/actions.ts'), () => ({}))
-vi.mock('../attachment-actions', () => ({
+vi.mock(import('../attachment-actions'), () => ({
   uploadAttachment: vi.fn<typeof AttachmentActions.uploadAttachment>(),
   uploadInlineImage: vi.fn<typeof AttachmentActions.uploadInlineImage>(),
 }))

@@ -6,6 +6,7 @@ import { drizzle, schema } from '#db'
 import { queryEffect } from './errors.ts'
 import type { DataQueryError } from './errors.ts'
 import type { Project, ProjectListOptions, ProjectSummary, ProjectSummaryVisibility } from './types.ts'
+
 export type { Project, ProjectListOptions, ProjectSummary, ProjectSummaryVisibility } from './types.ts'
 
 export const listProjects = function listProjects(
