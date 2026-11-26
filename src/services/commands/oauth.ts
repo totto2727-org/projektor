@@ -74,9 +74,10 @@ export const listConnectorGrants = async function listConnectorGrants(
   workspaceId: string,
 ): Promise<ConnectorGrant[]> {
   const grants: ConnectorGrant[] = []
-  let cursor: string | undefined
+  const readPage = async (cursor?: string): ReturnType<OAuthHelpers['listUserGrants']> =>
+    api.listUserGrants(userId, { limit: GRANT_PAGE_SIZE, cursor })
+  let result = await readPage()
   for (let page = 0; page < GRANT_MAX_PAGES; page = Number.increment(page)) {
-    const result = await api.listUserGrants(userId, { limit: GRANT_PAGE_SIZE, cursor })
     Iterable.forEach(result.items, (grant) => {
       if ((grant.metadata as { workspaceId?: string } | null)?.workspaceId !== workspaceId) {
         return
@@ -94,10 +95,10 @@ export const listConnectorGrants = async function listConnectorGrants(
         expiresAt: grant.expiresAt,
       })
     })
-    if (!isNonEmptyText(result.cursor)) {
+    if (!isNonEmptyText(result.cursor) || Number.increment(page) === GRANT_MAX_PAGES) {
       break
     }
-    ;({ cursor } = result)
+    result = await readPage(result.cursor)
   }
   return grants.toSorted((left, right) => right.grantedAt - left.grantedAt)
 }

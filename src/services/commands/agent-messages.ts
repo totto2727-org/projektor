@@ -154,6 +154,18 @@ export const postMessage = async function postMessage(
   return row
 }
 
+// Messages sharing a timestamp advance by ID in the same ascending order as the query.
+const afterMessageCursor = function afterMessageCursor(cursor?: string): ReturnType<typeof sql> | undefined {
+  if (Predicate.isNullish(cursor)) {
+    return undefined
+  }
+  const sep = cursor.lastIndexOf(MESSAGE_CURSOR_SEPARATOR)
+  const cursorTime = globalThis.Number.parseInt(cursor.slice(CURSOR_TIMESTAMP_START, sep), CURSOR_TIMESTAMP_RADIX)
+  const cursorId = cursor.slice(sep + MESSAGE_CURSOR_SEPARATOR.length)
+  return sql`(${schema.agentMessages.createdAt} > ${cursorTime} OR
+				(${schema.agentMessages.createdAt} = ${cursorTime} AND ${schema.agentMessages.id} > ${cursorId}))`
+}
+
 export const listMessages = async function listMessages(ctx: ServiceCtx, raw: unknown): Promise<MessagePage> {
   const result = ListMessagesSchema.safeParse(raw)
   if (!result.success) {
@@ -166,30 +178,15 @@ export const listMessages = async function listMessages(ctx: ServiceCtx, raw: un
 
   const orm = drizzle(ctx.db, { schema })
 
-  /*
-   * Composite cursor: "createdAt:id" — stable even when multiple messages share
-   * the same second-precision timestamp.
-   */
-  let cursorFilter: ReturnType<typeof and> | undefined
-  if (Predicate.isNotNullish(cursor)) {
-    const sep = cursor.lastIndexOf(MESSAGE_CURSOR_SEPARATOR)
-    const cursorTime = globalThis.Number.parseInt(cursor.slice(CURSOR_TIMESTAMP_START, sep), CURSOR_TIMESTAMP_RADIX)
-    const cursorId = cursor.slice(sep + MESSAGE_CURSOR_SEPARATOR.length)
-    cursorFilter = and(
-      eq(schema.agentMessages.workspaceId, ctx.workspaceId),
-      eq(schema.agentMessages.scope, scope),
-      // Next page: rows strictly after (cursorTime, cursorId) in ASC order
-      // (createdAt > cursorTime) OR (createdAt = cursorTime AND id > cursorId)
-      sql`(${schema.agentMessages.createdAt} > ${cursorTime} OR
-				(${schema.agentMessages.createdAt} = ${cursorTime} AND ${schema.agentMessages.id} > ${cursorId}))`,
-    )
-  }
-
   const rows = await orm
     .select()
     .from(schema.agentMessages)
     .where(
-      cursorFilter ?? and(eq(schema.agentMessages.workspaceId, ctx.workspaceId), eq(schema.agentMessages.scope, scope)),
+      and(
+        eq(schema.agentMessages.workspaceId, ctx.workspaceId),
+        eq(schema.agentMessages.scope, scope),
+        afterMessageCursor(cursor),
+      ),
     )
     .orderBy(asc(schema.agentMessages.createdAt), asc(schema.agentMessages.id))
     .limit(Number.increment(limit))
