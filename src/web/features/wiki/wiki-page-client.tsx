@@ -655,7 +655,9 @@ const PageActionOverflowMenu = ({
             className='page-action-menu-item'
             disabled={duplicating}
             onClick={() => {
-              runAndClose(() => void duplicate())
+              runAndClose(() => {
+                void duplicate()
+              })
             }}
           >
             Duplicate
@@ -750,7 +752,14 @@ const PageHeader = ({
       <Button variant='outline' onClick={onStartEdit}>
         Edit
       </Button>
-      <Button variant='outline' size='sm' disabled={duplicating} onClick={() => void duplicate()}>
+      <Button
+        variant='outline'
+        size='sm'
+        disabled={duplicating}
+        onClick={() => {
+          void duplicate()
+        }}
+      >
         Duplicate
       </Button>
       <Button variant='danger' onClick={onDelete}>
