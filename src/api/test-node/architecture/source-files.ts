@@ -14,7 +14,7 @@ const sourceText = new TextDecoder('utf-8', { ignoreBOM: true })
 /**
  * Snapshot the immediate TypeScript roots before interpreting them as text or a compiler program.
  *
- * @param {string[]} directories Source directories in discovery order.
+ * @param {string[]} directories Directories relative to the project source root, in discovery order.
  * @param {{ includeDeclarations: boolean }} options Whether declaration files belong to this check.
  * @returns {Promise<ArchitectureSource[]>} The file names, native paths and current source text.
  */
@@ -25,12 +25,15 @@ export const readArchitectureSources = async function readArchitectureSources(
   const sources = Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const paths = yield* Path.Path
-    const groups = yield* Effect.forEach(directories, (directory) =>
-      Effect.map(fs.readDirectory(directory), (names) =>
-        names
-          .filter((name) => name.endsWith('.ts') && (options.includeDeclarations || !name.endsWith('.d.ts')))
-          .map((name) => ({ name, path: paths.join(directory, name) })),
-      ),
+    const sourceRoot = paths.join(import.meta.dirname, '../../..')
+    const groups = yield* Effect.forEach(
+      directories.map((directory) => paths.join(sourceRoot, directory)),
+      (directory) =>
+        Effect.map(fs.readDirectory(directory), (names) =>
+          names
+            .filter((name) => name.endsWith('.ts') && (options.includeDeclarations || !name.endsWith('.d.ts')))
+            .map((name) => ({ name, path: paths.join(directory, name) })),
+        ),
     )
     return yield* Effect.forEach(
       groups.flat(),

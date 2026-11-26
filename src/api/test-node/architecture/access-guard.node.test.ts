@@ -25,8 +25,6 @@
  * This runs in node (reads source off disk) — hence the .node.test.ts suffix.
  */
 
-import nodePath from 'node:path'
-
 import { Iterable, Predicate } from 'effect'
 import * as ts from 'typescript/unstable/ast'
 import { createVirtualFileSystem } from 'typescript/unstable/fs'
@@ -35,8 +33,6 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import { ACCESS_GUARD_ALLOWLIST } from './access-guard-allowlist.ts'
 import { readArchitectureSources } from './source-files.ts'
-
-const SERVICES = nodePath.join(import.meta.dirname, '..', '..', '..', 'services', 'commands')
 
 /** Exports of services/access.ts that actually decide access (not pure predicates). */
 const GUARDS = new Set([
@@ -81,11 +77,11 @@ const paramName = function paramName(parameter: ts.ParameterDeclaration): string
 
 const collect = async function collect(): Promise<Map<string, FnInfo>> {
   const fns = new Map<string, FnInfo>()
-  const files = await readArchitectureSources([SERVICES], { includeDeclarations: false })
+  const files = await readArchitectureSources(['services/commands'], { includeDeclarations: false })
 
   // TS7 parses through its public API session, not the version-only root export.
   // Explicit roots retain the original source coverage without resolving dependencies.
-  const configFile = nodePath.join(SERVICES, 'tsconfig.access-guard.json')
+  const configFile = '/tsconfig.access-guard.json'
   const sources = Object.fromEntries(files.map(({ path, text }) => [path, text]))
   const api = new API({
     fs: createVirtualFileSystem({
