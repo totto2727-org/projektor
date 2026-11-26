@@ -212,14 +212,14 @@ describe('issue attachment review target storage and authorization', () => {
     await testFixture.set('a', 'fixing')
     const bindings: number[] = []
     const bounded = new Proxy(testFixture.db, {
-      get(target, key, receiver) {
+      get(target, key, receiver): unknown {
         if (key !== 'prepare') {
           return Reflect.get(target, key, receiver)
         }
         return (query: string) => {
           const statement = target.prepare(query)
           return new Proxy(statement, {
-            get(prepared, method, preparedReceiver) {
+            get(prepared, method, preparedReceiver): unknown {
               if (method !== 'bind') {
                 return Reflect.get(prepared, method, preparedReceiver)
               }

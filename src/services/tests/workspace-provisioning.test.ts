@@ -16,7 +16,7 @@ const fixture = function fixture() {
   let batches = 0
   // Model D1 batch atomicity explicitly: the general node fixture uses Promise.all.
   const db = new Proxy(database.db, {
-    get(target, key) {
+    get(target, key): unknown {
       if (key !== 'batch') {
         return Reflect.get(target, key)
       }

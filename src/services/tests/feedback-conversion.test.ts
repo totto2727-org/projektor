@@ -25,12 +25,12 @@ const fixture = function fixture(concurrentBatches = 1) {
   let tail: Promise<unknown> = Promise.resolve()
   const binds: number[] = []
   const db = new Proxy(database.db, {
-    get(target, key) {
+    get(target, key): unknown {
       if (key === 'prepare') {
         return (query: string) => {
           const statement = target.prepare(query)
           return new Proxy(statement, {
-            get(prepared, property) {
+            get(prepared, property): unknown {
               if (property === 'bind') {
                 return (...values: unknown[]) => {
                   binds.push(values.length)
