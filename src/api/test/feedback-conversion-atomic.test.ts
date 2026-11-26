@@ -1,8 +1,9 @@
-import { Predicate } from 'effect'
+import { Iterable, Predicate } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { bulkConvertToIssue, convertFeedbackToIssue } from '#commands/feedback.ts'
 import type { ServiceCtx } from '#commands/types.ts'
+import { runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { seedProjectFixture } from './helpers.ts'
@@ -113,9 +114,9 @@ describe('native D1 atomic feedback conversion', () => {
   test('converts 500 feedback records in one bounded transaction using native json_each', async () => {
     const testFixture = await fixture()
     const ids = Array.from({ length: 500 }, () => crypto.randomUUID())
-    for (let offset = 0; offset < ids.length; offset += 50) {
+    await runInOrder(Iterable.chunksOf(ids, 50), async (batch): Promise<void> => {
       await env.DB.batch(
-        ids.slice(offset, offset + 50).map((id) =>
+        batch.map((id) =>
           env.DB.prepare(`INSERT INTO feedback (id,source_id,workspace_id,project_id,body,created_at)
           VALUES (?,?,?,?,'Feedback',1)`).bind(
             id,
@@ -125,7 +126,7 @@ describe('native D1 atomic feedback conversion', () => {
           ),
         ),
       )
-    }
+    })
     await expect(
       bulkConvertToIssue(testFixture.ctx, { projectId: testFixture.projectId, feedbackIds: ids }),
     ).resolves.toMatchObject({

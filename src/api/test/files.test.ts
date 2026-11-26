@@ -5,6 +5,7 @@ import { ApiResults } from '#contracts/api-results.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
+import { runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import {
@@ -1150,7 +1151,7 @@ describe('attachment project visibility', () => {
       scoped: crypto.randomUUID(),
       global: crypto.randomUUID(),
     }
-    for (const [name, id] of Object.entries(pages)) {
+    await runInOrder(Object.entries(pages), async ([name, id]): Promise<void> => {
       await env.DB.prepare(
         `INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content,
 		       parent_id, created_by_id, updated_by_id, created_at, updated_at)
@@ -1169,7 +1170,7 @@ describe('attachment project visibility', () => {
         )
         .run()
       await seedAttachment(visibilityFixture, { entityId: id, entityType: 'wiki_page', filename: `${name}.txt` })
-    }
+    })
 
     const scoped = await fetchNativeApi(`http://localhost/api/files?entityType=wiki_page&entityId=${pages.scoped}`, {
       headers: asMember(visibilityFixture),
