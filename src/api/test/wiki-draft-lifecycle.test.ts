@@ -57,6 +57,7 @@ describe('native Wiki draft lifecycle preconditions', () => {
     await expect(request('/lifecycle/draft', { method: 'DELETE' })).resolves.toHaveProperty('status', 200)
     await expect(save('Delayed B', secondRevision)).resolves.toHaveProperty('status', 409)
     await expect(save('Delayed initial A', null)).resolves.toHaveProperty('status', 409)
-    await expect((await request('/lifecycle/draft')).json()).resolves.toBeNull()
+    const discarded = await request('/lifecycle/draft')
+    await expect(discarded.json()).resolves.toBeNull()
   })
 })

@@ -44,7 +44,12 @@ describe('covers PROJ-889: MCP mutations broadcast like REST', () => {
     expect(rpc.result).toBeDefined()
     expect(rpc.result?.isError).not.toBe(true)
 
-    await expect.poll(async () => (await getCoreObservations()).broadcasts.length).toBeGreaterThan(0)
+    await expect
+      .poll(async () => {
+        const observations = await getCoreObservations()
+        return observations.broadcasts.length
+      })
+      .toBeGreaterThan(0)
     const { broadcasts } = await getCoreObservations()
     expect(broadcasts.length).toBeGreaterThan(0)
     expect(broadcasts[0].url).toMatch(/\/broadcast$/u)

@@ -599,8 +599,11 @@ describe('covers PROJ-932: list_issue_leases live-only default', () => {
     })
     expect(response.status).toBe(200)
 
-    expect((await readFixtureLeases(leaseFixture, { issueId: issue.id })).items).toHaveLength(0)
-    expect((await readFixtureLeases(leaseFixture, { issueId: issue.id, includeStale: true })).items).toHaveLength(0)
+    await expect(readFixtureLeases(leaseFixture, { issueId: issue.id })).resolves.toHaveProperty(['items', 'length'], 0)
+    await expect(readFixtureLeases(leaseFixture, { issueId: issue.id, includeStale: true })).resolves.toHaveProperty(
+      ['items', 'length'],
+      0,
+    )
   })
 
   test("every item carries the issue's issueRef", async () => {
@@ -794,7 +797,7 @@ describe('covers PROJ-932: list_issue_leases projectId + visibility for a non-ad
       return JSON.parse(text) as { items: unknown[] }
     }
 
-    expect((await mcpLeases({ projectId: 'HIDN' })).items).toHaveLength(0)
-    expect((await mcpLeases({ projectId: hidden.id })).items).toHaveLength(0)
+    await expect(mcpLeases({ projectId: 'HIDN' })).resolves.toHaveProperty(['items', 'length'], 0)
+    await expect(mcpLeases({ projectId: hidden.id })).resolves.toHaveProperty(['items', 'length'], 0)
   })
 })

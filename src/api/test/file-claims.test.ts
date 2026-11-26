@@ -587,7 +587,7 @@ describe('file Claims API', () => {
       const issue2 = await seedIssue(workspaceId, projectId, userId, { title: 'Blocked' })
       const resolvedValue = await claimFiles({ issueId: issue2.id, paths: ['src/held.ts'] }, { slug, token })
       expect(resolvedValue.status).toBe(409)
-      expect((await claimRow(workspaceId, 'src/held.ts'))?.released_at).toBeNull()
+      await expect(claimRow(workspaceId, 'src/held.ts')).resolves.toMatchObject({ released_at: JSON_NULL })
     })
 
     test<FileClaimTestContext>('an agentless claim within its TTL is not auto-reclaimed', async ({
@@ -668,7 +668,7 @@ describe('file Claims API', () => {
       expect(res.status).toBe(409)
 
       // The live path is untouched.
-      expect((await claimRow(workspaceId, 'src/live-path.ts'))?.released_at).toBeNull()
+      await expect(claimRow(workspaceId, 'src/live-path.ts')).resolves.toMatchObject({ released_at: JSON_NULL })
       /*
        * The dead one was released on the way through. Documenting the actual behaviour
        * rather than asserting the tidier alternative: reclaim happens before conflict
@@ -676,7 +676,7 @@ describe('file Claims API', () => {
        * harmless — the path was reclaimable by anyone — but it is a real ordering
        * consequence and worth pinning so a future change to it is a visible decision.
        */
-      expect((await claimRow(workspaceId, 'src/dead-path.ts'))?.release_reason).toBe('expired')
+      await expect(claimRow(workspaceId, 'src/dead-path.ts')).resolves.toMatchObject({ release_reason: 'expired' })
     })
 
     test<FileClaimTestContext>('list_file_claims flags a stale holder as not live', async ({

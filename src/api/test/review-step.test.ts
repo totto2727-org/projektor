@@ -115,12 +115,12 @@ describe('covers PROJ-749: review steps are explicit, not inferred from the stat
     })
     expect(created.status).toBe(201)
     const { id } = await readNativeJson(created, IdResponse)
-    const flag = async (): Promise<undefined | number> =>
-      (
-        await env.DB.prepare('SELECT is_review_step AS f FROM task_statuses WHERE id = ?')
-          .bind(id)
-          .first<{ f: number }>()
-      )?.f
+    const flag = async (): Promise<undefined | number> => {
+      const status = await env.DB.prepare('SELECT is_review_step AS f FROM task_statuses WHERE id = ?')
+        .bind(id)
+        .first<{ f: number }>()
+      return status?.f
+    }
     await expect(flag()).resolves.toBe(1)
 
     const updated = await fetchNativeApi(`http://localhost/api/task-statuses/${id}`, {

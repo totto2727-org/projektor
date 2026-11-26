@@ -15,6 +15,8 @@ import type { ToolErrorBody } from './helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 import { IdListResponse, McpRpcResponse, SlugResponse, parseNativeMcpText, readNativeJson } from './response-json.ts'
 
+const firstContentText = (reply: typeof McpRpcResponse.Type): string | undefined => reply.result?.content?.[0].text
+
 describe('covers PROJ-893: MCP tool failures are isError results', () => {
   // This suite makes more calls per token than vite.config.ts's RATE_LIMIT_API_MAX.
   const prevApiMax = env.RATE_LIMIT_API_MAX
@@ -148,15 +150,7 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
 
   test('conflict on a stale wiki save: re-read, then patch_wiki_page — and the current revision is in details', async () => {
     const created = parseNativeMcpText(
-      (
-        await call(
-          'create_wiki_page',
-          fieldsInOrder([
-            ['title', 'Locked Doc'],
-            ['content', 'v1'],
-          ]),
-        )
-      ).result?.content?.[0].text ?? '{}',
+      firstContentText(await call('create_wiki_page', { title: 'Locked Doc', content: 'v1' })) ?? '{}',
       SlugResponse,
     )
     await call(
@@ -167,7 +161,7 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
       ]),
     )
     const revisions = parseNativeMcpText(
-      (await call('list_wiki_revisions', { slug: created.slug })).result?.content?.[0].text ?? '[]',
+      firstContentText(await call('list_wiki_revisions', { slug: created.slug })) ?? '[]',
       IdListResponse,
     )
     const stale = revisions[0].id

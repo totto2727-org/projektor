@@ -120,12 +120,12 @@ describe('reserved wiki slugs (PROJ-811)', () => {
 
     await applyReservedSlugMigration()
 
-    const slugOf = async (id: string): Promise<undefined | string> =>
-      (
-        await env.DB.prepare('SELECT slug FROM wiki_pages WHERE id = ?').bind(id).first<{
-          slug: string
-        }>()
-      )?.slug
+    const slugOf = async (id: string): Promise<undefined | string> => {
+      const page = await env.DB.prepare('SELECT slug FROM wiki_pages WHERE id = ?').bind(id).first<{
+        slug: string
+      }>()
+      return page?.slug
+    }
     await expect(slugOf(search.id)).resolves.toBe('search-page')
     await expect(slugOf(exportTaken.id)).resolves.toBe('export-page')
     await expect(slugOf(exportPage.id)).resolves.toBe(`export-page-${exportPage.id.replaceAll('-', '').slice(0, 8)}`)
