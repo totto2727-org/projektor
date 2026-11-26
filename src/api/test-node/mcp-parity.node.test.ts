@@ -636,8 +636,7 @@ const serviceOperationsUsedIn = function serviceOperationsUsedIn(...paths: strin
   return keys
 }
 
-const isFunctionStatement = (statement: ts.Statement): statement is ts.FunctionDeclaration | ts.VariableStatement =>
-  ts.isFunctionDeclaration(statement) || ts.isVariableStatement(statement)
+const isFunctionStatement = Predicate.or(ts.isFunctionDeclaration, ts.isVariableStatement)
 
 const declaredFunctions = function declaredFunctions(
   statement: ts.FunctionDeclaration | ts.VariableStatement,

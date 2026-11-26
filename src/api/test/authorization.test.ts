@@ -65,7 +65,7 @@ const mcpCall = async function mcpCall(
   return res.json()
 }
 
-const isMcpError = function isMcpError(rpc: JsonRpcResult | JsonRpcError): rpc is JsonRpcError {
+const isMcpError = function isMcpError(rpc: JsonRpcResult | JsonRpcError): boolean {
   return 'error' in rpc
 }
 

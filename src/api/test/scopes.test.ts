@@ -192,7 +192,7 @@ const mcpCall = async function mcpCall(
   return res.json()
 }
 
-const isMcpError = function isMcpError(rpc: JsonRpcResult | JsonRpcError): rpc is JsonRpcError {
+const isMcpError = function isMcpError(rpc: JsonRpcResult | JsonRpcError): boolean {
   return 'error' in rpc
 }
 
@@ -207,7 +207,7 @@ describe('covers PROJ-17: MCP scope enforcement', () => {
 
     const created = await mcpCall(workspaceId, 'create_issue', { projectId, title: 'blocked' }, headers)
     expect(isMcpError(created)).toBe(true)
-    if (isMcpError(created)) {
+    if ('error' in created) {
       expect(created.error.code).toBe(-32_003)
       expect(created.error.message).toContain('write')
     }

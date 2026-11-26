@@ -110,7 +110,7 @@ const mcpCall = async function mcpCall<T>(
   return res.json()
 }
 
-const isMcpError = function isMcpError(rpcResult: JsonRpcResult | JsonRpcError): rpcResult is JsonRpcError {
+const isMcpError = function isMcpError(rpcResult: JsonRpcResult | JsonRpcError): boolean {
   return 'error' in rpcResult
 }
 
@@ -123,7 +123,7 @@ const mcpData = function mcpData<S extends Schema.Constraint>(
   rpc: JsonRpcResult<{ content: { text: string }[] }> | JsonRpcError,
   shape: S,
 ): S['Type'] {
-  if (isMcpError(rpc)) {
+  if ('error' in rpc) {
     throw new Error(`MCP error: ${rpc.error.message}`)
   }
   return parseNativeMcpText(rpc.result.content[0].text, shape)
