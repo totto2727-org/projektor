@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { ValidationError } from '#contracts/errors.ts'
 import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import { SQLITE_FALSE } from '#db/sqlite-boolean.ts'
 
 /*
  * PROJ-891 (builds on PROJ-931): MCP-only response shaping. Applied in the MCP layer, not
@@ -20,6 +21,7 @@ export const OMISSION_NOTE = `Omitted keys are null/empty/false; pass verbose:tr
 /** Per-result size ceiling (characters of serialized JSON). */
 export const MAX_RESULT_CHARS = 20_000
 const MIN_CAPPED_ITEMS = 1
+const EMPTY_ROLLUP_TOTAL = 0
 
 /*
  * Every key any issue-returning tool can emit (get_issue's full shape ∪ list items ∪ the
@@ -166,7 +168,7 @@ const parseLabels = function parseLabels(value: unknown): string[] | undefined {
 }
 
 const isZeroRollup = function isZeroRollup(value: unknown): boolean {
-  return Predicate.isObjectOrArray(value) && (value as { total?: unknown }).total === 0
+  return Predicate.isObjectOrArray(value) && (value as { total?: unknown }).total === EMPTY_ROLLUP_TOTAL
 }
 
 /*
@@ -276,7 +278,7 @@ const omitEmptyIssueFields = function omitEmptyIssueFields(out: Record<string, u
     delete out.assignee_id
     delete out.assignee_name
   }
-  if (out.needs_audit === false || out.needs_audit === 0) {
+  if (out.needs_audit === false || out.needs_audit === SQLITE_FALSE) {
     delete out.needs_audit
   }
 }
@@ -421,7 +423,7 @@ export const capPage = function capPage<P extends { items: unknown[]; next?: str
     const cursor = opts.cursorOf?.(Number.decrement(keptCount))
     return {
       ...rest,
-      items: page.items.slice(0, keptCount),
+      items: Array.take(page.items, keptCount),
       truncated: true as const,
       ...(Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) ? { next: cursor } : {}),
       ...(opts.cursorOf ? {} : { hint: `Result capped at ${max} chars; lower limit or narrow the filters.` }),
