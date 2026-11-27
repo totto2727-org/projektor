@@ -1,18 +1,18 @@
 'use client'
 
-import { useForm, useSelector } from '@tanstack/react-form'
-import { String, Predicate, Schema, Function } from 'effect'
+import { Function } from 'effect'
 import { useActionState, useEffect } from 'react'
 import type { JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { SourceFields } from '#contracts/web-schemas/feedback.ts'
 import { FormErrors } from '@/components/form-errors.tsx'
 import { Button } from '@/components/ui/button.tsx'
 import { Dialog } from '@/components/ui/dialog.tsx'
 import { Input, Textarea } from '@/components/ui/input.tsx'
 
 import { createFeedbackSource } from './actions.ts'
+import { FeedbackTokenReveal } from './feedback-token-reveal.tsx'
+import { useNewSourceFields } from './use-new-source-fields.ts'
 
 interface Props {
   projectId: string
@@ -22,27 +22,17 @@ interface Props {
 }
 
 const NewSourceForm = ({
-  name,
-  description,
-  origins,
+  fields: { name, description, origins, valid, validationErrors, setFieldValue },
   creating,
   error,
-  setFieldValue,
-  validationErrors,
-  valid,
   action,
   projectId,
   workspaceSlug,
   onCancel,
 }: {
-  name: string
-  description: string
-  origins: string
+  fields: ReturnType<typeof useNewSourceFields>
   creating: boolean
   error: string | undefined
-  setFieldValue: (field: 'name' | 'description' | 'origins', value: string) => void
-  validationErrors: unknown
-  valid: boolean
   action: (data: FormData) => void
   projectId: string
   workspaceSlug?: string
@@ -122,24 +112,11 @@ const NewSourceForm = ({
 
 export const NewSourceModal = ({ projectId, workspaceSlug, onClose, onCreated }: Props): JSX.Element => {
   const [result, action, creating] = useActionState(createFeedbackSource, null)
+  const fields = useNewSourceFields()
   const newToken = result?.ok === true ? result.value.token : undefined
   const error = result?.ok === false ? result.message : undefined
-  const form = useForm({
-    defaultValues: { name: '', description: '', origins: '' },
-    validators: {
-      onMount: Schema.toStandardSchemaV1(SourceFields),
-      onChange: Schema.toStandardSchemaV1(SourceFields),
-    },
-  })
-  const { name, description, origins } = useSelector(form.store, (state) => state.values)
-  const valid = useSelector(form.store, (state) => state.isValid)
-  const validationErrors = useSelector(form.store, (state) => [
-    state.fieldMeta.name?.errors,
-    state.fieldMeta.description?.errors,
-    state.fieldMeta.origins?.errors,
-  ])
   useEffect(() => {
-    if (Predicate.isNotNullish(newToken) && String.isNonEmpty(newToken)) {
+    if (isNonEmptyText(newToken)) {
       onCreated?.()
     }
   }, [newToken, onCreated])
@@ -148,28 +125,17 @@ export const NewSourceModal = ({ projectId, workspaceSlug, onClose, onCreated }:
     <Dialog open onClose={isNonEmptyText(newToken) ? Function.constVoid : onClose} ariaLabel='New feedback source'>
       <h2 className='mb-5 text-lg font-bold text-text-base'>New feedback source</h2>
 
-      {Predicate.isNotNullish(newToken) && String.isNonEmpty(newToken) ? (
-        <div className='bg-surface border border-border rounded-md p-4'>
-          <p className='text-danger-text text-[0.8rem] my-1'>
-            ⚠ Copy this token now — you won&apos;t be able to see it again.
-          </p>
-          <code className='block font-mono text-[0.8rem] px-2 py-[0.375rem] bg-bg border border-border rounded break-all'>
-            {newToken}
-          </code>
+      {isNonEmptyText(newToken) ? (
+        <FeedbackTokenReveal token={newToken}>
           <Button type='button' variant='primary' size='sm' className='mt-3' onClick={onClose}>
             Done
           </Button>
-        </div>
+        </FeedbackTokenReveal>
       ) : (
         <NewSourceForm
-          setFieldValue={form.setFieldValue}
-          name={name}
-          description={description}
-          origins={origins}
+          fields={fields}
           creating={creating}
           error={error}
-          validationErrors={validationErrors}
-          valid={valid}
           action={action}
           projectId={projectId}
           workspaceSlug={workspaceSlug}

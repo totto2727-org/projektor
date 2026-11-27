@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button.tsx'
 import { formatTimestampDate } from '@/features/timestamp.ts'
 
 import { revokeFeedbackSource, rotateFeedbackSourceToken, setFeedbackSourceActive } from './actions.ts'
+import { FeedbackTokenReveal } from './feedback-token-reveal.tsx'
 
 export interface FeedbackSource {
   id: string
@@ -41,20 +42,6 @@ interface Props {
 const formatDate = function formatDate(ts: number): string {
   return formatTimestampDate(ts)
 }
-
-const NewTokenReveal = ({ token, onDismiss }: { token: string; onDismiss: () => void }): JSX.Element => (
-  <div className='bg-surface border border-border rounded-md p-4'>
-    <p className='text-danger-text text-[0.8rem] my-1'>
-      ⚠ Copy this token now — you won&apos;t be able to see it again.
-    </p>
-    <code className='block font-mono text-[0.8rem] px-2 py-[0.375rem] bg-bg border border-border rounded break-all'>
-      {token}
-    </code>
-    <Button variant='outline' size='sm' className='mt-2' onClick={onDismiss}>
-      Done
-    </Button>
-  </div>
-)
 
 const DangerZone = ({
   busy,
@@ -163,12 +150,18 @@ export const FeedbackSourceSettings = ({ source, projectId, workspaceSlug, onCha
       )}
 
       {isNonEmptyText(newToken) && (
-        <NewTokenReveal
-          token={newToken}
-          onDismiss={() => {
-            setNewToken(undefined)
-          }}
-        />
+        <FeedbackTokenReveal token={newToken}>
+          <Button
+            variant='outline'
+            size='sm'
+            className='mt-2'
+            onClick={() => {
+              setNewToken(undefined)
+            }}
+          >
+            Done
+          </Button>
+        </FeedbackTokenReveal>
       )}
 
       <div className='flex flex-col gap-1'>
