@@ -1,4 +1,4 @@
-import { Effect, Schema, Stream } from 'effect'
+import { Array, Effect, Schema, Stream, String } from 'effect'
 import { HttpServerRequest, HttpServerResponse, UrlParams } from 'effect/http'
 
 import { HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
@@ -6,6 +6,7 @@ import { HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
 import { ApiError, checkSameOriginMutation } from './server/server-context.ts'
 
 const MAX_SESSION_FORM_BYTES = 8192
+const INITIAL_SESSION_FORM_SIZE_BYTES = 0
 
 const FlatFormFields = Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Array(Schema.String)]))
 const SessionForm = Schema.Struct({
@@ -36,13 +37,17 @@ export const sessionNavigation = function sessionNavigation(
       return HttpServerResponse.empty({ status: 405, headers: { allow: 'POST' } })
     }
     yield* checkSameOriginMutation(request)
-    if (incoming.headers['content-type']?.split(';', 1)[0] !== 'application/x-www-form-urlencoded') {
+    const contentType = incoming.headers['content-type']
+    if (
+      typeof contentType !== 'string' ||
+      Array.headNonEmpty(String.split(contentType, ';')) !== 'application/x-www-form-urlencoded'
+    ) {
       return yield* new ApiError('request', HTTP_BAD_REQUEST, 'A session navigation form is required.')
     }
     // The Web adapter's text/form accessors do not enforce MaxBodySize in rc.116.
     const text = yield* incoming.stream.pipe(
       Stream.mapAccumEffect(
-        () => 0,
+        () => INITIAL_SESSION_FORM_SIZE_BYTES,
         (size, chunk) => {
           const next = size + chunk.byteLength
           return next > MAX_SESSION_FORM_BYTES
