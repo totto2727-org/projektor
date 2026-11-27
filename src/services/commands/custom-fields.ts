@@ -7,7 +7,7 @@ import { CreateCustomFieldDefSchema, UpdateCustomFieldDefSchema } from '#contrac
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds, parseDateMilliseconds } from '#contracts/time.ts'
-import { drizzle, schema } from '#db'
+import { SQL_NULL, drizzle, schema } from '#db'
 import * as fieldQueries from '#services/custom-fields.ts'
 
 import { visibleProjectFilter } from './access.ts'
@@ -106,7 +106,7 @@ interface CreatedCustomField {
 }
 
 const serializeFieldOptions = function serializeFieldOptions(options: string[] | null | undefined): string | null {
-  return options && Array.isArrayNonEmpty(options) ? JSON.stringify(options) : null
+  return options && Array.isArrayNonEmpty(options) ? JSON.stringify(options) : SQL_NULL
 }
 
 export const createCustomFieldDef = async function createCustomFieldDef(
