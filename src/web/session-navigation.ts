@@ -15,6 +15,12 @@ const SessionForm = Schema.Struct({
 
 const decodeSessionForm = Schema.decodeEffect(FlatFormFields.pipe(Schema.decodeTo(SessionForm)))
 
+const sessionRedirect = (location: string): HttpServerResponse.HttpServerResponse =>
+  HttpServerResponse.redirect(location, {
+    status: 303,
+    headers: { 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' },
+  })
+
 /**
  * Native POST forms bypass Flight and discard the previous identity's JS runtime.
  *
@@ -52,21 +58,18 @@ export const sessionNavigation = function sessionNavigation(
     const form = yield* decodeSessionForm(UrlParams.toRecord(params)).pipe(
       Effect.mapError(() => new ApiError('request', HTTP_BAD_REQUEST, 'Invalid session navigation form.')),
     )
-    let location = '/cdn-cgi/access/logout'
-    if (form.action === 'login') {
-      const { origin } = new URL(request.url)
-      const destination = yield* Effect.try({
-        catch: () => new ApiError('request', HTTP_BAD_REQUEST, 'A local session redirect is required.'),
-        try: () => new URL(form.redirect_url ?? '/', origin),
-      })
-      if (destination.origin !== origin) {
-        return yield* new ApiError('request', HTTP_BAD_REQUEST, 'A local session redirect is required.')
-      }
-      location = `/auth/login?${new URLSearchParams({ redirect_url: `${destination.pathname}${destination.search}${destination.hash}` })}`
+    if (form.action === 'logout') {
+      return sessionRedirect('/cdn-cgi/access/logout')
     }
-    return HttpServerResponse.redirect(location, {
-      status: 303,
-      headers: { 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' },
+    const { origin } = new URL(request.url)
+    const destination = yield* Effect.try({
+      catch: () => new ApiError('request', HTTP_BAD_REQUEST, 'A local session redirect is required.'),
+      try: () => new URL(form.redirect_url ?? '/', origin),
     })
+    if (destination.origin !== origin) {
+      return yield* new ApiError('request', HTTP_BAD_REQUEST, 'A local session redirect is required.')
+    }
+    const location = `/auth/login?${new URLSearchParams({ redirect_url: `${destination.pathname}${destination.search}${destination.hash}` })}`
+    return sessionRedirect(location)
   })
 }

@@ -27,6 +27,24 @@ export interface FeedbackDetailProps {
 
 type TabId = 'items' | 'summary' | 'settings'
 const TABS: TabId[] = ['items', 'summary', 'settings']
+const tabForKey = (key: string, focused: TabId): TabId | undefined => {
+  const idx = TABS.indexOf(focused)
+  if (key === 'ArrowRight') {
+    return TABS[(idx + 1) % TABS.length]
+  }
+  if (key === 'ArrowLeft') {
+    return TABS[(idx - 1 + TABS.length) % TABS.length]
+  }
+  if (key === 'Home') {
+    const [first] = TABS
+    return first
+  }
+  if (key === 'End') {
+    return TABS.at(-1)
+  }
+  return undefined
+}
+
 const TAB_LABELS: Record<TabId, string> = {
   items: 'Items',
   settings: 'Settings',
@@ -187,17 +205,7 @@ export const FeedbackSourceDetail = ({
 
   const onTabKeyDown = function onTabKeyDown(event: React.KeyboardEvent<HTMLAnchorElement>): void {
     const focused = TABS.find((id) => tabRefs.current[id] === document.activeElement) ?? tab
-    const idx = TABS.indexOf(focused)
-    let nextId: TabId | null | undefined = null
-    if (event.key === 'ArrowRight') {
-      nextId = TABS[(idx + 1) % TABS.length]
-    } else if (event.key === 'ArrowLeft') {
-      nextId = TABS[(idx - 1 + TABS.length) % TABS.length]
-    } else if (event.key === 'Home') {
-      ;[nextId] = TABS
-    } else if (event.key === 'End') {
-      nextId = TABS.at(-1)
-    }
+    const nextId = tabForKey(event.key, focused)
     if (!nextId) {
       return
     }
