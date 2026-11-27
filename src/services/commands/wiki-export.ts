@@ -55,7 +55,7 @@ const assertExportSizeAllowed = function assertExportSizeAllowed(
  */
 const requireSpaceVisible = async function requireSpaceVisible(
   ctx: ServiceCtx,
-  projectId: string | null,
+  projectId?: string | null,
 ): Promise<void> {
   if (Predicate.isNullish(projectId)) {
     return
@@ -85,7 +85,7 @@ const collectDescendantIds = async function collectDescendantIds(
   while (Array.isArrayNonEmpty(frontier)) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- Each frontier supplies the next IDs and must pass the 500-page limit including the root.
     const children = await childrenOfPages(frontier)
-    const inScope = children.filter((child) => (child.projectId ?? null) === rootProjectId)
+    const inScope = children.filter((child) => child.projectId === rootProjectId)
     frontier = inScope.map((child) => child.id)
     descendants.push(...frontier)
     /*
@@ -230,7 +230,7 @@ export const exportWiki = async function exportWiki(
   const { data } = parsed
 
   if (data.scope === 'space') {
-    await requireSpaceVisible(ctx, data.projectId ?? null)
+    await requireSpaceVisible(ctx, data.projectId)
 
     const pages = await pagesInSpace(ctx, data.projectId, Number.increment(MAX_EXPORT_PAGES))
     assertPageCountAllowed(pages.length)
