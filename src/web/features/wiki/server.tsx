@@ -1,17 +1,14 @@
 import { Effect } from 'effect'
 import type React from 'react'
 
-import { HTTP_INTERNAL_SERVER_ERROR } from '#contracts/http-status.ts'
 import { WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
 import type { RequestScope } from '#core/web/scope.ts'
 import { loadBrand } from '@/brand.ts'
-import { renderMarkdownEffect } from '@/components/markdown/effect.ts'
 import { browserRequest, coreResult } from '@/core.ts'
 import { RequestServices } from '@/request.ts'
 import type { PageFailure } from '@/request.ts'
-import { ApiError } from '@/server/errors.ts'
 
-import { stripFrontmatter } from './render-markdown.ts'
+import { renderSeedMarkdown } from './render-seed-markdown.ts'
 import { WikiPageClient } from './wiki-page-client.tsx'
 import type { WikiSeed } from './wiki-page-client.tsx'
 
@@ -49,13 +46,7 @@ export const renderWiki = function renderWiki(
         selected.kind === 'project' ? selected.project.id : undefined,
       ),
     )
-    const wikiPages = (children: typeof data.tree): { title: string; slug: string }[] =>
-      children.flatMap(({ title, slug, children: nested }) => [{ title, slug }, ...wikiPages(nested)])
-    const renderedMarkdown = yield* renderMarkdownEffect(stripFrontmatter(data.page?.content ?? ''), {
-      pages: wikiPages(data.tree),
-      workspaceSlug: data.workspaceSlug,
-      projectId: data.projectId,
-    }).pipe(Effect.mapError((cause) => new ApiError('request', HTTP_INTERNAL_SERVER_ERROR, cause.message, cause.cause)))
+    const renderedMarkdown = yield* renderSeedMarkdown(data)
     const brand = yield* loadBrand(services.env, scope, services.request)
     const initial: WikiSeed = { ...data, renderedMarkdown, brandName: brand.name }
     return <WikiPageClient initial={initial} />
