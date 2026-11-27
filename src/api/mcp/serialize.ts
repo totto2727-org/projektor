@@ -160,7 +160,7 @@ const parseLabels = function parseLabels(value: unknown): string[] | undefined {
     return undefined
   }
   try {
-    const parsed = JSON.parse(value)
+    const parsed: unknown = JSON.parse(value)
     return globalThis.Array.isArray(parsed) ? parsed.filter((label) => Predicate.isString(label)) : undefined
   } catch {
     return undefined
