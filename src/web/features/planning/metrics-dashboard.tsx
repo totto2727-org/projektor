@@ -36,12 +36,34 @@ const GRANULARITY_OPTIONS = [
   { label: 'Daily', value: 'day' },
 ]
 
-const StatTile = ({ label, value }: { label: string; value: string }): JSX.Element => (
-  <div className='px-4 py-3 bg-surface border border-border rounded-lg min-w-0'>
-    <p className='m-0 mb-1 text-[0.72rem] font-semibold text-text-muted uppercase tracking-[0.04em]'>{label}</p>
-    <p className='m-0 text-lg font-semibold text-text-base'>{value}</p>
-  </div>
-)
+const FLAGGED_TILE_STYLE = { borderColor: 'var(--priority-high-text)', background: 'var(--priority-high-bg)' }
+
+const FLAGGED_VALUE_STYLE = { color: 'var(--priority-high-text)' }
+
+type TileProps = { label: string; value: string } | { metricId: MetricId; value: number }
+
+const StatTile = (props: TileProps): JSX.Element => {
+  const flagged = 'metricId' in props && props.value > 0
+  return (
+    <div
+      className={`px-4 py-3 bg-surface border rounded-lg min-w-0 ${flagged ? '' : 'border-border'}`}
+      style={flagged ? FLAGGED_TILE_STYLE : undefined}
+    >
+      <p
+        className={`m-0 mb-1 text-[0.72rem] font-semibold text-text-muted uppercase tracking-[0.04em]${'metricId' in props ? ' inline-flex items-center gap-1' : ''}`}
+      >
+        {'metricId' in props ? METRIC_DEFINITIONS[props.metricId].label : props.label}
+        {'metricId' in props && <MetricHelp id={props.metricId} />}
+      </p>
+      <p
+        className={`m-0 text-lg font-semibold ${flagged ? '' : 'text-text-base'}`}
+        style={flagged ? FLAGGED_VALUE_STYLE : undefined}
+      >
+        {props.value}
+      </p>
+    </div>
+  )
+}
 const DistributionTiles = ({
   metricId,
   title,
@@ -58,13 +80,7 @@ const DistributionTiles = ({
   showHeading?: boolean
 }): JSX.Element => (
   <div className='mb-8'>
-    {showHeading && (
-      <h2 className='m-0 mb-1 text-base font-semibold text-text-base inline-flex items-center gap-1.5'>
-        {title ?? METRIC_DEFINITIONS[metricId].label}
-        <MetricHelp id={metricId} />
-      </h2>
-    )}
-    {showHeading && isNonEmptyText(caption) && <p className='m-0 mb-3 text-[0.72rem] text-text-muted'>{caption}</p>}
+    {showHeading && <SectionHeading metricId={metricId} title={title} caption={caption} />}
     <div className='grid grid-cols-2 sm:grid-cols-4 gap-3'>
       <StatTile label='Count' value={String(dist.count)} />
       <StatTile label='Avg' value={format(dist.avg)} />
@@ -73,30 +89,6 @@ const DistributionTiles = ({
     </div>
   </div>
 )
-const FLAGGED_TILE_STYLE = { borderColor: 'var(--priority-high-text)', background: 'var(--priority-high-bg)' }
-
-const FLAGGED_VALUE_STYLE = { color: 'var(--priority-high-text)' }
-
-const HealthTile = ({ metricId, value }: { metricId: MetricId; value: number }): JSX.Element => {
-  const flagged = value > 0
-  return (
-    <div
-      className={`px-4 py-3 bg-surface border rounded-lg min-w-0 ${flagged ? '' : 'border-border'}`}
-      style={flagged ? FLAGGED_TILE_STYLE : undefined}
-    >
-      <p className='m-0 mb-1 text-[0.72rem] font-semibold text-text-muted uppercase tracking-[0.04em] inline-flex items-center gap-1'>
-        {METRIC_DEFINITIONS[metricId].label}
-        <MetricHelp id={metricId} />
-      </p>
-      <p
-        className={`m-0 text-lg font-semibold ${flagged ? '' : 'text-text-base'}`}
-        style={flagged ? FLAGGED_VALUE_STYLE : undefined}
-      >
-        {value}
-      </p>
-    </div>
-  )
-}
 const SectionBand = ({ title, children }: { title?: string; children: ReactNode }): JSX.Element => (
   <section className='mb-10'>
     {isNonEmptyText(title) && (
@@ -202,10 +194,10 @@ const EfficiencyBand = ({ metrics }: { metrics: FlowMetrics }): JSX.Element => {
 const FactoryHealthBand = ({ health }: { health: FlowMetrics['factoryHealth'] }): JSX.Element => {
   const renderFactoryHealthTiles = (): JSX.Element => (
     <div className='grid grid-cols-2 sm:grid-cols-4 gap-3'>
-      <HealthTile metricId='lease-expiries' value={health.leaseExpiries} />
-      <HealthTile metricId='abandoned-claims' value={health.abandonedClaims} />
-      <HealthTile metricId='gate-rejections' value={health.gateRejections} />
-      <HealthTile metricId='wip-cap-pressure' value={health.wipCapPressure} />
+      <StatTile metricId='lease-expiries' value={health.leaseExpiries} />
+      <StatTile metricId='abandoned-claims' value={health.abandonedClaims} />
+      <StatTile metricId='gate-rejections' value={health.gateRejections} />
+      <StatTile metricId='wip-cap-pressure' value={health.wipCapPressure} />
     </div>
   )
 

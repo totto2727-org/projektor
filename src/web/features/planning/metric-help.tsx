@@ -131,10 +131,18 @@ export const MetricHelp = ({ id }: { id: MetricId }): JSX.Element => {
     </span>
   )
 }
-export const SectionHeading = ({ metricId, caption }: { metricId: MetricId; caption?: string }): JSX.Element => (
+export const SectionHeading = ({
+  metricId,
+  title,
+  caption,
+}: {
+  metricId: MetricId
+  title?: string
+  caption?: string
+}): JSX.Element => (
   <>
     <h2 className='m-0 mb-1 text-base font-semibold text-text-base inline-flex items-center gap-1.5'>
-      {METRIC_DEFINITIONS[metricId].label}
+      {title ?? METRIC_DEFINITIONS[metricId].label}
       <MetricHelp id={metricId} />
     </h2>
     {isNonEmptyText(caption) && <p className='m-0 mb-3 text-[0.72rem] text-text-muted'>{caption}</p>}
