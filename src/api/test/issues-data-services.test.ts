@@ -163,6 +163,30 @@ describe('shared issue queries over the API D1 pool', () => {
     }).toStrictEqual(page)
   })
 
+  test<IssueQueryFixture>('decodes joined keys and names when a service batch spans multiple D1 statements', async ({
+    fixture,
+  }) => {
+    const type = await seedTaskType(fixture.workspaceId, { key: 'feature', name: 'Feature' })
+    const status = await seedTaskStatus(fixture.workspaceId, { key: 'accepted', name: 'Accepted' })
+    const issue = await seedIssue(fixture.workspaceId, fixture.projectId, fixture.userId, {
+      typeId: type.id,
+      statusId: status.id,
+    })
+    const CHUNK_SIZE = 90
+    const ids = [issue.id, ...Array.from({ length: CHUNK_SIZE }, (_value, index) => `missing-${index}`)]
+    const page = await runTestEffect(queries.getIssuesBatch(env.DB, fixture.workspaceId, { ids }))
+    expect(page.items).toMatchObject([
+      {
+        id: issue.id,
+        project_key: 'PROJ',
+        type_key: 'feature',
+        type_name: 'Feature',
+        status_key: 'accepted',
+        status_name: 'Accepted',
+      },
+    ])
+  })
+
   test<IssueQueryFixture>('scopes single rows, comments, fields and links to the workspace independently', async (scenario) => {
     const issue = await seedIssue(scenario.fixture.workspaceId, scenario.fixture.projectId, scenario.fixture.userId)
     await seedComment(issue.id, scenario.fixture.userId, 'Shared comment')

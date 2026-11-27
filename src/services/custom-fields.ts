@@ -6,7 +6,7 @@ import type { Effect } from 'effect'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { drizzle, schema } from '#db'
 
-import { inChunks } from './commands/sql.ts'
+import { selectInChunks } from './commands/sql.ts'
 import { queryEffect } from './errors.ts'
 import type { DataQueryError } from './errors.ts'
 
@@ -69,7 +69,7 @@ export const batchLoadCustomFields = function batchLoadCustomFields(
 ): Effect.Effect<Record<string, CustomFieldValue[]>, DataQueryError> {
   return queryEffect('batchLoadCustomFields', async () => {
     const orm = drizzle(db, { schema })
-    const rows = await inChunks(issueIds, (chunk) =>
+    const rows = await selectInChunks(orm, issueIds, (chunk) =>
       orm
         .select({
           issueId: schema.customFieldValues.issueId,

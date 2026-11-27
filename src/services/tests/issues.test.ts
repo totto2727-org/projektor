@@ -3,7 +3,7 @@ import type { SQLInputValue } from 'node:sqlite'
 
 import { eq } from 'drizzle-orm'
 import { Iterable, Effect } from 'effect'
-import { onTestFinished, describe, expect, test } from 'vite-plus/test'
+import { onTestFinished, describe, expect, test, vi } from 'vite-plus/test'
 
 import { schema } from '#db'
 import { SQL_NULL } from '#db/sql-null.ts'
@@ -16,6 +16,10 @@ import * as issues from '#services/issues.ts'
 import { listTaskStatuses } from '#services/task-statuses.ts'
 import { listTaskTypes } from '#services/task-types.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
+
+const runBatch = async function runBatch(statements: D1PreparedStatement[]): Promise<D1Result[]> {
+  return Array.fromAsync(statements, async (statement) => statement.all())
+}
 
 /**
  * Maintained read transport fixture over the real migrated schema, with D1's bind cap.
@@ -40,7 +44,7 @@ const readDatabase = function readDatabase(sqlite: MigratedDatabase): D1Database
       },
     }
   }
-  return { prepare } as unknown as D1Database
+  return { prepare, batch: runBatch } as unknown as D1Database
 }
 
 const seedDatabase = async function seedDatabase(): Promise<{ sqlite: MigratedDatabase; db: D1Database }> {
@@ -262,13 +266,24 @@ describe('issue and related pure data queries', () => {
     expect(fields.map((field) => field.workspaceId)).toStrictEqual(['wa', 'wa'])
   })
 
-  test("chunks variable-length field, rollup and link metadata loads below D1's bind cap", async () => {
+  test("reads grouped fields, rollups and linked metadata below D1's bind cap", async () => {
     const { sqlite, db } = await seedDatabase()
     const ids = Array.from({ length: 195 }, (_value, index) => `missing-${index}`)
-    await expect(runTestEffect(batchLoadCustomFields(db, 'wa', [...ids, 'i1']))).resolves.toHaveProperty('i1')
-    const rollups = await runTestEffect(issues.getChildRollups(db, 'wa', [...ids, 'i1']))
-    expect(Object.keys(rollups)).toHaveLength(196)
-    expect(rollups.i1.total).toBe(1)
+    const inputs = [...ids, 'i1']
+    const batches = vi.spyOn(db, 'batch')
+    const fields = await runTestEffect(batchLoadCustomFields(db, 'wa', inputs))
+    expect({
+      calls: batches.mock.calls.map(([statements]) => statements.length),
+      values: fields.i1.map((field) => field.value),
+    }).toStrictEqual({ calls: [3], values: ['10'] })
+    const prepares = vi.spyOn(db, 'prepare')
+    const rollups = await runTestEffect(issues.getChildRollups(db, 'wa', inputs))
+    expect({
+      reads: prepares.mock.calls.length,
+      keys: Object.keys(rollups).length,
+      total: rollups.i1.total,
+    }).toStrictEqual({ reads: 1, keys: 196, total: 1 })
+    prepares.mockClear()
     const issueInsert = sqlite.prepare(
       "INSERT INTO issues(id,workspace_id,project_id,number,title,body,status,priority,labels,created_by_id,created_at,updated_at) VALUES (?, 'wa', 'pa', ?, 'Linked', '', 'todo', 'none', '[]', 'u', 1, 1)",
     )
@@ -280,8 +295,11 @@ describe('issue and related pure data queries', () => {
       linkInsert.run(`link-${index}`, id)
     })
     const links = await runTestEffect(listLinksForIssue(db, 'wa', 'i1'))
-    expect(links).toHaveLength(196)
-    expect(links.filter((link) => link.linkedIssueTitle === 'Linked')).toHaveLength(195)
+    expect({
+      reads: prepares.mock.calls.length,
+      total: links.length,
+      resolved: links.filter((link) => link.linkedIssueTitle === 'Linked').length,
+    }).toStrictEqual({ reads: 2, total: 196, resolved: 195 })
   })
 
   test("keeps long taxonomy membership filters below D1's bind cap", async () => {

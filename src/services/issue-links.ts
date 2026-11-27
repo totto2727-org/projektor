@@ -1,10 +1,10 @@
-import { and, asc, eq, inArray, or } from 'drizzle-orm'
+import { and, asc, eq, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
+import { Array } from 'effect'
 import type { Effect } from 'effect'
 
 import { drizzle, schema } from '#db'
 
-import { inChunks } from './custom-fields.ts'
 import { queryEffect } from './errors.ts'
 import type { DataQueryError } from './errors.ts'
 
@@ -18,6 +18,27 @@ export interface IssueLinkRow {
   linkedIssueStatusCategory: string
   createdById: string
   createdAt: number
+}
+
+const linkedIssueColumns = {
+  id: schema.issues.id,
+  title: schema.issues.title,
+  number: schema.issues.number,
+  statusCategory: schema.issues.statusCategory,
+  projectKey: schema.projects.key,
+}
+
+const relativeLink = function relativeLink(
+  row: typeof schema.issueLinks.$inferSelect,
+  issueId: string,
+): Pick<IssueLinkRow, 'id' | 'type' | 'linkedIssueId' | 'createdById' | 'createdAt'> {
+  return {
+    id: row.id,
+    type: row.sourceIssueId !== issueId && row.type === 'blocks' ? 'blocked_by' : row.type,
+    linkedIssueId: row.sourceIssueId === issueId ? row.targetIssueId : row.sourceIssueId,
+    createdById: row.createdById,
+    createdAt: row.createdAt,
+  }
 }
 
 /**
@@ -47,26 +68,22 @@ export const listLinksForIssue = function listLinksForIssue(
         ),
       )
       .orderBy(asc(schema.issueLinks.createdAt))
-    const enriched = rows.map((row) => ({
-      id: row.id,
-      type: row.sourceIssueId !== issueId && row.type === 'blocks' ? ('blocked_by' as const) : row.type,
-      linkedIssueId: row.sourceIssueId === issueId ? row.targetIssueId : row.sourceIssueId,
-      createdById: row.createdById,
-      createdAt: row.createdAt,
-    }))
-    const issueRows = await inChunks([...new Set(enriched.map((link) => link.linkedIssueId))], (chunk) =>
-      orm
-        .select({
-          id: schema.issues.id,
-          title: schema.issues.title,
-          number: schema.issues.number,
-          statusCategory: schema.issues.statusCategory,
-          projectKey: schema.projects.key,
-        })
-        .from(schema.issues)
-        .leftJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
-        .where(and(inArray(schema.issues.id, chunk), eq(schema.issues.workspaceId, workspaceId), visibility)),
-    )
+    const enriched = rows.map((row) => relativeLink(row, issueId))
+    if (Array.isArrayEmpty(enriched)) {
+      return []
+    }
+    const linkedIds = [...new Set(enriched.map((link) => link.linkedIssueId))]
+    const issueRows = await orm
+      .select(linkedIssueColumns)
+      .from(schema.issues)
+      .leftJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
+      .where(
+        and(
+          sql`${schema.issues.id} IN (SELECT value FROM json_each(${JSON.stringify(linkedIds)}))`,
+          eq(schema.issues.workspaceId, workspaceId),
+          visibility,
+        ),
+      )
     const byId = new Map(issueRows.map((row) => [row.id, row]))
     return enriched
       .filter((link) => !visibility || byId.has(link.linkedIssueId))

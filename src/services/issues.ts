@@ -1,13 +1,14 @@
 import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
-import { String, Iterable, Predicate, Effect } from 'effect'
+import { Array, String, Iterable, Predicate, Effect } from 'effect'
 
 import { ISSUE_REF_PATTERN } from '#contracts/issue-ref.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import type { ReviewFilter } from '#contracts/review-targets.ts'
 import { drizzle, schema } from '#db'
 
-import { batchLoadCustomFields, inChunks } from './custom-fields.ts'
+import { selectInChunks } from './commands/sql.ts'
+import { batchLoadCustomFields } from './custom-fields.ts'
 import type { CustomFieldValue } from './custom-fields.ts'
 import { queryEffect } from './errors.ts'
 import type { DataQueryError } from './errors.ts'
@@ -80,12 +81,12 @@ const issueColumns = {
   updated_at: schema.issues.updatedAt,
   completed_at: schema.issues.completedAt,
   needs_audit: schema.issues.needsAudit,
-  project_key: schema.projects.key,
-  project_name: schema.projects.name,
-  type_key: schema.taskTypes.key,
-  type_name: schema.taskTypes.name,
-  status_key: schema.taskStatuses.key,
-  status_name: schema.taskStatuses.name,
+  project_key: sql<string | null>`${schema.projects.key}`.as('project_key'),
+  project_name: sql<string | null>`${schema.projects.name}`.as('project_name'),
+  type_key: sql<string | null>`${schema.taskTypes.key}`.as('type_key'),
+  type_name: sql<string | null>`${schema.taskTypes.name}`.as('type_name'),
+  status_key: sql<string | null>`${schema.taskStatuses.key}`.as('status_key'),
+  status_name: sql<string | null>`${schema.taskStatuses.name}`.as('status_name'),
 }
 const issueSelect = function issueSelect(db: D1Database) {
   return drizzle(db, { schema })
@@ -283,17 +284,23 @@ export const getChildRollups = function getChildRollups(
 ): Effect.Effect<Record<string, ChildRollup>, DataQueryError> {
   return queryEffect('getChildRollups', async () => {
     const orm = drizzle(db, { schema })
-    const rows = await inChunks(parentIds, (chunk) =>
-      orm
-        .select({
-          parent_id: schema.issues.parentId,
-          status: schema.issues.status,
-          count: sql<number>`count(*)`,
-        })
-        .from(schema.issues)
-        .where(and(eq(schema.issues.workspaceId, workspaceId), inArray(schema.issues.parentId, chunk)))
-        .groupBy(schema.issues.parentId, schema.issues.status),
-    )
+    if (Array.isReadonlyArrayEmpty(parentIds)) {
+      return {}
+    }
+    const rows = await orm
+      .select({
+        parent_id: schema.issues.parentId,
+        status: schema.issues.status,
+        count: sql<number>`count(*)`,
+      })
+      .from(schema.issues)
+      .where(
+        and(
+          eq(schema.issues.workspaceId, workspaceId),
+          sql`${schema.issues.parentId} IN (SELECT value FROM json_each(${JSON.stringify(parentIds)}))`,
+        ),
+      )
+      .groupBy(schema.issues.parentId, schema.issues.status)
     const grouped: Record<string, { status: string; count: number }[]> = {}
     Iterable.forEach(rows, (row) => {
       if (isNonEmptyText(row.parent_id)) {
@@ -380,10 +387,10 @@ interface IssueBatch {
   missing: string[]
 }
 
-const parseBatchRef = function parseBatchRef(ref: string): { key: string; number: number } {
+const parseBatchRef = function parseBatchRef(ref: string): [key: string, number: number] {
   // oxlint-disable-next-line typescript/no-non-null-assertion -- The command validates refs; direct queries preserve the native capture-access TypeError in DataQueryError.
   const match = ISSUE_REF_PATTERN.exec(ref)!
-  return { key: match[1], number: Number(match[2]) }
+  return [match[1], Number(match[2])]
 }
 
 export const getIssuesBatch = function getIssuesBatch(
@@ -396,42 +403,33 @@ export const getIssuesBatch = function getIssuesBatch(
     const selection = yield* queryEffect('getIssuesBatch', async () => {
       const refs = options.refs ?? []
       const orm = drizzle(db, { schema })
-      const numbersByKey = new Map<string, number[]>()
-      Iterable.forEach(refs, (ref) => {
-        const { key, number } = parseBatchRef(ref)
-        const numbers = numbersByKey.get(key) ?? []
-        numbers.push(number)
-        numbersByKey.set(key, numbers)
-      })
-      const idsByProject = new Map(
-        await Array.fromAsync(
-          numbersByKey.entries().map(async ([key, numbers]) => {
-            const rows = await inChunks(numbers, (chunk) =>
-              orm
-                .select({ id: schema.issues.id, number: schema.issues.number })
-                .from(schema.issues)
-                .innerJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
-                .where(
-                  and(
-                    eq(schema.projects.key, key),
-                    eq(schema.issues.workspaceId, workspaceId),
-                    inArray(schema.issues.number, chunk),
-                  ),
-                ),
+      const requestedRefs = refs.map((ref) => parseBatchRef(ref))
+      const resolved = Array.isArrayNonEmpty(requestedRefs)
+        ? await orm
+            .select({
+              id: schema.issues.id,
+              number: schema.issues.number,
+              key: schema.projects.key,
+            })
+            .from(schema.issues)
+            .innerJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
+            .where(
+              and(
+                eq(schema.issues.workspaceId, workspaceId),
+                sql`(${schema.projects.key}, ${schema.issues.number}) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(${JSON.stringify(requestedRefs)}))`,
+              ),
             )
-            return [key, new Map(rows.map(({ number, id }) => [number, id]))] as const
-          }),
-        ),
-      )
-      const order = refs.map((ref) => {
-        const { key, number } = parseBatchRef(ref)
-        return { requested: ref, id: idsByProject.get(key)?.get(number) }
-      })
+        : []
+      const idsByRef = new Map(resolved.map(({ key, number, id }) => [`${key}-${number}`, id]))
+      const order = requestedRefs.map(([key, number], index) => ({
+        requested: refs[index],
+        id: idsByRef.get(`${key}-${number}`),
+      }))
       Iterable.forEach(options.ids ?? [], (id) => {
         order.push({ requested: id, id })
       })
       const ids = [...new Set(order.flatMap(({ id }) => (Predicate.isNullish(id) || String.isEmpty(id) ? [] : [id])))]
-      const rows = await inChunks(ids, (chunk) =>
+      const rows = await selectInChunks(orm, ids, (chunk) =>
         issueSelect(db).where(
           and(eq(schema.issues.workspaceId, workspaceId), inArray(schema.issues.id, chunk), visibility),
         ),
