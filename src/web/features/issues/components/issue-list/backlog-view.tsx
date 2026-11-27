@@ -1,6 +1,6 @@
 'use client'
 import { Array } from 'effect'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { DragEvent, JSX } from 'react'
 
 import { readDraggedIssue, writeDraggedIssue, getBacklogIssues } from '@/features/issues/components/board-utils.ts'
@@ -42,28 +42,32 @@ export const BacklogView = ({
   const [backlogDragId, setBacklogDragId] = useState<string>()
   const [backlogDragOverId, setBacklogDragOverId] = useState<string>()
 
+  const onBacklogDragStart = useCallback((selectedEvent: DragEvent<HTMLElement>, issueId: string): void => {
+    writeDraggedIssue(selectedEvent.dataTransfer, issueId)
+    setBacklogDragId(issueId)
+  }, [])
+
+  const onBacklogDragOver = useCallback((event: DragEvent<HTMLElement>, issueId: string): void => {
+    event.preventDefault()
+    setBacklogDragOverId(issueId)
+  }, [])
+
+  const onBacklogDragEnd = useCallback((): void => {
+    setBacklogDragId(undefined)
+    setBacklogDragOverId(undefined)
+  }, [])
+
   const backlogIssues = getBacklogIssues(issues)
   if (Array.isArrayEmpty(backlogIssues)) {
     return <p className='text-text-base'>No backlog issues match the current filters.</p>
   }
   const orderedIssues = applyBacklogOrder(backlogIssues, backlogOrder)
 
-  const onBacklogDragStart = function onBacklogDragStart(selectedEvent: DragEvent<HTMLElement>, issueId: string): void {
-    writeDraggedIssue(selectedEvent.dataTransfer, issueId)
-    setBacklogDragId(issueId)
-  }
-
-  const onBacklogDragOver = function onBacklogDragOver(event: DragEvent<HTMLElement>, issueId: string): void {
-    event.preventDefault()
-    setBacklogDragOverId(issueId)
-  }
-
   const onBacklogDrop = function onBacklogDrop(event: DragEvent<HTMLElement>, targetId: string): void {
     event.preventDefault()
     const draggedId = readDraggedIssue(event.dataTransfer)
     if (!draggedId || draggedId === targetId) {
-      setBacklogDragId(undefined)
-      setBacklogDragOverId(undefined)
+      onBacklogDragEnd()
       return
     }
     const ids = orderedIssues.map((issue) => issue.id)
@@ -71,13 +75,7 @@ export const BacklogView = ({
     const targetIdx = without.indexOf(targetId)
     without.splice(targetIdx, 0, draggedId)
     setBacklogOrder(without)
-    setBacklogDragId(undefined)
-    setBacklogDragOverId(undefined)
-  }
-
-  const onBacklogDragEnd = function onBacklogDragEnd(): void {
-    setBacklogDragId(undefined)
-    setBacklogDragOverId(undefined)
+    onBacklogDragEnd()
   }
 
   const renderBacklogTable = (): JSX.Element => (

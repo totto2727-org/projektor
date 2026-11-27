@@ -1,6 +1,6 @@
 'use client'
 import { String, Predicate, Array } from 'effect'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { DragEvent, JSX } from 'react'
 
 import {
@@ -46,6 +46,16 @@ export const BoardView = ({
   const [dragIssueId, setDragIssueId] = useState<string>()
   const [dragOverColumn, setDragOverColumn] = useState<string>()
 
+  const endCardDrag = useCallback((): void => {
+    setDragIssueId(undefined)
+  }, [])
+
+  const leaveColumn = useCallback((event: DragEvent<HTMLElement>): void => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+      setDragOverColumn(undefined)
+    }
+  }, [])
+
   const renderBoardColumnContent = (colIssues: Issue[], isOver: boolean): JSX.Element => (
     <div
       className={[
@@ -63,7 +73,8 @@ export const BoardView = ({
             issue={issue}
             statuses={statuses}
             dragIssueId={dragIssueId}
-            setDragIssueId={setDragIssueId}
+            onDragStart={setDragIssueId}
+            onDragEnd={endCardDrag}
             changeStatus={changeStatus}
           />
         ))
@@ -88,11 +99,7 @@ export const BoardView = ({
               event.preventDefault()
               setDragOverColumn(col.category)
             }}
-            onDragLeave={(event: DragEvent<HTMLElement>) => {
-              if (!event.currentTarget.contains(event.relatedTarget as Node)) {
-                setDragOverColumn(undefined)
-              }
-            }}
+            onDragLeave={leaveColumn}
             onDrop={(event: DragEvent<HTMLElement>) => {
               event.preventDefault()
               const issueId = readDraggedIssue(event.dataTransfer)

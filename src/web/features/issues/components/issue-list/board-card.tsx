@@ -42,13 +42,15 @@ export const BoardCard = ({
   issue,
   statuses,
   dragIssueId,
-  setDragIssueId,
+  onDragStart,
+  onDragEnd,
   changeStatus,
 }: {
   issue: Issue
   statuses: TaskStatus[]
   dragIssueId: string | undefined
-  setDragIssueId: (id: string | undefined) => void
+  onDragStart: (id: string) => void
+  onDragEnd: () => void
   changeStatus: (issueId: string, statusId: string) => void
 }): JSX.Element => {
   const pts = getStoryPoints(issue)
@@ -72,11 +74,9 @@ export const BoardCard = ({
             return
           }
           writeDraggedIssue(event.dataTransfer, issue.id)
-          setDragIssueId(issue.id)
+          onDragStart(issue.id)
         }}
-        onDragEnd={() => {
-          setDragIssueId(undefined)
-        }}
+        onDragEnd={onDragEnd}
       >
         <div className='font-mono text-[0.72rem] text-text-muted mb-1'>
           {isNonEmptyText(issue.project_key) ? `${issue.project_key}-${issue.number}` : `#${issue.number}`}
