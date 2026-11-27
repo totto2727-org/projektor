@@ -1,3 +1,4 @@
+import { Struct } from 'effect'
 import type { JSX, AnchorHTMLAttributes, CSSProperties, HTMLAttributes, ReactNode } from 'react'
 
 import { Card as PrimitiveCard } from '@/components/generated/card.tsx'
@@ -22,16 +23,18 @@ export type CardProps =
       children: ReactNode
     } & AnchorHTMLAttributes<HTMLAnchorElement>)
 
-export const Card = ({
-  as = 'div',
-  href,
-  interactive = false,
-  class: legacyClass,
-  className,
-  style,
-  children,
-  ...rest
-}: CardProps): JSX.Element => {
+const adapterKeys = [
+  'as',
+  'href',
+  'class',
+  'className',
+  'style',
+  'children',
+  'interactive',
+] satisfies (keyof CardProps)[]
+
+export const Card = (props: CardProps): JSX.Element => {
+  const { as = 'div', interactive = false, class: legacyClass, className, style, children } = props
   const classes = [
     'p-4',
     as === 'a' && 'no-underline',
@@ -41,12 +44,12 @@ export const Card = ({
   ]
     .filter(Boolean)
     .join(' ')
-  if (as === 'a') {
+  if (props.as === 'a') {
     return (
       <a
         // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward caller attributes and events to the selected card element before applying its presentation.
-        {...(rest as AnchorHTMLAttributes<HTMLAnchorElement>)}
-        href={href}
+        {...Struct.omit(props, adapterKeys)}
+        href={props.href}
         className={classes}
         style={style}
       >
@@ -57,7 +60,7 @@ export const Card = ({
   return (
     <PrimitiveCard
       // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward caller attributes and events to the selected card element before applying its presentation.
-      {...(rest as HTMLAttributes<HTMLDivElement>)}
+      {...Struct.omit(props, adapterKeys)}
       className={classes}
       style={style}
     >

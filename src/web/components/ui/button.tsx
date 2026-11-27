@@ -1,3 +1,4 @@
+import { Struct } from 'effect'
 import type { JSX, AnchorHTMLAttributes, ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react'
 
 import { buttonVariants } from '@/components/generated/button-variants.ts'
@@ -18,6 +19,17 @@ export type ButtonProps = CommonProps &
     | { as: 'span'; href?: never }
   )
 
+const adapterKeys = [
+  'as',
+  'href',
+  'class',
+  'className',
+  'style',
+  'children',
+  'variant',
+  'size',
+] satisfies (keyof ButtonProps)[]
+
 const buttonVariant = (variant: CommonProps['variant']): 'destructive' | 'outline' | 'default' => {
   if (variant === 'danger') {
     return 'destructive'
@@ -30,31 +42,22 @@ const buttonVariant = (variant: CommonProps['variant']): 'destructive' | 'outlin
  * @param {ButtonProps} props The element kind, presentation, content, and native button or link attributes.
  * @returns {JSX.Element} The chosen button, anchor, or span with the configured presentation.
  */
-export const Button = ({
-  variant,
-  size,
-  as = 'button',
-  href,
-  class: legacyClass,
-  className,
-  style,
-  children,
-  ...rest
-}: ButtonProps): JSX.Element => {
+export const Button = (props: ButtonProps): JSX.Element => {
+  const { variant, size, as = 'button', class: legacyClass, className, style, children } = props
   const classes = [as !== 'button' && buttonVariants({ variant: buttonVariant(variant), size }), legacyClass, className]
     .filter(Boolean)
     .join(' ')
-  if (as === 'span') {
+  if (props.as === 'span') {
     return (
       <span className={classes} style={style}>
         {children}
       </span>
     )
   }
-  if (as === 'a') {
+  if (props.as === 'a') {
     return (
       // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward native link attributes and events before setting the adapter href and presentation.
-      <a {...(rest as AnchorHTMLAttributes<HTMLAnchorElement>)} href={href} className={classes} style={style}>
+      <a {...Struct.omit(props, adapterKeys)} href={props.href} className={classes} style={style}>
         {children}
       </a>
     )
@@ -62,8 +65,8 @@ export const Button = ({
   return (
     <PrimitiveButton
       // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward native button attributes and handlers before applying the adapter defaults.
-      {...(rest as ButtonHTMLAttributes<HTMLButtonElement>)}
-      type={(rest as ButtonHTMLAttributes<HTMLButtonElement>).type ?? 'button'}
+      {...Struct.omit(props, adapterKeys)}
+      type={props.type ?? 'button'}
       variant={buttonVariant(variant)}
       size={size}
       className={classes}

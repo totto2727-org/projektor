@@ -22,18 +22,17 @@ const messagesFrom = function messagesFrom(error: unknown): string[] {
   if (globalThis.Array.isArray(error)) {
     return error.flatMap((entry) => messagesFrom(entry))
   }
-  if (!Predicate.isObjectOrArray(error)) {
+  if (!Predicate.isObject(error)) {
     return []
   }
-  const issue = error as FormIssue & Readonly<{ errors?: unknown; errorMap?: unknown }>
-  if (Predicate.isString(issue.message) && issue.message.trim()) {
-    return [issue.message]
+  if (Predicate.isString(error.message) && error.message.trim()) {
+    return [error.message]
   }
-  const rawErrorMap = issue.errorMap
+  const rawErrorMap = error.errorMap
   const errorMap = Predicate.isObjectOrArray(rawErrorMap)
     ? Object.values(rawErrorMap).flatMap((entry) => messagesFrom(entry))
     : messagesFrom(rawErrorMap)
-  return [messagesFrom(issue.errors), errorMap].flat()
+  return [messagesFrom(error.errors), errorMap].flat()
 }
 
 /**
