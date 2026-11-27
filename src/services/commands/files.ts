@@ -280,10 +280,14 @@ export const createLinkAttachment = async function createLinkAttachment(
  */
 // 1 GiB per workspace
 const DEFAULT_STORAGE_QUOTA_BYTES = BYTES_PER_GIBIBYTE
+const EXCLUSIVE_STORAGE_QUOTA_LOWER_BOUND_BYTES = 0
+const EMPTY_STORAGE_USAGE_BYTES = 0
 
 export const storageQuotaBytes = function storageQuotaBytes(env: Readonly<{ STORAGE_QUOTA_BYTES?: string }>): number {
   const quota = Number(env.STORAGE_QUOTA_BYTES)
-  return Number.isFinite(quota) && quota > 0 ? quota : DEFAULT_STORAGE_QUOTA_BYTES
+  return Number.isFinite(quota) && quota > EXCLUSIVE_STORAGE_QUOTA_LOWER_BOUND_BYTES
+    ? quota
+    : DEFAULT_STORAGE_QUOTA_BYTES
 }
 
 const workspaceStorageUsageBytes = async function workspaceStorageUsageBytes(ctx: ServiceCtx): Promise<number> {
@@ -291,7 +295,7 @@ const workspaceStorageUsageBytes = async function workspaceStorageUsageBytes(ctx
     .prepare('SELECT COALESCE(SUM(size), 0) AS total FROM attachments WHERE workspace_id = ?')
     .bind(ctx.workspaceId)
     .first<{ total: number }>()
-  return row?.total ?? 0
+  return row?.total ?? EMPTY_STORAGE_USAGE_BYTES
 }
 
 /**
