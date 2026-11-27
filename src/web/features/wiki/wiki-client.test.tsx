@@ -10,7 +10,15 @@ import type * as AttachmentActions from '@/attachment-actions.ts'
 import { uploadInlineImage } from '@/attachment-actions.ts'
 
 import type * as Actions from './actions.ts'
-import { createWikiPage, discardWikiDraft, getWikiDraft, getWikiPage, saveWikiDraft, saveWikiPage } from './actions.ts'
+import {
+  createWikiPage,
+  discardWikiDraft,
+  getWikiDraft,
+  getWikiDraftState,
+  getWikiPage,
+  saveWikiDraft,
+  saveWikiPage,
+} from './actions.ts'
 import { navigateFeature } from './navigation.ts'
 import { WikiPageClient } from './wiki-page-client.tsx'
 import type { WikiSeed } from './wiki-page-client.tsx'
@@ -597,6 +605,27 @@ describe('wiki page client', () => {
       expect(screen.getByLabelText<HTMLTextAreaElement>('Markdown').value).toBe('Keep my draft')
     })
 
+    test('ignores a stale draft lookup after cancel and reopening the editor', async () => {
+      const pending = Promise.withResolvers<Awaited<ReturnType<typeof getWikiDraftState>>>()
+      vi.mocked(getWikiDraftState).mockReturnValueOnce(pending.promise)
+      vi.mocked(getWikiDraftState).mockResolvedValueOnce({ ok: true, value: { draft: JSON_NULL, revision: JSON_NULL } })
+      render(<WikiPageClient initial={seed('read')} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+      await waitFor(() => {
+        expect(getWikiDraftState).toHaveBeenCalledTimes(1)
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+      await waitFor(() => {
+        expect(getWikiDraftState).toHaveBeenCalledTimes(2)
+      })
+      await act(async () => {
+        pending.resolve({ ok: true, value: { draft: seedRecoverableDraft().draft, revision: 'stale' } })
+      })
+      expect(screen.queryByText(/Restore unsaved draft/u)).toBeNull()
+      expect(screen.getByLabelText<HTMLTextAreaElement>('Markdown').value).toBe('Published')
+    })
+
     test('retains editor content and exposes original overwrite controls on a revision conflict', async () => {
       vi.mocked(saveWikiPage).mockResolvedValue({ message: 'Conflict', ok: false, status: 409 })
       render(<WikiPageClient initial={seed()} />)
@@ -606,6 +635,25 @@ describe('wiki page client', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Save' }))
       await expect(screen.findByRole('button', { name: 'Overwrite with mine' })).resolves.toBeInstanceOf(Element)
       expect(screen.getByLabelText<HTMLTextAreaElement>('Markdown').value).toBe('My conflicted body')
+    })
+
+    test('retries an explicit overwrite with the freshly read revision after a conflict', async () => {
+      vi.mocked(saveWikiPage).mockResolvedValueOnce({ message: 'Conflict', ok: false, status: 409 })
+      const initial = seed()
+      vi.mocked(getWikiPage).mockResolvedValueOnce({
+        ok: true,
+        value: { ...initial.page, project_id: initial.page.project_id ?? JSON_NULL, revisionId: 'latest-revision' },
+      })
+      render(<WikiPageClient initial={initial} />)
+      fireEvent.change(screen.getByLabelText('Markdown'), { target: { value: 'Retried text' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Overwrite with mine' }))
+      await waitFor(() => {
+        expect(saveWikiPage).toHaveBeenCalledTimes(2)
+      })
+      expect(saveWikiPage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ baseRevisionId: 'latest-revision', content: 'Retried text' }),
+      )
     })
 
     test('protects unsaved native navigation while allowing same-URL framework refresh', () => {
