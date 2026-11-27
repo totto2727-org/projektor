@@ -74,13 +74,15 @@ export const loadSprintIssues = function loadSprintIssues(
     const issues: SprintIssue[] = []
     const cursors = new Set<string>()
     let cursor = ''
-    do {
+    while (true) {
       const page = yield* readSprintIssuePage(workspace.id, projectId, cursor)
       issues.push(...page.items)
       const { nextCursor } = page
+      const nextPageCursor =
+        Predicate.isNotNullish(nextCursor) && String.isNonEmpty(nextCursor) ? nextCursor : undefined
       if (
         issues.length > MAX_AGGREGATE_ISSUES ||
-        (issues.length === MAX_AGGREGATE_ISSUES && Predicate.isNotNullish(nextCursor) && String.isNonEmpty(nextCursor))
+        (issues.length === MAX_AGGREGATE_ISSUES && Predicate.isNotNullish(nextPageCursor))
       ) {
         return yield* new ApiError(
           'request',
@@ -88,15 +90,15 @@ export const loadSprintIssues = function loadSprintIssues(
           `Sprint overview supports at most ${MAX_AGGREGATE_ISSUES} issues. Use the paginated issue list for larger projects.`,
         )
       }
-      if (Predicate.isNotNullish(nextCursor) && String.isNonEmpty(nextCursor) && cursors.has(nextCursor)) {
+      if (Predicate.isNullish(nextPageCursor)) {
+        return issues
+      }
+      if (cursors.has(nextPageCursor)) {
         return yield* new ApiError('schema', HTTP_BAD_GATEWAY, 'Repeated issue pagination cursor')
       }
-      if (Predicate.isNotNullish(nextCursor) && String.isNonEmpty(nextCursor)) {
-        cursors.add(nextCursor)
-      }
-      cursor = nextCursor ?? ''
-    } while (String.isNonEmpty(cursor))
-    return issues
+      cursors.add(nextPageCursor)
+      cursor = nextPageCursor
+    }
   })
 }
 export const renderSprints = function renderSprints(scope: RequestScope, url: URL): PlanningView {
