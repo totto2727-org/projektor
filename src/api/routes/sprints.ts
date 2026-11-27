@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 
-import { jsonBody } from '#api/http/body.ts'
+import { jsonBody, jsonBodyFields } from '#api/http/body.ts'
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import {
   completeSprint,
@@ -74,7 +74,7 @@ sprintsRouter.delete('/:id', async (httpContext) => {
 
 sprintsRouter.post('/:id/move-issues', async (httpContext) => {
   const ctx = ctxFromHono(httpContext)
-  const body = (await jsonBody(httpContext)) as Record<string, unknown>
+  const body = await jsonBodyFields(httpContext)
   try {
     return httpContext.json(await moveIssuesToSprint(ctx, { ...body, sprintId: httpContext.req.param('id') }))
   } catch (caughtError) {
