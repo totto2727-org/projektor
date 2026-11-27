@@ -126,19 +126,26 @@ export const verifyJwtPayload = async function verifyJwtPayload(
     return null
   }
   const input = new TextEncoder().encode(`${parts[0]}.${parts[1]}`)
-  for (const jwk of keys) {
+  const candidates = keys.values()
+  const verifyNextKey = async (): Promise<boolean> => {
+    const next = candidates.next()
+    if (next.done === true) {
+      return false
+    }
+    const jwk = next.value
     try {
       const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, [
         'verify',
       ])
       if (await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, signature.success, input)) {
-        return { email: decoded.payload.email }
+        return true
       }
     } catch {
       // A key can be unusable during rotation. Try the remaining public keys.
     }
+    return verifyNextKey()
   }
-  return null
+  return (await verifyNextKey()) ? { email: decoded.payload.email } : null
 }
 type JwtHeader = z.infer<typeof JwtHeaderSchema>
 type JwtPayload = z.infer<typeof JwtPayloadSchema>
@@ -321,13 +328,16 @@ export const authenticateDevelopment = async function authenticateDevelopment(
   return { user, auth: { kind: 'human', method: 'dev' } }
 }
 export const parseCookie = function parseCookie(cookieHeader: string, name: string): string | undefined {
-  for (const part of cookieHeader.split(';')) {
-    const [key, ...rest] = part.trim().split('=')
-    if (key.trim() === name) {
-      return rest.join('=').trim()
-    }
+  const match = cookieHeader
+    .split(';')
+    .values()
+    .map((part) => part.trim().split('='))
+    .find(([key]) => key.trim() === name)
+  if (!match) {
+    return undefined
   }
-  return undefined
+  const [, ...value] = match
+  return value.join('=').trim()
 }
 /**
  * A present but invalid Access credential never falls back to a development identity.

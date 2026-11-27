@@ -248,11 +248,15 @@ const provisionAdmin = async function provisionAdmin(
    * Admins own every workspace, including migrated ones they didn't create. The role here
    * only decides whether a write is worth issuing; grantOwner is correct either way.
    */
-  for (const row of rows) {
-    if (row.role !== 'owner') {
-      await grantOwner(orm, row.id, user.id)
+  const missingOwnership = rows.values().filter((row) => row.role !== 'owner')
+  const grantNextOwner = async (): Promise<void> => {
+    const next = missingOwnership.next()
+    if (next.done !== true) {
+      await grantOwner(orm, next.value.id, user.id)
+      await grantNextOwner()
     }
   }
+  await grantNextOwner()
 }
 
 /*
