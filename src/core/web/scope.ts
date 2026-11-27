@@ -57,8 +57,6 @@ export const ProjectSummarySchema = Schema.Struct(projectSummaryFields)
 export type ProjectSummary = typeof ProjectSummarySchema.Type
 export const ProjectCatalogSchema = Schema.Array(ProjectSummarySchema)
 
-export { projectSummaryVisibility } from '#services/project-summary-visibility.ts'
-
 const decodeAuthSessionResult = Schema.decodeUnknownResult(AuthSessionSchema)
 const decodeProjectCatalogResult = Schema.decodeUnknownResult(ProjectCatalogSchema)
 

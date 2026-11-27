@@ -19,19 +19,14 @@ import { drizzle, schema } from '#db'
 import { queryEffect } from '#services/errors.ts'
 import type { DataQueryError } from '#services/errors.ts'
 import { getFlowMetrics } from '#services/flow-metrics.ts'
-import { findProjectById, listProjectSummaries } from '#services/projects.ts'
+import { findProjectById, listProjectSummaries, projectSummaryVisibility } from '#services/projects.ts'
 import type { WikiListOptions } from '#services/wiki.ts'
 import { listWikiPages } from '#services/wiki.ts'
 
 import { loadBrowserScope } from './authentication.ts'
 import type { BrowserCommand } from './command-contract.ts'
 import { browserCommand } from './command.ts'
-import {
-  checkedPageRead,
-  requireDataProject,
-  projectSummaryVisibility,
-  visibleProjectPredicate,
-} from './data-context.ts'
+import { checkedPageRead, requireDataProject, visibleProjectPredicate } from './data-context.ts'
 import { webRead } from './issue-operations.ts'
 import type { RequestScope, WebRequest } from './scope.ts'
 

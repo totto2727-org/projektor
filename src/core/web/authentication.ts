@@ -8,7 +8,7 @@ import { coreFailure, coreFailureFromStatus } from '#core/contract.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
 import { authenticateBrowser, BrowserAuthenticationError } from '#services/authentication.ts'
 import type { BrowserPrincipal } from '#services/authentication.ts'
-import { listProjectSummaries } from '#services/projects.ts'
+import { listProjectSummaries, projectSummaryVisibility } from '#services/projects.ts'
 
 import {
   decodeAuthSession,
@@ -19,7 +19,6 @@ import {
   resolveScope,
   selectedWorkspace,
   ScopeOptionsSchema,
-  projectSummaryVisibility,
   WebRequestSchema,
 } from './scope.ts'
 import type { WebRequest, ScopeOptions, ProjectSummary, RequestScope, AuthSession } from './scope.ts'

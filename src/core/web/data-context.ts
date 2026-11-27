@@ -20,8 +20,6 @@ export {
   requireDataWorkspace,
 } from '#contracts/web-data.ts'
 
-export { projectSummaryVisibility } from './scope.ts'
-
 const hasPrepareMethod = function hasPrepareMethod(value: unknown): boolean {
   const present = Boolean(value)
   return present && Predicate.isFunction(Reflect.get(new Object(value), 'prepare', value))
