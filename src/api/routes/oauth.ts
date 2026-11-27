@@ -1,6 +1,6 @@
 import type { AuthRequest, OAuthHelpers } from '@cloudflare/workers-oauth-provider'
 import { AuthorizationError } from '@cloudflare/workers-oauth-provider'
-import { String, Predicate, Result } from 'effect'
+import { Predicate, Result } from 'effect'
 import { Hono } from 'hono'
 import type { Context } from 'hono'
 import { makeCoreClient } from 'projektor/core-client'
@@ -167,15 +167,7 @@ const errorPage = function errorPage(
  * checked — would make the signing key identical on every deployment that skipped the
  * secret, and a forgeable consent token is a working CSRF against the one screen in
  * projektor that grants standing access.
- *
- * @param {Context<HonoEnv>} httpContext Request context with the deployment's secret bindings.
- * @returns {string | null} The nonempty signing secret, or null when it is unavailable.
  */
-const consentSigningKey = function consentSigningKey(httpContext: Context<HonoEnv>): string | null {
-  const secret = httpContext.env.JWT_SECRET
-  return secret && String.isNonEmpty(secret) ? secret : null
-}
-
 const NO_SIGNING_KEY =
   'This projektor instance has no JWT_SECRET configured, so it cannot safely process ' +
   'a consent request. Set it with `wrangler secret put JWT_SECRET` and try again.'
@@ -294,8 +286,8 @@ oauthRouter.get('/authorize', async (httpContext) => {
     return errorPage(httpContext, HTTP_FORBIDDEN, 'Sign-in required', NO_CONSENTER)
   }
 
-  const signingKey = consentSigningKey(httpContext)
-  if (Predicate.isNullish(signingKey) || String.isEmpty(signingKey)) {
+  const signingKey = httpContext.env.JWT_SECRET
+  if (!isNonEmptyText(signingKey)) {
     return errorPage(httpContext, HTTP_INTERNAL_SERVER_ERROR, 'Not configured', NO_SIGNING_KEY)
   }
 
@@ -395,8 +387,8 @@ oauthRouter.post('/authorize', async (httpContext) => {
     return errorPage(httpContext, HTTP_FORBIDDEN, 'Sign-in required', NO_CONSENTER)
   }
 
-  const signingKey = consentSigningKey(httpContext)
-  if (Predicate.isNullish(signingKey) || String.isEmpty(signingKey)) {
+  const signingKey = httpContext.env.JWT_SECRET
+  if (!isNonEmptyText(signingKey)) {
     return errorPage(httpContext, HTTP_INTERNAL_SERVER_ERROR, 'Not configured', NO_SIGNING_KEY)
   }
 

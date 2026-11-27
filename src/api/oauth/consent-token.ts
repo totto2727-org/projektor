@@ -102,12 +102,9 @@ export const verifyConsentToken = async function verifyConsentToken(
     return null
   }
   const payload = decoded.success
-  if (payload.exp < currentEpochSeconds()) {
-    return null
-  }
   // The signature proves the payload is ours; this proves it is *this* session's.
   // Without it a token phished from one user could be replayed by another.
-  if (payload.userId !== userId) {
+  if (payload.exp < currentEpochSeconds() || payload.userId !== userId) {
     return null
   }
   return payload
