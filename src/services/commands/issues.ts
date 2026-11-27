@@ -1266,18 +1266,11 @@ const buildUpdateDiffCore = function buildUpdateDiffCore(data: UpdateIssueData):
 
 const buildUpdateDiffRefs = function buildUpdateDiffRefs(data: UpdateIssueData): Record<string, unknown> {
   const diff: Record<string, unknown> = {}
-  if ('statusId' in data) {
-    diff.statusId = data.statusId ?? null
-  }
-  if ('assigneeId' in data) {
-    diff.assigneeId = data.assigneeId ?? null
-  }
-  if ('parentId' in data) {
-    diff.parentId = data.parentId ?? null
-  }
-  if ('typeId' in data) {
-    diff.typeId = data.typeId ?? null
-  }
+  Iterable.forEach(['statusId', 'assigneeId', 'parentId', 'typeId'] as const, (key) => {
+    if (key in data) {
+      diff[key] = data[key] ?? null
+    }
+  })
   if (Predicate.isNotNullish(data.customFields)) {
     diff.customFields = data.customFields
   }
