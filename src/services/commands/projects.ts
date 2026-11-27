@@ -182,9 +182,10 @@ const generateUniqueSlug = async function generateUniqueSlug(
   name: string,
 ): Promise<string> {
   const base = slugify(name)
-  let candidate = base
+  const firstAttempt = 1
   // oxlint-disable-next-line rules/no-for-loops -- Try the base slug then ascending suffixes, stopping at the first available name.
-  for (let suffix = 2; ; suffix = Number.increment(suffix)) {
+  for (let attempt = firstAttempt; ; attempt = Number.increment(attempt)) {
+    const candidate = attempt === firstAttempt ? base : `${base}-${attempt}`
     // oxlint-disable-next-line eslint/no-await-in-loop -- Issue the next SELECT only if this candidate already exists in the workspace.
     const existing = await orm
       .select({ id: schema.projects.id })
@@ -194,7 +195,6 @@ const generateUniqueSlug = async function generateUniqueSlug(
     if (!existing) {
       return candidate
     }
-    candidate = `${base}-${suffix}`
   }
 }
 
