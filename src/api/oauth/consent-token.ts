@@ -1,5 +1,5 @@
 import type { AuthRequest } from '@cloudflare/workers-oauth-provider'
-import { Result, String as EffectString } from 'effect'
+import { Result, String } from 'effect'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 
@@ -32,13 +32,13 @@ export interface ConsentPayload {
 }
 
 const b64urlEncode = function b64urlEncode(bytes: Uint8Array): string {
-  const binary = bytes.reduce((text, byte) => text + String.fromCodePoint(byte), '')
+  const binary = bytes.reduce((text, byte) => text + globalThis.String.fromCodePoint(byte), '')
   return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/u, '')
 }
 
 const b64urlDecode = function b64urlDecode(value: string): Uint8Array<ArrayBuffer> {
   const paddingLength = (BASE64_QUANTUM_WIDTH - (value.length % BASE64_QUANTUM_WIDTH)) % BASE64_QUANTUM_WIDTH
-  const padded = value.replaceAll('-', '+').replaceAll('_', '/') + EffectString.takeLeft('==', paddingLength)
+  const padded = value.replaceAll('-', '+').replaceAll('_', '/') + String.takeLeft('==', paddingLength)
   return Uint8Array.from(atob(padded), (ch) => ch.codePointAt(0) ?? Number.NaN)
 }
 
