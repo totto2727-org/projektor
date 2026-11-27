@@ -845,7 +845,7 @@ interface ArticleHeader {
   handleMoveTargetChange: (value: string) => void
   handleSubmitMove: () => void
   handleCancelMove: () => void
-  latestRevision: WikiRevision | null
+  latestRevision: WikiRevision | undefined
   saveError: string | undefined
   // PROJ-797: set only after a 409 — rebases the user's text onto the current revision.
   handleOverwriteWithMine: (() => void) | undefined
@@ -1236,7 +1236,7 @@ interface ContentMount {
 
 interface WikiPageLoadState {
   page: WikiSeed['page']
-  setPage: (value: WikiPageData | null) => void
+  markPageDeleted: () => void
   loading: boolean
   error: string | undefined
   revisions: WikiSeed['revisions']
@@ -1259,8 +1259,8 @@ const useWikiPageData = function useWikiPageData(_workspaceSlug: string | undefi
     }
   }
   const page = seed.page?.id === deletedPageId && Predicate.isNotNullish(deletedPageId) ? null : seed.page
-  const setPage = (value: WikiPageData | null): void => {
-    setDeletedPageId(value ? undefined : seed.page?.id)
+  const markPageDeleted = (): void => {
+    setDeletedPageId(seed.page?.id)
   }
   const loading = false
   const error = seed.slug && !seed.page ? '404' : undefined
@@ -1286,7 +1286,7 @@ const useWikiPageData = function useWikiPageData(_workspaceSlug: string | undefi
 
   return {
     page,
-    setPage,
+    markPageDeleted,
     loading,
     error,
     revisions,
@@ -2181,8 +2181,8 @@ const createWikiActions = function createWikiActions(
     setSlug: (nextSlug: string) => void
     setEditing: (isEditing: boolean) => void
     flushDraftNow: () => void
-    setPage: (nextPage: WikiPageData | null) => void
-    rawStartCreate: (parentId: string | null) => void
+    markPageDeleted: () => void
+    rawStartCreate: (parentId?: string | null) => void
     rawSubmitCreate: () => Promise<string | undefined>
     cancelMove: () => void
     /*
@@ -2193,14 +2193,14 @@ const createWikiActions = function createWikiActions(
     navigate: (path: string) => void
   }>,
 ): WikiActions {
-  const { workspaceSlug, page, setSlug, setEditing, setPage, showUndoToast } = args
+  const { workspaceSlug, page, setSlug, setEditing, markPageDeleted, showUndoToast } = args
 
   const navigateTo = function navigateTo(slug: string): void {
     args.flushDraftNow()
     args.navigate(slug ? `/wiki/${encodeURIComponent(slug)}` : '/wiki')
   }
 
-  const startCreate = function startCreate(parentId: string | null = null): void {
+  const startCreate = function startCreate(parentId?: string | null): void {
     setEditing(false)
     args.cancelMove()
     args.rawStartCreate(parentId)
@@ -2236,7 +2236,7 @@ const createWikiActions = function createWikiActions(
        * the whole subtree back. Without it the API re-parents the children one level
        * up instead, and undelete could only restore the page on its own. */
       unwrapResult(await trashWikiPage({ workspaceSlug, slug: page.slug }))
-      setPage(null)
+      markPageDeleted()
       setSlug('')
 
       showUndoToast({
@@ -2512,7 +2512,7 @@ const WikiPageShell = (
 }
 
 interface WikiPagePresentation {
-  latestRevision: WikiRevision | null
+  latestRevision: WikiRevision | undefined
   breadcrumbs: FlatEntry[]
   showToc: boolean
   createParentTitle: string | undefined
@@ -2531,7 +2531,7 @@ const deriveWikiPageState = function deriveWikiPageState(
   createForm: WikiCreateForm,
   toc: Readonly<TocItem[]>,
 ): WikiPagePresentation {
-  const latestRevision = pageData.revisions[0] ?? null
+  const latestRevision = pageData.revisions.at(LATEST_REVISION_INDEX)
   // Breadcrumbs for current page (PROJ-114)
   const breadcrumbs = pageData.page ? getBreadcrumbs(pageData.page.id, pageMap) : []
   // ToC sidebar (PROJ-113) — only when viewing page, ≥3 headings
@@ -2599,21 +2599,13 @@ const useWikiPageState = function useWikiPageState(
   const { toc, activeHeadingId } = useTableOfContents(pageData.contentMount, renderedMarkdown)
   useHashScroll(toc, pageData.contentRef, pageData.page?.slug)
   const attach = useWikiAttachments(workspaceSlug, pageData.page)
-  const editState = useWikiEditing(
-    workspaceSlug,
-    pageData.page,
-    pageData.revisionsLoaded ? (pageData.revisions[0]?.id ?? null) : undefined,
-  )
+  const latestRevisionId = pageData.revisionsLoaded ? (pageData.revisions[0]?.id ?? null) : undefined
+  const editState = useWikiEditing(workspaceSlug, pageData.page, latestRevisionId)
   const createForm = useCreatePageForm(workspaceSlug, projectId)
   const wikiTemplates = useWikiTemplates(workspaceSlug)
   const move = useMovePage(workspaceSlug, pageData.page)
   const verify = useWikiVerify(workspaceSlug, pageData.page)
-  const restoreState = useWikiRestore(
-    workspaceSlug,
-    pageData.page,
-    pageData.revisionsLoaded ? (pageData.revisions[0]?.id ?? null) : undefined,
-    editState.editing,
-  )
+  const restoreState = useWikiRestore(workspaceSlug, pageData.page, latestRevisionId, editState.editing)
 
   return {
     slug,
@@ -2681,7 +2673,7 @@ const useAssembledWikiPageProps = function useAssembledWikiPageProps(
     setSlug,
     setEditing: editState.setEditing,
     flushDraftNow: editState.flushDraftNow,
-    setPage: pageData.setPage,
+    markPageDeleted: pageData.markPageDeleted,
     rawStartCreate: createForm.startCreate,
     rawSubmitCreate: createForm.submitCreate,
     cancelMove: move.cancelMove,
