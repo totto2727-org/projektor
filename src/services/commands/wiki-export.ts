@@ -123,23 +123,30 @@ const safeZipPathSegment = function safeZipPathSegment(value: string): string {
  * (including previously-renamed names) — a plain "rename once" scheme can produce a
  * second collision (e.g. two "notes.txt" plus a real "1-notes.txt") that silently
  * clobbers a file, since the zip entries are looked up by name.
+ *
+ * Names are only added while building a ZIP. Map key presence reserves each name, while
+ * its value caches the next suffix for repeated requests for that same candidate.
  */
+
+const INITIAL_COLLISION_SUFFIX = 1
+
 const reserveUniqueName = function reserveUniqueName(
-  usedNames: Set<string>,
+  reservedNames: Map<string, number | undefined>,
   candidate: string,
   altFor: (suffix: number) => string,
 ): string {
-  if (!usedNames.has(candidate)) {
-    usedNames.add(candidate)
+  if (!reservedNames.has(candidate)) {
+    reservedNames.set(candidate, undefined)
     return candidate
   }
-  let suffix = 1
+  let suffix = reservedNames.get(candidate) ?? INITIAL_COLLISION_SUFFIX
   let alt = altFor(suffix)
-  while (usedNames.has(alt)) {
+  while (reservedNames.has(alt)) {
     suffix = Number.increment(suffix)
     alt = altFor(suffix)
   }
-  usedNames.add(alt)
+  reservedNames.set(candidate, Number.increment(suffix))
+  reservedNames.set(alt, undefined)
   return alt
 }
 
@@ -180,11 +187,11 @@ const buildZip = async function buildZip(ctx: ServiceCtx, pages: ExportedPage[])
       })
 
       try {
-        const usedNames = new Set<string>()
+        const reservedNames = new Map<string, number | undefined>()
 
         Iterable.forEach(pages, (page) => {
           const base = safeZipPathSegment(page.slug || page.id)
-          const name = reserveUniqueName(usedNames, `pages/${base}.md`, (suffix) => `pages/${base}-${suffix}.md`)
+          const name = reserveUniqueName(reservedNames, `pages/${base}.md`, (suffix) => `pages/${base}-${suffix}.md`)
           const entry = new ZipDeflate(name)
           zip.add(entry)
           entry.push(new TextEncoder().encode(ensureFrontmatter(page)), true)
@@ -199,7 +206,7 @@ const buildZip = async function buildZip(ctx: ServiceCtx, pages: ExportedPage[])
             const dir = safeZipPathSegment(att.pageSlug)
             const filename = safeZipPathSegment(att.filename)
             const name = reserveUniqueName(
-              usedNames,
+              reservedNames,
               `attachments/${dir}/${filename}`,
               (suffix) => `attachments/${dir}/${suffix}-${filename}`,
             )
