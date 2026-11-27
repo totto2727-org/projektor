@@ -16,7 +16,6 @@ import { uploadInlineImage as uploadEditorImage } from '@/attachment-actions.ts'
 import { FunctionError, unwrapResult } from '@/client/functions.ts'
 import type { RenderedMarkdown } from '@/components/markdown/render.ts'
 import { Button } from '@/components/ui/button.tsx'
-import { Popover } from '@/components/ui/popover.tsx'
 import { Select } from '@/components/ui/select.tsx'
 import type { SelectOption } from '@/components/ui/select.tsx'
 import { useUnsavedUnloadGuard } from '@/features/issues/utils/use-unsaved-unload-guard.ts'
@@ -25,7 +24,6 @@ import { formatTimestamp } from '@/features/timestamp.ts'
 import {
   createWikiPage,
   deleteWikiAttachment,
-  duplicateWikiPage,
   getWikiDraftState,
   getWikiPage,
   moveWikiPage,
@@ -46,6 +44,7 @@ import { useServerDraftAutosave } from './wiki-draft-autosave.ts'
 import { differsFromPublished } from './wiki-draft-lifecycle.ts'
 import { wikiHref } from './wiki-href.ts'
 import { WikiMetadataCard } from './wiki-metadata-card.tsx'
+import { PageHeader } from './wiki-page-action-menu.tsx'
 import type {
   DraftStatus,
   SearchResult,
@@ -68,10 +67,6 @@ const LAST_INDEX_OFFSET = 1
 const FIRST_HEADING_LEVEL = 1
 const TOC_PADDING_PER_LEVEL_REM = 0.75
 const TOC_BASE_PADDING_REM = 0.5
-const PAGE_MENU_VERTICAL_GAP_PX = 4
-const PAGE_MENU_MIN_RIGHT_PX = 8
-const MENU_NEXT_ITEM_OFFSET = 1
-const MENU_PREVIOUS_ITEM_OFFSET = -1
 const EXCERPT_START = 0
 const MIN_TOC_ENTRIES = 3
 const INITIAL_EDIT_VERSION = 0
@@ -451,330 +446,6 @@ const TocList = ({
     })}
   </>
 )
-
-/*
- * PROJ-664: on mobile the [+ Child page]/[Move]/[Delete] buttons that used to
- * sit inline (326px, shrink-0, no scrolling ancestor) pushed scrollWidth past
- * the viewport and crushed the title. Below 640px only Edit stays inline;
- * the rest move behind this menu. Mirrors AccountMenu's trigger+Popover shape.
- */
-const useDuplicateWikiPage = function useDuplicateWikiPage(): { duplicate: () => void; duplicating: boolean } {
-  const seed = useWikiSeed()
-  const [duplicating, setDuplicating] = useState(false)
-  const duplicate = async function duplicate(): Promise<void> {
-    if (!seed.page || duplicating) {
-      return
-    }
-    setDuplicating(true)
-    try {
-      const copy = unwrapResult(await duplicateWikiPage({ workspaceSlug: seed.workspaceSlug, slug: seed.page.slug }))
-      navigateFeature(wikiHref(seed, `/wiki/${encodeURIComponent(copy.slug)}`))
-    } catch (error) {
-      // oxlint-disable-next-line no-alert -- Show the duplication failure before re-enabling the duplicate action.
-      globalThis.alert(`Could not duplicate page: ${globalThis.String(error)}`)
-    }
-    setDuplicating(false)
-  }
-  return { duplicate: asyncEventHandler(duplicate), duplicating }
-}
-
-const PageActionOverflowMenu = ({
-  pageId,
-  onStartCreateChild,
-  onStartMove,
-  onDelete,
-}: {
-  pageId: string
-  onStartCreateChild: (pageId: string) => void
-  onStartMove: () => void
-  onDelete: () => void
-}): JSX.Element => {
-  const { duplicate, duplicating } = useDuplicateWikiPage()
-  const [open, setOpen] = useState(false)
-  const [pos, setPos] = useState<{ top: number; right: number }>()
-  const rootRef = useRef<HTMLDivElement>(null)
-  const triggerRef = useRef<HTMLButtonElement>(null)
-  const popoverRef = useRef<HTMLDivElement>(null)
-  const menuId = useId()
-
-  const isInside = useCallback(
-    (node: Node) => rootRef.current?.contains(node) === true || popoverRef.current?.contains(node) === true,
-    [],
-  )
-
-  const openMenu = function openMenu(): void {
-    const rect = triggerRef.current?.getBoundingClientRect()
-    if (rect) {
-      setPos({
-        top: rect.bottom + PAGE_MENU_VERTICAL_GAP_PX,
-        right: Math.max(PAGE_MENU_MIN_RIGHT_PX, globalThis.innerWidth - rect.right),
-      })
-    }
-    setOpen(true)
-  }
-
-  const menuItems = useCallback(
-    (): HTMLElement[] =>
-      globalThis.Array.from(popoverRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []),
-    [],
-  )
-
-  const closeToTrigger = useCallback(() => {
-    setOpen(false)
-    triggerRef.current?.focus()
-  }, [])
-
-  /*
-   * PROJ-806: a menu that opens without moving focus into itself, or that doesn't
-   * support arrow keys, forces a screen reader or keyboard user to tab through the
-   * rest of the page to reach it. Focus moves to the first item on open; ArrowUp/
-   * ArrowDown cycle between items (wrapping), matching the standard menu pattern. The
-   * items are tabindex=-1 (arrows move between them, not Tab), and Tab or Escape close
-   * the menu back to its trigger — the menu is portalled to <body>, so letting Tab run
-   * on would jump to wherever the portal sits in the document, not the next control
-   * after ⋯.
-   */
-  useEffect((): (() => void) | undefined => {
-    if (!open) {
-      return undefined
-    }
-    menuItems()[0]?.focus()
-    const onPointerDown = function onPointerDown(event: MouseEvent): void {
-      if (!(event.target instanceof Node) || !isInside(event.target)) {
-        setOpen(false)
-      }
-    }
-    const onKeyDown = function onKeyDown(event: KeyboardEvent): void {
-      if (event.key === 'Escape' || event.key === 'Tab') {
-        event.preventDefault()
-        closeToTrigger()
-        return
-      }
-      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
-        return
-      }
-      const items = menuItems()
-      if (Array.isArrayEmpty(items)) {
-        return
-      }
-      event.preventDefault()
-      const { activeElement } = document
-      const currentIndex = items.findIndex((item) => item.isSameNode(activeElement))
-      const delta = event.key === 'ArrowDown' ? MENU_NEXT_ITEM_OFFSET : MENU_PREVIOUS_ITEM_OFFSET
-      const nextIndex = (currentIndex + delta + items.length) % items.length
-      items[nextIndex]?.focus()
-    }
-    document.addEventListener('mousedown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [open, menuItems, isInside, closeToTrigger])
-
-  /*
-   * Refocus the trigger *before* running the action: the menu (and the focused item)
-   * is about to unmount, which would otherwise drop focus to <body>. An action that
-   * moves focus somewhere deliberately still gets the last word.
-   */
-  const runAndClose = function runAndClose(fn: () => void): void {
-    closeToTrigger()
-    fn()
-  }
-
-  return (
-    <div className='relative' ref={rootRef}>
-      <button
-        ref={triggerRef}
-        type='button'
-        className='btn btn-outline btn-sm'
-        aria-haspopup='menu'
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        aria-label='More page actions'
-        onClick={() => {
-          if (open) {
-            setOpen(false)
-          } else {
-            openMenu()
-          }
-        }}
-      >
-        ⋯
-      </button>
-      {open && pos && (
-        <Popover
-          id={menuId}
-          role='menu'
-          ariaLabel='More page actions'
-          strategy='portal-fixed'
-          elementRef={popoverRef}
-          position={pos}
-        >
-          <button
-            type='button'
-            role='menuitem'
-            tabIndex={-1}
-            className='page-action-menu-item'
-            onClick={() => {
-              runAndClose(() => {
-                onStartCreateChild(pageId)
-              })
-            }}
-          >
-            + Child page
-          </button>
-          <button
-            type='button'
-            role='menuitem'
-            tabIndex={-1}
-            className='page-action-menu-item'
-            onClick={() => {
-              runAndClose(onStartMove)
-            }}
-          >
-            Move
-          </button>
-          <button
-            type='button'
-            role='menuitem'
-            tabIndex={-1}
-            className='page-action-menu-item'
-            disabled={duplicating}
-            onClick={() => {
-              runAndClose(duplicate)
-            }}
-          >
-            Duplicate
-          </button>
-          <button
-            type='button'
-            role='menuitem'
-            tabIndex={-1}
-            className='page-action-menu-item page-action-menu-item-danger'
-            onClick={() => {
-              runAndClose(onDelete)
-            }}
-          >
-            Delete
-          </button>
-        </Popover>
-      )}
-    </div>
-  )
-}
-
-const PageHeader = ({
-  editing,
-  pageId,
-  title,
-  editTitle,
-  onEditTitleChange,
-  saving,
-  onSave,
-  onCancelEdit,
-  onStartEdit,
-  onStartCreateChild,
-  onStartMove,
-  onDelete,
-  isPublicViewer,
-}: {
-  editing: boolean
-  pageId: string
-  title: string
-  editTitle: string
-  onEditTitleChange: (value: string) => void
-  saving: boolean
-  onSave: () => void
-  onCancelEdit: () => void
-  onStartEdit: () => void
-  onStartCreateChild: (pageId: string) => void
-  onStartMove: () => void
-  onDelete: () => void
-  isPublicViewer: boolean
-}): JSX.Element => {
-  const isMobile = useIsMobileViewport()
-  const { duplicate, duplicating } = useDuplicateWikiPage()
-  const renderEditingPageActions = (): JSX.Element => (
-    <>
-      <Button variant='primary' onClick={onSave} disabled={saving}>
-        {saving ? 'Saving…' : 'Save'}
-      </Button>
-      <Button variant='outline' onClick={onCancelEdit} disabled={saving}>
-        Cancel
-      </Button>
-    </>
-  )
-
-  const editButton = (
-    <Button variant='outline' onClick={onStartEdit}>
-      Edit
-    </Button>
-  )
-
-  const renderMobilePageActions = (): JSX.Element => (
-    <>
-      {editButton}
-      <PageActionOverflowMenu
-        pageId={pageId}
-        onStartCreateChild={onStartCreateChild}
-        onStartMove={onStartMove}
-        onDelete={onDelete}
-      />
-    </>
-  )
-
-  const renderDesktopPageActions = (): JSX.Element => (
-    <>
-      <Button
-        variant='outline'
-        size='sm'
-        onClick={() => {
-          onStartCreateChild(pageId)
-        }}
-      >
-        + Child page
-      </Button>
-      <Button variant='outline' size='sm' onClick={onStartMove}>
-        Move
-      </Button>
-      {editButton}
-      <Button variant='outline' size='sm' disabled={duplicating} onClick={duplicate}>
-        Duplicate
-      </Button>
-      <Button variant='danger' onClick={onDelete}>
-        Delete
-      </Button>
-    </>
-  )
-
-  const renderBrowsingActions = isMobile ? renderMobilePageActions : renderDesktopPageActions
-
-  return (
-    <header className='wiki-page-header flex items-start justify-between gap-4 mb-1'>
-      {editing ? (
-        <input
-          id='wiki-title'
-          type='text'
-          value={editTitle}
-          onChange={(event) => {
-            onEditTitleChange(event.target.value)
-          }}
-          aria-label='Page title'
-          className='flex-1 px-3 py-2 border border-border rounded text-sm bg-bg text-text-base box-border text-2xl font-bold'
-        />
-      ) : (
-        <h1 className='m-0 text-[1.75rem] font-bold text-text-base'>{title}</h1>
-      )}
-
-      {!isPublicViewer && (
-        <div className='flex gap-2 shrink-0 max-sm:shrink'>
-          {editing ? renderEditingPageActions() : renderBrowsingActions()}
-        </div>
-      )}
-    </header>
-  )
-}
 
 /*
  * PROJ-495 (R13): the draft lives server-side now, so this can surface on any device —
@@ -2678,58 +2349,23 @@ interface WikiPageModels {
   article: WikiArticle
 }
 
-const useAssembledWikiPageProps = function useAssembledWikiPageProps(
-  state: WikiPageState,
-  workspaceSlug?: string,
-): WikiPageModels {
-  const seed = useWikiSeed()
-  const {
-    setSlug,
-    pageData,
-    renderedHtml,
-    toc,
-    activeHeadingId,
-    attach,
-    editState,
-    createForm,
-    wikiTemplates,
-    move,
-    verify,
-    restoreState,
-    setUndoToast,
-  } = state
-
-  const { navigateTo, startCreate, submitCreate, deletePage } = createWikiActions({
-    workspaceSlug,
-    page: pageData.page,
-    setSlug,
-    setEditing: editState.setEditing,
-    flushDraftNow: editState.flushDraftNow,
-    markPageDeleted: pageData.markPageDeleted,
-    rawStartCreate: createForm.startCreate,
-    rawSubmitCreate: createForm.submitCreate,
-    cancelMove: move.cancelMove,
-    showUndoToast: setUndoToast,
-    navigate: (path: string) => {
-      navigateFeature(wikiHref(seed, path))
-    },
-  })
-
-  const { latestRevision, breadcrumbs, showToc, createParentTitle, moveOptions } = deriveWikiPageState(state)
-
-  const startEdit = function startEdit(): void {
-    move.cancelMove()
-    void editState.startEdit()
-  }
-
-  const creation: WikiPageCreation = {
-    form: createForm,
-    parentTitle: createParentTitle,
-    templates: wikiTemplates,
-    onSubmit: asyncEventHandler(submitCreate),
-  }
-
-  const article: WikiArticle = {
+const buildWikiArticle = ({
+  state,
+  presentation,
+  actions,
+  workspaceSlug,
+  startEdit,
+}: {
+  state: WikiPageState
+  presentation: WikiPagePresentation
+  actions: WikiActions
+  workspaceSlug: string | undefined
+  startEdit: () => void
+}): WikiArticle => {
+  const { pageData, renderedHtml, toc, activeHeadingId, attach, editState, move, verify, restoreState } = state
+  const { latestRevision, breadcrumbs, showToc, moveOptions } = presentation
+  const { navigateTo, startCreate, deletePage } = actions
+  return {
     header: {
       breadcrumbs,
       handleNavigate: navigateTo,
@@ -2785,6 +2421,48 @@ const useAssembledWikiPageProps = function useAssembledWikiPageProps(
     handleDeleteAttachment: asyncEventHandler(attach.deleteAttachment),
     handleUploadInlineImage: attach.uploadInlineImage,
   }
+}
+
+const useAssembledWikiPageProps = function useAssembledWikiPageProps(
+  state: WikiPageState,
+  workspaceSlug?: string,
+): WikiPageModels {
+  const seed = useWikiSeed()
+  const { setSlug, pageData, editState, createForm, wikiTemplates, move, setUndoToast } = state
+
+  const actions = createWikiActions({
+    workspaceSlug,
+    page: pageData.page,
+    setSlug,
+    setEditing: editState.setEditing,
+    flushDraftNow: editState.flushDraftNow,
+    markPageDeleted: pageData.markPageDeleted,
+    rawStartCreate: createForm.startCreate,
+    rawSubmitCreate: createForm.submitCreate,
+    cancelMove: move.cancelMove,
+    showUndoToast: setUndoToast,
+    navigate: (path: string) => {
+      navigateFeature(wikiHref(seed, path))
+    },
+  })
+
+  const { navigateTo, startCreate, submitCreate } = actions
+  const presentation = deriveWikiPageState(state)
+  const { createParentTitle } = presentation
+
+  const startEdit = function startEdit(): void {
+    move.cancelMove()
+    void editState.startEdit()
+  }
+
+  const creation: WikiPageCreation = {
+    form: createForm,
+    parentTitle: createParentTitle,
+    templates: wikiTemplates,
+    onSubmit: asyncEventHandler(submitCreate),
+  }
+
+  const article = buildWikiArticle({ state, presentation, actions, workspaceSlug, startEdit })
 
   return { navigateTo, startCreate, creation, article }
 }

@@ -364,6 +364,26 @@ describe('wiki page client', () => {
       // Both stay below the shell header's z40, including the drawer's shadow.
     })
 
+    test('restores focus to the page action trigger after keyboard dismissal', () => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query.includes('max-width'),
+        media: query,
+        addEventListener: Function.constVoid,
+        removeEventListener: Function.constVoid,
+      }))
+      render(<WikiPageClient initial={seed('read')} />)
+      const trigger = screen.getByRole('button', { name: 'More page actions' })
+      fireEvent.click(trigger)
+      const childAction = screen.getByRole('menuitem', { name: '+ Child page' })
+      const moveAction = screen.getByRole('menuitem', { name: 'Move' })
+      childAction.focus()
+      fireEvent.keyDown(document, { key: 'ArrowDown' })
+      expect(document.activeElement).toBe(moveAction)
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(screen.queryByRole('menu')).toBeNull()
+      expect(document.activeElement).toBe(trigger)
+    })
+
     test('preserves mobile page-tree focus restoration and Escape/backdrop dismissal', () => {
       vi.stubGlobal('matchMedia', (query: string) => ({
         matches: query.includes('max-width'),
