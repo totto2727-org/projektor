@@ -61,13 +61,14 @@ describe('official Base UI component integration', () => {
   })
 
   test('keeps official Base UI generation aliases and Tailwind v4 theme integration', async () => {
-    const config = JSON.parse(await readFile(new URL('../../../../components.json', import.meta.url), 'utf8'))
+    const config: unknown = JSON.parse(await readFile(new URL('../../../../components.json', import.meta.url), 'utf8'))
     const css = await readFile(new URL('../../styles/shadcn.css', import.meta.url), 'utf8')
-    expect(config.style).toBe('base-nova')
-    expect(config.rsc).toBe(true)
-    expect(config.aliases.ui).toBe('@/components/generated')
-    expect(config.aliases.utils).toBe('@/lib/utils')
-    expect(config.tailwind.config).toBe('')
+    expect(config).toMatchObject({
+      style: 'base-nova',
+      rsc: true,
+      aliases: { ui: '@/components/generated', utils: '@/lib/utils' },
+      tailwind: { config: '' },
+    })
     expect(css).toMatch(/@import\s+["']shadcn\/tailwind\.css["']/u)
     expect(css).toMatch(/\[data-theme=["']dark["']\]/u)
     expect(css).toContain('--sidebar: var(--nav-bg')

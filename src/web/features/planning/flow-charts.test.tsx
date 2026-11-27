@@ -186,10 +186,11 @@ describe('flow chart public data and primitive semantics', () => {
     expect(first('XAxis').ticks).toStrictEqual([0, 1])
     expect(first('YAxis').domain).toStrictEqual([0, 330])
     expect(calls.get('ReferenceLine')?.map((line) => line.y)).toStrictEqual([0, 300])
+    const jitterCoordinate: unknown = expect.any(Number)
     expect(first('ComposedChart').data).toStrictEqual(
       expect.arrayContaining([
-        expect.objectContaining({ ageSeconds: 100, id: 'i1', x: expect.any(Number) }),
-        expect.objectContaining({ ageSeconds: 200, id: 'i2', x: expect.any(Number) }),
+        expect.objectContaining({ ageSeconds: 100, id: 'i1', x: jitterCoordinate }),
+        expect.objectContaining({ ageSeconds: 200, id: 'i2', x: jitterCoordinate }),
       ]),
     )
   })
