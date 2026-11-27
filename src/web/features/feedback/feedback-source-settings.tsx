@@ -43,6 +43,27 @@ const formatDate = function formatDate(ts: number): string {
   return formatTimestampDate(ts)
 }
 
+const renderSourceDetails = (source: FeedbackSource, onToggleActive: () => Promise<void>): JSX.Element => (
+  <>
+    <div className='flex flex-col gap-1'>
+      <span className='text-[0.8rem] font-semibold text-text-muted'>Token</span>
+      <code className='font-mono text-[0.85rem]'>{source.tokenPreview}</code>
+    </div>
+
+    <div className='flex flex-col gap-1 w-fit'>
+      <span className='text-[0.8rem] font-semibold text-text-muted'>Status</span>
+      <Button variant='outline' size='sm' onClick={asyncEventHandler(onToggleActive)}>
+        {source.isActive ? 'Active' : 'Inactive'}
+      </Button>
+    </div>
+
+    <div className='flex flex-col gap-1'>
+      <span className='text-[0.8rem] font-semibold text-text-muted'>Created</span>
+      <span className='text-[0.875rem] text-text-base'>{formatDate(source.createdAt)}</span>
+    </div>
+  </>
+)
+
 const DangerZone = ({
   busy,
   rotating,
@@ -164,22 +185,7 @@ export const FeedbackSourceSettings = ({ source, projectId, workspaceSlug, onCha
         </FeedbackTokenReveal>
       )}
 
-      <div className='flex flex-col gap-1'>
-        <span className='text-[0.8rem] font-semibold text-text-muted'>Token</span>
-        <code className='font-mono text-[0.85rem]'>{source.tokenPreview}</code>
-      </div>
-
-      <div className='flex flex-col gap-1'>
-        <span className='text-[0.8rem] font-semibold text-text-muted'>Status</span>
-        <Button variant='outline' size='sm' className='w-fit' onClick={asyncEventHandler(toggleActive)}>
-          {source.isActive ? 'Active' : 'Inactive'}
-        </Button>
-      </div>
-
-      <div className='flex flex-col gap-1'>
-        <span className='text-[0.8rem] font-semibold text-text-muted'>Created</span>
-        <span className='text-[0.875rem] text-text-base'>{formatDate(source.createdAt)}</span>
-      </div>
+      {renderSourceDetails(source, toggleActive)}
 
       <DangerZone
         busy={rotationBusy}
