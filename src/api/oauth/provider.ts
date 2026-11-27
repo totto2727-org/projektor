@@ -1,5 +1,6 @@
 import { OAuthProvider } from '@cloudflare/workers-oauth-provider'
 
+import { readBearerToken } from '#api/auth/bearer.ts'
 import { bumpRateCounter } from '#api/middleware/rate-limit.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
@@ -29,6 +30,8 @@ export { AUTHORIZE_ENDPOINT, oauthApi, REGISTRATION_ENDPOINT, TOKEN_ENDPOINT } f
  * on the minor is a float on our token security.
  */
 
+const OAUTH_ACCESS_TOKEN_PART_COUNT = 3
+
 /*
  * The library's own access tokens are `<userId>:<grantId>:<secret>`. worker.ts routes a
  * request to the provider only when the bearer has that shape, so every other
@@ -39,11 +42,8 @@ export { AUTHORIZE_ENDPOINT, oauthApi, REGISTRATION_ENDPOINT, TOKEN_ENDPOINT } f
  * read-only instances (the live demo) and local dev.
  */
 export const isOAuthAccessToken = function isOAuthAccessToken(request: Request): boolean {
-  const header = request.headers.get('Authorization')
-  if (header?.startsWith('Bearer ') !== true) {
-    return false
-  }
-  return header.slice(7).split(':').length === 3
+  const token = readBearerToken(request.headers.get('Authorization'))
+  return token?.split(':').length === OAUTH_ACCESS_TOKEN_PART_COUNT
 }
 
 /*

@@ -4,6 +4,7 @@ import { Hono } from 'hono'
 import { logger } from 'hono/logger'
 import { makeCoreClient, CorePublicError } from 'projektor/core-client'
 
+import { readBearerToken } from '#api/auth/bearer.ts'
 import { jsonBody } from '#api/http/body.ts'
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { bumpRateCounter } from '#api/middleware/rate-limit.ts'
@@ -22,8 +23,6 @@ import {
 import { parseRateLimitSetting } from '#contracts/request-rate-limit.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
 import type { HonoEnv } from '#types'
-
-const BEARER_PREFIX = 'Bearer '
 
 export const feedbackPublicRouter = new Hono<HonoEnv>()
 
@@ -116,11 +115,10 @@ const submitFeedbackErrorResponse = function submitFeedbackErrorResponse(
 }
 
 feedbackPublicRouter.post('/submit', async (httpContext) => {
-  const auth = httpContext.req.header('Authorization')
-  if (auth?.startsWith(BEARER_PREFIX) !== true) {
+  const token = readBearerToken(httpContext.req.header('Authorization'))
+  if (Predicate.isNullish(token)) {
     return httpContext.json({ error: 'Unauthorized' }, HTTP_UNAUTHORIZED)
   }
-  const token = auth.slice(BEARER_PREFIX.length)
   const origin = httpContext.req.header('Origin') ?? null
 
   const rateLimited = await checkFeedbackRateLimit(httpContext, token)

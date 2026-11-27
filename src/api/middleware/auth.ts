@@ -2,6 +2,7 @@ import { String, Predicate, Schema, Option } from 'effect'
 import type { Context, MiddlewareHandler, Next } from 'hono'
 import { makeCoreClient, CorePublicError } from 'projektor/core-client'
 
+import { readBearerToken } from '#api/auth/bearer.ts'
 import { unauthorizedChallenge } from '#api/auth/challenge.ts'
 import { apiReply, publicFailureResponse } from '#api/services/reply.ts'
 import { ApiPrincipal, VerifiedApiOauthGrant, isInteractiveBrowserSession } from '#contracts/api-auth.ts'
@@ -32,12 +33,14 @@ export const requireInteractiveHuman = function requireInteractiveHuman(
   return null
 }
 
+const ACCESS_COOKIE_PREFIX = 'CF_Authorization='
+
 const accessCookie = function accessCookie(cookie: string): string | undefined {
   return cookie
     .split(';')
     .map((value) => value.trim())
-    .find((value) => value.startsWith('CF_Authorization='))
-    ?.slice(17)
+    .find((value) => value.startsWith(ACCESS_COOKIE_PREFIX))
+    ?.slice(ACCESS_COOKIE_PREFIX.length)
 }
 
 /** Only provider-created execution props, never public request headers, become OAuth proof. */
@@ -45,7 +48,7 @@ const decodeVerifiedOauthGrant = Schema.decodeUnknownOption(VerifiedApiOauthGran
 
 const requestActor = function requestActor(httpContext: Context<HonoEnv>): CoreActor {
   const authorization = httpContext.req.header('Authorization')
-  const bearer = authorization?.startsWith('Bearer ') === true ? authorization.slice(7) : undefined
+  const bearer = readBearerToken(authorization)
   const accessJwt =
     httpContext.req.header('Cf-Access-Jwt-Assertion') ?? accessCookie(httpContext.req.header('cookie') ?? '')
   const props: unknown = httpContext.executionCtx.props
