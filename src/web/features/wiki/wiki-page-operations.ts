@@ -4,6 +4,7 @@ import { useForm, useSelector } from '@tanstack/react-form'
 import { Predicate, Schema, String } from 'effect'
 import { useState } from 'react'
 
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { uploadInlineImage as uploadEditorImage } from '@/attachment-actions.ts'
 import { unwrapResult } from '@/client/functions.ts'
@@ -142,7 +143,7 @@ export const useWikiRestore = function useWikiRestore(
           workspaceSlug,
           slug: page.slug,
           revisionId: revision.id,
-          baseRevisionId: latestRevision?.id ?? null,
+          baseRevisionId: latestRevision?.id ?? JSON_NULL,
         }),
       )
     } catch (caughtError) {
@@ -212,7 +213,7 @@ export const useMovePage = function useMovePage(
     setMoveSaving(true)
     setMoveError(undefined)
     try {
-      unwrapResult(await moveWikiPage({ workspaceSlug, slug: page.slug, parentId: moveTargetId || null }))
+      unwrapResult(await moveWikiPage({ workspaceSlug, slug: page.slug, parentId: moveTargetId || JSON_NULL }))
       setMoving(false)
     } catch (caughtError) {
       setMoveError(`Move failed: ${globalThis.String(caughtError)}`)
