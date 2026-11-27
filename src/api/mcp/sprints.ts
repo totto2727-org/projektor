@@ -31,7 +31,7 @@ export const sprintsTools: MCPTool[] = [
     annotations: READ,
     description: 'Get a sprint by ID',
     async handler(input, ctx) {
-      const { id } = input as { id?: string }
+      const { id } = Predicate.isObject(input) ? input : {}
       if (!Predicate.isString(id) || String.isEmpty(id)) {
         throw new ValidationError(validationIssues(['id is required'], {}))
       }
@@ -61,7 +61,7 @@ export const sprintsTools: MCPTool[] = [
     annotations: IDEMPOTENT_WRITE,
     description: 'Update sprint fields — name, goal, status, start/end dates',
     async handler(input, ctx) {
-      const { id, ...fields } = input as { id?: string; [k: string]: unknown }
+      const { id, ...fields } = Predicate.isObject(input) ? input : {}
       if (!Predicate.isString(id) || String.isEmpty(id)) {
         throw new ValidationError(validationIssues(['id is required'], {}))
       }
@@ -81,7 +81,7 @@ export const sprintsTools: MCPTool[] = [
     annotations: PLAIN_WRITE,
     description: 'Mark an active sprint as completed',
     async handler(input, ctx) {
-      const { id } = input as { id?: string }
+      const { id } = Predicate.isObject(input) ? input : {}
       if (!Predicate.isString(id) || String.isEmpty(id)) {
         throw new ValidationError(validationIssues(['id is required'], {}))
       }
@@ -96,7 +96,7 @@ export const sprintsTools: MCPTool[] = [
     annotations: DESTRUCTIVE,
     description: 'Delete a sprint (issues in the sprint will have their sprint_id cleared)',
     async handler(input, ctx) {
-      const { id } = input as { id?: string }
+      const { id } = Predicate.isObject(input) ? input : {}
       if (!Predicate.isString(id) || String.isEmpty(id)) {
         throw new ValidationError(validationIssues(['id is required'], {}))
       }
