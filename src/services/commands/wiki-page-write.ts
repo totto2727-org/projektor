@@ -11,7 +11,6 @@ import { prepareQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 import type { WikiFrontmatterMeta } from './wiki-frontmatter.ts'
 import { foldWikiTitle } from './wiki-links.ts'
-import type { resolvePageByIdOrSlug } from './wiki-page-resolve.ts'
 
 const STALE_WRITE_PATTERN = new RegExp(
   `${asciiCaseInsensitiveSource('malformed JSON')}|${asciiCaseInsensitiveSource('__projektor_stale_wiki_write__')}`,
@@ -250,7 +249,7 @@ export const buildWikiRevisionStatement = function buildWikiRevisionStatement(
     readSummary,
   }: Readonly<{
     now: number
-    page: Pick<Awaited<ReturnType<typeof resolvePageByIdOrSlug>>, 'id' | 'content' | 'title'>
+    page: Pick<typeof schema.wikiPages.$inferSelect, 'id' | 'content' | 'title'>
     readSummary: () => string | undefined
   }>,
 ): D1PreparedStatement {
