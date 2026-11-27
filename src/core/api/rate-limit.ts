@@ -83,7 +83,7 @@ export const makeApiRateLimitHandlers = function makeApiRateLimitHandlers<R>(
           const env = policyEnvironment(yield* envSource, proof.testPolicy)
           return yield* Effect.tryPromise({
             catch: publicDomainFailure,
-            try: () => bumpRateCounter(env, proof.key, proof.windowSecs),
+            try: bumpRateCounter.bind(undefined, env, proof.key, proof.windowSecs),
           })
         }),
       ),

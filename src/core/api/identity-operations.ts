@@ -73,24 +73,20 @@ const requireInteractive = function requireInteractive(auth: { method: string; k
 export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
 ): Types.Simplify<IdentityHandlers<R>> {
-  const attempt = function attempt<A>(operation: (env: CoreEnvironment) => Promise<A>): Effect.Effect<A, unknown, R> {
-    return Effect.flatMap(envSource, (env) =>
-      Effect.tryPromise({ catch: publicDomainFailure, try: () => operation(env) }),
-    )
+  const attempt = function attempt<Args extends unknown[], A>(
+    operation: (env: CoreEnvironment, ...args: Args) => Promise<A>,
+    ...args: Args
+  ): Effect.Effect<A, unknown, R> {
+    return Effect.flatMap(envSource, (env) => {
+      const run: () => Promise<A> = operation.bind(undefined, env, ...args)
+      return Effect.tryPromise({ catch: publicDomainFailure, try: run })
+    })
   }
   return {
     apiBootstrap: (provided: string | undefined, requestUrl: string): CoreReply<R> =>
-      coreReply(
-        'apiBootstrap',
-        ApiDevelopmentBootstrap,
-        attempt((env) => bootstrapDevelopment(env, provided, requestUrl)),
-      ),
+      coreReply('apiBootstrap', ApiDevelopmentBootstrap, attempt(bootstrapDevelopment, provided, requestUrl)),
     apiAuthenticate: (actor: CoreActor): CoreReply<R> =>
-      coreReply(
-        'apiAuthenticate',
-        ApiPrincipal,
-        attempt((env) => resolveCorePrincipal(actor, env)),
-      ),
+      coreReply('apiAuthenticate', ApiPrincipal, attempt(resolveCorePrincipal.bind(undefined, actor))),
     apiResolveWorkspace: (actor: CoreActor, target: { kind: 'slug' | 'id'; value: string }): CoreReply<R> =>
       coreReply(
         'apiResolveWorkspace',

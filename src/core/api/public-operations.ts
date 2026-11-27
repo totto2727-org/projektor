@@ -37,7 +37,7 @@ export const makeApiPublicHandlers = function makeApiPublicHandlers<R>(
 ): ApiPublicHandlers<R> {
   const attempt = function attempt<A>(operation: (env: CoreEnvironment) => Promise<A>): Effect.Effect<A, unknown, R> {
     return Effect.flatMap(envSource, (env) =>
-      Effect.tryPromise({ catch: publicDomainFailure, try: () => operation(env) }),
+      Effect.tryPromise({ catch: publicDomainFailure, try: operation.bind(undefined, env) }),
     )
   }
   return {
