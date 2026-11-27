@@ -147,8 +147,8 @@ export const searchWiki = async function searchWiki(ctx: ServiceCtx, input: unkn
   return rows.map((row) => withWikiFreshness(row, now))
 }
 
-export const getWikiPage = function getWikiPage(ctx: ServiceCtx, slugOrId: string): Promise<WikiPageRead> {
-  return Effect.runPromise(
+export const getWikiPage = async function getWikiPage(ctx: ServiceCtx, slugOrId: string): Promise<WikiPageRead> {
+  return await Effect.runPromise(
     Effect.gen(function* () {
       const page = yield* wikiData.findWikiPage(ctx.db, ctx.workspaceId, slugOrId)
       if (!page) {
