@@ -7,6 +7,7 @@ import {
   ListFeedbackSchema,
   UpdateFeedbackSchema,
 } from '#contracts/inputs/feedback.ts'
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
 import * as feedbackQueries from '#services/feedback.ts'
 
@@ -394,7 +395,7 @@ export const getFeedbackSummary = async function getFeedbackSummary(
       thumbsUpPct:
         result.thumbs_total > NO_RATINGS
           ? Math.round((result.thumbs_up / result.thumbs_total) * PERCENT_MULTIPLIER)
-          : null,
+          : JSON_NULL,
       avgFiveStar: result.five_star_avg,
       lastSeenAt: result.last_seen_at,
     })
