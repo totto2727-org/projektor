@@ -6,7 +6,9 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
 import { compileMarkdown } from './comark.ts'
 import type { MarkdownHeading } from './comark.ts'
+import type { MarkdownOptions } from './options.ts'
 
+export type { MarkdownOptions } from './options.ts'
 export type { MarkdownHeading } from './comark.ts'
 
 export type RenderedMarkdown = Readonly<{
@@ -31,12 +33,6 @@ const wikiLinkNesting = function wikiLinkNesting(
   }
   return NO_NESTING
 }
-
-export type MarkdownOptions = Readonly<{
-  pages?: Readonly<{ title: string; slug: string }[]>
-  workspaceSlug?: string
-  projectId?: string
-}>
 
 /**
  * Final allowlist applies equally to authored HTML and plugin-generated HTML/SVG.

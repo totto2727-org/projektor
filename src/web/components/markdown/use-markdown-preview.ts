@@ -1,7 +1,9 @@
 'use client'
 
+import { Result } from 'effect'
 import { useEffect, useState } from 'react'
 
+import { decodeMarkdownOptions } from './options.ts'
 import { renderMarkdownDocument } from './render.ts'
 import type { MarkdownOptions, RenderedMarkdown } from './render.ts'
 
@@ -39,11 +41,17 @@ export const useMarkdownPreview = function useMarkdownPreview(
         setResult({ content, key, document })
       }
     }
+    const showRenderFailure = (): void => {
+      applyPreview({ html: '<p>Unable to render Markdown.</p>', toc: [] })
+    }
     const timer = setTimeout(() => {
+      const decoded = decodeMarkdownOptions(key)
+      if (Result.isFailure(decoded)) {
+        showRenderFailure()
+        return
+      }
       // oxlint-disable-next-line promise/prefer-await-to-then -- Apply a settled render before a queued cleanup, and use the fallback only for render failures.
-      void renderMarkdownDocument(content, JSON.parse(key) as MarkdownOptions).then(applyPreview, () => {
-        applyPreview({ html: '<p>Unable to render Markdown.</p>', toc: [] })
-      })
+      void renderMarkdownDocument(content, decoded.success).then(applyPreview, showRenderFailure)
     }, delay)
     return () => {
       active = false
