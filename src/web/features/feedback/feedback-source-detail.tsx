@@ -1,5 +1,5 @@
 'use client'
-import { String, Predicate } from 'effect'
+import { Array, String, Predicate } from 'effect'
 import { useRef } from 'react'
 import type { JSX } from 'react'
 
@@ -26,7 +26,9 @@ export interface FeedbackDetailProps {
 }
 
 type TabId = 'items' | 'summary' | 'settings'
-const TABS: TabId[] = ['items', 'summary', 'settings']
+const TABS = ['items', 'summary', 'settings'] as const
+const TAB_IN_SEQUENCE = 0
+const TAB_OUTSIDE_SEQUENCE = -1
 const tabForKey = (key: string, focused: TabId): TabId | undefined => {
   const idx = TABS.indexOf(focused)
   if (key === 'ArrowRight') {
@@ -40,7 +42,7 @@ const tabForKey = (key: string, focused: TabId): TabId | undefined => {
     return first
   }
   if (key === 'End') {
-    return TABS.at(-1)
+    return Array.lastNonEmpty(TABS)
   }
   return undefined
 }
@@ -168,7 +170,7 @@ const FeedbackTabBar = ({
         id={`feedback-tab-${id}`}
         aria-selected={tab === id}
         aria-controls={`feedback-tabpanel-${id}`}
-        tabIndex={tab === id ? 0 : -1}
+        tabIndex={tab === id ? TAB_IN_SEQUENCE : TAB_OUTSIDE_SEQUENCE}
         className={tabBtnClass(tab === id)}
       >
         {TAB_LABELS[id]}
