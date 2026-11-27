@@ -61,6 +61,55 @@ const IssueFiltersSchema = Schema.Struct({
   filterSprintId: Text,
 })
 
+type IssueFilterForm = ReturnType<typeof useIssueForm<typeof IssueFiltersSchema.Type>>
+
+const makeSavedViewFilterControls = function makeSavedViewFilterControls(
+  filterForm: IssueFilterForm,
+): Pick<IssueFilters, 'filtersBundle' | 'applyFilters'> {
+  const { values, form } = filterForm
+  const filtersBundle: SavedViewFilters = {
+    statuses: values.filterStatuses,
+    priorities: values.filterPriorities,
+    project: values.filterProject,
+    type: values.filterType,
+    epicId: values.filterEpicId,
+    sprintId: values.filterSprintId,
+    hideEpics: values.hideEpics,
+    dateField: values.filterDateField,
+    dateFrom: values.filterDateFrom,
+    dateTo: values.filterDateTo,
+  }
+  const applyFilters = function applyFilters(filters: SavedViewFilters): void {
+    form.setFieldValue('filterStatuses', filters.statuses)
+    form.setFieldValue('filterPriorities', filters.priorities)
+    form.setFieldValue('filterProject', filters.project)
+    form.setFieldValue('filterType', filters.type)
+    form.setFieldValue('filterEpicId', filters.epicId)
+    form.setFieldValue('filterSprintId', filters.sprintId)
+    form.setFieldValue('hideEpics', filters.hideEpics)
+    form.setFieldValue('filterDateField', parseDateField(filters.dateField))
+    form.setFieldValue('filterDateFrom', filters.dateFrom)
+    form.setFieldValue('filterDateTo', filters.dateTo)
+  }
+  return { filtersBundle, applyFilters }
+}
+
+type IssueSortState = Pick<IssueFilters, 'sortBy' | 'sortDir' | 'setSortBy' | 'setSortDir' | 'handleHeaderClick'>
+
+const useIssueSort = function useIssueSort(): IssueSortState {
+  const [sortBy, setSortBy] = useState<SortKey>('created_at')
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
+  const handleHeaderClick = function handleHeaderClick(key: SortKey): void {
+    if (sortBy === key) {
+      setSortDir((direction) => (direction === 'asc' ? 'desc' : 'asc'))
+    } else {
+      setSortBy(key)
+      setSortDir('asc')
+    }
+  }
+  return { sortBy, setSortBy, sortDir, setSortDir, handleHeaderClick }
+}
+
 /**
  * Owns all issue-list filter/sort state, plus URL <-> state sync (PROJ-60/211/212).
  *
@@ -92,6 +141,8 @@ export const useIssueFilters = function useIssueFilters(
     },
     IssueFiltersSchema,
   )
+  const savedViewControls = makeSavedViewFilterControls(filterForm)
+  const sortState = useIssueSort()
   const [filterStatuses, setFilterStatuses] = filterForm.field('filterStatuses')
   const [filterPriorities, setFilterPriorities] = filterForm.field('filterPriorities')
   const [filterProject, setFilterProject] = filterForm.field('filterProject')
@@ -102,9 +153,6 @@ export const useIssueFilters = function useIssueFilters(
   const [filterDateFrom, setFilterDateFrom] = filterForm.field('filterDateFrom')
   const [filterDateTo, setFilterDateTo] = filterForm.field('filterDateTo')
   const [filterSprintId, setFilterSprintId] = filterForm.field('filterSprintId')
-  const [sortBy, setSortBy] = useState<SortKey>('created_at')
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
-
   useFilterUrlNavigation(
     {
       filterDateField,
@@ -131,41 +179,6 @@ export const useIssueFilters = function useIssueFilters(
     projects,
   )
 
-  const handleHeaderClick = function handleHeaderClick(key: SortKey): void {
-    if (sortBy === key) {
-      setSortDir((direction) => (direction === 'asc' ? 'desc' : 'asc'))
-    } else {
-      setSortBy(key)
-      setSortDir('asc')
-    }
-  }
-
-  const filtersBundle: SavedViewFilters = {
-    statuses: filterStatuses,
-    priorities: filterPriorities,
-    project: filterProject,
-    type: filterType,
-    epicId: filterEpicId,
-    sprintId: filterSprintId,
-    hideEpics,
-    dateField: filterDateField,
-    dateFrom: filterDateFrom,
-    dateTo: filterDateTo,
-  }
-
-  const applyFilters = function applyFilters(filters: SavedViewFilters): void {
-    setFilterStatuses(filters.statuses)
-    setFilterPriorities(filters.priorities)
-    setFilterProject(filters.project)
-    setFilterType(filters.type)
-    setFilterEpicId(filters.epicId)
-    setFilterSprintId(filters.sprintId)
-    setHideEpics(filters.hideEpics)
-    setFilterDateField(parseDateField(filters.dateField))
-    setFilterDateFrom(filters.dateFrom)
-    setFilterDateTo(filters.dateTo)
-  }
-
   return {
     filterStatuses,
     setFilterStatuses,
@@ -187,12 +200,7 @@ export const useIssueFilters = function useIssueFilters(
     setFilterDateTo,
     filterSprintId,
     setFilterSprintId,
-    sortBy,
-    setSortBy,
-    sortDir,
-    setSortDir,
-    handleHeaderClick,
-    filtersBundle,
-    applyFilters,
+    ...sortState,
+    ...savedViewControls,
   }
 }
