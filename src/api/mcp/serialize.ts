@@ -4,7 +4,6 @@ import { z } from 'zod'
 import { ValidationError } from '#contracts/errors.ts'
 import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { SQLITE_FALSE } from '#db/sqlite-boolean.ts'
 
 /*
  * PROJ-891 (builds on PROJ-931): MCP-only response shaping. Applied in the MCP layer, not
@@ -22,6 +21,7 @@ export const OMISSION_NOTE = `Omitted keys are null/empty/false; pass verbose:tr
 export const MAX_RESULT_CHARS = 20_000
 const MIN_CAPPED_ITEMS = 1
 const EMPTY_ROLLUP_TOTAL = 0
+const MCP_NUMERIC_FALSE = 0
 
 /*
  * Every key any issue-returning tool can emit (get_issue's full shape ∪ list items ∪ the
@@ -278,7 +278,7 @@ const omitEmptyIssueFields = function omitEmptyIssueFields(out: Record<string, u
     delete out.assignee_id
     delete out.assignee_name
   }
-  if (out.needs_audit === false || out.needs_audit === SQLITE_FALSE) {
+  if (out.needs_audit === false || out.needs_audit === MCP_NUMERIC_FALSE) {
     delete out.needs_audit
   }
 }
