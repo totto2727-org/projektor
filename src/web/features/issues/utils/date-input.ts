@@ -36,7 +36,9 @@ export const dateInputToUnix = function dateInputToUnix(value: string): number |
     },
     { timeZone: DateTime.zoneMakeLocal(), adjustForTimeZone: true },
   )
-  return Option.isSome(instant) ? Math.floor(DateTime.toEpochMillis(instant.value) / MILLISECONDS_PER_SECOND) : null
+  return Option.getOrNull(
+    Option.map(instant, (date) => Math.floor(DateTime.toEpochMillis(date) / MILLISECONDS_PER_SECOND)),
+  )
 }
 
 /**

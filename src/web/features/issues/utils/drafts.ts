@@ -39,14 +39,10 @@ export const loadDraft = function loadDraft(key: string): string | null {
   try {
     const raw = sessionStorage.getItem(key)
     if (Predicate.isNullish(raw)) {
-      return null
+      return raw
     }
     const parsed: unknown = JSON.parse(raw)
-    if (!isStoredDraft(parsed)) {
-      sessionStorage.removeItem(key)
-      return null
-    }
-    if (currentEpochMilliseconds() - parsed.at > TTL_MS) {
+    if (!isStoredDraft(parsed) || currentEpochMilliseconds() - parsed.at > TTL_MS) {
       sessionStorage.removeItem(key)
       return null
     }
