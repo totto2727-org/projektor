@@ -142,17 +142,16 @@ export const inviteMember = async function inviteMember(ctx: ServiceCtx, input: 
   const now = currentEpochSeconds()
 
   const orm = drizzle(ctx.db, { schema })
-  let user = await orm.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email)).get()
+  const user = await orm.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email)).get()
+  const userId = user ? user.id : crypto.randomUUID()
   if (!user) {
-    const newId = crypto.randomUUID()
-    await orm.insert(schema.users).values({ id: newId, email, name: email.split('@')[0], createdAt: now })
-    user = { id: newId }
+    await orm.insert(schema.users).values({ id: userId, email, name: email.split('@')[0], createdAt: now })
   }
 
   const existing = await orm
     .select({ workspaceId: schema.workspaceMembers.workspaceId })
     .from(schema.workspaceMembers)
-    .where(and(eq(schema.workspaceMembers.workspaceId, ctx.workspaceId), eq(schema.workspaceMembers.userId, user.id)))
+    .where(and(eq(schema.workspaceMembers.workspaceId, ctx.workspaceId), eq(schema.workspaceMembers.userId, userId)))
     .get()
   if (existing) {
     throw new ConflictError('Already a member')
@@ -160,7 +159,7 @@ export const inviteMember = async function inviteMember(ctx: ServiceCtx, input: 
 
   await orm
     .insert(schema.workspaceMembers)
-    .values({ workspaceId: ctx.workspaceId, userId: user.id, role: newRole, joinedAt: now })
+    .values({ workspaceId: ctx.workspaceId, userId, role: newRole, joinedAt: now })
   /*
    * PROJ-436: re-inviting a previously-removed user clears their removal tombstone, so
    * provisioning can re-add them again if config (ADMIN_EMAILS etc) says it should.
@@ -168,10 +167,7 @@ export const inviteMember = async function inviteMember(ctx: ServiceCtx, input: 
   await orm
     .delete(schema.provisioningRemovals)
     .where(
-      and(
-        eq(schema.provisioningRemovals.workspaceId, ctx.workspaceId),
-        eq(schema.provisioningRemovals.userId, user.id),
-      ),
+      and(eq(schema.provisioningRemovals.workspaceId, ctx.workspaceId), eq(schema.provisioningRemovals.userId, userId)),
     )
   return { ok: true }
 }
