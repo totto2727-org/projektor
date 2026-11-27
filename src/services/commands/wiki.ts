@@ -909,11 +909,11 @@ const buildCreateWikiPageInsertStatement = function buildCreateWikiPageInsertSta
  */
 const writeCreateWikiPageBatch = async function writeCreateWikiPageBatch(
   ctx: ServiceCtx,
-  statements: Readonly<D1PreparedStatement[]>,
+  statements: D1PreparedStatement[],
   slug: string,
 ): Promise<void> {
   try {
-    await ctx.db.batch(statements as D1PreparedStatement[])
+    await ctx.db.batch(statements)
   } catch (caughtError) {
     if (isUniqueConstraintError(caughtError)) {
       throw new ConflictError(`Slug '${slug}' is already in use`)

@@ -88,13 +88,7 @@ export const composePlaybook = async function composePlaybook(
   const cadence = params.cadence ?? DEFAULT_CADENCE
   const checkpointInterval = params.checkpointInterval ?? DEFAULT_CHECKPOINT_INTERVAL
 
-  const issue = (await getIssue(ctx, { ref: params.epicRef })) as {
-    title: string
-    project_id: string
-    project_key: string
-    number: number
-    rollup: { remaining: number }
-  }
+  const issue = await getIssue(ctx, { ref: params.epicRef })
 
   const orm = drizzle(ctx.db, { schema })
   const wipLimit = await fetchAgentWipCap(orm, ctx, issue.project_id)
@@ -105,7 +99,7 @@ export const composePlaybook = async function composePlaybook(
     cadence,
     checkpointInterval,
     epicTitle: issue.title,
-    epicRef: `${issue.project_key}-${issue.number}`,
+    epicRef: `${String(issue.project_key)}-${issue.number}`,
     openChildCount: issue.rollup.remaining,
     wipLimit,
   })

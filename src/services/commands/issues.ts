@@ -286,7 +286,12 @@ const loadIssueExtras = async function loadIssueExtras(ctx: ServiceCtx, issueId:
   return extras
 }
 
-export const getIssue = async function getIssue(ctx: ServiceCtx, raw: unknown): Promise<Record<string, unknown>> {
+type IssueDetail = issueQueries.IssueRow &
+  CachedIssueExtras & {
+    links: Awaited<ReturnType<typeof listLinksForIssue>>
+    url: ReturnType<typeof buildIssueUrl>
+  }
+export const getIssue = async function getIssue(ctx: ServiceCtx, raw: unknown): Promise<IssueDetail> {
   const result = GetIssueSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))
@@ -312,14 +317,13 @@ export const getIssue = async function getIssue(ctx: ServiceCtx, raw: unknown): 
   const { rollup, customFields } = await loadIssueExtras(ctx, issueId)
   const links = await listLinksForIssue(ctx, { issueId })
 
-  const full: Record<string, unknown> = {
+  return {
     ...issue,
     rollup,
     links,
     customFields,
     url: buildIssueUrl(issue),
   }
-  return full
 }
 
 /*
@@ -699,8 +703,8 @@ const createIssueInternal = async function createIssueInternal(
     )
   }
 
-  const results = await ctx.db.batch(statements)
-  const number = (results[0]?.results as { number: number }[] | undefined)?.[0]?.number
+  const results = await ctx.db.batch<{ number?: number }>(statements)
+  const number = results[0]?.results?.[0]?.number
   if (feedbackIds && Predicate.isNullish(number)) {
     throw new ConflictError('Feedback already converted or no longer available')
   }

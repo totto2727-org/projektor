@@ -235,8 +235,8 @@ const buildReleaseByIdsStatements = function buildReleaseByIdsStatements(
   })
 }
 
-const releasedIdsFrom = function releasedIdsFrom(results: Readonly<D1Result[]>): Set<string> {
-  return new Set(results.flatMap((result) => (result.results as { id: string }[]).map((row) => row.id)))
+const releasedIdsFrom = function releasedIdsFrom(results: Readonly<D1Result<{ id: string }>[]>): Set<string> {
+  return new Set(results.flatMap((result) => result.results.map((row) => row.id)))
 }
 
 /*
@@ -540,7 +540,7 @@ export const releaseFiles = async function releaseFiles(
 
   const releaseIds = toRelease.map((claim) => claim.id)
   const releaseStatements = buildReleaseByIdsStatements(ctx, orm, releaseIds, now, 'released')
-  const releasedIds = releasedIdsFrom(await ctx.db.batch(releaseStatements))
+  const releasedIds = releasedIdsFrom(await ctx.db.batch<{ id: string }>(releaseStatements))
 
   /*
    * Every field is already known from the read above — the released row is just that
