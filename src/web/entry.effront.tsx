@@ -1,5 +1,7 @@
 import { Effect, Schema } from 'effect'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+
 import { brandStyles, loadBrand } from './brand.ts'
 import { Shell } from './components/shell.tsx'
 import { EFFRONT } from './effront.ts'
@@ -60,7 +62,7 @@ const RootLayout = EFFRONT.Layout.make({
             <meta name='theme-color' content={brand.accent ?? '#1fbdcb'} media='(prefers-color-scheme: dark)' />
             <link
               rel='icon'
-              type={brand.logoUrl ? undefined : 'image/svg+xml'}
+              type={isNonEmptyText(brand.logoUrl) ? undefined : 'image/svg+xml'}
               href={brand.logoUrl ?? '/favicon.svg'}
             />
             <link rel='apple-touch-icon' href={brand.logoUrl ?? '/icon-192.png'} />

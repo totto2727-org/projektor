@@ -2,6 +2,8 @@ import type { ComarkPlugin } from 'comark'
 import { String, Predicate } from 'effect'
 import sanitizeHtml from 'sanitize-html'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+
 import { compileMarkdown } from './comark.ts'
 import type { MarkdownHeading } from './comark.ts'
 
@@ -165,12 +167,12 @@ const wikiLinks = function wikiLinks(options: MarkdownOptions): ComarkPlugin {
   const pages = new Map(options.pages?.map((page) => [foldWikiTitle(page.title), page.slug]))
   const scoped = (path: string): string => {
     const url = new URL(path, 'https://wiki.invalid')
-    if (options.workspaceSlug) {
+    if (isNonEmptyText(options.workspaceSlug)) {
       url.searchParams.set('workspace', options.workspaceSlug)
     }
-    if (options.projectId) {
+    if (isNonEmptyText(options.projectId)) {
       url.searchParams.set('projectId', options.projectId)
-    } else if (options.workspaceSlug) {
+    } else if (isNonEmptyText(options.workspaceSlug)) {
       url.searchParams.set('scope', 'workspace')
     }
     return `${url.pathname}${url.search}${url.hash}`

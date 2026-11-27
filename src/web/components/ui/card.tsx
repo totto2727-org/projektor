@@ -25,7 +25,7 @@ export type CardProps =
 export const Card = ({
   as = 'div',
   href,
-  interactive,
+  interactive = false,
   class: legacyClass,
   className,
   style,

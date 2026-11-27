@@ -1,3 +1,4 @@
+import { Predicate } from 'effect'
 import type { JSX, ReactNode } from 'react'
 
 import {
@@ -19,7 +20,7 @@ export interface EmptyStateProps {
 }
 export const EmptyState = ({
   title,
-  description,
+  description = '',
   action,
   icon,
   class: legacyClass,
@@ -27,10 +28,10 @@ export const EmptyState = ({
 }: EmptyStateProps): JSX.Element => (
   <Empty className={['py-12', legacyClass, className].filter(Boolean).join(' ')}>
     <EmptyHeader>
-      {icon && <EmptyMedia>{icon}</EmptyMedia>}
+      {Predicate.isTruthy(icon) ? <EmptyMedia>{icon}</EmptyMedia> : icon}
       <EmptyTitle>{title}</EmptyTitle>
       {description && <EmptyDescription>{description}</EmptyDescription>}
     </EmptyHeader>
-    {action && <EmptyContent>{action}</EmptyContent>}
+    {Predicate.isTruthy(action) ? <EmptyContent>{action}</EmptyContent> : action}
   </Empty>
 )

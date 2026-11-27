@@ -1,3 +1,4 @@
+import { Predicate } from 'effect'
 import type { JSX, ReactNode } from 'react'
 
 import { Field as PrimitiveField, FieldLabel, FieldDescription, FieldError } from '@/components/generated/field.tsx'
@@ -17,28 +18,33 @@ export interface FieldProps {
 export const Field = ({
   label,
   htmlFor,
-  required,
+  required = false,
   help,
   hint,
   error,
   class: legacyClass,
   className,
   children,
-}: FieldProps): JSX.Element => (
-  <PrimitiveField
-    data-invalid={Boolean(error) || undefined}
-    className={['mb-3', legacyClass, className].filter(Boolean).join(' ')}
-  >
-    <FieldLabel htmlFor={htmlFor}>
-      {label}
-      {required && (
-        <span aria-hidden='true' className='text-accent'>
-          {' '}
-          *
-        </span>
-      )}
-    </FieldLabel>
-    {children}
-    {error ? <FieldError>{error}</FieldError> : (help ?? hint) && <FieldDescription>{help ?? hint}</FieldDescription>}
-  </PrimitiveField>
-)
+}: FieldProps): JSX.Element => {
+  const description = help ?? hint
+  const invalid = Predicate.isTruthy(error)
+  const helpText = Predicate.isTruthy(description) ? <FieldDescription>{description}</FieldDescription> : description
+  return (
+    <PrimitiveField
+      data-invalid={invalid || undefined}
+      className={['mb-3', legacyClass, className].filter(Boolean).join(' ')}
+    >
+      <FieldLabel htmlFor={htmlFor}>
+        {label}
+        {required && (
+          <span aria-hidden='true' className='text-accent'>
+            {' '}
+            *
+          </span>
+        )}
+      </FieldLabel>
+      {children}
+      {invalid ? <FieldError>{error}</FieldError> : helpText}
+    </PrimitiveField>
+  )
+}

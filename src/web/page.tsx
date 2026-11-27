@@ -86,7 +86,7 @@ export const pageRenderer = function pageRenderer(
     })
     return (
       <RuntimeProvider key={services.url.href} scope={scope} url={services.url.href}>
-        {options.projectNav && scope?.selection.kind === 'project' && (
+        {options.projectNav === true && scope?.selection.kind === 'project' && (
           <ProjectNav scope={scope} url={services.url.href} />
         )}
         {content}

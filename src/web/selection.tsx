@@ -1,6 +1,8 @@
 import { Array } from 'effect'
 import type { JSX } from 'react'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+
 import type { RequestScope } from './server/server-context.ts'
 
 interface ScopeSelectionProps {
@@ -26,11 +28,10 @@ export const ScopeSelection = ({ scope, url }: ScopeSelectionProps): JSX.Element
     return false
   }
   const project = selection.target === 'project'
+  const workspace = url.searchParams.get('workspace')
   const options = project
     ? scope.projects
-        .filter(
-          (item) => !url.searchParams.get('workspace') || item.workspace_slug === url.searchParams.get('workspace'),
-        )
+        .filter((item) => !isNonEmptyText(workspace) || item.workspace_slug === workspace)
         .map((item) => ({ value: item.id, label: `${item.workspace_name} / ${item.name}` }))
     : scope.workspaces.map((item) => ({ value: item.slug, label: item.name }))
   const name = project ? 'projectId' : 'workspace'

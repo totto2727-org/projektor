@@ -48,7 +48,7 @@ export const TableHeaderCell = ({
 export const TableCell = ({
   class: legacyClass,
   className,
-  muted,
+  muted = false,
   ...props
 }: HTMLAttributes<HTMLTableCellElement> & {
   class?: string

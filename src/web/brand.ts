@@ -34,12 +34,7 @@ export const deploymentBrand = function deploymentBrand(env: BrandEnvironment): 
   const name = trimNonEmptyText(env.BRAND_NAME) ?? defaultBrand.name
   return fieldsInOrder([
     ['name', name],
-    [
-      'mark',
-      env.BRAND_MARK?.trim()
-        ? (firstCodePoint(env.BRAND_MARK.trim()) ?? 'P')
-        : (firstCodePoint(name.trim())?.toUpperCase() ?? 'P'),
-    ],
+    ['mark', firstCodePoint(env.BRAND_MARK?.trim() ?? '') ?? firstCodePoint(name.trim())?.toUpperCase() ?? 'P'],
     ['accent', trimNonEmptyText(env.BRAND_ACCENT) ?? JSON_NULL],
     ['onAccent', trimNonEmptyText(env.BRAND_ON_ACCENT) ?? JSON_NULL],
     ['logoUrl', trimNonEmptyText(env.BRAND_LOGO_URL) ?? JSON_NULL],
