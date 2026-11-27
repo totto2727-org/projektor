@@ -3,6 +3,7 @@
 import { useActionState } from 'react'
 import type { JSX, ReactEventHandler, ReactNode } from 'react'
 
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { uploadAttachment } from '@/attachment-actions.ts'
 
 export interface AttachmentUploadProps {
@@ -40,7 +41,7 @@ export const AttachmentUpload = ({
   children,
   onSubmit,
 }: AttachmentUploadProps): JSX.Element => {
-  const [result, formAction, pending] = useActionState(uploadAttachment, null)
+  const [result, formAction, pending] = useActionState(uploadAttachment, JSON_NULL)
   return (
     <form action={formAction} className={className} onSubmit={onSubmit}>
       <input type='hidden' name='workspaceSlug' value={workspaceSlug} />

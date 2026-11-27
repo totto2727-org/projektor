@@ -4,6 +4,7 @@ import { String } from 'effect'
 import { useActionState, useEffect, useEffectEvent } from 'react'
 import type { JSX } from 'react'
 
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { Button } from '@/components/ui/button.tsx'
 import { Input } from '@/components/ui/input.tsx'
@@ -152,7 +153,7 @@ export const SprintForm = ({
   }))
   const [result, formAction, busy] = useActionState<ActionResult<{ id: string } | { ok: true }> | null, FormData>(
     sprint && String.isNonEmpty(sprint.id) ? editSprint : createSprint,
-    null,
+    JSON_NULL,
   )
   const closeAfterSuccess = useEffectEvent(onClose)
   useEffect(() => {
