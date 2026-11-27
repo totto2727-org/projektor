@@ -2,6 +2,7 @@ import type { Types } from 'effect'
 import { Predicate, Effect, Schema } from 'effect'
 
 import { HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { RateCounterRequest, RateLimitRequest, RateLimitResult } from '#contracts/request-rate-limit.ts'
 import type { RateLimitTestPolicy } from '#contracts/request-rate-limit.ts'
@@ -66,7 +67,9 @@ export const makeApiRateLimitHandlers = function makeApiRateLimitHandlers<R>(
               if (Predicate.isNotNullish(proof.ip)) {
                 headers.set('CF-Connecting-IP', proof.ip)
               }
-              return (await checkRateLimit(new Request('https://core.internal/rate-limit', { headers }), env)) ?? null
+              return (
+                (await checkRateLimit(new Request('https://core.internal/rate-limit', { headers }), env)) ?? JSON_NULL
+              )
             },
             catch: publicDomainFailure,
           })
