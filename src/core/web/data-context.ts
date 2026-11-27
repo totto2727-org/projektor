@@ -1,8 +1,8 @@
 import type { D1Database } from '@cloudflare/workers-types'
-import { sql } from 'drizzle-orm'
 import type { Column, SQL } from 'drizzle-orm'
 import { Predicate } from 'effect'
 
+import { projectGrantVisibilityPredicate } from '#commands/access.ts'
 import { ApiError } from '#contracts/errors.ts'
 import { HTTP_INTERNAL_SERVER_ERROR } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -40,14 +40,7 @@ export const visibleProjectPredicate = function visibleProjectPredicate(
   projectColumn: Column | SQL,
 ): SQL | undefined {
   const workspace = requireDataWorkspace(scope, workspaceId)
-  if (workspace.role === 'owner' || workspace.role === 'admin') {
-    return undefined
-  }
-  return sql`EXISTS (
-    SELECT 1 FROM user_group_members ugm
-    JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
-    WHERE ugm.user_id = ${scope.user.id} AND gpg.project_id = ${projectColumn}
-  )`
+  return projectGrantVisibilityPredicate(workspace.role, () => scope.user.id, projectColumn)
 }
 
 interface DataContext {

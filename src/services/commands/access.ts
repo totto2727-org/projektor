@@ -255,12 +255,32 @@ export const hasProjectAccess = async function hasProjectAccess(
 }
 
 /**
- * A drizzle `EXISTS(...)` predicate that keeps only projects visible to the user,
- * for use in a list query's WHERE clause. Returns `undefined` for workspace
- * owner/admin (they see everything, so no filter is applied).
+ * Shared Drizzle grant predicate after the caller has resolved its workspace role.
+ * Returns `undefined` for owner/admin without reading the lazy user ID.
  *
- * `projectColumn` is the column the outer query exposes as the project id
- * (e.g. `schema.projects.id`, `schema.issues.projectId`).
+ * @param {Role | undefined} role The caller's role in the resolved workspace.
+ * @param {() => string} userId The authenticated user ID, deferred until non-admin use.
+ * @param {Column | SQL} projectColumn The outer query's project ID column or expression.
+ * @returns {SQL | undefined} The visibility condition, or undefined for workspace owners and admins.
+ */
+export const projectGrantVisibilityPredicate = function projectGrantVisibilityPredicate(
+  role: Role | undefined,
+  userId: () => string,
+  projectColumn: Column | SQL,
+): SQL | undefined {
+  if (isWorkspaceAdmin(role)) {
+    return undefined
+  }
+  return sql`EXISTS (
+		SELECT 1 FROM user_group_members ugm
+		JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
+		WHERE ugm.user_id = ${userId()} AND gpg.project_id = ${projectColumn}
+	)`
+}
+
+/**
+ * A drizzle `EXISTS(...)` predicate for a command query's project column.
+ * Returns `undefined` for workspace owner/admin (they see everything).
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
  * @param {Column | SQL} projectColumn The outer query's project ID column or expression.
@@ -270,14 +290,7 @@ export const visibleProjectPredicate = function visibleProjectPredicate(
   ctx: ServiceCtx,
   projectColumn: Column | SQL,
 ): SQL | undefined {
-  if (isWorkspaceAdmin(ctx.role)) {
-    return undefined
-  }
-  return sql`EXISTS (
-		SELECT 1 FROM user_group_members ugm
-		JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
-		WHERE ugm.user_id = ${ctx.userId} AND gpg.project_id = ${projectColumn}
-	)`
+  return projectGrantVisibilityPredicate(ctx.role, () => ctx.userId, projectColumn)
 }
 
 /**
