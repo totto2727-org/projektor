@@ -488,6 +488,26 @@ interface DiffOp {
   type: 'equal' | 'add' | 'remove'
   line: string
 }
+interface DiffTraceState {
+  oldLines: Readonly<string[]>
+  newLines: Readonly<string[]>
+  ops: DiffOp[]
+  cursor: {
+    oldIndex: number
+    newIndex: number
+  }
+}
+
+const appendRemainingDiffOps = function appendRemainingDiffOps(state: DiffTraceState): void {
+  while (state.cursor.oldIndex < state.oldLines.length) {
+    state.ops.push({ type: 'remove', line: state.oldLines[state.cursor.oldIndex] })
+    state.cursor.oldIndex = Number.increment(state.cursor.oldIndex)
+  }
+  while (state.cursor.newIndex < state.newLines.length) {
+    state.ops.push({ type: 'add', line: state.newLines[state.cursor.newIndex] })
+    state.cursor.newIndex = Number.increment(state.cursor.newIndex)
+  }
+}
 
 const diffPrefix = (op: DiffOp): string => {
   if (op.type === 'add') {
@@ -537,14 +557,7 @@ const traceLcsDiffOps = function traceLcsDiffOps(
       newIndex = Number.increment(newIndex)
     }
   }
-  while (oldIndex < oldCount) {
-    ops.push({ type: 'remove', line: oldLines[oldIndex] })
-    oldIndex = Number.increment(oldIndex)
-  }
-  while (newIndex < newCount) {
-    ops.push({ type: 'add', line: newLines[newIndex] })
-    newIndex = Number.increment(newIndex)
-  }
+  appendRemainingDiffOps({ oldLines, newLines, ops, cursor: { oldIndex, newIndex } })
   return ops
 }
 
