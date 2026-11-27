@@ -65,7 +65,7 @@ export const BoardCard = ({
     >
       <IssueSelectionControl issue={issue} />
       <a
-        href={issueUrl(issue.project_key, issue.number, issue.title, issue.id, issue.workspaceSlug)}
+        href={issueUrl(issue, issue.workspaceSlug)}
         className='block no-underline'
         draggable
         onDragStart={(event: DragEvent<HTMLElement>) => {

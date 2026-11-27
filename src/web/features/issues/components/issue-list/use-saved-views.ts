@@ -11,8 +11,12 @@ import {
   upsertView,
   viewsStorageKey,
 } from '@/features/issues/components/saved-views.ts'
-import type { SavedView, SavedViewFilters } from '@/features/issues/components/saved-views.ts'
+import type { SavedView } from '@/features/issues/components/saved-views.ts'
 import { RequiredText, useIssueForm } from '@/features/issues/forms.ts'
+
+import type { useIssueFilters } from './use-issue-filters.ts'
+
+type SavedViewControls = Pick<ReturnType<typeof useIssueFilters>, 'filterProject' | 'filtersBundle' | 'applyFilters'>
 
 interface SavedViews {
   activeViewName: string | undefined
@@ -68,17 +72,13 @@ const SavedViewNameSchema = Schema.Struct({ name: RequiredText })
 /**
  * Named entity-bearing filters remain per-tab and scoped to the authenticated identity.
  *
- * @param {string} filterProject Project key used to select stored views.
- * @param {SavedViewFilters} currentFilters Active filters to compare with or save as a view.
- * @param {(filters: SavedViewFilters) => void} onApply Applies a saved view to the issue filters.
+ * @param {SavedViewControls} filters Current issue filters and their apply action.
  * @param {string} workspaceSlug Workspace that owns the views.
  * @param {string} userId Authenticated user used to scope the storage key.
  * @returns {SavedViews} Visible views and controls to name, apply or remove them.
  */
 export const useSavedViews = function useSavedViews(
-  filterProject: string,
-  currentFilters: SavedViewFilters,
-  onApply: (filters: SavedViewFilters) => void,
+  { filterProject, filtersBundle: currentFilters, applyFilters: onApply }: SavedViewControls,
   workspaceSlug: string,
   userId: string,
 ): SavedViews {

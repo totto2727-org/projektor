@@ -33,10 +33,7 @@ export const ReviewTargetsSummary = ({ issue }: { issue: ReviewableIssue }): JSX
   const target = targets.find((entry) => entry.status === 'in_review') ?? targets.at(FIRST_TARGET_INDEX)
   const needsReview = target?.status === 'in_review'
   const label = target ? (firstNonEmptyText(target.filename, target.url) ?? 'File') : '対象なし'
-  const url = new URL(
-    issueUrl(issue.project_key, issue.number, issue.title, issue.id, issue.workspaceSlug),
-    'https://frontend.invalid',
-  )
+  const url = new URL(issueUrl(issue, issue.workspaceSlug), 'https://frontend.invalid')
   url.searchParams.set('tab', 'review-targets')
   const href = `${url.pathname}${url.search}${url.hash}`
   const additional = targets.length > VISIBLE_TARGET_COUNT ? ` +${targets.length - VISIBLE_TARGET_COUNT}` : ''

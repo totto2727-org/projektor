@@ -36,13 +36,7 @@ export const IssueList = ({ workspaceSlug, initialData, route }: Props): JSX.Ele
   const filters = useIssueFilters(route.search, initialData.project?.key ?? '', initialData.projects)
   const search = useIssueSearch(initialData.search, route)
   const data = useIssueListData(workspaceSlug, initialData, route)
-  const saved = useSavedViews(
-    filters.filterProject,
-    filters.filtersBundle,
-    filters.applyFilters,
-    workspaceSlug,
-    initialData.currentUserId,
-  )
+  const saved = useSavedViews(filters, workspaceSlug, initialData.currentUserId)
   const createModal = useCreateIssueModal({
     workspaceSlug,
     filterProject: filters.filterProject,

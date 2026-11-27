@@ -69,7 +69,7 @@ export const DesktopTable = ({
         <td className='px-3 py-2 align-middle whitespace-nowrap'>
           <IssueSelectionControl issue={issue} />
           <a
-            href={issueUrl(issue.project_key, issue.number, issue.title, issue.id, issue.workspaceSlug)}
+            href={issueUrl(issue, issue.workspaceSlug)}
             className='text-text-muted font-mono text-[0.8rem] no-underline hover:underline focus:underline'
           >
             {formatIssueRef(issue.project_key, issue.number)}
@@ -77,7 +77,7 @@ export const DesktopTable = ({
         </td>
         <td className='px-3 py-2 align-middle text-text-base'>
           <a
-            href={issueUrl(issue.project_key, issue.number, issue.title, issue.id, issue.workspaceSlug)}
+            href={issueUrl(issue, issue.workspaceSlug)}
             className='text-text-base no-underline hover:underline focus:underline'
           >
             {issue.title}

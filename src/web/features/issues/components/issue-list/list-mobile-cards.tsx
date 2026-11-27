@@ -24,15 +24,12 @@ const renderMobileIssueCard = (
   <div key={issue.id} className='py-3 px-4 border border-border rounded-md bg-surface'>
     <IssueSelectionControl issue={issue} />
     <a
-      href={issueUrl(issue.project_key, issue.number, issue.title, issue.id, issue.workspaceSlug)}
+      href={issueUrl(issue, issue.workspaceSlug)}
       className='inline-block font-mono text-[0.8rem] text-text-muted no-underline hover:underline focus:underline mb-1'
     >
       {formatIssueRef(issue.project_key, issue.number)}
     </a>
-    <a
-      href={issueUrl(issue.project_key, issue.number, issue.title, issue.id, issue.workspaceSlug)}
-      className='no-underline'
-    >
+    <a href={issueUrl(issue, issue.workspaceSlug)} className='no-underline'>
       <div className='text-[0.9rem] text-text-base font-medium mb-2'>{issue.title}</div>
     </a>
     <ReviewTargetsSummary issue={issue} />

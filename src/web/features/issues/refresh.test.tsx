@@ -256,9 +256,13 @@ describe('canonical issues SSR refresh', () => {
       dateFrom: '',
       dateTo: '',
     }
-    const hook = renderHook(({ userId, workspaceSlug }) => useSavedViews('', filters, onApply, workspaceSlug, userId), {
-      initialProps: { userId: 'user-a', workspaceSlug: 'workspace' },
-    })
+    const hook = renderHook(
+      ({ userId, workspaceSlug }) =>
+        useSavedViews({ filterProject: '', filtersBundle: filters, applyFilters: onApply }, workspaceSlug, userId),
+      {
+        initialProps: { userId: 'user-a', workspaceSlug: 'workspace' },
+      },
+    )
     act(() => {
       hook.result.current.setSaveViewName('Personal')
     })

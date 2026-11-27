@@ -37,7 +37,7 @@ const renderSearchResultRow = (result: SearchResult): JSX.Element => (
     </td>
     <td className='px-3 py-2 align-middle text-text-base'>
       <a
-        href={issueUrl(result.project_key, result.number, result.title, result.id, result.workspaceSlug)}
+        href={issueUrl(result, result.workspaceSlug)}
         className='text-text-base no-underline hover:underline focus:underline'
       >
         {result.title}
@@ -63,10 +63,7 @@ const renderSearchResultCard = (result: SearchResult): JSX.Element => (
     <span className='inline-block font-mono text-[0.8rem] text-text-muted mb-1'>
       {formatIssueRef(result.project_key, result.number)}
     </span>
-    <a
-      href={issueUrl(result.project_key, result.number, result.title, result.id, result.workspaceSlug)}
-      className='no-underline'
-    >
+    <a href={issueUrl(result, result.workspaceSlug)} className='no-underline'>
       <div className='text-[0.9rem] text-text-base font-medium mb-2'>{result.title}</div>
     </a>
     <ReviewTargetsSummary issue={result} />

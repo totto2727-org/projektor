@@ -275,13 +275,7 @@ export const ParentBadge = ({ parentEpic }: { parentEpic: IssueData | null }): f
     : `#${parentEpic.number}`
   return (
     <a
-      href={issueUrl(
-        parentEpic.project_key,
-        parentEpic.number,
-        parentEpic.title,
-        parentEpic.id,
-        parentEpic.workspaceSlug,
-      )}
+      href={issueUrl(parentEpic, parentEpic.workspaceSlug)}
       className={`inline-flex items-center gap-1 px-2 py-[0.125rem] rounded no-underline text-xs font-medium border ${
         isEpic ? 'bg-epic-bg text-epic-text border-epic-border' : 'bg-surface text-text-muted border-border'
       }`}
@@ -447,12 +441,19 @@ interface BodyEditor {
   saveBody: () => Promise<void>
 }
 
-const useBodyEditor = function useBodyEditor(
-  issue: IssueData,
-  issueId: string,
-  workspaceSlug: string | undefined,
-  currentUserId: string | null,
-): BodyEditor {
+interface BodySectionProps {
+  issue: IssueData
+  issueId: string
+  workspaceSlug?: string
+  currentUserId: string | null
+}
+
+const useBodyEditor = function useBodyEditor({
+  issue,
+  issueId,
+  workspaceSlug,
+  currentUserId,
+}: BodySectionProps): BodyEditor {
   const [editingBody, setEditingBody] = useState(false)
   const bodyForm = useIssueForm({ body: '' }, BodyFormSchema)
   const [editBody, setEditBody] = bodyForm.field('body')
@@ -562,17 +563,8 @@ const BodyEditForm = ({
   </div>
 )
 
-export const BodySection = ({
-  issue,
-  issueId,
-  workspaceSlug,
-  currentUserId,
-}: {
-  issue: IssueData
-  issueId: string
-  workspaceSlug?: string
-  currentUserId: string | null
-}): JSX.Element => {
+export const BodySection = (props: BodySectionProps): JSX.Element => {
+  const { issue } = props
   const {
     editingBody,
     editBody,
@@ -583,7 +575,7 @@ export const BodySection = ({
     updateBody,
     cancelEditBody,
     saveBody,
-  } = useBodyEditor(issue, issueId, workspaceSlug, currentUserId)
+  } = useBodyEditor(props)
 
   const renderEditDescriptionButton = (): JSX.Element => (
     <button
@@ -673,7 +665,7 @@ export const ChildIssuesSection = ({
           >
             <span className='font-mono text-[0.8rem] text-text-muted shrink-0'>{childRef}</span>
             <a
-              href={issueUrl(child.project_key, child.number, child.title, child.id, child.workspaceSlug)}
+              href={issueUrl(child, child.workspaceSlug)}
               className='text-text-base no-underline text-sm flex-1 min-w-0 truncate hover:underline'
             >
               {child.title}
@@ -741,10 +733,12 @@ const LinkItem = ({
     >
       <a
         href={issueUrl(
-          link.linkedIssueProjectKey,
-          link.linkedIssueNumber,
-          link.linkedIssueTitle,
-          link.linkedIssueId,
+          {
+            project_key: link.linkedIssueProjectKey,
+            number: link.linkedIssueNumber,
+            title: link.linkedIssueTitle,
+            id: link.linkedIssueId,
+          },
           workspaceSlug,
         )}
         className='text-accent no-underline inline-flex items-center gap-[0.375rem]'

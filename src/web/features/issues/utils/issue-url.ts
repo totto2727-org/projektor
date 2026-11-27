@@ -1,21 +1,23 @@
 import { String, Predicate } from 'effect'
 
 import { slugify } from '@/features/issues/lib/slugify.ts'
+
+interface IssueRouteIdentity {
+  project_key?: string | null | undefined
+  number: number
+  title: string
+  id?: string | undefined
+}
+
 /**
  * Issue identity crosses route boundaries with explicit authorized workspace scope.
  *
- * @param {string | null | undefined} projectSlug The authorized project's route slug, when available.
- * @param {number} issueNumber The issue number within its project.
- * @param {string} title The title used to form the last segment of the canonical URL.
- * @param {string} fallbackId The issue ID to use when a project route is unavailable.
+ * @param {IssueRouteIdentity} issue The issue identity and title used for its canonical or fallback route.
  * @param {string} workspaceSlug The authorized workspace selector to carry in the URL.
  * @returns {string} The relative issue URL, or a fragment when no issue route can be formed.
  */
 export const issueUrl = function issueUrl(
-  projectSlug: string | null | undefined,
-  issueNumber: number,
-  title: string,
-  fallbackId?: string,
+  { project_key: projectSlug, number: issueNumber, title, id: fallbackId }: IssueRouteIdentity,
   workspaceSlug?: string,
 ): string {
   if (

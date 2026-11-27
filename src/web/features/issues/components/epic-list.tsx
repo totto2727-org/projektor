@@ -239,10 +239,7 @@ interface EpicRowProps {
 const EpicRow = ({ ep, rollup }: EpicRowProps): JSX.Element => (
   <tr className='group'>
     <td className={CELL_CLASS}>
-      <a
-        href={issueUrl(ep.project_key, ep.number, ep.title, ep.id, ep.workspaceSlug)}
-        className='text-text-base no-underline font-medium hover:underline'
-      >
+      <a href={issueUrl(ep, ep.workspaceSlug)} className='text-text-base no-underline font-medium hover:underline'>
         {ep.title}
       </a>
     </td>
@@ -278,10 +275,7 @@ const renderEpicTableBody = (sorted: EpicItem[]): JSX.Element => (
 
 const EpicMobileCard = ({ ep, rollup }: EpicRowProps): JSX.Element => (
   <Card>
-    <a
-      href={issueUrl(ep.project_key, ep.number, ep.title, ep.id, ep.workspaceSlug)}
-      className='text-text-base no-underline font-medium hover:underline'
-    >
+    <a href={issueUrl(ep, ep.workspaceSlug)} className='text-text-base no-underline font-medium hover:underline'>
       {ep.title}
     </a>
     <div className='flex justify-between items-center gap-2'>

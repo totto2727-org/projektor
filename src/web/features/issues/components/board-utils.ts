@@ -1,4 +1,4 @@
-import { String, Array, Predicate } from 'effect'
+import { String, Predicate } from 'effect'
 
 import type { ReviewTarget } from '#contracts/review-targets.ts'
 
@@ -164,34 +164,6 @@ export const getBoardColumnIssues = function getBoardColumnIssues(
  */
 export const getBacklogIssues = function getBacklogIssues(issues: Readonly<Issue[]>): Issue[] {
   return issues.filter((issue) => issue.status_category === 'todo' && issue.status_key === 'backlog')
-}
-
-/**
- * Applies multi-predicate filtering to an issue list (all predicates are AND-ed).
- *
- * @param {Readonly<Issue[]>} issues The issue records to display.
- * @param {Readonly<string[]>} filterStatuses The selected status IDs.
- * @param {Readonly<string[]>} filterPriorities The selected priorities.
- * @param {string} filterProject The project key, or an empty string for any project.
- * @param {string} filterType The task type key, or an empty string for any type.
- * @returns {Issue[]} The issues that match every active filter.
- */
-export const filterIssues = function filterIssues(
-  issues: Readonly<Issue[]>,
-  filterStatuses: Readonly<string[]>,
-  filterPriorities: Readonly<string[]>,
-  filterProject: string,
-  filterType: string,
-): Issue[] {
-  return issues
-    .filter(
-      (issue) =>
-        Array.isReadonlyArrayEmpty(filterStatuses) ||
-        (Predicate.isNotNullish(issue.status_id) && filterStatuses.includes(issue.status_id)),
-    )
-    .filter((issue) => Array.isReadonlyArrayEmpty(filterPriorities) || filterPriorities.includes(issue.priority))
-    .filter((issue) => !filterProject || issue.project_key === filterProject)
-    .filter((issue) => !filterType || issue.type_key === filterType)
 }
 
 const statusSortOrder = function statusSortOrder(issue: Issue): number {

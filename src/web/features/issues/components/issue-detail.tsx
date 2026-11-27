@@ -256,7 +256,7 @@ export const IssueDetail = ({
   const issueId = initialData.issue.id
   const mutations = useIssueMutations(issueId, workspaceSlug)
   const error = mutations.mutationError
-  const copyUrl = issueUrl(issue.project_key, issue.number, issue.title, issue.id, workspaceSlug)
+  const copyUrl = issueUrl(issue, workspaceSlug)
   const params = new URLSearchParams({ workspace: workspaceSlug })
   if (Predicate.isNotNullish(initialData.issue.project_id) && String.isNonEmpty(initialData.issue.project_id)) {
     params.set('projectId', initialData.issue.project_id)
