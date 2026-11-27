@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
+import { and, asc, countDistinct, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm'
+import type { SQL } from 'drizzle-orm'
 import { String, Array, Iterable, Predicate, Number } from 'effect'
 import { flattenError } from 'zod'
 
@@ -161,14 +162,10 @@ export const healTitleFolds = async function healTitleFolds(ctx: ServiceCtx): Pr
   return statements.length
 }
 
-/*
- * Resolves all title-kind targets in one query (rather than one round trip per link),
- * matched case-insensitively. Page titles aren't unique like slugs are (PROJ-483 only
- * enforces slug uniqueness); when more than one page shares a (lowercased) title, this
- * picks whichever row the query happens to return first — an arbitrary but stable-ish
- * match, not a documented/guaranteed one. Undocumented behavior, not a bug: titles were
- * never meant to be a stable identifier, slugs are.
- */
+// A JSON array keeps membership checks within D1's bind limit regardless of the number of link targets.
+const linkTargetSet = (values: Readonly<string[]>): SQL => sql`(SELECT value FROM json_each(${JSON.stringify(values)}))`
+
+// Live pages with equal folded titles resolve to the oldest page, breaking ties by ID.
 const resolveTitleTargets = async function resolveTitleTargets(
   orm: Orm,
   workspaceId: string,
@@ -180,41 +177,23 @@ const resolveTitleTargets = async function resolveTitleTargets(
   }
   const lowered = [...new Set(titles.map((title) => foldWikiTitle(title)))]
   const wanted = new Set(lowered)
-  const cols = {
+  const columns = {
     id: schema.wikiPages.id,
     title: schema.wikiPages.title,
+    titleFold: schema.wikiPages.titleFold,
     createdAt: schema.wikiPages.createdAt,
   }
-  const rows = await inChunks(lowered, (chunk) =>
-    orm
-      .select(cols)
-      .from(schema.wikiPages)
-      .where(
-        and(
-          eq(schema.wikiPages.workspaceId, workspaceId),
-          inArray(schema.wikiPages.titleFold, chunk),
-          isNull(schema.wikiPages.deletedAt),
-        ),
-      ),
-  )
-  /*
-   * PROJ-818: pages whose fold hasn't been healed yet (non-ASCII titles from before
-   * migration 0063) are invisible to the IN above — fold them here in JS so a link that
-   * resolved before the migration still resolves. The set shrinks with every heal.
-   */
-  const unhealed = await orm
-    .select(cols)
+  const live = and(eq(schema.wikiPages.workspaceId, workspaceId), isNull(schema.wikiPages.deletedAt))
+  const matching = inArray(schema.wikiPages.titleFold, linkTargetSet(lowered))
+  const legacy = orm
+    .select(columns)
     .from(schema.wikiPages)
-    .where(
-      and(
-        eq(schema.wikiPages.workspaceId, workspaceId),
-        isNull(schema.wikiPages.titleFold),
-        isNull(schema.wikiPages.deletedAt),
-      ),
-    )
-  const candidates = [...rows, ...unhealed.filter((row) => wanted.has(foldWikiTitle(row.title)))].toSorted(
-    (left, right) => left.createdAt - right.createdAt || comparePageIds(left, right),
-  )
+    .where(and(live, isNull(schema.wikiPages.titleFold)))
+  const rows = await orm.select(columns).from(schema.wikiPages).where(and(live, matching)).unionAll(legacy)
+  // SQLite can only lowercase ASCII; compare unhealed legacy titles with the same JS fold used on write.
+  const candidates = rows
+    .filter((row) => Predicate.isNotNullish(row.titleFold) || wanted.has(foldWikiTitle(row.title)))
+    .toSorted((left, right) => left.createdAt - right.createdAt || comparePageIds(left, right))
   /*
    * Duplicate titles: the oldest page wins (created_at, then id) — the same order the
    * set-based lifecycle statements use, so both paths agree.
@@ -228,11 +207,7 @@ const resolveTitleTargets = async function resolveTitleTargets(
   return byLower
 }
 
-/*
- * PROJ-858: all slug targets resolve in a fixed number of queries — one slug IN (…),
- * one wiki_redirects IN (…) for the misses, one page load for redirect targets (each
- * chunked under D1's bind limit) — instead of 1–3 sequential queries per link.
- */
+// Resolve live slugs first, then join only the misses to their live redirect targets.
 const resolveSlugTargets = async function resolveSlugTargets(
   orm: Orm,
   workspaceId: string,
@@ -244,22 +219,21 @@ const resolveSlugTargets = async function resolveSlugTargets(
     return bySlug
   }
 
-  const direct = await inChunks(unique, (chunk) =>
-    orm
-      .select({
-        id: schema.wikiPages.id,
-        title: schema.wikiPages.title,
-        slug: schema.wikiPages.slug,
-      })
-      .from(schema.wikiPages)
-      .where(
-        and(
-          eq(schema.wikiPages.workspaceId, workspaceId),
-          inArray(schema.wikiPages.slug, chunk),
-          isNull(schema.wikiPages.deletedAt),
-        ),
+  const directSlugs = linkTargetSet(unique)
+  const direct = await orm
+    .select({
+      id: schema.wikiPages.id,
+      title: schema.wikiPages.title,
+      slug: schema.wikiPages.slug,
+    })
+    .from(schema.wikiPages)
+    .where(
+      and(
+        eq(schema.wikiPages.workspaceId, workspaceId),
+        inArray(schema.wikiPages.slug, directSlugs),
+        isNull(schema.wikiPages.deletedAt),
       ),
-  )
+    )
   Iterable.forEach(direct, (row) => {
     bySlug.set(row.slug, { id: row.id, title: row.title })
   })
@@ -269,40 +243,21 @@ const resolveSlugTargets = async function resolveSlugTargets(
   if (Array.isArrayEmpty(missing)) {
     return bySlug
   }
-  const redirects = await inChunks(missing, (chunk) =>
-    orm
-      .select({ oldSlug: schema.wikiRedirects.oldSlug, pageId: schema.wikiRedirects.pageId })
-      .from(schema.wikiRedirects)
-      .where(and(eq(schema.wikiRedirects.workspaceId, workspaceId), inArray(schema.wikiRedirects.oldSlug, chunk))),
-  )
-  if (Array.isArrayEmpty(redirects)) {
-    return bySlug
-  }
-
-  const targetIds = [...new Set(redirects.map((redirect) => redirect.pageId))]
-  const targets = await inChunks(targetIds, (chunk) =>
-    orm
-      .select({ id: schema.wikiPages.id, title: schema.wikiPages.title })
-      .from(schema.wikiPages)
-      .where(
-        and(
-          inArray(schema.wikiPages.id, chunk),
-          eq(schema.wikiPages.workspaceId, workspaceId),
-          /*
-           * PROJ-496: same "trashed = gone" rule as resolveWikiPageByRedirect in
-           * services/wiki.ts — a link to a page's old slug doesn't resolve while the
-           * page is in the trash.
-           */
-          isNull(schema.wikiPages.deletedAt),
-        ),
+  const oldSlugs = linkTargetSet(missing)
+  const redirects = await orm
+    .select({ oldSlug: schema.wikiRedirects.oldSlug, id: schema.wikiPages.id, title: schema.wikiPages.title })
+    .from(schema.wikiRedirects)
+    .innerJoin(schema.wikiPages, eq(schema.wikiPages.id, schema.wikiRedirects.pageId))
+    .where(
+      and(
+        eq(schema.wikiRedirects.workspaceId, workspaceId),
+        eq(schema.wikiPages.workspaceId, workspaceId),
+        inArray(schema.wikiRedirects.oldSlug, oldSlugs),
+        isNull(schema.wikiPages.deletedAt),
       ),
-  )
-  const pageById = new Map(targets.map((target) => [target.id, target]))
-  Iterable.forEach(redirects, (redirect) => {
-    const page = pageById.get(redirect.pageId)
-    if (page && !bySlug.has(redirect.oldSlug)) {
-      bySlug.set(redirect.oldSlug, page)
-    }
+    )
+  Iterable.forEach(redirects, (row) => {
+    bySlug.set(row.oldSlug, { id: row.id, title: row.title })
   })
   return bySlug
 }
@@ -383,8 +338,7 @@ const resolveLinkTargets = async function resolveLinkTargets(
  * PROJ-815: resolves link targets for MANY pages' content with exactly one
  * resolveTitleTargets + one resolveSlugTargets call covering the union of every page's
  * targets — not one pair per page — then fans the shared maps back out per page in
- * memory. Query count for the whole batch stays flat as the page count grows (each of
- * those two calls is itself already chunked under D1's bound-param cap by inChunks).
+ * memory. Query count for the whole batch stays flat as the page count grows.
  */
 const resolveLinkTargetsForPages = async function resolveLinkTargetsForPages(
   orm: Orm,
@@ -811,27 +765,20 @@ export const countBacklinkSources = async function countBacklinkSources(
    * pages in projects hidden from them.
    */
   const visible = visibleProjectPredicate(ctx, schema.wikiPages.projectId)
-  const rows = await inChunks(pageIds, (chunk) =>
-    orm
-      .select({ sourcePageId: schema.wikiLinks.sourcePageId })
-      .from(schema.wikiLinks)
-      .innerJoin(schema.wikiPages, eq(schema.wikiPages.id, schema.wikiLinks.sourcePageId))
-      .where(
-        and(
-          eq(schema.wikiLinks.workspaceId, ctx.workspaceId),
-          inArray(schema.wikiLinks.targetPageId, chunk),
-          visible ? or(isNull(schema.wikiPages.projectId), visible) : undefined,
-        ),
-      )
-      .groupBy(schema.wikiLinks.sourcePageId),
-  )
-  /*
-   * Exclude self-links (a page linking to itself isn't "another page" linking here).
-   * Dedup across chunks too, since a source page could link to targets that land in
-   * different chunks and otherwise be counted more than once.
-   */
-  const distinctSources = new Set(rows.map((row) => row.sourcePageId).filter((id) => !pageIds.includes(id)))
-  return distinctSources.size
+  const targets = linkTargetSet(pageIds)
+  const [row] = await orm
+    .select({ sources: countDistinct(schema.wikiLinks.sourcePageId) })
+    .from(schema.wikiLinks)
+    .innerJoin(schema.wikiPages, eq(schema.wikiPages.id, schema.wikiLinks.sourcePageId))
+    .where(
+      and(
+        eq(schema.wikiLinks.workspaceId, ctx.workspaceId),
+        inArray(schema.wikiLinks.targetPageId, targets),
+        notInArray(schema.wikiLinks.sourcePageId, targets),
+        visible ? or(isNull(schema.wikiPages.projectId), visible) : undefined,
+      ),
+    )
+  return row.sources
 }
 
 /*
