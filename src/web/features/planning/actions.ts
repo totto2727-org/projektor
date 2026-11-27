@@ -27,17 +27,17 @@ import {
 
 const sprintInProject = function sprintInProject(
   scope: RequestScope,
-  workspaceId: string,
-  projectId: string,
+  selection: Extract<RequestScope['selection'], { kind: 'project' }>,
   sprintId: string,
 ): ReturnType<typeof readSprint> {
   return Effect.gen(function* () {
+    const { workspace, project } = selection
     yield* checkedPageRead(() => {
-      requireDataWorkspace(scope, workspaceId)
-      requireDataProject(scope, projectId, workspaceId)
+      requireDataWorkspace(scope, workspace.id)
+      requireDataProject(scope, project.id, workspace.id)
     })
-    const sprint = yield* readSprint(workspaceId, sprintId)
-    if (sprint.projectId !== projectId) {
+    const sprint = yield* readSprint(workspace.id, sprintId)
+    if (sprint.projectId !== project.id) {
       return yield* new ScopeError(HTTP_NOT_FOUND, 'Sprint not found in the selected project.')
     }
     return sprint
@@ -84,11 +84,11 @@ export const editSprint = EFFRONT.ServerFn.make({
       return yield* Effect.gen(function* () {
         yield* checkSameOriginMutation(services.request)
         const context = yield* resolveFunctionContext(input, { requireProject: true })
-        if (context.scope.selection.kind !== 'project') {
+        const selection = context.scope.selection
+        if (selection.kind !== 'project') {
           return yield* new ScopeError(HTTP_NOT_FOUND, 'Select an accessible project.')
         }
-        const { project, workspace } = context.scope.selection
-        yield* sprintInProject(context.scope, workspace.id, project.id, input.sprintId)
+        yield* sprintInProject(context.scope, selection, input.sprintId)
         const value = yield* runCommand(context, (ctx) =>
           sprintCommands.updateSprint(ctx, input.sprintId, {
             name: input.name.trim(),
@@ -115,11 +115,11 @@ export const setSprintStatus = EFFRONT.ServerFn.make({
       return yield* Effect.gen(function* () {
         yield* checkSameOriginMutation(services.request)
         const context = yield* resolveFunctionContext(input, { requireProject: true })
-        if (context.scope.selection.kind !== 'project') {
+        const selection = context.scope.selection
+        if (selection.kind !== 'project') {
           return yield* new ScopeError(HTTP_NOT_FOUND, 'Select an accessible project.')
         }
-        const { project, workspace } = context.scope.selection
-        yield* sprintInProject(context.scope, workspace.id, project.id, input.sprintId)
+        yield* sprintInProject(context.scope, selection, input.sprintId)
         const value = yield* runCommand(context, (ctx) =>
           sprintCommands.updateSprint(ctx, input.sprintId, { status: input.status }),
         ).pipe(Effect.map(() => ({ ok: true as const })))
@@ -141,11 +141,11 @@ export const archiveSprint = EFFRONT.ServerFn.make({
       return yield* Effect.gen(function* () {
         yield* checkSameOriginMutation(services.request)
         const context = yield* resolveFunctionContext(input, { requireProject: true })
-        if (context.scope.selection.kind !== 'project') {
+        const selection = context.scope.selection
+        if (selection.kind !== 'project') {
           return yield* new ScopeError(HTTP_NOT_FOUND, 'Select an accessible project.')
         }
-        const { project, workspace } = context.scope.selection
-        yield* sprintInProject(context.scope, workspace.id, project.id, input.sprintId)
+        yield* sprintInProject(context.scope, selection, input.sprintId)
         const value = yield* runCommand(context, (ctx) => sprintCommands.deleteSprint(ctx, input.sprintId)).pipe(
           Effect.map(() => ({ ok: true as const })),
         )
@@ -167,14 +167,15 @@ export const moveSprintIssues = EFFRONT.ServerFn.make({
       return yield* Effect.gen(function* () {
         yield* checkSameOriginMutation(services.request)
         const context = yield* resolveFunctionContext(input, { requireProject: true })
-        if (context.scope.selection.kind !== 'project') {
+        const selection = context.scope.selection
+        if (selection.kind !== 'project') {
           return yield* new ScopeError(HTTP_NOT_FOUND, 'Select an accessible project.')
         }
-        const { project, workspace } = context.scope.selection
+        const { project, workspace } = selection
         const [source, target] = yield* Effect.all(
           [
-            sprintInProject(context.scope, workspace.id, project.id, input.sprintId),
-            sprintInProject(context.scope, workspace.id, project.id, input.targetId),
+            sprintInProject(context.scope, selection, input.sprintId),
+            sprintInProject(context.scope, selection, input.targetId),
           ],
           { concurrency: 2 },
         )
