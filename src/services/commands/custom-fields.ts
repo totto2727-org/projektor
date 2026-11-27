@@ -106,6 +106,10 @@ interface CreatedCustomField {
   type: ReturnType<typeof CreateCustomFieldDefSchema.parse>['type']
 }
 
+const serializeFieldOptions = function serializeFieldOptions(options: string[] | null | undefined): string | null {
+  return options && Array.isArrayNonEmpty(options) ? JSON.stringify(options) : null
+}
+
 export const createCustomFieldDef = async function createCustomFieldDef(
   ctx: ServiceCtx,
   raw: unknown,
@@ -131,11 +135,11 @@ export const createCustomFieldDef = async function createCustomFieldDef(
     fieldsInOrder([
       ['id', id],
       ['workspaceId', ctx.workspaceId],
-      ['projectId', projectId ?? null],
+      ['projectId', projectId],
       ['key', key],
       ['label', label],
       ['type', type],
-      ['options', options && Array.isArrayNonEmpty(options) ? JSON.stringify(options) : null],
+      ['options', serializeFieldOptions(options)],
       ['createdAt', now],
     ]),
   )
@@ -172,7 +176,7 @@ const buildCustomFieldUpdateSet = function buildCustomFieldUpdateSet(
     setObj.label = data.label
   }
   if ('options' in data) {
-    setObj.options = data.options && Array.isArrayNonEmpty(data.options) ? JSON.stringify(data.options) : null
+    setObj.options = serializeFieldOptions(data.options)
   }
 
   if (Array.isArrayEmpty(Object.keys(setObj))) {
