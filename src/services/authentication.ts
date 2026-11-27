@@ -75,9 +75,12 @@ const base64urlDecode = function base64urlDecode(value: string): string {
   return atob(padded)
 }
 
-const decodeJwtFields = function decodeJwtFields(
-  parts: Readonly<string[]>,
-): { header: JwtHeader; payload: JwtPayload } | null {
+interface JwtFields {
+  header: JwtHeader
+  payload: JwtPayload
+}
+
+const decodeJwtFields = function decodeJwtFields(parts: Readonly<string[]>): JwtFields | null {
   if (parts.length !== JWT_SEGMENT_COUNT) {
     return null
   }
@@ -90,8 +93,7 @@ const decodeJwtFields = function decodeJwtFields(
   }
 }
 const jwtClaimsValid = function jwtClaimsValid(
-  header: JwtHeader,
-  payload: JwtPayload,
+  { header, payload }: JwtFields,
   audience: string,
   issuer: string,
 ): boolean {
@@ -107,7 +109,7 @@ const validJwtPayload = function validJwtPayload(
   issuer: string,
 ): JwtPayload | null {
   const decoded = decodeJwtFields(parts)
-  return decoded && jwtClaimsValid(decoded.header, decoded.payload, audience, issuer) ? decoded.payload : null
+  return decoded && jwtClaimsValid(decoded, audience, issuer) ? decoded.payload : null
 }
 /**
  * Injectable keys preserve the API's native regression verifier contract.
