@@ -478,7 +478,8 @@ const useBodyEditor = function useBodyEditor(
 
   const startEditBody = function startEditBody(fromDraft = false): void {
     setAwaitingBody(undefined)
-    setEditBody((fromDraft ? loadDraft(key) : null) ?? issue.body ?? '')
+    const body = fromDraft ? (loadDraft(key) ?? issue.body) : issue.body
+    setEditBody(body ?? '')
     setSaveBodyError(undefined)
     setEditingBody(true)
   }
@@ -1033,9 +1034,9 @@ const resolveAttachmentDisplay = function resolveAttachmentDisplay(
   qs: string,
 ): {
   icon: ReactNode
-  href: string | null
+  href?: string
   label: string
-  meta: string | null
+  meta?: string
   external: boolean
 } {
   if (attachment.kind === 'wiki_ref' && attachment.wikiPage) {
@@ -1043,7 +1044,6 @@ const resolveAttachmentDisplay = function resolveAttachmentDisplay(
       icon: <WikiIcon />,
       href: attachment.wikiPage.url,
       label: attachment.wikiPage.title,
-      meta: null,
       external: false,
     }
   }
@@ -1052,7 +1052,6 @@ const resolveAttachmentDisplay = function resolveAttachmentDisplay(
       icon: <LinkIcon />,
       href: attachment.url,
       label: attachment.filename || attachment.url,
-      meta: null,
       external: true,
     }
   }
@@ -1071,9 +1070,7 @@ const resolveAttachmentDisplay = function resolveAttachmentDisplay(
    */
   return {
     icon: <WikiIcon />,
-    href: null,
     label: 'Wiki page unavailable',
-    meta: null,
     external: false,
   }
 }
@@ -2055,7 +2052,7 @@ const PointsField = ({
         await updateIssue({
           workspaceSlug,
           issueId,
-          patch: { customFields: { story_points: Predicate.isNullish(parsed) ? null : globalThis.String(parsed) } },
+          patch: { customFields: { story_points: Predicate.isNullish(parsed) ? parsed : globalThis.String(parsed) } },
         }),
       )
     } catch {

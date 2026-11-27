@@ -86,9 +86,9 @@ const sortIndicator = function sortIndicator(
   key: SortKey,
   sortBy: SortKey,
   sortDir: 'asc' | 'desc',
-): null | JSX.Element {
+): JSX.Element | undefined {
   if (sortBy !== key) {
-    return null
+    return undefined
   }
   return <span className='ml-1 opacity-60'>{sortDir === 'asc' ? '↑' : '↓'}</span>
 }
@@ -105,7 +105,7 @@ interface EpicListHeaderProps {
   setFilterDateFrom: (date: string | ((prev: string) => string)) => void
   filterDateTo: string
   setFilterDateTo: (date: string | ((prev: string) => string)) => void
-  epicTypeId: string | null
+  epicTypeId: string | undefined
   onOpenCreate: () => void
 }
 
@@ -150,7 +150,7 @@ interface CreateEpicForm {
   setCreatePriority: Dispatch<SetStateAction<string>>
   submitting: boolean
   createValid: boolean
-  createError: string | null
+  createError: string | undefined
   openCreate: () => void
   submitCreate: (formData: FormData) => void
 }
@@ -158,7 +158,7 @@ interface CreateEpicForm {
 const useCreateEpicForm = function useCreateEpicForm(
   projectId: string | null,
   projects: Readonly<ProjectMeta[]>,
-  epicTypeId: string | null,
+  epicTypeId: string | undefined,
 ): CreateEpicForm {
   const [createRequested, setCreateRequested] = useState(false)
   const createForm = useIssueForm({ createTitle: '', createProjectId: '', createPriority: 'medium' }, CreateEpicSchema)
@@ -168,7 +168,7 @@ const useCreateEpicForm = function useCreateEpicForm(
   const [result, submitCreate, submitting] = useActionState(createIssue, null)
   const [openedResult, setOpenedResult] = useState(result)
   const createError =
-    result && result !== openedResult && !result.ok ? `Failed to create epic: ${result.message}` : null
+    result && result !== openedResult && !result.ok ? `Failed to create epic: ${result.message}` : undefined
   const showCreate = createRequested && (result === openedResult || result?.ok !== true)
   useUnsavedUnloadGuard(showCreate && Boolean(createTitle.trim()))
 
@@ -330,11 +330,11 @@ interface CreateEpicModalProps {
   createPriority: string
   setCreatePriority: (priority: string) => void
   submitting: boolean
-  createError: string | null
+  createError: string | undefined
   projects: Readonly<ProjectMeta[]>
   createValid: boolean
   workspaceSlug?: string
-  epicTypeId: string | null
+  epicTypeId: string | undefined
   submitCreate: (formData: FormData) => void
 }
 
@@ -494,7 +494,7 @@ export const EpicList = ({
 
   const projectId = initialData.project.id
   const { projects } = initialData
-  const epicTypeId = initialData.taskTypes.find((entry) => entry.key === 'epic')?.id ?? null
+  const epicTypeId = initialData.taskTypes.find((entry) => entry.key === 'epic')?.id
 
   const [sortBy, setSortBy] = useState<SortKey>('created_at')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
