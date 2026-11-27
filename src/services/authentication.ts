@@ -301,14 +301,11 @@ export const authenticateAccessJwt = async function authenticateAccessJwt(
     throw new BrowserAuthenticationError(HTTP_UNAUTHORIZED, 'Invalid Access token')
   }
   const keys = await getCfAccessKeysOrUnavailable(env)
-  let result = await verifyJwtPayload(jwt, keys, env.CF_ACCESS_AUDIENCE, issuer)
-  if (!result) {
-    // Preserve the single rate-limited refresh on signing-key rotation.
-    const freshKeys = await getCfAccessKeysOrUnavailable(env, { forceRefresh: true })
-    if (freshKeys !== keys) {
-      result = await verifyJwtPayload(jwt, freshKeys, env.CF_ACCESS_AUDIENCE, issuer)
-    }
-  }
+  const verified = await verifyJwtPayload(jwt, keys, env.CF_ACCESS_AUDIENCE, issuer)
+  // Retry verification only if the rate-limited refresh supplies different signing keys.
+  const freshKeys = verified ? undefined : await getCfAccessKeysOrUnavailable(env, { forceRefresh: true })
+  const result =
+    freshKeys && freshKeys !== keys ? await verifyJwtPayload(jwt, freshKeys, env.CF_ACCESS_AUDIENCE, issuer) : verified
   if (!result) {
     throw new BrowserAuthenticationError(HTTP_UNAUTHORIZED, 'Invalid Access token')
   }
