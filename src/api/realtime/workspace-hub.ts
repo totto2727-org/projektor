@@ -206,12 +206,12 @@ export class WorkspaceHub {
         eventTypes?: unknown[]
       }
 
-      let attachment = ws.deserializeAttachment() as SocketAttachment | null
-      if (!attachment) {
+      const stored = ws.deserializeAttachment() as SocketAttachment | null
+      if (!stored) {
         return
       }
 
-      attachment = await this.refreshSnapshot(attachment)
+      const attachment = await this.refreshSnapshot(stored)
       ws.serializeAttachment(attachment)
 
       if (data.action === 'ping') {
@@ -264,30 +264,34 @@ export class WorkspaceHub {
   public async broadcast(event: RealtimeEvent): Promise<{ recipientCount: number }> {
     const sockets = this.ctx.getWebSockets()
     const payload = JSON.stringify(event)
-    let recipientCount = 0
-    const deliveries = Effect.forEach(
+    const initialRecipientCount = 0
+    const deliveries = Effect.reduce(
       sockets,
-      (ws) =>
-        Effect.ignoreCause(
+      () => initialRecipientCount,
+      (count, ws) =>
+        Effect.catchCause(
           Effect.suspend(() => {
             const attachment = ws.deserializeAttachment() as SocketAttachment | null
             if (!attachment || attachment.workspaceId !== event.workspaceId) {
-              return Effect.void
+              return Effect.succeed(count)
             }
             return Effect.map(Effect.promise(this.refreshSnapshot.bind(this, attachment)), (refreshed) => {
               ws.serializeAttachment(refreshed)
-              if (acceptsEvent(refreshed, event)) {
-                ws.send(payload)
-                recipientCount = Number.increment(recipientCount)
+              if (!acceptsEvent(refreshed, event)) {
+                return count
               }
+              ws.send(payload)
+              return Number.increment(count)
             })
           }),
+          () => Effect.succeed(count),
         ),
-      { concurrency: 1, discard: true },
     )
     // Even a long run of foreign sockets is skipped synchronously before the first refresh.
     // oxlint-disable-next-line rules/no-effect-runtime-run -- The Durable Object RPC awaits one run for the whole broadcast and returns its delivery count.
-    await Effect.runPromise(Effect.provideService(deliveries, References.PreventSchedulerYield, true))
+    const recipientCount = await Effect.runPromise(
+      Effect.provideService(deliveries, References.PreventSchedulerYield, true),
+    )
     return { recipientCount }
   }
 }
