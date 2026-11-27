@@ -155,7 +155,7 @@ export const IssueBulkProvider = ({
         >
           Select all loaded
         </Button>
-        {selected.size > 0 && renderBulkSelectionActions()}
+        {Boolean(selected.size) && renderBulkSelectionActions()}
         {isNonEmptyText(error) && (
           <p role='alert' className='text-danger-text'>
             {error}
