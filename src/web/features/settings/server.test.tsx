@@ -14,8 +14,9 @@ import { createTestDatabase } from '@/test/database.ts'
 import { renderedComponent } from '@/test/rendered-component.ts'
 
 import type * as Actions from './actions.ts'
-import { GroupManager } from './group-manager.tsx'
 import { renderConnectAgent, renderConnectors, renderGroups, renderTokens } from './server.tsx'
+import { TokenSettings } from './token-settings.tsx'
+import { ConnectAgentGuide, ConnectorManager, GroupManager } from './widgets.tsx'
 
 const decodeToken = Schema.decodeUnknownResult(TokenSchema)
 const decodeConnector = Schema.decodeUnknownResult(ConnectorSchema)
@@ -203,7 +204,7 @@ describe('settings authorized direct D1 SSR', () => {
 
   test('loads token metadata only from selected workspace and never serializes credential hashes', async () => {
     const testFixture = await fixture()
-    const node = await testFixture.run(renderTokens(testFixture.scope, url))
+    const node = renderedComponent(await testFixture.run(renderTokens(testFixture.scope, url)), TokenSettings)
     expect(node.props.initialTokens).toStrictEqual([token])
     expect(node.props.initialGrants).toStrictEqual([connector])
     expect(node.props.mcpCommandTemplate).toContain('--header "Authorization: Bearer {{TOKEN}}"')
@@ -216,7 +217,7 @@ describe('settings authorized direct D1 SSR', () => {
   test('denies member token reads before credential DB access while preserving personal connector and guide controls', async () => {
     const testFixture = await fixture(memberScope())
     const prepare = vi.spyOn(testFixture.db, 'prepare')
-    const node = await testFixture.run(renderTokens(testFixture.scope, url))
+    const node = renderedComponent(await testFixture.run(renderTokens(testFixture.scope, url)), TokenSettings)
     // Core rechecks live membership, but must not load token metadata for a member.
     expect(prepare.mock.calls.some(([query]) => /\bapi_tokens\b/u.test(query))).toBe(false)
     expect(node.props.initialTokens).toStrictEqual([])
@@ -229,12 +230,12 @@ describe('settings authorized direct D1 SSR', () => {
   })
 
   test('uses verified native auth for connector credentials and deployment MCP configuration without HTTP', async () => {
-    const testFixture = await fixture()
-    const connectors = await testFixture.run(renderConnectors(testFixture.scope, url))
+    const { scope: selectedScope, run, calls } = await fixture()
+    const connectors = renderedComponent(await run(renderConnectors(selectedScope, url)), ConnectorManager)
     expect(connectors.props.initialGrants).toStrictEqual([connector])
-    const guide = await testFixture.run(renderConnectAgent(testFixture.scope, url))
+    const guide = renderedComponent(await run(renderConnectAgent(selectedScope, url)), ConnectAgentGuide)
     expect(guide.props.mcpUrl).toBe(`${apiOrigin}/mcp/w1`)
-    expect(testFixture.calls).not.toHaveBeenCalled()
+    expect(calls).not.toHaveBeenCalled()
   })
 
   test('rejects forged selected workspace membership before DB', async () => {
@@ -251,7 +252,7 @@ describe('settings authorized direct D1 SSR', () => {
     const testFixture = await fixture()
     const unverified: RequestScope = { ...testFixture.scope, auth: undefined }
     const node = await testFixture.run(renderTokens(unverified, url))
-    expect(node.props.initialTokens).toBeUndefined()
+    expect(node.props).not.toHaveProperty('initialTokens')
     expect(renderToStaticMarkup(node)).toContain('Access denied.')
     expect(renderToStaticMarkup(await testFixture.run(renderConnectors(unverified, url)))).toContain(
       'Signed-in members only.',
