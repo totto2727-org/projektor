@@ -221,6 +221,26 @@ const FactoryHealthBand = ({ health }: { health: FlowMetrics['factoryHealth'] })
     </SectionBand>
   )
 }
+interface RangeControlState<Errors> {
+  range: MetricsFormInput
+  canSubmit: boolean
+  errors: Errors
+  showErrors: boolean
+}
+
+const selectRangeControls = <Errors,>(state: {
+  values: MetricsFormInput
+  canSubmit: boolean
+  errors: Errors
+  isDirty: boolean
+  submissionAttempts: number
+}): RangeControlState<Errors> => ({
+  range: state.values,
+  canSubmit: state.canSubmit,
+  errors: state.errors,
+  showErrors: state.isDirty || state.submissionAttempts > 0,
+})
+
 /**
  * All primary charts and heatmap arrive in SSR props. Applying a range is a normal GET.
  *
@@ -317,23 +337,19 @@ export const MetricsDashboard = ({
             value={field.state.value}
             options={GRANULARITY_OPTIONS}
             ariaLabel='Chart granularity'
-            onChange={(value) => {
-              field.handleChange(value)
-            }}
+            onChange={field.handleChange}
           />
         )}
       </Field>
     )
   }
 
-  interface RangeControlState {
-    range: typeof defaults
-    canSubmit: boolean
-    errors: typeof form.state.errors
-    showErrors: boolean
-  }
-
-  const renderRangeControls = ({ range, canSubmit, errors, showErrors }: RangeControlState): JSX.Element => (
+  const renderRangeControls = ({
+    range,
+    canSubmit,
+    errors,
+    showErrors,
+  }: RangeControlState<typeof form.state.errors>): JSX.Element => (
     <>
       <input type='hidden' name='projectId' value={projectId} />
       <input type='hidden' name='workspace' value={workspaceSlug} />
@@ -367,14 +383,7 @@ export const MetricsDashboard = ({
         }}
         className='flex flex-wrap items-end gap-4 mb-6'
       >
-        <form.Subscribe<RangeControlState>
-          selector={(state) => ({
-            range: state.values,
-            canSubmit: state.canSubmit,
-            errors: state.errors,
-            showErrors: state.isDirty || state.submissionAttempts > 0,
-          })}
-        >
+        <form.Subscribe<RangeControlState<typeof form.state.errors>> selector={selectRangeControls}>
           {renderRangeControls}
         </form.Subscribe>
       </form>

@@ -1,6 +1,6 @@
 'use client'
 import { String, Array, Iterable, Predicate, Schema } from 'effect'
-import { useActionState, useId, useState } from 'react'
+import { useActionState, useCallback, useId, useState } from 'react'
 import type { Dispatch, JSX, SetStateAction } from 'react'
 
 import { hasMultipleItems } from '#contracts/item-count.ts'
@@ -141,7 +141,7 @@ const CreateEpicSchema = Schema.Struct({
 
 interface CreateEpicForm {
   showCreate: boolean
-  setShowCreate: Dispatch<SetStateAction<boolean>>
+  closeCreate: () => void
   createTitle: string
   setCreateTitle: Dispatch<SetStateAction<string>>
   createProjectId: string
@@ -172,6 +172,10 @@ const useCreateEpicForm = function useCreateEpicForm(
   const showCreate = createRequested && (result === openedResult || result?.ok !== true)
   useUnsavedUnloadGuard(showCreate && Boolean(createTitle.trim()))
 
+  const closeCreate = useCallback(() => {
+    setCreateRequested(false)
+  }, [])
+
   const openCreate = function openCreate(): void {
     setCreateProjectId(defaultCreateProjectId(projectId, projects))
     setCreateTitle('')
@@ -182,7 +186,7 @@ const useCreateEpicForm = function useCreateEpicForm(
 
   return {
     showCreate,
-    setShowCreate: setCreateRequested,
+    closeCreate,
     createTitle,
     setCreateTitle,
     createProjectId,
@@ -322,7 +326,7 @@ const EpicsTable = ({ epics, filteredEpics, sortBy, sortDir, toggleSort }: Epics
 
 interface CreateEpicModalProps {
   showCreate: boolean
-  setShowCreate: (show: boolean) => void
+  closeCreate: () => void
   createTitle: string
   setCreateTitle: (title: string) => void
   createProjectId: string
@@ -340,7 +344,7 @@ interface CreateEpicModalProps {
 
 const CreateEpicModal = ({
   showCreate,
-  setShowCreate,
+  closeCreate,
   createTitle,
   setCreateTitle,
   createProjectId,
@@ -425,26 +429,14 @@ const CreateEpicModal = ({
       <Button type='submit' variant='primary' disabled={submitting || !createValid}>
         {submitting ? 'Creating…' : 'Create Epic'}
       </Button>
-      <Button
-        variant='outline'
-        onClick={() => {
-          setShowCreate(false)
-        }}
-      >
+      <Button variant='outline' onClick={closeCreate}>
         Cancel
       </Button>
     </div>
   )
 
   return (
-    <Dialog
-      open={showCreate}
-      onClose={() => {
-        setShowCreate(false)
-      }}
-      ariaLabel='Create new epic'
-      className={MODAL_CLASS}
-    >
+    <Dialog open={showCreate} onClose={closeCreate} ariaLabel='Create new epic' className={MODAL_CLASS}>
       <h2 className='mb-5 text-lg font-bold text-text-base'>New Epic</h2>
 
       {isNonEmptyText(createError) && (
@@ -503,7 +495,7 @@ export const EpicList = ({
 
   const {
     showCreate,
-    setShowCreate,
+    closeCreate,
     createTitle,
     setCreateTitle,
     createProjectId,
@@ -557,7 +549,7 @@ export const EpicList = ({
 
       <CreateEpicModal
         showCreate={showCreate}
-        setShowCreate={setShowCreate}
+        closeCreate={closeCreate}
         createTitle={createTitle}
         setCreateTitle={setCreateTitle}
         createProjectId={createProjectId}
