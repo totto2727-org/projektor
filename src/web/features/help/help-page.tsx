@@ -1,4 +1,4 @@
-import type { JSX } from 'react'
+import type { CSSProperties, JSX } from 'react'
 
 const sections = [
   ['Project', 'A named body of work (e.g. “Website Redesign”). Every issue lives inside a project.'],
@@ -21,36 +21,48 @@ const sections = [
   ],
 ] as const
 
+const styles = {
+  page: { maxWidth: '42rem' },
+  header: { marginBottom: '1.5rem' },
+  title: {
+    margin: '0 0 0.5rem',
+    fontSize: '1.5rem',
+    fontWeight: 700,
+    color: 'var(--text)',
+  },
+  introduction: { margin: 0, color: 'var(--text-muted)', fontSize: '0.9375rem' },
+  concepts: { marginBottom: '2rem' },
+  sectionTitle: { fontSize: '1.0625rem', margin: '0 0 0.75rem' },
+  glossary: { margin: 0, display: 'grid', gap: '1rem' },
+  term: { fontWeight: 600, color: 'var(--text-strong)' },
+  definition: {
+    margin: '0.25rem 0 0',
+    color: 'var(--text)',
+    fontSize: '0.9375rem',
+    lineHeight: 1.5,
+  },
+  workflow: {
+    margin: 0,
+    paddingLeft: '1.25rem',
+    color: 'var(--text)',
+    fontSize: '0.9375rem',
+    lineHeight: 1.7,
+  },
+} satisfies Record<string, CSSProperties>
+
 const renderHelpKeyConcepts = (): JSX.Element => (
-  <dl style={{ margin: 0, display: 'grid', gap: '1rem' }}>
+  <dl style={styles.glossary}>
     {sections.map(([term, body]) => (
       <div key={term}>
-        <dt style={{ fontWeight: 600, color: 'var(--text-strong)' }}>{term}</dt>
-        <dd
-          style={{
-            margin: '0.25rem 0 0',
-            color: 'var(--text)',
-            fontSize: '0.9375rem',
-            lineHeight: 1.5,
-          }}
-        >
-          {body}
-        </dd>
+        <dt style={styles.term}>{term}</dt>
+        <dd style={styles.definition}>{body}</dd>
       </div>
     ))}
   </dl>
 )
 
 const renderHelpWorkflow = (): JSX.Element => (
-  <ol
-    style={{
-      margin: 0,
-      paddingLeft: '1.25rem',
-      color: 'var(--text)',
-      fontSize: '0.9375rem',
-      lineHeight: 1.7,
-    }}
-  >
+  <ol style={styles.workflow}>
     <li>Someone creates an issue describing work to do.</li>
     <li>Issues are triaged and moved out of the Backlog once they&apos;re ready to start.</li>
     <li>Someone — or an AI agent — picks it up and works on it (In Progress).</li>
@@ -65,29 +77,20 @@ const renderHelpWorkflow = (): JSX.Element => (
  * @returns {ReturnType<typeof HelpPage>} The static getting-started glossary and its introductory text.
  */
 export const HelpPage = (): JSX.Element => (
-  <div className='page-container' style={{ maxWidth: '42rem' }}>
-    <header style={{ marginBottom: '1.5rem' }}>
-      <h1
-        style={{
-          margin: '0 0 0.5rem',
-          fontSize: '1.5rem',
-          fontWeight: 700,
-          color: 'var(--text)',
-        }}
-      >
-        Getting started
-      </h1>
-      <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.9375rem' }}>
+  <div className='page-container' style={styles.page}>
+    <header style={styles.header}>
+      <h1 style={styles.title}>Getting started</h1>
+      <p style={styles.introduction}>
         A quick reference for the terms used around Projektor — useful if you&apos;re new to this kind of team-planning
         tool.
       </p>
     </header>
-    <section style={{ marginBottom: '2rem' }}>
-      <h2 style={{ fontSize: '1.0625rem', margin: '0 0 0.75rem' }}>Key concepts</h2>
+    <section style={styles.concepts}>
+      <h2 style={styles.sectionTitle}>Key concepts</h2>
       {renderHelpKeyConcepts()}
     </section>
     <section>
-      <h2 style={{ fontSize: '1.0625rem', margin: '0 0 0.75rem' }}>Typical workflow</h2>
+      <h2 style={styles.sectionTitle}>Typical workflow</h2>
       {renderHelpWorkflow()}
     </section>
   </div>
