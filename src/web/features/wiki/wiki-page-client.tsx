@@ -1737,8 +1737,8 @@ const useWikiEditing = function useWikiEditing(
   }
 
   // Wired straight to onClick, so it must not take the event as an argument.
-  const save = function save(): Promise<void> {
-    return saveWithBase()
+  const save = function save(): void {
+    void saveWithBase()
   }
 
   /*
@@ -2583,7 +2583,7 @@ const useAssembledWikiPageProps = function useAssembledWikiPageProps(
       editTitle: editState.editTitle,
       handleEditTitleChange: editState.setEditTitle,
       saving: editState.saving,
-      handleSave: asyncEventHandler(editState.save),
+      handleSave: editState.save,
       handleCancelEdit: editState.cancelEdit,
       handleStartEdit: startEdit,
       handleStartCreateChild: startCreate,

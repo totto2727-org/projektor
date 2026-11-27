@@ -9,7 +9,10 @@ import type * as MarkdownEditorModule from './markdown-editor.tsx'
 
 // React Compiler does not yet lower dynamic imports inside components or effects.
 // This module loader is still called lazily by the mount effect below.
-const loadMarkdownEditor = (): Promise<typeof MarkdownEditorModule> => import('./markdown-editor.tsx')
+const loadMarkdownEditor = async (): Promise<typeof MarkdownEditorModule.MarkdownEditor> => {
+  const { MarkdownEditor } = await import('./markdown-editor.tsx')
+  return MarkdownEditor
+}
 
 // Keep the native input usable while the enhanced editor loads.
 // Once editing starts, retain that control until this editor unmounts.
@@ -50,16 +53,13 @@ const useMarkdownEditor = (): ComponentType<MarkdownEditorModule.Props> | undefi
 
   useEffect(() => {
     let cancelled = false
-    const installEditor = async (): Promise<void> => {
-      const selectedModule = await loadMarkdownEditor()
-      // Wrapped in a thunk: a bare component would be read as a state updater.
-      if (!cancelled) {
-        setEditor(() => selectedModule.MarkdownEditor)
-      }
-    }
     const loadEditor = async (): Promise<void> => {
       try {
-        await installEditor()
+        const loadedEditor = await loadMarkdownEditor()
+        // A bare component would be read as a state updater.
+        if (!cancelled) {
+          setEditor(() => loadedEditor)
+        }
       } catch (error) {
         /*
          * PROJ-506: an unhandled rejection here (chunk-load failure on a flaky
