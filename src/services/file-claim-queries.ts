@@ -15,6 +15,7 @@ import type { ServiceCtx } from './commands/types.ts'
  * file claim commands that use this cutoff.
  */
 const SESSION_TTL_SECONDS = 120
+const MISSING_SESSION_HEARTBEAT_EPOCH_SECONDS = 0
 
 export const liveCutoff = (): number => currentEpochSeconds() - SESSION_TTL_SECONDS
 
@@ -95,7 +96,8 @@ export const loadActiveClaimsByPath = async function loadActiveClaimsByPath(
          * next claimer just like a claim whose agent session went stale. */
         live: Predicate.isNullish(claim.agentId)
           ? claim.claimedAt > agentlessCutoff
-          : sessionStatus === 'active' && (sessionHeartbeat ?? 0) > cutoff,
+          : sessionStatus === 'active' &&
+            (sessionHeartbeat ?? MISSING_SESSION_HEARTBEAT_EPOCH_SECONDS) > cutoff,
       },
     ]),
   )
