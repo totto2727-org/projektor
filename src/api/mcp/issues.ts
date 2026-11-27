@@ -183,8 +183,11 @@ export const issuesTools: MCPTool[] = [
         Predicate.isNullish(result.total) ? {} : { total: result.total },
       )
       return capPage(page, {
-        // oxlint-disable-next-line @typescript-eslint/restrict-template-expressions -- Preserve raw-row cursor coercion and the existing MCP cursor protocol.
-        cursorOf: (index) => (raw[index] ? `${raw[index].created_at}:${raw[index].id}` : undefined),
+        cursorOf: (index) => {
+          const row = raw.at(index)
+          // oxlint-disable-next-line @typescript-eslint/restrict-template-expressions -- Preserve raw-row cursor coercion and the existing MCP cursor protocol.
+          return Predicate.isNullish(row) ? undefined : `${row.created_at}:${row.id}`
+        },
       })
     },
   },

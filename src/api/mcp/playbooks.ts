@@ -1,8 +1,7 @@
-import { Predicate } from 'effect'
-
 import { composePlaybook } from '#api/services/playbook-compose.ts'
 import { getPlaybook, listPlaybooks } from '#api/services/playbooks.ts'
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 import { PLAIN_WRITE, READ } from './annotations.ts'
@@ -46,7 +45,7 @@ export const playbooksTools: MCPTool[] = [
     description: "Fetch a shipped playbook's full content by name.",
     async handler(input, ctx) {
       const { name } = input as { name?: unknown }
-      if (!name || !Predicate.isString(name)) {
+      if (!isNonEmptyText(name)) {
         throw new ValidationError(validationIssues(['name is required'], {}))
       }
       return getPlaybook(ctx, name)

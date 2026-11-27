@@ -81,7 +81,7 @@ const summarizeIssues = function summarizeIssues(issues: ZodFlattenOutput): stri
       ? [truncate(issues.formErrors.join(', '), MAX_DETAIL_VALUE_CHARS)]
       : []),
     ...Object.entries(issues.fieldErrors)
-      .filter(([, messages]) => messages && Array.isArrayNonEmpty(messages))
+      .filter(([, messages]) => Predicate.isNotNullish(messages) && Array.isArrayNonEmpty(messages))
       .map(([field, messages]) => `${field}: ${truncate(messages?.join(', ') ?? '', MAX_DETAIL_VALUE_CHARS)}`),
   ]
   return truncate(parts.join('; '), MAX_DETAIL_SUMMARY_CHARS)
@@ -90,7 +90,9 @@ const summarizeIssues = function summarizeIssues(issues: ZodFlattenOutput): stri
 const hasIssues = function hasIssues(issues: ZodFlattenOutput): boolean {
   return (
     Array.isArrayNonEmpty(issues.formErrors) ||
-    Object.values(issues.fieldErrors).some((messages) => messages && Array.isArrayNonEmpty(messages))
+    Object.values(issues.fieldErrors).some(
+      (messages) => Predicate.isNotNullish(messages) && Array.isArrayNonEmpty(messages),
+    )
   )
 }
 
