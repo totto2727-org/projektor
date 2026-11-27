@@ -43,6 +43,8 @@ const statusClass = function statusClass(source: FeedbackSource): string {
 const CARD_CLASS =
   'flex flex-col gap-2 p-4 bg-surface border border-border rounded-lg no-underline shadow-xs ' +
   'transition-all duration-150 hover:border-accent hover:-translate-y-px'
+const NO_FEEDBACK_COUNT = 0
+const UNOBSERVED_ACTIVITY_TIMESTAMP = 0
 
 const SourceCard = ({
   source,
@@ -55,9 +57,10 @@ const SourceCard = ({
   workspaceSlug: string
   projectId: string
 }): JSX.Element => {
-  const total = summary?.totalCount ?? 0
+  const total = summary?.totalCount
   const timestamps = summary?.versions.flatMap((version) => version.lastSeenAt) ?? []
   const lastSeenAt = Number.ReducerMax.combineAll(timestamps)
+  const hasFeedback = Predicate.isNotNullish(total) && total !== NO_FEEDBACK_COUNT
   return (
     <a
       href={`/feedback/${encodeURIComponent(source.id)}?workspace=${encodeURIComponent(workspaceSlug)}&projectId=${encodeURIComponent(projectId)}`}
@@ -69,9 +72,9 @@ const SourceCard = ({
           {statusLabel(source)}
         </span>
       </div>
-      <span className='text-xs text-text-muted'>{total === 0 ? 'No feedback yet' : `${total} total`}</span>
+      <span className='text-xs text-text-muted'>{hasFeedback ? `${total} total` : 'No feedback yet'}</span>
       <span className='text-xs text-text-muted'>
-        {lastSeenAt > 0 ? `Last activity ${formatDate(lastSeenAt)}` : 'No activity yet'}
+        {lastSeenAt > UNOBSERVED_ACTIVITY_TIMESTAMP ? `Last activity ${formatDate(lastSeenAt)}` : 'No activity yet'}
       </span>
     </a>
   )
