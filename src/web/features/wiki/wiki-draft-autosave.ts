@@ -42,6 +42,20 @@ const saveWikiPageEdit = async function saveWikiPageEdit(
   )
 }
 
+const runExplicitWrite = async function runExplicitWrite<Result>(
+  tail: Promise<unknown>,
+  write: () => Promise<Result>,
+  onFailure: () => void,
+): Promise<Result> {
+  try {
+    await tail
+    return await write()
+  } catch (error) {
+    onFailure()
+    throw error
+  }
+}
+
 interface ServerDraftAutosave {
   skipLeaveFlushRef: RefObject<boolean>
   serverHasDraftRef: RefObject<boolean>
@@ -159,17 +173,6 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
     setWriteWarning(undefined)
   }
 
-  const runExplicitWrite = async <Result>(write: () => Promise<Result>): Promise<Result> => {
-    try {
-      await tailRef.current
-      return await write()
-    } catch (error) {
-      blockedRef.current = true
-      pendingRef.current = emptyQueue
-      throw error
-    }
-  }
-
   const resumeAutosave = (): void => {
     suspendedRef.current = false
     if (pendingRef.current !== emptyQueue) {
@@ -205,8 +208,12 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
         pendingRef.current = emptyQueue
       }
     }
-    // oxlint-disable-next-line promise/prefer-await-to-then -- Awaiting cleanup settles discard earlier and resumes autosave before newer typing replaces the pending edit.
-    const task = runExplicitWrite(discardServerDraft).finally(resumeAutosave)
+    const task = runExplicitWrite(tailRef.current, discardServerDraft, () => {
+      blockedRef.current = true
+      pendingRef.current = emptyQueue
+    })
+      // oxlint-disable-next-line promise/prefer-await-to-then -- Awaiting cleanup settles discard earlier and resumes autosave before newer typing replaces the pending edit.
+      .finally(resumeAutosave)
     tailRef.current = Promise.allSettled([task])
     return task
   }
@@ -214,38 +221,46 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
   const publishDraft = function publishDraft(snapshot: DraftSnapshot): Promise<PublishedPage> {
     suspendedRef.current = true
     pendingRef.current = emptyQueue
-    const task = runExplicitWrite(async () => {
-      const result = await saveWikiPageEdit(
-        fieldsInOrder([
-          ['workspaceSlug', workspaceSlug],
-          ['page', snapshot.page],
-          ['editTitle', snapshot.title],
-          ['editContent', snapshot.content],
-          ['baseRevisionId', snapshot.base],
-          ['expectedDraftRevision', revisionRef.current],
-        ]),
-      )
-      if (Predicate.isNullish(result.draftRevision)) {
+    const task = runExplicitWrite(
+      tailRef.current,
+      async () => {
+        const result = await saveWikiPageEdit(
+          fieldsInOrder([
+            ['workspaceSlug', workspaceSlug],
+            ['page', snapshot.page],
+            ['editTitle', snapshot.title],
+            ['editContent', snapshot.content],
+            ['baseRevisionId', snapshot.base],
+            ['expectedDraftRevision', revisionRef.current],
+          ]),
+        )
+        if (Predicate.isNullish(result.draftRevision)) {
+          blockedRef.current = true
+          pendingRef.current = emptyQueue
+          setWriteWarning(
+            'The page was published, but its saved draft changed. Reopen editing to reconcile it before autosaving.',
+          )
+        } else {
+          revisionRef.current = result.draftRevision
+          serverHasDraftRef.current = false
+          lastPersistedRef.current = ''
+        }
+        if (
+          pendingRef.current !== emptyQueue &&
+          pendingRef.current.title === snapshot.title &&
+          pendingRef.current.content === snapshot.content
+        ) {
+          pendingRef.current = emptyQueue
+        }
+        return result
+      },
+      () => {
         blockedRef.current = true
         pendingRef.current = emptyQueue
-        setWriteWarning(
-          'The page was published, but its saved draft changed. Reopen editing to reconcile it before autosaving.',
-        )
-      } else {
-        revisionRef.current = result.draftRevision
-        serverHasDraftRef.current = false
-        lastPersistedRef.current = ''
-      }
-      if (
-        pendingRef.current !== emptyQueue &&
-        pendingRef.current.title === snapshot.title &&
-        pendingRef.current.content === snapshot.content
-      ) {
-        pendingRef.current = emptyQueue
-      }
-      return result
+      },
+    )
       // oxlint-disable-next-line promise/prefer-await-to-then -- Awaiting cleanup settles publish earlier and starts saving the intermediate edit before the latest edit arrives.
-    }).finally(resumeAutosave)
+      .finally(resumeAutosave)
     tailRef.current = Promise.allSettled([task])
     return task
   }
