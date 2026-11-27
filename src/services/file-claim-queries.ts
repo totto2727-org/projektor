@@ -1,23 +1,18 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { String, Predicate } from 'effect'
-import { flattenError } from 'zod'
 
-import { ListFileClaimsSchema } from '#contracts/inputs/file-claims.ts'
-import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
 import { SQLITE_TRUE, drizzle, schema } from '#db'
 
 import { visibleProjectPredicate } from './commands/access.ts'
-import { ValidationError } from './commands/errors.ts'
-import { resolveVisibleProjectIdParam } from './commands/projects.ts'
 import { selectInChunks } from './commands/sql.ts'
 import type { ServiceCtx } from './commands/types.ts'
 
 /*
  * PROJ-636: mirrors SESSION_TTL_SECONDS in services/issue-leases.ts, which in turn mirrors
- * ACTIVE_TTL in services/agents.ts. Kept local for the same reason theirs are: agents.ts
- * already imports releaseClaimsForAgent from here, so importing back would cycle.
+ * ACTIVE_TTL in services/agents.ts. Keep it separate because agents.ts imports the
+ * file claim commands that use this cutoff.
  */
 const SESSION_TTL_SECONDS = 120
 
@@ -25,7 +20,7 @@ export const liveCutoff = (): number => currentEpochSeconds() - SESSION_TTL_SECO
 
 /*
  * The cutoff before which an agentless claim (no session to judge staleness by) counts as
- * stale — see DEFAULT_FILE_CLAIM_TTL_SECONDS/parseFileClaimTtlSeconds above. Shared by
+ * stale — see DEFAULT_FILE_CLAIM_TTL_SECONDS/parseFileClaimTtlSeconds in the commands. Shared by
  * claimFiles (stale-holder reclaim) and listFileClaims (default live-only filter and the
  * `live` flag) so the two definitions of "stale" can't drift apart.
  */
@@ -161,22 +156,19 @@ const claimListConditions = function claimListConditions(
  * of holder health.
  *
  * @param {ServiceCtx} ctx Authorized workspace context used to apply project visibility.
- * @param {unknown} raw Unvalidated issue, path, project and liveness filters.
+ * @param {object} filters Validated issue, path, project and liveness filters.
  * @returns {Promise<{ items: ListedClaim[] }>} Visible claims in claim-time order, with issue references and liveness flags.
  */
-export const listFileClaims = async function listFileClaims(
+export const listFileClaimsQuery = async function listFileClaimsQuery(
   ctx: ServiceCtx,
-  raw: unknown,
+  filters: {
+    issueId: string | undefined
+    path: string | undefined
+    includeStale: boolean | undefined
+    projectId: string | undefined
+  },
 ): Promise<{ items: ListedClaim[] }> {
-  const result = ListFileClaimsSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
-  }
-  const { issueId, path, includeStale } = result.data
-  const projectId = isNonEmptyText(result.data.projectId)
-    ? await resolveVisibleProjectIdParam(ctx, result.data.projectId)
-    : undefined
-
+  const { issueId, path, includeStale, projectId } = filters
   const orm = drizzle(ctx.db, { schema })
 
   const cutoff = liveCutoff()

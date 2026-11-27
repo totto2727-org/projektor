@@ -1,17 +1,14 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { String, Array, Iterable, Predicate } from 'effect'
-import { flattenError } from 'zod'
 
-import { ReleaseFilesSchema } from '#contracts/inputs/file-claims.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 
 import { assertIssueAccess, assertProjectAccess } from './access.ts'
 import { assertAgentSessionAccess } from './agent-identity.ts'
-import { ValidationError } from './errors.ts'
 import { broadcastWorkspaceEvent } from './realtime.ts'
-import { selectInChunks } from './sql.ts'
+import { prepareQuery, selectInChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 
 type FileClaimRow = typeof schema.issueFileClaims.$inferSelect
@@ -22,13 +19,6 @@ type ReleasedClaim = Omit<FileClaimRow, 'releasedAt' | 'releaseReason'> & {
 
 // Single-param-per-item IN-list chunk size for id-keyed UPDATEs, mirroring services/sql.ts.
 const ID_CHUNK_SIZE = 90
-
-export const toD1Statement = function toD1Statement(
-  ctx: ServiceCtx,
-  query: Readonly<{ sql: string; params: unknown[] }>,
-): D1PreparedStatement {
-  return ctx.db.prepare(query.sql).bind(...query.params)
-}
 
 export const chunk = function chunk<T>(items: Readonly<T[]>, size: number): T[][] {
   if (Array.isReadonlyArrayEmpty(items)) {
@@ -63,7 +53,7 @@ export const buildReleaseByIdsStatements = function buildReleaseByIdsStatements(
       isNull(schema.issueFileClaims.releasedAt),
     )
     const query = update.where(activeClaims).returning({ id: schema.issueFileClaims.id }).toSQL()
-    return toD1Statement(ctx, query)
+    return prepareQuery(ctx.db, query)
   })
 }
 
@@ -177,15 +167,10 @@ const releasedClaimResults = function releasedClaimResults(
   }))
 }
 
-export const releaseFiles = async function releaseFiles(
+export const releaseValidatedFiles = async function releaseValidatedFiles(
   ctx: ServiceCtx,
-  raw: unknown,
+  { paths, issueId }: { paths: string[]; issueId?: string },
 ): Promise<{ count: number; released: ReleasedClaim[] }> {
-  const result = ReleaseFilesSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
-  }
-  const { paths, issueId } = result.data
   if (Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId)) {
     await assertIssueAccess(ctx, issueId, 'edit')
   }

@@ -3,19 +3,26 @@ import { String, Array, Iterable, Predicate } from 'effect'
 import { flattenError } from 'zod'
 
 import { MAX_MESSAGE_LENGTH } from '#contracts/inputs/agent-messages.ts'
-import { ClaimFilesSchema } from '#contracts/inputs/file-claims.ts'
+import { ClaimFilesSchema, ListFileClaimsSchema, ReleaseFilesSchema } from '#contracts/inputs/file-claims.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
 import { SQL_NULL, drizzle, schema } from '#db'
-import { fileClaimAgentlessCutoff, liveCutoff, loadActiveClaimsByPath } from '#services/file-claim-queries.ts'
+import {
+  fileClaimAgentlessCutoff,
+  listFileClaimsQuery,
+  liveCutoff,
+  loadActiveClaimsByPath,
+} from '#services/file-claim-queries.ts'
 import type { ActiveClaim } from '#services/file-claim-queries.ts'
 
 import { assertIssueAccess } from './access.ts'
 import { assertAgentSessionAccess } from './agent-identity.ts'
 import { buildPostMessageStatements } from './agent-messages.ts'
 import { ConflictError, ValidationError } from './errors.ts'
-import { buildReleaseByIdsStatements, chunk, toD1Statement } from './file-claim-releases.ts'
+import { buildReleaseByIdsStatements, chunk, releaseValidatedFiles } from './file-claim-releases.ts'
+import { resolveVisibleProjectIdParam } from './projects.ts'
 import { broadcastWorkspaceEvent } from './realtime.ts'
+import { prepareQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 
 /*
@@ -132,7 +139,7 @@ const buildConflictInsertStatements = function buildConflictInsertStatements(
   rows: Readonly<(typeof schema.claimConflicts.$inferInsert)[]>,
 ): D1PreparedStatement[] {
   return chunk(rows, CONFLICT_INSERT_CHUNK_SIZE).map((rowChunk) =>
-    toD1Statement(ctx, orm.insert(schema.claimConflicts).values(rowChunk).toSQL()),
+    prepareQuery(ctx.db, orm.insert(schema.claimConflicts).values(rowChunk).toSQL()),
   )
 }
 
@@ -142,7 +149,7 @@ const buildClaimInsertStatements = function buildClaimInsertStatements(
   rows: Readonly<(typeof schema.issueFileClaims.$inferInsert)[]>,
 ): D1PreparedStatement[] {
   return chunk(rows, CLAIM_INSERT_CHUNK_SIZE).map((rowChunk) =>
-    toD1Statement(ctx, orm.insert(schema.issueFileClaims).values(rowChunk).toSQL()),
+    prepareQuery(ctx.db, orm.insert(schema.issueFileClaims).values(rowChunk).toSQL()),
   )
 }
 
@@ -456,8 +463,31 @@ export const buildReleaseClaimsForClosedIssueStatement = function buildReleaseCl
     isNull(schema.issueFileClaims.releasedAt),
   )
   const query = update.where(activeClaims).toSQL()
-  return toD1Statement(ctx, query)
+  return prepareQuery(ctx.db, query)
 }
 
-export { listFileClaims } from '#services/file-claim-queries.ts'
-export { releaseFiles } from './file-claim-releases.ts'
+export const listFileClaims = async function listFileClaims(
+  ctx: ServiceCtx,
+  raw: unknown,
+): ReturnType<typeof listFileClaimsQuery> {
+  const result = ListFileClaimsSchema.safeParse(raw)
+  if (!result.success) {
+    throw new ValidationError(flattenError(result.error))
+  }
+  const { issueId, path, includeStale } = result.data
+  const projectId = isNonEmptyText(result.data.projectId)
+    ? await resolveVisibleProjectIdParam(ctx, result.data.projectId)
+    : undefined
+  return listFileClaimsQuery(ctx, { issueId, path, includeStale, projectId })
+}
+
+export const releaseFiles = async function releaseFiles(
+  ctx: ServiceCtx,
+  raw: unknown,
+): ReturnType<typeof releaseValidatedFiles> {
+  const result = ReleaseFilesSchema.safeParse(raw)
+  if (!result.success) {
+    throw new ValidationError(flattenError(result.error))
+  }
+  return releaseValidatedFiles(ctx, result.data)
+}
