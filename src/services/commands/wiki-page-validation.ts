@@ -1,18 +1,15 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import { String, Predicate, Number } from 'effect'
 
-import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { isWikiRevisionSpecified } from '#contracts/wiki-revision.ts'
 import { drizzle, schema } from '#db'
-import * as wikiData from '#services/wiki.ts'
 
 import { assertProjectAccess } from './access.ts'
 import { ConflictError, ForbiddenError, ValidationError, validationIssues } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 import { isIdShapedSlug, WIKI_MAX_NESTING_DEPTH } from './wiki-lookup.ts'
 import type { resolvePageByIdOrSlug } from './wiki-page-resolve.ts'
-import { getLatestRevisionId, resolveBaseContent } from './wiki-page-write.ts'
+import { assertNoUpdateConflict } from './wiki-page-revision-check.ts'
 
 export const requireWikiWrite = async function requireWikiWrite(
   ctx: ServiceCtx,
@@ -181,7 +178,7 @@ const validateParentDepth = async function validateParentDepth(
       .prepare('SELECT parent_id FROM wiki_pages WHERE id = ? AND workspace_id = ?')
       .bind(cur, ctx.workspaceId)
       .first<{ parent_id: string | null }>()
-    if (!isNonEmptyText(row?.parent_id)) {
+    if (!Predicate.isString(row?.parent_id) || String.isEmpty(row.parent_id)) {
       break
     }
     const pid = row.parent_id
@@ -269,34 +266,6 @@ const validateUpdatedPageParent = async function validateUpdatedPageParent(
     throw new ValidationError(validationIssues(['Parent page must belong to the same project'], {}))
   }
   await validateParentDepth(ctx, parentId, page.id)
-}
-
-const { buildUnifiedDiff } = wikiData
-
-/*
- * PROJ-484: optimistic locking. Omitting baseRevisionId keeps today's last-write-wins
- * behavior during the transition (deprecated — see mcp/wiki.ts docs). When supplied, it
- * must match the page's current latest revision id, or the write is rejected with a
- * structured conflict (current revision id + a unified diff) so the caller can rebase
- * and retry.
- */
-const assertNoUpdateConflict = async function assertNoUpdateConflict(
-  db: D1Database,
-  page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
-  baseRevisionId: string | null | undefined,
-): Promise<void> {
-  if (!isWikiRevisionSpecified(baseRevisionId)) {
-    return
-  }
-  const currentRevisionId = await getLatestRevisionId(db, page.id)
-  if (currentRevisionId !== baseRevisionId) {
-    const baseContent = await resolveBaseContent(db, page, baseRevisionId)
-    const diff = buildUnifiedDiff(baseContent, page.content)
-    throw new ConflictError('Wiki page has been modified since baseRevisionId; rebase and retry', {
-      currentRevisionId,
-      diff,
-    })
-  }
 }
 
 export const authorizeWikiPageCreate = async function authorizeWikiPageCreate(
