@@ -1,10 +1,10 @@
 import { String, Predicate } from 'effect'
 
-import { encodeHexBytes } from '#contracts/hex.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
+import { randomHexToken } from '#services/random-token.ts'
 
 import { assertProjectAccess, usersWithProjectReadAccess } from './access.ts'
 import { NotFoundError } from './errors.ts'
@@ -45,8 +45,7 @@ export const createShareToken = async function createShareToken(
 
   const now = currentEpochSeconds()
 
-  const bytes = crypto.getRandomValues(new Uint8Array(SHARE_TOKEN_BYTES))
-  const token = encodeHexBytes(bytes)
+  const token = randomHexToken(SHARE_TOKEN_BYTES)
   const expiresAt = now + SHARE_LINK_LIFETIME_DAYS * SECONDS_PER_DAY
 
   // Table share_tokens.id stores sha256(token), never the raw token — see PROJ-239
