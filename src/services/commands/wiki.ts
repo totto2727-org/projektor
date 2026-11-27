@@ -576,14 +576,16 @@ const buildWikiPageUpdateSet = function buildWikiPageUpdateSet(
    * title/parent/slug-only update leaves the page's existing frontmatter metadata as-is.
    */
   if (Predicate.isNotNullish(fields.meta)) {
-    setData.type = fields.meta.type
-    setData.tags = fields.meta.tags
-    setData.status = fields.meta.status
-    setData.verifiedAt = fields.meta.verifiedAt
-    setData.verifiedBy = fields.meta.verifiedBy
-    setData.owners = fields.meta.owners
-    setData.verifyInterval = fields.meta.verifyInterval
-    setData.isTemplate = fields.meta.isTemplate
+    Object.assign(setData, {
+      type: fields.meta.type,
+      tags: fields.meta.tags,
+      status: fields.meta.status,
+      verifiedAt: fields.meta.verifiedAt,
+      verifiedBy: fields.meta.verifiedBy,
+      owners: fields.meta.owners,
+      verifyInterval: fields.meta.verifyInterval,
+      isTemplate: fields.meta.isTemplate,
+    })
   }
   return setData
 }
@@ -980,46 +982,62 @@ const buildFtsInsertStatements = function buildFtsInsertStatements(
   ]
 }
 
-export const createWikiPage = async function createWikiPage(ctx: ServiceCtx, input: unknown): Promise<CreatedWikiPage> {
-  const parsed = CreatePageSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { title, projectId, slug: customSlug, templateSlug } = parsed.data
-  const parentId = parsed.data.parentId ?? null
-  const resolvedProjectId = projectId ?? null
-
+const prepareWikiPageContent = async function prepareWikiPageContent(
+  ctx: ServiceCtx,
+  {
+    resolvedProjectId,
+    parentId,
+    projectId,
+    templateSlug,
+    content,
+  }: {
+    resolvedProjectId: string | null
+    parentId: string | null
+    projectId: string | undefined
+    templateSlug: string | undefined
+    content: string | undefined
+  },
+): Promise<string> {
   await requireWikiWrite(ctx, resolvedProjectId)
   if (Predicate.isNotNullish(parentId) && String.isNonEmpty(parentId)) {
     await validateNewPageParent(ctx, parentId, projectId)
   }
 
-  const content =
-    Predicate.isNotNullish(templateSlug) && String.isNonEmpty(templateSlug)
-      ? await resolveTemplateContent(ctx, templateSlug)
-      : (parsed.data.content ?? '')
+  return Predicate.isNotNullish(templateSlug) && String.isNonEmpty(templateSlug)
+    ? resolveTemplateContent(ctx, templateSlug)
+    : (content ?? '')
+}
 
-  const orm = drizzle(ctx.db, { schema })
-  if (Predicate.isNotNullish(customSlug)) {
-    assertSlugNotIdShaped(customSlug)
-  }
-  const slug = customSlug ?? deriveSlugFromTitle(title)
-  await assertSlugAvailable(orm, ctx.workspaceId, slug)
-  const id = crypto.randomUUID()
-  const now = currentEpochSeconds()
-  /*
-   * PROJ-488 (R6): parse+validate the optional frontmatter block up front, so an
-   * invalid frontmatter throws before any row is written (never a partial create).
-   */
-  const meta = parseWikiFrontmatter(content)
-
+const insertWikiPage = async function insertWikiPage(
+  ctx: ServiceCtx,
+  orm: ReturnType<typeof drizzle<typeof schema>>,
+  {
+    content,
+    id,
+    meta,
+    now,
+    parentId,
+    projectId,
+    slug,
+    title,
+  }: {
+    content: string
+    id: string
+    meta: WikiFrontmatterMeta
+    now: number
+    parentId: string | null
+    projectId: string | null
+    slug: string
+    title: string
+  },
+): Promise<void> {
   const insertStatement = buildCreateWikiPageInsertStatement(ctx, orm, {
     content,
     id,
     meta,
     now,
     parentId,
-    projectId: resolvedProjectId,
+    projectId,
     slug,
     title,
   })
@@ -1047,6 +1065,40 @@ export const createWikiPage = async function createWikiPage(ctx: ServiceCtx, inp
     ],
     slug,
   )
+}
+
+export const createWikiPage = async function createWikiPage(ctx: ServiceCtx, input: unknown): Promise<CreatedWikiPage> {
+  const parsed = CreatePageSchema.safeParse(input)
+  if (!parsed.success) {
+    throw new ValidationError(flattenError(parsed.error))
+  }
+  const { title, projectId, slug: customSlug, templateSlug } = parsed.data
+  const parentId = parsed.data.parentId ?? null
+  const resolvedProjectId = projectId ?? null
+
+  const content = await prepareWikiPageContent(ctx, {
+    resolvedProjectId,
+    parentId,
+    projectId,
+    templateSlug,
+    content: parsed.data.content,
+  })
+
+  const orm = drizzle(ctx.db, { schema })
+  if (Predicate.isNotNullish(customSlug)) {
+    assertSlugNotIdShaped(customSlug)
+  }
+  const slug = customSlug ?? deriveSlugFromTitle(title)
+  await assertSlugAvailable(orm, ctx.workspaceId, slug)
+  const id = crypto.randomUUID()
+  const now = currentEpochSeconds()
+  /*
+   * PROJ-488 (R6): parse+validate the optional frontmatter block up front, so an
+   * invalid frontmatter throws before any row is written (never a partial create).
+   */
+  const meta = parseWikiFrontmatter(content)
+
+  await insertWikiPage(ctx, orm, { content, id, meta, now, parentId, projectId: resolvedProjectId, slug, title })
   await finalizeWikiPageCreate(ctx, { id, meta, parentId, slug, title })
   return {
     ...fieldsInOrder([
@@ -1476,6 +1528,59 @@ const finalizeWikiPageUpdate = async function finalizeWikiPageUpdate(
   }
 }
 
+const appendWikiIncomingLinkUpdates = async function appendWikiIncomingLinkUpdates(
+  ctx: ServiceCtx,
+  page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
+  {
+    title,
+    slug,
+    isRename,
+    statements,
+  }: { title: string | undefined; slug: string | undefined; isRename: boolean; statements: D1PreparedStatement[] },
+): Promise<void> {
+  const titleChanged = Predicate.isNotNullish(title) && title !== page.title
+  if (titleChanged || isRename) {
+    // PROJ-818: link folds must be filled before matching
+    await healTitleFolds(ctx)
+    const finalTitle = title ?? page.title
+    const finalSlug = slug ?? page.slug
+    statements.push(
+      buildResolveIncomingLinksStatement(
+        ctx,
+        fieldsInOrder([
+          ['id', page.id],
+          ['title', finalTitle],
+          ['slug', finalSlug],
+        ]),
+      ),
+      buildUnresolveStaleIncomingLinksStatement(
+        ctx,
+        fieldsInOrder([
+          ['id', page.id],
+          ['title', finalTitle],
+          ['slug', finalSlug],
+        ]),
+        fieldsInOrder([
+          ['title', page.title],
+          ['slug', page.slug],
+        ]),
+      ),
+    )
+  }
+}
+
+const validateWikiPageUpdate = async function validateWikiPageUpdate(
+  ctx: ServiceCtx,
+  page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
+  { baseRevisionId, parentId }: { baseRevisionId: string | null | undefined; parentId: string | null | undefined },
+): Promise<void> {
+  await assertNoUpdateConflict(ctx.db, page, baseRevisionId)
+
+  if (Predicate.isNotNullish(parentId)) {
+    await validateUpdatedPageParent(ctx, parentId, page)
+  }
+}
+
 export const updateWikiPage = async function updateWikiPage(
   ctx: ServiceCtx,
   idOrSlug: string,
@@ -1491,11 +1596,7 @@ export const updateWikiPage = async function updateWikiPage(
   const now = currentEpochSeconds()
   const orm = drizzle(ctx.db, { schema })
 
-  await assertNoUpdateConflict(ctx.db, page, baseRevisionId)
-
-  if (Predicate.isNotNullish(parentId)) {
-    await validateUpdatedPageParent(ctx, parentId, page)
-  }
+  await validateWikiPageUpdate(ctx, page, { baseRevisionId, parentId })
 
   /*
    * PROJ-488 (R6): parse+validate frontmatter up front (before any write) when content
@@ -1550,35 +1651,7 @@ export const updateWikiPage = async function updateWikiPage(
    * matching) other pages' raw link text — re-resolve both directions in the same
    * batch as the rename itself.
    */
-  const titleChanged = Predicate.isNotNullish(title) && title !== page.title
-  if (titleChanged || isRename) {
-    // PROJ-818: link folds must be filled before matching
-    await healTitleFolds(ctx)
-    const finalTitle = title ?? page.title
-    const finalSlug = slug ?? page.slug
-    statements.push(
-      buildResolveIncomingLinksStatement(
-        ctx,
-        fieldsInOrder([
-          ['id', page.id],
-          ['title', finalTitle],
-          ['slug', finalSlug],
-        ]),
-      ),
-      buildUnresolveStaleIncomingLinksStatement(
-        ctx,
-        fieldsInOrder([
-          ['id', page.id],
-          ['title', finalTitle],
-          ['slug', finalSlug],
-        ]),
-        fieldsInOrder([
-          ['title', page.title],
-          ['slug', page.slug],
-        ]),
-      ),
-    )
-  }
+  await appendWikiIncomingLinkUpdates(ctx, page, { title, slug, isRename, statements })
 
   await writeUpdateWikiPageBatch(ctx, page, statements, isRename, slug)
   await finalizeWikiPageUpdate(ctx, page, { content, meta, parentId, slug, title })
@@ -2432,6 +2505,159 @@ const SINGLE_WIKI_PAGE_DELETED = 1
  * a delete-by-old-slug-after-rename request resolves to the same page rather than
  * 404ing, for consistency across every other page-reference entry point.
  */
+const trashWikiSubtree = async function trashWikiSubtree(
+  ctx: ServiceCtx,
+  orm: ReturnType<typeof drizzle>,
+  {
+    page,
+    now,
+    deleteDiffBase,
+  }: {
+    page: Pick<
+      Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
+      'id' | 'slug' | 'title' | 'projectId' | 'parentId' | 'isTemplate'
+    >
+    now: number
+    deleteDiffBase: { slug: string; title: string; projectId: string | null }
+  },
+): Promise<{ ok: boolean; deletedCount: number; linkedByCount: number }> {
+  /*
+   * PROJ-496: moves the WHOLE subtree to trash as a single unit — every id here gets
+   * the same deleted_at AND trash_batch_id stamp, so undeleting the root later doesn't
+   * leave descendants behind (undeleting a descendant independently is still possible,
+   * see undeleteWikiPage's "orphan-in-trash" note). trash_batch_id (not deleted_at) is
+   * what identifies batch membership in collectDescendantIds.
+   */
+  const descendantIds = await collectDescendantIds(ctx.db, page.id, { kind: 'live', workspaceId: ctx.workspaceId })
+  const allIds = [page.id, ...descendantIds]
+  const trashBatchId = crypto.randomUUID()
+  /*
+   * PROJ-485: read before the trash stamp — not that it would change (soft delete
+   * doesn't touch wiki_links), but kept for parity with the pre-R14 read-before-write
+   * ordering and because a future purge racing this call shouldn't matter either way.
+   */
+  const linkedByCount = await countBacklinkSources(ctx, allIds)
+  if (!page.isTemplate) {
+    await notifyWikiWatchers(ctx, {
+      pageId: page.id,
+      parentId: page.parentId,
+      slug: page.slug,
+      title: page.title,
+      action: 'deleted',
+    })
+  }
+  /*
+   * PROJ-493: subtree watchers rooted at/above the cascade root got the single
+   * notification above, but someone watching one of the DESCENDANTS directly would
+   * otherwise hear nothing at all about their page being trashed.
+   */
+  if (Array.isArrayNonEmpty(descendantIds)) {
+    const descendants = await selectInChunks(orm, descendantIds, (chunk) =>
+      orm
+        .select(
+          fieldsInOrder([
+            ['id', schema.wikiPages.id],
+            ['slug', schema.wikiPages.slug],
+            ['title', schema.wikiPages.title],
+            ['isTemplate', schema.wikiPages.isTemplate],
+          ]),
+        )
+        .from(schema.wikiPages)
+        .where(and(inArray(schema.wikiPages.id, chunk), eq(schema.wikiPages.workspaceId, ctx.workspaceId))),
+    )
+    await notifyCascadeDescendantWatchers(ctx, descendants)
+  }
+  await inChunks(allIds, async (chunk) => {
+    await orm
+      .update(schema.wikiPages)
+      .set({ deletedAt: now, trashBatchId, version: sql`${schema.wikiPages.version} + 1` })
+      .where(inArray(schema.wikiPages.id, chunk))
+    return []
+  })
+  /*
+   * PROJ-814: links keep pointing at a trashed page (reads already treat a trashed
+   * target as broken/hidden), so restore brings them back intact; a new page with the
+   * same title/slug may claim them meanwhile (buildResolveIncomingLinksStatement).
+   */
+  await recordActivity(ctx, {
+    entityType: 'wiki_page',
+    entityId: page.id,
+    action: 'deleted',
+    /*
+     * PROJ-526: descendant ids so a list_wiki_changes poller can evict them from a
+     * local mirror without a per-descendant activity row (which would make project
+     * activity feeds noisier — see the ticket's rationale for this shape).
+     */
+    diff: {
+      ...deleteDiffBase,
+      cascade: true,
+      deletedCount: allIds.length,
+      deletedPageIds: allIds.slice(PREFIX_START_INDEX, MAX_DELETED_PAGE_IDS),
+      deletedPageIdsTruncated: allIds.length > MAX_DELETED_PAGE_IDS,
+    },
+  })
+  return fieldsInOrder([
+    ['ok', true],
+    ['deletedCount', allIds.length],
+    ['linkedByCount', linkedByCount],
+  ])
+}
+
+const trashSingleWikiPage = async function trashSingleWikiPage(
+  ctx: ServiceCtx,
+  orm: ReturnType<typeof drizzle>,
+  {
+    page,
+    now,
+    deleteDiffBase,
+  }: {
+    page: Pick<
+      Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
+      'id' | 'slug' | 'title' | 'projectId' | 'parentId' | 'isTemplate'
+    >
+    now: number
+    deleteDiffBase: { slug: string; title: string; projectId: string | null }
+  },
+): Promise<{ ok: boolean; deletedCount: number; linkedByCount: number }> {
+  /*
+   * PROJ-238: no FK constraint on parent_id, so a plain (non-cascade) trash would
+   * otherwise leave children pointing at a parent that's no longer visible. Default
+   * behavior is to promote them to the trashed page's own parent (which may be null,
+   * i.e. the root) — unchanged by PROJ-496, this still runs against the LIVE children
+   * (a child that's independently trashed keeps its own parent_id untouched, same as
+   * the pre-R14 behavior for a hard-deleted child).
+   */
+  await orm
+    .update(schema.wikiPages)
+    .set({ parentId: page.parentId, version: sql`${schema.wikiPages.version} + 1` })
+    .where(and(eq(schema.wikiPages.parentId, page.id), isNull(schema.wikiPages.deletedAt)))
+
+  const linkedByCount = await countBacklinkSources(ctx, [page.id])
+  if (!page.isTemplate) {
+    await notifyWikiWatchers(ctx, {
+      pageId: page.id,
+      parentId: page.parentId,
+      slug: page.slug,
+      title: page.title,
+      action: 'deleted',
+    })
+  }
+  await orm
+    .update(schema.wikiPages)
+    .set({
+      deletedAt: now,
+      trashBatchId: crypto.randomUUID(),
+      version: sql`${schema.wikiPages.version} + 1`,
+    })
+    .where(eq(schema.wikiPages.id, page.id))
+  await recordActivity(ctx, { entityType: 'wiki_page', entityId: page.id, action: 'deleted', diff: deleteDiffBase })
+  return fieldsInOrder([
+    ['ok', true],
+    ['deletedCount', SINGLE_WIKI_PAGE_DELETED],
+    ['linkedByCount', linkedByCount],
+  ])
+}
+
 export const deleteWikiPage = async function deleteWikiPage(
   ctx: ServiceCtx,
   idOrSlug: string,
@@ -2475,125 +2701,10 @@ export const deleteWikiPage = async function deleteWikiPage(
   ])
 
   if (cascade) {
-    /*
-     * PROJ-496: moves the WHOLE subtree to trash as a single unit — every id here gets
-     * the same deleted_at AND trash_batch_id stamp, so undeleting the root later doesn't
-     * leave descendants behind (undeleting a descendant independently is still possible,
-     * see undeleteWikiPage's "orphan-in-trash" note). trash_batch_id (not deleted_at) is
-     * what identifies batch membership in collectDescendantIds.
-     */
-    const descendantIds = await collectDescendantIds(ctx.db, page.id, { kind: 'live', workspaceId: ctx.workspaceId })
-    const allIds = [page.id, ...descendantIds]
-    const trashBatchId = crypto.randomUUID()
-    /*
-     * PROJ-485: read before the trash stamp — not that it would change (soft delete
-     * doesn't touch wiki_links), but kept for parity with the pre-R14 read-before-write
-     * ordering and because a future purge racing this call shouldn't matter either way.
-     */
-    const linkedByCount = await countBacklinkSources(ctx, allIds)
-    if (!page.isTemplate) {
-      await notifyWikiWatchers(ctx, {
-        pageId: page.id,
-        parentId: page.parentId,
-        slug: page.slug,
-        title: page.title,
-        action: 'deleted',
-      })
-    }
-    /*
-     * PROJ-493: subtree watchers rooted at/above the cascade root got the single
-     * notification above, but someone watching one of the DESCENDANTS directly would
-     * otherwise hear nothing at all about their page being trashed.
-     */
-    if (Array.isArrayNonEmpty(descendantIds)) {
-      const descendants = await selectInChunks(orm, descendantIds, (chunk) =>
-        orm
-          .select(
-            fieldsInOrder([
-              ['id', schema.wikiPages.id],
-              ['slug', schema.wikiPages.slug],
-              ['title', schema.wikiPages.title],
-              ['isTemplate', schema.wikiPages.isTemplate],
-            ]),
-          )
-          .from(schema.wikiPages)
-          .where(and(inArray(schema.wikiPages.id, chunk), eq(schema.wikiPages.workspaceId, ctx.workspaceId))),
-      )
-      await notifyCascadeDescendantWatchers(ctx, descendants)
-    }
-    await inChunks(allIds, async (chunk) => {
-      await orm
-        .update(schema.wikiPages)
-        .set({ deletedAt: now, trashBatchId, version: sql`${schema.wikiPages.version} + 1` })
-        .where(inArray(schema.wikiPages.id, chunk))
-      return []
-    })
-    /*
-     * PROJ-814: links keep pointing at a trashed page (reads already treat a trashed
-     * target as broken/hidden), so restore brings them back intact; a new page with the
-     * same title/slug may claim them meanwhile (buildResolveIncomingLinksStatement).
-     */
-    await recordActivity(ctx, {
-      entityType: 'wiki_page',
-      entityId: page.id,
-      action: 'deleted',
-      /*
-       * PROJ-526: descendant ids so a list_wiki_changes poller can evict them from a
-       * local mirror without a per-descendant activity row (which would make project
-       * activity feeds noisier — see the ticket's rationale for this shape).
-       */
-      diff: {
-        ...deleteDiffBase,
-        cascade: true,
-        deletedCount: allIds.length,
-        deletedPageIds: allIds.slice(PREFIX_START_INDEX, MAX_DELETED_PAGE_IDS),
-        deletedPageIdsTruncated: allIds.length > MAX_DELETED_PAGE_IDS,
-      },
-    })
-    return fieldsInOrder([
-      ['ok', true],
-      ['deletedCount', allIds.length],
-      ['linkedByCount', linkedByCount],
-    ])
+    return trashWikiSubtree(ctx, orm, { page, now, deleteDiffBase })
   }
 
-  /*
-   * PROJ-238: no FK constraint on parent_id, so a plain (non-cascade) trash would
-   * otherwise leave children pointing at a parent that's no longer visible. Default
-   * behavior is to promote them to the trashed page's own parent (which may be null,
-   * i.e. the root) — unchanged by PROJ-496, this still runs against the LIVE children
-   * (a child that's independently trashed keeps its own parent_id untouched, same as
-   * the pre-R14 behavior for a hard-deleted child).
-   */
-  await orm
-    .update(schema.wikiPages)
-    .set({ parentId: page.parentId, version: sql`${schema.wikiPages.version} + 1` })
-    .where(and(eq(schema.wikiPages.parentId, page.id), isNull(schema.wikiPages.deletedAt)))
-
-  const linkedByCount = await countBacklinkSources(ctx, [page.id])
-  if (!page.isTemplate) {
-    await notifyWikiWatchers(ctx, {
-      pageId: page.id,
-      parentId: page.parentId,
-      slug: page.slug,
-      title: page.title,
-      action: 'deleted',
-    })
-  }
-  await orm
-    .update(schema.wikiPages)
-    .set({
-      deletedAt: now,
-      trashBatchId: crypto.randomUUID(),
-      version: sql`${schema.wikiPages.version} + 1`,
-    })
-    .where(eq(schema.wikiPages.id, page.id))
-  await recordActivity(ctx, { entityType: 'wiki_page', entityId: page.id, action: 'deleted', diff: deleteDiffBase })
-  return fieldsInOrder([
-    ['ok', true],
-    ['deletedCount', SINGLE_WIKI_PAGE_DELETED],
-    ['linkedByCount', linkedByCount],
-  ])
+  return trashSingleWikiPage(ctx, orm, { page, now, deleteDiffBase })
 }
 
 /*
@@ -2617,6 +2728,65 @@ export const deleteWikiPage = async function deleteWikiPage(
  *     until it's live again) to resolve the collision. No partial restore happens: the
  *     whole batch is checked before any row is updated.
  */
+const assertRestoreSlugsAvailable = async function assertRestoreSlugsAvailable(
+  ctx: ServiceCtx,
+  orm: ReturnType<typeof drizzle<typeof schema>>,
+  { page, descendants }: { page: { id: string; slug: string }; descendants: { id: string; slug: string }[] },
+): Promise<void> {
+  await assertSlugAvailable(orm, ctx.workspaceId, page.slug, page.id)
+  // oxlint-disable-next-line rules/no-for-loops -- Check descendant slugs in order before starting any restore writes.
+  for (const descendant of descendants) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Stop at the first slug conflict before checking another descendant or restoring the batch.
+    await assertSlugAvailable(orm, ctx.workspaceId, descendant.slug, descendant.id)
+  }
+}
+
+const finalizeWikiPageRestore = async function finalizeWikiPageRestore(
+  ctx: ServiceCtx,
+  {
+    page,
+    descendantRows,
+    restoredCount,
+  }: {
+    page: Pick<
+      Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
+      'id' | 'slug' | 'title' | 'projectId' | 'parentId' | 'isTemplate'
+    >
+    descendantRows: { id: string; slug: string; title: string; isTemplate: boolean }[]
+    restoredCount: number
+  },
+): Promise<void> {
+  await recordActivity(ctx, {
+    entityType: 'wiki_page',
+    entityId: page.id,
+    action: 'updated',
+    diff: fieldsInOrder([
+      ['restored', true],
+      ['slug', page.slug],
+      ['title', page.title],
+      ['projectId', page.projectId],
+      ['restoredCount', restoredCount],
+    ]),
+  })
+  if (!page.isTemplate) {
+    await notifyWikiWatchers(ctx, {
+      pageId: page.id,
+      parentId: page.parentId,
+      slug: page.slug,
+      title: page.title,
+      action: 'updated',
+    })
+  }
+  /*
+   * PROJ-496 follow-up: mirrors deleteWikiPage's cascade branch notifying descendant
+   * watchers on trash — without this, someone watching a descendant directly hears
+   * about the delete but never a matching "restored" event on cascade undelete.
+   */
+  if (Array.isArrayNonEmpty(descendantRows)) {
+    await notifyCascadeDescendantWatchers(ctx, descendantRows, 'updated')
+  }
+}
+
 export const undeleteWikiPage = async function undeleteWikiPage(
   ctx: ServiceCtx,
   id: string,
@@ -2694,12 +2864,7 @@ export const undeleteWikiPage = async function undeleteWikiPage(
    * through to a raw SQLite constraint violation on the batch UPDATE below (a 500)
    * instead of the structured ConflictError the design here promises.
    */
-  await assertSlugAvailable(orm, ctx.workspaceId, page.slug, page.id)
-  // oxlint-disable-next-line rules/no-for-loops -- Check descendant slugs in order before starting any restore writes.
-  for (const descendant of descendantRows) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Stop at the first slug conflict before checking another descendant or restoring the batch.
-    await assertSlugAvailable(orm, ctx.workspaceId, descendant.slug, descendant.id)
-  }
+  await assertRestoreSlugsAvailable(ctx, orm, { page, descendants: descendantRows })
 
   const now = currentEpochSeconds()
   await inChunks(allIds, async (chunk) => {
@@ -2750,35 +2915,7 @@ export const undeleteWikiPage = async function undeleteWikiPage(
    * restore genuinely IS "this page changed state and is worth telling watchers about",
    * which is exactly what an "updated" event already means to every consumer.
    */
-  await recordActivity(ctx, {
-    entityType: 'wiki_page',
-    entityId: page.id,
-    action: 'updated',
-    diff: fieldsInOrder([
-      ['restored', true],
-      ['slug', page.slug],
-      ['title', page.title],
-      ['projectId', page.projectId],
-      ['restoredCount', allIds.length],
-    ]),
-  })
-  if (!page.isTemplate) {
-    await notifyWikiWatchers(ctx, {
-      pageId: page.id,
-      parentId: page.parentId,
-      slug: page.slug,
-      title: page.title,
-      action: 'updated',
-    })
-  }
-  /*
-   * PROJ-496 follow-up: mirrors deleteWikiPage's cascade branch notifying descendant
-   * watchers on trash — without this, someone watching a descendant directly hears
-   * about the delete but never a matching "restored" event on cascade undelete.
-   */
-  if (Array.isArrayNonEmpty(descendantRows)) {
-    await notifyCascadeDescendantWatchers(ctx, descendantRows, 'updated')
-  }
+  await finalizeWikiPageRestore(ctx, { page, descendantRows, restoredCount: allIds.length })
 
   return fieldsInOrder([
     ['ok', true],
@@ -2843,6 +2980,92 @@ export const WIKI_TRASH_PURGE_DEFAULT_PAGE_LIMIT = 200
 
 const NO_WIKI_PAGES_PURGED = 0
 
+const reparentChildrenOfPurgedPages = async function reparentChildrenOfPurgedPages(
+  orm: ReturnType<typeof drizzle>,
+  expired: { id: string; parentId: string | null }[],
+): Promise<void> {
+  const ids = expired.map((page) => page.id)
+  const expiredSet = new Set(ids)
+  const parentById = new Map(expired.map((expiredPage) => [expiredPage.id, expiredPage.parentId]))
+  const resolveReparentTarget = (id: string): string | null => {
+    let current = parentById.get(id) ?? null
+    const seen = new Set<string>()
+    while (Predicate.isNotNullish(current) && expiredSet.has(current) && !seen.has(current)) {
+      seen.add(current)
+      current = parentById.get(current) ?? null
+    }
+    return current
+  }
+  /*
+   * PROJ-865: one UPDATE per (target, chunk) instead of one per purged page — pages
+   * resolving to the same surviving ancestor (almost always the common case: most
+   * purged batches share few distinct reparent targets) share a single statement, and
+   * `inChunks` still caps each statement's bound `parent_id IN (...)` list at D1's limit.
+   */
+  const idsByTarget = new Map<string | null, string[]>()
+  Iterable.forEach(ids, (id) => {
+    const target = resolveReparentTarget(id)
+    const group = idsByTarget.get(target)
+    if (group) {
+      group.push(id)
+    } else {
+      idsByTarget.set(target, [id])
+    }
+  })
+  // oxlint-disable-next-line rules/no-for-loops -- Reparent each group to its surviving ancestor in order and stop before later groups on failure.
+  for (const [target, purgedIds] of idsByTarget) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Finish all D1 chunks for this target before starting the next target or attachment cleanup.
+    await inChunks(purgedIds, async (chunk) => {
+      await orm
+        .update(schema.wikiPages)
+        .set({ parentId: target, version: sql`${schema.wikiPages.version} + 1` })
+        .where(and(inArray(schema.wikiPages.parentId, chunk), isNull(schema.wikiPages.deletedAt)))
+      return []
+    })
+  }
+}
+
+const purgeWikiPageRows = async function purgeWikiPageRows(
+  ctx: ServiceCtx,
+  orm: ReturnType<typeof drizzle<typeof schema>>,
+  ids: string[],
+): Promise<void> {
+  await inChunks(ids, async (chunk) => {
+    await deleteWikiPageAttachments(ctx, orm, chunk)
+    return []
+  })
+  /*
+   * PROJ-814: re-point incoming links to another live match (else unresolve) BEFORE the
+   * pages are deleted — once they're gone, ON DELETE SET NULL (where enforced) would
+   * already have cleared target_page_id and there'd be nothing left to re-point.
+   */
+  await repointIncomingLinks(ctx, ids)
+  // PROJ-816: before the pages go
+  await deleteWikiFtsEntries(ctx, ids)
+  await inChunks(ids, async (chunk) => {
+    await orm.delete(schema.wikiRevisions).where(inArray(schema.wikiRevisions.pageId, chunk))
+    return []
+  })
+  await inChunks(ids, async (chunk) => {
+    await orm.delete(schema.wikiPages).where(inArray(schema.wikiPages.id, chunk))
+    return []
+  })
+  await deleteWikiLinksForPages(ctx, ids)
+  await deleteWikiWatchersForPages(ctx, ids)
+  await deleteWikiDraftsForPages(ctx, ids)
+  /*
+   * PROJ-407-style defensive cleanup, same rationale as every other per-table helper
+   * here: D1 doesn't guarantee FK enforcement on every connection, so wiki_redirects'
+   * ON DELETE CASCADE on page_id is mirrored explicitly.
+   */
+  await inChunks(ids, async (chunk) => {
+    await orm
+      .delete(schema.wikiRedirects)
+      .where(and(eq(schema.wikiRedirects.workspaceId, ctx.workspaceId), inArray(schema.wikiRedirects.pageId, chunk)))
+    return []
+  })
+}
+
 export const purgeExpiredWikiPages = async function purgeExpiredWikiPages(
   ctx: ServiceCtx,
   options: { limit?: number } = {},
@@ -2891,79 +3114,9 @@ export const purgeExpiredWikiPages = async function purgeExpiredWikiPages(
    * any other page that's ALSO being purged in this batch, mirroring deleteWikiPage's
    * re-parent-to-nearest-surviving-ancestor behavior.
    */
-  const expiredSet = new Set(ids)
-  const parentById = new Map(expired.map((expiredPage) => [expiredPage.id, expiredPage.parentId]))
-  const resolveReparentTarget = (id: string): string | null => {
-    let current = parentById.get(id) ?? null
-    const seen = new Set<string>()
-    while (Predicate.isNotNullish(current) && expiredSet.has(current) && !seen.has(current)) {
-      seen.add(current)
-      current = parentById.get(current) ?? null
-    }
-    return current
-  }
-  /*
-   * PROJ-865: one UPDATE per (target, chunk) instead of one per purged page — pages
-   * resolving to the same surviving ancestor (almost always the common case: most
-   * purged batches share few distinct reparent targets) share a single statement, and
-   * `inChunks` still caps each statement's bound `parent_id IN (...)` list at D1's limit.
-   */
-  const idsByTarget = new Map<string | null, string[]>()
-  Iterable.forEach(ids, (id) => {
-    const target = resolveReparentTarget(id)
-    const group = idsByTarget.get(target)
-    if (group) {
-      group.push(id)
-    } else {
-      idsByTarget.set(target, [id])
-    }
-  })
-  // oxlint-disable-next-line rules/no-for-loops -- Reparent each group to its surviving ancestor in order and stop before later groups on failure.
-  for (const [target, purgedIds] of idsByTarget) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Finish all D1 chunks for this target before starting the next target or attachment cleanup.
-    await inChunks(purgedIds, async (chunk) => {
-      await orm
-        .update(schema.wikiPages)
-        .set({ parentId: target, version: sql`${schema.wikiPages.version} + 1` })
-        .where(and(inArray(schema.wikiPages.parentId, chunk), isNull(schema.wikiPages.deletedAt)))
-      return []
-    })
-  }
+  await reparentChildrenOfPurgedPages(orm, expired)
 
-  await inChunks(ids, async (chunk) => {
-    await deleteWikiPageAttachments(ctx, orm, chunk)
-    return []
-  })
-  /*
-   * PROJ-814: re-point incoming links to another live match (else unresolve) BEFORE the
-   * pages are deleted — once they're gone, ON DELETE SET NULL (where enforced) would
-   * already have cleared target_page_id and there'd be nothing left to re-point.
-   */
-  await repointIncomingLinks(ctx, ids)
-  // PROJ-816: before the pages go
-  await deleteWikiFtsEntries(ctx, ids)
-  await inChunks(ids, async (chunk) => {
-    await orm.delete(schema.wikiRevisions).where(inArray(schema.wikiRevisions.pageId, chunk))
-    return []
-  })
-  await inChunks(ids, async (chunk) => {
-    await orm.delete(schema.wikiPages).where(inArray(schema.wikiPages.id, chunk))
-    return []
-  })
-  await deleteWikiLinksForPages(ctx, ids)
-  await deleteWikiWatchersForPages(ctx, ids)
-  await deleteWikiDraftsForPages(ctx, ids)
-  /*
-   * PROJ-407-style defensive cleanup, same rationale as every other per-table helper
-   * here: D1 doesn't guarantee FK enforcement on every connection, so wiki_redirects'
-   * ON DELETE CASCADE on page_id is mirrored explicitly.
-   */
-  await inChunks(ids, async (chunk) => {
-    await orm
-      .delete(schema.wikiRedirects)
-      .where(and(eq(schema.wikiRedirects.workspaceId, ctx.workspaceId), inArray(schema.wikiRedirects.pageId, chunk)))
-    return []
-  })
+  await purgeWikiPageRows(ctx, orm, ids)
 
   return fieldsInOrder([
     ['purgedCount', ids.length],
