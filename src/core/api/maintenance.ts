@@ -1,4 +1,4 @@
-import { String, Array, Predicate, Schema, Number, Option } from 'effect'
+import { Effect, Fiber, Result, identity, String, Array, Predicate, Schema, Number, Option } from 'effect'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { purgeExpiredWikiPages, WIKI_TRASH_RETENTION_SECONDS } from '#commands/wiki.ts'
@@ -247,26 +247,24 @@ const loadCursor = async function loadCursor(kv: KVNamespace): Promise<string[] 
   }
 }
 
-export const purgeAllWorkspacesExpiredWikiPages = async function purgeAllWorkspacesExpiredWikiPages(
+export const purgeAllWorkspacesExpiredWikiPages = Effect.fn('purgeAllWorkspacesExpiredWikiPages')(function* (
   env: CoreEnvironment,
-): Promise<void> {
+) {
   const budget = createSubrequestBudget(WIKI_TRASH_SUBREQUEST_BUDGET)
   const kv = wrapCallsWithBudget(env.KV, budget)
-  const cursor = await loadCursor(kv)
-  const { results } = await wrapD1WithBudget(env.DB, budget)
-    .prepare('SELECT DISTINCT workspace_id AS id FROM wiki_pages WHERE deleted_at IS NOT NULL AND deleted_at < ?')
-    .bind(currentEpochSeconds() - WIKI_TRASH_RETENTION_SECONDS)
-    .all<{ id: string }>()
+  const cursor = yield* Effect.promise(loadCursor.bind(undefined, kv))
+  const { results } = yield* Effect.promise(async () =>
+    wrapD1WithBudget(env.DB, budget)
+      .prepare('SELECT DISTINCT workspace_id AS id FROM wiki_pages WHERE deleted_at IS NOT NULL AND deleted_at < ?')
+      .bind(currentEpochSeconds() - WIKI_TRASH_RETENTION_SECONDS)
+      .all<{ id: string }>(),
+  )
   const remaining = [...new Set([...(cursor ?? []), ...results.map((row) => row.id)])]
   let purged = 0
-  let failed = 0
   const failedThisRun = new Set<string>()
-  while (Array.isArrayNonEmpty(remaining) && budget.remaining() >= WIKI_TRASH_MIN_BUDGET_TO_START_WORKSPACE) {
+  while (remaining.length > failedThisRun.size && budget.remaining() >= WIKI_TRASH_MIN_BUDGET_TO_START_WORKSPACE) {
     const [id] = remaining
     if (failedThisRun.has(id)) {
-      if (remaining.every((workspace) => failedThisRun.has(workspace))) {
-        break
-      }
       remaining.shift()
       remaining.push(id)
     } else {
@@ -279,20 +277,20 @@ export const purgeAllWorkspacesExpiredWikiPages = async function purgeAllWorkspa
         userId: 'cron',
         role: 'owner',
       }
-      try {
-        const result = await purgeExpiredWikiPages(ctx)
-        purged = Number.increment(purged)
-        if (result.moreExpired) {
-          remaining.shift()
-          remaining.push(id)
-        } else {
-          remaining.shift()
-        }
-      } catch (error) {
-        failed = Number.increment(failed)
+      const result = yield* Effect.result(
+        Effect.tryPromise({ try: async () => purgeExpiredWikiPages(ctx), catch: identity }),
+      )
+      if (Result.isFailure(result)) {
         failedThisRun.add(id)
-        hostDiagnostics.error('scheduled wiki trash purge failed for one workspace', { workspaceId: id, error })
-        remaining.shift()
+        hostDiagnostics.error('scheduled wiki trash purge failed for one workspace', {
+          workspaceId: id,
+          error: result.failure,
+        })
+      } else {
+        purged = Number.increment(purged)
+      }
+      remaining.shift()
+      if (Result.isFailure(result) || result.success.moreExpired) {
         remaining.push(id)
       }
       if (budget.used() === usedBefore) {
@@ -303,27 +301,34 @@ export const purgeAllWorkspacesExpiredWikiPages = async function purgeAllWorkspa
   const cursorWrite = Array.isArrayEmpty(remaining)
     ? kv.delete(WIKI_TRASH_PURGE_CURSOR_KV_KEY)
     : kv.put(WIKI_TRASH_PURGE_CURSOR_KV_KEY, JSON.stringify({ workspaceIds: remaining }))
-  await cursorWrite
+  yield* Effect.promise(async () => cursorWrite)
   hostDiagnostics.log('scheduled wiki trash purge complete', {
     purgedWorkspaces: purged,
-    failedWorkspaces: failed,
+    failedWorkspaces: failedThisRun.size,
     remainingWorkspaces: remaining.length,
     subrequestsUsed: budget.used(),
   })
-}
+})
 
 /**
  * Run Core maintenance with the existing budgets and continuation policy.
  *
  * @param {CoreEnvironment} env Core bindings used by the scheduled jobs.
+ * @returns {Effect.Effect<void, unknown>} The completion of the four maintenance jobs.
  */
-export const runMaintenance = async function runMaintenance(env: CoreEnvironment): Promise<void> {
-  await Promise.all([
+export const runMaintenance = (env: CoreEnvironment): Effect.Effect<void, unknown> => {
+  const jobs = [
     purgeAllWorkspacesExpiredWikiPages(env),
-    purgeExpiredOAuthData(env),
-    purgeExpiredRetentionData(env),
-    runFtsDedupeOnce(env),
-  ])
+    Effect.promise(purgeExpiredOAuthData.bind(undefined, env)),
+    Effect.promise(purgeExpiredRetentionData.bind(undefined, env)),
+    Effect.promise(runFtsDedupeOnce.bind(undefined, env)),
+  ]
+  // Report the first failure while allowing every job that has started to finish.
+  return Effect.forEach(jobs, Effect.forkDetach({ startImmediately: true })).pipe(
+    Effect.flatMap(Fiber.joinAll),
+    Effect.catchDefect(Effect.fail),
+    Effect.asVoid,
+  )
 }
 
 type RetentionTarget = Readonly<{

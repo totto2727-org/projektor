@@ -36,13 +36,7 @@ export const makeApiCoreHandlers = function makeApiCoreHandlers<R>(
         'apiMaintenance',
         Schema.Null,
         Effect.flatMap(envSource, (env) =>
-          Effect.tryPromise({
-            catch: publicDomainFailure,
-            try: async () => {
-              await runMaintenance(env)
-              return null
-            },
-          }),
+          runMaintenance(env).pipe(Effect.mapError(publicDomainFailure), Effect.as(null)),
         ),
       ),
   }

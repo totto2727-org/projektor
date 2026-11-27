@@ -7,7 +7,7 @@ import {
   purgeExpiredRetentionData,
   runFtsDedupeOnce,
 } from '#core/api/maintenance.ts'
-import { runIndexedInOrder } from '#tests/run-effect.ts'
+import { runIndexedInOrder, runTestEffect } from '#tests/run-effect.ts'
 import type { Env } from '#types'
 
 import { env } from './fixture-api.ts'
@@ -104,7 +104,7 @@ const runBudgetedWikiPurge = async function runBudgetedWikiPurge(
   while (remainingPages > 0 && iterations < 20) {
     const { env: countedEnv, count } = countSubrequests(env)
     // oxlint-disable-next-line eslint/no-await-in-loop -- Await this cron fire before checking its subrequest budget and querying outstanding pages.
-    await purgeAllWorkspacesExpiredWikiPages(countedEnv)
+    await runTestEffect(purgeAllWorkspacesExpiredWikiPages(countedEnv))
     expect(count()).toBeLessThanOrEqual(100)
     iterations += 1
     // oxlint-disable-next-line eslint/no-await-in-loop -- The count after this fire determines whether another fire is needed.
@@ -168,7 +168,7 @@ describe('scheduled wiki trash purge (PROJ-496)', () => {
     })
     // Not backdated — still inside the retention window.
 
-    await purgeAllWorkspacesExpiredWikiPages(env)
+    await runTestEffect(purgeAllWorkspacesExpiredWikiPages(env))
 
     await expect(env.DB.prepare('SELECT id FROM wiki_pages WHERE id = ?').bind(page.id).first()).resolves.toBeNull()
     await expect(
@@ -178,7 +178,7 @@ describe('scheduled wiki trash purge (PROJ-496)', () => {
 
   test('does not throw when a workspace has no expired trash', async () => {
     await seedTestData()
-    await expect(purgeAllWorkspacesExpiredWikiPages(env)).resolves.toBeUndefined()
+    await expect(runTestEffect(purgeAllWorkspacesExpiredWikiPages(env))).resolves.toBeUndefined()
   })
 })
 
