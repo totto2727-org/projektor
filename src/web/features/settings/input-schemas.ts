@@ -3,13 +3,19 @@ import { Schema, String } from 'effect'
 export const GroupViewSchema = Schema.Literals(['groups', 'members'])
 export type GroupView = typeof GroupViewSchema.Type
 
+const MAX_GROUP_NAME_LENGTH = 100
+const MAX_GROUP_DESCRIPTION_LENGTH = 500
+const MAX_TOKEN_NAME_LENGTH = 100
+const MIN_TOKEN_LIFETIME_DAYS = 1
+const MAX_TOKEN_LIFETIME_DAYS = 365
+
 const required = (label: string, maximum = 200): Schema.String =>
   Schema.String.check(
     Schema.isMaxLength(maximum),
     Schema.makeFilter((value) => String.isNonEmpty(value.trim()) || `${label} is required.`),
   )
 export const SettingsScopeFields = { workspaceSlug: required('Workspace') }
-export const GroupNameFields = { name: required('Group name', 100) }
+export const GroupNameFields = { name: required('Group name', MAX_GROUP_NAME_LENGTH) }
 export const CreateGroupInputSchema = Schema.Struct({ ...SettingsScopeFields, ...GroupNameFields })
 export const GroupIdentitySchema = Schema.Struct({
   ...SettingsScopeFields,
@@ -21,7 +27,7 @@ export const RenameGroupInputSchema = Schema.Struct({
 })
 export const GroupDescriptionInputSchema = Schema.Struct({
   ...GroupIdentitySchema.fields,
-  description: Schema.String.check(Schema.isMaxLength(500)),
+  description: Schema.String.check(Schema.isMaxLength(MAX_GROUP_DESCRIPTION_LENGTH)),
 })
 export const GroupMemberInputSchema = Schema.Struct({
   ...GroupIdentitySchema.fields,
@@ -38,14 +44,16 @@ export const GroupGrantInputSchema = Schema.Struct({
 })
 export const CreateTokenInputSchema = Schema.Struct({
   ...SettingsScopeFields,
-  name: required('Name', 100),
+  name: required('Name', MAX_TOKEN_NAME_LENGTH),
   scope: Schema.Literals(['read', 'readwrite']),
   expiry: Schema.String.check(
     Schema.makeFilter(
       (value) =>
         String.isEmpty(value) ||
-        (/^\d+$/u.test(value) && Number(value) >= 1 && Number(value) <= 365) ||
-        'Expiry must be a whole number from 1 to 365, or blank.',
+        (/^\d+$/u.test(value) &&
+          Number(value) >= MIN_TOKEN_LIFETIME_DAYS &&
+          Number(value) <= MAX_TOKEN_LIFETIME_DAYS) ||
+        `Expiry must be a whole number from ${MIN_TOKEN_LIFETIME_DAYS} to ${MAX_TOKEN_LIFETIME_DAYS}, or blank.`,
     ),
   ),
 })
