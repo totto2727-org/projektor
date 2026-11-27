@@ -8,12 +8,12 @@ import type { ProjectSummary } from '#core/web/scope.ts'
 import type { IssuesRoute } from './issues-page.tsx'
 
 const REVIEW_LINKS = [
-  { review: null, label: 'All issues' },
+  { label: 'All issues' },
   { review: 'in_review', label: 'レビュー中' },
   { review: 'fixing', label: '修正中' },
   { review: 'changes_requested', label: '要修正' },
   { review: 'active', label: '未完了の対象' },
-] satisfies { review: ReviewFilter | null; label: string }[]
+] satisfies { review?: ReviewFilter; label: string }[]
 
 /**
  * Native links keep review scope canonical on the server, including without JavaScript.
@@ -32,10 +32,10 @@ export const IssueReviewNavigation = ({
 }): JSX.Element => {
   const params = new URLSearchParams(route.search)
   const requestedReview = params.get('review')
-  const currentReview = Schema.is(ReviewFilterSchema)(requestedReview) ? requestedReview : null
+  const currentReview = Schema.is(ReviewFilterSchema)(requestedReview) ? requestedReview : undefined
   const workspaceReviewHref = `/issues?${new URLSearchParams({ workspace: workspaceSlug, review: 'in_review', view: 'list' })}`
 
-  const href = function href(review: ReviewFilter | null): string {
+  const href = function href(review?: ReviewFilter): string {
     const next = new URLSearchParams(params)
     next.set('workspace', workspaceSlug)
     next.delete('cursor')

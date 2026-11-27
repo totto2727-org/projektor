@@ -10,7 +10,7 @@ import { issueUrl } from '@/features/issues/utils/issue-url.ts'
 import type { MyIssuesInitialData, ScopedIssue } from '@/features/issues/views/my-issues-page.tsx'
 
 import type { Issue } from './board-utils.ts'
-import { priorityBadge, statusBadge } from './issue-list/issue-render-helpers.tsx'
+import { getStoryPoints, priorityBadge, statusBadge } from './issue-list/issue-render-helpers.tsx'
 import { ReviewTargetsSummary } from './review-targets-summary.tsx'
 
 const IN_REVIEW_ORDER = 0
@@ -55,11 +55,6 @@ const compareIssues = function compareIssues(issue: Issue, selectedIssue: Issue)
     selectedIssue.updated_at - issue.updated_at
   )
 }
-const getStoryPoints = function getStoryPoints(issue: Issue): string | null {
-  const field = (issue.customFields ?? []).find((selectedField) => selectedField.key === 'story_points')
-  return field?.value ?? null
-}
-
 const spBadge = function spBadge(pts: string): JSX.Element {
   return (
     <span
