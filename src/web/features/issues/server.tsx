@@ -71,7 +71,7 @@ const workspaceSelection = function workspaceSelection(
     : undefined
 }
 const selectedProject = function selectedProject(scope: RequestScope): RequestScope['projects'][number] | null {
-  return scope.selection.kind === 'project' ? scope.selection.project : null
+  return scope.selection.kind === 'project' ? scope.selection.project : JSON_NULL
 }
 
 export const filteredIssueQuery = function filteredIssueQuery(
