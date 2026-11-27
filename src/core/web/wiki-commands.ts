@@ -71,10 +71,39 @@ const recoverPublishedDraft = (cause: unknown): typeof Published.Type => {
   return { ok: true, draftRevision: null }
 }
 
-export const makeWikiCommandHandlers = <R>(
-  envSource: Effect.Effect<CoreEnvironment, never, R>,
-): Types.Simplify<WikiCommandHandlers<R>> => {
-  const mutation = function mutation<S extends Schema.Top, Args extends unknown[], A>(
+const publishWikiPage = async function publishWikiPage(
+  ctx: ServiceCtx,
+  slug: string,
+  input: unknown,
+): Promise<typeof Published.Type> {
+  const reserved = await drafts.beginWikiDraftPublish(ctx, slug, input)
+  await wiki.updateWikiPage(ctx, slug, reserved.input)
+  return drafts.finishWikiDraftPublish(ctx, reserved.pageId, reserved.revision).catch(recoverPublishedDraft)
+}
+
+const restoreWikiRevision = async function restoreWikiRevision(
+  ctx: ServiceCtx,
+  slug: string,
+  revisionId: string,
+  baseRevisionId: string | null,
+): ReturnType<typeof wiki.updateWikiPage> {
+  const page = await Effect.runPromise(data.findWikiPage(ctx.db, ctx.workspaceId, slug))
+  if (!page) {
+    throw coreFailure(HTTP_NOT_FOUND, 'Wiki page not found.')
+  }
+  const revision = await Effect.runPromise(data.getWikiRevision(ctx.db, ctx.workspaceId, page.id, revisionId))
+  if (!revision) {
+    throw coreFailure(HTTP_NOT_FOUND, 'Revision not found.')
+  }
+  return wiki.updateWikiPage(ctx, slug, {
+    content: revision.content,
+    baseRevisionId,
+    summary: `Restored from revision dated ${DateTime.formatIso(DateTime.fromEpochSeconds(revision.created_at))}`,
+  })
+}
+
+const makeMutationHandler = function makeMutationHandler<R>(envSource: Effect.Effect<CoreEnvironment, never, R>) {
+  return function mutation<S extends Schema.Top, Args extends unknown[], A>(
     name: string,
     schema: S,
     command: (ctx: ServiceCtx, ...args: Args) => Promise<A>,
@@ -88,7 +117,10 @@ export const makeWikiCommandHandlers = <R>(
         ),
       )
   }
-  const readPage = function readPage<S extends Schema.Top, Args extends unknown[], A, E>(
+}
+
+const makeReadPageHandler = function makeReadPageHandler<R>(envSource: Effect.Effect<CoreEnvironment, never, R>) {
+  return function readPage<S extends Schema.Top, Args extends unknown[], A, E>(
     name: string,
     schema: S,
     project: (
@@ -112,6 +144,12 @@ export const makeWikiCommandHandlers = <R>(
         ),
       )
   }
+}
+
+const readWikiCommandHandlers = function readWikiCommandHandlers<R>(
+  envSource: Effect.Effect<CoreEnvironment, never, R>,
+): Types.Simplify<Pick<WikiCommandHandlers<R>, 'webWikiPage' | 'webWikiDiff' | 'webWikiDraft'>> {
+  const readPage = makeReadPageHandler(envSource)
   return {
     webWikiPage: readPage('webWikiPage', Page, ({ workspace, page, db }) =>
       Effect.gen(function* () {
@@ -147,13 +185,30 @@ export const makeWikiCommandHandlers = <R>(
           ),
       }),
     ),
+  }
+}
+
+const mutationWikiCommandHandlers = function mutationWikiCommandHandlers<R>(
+  envSource: Effect.Effect<CoreEnvironment, never, R>,
+): Types.Simplify<
+  Pick<
+    WikiCommandHandlers<R>,
+    | 'webCreateWikiPage'
+    | 'webUpdateWikiPage'
+    | 'webPublishWikiPage'
+    | 'webSaveWikiDraft'
+    | 'webDiscardWikiDraft'
+    | 'webVerifyWikiPage'
+    | 'webDeleteWikiPage'
+    | 'webUndeleteWikiPage'
+    | 'webRestoreWikiRevision'
+  >
+> {
+  const mutation = makeMutationHandler(envSource)
+  return {
     webCreateWikiPage: mutation('webCreateWikiPage', Created, wiki.createWikiPage),
     webUpdateWikiPage: mutation('webUpdateWikiPage', Ok, wiki.updateWikiPage),
-    webPublishWikiPage: mutation('webPublishWikiPage', Published, async (ctx, slug: string, input: unknown) => {
-      const reserved = await drafts.beginWikiDraftPublish(ctx, slug, input)
-      await wiki.updateWikiPage(ctx, slug, reserved.input)
-      return drafts.finishWikiDraftPublish(ctx, reserved.pageId, reserved.revision).catch(recoverPublishedDraft)
-    }),
+    webPublishWikiPage: mutation('webPublishWikiPage', Published, publishWikiPage),
     webSaveWikiDraft: mutation('webSaveWikiDraft', SavedDraft, async (ctx, slug: string, input: unknown) => {
       const parsed = VersionedWikiDraftInputSchema.safeParse(input)
       if (!parsed.success) {
@@ -171,24 +226,13 @@ export const makeWikiCommandHandlers = <R>(
     webVerifyWikiPage: mutation('webVerifyWikiPage', Verified, wiki.verifyWikiPage),
     webDeleteWikiPage: mutation('webDeleteWikiPage', Deleted, wiki.deleteWikiPage),
     webUndeleteWikiPage: mutation('webUndeleteWikiPage', Restored, wiki.undeleteWikiPage),
-    webRestoreWikiRevision: mutation(
-      'webRestoreWikiRevision',
-      Ok,
-      async (ctx, slug: string, revisionId: string, baseRevisionId: string | null) => {
-        const page = await Effect.runPromise(data.findWikiPage(ctx.db, ctx.workspaceId, slug))
-        if (!page) {
-          throw coreFailure(HTTP_NOT_FOUND, 'Wiki page not found.')
-        }
-        const revision = await Effect.runPromise(data.getWikiRevision(ctx.db, ctx.workspaceId, page.id, revisionId))
-        if (!revision) {
-          throw coreFailure(HTTP_NOT_FOUND, 'Revision not found.')
-        }
-        return wiki.updateWikiPage(ctx, slug, {
-          content: revision.content,
-          baseRevisionId,
-          summary: `Restored from revision dated ${DateTime.formatIso(DateTime.fromEpochSeconds(revision.created_at))}`,
-        })
-      },
-    ),
+    webRestoreWikiRevision: mutation('webRestoreWikiRevision', Ok, restoreWikiRevision),
   }
 }
+
+export const makeWikiCommandHandlers = <R>(
+  envSource: Effect.Effect<CoreEnvironment, never, R>,
+): Types.Simplify<WikiCommandHandlers<R>> => ({
+  ...readWikiCommandHandlers(envSource),
+  ...mutationWikiCommandHandlers(envSource),
+})
