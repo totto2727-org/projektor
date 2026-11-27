@@ -155,11 +155,13 @@ const getAllTools = function getAllTools(workspaceId: string): MCPTool[] {
  */
 const insufficientScope = function insufficientScope(
   httpContext: Context<HonoEnv>,
-  workspaceId: string,
   id: unknown,
   required: Capability,
 ): Response {
-  httpContext.header('WWW-Authenticate', insufficientScopeChallenge(httpContext.req.url, workspaceId))
+  httpContext.header(
+    'WWW-Authenticate',
+    insufficientScopeChallenge(httpContext.req.url, httpContext.get('workspace').id),
+  )
   return httpContext.json(
     jsonRpcError(id, { code: JSON_RPC_INSUFFICIENT_SCOPE, message: `Token lacks '${required}' scope` }),
     HTTP_FORBIDDEN,
@@ -355,7 +357,7 @@ mcpRouter.post('/:workspaceId', async (httpContext) => {
       if (scopes) {
         const required = capabilityForMcpTool(name)
         if (!tokenAllows(scopes, required)) {
-          return insufficientScope(httpContext, workspace.id, body.id, required)
+          return insufficientScope(httpContext, body.id, required)
         }
       }
 
@@ -403,7 +405,7 @@ mcpRouter.post('/:workspaceId', async (httpContext) => {
       if (scopes) {
         const required = capabilityForMcpTool('compose_playbook')
         if (!tokenAllows(scopes, required)) {
-          return insufficientScope(httpContext, workspace.id, body.id, required)
+          return insufficientScope(httpContext, body.id, required)
         }
       }
 

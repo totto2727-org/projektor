@@ -137,17 +137,8 @@ const CONSENT_HEADERS = {
   'Cache-Control': 'no-store',
 } as const
 
-const consentHtml = function consentHtml(
-  httpContext: Context<HonoEnv>,
-  title: string,
-  body: string,
-  status: typeof HTTP_OK | typeof HTTP_BAD_REQUEST | typeof HTTP_FORBIDDEN | typeof HTTP_INTERNAL_SERVER_ERROR = 200,
-  redirectUri?: string,
-): Response {
-  return httpContext.html(page(title, body), status, {
-    ...CONSENT_HEADERS,
-    'Content-Security-Policy': consentCsp(redirectUri),
-  })
+const consentHeaders = function consentHeaders(redirectUri?: string): Record<string, string> {
+  return { ...CONSENT_HEADERS, 'Content-Security-Policy': consentCsp(redirectUri) }
 }
 
 const errorPage = function errorPage(
@@ -156,7 +147,11 @@ const errorPage = function errorPage(
   heading: string,
   detail: string,
 ): Response {
-  return consentHtml(httpContext, heading, `<h1>${escapeHtml(heading)}</h1><p>${escapeHtml(detail)}</p>`, status)
+  return httpContext.html(
+    page(heading, `<h1>${escapeHtml(heading)}</h1><p>${escapeHtml(detail)}</p>`),
+    status,
+    consentHeaders(),
+  )
 }
 
 /**
@@ -353,8 +348,7 @@ oauthRouter.get('/authorize', async (httpContext) => {
        local program that is — only continue if you started this yourself.</div>`
     : ''
 
-  return consentHtml(
-    httpContext,
+  const html = page(
     'Connect an application',
     `<h1>Connect ${escapeHtml(name)}?</h1>
        <p><strong>${escapeHtml(name)}</strong> is asking to access the
@@ -376,9 +370,8 @@ oauthRouter.get('/authorize', async (httpContext) => {
          /* Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD. */
          identity
        }: <strong>${escapeHtml(host)}</strong>. The application's name is self-declared.</p>`,
-    HTTP_OK,
-    authRequest.redirectUri,
   )
+  return httpContext.html(html, HTTP_OK, consentHeaders(authRequest.redirectUri))
 })
 
 oauthRouter.post('/authorize', async (httpContext) => {
