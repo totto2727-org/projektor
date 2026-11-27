@@ -45,10 +45,12 @@ import type { HonoEnv } from '#types'
  * and an unstyled flash on the most security-sensitive page in the product.
  */
 
-export const oauthRouter = new Hono<HonoEnv>()
+type OAuthHonoEnv = HonoEnv & { Bindings: HonoEnv['Bindings'] & { OAUTH_PROVIDER: OAuthHelpers } }
 
-const helpers = function helpers(httpContext: Context<HonoEnv>): OAuthHelpers {
-  return (httpContext.env as unknown as { OAUTH_PROVIDER: OAuthHelpers }).OAUTH_PROVIDER
+export const oauthRouter = new Hono<OAuthHonoEnv>()
+
+const helpers = function helpers(httpContext: Context<OAuthHonoEnv>): OAuthHelpers {
+  return httpContext.env.OAUTH_PROVIDER
 }
 
 /*
@@ -142,7 +144,7 @@ const consentHeaders = function consentHeaders(redirectUri?: string): Record<str
 }
 
 const errorPage = function errorPage(
-  httpContext: Context<HonoEnv>,
+  httpContext: Context<OAuthHonoEnv>,
   status: typeof HTTP_BAD_REQUEST | typeof HTTP_FORBIDDEN | typeof HTTP_INTERNAL_SERVER_ERROR,
   heading: string,
   detail: string,
@@ -177,12 +179,12 @@ const NO_SIGNING_KEY =
  * URI has been checked, and redirecting is not merely safe but required: a client left
  * waiting on a callback that never arrives shows the user a hung tab, not an error.
  *
- * @param {Context<HonoEnv>} httpContext Request context used to send the error response.
+ * @param {Context<OAuthHonoEnv>} httpContext Request context used to send the error response.
  * @param {AuthorizationError} err Provider failure with any validated redirect URI and OAuth parameters.
  * @returns {Response} A redirect to the validated callback or a local bad-request page.
  */
 const authorizationFailure = function authorizationFailure(
-  httpContext: Context<HonoEnv>,
+  httpContext: Context<OAuthHonoEnv>,
   err: AuthorizationError,
 ): Response {
   if (!isNonEmptyText(err.redirectUri)) {
@@ -215,10 +217,10 @@ const authorizationFailure = function authorizationFailure(
  * and no Cloudflare Access has nobody who can authorize a connector, and must say so
  * rather than silently issuing a grant as the public viewer.
  *
- * @param {Context<HonoEnv>} httpContext Request context containing the authenticated identity.
+ * @param {Context<OAuthHonoEnv>} httpContext Request context containing the authenticated identity.
  * @returns {AuthUser | null} The Access or development user who can consent, or null for other identities.
  */
-const consentingUser = function consentingUser(httpContext: Context<HonoEnv>): AuthUser | null {
+const consentingUser = function consentingUser(httpContext: Context<OAuthHonoEnv>): AuthUser | null {
   if (httpContext.get('authKind') === 'human') {
     const auth = httpContext.get('auth')
     if (Predicate.hasProperty(auth, 'method') && (auth.method === 'access' || auth.method === 'dev')) {
@@ -232,7 +234,7 @@ const consentingUser = function consentingUser(httpContext: Context<HonoEnv>): A
 }
 
 const consentWorkspace = async function consentWorkspace(
-  httpContext: Context<HonoEnv>,
+  httpContext: Context<OAuthHonoEnv>,
   workspaceId: string,
 ): Promise<typeof ApiConsentWorkspace.Type> {
   return apiReply(
@@ -254,7 +256,7 @@ const NO_CONSENTER =
   'anonymous read-only visitors and API tokens cannot connect an application.'
 
 const readAuthorizationRequest = async function readAuthorizationRequest(
-  httpContext: Context<HonoEnv>,
+  httpContext: Context<OAuthHonoEnv>,
 ): Promise<AuthRequest | Response> {
   /* The parseAuthRequest function is also the client and redirect-URI validator: it resolves the
    * client (fetching and checking the CIMD document for a URL client_id) and rejects
@@ -276,7 +278,7 @@ const readAuthorizationRequest = async function readAuthorizationRequest(
 }
 
 const readConsentRequest = function readConsentRequest(
-  httpContext: Context<HonoEnv>,
+  httpContext: Context<OAuthHonoEnv>,
   authRequest: AuthRequest,
 ): ReturnType<typeof parseConsentRequest> | Response {
   const parsed = Result.try(() => parseConsentRequest(authRequest))
@@ -291,7 +293,7 @@ const readConsentRequest = function readConsentRequest(
 }
 
 const renderConsent = async function renderConsent(
-  httpContext: Context<HonoEnv>,
+  httpContext: Context<OAuthHonoEnv>,
   {
     user,
     signingKey,
