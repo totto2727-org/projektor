@@ -242,7 +242,7 @@ export class WorkspaceHub {
     }
   }
 
-  // oxlint-disable-next-line class-methods-use-this -- Workerd invokes this Durable Object WebSocket handler on the instance.
+  // oxlint-disable-next-line class-methods-use-this, eslint/max-params, typescript/require-await -- Workerd requires four positional close arguments; async preserves Promise<void> and rejects when ws.close throws.
   public async webSocketClose(ws: WebSocket, code: number, _reason: string, _wasClean: boolean): Promise<void> {
     const registered =
       code >= NORMAL_CLOSURE_CODE &&
@@ -253,7 +253,7 @@ export class WorkspaceHub {
     ws.close(replyCode, 'Closed')
   }
 
-  // oxlint-disable-next-line class-methods-use-this -- Workerd invokes this Durable Object WebSocket handler on the instance.
+  // oxlint-disable-next-line class-methods-use-this, typescript/require-await -- Workerd accepts the callback's async Promise<void> result, preserving rejection when ws.close throws.
   public async webSocketError(ws: WebSocket, _error: unknown): Promise<void> {
     ws.close(INTERNAL_ERROR_CLOSE_CODE, 'Internal error')
   }
