@@ -128,10 +128,16 @@ export const makeFeedbackHandlers = <R>(
   const mutation = function mutation<S extends Schema.Top, A>(
     name: string,
     schema: S,
-    proof: BrowserCommand,
-    operation: (ctx: ServiceCtx) => Promise<A>,
-  ): CoreReply<R, S> {
-    return Effect.flatMap(envSource, (env) => coreReply(name, schema, browserCommand(env, proof, operation)))
+    operation: (ctx: ServiceCtx, input: unknown) => Promise<A>,
+  ): (proof: BrowserCommand, input: unknown) => CoreReply<R, S> {
+    return (proof, input) =>
+      Effect.flatMap(envSource, (env) =>
+        coreReply(
+          name,
+          schema,
+          browserCommand(env, proof, async (ctx) => operation(ctx, input)),
+        ),
+      )
   }
   return {
     webFeedbackIndex: (request: WebRequest, workspaceId: string, projectId: string): CoreReply<R> =>
@@ -250,32 +256,25 @@ export const makeFeedbackHandlers = <R>(
           }).pipe(Effect.mapError(publicWebFailure)),
         ),
       ),
-    webCreateFeedbackSource: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      mutation('webCreateFeedbackSource', CreatedSource, proof, async (ctx) =>
-        sources.createFeedbackSource(ctx, input),
-      ),
-    webUpdateFeedbackSource: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      mutation('webUpdateFeedbackSource', Ok, proof, async (ctx) => sources.updateFeedbackSource(ctx, input)),
-    webRotateFeedbackSourceToken: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      mutation('webRotateFeedbackSourceToken', Schema.Struct({ token: Schema.String }), proof, async (ctx) =>
-        sources.rotateFeedbackSourceToken(ctx, input),
-      ),
-    webRevokeFeedbackSource: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      mutation('webRevokeFeedbackSource', Ok, proof, async (ctx) => sources.revokeFeedbackSource(ctx, input)),
-    webUpdateFeedbackStatus: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      mutation('webUpdateFeedbackStatus', Ok, proof, async (ctx) => commands.updateFeedbackStatus(ctx, input)),
-    webConvertFeedback: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      mutation('webConvertFeedback', Converted, proof, async (ctx) => commands.convertFeedbackToIssue(ctx, input)),
-    webBulkReviewFeedback: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      mutation('webBulkReviewFeedback', Schema.Struct({ updated: Schema.Number }), proof, async (ctx) =>
-        commands.bulkMarkReviewed(ctx, input),
-      ),
-    webBulkConvertFeedback: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      mutation(
-        'webBulkConvertFeedback',
-        Schema.Struct({ ...Converted.fields, convertedCount: Schema.Number }),
-        proof,
-        async (ctx) => commands.bulkConvertToIssue(ctx, input),
-      ),
+    webCreateFeedbackSource: mutation('webCreateFeedbackSource', CreatedSource, sources.createFeedbackSource),
+    webUpdateFeedbackSource: mutation('webUpdateFeedbackSource', Ok, sources.updateFeedbackSource),
+    webRotateFeedbackSourceToken: mutation(
+      'webRotateFeedbackSourceToken',
+      Schema.Struct({ token: Schema.String }),
+      sources.rotateFeedbackSourceToken,
+    ),
+    webRevokeFeedbackSource: mutation('webRevokeFeedbackSource', Ok, sources.revokeFeedbackSource),
+    webUpdateFeedbackStatus: mutation('webUpdateFeedbackStatus', Ok, commands.updateFeedbackStatus),
+    webConvertFeedback: mutation('webConvertFeedback', Converted, commands.convertFeedbackToIssue),
+    webBulkReviewFeedback: mutation(
+      'webBulkReviewFeedback',
+      Schema.Struct({ updated: Schema.Number }),
+      commands.bulkMarkReviewed,
+    ),
+    webBulkConvertFeedback: mutation(
+      'webBulkConvertFeedback',
+      Schema.Struct({ ...Converted.fields, convertedCount: Schema.Number }),
+      commands.bulkConvertToIssue,
+    ),
   }
 }

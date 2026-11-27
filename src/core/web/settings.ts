@@ -36,7 +36,7 @@ import type { BrowserCommand } from './command-contract.ts'
 import { browserCommand } from './command.ts'
 import { checkedPageRead, requireDataWorkspace, visibleProjectPredicate } from './data-context.ts'
 import { webRead } from './issue-operations.ts'
-import type { RequestScope, WebRequest, WorkspaceMembership } from './scope.ts'
+import type { WebRequest, WorkspaceMembership } from './scope.ts'
 
 type SettingsCommand<R, Args extends unknown[] = []> = (proof: BrowserCommand, ...args: Args) => CoreReply<R>
 interface SettingsHandlers<R> {
@@ -100,16 +100,14 @@ const readContext = function readContext(
   })
 }
 const authorizeGrantProject = function authorizeGrantProject(
-  env: CoreEnvironment,
-  scope: RequestScope,
-  workspaceId: string,
+  { ctx, scope }: SettingsReadContext,
   projectId: string,
 ): Effect.Effect<void, ScopeError | ApiError | DataQueryError | CorePublicError> {
   return Effect.gen(function* () {
     const visibility = yield* checkedPageRead(() =>
-      and(visibleProjectPredicate(scope, workspaceId, schema.projects.id), eq(schema.projects.id, projectId)),
+      and(visibleProjectPredicate(scope, ctx.workspaceId, schema.projects.id), eq(schema.projects.id, projectId)),
     )
-    const projects = yield* listProjects(env.DB, workspaceId, { includeArchived: true, visibility })
+    const projects = yield* listProjects(ctx.db, ctx.workspaceId, { includeArchived: true, visibility })
     if (Array.isArrayEmpty(projects)) {
       yield* coreFailure(HTTP_NOT_FOUND, 'Project not found in the selected workspace.')
     }
@@ -144,8 +142,8 @@ export const makeSettingsHandlers = <R>(
         name,
         SettingsOkSchema,
         Effect.gen(function* () {
-          const { scope, workspace } = yield* readContext(env, proof)
-          yield* authorizeGrantProject(env, scope, workspace.id, projectId)
+          const context = yield* readContext(env, proof)
+          yield* authorizeGrantProject(context, projectId)
           return yield* browserCommand(env, proof, async (ctx) =>
             Predicate.isNullish(role)
               ? groups.removeGroupGrant(ctx, groupId, projectId)
