@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
+import type { SelectResultFields } from 'drizzle-orm/query-builders/select.types'
 import { String, Array, Iterable, Predicate, Effect, Number, Option } from 'effect'
 import { flattenError } from 'zod'
 
@@ -286,6 +287,8 @@ const wikiPageDetailColumns = fieldsInOrder([
   ['is_template', schema.wikiPages.isTemplate],
 ])
 
+type RedirectedWikiPage = SelectResultFields<typeof wikiPageDetailColumns & Pick<typeof schema.wikiPages, 'version'>>
+
 /*
  * PROJ-483: a slug with no live page may still be a former slug of one — recorded in
  * wiki_redirects when the page was renamed (updateWikiPage below). Redirects always
@@ -296,7 +299,7 @@ const resolveWikiPageByRedirect = async function resolveWikiPageByRedirect(
   orm: ReturnType<typeof drizzle<typeof schema>>,
   workspaceId: string,
   oldSlug: string,
-) {
+): Promise<RedirectedWikiPage | undefined> {
   const redirect = await orm
     .select({ pageId: schema.wikiRedirects.pageId })
     .from(schema.wikiRedirects)
