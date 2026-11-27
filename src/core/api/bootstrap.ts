@@ -1,9 +1,9 @@
 import { seedDefaultCustomFields } from '#commands/custom-fields.ts'
 import { seedDefaultTaskStatuses } from '#commands/task-statuses.ts'
 import { seedDefaultTaskTypes } from '#commands/task-types.ts'
+import { issueWorkspaceToken } from '#commands/workspaces.ts'
 import { HTTP_FORBIDDEN, HTTP_INTERNAL_SERVER_ERROR } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { coreFailure } from '#core/contract.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
@@ -65,21 +65,17 @@ export const bootstrapDevelopment = async function bootstrapDevelopment(
   await seedDefaultTaskTypes(env.DB, workspace.id)
   await seedDefaultTaskStatuses(env.DB, workspace.id)
   await seedDefaultCustomFields(env.DB, workspace.id)
-  const token = `pk_${Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('')}`
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
-  const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  const { token, hash } = await issueWorkspaceToken()
   await env.DB.prepare(`INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash, scopes, created_at)
     VALUES (?, ?, ?, 'bootstrap', ?, '["read","write"]', ?)`)
     .bind(crypto.randomUUID(), workspace.id, user.id, hash, now)
     .run()
   const mcpUrl = `${new URL(requestUrl).origin}/mcp/${workspace.id}`
-  return fieldsInOrder([
-    ['workspace', workspace],
-    ['user', user],
-    ['token', token],
-    ['mcpUrl', mcpUrl],
-    ['mcpAddCommand', buildMcpAddCommand({ workspaceSlug: workspace.slug, mcpUrl, token })],
-  ])
+  return {
+    workspace,
+    user,
+    token,
+    mcpUrl,
+    mcpAddCommand: buildMcpAddCommand({ workspaceSlug: workspace.slug, mcpUrl, token }),
+  }
 }

@@ -3,6 +3,7 @@ import { Iterable, Predicate, Effect, Struct } from 'effect'
 import { flattenError } from 'zod'
 
 import { BYTES_PER_MEBIBYTE } from '#contracts/file-limits.ts'
+import { encodeHexBytes } from '#contracts/hex.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { IdSchema } from '#contracts/inputs/common.ts'
 import {
@@ -239,6 +240,14 @@ export const updateMemberRole = async function updateMemberRole(
   return { ok: true }
 }
 
+const WORKSPACE_TOKEN_BYTES = 32
+
+export const issueWorkspaceToken = async function issueWorkspaceToken(): Promise<{ token: string; hash: string }> {
+  const bytes = crypto.getRandomValues(new Uint8Array(WORKSPACE_TOKEN_BYTES))
+  const token = `pk_${encodeHexBytes(bytes)}`
+  return { token, hash: await sha256Hex(token) }
+}
+
 interface CreatedWorkspaceToken {
   id: ReturnType<typeof crypto.randomUUID>
   token: string
@@ -257,9 +266,7 @@ export const createToken = async function createToken(ctx: ServiceCtx, input: un
   }
   const { name, scopes, expiresInDays } = parsed.data
 
-  const tokenBytes = crypto.getRandomValues(new Uint8Array(32))
-  const token = `pk_${[...tokenBytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`
-  const hash = await sha256Hex(token)
+  const { token, hash } = await issueWorkspaceToken()
 
   const id = crypto.randomUUID()
   const now = currentEpochSeconds()
@@ -279,13 +286,7 @@ export const createToken = async function createToken(ctx: ServiceCtx, input: un
     ]),
   )
 
-  return fieldsInOrder([
-    ['id', id],
-    ['token', token],
-    ['name', name],
-    ['scopes', scopes],
-    ['expiresAt', expiresAt],
-  ])
+  return { id, token, name, scopes, expiresAt }
 }
 
 export const listTokens = async function listTokens(ctx: ServiceCtx): Promise<data.WorkspaceTokenMetadata[]> {
