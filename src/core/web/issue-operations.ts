@@ -74,33 +74,41 @@ interface IssueReadHandlers<R> {
   webSprint: (request: WebRequest, workspaceId: string, sprintId: string) => CoreReply<R>
 }
 
+type IssueReply<R> = <S extends Schema.Top, A, E>(
+  operation: string,
+  schema: S,
+  read: (env: CoreEnvironment) => Effect.Effect<A, E>,
+) => CoreReply<R, S>
+
+const makeIssueReply = function makeIssueReply<R>(envSource: Effect.Effect<CoreEnvironment, never, R>): IssueReply<R> {
+  return (operation, schema, read) => Effect.flatMap(envSource, (env) => coreReply(operation, schema, read(env)))
+}
+
+interface RelatedIssueOptions<S extends Schema.Top, A, E> {
+  name: string
+  schema: S
+  read: (scope: WorkspaceReadScope, issue: Issue) => Effect.Effect<A, E, CoreReadServices>
+}
+
+const makeRelatedIssueHandler = function makeRelatedIssueHandler<R, S extends Schema.Top, A, E>(
+  reply: IssueReply<R>,
+  { name, schema, read }: RelatedIssueOptions<S, A, E>,
+): (...args: IssueReadArguments) => CoreReply<R, S> {
+  return (request, workspaceId, identifier, projectId) =>
+    reply(name, schema, (env) =>
+      webRead(
+        env,
+        request,
+        workspaceId,
+        (scope) =>
+          Effect.flatMap(data.readDataIssue(scope, workspaceId, identifier, projectId), (issue) => read(scope, issue)),
+        projectId,
+      ),
+    )
+}
+
 export const makeIssueReadHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, never, R>): IssueReadHandlers<R> => {
-  const reply = function reply<S extends Schema.Top, A, E>(
-    operation: string,
-    schema: S,
-    read: (env: CoreEnvironment) => Effect.Effect<A, E>,
-  ): CoreReply<R, S> {
-    return Effect.flatMap(envSource, (env) => coreReply(operation, schema, read(env)))
-  }
-  const relatedIssue =
-    <S extends Schema.Top, A, E>(
-      name: string,
-      schema: S,
-      read: (scope: WorkspaceReadScope, issue: Issue) => Effect.Effect<A, E, CoreReadServices>,
-    ): ((...args: IssueReadArguments) => CoreReply<R, S>) =>
-    (request, workspaceId, identifier, projectId) =>
-      reply(name, schema, (env) =>
-        webRead(
-          env,
-          request,
-          workspaceId,
-          (scope) =>
-            Effect.flatMap(data.readDataIssue(scope, workspaceId, identifier, projectId), (issue) =>
-              read(scope, issue),
-            ),
-          projectId,
-        ),
-      )
+  const reply = makeIssueReply(envSource)
   return {
     webIssue: (request: WebRequest, workspaceId: string, identifier: string, projectId?: string): CoreReply<R> =>
       reply('webIssue', IssueSchema, (env) =>
@@ -138,15 +146,21 @@ export const makeIssueReadHandlers = <R>(envSource: Effect.Effect<CoreEnvironmen
           projectId,
         ),
       ),
-    webIssueComments: relatedIssue('webIssueComments', CommentsSchema, (scope, issue) =>
-      data.readDataComments(scope.selection.workspace.id, issue),
-    ),
-    webIssueLinks: relatedIssue('webIssueLinks', LinksSchema, (scope, issue) =>
-      data.readDataLinks(scope.selection.workspace.id, issue),
-    ),
-    webIssueAttachments: relatedIssue('webIssueAttachments', AttachmentsSchema, (scope, issue) =>
-      data.readDataAttachments(scope, scope.selection.workspace.id, issue),
-    ),
+    webIssueComments: makeRelatedIssueHandler(reply, {
+      name: 'webIssueComments',
+      schema: CommentsSchema,
+      read: (scope, issue) => data.readDataComments(scope.selection.workspace.id, issue),
+    }),
+    webIssueLinks: makeRelatedIssueHandler(reply, {
+      name: 'webIssueLinks',
+      schema: LinksSchema,
+      read: (scope, issue) => data.readDataLinks(scope.selection.workspace.id, issue),
+    }),
+    webIssueAttachments: makeRelatedIssueHandler(reply, {
+      name: 'webIssueAttachments',
+      schema: AttachmentsSchema,
+      read: (scope, issue) => data.readDataAttachments(scope, scope.selection.workspace.id, issue),
+    }),
     webWikiAttachmentSearch: (request: WebRequest, workspaceId: string, query: string): CoreReply<R> =>
       reply('webWikiAttachmentSearch', WikiSearchResultsSchema, (env) =>
         webRead(env, request, workspaceId, (scope) => data.searchDataWikiAttachments(scope, workspaceId, query)),
