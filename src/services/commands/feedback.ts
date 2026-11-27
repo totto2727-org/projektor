@@ -78,7 +78,8 @@ const resolveCorsAllowOrigin = function resolveCorsAllowOrigin(
   source: SubmitSourceRow,
   requestOrigin: string | null,
 ): string | null {
-  const allowed = source.allowed_origins ? (JSON.parse(source.allowed_origins) as string[]) : undefined
+  const origins = source.allowed_origins ?? ''
+  const allowed = String.isNonEmpty(origins) ? (JSON.parse(origins) as string[]) : undefined
   return allowed &&
     Predicate.isNotNullish(requestOrigin) &&
     String.isNonEmpty(requestOrigin) &&
@@ -206,7 +207,7 @@ type ConversionFields = Pick<
 >
 
 const feedbackFooter = (feedback: Pick<ConversionFields, 'submitter_label' | 'rating' | 'rating_scale'>): string => {
-  const submitter = feedback.submitter_label ? ` by ${feedback.submitter_label}` : ''
+  const submitter = String.isNonEmpty(feedback.submitter_label ?? '') ? ` by ${feedback.submitter_label}` : ''
   const rating = Predicate.isNotNullish(feedback.rating)
     ? `, rating: ${feedback.rating} (${feedback.rating_scale})`
     : ''
@@ -239,12 +240,13 @@ export const convertFeedbackToIssue = async function convertFeedbackToIssue(
    * Already converted — reject re-conversion rather than silently creating a
    * second issue or re-linking; the caller should follow the existing linked issue.
    */
-  if (fb.linked_issue_id) {
+  if (String.isNonEmpty(fb.linked_issue_id ?? '')) {
     throw new ConflictError('Feedback already converted to an issue')
   }
 
-  const title = fb.body
-    ? String.takeLeft(fb.body, CONVERTED_TITLE_MAX_LENGTH)
+  const body = fb.body ?? ''
+  const title = String.isNonEmpty(body)
+    ? String.takeLeft(body, CONVERTED_TITLE_MAX_LENGTH)
     : `${ratingLabel(fb.rating, fb.rating_scale)} feedback`
   const footer = feedbackFooter(fb)
 
@@ -253,7 +255,7 @@ export const convertFeedbackToIssue = async function convertFeedbackToIssue(
     {
       projectId: resolvedProjectId,
       title,
-      body: [fb.body ?? '', '', footer].join('\n'),
+      body: [body, '', footer].join('\n'),
       priority: 'medium',
     },
     [feedbackId],
@@ -320,7 +322,7 @@ export const bulkConvertToIssue = async function bulkConvertToIssue(
    * All-or-nothing: any row already converted rejects the whole batch rather than
    * partially converting or silently re-linking.
    */
-  if (rows.some((row) => row.linked_issue_id)) {
+  if (rows.some((row) => String.isNonEmpty(row.linked_issue_id ?? ''))) {
     throw new ConflictError('One or more selected items are already linked to an issue')
   }
 

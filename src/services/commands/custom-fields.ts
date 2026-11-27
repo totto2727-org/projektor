@@ -4,6 +4,7 @@ import { flattenError } from 'zod'
 
 import { IdSchema } from '#contracts/inputs/common.ts'
 import { CreateCustomFieldDefSchema, UpdateCustomFieldDefSchema } from '#contracts/inputs/custom-fields.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds, parseDateMilliseconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
@@ -284,7 +285,7 @@ const assertValidCustomFieldValue = function assertValidCustomFieldValue(
       throw new ValidationError(validationIssues([], { [key]: [`Custom field '${key}' expects a number`] }))
     }
   } else if (def.type === 'select') {
-    const options: string[] = def.options ? (JSON.parse(def.options) as string[]) : []
+    const options: string[] = isNonEmptyText(def.options) ? (JSON.parse(def.options) as string[]) : []
     if (!options.includes(value)) {
       throw new ValidationError(
         validationIssues([], { [key]: [`Value '${value}' is not a valid option for field '${key}'`] }),
