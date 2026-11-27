@@ -62,17 +62,13 @@ export const ErrorState = ({ error }: { error: string }): JSX.Element => {
 }
 
 const IssueHeader = ({ issue }: { issue: SharedIssue }): JSX.Element => {
-  const priorityStyle = Object.hasOwn(PRIORITY_COLORS, issue.priority)
-    ? PRIORITY_COLORS[issue.priority]
-    : PRIORITY_COLORS.none
-  const priorityLabel = Object.hasOwn(PRIORITY_LABELS, issue.priority)
-    ? PRIORITY_LABELS[issue.priority]
-    : issue.priority
+  const inheritedPriority = issue.priority in PRIORITY_COLORS && !Object.hasOwn(PRIORITY_COLORS, issue.priority)
+  const priorityStyle = inheritedPriority ? undefined : (PRIORITY_COLORS[issue.priority] ?? PRIORITY_COLORS.none)
   return (
     <header className='mb-6'>
       <div className='flex items-center gap-2 mb-3 flex-wrap'>
         {/* Priority badge */}
-        <Badge style={priorityStyle}>{priorityLabel}</Badge>
+        <Badge style={priorityStyle}>{PRIORITY_LABELS[issue.priority] ?? issue.priority}</Badge>
         {/* Status badge */}
         {isNonEmptyText(issue.status_name) && (
           <Badge className='bg-surface text-text-muted border border-border'>{issue.status_name}</Badge>
