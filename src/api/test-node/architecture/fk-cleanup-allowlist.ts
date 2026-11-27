@@ -260,7 +260,7 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
   },
   'wiki_redirects -> wiki_pages (CASCADE)': {
     cleanedBy: [
-      '../services/commands/wiki.ts#purgeExpiredWikiPages',
+      '../services/commands/wiki.ts#purgeWikiPageRows',
       '../services/commands/projects.ts#PROJECT_CLEANUP_SQL',
       '../services/commands/workspaces.ts#WORKSPACE_CLEANUP_SQL',
     ],
@@ -270,7 +270,7 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
   },
   'wiki_revisions -> wiki_pages (CASCADE)': {
     cleanedBy: [
-      '../services/commands/wiki.ts#purgeExpiredWikiPages',
+      '../services/commands/wiki.ts#purgeWikiPageRows',
       '../services/commands/projects.ts#PROJECT_CLEANUP_SQL',
       '../services/commands/workspaces.ts#WORKSPACE_CLEANUP_SQL',
     ],
