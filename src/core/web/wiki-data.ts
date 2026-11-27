@@ -8,6 +8,7 @@ import { sanitizeFtsQuery } from '#commands/sql.ts'
 import { readWikiDraftState } from '#commands/wiki-drafts.ts'
 import { ApiError, ScopeError } from '#contracts/errors.ts'
 import { HTTP_FORBIDDEN, HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import type { WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
@@ -209,7 +210,7 @@ const readPersonalDraft = function readPersonalDraft(
     Effect.flatMap(decodeWikiDraftState),
     Effect.mapError(dataError),
     Effect.map((state) => ({ ...state, status: 'ready' as const })),
-    Effect.orElseSucceed(() => ({ draft: null, revision: null, status: 'failed' as const })),
+    Effect.orElseSucceed(() => ({ draft: JSON_NULL, revision: JSON_NULL, status: 'failed' as const })),
   )
 }
 
@@ -332,7 +333,7 @@ export const loadWikiData = function loadWikiData(
             ? readPersonalDraft(async () =>
                 readWikiDraftState(db, { workspaceId: workspace.id, pageId: page.id, userId: scope.user.id }),
               )
-            : Effect.succeed({ draft: null, revision: null, status: 'ready' as const }),
+            : Effect.succeed({ draft: JSON_NULL, revision: JSON_NULL, status: 'ready' as const }),
       },
       { concurrency: 4 },
     )
