@@ -197,6 +197,21 @@ const refOf = function refOf(issue: Record<string, unknown>): string | undefined
     : undefined
 }
 
+const appendSummaryPreview = function appendSummaryPreview(
+  issue: Record<string, unknown>,
+  out: Record<string, unknown>,
+): void {
+  out.updated = issue.updated_at
+  // PROJ-892: present only when the caller asked for a body preview (bodyChars).
+  if (Predicate.isString(issue.body)) {
+    out.body = issue.body
+  }
+  const bodyTruncated = Boolean(issue.bodyTruncated)
+  if (bodyTruncated) {
+    out.bodyTruncated = bodyTruncated
+  }
+}
+
 /**
  * Select the fields needed to triage and address an issue in the summary view.
  *
@@ -225,16 +240,78 @@ const summarize = function summarize(issue: Record<string, unknown>): Record<str
   if (Predicate.isNotNullish(assignee)) {
     out.assignee = assignee
   }
-  out.updated = issue.updated_at
-  // PROJ-892: present only when the caller asked for a body preview (bodyChars).
-  if (Predicate.isString(issue.body)) {
-    out.body = issue.body
-  }
-  const bodyTruncated = Boolean(issue.bodyTruncated)
-  if (bodyTruncated) {
-    out.bodyTruncated = bodyTruncated
-  }
+  appendSummaryPreview(issue, out)
   return out
+}
+
+const selectIssueFields = function selectIssueFields(
+  issue: Record<string, unknown>,
+  fields: NonNullable<ShapeOpts['fields']>,
+  ref: string | undefined,
+): Record<string, unknown> {
+  const source: Record<string, unknown> = {
+    ...issue,
+    ref,
+    type: issue.type_key,
+    updated: issue.updated_at,
+  }
+  const picked: Record<string, unknown> = {}
+  Iterable.forEach(fields, (field) => {
+    picked[field] = Object.hasOwn(source, field) ? (source[field] ?? JSON_NULL) : JSON_NULL
+  })
+  return picked
+}
+
+const omitEmptyIssueFields = function omitEmptyIssueFields(out: Record<string, unknown>): void {
+  if (isEmptyArray(out.links)) {
+    delete out.links
+  }
+  if (isZeroRollup(out.rollup)) {
+    delete out.rollup
+  }
+  if (isEmptyArray(out.customFields)) {
+    delete out.customFields
+  }
+  if (!Predicate.isNotNullish(out.assignee_id)) {
+    delete out.assignee_id
+    delete out.assignee_name
+  }
+  if (out.needs_audit === false || out.needs_audit === 0) {
+    delete out.needs_audit
+  }
+}
+
+const shapeFullIssue = function shapeFullIssue(
+  issue: Record<string, unknown>,
+  ref: string | undefined,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...issue }
+  if (Predicate.isNotNullish(ref) && String.isNonEmpty(ref)) {
+    out.ref = ref
+  }
+  if (Predicate.isNotNullish(issue.type_key)) {
+    out.type = issue.type_key
+  }
+  const labels = parseLabels(out.labels)
+  if (labels && Array.isArrayNonEmpty(labels)) {
+    out.labels = labels
+  } else {
+    delete out.labels
+  }
+  omitEmptyIssueFields(out)
+  const emptyDefaults = NULLABLE_DEFAULT_KEYS.filter((key) => {
+    const value = out[key]
+    return Predicate.isNullish(value) || (Predicate.isString(value) && String.isEmpty(value))
+  })
+  const compacted = Struct.omit(out, [...INTERNAL_ID_KEYS, ...DUPLICATE_KEYS, ...emptyDefaults])
+  /*
+   * `status` is the legacy enum; a custom workflow status (e.g. "qa" within in_progress)
+   * is only distinguishable by its key, so keep it whenever it adds information.
+   */
+  if (Predicate.isString(issue.status_key) && issue.status_key !== issue.status) {
+    compacted.status_key = issue.status_key
+  }
+  return compacted
 }
 
 /**
@@ -257,17 +334,7 @@ export const shapeIssue = function shapeIssue(
 ): Record<string, unknown> {
   const ref = refOf(issue)
   if (opts.fields && Array.isArrayNonEmpty(opts.fields)) {
-    const source: Record<string, unknown> = {
-      ...issue,
-      ref,
-      type: issue.type_key,
-      updated: issue.updated_at,
-    }
-    const picked: Record<string, unknown> = {}
-    Iterable.forEach(opts.fields, (field) => {
-      picked[field] = Object.hasOwn(source, field) ? (source[field] ?? JSON_NULL) : JSON_NULL
-    })
-    return picked
+    return selectIssueFields(issue, opts.fields, ref)
   }
   if (opts.verbose === true) {
     return issue
@@ -276,48 +343,7 @@ export const shapeIssue = function shapeIssue(
     return summarize(issue)
   }
 
-  const out: Record<string, unknown> = { ...issue }
-  if (Predicate.isNotNullish(ref) && String.isNonEmpty(ref)) {
-    out.ref = ref
-  }
-  if (Predicate.isNotNullish(issue.type_key)) {
-    out.type = issue.type_key
-  }
-  const labels = parseLabels(out.labels)
-  if (labels && Array.isArrayNonEmpty(labels)) {
-    out.labels = labels
-  } else {
-    delete out.labels
-  }
-  if (isEmptyArray(out.links)) {
-    delete out.links
-  }
-  if (isZeroRollup(out.rollup)) {
-    delete out.rollup
-  }
-  if (isEmptyArray(out.customFields)) {
-    delete out.customFields
-  }
-  if (!Predicate.isNotNullish(out.assignee_id)) {
-    delete out.assignee_id
-    delete out.assignee_name
-  }
-  if (out.needs_audit === false || out.needs_audit === 0) {
-    delete out.needs_audit
-  }
-  const emptyDefaults = NULLABLE_DEFAULT_KEYS.filter((key) => {
-    const value = out[key]
-    return Predicate.isNullish(value) || (Predicate.isString(value) && String.isEmpty(value))
-  })
-  const compacted = Struct.omit(out, [...INTERNAL_ID_KEYS, ...DUPLICATE_KEYS, ...emptyDefaults])
-  /*
-   * `status` is the legacy enum; a custom workflow status (e.g. "qa" within in_progress)
-   * is only distinguishable by its key, so keep it whenever it adds information.
-   */
-  if (Predicate.isString(issue.status_key) && issue.status_key !== issue.status) {
-    compacted.status_key = issue.status_key
-  }
-  return compacted
+  return shapeFullIssue(issue, ref)
 }
 
 /**
