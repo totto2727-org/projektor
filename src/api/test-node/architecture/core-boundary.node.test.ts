@@ -3,7 +3,7 @@ import { existsSync, promises as fs } from 'node:fs'
 // oxlint-disable-next-line rules/no-node-imports -- Resolve imports against the source tree and report each violation as a chain of repository-relative paths.
 import nodePath from 'node:path'
 
-import { Array, String, Predicate, Iterable } from 'effect'
+import { Array, String, Option, Predicate, Iterable } from 'effect'
 import * as ts from 'typescript/unstable/ast'
 import { createVirtualFileSystem } from 'typescript/unstable/fs'
 import { API } from 'typescript/unstable/sync'
@@ -156,18 +156,21 @@ const moduleTarget = function moduleTarget(from: string, specifier: string): str
     if (exact) {
       return nodePath.resolve(ROOT, exact)
     }
-    const wildcardImports = Object.entries(packageImports).filter(([pattern]) => pattern.includes('*'))
-    for (const [pattern, replacement] of wildcardImports) {
+    const match = Iterable.findFirst(Object.entries(packageImports), ([pattern, replacement]) => {
       const wildcard = pattern.indexOf('*')
+      const NO_WILDCARD = -1
+      if (wildcard === NO_WILDCARD) {
+        return Option.none()
+      }
       const prefix = pattern.slice(0, wildcard)
       const suffix = pattern.slice(wildcard + 1)
       if (specifier.startsWith(prefix) && specifier.endsWith(suffix)) {
-        return nodePath.resolve(
-          ROOT,
-          replacement.replace('*', specifier.slice(prefix.length, suffix ? -suffix.length : undefined)),
-        )
+        const capture = specifier.slice(prefix.length, suffix ? -suffix.length : undefined)
+        return Option.some(nodePath.resolve(ROOT, replacement.replace('*', capture)))
       }
-    }
+      return Option.none()
+    })
+    return Option.getOrUndefined(match)
   }
   return undefined
 }

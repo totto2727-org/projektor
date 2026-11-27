@@ -507,18 +507,16 @@ const buildLcsTable = function buildLcsTable(oldLines: Readonly<string[]>, newLi
   const dp: number[][] = globalThis.Array.from({ length: Number.increment(oldCount) }, () =>
     globalThis.Array.from({ length: Number.increment(newCount) }, () => EMPTY_LCS_LENGTH),
   )
-  for (let index = Number.decrement(oldCount); index >= FIRST_LINE_INDEX; index = Number.decrement(index)) {
-    for (
-      let newIndex = Number.decrement(newCount);
-      newIndex >= FIRST_LINE_INDEX;
-      newIndex = Number.decrement(newIndex)
-    ) {
-      dp[index][newIndex] =
-        oldLines[index] === newLines[newIndex]
-          ? Number.increment(dp[Number.increment(index)][Number.increment(newIndex)])
-          : Math.max(dp[Number.increment(index)][newIndex], dp[index][Number.increment(newIndex)])
-    }
-  }
+  Array.reduceRight(oldLines, dp[oldCount], (below, oldLine, index) => {
+    const row = dp[index]
+    Array.reduceRight(newLines, EMPTY_LCS_LENGTH, (right, newLine, newIndex) => {
+      const length =
+        oldLine === newLine ? Number.increment(below[Number.increment(newIndex)]) : Math.max(below[newIndex], right)
+      row[newIndex] = length
+      return length
+    })
+    return row
+  })
   return dp
 }
 
@@ -588,20 +586,22 @@ export const buildUnifiedDiff = function buildUnifiedDiff(baseContent: string, c
   })
   groups.push([groupStart, groupEnd])
   const hunks: string[] = []
+  let previousStart = FIRST_LINE_INDEX
+  let oldStart = 1
+  let newStart = 1
   Iterable.forEach(groups, ([gStart, gEnd]) => {
     const sliceStart = Math.max(FIRST_LINE_INDEX, gStart - CONTEXT)
     const sliceEnd = Math.min(Number.decrement(ops.length), gEnd + CONTEXT)
     const slice = ops.slice(sliceStart, Number.increment(sliceEnd))
-    let oldStart = 1
-    let newStart = 1
-    for (let index = 0; index < sliceStart; index = Number.increment(index)) {
-      if (ops[index].type !== 'add') {
+    Iterable.forEach(ops.slice(previousStart, sliceStart), (op) => {
+      if (op.type !== 'add') {
         oldStart = Number.increment(oldStart)
       }
-      if (ops[index].type !== 'remove') {
+      if (op.type !== 'remove') {
         newStart = Number.increment(newStart)
       }
-    }
+    })
+    previousStart = sliceStart
     const oldCount = slice.filter((op) => op.type !== 'add').length
     const newCount = slice.filter((op) => op.type !== 'remove').length
     const lines = slice.map((op) => `${diffPrefix(op)}${op.line}`)

@@ -659,24 +659,18 @@ const declaredFunctions = function declaredFunctions(
 }
 
 const serviceOperationsUsedIn = function serviceOperationsUsedIn(...paths: string[]): Set<string> {
-  const keys = new Set<string>()
-  Iterable.forEach(
-    paths.flatMap((path) => expandToFiles(path)).filter((path) => !path.endsWith('.test.ts')),
-    (path): void => {
+  const files = paths.flatMap((path) => expandToFiles(path)).filter((path) => !path.endsWith('.test.ts'))
+  return new Set(
+    Iterable.flatMap(files, (path) => {
       const module = sourceModule(path)
-      for (const statement of module.ast.statements) {
-        if (
-          !ts.isImportDeclaration(statement) &&
-          !(isFunctionStatement(statement) && Array.isArrayNonEmpty(declaredFunctions(statement)))
-        ) {
-          Iterable.forEach(domainOperations(module, statement), (key): void => {
-            keys.add(key)
-          })
-        }
-      }
-    },
+      return Iterable.flatMap(module.ast.statements, (statement) =>
+        ts.isImportDeclaration(statement) ||
+        (isFunctionStatement(statement) && Array.isArrayNonEmpty(declaredFunctions(statement)))
+          ? []
+          : domainOperations(module, statement),
+      )
+    }),
   )
-  return keys
 }
 
 const fileIoCalls = function fileIoCalls(module: SourceModule): Map<string, Set<string>> {
