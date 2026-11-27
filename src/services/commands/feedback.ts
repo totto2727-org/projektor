@@ -36,6 +36,16 @@ const requireProjectWriteAccess = async function requireProjectWriteAccess(
   }
 }
 
+const readAuthorizedProjectFeedback = async function readAuthorizedProjectFeedback<A, E>(
+  ctx: ServiceCtx,
+  projectId: string,
+  makeQuery: () => Effect.Effect<A, E>,
+): Promise<A> {
+  await requireProjectInWorkspace(ctx, projectId)
+  await requireProjectAccess(ctx, projectId)
+  return Effect.runPromise(makeQuery())
+}
+
 export const hashFeedbackToken = async function hashFeedbackToken(token: string): Promise<string> {
   return sha256Hex(token)
 }
@@ -120,10 +130,7 @@ export const listFeedback = async function listFeedback(ctx: ServiceCtx, input: 
   }
   const { projectId, status, sourceId } = parsed.data
 
-  await requireProjectInWorkspace(ctx, projectId)
-  await requireProjectAccess(ctx, projectId)
-
-  const results = await Effect.runPromise(
+  const results = await readAuthorizedProjectFeedback(ctx, projectId, () =>
     feedbackQueries.listFeedback(ctx.db, ctx.workspaceId, { projectId, status, sourceId }),
   )
 
@@ -367,10 +374,9 @@ export const getFeedbackSummary = async function getFeedbackSummary(
 ): Promise<FeedbackSourceSummary[]> {
   const { projectId } = input
 
-  await requireProjectInWorkspace(ctx, projectId)
-  await requireProjectAccess(ctx, projectId)
-
-  const results = await Effect.runPromise(feedbackQueries.readFeedbackSummary(ctx.db, ctx.workspaceId, { projectId }))
+  const results = await readAuthorizedProjectFeedback(ctx, projectId, () =>
+    feedbackQueries.readFeedbackSummary(ctx.db, ctx.workspaceId, { projectId }),
+  )
 
   const bySource = new Map<string, FeedbackSourceSummary>()
   Iterable.forEach(results, (result) => {
