@@ -24,7 +24,20 @@ import {
 } from './issue-detail-parts.tsx'
 import { ReviewTargetsSection } from './review-targets-section.tsx'
 
-const useIssueMutations = function useIssueMutations(issueId: string, workspaceSlug: string) {
+interface IssueMutations {
+  updatingStatus: boolean
+  updatingPriority: boolean
+  updatingAssignee: boolean
+  updatingType: boolean
+  typeChangeError: string | undefined
+  mutationError: string | undefined
+  changeStatus: (statusId: string) => Promise<void>
+  changePriority: (priority: string) => Promise<void>
+  changeAssignee: (assigneeId: string) => Promise<void>
+  changeType: (typeId: string) => Promise<void>
+}
+
+const useIssueMutations = function useIssueMutations(issueId: string, workspaceSlug: string): IssueMutations {
   const [updatingStatus, setUpdatingStatus] = useState(false)
   const [updatingPriority, setUpdatingPriority] = useState(false)
   const [updatingAssignee, setUpdatingAssignee] = useState(false)

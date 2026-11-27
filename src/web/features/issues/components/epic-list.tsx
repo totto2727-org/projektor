@@ -1,7 +1,7 @@
 'use client'
 import { String, Array, Iterable, Predicate, Schema } from 'effect'
 import { useActionState, useId, useState } from 'react'
-import type { JSX } from 'react'
+import type { Dispatch, JSX, SetStateAction } from 'react'
 
 import { hasMultipleItems } from '#contracts/item-count.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -139,11 +139,27 @@ const CreateEpicSchema = Schema.Struct({
   createPriority: Priority,
 })
 
+interface CreateEpicForm {
+  showCreate: boolean
+  setShowCreate: Dispatch<SetStateAction<boolean>>
+  createTitle: string
+  setCreateTitle: Dispatch<SetStateAction<string>>
+  createProjectId: string
+  setCreateProjectId: Dispatch<SetStateAction<string>>
+  createPriority: string
+  setCreatePriority: Dispatch<SetStateAction<string>>
+  submitting: boolean
+  createValid: boolean
+  createError: string | null
+  openCreate: () => void
+  submitCreate: (formData: FormData) => void
+}
+
 const useCreateEpicForm = function useCreateEpicForm(
   projectId: string | null,
   projects: Readonly<ProjectMeta[]>,
   epicTypeId: string | null,
-) {
+): CreateEpicForm {
   const [createRequested, setCreateRequested] = useState(false)
   const createForm = useIssueForm({ createTitle: '', createProjectId: '', createPriority: 'medium' }, CreateEpicSchema)
   const [createTitle, setCreateTitle] = createForm.field('createTitle')
