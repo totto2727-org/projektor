@@ -82,6 +82,46 @@ const uploadAttachmentResponse = async function uploadAttachmentResponse(
   })
 }
 
+const downloadAttachmentResponse = async function downloadAttachmentResponse(
+  request: Request,
+  env: CoreEnvironment,
+  metadata: Awaited<ReturnType<typeof getAttachmentForDownload>>,
+): Promise<Response> {
+  const headers = {
+    'content-type': metadata.contentType,
+    'x-projektor-filename': encodeURIComponent(metadata.filename),
+    'cache-control': 'private, no-store',
+  }
+  if (request.method === 'HEAD') {
+    const object = await env.R2.head(metadata.r2Key)
+    return object ? new Response(undefined, { headers }) : new Response(undefined, { status: 404 })
+  }
+  const object = await env.R2.get(metadata.r2Key)
+  if (!object) {
+    throw coreFailure(HTTP_NOT_FOUND, 'Object missing from storage')
+  }
+  // The native binding transports the R2 stream with cancellation and backpressure intact.
+  return new Response(object.body, { headers })
+}
+
+const fileTransferErrorResponse = function fileTransferErrorResponse(error: unknown): Response {
+  const selected = publicDomainFailure(error)
+  const problem =
+    selected instanceof CorePublicError
+      ? selected
+      : coreFailure(HTTP_INTERNAL_SERVER_ERROR, 'An unexpected error occurred.')
+  if (!(selected instanceof CorePublicError)) {
+    hostDiagnostics.error('[core]', { operation: 'fileTransfer', occurrenceId: problem.occurrenceId, cause: error })
+  }
+  return Response.json(
+    { error: problem.message, occurrenceId: problem.occurrenceId },
+    {
+      headers: { 'cache-control': 'private, no-store' },
+      status: problem.status,
+    },
+  )
+}
+
 /**
  * Only file bytes use native fetch. No external request is forwarded to a Hono router.
  *
@@ -116,36 +156,8 @@ export const handleCoreFileRequest = async function handleCoreFileRequest(
       throw coreFailure(HTTP_BAD_REQUEST, 'Invalid attachment identifier')
     }
     const metadata = await getAttachmentForDownload(ctx, attachmentId.success)
-    const headers = {
-      'content-type': metadata.contentType,
-      'x-projektor-filename': encodeURIComponent(metadata.filename),
-      'cache-control': 'private, no-store',
-    }
-    if (request.method === 'HEAD') {
-      const object = await env.R2.head(metadata.r2Key)
-      return object ? new Response(undefined, { headers }) : new Response(undefined, { status: 404 })
-    }
-    const object = await env.R2.get(metadata.r2Key)
-    if (!object) {
-      throw coreFailure(HTTP_NOT_FOUND, 'Object missing from storage')
-    }
-    // The native binding transports the R2 stream with cancellation and backpressure intact.
-    return new Response(object.body, { headers })
+    return await downloadAttachmentResponse(request, env, metadata)
   } catch (error) {
-    const selected = publicDomainFailure(error)
-    const problem =
-      selected instanceof CorePublicError
-        ? selected
-        : coreFailure(HTTP_INTERNAL_SERVER_ERROR, 'An unexpected error occurred.')
-    if (!(selected instanceof CorePublicError)) {
-      hostDiagnostics.error('[core]', { operation: 'fileTransfer', occurrenceId: problem.occurrenceId, cause: error })
-    }
-    return Response.json(
-      { error: problem.message, occurrenceId: problem.occurrenceId },
-      {
-        headers: { 'cache-control': 'private, no-store' },
-        status: problem.status,
-      },
-    )
+    return fileTransferErrorResponse(error)
   }
 }

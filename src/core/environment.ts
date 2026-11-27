@@ -19,6 +19,17 @@ const hasMethods = function hasMethods(value: unknown, methods: Readonly<string[
   )
 }
 
+const kvMethods = ['get', 'put', 'delete', 'list', 'getWithMetadata'] as const
+
+const hasStorageBindings = function hasStorageBindings(get: (key: string) => unknown): boolean {
+  return (
+    hasMethods(get('DB'), ['prepare', 'batch', 'exec', 'withSession', 'dump']) &&
+    hasMethods(get('KV'), kvMethods) &&
+    hasMethods(get('OAUTH_KV'), kvMethods) &&
+    hasMethods(get('R2'), ['get', 'head', 'put', 'delete', 'list', 'createMultipartUpload', 'resumeMultipartUpload'])
+  )
+}
+
 const isMissingBinding = Schema.is(Schema.Undefined)
 
 /**
@@ -33,18 +44,7 @@ export const isCoreEnvironment = function isCoreEnvironment(value: unknown): val
     return false
   }
   const get = (key: string): unknown => Reflect.get(value, key)
-  if (!hasMethods(get('DB'), ['prepare', 'batch', 'exec', 'withSession', 'dump'])) {
-    return false
-  }
-  if (!hasMethods(get('KV'), ['get', 'put', 'delete', 'list', 'getWithMetadata'])) {
-    return false
-  }
-  if (!hasMethods(get('OAUTH_KV'), ['get', 'put', 'delete', 'list', 'getWithMetadata'])) {
-    return false
-  }
-  if (
-    !hasMethods(get('R2'), ['get', 'head', 'put', 'delete', 'list', 'createMultipartUpload', 'resumeMultipartUpload'])
-  ) {
+  if (!hasStorageBindings(get)) {
     return false
   }
   const environment = get('ENVIRONMENT')
