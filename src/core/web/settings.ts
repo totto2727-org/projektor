@@ -9,6 +9,7 @@ import * as workspaces from '#commands/workspaces.ts'
 import { isInteractiveBrowserSession } from '#contracts/api-auth.ts'
 import type { ApiError, ScopeError } from '#contracts/errors.ts'
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import {
   ConnectorsSchema,
@@ -198,7 +199,7 @@ const makeSettingsReadHandlers = function makeSettingsReadHandlers<R>(
             const info = yield* Effect.try({
               catch: publicDomainFailure,
               try: () => workspaces.getWorkspaceMcpInfo(ctx, workspace, apiOrigin),
-            }).pipe(Effect.catch(() => Effect.succeed(null)))
+            }).pipe(Effect.catch(() => Effect.succeed(JSON_NULL)))
             return fieldsInOrder([
               ['tokens', tokens],
               ['tokensDenied', !admin(ctx.role)],
