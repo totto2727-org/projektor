@@ -21,6 +21,7 @@ import {
   Template,
   Tree,
 } from '#contracts/web-schemas/wiki.ts'
+import { MAX_WIKI_TAG_COUNT, MAX_WIKI_TYPE_LENGTH } from '#contracts/wiki-limits.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
 import { schema } from '#db'
 import { listAttachments } from '#services/files.ts'
@@ -45,9 +46,9 @@ const wikiFilterStatus = Schema.String.pipe(
   Schema.decodeTo(Schema.Literals(['draft', 'current', 'stale', 'deprecated'])),
 )
 const wikiFilterFields = {
-  type: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(50))),
+  type: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(MAX_WIKI_TYPE_LENGTH))),
   status: Schema.optional(wikiFilterStatus),
-  tags: Schema.optional(Schema.mutable(Schema.Array(Schema.String).check(Schema.isMaxLength(50)))),
+  tags: Schema.optional(Schema.mutable(Schema.Array(Schema.String).check(Schema.isMaxLength(MAX_WIKI_TAG_COUNT)))),
 }
 
 const decodeWikiFilters = Schema.decodeEffect(Schema.Struct(wikiFilterFields))

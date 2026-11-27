@@ -6,6 +6,7 @@ import {
   MAX_PAGE_CONTENT_LENGTH,
   MAX_PAGE_TITLE_LENGTH,
   MAX_SLUG_LENGTH,
+  MAX_WIKI_TAG_COUNT,
   MAX_WIKI_TYPE_LENGTH,
 } from '#contracts/wiki-limits.ts'
 
@@ -13,7 +14,6 @@ import { objectInOrder, BooleanQueryParam, PathSlugPattern } from './common.ts'
 
 const MAX_REVISION_SUMMARY_LENGTH = 2000
 const MAX_TAG_LENGTH = 50
-const MAX_TAG_COUNT = 50
 const MAX_VERIFIER_LENGTH = 200
 const MAX_OWNER_LENGTH = 200
 const MAX_OWNER_COUNT = 50
@@ -110,7 +110,7 @@ export const WIKI_WELL_KNOWN_TYPES = ['runbook', 'adr', 'spec', 'note'] as const
 
 export const WikiFrontmatterSchema = objectInOrder([
   ['type', z.string().nonempty().max(MAX_WIKI_TYPE_LENGTH).optional()],
-  ['tags', z.array(z.string().nonempty().max(MAX_TAG_LENGTH)).max(MAX_TAG_COUNT).optional()],
+  ['tags', z.array(z.string().nonempty().max(MAX_TAG_LENGTH)).max(MAX_WIKI_TAG_COUNT).optional()],
   ['status', z.enum(['draft', 'current', 'stale', 'deprecated']).optional()],
   /*
    * Normalized to unix seconds by services/wiki-frontmatter.ts before this schema
@@ -147,7 +147,7 @@ const TagsFilterSchema = z.preprocess((input) => {
       .filter(Boolean)
   }
   return input
-}, z.array(z.string()).max(MAX_TAG_COUNT).optional())
+}, z.array(z.string()).max(MAX_WIKI_TAG_COUNT).optional())
 
 // PROJ-513: freeform, matching WikiFrontmatterSchema.type — any string filters, since
 // `type` isn't a closed set.
@@ -278,7 +278,7 @@ const PatchBaseFields = {
 
 export const WikiFrontmatterPatchValuesSchema = objectInOrder([
   ['type', z.string().nonempty().max(MAX_WIKI_TYPE_LENGTH).nullable().optional()],
-  ['tags', z.array(z.string().nonempty().max(MAX_TAG_LENGTH)).max(MAX_TAG_COUNT).nullable().optional()],
+  ['tags', z.array(z.string().nonempty().max(MAX_TAG_LENGTH)).max(MAX_WIKI_TAG_COUNT).nullable().optional()],
   ['status', z.enum(['draft', 'current', 'stale', 'deprecated']).nullable().optional()],
   ['verified_at', z.union([z.number(), z.string()]).nullable().optional()],
   ['verified_by', z.string().nonempty().max(MAX_VERIFIER_LENGTH).nullable().optional()],
