@@ -385,6 +385,25 @@ const resolveTypeId = async function resolveTypeId(
 
 type CreateIssueData = z.infer<typeof CreateIssueSchema>
 
+type IssueInsertValues = Readonly<{
+  id: string
+  projectId: string
+  title: string
+  resolvedBody: string
+  resolvedStatusKey: string
+  resolvedStatusId: string | null
+  resolvedStatusCategory: string | null
+  priority: CreateIssueData['priority']
+  assigneeId: string | null
+  labels: string[]
+  parentId: string | null
+  resolvedTypeId: string | null
+  // PROJ-921: set when the issue is created straight into a ready status.
+  readyAt: number | null
+  now: number
+  feedbackIds?: Readonly<string[]>
+}>
+
 /*
  * PROJ-870: build (without executing) the single INSERT that creates the issue row.
  * status_category is bound directly from the category resolveStatus already read (no
@@ -395,24 +414,7 @@ type CreateIssueData = z.infer<typeof CreateIssueSchema>
  */
 const buildInsertIssueStatement = function buildInsertIssueStatement(
   ctx: ServiceCtx,
-  params: Readonly<{
-    id: string
-    projectId: string
-    title: string
-    resolvedBody: string
-    resolvedStatusKey: string
-    resolvedStatusId: string | null
-    resolvedStatusCategory: string | null
-    priority: CreateIssueData['priority']
-    assigneeId: string | null
-    labels: string[]
-    parentId: string | null
-    resolvedTypeId: string | null
-    // PROJ-921: set when the issue is created straight into a ready status.
-    readyAt: number | null
-    now: number
-    feedbackIds?: Readonly<string[]>
-  }>,
+  params: IssueInsertValues,
 ): D1PreparedStatement {
   /*
    * Atomic number allocation: the subquery for MAX(number) and the INSERT run as
@@ -472,12 +474,10 @@ const buildInsertIssueStatement = function buildInsertIssueStatement(
 
 const buildFtsInsertStatement = function buildFtsInsertStatement(
   ctx: ServiceCtx,
-  id: string,
-  title: string,
-  body: string,
-  requireExistingIssue = false,
+  issue: IssueInsertValues,
 ): D1PreparedStatement {
-  if (!requireExistingIssue) {
+  const { id, title, resolvedBody: body } = issue
+  if (Predicate.isNullish(issue.feedbackIds)) {
     return ctx.db
       .prepare('INSERT INTO issues_fts (issue_id, workspace_id, title, body) VALUES (?, ?, ?, ?)')
       .bind(id, ctx.workspaceId, title, body)
@@ -662,25 +662,26 @@ const createIssueInternal = async function createIssueInternal(
    * insert, the custom-field upserts, and the activity-log insert all go in one
    * ctx.db.batch() — one D1 round trip instead of up to 6 sequential ones.
    */
+  const issueValues: IssueInsertValues = {
+    id,
+    projectId,
+    title,
+    resolvedBody,
+    resolvedStatusKey,
+    resolvedStatusId,
+    resolvedStatusCategory,
+    priority,
+    assigneeId: assigneeId ?? SQL_NULL,
+    labels: labels ?? [],
+    parentId: parentId ?? SQL_NULL,
+    resolvedTypeId,
+    readyAt: isOpenPastBacklog(resolvedStatusKey, resolvedStatusCategory) ? nowTs : SQL_NULL,
+    now: nowTs,
+    feedbackIds,
+  }
   const statements: D1PreparedStatement[] = [
-    buildInsertIssueStatement(ctx, {
-      id,
-      projectId,
-      title,
-      resolvedBody,
-      resolvedStatusKey,
-      resolvedStatusId,
-      resolvedStatusCategory,
-      priority,
-      assigneeId: assigneeId ?? SQL_NULL,
-      labels: labels ?? [],
-      parentId: parentId ?? SQL_NULL,
-      resolvedTypeId,
-      readyAt: isOpenPastBacklog(resolvedStatusKey, resolvedStatusCategory) ? nowTs : SQL_NULL,
-      now: nowTs,
-      feedbackIds,
-    }),
-    buildFtsInsertStatement(ctx, id, title, resolvedBody, Predicate.isNotNullish(feedbackIds)),
+    buildInsertIssueStatement(ctx, issueValues),
+    buildFtsInsertStatement(ctx, issueValues),
     ...buildCustomFieldUpsertStatements(ctx.db, id, cfWrites),
     buildActivityInsertStatement(ctx, orm, {
       entityType: 'issue',
@@ -854,24 +855,22 @@ const isCancelledState = function isCancelledState(
 
 const buildFlowTimestampTransitions = function buildFlowTimestampTransitions(
   existing: ExistingIssue,
-  resolvedStatusKey: string,
-  newStatusCategory: string | undefined,
-  newIsReviewStep: boolean,
+  status: Awaited<ReturnType<typeof resolveStatus>>,
 ): SetValues {
   const setValues: SetValues = {}
 
-  if (!Predicate.isNotNullish(existing.readyAt) && isOpenPastBacklog(resolvedStatusKey, newStatusCategory)) {
+  if (!Predicate.isNotNullish(existing.readyAt) && isOpenPastBacklog(status.key, status.category)) {
     setValues.readyAt = now()
   }
 
   const wasClaimed = isClaimedState(existing.statusCategory, existing.status, existing.statusIsReviewStep)
-  const isClaimed = isClaimedState(newStatusCategory, resolvedStatusKey, newIsReviewStep)
+  const isClaimed = isClaimedState(status.category, status.key, status.isReviewStep)
   if (isClaimed && !wasClaimed && !Predicate.isNotNullish(existing.claimedAt)) {
     setValues.claimedAt = now()
   }
 
   const wasDone = isDoneState(existing.statusCategory, existing.status)
-  const isDone = isDoneState(newStatusCategory, resolvedStatusKey)
+  const isDone = isDoneState(status.category, status.key)
   if (isDone && !wasDone && !Predicate.isNotNullish(existing.doneAt)) {
     setValues.doneAt = now()
   }
@@ -947,15 +946,13 @@ const assertCompletionReportPresent = function assertCompletionReportPresent(dat
  */
 const classifyStatusTransition = function classifyStatusTransition(
   existing: ExistingIssue,
-  resolvedStatusKey: string,
-  newStatusCategory: string | undefined,
-  newIsReviewStep: boolean,
+  status: Awaited<ReturnType<typeof resolveStatus>>,
 ): { enteringInReview: boolean; enteringDone: boolean } {
   const wasInReview = existing.statusIsReviewStep
-  const enteringInReview = newIsReviewStep && !wasInReview
+  const enteringInReview = status.isReviewStep && !wasInReview
 
   const wasDone = existing.statusCategory === 'done' || existing.status === 'done'
-  const enteringDone = (newStatusCategory === 'done' || resolvedStatusKey === 'done') && !wasDone
+  const enteringDone = (status.category === 'done' || status.key === 'done') && !wasDone
   return fieldsInOrder([
     ['enteringInReview', enteringInReview],
     ['enteringDone', enteringDone],
@@ -1057,7 +1054,7 @@ const applyStatusFields = async function applyStatusFields(
   const newStatusCategory = resolved.category ?? undefined
 
   const newIsReviewStep = resolved.isReviewStep
-  const transition = classifyStatusTransition(existing, resolvedStatusKey, newStatusCategory, newIsReviewStep)
+  const transition = classifyStatusTransition(existing, resolved)
   await assertReviewGate(ctx, data, existing, transition)
 
   const setValues: SetValues = {
@@ -1071,10 +1068,7 @@ const applyStatusFields = async function applyStatusFields(
   }
 
   Object.assign(setValues, buildCompletedAtTransition(existing, resolvedStatusKey, newStatusCategory))
-  Object.assign(
-    setValues,
-    buildFlowTimestampTransitions(existing, resolvedStatusKey, newStatusCategory, newIsReviewStep),
-  )
+  Object.assign(setValues, buildFlowTimestampTransitions(existing, resolved))
   const { setValues: reviewSetValues, isGateRejection } = buildReviewTransitions(existing, {
     resolvedStatusKey,
     newStatusCategory,
@@ -1225,15 +1219,14 @@ const buildUpdateSetValues = async function buildUpdateSetValues(
  */
 const buildFtsReindexStatements = function buildFtsReindexStatements(
   ctx: ServiceCtx,
-  id: string,
-  title: string,
-  body: string,
+  existing: ExistingIssue,
+  data: UpdateIssueData,
 ): D1PreparedStatement[] {
   return [
-    ctx.db.prepare('DELETE FROM issues_fts WHERE issue_id = ? AND workspace_id = ?').bind(id, ctx.workspaceId),
+    ctx.db.prepare('DELETE FROM issues_fts WHERE issue_id = ? AND workspace_id = ?').bind(existing.id, ctx.workspaceId),
     ctx.db
       .prepare('INSERT INTO issues_fts (issue_id, workspace_id, title, body) VALUES (?, ?, ?, ?)')
-      .bind(id, ctx.workspaceId, title, body),
+      .bind(existing.id, ctx.workspaceId, data.title ?? existing.title, data.body ?? existing.body),
   ]
 }
 
@@ -1279,11 +1272,10 @@ const buildUpdateDiffRefs = function buildUpdateDiffRefs(data: UpdateIssueData):
 
 const invalidateUpdateCaches = async function invalidateUpdateCaches(
   ctx: ServiceCtx,
-  id: string,
   data: UpdateIssueData,
   existing: ExistingIssue,
 ): Promise<void> {
-  await cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${id}`)
+  await cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${existing.id}`)
 
   // Invalidate the old parent's rollup cache
   if (isNonEmptyText(existing.parentId)) {
@@ -1428,7 +1420,7 @@ export const updateIssue = async function updateIssue(
   const statements: D1PreparedStatement[] = [updateStatement]
 
   if (Predicate.isNotNullish(data.title) || Predicate.isNotNullish(data.body)) {
-    statements.push(...buildFtsReindexStatements(ctx, id, data.title ?? existing.title, data.body ?? existing.body))
+    statements.push(...buildFtsReindexStatements(ctx, existing, data))
   }
 
   statements.push(...buildCustomFieldUpsertStatements(ctx.db, id, cfWrites))
@@ -1494,7 +1486,7 @@ export const updateIssue = async function updateIssue(
     })
   }
 
-  await invalidateUpdateCaches(ctx, id, data, existing)
+  await invalidateUpdateCaches(ctx, data, existing)
 
   const isStatusChange = Predicate.isNotNullish(data.status) || Option.isSome(Option.fromUndefinedOr(data.statusId))
   await broadcastWorkspaceEvent(ctx, {
