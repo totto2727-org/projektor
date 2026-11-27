@@ -1,7 +1,7 @@
 'use client'
 import { String, Array, Predicate, Schema } from 'effect'
 import type { SubmitEvent, JSX, Dispatch, SetStateAction } from 'react'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 
 import { asyncEventHandler } from '@/async-event-handler.ts'
 import { unwrapResult } from '@/client/functions.ts'
@@ -194,20 +194,13 @@ const renderSprintEditGoal = (
 const renderSprintEditActions = (
   sprintEditSaving: boolean,
   sprintEditName: string,
-  setSprintEditing: Dispatch<SetStateAction<boolean>>,
+  closeSprintEdit: () => void,
 ): JSX.Element => (
   <div className='flex gap-2'>
     <Button type='submit' variant='primary' size='sm' disabled={sprintEditSaving || !sprintEditName.trim()}>
       {sprintEditSaving ? 'Saving…' : 'Save'}
     </Button>
-    <Button
-      type='button'
-      variant='outline'
-      size='sm'
-      onClick={() => {
-        setSprintEditing(false)
-      }}
-    >
+    <Button type='button' variant='outline' size='sm' onClick={closeSprintEdit}>
       Cancel
     </Button>
   </div>
@@ -218,13 +211,13 @@ const SprintEditForm = ({
   sprintEditSaving,
   sprintEditError,
   saveSprintEdit,
-  setSprintEditing,
+  closeSprintEdit,
 }: {
   form: SprintForm
   sprintEditSaving: boolean
   sprintEditError: string | undefined
   saveSprintEdit: (event: SubmitEvent<HTMLFormElement>) => void
-  setSprintEditing: Dispatch<SetStateAction<boolean>>
+  closeSprintEdit: () => void
 }): JSX.Element => (
   <form onSubmit={saveSprintEdit}>
     {String.isNonEmpty(sprintEditError ?? '') && (
@@ -235,7 +228,7 @@ const SprintEditForm = ({
     <div className='flex flex-col gap-3'>
       <SprintEditFields form={form} />
       {renderSprintEditGoal(...form.field('goal'))}
-      {renderSprintEditActions(sprintEditSaving, form.values.name, setSprintEditing)}
+      {renderSprintEditActions(sprintEditSaving, form.values.name, closeSprintEdit)}
     </div>
   </form>
 )
@@ -338,6 +331,10 @@ export const SprintBannerSection = ({
   const [sprintEditSaving, setSprintEditSaving] = useState(false)
   const [sprintEditError, setSprintEditError] = useState<string>()
 
+  const closeSprintEdit = useCallback(() => {
+    setSprintEditing(false)
+  }, [])
+
   const openSprintEdit = function openSprintEdit(): void {
     if (!sprintDetail) {
       return
@@ -372,7 +369,7 @@ export const SprintBannerSection = ({
       }
       unwrapResult(await updateSprint({ sprintId: sprintDetail.id, workspaceSlug, patch: body }))
 
-      setSprintEditing(false)
+      closeSprintEdit()
     } catch (error) {
       setSprintEditError(globalThis.String(error))
     }
@@ -390,7 +387,7 @@ export const SprintBannerSection = ({
           form={sprintForm}
           sprintEditSaving={sprintEditSaving}
           sprintEditError={sprintEditError}
-          setSprintEditing={setSprintEditing}
+          closeSprintEdit={closeSprintEdit}
           saveSprintEdit={asyncEventHandler(saveSprintEdit)}
         />
       ) : (
