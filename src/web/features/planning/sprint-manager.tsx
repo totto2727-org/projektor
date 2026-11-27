@@ -470,55 +470,64 @@ const MoveIssuesForm = ({
   )
 }
 
-const SprintRow = ({
-  sprint,
-  sprints,
-  issues,
-  workspaceSlug,
-  projectId,
-  completeId,
-  completing,
-  completeError,
-  onStartComplete,
-  onConfirmComplete,
-  onCancelComplete,
-}: RowProps): JSX.Element => {
-  const [editing, setEditing] = useState(false)
+const useSprintRowMutations = function useSprintRowMutations(
+  sprint: Sprint,
+  workspaceSlug: string,
+  projectId: string,
+): {
+  busy: boolean
+  error: string | undefined
+  archive: boolean
+  clearError: () => void
+  openArchive: () => void
+  cancelArchive: () => void
+  changeStatus: (status: Sprint['status']) => Promise<void>
+  archiveConfirmed: () => Promise<void>
+} {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [archive, setArchive] = useState(false)
-  const [moving, setMoving] = useState(false)
-  const sprintIssues = issues.filter((issue) => issue.sprint_id === sprint.id)
-  const done = sprintIssues.filter((issue) => issue.status_category === 'done')
-  const changeStatus = async function changeStatus(status: Sprint['status']): Promise<void> {
+  const run = async (status: Sprint['status'] | 'archive'): Promise<void> => {
     if (busy) {
       return
     }
     setBusy(true)
     setError(undefined)
     try {
-      unwrapResult(await setSprintStatus({ workspaceSlug, projectId, sprintId: sprint.id, status }))
+      const result =
+        status === 'archive'
+          ? await archiveSprint({ workspaceSlug, projectId, sprintId: sprint.id })
+          : await setSprintStatus({ workspaceSlug, projectId, sprintId: sprint.id, status })
+      unwrapResult(result)
+      if (status === 'archive') {
+        setArchive(false)
+      }
     } catch (currentError) {
       setError(globalThis.String(currentError))
     }
     setBusy(false)
   }
-  const archiveConfirmed = async function archiveConfirmed(): Promise<void> {
-    if (busy) {
-      return
-    }
-    setBusy(true)
-    setError(undefined)
-    try {
-      unwrapResult(await archiveSprint({ workspaceSlug, projectId, sprintId: sprint.id }))
+  return {
+    busy,
+    error,
+    archive,
+    clearError: () => {
+      setError(undefined)
+    },
+    openArchive: () => {
+      setArchive(true)
+    },
+    cancelArchive: () => {
       setArchive(false)
-    } catch (currentError) {
-      setError(globalThis.String(currentError))
-    }
-    setBusy(false)
+    },
+    changeStatus: async (status) => run(status),
+    archiveConfirmed: async () => run('archive'),
   }
-  const query = new URLSearchParams({ projectId, workspace: workspaceSlug, sprintId: sprint.id })
-  const renderSprintFacts = (): JSX.Element => (
+}
+
+const renderSprintFacts = function renderSprintFacts(sprint: Sprint, sprintIssues: SprintIssue[]): JSX.Element {
+  const done = sprintIssues.filter((issue) => issue.status_category === 'done')
+  return (
     <div className='text-[0.8rem] text-text-muted flex gap-4 flex-wrap mb-2'>
       <span>
         Start: <strong className='text-text-base'>{formatUnixDate(sprint.startDate)}</strong>
@@ -540,6 +549,30 @@ const SprintRow = ({
       </span>
     </div>
   )
+}
+
+const renderSprintStatusActions = function renderSprintStatusActions({
+  sprint,
+  sprints,
+  busy,
+  completeId,
+  completing,
+  completeError,
+  onStartComplete,
+  onConfirmComplete,
+  onCancelComplete,
+  changeStatus,
+}: Pick<
+  RowProps,
+  | 'sprint'
+  | 'sprints'
+  | 'completeId'
+  | 'completing'
+  | 'completeError'
+  | 'onStartComplete'
+  | 'onConfirmComplete'
+  | 'onCancelComplete'
+> & { busy: boolean; changeStatus: (status: Sprint['status']) => Promise<void> }): JSX.Element {
   const renderCompletionPrompt = (): JSX.Element => (
     <span className='inline-flex gap-[0.375rem] items-center flex-wrap'>
       <span className='text-[0.8rem] text-text-muted'>Mark complete?</span>
@@ -556,6 +589,57 @@ const SprintRow = ({
       )}
     </span>
   )
+  return (
+    <>
+      {sprint.status === 'planned' && (
+        <Button
+          variant='primary'
+          size='sm'
+          disabled={busy || sprints.some((other) => other.status === 'active')}
+          onClick={() => {
+            void changeStatus('active')
+          }}
+        >
+          Start sprint
+        </Button>
+      )}
+      {sprint.status === 'active' &&
+        (completeId === sprint.id ? (
+          renderCompletionPrompt()
+        ) : (
+          <Button variant='outline' size='sm' disabled={busy} onClick={onStartComplete}>
+            Complete sprint
+          </Button>
+        ))}
+      {sprint.status === 'completed' && (
+        <Button
+          variant='outline'
+          size='sm'
+          disabled={busy}
+          onClick={() => {
+            void changeStatus('planned')
+          }}
+        >
+          Return to planned
+        </Button>
+      )}
+    </>
+  )
+}
+
+const renderSprintArchiveControl = function renderSprintArchiveControl({
+  archive,
+  busy,
+  archiveConfirmed,
+  cancelArchive,
+  openArchive,
+}: {
+  archive: boolean
+  busy: boolean
+  archiveConfirmed: () => Promise<void>
+  cancelArchive: () => void
+  openArchive: () => void
+}): JSX.Element {
   const renderArchivePrompt = (): JSX.Element => (
     <span className='inline-flex gap-2 items-center'>
       <span className='text-[0.8rem] text-text-muted'>Archive sprint? Issues will be unassigned.</span>
@@ -567,13 +651,49 @@ const SprintRow = ({
         size='sm'
         disabled={busy}
         onClick={() => {
-          setArchive(false)
+          cancelArchive()
         }}
       >
         Cancel
       </Button>
     </span>
   )
+  if (archive) {
+    return renderArchivePrompt()
+  }
+  return (
+    <Button
+      variant='outline'
+      size='sm'
+      disabled={busy}
+      onClick={() => {
+        openArchive()
+      }}
+    >
+      Archive
+    </Button>
+  )
+}
+
+const SprintRow = ({
+  sprint,
+  sprints,
+  issues,
+  workspaceSlug,
+  projectId,
+  completeId,
+  completing,
+  completeError,
+  onStartComplete,
+  onConfirmComplete,
+  onCancelComplete,
+}: RowProps): JSX.Element => {
+  const [editing, setEditing] = useState(false)
+  const { busy, error, archive, clearError, openArchive, cancelArchive, changeStatus, archiveConfirmed } =
+    useSprintRowMutations(sprint, workspaceSlug, projectId)
+  const [moving, setMoving] = useState(false)
+  const sprintIssues = issues.filter((issue) => issue.sprint_id === sprint.id)
+  const query = new URLSearchParams({ projectId, workspace: workspaceSlug, sprintId: sprint.id })
   return (
     <div className={CARD}>
       <div className='flex items-center gap-3 flex-wrap mb-[0.375rem]'>
@@ -581,7 +701,7 @@ const SprintRow = ({
         <StatusBadge status={sprint.status} />
       </div>
       {isNonEmptyText(sprint.goal) && <p className='text-sm text-text-muted italic mb-2'>{sprint.goal}</p>}
-      {renderSprintFacts()}
+      {renderSprintFacts(sprint, sprintIssues)}
       {editing ? (
         <SprintForm
           id={`edit-${sprint.id}`}
@@ -604,43 +724,23 @@ const SprintRow = ({
             disabled={busy}
             onClick={() => {
               setEditing(true)
-              setError(undefined)
+              clearError()
             }}
           >
             Edit
           </Button>
-          {sprint.status === 'planned' && (
-            <Button
-              variant='primary'
-              size='sm'
-              disabled={busy || sprints.some((other) => other.status === 'active')}
-              onClick={() => {
-                void changeStatus('active')
-              }}
-            >
-              Start sprint
-            </Button>
-          )}
-          {sprint.status === 'active' &&
-            (completeId === sprint.id ? (
-              renderCompletionPrompt()
-            ) : (
-              <Button variant='outline' size='sm' disabled={busy} onClick={onStartComplete}>
-                Complete sprint
-              </Button>
-            ))}
-          {sprint.status === 'completed' && (
-            <Button
-              variant='outline'
-              size='sm'
-              disabled={busy}
-              onClick={() => {
-                void changeStatus('planned')
-              }}
-            >
-              Return to planned
-            </Button>
-          )}
+          {renderSprintStatusActions({
+            sprint,
+            sprints,
+            busy,
+            completeId,
+            completing,
+            completeError,
+            onStartComplete,
+            onConfirmComplete,
+            onCancelComplete,
+            changeStatus,
+          })}
           <Button
             variant='outline'
             size='sm'
@@ -651,20 +751,7 @@ const SprintRow = ({
           >
             Move issues
           </Button>
-          {archive ? (
-            renderArchivePrompt()
-          ) : (
-            <Button
-              variant='outline'
-              size='sm'
-              disabled={busy}
-              onClick={() => {
-                setArchive(true)
-              }}
-            >
-              Archive
-            </Button>
-          )}
+          {renderSprintArchiveControl({ archive, busy, archiveConfirmed, cancelArchive, openArchive })}
         </div>
       )}
       {isNonEmptyText(error) && !editing && (
