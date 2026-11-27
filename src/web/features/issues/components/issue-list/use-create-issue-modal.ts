@@ -3,6 +3,7 @@ import type { Types } from 'effect'
 import { Schema } from 'effect'
 import { useActionState, useEffect, useState } from 'react'
 
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { createIssue } from '@/features/issues/actions.ts'
 import { BodyText, Priority, RequiredText, Text, TitleText, useIssueForm } from '@/features/issues/forms.ts'
 import { useUnsavedUnloadGuard } from '@/features/issues/utils/use-unsaved-unload-guard.ts'
@@ -55,7 +56,7 @@ export const useCreateIssueModal = function useCreateIssueModal({
   const [createStatusId, setCreateStatusId] = createForm.field('createStatusId')
   const [createProjectId, setCreateProjectId] = createForm.field('createProjectId')
   const [createTypeId, setCreateTypeId] = createForm.field('createTypeId')
-  const [result, submitCreate, submittingCreate] = useActionState(createIssue, null)
+  const [result, submitCreate, submittingCreate] = useActionState(createIssue, JSON_NULL)
   const [openedResult, setOpenedResult] = useState(result)
   const createError =
     result && result !== openedResult && !result.ok ? `Failed to create issue: ${result.message}` : null
