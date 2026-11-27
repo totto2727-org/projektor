@@ -62,22 +62,28 @@ const StatusBadge = ({ status }: { status: Sprint['status'] }): JSX.Element => {
 
 const SprintForm = ({
   id,
-  initialValues,
-  sprintId,
+  workspaceSlug,
+  projectId,
+  sprint,
   onSuccess,
   onCancel,
   submitLabel,
 }: {
   id: string
-  initialValues: typeof SprintFormSchema.Type
-  sprintId?: string
+  workspaceSlug: string
+  projectId: string
+  sprint?: Sprint
   onSuccess: () => void
   onCancel: () => void
   submitLabel: string
 }): JSX.Element => {
-  const defaults = useFormDefaults(() => initialValues)
+  const defaults = useFormDefaults(() => ({
+    workspaceSlug,
+    projectId,
+    ...(sprint ? fromSprint(sprint) : emptyDraft()),
+  }))
   const [result, formAction, busy] = useActionState<ActionResult<{ id: string } | { ok: true }> | null, FormData>(
-    Predicate.isNotNullish(sprintId) && String.isNonEmpty(sprintId) ? editSprint : createSprint,
+    sprint && String.isNonEmpty(sprint.id) ? editSprint : createSprint,
     null,
   )
   const success = useEffectEvent(onSuccess)
@@ -232,7 +238,7 @@ const SprintForm = ({
     <form action={formAction}>
       <input type='hidden' name='workspaceSlug' value={defaults.workspaceSlug} />
       <input type='hidden' name='projectId' value={defaults.projectId} />
-      {sprintId && <input type='hidden' name='sprintId' value={sprintId} />}
+      {sprint?.id && <input type='hidden' name='sprintId' value={sprint.id} />}
       {renderOffsetFields()}
       <form.Subscribe<SprintFormStatus>
         selector={(state) => ({
@@ -529,8 +535,9 @@ const SprintRow = ({
       {editing ? (
         <SprintForm
           id={`edit-${sprint.id}`}
-          initialValues={{ workspaceSlug, projectId, ...fromSprint(sprint) }}
-          sprintId={sprint.id}
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          sprint={sprint}
           onSuccess={() => {
             setEditing(false)
           }}
@@ -888,7 +895,8 @@ export const SprintManager = ({
           )}
           <SprintForm
             id='spr'
-            initialValues={{ workspaceSlug, projectId, ...emptyDraft() }}
+            workspaceSlug={workspaceSlug}
+            projectId={projectId}
             onSuccess={() => {
               setShowCreate(false)
             }}
