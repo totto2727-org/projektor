@@ -16,7 +16,7 @@ import { verifyJwtPayload } from '#services/authentication.ts'
  *  4. MCP error contract — serviceErr → JSON-RPC error codes, malformed bodies, unknown workspace
  */
 import { REJECTED_SCRIPT_URL } from '#tests/rejected-script-url.ts'
-import { runTestEffect } from '#tests/run-effect.ts'
+import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import {
   configureCore,
@@ -505,6 +505,7 @@ describe('covers PROJ-354: CF Access auth caches are isolate-local', () => {
 
 describe('native Core authentication invocation isolation', () => {
   test('concurrent signed Access sessions fetch only their own configured JWKS endpoint', async () => {
+    expect.hasAssertions()
     const sessions = await Promise.all(
       ['first', 'second'].map(async (name) => {
         const pair = await crypto.subtle.generateKey(
@@ -556,12 +557,12 @@ describe('native Core authentication invocation isolation', () => {
     )
 
     expect(principals.map((principal) => principal.user.email)).toStrictEqual(sessions.map(({ email }) => email))
-    for (const { epoch, domain } of sessions) {
+    await runInOrder(sessions, async ({ epoch, domain }): Promise<void> => {
       const observation = await getCoreObservations(epoch)
       expect(observation.authenticateCalls).toBe(1)
       expect(observation.jwksFetches).toStrictEqual([`https://${domain}/cdn-cgi/access/certs`])
       expect(observation.authCacheGets).toContain('cf-access-certs')
-    }
+    })
     await resetCoreAuthCaches()
   })
 })

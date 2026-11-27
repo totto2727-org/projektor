@@ -66,7 +66,7 @@ describe('credential confinement for user-level operations', () => {
     const fixture = await seedFixture({ role: 'owner' })
     const pat = await seedUserToken(fixture.user.id)
     await runInOrder([fixture.token, pat], async (token): Promise<void> => {
-      for (const method of ['GET', 'DELETE']) {
+      await runInOrder(['GET', 'DELETE'], async (method): Promise<void> => {
         const suffix = method === 'DELETE' ? '/unknown-grant' : ''
         const response = await fetchNativeApi(
           `http://localhost/api/workspaces/${fixture.workspace.slug}/connectors${suffix}`,
@@ -76,7 +76,7 @@ describe('credential confinement for user-level operations', () => {
           },
         )
         expect(response.status).toBe(403)
-      }
+      })
     })
   })
 })

@@ -7,6 +7,7 @@ import { afterAll, assert, beforeAll, beforeEach, describe, expect, test } from 
  * credential owns exactly one (live) session, and must pass it otherwise.
  */
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { hashToken, seedIssue, seedProjectFixture, seedToken } from './helpers.ts'
@@ -118,19 +119,23 @@ describe('covers PROJ-894: stateless agent identity', () => {
   test<AgentIdentityTestContext>('two sessions on a shared token: an omitted id is rejected with a hint, an explicit id works', async ({
     projectFixture: { projectId, token, userId, workspaceId },
   }) => {
+    expect.hasAssertions()
     const firstAgent = await register(workspaceId, token, 'agent-a')
     await register(workspaceId, token, 'agent-b')
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Contended' })
 
-    for (const [tool, args] of [
-      ['claim_issue', { issueId: issue.id }],
-      ['heartbeat_agent', {}],
-      ['end_agent', {}],
-    ] as const) {
-      const rpcResult = await call({ bearer: token, workspaceId }, tool, { ...args })
-      expect(rpcResult.ok).toBe(false)
-      expect(rpcResult.message).toContain('pass agentId from register_agent')
-    }
+    await runInOrder(
+      [
+        ['claim_issue', { issueId: issue.id }],
+        ['heartbeat_agent', {}],
+        ['end_agent', {}],
+      ] as const,
+      async ([tool, args]): Promise<void> => {
+        const rpcResult = await call({ bearer: token, workspaceId }, tool, { ...args })
+        expect(rpcResult.ok).toBe(false)
+        expect(rpcResult.message).toContain('pass agentId from register_agent')
+      },
+    )
 
     const claim = await call({ bearer: token, workspaceId }, 'claim_issue', { issueId: issue.id, agentId: firstAgent })
     expect(claim.ok).toBe(true)
