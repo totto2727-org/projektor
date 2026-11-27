@@ -5,21 +5,17 @@ import { hashWorkflowContent } from '#commands/workflow.ts'
 import { ApiResults } from '#contracts/api-results.ts'
 
 import { authHeaders, seedFixture, toolError } from './helpers.ts'
-import type { JsonRpcError, JsonRpcResult } from './helpers.ts'
-import { stringifyOrderedFields, fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { stringifyOrderedFields, fetchNativeApi, fetchNativeMcpTool, requestOptionsWithBody } from './native-fetch.ts'
 import { RpcTextResponse, parseNativeMcpText, readNativeJson, readNativeMcpResultText } from './response-json.ts'
 
-const mcpCall = async function mcpCall<T>(
+const workflowResultText = async function workflowResultText(
   workspaceId: string,
-  method: string,
-  params: unknown,
   headers: Record<string, string>,
-): Promise<JsonRpcResult<T> | JsonRpcError> {
-  const res = await fetchNativeApi(
-    `http://localhost/mcp/${workspaceId}`,
-    requestOptionsWithBody('POST', headers, JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })),
-  )
-  return res.json()
+  args: { ifVersion?: string } = {},
+): Promise<string> {
+  const response = await fetchNativeMcpTool(workspaceId, { arguments: args, name: 'get_workflow' }, headers)
+  const { result } = await readNativeJson(response, RpcTextResponse)
+  return readNativeMcpResultText(result)
 }
 
 describe('workflow spec', () => {
@@ -74,18 +70,7 @@ describe('workflow spec', () => {
     })
     const restBody = await readNativeJson(restRes, ApiResults.apiGetWorkflow)
 
-    const mcpRes = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, {
-      body: JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: { arguments: {}, name: 'get_workflow' },
-      }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
-    const mcpJson = await readNativeJson(mcpRes, RpcTextResponse)
-    const text = readNativeMcpResultText(mcpJson.result)
+    const text = await workflowResultText(workspaceId, authHeaders(token, slug))
     const mcpBody = parseNativeMcpText(text, ApiResults.apiGetWorkflow)
 
     expect(mcpBody).toStrictEqual(restBody)
@@ -109,33 +94,18 @@ describe('workflow spec', () => {
 
     expect(body1.version).toBe(body2.version)
 
-    const mcpJson = (await mcpCall(
-      workspaceId,
-      'tools/call',
-      { arguments: {}, name: 'get_workflow' },
-      authHeaders(token, slug),
-    )) as JsonRpcResult<{ content: { text: string }[] }>
-    const mcpBody = parseNativeMcpText(mcpJson.result.content[0].text, Schema.Struct({ version: Schema.String }))
+    const text = await workflowResultText(workspaceId, authHeaders(token, slug))
+    const mcpBody = parseNativeMcpText(text, Schema.Struct({ version: Schema.String }))
     expect(mcpBody.version).toBe(body1.version)
   })
 
   test('matching ifVersion over MCP returns only { unchanged: true, version }', async () => {
     const { slug, token, workspaceId } = await seedTestData()
-    const first = (await mcpCall(
-      workspaceId,
-      'tools/call',
-      { arguments: {}, name: 'get_workflow' },
-      authHeaders(token, slug),
-    )) as JsonRpcResult<{ content: { text: string }[] }>
-    const { version } = parseNativeMcpText(first.result.content[0].text, Schema.Struct({ version: Schema.String }))
+    const first = await workflowResultText(workspaceId, authHeaders(token, slug))
+    const { version } = parseNativeMcpText(first, Schema.Struct({ version: Schema.String }))
 
-    const second = (await mcpCall(
-      workspaceId,
-      'tools/call',
-      { arguments: { ifVersion: version }, name: 'get_workflow' },
-      authHeaders(token, slug),
-    )) as JsonRpcResult<{ content: { text: string }[] }>
-    const body = JSON.parse(second.result.content[0].text)
+    const second = await workflowResultText(workspaceId, authHeaders(token, slug), { ifVersion: version })
+    const body = parseNativeMcpText(second, Schema.Unknown)
 
     expect(body).toStrictEqual({ unchanged: true, version })
   })
@@ -151,20 +121,15 @@ describe('workflow spec', () => {
       headers: authHeaders(token, slug),
     })
     expect(second.status).toBe(200)
-    const body = await second.json()
+    const body = await readNativeJson(second, Schema.Unknown)
 
     expect(body).toStrictEqual({ unchanged: true, version })
   })
 
   test('a mismatched ifVersion returns the full content (MCP and REST)', async () => {
     const { slug, token, workspaceId } = await seedTestData()
-    const mcpJson = (await mcpCall(
-      workspaceId,
-      'tools/call',
-      { arguments: { ifVersion: 'not-the-real-version' }, name: 'get_workflow' },
-      authHeaders(token, slug),
-    )) as JsonRpcResult<{ content: { text: string }[] }>
-    const mcpBody = JSON.parse(mcpJson.result.content[0].text)
+    const text = await workflowResultText(workspaceId, authHeaders(token, slug), { ifVersion: 'not-the-real-version' })
+    const mcpBody = parseNativeMcpText(text, Schema.Struct({ content: Schema.String }))
     expect(mcpBody.content).toContain('Definition of ready')
     expect(mcpBody).not.toHaveProperty('unchanged')
 
@@ -243,9 +208,18 @@ describe('workflow spec', () => {
     })
     const { version } = await readNativeJson(workflowRes, Schema.Struct({ version: Schema.String }))
 
-    const initRes = (await mcpCall(workspaceId, 'initialize', {}, authHeaders(token, slug))) as JsonRpcResult<{
-      instructions: string
-    }>
+    const response = await fetchNativeApi(
+      `http://localhost/mcp/${workspaceId}`,
+      requestOptionsWithBody(
+        'POST',
+        authHeaders(token, slug),
+        JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+      ),
+    )
+    const initRes = await readNativeJson(
+      response,
+      Schema.Struct({ result: Schema.Struct({ instructions: Schema.String }) }),
+    )
 
     expect(initRes.result.instructions).toContain(version)
     expect(initRes.result.instructions).toContain('ifVersion')
@@ -253,14 +227,13 @@ describe('workflow spec', () => {
 
   test('an invalid ifVersion type over MCP returns a validation tool error', async () => {
     const { slug, token, workspaceId } = await seedTestData()
-    const res = await mcpCall(
+    const res = await fetchNativeMcpTool(
       workspaceId,
-      'tools/call',
       { arguments: { ifVersion: 42 }, name: 'get_workflow' },
       authHeaders(token, slug),
     )
 
-    expect(toolError(res)?.code).toBe('validation')
+    expect(toolError(await readNativeJson(res, Schema.Unknown))?.code).toBe('validation')
   })
 
   test('an invalid ifVersion type over REST (repeated query param) is a 400 validation error', async () => {
