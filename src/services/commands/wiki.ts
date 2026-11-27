@@ -1,6 +1,5 @@
-import { and, asc, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
-import type { SelectResultFields } from 'drizzle-orm/query-builders/select.types'
 import { String, Array, Iterable, Predicate, Effect, Number, Option } from 'effect'
 import { flattenError } from 'zod'
 
@@ -9,44 +8,31 @@ import { IdSchema } from '#contracts/inputs/common.ts'
 import {
   CreatePageSchema,
   DeleteWikiPageOptionsSchema,
-  ListPagesInputSchema,
-  ListStaleWikiPagesInputSchema,
-  ListWikiTemplatesInputSchema,
   ListWikiTrashInputSchema,
   PatchWikiPageInputSchema,
-  SearchWikiInputSchema,
   SlugSchema,
   UpdatePageSchema,
-  WikiRevisionDiffInputSchema,
-  WikiTreeInputSchema,
 } from '#contracts/inputs/wiki.ts'
 import type { PatchWikiPageInput } from '#contracts/inputs/wiki.ts'
 import { hasSingleItem } from '#contracts/item-count.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
-import { wikiPagePath, withWikiPageUrl } from '#contracts/urls.ts'
+import { wikiPagePath } from '#contracts/urls.ts'
 import { isWikiRevisionSpecified } from '#contracts/wiki-revision.ts'
 import { SQL_NULL, drizzle, schema } from '#db'
 import { isUniqueConstraintError } from '#services/errors.ts'
 import * as wikiData from '#services/wiki.ts'
 
-import {
-  assertProjectAccess,
-  effectiveProjectRole,
-  hasProjectAccess,
-  isWorkspaceAdmin,
-  visibleProjectPredicate,
-  visibleProjectSqlFragment,
-} from './access.ts'
+import { assertProjectAccess, effectiveProjectRole, hasProjectAccess, isWorkspaceAdmin } from './access.ts'
 import { recordActivity } from './activity.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import { deleteR2Keys } from './r2-delete.ts'
-import { inChunks, sanitizeFtsQuery, selectInChunks } from './sql.ts'
+import { inChunks, selectInChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 import { deleteWikiDraftsForPages } from './wiki-drafts.ts'
 import { computeFreshness } from './wiki-freshness.ts'
-import type { ComputeFreshnessInput, WikiFreshness } from './wiki-freshness.ts'
+import type { WikiFreshness } from './wiki-freshness.ts'
 import {
   parseWikiFrontmatter,
   setWikiFrontmatterFields,
@@ -55,7 +41,6 @@ import {
 } from './wiki-frontmatter.ts'
 import type { WikiFrontmatterMeta } from './wiki-frontmatter.ts'
 import {
-  backlinksForResolvedPage,
   buildResolveIncomingLinksStatement,
   buildUnresolveStaleIncomingLinksStatement,
   buildWikiLinksReindexStatements,
@@ -65,8 +50,9 @@ import {
   healTitleFolds,
   repointIncomingLinks,
 } from './wiki-links.ts'
-import type { WikiBacklink } from './wiki-links.ts'
-import { idFirst, idOrSlugMatch, isIdShapedSlug, WIKI_MAX_NESTING_DEPTH } from './wiki-lookup.ts'
+import { isIdShapedSlug, WIKI_MAX_NESTING_DEPTH } from './wiki-lookup.ts'
+import { wikiReadVisibility } from './wiki-page-read.ts'
+import { assertWikiPageVisible, resolvePageByIdOrSlug } from './wiki-page-resolve.ts'
 import { newSearchRowid } from './wiki-page-search-rowid.ts'
 import {
   applySectionOp,
@@ -83,34 +69,6 @@ const STALE_WRITE_PATTERN = new RegExp(
   `${asciiCaseInsensitiveSource('malformed JSON')}|${asciiCaseInsensitiveSource('__projektor_stale_wiki_write__')}`,
   'u',
 )
-
-interface TreeNode {
-  id: string
-  slug: string
-  title: string
-  url: string
-  type: string | null
-  children: TreeNode[]
-}
-
-/*
- * PROJ-311: a wiki page is either workspace-level (projectId null — every member
- * sees it) or project-scoped (visible only when the project is granted). Writes to
- * a project-scoped page need a member/admin grant; deletes need admin.
- */
-const assertWikiPageVisible = async function assertWikiPageVisible(
-  ctx: ServiceCtx,
-  projectId: string | null,
-): Promise<void> {
-  if (Predicate.isNullish(projectId)) {
-    return
-  }
-  // The projectId value comes from a wiki_pages row already loaded under ctx.workspaceId.
-  await assertProjectAccess(ctx, projectId, 'read', {
-    notFoundMessage: 'Wiki page not found',
-    projectLoadedFromWorkspaceRow: true,
-  })
-}
 
 const requireWikiWrite = async function requireWikiWrite(ctx: ServiceCtx, projectId: string | null): Promise<void> {
   if (Predicate.isNullish(projectId)) {
@@ -234,31 +192,12 @@ const assertSlugAvailable = async function assertSlugAvailable(
 
 const EMPTY_SUBTREE_HEIGHT = 0
 
-type WikiPageListItem = Effect.Success<ReturnType<typeof wikiData.listWikiPages>>[number] & { url: string }
-
-type WikiSearchItem = Effect.Success<ReturnType<typeof wikiData.searchWiki>>[number] & {
-  freshness: WikiFreshness | null
-}
-
-type WikiPageRead = NonNullable<Effect.Success<ReturnType<typeof wikiData.findWikiPage>>> & {
-  revisionId: string | null
-  url: string
-  freshness: WikiFreshness | null
-}
-
 type CreatedWikiPage = WikiFrontmatterMeta & {
   id: ReturnType<typeof crypto.randomUUID>
   slug: string
   projectId: string | null
   url: string
 }
-
-type StaleWikiPageItem = Effect.Success<ReturnType<typeof wikiData.listStaleWikiPages>>[number] & {
-  url: string
-  freshness: WikiFreshness | null
-}
-
-type WikiTemplateItem = Effect.Success<ReturnType<typeof wikiData.listWikiTemplates>>[number] & { url: string }
 
 interface RestoredWikiPage {
   ok: true
@@ -269,136 +208,6 @@ interface RestoredWikiPage {
 }
 
 type WikiTrashItem = Effect.Success<ReturnType<typeof wikiData.listWikiTrash>>[number] & { purgeAfter: number }
-
-type WikiRevisionList = Effect.Success<ReturnType<typeof wikiData.listWikiRevisions>>
-
-type WikiRevisionRead = NonNullable<Effect.Success<ReturnType<typeof wikiData.getWikiRevision>>>
-interface WikiFreshnessRow {
-  status: ComputeFreshnessInput['status']
-  verified_at: ComputeFreshnessInput['verifiedAt']
-  verify_interval: ComputeFreshnessInput['verifyInterval']
-}
-const wikiPageDetailColumns = fieldsInOrder([
-  ['id', schema.wikiPages.id],
-  ['slug', schema.wikiPages.slug],
-  ['title', schema.wikiPages.title],
-  ['content', schema.wikiPages.content],
-  ['parent_id', schema.wikiPages.parentId],
-  ['project_id', schema.wikiPages.projectId],
-  ['updated_at', schema.wikiPages.updatedAt],
-  // PROJ-488 (R6): denormalized frontmatter metadata.
-  ['type', schema.wikiPages.type],
-  ['tags', schema.wikiPages.tags],
-  ['status', schema.wikiPages.status],
-  ['verified_at', schema.wikiPages.verifiedAt],
-  ['verified_by', schema.wikiPages.verifiedBy],
-  ['owners', schema.wikiPages.owners],
-  ['verify_interval', schema.wikiPages.verifyInterval],
-  ['is_template', schema.wikiPages.isTemplate],
-])
-
-type RedirectedWikiPage = SelectResultFields<typeof wikiPageDetailColumns & Pick<typeof schema.wikiPages, 'version'>>
-
-/*
- * PROJ-483: a slug with no live page may still be a former slug of one — recorded in
- * wiki_redirects when the page was renamed (updateWikiPage below). Redirects always
- * point at the page's current id, so this is a single hop regardless of how many
- * times the page has been renamed since.
- */
-const resolveWikiPageByRedirect = async function resolveWikiPageByRedirect(
-  orm: ReturnType<typeof drizzle<typeof schema>>,
-  workspaceId: string,
-  oldSlug: string,
-): Promise<RedirectedWikiPage | undefined> {
-  const redirect = await orm
-    .select({ pageId: schema.wikiRedirects.pageId })
-    .from(schema.wikiRedirects)
-    .where(and(eq(schema.wikiRedirects.workspaceId, workspaceId), eq(schema.wikiRedirects.oldSlug, oldSlug)))
-    .get()
-  return redirect
-    ? orm
-        .select({ ...wikiPageDetailColumns, version: schema.wikiPages.version })
-        .from(schema.wikiPages)
-        .where(
-          and(
-            eq(schema.wikiPages.id, redirect.pageId),
-            eq(schema.wikiPages.workspaceId, workspaceId),
-            /*
-             * PROJ-496: a redirect to a page that's since been trashed does not resolve —
-             * a trashed page is treated as gone, same as a hard-deleted one, until it's
-             * undeleted (see the PR description for this call).
-             */
-            isNull(schema.wikiPages.deletedAt),
-          ),
-        )
-        .get()
-    : undefined
-}
-
-const resolvePageByIdOrSlug = async function resolvePageByIdOrSlug(
-  db: D1Database,
-  idOrSlug: string,
-  workspaceId: string,
-): Promise<{
-  id: string
-  slug: string
-  title: string
-  content: string
-  projectId: string | null
-  parentId: string | null
-  isTemplate: boolean
-  version: number
-}> {
-  const orm = drizzle(db, { schema })
-  const direct = await orm
-    .select(
-      fieldsInOrder([
-        ['id', schema.wikiPages.id],
-        ['slug', schema.wikiPages.slug],
-        ['title', schema.wikiPages.title],
-        ['content', schema.wikiPages.content],
-        ['projectId', schema.wikiPages.projectId],
-        ['parentId', schema.wikiPages.parentId],
-        ['isTemplate', schema.wikiPages.isTemplate],
-        ['version', schema.wikiPages.version],
-      ]),
-    )
-    .from(schema.wikiPages)
-    .where(
-      and(
-        idOrSlugMatch(idOrSlug),
-        eq(schema.wikiPages.workspaceId, workspaceId),
-        /*
-         * PROJ-496: a trashed page is treated as gone for every normal read/write
-         * entry point — only undeleteWikiPage/listWikiTrash bypass this filter.
-         */
-        isNull(schema.wikiPages.deletedAt),
-      ),
-    )
-    .orderBy(idFirst(idOrSlug))
-    .get()
-  if (direct) {
-    return direct
-  }
-  /*
-   * PROJ-483: fall back to a redirect (old slug -> page id) so operations other
-   * than getWikiPage also resolve a renamed page's previous slug rather than 404ing.
-   */
-  const redirected = await resolveWikiPageByRedirect(orm, workspaceId, idOrSlug)
-  if (redirected) {
-    return fieldsInOrder([
-      ['id', redirected.id],
-      ['slug', redirected.slug],
-      ['title', redirected.title],
-      ['content', redirected.content],
-      ['projectId', redirected.project_id],
-      ['parentId', redirected.parent_id],
-      ['isTemplate', redirected.is_template],
-      ['version', redirected.version],
-    ])
-  }
-  throw new NotFoundError('Wiki page not found')
-}
 
 /*
  * PROJ-820: the height (in extra levels) of the subtree rooted at `pageId` — 0 for a
@@ -622,136 +431,6 @@ const buildWikiPageUpdateDiff = function buildWikiPageUpdateDiff(
     diff.contentChanged = true
   }
   return diff
-}
-
-// The app composes its authorization policy, including workspace-level pages.
-const wikiReadVisibility = function wikiReadVisibility(ctx: ServiceCtx): SQL | undefined {
-  const visible = visibleProjectPredicate(ctx, schema.wikiPages.projectId)
-  return visible ? or(isNull(schema.wikiPages.projectId), visible) : undefined
-}
-
-export const listWikiPages = async function listWikiPages(
-  ctx: ServiceCtx,
-  input: unknown,
-): Promise<WikiPageListItem[]> {
-  const parsed = ListPagesInputSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const rows = await Effect.runPromise(
-    wikiData.listWikiPages(ctx.db, ctx.workspaceId, {
-      ...parsed.data,
-      visibility: wikiReadVisibility(ctx),
-    }),
-  )
-  return rows.map((row) => withWikiPageUrl(row))
-}
-
-const freshnessForWikiRow = function freshnessForWikiRow(row: WikiFreshnessRow, now?: number): WikiFreshness | null {
-  const metadata = fieldsInOrder([
-    ['verifiedAt', row.verified_at],
-    ['verifyInterval', row.verify_interval],
-    ['status', row.status],
-  ])
-  return computeFreshness(Predicate.isNullish(now) ? metadata : { ...metadata, now })
-}
-
-const withWikiFreshness = <Row extends WikiFreshnessRow>(
-  row: Row,
-  now: number,
-): Row & { freshness: WikiFreshness | null } => ({
-  ...row,
-  freshness: freshnessForWikiRow(row, now),
-})
-
-export const searchWiki = async function searchWiki(ctx: ServiceCtx, input: unknown): Promise<WikiSearchItem[]> {
-  const parsed = SearchWikiInputSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { query, projectId, includeWorkspacePages } = parsed.data
-  const ftsQuery = sanitizeFtsQuery(query)
-  if (!ftsQuery) {
-    return []
-  }
-  if (
-    Predicate.isNotNullish(projectId) &&
-    String.isNonEmpty(projectId) &&
-    !includeWorkspacePages &&
-    !(await hasProjectAccess(ctx, projectId))
-  ) {
-    return []
-  }
-  const now = currentEpochSeconds()
-  const visible =
-    Predicate.isNullish(projectId) || String.isEmpty(projectId) || includeWorkspacePages
-      ? visibleProjectSqlFragment(ctx, 'p.project_id')
-      : undefined
-  const { db, workspaceId } = ctx
-  const options = {
-    ...parsed.data,
-    now,
-    visibilitySql: visible
-      ? fieldsInOrder([
-          ['sql', `p.project_id IS NULL OR ${visible.sql}`],
-          ['params', visible.params],
-        ])
-      : undefined,
-  }
-  const rows = await Effect.runPromise(wikiData.searchWiki(db, workspaceId, ftsQuery, options))
-  return rows.map((row) => withWikiFreshness(row, now))
-}
-
-export const getWikiPage = async function getWikiPage(ctx: ServiceCtx, slugOrId: string): Promise<WikiPageRead> {
-  const page = await Effect.runPromise(wikiData.findWikiPage(ctx.db, ctx.workspaceId, slugOrId))
-  if (!page) {
-    throw new NotFoundError('Wiki page not found')
-  }
-  await assertWikiPageVisible(ctx, page.project_id)
-  return {
-    ...page,
-    /*
-     * PROJ-809: the revision pointer for exactly this content — the value to send back
-     * as baseRevisionId. Read with the page, so a save that lands between a caller's
-     * read and a separate list_wiki_revisions call can't hand them a newer base.
-     */
-    ...fieldsInOrder([
-      ['revisionId', await Effect.runPromise(wikiData.getLatestWikiRevisionId(ctx.db, ctx.workspaceId, page.id))],
-      ['url', wikiPagePath(page.slug)],
-      // PROJ-489 (R7): computed/derived, not a stored column — surfaced for the page header.
-      ['freshness', freshnessForWikiRow(page)],
-    ]),
-  }
-}
-
-/*
- * PROJ-485: "what links here" — pages that link to `slugOrId` via a resolved wiki_links
- * row. Resolves the target the same way getWikiPage does (live slug/id, then redirect
- * fallback) and enforces the same visibility check before exposing anything.
- */
-export const getWikiBacklinks = async function getWikiBacklinks(
-  ctx: ServiceCtx,
-  slugOrId: string,
-): Promise<WikiBacklink[]> {
-  const orm = drizzle(ctx.db, { schema })
-  const direct = await orm
-    .select({ id: schema.wikiPages.id, project_id: schema.wikiPages.projectId })
-    .from(schema.wikiPages)
-    .where(
-      and(
-        idOrSlugMatch(slugOrId),
-        eq(schema.wikiPages.workspaceId, ctx.workspaceId),
-        isNull(schema.wikiPages.deletedAt),
-      ),
-    )
-    .orderBy(idFirst(slugOrId))
-    .get()
-  const page = direct ?? (await resolveWikiPageByRedirect(orm, ctx.workspaceId, slugOrId))
-  if (!page) {
-    throw new NotFoundError('Wiki page not found')
-  }
-  await assertWikiPageVisible(ctx, page.project_id)
-  return backlinksForResolvedPage(ctx, { id: page.id })
 }
 
 /*
@@ -1741,40 +1420,6 @@ export const verifyWikiPage = async function verifyWikiPage(
  * (staleWikiPageCondition above), so "what search demotes" and "what this queue lists"
  * never disagree.
  */
-export const listStaleWikiPages = async function listStaleWikiPages(
-  ctx: ServiceCtx,
-  input: unknown,
-): Promise<StaleWikiPageItem[]> {
-  const parsed = ListStaleWikiPagesInputSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { projectId, includeWorkspacePages } = parsed.data
-
-  // PROJ-311: same as searchWiki — querying a project the caller can't see returns nothing.
-  if (
-    Predicate.isNotNullish(projectId) &&
-    String.isNonEmpty(projectId) &&
-    !includeWorkspacePages &&
-    !(await hasProjectAccess(ctx, projectId))
-  ) {
-    return []
-  }
-
-  const now = currentEpochSeconds()
-  const rows = await Effect.runPromise(
-    wikiData.listStaleWikiPages(ctx.db, ctx.workspaceId, {
-      ...parsed.data,
-      now,
-      visibility:
-        Predicate.isNullish(projectId) || String.isEmpty(projectId) || includeWorkspacePages
-          ? wikiReadVisibility(ctx)
-          : undefined,
-    }),
-  )
-  return rows.map((row) => withWikiFreshness(withWikiPageUrl(row), now))
-}
-
 const assertNoSectionPatchConflict = async function assertNoSectionPatchConflict(
   ctx: ServiceCtx,
   page: GuardedPage,
@@ -1924,39 +1569,6 @@ export const patchWikiPage = async function patchWikiPage(
       }
     }
   }
-}
-
-/*
- * PROJ-491 (R9): the template picker — pages carrying frontmatter `template: true`,
- * visible to the caller. Deliberately not filtered by the search/staleness exclusion
- * above (this IS the discovery path templates are meant to be found through).
- */
-export const listWikiTemplates = async function listWikiTemplates(
-  ctx: ServiceCtx,
-  input: unknown,
-): Promise<WikiTemplateItem[]> {
-  const parsed = ListWikiTemplatesInputSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { projectId } = parsed.data
-
-  /*
-   * PROJ-311: same as searchWiki/listStaleWikiPages — a project the caller can't
-   * see returns nothing.
-   */
-  if (Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId) && !(await hasProjectAccess(ctx, projectId))) {
-    return []
-  }
-
-  const rows = await Effect.runPromise(
-    wikiData.listWikiTemplates(ctx.db, ctx.workspaceId, {
-      ...parsed.data,
-      visibility:
-        Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId) ? undefined : wikiReadVisibility(ctx),
-    }),
-  )
-  return rows.map((row) => withWikiPageUrl(row))
 }
 
 type WikiDescendantScope =
@@ -2736,116 +2348,18 @@ export const purgeExpiredWikiPages = async function purgeExpiredWikiPages(
   ])
 }
 
-export const getWikiTree = async function getWikiTree(ctx: ServiceCtx, input: unknown = {}): Promise<TreeNode[]> {
-  const parsed = WikiTreeInputSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const rows = await Effect.runPromise(
-    wikiData.listWikiTreeRows(ctx.db, ctx.workspaceId, {
-      ...parsed.data,
-      visibility: wikiReadVisibility(ctx),
-    }),
-  )
-  const map = new Map<string, { node: TreeNode; parentId: string | null }>()
-  Iterable.forEach(rows, (row) => {
-    map.set(row.id, {
-      parentId: row.parentId,
-      node: fieldsInOrder([
-        ['id', row.id],
-        ['slug', row.slug],
-        ['title', row.title],
-        ['url', wikiPagePath(row.slug)],
-        ['type', row.type],
-        ['children', Array.empty<TreeNode>()],
-      ]),
-    })
-  })
-
-  const roots: TreeNode[] = []
-  Iterable.forEach(map.values(), ({ node, parentId }) => {
-    const parent = isNonEmptyText(parentId) ? map.get(parentId)?.node : undefined
-    if (parent) {
-      parent.children.push(node)
-    } else {
-      roots.push(node)
-    }
-  })
-
-  return roots
-}
-
-const readPageRevision = async function readPageRevision(
-  ctx: ServiceCtx,
-  pageId: string,
-  revisionId: string,
-): Promise<WikiRevisionRead> {
-  const revision = await Effect.runPromise(wikiData.getWikiRevision(ctx.db, ctx.workspaceId, pageId, revisionId))
-  if (!revision) {
-    throw new NotFoundError('Revision not found')
-  }
-
-  return revision
-}
-
-/*
- * PROJ-509: resolves via resolvePageByIdOrSlug (id-or-slug + redirect fallback) so a
- * renamed page's old slug still resolves here, matching getWikiPage/updateWikiPage/
- * getWikiBacklinks instead of 404ing on the exact reference PROJ-484's optimistic-
- * locking workflow tells agents to fetch.
- */
-export const listWikiRevisions = async function listWikiRevisions(
-  ctx: ServiceCtx,
-  idOrSlug: string,
-): Promise<WikiRevisionList> {
-  const page = await resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId)
-  await assertWikiPageVisible(ctx, page.projectId)
-  return Effect.runPromise(wikiData.listWikiRevisions(ctx.db, ctx.workspaceId, page.id))
-}
-
-// PROJ-509: same id-or-slug + redirect resolution as listWikiRevisions above.
-export const getWikiRevision = async function getWikiRevision(
-  ctx: ServiceCtx,
-  idOrSlug: string,
-  revisionId: string,
-): Promise<WikiRevisionRead> {
-  const page = await resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId)
-  await assertWikiPageVisible(ctx, page.projectId)
-  return readPageRevision(ctx, page.id, revisionId)
-}
-
-/*
- * PROJ-492 (R10): server-side unified diff between one revision (`revisionId`) and either
- * another revision or the page's current content (`against`, defaulting to "current").
- * Reuses buildUnifiedDiff (PROJ-484) — same format as update_wiki_page/patch_wiki_page's
- * conflict responses, so the UI/agent can render both with one diff renderer. Each
- * revision's own `content` column already IS the snapshot at that point in time (unlike
- * resolveBaseContent's off-by-one lookahead, which exists only to answer "what did the
- * caller actually have"), so both sides are read directly with no shifting.
- */
-export const getWikiRevisionDiff = async function getWikiRevisionDiff(
-  ctx: ServiceCtx,
-  idOrSlug: string,
-  revisionId: string,
-  input: unknown,
-): Promise<{ from: string; to: string; diff: string }> {
-  const parsed = WikiRevisionDiffInputSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { against } = parsed.data
-
-  const page = await resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId)
-  await assertWikiPageVisible(ctx, page.projectId)
-  const fromRevision = await readPageRevision(ctx, page.id, revisionId)
-  const target = against === 'current' ? page : await readPageRevision(ctx, page.id, against)
-
-  return fieldsInOrder([
-    ['from', revisionId],
-    ['to', against],
-    ['diff', buildUnifiedDiff(fromRevision.content, target.content)],
-  ])
-}
-
 export { newSearchRowid } from './wiki-page-search-rowid.ts'
 export { buildDefaultWikiTemplateStatements, seedDefaultWikiTemplates } from './wiki-template-seed.ts'
+
+export {
+  getWikiBacklinks,
+  getWikiPage,
+  getWikiRevision,
+  getWikiRevisionDiff,
+  getWikiTree,
+  listStaleWikiPages,
+  listWikiPages,
+  listWikiRevisions,
+  listWikiTemplates,
+  searchWiki,
+} from './wiki-page-read.ts'
