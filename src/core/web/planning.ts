@@ -5,7 +5,7 @@ import * as sprints from '#commands/sprints.ts'
 import { HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
 import { SECONDS_PER_DAY } from '#contracts/time.ts'
 import { requireDataProject } from '#contracts/web-data.ts'
-import { MAX_METRICS_DAYS } from '#contracts/web-limits.ts'
+import { MAX_HEATMAP_PREFIX_LENGTH, MAX_METRICS_DAYS } from '#contracts/web-limits.ts'
 import { HeatmapSchema, MetricsSchema } from '#contracts/web-schemas/planning.ts'
 import { coreFailure, coreReply } from '#core/contract.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
@@ -27,13 +27,15 @@ interface PlanningHandlers<R> {
   webMoveSprintIssues: (proof: BrowserCommand, input: unknown) => Effect.Effect<string, never, R>
 }
 
+const MAX_METRICS_PROJECT_ID_LENGTH = 200
+
 const metricsQueryFields = {
-  projectId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  projectId: Schema.NonEmptyString.check(Schema.isMaxLength(MAX_METRICS_PROJECT_ID_LENGTH)),
   since: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 253_402_300_799 })),
   until: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 253_402_300_799 })),
   granularity: Schema.Literals(['day', 'week']),
   mode: Schema.Literals(['claims', 'contention']),
-  prefix: Schema.String.check(Schema.isMaxLength(2000)),
+  prefix: Schema.String.check(Schema.isMaxLength(MAX_HEATMAP_PREFIX_LENGTH)),
 }
 
 export const MetricsQuerySchema = Schema.Struct(metricsQueryFields).check(

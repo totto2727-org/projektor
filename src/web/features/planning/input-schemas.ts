@@ -7,13 +7,12 @@ import {
   SECONDS_PER_MINUTE,
   utcMidnightMilliseconds,
 } from '#contracts/time.ts'
-import { MAX_METRICS_DAYS } from '#contracts/web-limits.ts'
+import { MAX_HEATMAP_PREFIX_LENGTH, MAX_METRICS_DAYS } from '#contracts/web-limits.ts'
 
 const MAX_SPRINT_NAME_LENGTH = 100
 const MAX_SPRINT_GOAL_LENGTH = 280
 const MIN_MOVE_ISSUE_COUNT = 1
 const MAX_MOVE_ISSUE_COUNT = 500
-const MAX_HEATMAP_PREFIX_LENGTH = 2000
 const EMPTY_DATE_OFFSET_MINUTES = 0
 const CALENDAR_MONTH_INDEX_OFFSET = 1
 
