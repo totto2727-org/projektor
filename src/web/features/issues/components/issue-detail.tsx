@@ -1,5 +1,5 @@
 'use client'
-import { Array } from 'effect'
+import { Predicate, String, Array } from 'effect'
 import { useState } from 'react'
 import type { JSX } from 'react'
 
@@ -38,7 +38,7 @@ const useIssueMutations = function useIssueMutations(issueId: string, workspaceS
     try {
       unwrapResult(await updateIssue({ workspaceSlug, issueId, patch: { statusId } }))
     } catch (error) {
-      setMutationError(`Status update failed: ${String(error)}`)
+      setMutationError(`Status update failed: ${globalThis.String(error)}`)
     }
     setUpdatingStatus(false)
   }
@@ -48,7 +48,7 @@ const useIssueMutations = function useIssueMutations(issueId: string, workspaceS
     try {
       unwrapResult(await updateIssue({ workspaceSlug, issueId, patch: { priority } }))
     } catch (error) {
-      setMutationError(`Priority update failed: ${String(error)}`)
+      setMutationError(`Priority update failed: ${globalThis.String(error)}`)
     }
     setUpdatingPriority(false)
   }
@@ -58,7 +58,7 @@ const useIssueMutations = function useIssueMutations(issueId: string, workspaceS
     try {
       unwrapResult(await updateIssue({ workspaceSlug, issueId, patch: { typeId: typeId || null } }))
     } catch (error) {
-      setTypeChangeError(functionErrorMessageOr(error, String))
+      setTypeChangeError(functionErrorMessageOr(error, globalThis.String))
     }
     setUpdatingType(false)
   }
@@ -68,7 +68,7 @@ const useIssueMutations = function useIssueMutations(issueId: string, workspaceS
     try {
       unwrapResult(await updateIssue({ workspaceSlug, issueId, patch: { assigneeId: assigneeId || null } }))
     } catch (error) {
-      setMutationError(`Assignee update failed: ${String(error)}`)
+      setMutationError(`Assignee update failed: ${globalThis.String(error)}`)
     }
     setUpdatingAssignee(false)
   }
@@ -94,7 +94,7 @@ const IssueBreadcrumb = ({ issue, backHref }: { issue: IssueData; backHref: stri
       </a>
     ) : (
       <a
-        href={backHref ?? `/issues${issue.project_key ? `?project=${issue.project_key}` : ''}`}
+        href={backHref ?? `/issues${String.isNonEmpty(issue.project_key ?? '') ? `?project=${issue.project_key}` : ''}`}
         className='text-text-muted no-underline'
       >
         ← Issues
@@ -140,7 +140,7 @@ const IssueDetailView = (
     <div className='flex items-center gap-2 mb-3 flex-wrap'>
       <RefChip issueRef={props.issueRef} copyUrl={props.copyUrl} />
       <ShareButton issueId={issueId} workspaceSlug={workspaceSlug} />
-      {issue.type_name && (
+      {String.isNonEmpty(issue.type_name ?? '') && (
         <span
           className='inline-flex items-center px-2 py-[0.125rem] rounded bg-surface border
 								border-border text-xs font-medium text-text-muted'
@@ -245,13 +245,13 @@ export const IssueDetail = ({
   const error = mutations.mutationError
   const copyUrl = issueUrl(issue.project_key, issue.number, issue.title, issue.id, workspaceSlug)
   const params = new URLSearchParams({ workspace: workspaceSlug })
-  if (initialData.issue.project_id) {
+  if (Predicate.isNotNullish(initialData.issue.project_id) && String.isNonEmpty(initialData.issue.project_id)) {
     params.set('projectId', initialData.issue.project_id)
   }
   const backHref = `${issue.type_key === 'epic' ? '/epics' : '/issues'}?${params}`
   return (
     <>
-      {error && (
+      {String.isNonEmpty(error ?? '') && (
         <p role='alert' className='text-danger-text'>
           {error}
         </p>

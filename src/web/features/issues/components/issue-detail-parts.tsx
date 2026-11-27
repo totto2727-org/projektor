@@ -4,6 +4,7 @@ import { String, Array, Predicate, Effect, Function, Schema } from 'effect'
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { SubmitEvent, JSX, ReactNode } from 'react'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { asyncEventHandler } from '@/async-event-handler.ts'
 import { unwrapResult } from '@/client/functions.ts'
 import { AttachmentUpload } from '@/components/attachment-upload.tsx'
@@ -251,7 +252,7 @@ export const ShareButton = ({ issueId, workspaceSlug }: { issueId: string; works
       >
         {sharingLoading ? '…' : 'Share'}
       </Button>
-      {shareUrl && (
+      {isNonEmptyText(shareUrl) && (
         <div
           className='absolute left-0 top-full mt-1 z-50 bg-bg border border-border rounded-md
 						shadow-elevation-sm p-3 w-72'
@@ -269,7 +270,9 @@ export const ParentBadge = ({ parentEpic }: { parentEpic: IssueData | null }): f
     return false
   }
   const isEpic = parentEpic.type_key === 'epic'
-  const ref = parentEpic.project_key ? `${parentEpic.project_key}-${parentEpic.number}` : `#${parentEpic.number}`
+  const ref = isNonEmptyText(parentEpic.project_key)
+    ? `${parentEpic.project_key}-${parentEpic.number}`
+    : `#${parentEpic.number}`
   return (
     <a
       href={issueUrl(
@@ -340,7 +343,7 @@ export const TitleSection = ({
   if (editingTitle) {
     return (
       <div>
-        {saveTitleError && (
+        {isNonEmptyText(saveTitleError) && (
           <p role='alert' className='text-danger-text mb-2 text-sm'>
             {saveTitleError}
           </p>
@@ -592,7 +595,7 @@ export const BodySection = ({
         />
       )
     }
-    return issue.body ? (
+    return isNonEmptyText(issue.body) ? (
       <MarkdownPreview content={issue.body} initial={issue.renderedBody} className='break-words' />
     ) : (
       <p className='text-text-muted italic'>No description.</p>
@@ -608,7 +611,7 @@ export const BodySection = ({
         {!editingBody && renderEditDescriptionButton()}
       </div>
 
-      {saveBodyError && (
+      {isNonEmptyText(saveBodyError) && (
         <p role='alert' className='text-danger-text mb-2 text-sm'>
           {saveBodyError}
         </p>
@@ -648,7 +651,7 @@ export const ChildIssuesSection = ({
   const renderChildIssueRows = (): JSX.Element => (
     <div className='flex flex-col gap-2'>
       {childIssues.map((child) => {
-        const childRef = child.project_key ? `${child.project_key}-${child.number}` : `#${child.number}`
+        const childRef = isNonEmptyText(child.project_key) ? `${child.project_key}-${child.number}` : `#${child.number}`
         return (
           <div
             key={child.id}
@@ -661,7 +664,7 @@ export const ChildIssuesSection = ({
             >
               {child.title}
             </a>
-            {child.status_category && (
+            {isNonEmptyText(child.status_category) && (
               <span
                 className='px-2 py-[0.125rem] rounded text-xs font-medium border border-border shrink-0'
                 style={issueStatusStyles(child.status_category).label}
@@ -805,7 +808,7 @@ const LinkForm = ({
     <Button onClick={onCancel} variant='outline'>
       Cancel
     </Button>
-    {linkFormError && (
+    {isNonEmptyText(linkFormError) && (
       <span role='alert' className='text-[0.8rem] text-danger-text self-center'>
         {linkFormError}
       </span>
@@ -1031,7 +1034,7 @@ const resolveAttachmentDisplay = function resolveAttachmentDisplay(
       external: false,
     }
   }
-  if (attachment.kind === 'url' && attachment.url) {
+  if (attachment.kind === 'url' && isNonEmptyText(attachment.url)) {
     return {
       icon: <LinkIcon />,
       href: attachment.url,
@@ -1090,7 +1093,7 @@ const AttachmentRow = ({
       ) : (
         <span className='text-text-muted text-sm italic flex-1 min-w-0 truncate'>{label}</span>
       )}
-      {meta && <span className='text-xs text-text-muted shrink-0'>{meta}</span>}
+      {isNonEmptyText(meta) && <span className='text-xs text-text-muted shrink-0'>{meta}</span>}
       <Button
         onClick={onDelete}
         aria-label={`Remove ${label}`}
@@ -1274,7 +1277,7 @@ const WikiPageLinkForm = ({
           Cancel
         </Button>
       </div>
-      {linkError && (
+      {isNonEmptyText(linkError) && (
         <span role='alert' className='text-[0.8rem] text-danger-text'>
           {linkError}
         </span>
@@ -1360,7 +1363,7 @@ const UrlLinkForm = ({
         Cancel
       </Button>
     </div>
-    {linkError && (
+    {isNonEmptyText(linkError) && (
       <span role='alert' className='text-[0.8rem] text-danger-text self-center'>
         {linkError}
       </span>
@@ -1529,7 +1532,7 @@ export const AttachmentsSection = ({
         title={`Attachments${Array.isReadonlyArrayNonEmpty(attachments) ? ` (${attachments.length})` : ''}`}
       />
 
-      {deleteError && (
+      {isNonEmptyText(deleteError) && (
         <p role='alert' className='mb-2 text-[0.8rem] text-danger-text'>
           {deleteError}
         </p>
@@ -1641,7 +1644,7 @@ const CommentItem = ({
       </div>
       {isEditing ? (
         <div>
-          {editError && (
+          {isNonEmptyText(editError) && (
             <p role='alert' className='text-danger-text mb-2 text-sm'>
               {editError}
             </p>
@@ -1856,7 +1859,7 @@ export const CommentsSection = ({
       )}
 
       <form onSubmit={asyncEventHandler(submitComment)}>
-        {commentError && (
+        {isNonEmptyText(commentError) && (
           <p role='alert' className='text-danger-text mb-2 text-sm'>
             {commentError}
           </p>
@@ -1913,7 +1916,7 @@ const StatusField = ({
       />
     )
   }
-  if (issue.status_name) {
+  if (isNonEmptyText(issue.status_name)) {
     return (
       <span className='text-sm font-medium' style={issueStatusStyles(issue.status_category).label}>
         {issue.status_name}
@@ -1950,7 +1953,7 @@ const TypeField = ({
         />
         {/* PROJ-602: without this, a rejected type change (e.g. demoting an epic
 					that still has children) reverts the dropdown with zero explanation. */}
-        {typeChangeError && (
+        {isNonEmptyText(typeChangeError) && (
           <p role='alert' className='text-danger-text text-xs mt-1'>
             {typeChangeError}
           </p>
@@ -1958,7 +1961,7 @@ const TypeField = ({
       </>
     )
   }
-  if (issue.type_name) {
+  if (isNonEmptyText(issue.type_name)) {
     return <span className='text-sm text-text-base'>{issue.type_name}</span>
   }
   return <span className='text-sm text-text-muted'>—</span>
@@ -2130,7 +2133,7 @@ export const SidebarPanel = ({
   const renderProjectIdentity = (): JSX.Element => (
     <span className='text-sm text-text-base'>
       {issue.project_name}
-      {issue.project_key && <span className='text-text-muted'> ({issue.project_key})</span>}
+      {isNonEmptyText(issue.project_key) && <span className='text-text-muted'> ({issue.project_key})</span>}
     </span>
   )
   const renderSidebarFields = (): JSX.Element => (
@@ -2157,7 +2160,7 @@ export const SidebarPanel = ({
         <PointsField issueId={issueId} workspaceSlug={workspaceSlug} storyPointsValue={storyPointsField?.value ?? ''} />
       </SidebarField>
 
-      {issue.project_name && <SidebarField label='Project'>{renderProjectIdentity()}</SidebarField>}
+      {isNonEmptyText(issue.project_name) && <SidebarField label='Project'>{renderProjectIdentity()}</SidebarField>}
 
       <SidebarField label='Created'>
         <span className='text-sm text-text-base'>{formatDate(issue.created_at)}</span>

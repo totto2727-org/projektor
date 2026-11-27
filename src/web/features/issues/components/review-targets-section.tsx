@@ -3,7 +3,7 @@ import { String, Array, Predicate } from 'effect'
 import { useRef, useState } from 'react'
 import type { JSX } from 'react'
 
-import { firstNonEmptyText } from '#contracts/non-empty-text.ts'
+import { firstNonEmptyText, isNonEmptyText } from '#contracts/non-empty-text.ts'
 import type { ReviewStatus } from '#contracts/review-targets.ts'
 import type { Attachment } from '#contracts/web-schemas/issues.ts'
 import { functionErrorMessageOr, unwrapResult } from '@/client/functions.ts'
@@ -144,7 +144,7 @@ const ReviewTargetRow = ({
         {option ? renderReviewStatusControls(option) : <span className='text-sm text-text-muted'>対象外</span>}
       </div>
       {pending && <output className='block mt-2 text-sm text-text-muted'>更新中…</output>}
-      {error && (
+      {isNonEmptyText(error) && (
         <p role='alert' className='mt-2 text-sm text-danger-text'>
           {error}
         </p>
