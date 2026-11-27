@@ -20,14 +20,13 @@ import { ProjectFlowCharts } from './project-flow-charts.tsx'
 
 const selectCanSubmit = (state: { canSubmit: boolean }): boolean => state.canSubmit
 
-const issueStatusStyles: Record<string, { color: string }> = {
-  cancelled: { color: 'var(--status-cancelled)' },
-  done: { color: 'var(--status-done)' },
-  in_progress: { color: 'var(--status-in-progress)' },
-  in_review: { color: 'var(--status-in-review)' },
-  todo: { color: 'var(--status-todo)' },
+const colors: Record<string, string> = {
+  cancelled: 'var(--status-cancelled)',
+  done: 'var(--status-done)',
+  in_progress: 'var(--status-in-progress)',
+  in_review: 'var(--status-in-review)',
+  todo: 'var(--status-todo)',
 }
-const unknownIssueStatusStyle = { color: 'var(--text-muted)' }
 const heading = 'text-xs font-semibold text-text-muted m-0 mb-3 uppercase tracking-[0.05em]'
 const badge = 'font-mono text-xs font-medium px-2 py-[0.125rem] rounded bg-surface border border-border text-text-muted'
 const date = formatTimestampDate
@@ -245,7 +244,7 @@ const renderRecentIssueRows = function renderRecentIssueRows(
       </span>
       <span
         className='text-[0.8rem] font-medium shrink-0 min-w-[4rem]'
-        style={issueStatusStyles[issue.status_category ?? ''] ?? unknownIssueStatusStyle}
+        style={{ color: colors[issue.status_category ?? ''] ?? 'var(--text-muted)' }}
       >
         {issue.status_name ?? issue.status_key ?? 'Unscheduled'}
       </span>
