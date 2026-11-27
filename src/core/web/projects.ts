@@ -93,7 +93,7 @@ export const makeProjectHandlers = <R>(
               const orm = drizzle(env.DB, { schema })
               const [issues, wiki, flow] = yield* Effect.all(
                 [
-                  queryEffect('recently-updated-project-issues', () =>
+                  queryEffect('recently-updated-project-issues', async () =>
                     orm
                       .select({
                         id: schema.issues.id,
