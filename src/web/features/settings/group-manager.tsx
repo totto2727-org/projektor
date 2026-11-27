@@ -1,17 +1,13 @@
 'use client'
 
-import { useForm } from '@tanstack/react-form'
-import { Array, Schema } from 'effect'
-import { useActionState, useEffect, useState } from 'react'
+import { Array } from 'effect'
+import { useActionState, useState } from 'react'
 import type { JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { asyncEventHandler } from '@/async-event-handler.ts'
 import { unwrapResult } from '@/client/functions.ts'
-import { Button } from '@/components/ui/button.tsx'
 import { EmptyState } from '@/components/ui/empty-state.tsx'
-import { Input, Textarea } from '@/components/ui/input.tsx'
-import { FormErrors } from '@/features/planning/form-ui.tsx'
 import { useFormDefaults } from '@/hooks/use-form-defaults.ts'
 
 import {
@@ -25,18 +21,19 @@ import {
   renameGroup,
 } from './actions.ts'
 import { useCreateGroupForm } from './group-create-form.tsx'
+import {
+  groupDetailDefaults,
+  useRenameGroupForm,
+  useEditDescriptionForm,
+  useAddGroupMemberForm,
+  useGrantProjectForm,
+} from './group-detail-forms.tsx'
 import { renderGroupGrantRows, renderGroupMemberRows } from './group-editor-rows.tsx'
 import { GroupsList } from './group-list.tsx'
 import { MembersOverview } from './group-members-overview.tsx'
-import { adminRole, ROLES } from './group-roles.ts'
+import { adminRole } from './group-roles.ts'
 import { GroupSettingsTabs } from './group-settings-tabs.tsx'
-import { CARD, H2, INPUT } from './group-styles.ts'
-import {
-  GroupDescriptionInputSchema,
-  GroupGrantInputSchema,
-  GroupMemberInputSchema,
-  RenameGroupInputSchema,
-} from './input-schemas.ts'
+import { CARD, H2 } from './group-styles.ts'
 import type { GroupView } from './input-schemas.ts'
 import type { GroupData, GroupDetail, ProjectLite, WorkspaceMember } from './types.ts'
 
@@ -44,34 +41,11 @@ const INFO =
   'flex items-center gap-2 border border-border rounded-lg bg-bg px-4 py-3 mb-4 text-[0.82rem] text-text-base'
 const ROLE_TAG =
   'inline-flex items-center px-2 py-[0.1rem] rounded-full text-[0.72rem] font-semibold bg-accent text-white uppercase tracking-wide'
-interface GroupFormStatus<Errors> {
-  canSubmit: boolean
-  dirty: boolean
-  errors: Errors
-}
-
-const selectGroupFormStatus = <Errors,>(state: {
-  canSubmit: boolean
-  isDirty: boolean
-  errors: Errors
-}): GroupFormStatus<Errors> => ({ canSubmit: state.canSubmit, dirty: state.isDirty, errors: state.errors })
-
-interface GroupTextField {
-  handleBlur: () => void
-  handleChange: (value: string) => void
-  state: { value: string }
-}
-
 const renderGroupsTabPanel = (groups: JSX.Element): JSX.Element => (
   <div role='tabpanel' id='group-tabpanel-groups' aria-labelledby='group-tab-groups'>
     {groups}
   </div>
 )
-
-const nameValidator = Schema.toStandardSchemaV1(RenameGroupInputSchema)
-const descriptionValidator = Schema.toStandardSchemaV1(GroupDescriptionInputSchema)
-const memberValidator = Schema.toStandardSchemaV1(GroupMemberInputSchema)
-const grantValidator = Schema.toStandardSchemaV1(GroupGrantInputSchema)
 
 interface GroupRowOperations {
   busy: boolean
@@ -147,275 +121,46 @@ const GroupDetailEditor = ({
     detail.id,
     namePending || descriptionPending || memberPending || grantPending,
   )
-  const defaults = useFormDefaults(() => ({
-    name: { workspaceSlug: slug, groupId: detail.id, name: detail.name },
-    description: { workspaceSlug: slug, groupId: detail.id, description: detail.description ?? '' },
-    member: { workspaceSlug: slug, groupId: detail.id, userId: '' },
-    grant: { workspaceSlug: slug, groupId: detail.id, projectId: '', role: 'member' },
-  }))
-  const nameForm = useForm({
-    defaultValues: defaults.name,
-    validators: { onMount: nameValidator, onChange: nameValidator, onSubmit: nameValidator },
+  const defaults = useFormDefaults(() => groupDetailDefaults(slug, detail))
+  const nameForm = useRenameGroupForm({
+    slug,
+    detail,
+    busy,
+    action: nameAction,
+    result: nameResult,
+    defaults: defaults.name,
+    onClose,
   })
-  const descriptionForm = useForm({
-    defaultValues: defaults.description,
-    validators: {
-      onMount: descriptionValidator,
-      onChange: descriptionValidator,
-      onSubmit: descriptionValidator,
-    },
+  const descriptionForm = useEditDescriptionForm({
+    slug,
+    detail,
+    busy,
+    action: descriptionAction,
+    result: descriptionResult,
+    defaults: defaults.description,
   })
-  const memberForm = useForm({
-    defaultValues: defaults.member,
-    validators: { onMount: memberValidator, onChange: memberValidator, onSubmit: memberValidator },
+  const memberForm = useAddGroupMemberForm({
+    slug,
+    detail,
+    busy,
+    action: memberAction,
+    result: memberResult,
+    defaults: defaults.member,
+    members,
   })
-  const grantForm = useForm({
-    defaultValues: defaults.grant,
-    validators: { onMount: grantValidator, onChange: grantValidator, onSubmit: grantValidator },
+  const grantForm = useGrantProjectForm({
+    slug,
+    detail,
+    busy,
+    action: grantAction,
+    result: grantResult,
+    defaults: defaults.grant,
+    projects,
   })
-  useEffect(() => {
-    if (memberResult?.ok === true) {
-      memberForm.reset()
-    }
-  }, [memberResult, memberForm])
-  useEffect(() => {
-    if (grantResult?.ok === true) {
-      grantForm.reset()
-    }
-  }, [grantResult, grantForm])
-  const renderRenameGroupForm = (): JSX.Element => {
-    const renderGroupNameField = (): JSX.Element => (
-      <nameForm.Field name='name'>
-        {(field) => (
-          <Input
-            id={`group-name-${detail.id}`}
-            name='name'
-            className='max-w-[22rem]'
-            value={field.state.value}
-            maxLength={100}
-            disabled={busy}
-            onBlur={field.handleBlur}
-            onChange={(event) => {
-              field.handleChange(event.currentTarget.value)
-            }}
-          />
-        )}
-      </nameForm.Field>
-    )
-    const renderRenameGroupSubmission = ({
-      canSubmit,
-      dirty,
-      errors,
-    }: GroupFormStatus<typeof nameForm.state.errors>): JSX.Element => (
-      <>
-        <Button type='submit' variant='primary' disabled={busy || !canSubmit || !dirty}>
-          Rename
-        </Button>
-        {dirty && <FormErrors errors={errors} />}
-      </>
-    )
-    return (
-      <form className='flex flex-wrap items-center gap-2 mb-4' action={nameAction}>
-        <input type='hidden' name='workspaceSlug' value={slug} />
-        <input type='hidden' name='groupId' value={detail.id} />
-        <label className='sr-only' htmlFor={`group-name-${detail.id}`}>
-          Group name
-        </label>
-        {renderGroupNameField()}
-        <nameForm.Subscribe<GroupFormStatus<typeof nameForm.state.errors>> selector={selectGroupFormStatus}>
-          {renderRenameGroupSubmission}
-        </nameForm.Subscribe>
-        {nameResult?.ok === false && (
-          <p role='alert' className='text-danger-text text-xs'>
-            {nameResult.message}
-          </p>
-        )}
-        <Button variant='outline' disabled={busy} onClick={onClose}>
-          Close
-        </Button>
-      </form>
-    )
-  }
-  const renderEditDescriptionForm = (): JSX.Element => {
-    const renderGroupDescriptionField = (): JSX.Element => (
-      <descriptionForm.Field name='description'>
-        {(field) => (
-          <Textarea
-            id={`group-description-${detail.id}`}
-            name='description'
-            value={field.state.value}
-            maxLength={500}
-            disabled={busy}
-            onBlur={field.handleBlur}
-            onChange={(event) => {
-              field.handleChange(event.currentTarget.value)
-            }}
-          />
-        )}
-      </descriptionForm.Field>
-    )
-    const renderEditDescriptionSubmission = ({
-      canSubmit,
-      dirty,
-      errors,
-    }: GroupFormStatus<typeof descriptionForm.state.errors>): JSX.Element => (
-      <>
-        <Button type='submit' variant='outline' size='sm' className='mt-2' disabled={busy || !canSubmit || !dirty}>
-          Save description
-        </Button>
-        {dirty && <FormErrors errors={errors} />}
-      </>
-    )
-    return (
-      <form className='mb-4' action={descriptionAction}>
-        <input type='hidden' name='workspaceSlug' value={slug} />
-        <input type='hidden' name='groupId' value={detail.id} />
-        <label className='text-[0.8rem] font-semibold text-text-muted' htmlFor={`group-description-${detail.id}`}>
-          Description
-        </label>
-        {renderGroupDescriptionField()}
-        <descriptionForm.Subscribe<GroupFormStatus<typeof descriptionForm.state.errors>>
-          selector={selectGroupFormStatus}
-        >
-          {renderEditDescriptionSubmission}
-        </descriptionForm.Subscribe>
-        {descriptionResult?.ok === false && (
-          <p role='alert' className='text-danger-text text-xs'>
-            {descriptionResult.message}
-          </p>
-        )}
-      </form>
-    )
-  }
-  const renderAddGroupMemberForm = (): JSX.Element => {
-    const addable = members.filter(
-      (member) => !adminRole(member.role) && !detail.members.some((row) => row.userId === member.id),
-    )
-
-    const renderAddableMemberSelect = (field: GroupTextField): JSX.Element => (
-      <select
-        className={INPUT}
-        aria-label='Add a member'
-        name='userId'
-        value={field.state.value}
-        disabled={busy}
-        onBlur={field.handleBlur}
-        onChange={(event) => {
-          field.handleChange(event.currentTarget.value)
-        }}
-      >
-        <option value=''>Add a member…</option>
-        {addable.map((member) => (
-          <option key={member.id} value={member.id}>
-            {member.name || member.email}
-          </option>
-        ))}
-      </select>
-    )
-    const renderAddGroupMemberSubmission = ({
-      canSubmit,
-      dirty,
-      errors,
-    }: GroupFormStatus<typeof memberForm.state.errors>): JSX.Element => (
-      <>
-        <Button type='submit' variant='primary' disabled={busy || !canSubmit}>
-          Add
-        </Button>
-        {dirty && <FormErrors errors={errors} />}
-      </>
-    )
-    return (
-      <form className='flex items-center gap-2 mb-4' action={memberAction}>
-        <input type='hidden' name='workspaceSlug' value={slug} />
-        <input type='hidden' name='groupId' value={detail.id} />
-        <memberForm.Field name='userId'>{renderAddableMemberSelect}</memberForm.Field>
-        <memberForm.Subscribe<GroupFormStatus<typeof memberForm.state.errors>> selector={selectGroupFormStatus}>
-          {renderAddGroupMemberSubmission}
-        </memberForm.Subscribe>
-        {memberResult?.ok === false && (
-          <p role='alert' className='text-danger-text text-xs'>
-            {memberResult.message}
-          </p>
-        )}
-      </form>
-    )
-  }
-  const renderGrantRoleSelect = (field: GroupTextField): JSX.Element => (
-    <select
-      className={INPUT}
-      aria-label='New grant role'
-      name='role'
-      value={field.state.value}
-      disabled={busy}
-      onBlur={field.handleBlur}
-      onChange={(event) => {
-        field.handleChange(event.currentTarget.value)
-      }}
-    >
-      {ROLES.map((role) => (
-        <option key={role} value={role}>
-          {role}
-        </option>
-      ))}
-    </select>
-  )
-  const renderGrantProjectForm = (): JSX.Element => {
-    const grantable = projects.filter((project) => !detail.grants.some((row) => row.projectId === project.id))
-
-    const renderGrantableProjectSelect = (field: GroupTextField): JSX.Element => (
-      <select
-        id={`group-grant-project-${detail.id}`}
-        name='projectId'
-        className={INPUT}
-        aria-label='Grant a project'
-        value={field.state.value}
-        disabled={busy}
-        onBlur={field.handleBlur}
-        onChange={(event) => {
-          field.handleChange(event.currentTarget.value)
-        }}
-      >
-        <option value=''>Grant a project…</option>
-        {grantable.map((project) => (
-          <option key={project.id} value={project.id}>
-            {project.name} ({project.key})
-          </option>
-        ))}
-      </select>
-    )
-    const renderGrantProjectSubmission = ({
-      canSubmit,
-      dirty,
-      errors,
-    }: GroupFormStatus<typeof grantForm.state.errors>): JSX.Element => (
-      <>
-        <Button type='submit' variant='primary' disabled={busy || !canSubmit}>
-          Grant
-        </Button>
-        {dirty && <FormErrors errors={errors} />}
-      </>
-    )
-    return (
-      <form className='flex flex-wrap items-center gap-2' action={grantAction}>
-        <input type='hidden' name='workspaceSlug' value={slug} />
-        <input type='hidden' name='groupId' value={detail.id} />
-        <grantForm.Field name='projectId'>{renderGrantableProjectSelect}</grantForm.Field>
-        <grantForm.Field name='role'>{renderGrantRoleSelect}</grantForm.Field>
-        <grantForm.Subscribe<GroupFormStatus<typeof grantForm.state.errors>> selector={selectGroupFormStatus}>
-          {renderGrantProjectSubmission}
-        </grantForm.Subscribe>
-        {grantResult?.ok === false && (
-          <p role='alert' className='text-danger-text text-xs'>
-            {grantResult.message}
-          </p>
-        )}
-      </form>
-    )
-  }
   return (
     <section className={CARD}>
-      {renderRenameGroupForm()}
-      {renderEditDescriptionForm()}
+      {nameForm}
+      {descriptionForm}
       {isNonEmptyText(error) && (
         <div role='alert' className='text-danger-text text-[0.8rem] mb-2'>
           {error}
@@ -423,7 +168,7 @@ const GroupDetailEditor = ({
       )}
       <h3 className='text-[0.85rem] font-semibold text-text-base mb-2'>Members</h3>
       {renderGroupMemberRows({ busy, members: detail.members, onRemove: removeMember })}
-      {renderAddGroupMemberForm()}
+      {memberForm}
       <h3 className='text-[0.85rem] font-semibold text-text-base mb-2'>Project grants</h3>
       {renderGroupGrantRows({
         busy,
@@ -434,7 +179,7 @@ const GroupDetailEditor = ({
         onRemove: removeGrant,
         workspaceSlug: slug,
       })}
-      {renderGrantProjectForm()}
+      {grantForm}
     </section>
   )
 }

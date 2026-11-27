@@ -203,6 +203,48 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     expect(request).not.toHaveBeenCalled()
   })
 
+  test('blocks other group edits while rename is pending and preserves the draft for retry', async () => {
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof Actions.disconnectConnector>>>()
+    mutation.mockReturnValueOnce(pending.promise)
+    render(<GroupManager workspaceSlug='alpha' initialData={groupData()} />)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Team' })[0])
+    fireEvent.change(screen.getByLabelText('Group name'), { target: { value: 'Retry rename' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
+    await waitFor(() => {
+      expect(screen.getByLabelText<HTMLTextAreaElement>('Description').disabled).toBe(true)
+      expect(screen.getByLabelText<HTMLSelectElement>('Add a member').disabled).toBe(true)
+      expect(screen.getByLabelText<HTMLSelectElement>('Grant a project').disabled).toBe(true)
+    })
+    await act(async () => {
+      pending.resolve({ ok: false, message: 'Rename failed', status: 409 })
+    })
+    expect(screen.getByRole('alert').textContent).toContain('Rename failed')
+    expect(screen.getByLabelText<HTMLInputElement>('Group name').value).toBe('Retry rename')
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Description').disabled).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
+    await waitFor(() => {
+      expect(request).toHaveBeenLastCalledWith('renameGroup', { ...groupScope, name: 'Retry rename' })
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
+  })
+
+  test('resets editor drafts when selecting another group and when closing the editor', () => {
+    const data = groupData()
+    data.details.push({ ...data.details[0], id: 'g2', name: 'Other team', description: 'Other description' })
+    data.groups.push({ ...data.groups[0], id: 'g2', name: 'Other team' })
+    render(<GroupManager workspaceSlug='alpha' initialData={data} />)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Team' })[0])
+    fireEvent.change(screen.getByLabelText('Group name'), { target: { value: 'Unsaved rename' } })
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Unsaved description' } })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Other team' })[0])
+    expect(screen.getByLabelText<HTMLInputElement>('Group name').value).toBe('Other team')
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Description').value).toBe('Other description')
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Team' })[0])
+    expect(screen.getByLabelText<HTMLInputElement>('Group name').value).toBe('Team')
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Description').value).toBe('Original')
+  })
+
   test('submits original rename/description/member/grant controls through typed semantic actions', async () => {
     expect.hasAssertions()
     render(<GroupManager workspaceSlug='alpha' initialData={groupData()} />)
