@@ -133,13 +133,11 @@ export const resolveAgentSessionId = async function resolveAgentSessionId(
       .limit(AMBIGUOUS_SESSION_COUNT)
 
   const cutoff = currentEpochSeconds() - LIVE_TTL_SECONDS
-  let rows = await find([gt(schema.agentSessions.lastHeartbeatAt, cutoff)])
+  const live = await find([gt(schema.agentSessions.lastHeartbeatAt, cutoff)])
   /* Heartbeat and end must be able to reach a session that has just gone stale (that call
    * revives it) — but only when no live session exists, so an abandoned session left
    * behind by a crash can't make a lone agent's id-less heartbeat ambiguous. */
-  if (Array.isArrayEmpty(rows) && opts.includeStale === true) {
-    rows = await find([])
-  }
+  const rows = Array.isArrayEmpty(live) && opts.includeStale === true ? await find([]) : live
 
   if (hasSingleItem(rows)) {
     await assertAgentSessionAccess(ctx, rows[0].id, opts)
