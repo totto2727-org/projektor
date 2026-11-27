@@ -135,10 +135,7 @@ export const resolveVisibleProjectIdParam = async function resolveVisibleProject
   }
 
   const row = await findProjectIdByKeyInWorkspace(ctx, param)
-  if (
-    !row ||
-    (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(await effectiveProjectRole(ctx, row.id)))
-  ) {
+  if (!row || (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(await effectiveProjectRole(ctx, row.id)))) {
     return crypto.randomUUID()
   }
   return row.id
