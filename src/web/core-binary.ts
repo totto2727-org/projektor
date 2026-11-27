@@ -53,7 +53,7 @@ export const transferCoreBinary = function transferCoreBinary(
       catch: () => new ApiError('request', HTTP_BAD_GATEWAY, 'The operation could not be completed.'),
     })
     if (!response.ok) {
-      const problem = yield* Effect.tryPromise(() => response.text()).pipe(
+      const problem = yield* Effect.tryPromise(async () => response.text()).pipe(
         Effect.flatMap(decodeBinaryFailure),
         Effect.catch(() => Effect.succeed({ error: 'The operation could not be completed.' })),
       )

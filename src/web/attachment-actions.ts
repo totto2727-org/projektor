@@ -58,7 +58,7 @@ const uploadToCore = function uploadToCore(
       method: 'POST',
     })
   }).pipe(
-    Effect.flatMap((response) => Effect.tryPromise(() => response.text())),
+    Effect.flatMap((response) => Effect.tryPromise(async () => response.text())),
     Effect.flatMap(decodeUploadedAttachment),
     Effect.mapError(toUploadError),
   )
