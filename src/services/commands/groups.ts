@@ -150,7 +150,7 @@ export const createGroup = async function createGroup(ctx: ServiceCtx, input: un
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
   }
-  const { name, description } = parsed.data
+  const { name, description = null } = parsed.data
 
   const orm = drizzle(ctx.db, { schema })
   const existing = await orm
@@ -169,7 +169,7 @@ export const createGroup = async function createGroup(ctx: ServiceCtx, input: un
       ['id', id],
       ['workspaceId', ctx.workspaceId],
       ['name', name],
-      ['description', description ?? null],
+      ['description', description],
       ['createdAt', now],
     ]),
   )
@@ -183,7 +183,7 @@ export const createGroup = async function createGroup(ctx: ServiceCtx, input: un
   return fieldsInOrder([
     ['id', id],
     ['name', name],
-    ['description', description ?? null],
+    ['description', description],
   ])
 }
 
