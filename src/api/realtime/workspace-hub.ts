@@ -1,4 +1,4 @@
-import { String, Array, Predicate, Number } from 'effect'
+import { Effect, References, String, Array, Predicate, Number } from 'effect'
 import { makeCoreClient } from 'projektor/core-client'
 
 import { apiReply } from '#api/services/reply.ts'
@@ -263,25 +263,31 @@ export class WorkspaceHub {
 
   public async broadcast(event: RealtimeEvent): Promise<{ recipientCount: number }> {
     const sockets = this.ctx.getWebSockets()
-    let recipientCount = 0
     const payload = JSON.stringify(event)
-
-    for (const ws of sockets) {
-      try {
-        const attachment = ws.deserializeAttachment() as SocketAttachment | null
-        if (attachment && attachment.workspaceId === event.workspaceId) {
-          const refreshed = await this.refreshSnapshot(attachment)
-          ws.serializeAttachment(refreshed)
-          if (acceptsEvent(refreshed, event)) {
-            ws.send(payload)
-            recipientCount = Number.increment(recipientCount)
-          }
-        }
-      } catch {
-        // Socket closed or failed to send
-      }
-    }
-
+    let recipientCount = 0
+    const deliveries = Effect.forEach(
+      sockets,
+      (ws) =>
+        Effect.ignoreCause(
+          Effect.suspend(() => {
+            const attachment = ws.deserializeAttachment() as SocketAttachment | null
+            if (!attachment || attachment.workspaceId !== event.workspaceId) {
+              return Effect.void
+            }
+            return Effect.map(Effect.promise(this.refreshSnapshot.bind(this, attachment)), (refreshed) => {
+              ws.serializeAttachment(refreshed)
+              if (acceptsEvent(refreshed, event)) {
+                ws.send(payload)
+                recipientCount = Number.increment(recipientCount)
+              }
+            })
+          }),
+        ),
+      { concurrency: 1, discard: true },
+    )
+    // Even a long run of foreign sockets is skipped synchronously before the first refresh.
+    // oxlint-disable-next-line rules/no-effect-runtime-run -- The Durable Object RPC awaits one run for the whole broadcast and returns its delivery count.
+    await Effect.runPromise(Effect.provideService(deliveries, References.PreventSchedulerYield, true))
     return { recipientCount }
   }
 }
