@@ -195,6 +195,20 @@ export const getFeedbackSource = async function getFeedbackSource(
   }
 }
 
+const requireActiveSourceAdmin = async function requireActiveSourceAdmin(
+  ctx: ServiceCtx,
+  sourceId: string,
+  projectId?: string,
+): Promise<void> {
+  const source = await requireSource(ctx, sourceId, projectId)
+  if (!isWorkspaceAdmin(ctx.role)) {
+    throw new ForbiddenError('Insufficient permissions')
+  }
+  if (Predicate.isNotNullish(source.revoked_at)) {
+    throw new ConflictError('Feedback source is revoked')
+  }
+}
+
 export const updateFeedbackSource = async function updateFeedbackSource(
   ctx: ServiceCtx,
   input: unknown,
@@ -205,13 +219,7 @@ export const updateFeedbackSource = async function updateFeedbackSource(
   }
   const { sourceId, projectId, name, description, isActive } = parsed.data
 
-  const source = await requireSource(ctx, sourceId, projectId)
-  if (!isWorkspaceAdmin(ctx.role)) {
-    throw new ForbiddenError('Insufficient permissions')
-  }
-  if (Predicate.isNotNullish(source.revoked_at)) {
-    throw new ConflictError('Feedback source is revoked')
-  }
+  await requireActiveSourceAdmin(ctx, sourceId, projectId)
 
   const sets: string[] = []
   const binds: unknown[] = []
@@ -248,13 +256,7 @@ export const rotateFeedbackSourceToken = async function rotateFeedbackSourceToke
   }
   const { sourceId, projectId } = parsed.data
 
-  const source = await requireSource(ctx, sourceId, projectId)
-  if (!isWorkspaceAdmin(ctx.role)) {
-    throw new ForbiddenError('Insufficient permissions')
-  }
-  if (Predicate.isNotNullish(source.revoked_at)) {
-    throw new ConflictError('Feedback source is revoked')
-  }
+  await requireActiveSourceAdmin(ctx, sourceId, projectId)
 
   const token = newRawToken()
   const tokenHash = await sha256Hex(token)

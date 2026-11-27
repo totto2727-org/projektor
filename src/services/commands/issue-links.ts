@@ -48,6 +48,9 @@ const canonicalize = function canonicalize(
   target: string,
   type: z.infer<typeof CreateIssueLinkSchema>['type'],
 ): { source: string; target: string; type: StoredLinkType } {
+  if (source === target) {
+    throw new ValidationError(validationIssues(['An issue cannot link to itself'], {}))
+  }
   if (type === 'blocked_by') {
     return { source: target, target: source, type: 'blocks' }
   }
@@ -58,28 +61,11 @@ const canonicalize = function canonicalize(
   return { source, target, type }
 }
 
-export const createLink = async function createLink(
+const requireWritableLinkEndpoints = async function requireWritableLinkEndpoints(
   ctx: ServiceCtx,
-  raw: unknown,
-): Promise<{ id: ReturnType<typeof crypto.randomUUID> }> {
-  if (ctx.role === 'viewer') {
-    throw new ForbiddenError('Insufficient permissions')
-  }
-  const result = CreateIssueLinkSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
-  }
-  const { type } = result.data
-  const sourceIssueId = await resolveIssueIdParam(ctx, result.data.sourceIssueId, 'Source issue not found')
-  const targetIssueId = await resolveIssueIdParam(ctx, result.data.targetIssueId, 'Target issue not found')
-
-  if (sourceIssueId === targetIssueId) {
-    throw new ValidationError(validationIssues(['An issue cannot link to itself'], {}))
-  }
-
-  const canon = canonicalize(sourceIssueId, targetIssueId, type)
-  const orm = drizzle(ctx.db, { schema })
-
+  orm: ReturnType<typeof drizzle<typeof schema>>,
+  canon: ReturnType<typeof canonicalize>,
+): Promise<void> {
   // Verify both issues exist and belong to this workspace
   const sourceEndpoint = orm
     .select(endpointColumns)
@@ -100,6 +86,26 @@ export const createLink = async function createLink(
   }
   await requireIssueProjectWrite(ctx, src.projectId, 'Source issue not found')
   await requireIssueProjectWrite(ctx, tgt.projectId, 'Target issue not found')
+}
+
+export const createLink = async function createLink(
+  ctx: ServiceCtx,
+  raw: unknown,
+): Promise<{ id: ReturnType<typeof crypto.randomUUID> }> {
+  if (ctx.role === 'viewer') {
+    throw new ForbiddenError('Insufficient permissions')
+  }
+  const result = CreateIssueLinkSchema.safeParse(raw)
+  if (!result.success) {
+    throw new ValidationError(z.flattenError(result.error))
+  }
+  const sourceIssueId = await resolveIssueIdParam(ctx, result.data.sourceIssueId, 'Source issue not found')
+  const targetIssueId = await resolveIssueIdParam(ctx, result.data.targetIssueId, 'Target issue not found')
+
+  const canon = canonicalize(sourceIssueId, targetIssueId, result.data.type)
+  const orm = drizzle(ctx.db, { schema })
+
+  await requireWritableLinkEndpoints(ctx, orm, canon)
 
   // Reject duplicate pairs (same source+target+type in canonical form)
   const existing = await orm

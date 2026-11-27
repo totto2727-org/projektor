@@ -127,6 +127,22 @@ const buildTaskStatusSetObj = function buildTaskStatusSetObj(data: TaskStatusUpd
   return setObj
 }
 
+const requireTaskStatusCategory = async function requireTaskStatusCategory(
+  orm: ReturnType<typeof drizzle<typeof schema>>,
+  workspaceId: string,
+  id: string,
+): Promise<typeof schema.taskStatuses.$inferSelect.category> {
+  const existing = await orm
+    .select({ category: schema.taskStatuses.category })
+    .from(schema.taskStatuses)
+    .where(and(eq(schema.taskStatuses.id, id), eq(schema.taskStatuses.workspaceId, workspaceId)))
+    .get()
+  if (!existing) {
+    throw new NotFoundError('Task status not found')
+  }
+  return existing.category
+}
+
 export const updateTaskStatus = async function updateTaskStatus(
   ctx: ServiceCtx,
   id: string,
@@ -144,19 +160,7 @@ export const updateTaskStatus = async function updateTaskStatus(
   const setObj = buildTaskStatusSetObj(data)
   const orm = drizzle(ctx.db, { schema })
 
-  const existing = await orm
-    .select(
-      fieldsInOrder([
-        ['id', schema.taskStatuses.id],
-        ['category', schema.taskStatuses.category],
-      ]),
-    )
-    .from(schema.taskStatuses)
-    .where(and(eq(schema.taskStatuses.id, id), eq(schema.taskStatuses.workspaceId, ctx.workspaceId)))
-    .get()
-  if (!existing) {
-    throw new NotFoundError('Task status not found')
-  }
+  const existingCategory = await requireTaskStatusCategory(orm, ctx.workspaceId, id)
 
   /*
    * PROJ-849: a status's category can change after issues already reference it by
@@ -164,7 +168,7 @@ export const updateTaskStatus = async function updateTaskStatus(
    * same batch as the status update, so the two never drift (open/backlog tile counts
    * and anything else reading status_category depend on it staying in sync).
    */
-  const categoryChanged = Predicate.isNotNullish(data.category) && data.category !== existing.category
+  const categoryChanged = Predicate.isNotNullish(data.category) && data.category !== existingCategory
 
   const statusUpdate = orm
     .update(schema.taskStatuses)
@@ -180,13 +184,12 @@ export const updateTaskStatus = async function updateTaskStatus(
       .update(schema.issues)
       .set({ statusCategory: data.category })
       .where(and(eq(schema.issues.statusId, id), eq(schema.issues.workspaceId, ctx.workspaceId)))
-    const statements = [
+    await ctx.db.batch([
       ...(data.isDefault === true ? [prepareQuery(ctx.db, clearDefaults.toSQL())] : []),
       prepareQuery(ctx.db, statusUpdate.toSQL()),
       prepareQuery(ctx.db, issuesResync.toSQL()),
       buildCloseIssueReviewTargetsStatement(ctx, { statusId: id }),
-    ]
-    await ctx.db.batch(statements)
+    ])
   } else if (data.isDefault === true) {
     await orm.batch([clearDefaults, statusUpdate])
   } else {
