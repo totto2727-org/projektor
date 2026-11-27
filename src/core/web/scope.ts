@@ -15,17 +15,15 @@ const webRequestFields = {
 export const WebRequestSchema = Schema.Struct(webRequestFields)
 export type WebRequest = typeof WebRequestSchema.Type
 
-const NonEmptyString = Schema.String.check(Schema.isMinLength(1))
-
-const authUserFields = { id: NonEmptyString, email: NonEmptyString, name: Schema.String }
+const authUserFields = { id: Schema.NonEmptyString, email: Schema.NonEmptyString, name: Schema.String }
 
 export const AuthUserSchema = Schema.Struct(authUserFields)
 export type AuthUser = typeof AuthUserSchema.Type
 
 const workspaceMembershipFields = {
-  id: NonEmptyString,
+  id: Schema.NonEmptyString,
   name: Schema.String,
-  slug: NonEmptyString,
+  slug: Schema.NonEmptyString,
   role: Schema.Literals(['owner', 'admin', 'member', 'viewer']),
 }
 
@@ -39,14 +37,14 @@ export const AuthSessionSchema = Schema.Struct({
 export type AuthSession = typeof AuthSessionSchema.Type
 
 const projectSummaryFields = {
-  id: NonEmptyString,
+  id: Schema.NonEmptyString,
   name: Schema.String,
-  key: NonEmptyString,
+  key: Schema.NonEmptyString,
   slug: Schema.NullOr(Schema.String),
   description: Schema.NullOr(Schema.String),
-  workspace_id: NonEmptyString,
+  workspace_id: Schema.NonEmptyString,
   workspace_name: Schema.String,
-  workspace_slug: NonEmptyString,
+  workspace_slug: Schema.NonEmptyString,
   open_issue_count: Schema.Number,
   backlog_issue_count: Schema.Number,
   archived_at: Schema.NullOr(Schema.Number),
@@ -147,10 +145,11 @@ export const RequestScopeSchema = Schema.Struct(requestScopeFields)
 
 export const queryHint = function queryHint(url: URL, name: string): string | undefined {
   const values = url.searchParams.getAll(name).filter((value) => String.isNonEmpty(value))
-  if (new Set(values).size > 1) {
+  const [first] = values
+  if (values.some((value) => value !== first)) {
     throw new ScopeError(HTTP_BAD_REQUEST, `Ambiguous ${name} parameter.`)
   }
-  return values[0]
+  return first
 }
 
 export const readProjectHint = function readProjectHint(url: URL): string | undefined {
