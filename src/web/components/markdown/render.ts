@@ -35,6 +35,112 @@ const wikiLinkNesting = function wikiLinkNesting(
   return NO_NESTING
 }
 
+const markdownAllowedTags = function markdownAllowedTags(): string[] {
+  return [
+    ...sanitizeHtml.defaults.allowedTags,
+    'img',
+    'details',
+    'summary',
+    'input',
+    'svg',
+    'g',
+    'defs',
+    'marker',
+    'path',
+    'rect',
+    'line',
+    'polyline',
+    'polygon',
+    'circle',
+    'ellipse',
+    'text',
+    'tspan',
+    'title',
+  ]
+}
+
+const markdownAllowedAttributes = function markdownAllowedAttributes(): Record<string, string[]> {
+  return {
+    '*': ['class', 'id', 'title', 'aria-label', 'aria-hidden', 'role', 'style'],
+    a: ['href', 'rel', 'data-footnote-ref', 'data-footnote-backref'],
+    img: ['src', 'alt', 'width', 'height'],
+    input: ['type', 'checked', 'disabled'],
+    th: ['align'],
+    td: ['align'],
+    svg: ['xmlns', 'viewBox', 'width', 'height', 'fill', 'stroke'],
+    g: ['transform', 'fill', 'stroke', 'stroke-width'],
+    marker: ['viewBox', 'refX', 'refY', 'markerWidth', 'markerHeight', 'orient', 'markerUnits'],
+    path: ['d', 'fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'marker-end', 'marker-start'],
+    rect: ['x', 'y', 'width', 'height', 'rx', 'ry', 'fill', 'stroke', 'stroke-width'],
+    line: ['x1', 'x2', 'y1', 'y2', 'stroke', 'stroke-width', 'marker-end'],
+    polyline: ['points', 'fill', 'stroke', 'stroke-width', 'marker-end'],
+    polygon: ['points', 'fill', 'stroke', 'stroke-width'],
+    circle: ['cx', 'cy', 'r', 'fill', 'stroke'],
+    ellipse: ['cx', 'cy', 'rx', 'ry', 'fill', 'stroke'],
+    text: ['x', 'y', 'dx', 'dy', 'fill', 'font-size', 'font-family', 'font-weight', 'text-anchor', 'dominant-baseline'],
+    tspan: ['x', 'y', 'dx', 'dy'],
+  }
+}
+
+const markdownAllowedStyles = function markdownAllowedStyles(): Record<string, Record<string, RegExp[]>> {
+  return {
+    '*': {
+      color: [/^#[\da-f]{3,8}$/iu],
+      'background-color': [/^#[\da-f]{3,8}$/iu],
+      '--shiki-light': [/^#[\da-f]{3,8}$/iu],
+      '--shiki-dark': [/^#[\da-f]{3,8}$/iu],
+      ...Object.fromEntries(
+        ['--bg', '--fg', '--line', '--accent', '--muted', '--surface', '--border'].map((property) => [
+          property,
+          [/^#[\da-f]{3,8}$/iu],
+        ]),
+      ),
+      'font-style': [/^(?:normal|italic)$/u],
+      'font-weight': [/^(?:normal|bold|[1-9]00)$/u],
+      'text-decoration': [/^(?:none|underline|line-through)$/u],
+      ...Object.fromEntries(
+        [
+          'height',
+          'width',
+          'min-width',
+          'top',
+          'left',
+          'margin-left',
+          'margin-right',
+          'margin-top',
+          'padding-left',
+          'vertical-align',
+          'border-bottom-width',
+        ].map((property) => [property, [/^-?\d*(?:\.\d+)?(?:em|ex|px|%)$/u]]),
+      ),
+    },
+  }
+}
+
+const transformMarkdownTag = function transformMarkdownTag(
+  tagName: string,
+  attribs: Record<string, string>,
+): { tagName: string; attribs: Record<string, string> } {
+  const retained = Object.fromEntries(
+    Object.entries(attribs).filter(([key, value]) => {
+      if (key === 'fill' || key === 'stroke') {
+        return (
+          !value || /^(?:[a-zA-Z]+|#[\da-fA-F]{3,8}|[vV][aA][rR]\(--[\w-]+\)|[uU][rR][lL]\(#[\w-]+\))$/u.test(value)
+        )
+      }
+      if (key === 'marker-end' || key === 'marker-start') {
+        return !value || /^(?:none|url\(#[\w-]+\))$/u.test(value)
+      }
+      return true
+    }),
+  )
+  if (tagName === 'input') {
+    retained.type = 'checkbox'
+    retained.disabled = ''
+  }
+  return { tagName, attribs: retained }
+}
+
 /**
  * Final allowlist applies equally to authored HTML and plugin-generated HTML/SVG.
  *
@@ -43,116 +149,13 @@ const wikiLinkNesting = function wikiLinkNesting(
  */
 export const sanitizeMarkdownHtml = function sanitizeMarkdownHtml(html: string): string {
   return sanitizeHtml(html, {
-    allowedTags: [
-      ...sanitizeHtml.defaults.allowedTags,
-      'img',
-      'details',
-      'summary',
-      'input',
-      'svg',
-      'g',
-      'defs',
-      'marker',
-      'path',
-      'rect',
-      'line',
-      'polyline',
-      'polygon',
-      'circle',
-      'ellipse',
-      'text',
-      'tspan',
-      'title',
-    ],
-    allowedAttributes: {
-      '*': ['class', 'id', 'title', 'aria-label', 'aria-hidden', 'role', 'style'],
-      a: ['href', 'rel', 'data-footnote-ref', 'data-footnote-backref'],
-      img: ['src', 'alt', 'width', 'height'],
-      input: ['type', 'checked', 'disabled'],
-      th: ['align'],
-      td: ['align'],
-      svg: ['xmlns', 'viewBox', 'width', 'height', 'fill', 'stroke'],
-      g: ['transform', 'fill', 'stroke', 'stroke-width'],
-      marker: ['viewBox', 'refX', 'refY', 'markerWidth', 'markerHeight', 'orient', 'markerUnits'],
-      path: ['d', 'fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'marker-end', 'marker-start'],
-      rect: ['x', 'y', 'width', 'height', 'rx', 'ry', 'fill', 'stroke', 'stroke-width'],
-      line: ['x1', 'x2', 'y1', 'y2', 'stroke', 'stroke-width', 'marker-end'],
-      polyline: ['points', 'fill', 'stroke', 'stroke-width', 'marker-end'],
-      polygon: ['points', 'fill', 'stroke', 'stroke-width'],
-      circle: ['cx', 'cy', 'r', 'fill', 'stroke'],
-      ellipse: ['cx', 'cy', 'rx', 'ry', 'fill', 'stroke'],
-      text: [
-        'x',
-        'y',
-        'dx',
-        'dy',
-        'fill',
-        'font-size',
-        'font-family',
-        'font-weight',
-        'text-anchor',
-        'dominant-baseline',
-      ],
-      tspan: ['x', 'y', 'dx', 'dy'],
-    },
+    allowedTags: markdownAllowedTags(),
+    allowedAttributes: markdownAllowedAttributes(),
     allowedSchemes: ['http', 'https', 'mailto'],
     allowProtocolRelative: false,
     parser: { lowerCaseTags: false, lowerCaseAttributeNames: false },
-    allowedStyles: {
-      '*': {
-        color: [/^#[\da-f]{3,8}$/iu],
-        'background-color': [/^#[\da-f]{3,8}$/iu],
-        '--shiki-light': [/^#[\da-f]{3,8}$/iu],
-        '--shiki-dark': [/^#[\da-f]{3,8}$/iu],
-        ...Object.fromEntries(
-          ['--bg', '--fg', '--line', '--accent', '--muted', '--surface', '--border'].map((property) => [
-            property,
-            [/^#[\da-f]{3,8}$/iu],
-          ]),
-        ),
-        'font-style': [/^(?:normal|italic)$/u],
-        'font-weight': [/^(?:normal|bold|[1-9]00)$/u],
-        'text-decoration': [/^(?:none|underline|line-through)$/u],
-        ...Object.fromEntries(
-          [
-            'height',
-            'width',
-            'min-width',
-            'top',
-            'left',
-            'margin-left',
-            'margin-right',
-            'margin-top',
-            'padding-left',
-            'vertical-align',
-            'border-bottom-width',
-          ].map((property) => [property, [/^-?\d*(?:\.\d+)?(?:em|ex|px|%)$/u]]),
-        ),
-      },
-    },
-    transformTags: {
-      '*': (tagName, attribs) => {
-        const retained = Object.fromEntries(
-          Object.entries(attribs).filter(([key, value]) => {
-            if (key === 'fill' || key === 'stroke') {
-              return (
-                !value ||
-                /^(?:[a-zA-Z]+|#[\da-fA-F]{3,8}|[vV][aA][rR]\(--[\w-]+\)|[uU][rR][lL]\(#[\w-]+\))$/u.test(value)
-              )
-            }
-            if (key === 'marker-end' || key === 'marker-start') {
-              return !value || /^(?:none|url\(#[\w-]+\))$/u.test(value)
-            }
-            return true
-          }),
-        )
-        if (tagName === 'input') {
-          retained.type = 'checkbox'
-          retained.disabled = ''
-        }
-        return { tagName, attribs: retained }
-      },
-    },
+    allowedStyles: markdownAllowedStyles(),
+    transformTags: { '*': transformMarkdownTag },
   })
 }
 
