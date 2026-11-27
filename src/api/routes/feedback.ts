@@ -54,7 +54,7 @@ feedbackPublicRouter.options('/submit', (httpContext) => {
 const checkFeedbackRateLimit = async function checkFeedbackRateLimit(
   httpContext: Context<HonoEnv>,
   token: string,
-): Promise<Response | null> {
+): Promise<Response | undefined> {
   /*
    * Dual-keyed rate limit (token hash + IP) — reject if either trips its bucket.
    * Dedicated PROJ-378 env vars, not RATE_LIMIT_API_MAX/RATE_LIMIT_AUTH_MAX: this
@@ -73,11 +73,11 @@ const checkFeedbackRateLimit = async function checkFeedbackRateLimit(
       bumpRateCounter(httpContext.env, `feedback-ip:${ip}`, windowSecs),
     ])
     if (!(tokenCount > tokenLimit || ipCount > ipLimit)) {
-      return null
+      return undefined
     }
   } catch (error) {
     hostDiagnostics.error('feedback rate-limit counter unavailable, failing open', { err: globalThis.String(error) })
-    return null
+    return undefined
   }
   return httpContext.json({ error: 'Too Many Requests' }, HTTP_TOO_MANY_REQUESTS)
 }
@@ -119,7 +119,7 @@ feedbackPublicRouter.post('/submit', async (httpContext) => {
   if (Predicate.isNullish(token)) {
     return httpContext.json({ error: 'Unauthorized' }, HTTP_UNAUTHORIZED)
   }
-  const origin = httpContext.req.header('Origin') ?? null
+  const origin = httpContext.req.raw.headers.get('Origin')
 
   const rateLimited = await checkFeedbackRateLimit(httpContext, token)
   if (rateLimited) {
