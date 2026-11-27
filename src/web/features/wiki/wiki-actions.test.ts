@@ -1,4 +1,4 @@
-import { Iterable, Effect, Function, Schema } from 'effect'
+import { Iterable, Effect, Function, Predicate, Schema } from 'effect'
 import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { SQL_NULL } from '#db/sql-null.ts'
@@ -28,6 +28,9 @@ import {
 import { createWikiActionEnvironment, wikiPageInput } from './test/action-environment.ts'
 import type { WikiActionDatabase, WikiActionOptions } from './test/action-environment.ts'
 
+const stringValue: unknown = expect.any(String)
+const timestamp: unknown = expect.any(Number)
+const verification: unknown = expect.stringContaining('verified_by: alice@example.test')
 const decodeActionInput = Function.memoize(Schema.decodeUnknownEffect<Schema.Decoder<unknown>>)
 const readGuideContent = function readGuideContent(
   sqlite: WikiActionDatabase['sqlite'],
@@ -115,7 +118,7 @@ describe('wiki semantic ServerFn contracts', () => {
       })
       await expect(
         testFixture.run(getWikiRevisionDiff, { ...wikiPageInput('team', 'guide'), revisionId: 'revision' }),
-      ).resolves.toMatchObject({ ok: true, value: { diff: expect.any(String) } })
+      ).resolves.toMatchObject({ ok: true, value: { diff: stringValue } })
       await expect(testFixture.run(getWikiDraft, wikiPageInput('team', 'guide'))).resolves.toStrictEqual({
         ok: true,
         value: JSON_NULL,
@@ -150,7 +153,7 @@ describe('wiki semantic ServerFn contracts', () => {
         title: 'Draft',
         workspaceSlug: 'team',
       }),
-    ).resolves.toStrictEqual({ message: expect.any(String), ok: false, status: 403 })
+    ).resolves.toStrictEqual({ message: 'A same-origin mutation request is required.', ok: false, status: 403 })
     expect(
       sqliteRowFields(
         testFixture.sqlite
@@ -174,7 +177,7 @@ describe('wiki semantic ServerFn contracts', () => {
         title: 'Draft',
         workspaceSlug: 'other',
       }),
-    ).resolves.toStrictEqual({ message: expect.any(String), ok: false, status: 403 })
+    ).resolves.toStrictEqual({ message: 'Selected workspace is not accessible.', ok: false, status: 403 })
     expect(
       sqliteRowFields(
         testFixture.sqlite
@@ -229,17 +232,14 @@ describe('wiki semantic ServerFn contracts', () => {
 
   test('duplicates server-authorized content and preserves the source entity project', async () => {
     const testFixture = await fixture({ pageProject: '00000000-0000-4000-8000-000000000002' })
-    await expect(testFixture.run(duplicateWikiPage, wikiPageInput('team', 'guide'))).resolves.toStrictEqual({
-      ok: true,
-      value: { id: expect.any(String), slug: expect.stringMatching(/^guide-copy-/u) },
-    })
-    expect(
-      sqliteRowFields(
-        testFixture.sqlite
-          .prepare("SELECT title, content, project_id, parent_id FROM wiki_pages WHERE slug LIKE 'guide-copy-%'")
-          .get(),
-      ),
-    ).toStrictEqual({
+    const result = await testFixture.run(duplicateWikiPage, wikiPageInput('team', 'guide'))
+    const copy = testFixture.sqlite
+      .prepare("SELECT id,slug,title,content,project_id,parent_id FROM wiki_pages WHERE slug GLOB 'guide-copy-*'")
+      .get()
+    assert(Predicate.isString(copy?.id), 'Expected persisted Wiki copy.')
+    const { id, slug, ...fields } = copy
+    expect(result).toStrictEqual({ ok: true, value: { id, slug } })
+    expect(fields).toStrictEqual({
       content: 'Body',
       parent_id: SQL_NULL,
       project_id: '00000000-0000-4000-8000-000000000002',
@@ -399,7 +399,7 @@ describe('wiki semantic ServerFn contracts', () => {
       }),
     ).resolves.toMatchObject({
       ok: true,
-      value: { ok: true, pageId: '00000000-0000-4000-8000-000000000001', updatedAt: expect.any(Number) },
+      value: { ok: true, pageId: '00000000-0000-4000-8000-000000000001', updatedAt: timestamp },
     })
     testFixture.sqlite.exec(
       "INSERT INTO wiki_drafts (id,workspace_id,user_id,page_id,title,content,base_revision_id,updated_at) VALUES ('theirs','workspace','other-user','00000000-0000-4000-8000-000000000001','Secret','Private','revision',3)",
@@ -413,10 +413,10 @@ describe('wiki semantic ServerFn contracts', () => {
         content: '## Canonical\n\n**Body**',
         baseRevisionId: 'revision',
       }),
-    ).resolves.toStrictEqual({ ok: true, value: { draftRevision: expect.any(String), ok: true } })
+    ).resolves.toStrictEqual({ ok: true, value: { draftRevision: stringValue, ok: true } })
     await expect(testFixture.run(getWikiPage, wikiPageInput('team', 'guide'))).resolves.toMatchObject({
       ok: true,
-      value: { content: '## Canonical\n\n**Body**', revisionId: expect.any(String), title: 'Published' },
+      value: { content: '## Canonical\n\n**Body**', revisionId: stringValue, title: 'Published' },
     })
     expect(
       sqliteRowsFields(testFixture.sqlite.prepare('SELECT user_id, content FROM wiki_drafts').all()),
@@ -435,7 +435,7 @@ describe('wiki semantic ServerFn contracts', () => {
         title: 'Child',
         workspaceSlug: 'team',
       }),
-    ).resolves.toMatchObject({ ok: true, value: { id: expect.any(String), slug: 'child' } })
+    ).resolves.toMatchObject({ ok: true, value: { id: stringValue, slug: 'child' } })
     await expect(
       testFixture.run(moveWikiPage, { ...wikiPageInput('team', 'child'), parentId: JSON_NULL }),
     ).resolves.toStrictEqual({
@@ -458,11 +458,9 @@ describe('wiki semantic ServerFn contracts', () => {
     })
     await expect(testFixture.run(verifyWikiPage, wikiPageInput('team', 'guide'))).resolves.toMatchObject({
       ok: true,
-      value: { ok: true, verifiedAt: expect.any(Number), verifiedBy: 'alice@example.test' },
+      value: { ok: true, verifiedAt: timestamp, verifiedBy: 'alice@example.test' },
     })
-    expect(readGuideContent(testFixture.sqlite)).toStrictEqual({
-      content: expect.stringContaining('verified_by: alice@example.test'),
-    })
+    expect(readGuideContent(testFixture.sqlite)).toStrictEqual({ content: verification })
     await expect(testFixture.run(trashWikiPage, wikiPageInput('team', 'guide'))).resolves.toMatchObject({
       ok: true,
       value: { deletedCount: 2, ok: true },

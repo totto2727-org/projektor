@@ -5,6 +5,7 @@ import { runInOrder } from '#tests/run-effect.ts'
 import { actionFixture, formData, planningIds } from '@/features/planning/action-test-fixture.ts'
 
 const actions = await import('./actions.ts')
+const feedbackToken: unknown = expect.stringMatching(/^fbk_/u)
 const scope = { workspaceSlug: 'alpha', projectId: planningIds.project }
 const fixture = function fixture(origin = 'https://front.example') {
   const testFixture = actionFixture(undefined, origin)
@@ -21,23 +22,22 @@ const fixture = function fixture(origin = 'https://front.example') {
 describe('feedback concrete ServerFn shared commands', () => {
   test('parses original origins form and persists only known source configuration fields', async () => {
     const testFixture = fixture()
-    await expect(
-      testFixture.invoke(
-        actions.createFeedbackSource,
-        null,
-        formData({
-          ...scope,
-          name: ' Customers ',
-          description: ' Notes ',
-          origins: 'https://one.test\nhttps://two.test, ',
-        }),
-      ),
-    ).resolves.toStrictEqual({ ok: true, value: { id: expect.any(String), token: expect.stringMatching(/^fbk_/u) } })
-    expect(
-      testFixture.sqlite
-        .prepare("SELECT name,description,allowed_origins,created_by FROM feedback_sources WHERE name='Customers'")
-        .get(),
-    ).toMatchObject({
+    const result = await testFixture.invoke(
+      actions.createFeedbackSource,
+      null,
+      formData({
+        ...scope,
+        name: ' Customers ',
+        description: ' Notes ',
+        origins: 'https://one.test\nhttps://two.test, ',
+      }),
+    )
+    const source = testFixture.sqlite
+      .prepare("SELECT id,name,description,allowed_origins,created_by FROM feedback_sources WHERE name='Customers'")
+      .get()
+    assert(Predicate.isString(source?.id), 'Expected a persisted source ID.')
+    expect(result).toStrictEqual({ ok: true, value: { id: source.id, token: feedbackToken } })
+    expect(source).toMatchObject({
       name: 'Customers',
       description: 'Notes',
       allowed_origins: '["https://one.test","https://two.test"]',
@@ -104,7 +104,7 @@ describe('feedback concrete ServerFn shared commands', () => {
     ).toBe(0)
     await expect(testFixture.invoke(actions.rotateFeedbackSourceToken, reference)).resolves.toMatchObject({
       ok: true,
-      value: { token: expect.stringMatching(/^fbk_/u) },
+      value: { token: feedbackToken },
     })
     expect(
       testFixture.sqlite.prepare("SELECT token_hash FROM feedback_sources WHERE id='source'").get()?.token_hash,
@@ -148,13 +148,13 @@ describe('feedback concrete ServerFn shared commands', () => {
     const testFixture = fixture()
     const reference = { ...scope, feedbackId: 'feedback' }
     const result = await testFixture.invoke(actions.convertFeedbackToIssue, reference)
-    expect(result).toMatchObject({ ok: true, value: { id: expect.any(String), number: expect.any(Number) } })
     const feedback = testFixture.sqlite.prepare("SELECT status,linked_issue_id FROM feedback WHERE id='feedback'").get()
-    expect(feedback).toMatchObject({ linked_issue_id: expect.any(String), status: 'actioned' })
     assert(Predicate.isString(feedback?.linked_issue_id), 'Expected linked issue ID.')
+    expect(feedback.status).toBe('actioned')
     expect(testFixture.sqlite.prepare('SELECT title FROM issues WHERE id=?').get(feedback.linked_issue_id)?.title).toBe(
       'Please improve search',
     )
+    expect(result).toMatchObject({ ok: true, value: { id: feedback.linked_issue_id, number: 1 } })
     await expect(testFixture.invoke(actions.convertFeedbackToIssue, reference)).resolves.toMatchObject({
       ok: false,
       status: 409,
@@ -164,20 +164,18 @@ describe('feedback concrete ServerFn shared commands', () => {
 
   test('bulk converts selected feedback into one issue with linked count', async () => {
     const testFixture = fixture()
-    await expect(
-      testFixture.invoke(actions.convertSelectedFeedbackToIssue, { ...scope, feedbackIds: ['feedback', 'feedback2'] }),
-    ).resolves.toMatchObject({
-      ok: true,
-      value: { convertedCount: 2, id: expect.any(String), number: expect.any(Number) },
+    const result = await testFixture.invoke(actions.convertSelectedFeedbackToIssue, {
+      ...scope,
+      feedbackIds: ['feedback', 'feedback2'],
     })
+    const issue = testFixture.sqlite.prepare('SELECT id,title FROM issues WHERE project_id=?').get(scope.projectId)
+    expect(result).toMatchObject({ ok: true, value: { convertedCount: 2, id: issue?.id, number: 1 } })
     expect(
       testFixture.sqlite
         .prepare("SELECT count(DISTINCT linked_issue_id) AS count FROM feedback WHERE status='actioned'")
         .get()?.count,
     ).toBe(1)
-    expect(testFixture.sqlite.prepare('SELECT title FROM issues WHERE project_id=?').get(scope.projectId)?.title).toBe(
-      '2 feedback items',
-    )
+    expect(issue?.title).toBe('2 feedback items')
     expect(testFixture.transport).not.toHaveBeenCalled()
   })
 

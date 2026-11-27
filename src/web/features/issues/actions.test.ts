@@ -31,6 +31,12 @@ import {
 import { issueActionResources, issueDataFixture } from './test/data-fixture.ts'
 import { issueIdentity, project, scope, workspace } from './test/fixtures.ts'
 
+const stringIdentifier: unknown = expect.any(globalThis.String)
+const visibleWikiPages: unknown = expect.arrayContaining([
+  { id: 'wiki-a', title: 'Visible guide', slug: 'guide', project_id: project.id },
+  { id: 'wiki-global', title: 'Workspace guide', slug: 'workspace-guide', project_id: JSON_NULL },
+])
+
 const databases: ReturnType<typeof issueDataFixture>[] = []
 
 /*
@@ -173,7 +179,7 @@ describe('individual issue ServerFn authorization and contracts', () => {
     const identity = issueIdentity(workspace.slug, 'issue-a')
     await expect(invoke(addComment, { ...identity, body: 'Added directly' })).resolves.toMatchObject({
       ok: true,
-      value: { id: expect.any(globalThis.String) },
+      value: { id: stringIdentifier },
     })
     const comment = database.sqlite
       .prepare("SELECT id,author_id,body FROM issue_comments WHERE body = 'Added directly'")
@@ -232,7 +238,7 @@ describe('individual issue ServerFn authorization and contracts', () => {
       invoke(addIssueLink, { ...identity, targetIssueId: 'issue-b', type: 'blocked_by' }),
     ).resolves.toMatchObject({
       ok: true,
-      value: { id: expect.any(globalThis.String) },
+      value: { id: stringIdentifier },
     })
     const link = database.sqlite.prepare('SELECT id,source_issue_id,target_issue_id,type FROM issue_links').get() as {
       id: string
@@ -257,7 +263,7 @@ describe('individual issue ServerFn authorization and contracts', () => {
     const result = (await invoke(shareIssue, identity)) as { ok: true; value: { token: string; url: string } }
     expect(result).toMatchObject({
       ok: true,
-      value: { token: expect.any(globalThis.String), url: `/share/${result.value.token}` },
+      value: { token: stringIdentifier, url: `/share/${result.value.token}` },
     })
     const token = database.sqlite.prepare('SELECT id,issue_id,created_by FROM share_tokens').get()
     expect(token).toMatchObject({ issue_id: 'issue-a', created_by: scope.user.id })
@@ -267,7 +273,7 @@ describe('individual issue ServerFn authorization and contracts', () => {
         ...identity,
         link: { kind: 'url', url: 'https://example.test/direct', label: 'Direct' },
       }),
-    ).resolves.toMatchObject({ ok: true, value: { id: expect.any(globalThis.String), kind: 'url' } })
+    ).resolves.toMatchObject({ ok: true, value: { id: stringIdentifier, kind: 'url' } })
     expect(
       sqliteRowFields(
         database.sqlite
@@ -284,7 +290,7 @@ describe('individual issue ServerFn authorization and contracts', () => {
       const { invoke, database } = fixture()
       await expect(
         invoke(addAttachmentLink, { ...issueIdentity(workspace.slug, 'issue-a'), link: { kind: 'url', url } }),
-      ).resolves.toMatchObject({ ok: true, value: { id: expect.any(globalThis.String), kind: 'url' } })
+      ).resolves.toMatchObject({ ok: true, value: { id: stringIdentifier, kind: 'url' } })
       expect(
         sqliteRowFields(database.sqlite.prepare('SELECT url FROM attachments WHERE url = ?').get(url)),
       ).toStrictEqual({ url })
@@ -401,11 +407,12 @@ describe('individual issue ServerFn authorization and contracts', () => {
         },
       }),
     ).resolves.toMatchObject({ ok: false, status: 404 })
+    const unchangedTitle: unknown = expect.not.stringMatching(/^Changed$/u)
     expect(
       database.sqlite
         .prepare('SELECT title FROM issues WHERE id = ?')
         .get(issueId === 'missing-issue' ? 'issue-a' : issueId),
-    ).toMatchObject({ title: expect.not.stringMatching(/^Changed$/u) })
+    ).toMatchObject({ title: unchangedTitle })
     expect(invalidated).toHaveBeenCalledOnce()
   })
 
@@ -453,10 +460,7 @@ describe('individual issue ServerFn authorization and contracts', () => {
       invoke(searchWikiAttachments, { workspaceSlug: workspace.slug, query: 'guide' }),
     ).resolves.toMatchObject({
       ok: true,
-      value: expect.arrayContaining([
-        { id: 'wiki-a', title: 'Visible guide', slug: 'guide', project_id: project.id },
-        { id: 'wiki-global', title: 'Workspace guide', slug: 'workspace-guide', project_id: JSON_NULL },
-      ]),
+      value: visibleWikiPages,
     })
     await runInOrder([readIssue, readComments, readLinks, readAttachments], async (read): Promise<void> => {
       await expect(invoke(read, issueIdentity(workspace.slug, 'hidden-issue'))).resolves.toMatchObject({
