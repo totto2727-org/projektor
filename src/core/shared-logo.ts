@@ -8,6 +8,7 @@ import { safeDecodeURIComponent } from '#contracts/urls.ts'
 import { coreFailure, CorePublicError } from './contract.ts'
 import { publicDomainFailure } from './domain-errors.ts'
 import type { CoreEnvironment } from './environment.ts'
+import { logoResponse } from './files.ts'
 
 /**
  * Public share tokens are authorized by the domain operation, never by browser claims.
@@ -36,16 +37,7 @@ export const handleSharedLogoRequest = async function handleSharedLogoRequest(
     if (!object) {
       throw coreFailure(HTTP_NOT_FOUND, 'No logo set')
     }
-    if (request.method === 'HEAD') {
-      await object.body.cancel()
-    }
-    return new Response(request.method === 'HEAD' ? null : object.body, {
-      headers: {
-        'content-type': object.httpMetadata?.contentType ?? 'application/octet-stream',
-        'cache-control': 'private, no-store',
-        'x-content-type-options': 'nosniff',
-      },
-    })
+    return await logoResponse(request, object, 'private, no-store')
   } catch (error) {
     const selected = publicDomainFailure(error)
     const problem =

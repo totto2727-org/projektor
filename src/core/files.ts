@@ -36,15 +36,31 @@ export const fileWorkspaceId = function fileWorkspaceId(url: URL): string {
  * @returns {Promise<{ file: File; form: FormData }>} The validated file and its multipart form.
  */
 export const readFileForm = async function readFileForm(request: Request): Promise<{ file: File; form: FormData }> {
-  const form = await request.formData().catch(() => null)
-  if (!form) {
+  const form = await request.formData().catch(() => {
     throw coreFailure(HTTP_BAD_REQUEST, 'Expected multipart/form-data')
-  }
+  })
   const file = form.get('file')
   if (!(file instanceof File)) {
     throw coreFailure(HTTP_BAD_REQUEST, 'Missing file field')
   }
   return { file, form }
+}
+
+export const logoResponse = async function logoResponse(
+  request: Request,
+  object: R2ObjectBody,
+  cacheControl: string,
+): Promise<Response> {
+  if (request.method === 'HEAD') {
+    await object.body.cancel()
+  }
+  return new Response(request.method === 'HEAD' ? null : object.body, {
+    headers: {
+      'content-type': object.httpMetadata?.contentType ?? 'application/octet-stream',
+      'cache-control': cacheControl,
+      'x-content-type-options': 'nosniff',
+    },
+  })
 }
 
 const uploadAttachmentResponse = async function uploadAttachmentResponse(

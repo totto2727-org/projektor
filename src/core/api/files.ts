@@ -7,7 +7,7 @@ import { resolveCoreServiceCtx } from '#core/authorization.ts'
 import { coreFailure, CorePublicError } from '#core/contract.ts'
 import { publicDomainFailure } from '#core/domain-errors.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
-import { fileWorkspaceId, readFileActor, readFileForm } from '#core/files.ts'
+import { fileWorkspaceId, logoResponse, readFileActor, readFileForm } from '#core/files.ts'
 
 const workspaceLogoResponse = async function workspaceLogoResponse(
   ctx: ServiceCtx,
@@ -21,16 +21,7 @@ const workspaceLogoResponse = async function workspaceLogoResponse(
   if (!object) {
     throw coreFailure(HTTP_NOT_FOUND, 'No logo set')
   }
-  if (request.method === 'HEAD') {
-    await object.body.cancel()
-  }
-  return new Response(request.method === 'HEAD' ? null : object.body, {
-    headers: {
-      'Content-Type': object.httpMetadata?.contentType ?? 'application/octet-stream',
-      'Cache-Control': 'public, max-age=300',
-      'X-Content-Type-Options': 'nosniff',
-    },
-  })
+  return logoResponse(request, object, 'public, max-age=300')
 }
 
 /**
