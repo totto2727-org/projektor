@@ -14,6 +14,10 @@ export interface Attachment {
   createdAt: number
 }
 
+const REFERENCED_STYLE = { background: 'var(--status-done-bg)', color: 'var(--status-done)' }
+
+const UNREFERENCED_STYLE = { background: 'var(--priority-low-bg)', color: 'var(--priority-low-text)' }
+
 const REFERENCED_BADGE_CLASS =
   'inline-flex items-center px-2 py-[0.1rem] rounded-full text-[0.72rem] font-semibold ' +
   'uppercase tracking-wide shrink-0'
@@ -43,14 +47,7 @@ export const AttachmentEntry = ({
       >
         {attachment.filename}
       </a>
-      <span
-        className={REFERENCED_BADGE_CLASS}
-        style={
-          referenced
-            ? { background: 'var(--status-done-bg)', color: 'var(--status-done)' }
-            : { background: 'var(--priority-low-bg)', color: 'var(--priority-low-text)' }
-        }
-      >
+      <span className={REFERENCED_BADGE_CLASS} style={referenced ? REFERENCED_STYLE : UNREFERENCED_STYLE}>
         {referenced ? 'In page' : 'Unreferenced'}
       </span>
       <span className='text-xs text-text-muted shrink-0'>{formatBytes(attachment.size)}</span>

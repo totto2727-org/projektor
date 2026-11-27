@@ -17,27 +17,26 @@ export interface WikiFreshness {
  * by the caller, not this component).
  */
 const WIKI_FRESHNESS_BADGE_STYLE: Partial<
-  Record<WikiFreshness['state'], { bg: string; color: string; label: string }>
+  Record<WikiFreshness['state'], { style: { background: string; color: string }; label: string }>
 > = {
-  stale: { bg: 'var(--priority-high-bg)', color: 'var(--priority-high-text)', label: 'Stale' },
+  stale: { style: { background: 'var(--priority-high-bg)', color: 'var(--priority-high-text)' }, label: 'Stale' },
   unverified: {
-    bg: 'var(--priority-low-bg)',
-    color: 'var(--priority-low-text)',
+    style: { background: 'var(--priority-low-bg)', color: 'var(--priority-low-text)' },
     label: 'Unverified',
   },
 }
 
 export const WikiFreshnessBadge = ({ state }: { state: WikiFreshness['state'] }): undefined | JSX.Element => {
-  const style = WIKI_FRESHNESS_BADGE_STYLE[state]
-  if (!style) {
+  const badge = WIKI_FRESHNESS_BADGE_STYLE[state]
+  if (!badge) {
     return undefined
   }
   return (
     <span
       className='inline-flex items-center px-2 py-[0.1rem] rounded-full text-[0.72rem] font-semibold uppercase tracking-wide'
-      style={{ background: style.bg, color: style.color }}
+      style={badge.style}
     >
-      {style.label}
+      {badge.label}
     </span>
   )
 }
