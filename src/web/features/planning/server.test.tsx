@@ -17,7 +17,7 @@ import { featureDatabase } from './action-test-fixture.ts'
 import type * as Actions from './actions.ts'
 import { defaultRange, rangeFromUrl } from './helpers.ts'
 import { loadSprintIssues, renderMetrics, renderSprints } from './server.tsx'
-import { SprintManager } from './sprint-manager.tsx'
+import { MetricsDashboard, SprintManager } from './widgets.tsx'
 
 vi.mock(import('./actions.ts'), () => ({
   createSprint: vi.fn<typeof Actions.createSprint>(),
@@ -194,7 +194,7 @@ describe('planning SSR named shared queries on real migrated D1', () => {
       'https://front.example/metrics?since=2026-09-01&until=2026-10-01&granularity=day&heatmapMode=contention&prefix=src',
     )
     const run = runWithDatabase(database, url, (scope) => renderMetrics(scope, url))
-    const node = await run.result
+    const node = renderedComponent(await run.result, MetricsDashboard)
     expect(node.props.initialRange).toStrictEqual({
       granularity: 'day',
       since: '2026-09-01',
@@ -228,7 +228,10 @@ describe('planning SSR named shared queries on real migrated D1', () => {
     const database = featureDatabase()
     database.sqlite.exec('DROP TABLE claim_conflicts')
     const url = new URL('https://front.example/metrics?heatmapMode=contention')
-    const node = await runWithDatabase(database, url, (scope) => renderMetrics(scope, url)).result
+    const node = renderedComponent(
+      await runWithDatabase(database, url, (scope) => renderMetrics(scope, url)).result,
+      MetricsDashboard,
+    )
     expect(node.props.initialHeatmap).toBeNull()
     expect(node.props.heatmapError).toContain('Failed to load')
     database.sqlite.exec('DROP TABLE task_types')
