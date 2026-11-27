@@ -114,10 +114,10 @@ const formatPathList = function formatPathList(paths: Readonly<string[]>, overhe
   // oxlint-disable-next-line rules/no-for-loops -- Stop reading paths at the first one that would exceed the notification limit including the omitted count.
   for (const [index, path] of paths.entries()) {
     const next = out ? `${out}, "${path}"` : `"${path}"`
-    const remaining = paths.length - index - 1
-    const tail = remaining > 0 ? `, …and ${remaining} more` : ''
+    const remainingIncludingCurrent = paths.length - index
+    const tail = remainingIncludingCurrent > 1 ? `, …and ${remainingIncludingCurrent - 1} more` : ''
     if (next.length + tail.length > max) {
-      return `${out}${out ? ', ' : ''}…and ${paths.length - index} more`
+      return `${out}${out ? ', ' : ''}…and ${remainingIncludingCurrent} more`
     }
     out = next
   }
