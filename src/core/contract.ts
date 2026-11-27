@@ -42,12 +42,16 @@ export type CoreReply<R, S extends Schema.Top = never> = Effect.Effect<
 /** Only explicitly selected public data may cross the native binding. */
 export class CorePublicError extends Data.TaggedError('CorePublicError')<CoreProblem> {}
 
+export const newCoreOccurrenceId = function newCoreOccurrenceId(): string {
+  return `urn:uuid:${crypto.randomUUID()}`
+}
+
 export const coreFailure = function coreFailure(
   status: number,
   message: string,
   metadata: Pick<CoreProblem, 'kind' | 'details' | 'retryAfter'> = {},
 ): CorePublicError {
-  return new CorePublicError({ status, message, occurrenceId: `urn:uuid:${crypto.randomUUID()}`, ...metadata })
+  return new CorePublicError({ status, message, occurrenceId: newCoreOccurrenceId(), ...metadata })
 }
 
 export const coreFailureFromStatus = (failure: Pick<CoreProblem, 'status' | 'message'>): CorePublicError =>
