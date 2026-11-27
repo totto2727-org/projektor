@@ -1490,13 +1490,14 @@ interface WikiEditingState {
   save: () => void
 }
 
-const useWikiEditing = function useWikiEditing(
-  workspaceSlug: string | undefined,
-  page: WikiPageData | null,
-  latestRevisionId: string | null | undefined,
-): WikiEditingState {
-  const seed = useWikiSeed()
-  const [editing, setEditing] = useState(seed.mode === 'edit')
+const useWikiEditFields = function useWikiEditFields(seed: WikiSeed): Pick<
+  WikiEditingState,
+  'editTitle' | 'editContent' | 'setEditTitle' | 'setEditContent'
+> & {
+  baseRevisionId: string | null | undefined
+  editVersionRef: React.RefObject<number>
+  setBaseRevisionId: (value: string | null | undefined) => void
+} {
   const defaultValues: typeof EditFields.Type = {
     title: seed.page?.title ?? '',
     content: seed.page?.content ?? '',
@@ -1512,14 +1513,6 @@ const useWikiEditing = function useWikiEditing(
     baseRevisionId,
   } = useSelector(editForm.store, (state) => state.values)
   const editVersionRef = useRef(INITIAL_EDIT_VERSION)
-  const operationRef = useRef(false)
-  const sessionRef = useRef(INITIAL_EDIT_SESSION)
-  useEffect(
-    () => () => {
-      sessionRef.current += 1
-    },
-    [],
-  )
   const setEditTitle = (value: string): void => {
     editVersionRef.current += 1
     editForm.setFieldValue('title', value)
@@ -1531,6 +1524,34 @@ const useWikiEditing = function useWikiEditing(
   const setBaseRevisionId = (value: string | null | undefined): void => {
     editForm.setFieldValue('baseRevisionId', value)
   }
+  return { editTitle, editContent, baseRevisionId, editVersionRef, setEditTitle, setEditContent, setBaseRevisionId }
+}
+
+const useWikiEditSession = function useWikiEditSession(): {
+  operationRef: React.RefObject<boolean>
+  sessionRef: React.RefObject<number>
+} {
+  const operationRef = useRef(false)
+  const sessionRef = useRef(INITIAL_EDIT_SESSION)
+  useEffect(
+    () => () => {
+      sessionRef.current += 1
+    },
+    [],
+  )
+  return { operationRef, sessionRef }
+}
+
+const useWikiEditing = function useWikiEditing(
+  workspaceSlug: string | undefined,
+  page: WikiPageData | null,
+  latestRevisionId: string | null | undefined,
+): WikiEditingState {
+  const seed = useWikiSeed()
+  const [editing, setEditing] = useState(seed.mode === 'edit')
+  const { editTitle, editContent, baseRevisionId, editVersionRef, setEditTitle, setEditContent, setBaseRevisionId } =
+    useWikiEditFields(seed)
+  const { operationRef, sessionRef } = useWikiEditSession()
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string>()
   // PROJ-797: the last save hit a 409 (someone else saved first).
@@ -1723,15 +1744,38 @@ const useWikiEditing = function useWikiEditing(
       content: editContent,
       base: isWikiRevisionSpecified(baseOverride) ? baseOverride : baseRevisionId,
     }
+    const recordSaveFailure = (caughtError: unknown): void => {
+      if (sessionRef.current !== session) {
+        return
+      }
+      setSaveError(wikiSaveErrorMessage(caughtError))
+      setConflict(isWikiSaveConflict(caughtError))
+      setDraftStatus('failed')
+    }
+    const validateSnapshot = (): boolean => {
+      if (!Schema.is(EditFields)({ title: snapshot.title, content: snapshot.content, baseRevisionId: snapshot.base })) {
+        setSaveError('Use a title between 1 and 300 characters and content at most 500000 characters.')
+        return false
+      }
+      return true
+    }
+    const skipPublishedRevisionRefresh = (): boolean => {
+      if (sessionRef.current !== session) {
+        return true
+      }
+      if (editVersionRef.current !== version) {
+        return false
+      }
+      skipLeaveFlushRef.current = true
+      setEditing(false)
+      return true
+    }
     setSaving(true)
     setSaveError(undefined)
     setConflict(false)
     await (async () => {
       try {
-        if (
-          !Schema.is(EditFields)({ title: snapshot.title, content: snapshot.content, baseRevisionId: snapshot.base })
-        ) {
-          setSaveError('Use a title between 1 and 300 characters and content at most 500000 characters.')
+        if (!validateSnapshot()) {
           return
         }
         if (draftStatus === 'failed' || needsReconciliation()) {
@@ -1741,22 +1785,22 @@ const useWikiEditing = function useWikiEditing(
           if (sessionRef.current !== session) {
             return
           }
-          adoptDraftState(state)
-          setDraftStatus('ready')
-          if (state.draft && differsFromPublished(snapshot, state.draft.title, state.draft.content)) {
-            setDraftBanner({ ...state.draft, pageChangedSince: state.draft.baseRevisionId !== snapshot.base })
-            setSaveError('Review the saved draft before publishing. Your current text has been kept.')
+          const acceptReconciledDraft = (): boolean => {
+            adoptDraftState(state)
+            setDraftStatus('ready')
+            if (state.draft && differsFromPublished(snapshot, state.draft.title, state.draft.content)) {
+              setDraftBanner({ ...state.draft, pageChangedSince: state.draft.baseRevisionId !== snapshot.base })
+              setSaveError('Review the saved draft before publishing. Your current text has been kept.')
+              return false
+            }
+            return true
+          }
+          if (!acceptReconciledDraft()) {
             return
           }
         }
         const published = await publishDraft(snapshot)
-        if (sessionRef.current !== session) {
-          return
-        }
-        if (editVersionRef.current === version) {
-          skipLeaveFlushRef.current = true
-          setEditing(false)
-        } else {
+        if (!skipPublishedRevisionRefresh()) {
           if (Predicate.isNullish(published.draftRevision)) {
             setDraftStatus('failed')
           }
@@ -1776,12 +1820,7 @@ const useWikiEditing = function useWikiEditing(
           }
         }
       } catch (caughtError) {
-        if (sessionRef.current !== session) {
-          return
-        }
-        setSaveError(wikiSaveErrorMessage(caughtError))
-        setConflict(isWikiSaveConflict(caughtError))
-        setDraftStatus('failed')
+        recordSaveFailure(caughtError)
       }
     })().finally(() => {
       operationRef.current = false
