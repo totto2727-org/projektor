@@ -21,6 +21,22 @@ import type { RevokeState } from './token-revoke-control.tsx'
 import { TokenTable } from './token-table.tsx'
 import type { Token } from './types.ts'
 
+interface TokenFormStatus<Errors> {
+  canSubmit: boolean
+  errors: Errors
+  isDirty: boolean
+}
+
+const selectTokenFormStatus = <Errors,>({
+  canSubmit,
+  errors,
+  isDirty,
+}: TokenFormStatus<Errors>): TokenFormStatus<Errors> => ({
+  canSubmit,
+  errors,
+  isDirty,
+})
+
 /**
  * The one-time secret is client-only mutation state. The token list always comes from SSR.
  *
@@ -199,13 +215,11 @@ export const TokenManager = ({
     </div>
   )
 
-  interface TokenFormStatus {
-    canSubmit: boolean
-    errors: typeof form.state.errors
-    dirty: boolean
-  }
-
-  const renderTokenFormFields = ({ canSubmit, errors, dirty }: TokenFormStatus): JSX.Element => (
+  const renderTokenFormFields = ({
+    canSubmit,
+    errors,
+    isDirty,
+  }: TokenFormStatus<typeof form.state.errors>): JSX.Element => (
     <>
       <h3 className='m-0 mb-4 text-base font-semibold text-text-base'>New API token</h3>
       {renderTokenNameField()}
@@ -217,7 +231,7 @@ export const TokenManager = ({
         </p>
       )}
       <div className='flex gap-2'>
-        {dirty && <FormErrors errors={errors} />}
+        {isDirty && <FormErrors errors={errors} />}
         <Button type='submit' variant='primary' size='sm' disabled={creating || !canSubmit}>
           {creating ? 'Creating…' : 'Create token'}
         </Button>
@@ -231,13 +245,7 @@ export const TokenManager = ({
   const renderTokenCreateForm = (): JSX.Element => (
     <form action={createAction}>
       <input type='hidden' name='workspaceSlug' value={workspaceSlug} />
-      <form.Subscribe<TokenFormStatus>
-        selector={(formState) => ({
-          canSubmit: formState.canSubmit,
-          errors: formState.errors,
-          dirty: formState.isDirty,
-        })}
-      >
+      <form.Subscribe<TokenFormStatus<typeof form.state.errors>> selector={selectTokenFormStatus}>
         {renderTokenFormFields}
       </form.Subscribe>
     </form>

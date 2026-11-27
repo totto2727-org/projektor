@@ -50,6 +50,12 @@ interface GroupFormStatus<Errors> {
   errors: Errors
 }
 
+const selectGroupFormStatus = <Errors,>(state: {
+  canSubmit: boolean
+  isDirty: boolean
+  errors: Errors
+}): GroupFormStatus<Errors> => ({ canSubmit: state.canSubmit, dirty: state.isDirty, errors: state.errors })
+
 interface GroupTextField {
   handleBlur: () => void
   handleChange: (value: string) => void
@@ -200,13 +206,7 @@ const GroupDetailEditor = ({
         Group name
       </label>
       {renderGroupNameField()}
-      <nameForm.Subscribe<GroupFormStatus<typeof nameForm.state.errors>>
-        selector={(state) => ({
-          canSubmit: state.canSubmit,
-          dirty: state.isDirty,
-          errors: state.errors,
-        })}
-      >
+      <nameForm.Subscribe<GroupFormStatus<typeof nameForm.state.errors>> selector={selectGroupFormStatus}>
         {renderRenameGroupSubmission}
       </nameForm.Subscribe>
       {nameResult?.ok === false && (
@@ -256,13 +256,7 @@ const GroupDetailEditor = ({
         Description
       </label>
       {renderGroupDescriptionField()}
-      <descriptionForm.Subscribe<GroupFormStatus<typeof descriptionForm.state.errors>>
-        selector={(state) => ({
-          canSubmit: state.canSubmit,
-          dirty: state.isDirty,
-          errors: state.errors,
-        })}
-      >
+      <descriptionForm.Subscribe<GroupFormStatus<typeof descriptionForm.state.errors>> selector={selectGroupFormStatus}>
         {renderEditDescriptionSubmission}
       </descriptionForm.Subscribe>
       {descriptionResult?.ok === false && (
@@ -309,13 +303,7 @@ const GroupDetailEditor = ({
       <input type='hidden' name='workspaceSlug' value={slug} />
       <input type='hidden' name='groupId' value={detail.id} />
       <memberForm.Field name='userId'>{renderAddableMemberSelect}</memberForm.Field>
-      <memberForm.Subscribe<GroupFormStatus<typeof memberForm.state.errors>>
-        selector={(state) => ({
-          canSubmit: state.canSubmit,
-          dirty: state.isDirty,
-          errors: state.errors,
-        })}
-      >
+      <memberForm.Subscribe<GroupFormStatus<typeof memberForm.state.errors>> selector={selectGroupFormStatus}>
         {renderAddGroupMemberSubmission}
       </memberForm.Subscribe>
       {memberResult?.ok === false && (
@@ -383,13 +371,7 @@ const GroupDetailEditor = ({
       <input type='hidden' name='groupId' value={detail.id} />
       <grantForm.Field name='projectId'>{renderGrantableProjectSelect}</grantForm.Field>
       <grantForm.Field name='role'>{renderGrantRoleSelect}</grantForm.Field>
-      <grantForm.Subscribe<GroupFormStatus<typeof grantForm.state.errors>>
-        selector={(state) => ({
-          canSubmit: state.canSubmit,
-          dirty: state.isDirty,
-          errors: state.errors,
-        })}
-      >
+      <grantForm.Subscribe<GroupFormStatus<typeof grantForm.state.errors>> selector={selectGroupFormStatus}>
         {renderGrantProjectSubmission}
       </grantForm.Subscribe>
       {grantResult?.ok === false && (
@@ -506,13 +488,7 @@ export const GroupManager = ({
     <form className='flex items-center gap-2 mb-4' action={createAction}>
       <input type='hidden' name='workspaceSlug' value={workspaceSlug} />
       {renderNewGroupNameField()}
-      <form.Subscribe<GroupFormStatus<typeof form.state.errors>>
-        selector={(state) => ({
-          canSubmit: state.canSubmit,
-          dirty: state.isDirty,
-          errors: state.errors,
-        })}
-      >
+      <form.Subscribe<GroupFormStatus<typeof form.state.errors>> selector={selectGroupFormStatus}>
         {renderCreateGroupSubmission}
       </form.Subscribe>
     </form>
