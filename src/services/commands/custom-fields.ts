@@ -81,6 +81,8 @@ const assertCustomFieldKeyAvailable = async function assertCustomFieldKeyAvailab
   }
 }
 
+const MAX_WORKSPACE_FIELD_DEFINITIONS = 50
+
 const assertCustomFieldDefLimitNotReached = async function assertCustomFieldDefLimitNotReached(
   orm: ReturnType<typeof drizzle>,
   workspaceId: string,
@@ -89,8 +91,10 @@ const assertCustomFieldDefLimitNotReached = async function assertCustomFieldDefL
     schema.customFieldDefinitions,
     eq(schema.customFieldDefinitions.workspaceId, workspaceId),
   )
-  if (count >= 50) {
-    throw new ValidationError(validationIssues(['Maximum of 50 custom field definitions per workspace'], {}))
+  if (count >= MAX_WORKSPACE_FIELD_DEFINITIONS) {
+    throw new ValidationError(
+      validationIssues([`Maximum of ${MAX_WORKSPACE_FIELD_DEFINITIONS} custom field definitions per workspace`], {}),
+    )
   }
 }
 
