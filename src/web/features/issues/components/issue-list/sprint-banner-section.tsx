@@ -1,5 +1,5 @@
 'use client'
-import { Schema } from 'effect'
+import { Array, Schema } from 'effect'
 import type { SubmitEvent, JSX, Dispatch, SetStateAction } from 'react'
 import { useState } from 'react'
 
@@ -46,13 +46,17 @@ const sprintStatusStyle = function sprintStatusStyle(status: SprintDetail['statu
   return { background: 'var(--surface)', color: 'var(--text-muted)', borderColor: 'var(--border)' }
 }
 
+const PERCENT_SCALE = 100
+const MAX_SPRINT_NAME_LENGTH = 255
+const MAX_SPRINT_GOAL_LENGTH = 2000
+
 const SprintProgress = ({ issues }: { issues: Issue[] }): undefined | JSX.Element => {
-  const doneCount = issues.filter((issue) => issue.status_category === 'done').length
-  const totalCount = issues.length
-  if (totalCount === 0) {
+  if (Array.isArrayEmpty(issues)) {
     return undefined
   }
-  const pct = Math.round((doneCount / totalCount) * 100)
+  const doneCount = issues.filter((issue) => issue.status_category === 'done').length
+  const totalCount = issues.length
+  const pct = Math.round((doneCount / totalCount) * PERCENT_SCALE)
   return (
     <div className='mt-2'>
       <div className='flex justify-between text-[0.72rem] text-text-muted mb-1'>
@@ -69,8 +73,8 @@ const SprintProgress = ({ issues }: { issues: Issue[] }): undefined | JSX.Elemen
 }
 
 const SprintFormSchema = Schema.Struct({
-  name: RequiredText.check(Schema.isMaxLength(255)),
-  goal: Text.check(Schema.isMaxLength(2000)),
+  name: RequiredText.check(Schema.isMaxLength(MAX_SPRINT_NAME_LENGTH)),
+  goal: Text.check(Schema.isMaxLength(MAX_SPRINT_GOAL_LENGTH)),
   status: Schema.Literals(['planned', 'active', 'completed']),
   start: Text,
   end: Text,
@@ -96,7 +100,7 @@ const renderSprintEditName = (
         setSprintEditName((event.target as HTMLInputElement).value)
       }}
       required
-      maxLength={255}
+      maxLength={MAX_SPRINT_NAME_LENGTH}
       className={`w-full ${SPRINT_EDIT_INPUT_CLASS}`}
     />
   </label>
@@ -178,7 +182,7 @@ const renderSprintEditGoal = (
         onInput={(event) => {
           setSprintEditGoal((event.target as HTMLInputElement).value)
         }}
-        maxLength={2000}
+        maxLength={MAX_SPRINT_GOAL_LENGTH}
         placeholder='What do you want to achieve this sprint?'
         className={`w-full ${SPRINT_EDIT_INPUT_CLASS}`}
       />
