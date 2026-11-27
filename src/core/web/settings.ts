@@ -113,100 +113,69 @@ const authorizeGrantProject = function authorizeGrantProject(
     }
   })
 }
-export const makeSettingsHandlers = <R>(
+const makeSettingsGroupsHandler = function makeSettingsGroupsHandler<R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
-): Types.Simplify<SettingsHandlers<R>> => {
-  const mutation = function mutation<S extends Schema.Top, A>(
-    name: string,
-    codec: S,
-    proof: BrowserCommand,
-    operation: (ctx: ServiceCtx, env: CoreEnvironment) => Promise<A>,
-  ): CoreReply<R, S> {
-    return Effect.flatMap(envSource, (env) =>
+): SettingsHandlers<R>['webSettingsGroups'] {
+  return (request, workspaceId) =>
+    Effect.flatMap(envSource, (env) =>
       coreReply(
-        name,
-        codec,
-        browserCommand(env, proof, async (ctx) => operation(ctx, env)),
-      ),
-    )
-  }
-  const grant = function grant(
-    name: string,
-    proof: BrowserCommand,
-    groupId: string,
-    projectId: string,
-    role?: 'viewer' | 'member' | 'admin',
-  ): Effect.Effect<string, never, R> {
-    return Effect.flatMap(envSource, (env) =>
-      coreReply(
-        name,
-        SettingsOkSchema,
-        Effect.gen(function* () {
-          const context = yield* readContext(env, proof)
-          yield* authorizeGrantProject(context, projectId)
-          return yield* browserCommand(env, proof, async (ctx) =>
-            Predicate.isNullish(role)
-              ? groups.removeGroupGrant(ctx, groupId, projectId)
-              : groups.setGroupGrant(ctx, groupId, { projectId, role }),
-          )
-        }).pipe(Effect.mapError(publicWebFailure)),
-      ),
-    )
-  }
-  return {
-    webSettingsGroups: (request: WebRequest, workspaceId: string): CoreReply<R> =>
-      Effect.flatMap(envSource, (env) =>
-        coreReply(
-          'webSettingsGroups',
-          SettingsGroupsSchema,
-          webRead(env, request, workspaceId, (scope) =>
-            Effect.gen(function* () {
-              const workspace = yield* checkedPageRead(() => requireDataWorkspace(scope, workspaceId))
-              const isAdmin = admin(workspace.role)
-              const [rows, members] = yield* Effect.all(
-                [
-                  groupQueries.listGroups(env.DB, workspaceId, isAdmin ? {} : { memberUserId: scope.user.id }),
-                  listWorkspaceMembers(env.DB, workspaceId),
-                ],
-                { concurrency: 2 },
-              )
-              const [memberGroups, details] = isAdmin
-                ? yield* Effect.all(
-                    [
-                      groupQueries.listMemberGroups(env.DB, workspaceId),
-                      Effect.all(
-                        rows.map((group) =>
-                          Effect.gen(function* () {
-                            const [groupMembers, grants] = yield* Effect.all(
-                              [
-                                groupQueries.listGroupMembers(env.DB, workspaceId, group.id),
-                                groupQueries.listGroupGrants(env.DB, workspaceId, group.id),
-                              ],
-                              { concurrency: 2 },
-                            )
-                            return { ...group, members: groupMembers, grants }
-                          }),
-                        ),
-                        { concurrency: 4 },
+        'webSettingsGroups',
+        SettingsGroupsSchema,
+        webRead(env, request, workspaceId, (scope) =>
+          Effect.gen(function* () {
+            const workspace = yield* checkedPageRead(() => requireDataWorkspace(scope, workspaceId))
+            const isAdmin = admin(workspace.role)
+            const [rows, members] = yield* Effect.all(
+              [
+                groupQueries.listGroups(env.DB, workspaceId, isAdmin ? {} : { memberUserId: scope.user.id }),
+                listWorkspaceMembers(env.DB, workspaceId),
+              ],
+              { concurrency: 2 },
+            )
+            const [memberGroups, details] = isAdmin
+              ? yield* Effect.all(
+                  [
+                    groupQueries.listMemberGroups(env.DB, workspaceId),
+                    Effect.all(
+                      rows.map((group) =>
+                        Effect.gen(function* () {
+                          const [groupMembers, grants] = yield* Effect.all(
+                            [
+                              groupQueries.listGroupMembers(env.DB, workspaceId, group.id),
+                              groupQueries.listGroupGrants(env.DB, workspaceId, group.id),
+                            ],
+                            { concurrency: 2 },
+                          )
+                          return { ...group, members: groupMembers, grants }
+                        }),
                       ),
-                    ],
-                    { concurrency: 2 },
-                  )
-                : [[], []]
-              return {
-                groups: rows,
-                details,
-                members: members.map(({ id, email, name, role }) => ({ id, email, name, role })),
-                memberGroups,
-                projects: scope.projects.filter(
-                  (project) => project.workspace_id === workspaceId && project.workspace_slug === workspace.slug,
-                ),
-                role: workspace.role,
-              }
-            }),
-          ),
+                      { concurrency: 4 },
+                    ),
+                  ],
+                  { concurrency: 2 },
+                )
+              : [[], []]
+            return {
+              groups: rows,
+              details,
+              members: members.map(({ id, email, name, role }) => ({ id, email, name, role })),
+              memberGroups,
+              projects: scope.projects.filter(
+                (project) => project.workspace_id === workspaceId && project.workspace_slug === workspace.slug,
+              ),
+              role: workspace.role,
+            }
+          }),
         ),
       ),
+    )
+}
+
+const makeSettingsReadHandlers = function makeSettingsReadHandlers<R>(
+  envSource: Effect.Effect<CoreEnvironment, never, R>,
+): Pick<SettingsHandlers<R>, 'webSettingsGroups' | 'webSettingsTokens' | 'webSettingsConnectors' | 'webSettingsMcp'> {
+  return {
+    webSettingsGroups: makeSettingsGroupsHandler(envSource),
     webSettingsTokens: (proof: BrowserCommand): CoreReply<R> =>
       Effect.flatMap(envSource, (env) =>
         coreReply(
@@ -271,6 +240,50 @@ export const makeSettingsHandlers = <R>(
           }),
         ),
       ),
+  }
+}
+
+const makeSettingsMutationHandlers = function makeSettingsMutationHandlers<R>(
+  envSource: Effect.Effect<CoreEnvironment, never, R>,
+): Omit<SettingsHandlers<R>, 'webSettingsGroups' | 'webSettingsTokens' | 'webSettingsConnectors' | 'webSettingsMcp'> {
+  const mutation = function mutation<S extends Schema.Top, A>(
+    name: string,
+    codec: S,
+    proof: BrowserCommand,
+    operation: (ctx: ServiceCtx, env: CoreEnvironment) => Promise<A>,
+  ): CoreReply<R, S> {
+    return Effect.flatMap(envSource, (env) =>
+      coreReply(
+        name,
+        codec,
+        browserCommand(env, proof, async (ctx) => operation(ctx, env)),
+      ),
+    )
+  }
+  const grant = function grant(
+    name: string,
+    proof: BrowserCommand,
+    groupId: string,
+    projectId: string,
+    role?: 'viewer' | 'member' | 'admin',
+  ): Effect.Effect<string, never, R> {
+    return Effect.flatMap(envSource, (env) =>
+      coreReply(
+        name,
+        SettingsOkSchema,
+        Effect.gen(function* () {
+          const context = yield* readContext(env, proof)
+          yield* authorizeGrantProject(context, projectId)
+          return yield* browserCommand(env, proof, async (ctx) =>
+            Predicate.isNullish(role)
+              ? groups.removeGroupGrant(ctx, groupId, projectId)
+              : groups.setGroupGrant(ctx, groupId, { projectId, role }),
+          )
+        }).pipe(Effect.mapError(publicWebFailure)),
+      ),
+    )
+  }
+  return {
     webCreateGroup: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
       mutation('webCreateGroup', CreatedGroupSchema, proof, async (ctx) => groups.createGroup(ctx, input)),
     webUpdateGroup: (proof: BrowserCommand, groupId: string, input: unknown): CoreReply<R> =>
@@ -302,3 +315,10 @@ export const makeSettingsHandlers = <R>(
       }),
   }
 }
+
+export const makeSettingsHandlers = <R>(
+  envSource: Effect.Effect<CoreEnvironment, never, R>,
+): Types.Simplify<SettingsHandlers<R>> => ({
+  ...makeSettingsReadHandlers(envSource),
+  ...makeSettingsMutationHandlers(envSource),
+})
