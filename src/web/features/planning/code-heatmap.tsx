@@ -8,6 +8,8 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { SectionHeading } from './metric-help.tsx'
 import type { CodeHeatmapEntry, CodeHeatmapResponse, HeatmapMode } from './types.ts'
 
+const HEATMAP_TRACK_STYLE = { background: 'color-mix(in srgb, var(--border) 30%, transparent)' }
+
 const SINGLE_ISSUE_COUNT = 1
 const MIN_HEAT_INTENSITY_PERCENT = 14
 const HEAT_INTENSITY_RANGE_PERCENT = 70
@@ -53,10 +55,7 @@ const HeatmapRow = ({
         {entry.segment}
         {entry.isLeaf ? '' : '/'}
       </span>
-      <span
-        className='flex-1 min-w-[60px] h-5 rounded-[3px] overflow-hidden'
-        style={{ background: 'color-mix(in srgb, var(--border) 30%, transparent)' }}
-      >
+      <span className='flex-1 min-w-[60px] h-5 rounded-[3px] overflow-hidden' style={HEATMAP_TRACK_STYLE}>
         <span
           className='block h-full rounded-r-[4px]'
           style={{

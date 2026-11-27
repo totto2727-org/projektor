@@ -64,12 +64,16 @@ const DistributionTiles = ({
     </div>
   </div>
 )
+const FLAGGED_TILE_STYLE = { borderColor: 'var(--priority-high-text)', background: 'var(--priority-high-bg)' }
+
+const FLAGGED_VALUE_STYLE = { color: 'var(--priority-high-text)' }
+
 const HealthTile = ({ metricId, value }: { metricId: MetricId; value: number }): JSX.Element => {
   const flagged = value > 0
   return (
     <div
       className={`px-4 py-3 bg-surface border rounded-lg min-w-0 ${flagged ? '' : 'border-border'}`}
-      style={flagged ? { borderColor: 'var(--priority-high-text)', background: 'var(--priority-high-bg)' } : undefined}
+      style={flagged ? FLAGGED_TILE_STYLE : undefined}
     >
       <p className='m-0 mb-1 text-[0.72rem] font-semibold text-text-muted uppercase tracking-[0.04em] inline-flex items-center gap-1'>
         {METRIC_DEFINITIONS[metricId].label}
@@ -77,7 +81,7 @@ const HealthTile = ({ metricId, value }: { metricId: MetricId; value: number }):
       </p>
       <p
         className={`m-0 text-lg font-semibold ${flagged ? '' : 'text-text-base'}`}
-        style={flagged ? { color: 'var(--priority-high-text)' } : undefined}
+        style={flagged ? FLAGGED_VALUE_STYLE : undefined}
       >
         {value}
       </p>
