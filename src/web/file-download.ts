@@ -10,6 +10,17 @@ import { ScopeError } from './server/errors.ts'
 
 const INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
+const downloadHeaders = function downloadHeaders(contentType: string, filename: string): Record<string, string> {
+  const inline = INLINE_TYPES.has(contentType)
+  return {
+    'content-type': inline ? contentType : 'application/octet-stream',
+    'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${filename.replaceAll(/[\r\n"\\]/gu, '_')}"`,
+    'x-content-type-options': 'nosniff',
+    'content-security-policy': "sandbox; default-src 'none'",
+    'cache-control': 'private, no-store',
+  }
+}
+
 /**
  * Same-origin delivery keeps browser policy here and persistent authorization in Core.
  *
@@ -55,14 +66,7 @@ export const downloadFile = function downloadFile(
       catch: () => new ScopeError(HTTP_BAD_REQUEST, 'Invalid attachment filename.'),
       try: () => decodeURIComponent(stored.headers.get('x-projektor-filename') ?? 'download'),
     })
-    const inline = INLINE_TYPES.has(contentType)
-    const headers = {
-      'content-type': inline ? contentType : 'application/octet-stream',
-      'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${filename.replaceAll(/[\r\n"\\]/gu, '_')}"`,
-      'x-content-type-options': 'nosniff',
-      'content-security-policy': "sandbox; default-src 'none'",
-      'cache-control': 'private, no-store',
-    }
+    const headers = downloadHeaders(contentType, filename)
     return request.method === 'HEAD'
       ? HttpServerResponse.empty({ status: 200, headers })
       : HttpServerResponse.fromWeb(new Response(stored.body, { headers }))
