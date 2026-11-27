@@ -58,17 +58,10 @@ export const listProjectsAcrossWorkspaces = async function listProjectsAcrossWor
   includeArchived = false,
 ): Promise<ProjectSummary[]> {
   /*
-   * PROJ-311: this app owns the role/grant policy. The shared query only
-   * evaluates the explicitly supplied predicate within the user's memberships.
+   * PROJ-311: The shared application policy supplies visibility. The generic query
+   * still evaluates it within the user's workspace memberships.
    */
-  const visibility: data.ProjectSummaryVisibility = {
-    sql: `wm.role IN ('owner','admin')
-         OR EXISTS (
-              SELECT 1 FROM user_group_members ugm
-              JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
-              WHERE ugm.user_id = ? AND gpg.project_id = p.id)`,
-    bindings: [userId],
-  }
+  const visibility = data.projectSummaryVisibility(userId)
   return Effect.runPromise(data.listProjectSummaries(db, userId, visibility, includeArchived))
 }
 

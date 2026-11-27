@@ -1,4 +1,5 @@
 export { DataQueryError, queryEffect } from './errors.ts'
+export { projectSummaryVisibility } from './project-summary-visibility.ts'
 export * from './projects.ts'
 export * from './workspaces.ts'
 export * from './issues.ts'
