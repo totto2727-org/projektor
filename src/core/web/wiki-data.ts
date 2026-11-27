@@ -280,7 +280,7 @@ export const loadWikiData = function loadWikiData(
       ? yield* readAuthorizedWikiPage(db, scope, route.slug).pipe(
           Effect.flatMap((authorized) => wikiPageSnapshot(authorized, now)),
         )
-      : null
+      : JSON_NULL
     const treeRows = yield* wikiData.listWikiTreeRows(db, workspace.id, options).pipe(Effect.mapError(dataError))
     const roots = wikiTree(treeRows)
     const ftsQuery = sanitizeFtsQuery(route.searchQuery)
