@@ -38,25 +38,28 @@ const readWorkerModules = async function readWorkerModules(
   entryName: string,
 ): Promise<WorkerdConfig.Worker_Module[]> {
   const files = await readdir(directory, { recursive: true, withFileTypes: true })
-  const modules: WorkerdConfig.Worker_Module[] = []
-  for (const entry of files.filter((file) => file.isFile())) {
+  const artifacts = files.filter((file) => file.isFile() && nodePath.extname(file.name) !== '.map')
+  const modules = await Array.fromAsync(artifacts, async (entry): Promise<WorkerdConfig.Worker_Module> => {
     const file = nodePath.join(entry.parentPath, entry.name)
     const name = nodePath.relative(directory, file).replaceAll('\\', '/')
     const extension = nodePath.extname(file)
     if (extension === '.js' || extension === '.mjs') {
-      modules.push({ name, esModule: await readFile(file, 'utf8') })
-    } else if (extension === '.cjs') {
-      modules.push({ name, commonJsModule: await readFile(file, 'utf8') })
-    } else if (extension === '.json') {
-      modules.push({ name, json: await readFile(file, 'utf8') })
-    } else if (extension === '.wasm') {
-      modules.push({ name, wasm: await readFile(file) })
-    } else if (['.txt', '.html', '.css'].includes(extension)) {
-      modules.push({ name, text: await readFile(file, 'utf8') })
-    } else if (extension !== '.map') {
-      throw new Error(`Unsupported official Worker build module: ${name}`)
+      return { name, esModule: await readFile(file, 'utf8') }
     }
-  }
+    if (extension === '.cjs') {
+      return { name, commonJsModule: await readFile(file, 'utf8') }
+    }
+    if (extension === '.json') {
+      return { name, json: await readFile(file, 'utf8') }
+    }
+    if (extension === '.wasm') {
+      return { name, wasm: await readFile(file) }
+    }
+    if (['.txt', '.html', '.css'].includes(extension)) {
+      return { name, text: await readFile(file, 'utf8') }
+    }
+    throw new Error(`Unsupported official Worker build module: ${name}`)
+  })
   const index = modules.findIndex((module) => module.name === entryName)
   if (index === MISSING_WORKER_MODULE_INDEX) {
     throw new Error(`Build the official Worker artifact before previewing: ${entryName}`)

@@ -6,6 +6,7 @@ import entrypoint from 'virtual:production-core-entrypoint'
 
 import type { CoreEnvironment } from '#core/environment.ts'
 import { FixtureInitialization } from '#tests/fixture-initialization.ts'
+import { runInOrder } from '#tests/run-effect.ts'
 
 // Use the configured production module's default export, just like Alchemy's bundler.
 const NativeCore = makeWorkerBridge(WorkerEntrypoint, {
@@ -48,7 +49,7 @@ export default class FixtureCore extends NativeCore {
         throw new Error(`Unknown fixture migration history: ${name}`)
       }
     })
-    for (const migration of migrations) {
+    await runInOrder(migrations, async (migration) => {
       const previous = history.get(migration.name)
       if (Predicate.isNotNullish(previous)) {
         if (previous !== migration.hash) {
@@ -63,7 +64,7 @@ export default class FixtureCore extends NativeCore {
             .bind(migration.name, migration.hash),
         ])
       }
-    }
+    })
     return { migrations: migrations.length }
   }
 }
