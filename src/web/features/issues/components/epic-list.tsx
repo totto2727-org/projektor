@@ -39,8 +39,14 @@ type EpicItem = Issue & { rollup?: EpicRollup }
 
 const FIRST_PROJECT_INDEX = 0
 
-const hasVisibleEpicRollup = (rollup: EpicRollup | null | undefined): rollup is EpicRollup =>
-  Predicate.isNotNullish(rollup) && rollup.total !== 0
+type EpicRollupDisplay = { kind: 'empty'; label: '—' } | { kind: 'summary'; label: string }
+
+const epicRollupDisplay = (rollup: EpicRollup | null | undefined): EpicRollupDisplay => {
+  if (Predicate.isNullish(rollup) || rollup.total === 0) {
+    return { kind: 'empty', label: '—' }
+  }
+  return { kind: 'summary', label: `${rollup.done} done · ${rollup.remaining} remaining` }
+}
 
 const PRIORITY_LABEL: Record<string, string> = {
   high: 'High',
@@ -239,34 +245,35 @@ interface EpicRowProps {
   rollup: EpicRollup | undefined
 }
 
-const EpicRow = ({ ep, rollup }: EpicRowProps): JSX.Element => (
-  <tr className='group'>
-    <td className={CELL_CLASS}>
-      <a href={issueUrl(ep, ep.workspaceSlug)} className='text-text-base no-underline font-medium hover:underline'>
-        {ep.title}
-      </a>
-    </td>
-    <td className={CELL_CLASS}>
-      <span className='font-medium text-[0.8rem]' style={issueStatusStyles(ep.status_category).label}>
-        {statusDisplayName(ep.status_name, ep.status_key)}
-      </span>
-    </td>
-    <td className={CELL_CLASS}>
-      <span className='inline-flex items-center px-[0.45rem] py-[0.1rem] rounded-[3px] text-xs font-medium'>
-        {PRIORITY_LABEL[ep.priority] ?? ep.priority}
-      </span>
-    </td>
-    <td className={CELL_CLASS}>
-      {!hasVisibleEpicRollup(rollup) ? (
-        <span className='font-mono text-xs text-text-muted'>—</span>
-      ) : (
-        <span className='text-xs text-text-muted'>
-          {rollup.done} done · {rollup.remaining} remaining
+const EpicRow = ({ ep, rollup }: EpicRowProps): JSX.Element => {
+  const rollupDisplay = epicRollupDisplay(rollup)
+  return (
+    <tr className='group'>
+      <td className={CELL_CLASS}>
+        <a href={issueUrl(ep, ep.workspaceSlug)} className='text-text-base no-underline font-medium hover:underline'>
+          {ep.title}
+        </a>
+      </td>
+      <td className={CELL_CLASS}>
+        <span className='font-medium text-[0.8rem]' style={issueStatusStyles(ep.status_category).label}>
+          {statusDisplayName(ep.status_name, ep.status_key)}
         </span>
-      )}
-    </td>
-  </tr>
-)
+      </td>
+      <td className={CELL_CLASS}>
+        <span className='inline-flex items-center px-[0.45rem] py-[0.1rem] rounded-[3px] text-xs font-medium'>
+          {PRIORITY_LABEL[ep.priority] ?? ep.priority}
+        </span>
+      </td>
+      <td className={CELL_CLASS}>
+        {rollupDisplay.kind === 'empty' ? (
+          <span className='font-mono text-xs text-text-muted'>—</span>
+        ) : (
+          <span className='text-xs text-text-muted'>{rollupDisplay.label}</span>
+        )}
+      </td>
+    </tr>
+  )
+}
 
 const renderEpicTableBody = (sorted: EpicItem[]): JSX.Element => (
   <tbody>
@@ -276,22 +283,23 @@ const renderEpicTableBody = (sorted: EpicItem[]): JSX.Element => (
   </tbody>
 )
 
-const EpicMobileCard = ({ ep, rollup }: EpicRowProps): JSX.Element => (
-  <Card>
-    <a href={issueUrl(ep, ep.workspaceSlug)} className='text-text-base no-underline font-medium hover:underline'>
-      {ep.title}
-    </a>
-    <div className='flex justify-between items-center gap-2'>
-      <span className='font-medium text-[0.8rem]' style={issueStatusStyles(ep.status_category).label}>
-        {statusDisplayName(ep.status_name, ep.status_key)}
-      </span>
-      <span className='text-xs font-medium'>{PRIORITY_LABEL[ep.priority] ?? ep.priority}</span>
-    </div>
-    <div className='text-xs text-text-muted'>
-      {!hasVisibleEpicRollup(rollup) ? '—' : `${rollup.done} done · ${rollup.remaining} remaining`}
-    </div>
-  </Card>
-)
+const EpicMobileCard = ({ ep, rollup }: EpicRowProps): JSX.Element => {
+  const rollupDisplay = epicRollupDisplay(rollup)
+  return (
+    <Card>
+      <a href={issueUrl(ep, ep.workspaceSlug)} className='text-text-base no-underline font-medium hover:underline'>
+        {ep.title}
+      </a>
+      <div className='flex justify-between items-center gap-2'>
+        <span className='font-medium text-[0.8rem]' style={issueStatusStyles(ep.status_category).label}>
+          {statusDisplayName(ep.status_name, ep.status_key)}
+        </span>
+        <span className='text-xs font-medium'>{PRIORITY_LABEL[ep.priority] ?? ep.priority}</span>
+      </div>
+      <div className='text-xs text-text-muted'>{rollupDisplay.label}</div>
+    </Card>
+  )
+}
 
 const EpicsTable = ({ epics, filteredEpics, sortBy, sortDir, toggleSort }: EpicsTableProps): JSX.Element => {
   if (Array.isArrayEmpty(epics)) {
