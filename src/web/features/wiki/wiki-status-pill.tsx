@@ -1,23 +1,22 @@
 'use client'
 
-import type { JSX } from 'react'
+import type { CSSProperties, JSX } from 'react'
 
-const WIKI_STATUS_PILL_STYLE: Record<string, { bg: string; color: string }> = {
-  draft: { bg: 'var(--priority-low-bg)', color: 'var(--priority-low-text)' },
-  current: { bg: 'var(--status-done-bg)', color: 'var(--status-done)' },
-  stale: { bg: 'var(--priority-high-bg)', color: 'var(--priority-high-text)' },
-  deprecated: { bg: 'var(--danger-bg)', color: 'var(--danger-text)' },
+const WIKI_STATUS_PILL_STYLE: Record<string, CSSProperties> = {
+  draft: { background: 'var(--priority-low-bg)', color: 'var(--priority-low-text)' },
+  current: { background: 'var(--status-done-bg)', color: 'var(--status-done)' },
+  stale: { background: 'var(--priority-high-bg)', color: 'var(--priority-high-text)' },
+  deprecated: { background: 'var(--danger-bg)', color: 'var(--danger-text)' },
 }
 
 export const WikiStatusPill = ({ status }: { status: string }): JSX.Element => {
-  const style = WIKI_STATUS_PILL_STYLE[status] ?? {
-    bg: 'var(--priority-low-bg)',
-    color: 'var(--priority-low-text)',
-  }
+  const style = Object.hasOwn(WIKI_STATUS_PILL_STYLE, status)
+    ? WIKI_STATUS_PILL_STYLE[status]
+    : WIKI_STATUS_PILL_STYLE.draft
   return (
     <span
       className='inline-flex items-center px-2 py-[0.1rem] rounded-full text-[0.72rem] font-semibold uppercase tracking-wide'
-      style={{ background: style.bg, color: style.color }}
+      style={style}
     >
       {status}
     </span>
