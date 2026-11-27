@@ -1,11 +1,10 @@
-import { Iterable, Result, Schema } from 'effect'
+import { Array, Iterable, Result, Schema } from 'effect'
 import type { Effect } from 'effect'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { ReviewTargetSchema } from '#contracts/review-targets.ts'
 import type { ReviewStatus, ReviewTarget } from '#contracts/review-targets.ts'
 
-import { inChunks } from './commands/sql.ts'
 import { queryEffect } from './errors.ts'
 import type { DataQueryError } from './errors.ts'
 
@@ -145,30 +144,24 @@ export const listIssueReviewTargets = function listIssueReviewTargets(
   issueIds: Readonly<string[]>,
 ): Effect.Effect<Map<string, ReviewTarget[]>, DataQueryError> {
   return queryEffect('listIssueReviewTargets', async () => {
-    const ids = [...new Set(issueIds)]
-    // D1 permits 100 bound parameters per statement. One is reserved for the workspace.
-    const byIssue = await inChunks(
-      ids,
-      async (batch) => {
-        const rows = await db
-          .prepare(`SELECT a.entity_id, a.id, a.kind, a.filename, a.url, a.review_status AS status
+    const targets = new Map<string, ReviewTarget[]>()
+    if (Array.isReadonlyArrayEmpty(issueIds)) {
+      return targets
+    }
+    const rows = await db
+      .prepare(`SELECT a.entity_id, a.id, a.kind, a.filename, a.url, a.review_status AS status
       FROM attachments a INNER JOIN issues i ON i.id = a.entity_id AND i.workspace_id = a.workspace_id
       WHERE a.workspace_id = ? AND a.entity_type = 'issue' AND a.kind IN ('file', 'url')
-        AND a.review_status IS NOT NULL AND a.entity_id IN (${batch.map(() => '?').join(',')})
+        AND a.review_status IS NOT NULL AND a.entity_id IN (SELECT value FROM json_each(?))
       ORDER BY CASE WHEN a.review_status = 'in_review' THEN 0 ELSE 1 END, a.created_at ASC, a.id ASC`)
-          .bind(workspaceId, ...batch)
-          .all<{ entity_id: string } & ReviewTarget>()
-        const targets = new Map<string, ReviewTarget[]>()
-        Iterable.forEach(rows.results, (row) => {
-          const target = Result.getOrThrow(decodeReviewTarget(row))
-          const issueTargets = targets.get(row.entity_id) ?? []
-          issueTargets.push(target)
-          targets.set(row.entity_id, issueTargets)
-        })
-        return [...targets]
-      },
-      'single',
-    )
-    return new Map(byIssue)
+      .bind(workspaceId, JSON.stringify(issueIds))
+      .all<{ entity_id: string } & ReviewTarget>()
+    Iterable.forEach(rows.results, (row) => {
+      const target = Result.getOrThrow(decodeReviewTarget(row))
+      const issueTargets = targets.get(row.entity_id) ?? []
+      issueTargets.push(target)
+      targets.set(row.entity_id, issueTargets)
+    })
+    return targets
   })
 }

@@ -207,7 +207,7 @@ describe('issue attachment review target storage and authorization', () => {
     })
   })
 
-  test('keeps batched lookup below the D1 parameter ceiling and deduplicates issue ids', async () => {
+  test('reads authorized targets with two binds regardless of issue count and ignores duplicate IDs', async () => {
     const testFixture = fixture()
     await testFixture.set('a', 'fixing')
     const bindings: number[] = []
@@ -235,11 +235,11 @@ describe('issue attachment review target storage and authorization', () => {
         }
       },
     })
-    const ids = ['i', ...Array.from({ length: 205 }, (_value, index) => `missing-${index}`), 'i']
+    const ids = [...Array.from({ length: 205 }, (_value, index) => `missing-${index}`), 'i', 'i']
     const result = await runTestEffect(listIssueReviewTargets(bounded, 'w', ids))
     expect(result.get('i')).toHaveLength(1)
-    expect(bindings).toStrictEqual([100, 100, 9])
+    expect(bindings).toStrictEqual([2])
     await expect(runTestEffect(listIssueReviewTargets(bounded, 'w', []))).resolves.toStrictEqual(new Map())
-    expect(bindings).toStrictEqual([100, 100, 9])
+    expect(bindings).toStrictEqual([2])
   })
 })
