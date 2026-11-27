@@ -1691,26 +1691,28 @@ const parsePrioritizedFilters = function parsePrioritizedFilters(raw: unknown): 
  */
 const DOR_HEAL_BATCH = 200
 const DOR_HEAL_MAX_BATCHES = 5
+const DOR_HEAL_BATCHES_PER_STEP = 1
 
-const healDefinitionOfReady = async function healDefinitionOfReady(ctx: ServiceCtx): Promise<void> {
-  for (let index = 0; index < DOR_HEAL_MAX_BATCHES; index = Number.increment(index)) {
-    const { results: rows } = await ctx.db
-      .prepare('SELECT id, body FROM issues WHERE workspace_id = ? AND dor_ready IS NULL LIMIT ?')
-      .bind(ctx.workspaceId, DOR_HEAL_BATCH)
-      .all<{ id: string; body: string | null }>()
-    if (Array.isArrayEmpty(rows)) {
-      return
-    }
-    await ctx.db.batch(
-      rows.map((row) =>
-        ctx.db
-          .prepare('UPDATE issues SET dor_ready = ?, dor_missing = ? WHERE id = ? AND workspace_id = ?')
-          .bind(...dorColumns(row.body), row.id, ctx.workspaceId),
-      ),
-    )
-    if (rows.length < DOR_HEAL_BATCH) {
-      return
-    }
+const healDefinitionOfReady = async function healDefinitionOfReady(
+  ctx: ServiceCtx,
+  batchesRemaining = DOR_HEAL_MAX_BATCHES,
+): Promise<void> {
+  const { results: rows } = await ctx.db
+    .prepare('SELECT id, body FROM issues WHERE workspace_id = ? AND dor_ready IS NULL LIMIT ?')
+    .bind(ctx.workspaceId, DOR_HEAL_BATCH)
+    .all<{ id: string; body: string | null }>()
+  if (Array.isArrayEmpty(rows)) {
+    return
+  }
+  await ctx.db.batch(
+    rows.map((row) =>
+      ctx.db
+        .prepare('UPDATE issues SET dor_ready = ?, dor_missing = ? WHERE id = ? AND workspace_id = ?')
+        .bind(...dorColumns(row.body), row.id, ctx.workspaceId),
+    ),
+  )
+  if (rows.length === DOR_HEAL_BATCH && batchesRemaining > DOR_HEAL_BATCHES_PER_STEP) {
+    await healDefinitionOfReady(ctx, batchesRemaining - DOR_HEAL_BATCHES_PER_STEP)
   }
 }
 
