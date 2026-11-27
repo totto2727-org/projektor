@@ -39,6 +39,9 @@ type EpicItem = Issue & { rollup?: EpicRollup }
 
 const FIRST_PROJECT_INDEX = 0
 
+const hasVisibleEpicRollup = (rollup: EpicRollup | null | undefined): rollup is EpicRollup =>
+  Predicate.isNotNullish(rollup) && rollup.total !== 0
+
 const PRIORITY_LABEL: Record<string, string> = {
   high: 'High',
   low: 'Low',
@@ -254,7 +257,7 @@ const EpicRow = ({ ep, rollup }: EpicRowProps): JSX.Element => (
       </span>
     </td>
     <td className={CELL_CLASS}>
-      {!rollup || rollup.total === 0 ? (
+      {!hasVisibleEpicRollup(rollup) ? (
         <span className='font-mono text-xs text-text-muted'>—</span>
       ) : (
         <span className='text-xs text-text-muted'>
@@ -285,7 +288,7 @@ const EpicMobileCard = ({ ep, rollup }: EpicRowProps): JSX.Element => (
       <span className='text-xs font-medium'>{PRIORITY_LABEL[ep.priority] ?? ep.priority}</span>
     </div>
     <div className='text-xs text-text-muted'>
-      {!rollup || rollup.total === 0 ? '—' : `${rollup.done} done · ${rollup.remaining} remaining`}
+      {!hasVisibleEpicRollup(rollup) ? '—' : `${rollup.done} done · ${rollup.remaining} remaining`}
     </div>
   </Card>
 )
