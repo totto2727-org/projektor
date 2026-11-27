@@ -4,6 +4,7 @@ import { z } from 'zod'
 
 import { AddCommentSchema } from '#contracts/inputs/comments.ts'
 import { UpdateIssueSchema } from '#contracts/inputs/issues.ts'
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SQLITE_TRUE, drizzle, schema } from '#db'
@@ -349,7 +350,7 @@ const buildUpdateDiffRefs = function buildUpdateDiffRefs(data: UpdateIssueData):
   const diff: Record<string, unknown> = {}
   Iterable.forEach(['statusId', 'assigneeId', 'parentId', 'typeId'] as const, (key) => {
     if (key in data) {
-      diff[key] = data[key] ?? null
+      diff[key] = data[key] ?? JSON_NULL
     }
   })
   if (Predicate.isNotNullish(data.customFields)) {
