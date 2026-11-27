@@ -40,6 +40,18 @@ const selectedProject = function selectedProject(
   })
 }
 
+const readSprintIssuePage = function readSprintIssuePage(
+  workspaceId: string,
+  projectId: string,
+  cursor: string,
+): Effect.Effect<typeof IssuePageSchema.Type, PageFailure, RequestServices> {
+  const query = new URLSearchParams({ project: projectId, limit: globalThis.String(AGGREGATE_PAGE_SIZE) })
+  if (String.isNonEmpty(cursor)) {
+    query.set('cursor', cursor)
+  }
+  return readDataIssuePage(workspaceId, query).pipe(Effect.flatMap(decodeIssuePage), Effect.mapError(dataError))
+}
+
 /**
  * Fully page scoped issue DTOs on the server, including completed velocity history.
  *
@@ -63,14 +75,7 @@ export const loadSprintIssues = function loadSprintIssues(
     const cursors = new Set<string>()
     let cursor = ''
     do {
-      const query = new URLSearchParams({ project: projectId, limit: globalThis.String(AGGREGATE_PAGE_SIZE) })
-      if (String.isNonEmpty(cursor)) {
-        query.set('cursor', cursor)
-      }
-      const page = yield* readDataIssuePage(workspace.id, query).pipe(
-        Effect.flatMap(decodeIssuePage),
-        Effect.mapError(dataError),
-      )
+      const page = yield* readSprintIssuePage(workspace.id, projectId, cursor)
       issues.push(...page.items)
       const { nextCursor } = page
       if (
