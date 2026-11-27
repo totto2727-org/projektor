@@ -9,6 +9,8 @@ import { GrantRoleForm } from './group-grant-role-form.tsx'
 import { CHIP } from './group-styles.ts'
 import type { GroupDetail } from './types.ts'
 
+const MEMBER_CHIP_STYLE = { margin: 0 }
+
 export const renderGroupMemberRows = function renderGroupMemberRows({
   busy,
   members,
@@ -23,7 +25,7 @@ export const renderGroupMemberRows = function renderGroupMemberRows({
       {Array.isArrayEmpty(members) && <div className='text-[0.8rem] text-text-muted mb-2'>No members yet.</div>}
       {members.map((member) => (
         <div key={member.userId} className='flex items-center gap-2 mb-1'>
-          <span className={CHIP} style={{ margin: 0 }}>
+          <span className={CHIP} style={MEMBER_CHIP_STYLE}>
             {member.name || member.email}
           </span>
           <Button
