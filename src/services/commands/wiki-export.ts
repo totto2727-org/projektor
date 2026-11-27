@@ -236,7 +236,8 @@ export const exportWiki = async function exportWiki(
     assertPageCountAllowed(pages.length)
 
     const stream = await buildZip(ctx, pages)
-    const filename = data.projectId ? `wiki-export-${data.projectId}.zip` : 'wiki-export-workspace.zip'
+    const projectId = data.projectId ?? ''
+    const filename = projectId ? `wiki-export-${projectId}.zip` : 'wiki-export-workspace.zip'
     return { filename, stream }
   }
 

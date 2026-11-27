@@ -9,6 +9,7 @@ import {
   WatchWikiPageInputSchema,
 } from '#contracts/inputs/wiki.ts'
 import { JSON_NULL } from '#contracts/json-null.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { wikiPagePath, withWikiPageUrl } from '#contracts/urls.ts'
@@ -221,7 +222,7 @@ const resolveAncestorChain = async function resolveAncestorChain(
       .prepare('SELECT parent_id FROM wiki_pages WHERE id = ? AND workspace_id = ?')
       .bind(cur, workspaceId)
       .first<{ parent_id: string | null }>()
-    if (!row?.parent_id) {
+    if (!isNonEmptyText(row?.parent_id)) {
       break
     }
     cur = row.parent_id

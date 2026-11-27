@@ -21,6 +21,7 @@ import {
 } from '#contracts/inputs/wiki.ts'
 import type { PatchWikiPageInput } from '#contracts/inputs/wiki.ts'
 import { hasMultipleItems, hasSingleItem } from '#contracts/item-count.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
 import { wikiPagePath, withWikiPageUrl } from '#contracts/urls.ts'
@@ -447,7 +448,7 @@ const validateParentDepth = async function validateParentDepth(
       .prepare('SELECT parent_id FROM wiki_pages WHERE id = ? AND workspace_id = ?')
       .bind(cur, workspaceId)
       .first<{ parent_id: string | null }>()
-    if (!row?.parent_id) {
+    if (!isNonEmptyText(row?.parent_id)) {
       break
     }
     const pid = row.parent_id
@@ -3005,7 +3006,7 @@ export const getWikiTree = async function getWikiTree(ctx: ServiceCtx, input: un
 
   const roots: TreeNode[] = []
   Iterable.forEach(map.values(), ({ node, parentId }) => {
-    const parent = parentId ? map.get(parentId)?.node : undefined
+    const parent = isNonEmptyText(parentId) ? map.get(parentId)?.node : undefined
     if (parent) {
       parent.children.push(node)
     } else {

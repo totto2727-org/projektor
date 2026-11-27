@@ -120,7 +120,7 @@ export const listWikiPages = function listWikiPages(
     if (isNonEmptyText(opts.status)) {
       conditions.push(eq(schema.wikiPages.status, opts.status))
     }
-    if (opts.tags?.length) {
+    if (Predicate.isNotNullish(opts.tags) && Array.isReadonlyArrayNonEmpty(opts.tags)) {
       conditions.push(
         sql`EXISTS (SELECT 1 FROM json_each(${schema.wikiPages.tags}) WHERE value IN (${sql.join(
           opts.tags.map((tag) => sql`${tag}`),
@@ -408,7 +408,7 @@ const appendWikiSearchMetadata = function appendWikiSearchMetadata(
     clauses.push(' AND p.status = ?')
     params.push(opts.status)
   }
-  if (opts.tags?.length) {
+  if (Predicate.isNotNullish(opts.tags) && Array.isReadonlyArrayNonEmpty(opts.tags)) {
     clauses.push(` AND EXISTS (SELECT 1 FROM json_each(p.tags) WHERE value IN (${opts.tags.map(() => '?').join(',')}))`)
     params.push(...opts.tags)
   }
