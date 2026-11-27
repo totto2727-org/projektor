@@ -122,7 +122,7 @@ describe('covers PROJ-17: REST scope enforcement', () => {
       requestOptionsWithBody('POST', headers, JSON.stringify({ projectId, title: 'should be blocked' })),
     )
     expect(postRes.status).toBe(403)
-    await expect(postRes.json()).resolves.toMatchObject({ error: expect.stringContaining('write') })
+    await expect(postRes.json()).resolves.toHaveProperty('error', expect.stringContaining('write'))
   })
 
   test('write token can POST', async () => {
@@ -245,7 +245,7 @@ describe('covers PROJ-17: POST /auth/tokens', () => {
       method: 'POST',
     })
     expect(res.status).toBe(201)
-    await expect(res.json()).resolves.toMatchObject({ token: expect.any(String) })
+    await expect(res.json()).resolves.toHaveProperty('token', expect.any(String))
   })
 
   test("minting a token for a workspace you don't belong to is forbidden", async () => {

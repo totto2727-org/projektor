@@ -7,7 +7,7 @@ import { SQL_NULL } from '#db/sql-null.ts'
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssue, seedProjectFixture } from './helpers.ts'
 import { fetchNativeApi, fetchNativeMcpTool } from './native-fetch.ts'
-import { RpcTextResponse, readNativeJson } from './response-json.ts'
+import { RpcTextResponse, parseNativeMcpText, readNativeJson } from './response-json.ts'
 
 const [ClaimsHeatmapResponse, ContentionHeatmapResponse] = ApiResults.apiGetCodeHeatmap.members
 
@@ -179,7 +179,7 @@ describe('code heatmap (PROJ-332)', () => {
     await seedClaim(issue.id, 'apps/api/src/services/code-heatmap.ts', { claimedAt: now - 100 })
 
     const restRes = await getHeatmap({ since: String(now - 3600), until: String(now) })
-    const restBody = await restRes.json()
+    const restBody = await readNativeJson(restRes, ClaimsHeatmapResponse)
 
     const mcpRes = await fetchNativeMcpTool(
       workspaceId,
@@ -187,7 +187,7 @@ describe('code heatmap (PROJ-332)', () => {
       authHeaders(token, slug),
     )
     const mcpJson = await readNativeJson(mcpRes, RpcTextResponse)
-    const mcpBody = JSON.parse(mcpJson.result.content[0].text)
+    const mcpBody = parseNativeMcpText(mcpJson.result.content[0].text, ClaimsHeatmapResponse)
 
     expect(mcpBody).toStrictEqual(restBody)
   })
