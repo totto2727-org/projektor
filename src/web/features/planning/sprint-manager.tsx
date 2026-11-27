@@ -81,6 +81,9 @@ const fromSprint = (sprint: Sprint): Draft => ({
   end: unixToDateInput(sprint.endDate),
 })
 
+const sumStoryPoints = (issues: Readonly<SprintIssue[]>): number =>
+  issues.reduce((sum, issue) => sum + getStoryPoints(issue), NO_STORY_POINTS)
+
 const StatusBadge = ({ status }: { status: Sprint['status'] }): JSX.Element => {
   const style = {
     planned: { background: 'var(--surface)', color: 'var(--text-muted)' },
@@ -490,8 +493,7 @@ const SprintRow = ({
       <span>
         Story points:{' '}
         <strong className='text-text-base'>
-          {done.reduce((sum, issue) => sum + getStoryPoints(issue), NO_STORY_POINTS)}/
-          {sprintIssues.reduce((sum, issue) => sum + getStoryPoints(issue), NO_STORY_POINTS)}
+          {sumStoryPoints(done)}/{sumStoryPoints(sprintIssues)}
         </strong>
       </span>
     </div>
@@ -655,8 +657,8 @@ const CompletionSummaryPanel = ({
 }): JSX.Element => {
   const { sprint, issues } = summary
   const done = issues.filter((issue) => issue.status_category === 'done')
-  const totalSP = issues.reduce((sum, issue) => sum + getStoryPoints(issue), NO_STORY_POINTS)
-  const doneSP = done.reduce((sum, issue) => sum + getStoryPoints(issue), NO_STORY_POINTS)
+  const totalSP = sumStoryPoints(issues)
+  const doneSP = sumStoryPoints(done)
   const renderCompletionTotals = (): JSX.Element => (
     <div className='flex gap-6 mb-4 text-sm flex-wrap'>
       <div>
@@ -729,10 +731,8 @@ const VelocityChart = ({ sprints, issues }: { sprints: Readonly<Sprint[]>; issue
     const rows = issues.filter((issue) => issue.sprint_id === sprint.id)
     return {
       sprint,
-      pointsCompleted: rows
-        .filter((issue) => issue.status_category === 'done')
-        .reduce((sum, issue) => sum + getStoryPoints(issue), NO_STORY_POINTS),
-      pointsTotal: rows.reduce((sum, issue) => sum + getStoryPoints(issue), NO_STORY_POINTS),
+      pointsCompleted: sumStoryPoints(rows.filter((issue) => issue.status_category === 'done')),
+      pointsTotal: sumStoryPoints(rows),
     }
   })
   const max = Math.max(MIN_POINT_AXIS_MAX, ...data.map((row) => row.pointsTotal))
