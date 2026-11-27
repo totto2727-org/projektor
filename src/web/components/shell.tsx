@@ -156,7 +156,6 @@ const renderThemeGlyph = (theme: Theme): JSX.Element => {
     </>
   )
 }
-const ThemeIcon = ({ theme }: { theme: Theme }): JSX.Element => <Icon>{renderThemeGlyph(theme)}</Icon>
 
 const GlossaryHelp = ({ term }: { term: keyof typeof glossary }): JSX.Element => {
   const info = glossary[term]
@@ -279,7 +278,7 @@ const renderSidebarControls = (prefs: Prefs, cycleTheme: () => void): JSX.Elemen
   <div className='flex flex-wrap gap-1 group-data-[collapsible=icon]:flex-col'>
     {renderSidebarHelpButton()}
     <Button variant='ghost' size='icon-sm' aria-label={`Theme: ${prefs.theme}, switch theme`} onClick={cycleTheme}>
-      <ThemeIcon theme={prefs.theme} />
+      <Icon>{renderThemeGlyph(prefs.theme)}</Icon>
     </Button>
     <SidebarTrigger />
   </div>
