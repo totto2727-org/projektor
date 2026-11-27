@@ -192,7 +192,7 @@ export const FeedbackSourceDetail = ({
   const onTabKeyDown = function onTabKeyDown(event: React.KeyboardEvent<HTMLAnchorElement>): void {
     const focused = TABS.find((id) => tabRefs.current[id] === document.activeElement) ?? tab
     const nextId = nextTabIdForKey(TABS, focused, event.key)
-    if (Predicate.isNull(nextId)) {
+    if (Predicate.isNullish(nextId)) {
       return
     }
     event.preventDefault()
