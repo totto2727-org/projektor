@@ -109,6 +109,9 @@ export interface IssuePage {
   total: number | null
 }
 
+// Query one additional row to detect whether another page exists.
+const NEXT_PAGE_LOOKAHEAD_ROWS = 1
+
 /**
  * Reference syntax is validated by the application before calling. No authorization occurs here.
  *
@@ -359,10 +362,10 @@ export const listIssues = function listIssues(
         .leftJoin(schema.taskStatuses, eq(schema.issues.statusId, schema.taskStatuses.id))
         .where(and(...pageConditions))
         .orderBy(desc(schema.issues.createdAt), desc(schema.issues.id))
-        .limit(options.limit + 1)
+        .limit(options.limit + NEXT_PAGE_LOOKAHEAD_ROWS)
       const hasMore = rows.length > options.limit
       const items = hasMore ? rows.slice(0, options.limit) : rows
-      const last = items.at(-1)
+      const last = Array.isReadonlyArrayNonEmpty(items) ? Array.lastNonEmpty(items) : undefined
       return { items, total, nextCursor: hasMore && last ? `${last.created_at}:${last.id}` : null }
     })
     const ids = page.items.map((item) => item.id)
