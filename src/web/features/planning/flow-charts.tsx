@@ -310,7 +310,8 @@ const formatWipTick = function formatWipTick(value: number): string {
 
 const formatWipTooltipDate: NonNullable<ComponentProps<typeof ChartTooltipContent>['labelFormatter']> =
   function formatWipTooltipDate(_label, payload): string {
-    const date: unknown = payload[0]?.payload?.date
+    const point: unknown = payload[0]?.payload
+    const date: unknown = Predicate.isObjectKeyword(point) ? Reflect.get(point, 'date') : undefined
     return Predicate.isString(date) ? formatFullDate(date) : ''
   }
 

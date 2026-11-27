@@ -138,6 +138,12 @@ const getPayloadConfigFromPayload = function getPayloadConfigFromPayload(
   return configLabelKey in config ? config[configLabelKey] : config[key]
 }
 
+// Recharts leaves the original series datum untyped. Keep fill lazy so an explicit color takes precedence.
+const readSeriesFill = (datum: unknown): unknown => {
+  const fill: unknown = Predicate.isObjectKeyword(datum) ? Reflect.get(datum, 'fill') : undefined
+  return fill
+}
+
 export const ChartTooltipContent = ({
   active,
   payload,
@@ -220,7 +226,7 @@ export const ChartTooltipContent = ({
   const renderTooltipRow = (item: (typeof payload)[number], index: number): React.JSX.Element => {
     const key = String(nameKey ?? item.name ?? item.dataKey ?? 'value')
     const itemConfig = getPayloadConfigFromPayload(config, item, key)
-    const indicatorColor = color ?? item.payload?.fill ?? item.color
+    const indicatorColor = color ?? readSeriesFill(item.payload) ?? item.color
 
     const renderTooltipDetails = (): React.JSX.Element => (
       <div className={cn('flex flex-1 justify-between leading-none', nestLabel ? 'items-end' : 'items-center')}>
