@@ -104,6 +104,13 @@ export const listProjectsAcrossWorkspaces = async function listProjectsAcrossWor
 
 const PROJECT_KEY_PATTERN = /^[A-Z][A-Z0-9]*$/u
 
+const findProjectIdByKeyInWorkspace = function findProjectIdByKeyInWorkspace(
+  ctx: ServiceCtx,
+  key: string,
+): Promise<{ id: string } | undefined> {
+  return Effect.runPromise(data.findProjectIdByKey(ctx.db, ctx.workspaceId, key))
+}
+
 export const resolveProjectIdParam = async function resolveProjectIdParam(
   ctx: ServiceCtx,
   param: string,
@@ -112,7 +119,7 @@ export const resolveProjectIdParam = async function resolveProjectIdParam(
     return param
   }
 
-  const row = await Effect.runPromise(data.findProjectIdByKey(ctx.db, ctx.workspaceId, param))
+  const row = await findProjectIdByKeyInWorkspace(ctx, param)
   if (!row) {
     throw new NotFoundError('Project not found')
   }
@@ -127,8 +134,11 @@ export const resolveVisibleProjectIdParam = async function resolveVisibleProject
     return param
   }
 
-  const row = await Effect.runPromise(data.findProjectIdByKey(ctx.db, ctx.workspaceId, param))
-  if (!row || (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(await effectiveProjectRole(ctx, row.id)))) {
+  const row = await findProjectIdByKeyInWorkspace(ctx, param)
+  if (
+    !row ||
+    (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(await effectiveProjectRole(ctx, row.id)))
+  ) {
     return crypto.randomUUID()
   }
   return row.id
