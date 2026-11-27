@@ -58,7 +58,8 @@ export const ProjectList = ({
   const disclosure = useRef<HTMLDetailsElement>(null)
   const [result, formAction, pending] = useActionState(createProject, null)
   const isPublicViewer = runtime.scope?.user.email === 'public-viewer@projektor.local'
-  const selectedWorkspace = runtime.scope?.selection.kind === 'workspace' ? runtime.scope.selection.workspace : null
+  const selectedWorkspace =
+    runtime.scope?.selection.kind === 'workspace' ? runtime.scope.selection.workspace : undefined
   const accessPending =
     Predicate.isNotNullish(selectedWorkspace) &&
     (selectedWorkspace.role === 'member' || selectedWorkspace.role === 'viewer') &&
