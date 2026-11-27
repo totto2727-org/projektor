@@ -64,6 +64,28 @@ const requireInteractive = function requireInteractive(auth: { method: string; k
   }
 }
 
+const resolveWorkspace = async function resolveWorkspace(
+  env: CoreEnvironment,
+  actor: CoreActor,
+  target: typeof WorkspaceTarget.Type,
+): Promise<typeof Workspace.Type> {
+  await resolveUser(actor, env, 'read')
+  const input = Result.getOrThrow(decodeWorkspaceTarget(target))
+  const row =
+    input.kind === 'id'
+      ? await env.DB.prepare('SELECT id, name, slug FROM workspaces WHERE id = ?')
+          .bind(input.value)
+          .first<{ id: string; name: string; slug: string }>()
+      : await env.DB.prepare('SELECT id, name, slug FROM workspaces WHERE slug = ?')
+          .bind(input.value)
+          .first<{ id: string; name: string; slug: string }>()
+  if (!row) {
+    throw coreFailure(HTTP_NOT_FOUND, 'Workspace not found')
+  }
+  const ctx = await resolveCoreServiceCtx(actor, row.id, 'read', env)
+  return { ...row, role: ctx.role ?? 'viewer' }
+}
+
 /**
  * These named methods never accept caller-supplied user IDs or roles.
  *
@@ -88,27 +110,7 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
     apiAuthenticate: (actor: CoreActor): CoreReply<R> =>
       coreReply('apiAuthenticate', ApiPrincipal, attempt(resolveCorePrincipal.bind(undefined, actor))),
     apiResolveWorkspace: (actor: CoreActor, target: { kind: 'slug' | 'id'; value: string }): CoreReply<R> =>
-      coreReply(
-        'apiResolveWorkspace',
-        Workspace,
-        attempt(async (env) => {
-          await resolveUser(actor, env, 'read')
-          const input = Result.getOrThrow(decodeWorkspaceTarget(target))
-          const row =
-            input.kind === 'id'
-              ? await env.DB.prepare('SELECT id, name, slug FROM workspaces WHERE id = ?')
-                  .bind(input.value)
-                  .first<{ id: string; name: string; slug: string }>()
-              : await env.DB.prepare('SELECT id, name, slug FROM workspaces WHERE slug = ?')
-                  .bind(input.value)
-                  .first<{ id: string; name: string; slug: string }>()
-          if (!row) {
-            throw coreFailure(HTTP_NOT_FOUND, 'Workspace not found')
-          }
-          const ctx = await resolveCoreServiceCtx(actor, row.id, 'read', env)
-          return { ...row, role: ctx.role ?? 'viewer' }
-        }),
-      ),
+      coreReply('apiResolveWorkspace', Workspace, attempt(resolveWorkspace, actor, target)),
     apiListWorkspaces: (actor: CoreActor): CoreReply<R> =>
       coreReply(
         'apiListWorkspaces',
