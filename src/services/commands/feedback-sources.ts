@@ -13,6 +13,7 @@ import { sha256Hex } from '#contracts/sha256.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
 import * as feedbackQueries from '#services/feedback.ts'
+import { randomUuidTokenPair } from '#services/random-token.ts'
 
 import { assertProjectAccess, isWorkspaceAdmin, requireProjectInWorkspace } from './access.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from './errors.ts'
@@ -42,7 +43,7 @@ const parseAllowedOrigins = function parseAllowedOrigins(stored: string | null):
 }
 
 const newRawToken = function newRawToken(): string {
-  return `fbk_${crypto.randomUUID().replaceAll('-', '')}${crypto.randomUUID().replaceAll('-', '')}`
+  return `fbk_${randomUuidTokenPair('compact')}`
 }
 
 interface SourceRow {
