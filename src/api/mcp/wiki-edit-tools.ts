@@ -1,7 +1,8 @@
-import { String, Predicate } from 'effect'
+import { Predicate } from 'effect'
 
 import * as wikiService from '#api/services/wiki.ts'
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 import { CREATE, DESTRUCTIVE, PLAIN_WRITE } from './annotations.ts'
@@ -67,18 +68,9 @@ export const wikiEditTools: MCPTool[] = [
       "replacing the page's previously-stored metadata. Omitting `content` leaves the " +
       "page's existing frontmatter metadata unchanged.",
     async handler(input, ctx) {
-      const { id, slug, newSlug, ...rest } = input as {
-        id?: string
-        slug?: string
-        newSlug?: string
-        title?: string
-        content?: string
-        parentId?: string | null
-        baseRevisionId?: string | null
-        summary?: string
-      }
+      const { id, slug, newSlug, ...rest } = Predicate.isObject(input) ? input : {}
       const idOrSlug = id ?? slug
-      if (Predicate.isNullish(idOrSlug) || String.isEmpty(idOrSlug)) {
+      if (!isNonEmptyText(idOrSlug)) {
         throw new ValidationError(validationIssues(['Either id or slug must be provided'], {}))
       }
       const payload = Predicate.isNotNullish(newSlug) ? { ...rest, slug: newSlug } : rest
@@ -139,9 +131,9 @@ export const wikiEditTools: MCPTool[] = [
       'ops other than set_frontmatter leave frontmatter metadata untouched beyond ' +
       'reparsing it (never stamps verified_at).',
     async handler(input, ctx) {
-      const { id, slug, ...rest } = input as { id?: string; slug?: string }
+      const { id, slug, ...rest } = Predicate.isObject(input) ? input : {}
       const idOrSlug = id ?? slug
-      if (Predicate.isNullish(idOrSlug) || String.isEmpty(idOrSlug)) {
+      if (!isNonEmptyText(idOrSlug)) {
         throw new ValidationError(validationIssues(['Either id or slug must be provided'], {}))
       }
       const result = await wikiService.patchWikiPage(ctx, idOrSlug, rest)
