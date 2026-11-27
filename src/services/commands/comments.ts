@@ -92,7 +92,7 @@ export const buildAddCommentInsertStatement = function buildAddCommentInsertStat
          * PROJ-328: stamped from the authenticated principal type, not a caller-supplied
          * field — see ServiceCtx.authKind.
          */
-        ['authorKind', ctx.authKind ?? null],
+        ['authorKind', ctx.authKind],
       ]),
     )
     .toSQL()
