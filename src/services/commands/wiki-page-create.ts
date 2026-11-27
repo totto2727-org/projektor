@@ -5,7 +5,7 @@ import { CreatePageSchema, SlugSchema } from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { wikiPagePath } from '#contracts/urls.ts'
-import { drizzle, schema } from '#db'
+import { SQL_NULL, drizzle, schema } from '#db'
 import { isUniqueConstraintError } from '#services/errors.ts'
 
 import { recordActivity } from './activity.ts'
@@ -260,8 +260,8 @@ export const createWikiPage = async function createWikiPage(ctx: ServiceCtx, inp
     throw new ValidationError(flattenError(parsed.error))
   }
   const { title, projectId, slug: customSlug, templateSlug } = parsed.data
-  const parentId = parsed.data.parentId ?? null
-  const resolvedProjectId = projectId ?? null
+  const parentId = parsed.data.parentId ?? SQL_NULL
+  const resolvedProjectId = projectId ?? SQL_NULL
 
   const content = await prepareWikiPageContent(ctx, {
     resolvedProjectId,
