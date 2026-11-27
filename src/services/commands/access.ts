@@ -1,13 +1,12 @@
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import type { Column, SQL } from 'drizzle-orm'
-import { Array, Iterable, Order, Predicate } from 'effect'
+import { Array, Order, Predicate } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { drizzle, schema } from '#db'
 import type { Role } from '#types'
 
 import { ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
-import { inChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 
 /*
@@ -422,34 +421,30 @@ export const usersWithProjectReadAccess = async function usersWithProjectReadAcc
     return new Set()
   }
   const orm = drizzle(ctx.db, { schema })
-  const members = await inChunks([...userIds], (chunk) =>
-    orm
-      .select(
-        fieldsInOrder([
-          ['userId', schema.workspaceMembers.userId],
-          ['role', schema.workspaceMembers.role],
-        ]),
+  const hasAccess = Predicate.isNullish(projectId)
+    ? sql`1`
+    : inArray(
+        schema.workspaceMembers.userId,
+        orm
+          .select({ userId: schema.userGroupMembers.userId })
+          .from(schema.userGroupMembers)
+          .innerJoin(schema.groupProjectGrants, eq(schema.groupProjectGrants.groupId, schema.userGroupMembers.groupId))
+          .where(eq(schema.groupProjectGrants.projectId, projectId)),
       )
-      .from(schema.workspaceMembers)
-      .where(
-        and(eq(schema.workspaceMembers.workspaceId, ctx.workspaceId), inArray(schema.workspaceMembers.userId, chunk)),
+  const members = await orm
+    .select({
+      hasAccess: hasAccess.mapWith(Boolean),
+      role: schema.workspaceMembers.role,
+      userId: schema.workspaceMembers.userId,
+    })
+    .from(schema.workspaceMembers)
+    .where(
+      and(
+        eq(schema.workspaceMembers.workspaceId, ctx.workspaceId),
+        sql`${schema.workspaceMembers.userId} IN (SELECT value FROM json_each(${JSON.stringify(userIds)}))`,
       ),
+    )
+  return new Set(
+    members.filter((member) => isWorkspaceAdmin(member.role) || member.hasAccess).map((member) => member.userId),
   )
-  if (Predicate.isNullish(projectId)) {
-    return new Set(members.map((member) => member.userId))
-  }
-
-  const allowed = new Set(members.filter((member) => isWorkspaceAdmin(member.role)).map((member) => member.userId))
-  const needGrant = members.filter((member) => !isWorkspaceAdmin(member.role)).map((member) => member.userId)
-  const granted = await inChunks(needGrant, (chunk) =>
-    orm
-      .select({ userId: schema.userGroupMembers.userId })
-      .from(schema.groupProjectGrants)
-      .innerJoin(schema.userGroupMembers, eq(schema.userGroupMembers.groupId, schema.groupProjectGrants.groupId))
-      .where(and(eq(schema.groupProjectGrants.projectId, projectId), inArray(schema.userGroupMembers.userId, chunk))),
-  )
-  Iterable.forEach(granted, (grant) => {
-    allowed.add(grant.userId)
-  })
-  return allowed
 }
