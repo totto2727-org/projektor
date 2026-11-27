@@ -129,9 +129,9 @@ export const IssueListLayout = ({
       searchInputRef={search.searchInputRef}
       searchRoute={search.route}
       derivedStatuses={deriveStatusOptions(data.issues, data.statuses)}
-      uniqueProjects={data.projects.map(({ key, name }) => ({ key, name }))}
+      uniqueProjects={data.projects}
       sprints={data.sprints}
-      uniqueTypes={data.taskTypes.map(({ key, name }): [string, string] => [key, name])}
+      uniqueTypes={data.taskTypes}
       epics={data.epics}
       saved={saved}
     />

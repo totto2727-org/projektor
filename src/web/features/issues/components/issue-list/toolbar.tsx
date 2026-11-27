@@ -14,9 +14,9 @@ import type { useSavedViews } from './use-saved-views.ts'
 
 interface FilterSelectsProps {
   filters: ReturnType<typeof useIssueFilters>
-  uniqueProjects: { key: string; name: string }[]
+  uniqueProjects: Readonly<{ key: string; name: string }[]>
   sprints: { id: string; name: string; status: string }[]
-  uniqueTypes: [string, string][]
+  uniqueTypes: Readonly<{ key: string; name: string }[]>
   epics: Issue[]
 }
 
@@ -39,7 +39,7 @@ const FilterSelects = ({
   epics,
 }: FilterSelectsProps): JSX.Element => (
   <>
-    {Array.isArrayNonEmpty(uniqueProjects) && (
+    {Array.isReadonlyArrayNonEmpty(uniqueProjects) && (
       <Select
         ariaLabel='Filter by project'
         value={filterProject}
@@ -69,14 +69,14 @@ const FilterSelects = ({
       />
     )}
 
-    {Array.isArrayNonEmpty(uniqueTypes) && (
+    {Array.isReadonlyArrayNonEmpty(uniqueTypes) && (
       <Select
         ariaLabel='Filter by type'
         value={filterType}
         onChange={setFilterType}
         options={[
           { label: 'All types', value: '' },
-          ...uniqueTypes.map(([key, name]) => ({ value: key, label: name })),
+          ...uniqueTypes.map(({ key, name }) => ({ value: key, label: name })),
         ]}
       />
     )}
@@ -112,6 +112,16 @@ const FilterSelects = ({
   </>
 )
 
+const SORT_OPTIONS = [
+  { label: 'Created', value: 'created_at' },
+  { label: 'Updated', value: 'updated' },
+  { label: 'Priority', value: 'priority' },
+  { label: 'Status', value: 'status' },
+  { label: 'Title', value: 'title' },
+  { label: 'Assignee', value: 'assignee' },
+  { label: 'Number', value: 'number' },
+]
+
 const SortControls = ({
   sortBy,
   setSortBy,
@@ -131,15 +141,7 @@ const SortControls = ({
       onChange={(value) => {
         setSortBy(value as SortKey)
       }}
-      options={[
-        { label: 'Created', value: 'created_at' },
-        { label: 'Updated', value: 'updated' },
-        { label: 'Priority', value: 'priority' },
-        { label: 'Status', value: 'status' },
-        { label: 'Title', value: 'title' },
-        { label: 'Assignee', value: 'assignee' },
-        { label: 'Number', value: 'number' },
-      ]}
+      options={SORT_OPTIONS}
     />
     <Button
       type='button'

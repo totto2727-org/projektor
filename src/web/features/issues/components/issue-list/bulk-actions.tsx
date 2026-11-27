@@ -9,7 +9,9 @@ import { Button } from '@/components/ui/button.tsx'
 import { Select } from '@/components/ui/select.tsx'
 import { updateIssue } from '@/features/issues/actions.ts'
 import type { Issue, TaskStatus } from '@/features/issues/components/board-utils.ts'
+import { PRIORITY_OPTIONS } from '@/features/issues/utils/issue-utils.ts'
 
+const BULK_PRIORITY_OPTIONS = [{ label: 'Change priority', value: '' }, ...PRIORITY_OPTIONS]
 const Selection = createContext<{
   selected: ReadonlySet<string>
   toggle: (id: string, checked: boolean) => void
@@ -102,13 +104,7 @@ export const IssueBulkProvider = ({
       />
       <Select
         value=''
-        options={[
-          { label: 'Change priority', value: '' },
-          ...['urgent', 'high', 'medium', 'low', 'none'].map((value) => ({
-            value,
-            label: value,
-          })),
-        ]}
+        options={BULK_PRIORITY_OPTIONS}
         onChange={(value) => {
           if (value) {
             void change({ priority: value })
