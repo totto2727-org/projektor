@@ -18,7 +18,7 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
   },
   'agent_messages -> agent_sessions (SET NULL)': {
     cleanedBy: [
-      '../core/api/maintenance.ts#purgeExpiredRetentionData',
+      '../core/api/maintenance.ts#detachExpiredAgentSessions',
       '../services/commands/workspaces.ts#WORKSPACE_CLEANUP_SQL',
     ],
   },
@@ -61,7 +61,7 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
   },
   'claim_conflicts -> agent_sessions (SET NULL)': {
     cleanedBy: [
-      '../core/api/maintenance.ts#purgeExpiredRetentionData',
+      '../core/api/maintenance.ts#detachExpiredAgentSessions',
       '../services/commands/workspaces.ts#WORKSPACE_CLEANUP_SQL',
     ],
   },
@@ -120,7 +120,7 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
   },
   'issue_file_claims -> agent_sessions (SET NULL)': {
     cleanedBy: [
-      '../core/api/maintenance.ts#purgeExpiredRetentionData',
+      '../core/api/maintenance.ts#detachExpiredAgentSessions',
       '../services/commands/workspaces.ts#WORKSPACE_CLEANUP_SQL',
     ],
   },
@@ -290,7 +290,7 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
   },
   'wip_cap_denials -> agent_sessions (SET NULL)': {
     cleanedBy: [
-      '../core/api/maintenance.ts#purgeExpiredRetentionData',
+      '../core/api/maintenance.ts#detachExpiredAgentSessions',
       '../services/commands/workspaces.ts#WORKSPACE_CLEANUP_SQL',
     ],
   },
