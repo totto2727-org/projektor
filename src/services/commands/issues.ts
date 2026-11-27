@@ -1559,28 +1559,60 @@ const authorizeIssueDeletion = async function authorizeIssueDeletion(
   }
 }
 
-export const deleteIssue = async function deleteIssue(ctx: ServiceCtx, rawId: string): Promise<{ ok: boolean }> {
+interface IssueDeletionTarget {
+  id: string
+  existing: { parentId: string | null; projectId: string }
+}
+
+const readIssueForDeletion = async function readIssueForDeletion(
+  ctx: ServiceCtx,
+  orm: ReturnType<typeof drizzle>,
+  rawId: string,
+): Promise<IssueDeletionTarget> {
   const id = await resolveIssueIdParam(ctx, rawId)
   const idCheck = IdSchema.safeParse(id)
   if (!idCheck.success) {
     throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors, {}))
   }
-  const orm = drizzle(ctx.db, { schema })
-
   const existing = await orm
     .select({ parentId: schema.issues.parentId, projectId: schema.issues.projectId })
     .from(schema.issues)
     .where(issueInWorkspace(ctx, id))
     .get()
   /*
-   * PROJ-922: every dependent-row statement below keys on this id, several without a
-   * workspace filter of their own — so the id MUST be proven to be in this workspace
-   * first, or an admin of workspace A could wipe workspace B's comments/links/files by
-   * passing one of B's issue UUIDs.
+   * PROJ-922: every dependent-row statement in deleteIssue keys on this id, several without a
+   * workspace filter of their own — so the id MUST be proven to be in this workspace first, or
+   * an admin of workspace A could wipe workspace B's comments/links/files by passing one of B's
+   * issue UUIDs.
    */
   if (!existing) {
     throw new NotFoundError('Issue not found')
   }
+  return { id, existing }
+}
+
+const readIssueFileAttachmentKeys = async function readIssueFileAttachmentKeys(
+  ctx: ServiceCtx,
+  orm: ReturnType<typeof drizzle>,
+  id: string,
+): Promise<string[]> {
+  const attachments = await orm
+    .select({ r2Key: schema.attachments.r2Key })
+    .from(schema.attachments)
+    .where(
+      and(
+        eq(schema.attachments.workspaceId, ctx.workspaceId),
+        eq(schema.attachments.entityType, 'issue'),
+        eq(schema.attachments.entityId, id),
+        eq(schema.attachments.kind, 'file'),
+      ),
+    )
+  return attachments.map((attachment) => attachment.r2Key).filter(Boolean)
+}
+
+export const deleteIssue = async function deleteIssue(ctx: ServiceCtx, rawId: string): Promise<{ ok: boolean }> {
+  const orm = drizzle(ctx.db, { schema })
+  const { id, existing } = await readIssueForDeletion(ctx, orm, rawId)
 
   await authorizeIssueDeletion(ctx, existing.projectId)
 
@@ -1597,17 +1629,7 @@ export const deleteIssue = async function deleteIssue(ctx: ServiceCtx, rawId: st
    * it) and removed only after the batch commits, so a failed batch never leaves
    * attachment metadata pointing at bytes we already destroyed.
    */
-  const fileAttachments = await orm
-    .select({ r2Key: schema.attachments.r2Key })
-    .from(schema.attachments)
-    .where(
-      and(
-        eq(schema.attachments.workspaceId, ctx.workspaceId),
-        eq(schema.attachments.entityType, 'issue'),
-        eq(schema.attachments.entityId, id),
-        eq(schema.attachments.kind, 'file'),
-      ),
-    )
+  const r2Keys = await readIssueFileAttachmentKeys(ctx, orm, id)
   /*
    * Issues whose cached payload mentions this one (link targets/sources, children) —
    * invalidated after the batch so they stop showing a deleted issue.
@@ -1664,7 +1686,6 @@ export const deleteIssue = async function deleteIssue(ctx: ServiceCtx, rawId: st
    * The issue is gone once the batch commits. Bound each storage request, and
    * continue other chunks if one fails so a large issue does not strand every object.
    */
-  const r2Keys = fileAttachments.map((attachment) => attachment.r2Key).filter(Boolean)
   await deleteR2Keys(ctx.r2, r2Keys, (error, batch) => {
     hostDiagnostics.error('deleteIssue: R2 cleanup failed', {
       id,
