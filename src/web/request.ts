@@ -1,6 +1,6 @@
 import { Request as WorkerRequest, WorkerEnvironment } from 'alchemy/Cloudflare/Workers'
 import type { Types } from 'effect'
-import { Predicate, Cache, Context, Data, Effect, Exit, Layer, Option, Schema } from 'effect'
+import { Predicate, Cache, Context, Data, Duration, Effect, Exit, Layer, Option, Schema } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { makeCoreClient } from 'projektor/core-client'
 import type { ReactNode } from 'react'
@@ -81,6 +81,9 @@ export const getRouteParams: Effect.Effect<RouteParams> = Effect.serviceOption(H
   Effect.map((context) => (Option.isSome(context) ? context.value.params : {})),
 )
 
+const requestCacheTimeToLive = (exit: Exit.Exit<unknown, unknown>): Duration.Duration =>
+  Exit.isSuccess(exit) ? Duration.infinity : Duration.zero
+
 export class RequestServices extends Context.Service<
   RequestServices,
   Readonly<{
@@ -109,12 +112,12 @@ export const makeRequestServices = (
     const url = new URL(request.url)
     const scopes = yield* Cache.makeWith((options: ScopeOptions) => loadRequestScope(url, options, { env, request }), {
       capacity: 32,
-      timeToLive: (exit) => (Exit.isSuccess(exit) ? Infinity : 0),
+      timeToLive: requestCacheTimeToLive,
     })
     const views = yield* Cache.makeWith((view: PreparedView) => view, {
       capacity: 32,
       requireServicesAt: 'lookup',
-      timeToLive: (exit) => (Exit.isSuccess(exit) ? Infinity : 0),
+      timeToLive: requestCacheTimeToLive,
     })
     return {
       request,
