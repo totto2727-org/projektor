@@ -50,10 +50,10 @@ export const computeChildRollup = function computeChildRollup(
   rows: Readonly<{ status: string; count: number }[]>,
 ): ChildRollup {
   const byStatus: Record<string, number> = {}
-  let total = 0
-  Iterable.forEach(rows, (row) => {
+  const emptyChildCount = 0
+  const total = Iterable.reduce(rows, emptyChildCount, (count, row) => {
     byStatus[row.status] = row.count
-    total += row.count
+    return count + row.count
   })
   const { done: completed = 0, cancelled = 0 } = byStatus
   const done = completed + cancelled
@@ -510,34 +510,36 @@ export const searchIssues = function searchIssues(
     if (!query) {
       return []
     }
-    let statement = `SELECT i.id, i.number, i.title, i.status, i.priority, p.id as project_id, p.key as project_key, p.name as project_name FROM issues_fts JOIN issues i ON i.id = issues_fts.issue_id LEFT JOIN projects p ON p.id = i.project_id WHERE issues_fts MATCH ? AND issues_fts.workspace_id = ?`
+    const clauses = [
+      `SELECT i.id, i.number, i.title, i.status, i.priority, p.id as project_id, p.key as project_key, p.name as project_name FROM issues_fts JOIN issues i ON i.id = issues_fts.issue_id LEFT JOIN projects p ON p.id = i.project_id WHERE issues_fts MATCH ? AND issues_fts.workspace_id = ?`,
+    ]
     const params: unknown[] = [query, workspaceId]
     if (isNonEmptyText(options.projectId)) {
-      statement += ' AND i.project_id = ?'
+      clauses.push('AND i.project_id = ?')
       params.push(options.projectId)
     }
     if (visibility) {
-      statement += ` AND ${visibility.sql}`
+      clauses.push(`AND ${visibility.sql}`)
       params.push(...visibility.params)
     }
     if (options.review) {
-      statement += ` AND EXISTS (SELECT 1 FROM attachments review_attachment
+      clauses.push(`AND EXISTS (SELECT 1 FROM attachments review_attachment
         WHERE review_attachment.entity_id = i.id AND review_attachment.workspace_id = i.workspace_id
           AND review_attachment.workspace_id = ? AND review_attachment.entity_type = 'issue'
           AND review_attachment.kind IN ('file', 'url') AND ${
             options.review === 'active'
               ? "review_attachment.review_status IN ('fixing', 'in_review', 'changes_requested')"
               : 'review_attachment.review_status = ?'
-          })`
+          })`)
       params.push(workspaceId)
       if (options.review !== 'active') {
         params.push(options.review)
       }
     }
-    statement += ' ORDER BY bm25(issues_fts) LIMIT ?'
+    clauses.push('ORDER BY bm25(issues_fts) LIMIT ?')
     params.push(options.limit)
     const result = await db
-      .prepare(statement)
+      .prepare(clauses.join(' '))
       .bind(...params)
       .all<IssueSearchRow>()
     return result.results
