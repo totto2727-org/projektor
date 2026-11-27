@@ -152,7 +152,7 @@ export class WorkspaceHub {
     }
     server.serializeAttachment(initialAttachment)
 
-    return new Response(null, {
+    return new Response(undefined, {
       status: 101,
       webSocket: client,
     })

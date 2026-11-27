@@ -18,24 +18,24 @@ import type { HonoEnv } from '#types'
  * verbatim. Instead it mirrors its resolution order and adds DEFAULT_WORKSPACE_SLUG as a
  * final fallback (the common case for a single-tenant deployment, matching the
  * PUBLIC_READ_ONLY/provisioning convention elsewhere in this file), and never writes an
- * error response itself — callers treat a null return as "fall back to the plain shell",
+ * error response itself — callers treat a missing workspace as "fall back to the plain shell",
  * not an error, since this is a best-effort enhancement over the client-side behavior
  * that already exists.
  */
 const resolveWikiWorkspaceContext = async function resolveWikiWorkspaceContext(
   httpContext: Context<HonoEnv>,
-): Promise<{ id: string; name: string; slug: string; role: string } | null> {
+): Promise<{ id: string; name: string; slug: string; role: string } | undefined> {
   const headerSlug = httpContext.req.header('X-Workspace-Slug')
   const routingEnabled = subdomainRoutingEnabled(httpContext.env.WORKSPACE_SUBDOMAIN_ROUTING)
   const subdomainSlug = routingEnabled ? httpContext.req.header('host')?.split('.')[0] : undefined
   const slug = headerSlug ?? subdomainSlug ?? httpContext.env.DEFAULT_WORKSPACE_SLUG
   if (Predicate.isNullish(slug) || String.isEmpty(slug)) {
-    return null
+    return undefined
   }
 
   const user = httpContext.get('user') as { id: string } | undefined
   if (!user) {
-    return null
+    return undefined
   }
 
   try {
@@ -47,7 +47,7 @@ const resolveWikiWorkspaceContext = async function resolveWikiWorkspaceContext(
       }),
     )
   } catch {
-    return null
+    return undefined
   }
 }
 
@@ -60,10 +60,10 @@ export interface WikiSsrPage {
 const readAuthenticatedWikiPage = async function readAuthenticatedWikiPage(
   httpContext: Context<HonoEnv>,
   slugOrId: string,
-): Promise<WikiSsrPage | null> {
+): Promise<WikiSsrPage | undefined> {
   const workspace = await resolveWikiWorkspaceContext(httpContext)
   if (!workspace) {
-    return null
+    return undefined
   }
   httpContext.set('workspace', { id: workspace.id, name: workspace.name, slug: workspace.slug })
   httpContext.set('role', workspace.role)
@@ -76,13 +76,13 @@ const readAuthenticatedWikiPage = async function readAuthenticatedWikiPage(
      * NotFoundError / ForbiddenError / anything else — no metadata to inject, no
      * redirect target; the plain shell (or a client-side 404) still works.
      */
-    return null
+    return undefined
   }
 }
 
 /*
  * Best-effort: authenticates the request and resolves a workspace-scoped wiki page for
- * SSR purposes (redirect target / injected metadata). Returns null on ANY failure to
+ * SSR purposes (redirect target / injected metadata). Returns undefined on failure to
  * authenticate, resolve a workspace, or find/view the page — callers must fall back to
  * serving the plain static shell rather than erroring the page load, and must never let
  * this leak page existence/content to an unauthenticated caller.
@@ -90,8 +90,8 @@ const readAuthenticatedWikiPage = async function readAuthenticatedWikiPage(
 export const resolveWikiPageForSsr = async function resolveWikiPageForSsr(
   httpContext: Context<HonoEnv>,
   slugOrId: string,
-): Promise<WikiSsrPage | null> {
-  let page: WikiSsrPage | null = null
+): Promise<WikiSsrPage | undefined> {
+  let page: WikiSsrPage | undefined = undefined
   await authMiddleware(httpContext, async () => {
     page = await readAuthenticatedWikiPage(httpContext, slugOrId)
   })

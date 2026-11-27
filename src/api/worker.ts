@@ -82,7 +82,7 @@ app.use(
         .split(',')
         .map((value) => value.trim())
         .filter(Boolean)
-      return allowed.includes(origin) ? origin : null
+      return allowed.find((allowedOrigin) => allowedOrigin === origin)
     },
     allowHeaders: ['Authorization', 'Content-Type', 'Cf-Access-Jwt-Assertion', 'X-Workspace-Slug'],
   }),
@@ -250,7 +250,9 @@ app.get('*', async (httpContext) => {
   if (wikiSlugMatch?.groups) {
     const slug = safeDecodeURIComponent(wikiSlugMatch.groups.slug)
     const page =
-      Predicate.isNotNullish(slug) && String.isNonEmpty(slug) ? await resolveWikiPageForSsr(httpContext, slug) : null
+      Predicate.isNotNullish(slug) && String.isNonEmpty(slug)
+        ? await resolveWikiPageForSsr(httpContext, slug)
+        : undefined
     if (page) {
       return injectWikiMetadata(response, page, new URL(pathname, httpContext.req.url).toString())
     }
