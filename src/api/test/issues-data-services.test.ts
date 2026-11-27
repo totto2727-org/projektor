@@ -5,12 +5,7 @@ import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { schema } from '#db'
-import { listComments } from '#services/comments.ts'
-import { batchLoadCustomFields, listCustomFieldDefs } from '#services/custom-fields.ts'
-import { listLinksForIssue } from '#services/issue-links.ts'
-import * as queries from '#services/issues.ts'
-import { listTaskStatuses } from '#services/task-statuses.ts'
-import { listTaskTypes } from '#services/task-types.ts'
+import * as queries from '#services'
 import { runIndexedInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -192,10 +187,14 @@ describe('shared issue queries over the API D1 pool', () => {
     await seedComment(issue.id, scenario.fixture.userId, 'Shared comment')
     const other = await seedProjectFixture({ role: 'owner' })
     await expect(runTestEffect(queries.getIssue(env.DB, other.workspaceId, { id: issue.id }))).resolves.toBeNull()
-    await expect(runTestEffect(listComments(env.DB, other.workspaceId, issue.id))).resolves.toStrictEqual([])
-    await expect(runTestEffect(listLinksForIssue(env.DB, other.workspaceId, issue.id))).resolves.toStrictEqual([])
-    await expect(runTestEffect(batchLoadCustomFields(env.DB, other.workspaceId, [issue.id]))).resolves.toStrictEqual({})
-    const rows = await runTestEffect(listComments(env.DB, scenario.fixture.workspaceId, issue.id))
+    await expect(runTestEffect(queries.listComments(env.DB, other.workspaceId, issue.id))).resolves.toStrictEqual([])
+    await expect(runTestEffect(queries.listLinksForIssue(env.DB, other.workspaceId, issue.id))).resolves.toStrictEqual(
+      [],
+    )
+    await expect(
+      runTestEffect(queries.batchLoadCustomFields(env.DB, other.workspaceId, [issue.id])),
+    ).resolves.toStrictEqual({})
+    const rows = await runTestEffect(queries.listComments(env.DB, scenario.fixture.workspaceId, issue.id))
     const actual = await api(scenario, `issues/${issue.id}/comments`, ApiResults.apiListComments)
     expect(actual).toStrictEqual(rows)
   })
@@ -216,7 +215,7 @@ describe('shared issue queries over the API D1 pool', () => {
         1,
       )
       .run()
-    const links = await runTestEffect(listLinksForIssue(env.DB, scenario.fixture.workspaceId, target.id))
+    const links = await runTestEffect(queries.listLinksForIssue(env.DB, scenario.fixture.workspaceId, target.id))
     expect(links[0]).toMatchObject({
       type: 'blocked_by',
       linkedIssueId: source.id,
@@ -233,13 +232,13 @@ describe('shared issue queries over the API D1 pool', () => {
       type: 'select',
     })
     await expect(api(scenario, 'task-statuses', ApiResults.apiListTaskStatuses)).resolves.toStrictEqual(
-      await runTestEffect(listTaskStatuses(env.DB, scenario.fixture.workspaceId)),
+      await runTestEffect(queries.listTaskStatuses(env.DB, scenario.fixture.workspaceId)),
     )
     await expect(api(scenario, 'task-types', ApiResults.apiListTaskTypes)).resolves.toStrictEqual(
-      await runTestEffect(listTaskTypes(env.DB, scenario.fixture.workspaceId)),
+      await runTestEffect(queries.listTaskTypes(env.DB, scenario.fixture.workspaceId)),
     )
     await expect(api(scenario, 'custom-fields', ApiResults.apiListCustomFieldDefs)).resolves.toStrictEqual(
-      await runTestEffect(listCustomFieldDefs(env.DB, scenario.fixture.workspaceId)),
+      await runTestEffect(queries.listCustomFieldDefs(env.DB, scenario.fixture.workspaceId)),
     )
   })
 

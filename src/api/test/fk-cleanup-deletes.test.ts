@@ -26,7 +26,11 @@ const count = async function count(sql: string, ...params: unknown[]): Promise<n
 
 const ownerCtx = async function ownerCtx() {
   const testFixture = await seedFixture({ role: 'owner' })
-  const ctx = createFixtureServiceContext(testFixture, 'owner')
+  const ctx = createFixtureServiceContext({
+    workspaceId: testFixture.workspace.id,
+    userId: testFixture.user.id,
+    role: 'owner',
+  })
   return { ...testFixture, ctx }
 }
 

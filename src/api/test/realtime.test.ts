@@ -7,7 +7,6 @@ import type { SocketAttachment } from '#api/realtime/workspace-hub.ts'
 import { realtimeRouter } from '#api/routes/realtime.ts'
 import { createIssue } from '#commands/issues.ts'
 import { broadcastWorkspaceEvent } from '#commands/realtime.ts'
-import type { ServiceCtx } from '#commands/types.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import type { CoreActor } from '#core/authorization.ts'
@@ -15,7 +14,14 @@ import { CORE_ACTOR_HEADER } from '#core/contract.ts'
 import type { ApiEnv, HonoEnv, RealtimeEvent } from '#types'
 
 import { env } from './fixture-api.ts'
-import { authHeaders, hashToken, seedGroupGrant, seedProject, seedWorkspaceRoles } from './helpers.ts'
+import {
+  createFixtureServiceContext,
+  authHeaders,
+  hashToken,
+  seedGroupGrant,
+  seedProject,
+  seedWorkspaceRoles,
+} from './helpers.ts'
 
 const actorFor = function actorFor(token: string): CoreActor {
   return { requestUrl: 'http://localhost/api/realtime', method: 'GET', bearer: token }
@@ -157,13 +163,10 @@ describe('realtime WebSockets (Opt-In)', () => {
   })
 
   test<RealtimeFixture>('broadcastWorkspaceEvent is a silent no-op when WORKSPACE_HUB is undefined', async (scenario) => {
-    const ctx: ServiceCtx = {
-      db: env.DB,
-      kv: env.KV,
-      r2: env.R2,
+    const ctx = createFixtureServiceContext({
       workspaceId: scenario.roles.workspace.id,
       userId: scenario.roles.owner.user.id,
-    }
+    })
     await expect(
       broadcastWorkspaceEvent(ctx, { type: 'issue.created', projectId: scenario.projectId, data: { id: 'test-id' } }),
     ).resolves.toBeUndefined()
@@ -392,13 +395,12 @@ describe('realtime WebSockets (Opt-In)', () => {
       idFromName: vi.fn<(name: string) => string>().mockReturnValue('mock-do-id'),
       get: vi.fn<(id: string) => { fetch: typeof fetchMock }>().mockReturnValue({ fetch: fetchMock }),
     }
-    const ctx: ServiceCtx = {
-      db: env.DB,
-      kv: env.KV,
-      r2: env.R2,
-      workspaceId: scenario.roles.workspace.id,
-      userId: scenario.roles.owner.user.id,
-      role: 'owner',
+    const ctx = {
+      ...createFixtureServiceContext({
+        workspaceId: scenario.roles.workspace.id,
+        userId: scenario.roles.owner.user.id,
+        role: 'owner',
+      }),
       workspaceHub: namespace as unknown as DurableObjectNamespace,
     }
     const created = await createIssue(ctx, { projectId: scenario.projectId, title: 'Realtime test issue' })

@@ -26,7 +26,11 @@ const fixture = async function fixture() {
   const testFixture = await seedFixture({ role: 'member' })
   const project = await seedProject(testFixture.workspace.id)
   const issue = await seedIssue(testFixture.workspace.id, project.id, testFixture.user.id)
-  const ctx = createFixtureServiceContext(testFixture, 'member')
+  const ctx = createFixtureServiceContext({
+    workspaceId: testFixture.workspace.id,
+    userId: testFixture.user.id,
+    role: 'member',
+  })
   return { ...testFixture, project, issue, ctx }
 }
 

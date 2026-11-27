@@ -2,7 +2,6 @@ import { Iterable, Schema } from 'effect'
 import { describe, expect, test, vi } from 'vite-plus/test'
 
 import { getFlowMetrics } from '#commands/flow-metrics.ts'
-import type { ServiceCtx } from '#commands/types.ts'
 /*
  * PROJ-866: bound the flow-metrics window and stop loading every project issue.
  *
@@ -21,7 +20,7 @@ import { currentEpochSeconds } from '#contracts/time.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
 
 import { env } from './fixture-api.ts'
-import { authHeaders, seedProjectFixture } from './helpers.ts'
+import { createFixtureServiceContext, authHeaders, seedProjectFixture } from './helpers.ts'
 import { fetchNativeApi } from './native-fetch.ts'
 import { readNativeJson } from './response-json.ts'
 
@@ -291,14 +290,11 @@ describe('covers PROJ-866: D1 query bound at scale', () => {
     })
     await env.DB.batch(statements)
 
-    const ctx: ServiceCtx = {
-      db: env.DB,
-      kv: env.KV,
-      r2: env.R2,
+    const ctx = createFixtureServiceContext({
       workspaceId,
       userId,
       role: 'owner',
-    }
+    })
 
     let queries = 0
     const orig = env.DB.prepare.bind(env.DB)

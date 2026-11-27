@@ -2,7 +2,6 @@ import { Schema, Iterable, Predicate } from 'effect'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { claimFiles, releaseFiles } from '#commands/file-claims.ts'
-import type { ServiceCtx } from '#commands/types.ts'
 /*
  * PROJ-864: claim_files/release_files batch their per-path writes into a constant number
  * of db.batch() calls instead of issuing 1-2+ D1 round trips per path (100 paths measured
@@ -18,7 +17,7 @@ import { currentEpochSeconds } from '#contracts/time.ts'
 import { runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
-import { authHeaders, seedIssue, seedIssueFixture } from './helpers.ts'
+import { createFixtureServiceContext, authHeaders, seedIssue, seedIssueFixture } from './helpers.ts'
 import { stringifyOrderedFields, fetchNativeApi } from './native-fetch.ts'
 import { readNativeJson } from './response-json.ts'
 
@@ -196,10 +195,11 @@ describe('covers PROJ-864: claim_files/release_files write batching', () => {
     const { workspaceId, userId, issueId, paths } = await seedClaimBatch('')
     expect(paths).toHaveLength(100)
     const tracker = trackD1RoundTrips()
-    const body = await claimFiles(
-      { db: env.DB, kv: env.KV, r2: env.R2, workspaceId, userId, role: 'member' },
-      { issueId, paths, force: true },
-    )
+    const body = await claimFiles(createFixtureServiceContext({ workspaceId, userId, role: 'member' }), {
+      issueId,
+      paths,
+      force: true,
+    })
     const roundTrips = tracker.count()
     tracker.restore()
     expect({
@@ -227,7 +227,7 @@ describe('covers PROJ-864: claim_files/release_files write batching', () => {
     const { workspaceId, userId, issueId, paths } = await seedClaimBatch('r')
     const tracker = trackD1RoundTrips()
     await expect(
-      claimFiles({ db: env.DB, kv: env.KV, r2: env.R2, workspaceId, userId, role: 'member' }, { issueId, paths }),
+      claimFiles(createFixtureServiceContext({ workspaceId, userId, role: 'member' }), { issueId, paths }),
     ).rejects.toMatchObject({ kind: 'conflict' })
     const roundTrips = tracker.count()
     tracker.restore()
@@ -263,10 +263,10 @@ describe('covers PROJ-864: claim_files/release_files write batching', () => {
     const { workspaceId, userId, issueId, paths, claimRes } = await seedReleaseBatch()
     expect(claimRes.status).toBe(201)
     const tracker = trackD1RoundTrips()
-    const body = await releaseFiles(
-      { db: env.DB, kv: env.KV, r2: env.R2, workspaceId, userId, role: 'member' },
-      { issueId, paths },
-    )
+    const body = await releaseFiles(createFixtureServiceContext({ workspaceId, userId, role: 'member' }), {
+      issueId,
+      paths,
+    })
     const roundTrips = tracker.count()
     tracker.restore()
     expect(body.count).toBe(100)
@@ -310,14 +310,11 @@ describe('covers PROJ-864: claim_files/release_files write batching', () => {
       }
       return origBatch(stmts)
     })
-    const ctx: ServiceCtx = {
-      db: env.DB,
-      kv: env.KV,
-      r2: env.R2,
+    const ctx = createFixtureServiceContext({
       workspaceId,
       userId,
       role: 'member',
-    }
+    })
     const body = await releaseFiles(ctx, { issueId, paths })
     vi.restoreAllMocks()
 

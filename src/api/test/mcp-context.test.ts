@@ -1,4 +1,3 @@
-import { Predicate, Schema } from 'effect'
 import { Hono } from 'hono'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
@@ -13,33 +12,21 @@ import type { HonoEnv } from '#types'
 
 import { env, getCoreObservations, resetCoreObservations } from './fixture-api.ts'
 import { hashToken, seedFixture, seedIssueFixture, seedUserToken } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
-import { readNativeJson } from './response-json.ts'
+import { fetchNativeMcpTool } from './native-fetch.ts'
+import { McpRpcResponse, readNativeJson } from './response-json.ts'
 
 describe('covers PROJ-889: MCP mutations broadcast like REST', () => {
   test('add_comment over MCP posts a realtime event to the workspace hub', async () => {
     const testFixture = await seedIssueFixture()
     await resetCoreObservations()
 
-    const res = await fetchNativeApi(
-      `http://localhost/mcp/${testFixture.workspaceId}`,
-      requestOptionsWithBody(
-        'POST',
-        { Authorization: `Bearer ${testFixture.token}`, 'Content-Type': 'application/json' },
-        JSON.stringify({
-          id: 1,
-          jsonrpc: '2.0',
-          method: 'tools/call',
-          params: { arguments: { issueId: testFixture.issueId, body: 'hi' }, name: 'add_comment' },
-        }),
-      ),
+    const res = await fetchNativeMcpTool(
+      testFixture.workspaceId,
+      { arguments: { issueId: testFixture.issueId, body: 'hi' }, name: 'add_comment' },
+      { Authorization: `Bearer ${testFixture.token}`, 'Content-Type': 'application/json' },
     )
     expect(res.status).toBe(200)
-    const rpcShape = Schema.Struct({
-      error: Schema.optional(Schema.Unknown),
-      result: Schema.optional(Schema.Struct({ isError: Schema.optional(Schema.Boolean) })),
-    })
-    const rpc = await readNativeJson(res, rpcShape)
+    const rpc = await readNativeJson(res, McpRpcResponse)
     expect(rpc.error).toBeUndefined()
     expect(rpc.result).toBeDefined()
     expect(rpc.result?.isError).not.toBe(true)
@@ -103,7 +90,7 @@ describe('covers PROJ-889: auth middleware records method + credential', () => {
     const auth = await whoami({ Authorization: `Bearer ${pat}` })
     expect(auth.kind).toBe('agent')
     expect(auth.method).toBe('pat')
-    expect(auth.credentialId).toSatisfy(Predicate.isString)
+    expect(auth.credentialId).toBeTypeOf('string')
   })
 
   test('the dev bypass → method dev', async () => {

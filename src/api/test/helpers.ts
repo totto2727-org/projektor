@@ -431,15 +431,12 @@ export const seedFixture = async function seedFixture(
 }
 
 export const createFixtureServiceContext = (
-  fixture: Awaited<ReturnType<typeof seedFixture>>,
-  role: ServiceCtx['role'],
+  identity: Pick<ServiceCtx, 'workspaceId' | 'userId' | 'role'>,
 ): ServiceCtx => ({
   db: env.DB,
   kv: env.KV,
   r2: env.R2,
-  workspaceId: fixture.workspace.id,
-  userId: fixture.user.id,
-  role,
+  ...identity,
 })
 
 /**

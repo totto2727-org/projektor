@@ -8,7 +8,6 @@ import {
   runFtsDedupeOnce,
 } from '#core/api/maintenance.ts'
 import { runIndexedInOrder, runTestEffect } from '#tests/run-effect.ts'
-import type { Env } from '#types'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedAgentLease, seedFixture, seedIssueFixture, seedUser, seedWorkspace } from './helpers.ts'
@@ -22,7 +21,7 @@ import { IdAndSlugResponse, readNativeJson } from './response-json.ts'
  * actual number of subrequests a call made — independent of (and a check on) the
  * production code's own internal budget accounting in worker.ts.
  */
-const countSubrequests = function countSubrequests(realEnv: typeof env): { env: Env; count: () => number } {
+const countSubrequests = function countSubrequests(realEnv: typeof env): { env: typeof env; count: () => number } {
   let used = 0
   const bump = (): void => {
     used += 1
