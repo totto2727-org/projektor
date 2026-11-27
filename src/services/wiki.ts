@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import type { SelectResultFields } from 'drizzle-orm/query-builders/select.types'
-import { Array, Iterable, Predicate, Number, Schema } from 'effect'
+import { Array, Iterable, Option, Predicate, Number, Schema } from 'effect'
 import type { Effect } from 'effect'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -483,7 +483,6 @@ export const getWikiDraft = function getWikiDraft(
 const MAX_DIFF_CELLS = 1_000_000
 const EMPTY_LCS_LENGTH = 0
 const FIRST_LINE_INDEX = 0
-const CHANGE_AFTER_FIRST = 1
 const DIFF_CONTEXT_EDGES = 2
 interface DiffOp {
   type: 'equal' | 'add' | 'remove'
@@ -565,21 +564,21 @@ export const buildUnifiedDiff = function buildUnifiedDiff(baseContent: string, c
   }
   const ops = computeLineDiff(baseContent.split('\n'), currentContent.split('\n'))
   const CONTEXT = 3
-  const changeIdxs = ops.flatMap((op, index) => (op.type === 'equal' ? [] : [index]))
-  if (Array.isArrayEmpty(changeIdxs)) {
+  const groups: [number, number][] = []
+  Iterable.forEach(ops, (op, index) => {
+    if (op.type === 'equal') {
+      return
+    }
+    const previous = Option.getOrUndefined(Array.last(groups))
+    if (Predicate.isNotNullish(previous) && index - previous[1] <= CONTEXT * DIFF_CONTEXT_EDGES) {
+      previous[1] = index
+    } else {
+      groups.push([index, index])
+    }
+  })
+  if (Array.isArrayEmpty(groups)) {
     return ''
   }
-  const groups: [number, number][] = []
-  let [groupStart] = changeIdxs
-  let groupEnd = groupStart
-  Iterable.forEach(changeIdxs.slice(CHANGE_AFTER_FIRST), (idx) => {
-    if (idx - groupEnd > CONTEXT * DIFF_CONTEXT_EDGES) {
-      groups.push([groupStart, groupEnd])
-      groupStart = idx
-    }
-    groupEnd = idx
-  })
-  groups.push([groupStart, groupEnd])
   const hunks: string[] = []
   let previousStart = FIRST_LINE_INDEX
   let oldStart = 1
