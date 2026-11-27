@@ -77,8 +77,8 @@ app.use('*', logger())
 app.use(
   '*',
   cors({
-    origin: (origin, httpContext) => {
-      const allowed = ((httpContext.env as ApiEnv).CORS_ALLOWED_ORIGINS ?? '')
+    origin: (origin, httpContext: Context<HonoEnv>) => {
+      const allowed = (httpContext.env.CORS_ALLOWED_ORIGINS ?? '')
         .split(',')
         .map((value) => value.trim())
         .filter(Boolean)
