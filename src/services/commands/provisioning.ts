@@ -281,7 +281,11 @@ const alreadyProvisioned = async function alreadyProvisioned(
   userId: string,
 ): Promise<boolean> {
   const localExpiry = inMemoryProvisionedCache.get(userId)
-  if (localExpiry && localExpiry > currentEpochMilliseconds()) {
+  if (
+    Predicate.isNotNullish(localExpiry) &&
+    Predicate.isTruthy(localExpiry) &&
+    localExpiry > currentEpochMilliseconds()
+  ) {
     return true
   }
 

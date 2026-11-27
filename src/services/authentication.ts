@@ -225,7 +225,7 @@ const getCfAccessKeys = async function getCfAccessKeys(
     async () => env.KV.get('cf-access-certs', 'json'),
     '[auth] failed to read cf-access-certs from KV, fetching fresh:',
   )
-  if (cached) {
+  if (Predicate.isTruthy(cached)) {
     const keys = cached as JsonWebKey[]
     inMemoryCertsCache = { keys, expiresAt: currentEpochMilliseconds() + CERTS_LOCAL_TTL_MS }
     return keys
@@ -266,7 +266,7 @@ export const upsertUserByEmail = async function upsertUserByEmail(
       async () => kv.get(`user-by-email:${email}`, 'json'),
       `[auth] failed to read user-by-email:${email} from KV, continuing:`,
     )
-    if (cached) {
+    if (Predicate.isTruthy(cached)) {
       const user = cached as AuthUser
       inMemoryUserCache.set(email, { user, expiresAt: currentEpochMilliseconds() + USER_LOCAL_TTL_MS })
       return user

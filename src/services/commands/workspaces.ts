@@ -261,7 +261,7 @@ export const createToken = async function createToken(ctx: ServiceCtx, input: un
 
   const id = crypto.randomUUID()
   const now = currentEpochSeconds()
-  const expiresAt = expiresInDays ? now + expiresInDays * SECONDS_PER_DAY : SQL_NULL
+  const expiresAt = Predicate.isNotNullish(expiresInDays) ? now + expiresInDays * SECONDS_PER_DAY : SQL_NULL
 
   const orm = drizzle(ctx.db, { schema })
   await orm.insert(schema.apiTokens).values(
@@ -408,9 +408,10 @@ export const deleteWorkspace = async function deleteWorkspace(
   await deleteR2Keys(ctx.r2, r2Keys, (error) => {
     hostDiagnostics.error('deleteWorkspace: R2 cleanup failed', { err: String(error) })
   })
-  if (brand.logoR2Key) {
+  const logoKey = brand.logoR2Key ?? ''
+  if (Predicate.isTruthy(logoKey)) {
     try {
-      await ctx.r2.delete(brand.logoR2Key)
+      await ctx.r2.delete(logoKey)
     } catch {
       // Workspace deletion has committed. A failed logo cleanup cannot roll it back.
     }
@@ -469,7 +470,7 @@ const toBrandDto = function toBrandDto(brand: WorkspaceBrand, workspaceSlug: str
     ['onAccent', brand.onAccent ?? JSON_NULL],
     ['fontFamily', brand.fontFamily ?? JSON_NULL],
     ['fontUrl', brand.fontUrl ?? JSON_NULL],
-    ['logoUrl', brand.logoR2Key ? `/api/workspaces/${workspaceSlug}/brand/logo` : JSON_NULL],
+    ['logoUrl', Predicate.isTruthy(brand.logoR2Key) ? `/api/workspaces/${workspaceSlug}/brand/logo` : JSON_NULL],
   ])
 }
 
@@ -550,9 +551,10 @@ export const uploadWorkspaceLogo = async function uploadWorkspaceLogo(
     await ctx.r2.delete(r2Key)
     throw caughtError
   }
-  if (current.logoR2Key) {
+  const logoKey = current.logoR2Key ?? ''
+  if (Predicate.isTruthy(logoKey)) {
     try {
-      await ctx.r2.delete(current.logoR2Key)
+      await ctx.r2.delete(logoKey)
     } catch {
       // The new logo is already active. Keep it if removing the old object fails.
     }
@@ -564,11 +566,12 @@ export const uploadWorkspaceLogo = async function uploadWorkspaceLogo(
 export const deleteWorkspaceLogo = async function deleteWorkspaceLogo(ctx: ServiceCtx): Promise<{ ok: true }> {
   requireBrandWrite(ctx)
   const current = await readBrand(ctx)
-  if (current.logoR2Key) {
+  const logoKey = current.logoR2Key ?? ''
+  if (Predicate.isTruthy(logoKey)) {
     const next = { ...current }
     delete next.logoR2Key
     await writeBrand(ctx, next)
-    await ctx.r2.delete(current.logoR2Key)
+    await ctx.r2.delete(logoKey)
   }
   return { ok: true }
 }
@@ -581,8 +584,9 @@ export const getWorkspaceLogoObject = async function getWorkspaceLogoObject(
   ctx: ServiceCtx,
 ): Promise<R2ObjectBody | null> {
   const current = await readBrand(ctx)
-  if (!current.logoR2Key || !ownsLogoKey(ctx.workspaceId, current.logoR2Key)) {
+  const logoKey = current.logoR2Key ?? ''
+  if (!Predicate.isTruthy(logoKey) || !ownsLogoKey(ctx.workspaceId, logoKey)) {
     return null
   }
-  return ctx.r2.get(current.logoR2Key)
+  return ctx.r2.get(logoKey)
 }
