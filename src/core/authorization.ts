@@ -26,7 +26,7 @@ import {
 import type { AuthUser } from '#services/authentication.ts'
 import type { AuthInfo } from '#types'
 
-import { coreFailure, coreFailureFromStatus } from './contract.ts'
+import { coreFailure, coreFailureFromStatus, newCoreOccurrenceId } from './contract.ts'
 import type { CoreEnvironment } from './environment.ts'
 
 // oxlint-disable-next-line eslint/no-redeclare -- CoreActor is both the request schema and its decoded request type under the same import name.
@@ -76,7 +76,7 @@ const observeTokenAudit = async (write: Promise<D1Result>): Promise<D1Result | u
   } catch (error) {
     hostDiagnostics.error('[core]', {
       operation: 'tokenAudit',
-      occurrenceId: `urn:uuid:${crypto.randomUUID()}`,
+      occurrenceId: newCoreOccurrenceId(),
       cause: error,
     })
     return undefined
