@@ -1648,6 +1648,11 @@ interface PrioritizedFilters {
   projectId: string | undefined
 }
 
+const prioritizedFlag = function prioritizedFlag(value: unknown, fallback: boolean): boolean {
+  const parsed = BooleanQueryParam.safeParse(value)
+  return parsed.success ? parsed.data : fallback
+}
+
 const parsePrioritizedFilters = function parsePrioritizedFilters(raw: unknown): PrioritizedFilters {
   const input = raw as {
     limit?: unknown
@@ -1661,18 +1666,14 @@ const parsePrioritizedFilters = function parsePrioritizedFilters(raw: unknown): 
    * services coerce), so parse like BooleanQueryParam / z.coerce rather than comparing
    * with === true / !== false, which read the string "false" as true.
    */
-  const flag = (value: unknown, fallback: boolean): boolean => {
-    const parsed = BooleanQueryParam.safeParse(value)
-    return parsed.success ? parsed.data : fallback
-  }
   const rawLimit = Predicate.isString(input.limit) ? globalThis.Number(input.limit) : input.limit
   const limit =
     Predicate.isNumber(rawLimit) && globalThis.Number.isFinite(rawLimit) && rawLimit > EMPTY_PAGE_SIZE
       ? Math.min(Math.floor(rawLimit), MAX_PRIORITIZED_ISSUE_LIMIT)
       : DEFAULT_PRIORITIZED_ISSUE_LIMIT
-  const includeBacklog = flag(input.includeBacklog, true)
-  const excludeClaimed = flag(input.excludeClaimed, false)
-  const includeNotReady = flag(input.includeNotReady, false)
+  const includeBacklog = prioritizedFlag(input.includeBacklog, true)
+  const excludeClaimed = prioritizedFlag(input.excludeClaimed, false)
+  const includeNotReady = prioritizedFlag(input.includeNotReady, false)
   const projectId = Predicate.isString(input.projectId) && input.projectId ? input.projectId : undefined
   return fieldsInOrder([
     ['limit', limit],
