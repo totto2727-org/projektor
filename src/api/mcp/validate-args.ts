@@ -118,24 +118,22 @@ const validateNumericRange = function validateNumericRange(
 class ArgumentValidator {
   public issues: ArgIssue[] = []
 
-  private validateValue(value: unknown, schema: Schema, path: string): void {
-    if (typeOf(value) === 'null' && schema.nullable === true) {
-      return
+  private validateArray(value: unknown[], schema: Schema, path: string): void {
+    if (Predicate.isNumber(schema.minItems) && value.length < schema.minItems) {
+      this.issues.push(argumentIssue(path, `must have at least ${schema.minItems} items`))
     }
-
-    const types = declaredTypes(schema.type)
-    if (Array.isArrayNonEmpty(types) && !types.some((type) => matchesType(value, type))) {
-      this.issues.push(argumentIssue(path, `must be ${types.join(' or ')}, got ${typeOf(value)}`))
-      return
+    if (Predicate.isNumber(schema.maxItems) && value.length > schema.maxItems) {
+      this.issues.push(argumentIssue(path, `must have at most ${schema.maxItems} items`))
     }
-
-    if (globalThis.Array.isArray(schema.enum) && !schema.enum.some((allowed) => allowed === value)) {
-      this.issues.push(
-        argumentIssue(path, `must be one of ${schema.enum.map((allowed) => JSON.stringify(allowed)).join(', ')}`),
-      )
-      return
+    const { items } = schema
+    if (Predicate.isObject(items)) {
+      value.forEach((item, index) => {
+        this.validateValue(item, items, `${path}[${index}]`)
+      })
     }
+  }
 
+  private validateScalarConstraints(value: unknown, schema: Schema, path: string): void {
     const report = (message: string): void => {
       this.issues.push(argumentIssue(path, message))
     }
@@ -145,22 +143,37 @@ class ArgumentValidator {
     if (Predicate.isNumber(value) || isNumericString(value)) {
       validateNumericRange(Number(value), schema, report)
     }
+  }
 
-    if (globalThis.Array.isArray(value)) {
-      if (Predicate.isNumber(schema.minItems) && value.length < schema.minItems) {
-        this.issues.push(argumentIssue(path, `must have at least ${schema.minItems} items`))
-      }
-      if (Predicate.isNumber(schema.maxItems) && value.length > schema.maxItems) {
-        this.issues.push(argumentIssue(path, `must have at most ${schema.maxItems} items`))
-      }
-      const { items } = schema
-      if (Predicate.isObject(items)) {
-        value.forEach((item, index) => {
-          this.validateValue(item, items, `${path}[${index}]`)
-        })
-      }
+  private hasTypeOrEnumIssue(value: unknown, schema: Schema, path: string): boolean {
+    if (typeOf(value) === 'null' && schema.nullable === true) {
+      return true
     }
 
+    const types = declaredTypes(schema.type)
+    if (Array.isArrayNonEmpty(types) && !types.some((type) => matchesType(value, type))) {
+      this.issues.push(argumentIssue(path, `must be ${types.join(' or ')}, got ${typeOf(value)}`))
+      return true
+    }
+
+    if (globalThis.Array.isArray(schema.enum) && !schema.enum.some((allowed) => allowed === value)) {
+      this.issues.push(
+        argumentIssue(path, `must be one of ${schema.enum.map((allowed) => JSON.stringify(allowed)).join(', ')}`),
+      )
+      return true
+    }
+    return false
+  }
+
+  private validateValue(value: unknown, schema: Schema, path: string): void {
+    if (this.hasTypeOrEnumIssue(value, schema, path)) {
+      return
+    }
+
+    if (globalThis.Array.isArray(value)) {
+      this.validateArray(value, schema, path)
+    }
+    this.validateScalarConstraints(value, schema, path)
     if (Predicate.isObject(value)) {
       this.validateObject(value, schema, path)
     }
