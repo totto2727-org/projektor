@@ -393,7 +393,7 @@ export const getFeedbackSummary = async function getFeedbackSummary(
         result.thumbs_total > NO_RATINGS
           ? Math.round((result.thumbs_up / result.thumbs_total) * PERCENT_MULTIPLIER)
           : null,
-      avgFiveStar: result.five_star_total > NO_RATINGS ? result.five_star_avg : null,
+      avgFiveStar: result.five_star_avg,
       lastSeenAt: result.last_seen_at,
     })
     bySource.set(result.source_id, src)
