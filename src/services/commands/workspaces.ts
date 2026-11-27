@@ -3,7 +3,6 @@ import { Iterable, Predicate, Effect, Struct } from 'effect'
 import { flattenError } from 'zod'
 
 import { BYTES_PER_MEBIBYTE } from '#contracts/file-limits.ts'
-import { encodeHexBytes } from '#contracts/hex.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { IdSchema } from '#contracts/inputs/common.ts'
 import {
@@ -16,12 +15,12 @@ import {
 } from '#contracts/inputs/workspaces.ts'
 import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { sha256Hex } from '#contracts/sha256.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
 import type { WorkspaceBrand } from '#db'
 import { drizzle, schema } from '#db'
 import { SQL_NULL } from '#db/sql-null.ts'
 import * as data from '#services'
+import { issueWorkspaceToken } from '#services/workspace-token.ts'
 import { buildMcpAddCommand } from '#types'
 
 import { buildDefaultCustomFieldStatements } from './custom-fields.ts'
@@ -238,14 +237,6 @@ export const updateMemberRole = async function updateMemberRole(
       and(eq(schema.workspaceMembers.workspaceId, ctx.workspaceId), eq(schema.workspaceMembers.userId, targetUserId)),
     )
   return { ok: true }
-}
-
-const WORKSPACE_TOKEN_BYTES = 32
-
-export const issueWorkspaceToken = async function issueWorkspaceToken(): Promise<{ token: string; hash: string }> {
-  const bytes = crypto.getRandomValues(new Uint8Array(WORKSPACE_TOKEN_BYTES))
-  const token = `pk_${encodeHexBytes(bytes)}`
-  return { token, hash: await sha256Hex(token) }
 }
 
 interface CreatedWorkspaceToken {
