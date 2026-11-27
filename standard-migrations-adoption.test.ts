@@ -160,13 +160,14 @@ describe('covers standard database migration adoption', () => {
       draftHeads: ['workspace_id', 'user_id', 'page_id', 'revision'],
     })
     const adopted = fixture.ledger()
+    const generatedTimestamp: unknown = expect.any(String)
     expect(adopted.map(({ name, hash, applied_at }) => ({ name, hash, applied_at }))).toStrictEqual([
       ...fixture.initialHistory.map(({ name, applied_at }) => ({
         name,
         hash: fixture.hashes.get(String(name)),
         applied_at,
       })),
-      { name: pending, hash: fixture.hashes.get(pending), applied_at: expect.any(String) },
+      { name: pending, hash: fixture.hashes.get(pending), applied_at: generatedTimestamp },
     ])
 
     await expect(fixture.run({ table: first.resolved.table })).resolves.toStrictEqual(first)
