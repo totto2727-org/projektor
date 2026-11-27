@@ -7,6 +7,7 @@ import {
   ListFeedbackSchema,
   UpdateFeedbackSchema,
 } from '#contracts/inputs/feedback.ts'
+import { sha256Hex } from '#contracts/sha256.ts'
 import * as feedbackQueries from '#services/feedback.ts'
 
 import { canWriteProject, requireProjectAccess, requireProjectInWorkspace } from './access.ts'
@@ -23,8 +24,6 @@ const POSITIVE_THUMBS_THRESHOLD = 0
 const CONVERTED_TITLE_MAX_LENGTH = 120
 const NO_RATINGS = 0
 const PERCENT_MULTIPLIER = 100
-const HEXADECIMAL_RADIX = 16
-const HEX_DIGITS_PER_BYTE = 2
 
 const requireProjectWriteAccess = async function requireProjectWriteAccess(
   ctx: ServiceCtx,
@@ -38,10 +37,7 @@ const requireProjectWriteAccess = async function requireProjectWriteAccess(
 }
 
 export const hashFeedbackToken = async function hashFeedbackToken(token: string): Promise<string> {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
-  return [...new Uint8Array(buf)]
-    .map((byte) => byte.toString(HEXADECIMAL_RADIX).padStart(HEX_DIGITS_PER_BYTE, '0'))
-    .join('')
+  return sha256Hex(token)
 }
 
 interface SubmitSourceRow extends FeedbackSubmissionSource {
