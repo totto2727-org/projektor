@@ -158,9 +158,7 @@ const toDto = function toDto(row: attachmentData.AttachmentMetadata): Attachment
     ['reviewStatus', row.reviewStatus],
     [
       'wikiPage',
-      row.wikiPage
-        ? { id: row.wikiPage.id, title: row.wikiPage.title, url: wikiPagePath(row.wikiPage.slug ?? '') }
-        : null,
+      row.wikiPage && { id: row.wikiPage.id, title: row.wikiPage.title, url: wikiPagePath(row.wikiPage.slug ?? '') },
     ],
   ])
 }
@@ -473,7 +471,7 @@ export const getStoredAttachment = async function getStoredAttachment(
   const metadata = await getAttachmentForDownload(ctx, id)
   const object = await ctx.r2.get(metadata.r2Key)
   if (!object) {
-    return null
+    return object
   }
   return fieldsInOrder([
     ['body', await object.arrayBuffer()],
