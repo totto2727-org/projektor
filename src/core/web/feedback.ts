@@ -185,20 +185,18 @@ export const makeFeedbackHandlers = <R>(
                   ),
                 ),
             )
-            if (Option.isNone(match)) {
-              return null
-            }
-            const { workspace, projectId } = match.value
-            if (
-              !scope.projects.some(
+            const visibleMatch = Option.filter(match, ({ workspace, projectId }) =>
+              scope.projects.some(
                 (project) =>
                   project.id === projectId &&
                   project.workspace_id === workspace.id &&
                   project.workspace_slug === workspace.slug,
-              )
-            ) {
+              ),
+            )
+            if (Option.isNone(visibleMatch)) {
               return null
             }
+            const { workspace, projectId } = visibleMatch.value
             yield* checkedPageRead(() => {
               requireDataProject(scope, projectId, workspace.id)
               admin(workspace.role)
