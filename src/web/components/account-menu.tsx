@@ -31,9 +31,11 @@ export interface Prefs {
 
 const accountButton = <Button variant='ghost' className='max-w-full gap-2' />
 
+const AVATAR_INITIALS_LENGTH = 2
+
 const initials = function initials(name: string, email: string): string {
-  const words = (name.trim() || email).split(/\s+/u).filter(Boolean)
-  return words.length > 1 ? `${words[0][0]}${words[1][0]}`.toUpperCase() : (words[0] ?? '?').slice(0, 2).toUpperCase()
+  const [first = '?', second] = (name.trim() || email).split(/\s+/u).filter(Boolean)
+  return second ? `${first[0]}${second[0]}`.toUpperCase() : first.slice(0, AVATAR_INITIALS_LENGTH).toUpperCase()
 }
 
 const Preferences = ({ prefs, update }: { prefs: Prefs; update: (patch: Partial<Prefs>) => void }): JSX.Element => {

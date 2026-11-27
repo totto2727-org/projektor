@@ -23,11 +23,13 @@ interface Membership {
   slug: string
   role: 'owner' | 'admin' | 'member' | 'viewer'
 }
+const MAX_PROJECT_KEY_LENGTH = 10
+
 const deriveKey = (name: string): string =>
   name
     .toUpperCase()
     .replaceAll(/[^A-Z0-9]/gu, '')
-    .slice(0, 10)
+    .slice(0, MAX_PROJECT_KEY_LENGTH)
 
 interface ProjectCreationField {
   handleBlur: () => void
@@ -159,7 +161,7 @@ export const ProjectList = ({
         id={`${formId}-key`}
         name='key'
         required
-        maxLength={10}
+        maxLength={MAX_PROJECT_KEY_LENGTH}
         placeholder='MYPROJ'
         value={field.state.value}
         onBlur={field.handleBlur}
