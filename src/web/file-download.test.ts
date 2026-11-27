@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 import { FetchHttpClient, HttpServerResponse } from 'effect/http'
-import { assert, describe, expect, test, vi } from 'vite-plus/test'
+import { describe, expect, test, vi } from 'vite-plus/test'
 
 import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 
@@ -24,11 +24,7 @@ const fixture = function fixture(contentType = 'image/png', filename = 'diagram.
   const bytes = new Uint8Array([0, 255, 7, 128])
   const consume = vi.fn<() => Promise<ArrayBuffer>>(async () => bytes.buffer)
   const get = vi.fn<() => Promise<{ body: ReadableStream<Uint8Array>; arrayBuffer: typeof consume } | null>>(
-    async () => {
-      const { body } = new Response(bytes)
-      assert.exists(body)
-      return { arrayBuffer: consume, body }
-    },
+    async () => ({ arrayBuffer: consume, body: new Blob([bytes]).stream() }),
   )
   const head = vi.fn<() => Promise<{ size: number }>>(async () => ({ size: bytes.length }))
   const r2 = { get, head } as unknown as R2Bucket

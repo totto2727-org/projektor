@@ -4,6 +4,7 @@ import { sqliteRowFields } from '#tests/sqlite-records.ts'
 
 import { actionFixture, formData } from './features/planning/action-test-fixture.ts'
 
+const attachmentId: unknown = expect.any(String)
 const { uploadAttachment, uploadInlineImage } = await import('./attachment-actions.ts')
 
 const fileFixture = function fileFixture(origin = 'https://front.example', quotaBytes?: string) {
@@ -63,7 +64,7 @@ describe('native Core attachment ServerFns with guarded storage commands', () =>
       expect(result).toStrictEqual({
         ok: true,
         value: {
-          id: expect.any(String),
+          id: attachmentId,
           filename: 'diagram.png',
           contentType: 'image/png',
           size: bytes.length,
