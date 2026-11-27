@@ -20,6 +20,45 @@ const Selection = createContext<
     }
   | undefined
 >(undefined)
+
+interface BulkIssueUpdates {
+  busy: boolean
+  error: string | undefined
+  change: (changes: { statusId: string } | { priority: string }) => Promise<void>
+}
+
+const useBulkIssueUpdates = (
+  selected: ReadonlySet<string>,
+  workspaceSlug: string,
+  clearSelection: () => void,
+): BulkIssueUpdates => {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const change = async function change(changes: { statusId: string } | { priority: string }): Promise<void> {
+    const ids = [...selected]
+    setBusy(true)
+    setError(undefined)
+    try {
+      const updates = Effect.forEach(
+        ids,
+        (id) =>
+          Effect.tryPromise({
+            try: async () => unwrapResult(await updateIssue({ workspaceSlug, issueId: id, patch: changes })),
+            catch: identity,
+          }),
+        { discard: true },
+      )
+      // oxlint-disable-next-line rules/no-effect-runtime-run -- Run the selected updates once per toolbar action so its first failure reaches the alert and leaves the selection intact.
+      await Effect.runPromise(updates)
+      clearSelection()
+    } catch (currentError) {
+      setError(`Bulk update failed: ${nativeErrorMessageOr(currentError, String)}`)
+    }
+    setBusy(false)
+  }
+  return { busy, error, change }
+}
+
 export const IssueSelectionControl = ({
   issue,
 }: {
@@ -53,8 +92,6 @@ export const IssueBulkProvider = ({
   workspaceSlug: string
 }): JSX.Element => {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string>()
   const toggle = useCallback((id: string, checked: boolean): void => {
     setSelected((current) => {
       const next = new Set(current)
@@ -70,28 +107,7 @@ export const IssueBulkProvider = ({
     setSelected(new Set())
   }, [])
   const selection = useMemo(() => ({ selected, toggle }), [selected, toggle])
-  const change = async function change(changes: { statusId: string } | { priority: string }): Promise<void> {
-    const ids = [...selected]
-    setBusy(true)
-    setError(undefined)
-    try {
-      const updates = Effect.forEach(
-        ids,
-        (id) =>
-          Effect.tryPromise({
-            try: async () => unwrapResult(await updateIssue({ workspaceSlug, issueId: id, patch: changes })),
-            catch: identity,
-          }),
-        { discard: true },
-      )
-      // oxlint-disable-next-line rules/no-effect-runtime-run -- Run the selected updates once per toolbar action so its first failure reaches the alert and leaves the selection intact.
-      await Effect.runPromise(updates)
-      clearSelection()
-    } catch (currentError) {
-      setError(`Bulk update failed: ${nativeErrorMessageOr(currentError, String)}`)
-    }
-    setBusy(false)
-  }
+  const { busy, error, change } = useBulkIssueUpdates(selected, workspaceSlug, clearSelection)
   const renderBulkSelectionActions = (): JSX.Element => (
     <>
       <span>{selected.size} selected</span>
