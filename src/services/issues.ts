@@ -147,7 +147,7 @@ export const findIssueIdByRef = function findIssueIdByRef(
   return queryEffect('findIssueIdByRef', async () => {
     const match = ISSUE_REF_PATTERN.exec(ref)
     if (!match) {
-      return null
+      return match
     }
     const issueNumber = Number(match[2])
     const row = await drizzle(db, { schema })
@@ -367,12 +367,12 @@ export const listIssues = function listIssues(
     })
     const ids = page.items.map((item) => item.id)
     const fields = yield* batchLoadCustomFields(db, workspaceId, ids)
-    const rollups = options.includeRollups === true ? yield* getChildRollups(db, workspaceId, ids) : null
+    const rollups = options.includeRollups === true && (yield* getChildRollups(db, workspaceId, ids))
     const items: IssueListRow[] = page.items.map(({ body, ...row }) => ({
       ...row,
       ...(options.includeBody === true ? { body } : {}),
       customFields: fields[row.id] ?? [],
-      ...(rollups ? { rollup: rollups[row.id] ?? computeChildRollup([]) } : {}),
+      ...(rollups === false ? {} : { rollup: rollups[row.id] ?? computeChildRollup([]) }),
     }))
     return { items, total: page.total, nextCursor: page.nextCursor } satisfies IssuePage
   })
