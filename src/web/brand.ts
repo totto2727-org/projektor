@@ -12,8 +12,8 @@ import { browserRequest, coreResult } from './core.ts'
 import type { Env } from './request.ts'
 import type { RequestScope } from './server/server-context.ts'
 
-export { defaultBrand, deploymentBrand }
-export type { BrandConfig }
+export { defaultBrand, deploymentBrand } from '#contracts/deployment-brand.ts'
+export type { BrandConfig } from '#contracts/deployment-brand.ts'
 
 /**
  * Cosmetic failures do not turn otherwise valid project data into an error page.
