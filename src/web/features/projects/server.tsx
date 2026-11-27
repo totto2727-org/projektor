@@ -5,15 +5,13 @@ import { ProjectOverviewSchema, ProjectSummariesSchema } from '#contracts/web-sc
 import { browserRequest, coreResult } from '@/core.ts'
 import { HelpPage } from '@/features/help/help-page.tsx'
 import { RequestServices } from '@/request.ts'
-import type { Env } from '@/request.ts'
+import type { Env, PageFailure } from '@/request.ts'
 import {
-  dataError,
+  checkedPageRead,
   requireAuthenticatedDataSession,
   requireDataProject,
   requireDataWorkspace,
 } from '@/server/data-context.ts'
-import { ScopeError } from '@/server/errors.ts'
-import type { ApiError } from '@/server/errors.ts'
 import type { RequestScope } from '@/server/server-context.ts'
 
 import { ProjectLanding } from './project-landing.tsx'
@@ -22,14 +20,11 @@ import { ProjectList } from './project-list.tsx'
 export const renderProjects = function renderProjects(
   scope: RequestScope,
   url: URL,
-): Effect.Effect<ReactNode, ApiError | ScopeError, RequestServices> {
+): Effect.Effect<ReactNode, PageFailure, RequestServices> {
   return Effect.gen(function* () {
     const services = yield* RequestServices
-    yield* Effect.try({
-      catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
-      try: () => {
-        requireAuthenticatedDataSession(scope)
-      },
+    yield* checkedPageRead(() => {
+      requireAuthenticatedDataSession(scope)
     })
     const showArchived = url.searchParams.get('includeArchived') === 'true'
     const projects = showArchived
@@ -45,19 +40,16 @@ export const renderProjects = function renderProjects(
 export const renderOverview = function renderOverview(
   scope: RequestScope,
   _url: URL,
-): Effect.Effect<ReactNode, ApiError | ScopeError, RequestServices> {
+): Effect.Effect<ReactNode, PageFailure, RequestServices> {
   if (scope.selection.kind !== 'project') {
     return Effect.succeed(<p className='text-text-muted'>No project specified.</p>)
   }
   const { project: selected, workspace } = scope.selection
   return Effect.gen(function* () {
     const services = yield* RequestServices
-    yield* Effect.try({
-      catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
-      try: () => {
-        requireDataWorkspace(scope, workspace.id)
-        requireDataProject(scope, selected.id, workspace.id)
-      },
+    yield* checkedPageRead(() => {
+      requireDataWorkspace(scope, workspace.id)
+      requireDataProject(scope, selected.id, workspace.id)
     })
     const value = yield* coreResult(
       ProjectOverviewSchema,

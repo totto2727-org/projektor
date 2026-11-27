@@ -9,7 +9,7 @@ import { readDataIssue, readSprint } from '@/features/issues/data.ts'
 import { actionFailure } from '@/function-result.ts'
 import { RequestServices } from '@/request.ts'
 import { runBrowserCommand as runCommand } from '@/server/browser-command.ts'
-import { dataError, requireDataProject, requireDataWorkspace } from '@/server/data-context.ts'
+import { checkedPageRead, requireDataProject, requireDataWorkspace } from '@/server/data-context.ts'
 import { ScopeError } from '@/server/errors.ts'
 import { resolveFunctionContext } from '@/server/function-context.ts'
 import { checkSameOriginMutation } from '@/server/mutation.ts'
@@ -31,12 +31,9 @@ const sprintInProject = function sprintInProject(
   sprintId: string,
 ): ReturnType<typeof readSprint> {
   return Effect.gen(function* () {
-    yield* Effect.try({
-      catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
-      try: () => {
-        requireDataWorkspace(scope, workspaceId)
-        requireDataProject(scope, projectId, workspaceId)
-      },
+    yield* checkedPageRead(() => {
+      requireDataWorkspace(scope, workspaceId)
+      requireDataProject(scope, projectId, workspaceId)
     })
     const sprint = yield* readSprint(workspaceId, sprintId)
     if (sprint.projectId !== projectId) {

@@ -9,12 +9,11 @@ import type { IssuePage } from '#contracts/web-schemas/issues.ts'
 import type { RequestScope } from '#core/web/scope.ts'
 import { renderMarkdownDocument } from '@/components/markdown/render.ts'
 import type { RequestServices } from '@/request.ts'
-import { requireDataProject, requireDataWorkspace } from '@/server/data-context.ts'
+import { checkedPageRead, requireDataProject, requireDataWorkspace } from '@/server/data-context.ts'
 import { ApiError, ScopeError } from '@/server/errors.ts'
 
 import { buildFilterQueryParams } from './components/issue-list-helpers.ts'
 import {
-  checked,
   readDataAttachments,
   readDataComments,
   readDataLinks,
@@ -146,7 +145,7 @@ const allPages = function allPages(
       items.push(...next.items)
       cursor = next.nextCursor
     }
-    const workspace = yield* checked(() => requireDataWorkspace(scope, workspaceId))
+    const workspace = yield* checkedPageRead(() => requireDataWorkspace(scope, workspaceId))
     return {
       ...page,
       items: items.map((entry) => withWorkspaceSlug(entry, workspace.slug)),
@@ -156,7 +155,7 @@ const allPages = function allPages(
 }
 const lookups = function lookups(scope: RequestScope, workspaceId: string): ReturnType<typeof readIssueLookups> {
   return Effect.gen(function* () {
-    yield* checked(() => requireDataWorkspace(scope, workspaceId))
+    yield* checkedPageRead(() => requireDataWorkspace(scope, workspaceId))
     return yield* readIssueLookups(workspaceId)
   })
 }
@@ -170,12 +169,12 @@ export const loadIssues = function loadIssues(
     if (!workspace) {
       return null
     }
-    yield* checked(() => requireDataWorkspace(scope, workspace.id))
+    yield* checkedPageRead(() => requireDataWorkspace(scope, workspace.id))
     const workspaceSlug = workspace.slug
     const project = selectedProject(scope)
     const projects = scope.projects.filter((entry) => entry.workspace_id === workspace.id)
     if (project) {
-      yield* checked(() => requireDataProject(scope, project.id, workspace.id))
+      yield* checkedPageRead(() => requireDataProject(scope, project.id, workspace.id))
     }
     const { statuses, taskTypes } = yield* lookups(scope, workspace.id)
     const reviewParam = url.searchParams.get('review')
@@ -287,7 +286,7 @@ export const loadIssue = function loadIssue(
   params: IssueRouteParams = {},
 ): Effect.Effect<IssueLoaderData | null, ReadFailure, RequestServices> {
   return Effect.gen(function* () {
-    const identifier = yield* checked(() => issueIdentifier(url, scope, params))
+    const identifier = yield* checkedPageRead(() => issueIdentifier(url, scope, params))
     if (Predicate.isNullish(identifier) || String.isEmpty(identifier)) {
       return null
     }
@@ -301,7 +300,7 @@ export const loadIssue = function loadIssue(
     }
     const workspaceSlug = workspace.slug
     const issue = yield* readDataIssue(workspace.id, identifier)
-    const project = yield* checked(() => requireDataProject(scope, issue.project_id ?? '', workspace.id))
+    const project = yield* checkedPageRead(() => requireDataProject(scope, issue.project_id ?? '', workspace.id))
     const detailScope: RequestScope = {
       ...scope,
       selection: { kind: 'project', workspace, project },
@@ -415,7 +414,7 @@ export const loadEpics = function loadEpics(
     if (!workspace || !project) {
       return null
     }
-    yield* checked(() => requireDataProject(scope, project.id, workspace.id))
+    yield* checkedPageRead(() => requireDataProject(scope, project.id, workspace.id))
     const workspaceSlug = workspace.slug
     const { statuses, taskTypes } = yield* lookups(scope, workspace.id)
     const epic = taskTypes.find((entry) => entry.key === 'epic')

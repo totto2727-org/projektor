@@ -33,16 +33,10 @@ import { SprintSchema } from '#contracts/web-schemas/planning.ts'
 import { browserRequest, coreResult } from '@/core.ts'
 import { RequestServices } from '@/request.ts'
 import type { PageFailure } from '@/request.ts'
-import { dataError } from '@/server/data-context.ts'
-import { ScopeError } from '@/server/errors.ts'
 
 type IssueRead<A> = Effect.Effect<A, PageFailure, RequestServices>
 type IssueSearchResult = Types.Mutable<(typeof SearchResultsSchema.Type)[number]>
 type WikiAttachmentSearchResult = Types.Mutable<(typeof WikiSearchResultsSchema.Type)[number]>
-
-export const checked = function checked<A>(read: () => A): Effect.Effect<A, PageFailure> {
-  return Effect.try({ catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)), try: read })
-}
 
 export const readDataIssue = function readDataIssue(
   workspaceId: string,

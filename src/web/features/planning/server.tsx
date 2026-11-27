@@ -12,7 +12,7 @@ import { IssuePageSchema } from '#contracts/web-schemas/planning.ts'
 import type { RequestScope } from '#core/web/scope.ts'
 import { readDataIssuePage, readSprints } from '@/features/issues/data.ts'
 import type { PageFailure, RequestServices } from '@/request.ts'
-import { dataError, requireDataProject, requireDataWorkspace } from '@/server/data-context.ts'
+import { checkedPageRead, dataError, requireDataProject, requireDataWorkspace } from '@/server/data-context.ts'
 import { ApiError, ScopeError } from '@/server/errors.ts'
 
 import { readFlowMetrics, readCodeHeatmap } from './data.ts'
@@ -34,12 +34,9 @@ const selectedProject = function selectedProject(
   projectId: string,
   workspaceId: string,
 ): Effect.Effect<ReturnType<typeof requireDataProject>, ApiError | ScopeError> {
-  return Effect.try({
-    catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
-    try: () => {
-      requireDataWorkspace(scope, workspaceId)
-      return requireDataProject(scope, projectId, workspaceId)
-    },
+  return checkedPageRead(() => {
+    requireDataWorkspace(scope, workspaceId)
+    return requireDataProject(scope, projectId, workspaceId)
   })
 }
 
