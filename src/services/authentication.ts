@@ -2,6 +2,7 @@ import { String, Predicate, Effect, Schema, Result } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 import { z } from 'zod'
 
+import { createLocalCache } from '#commands/cache.ts'
 import { ensureUserProvisioned } from '#commands/provisioning.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_MULTIPLE_CHOICES, HTTP_OK, HTTP_SERVICE_UNAVAILABLE, HTTP_UNAUTHORIZED } from '#contracts/http-status.ts'
@@ -174,10 +175,11 @@ const JwkSchema = Schema.Struct({
 })
 const JwksSchema = Schema.Struct({ keys: Schema.Array(JwkSchema) })
 const decodeJwksResponse = HttpClientResponse.schemaBodyJson(JwksSchema)
-let inMemoryCertsCache: { keys: JsonWebKey[]; expiresAt: number } | null = null
+const CERTS_CACHE_KEY = 'cf-access-certs'
+const CERTS_LOCAL_TTL_MS = SECONDS_PER_HOUR * MILLISECONDS_PER_SECOND
+const inMemoryCertsCache = createLocalCache<JsonWebKey[]>(CERTS_LOCAL_TTL_MS)
 
 let lastForcedRefreshAt = 0
-const CERTS_LOCAL_TTL_MS = SECONDS_PER_HOUR * MILLISECONDS_PER_SECOND
 
 const FORCE_REFRESH_COOLDOWN_MS = SECONDS_PER_MINUTE * MILLISECONDS_PER_SECOND
 const readCachedAuthValue = async function readCachedAuthValue(
@@ -212,11 +214,11 @@ const fetchAndCacheCfAccessKeys = async function fetchAndCacheCfAccessKeys(
     key_ops ? Object.assign(key, { key_ops: [...key_ops] }) : key,
   )
   try {
-    await env.KV.put('cf-access-certs', JSON.stringify(keys), { expirationTtl: 3600 })
+    await env.KV.put(CERTS_CACHE_KEY, JSON.stringify(keys), { expirationTtl: 3600 })
   } catch (error) {
     hostDiagnostics.error('[auth] failed to cache cf-access-certs in KV, continuing without it:', error)
   }
-  inMemoryCertsCache = { keys, expiresAt: currentEpochMilliseconds() + CERTS_LOCAL_TTL_MS }
+  inMemoryCertsCache.set(CERTS_CACHE_KEY, keys)
   return keys
 }
 const getCfAccessKeys = async function getCfAccessKeys(
@@ -227,16 +229,17 @@ const getCfAccessKeys = async function getCfAccessKeys(
     lastForcedRefreshAt = currentEpochMilliseconds()
     return fetchAndCacheCfAccessKeys(env)
   }
-  if (inMemoryCertsCache && inMemoryCertsCache.expiresAt > currentEpochMilliseconds()) {
-    return inMemoryCertsCache.keys
+  const localKeys = inMemoryCertsCache.get(CERTS_CACHE_KEY)
+  if (localKeys) {
+    return localKeys
   }
   const cached = await readCachedAuthValue(
-    async () => env.KV.get('cf-access-certs', 'json'),
+    async () => env.KV.get(CERTS_CACHE_KEY, 'json'),
     '[auth] failed to read cf-access-certs from KV, fetching fresh:',
   )
   if (Predicate.isTruthy(cached)) {
     const keys = cached as JsonWebKey[]
-    inMemoryCertsCache = { keys, expiresAt: currentEpochMilliseconds() + CERTS_LOCAL_TTL_MS }
+    inMemoryCertsCache.set(CERTS_CACHE_KEY, keys)
     return keys
   }
   return fetchAndCacheCfAccessKeys(env)
@@ -368,6 +371,6 @@ export const authenticateBrowser = async function authenticateBrowser(
   throw new BrowserAuthenticationError(HTTP_UNAUTHORIZED, 'Unauthorized')
 }
 export const resetAuthCachesForTests = function resetAuthCachesForTests(): void {
-  inMemoryCertsCache = null
+  inMemoryCertsCache.invalidate(CERTS_CACHE_KEY)
   inMemoryUserCache.clear()
 }
