@@ -1,7 +1,7 @@
 'use client'
 
 import { useForm, useSelector } from '@tanstack/react-form'
-import { String, Predicate, Schema } from 'effect'
+import { String, Predicate, Schema, Function } from 'effect'
 import { useActionState, useEffect } from 'react'
 import type { JSX } from 'react'
 
@@ -23,13 +23,11 @@ interface Props {
 
 const NewSourceForm = ({
   name,
-  setName,
   description,
-  setDescription,
   origins,
-  setOrigins,
   creating,
   error,
+  setFieldValue,
   validationErrors,
   valid,
   action,
@@ -38,13 +36,11 @@ const NewSourceForm = ({
   onCancel,
 }: {
   name: string
-  setName: (nextName: string) => void
   description: string
-  setDescription: (nextDescription: string) => void
   origins: string
-  setOrigins: (nextOrigins: string) => void
   creating: boolean
   error: string | null
+  setFieldValue: (field: 'name' | 'description' | 'origins', value: string) => void
   validationErrors: unknown
   valid: boolean
   action: (data: FormData) => void
@@ -73,7 +69,7 @@ const NewSourceForm = ({
         name='name'
         value={name}
         onChange={(event) => {
-          setName(event.target.value)
+          setFieldValue('name', event.target.value)
         }}
         required
         maxLength={100}
@@ -91,7 +87,7 @@ const NewSourceForm = ({
         name='description'
         value={description}
         onChange={(event) => {
-          setDescription(event.target.value)
+          setFieldValue('description', event.target.value)
         }}
         maxLength={500}
       />
@@ -109,7 +105,7 @@ const NewSourceForm = ({
         rows={2}
         value={origins}
         onChange={(event) => {
-          setOrigins(event.target.value)
+          setFieldValue('origins', event.target.value)
         }}
       />
     </div>
@@ -142,15 +138,6 @@ export const NewSourceModal = ({ projectId, workspaceSlug, onClose, onCreated }:
     state.fieldMeta.description?.errors,
     state.fieldMeta.origins?.errors,
   ])
-  const setName = (value: string): void => {
-    form.setFieldValue('name', value)
-  }
-  const setDescription = (value: string): void => {
-    form.setFieldValue('description', value)
-  }
-  const setOrigins = (value: string): void => {
-    form.setFieldValue('origins', value)
-  }
   useEffect(() => {
     if (Predicate.isNotNullish(newToken) && String.isNonEmpty(newToken)) {
       onCreated?.()
@@ -158,15 +145,7 @@ export const NewSourceModal = ({ projectId, workspaceSlug, onClose, onCreated }:
   }, [newToken, onCreated])
 
   return (
-    <Dialog
-      open
-      onClose={() => {
-        if (Predicate.isNullish(newToken) || String.isEmpty(newToken)) {
-          onClose()
-        }
-      }}
-      ariaLabel='New feedback source'
-    >
+    <Dialog open onClose={isNonEmptyText(newToken) ? Function.constVoid : onClose} ariaLabel='New feedback source'>
       <h2 className='mb-5 text-lg font-bold text-text-base'>New feedback source</h2>
 
       {Predicate.isNotNullish(newToken) && String.isNonEmpty(newToken) ? (
@@ -183,12 +162,10 @@ export const NewSourceModal = ({ projectId, workspaceSlug, onClose, onCreated }:
         </div>
       ) : (
         <NewSourceForm
+          setFieldValue={form.setFieldValue}
           name={name}
-          setName={setName}
           description={description}
-          setDescription={setDescription}
           origins={origins}
-          setOrigins={setOrigins}
           creating={creating}
           error={error}
           validationErrors={validationErrors}
