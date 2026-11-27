@@ -349,6 +349,26 @@ const readBrand = async function readBrand(ctx: ServiceCtx): Promise<WorkspaceBr
   return Effect.runPromise(data.readWorkspaceBrand(ctx.db, ctx.workspaceId))
 }
 
+const deleteWorkspaceData = async function deleteWorkspaceData(ctx: ServiceCtx, brand: WorkspaceBrand): Promise<void> {
+  const queryResult = await ctx.db
+    .prepare("SELECT r2_key AS k FROM attachments WHERE workspace_id = ?1 AND kind = 'file' AND r2_key IS NOT NULL")
+    .bind(ctx.workspaceId)
+    .all<{ k: string }>()
+  const r2Keys = queryResult.results.map((result) => result.k)
+  await ctx.db.batch(WORKSPACE_CLEANUP_SQL.map((sql) => ctx.db.prepare(sql).bind(ctx.workspaceId)))
+  await deleteR2Keys(ctx.r2, r2Keys, (error) => {
+    hostDiagnostics.error('deleteWorkspace: R2 cleanup failed', { err: String(error) })
+  })
+  const logoKey = brand.logoR2Key ?? ''
+  if (Predicate.isTruthy(logoKey)) {
+    try {
+      await ctx.r2.delete(logoKey)
+    } catch {
+      // Workspace deletion has committed. A failed logo cleanup cannot roll it back.
+    }
+  }
+}
+
 export const deleteWorkspace = async function deleteWorkspace(
   ctx: ServiceCtx,
   pathSlug: string,
@@ -395,23 +415,7 @@ export const deleteWorkspace = async function deleteWorkspace(
    * FK at all. Projects are already gone (checked above), so this is workspace-level
    * data only. Set-based, constant statement count, one atomic batch; R2 after commit.
    */
-  const queryResult = await ctx.db
-    .prepare("SELECT r2_key AS k FROM attachments WHERE workspace_id = ?1 AND kind = 'file' AND r2_key IS NOT NULL")
-    .bind(ctx.workspaceId)
-    .all<{ k: string }>()
-  const r2Keys = queryResult.results.map((result) => result.k)
-  await ctx.db.batch(WORKSPACE_CLEANUP_SQL.map((sql) => ctx.db.prepare(sql).bind(ctx.workspaceId)))
-  await deleteR2Keys(ctx.r2, r2Keys, (error) => {
-    hostDiagnostics.error('deleteWorkspace: R2 cleanup failed', { err: String(error) })
-  })
-  const logoKey = brand.logoR2Key ?? ''
-  if (Predicate.isTruthy(logoKey)) {
-    try {
-      await ctx.r2.delete(logoKey)
-    } catch {
-      // Workspace deletion has committed. A failed logo cleanup cannot roll it back.
-    }
-  }
+  await deleteWorkspaceData(ctx, brand)
   return { ok: true }
 }
 
