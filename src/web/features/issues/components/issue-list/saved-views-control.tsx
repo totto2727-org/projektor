@@ -63,6 +63,11 @@ const ViewsMenu = ({ saved }: { saved: Saved }): undefined | JSX.Element => {
 const SaveViewControl = ({ saved }: { saved: Saved }): JSX.Element => {
   const { showSaveInput, setShowSaveInput, saveViewName, setSaveViewName, doSaveView } = saved
 
+  const cancelSave = useCallback((): void => {
+    setSaveViewName('')
+    setShowSaveInput(false)
+  }, [setSaveViewName, setShowSaveInput])
+
   const restoreFocus = useRef(false)
   const restoreTrigger = useCallback((button: HTMLButtonElement | null): void => {
     if (button && restoreFocus.current) {
@@ -101,8 +106,7 @@ const SaveViewControl = ({ saved }: { saved: Saved }): JSX.Element => {
             void doSaveView()
           }
           if (event.key === 'Escape') {
-            setSaveViewName('')
-            setShowSaveInput(false)
+            cancelSave()
           }
         }}
         placeholder='View name…'
@@ -121,10 +125,7 @@ const SaveViewControl = ({ saved }: { saved: Saved }): JSX.Element => {
       <button
         type='button'
         aria-label='Cancel save view'
-        onClick={() => {
-          setSaveViewName('')
-          setShowSaveInput(false)
-        }}
+        onClick={cancelSave}
         className='bg-transparent border-none text-text-muted cursor-pointer text-base px-1 leading-none'
       >
         ×

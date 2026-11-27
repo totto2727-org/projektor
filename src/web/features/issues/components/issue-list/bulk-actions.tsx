@@ -63,6 +63,9 @@ export const IssueBulkProvider = ({
       return next
     })
   }, [])
+  const clearSelection = useCallback((): void => {
+    setSelected(new Set())
+  }, [])
   const selection = useMemo(() => ({ selected, toggle }), [selected, toggle])
   const change = async function change(changes: { statusId: string } | { priority: string }): Promise<void> {
     const ids = [...selected]
@@ -80,7 +83,7 @@ export const IssueBulkProvider = ({
       )
       // oxlint-disable-next-line rules/no-effect-runtime-run -- Run the selected updates once per toolbar action so its first failure reaches the alert and leaves the selection intact.
       await Effect.runPromise(updates)
-      setSelected(new Set())
+      clearSelection()
     } catch (currentError) {
       setError(`Bulk update failed: ${nativeErrorMessageOr(currentError, String)}`)
     }
@@ -114,14 +117,7 @@ export const IssueBulkProvider = ({
         disabled={busy}
         ariaLabel='Bulk priority'
       />
-      <Button
-        variant='outline'
-        size='sm'
-        onClick={() => {
-          setSelected(new Set())
-        }}
-        disabled={busy}
-      >
+      <Button variant='outline' size='sm' onClick={clearSelection} disabled={busy}>
         Clear selection
       </Button>
     </>
