@@ -98,7 +98,7 @@ const renderSprintEditName = (
       type='text'
       value={sprintEditName}
       onInput={(event) => {
-        setSprintEditName((event.target as HTMLInputElement).value)
+        setSprintEditName(event.currentTarget.value)
       }}
       required
       maxLength={MAX_SPRINT_NAME_LENGTH}
@@ -137,7 +137,7 @@ const renderSprintEditStart = (
       type='date'
       value={sprintEditStart}
       onInput={(event) => {
-        setSprintEditStart((event.target as HTMLInputElement).value)
+        setSprintEditStart(event.currentTarget.value)
       }}
       className={SPRINT_EDIT_INPUT_CLASS}
     />
@@ -154,7 +154,7 @@ const renderSprintEditEnd = (
       type='date'
       value={sprintEditEnd}
       onInput={(event) => {
-        setSprintEditEnd((event.target as HTMLInputElement).value)
+        setSprintEditEnd(event.currentTarget.value)
       }}
       className={SPRINT_EDIT_INPUT_CLASS}
     />
@@ -181,7 +181,7 @@ const renderSprintEditGoal = (
         type='text'
         value={sprintEditGoal}
         onInput={(event) => {
-          setSprintEditGoal((event.target as HTMLInputElement).value)
+          setSprintEditGoal(event.currentTarget.value)
         }}
         maxLength={MAX_SPRINT_GOAL_LENGTH}
         placeholder='What do you want to achieve this sprint?'

@@ -1,8 +1,14 @@
 'use client'
-import { useForm, useSelector } from '@tanstack/react-form'
-import type { DeepValue, FormValidateOrFn, FormAsyncValidateOrFn, ReactFormExtendedApi } from '@tanstack/react-form'
+import { functionalUpdate, useForm, useSelector } from '@tanstack/react-form'
+import type {
+  DeepKeys,
+  DeepValue,
+  FormValidateOrFn,
+  FormAsyncValidateOrFn,
+  ReactFormExtendedApi,
+} from '@tanstack/react-form'
 import type { Types } from 'effect'
-import { Predicate, Schema } from 'effect'
+import { Schema } from 'effect'
 import { useRef } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 
@@ -11,6 +17,10 @@ import { MAX_ISSUE_BODY_LENGTH, MAX_ISSUE_COMMENT_LENGTH, MAX_ISSUE_TITLE_LENGTH
 type IssueValidator<V> = ReturnType<typeof Schema.toStandardSchemaV1<Schema.Codec<unknown, NoInfer<V>>>>
 type SyncValidator<V> = FormValidateOrFn<V> | undefined
 type AsyncValidator<V> = FormAsyncValidateOrFn<V> | undefined
+type FieldKey<V> = keyof V & string & DeepKeys<V>
+type FieldSetter<V, K extends FieldKey<V>> = Dispatch<SetStateAction<DeepValue<V, K>>>
+type FieldSetters<V> = { [K in FieldKey<V>]?: FieldSetter<V, K> }
+
 interface IssueForm<V> {
   form: ReactFormExtendedApi<
     V,
@@ -28,7 +38,7 @@ interface IssueForm<V> {
   >
   values: V
   isValid: boolean
-  field: <K extends keyof V & string>(name: K) => [V[K], Dispatch<SetStateAction<V[K]>>]
+  field: <K extends FieldKey<V>>(name: K) => [V[K], FieldSetter<V, K>]
   validate: () => Promise<boolean>
 }
 
@@ -64,20 +74,17 @@ export const useIssueForm = function useIssueForm<Values extends Record<string, 
   })
   const values = useSelector(form.store, (state) => state.values)
   const isValid = useSelector(form.store, (state) => state.isValid)
-  const setters = useRef(new Map<string, (next: unknown) => void>())
-  const field = function field<Key extends keyof Values & string>(
-    name: Key,
-  ): [Values[Key], Dispatch<SetStateAction<Values[Key]>>] {
-    let setter = setters.current.get(name)
-    if (!setter) {
-      setter = (next: unknown) => {
-        const value = Predicate.isFunction(next)
-          ? (next as (previous: Values[Key]) => Values[Key])(form.state.values[name])
-          : (next as Values[Key])
-        form.setFieldValue(name, value as DeepValue<Values, Key>)
-      }
-      setters.current.set(name, setter)
+  const setters = useRef<FieldSetters<Values>>({})
+  const field = function field<Key extends FieldKey<Values>>(name: Key): [Values[Key], FieldSetter<Values, Key>] {
+    const cached = setters.current[name]
+    if (Object.hasOwn(setters.current, name) && cached) {
+      return [values[name], cached]
     }
+    const setter: FieldSetter<Values, Key> = (next) => {
+      const value = functionalUpdate(next, form.getFieldValue(name))
+      form.setFieldValue(name, value)
+    }
+    setters.current = { ...setters.current, [name]: setter }
     return [values[name], setter]
   }
   const validate = async function validate(): Promise<boolean> {

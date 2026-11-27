@@ -118,7 +118,7 @@ const DateRangeFilter = ({
           aria-label='From date'
           value={filterDateFrom}
           onInput={(event) => {
-            setFilterDateFrom((event.target as HTMLInputElement).value)
+            setFilterDateFrom(event.currentTarget.value)
           }}
           className='w-full px-2 py-[0.3rem] border border-border rounded text-sm bg-bg text-text-base mt-[0.2rem]'
         />
@@ -130,7 +130,7 @@ const DateRangeFilter = ({
           aria-label='To date'
           value={filterDateTo}
           onInput={(event) => {
-            setFilterDateTo((event.target as HTMLInputElement).value)
+            setFilterDateTo(event.currentTarget.value)
           }}
           className='w-full px-2 py-[0.3rem] border border-border rounded text-sm bg-bg text-text-base mt-[0.2rem]'
         />

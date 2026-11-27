@@ -352,7 +352,7 @@ export const TitleSection = ({
           type='text'
           value={editTitle}
           onInput={(event) => {
-            setEditTitle((event.target as HTMLInputElement).value)
+            setEditTitle(event.currentTarget.value)
           }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
@@ -785,7 +785,7 @@ const LinkForm = ({
       type='text'
       value={linkFormRef}
       onInput={(event) => {
-        setLinkFormRef((event.target as HTMLInputElement).value)
+        setLinkFormRef(event.currentTarget.value)
         setLinkFormError(undefined)
       }}
       onKeyDown={(event) => {
@@ -1312,7 +1312,7 @@ const UrlLinkForm = ({
       type='url'
       value={urlValue}
       onInput={(event) => {
-        setUrlValue((event.target as HTMLInputElement).value)
+        setUrlValue(event.currentTarget.value)
         setLinkError(undefined)
       }}
       onKeyDown={(event) => {
@@ -1335,7 +1335,7 @@ const UrlLinkForm = ({
       type='text'
       value={labelValue}
       onInput={(event) => {
-        setLabelValue((event.target as HTMLInputElement).value)
+        setLabelValue(event.currentTarget.value)
       }}
       onKeyDown={(event) => {
         if (event.key === 'Enter') {
@@ -1652,7 +1652,7 @@ const CommentItem = ({
           <textarea
             value={editBody}
             onInput={(event) => {
-              onChangeBody((event.target as HTMLTextAreaElement).value)
+              onChangeBody(event.currentTarget.value)
             }}
             rows={4}
             className='w-full px-3 py-2 border border-border rounded text-sm resize-y box-border mb-2 bg-bg text-text-base'
@@ -1867,7 +1867,7 @@ export const CommentsSection = ({
         <textarea
           value={newComment}
           onInput={(event) => {
-            setNewComment((event.target as HTMLTextAreaElement).value)
+            setNewComment(event.currentTarget.value)
           }}
           placeholder='Add a comment…'
           rows={4}
@@ -2016,7 +2016,7 @@ const PointsField = ({
           type='number'
           value={pointsValue}
           onInput={(event) => {
-            setPointsValue((event.target as HTMLInputElement).value)
+            setPointsValue(event.currentTarget.value)
           }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {

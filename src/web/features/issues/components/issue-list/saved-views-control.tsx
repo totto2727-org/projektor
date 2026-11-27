@@ -94,7 +94,7 @@ const SaveViewControl = ({ saved }: { saved: Saved }): JSX.Element => {
         type='text'
         value={saveViewName}
         onInput={(event) => {
-          setSaveViewName((event.target as HTMLInputElement).value)
+          setSaveViewName(event.currentTarget.value)
         }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {

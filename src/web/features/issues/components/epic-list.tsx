@@ -358,7 +358,7 @@ const CreateEpicModal = ({
         type='text'
         value={createTitle}
         onInput={(event) => {
-          setCreateTitle((event.target as HTMLInputElement).value)
+          setCreateTitle(event.currentTarget.value)
         }}
         placeholder='Epic title'
         required

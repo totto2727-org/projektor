@@ -27,7 +27,7 @@ export const SearchBox = ({
       name='q'
       value={searchQuery}
       onInput={(event) => {
-        setSearchQuery((event.target as HTMLInputElement).value)
+        setSearchQuery(event.currentTarget.value)
       }}
       placeholder='Search…'
       aria-label='Search issues'

@@ -125,7 +125,7 @@ const renderCreateIssueTitle = (
         maxLength={500}
         value={createTitle}
         onInput={(event) => {
-          setCreateTitle((event.target as HTMLInputElement).value)
+          setCreateTitle(event.currentTarget.value)
         }}
         placeholder='Issue title'
         required
