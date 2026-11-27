@@ -227,27 +227,28 @@ interface RangeControlState<Errors extends unknown[]> {
   showErrors: boolean
 }
 
-interface MetricsDateRangeFieldProps {
-  id: string
-  label: string
-  max?: string
-  min?: string
-  name: string
-  onBlur: () => void
-  onChange: ChangeEventHandler<HTMLInputElement>
-  value: string
-}
-
-const renderMetricsDateRangeField = ({
-  id,
-  label,
-  max,
-  min,
-  name,
-  onBlur,
-  onChange,
-  value,
-}: MetricsDateRangeFieldProps): JSX.Element => (
+const renderMetricsDateField = (
+  field: {
+    state: { value: string }
+    handleBlur: () => void
+    handleChange: (value: string) => void
+  },
+  {
+    id,
+    label,
+    max,
+    min,
+    name,
+    onChange,
+  }: {
+    id: string
+    label: string
+    max?: string
+    min?: string
+    name: string
+    onChange: ChangeEventHandler<HTMLInputElement>
+  },
+): JSX.Element => (
   <label className='text-[0.7rem] text-text-muted' htmlFor={id}>
     {label}
     <input
@@ -255,50 +256,16 @@ const renderMetricsDateRangeField = ({
       type='date'
       name={name}
       aria-label={`${label} date`}
-      value={value}
+      value={field.state.value}
       max={max}
       min={min}
       required
-      onBlur={onBlur}
+      onBlur={field.handleBlur}
       onChange={onChange}
       className='block px-2 py-[0.3rem] border border-border rounded text-sm bg-bg text-text-base mt-[0.2rem]'
     />
   </label>
 )
-
-interface MetricsDateFieldState {
-  state: { value: string }
-  handleBlur: () => void
-  handleChange: (value: string) => void
-}
-
-const renderMetricsDateField = ({
-  field,
-  id,
-  label,
-  max,
-  min,
-  name,
-}: {
-  field: MetricsDateFieldState
-  id: string
-  label: string
-  max?: string
-  min?: string
-  name: string
-}): JSX.Element =>
-  renderMetricsDateRangeField({
-    id,
-    label,
-    max,
-    min,
-    name,
-    onBlur: field.handleBlur,
-    onChange: (event) => {
-      field.handleChange(event.currentTarget.value)
-    },
-    value: field.state.value,
-  })
 
 const renderMetricsGranularityField = (field: {
   state: { value: string }
@@ -385,7 +352,7 @@ const renderMetricsRangeControls = <Errors extends unknown[]>({
   </>
 )
 
-const MetricsRangeForm = ({
+const useMetricsRangeForm = ({
   projectId,
   workspaceSlug,
   initialUrl,
@@ -430,12 +397,14 @@ const MetricsRangeForm = ({
       sinceField: (
         <form.Field name='since'>
           {(field) =>
-            renderMetricsDateField({
-              field,
+            renderMetricsDateField(field, {
               id: 'metrics-since',
               label: 'From',
               max: range.until,
               name: 'since',
+              onChange: (event) => {
+                field.handleChange(event.currentTarget.value)
+              },
             })
           }
         </form.Field>
@@ -443,12 +412,14 @@ const MetricsRangeForm = ({
       untilField: (
         <form.Field name='until'>
           {(field) =>
-            renderMetricsDateField({
-              field,
+            renderMetricsDateField(field, {
               id: 'metrics-until',
               label: 'To',
               min: range.since,
               name: 'until',
+              onChange: (event) => {
+                field.handleChange(event.currentTarget.value)
+              },
             })
           }
         </form.Field>
@@ -500,16 +471,17 @@ export const MetricsDashboard = ({
   heatmapMode?: HeatmapMode
   heatmapError?: string | null
 }): JSX.Element => {
+  const rangeForm = useMetricsRangeForm({
+    projectId,
+    workspaceSlug,
+    initialUrl,
+    initialRange,
+    heatmapMode,
+  })
   return (
     <div>
       <h1 className='m-0 mb-5 text-2xl font-bold text-text-base'>Metrics</h1>
-      <MetricsRangeForm
-        projectId={projectId}
-        workspaceSlug={workspaceSlug}
-        initialUrl={initialUrl}
-        initialRange={initialRange}
-        heatmapMode={heatmapMode}
-      />
+      {rangeForm}
       <FlowBand metrics={metrics} />
       <EfficiencyBand metrics={metrics} />
       <SectionBand>
