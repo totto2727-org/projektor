@@ -67,10 +67,12 @@ describe('planning ServerFns with real D1 authentication and shared commands', (
   test('creates via the shared command with browser calendar offsets and normalized fields', async () => {
     const testFixture = fixture()
     const result = await testFixture.invoke(actions.createSprint, JSON_NULL, formData(draft))
-    expect(result).toMatchObject({ ok: true, value: { id: expect.any(String) } })
     const row = testFixture.sqlite
-      .prepare("SELECT name,goal,start_date,end_date,project_id FROM sprints WHERE name='Sprint' AND goal='Goal'")
+      .prepare(
+        "SELECT id,name,goal,start_date,end_date,project_id FROM sprints WHERE name='Sprint' AND goal='Goal' AND typeof(id)='text'",
+      )
       .get()
+    expect(result).toMatchObject({ ok: true, value: { id: row?.id } })
     expect(row).toMatchObject({
       name: 'Sprint',
       goal: 'Goal',
