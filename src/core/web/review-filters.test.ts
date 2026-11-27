@@ -58,7 +58,7 @@ const fixture = function fixture() {
   }
   const page = (params: string) => run(readDataIssuePage(scope, workspace.id, new URLSearchParams(params)))
   const search = (review?: ReviewFilter, projectId?: string) =>
-    run(searchDataIssues(scope, workspace.id, 'Needle', projectId, review))
+    run(searchDataIssues(scope, workspace.id, { query: 'Needle', projectId, review }))
   return { ...database, selected, page, search, run }
 }
 

@@ -5,7 +5,7 @@ import { String, Predicate, Effect, Schema } from 'effect'
 import { ScopeError } from '#contracts/errors.ts'
 import type { ApiError } from '#contracts/errors.ts'
 import { HTTP_BAD_REQUEST, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
-import type { ReviewFilter, ReviewTarget } from '#contracts/review-targets.ts'
+import type { ReviewTarget } from '#contracts/review-targets.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { WikiSearchResultsSchema } from '#contracts/web-schemas/issue-actions.ts'
 import {
@@ -121,9 +121,7 @@ export const readDataIssuePage = function readDataIssuePage(
 export const searchDataIssues = function searchDataIssues(
   scope: RequestScope,
   workspaceId: string,
-  query: string,
-  projectId?: string,
-  review?: ReviewFilter,
+  { query, projectId, review }: Pick<issueQueries.IssueSearchOptions, 'query' | 'projectId' | 'review'>,
 ): IssueRead<(issueQueries.IssueSearchRow & { reviewTargets: ReviewTarget[] })[]> {
   return Effect.gen(function* () {
     const { db } = yield* RequestServices
@@ -150,39 +148,25 @@ export const searchDataIssues = function searchDataIssues(
     return rows.map((entry) => withReviewTargets(entry, targets))
   })
 }
-export const readDataComments = function readDataComments(
-  scope: RequestScope,
-  workspaceId: string,
-  identifier: string,
-  projectId?: string,
-): IssueRead<Comment[]> {
+export const readDataComments = function readDataComments(workspaceId: string, issue: Issue): IssueRead<Comment[]> {
   return Effect.gen(function* () {
     const { db } = yield* RequestServices
-    const issue = yield* readDataIssue(scope, workspaceId, identifier, projectId)
     return normalizeComments(yield* listComments(db, workspaceId, issue.id).pipe(Effect.mapError(dataError)))
   })
 }
-export const readDataLinks = function readDataLinks(
-  scope: RequestScope,
-  workspaceId: string,
-  identifier: string,
-  projectId?: string,
-): IssueRead<IssueLink[]> {
+export const readDataLinks = function readDataLinks(workspaceId: string, issue: Issue): IssueRead<IssueLink[]> {
   return Effect.gen(function* () {
     const { db } = yield* RequestServices
-    const issue = yield* readDataIssue(scope, workspaceId, identifier, projectId)
     return normalizeLinks(yield* listLinksForIssue(db, workspaceId, issue.id).pipe(Effect.mapError(dataError)))
   })
 }
 export const readDataAttachments = function readDataAttachments(
   scope: RequestScope,
   workspaceId: string,
-  identifier: string,
-  projectId?: string,
+  issue: Issue,
 ): IssueRead<Attachment[]> {
   return Effect.gen(function* () {
     const { db } = yield* RequestServices
-    const issue = yield* readDataIssue(scope, workspaceId, identifier, projectId)
     const predicate = yield* checkedPageRead(() => visibleProjectPredicate(scope, workspaceId, sql`w.project_id`))
     const linkedWikiVisibility = predicate ? new SQLiteSyncDialect().sqlToQuery(predicate) : undefined
     const rows = yield* listAttachments(db, workspaceId, {

@@ -16,6 +16,7 @@ import {
   normalizeStatuses,
   normalizeTaskTypes,
 } from '#contracts/web-schemas/issues.ts'
+import type { Issue } from '#contracts/web-schemas/issues.ts'
 import { SprintSchema } from '#contracts/web-schemas/planning.ts'
 import type { CoreReply } from '#core/contract.ts'
 import { coreReply } from '#core/contract.ts'
@@ -81,6 +82,25 @@ export const makeIssueReadHandlers = <R>(envSource: Effect.Effect<CoreEnvironmen
   ): CoreReply<R, S> {
     return Effect.flatMap(envSource, (env) => coreReply(operation, schema, read(env)))
   }
+  const relatedIssue =
+    <S extends Schema.Top, A, E>(
+      name: string,
+      schema: S,
+      read: (scope: WorkspaceReadScope, issue: Issue) => Effect.Effect<A, E, CoreReadServices>,
+    ): ((...args: IssueReadArguments) => CoreReply<R, S>) =>
+    (request, workspaceId, identifier, projectId) =>
+      reply(name, schema, (env) =>
+        webRead(
+          env,
+          request,
+          workspaceId,
+          (scope) =>
+            Effect.flatMap(data.readDataIssue(scope, workspaceId, identifier, projectId), (issue) =>
+              read(scope, issue),
+            ),
+          projectId,
+        ),
+      )
   return {
     webIssue: (request: WebRequest, workspaceId: string, identifier: string, projectId?: string): CoreReply<R> =>
       reply('webIssue', IssueSchema, (env) =>
@@ -114,50 +134,19 @@ export const makeIssueReadHandlers = <R>(envSource: Effect.Effect<CoreEnvironmen
           env,
           request,
           workspaceId,
-          (scope) => data.searchDataIssues(scope, workspaceId, query, projectId, review),
+          (scope) => data.searchDataIssues(scope, workspaceId, { query, projectId, review }),
           projectId,
         ),
       ),
-    webIssueComments: (
-      request: WebRequest,
-      workspaceId: string,
-      identifier: string,
-      projectId?: string,
-    ): CoreReply<R> =>
-      reply('webIssueComments', CommentsSchema, (env) =>
-        webRead(
-          env,
-          request,
-          workspaceId,
-          (scope) => data.readDataComments(scope, workspaceId, identifier, projectId),
-          projectId,
-        ),
-      ),
-    webIssueLinks: (request: WebRequest, workspaceId: string, identifier: string, projectId?: string): CoreReply<R> =>
-      reply('webIssueLinks', LinksSchema, (env) =>
-        webRead(
-          env,
-          request,
-          workspaceId,
-          (scope) => data.readDataLinks(scope, workspaceId, identifier, projectId),
-          projectId,
-        ),
-      ),
-    webIssueAttachments: (
-      request: WebRequest,
-      workspaceId: string,
-      identifier: string,
-      projectId?: string,
-    ): CoreReply<R> =>
-      reply('webIssueAttachments', AttachmentsSchema, (env) =>
-        webRead(
-          env,
-          request,
-          workspaceId,
-          (scope) => data.readDataAttachments(scope, workspaceId, identifier, projectId),
-          projectId,
-        ),
-      ),
+    webIssueComments: relatedIssue('webIssueComments', CommentsSchema, (scope, issue) =>
+      data.readDataComments(scope.selection.workspace.id, issue),
+    ),
+    webIssueLinks: relatedIssue('webIssueLinks', LinksSchema, (scope, issue) =>
+      data.readDataLinks(scope.selection.workspace.id, issue),
+    ),
+    webIssueAttachments: relatedIssue('webIssueAttachments', AttachmentsSchema, (scope, issue) =>
+      data.readDataAttachments(scope, scope.selection.workspace.id, issue),
+    ),
     webWikiAttachmentSearch: (request: WebRequest, workspaceId: string, query: string): CoreReply<R> =>
       reply('webWikiAttachmentSearch', WikiSearchResultsSchema, (env) =>
         webRead(env, request, workspaceId, (scope) => data.searchDataWikiAttachments(scope, workspaceId, query)),
