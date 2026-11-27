@@ -20,10 +20,8 @@ export const deriveProjectDescription = function deriveProjectDescription(
   projects: Readonly<ProjectMeta[]>,
   filterProject: string,
 ): string | null {
-  if (!filterProject) {
-    return null
-  }
-  return projects.find((project) => project.key === filterProject)?.description ?? null
+  const selected = filterProject ? projects.find((project) => project.key === filterProject) : undefined
+  return selected?.description ?? null
 }
 
 /**

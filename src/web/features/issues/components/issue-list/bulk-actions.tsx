@@ -13,10 +13,13 @@ import type { Issue, TaskStatus } from '@/features/issues/components/board-utils
 import { PRIORITY_OPTIONS } from '@/features/issues/utils/issue-utils.ts'
 
 const BULK_PRIORITY_OPTIONS = [{ label: 'Change priority', value: '' }, ...PRIORITY_OPTIONS]
-const Selection = createContext<{
-  selected: ReadonlySet<string>
-  toggle: (id: string, checked: boolean) => void
-} | null>(null)
+const Selection = createContext<
+  | {
+      selected: ReadonlySet<string>
+      toggle: (id: string, checked: boolean) => void
+    }
+  | undefined
+>(undefined)
 export const IssueSelectionControl = ({
   issue,
 }: {
