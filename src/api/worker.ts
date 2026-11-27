@@ -215,12 +215,13 @@ app.get('/wiki', async (httpContext) => {
     return httpContext.notFound()
   }
   const slug = httpContext.req.query('slug')
-  const shell = (): Promise<Response> => assets.fetch(new Request(new URL('/wiki/index.html', httpContext.req.url)))
-  if (Predicate.isNullish(slug) || String.isEmpty(slug)) {
-    return shell()
+  if (Predicate.isNotNullish(slug) && String.isNonEmpty(slug)) {
+    const page = await resolveWikiPageForSsr(httpContext, slug)
+    if (page) {
+      return httpContext.redirect(page.url, HTTP_MOVED_PERMANENTLY)
+    }
   }
-  const page = await resolveWikiPageForSsr(httpContext, slug)
-  return page ? httpContext.redirect(page.url, HTTP_MOVED_PERMANENTLY) : shell()
+  return assets.fetch(new Request(new URL('/wiki/index.html', httpContext.req.url)))
 })
 const fallbackAssetPath = function fallbackAssetPath(pathname: string, wikiSlugMatch: RegExpExecArray | null): string {
   if (/^\/projects\/[^/]+\/issues\/\d+\//u.test(pathname)) {
