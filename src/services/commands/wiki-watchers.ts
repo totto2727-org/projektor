@@ -41,6 +41,40 @@ interface ResolvedWatchTarget {
   parentId: string | null
 }
 
+const watchTargetColumns = {
+  id: schema.wikiPages.id,
+  slug: schema.wikiPages.slug,
+  title: schema.wikiPages.title,
+  projectId: schema.wikiPages.projectId,
+  parentId: schema.wikiPages.parentId,
+}
+
+const findRedirectedWatchTarget = async function findRedirectedWatchTarget(
+  orm: Orm,
+  workspaceId: string,
+  oldSlug: string,
+): Promise<ResolvedWatchTarget | undefined> {
+  const redirect = await orm
+    .select({ pageId: schema.wikiRedirects.pageId })
+    .from(schema.wikiRedirects)
+    .where(and(eq(schema.wikiRedirects.workspaceId, workspaceId), eq(schema.wikiRedirects.oldSlug, oldSlug)))
+    .get()
+  if (!redirect) {
+    return undefined
+  }
+  return orm
+    .select(watchTargetColumns)
+    .from(schema.wikiPages)
+    .where(
+      and(
+        eq(schema.wikiPages.id, redirect.pageId),
+        eq(schema.wikiPages.workspaceId, workspaceId),
+        isNull(schema.wikiPages.deletedAt),
+      ),
+    )
+    .get()
+}
+
 /*
  * PROJ-493: same id-or-slug + redirect-fallback resolution as services/wiki.ts's
  * resolvePageByIdOrSlug, plus the same project-visibility check as assertWikiPageVisible —
@@ -52,13 +86,7 @@ const resolveWatchTarget = async function resolveWatchTarget(
 ): Promise<ResolvedWatchTarget> {
   const orm = drizzle(ctx.db, { schema })
   const direct = await orm
-    .select({
-      id: schema.wikiPages.id,
-      slug: schema.wikiPages.slug,
-      title: schema.wikiPages.title,
-      projectId: schema.wikiPages.projectId,
-      parentId: schema.wikiPages.parentId,
-    })
+    .select(watchTargetColumns)
     .from(schema.wikiPages)
     .where(
       and(
@@ -74,33 +102,7 @@ const resolveWatchTarget = async function resolveWatchTarget(
     .orderBy(idFirst(idOrSlug))
     .get()
 
-  let page = direct
-  if (!page) {
-    const redirect = await orm
-      .select({ pageId: schema.wikiRedirects.pageId })
-      .from(schema.wikiRedirects)
-      .where(and(eq(schema.wikiRedirects.workspaceId, ctx.workspaceId), eq(schema.wikiRedirects.oldSlug, idOrSlug)))
-      .get()
-    if (redirect) {
-      page = await orm
-        .select({
-          id: schema.wikiPages.id,
-          slug: schema.wikiPages.slug,
-          title: schema.wikiPages.title,
-          projectId: schema.wikiPages.projectId,
-          parentId: schema.wikiPages.parentId,
-        })
-        .from(schema.wikiPages)
-        .where(
-          and(
-            eq(schema.wikiPages.id, redirect.pageId),
-            eq(schema.wikiPages.workspaceId, ctx.workspaceId),
-            isNull(schema.wikiPages.deletedAt),
-          ),
-        )
-        .get()
-    }
-  }
+  const page = direct ?? (await findRedirectedWatchTarget(orm, ctx.workspaceId, idOrSlug))
   if (!page) {
     throw new NotFoundError('Wiki page not found')
   }
@@ -214,8 +216,11 @@ const resolveAncestorChain = async function resolveAncestorChain(
 ): Promise<string[]> {
   const chain = [pageId]
   let cur = parentId
-  let depth = 0
-  while (Predicate.isNotNullish(cur) && String.isNonEmpty(cur) && depth < Number.increment(WIKI_MAX_NESTING_DEPTH)) {
+  while (
+    Predicate.isNotNullish(cur) &&
+    String.isNonEmpty(cur) &&
+    chain.length <= Number.increment(WIKI_MAX_NESTING_DEPTH)
+  ) {
     chain.push(cur)
     // oxlint-disable-next-line eslint/no-await-in-loop -- Each parent lookup supplies the next ancestor ID until the chain ends or reaches the depth limit.
     const row = await db
@@ -226,7 +231,6 @@ const resolveAncestorChain = async function resolveAncestorChain(
       break
     }
     cur = row.parent_id
-    depth = Number.increment(depth)
   }
   return chain
 }
@@ -324,9 +328,9 @@ const insertNotifications = async function insertNotifications(
    */
   const NOTIFICATION_INSERT_CHUNK_SIZE = 8
   // oxlint-disable-next-line rules/no-for-loops -- Insert eight recipients per D1 statement and stop issuing batches if a write fails.
-  for (let index = 0; index < values.length; index += NOTIFICATION_INSERT_CHUNK_SIZE) {
+  for (const batch of Iterable.chunksOf(values, NOTIFICATION_INSERT_CHUNK_SIZE)) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- Wait for this notification batch to commit before starting the next one.
-    await orm.insert(schema.wikiNotifications).values(values.slice(index, index + NOTIFICATION_INSERT_CHUNK_SIZE))
+    await orm.insert(schema.wikiNotifications).values(batch)
   }
 }
 
@@ -899,13 +903,10 @@ export const listWikiChanges = async function listWikiChanges(
     return visible
   }
 
-  let nextSince = since
-  const changes = await globalThis.Array.fromAsync(batch, async (row) => {
-    if (row.createdAt > nextSince) {
-      nextSince = row.createdAt
-    }
-    return toWikiChangeEvent(row, projectId, canSeeProject)
-  })
+  const nextSince = Array.isReadonlyArrayNonEmpty(batch) ? Array.lastNonEmpty(batch).createdAt : since
+  const changes = await globalThis.Array.fromAsync(batch, async (row) =>
+    toWikiChangeEvent(row, projectId, canSeeProject),
+  )
   const events = changes.filter((event) => Predicate.isNotNullish(event))
 
   if (watchedOnly) {
