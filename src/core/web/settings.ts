@@ -217,9 +217,9 @@ export const makeSettingsHandlers = <R>(
                 return listConnectorGrants(provider.oauthApi(env), ctx.userId, ctx.workspaceId)
               },
             })
-            const info = yield* Effect.tryPromise({
+            const info = yield* Effect.try({
               catch: publicDomainFailure,
-              try: async () => workspaces.getWorkspaceMcpInfo(ctx, workspace, apiOrigin),
+              try: () => workspaces.getWorkspaceMcpInfo(ctx, workspace, apiOrigin),
             }).pipe(Effect.catch(() => Effect.succeed(null)))
             return fieldsInOrder([
               ['tokens', tokens],
@@ -255,9 +255,9 @@ export const makeSettingsHandlers = <R>(
           McpInfoSchema,
           Effect.gen(function* () {
             const { ctx, workspace } = yield* readContext(env, proof)
-            return yield* Effect.tryPromise({
+            return yield* Effect.try({
               catch: publicDomainFailure,
-              try: async () => workspaces.getWorkspaceMcpInfo(ctx, workspace, apiOrigin),
+              try: () => workspaces.getWorkspaceMcpInfo(ctx, workspace, apiOrigin),
             })
           }),
         ),

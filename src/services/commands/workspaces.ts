@@ -426,16 +426,16 @@ export const deleteWorkspace = async function deleteWorkspace(
   return { ok: true }
 }
 
-export const getWorkspaceMcpInfo = async function getWorkspaceMcpInfo(
+export const getWorkspaceMcpInfo = function getWorkspaceMcpInfo(
   _ctx: ServiceCtx,
   workspace: Readonly<{ id: string; slug: string }>,
   origin: string,
-): Promise<{
+): {
   mcpUrl: string
   workspaceId: string
   workspaceSlug: string
   mcpAddCommandTemplate: string
-}> {
+} {
   const mcpUrl = `${origin}/mcp/${workspace.id}`
   const mcpAddCommandTemplate = buildMcpAddCommand({
     workspaceSlug: workspace.slug,
