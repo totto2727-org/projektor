@@ -111,10 +111,11 @@ const FlowChart = ({
     </ChartContainer>
   )
 }
-const DateAxis = (): JSX.Element => (
+const horizontalGrid = <CartesianGrid vertical={false} />
+const bucketDateAxis = (
   <XAxis dataKey='bucketStart' tickFormatter={formatShortDate} tickLine={false} axisLine={false} minTickGap={24} />
 )
-const CountAxis = (): JSX.Element => <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={42} />
+const countAxis = <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={42} />
 const valueFormatter = function valueFormatter(
   config: ChartConfig,
   formatValue: (value: number) => string,
@@ -168,9 +169,9 @@ export const ThroughputChart = ({
   return (
     <FlowChart name='throughput' config={throughputConfig}>
       <BarChart accessibilityLayer data={data} margin={margin}>
-        <CartesianGrid vertical={false} />
-        <DateAxis />
-        <CountAxis />
+        {horizontalGrid}
+        {bucketDateAxis}
+        {countAxis}
         <DateTooltip config={throughputConfig} formatValue={formatCompletedCount} />
         <Bar
           dataKey='count'
@@ -218,9 +219,9 @@ export const CfdChart = ({ data }: { data: Readonly<FlowMetrics['cfdOverTime'][n
   return (
     <FlowChart name='cfd' config={cfdConfig}>
       <AreaChart accessibilityLayer data={data} margin={margin}>
-        <CartesianGrid vertical={false} />
-        <DateAxis />
-        <CountAxis />
+        {horizontalGrid}
+        {bucketDateAxis}
+        {countAxis}
         <DateTooltip />
         <ChartLegend content={renderLegend} />
         {(['done', 'inReview', 'inProgress', 'backlogTodo'] as const).map((key) => (
@@ -256,8 +257,8 @@ export const BugShareChart = ({
   return (
     <FlowChart name='bug-share' config={bugConfig}>
       <LineChart accessibilityLayer data={data} margin={margin}>
-        <CartesianGrid vertical={false} />
-        <DateAxis />
+        {horizontalGrid}
+        {bucketDateAxis}
         <YAxis domain={fractionAxisDomain} tickFormatter={formatPercent} tickLine={false} axisLine={false} width={42} />
         <DateTooltip config={bugConfig} formatValue={formatPercent} />
         <Line
@@ -281,8 +282,8 @@ export const ReviewLatencyChart = ({ data }: { data: FlowMetrics['reviewLatencyO
   return (
     <FlowChart name='review-latency' config={reviewConfig}>
       <LineChart accessibilityLayer data={data} margin={margin}>
-        <CartesianGrid vertical={false} />
-        <DateAxis />
+        {horizontalGrid}
+        {bucketDateAxis}
         <YAxis tickFormatter={formatDuration} tickLine={false} axisLine={false} width={52} />
         <DateTooltip config={reviewConfig} formatValue={formatDuration} />
         <Line
@@ -333,7 +334,7 @@ export const WipChart = ({ data }: { data: FlowMetrics['wipOverTime'] }): JSX.El
   return (
     <FlowChart name='wip' config={wipConfig}>
       <LineChart accessibilityLayer data={points} margin={margin}>
-        <CartesianGrid vertical={false} />
+        {horizontalGrid}
         <XAxis
           dataKey='timestamp'
           type='number'
@@ -344,7 +345,7 @@ export const WipChart = ({ data }: { data: FlowMetrics['wipOverTime'] }): JSX.El
           axisLine={false}
           minTickGap={24}
         />
-        <CountAxis />
+        {countAxis}
         <ChartTooltip content={wipTooltip} />
         <Line
           dataKey='count'
@@ -376,27 +377,22 @@ export const ArrivalVsCompletionChart = ({
   return (
     <FlowChart name='arrival-completion' config={arrivalConfig}>
       <LineChart accessibilityLayer data={data} margin={margin}>
-        <CartesianGrid vertical={false} />
-        <DateAxis />
-        <CountAxis />
+        {horizontalGrid}
+        {bucketDateAxis}
+        {countAxis}
         <DateTooltip />
         <ChartLegend content={arrivalLegend} />
-        <Line
-          dataKey='created'
-          type='linear'
-          stroke='var(--color-created)'
-          strokeWidth={2}
-          dot={false}
-          isAnimationActive={false}
-        />
-        <Line
-          dataKey='completed'
-          type='linear'
-          stroke='var(--color-completed)'
-          strokeWidth={2}
-          dot={false}
-          isAnimationActive={false}
-        />
+        {(['created', 'completed'] as const).map((key) => (
+          <Line
+            key={key}
+            dataKey={key}
+            type='linear'
+            stroke={`var(--color-${key})`}
+            strokeWidth={2}
+            dot={false}
+            isAnimationActive={false}
+          />
+        ))}
         <Line
           dataKey='net'
           type='linear'
@@ -517,7 +513,7 @@ export const AgingWipScatter = ({
   return (
     <FlowChart name='aging-wip' config={agingConfig}>
       <ComposedChart accessibilityLayer data={points} margin={margin}>
-        <CartesianGrid vertical={false} />
+        {horizontalGrid}
         <XAxis
           dataKey='x'
           type='number'
