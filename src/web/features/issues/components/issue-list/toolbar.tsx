@@ -4,6 +4,7 @@ import type { ComponentProps, JSX, Dispatch, RefObject, SetStateAction } from 'r
 
 import { Button } from '@/components/ui/button.tsx'
 import { Select } from '@/components/ui/select.tsx'
+import type { SelectOption } from '@/components/ui/select.tsx'
 import type { Issue, SortKey, TaskStatus } from '@/features/issues/components/board-utils.ts'
 
 import { FiltersPopover } from './filters-popover.tsx'
@@ -120,7 +121,7 @@ const SORT_OPTIONS = [
   { label: 'Title', value: 'title' },
   { label: 'Assignee', value: 'assignee' },
   { label: 'Number', value: 'number' },
-]
+] satisfies SelectOption<SortKey>[]
 
 const SortControls = ({
   sortBy,
@@ -135,14 +136,7 @@ const SortControls = ({
 }): JSX.Element => (
   <span className='ml-auto max-sm:ml-0 max-sm:w-full flex gap-2 items-center flex-wrap'>
     <span className='text-sm text-text-muted'>Sort:</span>
-    <Select
-      ariaLabel='Sort by'
-      value={sortBy}
-      onChange={(value) => {
-        setSortBy(value as SortKey)
-      }}
-      options={SORT_OPTIONS}
-    />
+    <Select ariaLabel='Sort by' value={sortBy} onChange={setSortBy} options={SORT_OPTIONS} />
     <Button
       type='button'
       variant='outline'
