@@ -5,8 +5,6 @@ import { String, Predicate, Effect, Schema } from 'effect'
 import { ScopeError } from '#contracts/errors.ts'
 import type { ApiError } from '#contracts/errors.ts'
 import { HTTP_BAD_REQUEST, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { ReviewFilterSchema } from '#contracts/review-targets.ts'
 import type { ReviewFilter, ReviewTarget } from '#contracts/review-targets.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { WikiSearchResultsSchema } from '#contracts/web-schemas/issue-actions.ts'
@@ -34,94 +32,13 @@ import {
   requireDataWorkspace,
   visibleProjectPredicate,
 } from './data-context.ts'
+import { decodeListOptions, decodeOptionalReviewFilter } from './issue-list-query.ts'
 import { CoreReadServices as RequestServices } from './read-services.ts'
 import type { RequestScope } from './scope.ts'
 
 type IssueRead<A> = Effect.Effect<A, ScopeError | ApiError, RequestServices>
 
-const BooleanQuery = Schema.Literals(['true', '1', 'false', '0', ''])
-const NumericQuery = Schema.NumberFromString.check(Schema.isFinite())
-
-const issueListQueryFields = {
-  review: Schema.optional(ReviewFilterSchema),
-  status: Schema.optional(Schema.Literals(['backlog', 'todo', 'in_progress', 'in_review', 'done', 'cancelled'])),
-  priority: Schema.optional(Schema.Literals(['urgent', 'high', 'medium', 'low', 'none'])),
-  category: Schema.optional(Schema.Literals(['todo', 'in_progress', 'done', 'cancelled'])),
-  statusId: Schema.optional(Schema.String),
-  statusIds: Schema.optional(Schema.String),
-  priorities: Schema.optional(Schema.String),
-  parentId: Schema.optional(Schema.String),
-  typeId: Schema.optional(Schema.String),
-  excludeTypeIds: Schema.optional(Schema.String),
-  sprintId: Schema.optional(Schema.String),
-  assignee: Schema.optional(Schema.String),
-  noParent: Schema.optional(BooleanQuery),
-  includeRollups: Schema.optional(BooleanQuery),
-  includeBody: Schema.optional(BooleanQuery),
-  needsAudit: Schema.optional(BooleanQuery),
-  completedAfter: Schema.optional(NumericQuery),
-  completedBefore: Schema.optional(NumericQuery),
-  updatedAfter: Schema.optional(NumericQuery),
-  updatedBefore: Schema.optional(NumericQuery),
-  cursor: Schema.optional(
-    Schema.String.check(Schema.isPattern(/^\d+(?::[A-Za-z0-9-]+)?$/u, { toJsonSchema: () => [{}, true] })),
-  ),
-  limit: Schema.optional(NumericQuery.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 }))),
-  cfKey: Schema.optional(Schema.String),
-  cfValue: Schema.optional(Schema.String),
-  cfOp: Schema.optional(Schema.Literals(['eq', 'gt', 'gte', 'lt', 'lte'])),
-}
-
-const IssueListQuerySchema = Schema.fromURLSearchParams(
-  Schema.Struct(issueListQueryFields).check(
-    Schema.makeFilter(
-      (query) =>
-        (Predicate.isNullish(query.completedAfter) ||
-          Predicate.isNullish(query.completedBefore) ||
-          query.completedAfter <= query.completedBefore) &&
-        (Predicate.isNullish(query.updatedAfter) ||
-          Predicate.isNullish(query.updatedBefore) ||
-          query.updatedAfter <= query.updatedBefore),
-    ),
-  ),
-)
-const decodeIssueListQuery = Schema.decodeEffect(IssueListQuerySchema)
-const decodeOptionalReviewFilter = Schema.decodeEffect(Schema.optional(ReviewFilterSchema))
 const decodeWikiSearchResults = Schema.decodeEffect(WikiSearchResultsSchema)
-
-const listOptions = function listOptions(params: URLSearchParams, scope: RequestScope) {
-  return decodeIssueListQuery(params).pipe(
-    Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Invalid issue filters or cursor.')),
-    Effect.map(
-      ({ cursor, noParent, includeRollups, includeBody, needsAudit, assignee, cfKey, cfValue, cfOp, ...fields }) => {
-        const [createdAt, id] = cursor?.split(':') ?? []
-        const boolean = (value: string | undefined): undefined | boolean =>
-          Predicate.isNullish(value) ? undefined : value === '1' || value === 'true'
-        return fieldsInOrder([
-          [
-            'options',
-            {
-              ...fields,
-              limit: fields.limit ?? 30,
-              cursor:
-                Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor)
-                  ? { createdAt: Number(createdAt), id }
-                  : undefined,
-              noParent: boolean(noParent),
-              includeRollups: boolean(includeRollups),
-              includeBody: boolean(includeBody),
-              needsAudit: boolean(needsAudit),
-              assignee: assignee === 'me' ? scope.user.id : assignee,
-            } satisfies issueQueries.IssueListOptions,
-          ],
-          ['cfKey', cfKey],
-          ['cfValue', cfValue],
-          ['cfOp', cfOp],
-        ])
-      },
-    ),
-  )
-}
 
 const withReviewTargets = <Row extends { id: string }>(
   issue: Row,
@@ -164,7 +81,7 @@ export const readDataIssuePage = function readDataIssuePage(
   return Effect.gen(function* () {
     const { db } = yield* RequestServices
     yield* checkedPageRead(() => requireDataWorkspace(scope, workspaceId))
-    const decoded = yield* listOptions(params, scope)
+    const decoded = yield* decodeListOptions(params, scope)
     const options: issueQueries.IssueListOptions = decoded.options
     const projectValue = params.get('project')
     if (Predicate.isNotNullish(projectValue) && String.isNonEmpty(projectValue)) {
