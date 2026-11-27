@@ -1,13 +1,13 @@
-import { and, asc, eq, gt, sql } from 'drizzle-orm'
+import { and, asc, eq, sql } from 'drizzle-orm'
 import { String, Array, Predicate, Number } from 'effect'
 import { flattenError } from 'zod'
 
 import { ListMessagesSchema, PostMessageSchema } from '#contracts/inputs/agent-messages.ts'
-import { AGENT_SESSION_HEARTBEAT_TTL_SECONDS, currentEpochMilliseconds, currentEpochSeconds } from '#contracts/time.ts'
+import { currentEpochMilliseconds } from '#contracts/time.ts'
 import { SQL_NULL, drizzle, schema } from '#db'
 
 import { assertIssueAccess } from './access.ts'
-import { assertAgentSessionAccess } from './agent-identity.ts'
+import { assertAgentSessionAccess, touchAgentHeartbeatIfLive } from './agent-identity.ts'
 import { ForbiddenError, ValidationError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 
@@ -20,28 +20,9 @@ const LAST_ITEM_OFFSET = -1
  * PROJ-929: a post_message call that carries an already-live agentId implicitly
  * refreshes that session's heartbeat, same as claim_issue/claim_files. Gated on the
  * session being live ALREADY (status='active' AND heartbeat > cutoff) — see
- * touchAgentHeartbeatIfLive in file-claims.ts for why an unconditional touch would
+ * touchAgentHeartbeatIfLive in agent-identity.ts for why an unconditional touch would
  * defeat PROJ-636 stale-holder reclaim.
  */
-const touchAgentHeartbeatIfLive = async function touchAgentHeartbeatIfLive(
-  orm: ReturnType<typeof drizzle>,
-  ctx: ServiceCtx,
-  agentId: string,
-): Promise<void> {
-  const cutoff = currentEpochSeconds() - AGENT_SESSION_HEARTBEAT_TTL_SECONDS
-  await orm
-    .update(schema.agentSessions)
-    .set({ lastHeartbeatAt: currentEpochSeconds() })
-    .where(
-      and(
-        eq(schema.agentSessions.id, agentId),
-        eq(schema.agentSessions.workspaceId, ctx.workspaceId),
-        eq(schema.agentSessions.status, 'active'),
-        gt(schema.agentSessions.lastHeartbeatAt, cutoff),
-      ),
-    )
-}
-
 const toD1Statement = function toD1Statement(
   ctx: ServiceCtx,
   query: Readonly<{ sql: string; params: unknown[] }>,

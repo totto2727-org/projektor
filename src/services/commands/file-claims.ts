@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { String, Array, Iterable, Predicate } from 'effect'
 import { flattenError } from 'zod'
 
@@ -16,7 +16,7 @@ import {
 import type { ActiveClaim } from '#services/file-claim-queries.ts'
 
 import { assertIssueAccess } from './access.ts'
-import { assertAgentSessionAccess } from './agent-identity.ts'
+import { assertAgentSessionAccess, touchAgentHeartbeatIfLive } from './agent-identity.ts'
 import { buildPostMessageStatements } from './agent-messages.ts'
 import { ConflictError, ValidationError } from './errors.ts'
 import { buildReleaseByIdsStatements, chunk, releaseValidatedFiles } from './file-claim-releases.ts'
@@ -24,38 +24,6 @@ import { resolveVisibleProjectIdParam } from './projects.ts'
 import { broadcastWorkspaceEvent } from './realtime.ts'
 import { prepareQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
-
-/*
- * PROJ-929: a call that carries an already-live agentId implicitly refreshes that
- * session's heartbeat, so explicit heartbeat_agent calls become optional during a claim
- * loop. Keep the refresh here because agents.ts imports releaseClaimsForAgent from this
- * file; the shared heartbeat window itself is owned by contracts/time.ts.
- *
- * Deliberately gated on the session being live ALREADY (status='active' AND heartbeat
- * > cutoff), not just active — otherwise this would revive a crashed agent's session
- * merely because some other issue's claim/release call happened to name its id, which
- * would silently defeat the PROJ-636 stale-holder reclaim this same file implements: a
- * dead session must stay reclaimable, not get its heartbeat bumped by a call that isn't
- * actually coming from it.
- */
-const touchAgentHeartbeatIfLive = async function touchAgentHeartbeatIfLive(
-  orm: ReturnType<typeof drizzle>,
-  ctx: ServiceCtx,
-  agentId: string,
-): Promise<void> {
-  const cutoff = liveCutoff()
-  await orm
-    .update(schema.agentSessions)
-    .set({ lastHeartbeatAt: currentEpochSeconds() })
-    .where(
-      and(
-        eq(schema.agentSessions.id, agentId),
-        eq(schema.agentSessions.workspaceId, ctx.workspaceId),
-        eq(schema.agentSessions.status, 'active'),
-        gt(schema.agentSessions.lastHeartbeatAt, cutoff),
-      ),
-    )
-}
 
 /*
  * PROJ-928: an agentless claim (agentId null — see loadActiveClaimsByPath) has no

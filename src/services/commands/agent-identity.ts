@@ -66,6 +66,35 @@ export const assertAgentSessionAccess = async function assertAgentSessionAccess(
   }
 }
 
+/** Refresh an already-live session after the caller has authorized it.
+ *
+ * The cutoff and write timestamp are separate clock reads; stale or ended sessions are
+ * never revived by a message or file-claim operation.
+ *
+ * @param {ReturnType<typeof drizzle>} orm The caller's workspace ORM.
+ * @param {ServiceCtx} ctx Authorized workspace context.
+ * @param {string} id Agent session to refresh.
+ * @returns {Promise<void>} Completion of the conditional heartbeat update.
+ */
+export const touchAgentHeartbeatIfLive = async function touchAgentHeartbeatIfLive(
+  orm: ReturnType<typeof drizzle>,
+  ctx: ServiceCtx,
+  id: string,
+): Promise<void> {
+  const cutoff = currentEpochSeconds() - AGENT_SESSION_HEARTBEAT_TTL_SECONDS
+  await orm
+    .update(schema.agentSessions)
+    .set({ lastHeartbeatAt: currentEpochSeconds() })
+    .where(
+      and(
+        eq(schema.agentSessions.id, id),
+        eq(schema.agentSessions.workspaceId, ctx.workspaceId),
+        eq(schema.agentSessions.status, 'active'),
+        gt(schema.agentSessions.lastHeartbeatAt, cutoff),
+      ),
+    )
+}
+
 /**
  * PROJ-894: resolve the agent session a call acts as.
  *
