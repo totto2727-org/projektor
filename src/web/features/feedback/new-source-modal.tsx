@@ -39,7 +39,7 @@ const NewSourceForm = ({
   description: string
   origins: string
   creating: boolean
-  error: string | null
+  error: string | undefined
   setFieldValue: (field: 'name' | 'description' | 'origins', value: string) => void
   validationErrors: unknown
   valid: boolean
@@ -122,8 +122,8 @@ const NewSourceForm = ({
 
 export const NewSourceModal = ({ projectId, workspaceSlug, onClose, onCreated }: Props): JSX.Element => {
   const [result, action, creating] = useActionState(createFeedbackSource, null)
-  const newToken = result?.ok === true ? result.value.token : null
-  const error = result && !result.ok ? result.message : null
+  const newToken = result?.ok === true ? result.value.token : undefined
+  const error = result?.ok === false ? result.message : undefined
   const form = useForm({
     defaultValues: { name: '', description: '', origins: '' },
     validators: {

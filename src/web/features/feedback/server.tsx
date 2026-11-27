@@ -51,7 +51,7 @@ export const renderFeedbackDetail = function renderFeedbackDetail(
     }
     const services = yield* RequestServices
     const chosen =
-      scope.selection.kind === 'workspace' || scope.selection.kind === 'project' ? scope.selection.workspace : null
+      scope.selection.kind === 'workspace' || scope.selection.kind === 'project' ? scope.selection.workspace : undefined
     const data = yield* coreResult(
       FeedbackDetailSchema,
       services.core.webFeedbackDetail(
