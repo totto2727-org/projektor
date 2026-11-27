@@ -33,7 +33,8 @@ import { TOOL_DOMAINS } from '#api/mcp/catalog.ts'
 import { coreMCPTools } from '#api/routes/mcp.ts'
 
 const SRC = nodePath.join(import.meta.dirname, '..')
-const COMMANDS = nodePath.join(SRC, '..', 'services', 'commands')
+const SERVICES = nodePath.join(SRC, '..', 'services')
+const COMMANDS = nodePath.join(SERVICES, 'commands')
 
 /*
  * ---------------------------------------------------------------------------
@@ -126,10 +127,10 @@ const TOOL_NAME_ALIASES: Record<string, string> = {
   'issue-links.ts:createLink': 'create_issue_link',
   'issue-links.ts:deleteLink': 'delete_issue_link',
   'issue-links.ts:listLinksForIssue': 'list_issue_links',
-  'wiki.ts:getWikiBacklinks': 'get_backlinks',
-  'wiki.ts:listStaleWikiPages': 'list_stale_pages',
+  'wiki-page-read.ts:getWikiBacklinks': 'get_backlinks',
+  'wiki-page-read.ts:listStaleWikiPages': 'list_stale_pages',
   'wiki.ts:purgeExpiredWikiPages': 'purge_wiki_trash',
-  'wiki.ts:getWikiTree': 'wiki_tree',
+  'wiki-page-read.ts:getWikiTree': 'wiki_tree',
   'workspaces.ts:getWorkspaceWithMembers': 'list_members',
 }
 
@@ -161,6 +162,7 @@ interface SourceModule {
   path: string
   ast: ts.SourceFile
   imports: Map<string, { path: string; name?: string }>
+  reexports: Map<string, { path: string; name: string }>
   functions: Map<string, ts.Node>
 }
 
@@ -199,6 +201,7 @@ const sourceModule = function sourceModule(path: string, sourceOverride?: string
   const source = sourceOverride ?? readFileSync(path, 'utf8')
   const ast = parseSource(path, source)
   const imports: SourceModule['imports'] = new Map()
+  const reexports: SourceModule['reexports'] = new Map()
   Iterable.forEach(ast.statements, (declaration): void => {
     if (!ts.isImportDeclaration(declaration) && !ts.isExportDeclaration(declaration)) {
       return
@@ -225,7 +228,11 @@ const sourceModule = function sourceModule(path: string, sourceOverride?: string
     }
     if (bindings && (ts.isNamedImports(bindings) || ts.isNamedExports(bindings))) {
       Iterable.forEach<ts.ExportSpecifier | ts.ImportSpecifier>(bindings.elements, (binding): void => {
-        imports.set(binding.name.text, { path: target, name: binding.propertyName?.text ?? binding.name.text })
+        const reference = { path: target, name: binding.propertyName?.text ?? binding.name.text }
+        imports.set(binding.name.text, reference)
+        if (ts.isExportDeclaration(declaration) && !declaration.isTypeOnly && !binding.isTypeOnly) {
+          reexports.set(binding.name.text, reference)
+        }
       })
     }
   })
@@ -242,7 +249,7 @@ const sourceModule = function sourceModule(path: string, sourceOverride?: string
       })
     }
   })
-  const module = { path, ast, imports, functions }
+  const module = { path, ast, imports, reexports, functions }
   modules.set(path, module)
   return module
 }
@@ -534,7 +541,14 @@ const domainOperations = function domainOperations(
     if (visited.has(id)) {
       return
     }
-    if (path.startsWith(`${COMMANDS}/`)) {
+    if (exportedDomainFunctions.has(id) || path.startsWith(`${COMMANDS}/`)) {
+      const command = sourceModule(path)
+      const reexport = command.reexports.get(name)
+      if (reexport) {
+        visited.add(id)
+        target(reexport.path, reexport.name)
+        return
+      }
       keys.add(`${nodePath.basename(path)}:${name}`)
       if (!(FILE_IO_WRAPPERS as Readonly<string[]>).includes(name)) {
         return
@@ -658,6 +672,31 @@ const declaredFunctions = function declaredFunctions(
   )
 }
 
+const exportedFunctionNames = (path: string): string[] =>
+  sourceModule(path)
+    .ast.statements.filter(isFunctionStatement)
+    .filter((statement) => statement.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.ExportKeyword) === true)
+    .flatMap((statement) => declaredFunctions(statement).map(({ name }) => name))
+
+// Named re-exports can place a public command implementation in a service query module.
+const exportedDomainFunctions = new Map<string, { path: string; name: string }>()
+const indexDomainFunctions = (): void => {
+  for (const path of expandToFiles(COMMANDS)) {
+    for (const name of exportedFunctionNames(path)) {
+      exportedDomainFunctions.set(`${path}:${name}`, { path, name })
+    }
+    for (const target of sourceModule(path).reexports.values()) {
+      if (
+        target.path.startsWith(`${SERVICES}/`) &&
+        !target.path.startsWith(`${COMMANDS}/`) &&
+        exportedFunctionNames(target.path).includes(target.name)
+      ) {
+        exportedDomainFunctions.set(`${target.path}:${target.name}`, target)
+      }
+    }
+  }
+}
+
 const serviceOperationsUsedIn = function serviceOperationsUsedIn(...paths: string[]): Set<string> {
   const files = paths.flatMap((path) => expandToFiles(path)).filter((path) => !path.endsWith('.test.ts'))
   return new Set(
@@ -756,6 +795,7 @@ describe('covers MCP surface parity (PROJ-623)', () => {
 
   beforeAll(() => {
     indexCoreMethods()
+    indexDomainFunctions()
 
     const restOperations = serviceOperationsUsedIn(nodePath.join(SRC, 'routes'), nodePath.join(SRC, 'worker.ts'))
     const mcpOperations = serviceOperationsUsedIn(nodePath.join(SRC, 'mcp'))
@@ -768,21 +808,10 @@ describe('covers MCP surface parity (PROJ-623)', () => {
       mcpIdentifiers.add(key.split(':')[1])
     })
 
-    Iterable.forEach(expandToFiles(COMMANDS), (path): void => {
-      const file = nodePath.basename(path)
-      const exportedFunctions = sourceModule(path)
-        .ast.statements.filter(isFunctionStatement)
-        .filter((statement) => statement.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.ExportKeyword) === true)
-        .flatMap((statement) => declaredFunctions(statement))
-      Iterable.forEach(exportedFunctions, ({ name: fn }): void => {
-        serviceFns.push({
-          key: `${file}:${fn}`,
-          fn,
-          onMcp: mcpOperations.has(`${file}:${fn}`),
-          onRest: restOperations.has(`${file}:${fn}`),
-        })
-      })
-    })
+    for (const { path, name: fn } of exportedDomainFunctions.values()) {
+      const key = `${nodePath.basename(path)}:${fn}`
+      serviceFns.push({ key, fn, onMcp: mcpOperations.has(key), onRest: restOperations.has(key) })
+    }
   })
 
   test('traces qualified aliases and namespace facade calls to their actual Core commands', () => {
@@ -800,9 +829,15 @@ describe('covers MCP surface parity (PROJ-623)', () => {
     `,
     )
     expect([...domainOperations(module, module.ast)].toSorted()).toStrictEqual([
-      'issues.ts:getIssue',
-      'wiki.ts:getWikiPage',
+      'issue-read.ts:getIssue',
+      'wiki-page-read.ts:getWikiPage',
     ])
+  })
+
+  test('checks a public command re-exported from a service query module on both surfaces', () => {
+    const key = 'issue-lease-queries.ts:listIssueLeases'
+    expect(toolOperations.get('list_issue_leases')).toStrictEqual(new Set([key]))
+    expect(serviceFns).toContainEqual({ key, fn: 'listIssueLeases', onMcp: true, onRest: true })
   })
 
   test('follows facade reexports without conflating equal local function names', () => {
@@ -821,7 +856,7 @@ describe('covers MCP surface parity (PROJ-623)', () => {
     )
     expect(facade.imports.get('load')?.name).toBe('getProject')
     expect([...domainOperations(module, module.ast)].toSorted()).toStrictEqual([
-      'issues.ts:getIssue',
+      'issue-read.ts:getIssue',
       'projects.ts:getProject',
     ])
   })
