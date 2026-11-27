@@ -9,7 +9,7 @@ import {
   RotateFeedbackSourceSchema,
   UpdateFeedbackSourceSchema,
 } from '#contracts/inputs/feedback.ts'
-import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { sha256Hex } from '#contracts/sha256.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
 import * as feedbackQueries from '#services/feedback.ts'
@@ -37,9 +37,8 @@ export interface FeedbackSourceDetailView extends FeedbackSourceView {
   projectId: string
 }
 
-const sha256hex = async function sha256hex(input: string): Promise<string> {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input))
-  return [...new Uint8Array(buf)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+const parseAllowedOrigins = function parseAllowedOrigins(stored: string | null): string[] | null {
+  return Predicate.isString(stored) && String.isNonEmpty(stored) ? (JSON.parse(stored) as string[]) : null
 }
 
 const newRawToken = function newRawToken(): string {
@@ -105,7 +104,7 @@ export const createFeedbackSource = async function createFeedbackSource(
   }
 
   const token = newRawToken()
-  const tokenHash = await sha256hex(token)
+  const tokenHash = await sha256Hex(token)
   const id = crypto.randomUUID()
   const now = currentEpochSeconds()
 
@@ -154,7 +153,7 @@ export const listFeedbackSources = async function listFeedbackSources(
     name: result.name,
     description: result.description,
     isActive: result.is_active === ACTIVE_SOURCE_FLAG,
-    allowedOrigins: isNonEmptyText(result.allowed_origins) ? (JSON.parse(result.allowed_origins) as string[]) : null,
+    allowedOrigins: parseAllowedOrigins(result.allowed_origins),
     tokenPreview: `${String.takeLeft(result.token_hash, TOKEN_PREVIEW_LENGTH)}…`,
     createdAt: result.created_at,
     revokedAt: result.revoked_at,
@@ -189,7 +188,7 @@ export const getFeedbackSource = async function getFeedbackSource(
     name: row.name,
     description: row.description,
     isActive: row.is_active === ACTIVE_SOURCE_FLAG,
-    allowedOrigins: isNonEmptyText(row.allowed_origins) ? (JSON.parse(row.allowed_origins) as string[]) : null,
+    allowedOrigins: parseAllowedOrigins(row.allowed_origins),
     tokenPreview: `${String.takeLeft(row.token_hash, TOKEN_PREVIEW_LENGTH)}…`,
     createdAt: row.created_at,
     revokedAt: row.revoked_at,
@@ -258,7 +257,7 @@ export const rotateFeedbackSourceToken = async function rotateFeedbackSourceToke
   }
 
   const token = newRawToken()
-  const tokenHash = await sha256hex(token)
+  const tokenHash = await sha256Hex(token)
   await ctx.db
     .prepare('UPDATE feedback_sources SET token_hash = ? WHERE id = ? AND workspace_id = ?')
     .bind(tokenHash, sourceId, ctx.workspaceId)
