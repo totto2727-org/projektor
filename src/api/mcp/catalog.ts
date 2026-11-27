@@ -1,4 +1,4 @@
-import { Iterable } from 'effect'
+import { Iterable, Number } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
@@ -79,7 +79,7 @@ export const TOOL_DOMAINS: ToolDomain[] = [
 ]
 
 /** Total number of MCP tools across all domains. */
-export const TOOL_COUNT = TOOL_DOMAINS.reduce((total, domain) => total + domain.tools.length, 0)
+export const TOOL_COUNT = Number.sumAll(Iterable.map(TOOL_DOMAINS, (domain) => domain.tools.length))
 
 /** Valid `?domains=` slugs, in catalog order — the fail-closed validation list. */
 export const TOOL_DOMAIN_SLUGS: string[] = TOOL_DOMAINS.map((domain) => domain.domain)
