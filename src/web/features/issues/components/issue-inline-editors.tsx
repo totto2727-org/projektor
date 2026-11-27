@@ -10,7 +10,8 @@ import { unwrapResult } from '@/client/functions.ts'
 import { MarkdownPreview } from '@/components/markdown/markdown-preview.tsx'
 import { Button } from '@/components/ui/button.tsx'
 import { updateIssue } from '@/features/issues/actions.ts'
-import { BodyText, TitleText, useIssueForm } from '@/features/issues/forms.ts'
+import { BodyText, PointsText, TitleText, useIssueForm } from '@/features/issues/forms.ts'
+import { parseStoryPoints } from '@/features/issues/lib/story-points.ts'
 import { clearDraft, draftKey, loadDraft, saveDraft } from '@/features/issues/utils/drafts.ts'
 import { useUnsavedUnloadGuard } from '@/features/issues/utils/use-unsaved-unload-guard.ts'
 
@@ -382,5 +383,94 @@ export const BodySection = (props: BodySectionProps): JSX.Element => {
 
       {renderBody()}
     </section>
+  )
+}
+
+const PointsFormSchema = Schema.Struct({ points: PointsText })
+
+export const PointsField = ({
+  issueId,
+  workspaceSlug,
+  storyPointsValue,
+}: {
+  issueId: string
+  workspaceSlug?: string
+  storyPointsValue: string
+}): JSX.Element => {
+  const [editingPoints, setEditingPoints, restoreTrigger] = useInlineEditor()
+  const pointsForm = useIssueForm({ points: '' }, PointsFormSchema)
+  const [pointsValue, setPointsValue] = pointsForm.field('points')
+  const [savingPoints, setSavingPoints] = useState(false)
+
+  const startEditPoints = function startEditPoints(): void {
+    setPointsValue(storyPointsValue)
+    setEditingPoints(true)
+  }
+
+  const savePoints = async function savePoints(): Promise<void> {
+    if (!(await pointsForm.validate())) {
+      return
+    }
+    const parsed = parseStoryPoints(pointsValue)
+    setSavingPoints(true)
+    try {
+      unwrapResult(
+        await updateIssue({
+          workspaceSlug,
+          issueId,
+          patch: { customFields: { story_points: Predicate.isNullish(parsed) ? parsed : globalThis.String(parsed) } },
+        }),
+      )
+    } catch {
+      // Keep the canonical display on failure. Unsaved editing values are local form state.
+    }
+    setSavingPoints(false)
+    setEditingPoints(false)
+  }
+
+  if (editingPoints) {
+    return (
+      <span className='inline-flex items-center gap-1'>
+        <input
+          type='number'
+          value={pointsValue}
+          onInput={(event) => {
+            setPointsValue(event.currentTarget.value)
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              void savePoints()
+            }
+            if (event.key === 'Escape') {
+              setEditingPoints(false)
+            }
+          }}
+          onBlur={asyncEventHandler(savePoints)}
+          disabled={savingPoints}
+          aria-label='Story points'
+          // oxlint-disable-next-line jsx-a11y/no-autofocus -- Keyboard activation replaces the trigger with this field.
+          autoFocus
+          className='w-16 px-[0.375rem] py-[0.125rem] border border-border rounded text-[0.8rem]
+						text-center bg-bg text-text-base'
+        />
+        <span className='text-xs text-text-muted'>pts</span>
+      </span>
+    )
+  }
+
+  return (
+    <button
+      type='button'
+      ref={restoreTrigger}
+      onClick={startEditPoints}
+      title='Edit story points'
+      className='inline-flex items-center gap-1.5 text-sm text-text-base hover:text-accent
+				transition-colors cursor-pointer bg-transparent border-none p-0 text-left'
+    >
+      <span>{storyPointsValue ? `${storyPointsValue} pts` : '—'}</span>
+      <span className='text-text-muted'>
+        <PencilIcon />
+      </span>
+    </button>
   )
 }

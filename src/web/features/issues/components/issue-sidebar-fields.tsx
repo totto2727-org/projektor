@@ -1,23 +1,16 @@
 'use client'
 
-import { Array, Predicate, Schema } from 'effect'
-import { useState } from 'react'
+import { Array } from 'effect'
 import type { JSX, ReactNode } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { asyncEventHandler } from '@/async-event-handler.ts'
-import { unwrapResult } from '@/client/functions.ts'
 import { Select } from '@/components/ui/select.tsx'
-import { updateIssue } from '@/features/issues/actions.ts'
-import { PointsText, useIssueForm } from '@/features/issues/forms.ts'
-import { parseStoryPoints } from '@/features/issues/lib/story-points.ts'
 import { PRIORITY_OPTIONS } from '@/features/issues/utils/issue-utils.ts'
 
 import { issueStatusStyles } from './board-utils.ts'
 import type { IssueData, Member, TaskStatus, TaskType } from './issue-detail-helpers.ts'
 import { formatDate, PRIORITY_COLORS } from './issue-detail-helpers.ts'
-import { PencilIcon } from './issue-detail-ui.tsx'
-import { useInlineEditor } from './use-issue-editor-trigger.ts'
+import { PointsField } from './issue-inline-editors.tsx'
 
 const SidebarField = ({ label, children }: { label: string; children: ReactNode }): JSX.Element => (
   <div className='flex items-start gap-2 py-2'>
@@ -98,95 +91,6 @@ const TypeField = ({
     return <span className='text-sm text-text-base'>{issue.type_name}</span>
   }
   return <span className='text-sm text-text-muted'>—</span>
-}
-
-const PointsFormSchema = Schema.Struct({ points: PointsText })
-
-const PointsField = ({
-  issueId,
-  workspaceSlug,
-  storyPointsValue,
-}: {
-  issueId: string
-  workspaceSlug?: string
-  storyPointsValue: string
-}): JSX.Element => {
-  const [editingPoints, setEditingPoints, restoreTrigger] = useInlineEditor()
-  const pointsForm = useIssueForm({ points: '' }, PointsFormSchema)
-  const [pointsValue, setPointsValue] = pointsForm.field('points')
-  const [savingPoints, setSavingPoints] = useState(false)
-
-  const startEditPoints = function startEditPoints(): void {
-    setPointsValue(storyPointsValue)
-    setEditingPoints(true)
-  }
-
-  const savePoints = async function savePoints(): Promise<void> {
-    if (!(await pointsForm.validate())) {
-      return
-    }
-    const parsed = parseStoryPoints(pointsValue)
-    setSavingPoints(true)
-    try {
-      unwrapResult(
-        await updateIssue({
-          workspaceSlug,
-          issueId,
-          patch: { customFields: { story_points: Predicate.isNullish(parsed) ? parsed : globalThis.String(parsed) } },
-        }),
-      )
-    } catch {
-      // Keep the canonical display on failure. Unsaved editing values are local form state.
-    }
-    setSavingPoints(false)
-    setEditingPoints(false)
-  }
-
-  if (editingPoints) {
-    return (
-      <span className='inline-flex items-center gap-1'>
-        <input
-          type='number'
-          value={pointsValue}
-          onInput={(event) => {
-            setPointsValue(event.currentTarget.value)
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              void savePoints()
-            }
-            if (event.key === 'Escape') {
-              setEditingPoints(false)
-            }
-          }}
-          onBlur={asyncEventHandler(savePoints)}
-          disabled={savingPoints}
-          aria-label='Story points'
-          // oxlint-disable-next-line jsx-a11y/no-autofocus -- Keyboard activation replaces the trigger with this field.
-          autoFocus
-          className='w-16 px-[0.375rem] py-[0.125rem] border border-border rounded text-[0.8rem]
-						text-center bg-bg text-text-base'
-        />
-        <span className='text-xs text-text-muted'>pts</span>
-      </span>
-    )
-  }
-
-  return (
-    <button
-      type='button'
-      ref={restoreTrigger}
-      onClick={startEditPoints}
-      title='Edit story points'
-      className='inline-flex items-center gap-1.5 text-sm text-text-base hover:text-accent
-				transition-colors cursor-pointer bg-transparent border-none p-0 text-left'
-    >
-      <span>{storyPointsValue ? `${storyPointsValue} pts` : '—'}</span>
-      <span className='text-text-muted'>
-        <PencilIcon />
-      </span>
-    </button>
-  )
 }
 
 const renderPriorityField = function renderPriorityField(
