@@ -87,11 +87,20 @@ const restoreWikiRevision = async function restoreWikiRevision(
   revisionId: string,
   baseRevisionId: string | null,
 ): ReturnType<typeof wiki.updateWikiPage> {
-  const page = await Effect.runPromise(data.findWikiPage(ctx.db, ctx.workspaceId, slug))
-  if (!page) {
+  const result = await Effect.runPromise(
+    Effect.gen(function* () {
+      const page = yield* data.findWikiPage(ctx.db, ctx.workspaceId, slug)
+      if (!page) {
+        return
+      }
+      const revision = yield* data.getWikiRevision(ctx.db, ctx.workspaceId, page.id, revisionId)
+      return { revision }
+    }),
+  )
+  if (!result) {
     throw coreFailure(HTTP_NOT_FOUND, 'Wiki page not found.')
   }
-  const revision = await Effect.runPromise(data.getWikiRevision(ctx.db, ctx.workspaceId, page.id, revisionId))
+  const { revision } = result
   if (!revision) {
     throw coreFailure(HTTP_NOT_FOUND, 'Revision not found.')
   }
