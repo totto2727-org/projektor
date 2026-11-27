@@ -5,6 +5,8 @@ import type { JSX } from 'react'
 import type { SourceSummary } from './feedback-source-grid.tsx'
 import type { FeedbackVersionSummary } from './feedback-source-settings.tsx'
 
+const RATING_DISPLAY_DECIMAL_PLACES = 1
+
 interface Props {
   workspaceSlug?: string
   projectId: string
@@ -18,7 +20,7 @@ const versionMetric = function versionMetric(version: FeedbackVersionSummary): s
     parts.push(`👍 ${version.thumbsUpPct}%`)
   }
   if (Predicate.isNotNullish(version.avgFiveStar)) {
-    parts.push(`${version.avgFiveStar.toFixed(1)}★ avg`)
+    parts.push(`${version.avgFiveStar.toFixed(RATING_DISPLAY_DECIMAL_PLACES)}★ avg`)
   }
   return Array.isArrayEmpty(parts) ? 'No ratings' : parts.join(' · ')
 }
