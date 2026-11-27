@@ -4,6 +4,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
+import type { ViewUpdate } from '@codemirror/view'
 import { Array, Iterable, Number, Predicate } from 'effect'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { JSX } from 'react'
@@ -256,18 +257,103 @@ const PreviewPane = ({ preview, mobilePreview }: { preview: string; mobilePrevie
   </div>
 )
 
-const useMarkdownEditorView = function useMarkdownEditorView(
-  { value, onChange, onImageFile, ariaLabelledBy, ariaLabel = 'Markdown editor' }: Props,
-  minHeight: string,
-): { containerRef: React.RefObject<HTMLDivElement | null>; viewRef: React.RefObject<EditorView | null> } {
-  const containerRef = useRef<HTMLDivElement>(null)
-  const viewRef = useRef<EditorView | null>(null)
+const createMarkdownEditorState = function createMarkdownEditorState(
+  config: { value: string; minHeight: string; contentAttributes: Record<string, string> },
+  onUpdate: (update: ViewUpdate) => void,
+  getImageHandler: () => Props['onImageFile'],
+): EditorState {
+  const customKeymap = [
+    { key: 'Mod-b', run: (editor: EditorView) => wrapSelection(editor, '**', '**') },
+    { key: 'Mod-i', run: (editor: EditorView) => wrapSelection(editor, '_', '_') },
+  ]
+
+  return EditorState.create({
+    doc: config.value,
+    extensions: [
+      history(),
+      imageUploads,
+      markdown(),
+      keymap.of([...customKeymap, ...historyKeymap, ...defaultKeymap]),
+      EditorView.updateListener.of(onUpdate),
+      EditorView.theme({
+        '&': { background: 'var(--bg)', color: 'var(--text)' },
+        '.cm-content': {
+          fontFamily: "ui-monospace, 'Cascadia Code', Menlo, Monaco, 'Courier New', monospace",
+          /*
+           * 16px on phones. Below 16px, iOS Safari zooms the viewport when a
+           * field takes focus, and the viewport meta sets no maximum-scale —
+           * so tapping into the editor used to jump the whole page.
+           */
+          fontSize: '1rem',
+          padding: '0.5rem 0.75rem',
+          minHeight: config.minHeight,
+          caretColor: 'var(--text)',
+        },
+        '@media (min-width: 640px)': {
+          '.cm-content': { fontSize: '0.875rem' },
+        },
+        '.cm-line': { lineHeight: '1.6' },
+        '.cm-focused': { outline: 'none' },
+        '.cm-cursor': { borderLeftColor: 'var(--text)' },
+      }),
+      EditorView.lineWrapping,
+      EditorView.contentAttributes.of({
+        ...config.contentAttributes,
+        role: 'textbox',
+        'aria-multiline': 'true',
+      }),
+      EditorView.domEventHandlers({
+        paste(event, view) {
+          const handler = getImageHandler()
+          const files = imageFilesFromClipboard(event.clipboardData)
+          if (!handler || Array.isArrayEmpty(files)) {
+            return false
+          }
+          event.preventDefault()
+          void insertUploadedImages(view, files, view.state.selection.main.from, handler)
+          return true
+        },
+        drop(event, view) {
+          const handler = getImageHandler()
+          const files = imageFilesFromDrop(event.dataTransfer)
+          if (!handler || Array.isArrayEmpty(files)) {
+            return false
+          }
+          event.preventDefault()
+          const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }) ?? view.state.selection.main.from
+          void insertUploadedImages(view, files, pos, handler)
+          return true
+        },
+      }),
+    ],
+  })
+}
+
+const useMarkdownEditorCallbacks = function useMarkdownEditorCallbacks(
+  onChange: Props['onChange'],
+  onImageFile: Props['onImageFile'],
+): { onChangeRef: React.RefObject<Props['onChange']>; onImageFileRef: React.RefObject<Props['onImageFile']> } {
   /*
    * The domEventHandlers extension below is installed once, in the mount effect — read
    * through a ref (updated at commit, not just on mount) so it always calls whichever
    * onImageFile the latest render passed, rather than closing over the first one forever.
    */
   const onImageFileRef = useRef(onImageFile)
+  const onChangeRef = useRef(onChange)
+  useLayoutEffect(() => {
+    onImageFileRef.current = onImageFile
+    onChangeRef.current = onChange
+  }, [onImageFile, onChange])
+  return { onChangeRef, onImageFileRef }
+}
+
+const useMarkdownEditorView = function useMarkdownEditorView(
+  { value, onChange, onImageFile, ariaLabelledBy, ariaLabel = 'Markdown editor' }: Props,
+  minHeight: string,
+): { containerRef: React.RefObject<HTMLDivElement | null>; viewRef: React.RefObject<EditorView | null> } {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const viewRef = useRef<EditorView | null>(null)
+  const { onChangeRef, onImageFileRef } = useMarkdownEditorCallbacks(onChange, onImageFile)
   /*
    * The last doc content WE emitted via onChange. The "sync externally-driven value"
    * effect below compares the incoming `value` prop against this — not against the
@@ -290,11 +376,6 @@ const useMarkdownEditorView = function useMarkdownEditorView(
     ? { 'aria-label': ariaLabel }
     : { 'aria-labelledby': ariaLabelledBy }
   const initialConfigRef = useRef({ value, minHeight, contentAttributes })
-  const onChangeRef = useRef(onChange)
-  useLayoutEffect(() => {
-    onImageFileRef.current = onImageFile
-    onChangeRef.current = onChange
-  }, [onImageFile, onChange])
 
   useEffect((): (() => void) | undefined => {
     /*
@@ -308,78 +389,17 @@ const useMarkdownEditorView = function useMarkdownEditorView(
       return undefined
     }
 
-    const customKeymap = [
-      { key: 'Mod-b', run: (editor: EditorView) => wrapSelection(editor, '**', '**') },
-      { key: 'Mod-i', run: (editor: EditorView) => wrapSelection(editor, '_', '_') },
-    ]
-
-    const config = initialConfigRef.current
-    const state = EditorState.create({
-      doc: config.value,
-      extensions: [
-        history(),
-        imageUploads,
-        markdown(),
-        keymap.of([...customKeymap, ...historyKeymap, ...defaultKeymap]),
-        EditorView.updateListener.of((update) => {
-          if (update.docChanged && !applyingExternal.current) {
-            const next = update.state.doc.toString()
-            lastEmitted.current = next
-            onChangeRef.current(next)
-          }
-        }),
-        EditorView.theme({
-          '&': { background: 'var(--bg)', color: 'var(--text)' },
-          '.cm-content': {
-            fontFamily: "ui-monospace, 'Cascadia Code', Menlo, Monaco, 'Courier New', monospace",
-            /*
-             * 16px on phones. Below 16px, iOS Safari zooms the viewport when a
-             * field takes focus, and the viewport meta sets no maximum-scale —
-             * so tapping into the editor used to jump the whole page.
-             */
-            fontSize: '1rem',
-            padding: '0.5rem 0.75rem',
-            minHeight: config.minHeight,
-            caretColor: 'var(--text)',
-          },
-          '@media (min-width: 640px)': {
-            '.cm-content': { fontSize: '0.875rem' },
-          },
-          '.cm-line': { lineHeight: '1.6' },
-          '.cm-focused': { outline: 'none' },
-          '.cm-cursor': { borderLeftColor: 'var(--text)' },
-        }),
-        EditorView.lineWrapping,
-        EditorView.contentAttributes.of({
-          ...config.contentAttributes,
-          role: 'textbox',
-          'aria-multiline': 'true',
-        }),
-        EditorView.domEventHandlers({
-          paste(event, view) {
-            const handler = onImageFileRef.current
-            const files = imageFilesFromClipboard(event.clipboardData)
-            if (!handler || Array.isArrayEmpty(files)) {
-              return false
-            }
-            event.preventDefault()
-            void insertUploadedImages(view, files, view.state.selection.main.from, handler)
-            return true
-          },
-          drop(event, view) {
-            const handler = onImageFileRef.current
-            const files = imageFilesFromDrop(event.dataTransfer)
-            if (!handler || Array.isArrayEmpty(files)) {
-              return false
-            }
-            event.preventDefault()
-            const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }) ?? view.state.selection.main.from
-            void insertUploadedImages(view, files, pos, handler)
-            return true
-          },
-        }),
-      ],
-    })
+    const state = createMarkdownEditorState(
+      initialConfigRef.current,
+      (update) => {
+        if (update.docChanged && !applyingExternal.current) {
+          const next = update.state.doc.toString()
+          lastEmitted.current = next
+          onChangeRef.current(next)
+        }
+      },
+      () => onImageFileRef.current,
+    )
 
     const view = new EditorView({ state, parent: containerRef.current })
     viewRef.current = view
@@ -388,7 +408,7 @@ const useMarkdownEditorView = function useMarkdownEditorView(
       view.destroy()
       viewRef.current = null
     }
-  }, [])
+  }, [onChangeRef, onImageFileRef])
 
   /*
    * Sync externally-driven value changes (e.g. switching issues). If `value` matches
