@@ -218,6 +218,15 @@ const argumentFailure = function argumentFailure(argIssues: ArgIssue[]): ToolErr
   return toValidationToolError(new ValidationError(validationIssues(formErrors, fieldErrors)))
 }
 
+const mcpErrorResponse = function mcpErrorResponse(
+  httpContext: Context<HonoEnv>,
+  id: unknown,
+  error: unknown,
+): Response {
+  const { code, message, data } = toMcpError(error, crypto.randomUUID())
+  return httpContext.json(jsonRpcError(id, { code, data, message }))
+}
+
 type ToolDescription = Pick<MCPTool, 'name' | 'description' | 'inputSchema' | 'annotations'>
 
 const describeTool = function describeTool(tool: MCPTool): ToolDescription {
@@ -315,8 +324,7 @@ const executeTool = async function executeTool(
     if (toolError) {
       return httpContext.json(jsonRpcResult(body.id, toolError))
     }
-    const { code, message, data } = toMcpError(error, crypto.randomUUID())
-    return httpContext.json(jsonRpcError(body.id, { code, data, message }))
+    return mcpErrorResponse(httpContext, body.id, error)
   }
 }
 
@@ -394,8 +402,7 @@ const getPromptResponse = async function getPromptResponse(
     const result = await getPrompt(ctx, name, promptArgs ?? {})
     return httpContext.json(jsonRpcResult(body.id, result))
   } catch (error) {
-    const { code, message, data } = toMcpError(error, crypto.randomUUID())
-    return httpContext.json(jsonRpcError(body.id, { code, data, message }))
+    return mcpErrorResponse(httpContext, body.id, error)
   }
 }
 
