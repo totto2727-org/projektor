@@ -25,7 +25,15 @@ export default defineConfig({
   },
   lint: {
     extends: [lintPreset],
-    ignorePatterns,
+    ignorePatterns: [
+      ...ignorePatterns,
+      '**/*.test.*',
+      '**/test/**',
+      '**/tests/**',
+      '**/test-node/**',
+      '**/*-test-fixture.*',
+      'src/web/components/generated/**',
+    ],
     options: { typeAware: true, typeCheck: true },
   },
   plugins: [
