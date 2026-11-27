@@ -130,7 +130,7 @@ const LinkForm = ({
 )
 
 const IssueLinkTypeSchema = Schema.Literals(['blocks', 'blocked_by', 'relates_to', 'duplicates'])
-const decodeIssueLinkType = Schema.decodePromise(Schema.String.pipe(Schema.decodeTo(IssueLinkTypeSchema)))
+const decodeIssueLinkType = Schema.decodeEffect(Schema.String.pipe(Schema.decodeTo(IssueLinkTypeSchema)))
 
 const renderLinkGroups = function renderLinkGroups(
   linksByType: { type: IssueLink['type']; label: string; items: IssueLink[] }[],
@@ -217,7 +217,7 @@ export const RelationsSection = ({
         return
       }
 
-      const type = await decodeIssueLinkType(linkFormType)
+      const type = await Effect.runPromise(decodeIssueLinkType(linkFormType))
       unwrapResult(await addIssueLink({ workspaceSlug, issueId, targetIssueId, type }))
       setLinkFormRef('')
       setLinkFormOpen(false)
