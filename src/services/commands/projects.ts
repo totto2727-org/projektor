@@ -128,10 +128,7 @@ export const resolveVisibleProjectIdParam = async function resolveVisibleProject
   }
 
   const row = await Effect.runPromise(data.findProjectIdByKey(ctx.db, ctx.workspaceId, param))
-  if (!row) {
-    return crypto.randomUUID()
-  }
-  if (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(await effectiveProjectRole(ctx, row.id))) {
+  if (!row || (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(await effectiveProjectRole(ctx, row.id)))) {
     return crypto.randomUUID()
   }
   return row.id
