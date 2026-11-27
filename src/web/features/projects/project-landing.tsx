@@ -6,6 +6,7 @@ import { useActionState, useState } from 'react'
 import type { JSX } from 'react'
 
 import { nativeErrorMessageOr } from '#contracts/error-message.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { UpdateDescriptionInputSchema } from '#contracts/web-schemas/projects.ts'
 import type { FlowMetrics, Project, RecentIssue, RecentWikiPage } from '#contracts/web-schemas/projects.ts'
 import { unwrapResult } from '@/client/functions.ts'
@@ -181,7 +182,7 @@ export const ProjectLanding = ({
           {result.message}
         </p>
       )}
-      {requestError && (
+      {isNonEmptyText(requestError) && (
         <p role='alert' className='text-danger-text text-[0.8rem] my-1'>
           {requestError}
         </p>
@@ -197,7 +198,9 @@ export const ProjectLanding = ({
       title='Click to edit description'
       aria-label='Edit project description'
     >
-      <span className={`block text-sm text-text-muted whitespace-pre-wrap${project.description ? '' : ' italic'}`}>
+      <span
+        className={`block text-sm text-text-muted whitespace-pre-wrap${isNonEmptyText(project.description) ? '' : ' italic'}`}
+      >
         {project.description ?? 'Add a project description…'}
       </span>
     </button>
@@ -217,7 +220,7 @@ export const ProjectLanding = ({
   const renderProjectDescription = (): JSX.Element => (
     <div className='max-w-[640px]'>
       {renderDescriptionContent()}
-      {requestError && !editing && (
+      {isNonEmptyText(requestError) && !editing && (
         <p role='alert' className='text-danger-text text-[0.8rem] my-1'>
           {requestError}
         </p>
@@ -228,7 +231,7 @@ export const ProjectLanding = ({
     initialIssues.map((issue) => (
       <div key={issue.id} className='flex items-baseline gap-2 py-2 border-b border-border last:border-b-0'>
         <span className='font-mono text-xs text-text-muted shrink-0'>
-          {issue.project_key ? `${issue.project_key}-${issue.number}` : `#${issue.number}`}
+          {isNonEmptyText(issue.project_key) ? `${issue.project_key}-${issue.number}` : `#${issue.number}`}
         </span>
         <span
           className='text-[0.8rem] font-medium shrink-0 min-w-[4rem]'
