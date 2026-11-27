@@ -16,6 +16,7 @@ import {
   UpdateIssueSchema,
 } from '#contracts/inputs/issues.ts'
 import { DEFAULT_PRIORITIZED_ISSUE_LIMIT, MAX_PRIORITIZED_ISSUE_LIMIT } from '#contracts/issue-limits.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { issuePath } from '#contracts/urls.ts'
@@ -177,7 +178,7 @@ const validateParent = async function validateParent(
 type IssueLocation = Pick<issueQueries.IssueRow, 'project_key' | 'number' | 'title'>
 
 const buildIssueUrl = function buildIssueUrl(issue: IssueLocation): string | null {
-  return issue.project_key ? issuePath(issue.project_key, issue.number, issue.title) : null
+  return isNonEmptyText(issue.project_key) ? issuePath(issue.project_key, issue.number, issue.title) : null
 }
 
 const withIssueUrl = <Row extends IssueLocation>(item: Row): Row & { url: string | null } => ({
@@ -199,16 +200,18 @@ export const listIssues = async function listIssues(ctx: ServiceCtx, raw: unknow
   }
   const filters = {
     ...result.data,
-    projectId: result.data.projectId
+    projectId: isNonEmptyText(result.data.projectId)
       ? await resolveVisibleProjectIdParam(ctx, result.data.projectId)
       : result.data.projectId,
-    parentId: result.data.parentId ? await resolveIssueIdParam(ctx, result.data.parentId) : result.data.parentId,
+    parentId: isNonEmptyText(result.data.parentId)
+      ? await resolveIssueIdParam(ctx, result.data.parentId)
+      : result.data.parentId,
     assignee: result.data.assignee === 'me' ? ctx.userId : result.data.assignee,
   }
-  const field = filters.cfKey
+  const field = isNonEmptyText(filters.cfKey)
     ? await Effect.runPromise(issueQueries.findIssueCustomField(ctx.db, ctx.workspaceId, filters.cfKey))
     : undefined
-  if (filters.cfKey && !field) {
+  if (isNonEmptyText(filters.cfKey) && !field) {
     throw new ValidationError(validationIssues([`Unknown custom field key: ${filters.cfKey}`], {}))
   }
   const page = await Effect.runPromise(
@@ -551,7 +554,7 @@ const resolveCreateIssueDeps = async function resolveCreateIssueDeps(
   ctx: ServiceCtx,
   data: CreateIssueData,
 ): Promise<IssueCreationDependencies> {
-  if (data.parentId) {
+  if (isNonEmptyText(data.parentId)) {
     await validateParent(ctx, data.parentId)
   }
 
@@ -618,7 +621,9 @@ const createIssueInternal = async function createIssueInternal(
     throw new ValidationError(z.flattenError(result.error))
   }
   const projectId = await resolveProjectIdParam(ctx, result.data.projectId)
-  const parentId = result.data.parentId ? await resolveIssueIdParam(ctx, result.data.parentId) : result.data.parentId
+  const parentId = isNonEmptyText(result.data.parentId)
+    ? await resolveIssueIdParam(ctx, result.data.parentId)
+    : result.data.parentId
   const data = { ...result.data, projectId, parentId }
   const { title, body, priority, assigneeId, labels } = data
 
@@ -1003,7 +1008,7 @@ const assertReviewGate = async function assertReviewGate(
  * see the module doc on evidence-classification.ts.
  */
 const computeNeedsAudit = async function computeNeedsAudit(ctx: ServiceCtx, data: UpdateIssueData): Promise<boolean> {
-  if (!data.agentSessionId) {
+  if (!isNonEmptyText(data.agentSessionId)) {
     return false
   }
   if (!(await isLiveAgentSessionId(ctx, data.agentSessionId))) {
@@ -1109,7 +1114,7 @@ const formatCompletionReportComment = function formatCompletionReportComment(rep
     '',
     `**Verification:** ${report.verification}`,
   ]
-  if (report.prLink) {
+  if (isNonEmptyText(report.prLink)) {
     lines.push('', `**PR:** ${report.prLink}`)
   }
   return lines.join('\n')
@@ -1148,7 +1153,7 @@ const assertNotDemotingEpicWithChildren = async function assertNotDemotingEpicWi
   existing: ExistingIssue,
   newTypeId: string | null,
 ): Promise<void> {
-  if (!existing.typeId || existing.typeId === newTypeId) {
+  if (!isNonEmptyText(existing.typeId) || existing.typeId === newTypeId) {
     return
   }
 
@@ -1285,11 +1290,11 @@ const invalidateUpdateCaches = async function invalidateUpdateCaches(
   await cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${id}`)
 
   // Invalidate the old parent's rollup cache
-  if (existing.parentId) {
+  if (isNonEmptyText(existing.parentId)) {
     await cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${existing.parentId}`)
   }
   // If parentId is being changed to a new parent, also invalidate that one
-  if ('parentId' in data && data.parentId && data.parentId !== existing.parentId) {
+  if ('parentId' in data && isNonEmptyText(data.parentId) && data.parentId !== existing.parentId) {
     await cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${data.parentId}`)
   }
 }
@@ -1304,11 +1309,11 @@ const parseIssueUpdate = async function parseIssueUpdate(
     throw new ValidationError(z.flattenError(result.error))
   }
   const data =
-    'parentId' in result.data && result.data.parentId
+    'parentId' in result.data && isNonEmptyText(result.data.parentId)
       ? { ...result.data, parentId: await resolveIssueIdParam(ctx, result.data.parentId) }
       : result.data
 
-  if ('parentId' in data && data.parentId) {
+  if ('parentId' in data && isNonEmptyText(data.parentId)) {
     await validateParent(ctx, data.parentId, id)
   }
   return data
@@ -1366,7 +1371,7 @@ const authorizeIssueUpdate = async function authorizeIssueUpdate(
 ): Promise<void> {
   await requireIssueProjectWrite(ctx, projectId, 'Issue not found')
 
-  if (data.agentSessionId) {
+  if (isNonEmptyText(data.agentSessionId)) {
     await assertAgentSessionAccess(ctx, data.agentSessionId)
   }
 
@@ -1375,7 +1380,7 @@ const authorizeIssueUpdate = async function authorizeIssueUpdate(
    * otherwise we'd persist a dangling or wrong-workspace user reference. `null`
    * (clearing the assignee) and "not provided" (key absent) both skip this.
    */
-  if ('assigneeId' in data && data.assigneeId) {
+  if ('assigneeId' in data && isNonEmptyText(data.assigneeId)) {
     await requireWorkspaceMember(ctx, data.assigneeId)
   }
 }
@@ -1479,7 +1484,7 @@ export const updateIssue = async function updateIssue(
    * own WHERE guard (status='active' AND heartbeat > cutoff) makes it a no-op if the
    * session went stale between this check and the batch executing.
    */
-  if (data.agentSessionId && (await isLiveAgentSessionId(ctx, data.agentSessionId))) {
+  if (isNonEmptyText(data.agentSessionId) && (await isLiveAgentSessionId(ctx, data.agentSessionId))) {
     statements.push(buildTouchAgentHeartbeatIfLiveStatement(ctx, data.agentSessionId))
   }
 
@@ -1630,7 +1635,7 @@ export const deleteIssue = async function deleteIssue(ctx: ServiceCtx, rawId: st
 
   await recordActivity(ctx, { action: 'deleted', entityId: id, entityType: 'issue' })
   const toInvalidate = new Set([id, ...affected.results.map((result) => result.id)])
-  if (existing.parentId) {
+  if (isNonEmptyText(existing.parentId)) {
     toInvalidate.add(existing.parentId)
   }
   await Promise.all([...toInvalidate].map((iid) => cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${iid}`)))
@@ -1765,7 +1770,7 @@ const queryPrioritized = async function queryPrioritized(
 		  OR (i.status_id IS NOT NULL AND ts.category NOT IN ('done', 'cancelled')))`,
   ]
   const params: unknown[] = [ctx.workspaceId]
-  if (opts.projectId) {
+  if (isNonEmptyText(opts.projectId)) {
     where.push('i.project_id = ?')
     params.push(opts.projectId)
   }
@@ -1871,7 +1876,9 @@ export const getPrioritizedIssues = async function getPrioritizedIssues(
 ): Promise<PrioritizedIssues> {
   const parsed = parsePrioritizedFilters(raw)
   const { limit, includeBacklog, excludeClaimed, includeNotReady } = parsed
-  const projectId = parsed.projectId ? await resolveVisibleProjectIdParam(ctx, parsed.projectId) : parsed.projectId
+  const projectId = isNonEmptyText(parsed.projectId)
+    ? await resolveVisibleProjectIdParam(ctx, parsed.projectId)
+    : parsed.projectId
 
   await healDefinitionOfReady(ctx)
   const base = { limit, includeBacklog, excludeClaimed, projectId }
@@ -1920,7 +1927,7 @@ export const searchIssues = async function searchIssues(
     throw new ValidationError(z.flattenError(result.error))
   }
   const { query, limit } = result.data
-  const projectId = result.data.projectId
+  const projectId = isNonEmptyText(result.data.projectId)
     ? await resolveVisibleProjectIdParam(ctx, result.data.projectId)
     : result.data.projectId
 
