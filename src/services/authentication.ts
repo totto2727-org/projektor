@@ -78,10 +78,13 @@ const base64urlDecode = function base64urlDecode(value: string): string {
 const decodeJwtFields = function decodeJwtFields(
   parts: Readonly<string[]>,
 ): { header: JwtHeader; payload: JwtPayload } | null {
+  if (parts.length !== JWT_SEGMENT_COUNT) {
+    return null
+  }
   try {
-    const header = JwtHeaderSchema.safeParse(JSON.parse(base64urlDecode(parts[0])))
-    const payload = JwtPayloadSchema.safeParse(JSON.parse(base64urlDecode(parts[1])))
-    return header.success && payload.success ? { header: header.data, payload: payload.data } : null
+    const header = JwtHeaderSchema.parse(JSON.parse(base64urlDecode(parts[0])))
+    const payload = JwtPayloadSchema.parse(JSON.parse(base64urlDecode(parts[1])))
+    return { header, payload }
   } catch {
     return null
   }
@@ -97,6 +100,14 @@ const jwtClaimsValid = function jwtClaimsValid(
   }
   const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud]
   return audiences.includes(audience) && payload.iss === issuer
+}
+const validJwtPayload = function validJwtPayload(
+  parts: Readonly<string[]>,
+  audience: string,
+  issuer: string,
+): JwtPayload | null {
+  const decoded = decodeJwtFields(parts)
+  return decoded && jwtClaimsValid(decoded.header, decoded.payload, audience, issuer) ? decoded.payload : null
 }
 /**
  * Injectable keys preserve the API's native regression verifier contract.
@@ -114,12 +125,9 @@ export const verifyJwtPayload = async function verifyJwtPayload(
   issuer: string,
 ): Promise<{ email: string } | null> {
   const parts = jwt.split('.')
-  if (parts.length !== JWT_SEGMENT_COUNT) {
-    return null
-  }
-  const decoded = decodeJwtFields(parts)
-  if (!decoded || !jwtClaimsValid(decoded.header, decoded.payload, audience, issuer)) {
-    return null
+  const payload = validJwtPayload(parts, audience, issuer)
+  if (!payload) {
+    return payload
   }
   const signature = Result.try(() =>
     Uint8Array.from(base64urlDecode(parts[2]), (character) => character.codePointAt(DECODED_BYTE_INDEX) ?? Number.NaN),
@@ -147,7 +155,7 @@ export const verifyJwtPayload = async function verifyJwtPayload(
     }
     return verifyNextKey()
   }
-  return (await verifyNextKey()) ? { email: decoded.payload.email } : null
+  return (await verifyNextKey()) ? { email: payload.email } : null
 }
 type JwtHeader = z.infer<typeof JwtHeaderSchema>
 type JwtPayload = z.infer<typeof JwtPayloadSchema>
@@ -295,9 +303,8 @@ export const authenticateAccessJwt = async function authenticateAccessJwt(
   env: BrowserAuthEnvironment,
 ): Promise<BrowserPrincipal> {
   const parts = jwt.split('.')
-  const decoded = parts.length === JWT_SEGMENT_COUNT ? decodeJwtFields(parts) : null
   const issuer = `https://${env.CF_ACCESS_TEAM_DOMAIN}`
-  if (!decoded || !jwtClaimsValid(decoded.header, decoded.payload, env.CF_ACCESS_AUDIENCE, issuer)) {
+  if (!validJwtPayload(parts, env.CF_ACCESS_AUDIENCE, issuer)) {
     throw new BrowserAuthenticationError(HTTP_UNAUTHORIZED, 'Invalid Access token')
   }
   const keys = await getCfAccessKeysOrUnavailable(env)
