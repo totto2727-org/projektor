@@ -72,7 +72,7 @@ describe('actual native API and Core topology', () => {
         decodeCoreReply(RateLimitResult, makeCoreClient(binding).apiCheckRateLimit({ ip: '203.0.113.254' })),
       )
     await expect(check(restricted)).resolves.toBeNull()
-    await expect(check(restricted)).resolves.toMatchObject({ retryAfter: expect.any(Number) })
+    await expect(check(restricted)).resolves.toHaveProperty('retryAfter', expect.any(Number))
     await expect(check(ordinary)).resolves.toBeNull()
   })
 
