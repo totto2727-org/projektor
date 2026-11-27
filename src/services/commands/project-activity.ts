@@ -27,9 +27,7 @@ export interface ActivityEvent {
 
 const fetchActivityRows = async function fetchActivityRows(
   ctx: ServiceCtx,
-  projectId: string,
-  since: number | undefined,
-  limit: number,
+  { projectId, since, limit }: z.infer<typeof ListProjectActivitySchema>,
 ): Promise<ActivityEvent[]> {
   /*
    * D1 limits compound SELECT to a small number of terms, so we run separate
@@ -150,7 +148,7 @@ export const listProjectActivity = async function listProjectActivity(
   if (!parsed.success) {
     throw new ValidationError(z.flattenError(parsed.error))
   }
-  const { projectId, since, limit } = parsed.data
+  const { projectId, limit } = parsed.data
 
   const project = await ctx.db
     .prepare('SELECT id FROM projects WHERE id = ? AND workspace_id = ?')
@@ -164,7 +162,7 @@ export const listProjectActivity = async function listProjectActivity(
     throw new NotFoundError('Project not found')
   }
 
-  const all = await fetchActivityRows(ctx, projectId, since, limit)
+  const all = await fetchActivityRows(ctx, parsed.data)
   all.sort((left, right) => right.created_at - left.created_at)
   return Array.take(all, limit)
 }
