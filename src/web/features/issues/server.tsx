@@ -5,6 +5,7 @@ import { HTTP_BAD_REQUEST, HTTP_BAD_GATEWAY, HTTP_UNPROCESSABLE_CONTENT } from '
 import { hasSingleItem } from '#contracts/item-count.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { ReviewFilterSchema } from '#contracts/review-targets.ts'
+import type { ReviewFilter } from '#contracts/review-targets.ts'
 import { AGGREGATE_PAGE_SIZE, MAX_AGGREGATE_ISSUES } from '#contracts/web-limits.ts'
 import type { IssuePage } from '#contracts/web-schemas/issues.ts'
 import type { RequestScope } from '#core/web/scope.ts'
@@ -121,12 +122,23 @@ const configureIssueViewQuery = function configureIssueViewQuery(
   query: URLSearchParams,
 ): 'board' | 'backlog' | 'list' {
   const requestedView = url.searchParams.get('view')
-  const view = requestedView === 'board' ? 'board' : requestedView === 'backlog' ? 'backlog' : 'list'
-  if (view !== 'list') {
+  if (requestedView === 'board' || requestedView === 'backlog') {
     query.set('limit', '100')
     query.delete('cursor')
+    return requestedView
   }
-  return view
+  return 'list'
+}
+
+const epicIssueQuery = function epicIssueQuery(
+  epicType: Readonly<{ id: string }> | undefined,
+  project: ReturnType<typeof selectedProject>,
+): URLSearchParams {
+  const query = new URLSearchParams({ typeId: epicType?.id ?? '', limit: '100' })
+  if (project) {
+    query.set('project', project.id)
+  }
+  return query
 }
 
 const allPages = function allPages(
@@ -173,6 +185,16 @@ const lookups = function lookups(scope: RequestScope, workspaceId: string): Retu
     return yield* readIssueLookups(workspaceId)
   })
 }
+const readReviewFilter = function readReviewFilter(url: URL): Effect.Effect<ReviewFilter | undefined, ScopeError> {
+  return Effect.gen(function* () {
+    const reviewParam = url.searchParams.get('review')
+    return Predicate.isNotNullish(reviewParam)
+      ? yield* decodeReviewFilter(reviewParam).pipe(
+          Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Invalid review filter.')),
+        )
+      : undefined
+  })
+}
 
 export const loadIssues = function loadIssues(
   scope: RequestScope,
@@ -191,19 +213,11 @@ export const loadIssues = function loadIssues(
       yield* checkedPageRead(() => requireDataProject(scope, project.id, workspace.id))
     }
     const { statuses, taskTypes } = yield* lookups(scope, workspace.id)
-    const reviewParam = url.searchParams.get('review')
-    const review = Predicate.isNotNullish(reviewParam)
-      ? yield* decodeReviewFilter(reviewParam).pipe(
-          Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Invalid review filter.')),
-        )
-      : undefined
+    const review = yield* readReviewFilter(url)
     const query = filteredIssueQuery(url, projects, taskTypes, project)
     const epicType = taskTypes.find((entry) => entry.key === 'epic')
     const view = configureIssueViewQuery(url, query)
-    const epicQuery = new URLSearchParams({ typeId: epicType?.id ?? '', limit: '100' })
-    if (project) {
-      epicQuery.set('project', project.id)
-    }
+    const epicQuery = epicIssueQuery(epicType, project)
     const sprintId = url.searchParams.get('sprintId')
     const searchTerm = url.searchParams.get('q') ?? ''
     const { page, epics, sprints, sprintDetail, search } = yield* Effect.all(
