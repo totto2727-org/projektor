@@ -10,7 +10,7 @@ export type RuntimeContext = Readonly<{
   url: string
 }>
 
-export const Runtime = createContext<RuntimeContext | null>(null)
+export const Runtime = createContext<RuntimeContext | undefined>(undefined)
 
 export const useRuntime = function useRuntime(): RuntimeContext {
   const runtime = useContext(Runtime)
