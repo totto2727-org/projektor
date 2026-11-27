@@ -1,4 +1,4 @@
-import { String, Array, Predicate, Schema, Number } from 'effect'
+import { String, Array, Predicate, Schema, Number, Option } from 'effect'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { purgeExpiredWikiPages, WIKI_TRASH_RETENTION_SECONDS } from '#commands/wiki.ts'
@@ -64,8 +64,23 @@ const deleteExpiredInChunks = async function deleteExpiredInChunks(
   })
 }
 
+const detachExpiredAgentSessions = async function detachExpiredAgentSessions(
+  db: D1Database,
+  target: RetentionTarget,
+): Promise<void> {
+  const expiring = `SELECT id FROM agent_sessions WHERE ${target.whereSql}`
+  await db.batch(
+    [
+      `UPDATE agent_messages SET agent_id = NULL WHERE agent_id IN (${expiring})`,
+      `UPDATE issue_file_claims SET agent_id = NULL WHERE agent_id IN (${expiring})`,
+      `UPDATE claim_conflicts SET rejected_agent_id = NULL WHERE rejected_agent_id IN (${expiring})`,
+      `UPDATE claim_conflicts SET holding_agent_id = NULL WHERE holding_agent_id IN (${expiring})`,
+      `UPDATE wip_cap_denials SET agent_session_id = NULL WHERE agent_session_id IN (${expiring})`,
+    ].map((sql) => db.prepare(sql).bind(...target.params)),
+  )
+}
+
 export const purgeExpiredRetentionData = async function purgeExpiredRetentionData(env: CoreEnvironment): Promise<void> {
-  const counts: Record<string, number> = {}
   const failures: string[] = []
   const categories = [
     {
@@ -89,29 +104,25 @@ export const purgeExpiredRetentionData = async function purgeExpiredRetentionDat
       params: [retentionCutoff(env.ACTIVITY_RETENTION_DAYS, DEFAULT_ACTIVITY_RETENTION_DAYS)],
     },
   ]
-  for (const category of categories) {
-    try {
-      if (category.table === 'agent_sessions') {
-        const expiring = `SELECT id FROM agent_sessions WHERE ${category.whereSql}`
-        await env.DB.batch(
-          [
-            `UPDATE agent_messages SET agent_id = NULL WHERE agent_id IN (${expiring})`,
-            `UPDATE issue_file_claims SET agent_id = NULL WHERE agent_id IN (${expiring})`,
-            `UPDATE claim_conflicts SET rejected_agent_id = NULL WHERE rejected_agent_id IN (${expiring})`,
-            `UPDATE claim_conflicts SET holding_agent_id = NULL WHERE holding_agent_id IN (${expiring})`,
-            `UPDATE wip_cap_denials SET agent_session_id = NULL WHERE agent_session_id IN (${expiring})`,
-          ].map((sql) => env.DB.prepare(sql).bind(...category.params)),
-        )
+  const results = await globalThis.Array.fromAsync(
+    categories.values().map(async (category) => {
+      try {
+        if (category.table === 'agent_sessions') {
+          await detachExpiredAgentSessions(env.DB, category)
+        }
+        const deleted = await deleteExpiredInChunks(env.DB, category, {
+          chunksRemaining: RETENTION_MAX_CHUNKS_PER_CATEGORY,
+          totalDeleted: NO_ROWS_DELETED,
+        })
+        return Option.some([category.name, deleted] as const)
+      } catch (error) {
+        failures.push(category.name)
+        hostDiagnostics.error('scheduled retention purge failed', { category: category.name, error })
+        return Option.none()
       }
-      counts[category.name] = await deleteExpiredInChunks(env.DB, category, {
-        chunksRemaining: RETENTION_MAX_CHUNKS_PER_CATEGORY,
-        totalDeleted: NO_ROWS_DELETED,
-      })
-    } catch (error) {
-      failures.push(category.name)
-      hostDiagnostics.error('scheduled retention purge failed', { category: category.name, error })
-    }
-  }
+    }),
+  )
+  const counts = Object.fromEntries(Array.getSomes(results))
   hostDiagnostics.log('scheduled retention purge complete', { deleted: counts, failed: failures })
 }
 
