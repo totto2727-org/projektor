@@ -39,14 +39,15 @@ interface LabelMatchers {
 const matcherCache = new Map<string, LabelMatchers>()
 const labelMatchers = function labelMatchers(label: RegExp): LabelMatchers {
   const key = `${label.source}/${label.flags}`
-  let matchers = matcherCache.get(key)
-  if (!matchers) {
-    matchers = {
-      word: ci(`\\b(?:${label.source})\\b`, label.flags),
-      prefix: ci(`^\\s*(?:${label.source})\\b[^:—–]*[:—–]`, label.flags),
-    }
-    matcherCache.set(key, matchers)
+  const cached = matcherCache.get(key)
+  if (cached) {
+    return cached
   }
+  const matchers = {
+    word: ci(`\\b(?:${label.source})\\b`, label.flags),
+    prefix: ci(`^\\s*(?:${label.source})\\b[^:—–]*[:—–]`, label.flags),
+  }
+  matcherCache.set(key, matchers)
   return matchers
 }
 
