@@ -69,7 +69,7 @@ export const wikiReadTools: MCPTool[] = [
       'status: stale|deprecated (R7). Returns `{items, next?}` — pass `next` back as `cursor`. ' +
       'See /projektor/agents/response-conventions/.',
     async handler(input, ctx) {
-      const { cursor, ...rest } = (input ?? {}) as Record<string, unknown>
+      const { cursor, ...rest } = Predicate.isObject(input) ? input : {}
       if (!isOmittedArgument(cursor)) {
         const offset = Number(cursor)
         if (!Number.isInteger(offset) || offset < DEFAULT_WIKI_SEARCH_OFFSET) {
@@ -77,7 +77,7 @@ export const wikiReadTools: MCPTool[] = [
         }
         rest.offset = offset
       }
-      const items = (await wikiService.searchWiki(ctx, rest)) as unknown[]
+      const items = await wikiService.searchWiki(ctx, rest)
       // A full page means there may be more: the cursor is the next offset.
       const limit = Predicate.isNumber(rest.limit) ? rest.limit : DEFAULT_WIKI_SEARCH_LIMIT
       const offset = Predicate.isNumber(rest.offset) ? rest.offset : DEFAULT_WIKI_SEARCH_OFFSET

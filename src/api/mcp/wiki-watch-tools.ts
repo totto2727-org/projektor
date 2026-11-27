@@ -105,7 +105,7 @@ export const wikiWatchTools: MCPTool[] = [
       "is watching (directly or via a subtree watch). A `deleted` entry's slug/title/" +
       'projectId reflect the page as it was just before deletion (the row itself is gone).',
     async handler(input, ctx) {
-      const { cursor, ...rest } = (input ?? {}) as Record<string, unknown>
+      const { cursor, ...rest } = Predicate.isObject(input) ? input : {}
       // Null / "" mean "no cursor", not "since the epoch".
       if (Predicate.isNotNullish(cursor) && !(Predicate.isString(cursor) && String.isEmpty(cursor))) {
         rest.since = Number(cursor)
@@ -120,8 +120,8 @@ export const wikiWatchTools: MCPTool[] = [
        * `next` is present whenever the cursor moved (even if every row in the batch was filtered
        * out, so a poller keeps advancing); the feed is drained when it is absent.
        */
-      const events = result.changes as { createdAt: number }[]
-      const page = toPage(events, result.nextSince > (rest.since as number) ? result.nextSince : undefined)
+      const events = result.changes
+      const page = toPage(events, result.nextSince > Number(rest.since) ? result.nextSince : undefined)
       // `since` is exclusive, so a cut must not split events sharing one second.
       return capPage(
         page,
