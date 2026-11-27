@@ -54,7 +54,7 @@ export const logoResponse = async function logoResponse(
   if (request.method === 'HEAD') {
     await object.body.cancel()
   }
-  return new Response(request.method === 'HEAD' ? null : object.body, {
+  return new Response(request.method === 'HEAD' ? undefined : object.body, {
     headers: {
       'content-type': object.httpMetadata?.contentType ?? 'application/octet-stream',
       'cache-control': cacheControl,
