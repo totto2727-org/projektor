@@ -212,8 +212,8 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
     await waitFor(() => {
       expect(screen.getByLabelText<HTMLTextAreaElement>('Description').disabled).toBe(true)
-      expect(screen.getByLabelText<HTMLSelectElement>('Add a member').disabled).toBe(true)
-      expect(screen.getByLabelText<HTMLSelectElement>('Grant a project').disabled).toBe(true)
+      expect(screen.getByLabelText('Add a member').hasAttribute('disabled')).toBe(true)
+      expect(screen.getByLabelText('Grant a project').hasAttribute('disabled')).toBe(true)
     })
     await act(async () => {
       pending.resolve({ ok: false, message: 'Rename failed', status: 409 })
