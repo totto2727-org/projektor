@@ -125,14 +125,8 @@ const page = function page(title: string, body: string): string {
  * so nothing widens the policy that was not already the approved destination.
  */
 const consentCsp = function consentCsp(redirectUri?: string): string {
-  let formAction = "'self'"
-  if (Predicate.isNotNullish(redirectUri) && String.isNonEmpty(redirectUri)) {
-    try {
-      formAction += ` ${new URL(redirectUri).origin}`
-    } catch {
-      // Unparseable means it never passed validation; leave the policy at 'self'.
-    }
-  }
+  const redirect = isNonEmptyText(redirectUri) ? URL.parse(redirectUri) : undefined
+  const formAction = redirect ? `'self' ${redirect.origin}` : "'self'"
   return `default-src 'none'; style-src 'unsafe-inline'; form-action ${formAction}; frame-ancestors 'none'; base-uri 'none'`
 }
 

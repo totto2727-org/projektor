@@ -1,5 +1,5 @@
 import type { AuthRequest } from '@cloudflare/workers-oauth-provider'
-import { Iterable, Result } from 'effect'
+import { Result } from 'effect'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 
@@ -32,10 +32,7 @@ export interface ConsentPayload {
 }
 
 const b64urlEncode = function b64urlEncode(bytes: Uint8Array): string {
-  let binary = ''
-  Iterable.forEach(bytes, (byte) => {
-    binary += String.fromCodePoint(byte)
-  })
+  const binary = bytes.reduce((text, byte) => text + String.fromCodePoint(byte), '')
   return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/u, '')
 }
 
