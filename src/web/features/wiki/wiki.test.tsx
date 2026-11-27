@@ -20,15 +20,15 @@ vi.mock(import('@effront/core/query'), () => ({
   },
 }))
 
-const wikiSeed = function wikiSeed(): WikiSeed {
+const wikiSeed = function wikiSeed(mode: WikiSeed['mode'] = 'read', createTitle = ''): WikiSeed {
   return {
     workspaceSlug: 'team',
     projectId: '',
     slug: 'guide',
-    mode: 'read',
+    mode,
     brandName: 'Acme',
     publicViewer: false,
-    createTitle: '',
+    createTitle,
     filterType: '',
     filterStatus: '',
     filterTags: '',
@@ -102,11 +102,8 @@ describe('original Wiki React SSR', () => {
   })
 
   test('renders create and edit control trees from server route state', () => {
-    const seed = wikiSeed()
-    expect(
-      renderToStaticMarkup(<WikiPageClient initial={{ ...seed, mode: 'create', createTitle: 'New Guide' }} />),
-    ).toContain('New Guide')
-    expect(renderToStaticMarkup(<WikiPageClient initial={{ ...seed, mode: 'edit' }} />)).toContain('id="wiki-title"')
+    expect(renderToStaticMarkup(<WikiPageClient initial={wikiSeed('create', 'New Guide')} />)).toContain('New Guide')
+    expect(renderToStaticMarkup(<WikiPageClient initial={wikiSeed('edit')} />)).toContain('id="wiki-title"')
   })
 
   test('sanitizes markdown on the server and renders Mermaid and tables', async () => {

@@ -85,7 +85,7 @@ vi.mock(import('./lazy-markdown-editor.tsx'), () => ({
     </>
   ),
 }))
-const seed = function seed(): WikiSeed & { page: NonNullable<WikiSeed['page']> } {
+const seed = function seed(mode: WikiSeed['mode'] = 'edit'): WikiSeed & { page: NonNullable<WikiSeed['page']> } {
   return {
     attachments: [],
     brandName: 'Acme',
@@ -96,7 +96,7 @@ const seed = function seed(): WikiSeed & { page: NonNullable<WikiSeed['page']> }
     filterTags: '',
     filterType: '',
     filteredPages: [],
-    mode: 'edit',
+    mode,
     page: {
       content: 'Published',
       freshness: JSON_NULL,
@@ -127,6 +127,9 @@ const seed = function seed(): WikiSeed & { page: NonNullable<WikiSeed['page']> }
     tree: [],
     workspaceSlug: 'team',
   }
+}
+const seedRecoverableDraft = function seedRecoverableDraft(): WikiSeed {
+  return { ...seed(), draft: { baseRevisionId: 'rev', content: 'Recover me', title: 'Saved', updatedAt: 2 } }
 }
 const searchResult = function searchResult(): WikiSeed['searchResults'][number] {
   return {
@@ -183,11 +186,7 @@ describe('wiki page client', () => {
     test('does not resurrect the discarded snapshot when unmounted during deletion', async () => {
       const deletion = Promise.withResolvers<Awaited<ReturnType<typeof discardWikiDraft>>>()
       vi.mocked(discardWikiDraft).mockReturnValueOnce(deletion.promise)
-      const view = render(
-        <WikiPageClient
-          initial={{ ...seed(), draft: { baseRevisionId: 'rev', content: 'Recover me', title: 'Saved', updatedAt: 2 } }}
-        />,
-      )
+      const view = render(<WikiPageClient initial={seedRecoverableDraft()} />)
       fireEvent.change(screen.getByLabelText('Markdown'), { target: { value: 'Discarded A' } })
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
@@ -303,15 +302,7 @@ describe('wiki page client', () => {
     test('keeps text and the restore choice when a delayed discard fails', async () => {
       const deletion = Promise.withResolvers<Awaited<ReturnType<typeof discardWikiDraft>>>()
       vi.mocked(discardWikiDraft).mockReturnValueOnce(deletion.promise)
-      const initial = seed()
-      render(
-        <WikiPageClient
-          initial={{
-            ...initial,
-            draft: { baseRevisionId: 'rev', content: 'Recover me', title: 'Saved', updatedAt: 2 },
-          }}
-        />,
-      )
+      render(<WikiPageClient initial={seedRecoverableDraft()} />)
       fireEvent.change(screen.getByLabelText('Markdown'), { target: { value: 'Local A' } })
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
@@ -329,11 +320,7 @@ describe('wiki page client', () => {
       timers()
       const deletion = Promise.withResolvers<Awaited<ReturnType<typeof discardWikiDraft>>>()
       vi.mocked(discardWikiDraft).mockReturnValueOnce(deletion.promise)
-      render(
-        <WikiPageClient
-          initial={{ ...seed(), draft: { baseRevisionId: 'rev', content: 'Recover me', title: 'Saved', updatedAt: 2 } }}
-        />,
-      )
+      render(<WikiPageClient initial={seedRecoverableDraft()} />)
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
       })
@@ -453,7 +440,7 @@ describe('wiki page client', () => {
 
     test('uses one named ServerFn attachment file field and the shared backend File schema', async () => {
       expect.hasAssertions()
-      const { container } = render(<WikiPageClient initial={{ ...seed(), mode: 'read' }} />)
+      const { container } = render(<WikiPageClient initial={seed('read')} />)
       fireEvent.click(screen.getByRole('button', { name: /Attach file/u }))
       const form = container.querySelector<HTMLInputElement>(
         'input[type="hidden"][name="entityId"][value="page"]',
