@@ -42,19 +42,12 @@ export const listProjects = async function listProjects(ctx: ServiceCtx, opts: u
   // PROJ-311: owner/admin share the cached workspace list; others get an uncached per-user set.
   const visible = visibleProjectPredicate(ctx, schema.projects.id)
   const includeArchived = parsed.data.includeArchived ?? false
-  if (!visible) {
-    if (includeArchived) {
-      return Effect.runPromise(data.listProjects(ctx.db, ctx.workspaceId, { includeArchived }))
-    }
+  if (!visible && !includeArchived) {
     return listCachedActiveProjects(ctx)
   }
 
-  return Effect.runPromise(
-    data.listProjects(ctx.db, ctx.workspaceId, {
-      includeArchived,
-      visibility: visible,
-    }),
-  )
+  const options = visible ? { includeArchived, visibility: visible } : { includeArchived }
+  return Effect.runPromise(data.listProjects(ctx.db, ctx.workspaceId, options))
 }
 
 export type { ProjectSummary } from '#services/projects.ts'
