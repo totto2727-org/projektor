@@ -402,8 +402,9 @@ const runProvisioning = async function runProvisioning(
  *   - email ∈ ADMIN_EMAILS  → `owner` of EVERY workspace. The FIRST admin to log in also
  *                             creates the default workspace if it doesn't exist yet (first-run).
  *   - domain-mapped non-admin → confined to the single mapped workspace (never the default).
- *   - otherwise             → AUTO_JOIN_ROLE (default `viewer`) in the default workspace;
- *                             `none` disables auto-join.
+ *   - otherwise             → an unset AUTO_JOIN_ROLE or `none` keeps access invite-only.
+ *                             Other values enable auto-join in the default workspace.
+ *                             An unrecognized value assigns the `viewer` role.
  *
  * Non-admins who log in before any workspace exists simply get no membership yet (they will
  * 403 on workspace routes) until an admin has bootstrapped the default workspace.
