@@ -8,6 +8,8 @@ import { drizzle, schema } from '#db'
 import { queryEffect } from './errors.ts'
 import type { DataQueryError } from './errors.ts'
 
+const MISSING_LINKED_ISSUE_NUMBER = 0
+
 export interface IssueLinkRow {
   id: string
   type: 'blocks' | 'blocked_by' | 'relates_to' | 'duplicates'
@@ -90,7 +92,7 @@ export const listLinksForIssue = function listLinksForIssue(
           type: link.type,
           linkedIssueId: link.linkedIssueId,
           linkedIssueTitle: linked?.title ?? '',
-          linkedIssueNumber: linked?.number ?? 0,
+          linkedIssueNumber: linked?.number ?? MISSING_LINKED_ISSUE_NUMBER,
           linkedIssueProjectKey: linked?.projectKey ?? '',
           linkedIssueStatusCategory: linked?.statusCategory ?? '',
           createdById: link.createdById,
