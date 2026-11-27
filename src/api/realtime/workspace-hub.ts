@@ -198,11 +198,7 @@ export class WorkspaceHub {
     }
 
     try {
-      const data = JSON.parse(message) as {
-        action?: string
-        projects?: unknown[]
-        eventTypes?: unknown[]
-      }
+      const data: unknown = JSON.parse(message)
 
       const stored = ws.deserializeAttachment() as SocketAttachment | null
       if (!stored) {
@@ -212,6 +208,9 @@ export class WorkspaceHub {
       const attachment = await this.refreshSnapshot(stored)
       ws.serializeAttachment(attachment)
 
+      if (!Predicate.isObject(data)) {
+        return
+      }
       if (data.action === 'ping') {
         ws.send(JSON.stringify({ type: 'pong', timestamp: currentEpochSeconds() }))
         return
