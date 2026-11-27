@@ -1726,7 +1726,7 @@ const healDefinitionOfReady = async function healDefinitionOfReady(
   }
 }
 
-interface PrioritizedRow {
+interface PrioritizedIssueFields {
   id: string
   title: string
   status: string
@@ -1735,6 +1735,9 @@ interface PrioritizedRow {
   number: number
   status_id: string | null
   status_category: string | null
+}
+
+interface PrioritizedRow extends PrioritizedIssueFields {
   dor_ready: number | null
   dor_missing: string | null
   centrality: number
@@ -1835,7 +1838,12 @@ const queryPrioritized = async function queryPrioritized(
   return results
 }
 
-const toPrioritizedIssue = function toPrioritizedIssue(row: PrioritizedRow) {
+interface ScoredIssue extends PrioritizedIssueFields {
+  _score: number
+  _score_breakdown: { centrality: number; priority: number; story_points: number }
+}
+
+const toPrioritizedIssue = function toPrioritizedIssue(row: PrioritizedRow): ScoredIssue {
   const issue = {
     id: row.id,
     title: row.title,
@@ -1866,7 +1874,7 @@ const toPrioritizedIssue = function toPrioritizedIssue(row: PrioritizedRow) {
 
 type PrioritizedIssues =
   | { issues: never[]; droppedNotReady?: undefined }
-  | { issues: ReturnType<typeof toPrioritizedIssue>[]; droppedNotReady: number }
+  | { issues: ScoredIssue[]; droppedNotReady: number }
 
 /*
  * PROJ-253: definition-of-ready gate. By default, issues missing acceptance
