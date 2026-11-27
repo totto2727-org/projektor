@@ -1,5 +1,6 @@
 import type { ComarkPlugin } from 'comark'
 import { String, Predicate } from 'effect'
+import type StateInline from 'markdown-it/lib/rules_inline/state_inline.mjs'
 import sanitizeHtml from 'sanitize-html'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -159,6 +160,54 @@ const foldWikiTitle = function foldWikiTitle(title: string): string {
   return title.normalize('NFC').toLowerCase()
 }
 
+type WikiLink = Readonly<{
+  label: string
+  href: string
+  slug: string | undefined
+}>
+
+const resolveWikiLink = function resolveWikiLink(
+  match: RegExpExecArray,
+  pages: ReadonlyMap<string, string>,
+  scoped: (path: string) => string,
+): WikiLink {
+  const parts: Record<string, string | undefined> | undefined = match.groups
+  const title = parts?.title?.trim() ?? ''
+  const label = parts?.label?.trim() ?? title
+  const slug = pages.get(foldWikiTitle(title))
+  const path =
+    Predicate.isNotNullish(slug) && String.isNonEmpty(slug)
+      ? `/wiki/${encodeURIComponent(slug)}`
+      : `/wiki?createTitle=${encodeURIComponent(title)}`
+  return { label, slug, href: scoped(path) }
+}
+
+const isResolvedWikiLink = function isResolvedWikiLink(link: WikiLink): boolean {
+  return Predicate.isNotNullish(link.slug) && String.isNonEmpty(link.slug)
+}
+
+const appendUnresolvedWikiLinkLabel = function appendUnresolvedWikiLinkLabel(state: StateInline, label: string): void {
+  state.push('mdc_inline_span', 'span', OPEN_NESTING)
+  state.push('text', '', NO_NESTING).content = `${label} `
+}
+
+const appendWikiLinkAnchor = function appendWikiLinkAnchor(state: StateInline, link: WikiLink): void {
+  state.push('link_open', 'a', OPEN_NESTING).attrSet('href', link.href)
+  state.push('text', '', NO_NESTING).content = isResolvedWikiLink(link) ? link.label : '+'
+  state.push('link_close', 'a', CLOSE_NESTING)
+}
+
+const appendWikiLinkTokens = function appendWikiLinkTokens(state: StateInline, link: WikiLink): void {
+  if (!isResolvedWikiLink(link)) {
+    appendUnresolvedWikiLinkLabel(state, link.label)
+  }
+  appendWikiLinkAnchor(state, link)
+  if (!isResolvedWikiLink(link)) {
+    state.push('mdc_inline_span', 'span', CLOSE_NESTING)
+    state.push('mdc_inline_props', '', NO_NESTING).attrSet('class', 'wiki-link-broken')
+  }
+}
+
 const wikiLinks = function wikiLinks(options: MarkdownOptions): ComarkPlugin {
   const pages = new Map(options.pages?.map((page) => [foldWikiTitle(page.title), page.slug]))
   const scoped = (path: string): string => {
@@ -193,31 +242,7 @@ const wikiLinks = function wikiLinks(options: MarkdownOptions): ComarkPlugin {
             return false
           }
           if (!silent) {
-            const parts: Record<string, string | undefined> | undefined = match.groups
-            const title = parts?.title?.trim() ?? ''
-            const label = parts?.label?.trim() ?? title
-            const slug = pages.get(foldWikiTitle(title))
-            if (Predicate.isNullish(slug) || String.isEmpty(slug)) {
-              state.push('mdc_inline_span', 'span', OPEN_NESTING)
-              state.push('text', '', NO_NESTING).content = `${label} `
-            }
-            state
-              .push('link_open', 'a', OPEN_NESTING)
-              .attrSet(
-                'href',
-                scoped(
-                  Predicate.isNotNullish(slug) && String.isNonEmpty(slug)
-                    ? `/wiki/${encodeURIComponent(slug)}`
-                    : `/wiki?createTitle=${encodeURIComponent(title)}`,
-                ),
-              )
-            state.push('text', '', NO_NESTING).content =
-              Predicate.isNotNullish(slug) && String.isNonEmpty(slug) ? label : '+'
-            state.push('link_close', 'a', CLOSE_NESTING)
-            if (Predicate.isNullish(slug) || String.isEmpty(slug)) {
-              state.push('mdc_inline_span', 'span', CLOSE_NESTING)
-              state.push('mdc_inline_props', '', NO_NESTING).attrSet('class', 'wiki-link-broken')
-            }
+            appendWikiLinkTokens(state, resolveWikiLink(match, pages, scoped))
           }
           state.pos += match[0].length
           return true
