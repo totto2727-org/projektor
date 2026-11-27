@@ -46,7 +46,7 @@ const EMPTY_WIKI_FRONTMATTER: WikiFrontmatterMeta = fieldsInOrder([
  * already-unix-seconds value (matching this repo's timestamp convention); a string is
  * parsed as an ISO date. The caller reports unsupported values and unparseable strings as validation issues.
  */
-const normalizeVerifiedAt = function normalizeVerifiedAt(value: unknown): number | null {
+const normalizeVerifiedAt = function normalizeVerifiedAt(value: unknown): number | null | { issue: string } {
   if (value === JSON_NULL) {
     return JSON_NULL
   }
@@ -59,11 +59,11 @@ const normalizeVerifiedAt = function normalizeVerifiedAt(value: unknown): number
   if (Predicate.isString(value)) {
     const parsed = parseDateMilliseconds(value)
     if (Number.isNaN(parsed)) {
-      throw new TypeError(`verified_at is not a valid date: '${value}'`)
+      return { issue: `verified_at is not a valid date: '${value}'` }
     }
     return Math.floor(parsed / MILLISECONDS_PER_SECOND)
   }
-  throw new Error('verified_at must be a date or a unix-seconds number')
+  return { issue: 'verified_at must be a date or a unix-seconds number' }
 }
 
 const parseFrontmatterYaml = function parseFrontmatterYaml(yamlBlock: string): unknown {
@@ -81,11 +81,17 @@ const parseFrontmatterYaml = function parseFrontmatterYaml(yamlBlock: string): u
 const normalizeFrontmatterRecord = function normalizeFrontmatterRecord(raw: object): Record<string, unknown> {
   const normalized: Record<string, unknown> = { ...raw }
   if ('verified_at' in normalized) {
-    try {
-      normalized.verified_at = normalizeVerifiedAt(normalized.verified_at)
-    } catch (caughtError) {
-      throw new ValidationError(validationIssues([nativeErrorMessageOr(caughtError, String)], {}))
+    const verifiedAt = (() => {
+      try {
+        return normalizeVerifiedAt(normalized.verified_at)
+      } catch (caughtError) {
+        throw new ValidationError(validationIssues([nativeErrorMessageOr(caughtError, String)], {}))
+      }
+    })()
+    if (Predicate.isObject(verifiedAt)) {
+      throw new ValidationError(validationIssues([verifiedAt.issue], {}))
     }
+    normalized.verified_at = verifiedAt
   }
   return normalized
 }
