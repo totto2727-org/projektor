@@ -44,33 +44,6 @@ import { notifyWikiWatchers } from './wiki-watchers.ts'
 
 const { buildUnifiedDiff } = wikiData
 
-const assertNoSectionPatchConflict = async function assertNoSectionPatchConflict(
-  ctx: ServiceCtx,
-  page: GuardedPage,
-  currentSection: HeadingSection,
-  data: Readonly<{ baseRevisionId: string | null; heading: string }>,
-): Promise<void> {
-  const currentRevisionId = await getLatestRevisionId(ctx.db, page.id)
-  if (currentRevisionId === data.baseRevisionId) {
-    return
-  }
-  const baseContent = await resolveBaseContent(ctx.db, page, data.baseRevisionId)
-  /*
-   * A heading that was absent — or ambiguous — at base but resolves uniquely now means
-   * the section itself changed shape underneath the caller, so the empty base text
-   * below (correctly) trips the conflict check.
-   */
-  const baseMatches = findSections(parseHeadingSections(baseContent), data.heading)
-  const baseSectionText = hasSingleItem(baseMatches) ? extractSectionText(baseContent, baseMatches[0]) : ''
-  const currentSectionText = extractSectionText(page.content, currentSection)
-  if (baseSectionText !== currentSectionText) {
-    throw new ConflictError(`Section '${data.heading}' has been modified since baseRevisionId; rebase and retry`, {
-      currentRevisionId,
-      diff: buildUnifiedDiff(baseSectionText, currentSectionText),
-    })
-  }
-}
-
 const resolveSectionPatchContent = async function resolveSectionPatchContent(
   ctx: ServiceCtx,
   page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
@@ -78,7 +51,24 @@ const resolveSectionPatchContent = async function resolveSectionPatchContent(
 ): Promise<string> {
   const currentSections = parseHeadingSections(page.content)
   const currentSection = findUniqueSectionOrThrow(currentSections, data.heading)
-  await assertNoSectionPatchConflict(ctx, page, currentSection, data)
+  const currentRevisionId = await getLatestRevisionId(ctx.db, page.id)
+  if (currentRevisionId !== data.baseRevisionId) {
+    const baseContent = await resolveBaseContent(ctx.db, page, data.baseRevisionId)
+    /*
+     * A heading that was absent — or ambiguous — at base but resolves uniquely now means
+     * the section itself changed shape underneath the caller, so the empty base text
+     * below (correctly) trips the conflict check.
+     */
+    const baseMatches = findSections(parseHeadingSections(baseContent), data.heading)
+    const baseSectionText = hasSingleItem(baseMatches) ? extractSectionText(baseContent, baseMatches[0]) : ''
+    const currentSectionText = extractSectionText(page.content, currentSection)
+    if (baseSectionText !== currentSectionText) {
+      throw new ConflictError(`Section '${data.heading}' has been modified since baseRevisionId; rebase and retry`, {
+        currentRevisionId,
+        diff: buildUnifiedDiff(baseSectionText, currentSectionText),
+      })
+    }
+  }
   return applySectionOp(page.content, currentSection, data)
 }
 
