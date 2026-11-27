@@ -9,7 +9,10 @@ import { formatIssueRef } from '@/features/issues/lib/issue-ref.ts'
 
 import { statusBadge } from './issue-render-helpers.tsx'
 
-type StatusOption = { label: string; value: string }
+interface StatusOption {
+  label: string
+  value: string
+}
 
 const statusOptionsByStatuses = new WeakMap<TaskStatus[], StatusOption[]>()
 
