@@ -59,22 +59,26 @@ export const listIssues = async function listIssues(ctx: ServiceCtx, raw: unknow
       : result.data.parentId,
     assignee: result.data.assignee === 'me' ? ctx.userId : result.data.assignee,
   }
-  const field = isNonEmptyText(filters.cfKey)
-    ? await Effect.runPromise(issueQueries.findIssueCustomField(ctx.db, ctx.workspaceId, filters.cfKey))
-    : undefined
-  if (isNonEmptyText(filters.cfKey) && !field) {
-    throw new ValidationError(validationIssues([`Unknown custom field key: ${filters.cfKey}`], {}))
-  }
   const page = await Effect.runPromise(
-    issueQueries.listIssues(
-      ctx.db,
-      ctx.workspaceId,
-      {
-        ...filters,
-        customField: field ? { id: field.id, op: filters.cfOp, value: filters.cfValue } : undefined,
-      },
-      visibleProjectPredicate(ctx, schema.issues.projectId) ?? undefined,
-    ),
+    Effect.gen(function* () {
+      const field = isNonEmptyText(filters.cfKey)
+        ? yield* issueQueries.findIssueCustomField(ctx.db, ctx.workspaceId, filters.cfKey)
+        : undefined
+      if (isNonEmptyText(filters.cfKey) && !field) {
+        return yield* Effect.fail(
+          new ValidationError(validationIssues([`Unknown custom field key: ${filters.cfKey}`], {})),
+        )
+      }
+      return yield* issueQueries.listIssues(
+        ctx.db,
+        ctx.workspaceId,
+        {
+          ...filters,
+          customField: field ? { id: field.id, op: filters.cfOp, value: filters.cfValue } : undefined,
+        },
+        visibleProjectPredicate(ctx, schema.issues.projectId) ?? undefined,
+      )
+    }),
   )
   return { ...page, items: page.items.map((item) => withIssueUrl(item)) }
 }
