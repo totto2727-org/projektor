@@ -148,33 +148,25 @@ export const searchWiki = async function searchWiki(ctx: ServiceCtx, input: unkn
 }
 
 export const getWikiPage = async function getWikiPage(ctx: ServiceCtx, slugOrId: string): Promise<WikiPageRead> {
-  return await Effect.runPromise(
-    Effect.gen(function* () {
-      const page = yield* wikiData.findWikiPage(ctx.db, ctx.workspaceId, slugOrId)
-      if (!page) {
-        return yield* Effect.fail(new NotFoundError('Wiki page not found'))
-      }
-      yield* Effect.tryPromise({
-        try: () => assertWikiPageVisible(ctx, page.project_id),
-        catch: (cause) => cause,
-      })
-      const revisionId = yield* wikiData.getLatestWikiRevisionId(ctx.db, ctx.workspaceId, page.id)
-      return {
-        ...page,
-        /*
-         * PROJ-809: the revision pointer for exactly this content — the value to send back
-         * as baseRevisionId. Read with the page, so a save that lands between a caller's
-         * read and a separate list_wiki_revisions call can't hand them a newer base.
-         */
-        ...fieldsInOrder([
-          ['revisionId', revisionId],
-          ['url', wikiPagePath(page.slug)],
-          // PROJ-489 (R7): computed/derived, not a stored column — surfaced for the page header.
-          ['freshness', freshnessForWikiRow(page)],
-        ]),
-      }
-    }),
-  )
+  const page = await Effect.runPromise(wikiData.findWikiPage(ctx.db, ctx.workspaceId, slugOrId))
+  if (!page) {
+    throw new NotFoundError('Wiki page not found')
+  }
+  await assertWikiPageVisible(ctx, page.project_id)
+  return {
+    ...page,
+    /*
+     * PROJ-809: the revision pointer for exactly this content — the value to send back
+     * as baseRevisionId. Read with the page, so a save that lands between a caller's
+     * read and a separate list_wiki_revisions call can't hand them a newer base.
+     */
+    ...fieldsInOrder([
+      ['revisionId', await Effect.runPromise(wikiData.getLatestWikiRevisionId(ctx.db, ctx.workspaceId, page.id))],
+      ['url', wikiPagePath(page.slug)],
+      // PROJ-489 (R7): computed/derived, not a stored column — surfaced for the page header.
+      ['freshness', freshnessForWikiRow(page)],
+    ]),
+  }
 }
 
 /*
