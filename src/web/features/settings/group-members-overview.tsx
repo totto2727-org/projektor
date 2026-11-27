@@ -8,6 +8,8 @@ import { MemberGroupsCell } from './group-member-access.tsx'
 import { CARD, H2 } from './group-styles.ts'
 import type { MemberGroupsRow, WorkspaceMember } from './types.ts'
 
+const NO_GROUPS: MemberGroupsRow['groups'] = []
+
 const renderMemberTableHead = (): JSX.Element => (
   <TableHead>
     <TableRow>
@@ -29,7 +31,7 @@ const renderMemberRow = (
     </TableCell>
     <TableCell>{member.role}</TableCell>
     <TableCell>
-      <MemberGroupsCell member={member} groups={byUser.get(member.id) ?? []} />
+      <MemberGroupsCell member={member} groups={byUser.get(member.id) ?? NO_GROUPS} />
     </TableCell>
   </TableRow>
 )
@@ -43,7 +45,7 @@ const renderMemberCard = (
     <div className='text-[0.75rem] text-text-muted mb-1'>{member.email}</div>
     <div className='text-[0.75rem] text-text-muted mb-2'>Role: {member.role}</div>
     <div>
-      <MemberGroupsCell member={member} groups={byUser.get(member.id) ?? []} />
+      <MemberGroupsCell member={member} groups={byUser.get(member.id) ?? NO_GROUPS} />
     </div>
   </div>
 )
