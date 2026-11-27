@@ -2787,16 +2787,16 @@ const finalizeWikiPageRestore = async function finalizeWikiPageRestore(
   }
 }
 
-export const undeleteWikiPage = async function undeleteWikiPage(
+const loadTrashedWikiPage = async function loadTrashedWikiPage(
   ctx: ServiceCtx,
+  orm: ReturnType<typeof drizzle<typeof schema>>,
   id: string,
-): Promise<RestoredWikiPage> {
-  const idCheck = IdSchema.safeParse(id)
-  if (!idCheck.success) {
-    throw new ValidationError(validationIssues(flattenError(idCheck.error).formErrors, {}))
-  }
-
-  const orm = drizzle(ctx.db, { schema })
+): Promise<
+  Pick<
+    typeof schema.wikiPages.$inferSelect,
+    'id' | 'slug' | 'title' | 'projectId' | 'parentId' | 'isTemplate' | 'deletedAt' | 'trashBatchId'
+  >
+> {
   const page = await orm
     .select(
       fieldsInOrder([
@@ -2819,6 +2819,54 @@ export const undeleteWikiPage = async function undeleteWikiPage(
   if (Predicate.isNullish(page.deletedAt)) {
     throw new ValidationError(validationIssues(['Page is not in the trash'], {}))
   }
+
+  return page
+}
+
+const resolveRestoredWikiLinks = async function resolveRestoredWikiLinks(
+  ctx: ServiceCtx,
+  page: { id: string; title: string; slug: string },
+  descendantRows: { id: string; title: string; slug: string }[],
+): Promise<void> {
+  /*
+   * PROJ-814: every restored page (root and cascade-restored descendants) can be the
+   * target other pages' still-unresolved links were waiting on — re-resolve for each.
+   */
+  // PROJ-818
+  await healTitleFolds(ctx)
+  await ctx.db.batch([
+    buildResolveIncomingLinksStatement(
+      ctx,
+      fieldsInOrder([
+        ['id', page.id],
+        ['title', page.title],
+        ['slug', page.slug],
+      ]),
+    ),
+    ...descendantRows.map((descendant) =>
+      buildResolveIncomingLinksStatement(
+        ctx,
+        fieldsInOrder([
+          ['id', descendant.id],
+          ['title', descendant.title],
+          ['slug', descendant.slug],
+        ]),
+      ),
+    ),
+  ])
+}
+
+export const undeleteWikiPage = async function undeleteWikiPage(
+  ctx: ServiceCtx,
+  id: string,
+): Promise<RestoredWikiPage> {
+  const idCheck = IdSchema.safeParse(id)
+  if (!idCheck.success) {
+    throw new ValidationError(validationIssues(flattenError(idCheck.error).formErrors, {}))
+  }
+
+  const orm = drizzle(ctx.db, { schema })
+  const page = await loadTrashedWikiPage(ctx, orm, id)
 
   await requireWikiDelete(ctx, page.projectId)
 
@@ -2881,32 +2929,7 @@ export const undeleteWikiPage = async function undeleteWikiPage(
     return []
   })
 
-  /*
-   * PROJ-814: every restored page (root and cascade-restored descendants) can be the
-   * target other pages' still-unresolved links were waiting on — re-resolve for each.
-   */
-  // PROJ-818
-  await healTitleFolds(ctx)
-  await ctx.db.batch([
-    buildResolveIncomingLinksStatement(
-      ctx,
-      fieldsInOrder([
-        ['id', page.id],
-        ['title', page.title],
-        ['slug', page.slug],
-      ]),
-    ),
-    ...descendantRows.map((descendant) =>
-      buildResolveIncomingLinksStatement(
-        ctx,
-        fieldsInOrder([
-          ['id', descendant.id],
-          ['title', descendant.title],
-          ['slug', descendant.slug],
-        ]),
-      ),
-    ),
-  ])
+  await resolveRestoredWikiLinks(ctx, page, descendantRows)
 
   /*
    * PROJ-496: recorded as "updated" (not a new activity/notification action) so it
