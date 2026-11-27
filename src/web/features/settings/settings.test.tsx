@@ -379,6 +379,57 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     expect(screen.getByText('pk_test_secret')).toBeInstanceOf(Element)
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(screen.queryByText('pk_test_secret')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '+ New token' }))
+    expect(screen.queryByText('pk_test_secret')).toBeNull()
+    expect(screen.getByLabelText<HTMLInputElement>('Name *').value).toBe('')
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByLabelText('Name *'))
+    })
+  })
+
+  test('retains a failed token draft for retry and clears a later draft after cancel', async () => {
+    tokenCreation.mockResolvedValueOnce({ ok: false, message: 'Token limit', status: 409 })
+    render(tokenManagerView(token()))
+    fireEvent.click(screen.getByRole('button', { name: '+ New token' }))
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByLabelText('Name *'))
+    })
+    fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Retry token' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create token' }))
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('Token limit')
+    })
+    expect(screen.getByLabelText<HTMLInputElement>('Name *').value).toBe('Retry token')
+    tokenCreation.mockResolvedValueOnce({
+      ok: true,
+      value: {
+        expiresAt: JSON_NULL,
+        id: 'retry',
+        name: 'Retry token',
+        scopes: ['read', 'write'],
+        token: 'pk_retry_secret',
+      },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Create token' }))
+    await waitFor(() => {
+      expect(screen.getByText('pk_retry_secret')).toBeInstanceOf(Element)
+    })
+    expect(request).toHaveBeenLastCalledWith('createToken', {
+      expiry: '',
+      name: 'Retry token',
+      scope: 'readwrite',
+      workspaceSlug: 'alpha',
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    fireEvent.click(screen.getByRole('button', { name: '+ New token' }))
+    fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Cancel draft' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(screen.getByRole('button', { name: '+ New token' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByLabelText<HTMLInputElement>('Name *').value).toBe('')
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByLabelText('Name *'))
+    })
   })
 
   test('uses Effect Standard Schema to reject whitespace group names and fractional/out-of-range token expiry', async () => {
@@ -401,6 +452,27 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     })
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Create token' }).disabled).toBe(true)
     expect(request).not.toHaveBeenCalled()
+  })
+
+  test('keeps revoke controls independent while token creation is pending', async () => {
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof Actions.createToken>>>()
+    tokenCreation.mockReturnValueOnce(pending.promise)
+    render(<TokenManager workspaceSlug='alpha' mcpUrl={JSON_NULL} initialTokens={[token()]} />)
+    fireEvent.click(screen.getByRole('button', { name: '+ New token' }))
+    fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Pending token' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create token' }))
+    await waitFor(() => {
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Creating…' }).disabled).toBe(true)
+    })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Revoke' })[0])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Yes' })[0])
+    await waitFor(() => {
+      expect(request).toHaveBeenLastCalledWith('revokeToken', { tokenId: 't1', workspaceSlug: 'alpha' })
+    })
+    await act(async () => {
+      pending.resolve({ ok: false, message: 'Try again', status: 409 })
+    })
+    expect(screen.getByLabelText<HTMLInputElement>('Name *').value).toBe('Pending token')
   })
 
   test('requires token revoke confirmation and retains expected failure/retry controls', async () => {
