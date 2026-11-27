@@ -5,7 +5,7 @@ import { String, Predicate, Array } from 'effect'
 import { hasSingleItem } from '#contracts/item-count.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { AGENT_SESSION_HEARTBEAT_TTL_SECONDS, currentEpochSeconds } from '#contracts/time.ts'
+import { agentSessionHeartbeatCutoff, currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 
 import { assertIssueAccess, isWorkspaceAdmin } from './access.ts'
@@ -81,7 +81,7 @@ export const touchAgentHeartbeatIfLive = async function touchAgentHeartbeatIfLiv
   ctx: ServiceCtx,
   id: string,
 ): Promise<void> {
-  const cutoff = currentEpochSeconds() - AGENT_SESSION_HEARTBEAT_TTL_SECONDS
+  const cutoff = agentSessionHeartbeatCutoff()
   await orm
     .update(schema.agentSessions)
     .set({ lastHeartbeatAt: currentEpochSeconds() })
@@ -155,7 +155,7 @@ export const resolveAgentSessionId = async function resolveAgentSessionId(
       .orderBy(desc(schema.agentSessions.lastHeartbeatAt))
       .limit(AMBIGUOUS_SESSION_COUNT)
 
-  const cutoff = currentEpochSeconds() - AGENT_SESSION_HEARTBEAT_TTL_SECONDS
+  const cutoff = agentSessionHeartbeatCutoff()
   const live = await find([gt(schema.agentSessions.lastHeartbeatAt, cutoff)])
   /* Heartbeat and end must be able to reach a session that has just gone stale (that call
    * revives it) — but only when no live session exists, so an abandoned session left

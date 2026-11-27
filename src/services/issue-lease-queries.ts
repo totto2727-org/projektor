@@ -3,7 +3,7 @@ import { String, Predicate } from 'effect'
 import { flattenError } from 'zod'
 
 import { ListIssueLeasesSchema } from '#contracts/inputs/issue-leases.ts'
-import { AGENT_SESSION_HEARTBEAT_TTL_SECONDS, currentEpochSeconds } from '#contracts/time.ts'
+import { agentSessionHeartbeatCutoff } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 
 import { visibleProjectPredicate } from './commands/access.ts'
@@ -11,11 +11,12 @@ import { ValidationError } from './commands/errors.ts'
 import { resolveVisibleProjectIdParam } from './commands/projects.ts'
 import type { ServiceCtx } from './commands/types.ts'
 
-export { AGENT_SESSION_HEARTBEAT_TTL_SECONDS as SESSION_TTL_SECONDS } from '#contracts/time.ts'
+export {
+  AGENT_SESSION_HEARTBEAT_TTL_SECONDS as SESSION_TTL_SECONDS,
+  agentSessionHeartbeatCutoff as liveCutoff,
+} from '#contracts/time.ts'
 
-export const liveCutoff = (): number => currentEpochSeconds() - AGENT_SESSION_HEARTBEAT_TTL_SECONDS
-
-export const liveSessionConditions = (cutoff = liveCutoff()) =>
+export const liveSessionConditions = (cutoff = agentSessionHeartbeatCutoff()) =>
   [eq(schema.agentSessions.status, 'active'), gt(schema.agentSessions.lastHeartbeatAt, cutoff)] as const
 
 interface ListedIssueLease {
@@ -59,7 +60,7 @@ export const listIssueLeases = async function listIssueLeases(
       : undefined
 
   const orm = drizzle(ctx.db, { schema })
-  const cutoff = liveCutoff()
+  const cutoff = agentSessionHeartbeatCutoff()
 
   const conditions = [
     eq(schema.issueLeases.workspaceId, ctx.workspaceId),

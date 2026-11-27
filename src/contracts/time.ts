@@ -45,6 +45,15 @@ export const currentEpochSeconds = function currentEpochSeconds(): number {
   return Math.floor(currentEpochMilliseconds() / MILLISECONDS_PER_SECOND)
 }
 
+/** Return the exclusive lower bound for an agent session's live heartbeat.
+ *
+ * A session is live only when its heartbeat is strictly greater than this cutoff.
+ * @returns {number} Epoch seconds at the heartbeat TTL boundary.
+ */
+export const agentSessionHeartbeatCutoff = function agentSessionHeartbeatCutoff(): number {
+  return currentEpochSeconds() - AGENT_SESSION_HEARTBEAT_TTL_SECONDS
+}
+
 const utcMidnight = function utcMidnight(day: string): Option.Option<DateTime.Utc> {
   return DateTime.make(`${day}T00:00:00Z`)
 }

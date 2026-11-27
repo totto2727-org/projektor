@@ -14,7 +14,7 @@ import {
 import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { AGENT_SESSION_HEARTBEAT_TTL_SECONDS, currentEpochSeconds } from '#contracts/time.ts'
+import { agentSessionHeartbeatCutoff, currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 import { SQL_NULL } from '#db/sql-null.ts'
 
@@ -157,7 +157,7 @@ export const endAgent = async function endAgent(ctx: ServiceCtx, raw: unknown): 
  * is left behind by a failed start_work call in the ordinary case. If the process
  * itself crashes mid-call (so the compensating end_agent never runs), the claims it
  * made are still reclaimable by the next caller once the session's heartbeat goes
- * stale after AGENT_SESSION_HEARTBEAT_TTL_SECONDS — see claim_issue/claim_files's stale-holder reclaim.
+ * stale after the shared heartbeat cutoff — see claim_issue/claim_files's stale-holder reclaim.
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
  * @param {unknown} raw The issue ID, agent name and optional file paths.
@@ -312,7 +312,7 @@ export const listActiveAgents = async function listActiveAgents(
     : undefined
 
   const orm = drizzle(ctx.db, { schema })
-  const cutoff = currentEpochSeconds() - AGENT_SESSION_HEARTBEAT_TTL_SECONDS
+  const cutoff = agentSessionHeartbeatCutoff()
 
   /*
    * `status='active'` is unconditional — an ended session is never returned, whether or

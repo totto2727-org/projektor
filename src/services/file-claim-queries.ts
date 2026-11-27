@@ -2,7 +2,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { String, Predicate } from 'effect'
 
-import { AGENT_SESSION_HEARTBEAT_TTL_SECONDS, SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
+import { agentSessionHeartbeatCutoff, SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
 import { SQLITE_TRUE, drizzle, schema } from '#db'
 
 import { visibleProjectPredicate } from './commands/access.ts'
@@ -11,7 +11,7 @@ import type { ServiceCtx } from './commands/types.ts'
 
 const MISSING_SESSION_HEARTBEAT_EPOCH_SECONDS = 0
 
-export const liveCutoff = (): number => currentEpochSeconds() - AGENT_SESSION_HEARTBEAT_TTL_SECONDS
+export { agentSessionHeartbeatCutoff as liveCutoff } from '#contracts/time.ts'
 
 /*
  * The cutoff before which an agentless claim (no session to judge staleness by) counts as
@@ -166,7 +166,7 @@ export const listFileClaimsQuery = async function listFileClaimsQuery(
   const { issueId, path, includeStale, projectId } = filters
   const orm = drizzle(ctx.db, { schema })
 
-  const cutoff = liveCutoff()
+  const cutoff = agentSessionHeartbeatCutoff()
   const now = currentEpochSeconds()
   const agentlessCutoff = fileClaimAgentlessCutoff(ctx, now)
   /*
