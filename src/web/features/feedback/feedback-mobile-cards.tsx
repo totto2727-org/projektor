@@ -1,5 +1,7 @@
 import type { JSX } from 'react'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+
 import { FeedbackContext } from './feedback-context.tsx'
 import type { Feedback } from './feedback-list.tsx'
 import { FeedbackRowActions } from './feedback-row-actions.tsx'
@@ -50,7 +52,9 @@ export const FeedbackMobileCards = ({
           <span className='text-[0.75rem] text-text-muted'>{formatDate(row.createdAt)}</span>
         </div>
         <div className='text-[0.875rem] text-text-base'>{row.body ?? '—'}</div>
-        {row.submitterLabel && <div className='text-[0.75rem] text-text-muted mt-1'>{row.submitterLabel}</div>}
+        {isNonEmptyText(row.submitterLabel) && (
+          <div className='text-[0.75rem] text-text-muted mt-1'>{row.submitterLabel}</div>
+        )}
         <FeedbackContext
           row={row}
           expanded={expanded.has(row.id)}

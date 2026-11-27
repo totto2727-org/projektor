@@ -5,6 +5,7 @@ import { String, Predicate, Schema } from 'effect'
 import { useActionState, useEffect } from 'react'
 import type { JSX } from 'react'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { SourceFields } from '#contracts/web-schemas/feedback.ts'
 import { FormErrors } from '@/components/form-errors.tsx'
 import { Button } from '@/components/ui/button.tsx'
@@ -53,9 +54,9 @@ const NewSourceForm = ({
 }): JSX.Element => (
   <form action={action}>
     <input type='hidden' name='projectId' value={projectId} />
-    {workspaceSlug && <input type='hidden' name='workspaceSlug' value={workspaceSlug} />}
+    {isNonEmptyText(workspaceSlug) && <input type='hidden' name='workspaceSlug' value={workspaceSlug} />}
     <FormErrors errors={validationErrors} />
-    {error && (
+    {isNonEmptyText(error) && (
       <p role='alert' className='text-danger-text mb-3 text-sm'>
         {error}
       </p>
