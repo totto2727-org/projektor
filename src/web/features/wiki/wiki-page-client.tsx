@@ -8,6 +8,7 @@ import type { JSX, RefObject } from 'react'
 
 import { HTTP_CONFLICT } from '#contracts/http-status.ts'
 import { hasMultipleItems } from '#contracts/item-count.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { isWikiRevisionSpecified } from '#contracts/wiki-revision.ts'
 import { asyncEventHandler } from '@/async-event-handler.ts'
@@ -168,7 +169,7 @@ interface Props {
 const collectTreeTypes = function collectTreeTypes(nodes: Readonly<TreeNode[]>): string[] {
   const types: string[] = []
   Iterable.forEach(nodes, (node) => {
-    if (node.type) {
+    if (isNonEmptyText(node.type)) {
       types.push(node.type)
     }
     types.push(...collectTreeTypes(node.children))
@@ -197,7 +198,7 @@ const getBreadcrumbs = function getBreadcrumbs(pageId: string, map: Record<strin
   while (cur && !seen.has(cur.id)) {
     seen.add(cur.id)
     crumbs.unshift(cur)
-    cur = cur.parentId ? map[cur.parentId] : undefined
+    cur = isNonEmptyText(cur.parentId) ? map[cur.parentId] : undefined
   }
   return crumbs
 }
@@ -253,7 +254,7 @@ const CreatePageForm = ({ creation }: { creation: WikiPageCreation }): JSX.Eleme
           ? `New child page under "${parentTitle}"`
           : 'New page'}
       </h2>
-      {form.createError && (
+      {isNonEmptyText(form.createError) && (
         <p role='alert' className='text-danger-text mb-3'>
           {form.createError}
         </p>
@@ -400,7 +401,7 @@ const MovePageForm = ({
   return (
     <div className='mb-4 p-3 border border-border rounded bg-surface'>
       <p className='m-0 mb-2 text-sm font-medium text-text-base'>Move to a new parent page</p>
-      {error && (
+      {isNonEmptyText(error) && (
         <p role='alert' className='text-danger-text mb-2 text-sm'>
           {error}
         </p>
@@ -806,7 +807,7 @@ const DraftRestoreBanner = ({
     <div className={bannerClass}>
       <span>
         Restore unsaved draft from {formatTimestamp(updatedAt)}?
-        {pageChangedSince && (
+        {pageChangedSince === true && (
           <span className='block text-text-muted text-[0.8rem]'>
             The page has been saved since this draft was started — saving it will ask before overwriting.
           </span>
@@ -960,14 +961,14 @@ const PageArticleMeta = ({ page, header }: { page: WikiPageData; header: Article
         </p>
       )}
 
-      {header.saveError && (
+      {isNonEmptyText(header.saveError) && (
         <div role='alert' className='text-danger-text mb-3'>
           <p className='m-0'>{header.saveError}</p>
           {header.handleOverwriteWithMine && renderOverwriteActions(header.handleOverwriteWithMine)}
         </div>
       )}
 
-      {header.editing && header.draftWarning && (
+      {header.editing && isNonEmptyText(header.draftWarning) && (
         <output className='block bg-warning-bg border border-warning-border rounded px-3 py-2 text-[0.85rem] mb-3'>
           {header.draftWarning}
         </output>
@@ -1079,7 +1080,7 @@ const WikiMainContent = (
   if (props.pageData.loading) {
     return <p aria-live='polite'>Loading…</p>
   }
-  if (props.pageData.error) {
+  if (isNonEmptyText(props.pageData.error)) {
     /*
      * PROJ-487: a slug that resolves to nothing (not even via a PROJ-483 redirect)
      * gets a dedicated 404 message rather than the generic failure text.
@@ -2428,7 +2429,9 @@ const deriveWikiPageState = function deriveWikiPageState(
   const breadcrumbs = pageData.page ? getBreadcrumbs(pageData.page.id, pageMap) : []
   // ToC sidebar (PROJ-113) — only when viewing page, ≥3 headings
   const showToc = !editState.editing && !createForm.creating && toc.length >= MIN_TOC_ENTRIES
-  const createParentTitle = createForm.createParentId ? pageMap[createForm.createParentId]?.title : undefined
+  const createParentTitle = isNonEmptyText(createForm.createParentId)
+    ? pageMap[createForm.createParentId]?.title
+    : undefined
   const moveOptions: SelectOption[] = [
     { label: 'No parent (root)', value: '' },
     ...wikiPages

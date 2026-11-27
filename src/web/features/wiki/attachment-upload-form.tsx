@@ -6,6 +6,7 @@ import { Schema } from 'effect'
 import { useRef } from 'react'
 import type { JSX } from 'react'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { AttachmentUpload } from '@/components/attachment-upload.tsx'
 import { FormErrors } from '@/components/form-errors.tsx'
 import { Button } from '@/components/ui/button.tsx'
@@ -86,7 +87,7 @@ export const AttachmentUploadForm = ({
         <Button type='button' variant='outline' onClick={onCancel}>
           Cancel
         </Button>
-        {uploadError && (
+        {isNonEmptyText(uploadError) && (
           <span role='alert' className='text-[0.8rem] text-danger-text self-center'>
             {uploadError}
           </span>

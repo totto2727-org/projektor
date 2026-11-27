@@ -5,6 +5,7 @@ import { Effect, Predicate, String } from 'effect'
 import { useState } from 'react'
 import type { JSX } from 'react'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { asyncEventHandler } from '@/async-event-handler.ts'
 import { unwrapResult } from '@/client/functions.ts'
 import { Button } from '@/components/ui/button.tsx'
@@ -116,7 +117,7 @@ export const RevisionRow = ({
           {restoring ? 'Restoring…' : 'Restore'}
         </Button>
       </div>
-      {revision.summary && <p className='mt-1 mb-0 italic'>{revision.summary}</p>}
+      {isNonEmptyText(revision.summary) && <p className='mt-1 mb-0 italic'>{revision.summary}</p>}
       {diffOpen && renderDiff()}
     </li>
   )

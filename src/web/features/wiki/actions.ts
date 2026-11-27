@@ -2,6 +2,7 @@
 
 import { Predicate, Effect, Schema } from 'effect'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import {
   Created,
   Deleted,
@@ -155,9 +156,11 @@ export const createWikiPage = EFFRONT.ServerFn.make({
           wikiCommands.createWikiPage(command, {
             title: input.title,
             slug: input.slug,
-            ...(input.templateSlug ? { templateSlug: input.templateSlug } : { content: input.content ?? '' }),
-            ...(input.parentId ? { parentId: input.parentId } : {}),
-            ...(ctx.projectId ? { projectId: ctx.projectId } : {}),
+            ...(Predicate.isNotNullish(input.templateSlug)
+              ? { templateSlug: input.templateSlug }
+              : { content: input.content ?? '' }),
+            ...(isNonEmptyText(input.parentId) ? { parentId: input.parentId } : {}),
+            ...(isNonEmptyText(ctx.projectId) ? { projectId: ctx.projectId } : {}),
           }),
         ).pipe(Effect.flatMap((commandResult) => decodeCreatedWikiPage(commandResult).pipe(Effect.mapError(dataError))))
         return { ok: true, value } as const
@@ -191,8 +194,8 @@ export const duplicateWikiPage = EFFRONT.ServerFn.make({
             title: `${page.title} (copy)`,
             slug: `${page.slug}-copy-${crypto.randomUUID().split('-')[0]}`,
             content: page.content,
-            ...(page.parent_id ? { parentId: page.parent_id } : {}),
-            ...(page.project_id ? { projectId: page.project_id } : {}),
+            ...(isNonEmptyText(page.parent_id) ? { parentId: page.parent_id } : {}),
+            ...(isNonEmptyText(page.project_id) ? { projectId: page.project_id } : {}),
           }),
         ).pipe(Effect.flatMap((commandResult) => decodeCreatedWikiPage(commandResult).pipe(Effect.mapError(dataError))))
         return { ok: true, value } as const

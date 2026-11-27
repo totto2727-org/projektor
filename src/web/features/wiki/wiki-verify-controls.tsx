@@ -2,6 +2,7 @@
 
 import type { JSX } from 'react'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { Button } from '@/components/ui/button.tsx'
 
 export const WikiVerifyControls = ({
@@ -23,7 +24,7 @@ export const WikiVerifyControls = ({
         {verifying ? 'Verifying…' : 'Verify'}
       </Button>
     )}
-    {verifyError && (
+    {isNonEmptyText(verifyError) && (
       <span role='alert' className='text-danger-text'>
         {verifyError}
       </span>

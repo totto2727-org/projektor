@@ -3,6 +3,8 @@
 import { Array, String } from 'effect'
 import type { JSX } from 'react'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+
 import { TagChips } from './tag-chips.tsx'
 import { WIKI_PAGE_LIST_ITEM_CLASS } from './wiki-page-list-style.ts'
 import type { WikiListItem } from './wiki-page-model.ts'
@@ -21,7 +23,7 @@ const renderFilteredWikiPageButton = (result: WikiListItem, onSelect: (slug: str
       String.isNonEmpty(result.status ?? '') ||
       Array.isArrayNonEmpty(result.tags)) && (
       <span className='block mt-[0.15rem]'>
-        {result.status && <WikiStatusPill status={result.status} />}
+        {isNonEmptyText(result.status) && <WikiStatusPill status={result.status} />}
         <TagChips tags={result.tags} />
       </span>
     )}

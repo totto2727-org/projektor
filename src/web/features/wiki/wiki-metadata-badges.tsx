@@ -1,8 +1,9 @@
 'use client'
 
-import { Array } from 'effect'
+import { Array, Predicate } from 'effect'
 import type { JSX } from 'react'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { formatTimestampDate } from '@/features/timestamp.ts'
 
 import { TagChips } from './tag-chips.tsx'
@@ -21,7 +22,7 @@ import { WikiStatusPill } from './wiki-status-pill.tsx'
  */
 export const WikiMetadataBadges = ({ page }: { page: WikiPageData }): JSX.Element => (
   <>
-    {page.type && (
+    {isNonEmptyText(page.type) && (
       <span
         className={
           'inline-flex items-center px-2 py-[0.1rem] rounded-full text-[0.72rem] font-semibold ' +
@@ -31,14 +32,16 @@ export const WikiMetadataBadges = ({ page }: { page: WikiPageData }): JSX.Elemen
         {page.type}
       </span>
     )}
-    {page.status && <WikiStatusPill status={page.status} />}
+    {isNonEmptyText(page.status) && <WikiStatusPill status={page.status} />}
     {page.freshness && page.freshness.state !== 'fresh' && <WikiFreshnessBadge state={page.freshness.state} />}
     <TagChips tags={page.tags} />
     {Array.isArrayNonEmpty(page.owners) && <span>Owners: {page.owners.join(', ')}</span>}
-    {page.verified_at && (
+    {Predicate.isNullish(page.verified_at) || !Predicate.isTruthy(page.verified_at) ? (
+      page.verified_at
+    ) : (
       <span>
         Verified {formatTimestampDate(page.verified_at)}
-        {page.verified_by ? ` by ${page.verified_by}` : ''}
+        {isNonEmptyText(page.verified_by) ? ` by ${page.verified_by}` : ''}
       </span>
     )}
   </>
