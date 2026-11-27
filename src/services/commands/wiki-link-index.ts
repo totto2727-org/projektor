@@ -149,18 +149,18 @@ export const backfillWikiLinks = async function backfillWikiLinks(
     .orderBy(asc(schema.wikiPages.updatedAt), asc(schema.wikiPages.id))
     .limit(pageBudget)
 
-  if (!Array.isArrayNonEmpty(pages)) {
-    return { processed: 0, nextCursor: null, pagesProcessed: 0 }
+  const hasPages = Array.isArrayNonEmpty(pages)
+  if (hasPages) {
+    await reindexBackfillPages(ctx, orm, pages)
   }
 
-  await reindexBackfillPages(ctx, orm, pages)
-
-  const last = Array.lastNonEmpty(pages)
+  const processed = pages.length
+  const last = hasPages ? Array.lastNonEmpty(pages) : undefined
   // A short page (fewer rows than requested) means we've reached the end of the scope.
-  const nextCursor = pages.length < pageBudget ? null : { updatedAt: last.updatedAt, id: last.id }
+  const nextCursor = last && processed >= pageBudget ? { updatedAt: last.updatedAt, id: last.id } : null
   return fieldsInOrder([
-    ['processed', pages.length],
+    ['processed', processed],
     ['nextCursor', nextCursor],
-    ['pagesProcessed', pages.length],
+    ['pagesProcessed', processed],
   ])
 }
