@@ -290,6 +290,60 @@ interface RowProps {
   onCancelComplete: () => void
 }
 
+const renderMoveIssueRows = function renderMoveIssueRows(
+  issues: SprintIssue[],
+  field: MoveIssueField<string[]>,
+  { workspaceSlug, busy }: { workspaceSlug: string; busy: boolean },
+): JSX.Element[] {
+  return issues.map((issue) => (
+    <label key={issue.id} className='text-sm flex gap-2 items-center'>
+      <input
+        type='checkbox'
+        checked={field.state.value.includes(issue.id)}
+        onBlur={field.handleBlur}
+        onChange={(event) => {
+          field.handleChange(
+            event.currentTarget.checked
+              ? [...field.state.value, issue.id]
+              : field.state.value.filter((id) => id !== issue.id),
+          )
+        }}
+        disabled={busy}
+      />
+      <a className='text-accent' href={issueHref(issue, workspaceSlug)}>
+        {issue.project_key}-{issue.number}: {issue.title}
+      </a>
+    </label>
+  ))
+}
+
+const renderMoveDestination = function renderMoveDestination(
+  field: MoveIssueField<string>,
+  { sprint, sprints, busy }: { sprint: Sprint; sprints: Readonly<Sprint[]>; busy: boolean },
+): JSX.Element {
+  return (
+    <select
+      id={`move-target-${sprint.id}`}
+      className='px-3 py-2 border border-border rounded bg-bg text-text-base'
+      value={field.state.value}
+      onBlur={field.handleBlur}
+      onChange={(event) => {
+        field.handleChange(event.currentTarget.value)
+      }}
+      disabled={busy}
+    >
+      <option value=''>Select sprint…</option>
+      {sprints
+        .filter((item) => item.id !== sprint.id && item.status !== 'completed')
+        .map((item) => (
+          <option key={item.id} value={item.id}>
+            {item.name}
+          </option>
+        ))}
+    </select>
+  )
+}
+
 // Keep the label and separator as separate text children.
 const MOVE_DESTINATION_LABEL = 'Destination'
 const MoveIssuesForm = ({
@@ -331,60 +385,19 @@ const MoveIssuesForm = ({
   })
   type MoveFormStatus = SprintFormStatus<typeof form.state.errors> & { busy: boolean }
   const renderMoveFields = ({ busy, canSubmit, errors, showErrors }: MoveFormStatus): JSX.Element => {
-    const renderIssueSelection = (field: MoveIssueField<string[]>): JSX.Element => {
-      const renderMoveIssueRows = (): JSX.Element[] =>
-        issues.map((issue) => (
-          <label key={issue.id} className='text-sm flex gap-2 items-center'>
-            <input
-              type='checkbox'
-              checked={field.state.value.includes(issue.id)}
-              onBlur={field.handleBlur}
-              onChange={(event) => {
-                field.handleChange(
-                  event.currentTarget.checked
-                    ? [...field.state.value, issue.id]
-                    : field.state.value.filter((id) => id !== issue.id),
-                )
-              }}
-              disabled={busy}
-            />
-            <a className='text-accent' href={issueHref(issue, workspaceSlug)}>
-              {issue.project_key}-{issue.number}: {issue.title}
-            </a>
-          </label>
-        ))
-      return <>{renderMoveIssueRows()}</>
-    }
+    const renderIssueSelection = (field: MoveIssueField<string[]>): JSX.Element => (
+      <>{renderMoveIssueRows(issues, field, { workspaceSlug, busy })}</>
+    )
     const renderIssueList = (): JSX.Element => (
       <div className='flex flex-col gap-1 mb-3'>
         <form.Field name='issueIds'>{renderIssueSelection}</form.Field>
         {Array.isArrayEmpty(issues) && <p className='text-text-muted text-sm'>No issues in this sprint.</p>}
       </div>
     )
-    const renderDestinationSelect = (field: MoveIssueField<string>): JSX.Element => (
-      <select
-        id={`move-target-${sprint.id}`}
-        className='px-3 py-2 border border-border rounded bg-bg text-text-base'
-        value={field.state.value}
-        onBlur={field.handleBlur}
-        onChange={(event) => {
-          field.handleChange(event.currentTarget.value)
-        }}
-        disabled={busy}
-      >
-        <option value=''>Select sprint…</option>
-        {sprints
-          .filter((item) => item.id !== sprint.id && item.status !== 'completed')
-          .map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
-      </select>
-    )
     const renderDestinationField = (): JSX.Element => (
       <label className='text-sm' htmlFor={`move-target-${sprint.id}`}>
-        {MOVE_DESTINATION_LABEL} <form.Field name='targetId'>{renderDestinationSelect}</form.Field>
+        {MOVE_DESTINATION_LABEL}{' '}
+        <form.Field name='targetId'>{(field) => renderMoveDestination(field, { sprint, sprints, busy })}</form.Field>
       </label>
     )
     const renderMoveSubmit = (): JSX.Element => (
@@ -776,6 +789,152 @@ const VelocityChart = ({ sprints, issues }: { sprints: Readonly<Sprint[]>; issue
     </div>
   )
 }
+const renderSprintHeading = function renderSprintHeading(
+  project: ProjectIdentity | undefined,
+  scopeQuery: URLSearchParams,
+): JSX.Element {
+  return (
+    <>
+      {project && (
+        <nav className='text-sm text-text-muted mb-2'>
+          <a href='/' className='text-text-muted no-underline'>
+            Projects
+          </a>
+          <span className='mx-[0.375rem]'>/</span>
+          <a href={`/projects/view?${scopeQuery}`} className='text-text-muted no-underline'>
+            {project.name}
+          </a>
+          <span className='mx-[0.375rem]'>/</span>Sprints
+        </nav>
+      )}
+      <div className='flex items-center gap-3 mb-5'>
+        <h1 className='m-0 text-2xl font-bold text-text-base'>Sprints</h1>
+        {project && (
+          <span className='font-mono text-xs px-2 py-[0.125rem] rounded bg-surface border border-border text-text-muted'>
+            {project.key}
+          </span>
+        )}
+      </div>
+    </>
+  )
+}
+
+const renderSprintStatusViews = function renderSprintStatusViews(
+  projectId: string,
+  workspaceSlug: string,
+  mode: SprintListMode,
+): JSX.Element {
+  return (
+    <nav className='flex flex-wrap gap-2 mb-4 border-0 p-0' aria-label='Sprint status views'>
+      {(['all', 'planned', 'active', 'completed'] as const).map((value) => (
+        <Button
+          key={value}
+          as='a'
+          href={`/sprints?${new URLSearchParams({ projectId, workspace: workspaceSlug, status: value })}`}
+          size='sm'
+          variant={mode === value ? 'primary' : 'outline'}
+          aria-current={mode === value ? 'page' : undefined}
+        >
+          {value === 'completed' ? 'History' : value[0].toUpperCase() + value.slice(TAB_LABEL_REMAINDER_START)}
+        </Button>
+      ))}
+    </nav>
+  )
+}
+
+const renderSprintCreation = function renderSprintCreation({
+  active,
+  workspaceSlug,
+  projectId,
+  onClose,
+}: {
+  active: Sprint[]
+  workspaceSlug: string
+  projectId: string
+  onClose: () => void
+}): JSX.Element {
+  return (
+    <div className='mb-6 px-5 py-4 bg-surface border border-border rounded-lg'>
+      <h3 className='m-0 mb-4 text-base font-semibold text-text-base'>New sprint</h3>
+      {Array.isArrayNonEmpty(active) && (
+        <div
+          role='alert'
+          className='mb-[0.875rem] px-3 py-2 bg-danger-bg border border-danger-border rounded text-[0.8rem] text-danger-text'
+        >
+          A sprint is already active. Only one sprint can be active at a time. The backend will reject activating a
+          second one.
+        </div>
+      )}
+      <SprintForm
+        id='spr'
+        workspaceSlug={workspaceSlug}
+        projectId={projectId}
+        onClose={onClose}
+        submitLabel='Create sprint'
+      />
+    </div>
+  )
+}
+
+const renderSprintListControls = function renderSprintListControls(
+  allSprints: Readonly<Sprint[]>,
+  showCreate: boolean,
+  onCreate: () => void,
+): JSX.Element {
+  return (
+    <div className='flex justify-between items-center mb-4'>
+      <p className='m-0 text-sm text-text-muted'>
+        {allSprints.length} sprint{hasSingleItem(allSprints) ? '' : 's'}
+      </p>
+      {!showCreate && (
+        <Button
+          variant='primary'
+          size='sm'
+          onClick={() => {
+            onCreate()
+          }}
+        >
+          + New sprint
+        </Button>
+      )}
+    </div>
+  )
+}
+
+interface SprintManagerProps {
+  projectId: string
+  workspaceSlug: string
+  initialSprints: Readonly<Sprint[]>
+  initialIssues?: SprintIssue[]
+  /** Full canonical context for activation, moves and velocity, not list selection. */
+  allSprints?: Readonly<Sprint[]>
+  mode?: SprintListMode
+  project?: ProjectIdentity
+}
+
+const renderActiveSprintNotice = function renderActiveSprintNotice(
+  active: Sprint[],
+  showCreate: boolean,
+): JSX.Element | undefined {
+  if (Array.isArrayEmpty(active) || showCreate) {
+    return undefined
+  }
+  return (
+    <output className='block mb-4 px-[0.875rem] py-[0.625rem] bg-sprint-notice-bg border border-sprint-notice-border rounded-md text-sm text-status-in-progress'>
+      Sprint <strong>{active[0].name}</strong> is currently active.
+    </output>
+  )
+}
+
+const renderEmptySprintList = function renderEmptySprintList(mode: SprintListMode): JSX.Element {
+  return (
+    <div className='p-8 text-center text-text-muted bg-surface rounded-lg border border-border'>
+      <p className='m-0 mb-2'>{mode === 'all' ? 'No sprints yet.' : `No ${mode} sprints.`}</p>
+      <p className='m-0 text-sm'>Create a sprint to organise issues into time-boxed iterations.</p>
+    </div>
+  )
+}
+
 /**
  * Data stays prop-owned. A same-URL server refresh changes the list, not an open draft.
  *
@@ -790,16 +949,7 @@ export const SprintManager = ({
   allSprints = sprints,
   mode = 'all',
   project,
-}: {
-  projectId: string
-  workspaceSlug: string
-  initialSprints: Readonly<Sprint[]>
-  initialIssues?: SprintIssue[]
-  /** Full canonical context for activation, moves and velocity, not list selection. */
-  allSprints?: Readonly<Sprint[]>
-  mode?: SprintListMode
-  project?: ProjectIdentity
-}): JSX.Element => {
+}: SprintManagerProps): JSX.Element => {
   const [showCreate, setShowCreate] = useState(false)
   const [completeId, setCompleteId] = useState<string>()
   const [completing, setCompleting] = useState(false)
@@ -834,26 +984,7 @@ export const SprintManager = ({
   const scopeQuery = new URLSearchParams({ projectId, workspace: workspaceSlug })
   return (
     <div>
-      {project && (
-        <nav className='text-sm text-text-muted mb-2'>
-          <a href='/' className='text-text-muted no-underline'>
-            Projects
-          </a>
-          <span className='mx-[0.375rem]'>/</span>
-          <a href={`/projects/view?${scopeQuery}`} className='text-text-muted no-underline'>
-            {project.name}
-          </a>
-          <span className='mx-[0.375rem]'>/</span>Sprints
-        </nav>
-      )}
-      <div className='flex items-center gap-3 mb-5'>
-        <h1 className='m-0 text-2xl font-bold text-text-base'>Sprints</h1>
-        {project && (
-          <span className='font-mono text-xs px-2 py-[0.125rem] rounded bg-surface border border-border text-text-muted'>
-            {project.key}
-          </span>
-        )}
-      </div>
+      {renderSprintHeading(project, scopeQuery)}
       {summary && (
         <CompletionSummaryPanel
           summary={summary}
@@ -863,94 +994,45 @@ export const SprintManager = ({
           }}
         />
       )}
-      {Array.isArrayNonEmpty(active) && !showCreate && (
-        <output className='block mb-4 px-[0.875rem] py-[0.625rem] bg-sprint-notice-bg border border-sprint-notice-border rounded-md text-sm text-status-in-progress'>
-          Sprint <strong>{active[0].name}</strong> is currently active.
-        </output>
-      )}
-      <div className='flex justify-between items-center mb-4'>
-        <p className='m-0 text-sm text-text-muted'>
-          {allSprints.length} sprint{hasSingleItem(allSprints) ? '' : 's'}
-        </p>
-        {!showCreate && (
-          <Button
-            variant='primary'
-            size='sm'
-            onClick={() => {
-              setShowCreate(true)
-            }}
-          >
-            + New sprint
-          </Button>
-        )}
-      </div>
-      {showCreate && (
-        <div className='mb-6 px-5 py-4 bg-surface border border-border rounded-lg'>
-          <h3 className='m-0 mb-4 text-base font-semibold text-text-base'>New sprint</h3>
-          {Array.isArrayNonEmpty(active) && (
-            <div
-              role='alert'
-              className='mb-[0.875rem] px-3 py-2 bg-danger-bg border border-danger-border rounded text-[0.8rem] text-danger-text'
-            >
-              A sprint is already active. Only one sprint can be active at a time. The backend will reject activating a
-              second one.
-            </div>
-          )}
-          <SprintForm
-            id='spr'
-            workspaceSlug={workspaceSlug}
-            projectId={projectId}
-            onClose={() => {
-              setShowCreate(false)
-            }}
-            submitLabel='Create sprint'
-          />
-        </div>
-      )}
-      <nav className='flex flex-wrap gap-2 mb-4 border-0 p-0' aria-label='Sprint status views'>
-        {(['all', 'planned', 'active', 'completed'] as const).map((value) => (
-          <Button
-            key={value}
-            as='a'
-            href={`/sprints?${new URLSearchParams({ projectId, workspace: workspaceSlug, status: value })}`}
-            size='sm'
-            variant={mode === value ? 'primary' : 'outline'}
-            aria-current={mode === value ? 'page' : undefined}
-          >
-            {value === 'completed' ? 'History' : value[0].toUpperCase() + value.slice(TAB_LABEL_REMAINDER_START)}
-          </Button>
-        ))}
-      </nav>
-      {Array.isReadonlyArrayEmpty(sprints) ? (
-        <div className='p-8 text-center text-text-muted bg-surface rounded-lg border border-border'>
-          <p className='m-0 mb-2'>{mode === 'all' ? 'No sprints yet.' : `No ${mode} sprints.`}</p>
-          <p className='m-0 text-sm'>Create a sprint to organise issues into time-boxed iterations.</p>
-        </div>
-      ) : (
-        sprints.map((sprint) => (
-          <SprintRow
-            key={sprint.id}
-            sprint={sprint}
-            sprints={allSprints}
-            issues={issues}
-            workspaceSlug={workspaceSlug}
-            projectId={projectId}
-            completeId={completeId}
-            completing={completing}
-            completeError={completeError}
-            onStartComplete={() => {
-              setCompleteId(sprint.id)
-              setCompleteError(undefined)
-            }}
-            onConfirmComplete={() => {
-              void complete(sprint)
-            }}
-            onCancelComplete={() => {
-              setCompleteId(undefined)
-            }}
-          />
-        ))
-      )}
+      {renderActiveSprintNotice(active, showCreate)}
+      {renderSprintListControls(allSprints, showCreate, () => {
+        setShowCreate(true)
+      })}
+      {showCreate &&
+        renderSprintCreation({
+          active,
+          workspaceSlug,
+          projectId,
+          onClose: () => {
+            setShowCreate(false)
+          },
+        })}
+      {renderSprintStatusViews(projectId, workspaceSlug, mode)}
+      {Array.isReadonlyArrayEmpty(sprints)
+        ? renderEmptySprintList(mode)
+        : sprints.map((sprint) => (
+            <SprintRow
+              key={sprint.id}
+              sprint={sprint}
+              sprints={allSprints}
+              issues={issues}
+              workspaceSlug={workspaceSlug}
+              projectId={projectId}
+              completeId={completeId}
+              completing={completing}
+              completeError={completeError}
+              onStartComplete={() => {
+                setCompleteId(sprint.id)
+                setCompleteError(undefined)
+              }}
+              onConfirmComplete={() => {
+                void complete(sprint)
+              }}
+              onCancelComplete={() => {
+                setCompleteId(undefined)
+              }}
+            />
+          ))}
       {Array.isArrayNonEmpty(completed) && (
         <VelocityChart sprints={completed.slice(VELOCITY_HISTORY_START)} issues={issues} />
       )}
