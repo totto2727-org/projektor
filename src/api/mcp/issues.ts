@@ -167,11 +167,7 @@ export const issuesTools: MCPTool[] = [
     async handler(input, ctx) {
       const { rest: shapeRest, ...shape } = splitShapeOpts(input)
       const { rest, bodyChars } = splitBodyChars(shapeRest)
-      const result = (await listIssues(ctx, rest)) as {
-        items: Record<string, unknown>[]
-        nextCursor: string | null
-        total?: number
-      }
+      const result = await listIssues(ctx, rest)
       /*
        * The cursor is derived from the raw rows so a capped page can resume exactly
        * after its last kept item (PROJ-857's (created_at,id) compound cursor).
@@ -185,7 +181,6 @@ export const issuesTools: MCPTool[] = [
       return capPage(page, {
         cursorOf: (index) => {
           const row = raw.at(index)
-          // oxlint-disable-next-line @typescript-eslint/restrict-template-expressions -- Preserve raw-row cursor coercion and the existing MCP cursor protocol.
           return Predicate.isNullish(row) ? undefined : `${row.created_at}:${row.id}`
         },
       })
