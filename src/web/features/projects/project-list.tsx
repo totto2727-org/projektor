@@ -93,15 +93,148 @@ const catalogAccess = (
   return { accessPending, isPublicViewer, writable }
 }
 
-export const ProjectList = ({
-  initialProjects,
-  memberships,
-  showArchived = false,
-}: {
+const renderWorkspaceChoice = (field: ProjectCreationField, writable: Membership[], pending: boolean): JSX.Element =>
+  hasMultipleItems(writable) ? (
+    <select
+      // Native selects otherwise size to their longest option, overflowing narrow forms.
+      className='w-full min-w-0'
+      name='workspaceSlug'
+      required
+      aria-label='Workspace'
+      value={field.state.value}
+      onChange={(event) => {
+        field.handleChange(event.currentTarget.value)
+      }}
+      onBlur={field.handleBlur}
+      disabled={pending}
+    >
+      <option value=''>Choose a workspace</option>
+      {writable.map((item) => (
+        <option key={item.id} value={item.slug}>
+          {item.name} ({item.slug})
+        </option>
+      ))}
+    </select>
+  ) : (
+    <>
+      <input type='hidden' name='workspaceSlug' value={field.state.value} />
+      <p className='m-0 text-sm text-text-muted'>
+        {writable[0].name} ({writable[0].slug})
+      </p>
+    </>
+  )
+const renderProjectKeyInput = (field: ProjectCreationField, formId: string): JSX.Element => (
+  <label htmlFor={`${formId}-key`} className='grid min-w-0 gap-1'>
+    Key
+    <Input
+      id={`${formId}-key`}
+      name='key'
+      required
+      maxLength={MAX_PROJECT_KEY_LENGTH}
+      placeholder='MYPROJ'
+      value={field.state.value}
+      onBlur={field.handleBlur}
+      onChange={(event) => {
+        field.handleChange(event.currentTarget.value.toUpperCase())
+      }}
+    />
+  </label>
+)
+const renderProjectDescriptionInput = (field: ProjectCreationField, formId: string): JSX.Element => (
+  <label htmlFor={`${formId}-description`} className='grid min-w-0 gap-1'>
+    Description
+    <Input
+      id={`${formId}-description`}
+      name='description'
+      maxLength={500}
+      placeholder='Optional description'
+      value={field.state.value}
+      onBlur={field.handleBlur}
+      onChange={(event) => {
+        field.handleChange(event.currentTarget.value)
+      }}
+    />
+  </label>
+)
+const renderProjectNameInput = (
+  field: ProjectCreationField,
+  formId: string,
+  deriveUntouchedKey: (value: string) => void,
+): JSX.Element => (
+  <label htmlFor={`${formId}-name`} className='grid min-w-0 gap-1'>
+    Name
+    <Input
+      id={`${formId}-name`}
+      name='name'
+      required
+      maxLength={100}
+      placeholder='My Project'
+      value={field.state.value}
+      onBlur={field.handleBlur}
+      onChange={(event) => {
+        const { value } = event.currentTarget
+        field.handleChange(value)
+        deriveUntouchedKey(value)
+      }}
+    />
+  </label>
+)
+
+const renderProjectAccessPending = function renderProjectAccessPending(): JSX.Element {
+  return (
+    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Keep the navigable heading and its explanation together in the live region.
+    <div role='status' className='flex flex-col items-center gap-3 text-center max-w-md mx-auto py-16 px-6'>
+      <div
+        aria-hidden='true'
+        className='flex items-center justify-center w-12 h-12 rounded-full bg-surface border border-border text-2xl'
+      >
+        🔒
+      </div>
+      <h2 className='m-0 text-lg font-semibold text-text-base'>Access pending</h2>
+      <p className='m-0 text-sm text-text-muted'>
+        You’re not a member of any project group yet. Once a workspace admin adds you to a group, the projects, issues,
+        and wiki pages you can access will appear here.
+      </p>
+    </div>
+  )
+}
+
+const renderCreateProjectActions = function renderCreateProjectActions(
+  canSubmit: boolean,
+  pending: boolean,
+  close: () => void,
+): JSX.Element {
+  return (
+    <div className='flex gap-2 justify-end'>
+      <Button type='button' variant='outline' size='sm' onClick={close} disabled={pending}>
+        Cancel
+      </Button>
+      <Button type='submit' variant='primary' size='sm' disabled={pending || !canSubmit}>
+        {pending ? 'Creating…' : 'Create project'}
+      </Button>
+    </div>
+  )
+}
+
+interface ProjectListProps {
   initialProjects: Readonly<ProjectSummary[]>
   memberships: Readonly<Membership[]>
   showArchived?: boolean
-}): JSX.Element => {
+}
+
+const renderProjectCatalog = function renderProjectCatalog(initialProjects: Readonly<ProjectSummary[]>): JSX.Element {
+  return Array.isReadonlyArrayEmpty(initialProjects) ? (
+    <EmptyState title='No projects yet.' />
+  ) : (
+    <div className='grid gap-4 grid-cols-[repeat(auto-fill,minmax(280px,1fr))]'>
+      {initialProjects.map((project) => (
+        <ProjectTile key={project.id} project={project} />
+      ))}
+    </div>
+  )
+}
+
+export const ProjectList = ({ initialProjects, memberships, showArchived = false }: ProjectListProps): JSX.Element => {
   const formId = useId()
   const runtime = useRuntime()
   const url = new URL(runtime.url)
@@ -126,138 +259,27 @@ export const ProjectList = ({
     }
   }, [result])
   if (accessPending) {
-    return (
-      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Keep the navigable heading and its explanation together in the live region.
-      <div role='status' className='flex flex-col items-center gap-3 text-center max-w-md mx-auto py-16 px-6'>
-        <div
-          aria-hidden='true'
-          className='flex items-center justify-center w-12 h-12 rounded-full bg-surface border border-border text-2xl'
-        >
-          🔒
-        </div>
-        <h2 className='m-0 text-lg font-semibold text-text-base'>Access pending</h2>
-        <p className='m-0 text-sm text-text-muted'>
-          You’re not a member of any project group yet. Once a workspace admin adds you to a group, the projects,
-          issues, and wiki pages you can access will appear here.
-        </p>
-      </div>
-    )
+    return renderProjectAccessPending()
   }
-  const renderWorkspaceChoice = (field: ProjectCreationField): JSX.Element =>
-    hasMultipleItems(writable) ? (
-      <select
-        // Native selects otherwise size to their longest option, overflowing narrow forms.
-        className='w-full min-w-0'
-        name='workspaceSlug'
-        required
-        aria-label='Workspace'
-        value={field.state.value}
-        onChange={(event) => {
-          field.handleChange(event.currentTarget.value)
-        }}
-        onBlur={field.handleBlur}
-        disabled={pending}
-      >
-        <option value=''>Choose a workspace</option>
-        {writable.map((item) => (
-          <option key={item.id} value={item.slug}>
-            {item.name} ({item.slug})
-          </option>
-        ))}
-      </select>
-    ) : (
-      <>
-        <input type='hidden' name='workspaceSlug' value={field.state.value} />
-        <p className='m-0 text-sm text-text-muted'>
-          {writable[0].name} ({writable[0].slug})
-        </p>
-      </>
-    )
-  const renderProjectKeyInput = (field: ProjectCreationField): JSX.Element => (
-    <label htmlFor={`${formId}-key`} className='grid min-w-0 gap-1'>
-      Key
-      <Input
-        id={`${formId}-key`}
-        name='key'
-        required
-        maxLength={MAX_PROJECT_KEY_LENGTH}
-        placeholder='MYPROJ'
-        value={field.state.value}
-        onBlur={field.handleBlur}
-        onChange={(event) => {
-          field.handleChange(event.currentTarget.value.toUpperCase())
-        }}
-      />
-    </label>
-  )
-  const renderProjectDescriptionInput = (field: ProjectCreationField): JSX.Element => (
-    <label htmlFor={`${formId}-description`} className='grid min-w-0 gap-1'>
-      Description
-      <Input
-        id={`${formId}-description`}
-        name='description'
-        maxLength={500}
-        placeholder='Optional description'
-        value={field.state.value}
-        onBlur={field.handleBlur}
-        onChange={(event) => {
-          field.handleChange(event.currentTarget.value)
-        }}
-      />
-    </label>
-  )
-  const renderProjectNameInput = (field: ProjectCreationField): JSX.Element => (
-    <label htmlFor={`${formId}-name`} className='grid min-w-0 gap-1'>
-      Name
-      <Input
-        id={`${formId}-name`}
-        name='name'
-        required
-        maxLength={100}
-        placeholder='My Project'
-        value={field.state.value}
-        onBlur={field.handleBlur}
-        onChange={(event) => {
-          const { value } = event.currentTarget
-          field.handleChange(value)
-          if (form.getFieldMeta('key')?.isTouched !== true) {
-            form.setFieldValue('key', deriveKey(value))
-          }
-        }}
-      />
-    </label>
-  )
   const renderWorkspaceField = (): JSX.Element => (
     <div>
       <p className='m-0 mb-1 text-xs font-semibold text-text-muted'>Workspace</p>
-      <form.Field name='workspaceSlug'>{renderWorkspaceChoice}</form.Field>
+      <form.Field name='workspaceSlug'>{(field) => renderWorkspaceChoice(field, writable, pending)}</form.Field>
     </div>
   )
   const renderProjectFields = (): JSX.Element => (
     <div className='grid gap-3 sm:grid-cols-[2fr_1fr_3fr]'>
-      <form.Field name='name'>{renderProjectNameInput}</form.Field>
-      <form.Field name='key'>{renderProjectKeyInput}</form.Field>
-      <form.Field name='description'>{renderProjectDescriptionInput}</form.Field>
-    </div>
-  )
-  const renderCreateProjectActions = (canSubmit: boolean): JSX.Element => (
-    <div className='flex gap-2 justify-end'>
-      <Button
-        type='button'
-        variant='outline'
-        size='sm'
-        onClick={() => {
-          if (disclosure.current) {
-            disclosure.current.open = false
-          }
-        }}
-        disabled={pending}
-      >
-        Cancel
-      </Button>
-      <Button type='submit' variant='primary' size='sm' disabled={pending || !canSubmit}>
-        {pending ? 'Creating…' : 'Create project'}
-      </Button>
+      <form.Field name='name'>
+        {(field) =>
+          renderProjectNameInput(field, formId, (value) => {
+            if (form.getFieldMeta('key')?.isTouched !== true) {
+              form.setFieldValue('key', deriveKey(value))
+            }
+          })
+        }
+      </form.Field>
+      <form.Field name='key'>{(field) => renderProjectKeyInput(field, formId)}</form.Field>
+      <form.Field name='description'>{(field) => renderProjectDescriptionInput(field, formId)}</form.Field>
     </div>
   )
   const renderCreateProjectForm = (): JSX.Element => (
@@ -278,7 +300,15 @@ export const ProjectList = ({
           {result.message}
         </p>
       )}
-      <form.Subscribe<boolean> selector={selectCanSubmit}>{renderCreateProjectActions}</form.Subscribe>
+      <form.Subscribe<boolean> selector={selectCanSubmit}>
+        {(canSubmit) =>
+          renderCreateProjectActions(canSubmit, pending, () => {
+            if (disclosure.current) {
+              disclosure.current.open = false
+            }
+          })
+        }
+      </form.Subscribe>
     </form>
   )
   return (
@@ -300,15 +330,7 @@ export const ProjectList = ({
           {renderCreateProjectForm()}
         </details>
       )}
-      {Array.isReadonlyArrayEmpty(initialProjects) ? (
-        <EmptyState title='No projects yet.' />
-      ) : (
-        <div className='grid gap-4 grid-cols-[repeat(auto-fill,minmax(280px,1fr))]'>
-          {initialProjects.map((project) => (
-            <ProjectTile key={project.id} project={project} />
-          ))}
-        </div>
-      )}
+      {renderProjectCatalog(initialProjects)}
     </>
   )
 }
