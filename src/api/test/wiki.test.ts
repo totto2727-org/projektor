@@ -197,6 +197,26 @@ const seedWikiApiFixture = async function seedWikiApiFixture(): Promise<
   return { seedWikiPageRow, slug: workspace.slug, token, userId, workspaceId: workspace.id }
 }
 
+const uploadFileToPage = async function uploadFileToPage(
+  uploadToken: string,
+  uploadWorkspaceSlug: string,
+  pageId: string,
+): Promise<{ attachmentId: string; r2Key: string }> {
+  const form = new FormData()
+  form.append('file', new File(['attachment content'], 'doc.txt', { type: 'text/plain' }))
+  form.append('entityType', 'wiki_page')
+  form.append('entityId', pageId)
+  const res = await fetchNativeApi('http://localhost/api/files', {
+    body: form,
+    headers: { Authorization: `Bearer ${uploadToken}`, 'X-Workspace-Slug': uploadWorkspaceSlug },
+    method: 'POST',
+  })
+  const { id } = await readNativeJson(res, IdResponse)
+  const row = await env.DB.prepare('SELECT r2_key FROM attachments WHERE id = ?').bind(id).first<{ r2_key: string }>()
+  assert.exists(row)
+  return { attachmentId: id, r2Key: row.r2_key }
+}
+
 describe('wiki API', () => {
   test('handles GET /api/wiki returns empty list initially', async () => {
     const { slug, token } = await seedWikiApiFixture()
@@ -1284,26 +1304,6 @@ describe('wiki API', () => {
       expect(res.status).toBe(404)
     })
   })
-
-  const uploadFileToPage = async function uploadFileToPage(
-    uploadToken: string,
-    uploadWorkspaceSlug: string,
-    pageId: string,
-  ): Promise<{ attachmentId: string; r2Key: string }> {
-    const form = new FormData()
-    form.append('file', new File(['attachment content'], 'doc.txt', { type: 'text/plain' }))
-    form.append('entityType', 'wiki_page')
-    form.append('entityId', pageId)
-    const res = await fetchNativeApi('http://localhost/api/files', {
-      body: form,
-      headers: { Authorization: `Bearer ${uploadToken}`, 'X-Workspace-Slug': uploadWorkspaceSlug },
-      method: 'POST',
-    })
-    const { id } = await readNativeJson(res, IdResponse)
-    const row = await env.DB.prepare('SELECT r2_key FROM attachments WHERE id = ?').bind(id).first<{ r2_key: string }>()
-    assert.exists(row)
-    return { attachmentId: id, r2Key: row.r2_key }
-  }
 
   test('handles DELETE :slug trashes the page, leaving its R2 attachment until purge (PROJ-426/496)', async () => {
     await seedWikiApiFixture()
@@ -2659,10 +2659,6 @@ describe('wiki optimistic locking (PROJ-484)', () => {
    * tests each fire more than that against one token — reset the counter before every
    * request (same escape hatch as PROJ-238's nesting-depth test above).
    */
-  const req = async function req(url: string, opts?: RequestInit): Promise<Response> {
-    return resetRateLimitAndFetch(url, opts)
-  }
-
   const seedScenarioFixture = async function seedScenarioFixture(): Promise<
     WikiWorkspaceFixture & {
       getRevisions: (
@@ -2680,7 +2676,7 @@ describe('wiki optimistic locking (PROJ-484)', () => {
     const getRevisions = async function getRevisions(
       pageSlug: string,
     ): Promise<{ id: string; title: string; summary: string | null; created_at: number }[]> {
-      const res = await req(`http://localhost/api/wiki/${pageSlug}/revisions`, {
+      const res = await resetRateLimitAndFetch(`http://localhost/api/wiki/${pageSlug}/revisions`, {
         headers: authHeaders(token, slug),
       })
       const resShape = Schema.Array(
@@ -2698,7 +2694,7 @@ describe('wiki optimistic locking (PROJ-484)', () => {
 
   test('covers REST: update with no baseRevisionId still succeeds (transitional last-write-wins)', async () => {
     const { slug, token } = await seedScenarioFixture()
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki',
       requestOptionsWithBody(
         'POST',
@@ -2707,13 +2703,13 @@ describe('wiki optimistic locking (PROJ-484)', () => {
       ),
     )
 
-    const res = await req(
+    const res = await resetRateLimitAndFetch(
       'http://localhost/api/wiki/transitional',
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'v2' })),
     )
     expect(res.status).toBe(200)
 
-    const pageRes = await req('http://localhost/api/wiki/transitional', {
+    const pageRes = await resetRateLimitAndFetch('http://localhost/api/wiki/transitional', {
       headers: authHeaders(token, slug),
     })
     await expect(readNativeJson(pageRes, Schema.Struct({ content: Schema.String }))).resolves.toHaveProperty(
@@ -2724,18 +2720,18 @@ describe('wiki optimistic locking (PROJ-484)', () => {
 
   test('covers REST: update succeeds when baseRevisionId matches the current latest revision', async () => {
     const { getRevisions, slug, token } = await seedScenarioFixture()
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki',
       requestOptionsWithBody('POST', authHeaders(token, slug), JSON.stringify({ content: 'v1', title: 'Locked Doc' })),
     )
     // First edit (no base yet) creates the first revision, capturing "v1".
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki/locked-doc',
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'v2' })),
     )
     const [latest] = await getRevisions('locked-doc')
 
-    const res = await req(
+    const res = await resetRateLimitAndFetch(
       'http://localhost/api/wiki/locked-doc',
       requestOptionsWithBody(
         'PUT',
@@ -2745,7 +2741,7 @@ describe('wiki optimistic locking (PROJ-484)', () => {
     )
     expect(res.status).toBe(200)
 
-    const pageRes = await req('http://localhost/api/wiki/locked-doc', {
+    const pageRes = await resetRateLimitAndFetch('http://localhost/api/wiki/locked-doc', {
       headers: authHeaders(token, slug),
     })
     await expect(readNativeJson(pageRes, Schema.Struct({ content: Schema.String }))).resolves.toHaveProperty(
@@ -2756,7 +2752,7 @@ describe('wiki optimistic locking (PROJ-484)', () => {
 
   test('covers REST: update is rejected with a structured conflict when baseRevisionId is stale', async () => {
     const { getRevisions, slug, token } = await seedScenarioFixture()
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki',
       requestOptionsWithBody(
         'POST',
@@ -2764,21 +2760,21 @@ describe('wiki optimistic locking (PROJ-484)', () => {
         JSON.stringify({ content: 'v1', title: 'Contested Doc' }),
       ),
     )
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki/contested-doc',
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'v2' })),
     )
     const [staleRevision] = await getRevisions('contested-doc')
 
     // Someone else edits again, advancing the latest revision past staleRevision.
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki/contested-doc',
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'v3' })),
     )
     const [currentLatest] = await getRevisions('contested-doc')
     expect(currentLatest.id).not.toBe(staleRevision.id)
 
-    const res = await req(
+    const res = await resetRateLimitAndFetch(
       'http://localhost/api/wiki/contested-doc',
       requestOptionsWithBody(
         'PUT',
@@ -2800,7 +2796,7 @@ describe('wiki optimistic locking (PROJ-484)', () => {
     expect(body.diff).toContain('v3')
 
     // The stale write never applied.
-    const pageRes = await req('http://localhost/api/wiki/contested-doc', {
+    const pageRes = await resetRateLimitAndFetch('http://localhost/api/wiki/contested-doc', {
       headers: authHeaders(token, slug),
     })
     await expect(readNativeJson(pageRes, Schema.Struct({ content: Schema.String }))).resolves.toHaveProperty(
@@ -2811,7 +2807,7 @@ describe('wiki optimistic locking (PROJ-484)', () => {
 
   test('covers REST: revision rows get a title snapshot', async () => {
     const { getRevisions, slug, token } = await seedScenarioFixture()
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki',
       requestOptionsWithBody(
         'POST',
@@ -2819,7 +2815,7 @@ describe('wiki optimistic locking (PROJ-484)', () => {
         JSON.stringify({ content: 'v1', title: 'Snapshot Title' }),
       ),
     )
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki/snapshot-title',
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'v2' })),
     )
@@ -2830,7 +2826,7 @@ describe('wiki optimistic locking (PROJ-484)', () => {
 
   test('covers REST: summary is stored and returned when provided', async () => {
     const { getRevisions, slug, token } = await seedScenarioFixture()
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki',
       requestOptionsWithBody(
         'POST',
@@ -2838,7 +2834,7 @@ describe('wiki optimistic locking (PROJ-484)', () => {
         JSON.stringify({ content: 'v1', title: 'Summarized Doc' }),
       ),
     )
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki/summarized-doc',
       requestOptionsWithBody(
         'PUT',
@@ -2853,7 +2849,7 @@ describe('wiki optimistic locking (PROJ-484)', () => {
 
   test("covers REST: update is rejected with a validation error when baseRevisionId doesn't belong to the page", async () => {
     const { slug, token } = await seedScenarioFixture()
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki',
       requestOptionsWithBody(
         'POST',
@@ -2861,7 +2857,7 @@ describe('wiki optimistic locking (PROJ-484)', () => {
         JSON.stringify({ content: 'v1', title: 'Garbage Base Doc' }),
       ),
     )
-    const res = await req(
+    const res = await resetRateLimitAndFetch(
       'http://localhost/api/wiki/garbage-base-doc',
       requestOptionsWithBody(
         'PUT',
@@ -2930,10 +2926,6 @@ describe('wiki optimistic locking (PROJ-484)', () => {
  * treatment for free (see PR description for the design rationale).
  */
 describe('wiki revision diff (PROJ-492)', () => {
-  const req = async function req(url: string, opts?: RequestInit): Promise<Response> {
-    return resetRateLimitAndFetch(url, opts)
-  }
-
   const seedScenarioFixture = async function seedScenarioFixture(): Promise<
     WikiWorkspaceFixture & {
       getRevisions: (pageSlug: string) => Promise<{ id: string; created_at: number }[]>
@@ -2947,7 +2939,7 @@ describe('wiki revision diff (PROJ-492)', () => {
     }
 
     const getRevisions = async function getRevisions(pageSlug: string): Promise<{ id: string; created_at: number }[]> {
-      const res = await req(`http://localhost/api/wiki/${pageSlug}/revisions`, {
+      const res = await resetRateLimitAndFetch(`http://localhost/api/wiki/${pageSlug}/revisions`, {
         headers: authHeaders(token, slug),
       })
       return readNativeJson(
@@ -2960,7 +2952,7 @@ describe('wiki revision diff (PROJ-492)', () => {
 
   test('covers REST: diff against current defaults when `against` is omitted', async () => {
     const { getRevisions, slug, token } = await seedScenarioFixture()
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki',
       requestOptionsWithBody(
         'POST',
@@ -2968,13 +2960,13 @@ describe('wiki revision diff (PROJ-492)', () => {
         JSON.stringify({ content: 'line one\nline two', title: 'Diffable Doc' }),
       ),
     )
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki/diffable-doc',
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'line one\nline THREE' })),
     )
     const [latest] = await getRevisions('diffable-doc')
 
-    const res = await req(`http://localhost/api/wiki/diffable-doc/revisions/${latest.id}/diff`, {
+    const res = await resetRateLimitAndFetch(`http://localhost/api/wiki/diffable-doc/revisions/${latest.id}/diff`, {
       headers: authHeaders(token, slug),
     })
     expect(res.status).toBe(200)
@@ -2990,7 +2982,7 @@ describe('wiki revision diff (PROJ-492)', () => {
 
   test('covers REST: diff between two explicit revisions', async () => {
     const { getRevisions, slug, token } = await seedScenarioFixture()
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki',
       requestOptionsWithBody(
         'POST',
@@ -2998,17 +2990,17 @@ describe('wiki revision diff (PROJ-492)', () => {
         JSON.stringify({ content: 'v1', title: 'Multi Rev Doc' }),
       ),
     )
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki/multi-rev-doc',
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'v2' })),
     )
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki/multi-rev-doc',
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'v3' })),
     )
     const [v2Revision, v1Revision] = await getRevisions('multi-rev-doc')
 
-    const res = await req(
+    const res = await resetRateLimitAndFetch(
       `http://localhost/api/wiki/multi-rev-doc/revisions/${v1Revision.id}/diff?against=${v2Revision.id}`,
       { headers: authHeaders(token, slug) },
     )
@@ -3020,7 +3012,7 @@ describe('wiki revision diff (PROJ-492)', () => {
 
   test('covers REST: identical revisions diff to an empty string', async () => {
     const { getRevisions, slug, token } = await seedScenarioFixture()
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki',
       requestOptionsWithBody(
         'POST',
@@ -3028,22 +3020,25 @@ describe('wiki revision diff (PROJ-492)', () => {
         JSON.stringify({ content: 'same', title: 'Unchanged Doc' }),
       ),
     )
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki/unchanged-doc',
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'same' })),
     )
     const [latest] = await getRevisions('unchanged-doc')
 
-    const res = await req(`http://localhost/api/wiki/unchanged-doc/revisions/${latest.id}/diff?against=current`, {
-      headers: authHeaders(token, slug),
-    })
+    const res = await resetRateLimitAndFetch(
+      `http://localhost/api/wiki/unchanged-doc/revisions/${latest.id}/diff?against=current`,
+      {
+        headers: authHeaders(token, slug),
+      },
+    )
     expect(res.status).toBe(200)
     await expect(readNativeJson(res, Schema.Struct({ diff: Schema.String }))).resolves.toHaveProperty('diff', '')
   })
 
   test('covers REST: an unknown `against` revision id 404s', async () => {
     const { getRevisions, slug, token } = await seedScenarioFixture()
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki',
       requestOptionsWithBody(
         'POST',
@@ -3051,13 +3046,13 @@ describe('wiki revision diff (PROJ-492)', () => {
         JSON.stringify({ content: 'v1', title: 'Unknown Against Doc' }),
       ),
     )
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki/unknown-against-doc',
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'v2' })),
     )
     const [latest] = await getRevisions('unknown-against-doc')
 
-    const res = await req(
+    const res = await resetRateLimitAndFetch(
       `http://localhost/api/wiki/unknown-against-doc/revisions/${latest.id}/diff?against=${crypto.randomUUID()}`,
       { headers: authHeaders(token, slug) },
     )
@@ -3066,7 +3061,7 @@ describe('wiki revision diff (PROJ-492)', () => {
 
   test('covers REST: an unknown revisionId 404s', async () => {
     const { slug, token } = await seedScenarioFixture()
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki',
       requestOptionsWithBody(
         'POST',
@@ -3075,9 +3070,12 @@ describe('wiki revision diff (PROJ-492)', () => {
       ),
     )
 
-    const res = await req(`http://localhost/api/wiki/no-such-revision-doc/revisions/${crypto.randomUUID()}/diff`, {
-      headers: authHeaders(token, slug),
-    })
+    const res = await resetRateLimitAndFetch(
+      `http://localhost/api/wiki/no-such-revision-doc/revisions/${crypto.randomUUID()}/diff`,
+      {
+        headers: authHeaders(token, slug),
+      },
+    )
     expect(res.status).toBe(404)
   })
 
@@ -3119,7 +3117,7 @@ describe('wiki revision diff (PROJ-492)', () => {
 
   test('restore is a plain update_wiki_page call with old content — new revision, never rewrites history', async () => {
     const { getRevisions, slug, token } = await seedScenarioFixture()
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki',
       requestOptionsWithBody(
         'POST',
@@ -3127,20 +3125,20 @@ describe('wiki revision diff (PROJ-492)', () => {
         JSON.stringify({ content: 'original content', title: 'Restorable Doc' }),
       ),
     )
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki/restorable-doc',
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'mistaken edit' })),
     )
     const [latest] = await getRevisions('restorable-doc')
 
     // Fetch the old revision's content (what the restore UI does) and resubmit it.
-    const revRes = await req(`http://localhost/api/wiki/restorable-doc/revisions/${latest.id}`, {
+    const revRes = await resetRateLimitAndFetch(`http://localhost/api/wiki/restorable-doc/revisions/${latest.id}`, {
       headers: authHeaders(token, slug),
     })
     const oldRevision = await readNativeJson(revRes, Schema.Struct({ content: Schema.String }))
     expect(oldRevision.content).toBe('original content')
 
-    const restoreRes = await req(
+    const restoreRes = await resetRateLimitAndFetch(
       'http://localhost/api/wiki/restorable-doc',
       requestOptionsWithBody(
         'PUT',
@@ -3154,7 +3152,7 @@ describe('wiki revision diff (PROJ-492)', () => {
     )
     expect(restoreRes.status).toBe(200)
 
-    const pageRes = await req('http://localhost/api/wiki/restorable-doc', {
+    const pageRes = await resetRateLimitAndFetch('http://localhost/api/wiki/restorable-doc', {
       headers: authHeaders(token, slug),
     })
     await expect(readNativeJson(pageRes, Schema.Struct({ content: Schema.String }))).resolves.toHaveProperty(
@@ -3175,7 +3173,7 @@ describe('wiki revision diff (PROJ-492)', () => {
 
   test('restore with a baseRevisionId stale from open history is a 409, not a silent overwrite', async () => {
     const { getRevisions, slug, token } = await seedScenarioFixture()
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki',
       requestOptionsWithBody(
         'POST',
@@ -3183,7 +3181,7 @@ describe('wiki revision diff (PROJ-492)', () => {
         JSON.stringify({ content: 'original content', title: 'Raced Restore Doc' }),
       ),
     )
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki/raced-restore-doc',
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'mistaken edit' })),
     )
@@ -3191,12 +3189,12 @@ describe('wiki revision diff (PROJ-492)', () => {
     const [staleLatest] = await getRevisions('raced-restore-doc')
 
     // Someone else saves before the user clicks Restore.
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki/raced-restore-doc',
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: "a colleague's edit" })),
     )
 
-    const restoreRes = await req(
+    const restoreRes = await resetRateLimitAndFetch(
       'http://localhost/api/wiki/raced-restore-doc',
       requestOptionsWithBody(
         'PUT',
@@ -3216,7 +3214,7 @@ describe('wiki revision diff (PROJ-492)', () => {
     expect(conflict.currentRevisionId).not.toBe(staleLatest.id)
 
     // The colleague's edit survives untouched and no restore revision was written.
-    const pageRes = await req('http://localhost/api/wiki/raced-restore-doc', {
+    const pageRes = await resetRateLimitAndFetch('http://localhost/api/wiki/raced-restore-doc', {
       headers: authHeaders(token, slug),
     })
     await expect(readNativeJson(pageRes, Schema.Struct({ content: Schema.String }))).resolves.toHaveProperty(
@@ -3228,7 +3226,7 @@ describe('wiki revision diff (PROJ-492)', () => {
 
   test('restoring a revision whose frontmatter no longer validates fails cleanly — 400, no partial write', async () => {
     const { getRevisions, slug, token } = await seedScenarioFixture()
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki',
       requestOptionsWithBody(
         'POST',
@@ -3236,7 +3234,7 @@ describe('wiki revision diff (PROJ-492)', () => {
         JSON.stringify({ content: 'first body', title: 'Legacy Frontmatter Doc' }),
       ),
     )
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki/legacy-frontmatter-doc',
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'second body' })),
     )
@@ -3251,12 +3249,15 @@ describe('wiki revision diff (PROJ-492)', () => {
       .bind('---\nstatus: archived\n---\n\nlegacy body', latest.id)
       .run()
 
-    const revRes = await req(`http://localhost/api/wiki/legacy-frontmatter-doc/revisions/${latest.id}`, {
-      headers: authHeaders(token, slug),
-    })
+    const revRes = await resetRateLimitAndFetch(
+      `http://localhost/api/wiki/legacy-frontmatter-doc/revisions/${latest.id}`,
+      {
+        headers: authHeaders(token, slug),
+      },
+    )
     const oldRevision = await readNativeJson(revRes, Schema.Struct({ content: Schema.String }))
 
-    const restoreRes = await req(
+    const restoreRes = await resetRateLimitAndFetch(
       'http://localhost/api/wiki/legacy-frontmatter-doc',
       requestOptionsWithBody(
         'PUT',
@@ -3271,7 +3272,7 @@ describe('wiki revision diff (PROJ-492)', () => {
     expect(restoreRes.status).toBe(400)
 
     // The live page is untouched and no half-written revision was left behind.
-    const pageRes = await req('http://localhost/api/wiki/legacy-frontmatter-doc', {
+    const pageRes = await resetRateLimitAndFetch('http://localhost/api/wiki/legacy-frontmatter-doc', {
       headers: authHeaders(token, slug),
     })
     await expect(readNativeJson(pageRes, Schema.Struct({ content: Schema.String }))).resolves.toHaveProperty(
@@ -3293,10 +3294,6 @@ const seedWikiPatchFixture = async function seedWikiPatchFixture(): Promise<
   const { token, slug, workspaceId } = await seedWorkspaceFixture()
 
   // Same rate-limit escape hatch as the PROJ-484 describe block above.
-  const req = async function req(url: string, opts?: RequestInit): Promise<Response> {
-    return resetRateLimitAndFetch(url, opts)
-  }
-
   const mcp = async function mcp<T>(name: string, args: unknown): Promise<JsonRpcError | JsonRpcResult<T>> {
     return resetRateLimitAndMcpCall<T>(workspaceId, token, slug, name, args)
   }
@@ -3306,7 +3303,7 @@ const seedWikiPatchFixture = async function seedWikiPatchFixture(): Promise<
     title: string,
     content: string,
   ): Promise<{ id: string; slug: string }> {
-    const res = await req(
+    const res = await resetRateLimitAndFetch(
       'http://localhost/api/wiki',
       requestOptionsWithBody('POST', authHeaders(token, slug), JSON.stringify({ content, slug: pageSlug, title })),
     )
@@ -3315,13 +3312,13 @@ const seedWikiPatchFixture = async function seedWikiPatchFixture(): Promise<
   }
 
   const getPage = async function getPage(pageSlug: string): Promise<{ content: string }> {
-    const res = await req(`http://localhost/api/wiki/${pageSlug}`, {
+    const res = await resetRateLimitAndFetch(`http://localhost/api/wiki/${pageSlug}`, {
       headers: authHeaders(token, slug),
     })
     return readNativeJson(res, Schema.Struct({ content: Schema.String }))
   }
 
-  return { createPage, getPage, mcp, req, slug, token, workspaceId }
+  return { createPage, getPage, mcp, req: resetRateLimitAndFetch, slug, token, workspaceId }
 }
 
 /*
@@ -4645,20 +4642,8 @@ describe('wiki link graph and backlinks (PROJ-485)', () => {
 })
 
 describe('wiki write atomicity (PROJ-511)', () => {
-  type TestData = Readonly<{
-    slug: string
-    token: string
-  }>
-
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const fixture = await seedFixture()
-    const { token } = fixture
-    const { slug } = fixture.workspace
-    return { slug, token }
-  }
-
   test("a slug race during create leaves wiki_links with only the winner's link, never a partial write", async () => {
-    const { slug, token } = await seedTestData()
+    const { slug, token } = await seedWorkspaceFixture()
     /* The assertSlugAvailable-then-insert sequence in createWikiPage isn't atomic (services/wiki.ts):
      * two concurrent creates with the same title/slug can both pass the availability
      * check, so one loses to a UNIQUE constraint failure inside the ctx.db.batch() call
@@ -4700,7 +4685,7 @@ describe('wiki write atomicity (PROJ-511)', () => {
   })
 
   test("a failed rename (slug conflict) leaves the page's content, wiki_links, and wiki_fts untouched", async () => {
-    const { slug, token } = await seedTestData()
+    const { slug, token } = await seedWorkspaceFixture()
     await fetchNativeApi('http://localhost/api/wiki', {
       body: JSON.stringify({ content: 'how to page', title: 'Atomic Runbook' }),
       headers: authHeaders(token, slug),
@@ -4813,6 +4798,24 @@ const stringifyFreshnessPage = function stringifyFreshnessPage(title: string, co
   return JSON.stringify({ title, content })
 }
 
+const today = (): string => DateTime.formatIso(DateTime.nowUnsafe()).slice(0, 10)
+
+const overdueContent = function overdueContent(intervalDays = 30): string {
+  return ['---', `verify_interval: ${intervalDays}`, 'verified_at: 2020-01-01', '---', '# Overdue page'].join('\n')
+}
+
+const freshContent = function freshContent(intervalDays = 365): string {
+  return ['---', `verify_interval: ${intervalDays}`, `verified_at: ${today()}`, '---', '# Fresh page'].join('\n')
+}
+
+const unverifiedContent = function unverifiedContent(intervalDays = 30): string {
+  return ['---', `verify_interval: ${intervalDays}`, '---', '# Never verified page'].join('\n')
+}
+
+const explicitStatusContent = function explicitStatusContent(status: 'stale' | 'deprecated'): string {
+  return ['---', `status: ${status}`, '---', '# Explicitly flagged page'].join('\n')
+}
+
 describe('wiki freshness model (PROJ-489)', () => {
   type TestData = Readonly<{
     slug: string
@@ -4828,24 +4831,6 @@ describe('wiki freshness model (PROJ-489)', () => {
     const workspaceId = fixture.workspace.id
     const userEmail = fixture.user.email
     return { slug, token, userEmail, workspaceId }
-  }
-
-  const today = (): string => DateTime.formatIso(DateTime.nowUnsafe()).slice(0, 10)
-
-  const overdueContent = function overdueContent(intervalDays = 30): string {
-    return ['---', `verify_interval: ${intervalDays}`, 'verified_at: 2020-01-01', '---', '# Overdue page'].join('\n')
-  }
-
-  const freshContent = function freshContent(intervalDays = 365): string {
-    return ['---', `verify_interval: ${intervalDays}`, `verified_at: ${today()}`, '---', '# Fresh page'].join('\n')
-  }
-
-  const unverifiedContent = function unverifiedContent(intervalDays = 30): string {
-    return ['---', `verify_interval: ${intervalDays}`, '---', '# Never verified page'].join('\n')
-  }
-
-  const explicitStatusContent = function explicitStatusContent(status: 'stale' | 'deprecated'): string {
-    return ['---', `status: ${status}`, '---', '# Explicitly flagged page'].join('\n')
   }
 
   test('covers REST GET /api/wiki/:slug returns computed freshness in the page header', async () => {
@@ -5498,10 +5483,6 @@ describe('wiki built-in template seeding on workspace creation (PROJ-491)', () =
  * list_wiki_changes delta feed.
  */
 describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
-  const req = async function req(url: string, opts?: RequestInit): Promise<Response> {
-    return resetRateLimitAndFetch(url, opts)
-  }
-
   type WikiWatcherScenario = Readonly<{
     createChildPage: (
       pageSlug: string,
@@ -5534,7 +5515,7 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
       title: string,
       content = '',
     ): Promise<{ id: string; slug: string }> {
-      const res = await req(
+      const res = await resetRateLimitAndFetch(
         'http://localhost/api/wiki',
         requestOptionsWithBody('POST', authHeaders(token, slug), JSON.stringify({ content, slug: pageSlug, title })),
       )
@@ -5548,7 +5529,7 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
       content: string,
       parentId: string,
     ): Promise<{ id: string; slug: string }> {
-      const res = await req(
+      const res = await resetRateLimitAndFetch(
         'http://localhost/api/wiki',
         requestOptionsWithBody(
           'POST',
@@ -5568,7 +5549,7 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
     }
 
     const notifications = async function notifications(watcherToken: string, query = '') {
-      const res = await req(`http://localhost/api/wiki/notifications${query}`, {
+      const res = await resetRateLimitAndFetch(`http://localhost/api/wiki/notifications${query}`, {
         headers: authHeaders(watcherToken, slug),
       })
       expect(res.status).toBe(200)
@@ -5582,34 +5563,40 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
     const { createPage, slug, token } = await seedWikiWatcherScenario()
     const page = await createPage('watch-me', 'Watch Me', 'content')
 
-    const watchRes = await req(
+    const watchRes = await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${page.slug}/watch`,
       requestOptionsWithBody('POST', authHeaders(token, slug), JSON.stringify({ subtree: false })),
     )
     expect(watchRes.status).toBe(200)
 
-    const watchesResponse = await req('http://localhost/api/wiki/watches', { headers: authHeaders(token, slug) })
+    const watchesResponse = await resetRateLimitAndFetch('http://localhost/api/wiki/watches', {
+      headers: authHeaders(token, slug),
+    })
     const watches = await readNativeJson(watchesResponse, ApiResults.apiListWikiWatches)
     const initial = watches.filter((watch) => watch.pageId === page.id)
     expect(initial).toHaveLength(1)
     expect(initial[0]).toMatchObject({ pageId: page.id, subtree: false })
 
     // Watching the same page again with a different subtree flag upserts, not duplicates.
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${page.slug}/watch`,
       requestOptionsWithBody('POST', authHeaders(token, slug), JSON.stringify({ subtree: true })),
     )
-    const updatedWatchesResponse = await req('http://localhost/api/wiki/watches', { headers: authHeaders(token, slug) })
+    const updatedWatchesResponse = await resetRateLimitAndFetch('http://localhost/api/wiki/watches', {
+      headers: authHeaders(token, slug),
+    })
     const updatedWatches = await readNativeJson(updatedWatchesResponse, ApiResults.apiListWikiWatches)
     expect(updatedWatches.filter((watch) => watch.pageId === page.id)).toHaveLength(1)
     expect(updatedWatches.find((watch) => watch.pageId === page.id)?.subtree).toBe(true)
 
-    const unwatchRes = await req(`http://localhost/api/wiki/${page.slug}/watch`, {
+    const unwatchRes = await resetRateLimitAndFetch(`http://localhost/api/wiki/${page.slug}/watch`, {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
     expect(unwatchRes.status).toBe(200)
-    const removedWatchesResponse = await req('http://localhost/api/wiki/watches', { headers: authHeaders(token, slug) })
+    const removedWatchesResponse = await resetRateLimitAndFetch('http://localhost/api/wiki/watches', {
+      headers: authHeaders(token, slug),
+    })
     const remainingWatches = await readNativeJson(removedWatchesResponse, ApiResults.apiListWikiWatches)
     expect(remainingWatches.some((watch) => watch.pageId === page.id)).toBe(false)
   })
@@ -5618,18 +5605,18 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
     const { createPage, notifications, seedWatcher, slug, token, userId } = await seedWikiWatcherScenario()
     const page = await createPage('direct-watch', 'Direct Watch', 'content')
     const watcher = await seedWatcher()
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${page.slug}/watch`,
       requestOptionsWithBody('POST', authHeaders(watcher.token, slug), JSON.stringify({})),
     )
 
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${page.slug}`,
       requestOptionsWithBody('PUT', authHeaders(watcher.token, slug), JSON.stringify({ content: 'self edit' })),
     )
     await expect(notifications(watcher.token)).resolves.toStrictEqual([])
 
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${page.slug}`,
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'other edit' })),
     )
@@ -5642,15 +5629,15 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
     const { createPage, notifications, seedWatcher, slug, token } = await seedWikiWatcherScenario()
     const page = await createPage('unwatch-stop', 'Unwatch Stop', 'content')
     const watcher = await seedWatcher()
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${page.slug}/watch`,
       requestOptionsWithBody('POST', authHeaders(watcher.token, slug), JSON.stringify({})),
     )
-    await req(`http://localhost/api/wiki/${page.slug}/watch`, {
+    await resetRateLimitAndFetch(`http://localhost/api/wiki/${page.slug}/watch`, {
       headers: authHeaders(watcher.token, slug),
       method: 'DELETE',
     })
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${page.slug}`,
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'after unwatch' })),
     )
@@ -5661,7 +5648,7 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
     const { createChildPage, createPage, notifications, seedWatcher, slug, token } = await seedWikiWatcherScenario()
     const parent = await createPage('parent-page', 'Parent Page', 'content')
     const watcher = await seedWatcher()
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${parent.slug}/watch`,
       requestOptionsWithBody('POST', authHeaders(watcher.token, slug), JSON.stringify({ subtree: true })),
     )
@@ -5672,7 +5659,7 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
       creationNotices.some((notification) => notification.action === 'created' && notification.pageId === child.id),
     ).toBe(true)
 
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${child.slug}`,
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'child v2' })),
     )
@@ -5684,7 +5671,7 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
     const { createChildPage, createPage, notifications, seedWatcher, slug } = await seedWikiWatcherScenario()
     const parent = await createPage('parent-narrow', 'Parent Narrow', 'content')
     const watcher = await seedWatcher()
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${parent.slug}/watch`,
       requestOptionsWithBody('POST', authHeaders(watcher.token, slug), JSON.stringify({ subtree: false })),
     )
@@ -5696,11 +5683,11 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
     const { createPage, notifications, seedWatcher, slug, token } = await seedWikiWatcherScenario()
     const page = await createPage('watch-template', 'Watch Template', '---\ntemplate: true\n---\nbody')
     const watcher = await seedWatcher()
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${page.slug}/watch`,
       requestOptionsWithBody('POST', authHeaders(watcher.token, slug), JSON.stringify({})),
     )
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${page.slug}`,
       requestOptionsWithBody(
         'PUT',
@@ -5716,12 +5703,12 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
     const parent = await createPage('cascade-parent', 'Cascade Parent', 'content')
     await createChildPage('cascade-child', 'Cascade Child', 'child', parent.id)
     const watcher = await seedWatcher()
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${parent.slug}/watch`,
       requestOptionsWithBody('POST', authHeaders(watcher.token, slug), JSON.stringify({ subtree: true })),
     )
 
-    const delRes = await req(`http://localhost/api/wiki/${parent.slug}?cascade=true`, {
+    const delRes = await resetRateLimitAndFetch(`http://localhost/api/wiki/${parent.slug}?cascade=true`, {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
@@ -5738,12 +5725,12 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
     const parent = await createPage('cascade-root', 'Cascade Root', 'content')
     const child = await createChildPage('cascade-kid', 'Cascade Kid', 'child', parent.id)
     const watcher = await seedWatcher()
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${child.slug}/watch`,
       requestOptionsWithBody('POST', authHeaders(watcher.token, slug), JSON.stringify({})),
     )
 
-    const delRes = await req(`http://localhost/api/wiki/${parent.slug}?cascade=true`, {
+    const delRes = await resetRateLimitAndFetch(`http://localhost/api/wiki/${parent.slug}?cascade=true`, {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
@@ -5759,7 +5746,7 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
      * to purge, along with R2/wiki_links/wiki_drafts cleanup) — but the trashed page
      * still drops out of the caller's watch LIST (listWikiWatches filters deleted_at).
      */
-    const watchesRes = await req('http://localhost/api/wiki/watches', {
+    const watchesRes = await resetRateLimitAndFetch('http://localhost/api/wiki/watches', {
       headers: authHeaders(watcher.token, slug),
     })
     await expect(watchesRes.json()).resolves.toStrictEqual([])
@@ -5774,18 +5761,18 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
     const parent = await createPage('cascade-restore-root', 'Cascade Restore Root', 'content')
     const child = await createChildPage('cascade-restore-kid', 'Cascade Restore Kid', 'child', parent.id)
     const watcher = await seedWatcher()
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${child.slug}/watch`,
       requestOptionsWithBody('POST', authHeaders(watcher.token, slug), JSON.stringify({})),
     )
 
-    const delRes = await req(`http://localhost/api/wiki/${parent.slug}?cascade=true`, {
+    const delRes = await resetRateLimitAndFetch(`http://localhost/api/wiki/${parent.slug}?cascade=true`, {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
     expect(delRes.status).toBe(200)
 
-    const undeleteRes = await req(`http://localhost/api/wiki/trash/${parent.id}/undelete`, {
+    const undeleteRes = await resetRateLimitAndFetch(`http://localhost/api/wiki/trash/${parent.id}/undelete`, {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
@@ -5801,16 +5788,16 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
     const { createPage, notifications, seedWatcher, slug, token } = await seedWikiWatcherScenario()
     const page = await createPage('bool-param', 'Bool Param', 'content')
     const watcher = await seedWatcher()
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${page.slug}/watch`,
       requestOptionsWithBody('POST', authHeaders(watcher.token, slug), JSON.stringify({})),
     )
     const t0 = currentEpochSeconds() - 1
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${page.slug}`,
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'v2' })),
     )
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki/notifications/read',
       requestOptionsWithBody('POST', authHeaders(watcher.token, slug), JSON.stringify({ all: true })),
     )
@@ -5820,7 +5807,7 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
 
     // The watcher watches nothing but `page`; watchedOnly=false must not narrow.
     await createPage('bool-unwatched', 'Bool Unwatched', 'other')
-    const res = await req(`http://localhost/api/wiki/changes?since=${t0}&watchedOnly=false`, {
+    const res = await resetRateLimitAndFetch(`http://localhost/api/wiki/changes?since=${t0}&watchedOnly=false`, {
       headers: authHeaders(watcher.token, slug),
     })
     const bodyShape = Schema.Struct({
@@ -5834,15 +5821,15 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
     const { createPage, notifications, seedWatcher, slug, token } = await seedWikiWatcherScenario()
     const page = await createPage('read-flag', 'Read Flag', 'content')
     const watcher = await seedWatcher()
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${page.slug}/watch`,
       requestOptionsWithBody('POST', authHeaders(watcher.token, slug), JSON.stringify({})),
     )
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${page.slug}`,
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'v2' })),
     )
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${page.slug}`,
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'v3' })),
     )
@@ -5850,13 +5837,13 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
     const unread = await notifications(watcher.token, '?unreadOnly=true')
     expect(unread).toHaveLength(2)
 
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki/notifications/read',
       requestOptionsWithBody('POST', authHeaders(watcher.token, slug), JSON.stringify({ ids: [unread[0].id] })),
     )
     await expect(notifications(watcher.token, '?unreadOnly=true')).resolves.toHaveLength(1)
 
-    await req(
+    await resetRateLimitAndFetch(
       'http://localhost/api/wiki/notifications/read',
       requestOptionsWithBody('POST', authHeaders(watcher.token, slug), JSON.stringify({ all: true })),
     )
@@ -5868,7 +5855,7 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
     const t0 = currentEpochSeconds() - 1
     const page = await createPage('delta-doc', 'Delta Doc', 'content')
 
-    const res = await req(`http://localhost/api/wiki/changes?since=${t0}`, {
+    const res = await resetRateLimitAndFetch(`http://localhost/api/wiki/changes?since=${t0}`, {
       headers: authHeaders(token, slug),
     })
     expect(res.status).toBe(200)
@@ -5880,7 +5867,7 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
     expect(body.changes.some((change) => change.pageId === page.id && change.action === 'created')).toBe(true)
     expect(body.nextSince).toBeGreaterThanOrEqual(t0)
 
-    const emptyResponse = await req(`http://localhost/api/wiki/changes?since=${body.nextSince}`, {
+    const emptyResponse = await resetRateLimitAndFetch(`http://localhost/api/wiki/changes?since=${body.nextSince}`, {
       headers: authHeaders(token, slug),
     })
     const empty = await readNativeJson(
@@ -5953,9 +5940,12 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
     const { createPage, slug, token } = await seedWikiWatcherScenario()
     const t0 = currentEpochSeconds() - 1
     const page = await createPage('delta-delete', 'Delta Delete', 'content')
-    await req(`http://localhost/api/wiki/${page.slug}`, { headers: authHeaders(token, slug), method: 'DELETE' })
+    await resetRateLimitAndFetch(`http://localhost/api/wiki/${page.slug}`, {
+      headers: authHeaders(token, slug),
+      method: 'DELETE',
+    })
 
-    const wikiResponse = await req(`http://localhost/api/wiki/changes?since=${t0}`, {
+    const wikiResponse = await resetRateLimitAndFetch(`http://localhost/api/wiki/changes?since=${t0}`, {
       headers: authHeaders(token, slug),
     })
     const body = await readNativeJson(wikiResponse, ApiResults.apiListWikiChanges)
@@ -5974,13 +5964,13 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
     const parent = await createPage('delta-cascade-parent', 'Delta Cascade Parent', 'content')
     const child = await createChildPage('delta-cascade-child', 'Delta Cascade Child', 'child', parent.id)
 
-    const delRes = await req(`http://localhost/api/wiki/${parent.slug}?cascade=true`, {
+    const delRes = await resetRateLimitAndFetch(`http://localhost/api/wiki/${parent.slug}?cascade=true`, {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
     expect(delRes.status).toBe(200)
 
-    const wikiResponse = await req(`http://localhost/api/wiki/changes?since=${t0}`, {
+    const wikiResponse = await resetRateLimitAndFetch(`http://localhost/api/wiki/changes?since=${t0}`, {
       headers: authHeaders(token, slug),
     })
     const body = await readNativeJson(wikiResponse, ApiResults.apiListWikiChanges)
@@ -5998,7 +5988,7 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
     await seedGroupGrant(workspaceId, userId, project.id)
     const t0 = currentEpochSeconds() - 1
 
-    const created = await req(
+    const created = await resetRateLimitAndFetch(
       'http://localhost/api/wiki',
       requestOptionsWithBody(
         'POST',
@@ -6010,14 +6000,14 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
 
     // A workspace viewer with no grant on `project` shouldn't see this change.
     const outsider = await seedWatcher('viewer')
-    const wikiResponse = await req(`http://localhost/api/wiki/changes?since=${t0}`, {
+    const wikiResponse = await resetRateLimitAndFetch(`http://localhost/api/wiki/changes?since=${t0}`, {
       headers: authHeaders(outsider.token, slug),
     })
     const body = await readNativeJson(wikiResponse, ApiResults.apiListWikiChanges)
     expect(body.changes.some((change) => change.slug === 'restricted-delta')).toBe(false)
 
     // The grantee (the creator) does see it.
-    const ownBodyResponse = await req(`http://localhost/api/wiki/changes?since=${t0}`, {
+    const ownBodyResponse = await resetRateLimitAndFetch(`http://localhost/api/wiki/changes?since=${t0}`, {
       headers: authHeaders(token, slug),
     })
     const ownBody = await readNativeJson(ownBodyResponse, ApiResults.apiListWikiChanges)
@@ -6029,18 +6019,18 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
     const parent = await createPage('watched-scope-parent', 'Watched Scope Parent', 'content')
     const other = await createPage('unwatched-scope', 'Unwatched Scope', 'content')
     const watcher = await seedWatcher()
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${parent.slug}/watch`,
       requestOptionsWithBody('POST', authHeaders(watcher.token, slug), JSON.stringify({ subtree: true })),
     )
 
     const child = await createChildPage('watched-scope-child', 'Watched Scope Child', 'child', parent.id)
-    await req(
+    await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${other.slug}`,
       requestOptionsWithBody('PUT', authHeaders(token, slug), JSON.stringify({ content: 'v2' })),
     )
 
-    const wikiResponse = await req('http://localhost/api/wiki/changes?since=0&watchedOnly=true', {
+    const wikiResponse = await resetRateLimitAndFetch('http://localhost/api/wiki/changes?since=0&watchedOnly=true', {
       headers: authHeaders(watcher.token, slug),
     })
     const body = await readNativeJson(wikiResponse, ApiResults.apiListWikiChanges)
@@ -6114,16 +6104,12 @@ const seedAdminWikiDraftFixture = async function seedAdminWikiDraftFixture(): Pr
 > {
   const { token, slug, workspaceId } = await seedWikiAdminWorkspaceFixture()
 
-  const req = async function req(url: string, opts?: RequestInit): Promise<Response> {
-    return resetRateLimitAndFetch(url, opts)
-  }
-
   const createPage = async function createPage(
     pageSlug: string,
     title: string,
     content = '',
   ): Promise<{ id: string; slug: string }> {
-    const res = await req(
+    const res = await resetRateLimitAndFetch(
       'http://localhost/api/wiki',
       requestOptionsWithBody('POST', authHeaders(token, slug), JSON.stringify({ content, slug: pageSlug, title })),
     )
@@ -6131,7 +6117,7 @@ const seedAdminWikiDraftFixture = async function seedAdminWikiDraftFixture(): Pr
     return readNativeJson(res, IdAndSlugResponse)
   }
 
-  return { createPage, req, slug, token, workspaceId }
+  return { createPage, req: resetRateLimitAndFetch, slug, token, workspaceId }
 }
 
 const stringifyDraftWithoutBaseRevision = function stringifyDraftWithoutBaseRevision(
@@ -6444,16 +6430,12 @@ const seedAdminWikiTrashFixture = async function seedAdminWikiTrashFixture(): Pr
 > {
   const { token, slug, workspaceId } = await seedWikiAdminWorkspaceFixture()
 
-  const req = async function req(url: string, opts?: RequestInit): Promise<Response> {
-    return resetRateLimitAndFetch(url, opts)
-  }
-
   const createPage = async function createPage(
     title: string,
     content: string,
     opts?: Record<string, unknown>,
   ): Promise<{ id: string; slug: string }> {
-    const res = await req(
+    const res = await resetRateLimitAndFetch(
       'http://localhost/api/wiki',
       requestOptionsWithBody('POST', authHeaders(token, slug), JSON.stringify({ title, content, ...opts })),
     )
@@ -6462,7 +6444,7 @@ const seedAdminWikiTrashFixture = async function seedAdminWikiTrashFixture(): Pr
   }
 
   const trashPage = async function trashPage(pageSlug: string, cascade = false): Promise<void> {
-    const res = await req(`http://localhost/api/wiki/${pageSlug}${cascade ? '?cascade=true' : ''}`, {
+    const res = await resetRateLimitAndFetch(`http://localhost/api/wiki/${pageSlug}${cascade ? '?cascade=true' : ''}`, {
       method: 'DELETE',
       headers: authHeaders(token, slug),
     })
@@ -6475,7 +6457,7 @@ const seedAdminWikiTrashFixture = async function seedAdminWikiTrashFixture(): Pr
     ).bind(currentEpochSeconds() - seconds, workspaceId)
   }
 
-  return { prepareExpiredTrash, createPage, req, slug, token, trashPage, workspaceId }
+  return { prepareExpiredTrash, createPage, req: resetRateLimitAndFetch, slug, token, trashPage, workspaceId }
 }
 
 const expectPurgedWikiDependents = async function expectPurgedWikiDependents(

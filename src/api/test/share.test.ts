@@ -23,6 +23,32 @@ interface ShareTokenTestContext {
   issueFixture: Awaited<ReturnType<typeof seedIssueFixture>>
 }
 
+const restrictedIssue = async function restrictedIssue(
+  grant: 'none' | 'viewer' | 'member',
+  workspaceRole = 'member',
+): Promise<{ token: string; slug: string; workspaceId: FixtureId; userId: FixtureId; issueId: FixtureId }> {
+  const { workspace, user, token: fixtureToken } = await seedFixture({ role: workspaceRole })
+  const project = await seedProject(workspace.id)
+  if (grant !== 'none') {
+    await seedGroupGrant(workspace.id, user.id, project.id, grant)
+  }
+  const issue = await seedIssue(workspace.id, project.id, user.id, { title: 'Restricted' })
+  return {
+    token: fixtureToken,
+    slug: workspace.slug,
+    workspaceId: workspace.id,
+    userId: user.id,
+    issueId: issue.id,
+  }
+}
+
+const shareStatus = async function shareStatus(shareToken: string): Promise<number> {
+  // The public share route is rate-limited too; these tests hit it several times.
+  await resetRateLimits()
+  const response = await fetchNativeApi(`http://localhost/api/share/${shareToken}`)
+  return response.status
+}
+
 describe('share tokens', () => {
   beforeEach<ShareTokenTestContext>(async (context) => {
     context.issueFixture = await seedIssueFixture({
@@ -372,25 +398,6 @@ describe('share tokens', () => {
   })
 
   describe('covers PROJ-792: share create/revoke honour project-level access', () => {
-    const restrictedIssue = async function restrictedIssue(
-      grant: 'none' | 'viewer' | 'member',
-      workspaceRole = 'member',
-    ): Promise<{ token: string; slug: string; workspaceId: FixtureId; userId: FixtureId; issueId: FixtureId }> {
-      const { workspace, user, token: fixtureToken } = await seedFixture({ role: workspaceRole })
-      const project = await seedProject(workspace.id)
-      if (grant !== 'none') {
-        await seedGroupGrant(workspace.id, user.id, project.id, grant)
-      }
-      const issue = await seedIssue(workspace.id, project.id, user.id, { title: 'Restricted' })
-      return {
-        token: fixtureToken,
-        slug: workspace.slug,
-        workspaceId: workspace.id,
-        userId: user.id,
-        issueId: issue.id,
-      }
-    }
-
     test('member without a grant cannot create a share link (404, existence hidden)', async () => {
       const restrictedFixture = await restrictedIssue('none')
       const res = await fetchNativeApi(`http://localhost/api/issues/${restrictedFixture.issueId}/share`, {
@@ -485,13 +492,6 @@ describe('share tokens', () => {
         issueId: issue.id,
         groupId: groupGrant?.groupId ?? null,
       }
-    }
-
-    const shareStatus = async function shareStatus(shareToken: string): Promise<number> {
-      // The public share route is rate-limited too; these tests hit it several times.
-      await resetRateLimits()
-      const response = await fetchNativeApi(`http://localhost/api/share/${shareToken}`)
-      return response.status
     }
 
     test('404s once the issue is deleted', async () => {

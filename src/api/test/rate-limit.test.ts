@@ -155,32 +155,33 @@ describe('covers PROJ-198: failed bearer-auth throttle (IP-keyed)', () => {
   })
 })
 
+const d1Only = (db: D1Database): Env => ({ ...env, DB: db, RATE_LIMITER: undefined })
+
+const countingDb = function countingDb(db: D1Database): {
+  counts: { prepare: number; batch: number }
+  proxy: D1Database
+} {
+  const counts = { prepare: 0, batch: 0 }
+  const proxy = new Proxy(db, {
+    get(target, prop, receiver): unknown {
+      if (prop === 'prepare') {
+        counts.prepare += 1
+      }
+      if (prop === 'batch') {
+        counts.batch += 1
+      }
+      const value: unknown = Reflect.get(target, prop, receiver)
+      return Predicate.isFunction(value) ? value.bind(target) : value
+    },
+  })
+  return { counts, proxy }
+}
+
 /*
  * PROJ-432: the limiter runs on every request, and its upsert + read-back used to be two
  * sequential awaits. They're one D1 batch now — same statements, same order, one round trip.
  */
 describe('covers PROJ-432: the D1 fallback counter costs one round trip', () => {
-  const d1Only = (db: D1Database): Env => ({ ...env, DB: db, RATE_LIMITER: undefined })
-  const countingDb = function countingDb(db: D1Database): {
-    counts: { prepare: number; batch: number }
-    proxy: D1Database
-  } {
-    const counts = { prepare: 0, batch: 0 }
-    const proxy = new Proxy(db, {
-      get(target, prop, receiver): unknown {
-        if (prop === 'prepare') {
-          counts.prepare += 1
-        }
-        if (prop === 'batch') {
-          counts.batch += 1
-        }
-        const value: unknown = Reflect.get(target, prop, receiver)
-        return Predicate.isFunction(value) ? value.bind(target) : value
-      },
-    })
-    return { counts, proxy }
-  }
-
   test('issues a single batch rather than sequential statements', async () => {
     const { counts, proxy } = countingDb(env.DB)
     // No prune
@@ -202,13 +203,13 @@ describe('covers PROJ-432: the D1 fallback counter costs one round trip', () => 
   })
 })
 
+const rateLimitRows = async function rateLimitRows(): Promise<number> {
+  const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM rate_limit').first<{ n: number }>()
+  return row?.n ?? 0
+}
+
 describe('covers PROJ-867: counters live in the RateLimiter Durable Object, not D1', () => {
   const ENDPOINT = 'http://localhost/api/workspaces'
-
-  const rateLimitRows = async function rateLimitRows(): Promise<number> {
-    const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM rate_limit').first<{ n: number }>()
-    return row?.n ?? 0
-  }
 
   test('handles GET requests write nothing to D1', async () => {
     expect.hasAssertions()

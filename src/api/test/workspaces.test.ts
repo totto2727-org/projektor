@@ -62,6 +62,11 @@ interface WorkspaceMcpTestContext {
   workspaceFixture: WorkspaceMcpFixture
 }
 
+const workspaceExists = async function workspaceExists(id: string): Promise<boolean> {
+  const row = await env.DB.prepare('SELECT id FROM workspaces WHERE id = ?').bind(id).first()
+  return Predicate.isNotNullish(row)
+}
+
 describe('workspaces MCP', () => {
   beforeEach<WorkspaceMcpTestContext>(async (context) => {
     const fixture = await seedFixture({ role: 'owner' })
@@ -238,11 +243,6 @@ describe('workspaces MCP', () => {
   })
 
   describe('covers PROJ-884: delete_workspace cannot cross tenants', () => {
-    const workspaceExists = async function workspaceExists(id: string): Promise<boolean> {
-      const row = await env.DB.prepare('SELECT id FROM workspaces WHERE id = ?').bind(id).first()
-      return Predicate.isNotNullish(row)
-    }
-
     test("owner of A cannot delete B (not a member of B) via A's MCP URL", async () => {
       const testFixture = await seedFixture({ role: 'owner' })
       const victim = await seedWorkspace(`victim-${crypto.randomUUID().slice(0, 8)}`)
@@ -434,16 +434,16 @@ describe('handles DELETE /api/workspaces/:slug (PROJ-96)', () => {
   })
 })
 
-describe('member removal tombstone (PROJ-436)', () => {
-  const tombstoneRow = async function tombstoneRow(
-    workspaceId: string,
-    userId: string,
-  ): Promise<{ removed_at: number } | null> {
-    return env.DB.prepare('SELECT removed_at FROM provisioning_removals WHERE workspace_id = ? AND user_id = ?')
-      .bind(workspaceId, userId)
-      .first<{ removed_at: number }>()
-  }
+const tombstoneRow = async function tombstoneRow(
+  workspaceId: string,
+  userId: string,
+): Promise<{ removed_at: number } | null> {
+  return env.DB.prepare('SELECT removed_at FROM provisioning_removals WHERE workspace_id = ? AND user_id = ?')
+    .bind(workspaceId, userId)
+    .first<{ removed_at: number }>()
+}
 
+describe('member removal tombstone (PROJ-436)', () => {
   test('removing a member records a tombstone; re-inviting them clears it', async () => {
     const fixture = await seedFixture({ role: 'owner' })
     const memberUser = await seedUser(`m-436-${crypto.randomUUID().slice(0, 8)}@example.com`)

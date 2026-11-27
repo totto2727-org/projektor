@@ -36,6 +36,38 @@ const registerAgent = async function registerAgent(
   })
 }
 
+const startWork = function startWork(
+  { slug, token }: AgentRequestAuth,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  return fetchNativeApi('http://localhost/api/agents/start-work', {
+    body: JSON.stringify(body),
+    headers: authHeaders(token, slug),
+    method: 'POST',
+  })
+}
+
+const finishWork = function finishWork(
+  { slug, token }: AgentRequestAuth,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  return fetchNativeApi('http://localhost/api/agents/finish-work', {
+    body: JSON.stringify(body),
+    headers: authHeaders(token, slug),
+    method: 'POST',
+  })
+}
+
+const listAgents = async function listAgents(
+  { slug, token }: AgentRequestAuth,
+  params: Record<string, string> = {},
+): Promise<Response> {
+  const qs = new URLSearchParams(params).toString()
+  return fetchNativeApi(`http://localhost/api/agents${qs ? `?${qs}` : ''}`, {
+    headers: authHeaders(token, slug),
+  })
+}
+
 describe('agents API', () => {
   beforeEach<AgentApiTestContext>(async (context) => {
     context.projectFixture = await seedProjectFixture()
@@ -243,28 +275,6 @@ describe('agents API', () => {
 
   // PROJ-929: start_work / finish_work replace the 5-call fleet routine.
   describe('covers PROJ-929: start_work / finish_work', () => {
-    const startWork = function startWork(
-      { slug, token }: AgentRequestAuth,
-      body: Record<string, unknown>,
-    ): Promise<Response> {
-      return fetchNativeApi('http://localhost/api/agents/start-work', {
-        body: JSON.stringify(body),
-        headers: authHeaders(token, slug),
-        method: 'POST',
-      })
-    }
-
-    const finishWork = function finishWork(
-      { slug, token }: AgentRequestAuth,
-      body: Record<string, unknown>,
-    ): Promise<Response> {
-      return fetchNativeApi('http://localhost/api/agents/finish-work', {
-        body: JSON.stringify(body),
-        headers: authHeaders(token, slug),
-        method: 'POST',
-      })
-    }
-
     const mcpCall = async function mcpCall(
       { slug, token, workspaceId }: Pick<AgentApiTestContext['projectFixture'], 'slug' | 'token' | 'workspaceId'>,
       name: string,
@@ -616,16 +626,6 @@ describe('agents API', () => {
   describe('covers PROJ-932: live-only default, includeStale, projectId, issueRef, live flag', () => {
     // SeedProject's default key
     const projectKey = 'PROJ'
-
-    const listAgents = async function listAgents(
-      { slug, token }: AgentRequestAuth,
-      params: Record<string, string> = {},
-    ): Promise<Response> {
-      const qs = new URLSearchParams(params).toString()
-      return fetchNativeApi(`http://localhost/api/agents${qs ? `?${qs}` : ''}`, {
-        headers: authHeaders(token, slug),
-      })
-    }
 
     test<AgentApiTestContext>('excludes a session with a stale heartbeat by default; includeStale:true includes it, flagged live:false', async ({
       projectFixture: { slug, token },

@@ -112,6 +112,14 @@ const runBudgetedWikiPurge = async function runBudgetedWikiPurge(
   return { iterations, remainingPages }
 }
 
+const fetchAfterRateLimitReset = async function fetchAfterRateLimitReset(
+  url: string,
+  opts?: RequestInit,
+): Promise<Response> {
+  await resetRateLimits()
+  return fetchNativeApi(url, opts)
+}
+
 /*
  * PROJ-496: the Workers Cron Trigger itself can't be exercised locally (no local cron
  * firing in dev/test), so this calls the exported `purgeAllWorkspacesExpiredWikiPages`
@@ -120,34 +128,20 @@ const runBudgetedWikiPurge = async function runBudgetedWikiPurge(
  * and backdate trash.
  */
 describe('scheduled wiki trash purge (PROJ-496)', () => {
-  type TestData = Readonly<{
-    slug: string
-    token: string
-  }>
-
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const fixture = await seedFixture({ role: 'admin' })
-    const { token } = fixture
-    const { slug } = fixture.workspace
-    return { slug, token }
-  }
-
-  const req = async function req(url: string, opts?: RequestInit): Promise<Response> {
-    await resetRateLimits()
-    return fetchNativeApi(url, opts)
-  }
-
   test('purges expired trash across every workspace, leaving unexpired trash untouched', async () => {
-    const { slug, token } = await seedTestData()
+    const {
+      token,
+      workspace: { slug },
+    } = await seedFixture({ role: 'admin' })
     const other = await seedFixture({ role: 'admin' })
 
-    const pageRes = await req('http://localhost/api/wiki', {
+    const pageRes = await fetchAfterRateLimitReset('http://localhost/api/wiki', {
       method: 'POST',
       headers: authHeaders(token, slug),
       body: JSON.stringify({ content: 'content', title: 'Scheduled Purge Page' }),
     })
     const page = await readNativeJson(pageRes, IdAndSlugResponse)
-    await req(`http://localhost/api/wiki/${page.slug}`, {
+    await fetchAfterRateLimitReset(`http://localhost/api/wiki/${page.slug}`, {
       method: 'DELETE',
       headers: authHeaders(token, slug),
     })
@@ -155,13 +149,13 @@ describe('scheduled wiki trash purge (PROJ-496)', () => {
       .bind(currentEpochSeconds() - 31 * 24 * 60 * 60, page.id)
       .run()
 
-    const otherPageRes = await req('http://localhost/api/wiki', {
+    const otherPageRes = await fetchAfterRateLimitReset('http://localhost/api/wiki', {
       method: 'POST',
       headers: authHeaders(other.token, other.workspace.slug),
       body: JSON.stringify({ content: 'content', title: 'Scheduled Purge Other Page' }),
     })
     const otherPage = await readNativeJson(otherPageRes, IdAndSlugResponse)
-    await req(`http://localhost/api/wiki/${otherPage.slug}`, {
+    await fetchAfterRateLimitReset(`http://localhost/api/wiki/${otherPage.slug}`, {
       method: 'DELETE',
       headers: authHeaders(other.token, other.workspace.slug),
     })
@@ -176,7 +170,7 @@ describe('scheduled wiki trash purge (PROJ-496)', () => {
   })
 
   test('does not throw when a workspace has no expired trash', async () => {
-    await seedTestData()
+    await seedFixture({ role: 'admin' })
     await expect(runTestEffect(purgeAllWorkspacesExpiredWikiPages(env))).resolves.toBeUndefined()
   })
 })
@@ -188,7 +182,6 @@ describe('scheduled wiki trash purge (PROJ-496)', () => {
  * correction): flow metrics read old leases for lease-held time and lease expiries.
  */
 describe('scheduled retention purge (PROJ-869)', () => {
-  const now = (): number => currentEpochSeconds()
   const DAY = 24 * 60 * 60
 
   test("deletes only rows older than each category's retention window", async () => {
@@ -203,14 +196,14 @@ describe('scheduled retention purge (PROJ-869)', () => {
 			   (id, workspace_id, user_id, page_id, page_slug, page_title, action, actor_id, summary, created_at)
 			 VALUES (?, ?, ?, 'p1', 'p1', 'P1', 'updated', NULL, 'x', ?)`,
     )
-      .bind(expiredNotificationId, workspaceId, userId, now() - 91 * DAY)
+      .bind(expiredNotificationId, workspaceId, userId, currentEpochSeconds() - 91 * DAY)
       .run()
     await env.DB.prepare(
       `INSERT INTO wiki_notifications
 			   (id, workspace_id, user_id, page_id, page_slug, page_title, action, actor_id, summary, created_at)
 			 VALUES (?, ?, ?, 'p2', 'p2', 'P2', 'updated', NULL, 'x', ?)`,
     )
-      .bind(freshNotificationId, workspaceId, userId, now() - DAY)
+      .bind(freshNotificationId, workspaceId, userId, currentEpochSeconds() - DAY)
       .run()
 
     /* Table agent_sessions: one ended 91 days ago with NO lease (should be purged), one ended
@@ -221,15 +214,21 @@ describe('scheduled retention purge (PROJ-869)', () => {
 			   (id, workspace_id, issue_id, token_id, name, kind, status, started_at, last_heartbeat_at, ended_at)
 			 VALUES (?, ?, NULL, NULL, 'no-lease-session', 'agent', 'ended', ?, ?, ?)`,
     )
-      .bind(expiredNoLeaseId, workspaceId, now() - 100 * DAY, now() - 100 * DAY, now() - 91 * DAY)
+      .bind(
+        expiredNoLeaseId,
+        workspaceId,
+        currentEpochSeconds() - 100 * DAY,
+        currentEpochSeconds() - 100 * DAY,
+        currentEpochSeconds() - 91 * DAY,
+      )
       .run()
 
     const expiredWithLease = await seedAgentLease(workspaceId, issueId, { live: false })
     await env.DB.prepare('UPDATE agent_sessions SET ended_at = ? WHERE id = ?')
-      .bind(now() - 91 * DAY, expiredWithLease.agentSessionId)
+      .bind(currentEpochSeconds() - 91 * DAY, expiredWithLease.agentSessionId)
       .run()
     await env.DB.prepare('UPDATE issue_leases SET released_at = ? WHERE id = ?')
-      .bind(now() - 91 * DAY, expiredWithLease.leaseId)
+      .bind(currentEpochSeconds() - 91 * DAY, expiredWithLease.leaseId)
       .run()
     const live = await seedAgentLease(workspaceId, issueId, { live: true })
 
@@ -240,13 +239,13 @@ describe('scheduled retention purge (PROJ-869)', () => {
       `INSERT INTO activity (id, workspace_id, entity_type, entity_id, actor_id, action, diff, created_at)
 			 VALUES (?, ?, 'issue', ?, ?, 'updated', NULL, ?)`,
     )
-      .bind(expiredActivityId, workspaceId, issueId, userId, now() - 366 * DAY)
+      .bind(expiredActivityId, workspaceId, issueId, userId, currentEpochSeconds() - 366 * DAY)
       .run()
     await env.DB.prepare(
       `INSERT INTO activity (id, workspace_id, entity_type, entity_id, actor_id, action, diff, created_at)
 			 VALUES (?, ?, 'issue', ?, ?, 'updated', NULL, ?)`,
     )
-      .bind(freshActivityId, workspaceId, issueId, userId, now() - DAY)
+      .bind(freshActivityId, workspaceId, issueId, userId, currentEpochSeconds() - DAY)
       .run()
 
     await purgeExpiredRetentionData(env)

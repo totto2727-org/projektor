@@ -85,40 +85,70 @@ interface IssueProjectFixture {
   workspaceId: string
 }
 
-describe('issues API', () => {
-  type IssuesPage = typeof ApiResults.apiListIssues.Type
+const seedScenarioFixture = async function seedScenarioFixture(): Promise<
+  IssueProjectFixture & {
+    listIssues: (url?: string) => Promise<{ res: Response; page: typeof ApiResults.apiListIssues.Type }>
+    patch: (id: string, body: Record<string, unknown>) => Promise<Response>
+  }
+> {
+  const { token, slug, workspaceId, userId, projectId }: IssueProjectFixture = await seedProjectFixture({
+    role: 'owner',
+  })
 
-  const seedScenarioFixture = async function seedScenarioFixture(): Promise<
-    IssueProjectFixture & {
-      listIssues: (url?: string) => Promise<{ res: Response; page: IssuesPage }>
-      patch: (id: string, body: Record<string, unknown>) => Promise<Response>
-    }
-  > {
-    const { token, slug, workspaceId, userId, projectId }: IssueProjectFixture = await seedProjectFixture({
-      role: 'owner',
-    })
-
-    const listIssues = async function listIssues(url = 'http://localhost/api/issues') {
-      const res = await fetchNativeApi(url, { headers: authHeaders(token, slug) })
-      return { res, page: await readNativeJson(res, ApiResults.apiListIssues) }
-    }
-
-    /*
-     * ─── PROJ-212: completed_at + date-range filters ──────────────────────────
-     * The test rate limiter allows only RATE_LIMIT_API_MAX (5) API requests per
-     * window, so set up state via env.DB and assert via env.DB where possible —
-     * DB access bypasses both the rate limiter and the getIssue KV cache.
-     */
-    const patch = async function patch(id: string, body: Record<string, unknown>): Promise<Response> {
-      return fetchNativeApi(`http://localhost/api/issues/${id}`, {
-        body: JSON.stringify(body),
-        headers: authHeaders(token, slug),
-        method: 'PATCH',
-      })
-    }
-    return { listIssues, patch, projectId, slug, token, userId, workspaceId }
+  const listIssues = async function listIssues(url = 'http://localhost/api/issues') {
+    const res = await fetchNativeApi(url, { headers: authHeaders(token, slug) })
+    return { res, page: await readNativeJson(res, ApiResults.apiListIssues) }
   }
 
+  /*
+   * ─── PROJ-212: completed_at + date-range filters ──────────────────────────
+   * The test rate limiter allows only RATE_LIMIT_API_MAX (5) API requests per
+   * window, so set up state via env.DB and assert via env.DB where possible —
+   * DB access bypasses both the rate limiter and the getIssue KV cache.
+   */
+  const patch = async function patch(id: string, body: Record<string, unknown>): Promise<Response> {
+    return fetchNativeApi(`http://localhost/api/issues/${id}`, {
+      body: JSON.stringify(body),
+      headers: authHeaders(token, slug),
+      method: 'PATCH',
+    })
+  }
+  return { listIssues, patch, projectId, slug, token, userId, workspaceId }
+}
+
+const completedAtOf = async function completedAtOf(id: string): Promise<number | null> {
+  const row = await env.DB.prepare('SELECT completed_at FROM issues WHERE id = ?')
+    .bind(id)
+    .first<{ completed_at: number | null }>()
+  return row?.completed_at ?? SQL_NULL
+}
+
+const flowTimestampsOf = async function flowTimestampsOf(
+  id: string,
+): Promise<{ ready_at: number | null; claimed_at: number | null; done_at: number | null }> {
+  const row = await env.DB.prepare('SELECT ready_at, claimed_at, done_at FROM issues WHERE id = ?')
+    .bind(id)
+    .first<{ ready_at: number | null; claimed_at: number | null; done_at: number | null }>()
+  return row ?? { ready_at: SQL_NULL, claimed_at: SQL_NULL, done_at: SQL_NULL }
+}
+
+const reviewFieldsOf = async function reviewFieldsOf(
+  id: string,
+): Promise<{ in_review_at: number | null; review_bounce_count: number }> {
+  const row = await env.DB.prepare('SELECT in_review_at, review_bounce_count FROM issues WHERE id = ?')
+    .bind(id)
+    .first<{ in_review_at: number | null; review_bounce_count: number }>()
+  return row ?? { in_review_at: SQL_NULL, review_bounce_count: 0 }
+}
+
+const gateRejectionCountOf = async function gateRejectionCountOf(id: string): Promise<number> {
+  const row = await env.DB.prepare('SELECT COUNT(*) as n FROM issue_gate_rejections WHERE issue_id = ?')
+    .bind(id)
+    .first<{ n: number }>()
+  return row?.n ?? 0
+}
+
+describe('issues API', () => {
   test('handles GET /api/issues returns empty list initially', async () => {
     const { listIssues } = await seedScenarioFixture()
     const { res, page } = await listIssues()
@@ -1178,13 +1208,6 @@ describe('issues API', () => {
     expect(titles).toStrictEqual(['A plain issue'])
   })
 
-  const completedAtOf = async function completedAtOf(id: string): Promise<number | null> {
-    const row = await env.DB.prepare('SELECT completed_at FROM issues WHERE id = ?')
-      .bind(id)
-      .first<{ completed_at: number | null }>()
-    return row?.completed_at ?? SQL_NULL
-  }
-
   test('stamps completed_at when an issue enters a done status and clears it on exit (PROJ-212)', async () => {
     const { patch, projectId, userId, workspaceId } = await seedScenarioFixture()
     // 3 API requests (DB seed + 3 patch), under the rate-limit window.
@@ -1249,15 +1272,6 @@ describe('issues API', () => {
   })
 
   // ─── PROJ-252: flow timestamps (ready_at/claimed_at/done_at) ──────────────
-  const flowTimestampsOf = async function flowTimestampsOf(
-    id: string,
-  ): Promise<{ ready_at: number | null; claimed_at: number | null; done_at: number | null }> {
-    const row = await env.DB.prepare('SELECT ready_at, claimed_at, done_at FROM issues WHERE id = ?')
-      .bind(id)
-      .first<{ ready_at: number | null; claimed_at: number | null; done_at: number | null }>()
-    return row ?? { ready_at: SQL_NULL, claimed_at: SQL_NULL, done_at: SQL_NULL }
-  }
-
   test('stamps ready_at/claimed_at/done_at once, on first entry, and never clears them', async () => {
     const { patch, projectId, userId, workspaceId } = await seedScenarioFixture()
     // 4 API requests (seed + 4 patches), under the rate-limit window.
@@ -1312,15 +1326,6 @@ describe('issues API', () => {
   })
 
   // ─── PROJ-328: in_review_at + review_bounce_count ──────────────
-  const reviewFieldsOf = async function reviewFieldsOf(
-    id: string,
-  ): Promise<{ in_review_at: number | null; review_bounce_count: number }> {
-    const row = await env.DB.prepare('SELECT in_review_at, review_bounce_count FROM issues WHERE id = ?')
-      .bind(id)
-      .first<{ in_review_at: number | null; review_bounce_count: number }>()
-    return row ?? { in_review_at: SQL_NULL, review_bounce_count: 0 }
-  }
-
   test('stamps in_review_at once, on first entry, and counts bounces back to in_progress', async () => {
     const { patch, projectId, userId, workspaceId } = await seedScenarioFixture()
     const issue = await seedIssue(workspaceId, projectId, userId, {
@@ -1357,13 +1362,6 @@ describe('issues API', () => {
   })
 
   // ─── PROJ-334: gate rejections (in_review -> in_progress specifically) ──────
-  const gateRejectionCountOf = async function gateRejectionCountOf(id: string): Promise<number> {
-    const row = await env.DB.prepare('SELECT COUNT(*) as n FROM issue_gate_rejections WHERE issue_id = ?')
-      .bind(id)
-      .first<{ n: number }>()
-    return row?.n ?? 0
-  }
-
   /*
    * Split into two tests (each gets a fresh token from beforeEach) — the test rate
    * limiter allows only RATE_LIMIT_API_MAX (5) requests per token per window, and
@@ -3096,28 +3094,23 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     })
     const { projectId, userId, workspaceId } = issueMcpFixture
     const { id } = await seedIssue(workspaceId, projectId, userId, { title: 'Bad opts' })
-    const errorCode = (
-      res: unknown,
-    ): undefined | 'validation' | 'not_found' | 'forbidden' | 'conflict' | 'payload_too_large' | 'rate_limited' =>
-      toolError(res)?.code
-
     const badVerbose = await callIssueFixtureMcpTool(issueMcpFixture, {
       arguments: { id, verbose: 'yes' },
       name: 'get_issue',
     })
-    expect(errorCode(badVerbose)).toBe('validation')
+    expect(toolError(badVerbose)?.code).toBe('validation')
 
     const badFields = await callIssueFixtureMcpTool(issueMcpFixture, {
       arguments: { fields: 'nope', id },
       name: 'get_issue',
     })
-    expect(errorCode(badFields)).toBe('validation')
+    expect(toolError(badFields)?.code).toBe('validation')
 
     const badFieldsList = await callIssueFixtureMcpTool(issueMcpFixture, {
       arguments: { fields: [1, 2] },
       name: 'list_issues',
     })
-    expect(errorCode(badFieldsList)).toBe('validation')
+    expect(toolError(badFieldsList)?.code).toBe('validation')
   })
 
   test('covers REST GET /api/issues/batch has parity with the MCP get_issues tool', async () => {
