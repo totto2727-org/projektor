@@ -3,6 +3,7 @@
 import { Predicate, Effect, Schema } from 'effect'
 
 import { HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+import { JSON_NULL } from '#contracts/json-null.ts'
 import type { RequestScope } from '#core/web/scope.ts'
 import { EFFRONT } from '@/effront.ts'
 import { readDataIssue, readSprint } from '@/features/issues/data.ts'
@@ -91,7 +92,7 @@ export const editSprint = EFFRONT.ServerFn.make({
         const value = yield* runCommand(context, (ctx) =>
           sprintCommands.updateSprint(ctx, input.sprintId, {
             name: input.name.trim(),
-            goal: input.goal.trim() || null,
+            goal: input.goal.trim() || JSON_NULL,
             startDate: calendarTimestamp(input.start, input.startOffset),
             endDate: calendarTimestamp(input.end, input.endOffset),
           }),
