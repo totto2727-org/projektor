@@ -1,10 +1,11 @@
 'use client'
-import { Array, String, Predicate } from 'effect'
+import { String, Predicate } from 'effect'
 import { useRef } from 'react'
 import type { JSX } from 'react'
 
 import { hasMultipleItems } from '#contracts/item-count.ts'
 import { Select } from '@/components/ui/select.tsx'
+import { nextTabIdForKey } from '@/tab-navigation.ts'
 import { navigateFeature } from '@/features/wiki/navigation.ts'
 
 import type { Feedback } from './feedback-list.tsx'
@@ -29,23 +30,6 @@ type TabId = 'items' | 'summary' | 'settings'
 const TABS = ['items', 'summary', 'settings'] as const
 const TAB_IN_SEQUENCE = 0
 const TAB_OUTSIDE_SEQUENCE = -1
-const tabForKey = (key: string, focused: TabId): TabId | undefined => {
-  const idx = TABS.indexOf(focused)
-  if (key === 'ArrowRight') {
-    return TABS[(idx + 1) % TABS.length]
-  }
-  if (key === 'ArrowLeft') {
-    return TABS[(idx - 1 + TABS.length) % TABS.length]
-  }
-  if (key === 'Home') {
-    const [first] = TABS
-    return first
-  }
-  if (key === 'End') {
-    return Array.lastNonEmpty(TABS)
-  }
-  return undefined
-}
 
 const TAB_LABELS: Record<TabId, string> = {
   items: 'Items',
@@ -207,8 +191,8 @@ export const FeedbackSourceDetail = ({
 
   const onTabKeyDown = function onTabKeyDown(event: React.KeyboardEvent<HTMLAnchorElement>): void {
     const focused = TABS.find((id) => tabRefs.current[id] === document.activeElement) ?? tab
-    const nextId = tabForKey(event.key, focused)
-    if (!nextId) {
+    const nextId = nextTabIdForKey(TABS, focused, event.key)
+    if (nextId === null) {
       return
     }
     event.preventDefault()
