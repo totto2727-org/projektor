@@ -92,7 +92,7 @@ const resolveLiveShareToken = async function resolveLiveShareToken(
     .bind(tokenHash, now)
     .first<{ issue_id: string; workspace_id: string; created_by: string; project_id: string }>()
   if (!row) {
-    return null
+    return row
   }
 
   const allowed = await usersWithProjectReadAccess({ db, workspaceId: row.workspace_id }, row.project_id, [
@@ -189,7 +189,7 @@ export const getSharedLogo = async function getSharedLogo(
 ): Promise<R2ObjectBody | null> {
   const live = await resolveLiveShareToken(db, await sha256Hex(token))
   if (!live) {
-    return null
+    return live
   }
 
   const r2Key = await getWorkspaceBrandLogoR2Key(db, live.workspaceId)
