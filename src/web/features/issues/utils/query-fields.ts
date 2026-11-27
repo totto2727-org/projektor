@@ -1,3 +1,7 @@
+import { Number } from 'effect'
+
+const FIRST_OCCURRENCE_INDEX = 0
+
 /**
  * Stable identities for immutable query inputs, including repeated name/value pairs.
  *
@@ -14,8 +18,8 @@ export const queryFields = function queryFields(
     .filter(([name]) => !omitted.includes(name))
     .map(([name, value]) => {
       const pair = JSON.stringify([name, value])
-      const occurrence = occurrences.get(pair) ?? 0
-      occurrences.set(pair, occurrence + 1)
+      const occurrence = occurrences.get(pair) ?? FIRST_OCCURRENCE_INDEX
+      occurrences.set(pair, Number.increment(occurrence))
       return { name, value, key: `${pair}:${occurrence}` }
     })
 }
