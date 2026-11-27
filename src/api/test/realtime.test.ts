@@ -23,6 +23,17 @@ import {
   seedWorkspaceRoles,
 } from './helpers.ts'
 
+const isIssueCreatedBroadcast = function isIssueCreatedBroadcast(call: Parameters<typeof globalThis.fetch>): boolean {
+  const [url, init] = call
+  return (
+    call.length === 2 &&
+    url === 'http://do/broadcast' &&
+    init?.method === 'POST' &&
+    isNonEmptyText(init.body) &&
+    init.body.includes('"type":"issue.created"')
+  )
+}
+
 const actorFor = function actorFor(token: string): CoreActor {
   return { requestUrl: 'http://localhost/api/realtime', method: 'GET', bearer: token }
 }
@@ -407,10 +418,7 @@ describe('realtime WebSockets (Opt-In)', () => {
     }
     const created = await createIssue(ctx, { projectId: scenario.projectId, title: 'Realtime test issue' })
     expect(isNonEmptyText(created.id)).toBe(true)
-    expect(fetchMock).toHaveBeenCalledWith(
-      'http://do/broadcast',
-      expect.objectContaining({ body: expect.stringContaining('"type":"issue.created"'), method: 'POST' }),
-    )
+    expect(fetchMock.mock.calls.some(isIssueCreatedBroadcast)).toBe(true)
   })
 })
 
