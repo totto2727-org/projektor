@@ -91,44 +91,9 @@ const renderClaimVolumeHelp = (): JSX.Element => (
   </>
 )
 
-/**
- * Claim/contention and breadcrumb drill-down are shareable server navigations, never mount fetches.
- *
- * @param {{ data: CodeHeatmapResponse | null; mode: HeatmapMode; initialUrl: string; error?: string | null }} props The heatmap response, active count mode, current URL, and optional error.
- * @returns {JSX.Element} The selected code heatmap with path navigation and its empty or error state.
- */
-export const CodeHeatmap = ({
-  data,
-  mode,
-  initialUrl,
-  error,
-}: {
-  data: CodeHeatmapResponse | null
-  mode: HeatmapMode
-  initialUrl: string
-  error?: string | null
-}): JSX.Element => {
-  const countField = mode === 'contention' ? 'distinctRejectedIssueCount' : 'distinctIssueCount'
-  const maxCount = data
-    ? Math.max(MIN_SCALE_ISSUE_COUNT, ...data.entries.map((entry) => entry[countField] ?? NO_ISSUES))
-    : MIN_SCALE_ISSUE_COUNT
-  const segments = isNonEmptyText(data?.prefix) ? data.prefix.split('/') : []
-  const renderHeatmapModeLinks = (): JSX.Element => (
-    <nav className='flex flex-wrap items-center gap-1 mb-3 text-[0.78rem]' aria-label='Heatmap mode'>
-      {(['claims', 'contention'] as const).map((value) => (
-        <a
-          key={value}
-          href={heatmapHref(initialUrl, value, '')}
-          aria-current={mode === value ? 'page' : undefined}
-          className={`px-1.5 py-0.5 rounded no-underline hover:bg-border ${mode === value ? 'font-semibold text-text-base' : 'text-accent'}`}
-        >
-          {value === 'claims' ? 'Claim volume' : 'Contention'}
-        </a>
-      ))}
-    </nav>
-  )
-
-  const renderHeatmapBreadcrumbs = (): JSX.Element => (
+const renderHeatmapBreadcrumbs = (initialUrl: string, mode: HeatmapMode, prefix: string): JSX.Element => {
+  const segments = isNonEmptyText(prefix) ? prefix.split('/') : []
+  return (
     <nav className='flex flex-wrap items-center gap-1 mb-3 text-[0.78rem]' aria-label='Heatmap breadcrumb'>
       <a
         href={heatmapHref(initialUrl, mode, '')}
@@ -150,6 +115,43 @@ export const CodeHeatmap = ({
           </span>
         )
       })}
+    </nav>
+  )
+}
+
+/**
+ * Claim/contention and breadcrumb drill-down are shareable server navigations, never mount fetches.
+ *
+ * @param {{ data: CodeHeatmapResponse | null; mode: HeatmapMode; initialUrl: string; error?: string | null }} props The heatmap response, active count mode, current URL, and optional error.
+ * @returns {JSX.Element} The selected code heatmap with path navigation and its empty or error state.
+ */
+export const CodeHeatmap = ({
+  data,
+  mode,
+  initialUrl,
+  error,
+}: {
+  data: CodeHeatmapResponse | null
+  mode: HeatmapMode
+  initialUrl: string
+  error?: string | null
+}): JSX.Element => {
+  const countField = mode === 'contention' ? 'distinctRejectedIssueCount' : 'distinctIssueCount'
+  const maxCount = data
+    ? Math.max(MIN_SCALE_ISSUE_COUNT, ...data.entries.map((entry) => entry[countField] ?? NO_ISSUES))
+    : MIN_SCALE_ISSUE_COUNT
+  const renderHeatmapModeLinks = (): JSX.Element => (
+    <nav className='flex flex-wrap items-center gap-1 mb-3 text-[0.78rem]' aria-label='Heatmap mode'>
+      {(['claims', 'contention'] as const).map((value) => (
+        <a
+          key={value}
+          href={heatmapHref(initialUrl, value, '')}
+          aria-current={mode === value ? 'page' : undefined}
+          className={`px-1.5 py-0.5 rounded no-underline hover:bg-border ${mode === value ? 'font-semibold text-text-base' : 'text-accent'}`}
+        >
+          {value === 'claims' ? 'Claim volume' : 'Contention'}
+        </a>
+      ))}
     </nav>
   )
 
@@ -199,7 +201,7 @@ export const CodeHeatmap = ({
         )}
         {data && (
           <>
-            {renderHeatmapBreadcrumbs()}
+            {renderHeatmapBreadcrumbs(initialUrl, mode, data.prefix)}
             {Array.isArrayEmpty(data.entries) ? renderHeatmapEmptyState() : renderHeatmapRows(data)}
           </>
         )}
