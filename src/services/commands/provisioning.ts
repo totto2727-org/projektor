@@ -330,6 +330,36 @@ export const forgetProvisionedForTests = async function forgetProvisionedForTest
   await env.KV.delete(provisionedKey(userId))
 }
 
+const joinWorkspaceIfEligible = async function joinWorkspaceIfEligible(
+  orm: ReturnType<typeof drizzle>,
+  userId: string,
+  workspace: { slug: string; role: Role },
+): Promise<boolean> {
+  const ws = await orm
+    .select({ id: schema.workspaces.id })
+    .from(schema.workspaces)
+    .where(eq(schema.workspaces.slug, workspace.slug))
+    .get()
+  if (!ws) {
+    return false
+  }
+  if (await isRemovalTombstoned(orm, ws.id, userId)) {
+    return true
+  }
+  await orm
+    .insert(schema.workspaceMembers)
+    .values(
+      fieldsInOrder([
+        ['workspaceId', ws.id],
+        ['userId', userId],
+        ['role', workspace.role],
+        ['joinedAt', currentEpochSeconds()],
+      ]),
+    )
+    .onConflictDoNothing()
+  return true
+}
+
 const runProvisioning = async function runProvisioning(
   env: ProvisioningEnvironment,
   user: { id: string; email: string },
@@ -350,31 +380,7 @@ const runProvisioning = async function runProvisioning(
    */
   const mapped = resolveDomainMapping(env.WORKSPACE_DOMAIN_MAP, user.email)
   if (mapped) {
-    const ws = await orm
-      .select({ id: schema.workspaces.id })
-      .from(schema.workspaces)
-      .where(eq(schema.workspaces.slug, mapped.slug))
-      .get()
-    if (!ws) {
-      // Mapped workspace doesn't exist yet — nothing to join
-      return false
-    }
-    // PROJ-436: a removed user's domain mapping no longer re-adds them to this workspace.
-    if (await isRemovalTombstoned(orm, ws.id, user.id)) {
-      return true
-    }
-    await orm
-      .insert(schema.workspaceMembers)
-      .values(
-        fieldsInOrder([
-          ['workspaceId', ws.id],
-          ['userId', user.id],
-          ['role', mapped.role],
-          ['joinedAt', currentEpochSeconds()],
-        ]),
-      )
-      .onConflictDoNothing()
-    return true
+    return joinWorkspaceIfEligible(orm, user.id, mapped)
   }
 
   // Plain non-admin: auto-join the default workspace at AUTO_JOIN_ROLE, if it exists.
@@ -384,32 +390,7 @@ const runProvisioning = async function runProvisioning(
     return true
   }
 
-  const ws = await orm
-    .select({ id: schema.workspaces.id })
-    .from(schema.workspaces)
-    .where(eq(schema.workspaces.slug, defaultWorkspaceSlug(env)))
-    .get()
-  if (!ws) {
-    // Wait for an admin to bootstrap the default workspace
-    return false
-  }
-
-  // PROJ-436: a removed user isn't auto-rejoined to the default workspace.
-  if (await isRemovalTombstoned(orm, ws.id, user.id)) {
-    return true
-  }
-  await orm
-    .insert(schema.workspaceMembers)
-    .values(
-      fieldsInOrder([
-        ['workspaceId', ws.id],
-        ['userId', user.id],
-        ['role', role],
-        ['joinedAt', currentEpochSeconds()],
-      ]),
-    )
-    .onConflictDoNothing()
-  return true
+  return joinWorkspaceIfEligible(orm, user.id, { slug: defaultWorkspaceSlug(env), role })
 }
 
 /**
