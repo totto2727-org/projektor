@@ -21,7 +21,7 @@ import {
   WikiTreeInputSchema,
 } from '#contracts/inputs/wiki.ts'
 import type { PatchWikiPageInput } from '#contracts/inputs/wiki.ts'
-import { hasMultipleItems, hasSingleItem } from '#contracts/item-count.ts'
+import { hasSingleItem } from '#contracts/item-count.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
@@ -42,7 +42,7 @@ import {
 import { recordActivity } from './activity.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import { deleteR2Keys } from './r2-delete.ts'
-import { inChunks, prepareQuery, sanitizeFtsQuery, selectInChunks } from './sql.ts'
+import { inChunks, sanitizeFtsQuery, selectInChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 import { deleteWikiDraftsForPages } from './wiki-drafts.ts'
 import { computeFreshness } from './wiki-freshness.ts'
@@ -67,6 +67,16 @@ import {
 } from './wiki-links.ts'
 import type { WikiBacklink } from './wiki-links.ts'
 import { idFirst, idOrSlugMatch, isIdShapedSlug, WIKI_MAX_NESTING_DEPTH } from './wiki-lookup.ts'
+import { newSearchRowid } from './wiki-page-search-rowid.ts'
+import {
+  applySectionOp,
+  appendToPageEnd,
+  extractSectionText,
+  findSections,
+  findUniqueSectionOrThrow,
+  parseHeadingSections,
+} from './wiki-section-markdown.ts'
+import type { HeadingSection } from './wiki-section-markdown.ts'
 import { deleteWikiWatchersForPages, notifyCascadeDescendantWatchers, notifyWikiWatchers } from './wiki-watchers.ts'
 
 const STALE_WRITE_PATTERN = new RegExp(
@@ -839,25 +849,6 @@ class StaleWikiWriteError extends Error {
 }
 
 export const { buildUnifiedDiff } = wikiData
-
-const FTS_ROWID_RANDOM_WORD_COUNT = 2
-
-const FTS_ROWID_MINIMUM = 1_099_511_627_776
-
-const FTS_ROWID_HIGH_WORD_RANGE = 1_048_576
-
-const UINT32_RANGE = 4_294_967_296
-
-/*
- * PROJ-816: a new page's wiki_fts rowid. Random 52-bit (safe JS integer), offset past
- * the small rowids migration 0065 backfilled from wiki_pages.rowid; the unique index on
- * wiki_pages.search_rowid backs it.
- */
-export const newSearchRowid = function newSearchRowid(): number {
-  const [hi, lo] = crypto.getRandomValues(new Uint32Array(FTS_ROWID_RANDOM_WORD_COUNT))
-  // 20 + 32 = 52 random bits; + 2^40 stays below Number.MAX_SAFE_INTEGER (2^53).
-  return FTS_ROWID_MINIMUM + ((hi % FTS_ROWID_HIGH_WORD_RANGE) * UINT32_RANGE + lo)
-}
 
 const buildCreateWikiPageInsertStatement = function buildCreateWikiPageInsertStatement(
   ctx: ServiceCtx,
@@ -1784,248 +1775,6 @@ export const listStaleWikiPages = async function listStaleWikiPages(
   return rows.map((row) => withWikiFreshness(withWikiPageUrl(row), now))
 }
 
-/*
- * PROJ-490 (R8): a "section" is a markdown ATX heading (`#`..`######`) plus every
- * line up to the next heading of ANY level (or end of document). Headings are
- * addressed by their exact trimmed text; nested subheadings become their own
- * separate sections rather than being folded into their parent's — flat and
- * predictable, and it's what makes the heading lookup a simple linear scan.
- */
-const ATX_HEADING_RE = /^(?<markers>#{1,6})\s+(?<heading>.+?)\s*#*\s*$/u
-
-/*
- * PROJ-490: a `#` at the start of a line is only a heading in ordinary block context.
- * Two other blocks routinely contain lines that look exactly like one and must be
- * skipped, or section boundaries land inside them and a patch shreds the page:
- *   - fenced code blocks — `# install deps` in a ```bash block is the single most
- *     common line in a runbook, the PRD's headline page type;
- *   - the leading YAML frontmatter block — `# a yaml comment` sits before any real
- *     heading, so "patching" it would rewrite the metadata block itself.
- */
-const FENCE_RE = /^\s{0,3}(?<marker>`{3,}|~{3,})/u
-const FRONTMATTER_DELIM_RE = /^---\s*$/u
-
-const FIRST_MARKDOWN_LINE = 0
-
-interface HeadingSection {
-  heading: string
-  level: number
-  startLine: number
-  endLine: number
-}
-
-type HeadingStart = Omit<HeadingSection, 'endLine'>
-
-interface HeadingScan {
-  fence: string | undefined
-  headings: HeadingStart[]
-  inFrontmatter: boolean
-}
-
-const recordHeadingStart = function recordHeadingStart(headings: HeadingStart[], line: string, index: number): void {
-  const match = ATX_HEADING_RE.exec(line)
-  if (match) {
-    headings.push(
-      fieldsInOrder([
-        ['level', match[1].length],
-        ['heading', match[2].trim()],
-        ['startLine', index],
-      ]),
-    )
-  }
-}
-
-const scanHeadingLine = function scanHeadingLine(state: HeadingScan, line: string, index: number): HeadingScan {
-  if (state.inFrontmatter) {
-    return index > FIRST_MARKDOWN_LINE && FRONTMATTER_DELIM_RE.test(line) ? { ...state, inFrontmatter: false } : state
-  }
-  const marker = FENCE_RE.exec(line)?.groups?.marker
-  const { fence } = state
-  if (Predicate.isNotNullish(fence)) {
-    // A closing fence must use the same character and be at least as long.
-    return Predicate.isNotNullish(marker) && marker.startsWith(fence[0]) && marker.length >= fence.length
-      ? { ...state, fence: undefined }
-      : state
-  }
-  if (Predicate.isNotNullish(marker)) {
-    return { ...state, fence: marker }
-  }
-  recordHeadingStart(state.headings, line, index)
-  return state
-}
-
-const parseHeadingSections = function parseHeadingSections(content: string): HeadingSection[] {
-  const lines = content.split('\n')
-  // A frontmatter block only counts when `---` is the very first line.
-  const initial: HeadingScan = {
-    fence: undefined,
-    headings: [],
-    inFrontmatter: Array.isArrayNonEmpty(lines) && FRONTMATTER_DELIM_RE.test(lines[0]),
-  }
-  const { headings } = Iterable.reduce(lines, initial, scanHeadingLine)
-  return headings.map((heading, index) => {
-    const nextIndex = Number.increment(index)
-    return fieldsInOrder([
-      ['heading', heading.heading],
-      ['level', heading.level],
-      ['startLine', heading.startLine],
-      ['endLine', nextIndex < headings.length ? headings[nextIndex].startLine : lines.length],
-    ])
-  })
-}
-
-const findSections = function findSections(sections: Readonly<HeadingSection[]>, heading: string): HeadingSection[] {
-  const target = heading.trim()
-  return sections.filter((section) => section.heading === target)
-}
-
-const extractSectionText = function extractSectionText(content: string, section: HeadingSection): string {
-  return content.split('\n').slice(section.startLine, section.endLine).join('\n')
-}
-
-const trimTrailingBlankLines = function trimTrailingBlankLines(lines: Readonly<string[]>): string[] {
-  const out = [...lines]
-  while (Array.isArrayNonEmpty(out) && String.isEmpty(Array.lastNonEmpty(out).trim())) {
-    out.pop()
-  }
-  return out
-}
-
-const trimLeadingBlankLines = function trimLeadingBlankLines(lines: Readonly<string[]>): string[] {
-  const out = [...lines]
-  while (Array.isArrayNonEmpty(out) && String.isEmpty(out[0].trim())) {
-    out.shift()
-  }
-  return out
-}
-
-/*
- * PROJ-490: appends at the absolute end of the document, with a single blank-line
- * separator. Never section-scoped, so it has no target section to conflict-check —
- * see patchWikiPage's comment on why append_to_page skips the section-lock entirely.
- */
-const appendToPageEnd = function appendToPageEnd(content: string, text: string): string {
-  const trimmed = content.replace(/\s+$/u, '')
-  if (String.isEmpty(trimmed)) {
-    return `${text.trimEnd()}\n`
-  }
-  return `${trimmed}\n\n${text.trimEnd()}\n`
-}
-
-type SectionPatch = Extract<
-  PatchWikiPageInput,
-  { op: 'append_to_section' | 'replace_section' | 'insert_after_heading' }
->
-
-const sectionBodyAfterPatch = function sectionBodyAfterPatch(
-  bodyLines: Readonly<string[]>,
-  patch: SectionPatch,
-): string[] {
-  if (patch.op === 'append_to_section') {
-    const trimmedBody = trimTrailingBlankLines(bodyLines)
-    return Array.isArrayNonEmpty(trimmedBody) ? [...trimmedBody, '', ...patch.text.split('\n')] : patch.text.split('\n')
-  }
-  if (patch.op === 'replace_section') {
-    return String.isEmpty(patch.text.trim()) ? [] : patch.text.split('\n')
-  }
-  const trimmedBody = trimTrailingBlankLines(trimLeadingBlankLines(bodyLines))
-  return Array.isArrayNonEmpty(trimmedBody) ? [...patch.text.split('\n'), '', ...trimmedBody] : patch.text.split('\n')
-}
-
-/*
- * PROJ-490: applies one of the three heading-addressed ops to `content`, given the
- * section it resolved to (already confirmed to exist in the CURRENT content by the
- * caller). The heading line itself is always preserved — only the body under it
- * (append_to_section/replace_section) or the position right after it
- * (insert_after_heading) changes.
- */
-const applySectionOp = function applySectionOp(content: string, section: HeadingSection, patch: SectionPatch): string {
-  const lines = content.split('\n')
-  const before = lines.slice(FIRST_MARKDOWN_LINE, section.startLine)
-  const headingLine = lines[section.startLine]
-  const bodyLines = lines.slice(Number.increment(section.startLine), section.endLine)
-  const afterLines = lines.slice(section.endLine)
-
-  const newSectionLines = [headingLine, ...sectionBodyAfterPatch(bodyLines, patch)]
-  const separator = Array.isArrayNonEmpty(afterLines) ? [''] : []
-  return [...before, ...newSectionLines, ...separator, ...afterLines].join('\n')
-}
-
-/*
- * PROJ-490 (R8): patch_wiki_page — section-addressed patch ops so multiple agents can
- * co-edit disjoint parts of the same page without conflicting.
- *
- * Conflict detection is deliberately SECTION-scoped, not whole-page: reusing
- * updateWikiPage's baseRevisionId-vs-latest-revision check verbatim would make two
- * agents patching two different sections of the same page conflict with each other
- * just because the page's overall revision advanced — which defeats the entire point
- * of section patch ops (PRD R8: "disjoint-section writes never conflict"). Instead:
- *   1. Resolve the target section in the page's CURRENT content. Missing there ->
- *      NotFoundError with the current heading list (covers both "never existed" and
- *      "existed at base but was deleted/renamed since" — same response shape for both,
- *      since from the caller's perspective they're indistinguishable: the heading they
- *      asked for isn't there to patch).
- *   2. If baseRevisionId doesn't match the page's current latest revision, resolve
- *      the SAME section's text as of baseRevisionId (via the same resolveBaseContent
- *      helper update_wiki_page uses for its whole-page diff) and compare only that
- *      section's text, base vs current. Only reject if that comparison differs —
- *      edits to other sections in between never trip this check.
- * Tradeoff accepted: this compares base-section-text directly against current-section-
- * text, skipping over any intermediate revisions. A section that was edited and then
- * edited BACK to its original text between base and now is (correctly) treated as no
- * conflict — but a section edited by someone else and then re-edited to a different
- * value that happens to text-match some intermediate state is not distinguished from
- * "unchanged since base". This is the same class of approximation update_wiki_page
- * already accepts for its whole-page check (see getLatestRevisionId's TOCTOU note
- * above) — full section-level history tracking is out of scope for R8.
- *
- * append_to_page is exempt from the section-lock entirely: there is no section to
- * compare it against, and it never conflicts with edits to OTHER sections. It is NOT
- * truly race-free, though — this is a whole-page read (currentContent)/modify/write,
- * so two concurrent appends can still race: both read content C, compute C+A and C+B,
- * and the second UPDATE silently overwrites the first (lost update, no conflict
- * surfaced, both callers see 200). See PROJ-524 for tracking; fixing this for real
- * needs either a SQL-level `content = content || ?` append or an optimistic-lock retry,
- * which is out of scope here. baseRevisionId is still required on the input for API
- * consistency and because a revision snapshot is still created either way.
- */
-const findUniqueSectionOrThrow = function findUniqueSectionOrThrow(
-  currentSections: Readonly<HeadingSection[]>,
-  heading: string,
-): HeadingSection {
-  const currentMatches = findSections(currentSections, heading)
-  if (Array.isArrayEmpty(currentMatches)) {
-    throw new NotFoundError(`Heading '${heading}' not found`, {
-      currentHeadings: currentSections.map((section) => section.heading),
-    })
-  }
-  /*
-   * PROJ-490: heading text is the whole address, so a page carrying the same heading
-   * twice (a "## Notes" under two different parents, or an H1 and H2 that read the
-   * same) has no unambiguous target. Silently taking the first match would write to a
-   * section the caller never looked at — rejected instead, per the PRD's "integrity
-   * over convenience" principle.
-   */
-  if (hasMultipleItems(currentMatches)) {
-    throw new ValidationError(
-      validationIssues(
-        [
-          `Heading '${heading}' is ambiguous — it appears ${currentMatches.length} times ` +
-            `(levels ${currentMatches.map((selectedHeading) => `h${selectedHeading.level}`).join(', ')}); ` +
-            'patch operations need a unique heading',
-        ],
-        /*
-         * PROJ-523: alongside the prose, expose which heading levels collided as a
-         * structured field — an agent shouldn't have to regex the sentence to recover
-         * this, and NotFoundError's sibling case already hands back currentHeadings.
-         */
-        { heading: currentMatches.map((selectedHeading) => `h${selectedHeading.level}`) },
-      ),
-    )
-  }
-  return currentMatches[0]
-}
-
 const assertNoSectionPatchConflict = async function assertNoSectionPatchConflict(
   ctx: ServiceCtx,
   page: GuardedPage,
@@ -2208,167 +1957,6 @@ export const listWikiTemplates = async function listWikiTemplates(
     }),
   )
   return rows.map((row) => withWikiPageUrl(row))
-}
-
-const DEFAULT_WIKI_TEMPLATES: { slug: string; title: string; type: string; body: string }[] = [
-  fieldsInOrder([
-    ['slug', 'templates-runbook'],
-    ['title', 'Runbook Template'],
-    ['type', 'runbook'],
-    [
-      'body',
-      [
-        '# Runbook: [Title]',
-        '',
-        '## Purpose',
-        '',
-        'What this runbook is for and when to use it.',
-        '',
-        '## Preconditions',
-        '',
-        '-',
-        '',
-        '## Steps',
-        '',
-        '1.',
-        '2.',
-        '3.',
-        '',
-        '## Rollback',
-        '',
-        '## Verification',
-        '',
-      ].join('\n'),
-    ],
-  ]),
-  fieldsInOrder([
-    ['slug', 'templates-adr'],
-    ['title', 'ADR Template'],
-    ['type', 'adr'],
-    [
-      'body',
-      [
-        '# ADR NNNN: [Title]',
-        '',
-        '## Status',
-        '',
-        'Proposed',
-        '',
-        '## Context',
-        '',
-        '## Decision',
-        '',
-        '## Consequences',
-        '',
-      ].join('\n'),
-    ],
-  ]),
-  fieldsInOrder([
-    ['slug', 'templates-spec'],
-    ['title', 'Spec Template'],
-    ['type', 'spec'],
-    [
-      'body',
-      [
-        '# [Feature] Spec',
-        '',
-        '## Problem',
-        '',
-        '## Goals',
-        '',
-        '## Non-goals',
-        '',
-        '## Design',
-        '',
-        '## Open questions',
-        '',
-      ].join('\n'),
-    ],
-  ]),
-]
-
-/*
- * PROJ-491 (R9): seeds the built-in templates (runbook, adr, spec) for a newly created
- * workspace, under a "Templates" parent page (slugged "page-templates" — see
- * RESERVED_WIKI_SLUGS) — same content the 0047 migration backfills
- * for pre-existing workspaces (kept in sync by hand, same as seedDefaultTaskTypes/0016 for
- * task types). Authored as the workspace's creator (the only user guaranteed to exist yet).
- */
-export const buildDefaultWikiTemplateStatements = function buildDefaultWikiTemplateStatements(
-  db: D1Database,
-  workspaceId: string,
-  userId: string,
-): D1PreparedStatement[] {
-  const orm = drizzle(db, { schema })
-  const now = currentEpochSeconds()
-
-  const parentId = crypto.randomUUID()
-  const insertTemplateParent = orm.insert(schema.wikiPages)
-  const parentValues = fieldsInOrder([
-    ['id', parentId],
-    // PROJ-816
-    ['searchRowid', newSearchRowid()],
-    ['workspaceId', workspaceId],
-    ['projectId', SQL_NULL],
-    ['slug', 'page-templates'],
-    ['title', 'Templates'],
-    ['titleFold', foldWikiTitle('Templates')],
-    ['content', ''],
-    ['parentId', SQL_NULL],
-    ['createdById', userId],
-    ['updatedById', userId],
-    ['createdAt', now],
-    ['updatedAt', now],
-  ])
-  const statements: D1PreparedStatement[] = [
-    prepareQuery(db, insertTemplateParent.values(parentValues).toSQL()),
-    /*
-     * PROJ-522: unlike the three templates below (search-excluded by is_template=0/1),
-     * this parent page is a real browsable, non-template page — it needs the same
-     * wiki_fts mirror row every other write path maintains (reindexWikiFts), or it's
-     * invisible to search_wiki until someone happens to edit it.
-     */
-    db
-      .prepare(
-        `INSERT INTO wiki_fts (rowid, page_id, workspace_id, title, content, tags)
-			 VALUES ((SELECT search_rowid FROM wiki_pages WHERE id = ?), ?, ?, ?, ?, ?)`,
-      )
-      .bind(parentId, parentId, workspaceId, 'Templates', '', ''),
-  ]
-
-  Iterable.forEach(DEFAULT_WIKI_TEMPLATES, (template) => {
-    const content = `---\ntype: ${template.type}\nstatus: draft\ntemplate: true\n---\n${template.body}`
-    const insertTemplate = orm.insert(schema.wikiPages)
-    const templateValues = fieldsInOrder([
-      ['id', crypto.randomUUID()],
-      // PROJ-816
-      ['searchRowid', newSearchRowid()],
-      ['workspaceId', workspaceId],
-      ['projectId', SQL_NULL],
-      ['slug', template.slug],
-      ['title', template.title],
-      ['titleFold', foldWikiTitle(template.title)],
-      ['content', content],
-      ['parentId', parentId],
-      ['createdById', userId],
-      ['updatedById', userId],
-      ['createdAt', now],
-      ['updatedAt', now],
-      ['type', template.type],
-      ['status', 'draft'],
-      ['isTemplate', true],
-    ])
-    statements.push(prepareQuery(db, insertTemplate.values(templateValues).toSQL()))
-  })
-  return statements
-}
-
-export const seedDefaultWikiTemplates = async function seedDefaultWikiTemplates(
-  db: D1Database,
-  workspaceId: string,
-  userId: string,
-): Promise<void> {
-  await db.batch(buildDefaultWikiTemplateStatements(db, workspaceId, userId))
 }
 
 type WikiDescendantScope =
@@ -3258,3 +2846,6 @@ export const getWikiRevisionDiff = async function getWikiRevisionDiff(
     ['diff', buildUnifiedDiff(fromRevision.content, target.content)],
   ])
 }
+
+export { newSearchRowid } from './wiki-page-search-rowid.ts'
+export { buildDefaultWikiTemplateStatements, seedDefaultWikiTemplates } from './wiki-template-seed.ts'
