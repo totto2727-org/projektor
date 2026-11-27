@@ -31,8 +31,42 @@ const heading = 'text-xs font-semibold text-text-muted m-0 mb-3 uppercase tracki
 const badge = 'font-mono text-xs font-medium px-2 py-[0.125rem] rounded bg-surface border border-border text-text-muted'
 const date = formatTimestampDate
 
+interface ArchiveControls {
+  archiveBusy: boolean
+  requestError: string | undefined
+  clearError: () => void
+  toggleArchived: () => Promise<void>
+}
+
+const useProjectArchive = (project: Project, workspaceSlug: string): ArchiveControls => {
+  const [archiveBusy, setArchiveBusy] = useState(false)
+  const [requestError, setRequestError] = useState<string>()
+  const toggleArchived = async function toggleArchived(): Promise<void> {
+    setArchiveBusy(true)
+    setRequestError(undefined)
+    const archived = !Predicate.isNotNullish(project.archivedAt)
+    try {
+      unwrapResult(await archiveProject({ workspaceSlug, projectId: project.id, archived }))
+    } catch (error) {
+      setArchiveBusy(false)
+      setRequestError(`Save failed: ${nativeErrorMessageOr(error, () => 'Unknown error')}`)
+      return
+    }
+    setArchiveBusy(false)
+  }
+
+  return {
+    archiveBusy,
+    requestError,
+    clearError: () => {
+      setRequestError(undefined)
+    },
+    toggleArchived,
+  }
+}
+
 export const ProjectLanding = ({
-  initialProject,
+  initialProject: project,
   initialIssues,
   initialWiki,
   initialFlow,
@@ -47,19 +81,16 @@ export const ProjectLanding = ({
   canEdit: boolean
 }): JSX.Element => {
   const runtime = useRuntime()
-  const project = initialProject
   const [result, formAction, pending] = useActionState(updateDescription, null)
-  const [archiveBusy, setArchiveBusy] = useState(false)
-  const [requestError, setRequestError] = useState<string>()
-  const isPublicViewer = runtime.scope?.user.email === 'public-viewer@projektor.local'
-  const canMutate = canEdit && !isPublicViewer
+  const canMutate = canEdit && runtime.scope?.user.email !== 'public-viewer@projektor.local'
   const effectiveSlug =
     runtime.scope?.selection.kind === 'project' ? runtime.scope.selection.workspace.slug : workspaceSlug
+  const { archiveBusy, requestError, clearError, toggleArchived } = useProjectArchive(project, effectiveSlug)
   const form = useForm({
     defaultValues: {
       workspaceSlug: effectiveSlug,
-      projectId: initialProject.id,
-      description: initialProject.description ?? '',
+      projectId: project.id,
+      description: project.description ?? '',
     },
     validators: {
       onChange: Schema.toStandardSchemaV1(UpdateDescriptionInputSchema),
@@ -70,22 +101,8 @@ export const ProjectLanding = ({
   const [editSession, setEditSession] = useState<{ initialResult: typeof result }>()
   const editing = Predicate.isNotNullish(editSession) && (result === editSession.initialResult || result?.ok !== true)
 
-  const toggleArchived = async function toggleArchived(): Promise<void> {
-    setArchiveBusy(true)
-    setRequestError(undefined)
-    const archived = !Predicate.isNotNullish(project.archivedAt)
-    try {
-      unwrapResult(await archiveProject({ workspaceSlug: effectiveSlug, projectId: project.id, archived }))
-    } catch (error) {
-      setArchiveBusy(false)
-      setRequestError(`Save failed: ${nativeErrorMessageOr(error, () => 'Unknown error')}`)
-      return
-    }
-    setArchiveBusy(false)
-  }
-
   const startEditing = function startEditing(): void {
-    setRequestError(undefined)
+    clearError()
     form.reset({
       workspaceSlug: effectiveSlug,
       projectId: project.id,

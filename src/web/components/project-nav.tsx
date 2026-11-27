@@ -2,7 +2,7 @@
 
 import { Array, Number, Predicate } from 'effect'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { JSX } from 'react'
+import type { JSX, RefObject } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import type { RequestScope } from '#core/web/scope.ts'
@@ -65,6 +65,51 @@ const measureAfterFonts = async ({ fonts }: Partial<Pick<Document, 'fonts'>>, me
   }
 }
 
+interface ProjectOverflowMenu {
+  moreOpen: boolean
+  closeMoreMenu: () => void
+  toggleMoreMenu: () => void
+  moreRef: RefObject<HTMLDivElement | null>
+  moreTrigger: RefObject<HTMLButtonElement | null>
+  menuId: string
+}
+
+const useProjectOverflowMenu = (): ProjectOverflowMenu => {
+  const [moreOpen, setMoreOpen] = useState(false)
+  const closeMoreMenu = useCallback(() => {
+    setMoreOpen(false)
+  }, [])
+  const moreRef = useRef<HTMLDivElement>(null)
+  const moreTrigger = useRef<HTMLButtonElement>(null)
+  const menuId = useId()
+  useEffect((): (() => void) | undefined => {
+    if (!moreOpen) {
+      return undefined
+    }
+    const outside = (event: MouseEvent): void => {
+      if (event.target instanceof Node && moreRef.current?.contains(event.target) !== true) {
+        closeMoreMenu()
+      }
+    }
+    const onEscapeKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        closeMoreMenu()
+        moreTrigger.current?.focus()
+      }
+    }
+    document.addEventListener('mousedown', outside)
+    document.addEventListener('keydown', onEscapeKey)
+    return () => {
+      document.removeEventListener('mousedown', outside)
+      document.removeEventListener('keydown', onEscapeKey)
+    }
+  }, [moreOpen, closeMoreMenu])
+  const toggleMoreMenu = (): void => {
+    setMoreOpen((open) => !open)
+  }
+  return { moreOpen, closeMoreMenu, toggleMoreMenu, moreRef, moreTrigger, menuId }
+}
+
 /**
  * Project-family header navigation. Server scope is authoritative, and no client project lookup occurs.
  *
@@ -74,17 +119,10 @@ const measureAfterFonts = async ({ fonts }: Partial<Pick<Document, 'fonts'>>, me
 export const ProjectNav = ({ scope, url }: ProjectNavProps): JSX.Element => {
   const [width, setWidth] = useState(NO_TAB_WIDTH)
   const [tabWidths, setTabWidths] = useState<number[]>()
-  const [moreOpen, setMoreOpen] = useState(false)
-  const closeMoreMenu = useCallback(() => {
-    setMoreOpen(false)
-  }, [])
   const navRef = useRef<HTMLElement>(null)
   const measureRefs = useRef<(HTMLAnchorElement | null)[]>([])
-  const moreRef = useRef<HTMLDivElement>(null)
-  const moreTrigger = useRef<HTMLButtonElement>(null)
-  const menuId = useId()
-  const parsed = new URL(url, 'http://projektor.local')
-  const pathname = normalPath(parsed.pathname)
+  const { moreOpen, closeMoreMenu, toggleMoreMenu, moreRef, moreTrigger, menuId } = useProjectOverflowMenu()
+  const pathname = normalPath(new URL(url, 'http://projektor.local').pathname)
   const project = scope.selection.kind === 'project' ? scope.selection.project : undefined
   const workspace = scope.selection.kind === 'project' ? scope.selection.workspace : undefined
   useLayoutEffect((): (() => void) | undefined => {
@@ -111,28 +149,6 @@ export const ProjectNav = ({ scope, url }: ProjectNavProps): JSX.Element => {
       observer.disconnect()
     }
   }, [project])
-  useEffect((): (() => void) | undefined => {
-    if (!moreOpen) {
-      return undefined
-    }
-    const outside = (event: MouseEvent): void => {
-      if (event.target instanceof Node && moreRef.current?.contains(event.target) !== true) {
-        closeMoreMenu()
-      }
-    }
-    const onEscapeKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        closeMoreMenu()
-        moreTrigger.current?.focus()
-      }
-    }
-    document.addEventListener('mousedown', outside)
-    document.addEventListener('keydown', onEscapeKey)
-    return () => {
-      document.removeEventListener('mousedown', outside)
-      document.removeEventListener('keydown', onEscapeKey)
-    }
-  }, [moreOpen, closeMoreMenu])
   const tabs = useMemo(
     () =>
       project
@@ -180,9 +196,7 @@ export const ProjectNav = ({ scope, url }: ProjectNavProps): JSX.Element => {
         aria-expanded={moreOpen}
         aria-controls={moreOpen ? menuId : undefined}
         aria-current={activeOverflow ? 'true' : undefined}
-        onClick={() => {
-          setMoreOpen((open) => !open)
-        }}
+        onClick={toggleMoreMenu}
       >
         More <span aria-hidden='true'>▾</span>
       </button>

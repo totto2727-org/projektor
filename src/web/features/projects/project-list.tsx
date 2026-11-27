@@ -8,6 +8,7 @@ import type { ChangeEvent, JSX } from 'react'
 import { hasMultipleItems, hasSingleItem } from '#contracts/item-count.ts'
 import { CreateProjectInputSchema } from '#contracts/web-schemas/projects.ts'
 import type { ProjectSummary } from '#contracts/web-schemas/projects.ts'
+import type { RuntimeContext } from '@/client/runtime-context.ts'
 import { useRuntime } from '@/client/runtime-context.ts'
 import { FormErrors } from '@/components/form-errors.tsx'
 import { Input } from '@/components/generated/input.tsx'
@@ -43,6 +44,55 @@ interface ProjectCreationField {
   state: { value: string }
 }
 
+const renderArchivedCatalogFilter = (url: URL, showArchived: boolean): JSX.Element => {
+  const renderArchiveOption = (): JSX.Element => (
+    <label className='flex items-center gap-1.5 text-xs text-text-muted'>
+      <input
+        type='checkbox'
+        name='includeArchived'
+        value='true'
+        defaultChecked={showArchived}
+        onChange={submitArchivedFilter}
+      />
+      Show archived
+    </label>
+  )
+  return (
+    <form method='get' action={url.pathname} className='flex items-center gap-2'>
+      {[...url.searchParams]
+        .filter(([name]) => name !== 'includeArchived')
+        .map(([name, value]) => (
+          <input key={`${name}:${value}`} type='hidden' name={name} value={value} />
+        ))}
+      {renderArchiveOption()}
+      <Button type='submit' variant='outline' size='sm'>
+        Apply
+      </Button>
+    </form>
+  )
+}
+
+const catalogAccess = (
+  scope: RuntimeContext['scope'],
+  projects: Readonly<ProjectSummary[]>,
+  memberships: Readonly<Membership[]>,
+): { accessPending: boolean; isPublicViewer: boolean; writable: Membership[] } => {
+  const isPublicViewer = scope?.user.email === 'public-viewer@projektor.local'
+  const selectedWorkspace = scope?.selection.kind === 'workspace' ? scope.selection.workspace : undefined
+  const accessPending =
+    Predicate.isNotNullish(selectedWorkspace) &&
+    (selectedWorkspace.role === 'member' || selectedWorkspace.role === 'viewer') &&
+    !projects.some((project) => project.workspace_slug === selectedWorkspace.slug)
+  const writable = isPublicViewer
+    ? []
+    : memberships.filter(
+        (item) =>
+          (item.role === 'owner' || item.role === 'admin') &&
+          (!selectedWorkspace || item.slug === selectedWorkspace.slug),
+      )
+  return { accessPending, isPublicViewer, writable }
+}
+
 export const ProjectList = ({
   initialProjects,
   memberships,
@@ -57,20 +107,7 @@ export const ProjectList = ({
   const url = new URL(runtime.url)
   const disclosure = useRef<HTMLDetailsElement>(null)
   const [result, formAction, pending] = useActionState(createProject, null)
-  const isPublicViewer = runtime.scope?.user.email === 'public-viewer@projektor.local'
-  const selectedWorkspace =
-    runtime.scope?.selection.kind === 'workspace' ? runtime.scope.selection.workspace : undefined
-  const accessPending =
-    Predicate.isNotNullish(selectedWorkspace) &&
-    (selectedWorkspace.role === 'member' || selectedWorkspace.role === 'viewer') &&
-    !initialProjects.some((project) => project.workspace_slug === selectedWorkspace.slug)
-  const writable = isPublicViewer
-    ? []
-    : memberships.filter(
-        (item) =>
-          (item.role === 'owner' || item.role === 'admin') &&
-          (!selectedWorkspace || item.slug === selectedWorkspace.slug),
-      )
+  const { accessPending, isPublicViewer, writable } = catalogAccess(runtime.scope, initialProjects, memberships)
   const form = useForm({
     defaultValues: {
       workspaceSlug: hasSingleItem(writable) ? writable[0].slug : '',
@@ -106,31 +143,6 @@ export const ProjectList = ({
       </div>
     )
   }
-  const renderArchiveOption = (): JSX.Element => (
-    <label className='flex items-center gap-1.5 text-xs text-text-muted'>
-      <input
-        type='checkbox'
-        name='includeArchived'
-        value='true'
-        defaultChecked={showArchived}
-        onChange={submitArchivedFilter}
-      />
-      Show archived
-    </label>
-  )
-  const renderArchivedCatalogFilter = (): JSX.Element => (
-    <form method='get' action={url.pathname} className='flex items-center gap-2'>
-      {[...url.searchParams]
-        .filter(([name]) => name !== 'includeArchived')
-        .map(([name, value]) => (
-          <input key={`${name}:${value}`} type='hidden' name={name} value={value} />
-        ))}
-      {renderArchiveOption()}
-      <Button type='submit' variant='outline' size='sm'>
-        Apply
-      </Button>
-    </form>
-  )
   const renderWorkspaceChoice = (field: ProjectCreationField): JSX.Element =>
     hasMultipleItems(writable) ? (
       <select
@@ -273,7 +285,7 @@ export const ProjectList = ({
     <>
       <h1 className='mb-6 text-2xl font-semibold'>Projects</h1>
       <div className='flex justify-between items-center mb-4'>
-        {renderArchivedCatalogFilter()}
+        {renderArchivedCatalogFilter(url, showArchived)}
         {isPublicViewer ? (
           <p className='text-xs text-text-muted m-0'>Read-only demo — projects can&apos;t be created here.</p>
         ) : (
