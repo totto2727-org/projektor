@@ -2,6 +2,9 @@ import { ViewPlugin } from '@codemirror/view'
 import type { EditorView, ViewUpdate } from '@codemirror/view'
 import { String, Predicate, Iterable, Effect } from 'effect'
 
+// Text typed at the upload anchor stays before the eventual image.
+const AFTER_INSERTED_TEXT = 1
+
 interface UploadAnchor {
   position: number
 }
@@ -14,7 +17,7 @@ class ImageUploads {
       return
     }
     Iterable.forEach(this.anchors, (anchor) => {
-      anchor.position = update.changes.mapPos(anchor.position, 1)
+      anchor.position = update.changes.mapPos(anchor.position, AFTER_INSERTED_TEXT)
     })
   }
 
