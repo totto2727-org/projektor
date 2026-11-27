@@ -219,12 +219,7 @@ const renderSprintArchiveControl = function renderSprintArchiveControl({
       <Button variant='danger' size='sm' disabled={busy} onClick={asyncEventHandler(archiveConfirmed)}>
         Yes, archive
       </Button>
-      <Button
-        variant='outline'
-        size='sm'
-        disabled={busy}
-        onClick={cancelArchive}
-      >
+      <Button variant='outline' size='sm' disabled={busy} onClick={cancelArchive}>
         Cancel
       </Button>
     </span>
@@ -233,12 +228,7 @@ const renderSprintArchiveControl = function renderSprintArchiveControl({
     return renderArchivePrompt()
   }
   return (
-    <Button
-      variant='outline'
-      size='sm'
-      disabled={busy}
-      onClick={openArchive}
-    >
+    <Button variant='outline' size='sm' disabled={busy} onClick={openArchive}>
       Archive
     </Button>
   )
