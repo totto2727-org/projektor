@@ -3,7 +3,7 @@ import { Array, Iterable, Predicate, Number } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { drizzle, schema } from '#db'
+import { SQL_NULL, drizzle, schema } from '#db'
 import * as wikiData from '#services/wiki.ts'
 
 import { isWorkspaceAdmin } from './access.ts'
@@ -121,16 +121,15 @@ const reparentChildrenOfPurgedPages = async function reparentChildrenOfPurgedPag
   expired: { id: string; parentId: string | null }[],
 ): Promise<void> {
   const ids = expired.map((page) => page.id)
-  const expiredSet = new Set(ids)
   const parentById = new Map(expired.map((expiredPage) => [expiredPage.id, expiredPage.parentId]))
   const resolveReparentTarget = (id: string): string | null => {
-    let current = parentById.get(id) ?? null
+    let current = parentById.get(id)
     const seen = new Set<string>()
-    while (Predicate.isNotNullish(current) && expiredSet.has(current) && !seen.has(current)) {
+    while (Predicate.isNotNullish(current) && parentById.has(current) && !seen.has(current)) {
       seen.add(current)
-      current = parentById.get(current) ?? null
+      current = parentById.get(current)
     }
-    return current
+    return current ?? SQL_NULL
   }
   /*
    * PROJ-865: one UPDATE per (target, chunk) instead of one per purged page — pages
