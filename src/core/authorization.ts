@@ -138,6 +138,61 @@ const authenticateOpaqueToken = async function authenticateOpaqueToken(
   ])
 }
 
+const browserPrincipal = (principal: Pick<CorePrincipal, 'user' | 'auth'>): CorePrincipal => ({
+  ...principal,
+  ...fieldsInOrder([
+    ['tokenWorkspaceId', undefined],
+    ['tokenScopes', undefined],
+  ]),
+})
+
+const authenticateBrowserJwt = async function authenticateBrowserJwt(
+  jwt: string,
+  env: CoreEnvironment,
+): Promise<CorePrincipal> {
+  try {
+    const principal = await authenticateAccessJwt(jwt, env)
+    return browserPrincipal(principal)
+  } catch (error) {
+    if (error instanceof BrowserAuthenticationError) {
+      throw coreFailureFromStatus(error)
+    }
+    throw error
+  }
+}
+
+const authenticateVerifiedGrant = async function authenticateVerifiedGrant(
+  env: CoreEnvironment,
+  grant: typeof VerifiedApiOauthGrant.Type,
+  actor: CoreActor,
+): Promise<CorePrincipal> {
+  const user = await env.DB.prepare('SELECT id, email, name FROM users WHERE id = ?')
+    .bind(grant.userId)
+    .first<AuthUser>()
+  if (!user || user.email !== grant.email) {
+    throw coreFailure(HTTP_UNAUTHORIZED, 'Unauthorized')
+  }
+  const scopes = grant.scopes.map(capabilityForOAuthScope).filter((scope) => Predicate.isNotNullish(scope))
+  const parts = actor.bearer?.split(':')
+  const credentialId = grant.credentialId ?? (parts?.length === OAUTH_BEARER_PART_COUNT ? parts[1] : undefined)
+  return fieldsInOrder([
+    ['user', user],
+    [
+      'auth',
+      {
+        kind: 'agent',
+        method: 'oauth',
+        credentialId,
+        clientId: grant.clientId,
+        scopes,
+        workspaceId: grant.workspaceId,
+      },
+    ],
+    ['tokenWorkspaceId', grant.workspaceId],
+    ['tokenScopes', scopes],
+  ])
+}
+
 /**
  * Re-run on every operation. A returned principal is data, not a reusable capability.
  *
@@ -160,50 +215,11 @@ export const resolveCorePrincipal = async function resolveCorePrincipal(
 
   // Provider admission precedes opaque bearer lookup, as it does in the public API.
   if (actor.verifiedOauthGrant) {
-    const grant = actor.verifiedOauthGrant
-    const user = await env.DB.prepare('SELECT id, email, name FROM users WHERE id = ?')
-      .bind(grant.userId)
-      .first<AuthUser>()
-    if (!user || user.email !== grant.email) {
-      throw coreFailure(HTTP_UNAUTHORIZED, 'Unauthorized')
-    }
-    const scopes = grant.scopes.map(capabilityForOAuthScope).filter((scope) => Predicate.isNotNullish(scope))
-    const parts = actor.bearer?.split(':')
-    const credentialId = grant.credentialId ?? (parts?.length === OAUTH_BEARER_PART_COUNT ? parts[1] : undefined)
-    return fieldsInOrder([
-      ['user', user],
-      [
-        'auth',
-        {
-          kind: 'agent',
-          method: 'oauth',
-          credentialId,
-          clientId: grant.clientId,
-          scopes,
-          workspaceId: grant.workspaceId,
-        },
-      ],
-      ['tokenWorkspaceId', grant.workspaceId],
-      ['tokenScopes', scopes],
-    ])
+    return authenticateVerifiedGrant(env, actor.verifiedOauthGrant, actor)
   }
 
   if (Predicate.isNotNullish(actor.accessJwt)) {
-    try {
-      const principal = await authenticateAccessJwt(actor.accessJwt, env)
-      return {
-        ...principal,
-        ...fieldsInOrder([
-          ['tokenWorkspaceId', undefined],
-          ['tokenScopes', undefined],
-        ]),
-      }
-    } catch (error) {
-      if (error instanceof BrowserAuthenticationError) {
-        throw coreFailureFromStatus(error)
-      }
-      throw error
-    }
+    return authenticateBrowserJwt(actor.accessJwt, env)
   }
 
   if (Predicate.isNotNullish(actor.bearer)) {
@@ -214,13 +230,7 @@ export const resolveCorePrincipal = async function resolveCorePrincipal(
   if (!/^\/mcp\/[^/]+$/u.test(url.pathname)) {
     const principal = await authenticateDevelopment(env)
     if (principal) {
-      return {
-        ...principal,
-        ...fieldsInOrder([
-          ['tokenWorkspaceId', undefined],
-          ['tokenScopes', undefined],
-        ]),
-      }
+      return browserPrincipal(principal)
     }
   }
   if (['true', '1', 'yes'].includes(env.PUBLIC_READ_ONLY?.trim().toLowerCase() ?? '')) {

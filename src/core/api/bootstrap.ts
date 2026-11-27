@@ -17,6 +17,21 @@ interface DevelopmentBootstrap {
   mcpAddCommand: ReturnType<typeof buildMcpAddCommand>
 }
 
+const requireDevelopmentBootstrap = function requireDevelopmentBootstrap(
+  env: CoreEnvironment,
+  provided: string | undefined,
+): void {
+  if (env.ENVIRONMENT !== 'development') {
+    throw coreFailure(HTTP_FORBIDDEN, 'Not available in production')
+  }
+  if (!isNonEmptyText(env.BOOTSTRAP_SECRET)) {
+    throw coreFailure(HTTP_FORBIDDEN, 'Not available')
+  }
+  if (provided !== env.BOOTSTRAP_SECRET) {
+    throw coreFailure(HTTP_FORBIDDEN, 'Forbidden')
+  }
+}
+
 /**
  * Development provisioning stays private and rechecks its secret in Core.
  *
@@ -30,15 +45,7 @@ export const bootstrapDevelopment = async function bootstrapDevelopment(
   provided: string | undefined,
   requestUrl: string,
 ): Promise<DevelopmentBootstrap> {
-  if (env.ENVIRONMENT !== 'development') {
-    throw coreFailure(HTTP_FORBIDDEN, 'Not available in production')
-  }
-  if (!isNonEmptyText(env.BOOTSTRAP_SECRET)) {
-    throw coreFailure(HTTP_FORBIDDEN, 'Not available')
-  }
-  if (provided !== env.BOOTSTRAP_SECRET) {
-    throw coreFailure(HTTP_FORBIDDEN, 'Forbidden')
-  }
+  requireDevelopmentBootstrap(env, provided)
   const email = env.DEV_USER_EMAIL ?? 'admin@projektor.dev'
   const now = currentEpochSeconds()
   await env.DB.prepare(`INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)
