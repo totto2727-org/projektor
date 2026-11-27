@@ -46,10 +46,9 @@ describe('encoding Core replies', () => {
       const effect = makeEffect(secret)
       const wire = await runTestEffect(coreReply('load', Success, effect))
       expect(wire).not.toContain(secret)
-      const problem = JSON.parse(wire).failure
-      expect(problem.status).toBe(500)
-      expect(problem.message).toBe('An unexpected error occurred.')
-      expect(problem.occurrenceId).toMatch(/^urn:uuid:/u)
+      const envelope: unknown = JSON.parse(wire)
+      expect(envelope).toMatchObject({ failure: { status: 500, message: 'An unexpected error occurred.' } })
+      expect(envelope).toHaveProperty(['failure', 'occurrenceId'], expect.stringMatching(/^urn:uuid:/u))
       expect(log).toHaveBeenCalledOnce()
     } finally {
       log.mockRestore()
@@ -95,7 +94,7 @@ describe('sanitizing errors at the Core origin', () => {
     try {
       const cause = Cause.combine(Cause.fail(coreFailure(403, 'Forbidden')), Cause.die(new Error('private defect')))
       const wire = await runTestEffect(coreReply('load', Success, Effect.failCause(cause)))
-      expect(JSON.parse(wire).failure.status).toBe(500)
+      expect(JSON.parse(wire)).toMatchObject({ failure: { status: 500 } })
       expect(wire).not.toContain('private defect')
       expect(log).toHaveBeenCalledOnce()
     } finally {
@@ -107,7 +106,7 @@ describe('sanitizing errors at the Core origin', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(Function.constVoid)
     try {
       const wire = await runTestEffect(coreReply('load', Success, Effect.fail(coreFailure(999, 'private bad status'))))
-      expect(JSON.parse(wire).failure.status).toBe(500)
+      expect(JSON.parse(wire)).toMatchObject({ failure: { status: 500 } })
       expect(wire).not.toContain('private bad status')
       expect(log).toHaveBeenCalledOnce()
     } finally {
