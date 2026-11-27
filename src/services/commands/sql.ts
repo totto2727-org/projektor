@@ -1,4 +1,4 @@
-import { Array } from 'effect'
+import { Iterable } from 'effect'
 
 export const prepareQuery = function prepareQuery(
   db: D1Database,
@@ -15,8 +15,9 @@ export const prepareQuery = function prepareQuery(
  * runner backs D1 with SQLite, whose limit is 32766, so an un-chunked query passes CI and
  * only fails on real D1.
  *
- * RULE: never bind a row- or user-scaled array straight into a query. Split it with
- * `inChunks` so each underlying query stays under the cap.
+ * A set-based read can bind the IDs once through json_each(?). Use a D1 batch when
+ * all statements are known up front and the operation needs one transaction.
+ * Use inChunks for sequential operations that must stop after a failed chunk.
  */
 const D1_BOUND_PARAM_LIMIT = 100
 
@@ -35,13 +36,9 @@ export const sanitizeFtsQuery = function sanitizeFtsQuery(query: string): string
     .join(' ')
 }
 
-/*
- * Conservative chunk size: leaves ~10 parameters of headroom for the other predicates in
- * the same query (a workspaceId filter, status filters, etc.). Every current caller binds
- * fewer than 10 extra params by default. A query with one fixed bind can use the remaining 99.
- */
-const DEFAULT_RESERVED_BINDS = 10
-const SINGLE_FIXED_BIND = 1
+// Reserve ten binds for the query's fixed predicates.
+const RESERVED_BINDS = 10
+const CHUNK_SIZE = D1_BOUND_PARAM_LIMIT - RESERVED_BINDS
 
 /**
  * Run `op` over `items` in chunks small enough that each resulting query stays under D1's
@@ -50,24 +47,13 @@ const SINGLE_FIXED_BIND = 1
  *
  * @param {Readonly<I[]>} items The ordered inputs to partition for D1.
  * @param {(chunk: I[]) => Promise<O[]>} op The function that executes one chunk and returns result rows.
- * @param {'single' | 'multiple'} [fixedBindings] Use single only for queries with one fixed bind.
  * @returns {Promise<O[]>} The concatenated result rows in chunk order.
  */
 export const inChunks = async function inChunks<I, O>(
   items: Readonly<I[]>,
   op: (chunk: I[]) => Promise<O[]>,
-  fixedBindings: 'single' | 'multiple' = 'multiple',
 ): Promise<O[]> {
-  if (Array.isReadonlyArrayEmpty(items)) {
-    return []
-  }
-  const reserved = fixedBindings === 'single' ? SINGLE_FIXED_BIND : DEFAULT_RESERVED_BINDS
-  const chunkSize = D1_BOUND_PARAM_LIMIT - reserved
-  const out: O[] = []
-  // oxlint-disable-next-line rules/no-for-loops -- Read the current length and slice the next chunk only after the previous operation succeeds.
-  for (let index = 0; index < items.length; index += chunkSize) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Await this chunk so a failure stops before later input getters or SQL requests run.
-    out.push(...(await op(items.slice(index, index + chunkSize))))
-  }
-  return out
+  const chunks = Iterable.chunksOf(items, CHUNK_SIZE)
+  const batches = await Array.fromAsync(chunks, op)
+  return batches.flat()
 }
