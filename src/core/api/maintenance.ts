@@ -189,6 +189,7 @@ const wrapD1WithBudget = function wrapD1WithBudget(db: D1Database, budget: Subre
                         return original
                       }
                       if (Predicate.isString(boundProperty) && reads.has(boundProperty)) {
+                        // oxlint-disable-next-line typescript/require-await -- Preserve the D1 Promise boundary so sync spend/invocation throws reject and native async failures are adopted.
                         return async (...values: unknown[]): Promise<unknown> => {
                           budget.spend()
                           return original.apply(boundTarget, values)
