@@ -40,6 +40,39 @@ interface Draft {
   start: string
   end: string
 }
+interface SubmissionState<Errors> {
+  canSubmit: boolean
+  errors: Errors
+  isDirty: boolean
+  submissionAttempts: number
+}
+
+interface SprintFormStatus<Errors> {
+  canSubmit: boolean
+  errors: Errors
+  showErrors: boolean
+}
+
+const selectSprintFormStatus = <Errors,>(state: SubmissionState<Errors>): SprintFormStatus<Errors> => ({
+  canSubmit: state.canSubmit,
+  errors: state.errors,
+  showErrors: state.isDirty || state.submissionAttempts > NO_SUBMISSION_ATTEMPTS,
+})
+
+const selectMoveFormStatus = <Errors,>(
+  state: SubmissionState<Errors> & { isSubmitting: boolean },
+): SprintFormStatus<Errors> & { busy: boolean } => ({
+  busy: state.isSubmitting,
+  ...selectSprintFormStatus(state),
+})
+
+const selectSprintDates = ({ values }: { values: Pick<Draft, 'start' | 'end'> }): Readonly<[string, string]> => [
+  values.start,
+  values.end,
+]
+
+const selectMoveIssueCount = ({ values }: { values: { issueIds: string[] } }): number => values.issueIds.length
+
 const emptyDraft = (): Draft => ({ name: '', goal: '', start: '', end: '' })
 const fromSprint = (sprint: Sprint): Draft => ({
   name: sprint.name,
@@ -66,16 +99,14 @@ const SprintForm = ({
   workspaceSlug,
   projectId,
   sprint,
-  onSuccess,
-  onCancel,
+  onClose,
   submitLabel,
 }: {
   id: string
   workspaceSlug: string
   projectId: string
   sprint?: Sprint
-  onSuccess: () => void
-  onCancel: () => void
+  onClose: () => void
   submitLabel: string
 }): JSX.Element => {
   const defaults = useFormDefaults(() => ({
@@ -87,10 +118,10 @@ const SprintForm = ({
     sprint && String.isNonEmpty(sprint.id) ? editSprint : createSprint,
     null,
   )
-  const success = useEffectEvent(onSuccess)
+  const closeAfterSuccess = useEffectEvent(onClose)
   useEffect(() => {
     if (result?.ok === true) {
-      success()
+      closeAfterSuccess()
     }
   }, [result])
   const standard = Schema.toStandardSchemaV1(SprintFormSchema)
@@ -101,7 +132,7 @@ const SprintForm = ({
   const renderOffsetFields = (): JSX.Element => {
     const { Subscribe } = form
     return (
-      <Subscribe selector={(state) => [state.values.start, state.values.end] as const}>
+      <Subscribe selector={selectSprintDates}>
         {([start, end]) => (
           <>
             <input type='hidden' name='startOffset' value={calendarOffset(start)} />
@@ -111,12 +142,8 @@ const SprintForm = ({
       </Subscribe>
     )
   }
-  interface SprintFormStatus {
-    canSubmit: boolean
-    errors: typeof form.state.errors
-    showErrors: boolean
-  }
-  const renderSprintFields = ({ canSubmit, errors, showErrors }: SprintFormStatus): JSX.Element => {
+  type FormStatus = SprintFormStatus<typeof form.state.errors>
+  const renderSprintFields = ({ canSubmit, errors, showErrors }: FormStatus): JSX.Element => {
     const renderSprintNameField = (): JSX.Element => (
       <div className='mb-4'>
         <label className={LABEL} htmlFor={`${id}-name`}>
@@ -228,7 +255,7 @@ const SprintForm = ({
           <Button type='submit' variant='primary' size='sm' className='max-sm:w-full' disabled={busy || !canSubmit}>
             {busy ? 'Saving…' : submitLabel}
           </Button>
-          <Button variant='outline' size='sm' className='max-sm:w-full' onClick={onCancel} disabled={busy}>
+          <Button variant='outline' size='sm' className='max-sm:w-full' onClick={onClose} disabled={busy}>
             Cancel
           </Button>
         </div>
@@ -241,15 +268,7 @@ const SprintForm = ({
       <input type='hidden' name='projectId' value={defaults.projectId} />
       {isNonEmptyText(sprint?.id) && <input type='hidden' name='sprintId' value={sprint.id} />}
       {renderOffsetFields()}
-      <form.Subscribe<SprintFormStatus>
-        selector={(state) => ({
-          canSubmit: state.canSubmit,
-          errors: state.errors,
-          showErrors: state.isDirty || state.submissionAttempts > NO_SUBMISSION_ATTEMPTS,
-        })}
-      >
-        {renderSprintFields}
-      </form.Subscribe>
+      <form.Subscribe<FormStatus> selector={selectSprintFormStatus}>{renderSprintFields}</form.Subscribe>
     </form>
   )
 }
@@ -307,12 +326,7 @@ const MoveIssuesForm = ({
       }
     },
   })
-  interface MoveFormStatus {
-    busy: boolean
-    canSubmit: boolean
-    errors: typeof form.state.errors
-    showErrors: boolean
-  }
+  type MoveFormStatus = SprintFormStatus<typeof form.state.errors> & { busy: boolean }
   const renderMoveFields = ({ busy, canSubmit, errors, showErrors }: MoveFormStatus): JSX.Element => {
     const renderIssueSelection = (field: MoveIssueField<string[]>): JSX.Element => {
       const renderMoveIssueRows = (): JSX.Element[] =>
@@ -371,7 +385,7 @@ const MoveIssuesForm = ({
       </label>
     )
     const renderMoveSubmit = (): JSX.Element => (
-      <form.Subscribe selector={(state) => state.values.issueIds.length}>
+      <form.Subscribe selector={selectMoveIssueCount}>
         {(count) => (
           <Button type='submit' variant='primary' size='sm' disabled={busy || !canSubmit}>
             Move {count} issues
@@ -406,16 +420,7 @@ const MoveIssuesForm = ({
         void form.handleSubmit()
       }}
     >
-      <form.Subscribe<MoveFormStatus>
-        selector={(state) => ({
-          busy: state.isSubmitting,
-          canSubmit: state.canSubmit,
-          errors: state.errors,
-          showErrors: state.isDirty || state.submissionAttempts > NO_SUBMISSION_ATTEMPTS,
-        })}
-      >
-        {renderMoveFields}
-      </form.Subscribe>
+      <form.Subscribe<MoveFormStatus> selector={selectMoveFormStatus}>{renderMoveFields}</form.Subscribe>
     </form>
   )
 }
@@ -539,10 +544,7 @@ const SprintRow = ({
           workspaceSlug={workspaceSlug}
           projectId={projectId}
           sprint={sprint}
-          onSuccess={() => {
-            setEditing(false)
-          }}
-          onCancel={() => {
+          onClose={() => {
             setEditing(false)
           }}
           submitLabel='Save sprint'
@@ -898,10 +900,7 @@ export const SprintManager = ({
             id='spr'
             workspaceSlug={workspaceSlug}
             projectId={projectId}
-            onSuccess={() => {
-              setShowCreate(false)
-            }}
-            onCancel={() => {
+            onClose={() => {
               setShowCreate(false)
             }}
             submitLabel='Create sprint'
