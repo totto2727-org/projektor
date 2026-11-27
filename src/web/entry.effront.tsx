@@ -94,7 +94,7 @@ const RootLayout = EFFRONT.Layout.make({
 
 const projects = pageRenderer(renderProjects)
 const overview = pageRenderer(renderOverview, { requireProject: true, projectNav: true })
-const help = pageRenderer(renderHelp, { public: true })
+const help = pageRenderer({ public: renderHelp })
 const issues = pageRenderer(renderIssues, { requireWorkspace: true, projectNav: true })
 const issue = pageRenderer(renderIssue, { requireWorkspace: true, projectNav: true })
 const myIssues = pageRenderer(renderMyIssues)
@@ -109,7 +109,7 @@ const feedbackDetail = pageRenderer(renderFeedbackDetail, {
 })
 const groups = pageRenderer(renderGroups, { requireWorkspace: true })
 const tokens = pageRenderer(renderTokens, { requireWorkspace: true })
-const share = pageRenderer(renderShare, { public: true })
+const share = pageRenderer({ public: renderShare })
 
 const routes = EFFRONT.Routes.make({ layout: RootLayout })
   .mount('/', projects.factory.Routes.make().page('/', projects.factory.Page.make({ render: projects.render })))

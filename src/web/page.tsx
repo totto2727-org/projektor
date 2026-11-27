@@ -1,4 +1,4 @@
-import { Predicate, Effect, Result } from 'effect'
+import { Effect, Predicate, Result } from 'effect'
 import { HttpServerResponse } from 'effect/http'
 import type { ReactNode } from 'react'
 
@@ -63,33 +63,37 @@ const errorResponse = function errorResponse(error: PageFailure): HttpServerResp
 /**
  * Prepare typed initial data before HTTP streaming, preserving denial/error statuses.
  *
- * @param {RouteRenderer | PublicRenderer} render The scoped or public route renderer that supplies the page content.
- * @param {ScopeOptions & { public?: boolean; projectNav?: boolean }} options Route scope requirements and public-page or project-navigation settings.
+ * @param {RouteRenderer | { public: PublicRenderer }} render The scoped or public route renderer that supplies the page content.
+ * @param {ScopeOptions & { projectNav?: boolean }} options Route scope requirements and public-page or project-navigation settings.
  * @returns {ReturnType<typeof pageRenderer>} The Effront page factory and the request-local render effect.
  */
 export const pageRenderer = function pageRenderer(
-  render: RouteRenderer | PublicRenderer,
-  options: ScopeOptions & { public?: boolean; projectNav?: boolean } = {},
+  render: RouteRenderer | { public: PublicRenderer },
+  options: ScopeOptions & { projectNav?: boolean } = {},
 ): { factory: typeof EFFRONT; render: () => PreparedView } {
   const view: PreparedView = Effect.gen(function* () {
     const services = yield* RequestServices
     const params = yield* getRouteParams
-    const scope = options.public === true ? null : yield* services.scope(options)
-    const content = yield* Effect.gen(function* () {
-      if (Predicate.isNullish(scope)) {
-        return yield* (render as PublicRenderer)(services.env, null, services.url, params)
-      }
-      if (scope.selection.kind === 'selection-required') {
-        return <ScopeSelection scope={scope} url={services.url} />
-      }
-      return yield* (render as RouteRenderer)(scope, services.url, params)
-    })
+    const page = yield* Predicate.isFunction(render)
+      ? Effect.gen(function* () {
+          const scope = yield* services.scope(options)
+          const content =
+            scope.selection.kind === 'selection-required' ? (
+              <ScopeSelection scope={scope} url={services.url} />
+            ) : (
+              yield* render(scope, services.url, params)
+            )
+          return { content, scope }
+        })
+      : render
+          .public(services.env, null, services.url, params)
+          .pipe(Effect.map((content) => ({ content, scope: null })))
     return (
-      <RuntimeProvider key={services.url.href} scope={scope} url={services.url.href}>
-        {options.projectNav === true && scope?.selection.kind === 'project' && (
-          <ProjectNav scope={scope} url={services.url.href} />
+      <RuntimeProvider key={services.url.href} scope={page.scope} url={services.url.href}>
+        {options.projectNav === true && page.scope?.selection.kind === 'project' && (
+          <ProjectNav scope={page.scope} url={services.url.href} />
         )}
-        {content}
+        {page.content}
       </RuntimeProvider>
     )
   })
