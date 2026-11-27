@@ -233,7 +233,7 @@ export const loadIssues = function loadIssues(
         sprintDetail,
         search: {
           query: searchTerm,
-          results: search?.map((entry) => withWorkspaceSlug(entry, workspaceSlug)) ?? null,
+          results: search ? search.map((entry) => withWorkspaceSlug(entry, workspaceSlug)) : search,
         },
       },
     }
@@ -250,7 +250,7 @@ export const renderIssues = function renderIssues(
         scope={scope}
         route={{ pathname: url.pathname, search: url.search }}
         workspaceSlug={data?.workspaceSlug ?? ''}
-        initialData={data?.initialData ?? null}
+        initialData={data && data.initialData}
       />
     )
   })
@@ -353,7 +353,7 @@ export const loadIssue = function loadIssue(
           name: member.name,
           email: member.email,
         })),
-        parent: parent ? { ...parent, workspaceSlug } : null,
+        parent: parent && { ...parent, workspaceSlug },
         children: children.items,
         currentUserId: scope.user.id,
         reviewTargetsFocused: url.searchParams.get('tab') === 'review-targets',
@@ -372,7 +372,7 @@ export const renderIssue = function renderIssue(
       <IssueDetailPage
         scope={data?.scope ?? scope}
         workspaceSlug={data?.workspaceSlug ?? ''}
-        initialData={data?.initialData ?? null}
+        initialData={data && data.initialData}
       />
     )
   })
@@ -445,6 +445,6 @@ export const renderEpics = function renderEpics(
 ): Effect.Effect<ReactElement, ReadFailure, RequestServices> {
   return Effect.gen(function* () {
     const data = yield* loadEpics(scope, url)
-    return <EpicsPage scope={scope} workspaceSlug={data?.workspaceSlug ?? ''} initialData={data?.initialData ?? null} />
+    return <EpicsPage scope={scope} workspaceSlug={data?.workspaceSlug ?? ''} initialData={data && data.initialData} />
   })
 }
