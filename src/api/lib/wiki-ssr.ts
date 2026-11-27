@@ -109,7 +109,9 @@ const plainTextExcerpt = function plainTextExcerpt(markdown: string, maxLen = 20
     .replaceAll(/[#>*_`~-]/gu, ' ')
     .replaceAll(/\s+/gu, ' ')
     .trim()
-  return plain.length > maxLen ? `${plain.slice(0, maxLen - EXCERPT_ELLIPSIS.length)}${EXCERPT_ELLIPSIS}` : plain
+  return plain.length > maxLen
+    ? `${String.takeLeft(plain, maxLen - EXCERPT_ELLIPSIS.length)}${EXCERPT_ELLIPSIS}`
+    : plain
 }
 
 /*
