@@ -200,6 +200,14 @@ export const listWikiWatches = async function listWikiWatches(ctx: ServiceCtx): 
   return rows.map((row) => withWikiPageUrl(row))
 }
 
+type WikiPageChange = Readonly<{
+  pageId: string
+  parentId: string | null
+  slug: string
+  title: string
+  action: 'created' | 'updated' | 'deleted'
+}>
+
 /*
  * PROJ-493/PROJ-820: walks UP from `pageId` through parent_id, bounded by the wiki's
  * own max nesting depth (WIKI_MAX_NESTING_DEPTH — services/wiki.ts's
@@ -209,13 +217,11 @@ export const listWikiWatches = async function listWikiWatches(ctx: ServiceCtx): 
  * (parentId captured before the row is removed).
  */
 const resolveAncestorChain = async function resolveAncestorChain(
-  db: D1Database,
-  pageId: string,
-  parentId: string | null,
-  workspaceId: string,
+  ctx: ServiceCtx,
+  page: Pick<WikiPageChange, 'pageId' | 'parentId'>,
 ): Promise<string[]> {
-  const chain = [pageId]
-  let cur = parentId
+  const chain = [page.pageId]
+  let cur = page.parentId
   while (
     Predicate.isNotNullish(cur) &&
     String.isNonEmpty(cur) &&
@@ -223,9 +229,9 @@ const resolveAncestorChain = async function resolveAncestorChain(
   ) {
     chain.push(cur)
     // oxlint-disable-next-line eslint/no-await-in-loop -- Each parent lookup supplies the next ancestor ID until the chain ends or reaches the depth limit.
-    const row = await db
+    const row = await ctx.db
       .prepare('SELECT parent_id FROM wiki_pages WHERE id = ? AND workspace_id = ?')
-      .bind(cur, workspaceId)
+      .bind(cur, ctx.workspaceId)
       .first<{ parent_id: string | null }>()
     if (!isNonEmptyText(row?.parent_id)) {
       break
@@ -345,15 +351,9 @@ const insertNotifications = async function insertNotifications(
  */
 export const notifyWikiWatchers = async function notifyWikiWatchers(
   ctx: ServiceCtx,
-  opts: Readonly<{
-    pageId: string
-    parentId: string | null
-    slug: string
-    title: string
-    action: 'created' | 'updated' | 'deleted'
-  }>,
+  opts: WikiPageChange,
 ): Promise<void> {
-  const ancestorIds = await resolveAncestorChain(ctx.db, opts.pageId, opts.parentId, ctx.workspaceId)
+  const ancestorIds = await resolveAncestorChain(ctx, opts)
   const orm = drizzle(ctx.db, { schema })
   const matchesWatch = or(eq(schema.wikiWatchers.pageId, opts.pageId), eq(schema.wikiWatchers.subtree, true))
   const rows = await orm
