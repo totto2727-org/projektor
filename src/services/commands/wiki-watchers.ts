@@ -21,8 +21,7 @@ import { wikiPagePath, withWikiPageUrl } from '#contracts/urls.ts'
  * duplicated in miniature here rather than imported, mirroring services/wiki-links.ts's
  * resolveSlugTargets precedent.
  */
-import { drizzle, schema } from '#db'
-import { SQL_NULL } from '#db/sql-null.ts'
+import { SQL_NULL, drizzle, schema } from '#db'
 
 import { assertProjectAccess, usersWithProjectReadAccess } from './access.ts'
 import { NotFoundError, ValidationError } from './errors.ts'

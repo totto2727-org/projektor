@@ -11,8 +11,7 @@ import {
 } from '#contracts/inputs/sprints.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { drizzle, schema } from '#db'
-import { SQL_NULL } from '#db/sql-null.ts'
+import { SQL_NULL, drizzle, schema } from '#db'
 import * as sprintQueries from '#services/sprints.ts'
 import type { Sprint } from '#services/sprints.ts'
 

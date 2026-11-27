@@ -18,8 +18,7 @@ import { isWikiRevisionSpecified } from '#contracts/wiki-revision.ts'
  * Page resolution lives in wiki-draft-target.ts. Wiki deletion uses the cleanup
  * command in this module, so the draft lookup stays independent of Wiki commands.
  */
-import { drizzle, schema } from '#db'
-import { SQL_NULL } from '#db/sql-null.ts'
+import { SQL_NULL, drizzle, schema } from '#db'
 
 import { ConflictError, ValidationError, validationIssues } from './errors.ts'
 import { inChunks } from './sql.ts'
