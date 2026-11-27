@@ -499,11 +499,12 @@ describe('wiki page client', () => {
           'Unsaved draft\n![inline](/api/files/inline-file?workspace=team)',
         )
       })
+      const imageFile: unknown = expect.any(File)
       expect(uploadInlineImage).toHaveBeenCalledWith({
         workspaceSlug: 'team',
         entityType: 'wiki_page',
         entityId: 'page',
-        file: expect.any(File),
+        file: imageFile,
       })
       expect(saveWikiPage).not.toHaveBeenCalled()
     })
