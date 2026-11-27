@@ -435,9 +435,9 @@ export const restoreWikiRevision = EFFRONT.ServerFn.make({
       return yield* Effect.gen(function* () {
         yield* checkSameOriginMutation(services.request)
         const ctx = yield* resolveFunctionContext(input, { requireWorkspace: true })
-        const value = yield* runCommand(ctx, (command) =>
-          wikiCommands.restoreWikiRevision(command, input.slug, input.revisionId, input.baseRevisionId),
-        ).pipe(Effect.flatMap((commandResult) => decodeWikiCommandOk(commandResult).pipe(Effect.mapError(dataError))))
+        const value = yield* runCommand(ctx, (command) => wikiCommands.restoreWikiRevision(command, input)).pipe(
+          Effect.flatMap((commandResult) => decodeWikiCommandOk(commandResult).pipe(Effect.mapError(dataError))),
+        )
         return { ok: true, value } as const
       }).pipe(
         Effect.catchTags({

@@ -12,6 +12,7 @@ import 'katex/dist/katex.min.css'
 // oxlint-disable-next-line import/no-unassigned-import -- Vite loads preview styles after KaTeX when this module is used.
 import './markdown.css'
 
+const PREVIEW_DEBOUNCE_MS = 200
 const empty: RenderedMarkdown = { html: '', toc: [] }
 
 /**
@@ -20,14 +21,12 @@ const empty: RenderedMarkdown = { html: '', toc: [] }
  * @param {string} content The Markdown to preview.
  * @param {MarkdownOptions} options Rendering and Wiki link resolution settings for the document.
  * @param {RenderedMarkdown} initial Canonical rendered content supplied by the server, when available.
- * @param {number} delay The debounce interval in milliseconds for local rendering.
  * @returns {RenderedMarkdown} The canonical preview or the most recent local rendering state.
  */
 export const useMarkdownPreview = function useMarkdownPreview(
   content: string,
   options: MarkdownOptions = {},
   initial?: RenderedMarkdown,
-  delay = 200,
 ): RenderedMarkdown {
   const key = JSON.stringify(options)
   const [result, setResult] = useState(() => ({ content, key, document: empty }))
@@ -52,12 +51,12 @@ export const useMarkdownPreview = function useMarkdownPreview(
       }
       // oxlint-disable-next-line promise/prefer-await-to-then -- Apply a settled render before a queued cleanup, and use the fallback only for render failures.
       void renderMarkdownDocument(content, decoded.success).then(applyPreview, showRenderFailure)
-    }, delay)
+    }, PREVIEW_DEBOUNCE_MS)
     return () => {
       active = false
       clearTimeout(timer)
     }
-  }, [content, key, delay, result, initial])
+  }, [content, key, result, initial])
   // Canonical SSR/action props win immediately, without a replacement client store.
   if (initial) {
     return initial

@@ -1240,7 +1240,7 @@ interface WikiPageLoadState {
   loading: boolean
   error: string | undefined
   revisions: WikiSeed['revisions']
-  revisionsLoaded: boolean
+  latestRevision: WikiRevision | undefined
   showHistory: boolean
   setShowHistory: React.Dispatch<React.SetStateAction<boolean>>
   contentRef: RefObject<HTMLDivElement | null>
@@ -1265,13 +1265,7 @@ const useWikiPageData = function useWikiPageData(_workspaceSlug: string | undefi
   const loading = false
   const error = seed.slug && !seed.page ? '404' : undefined
   const { revisions } = seed
-  /*
-   * PROJ-507: whether `revisions` reflects a completed fetch for this page. An empty
-   * list means two very different things to the optimistic lock — "this page has never
-   * been revised" (baseRevisionId: null) vs "we don't know yet" — and conflating them
-   * makes a legitimate save look like a conflict.
-   */
-  const revisionsLoaded = true
+  const latestRevision = revisions.at(LATEST_REVISION_INDEX)
   const [showHistory, setShowHistory] = useState(false)
   const contentRef = useRef<HTMLDivElement>(null)
   // PROJ-803: each attachment renews heading observation, even if it reuses the same div.
@@ -1290,7 +1284,7 @@ const useWikiPageData = function useWikiPageData(_workspaceSlug: string | undefi
     loading,
     error,
     revisions,
-    revisionsLoaded,
+    latestRevision,
     showHistory,
     setShowHistory,
     contentRef,
@@ -1421,13 +1415,7 @@ const useWikiAttachments = function useWikiAttachments(
  * PROJ-800: closing or reloading the tab mid-edit asks first when there are unsaved
  * changes — a debounced draft can't be flushed from an unloading page reliably.
  */
-const useUnsavedChangesGuard = function useUnsavedChangesGuard(
-  editing: boolean,
-  page: WikiPageData | null,
-  editTitle: string,
-  editContent: string,
-): void {
-  const dirty = editing && Predicate.isNotNullish(page) && differsFromPublished(page, editTitle, editContent)
+const useUnsavedChangesGuard = function useUnsavedChangesGuard(dirty: boolean): void {
   useUnsavedUnloadGuard(dirty)
   useEffect((): (() => void) | undefined => {
     if (!dirty) {
@@ -1591,7 +1579,7 @@ const useWikiEditing = function useWikiEditing(
     saving,
     draftStatus,
   })
-  useUnsavedChangesGuard(editing, page, editTitle, editContent)
+  useUnsavedChangesGuard(editing && Predicate.isNotNullish(page) && differsFromPublished(page, editTitle, editContent))
 
   /*
    * PROJ-495: draft is fetched from the server (not just a local check) so it
@@ -1860,8 +1848,7 @@ const useWikiEditing = function useWikiEditing(
  */
 const useWikiRestore = function useWikiRestore(
   workspaceSlug: string | undefined,
-  page: WikiPageData | null,
-  latestRevisionId: string | null | undefined,
+  { page, latestRevision }: WikiPageLoadState,
   editing: boolean,
 ): { restoringId: string | undefined; restore: (revision: WikiRevision) => Promise<void> } {
   const [restoringId, setRestoringId] = useState<string>()
@@ -1890,7 +1877,7 @@ const useWikiRestore = function useWikiRestore(
           workspaceSlug,
           slug: page.slug,
           revisionId: revision.id,
-          baseRevisionId: latestRevisionId ?? null,
+          baseRevisionId: latestRevision?.id ?? null,
         }),
       )
     } catch (caughtError) {
@@ -2519,19 +2506,15 @@ interface WikiPagePresentation {
   moveOptions: SelectOption[]
 }
 
-const deriveWikiPageState = function deriveWikiPageState(
-  pageData: WikiPageLoadState,
-  pageMap: Record<string, FlatEntry>,
-  /*
-   * PROJ-860: passed in (memoised on [pageMap]) rather than recomputed here, so its
-   * identity stays stable across renders this function runs on but pageMap doesn't change.
-   */
-  wikiPages: Readonly<FlatEntry[]>,
-  editState: WikiEditingState,
-  createForm: WikiCreateForm,
-  toc: Readonly<TocItem[]>,
-): WikiPagePresentation {
-  const latestRevision = pageData.revisions.at(LATEST_REVISION_INDEX)
+const deriveWikiPageState = function deriveWikiPageState({
+  pageData,
+  pageMap,
+  wikiPages,
+  editState,
+  createForm,
+  toc,
+}: WikiPageState): WikiPagePresentation {
+  const { latestRevision } = pageData
   // Breadcrumbs for current page (PROJ-114)
   const breadcrumbs = pageData.page ? getBreadcrumbs(pageData.page.id, pageMap) : []
   // ToC sidebar (PROJ-113) — only when viewing page, ≥3 headings
@@ -2599,13 +2582,12 @@ const useWikiPageState = function useWikiPageState(
   const { toc, activeHeadingId } = useTableOfContents(pageData.contentMount, renderedMarkdown)
   useHashScroll(toc, pageData.contentRef, pageData.page?.slug)
   const attach = useWikiAttachments(workspaceSlug, pageData.page)
-  const latestRevisionId = pageData.revisionsLoaded ? (pageData.revisions[0]?.id ?? null) : undefined
-  const editState = useWikiEditing(workspaceSlug, pageData.page, latestRevisionId)
+  const editState = useWikiEditing(workspaceSlug, pageData.page, pageData.latestRevision?.id ?? null)
   const createForm = useCreatePageForm(workspaceSlug, projectId)
   const wikiTemplates = useWikiTemplates(workspaceSlug)
   const move = useMovePage(workspaceSlug, pageData.page)
   const verify = useWikiVerify(workspaceSlug, pageData.page)
-  const restoreState = useWikiRestore(workspaceSlug, pageData.page, latestRevisionId, editState.editing)
+  const restoreState = useWikiRestore(workspaceSlug, pageData, editState.editing)
 
   return {
     slug,
@@ -2651,9 +2633,7 @@ const useAssembledWikiPageProps = function useAssembledWikiPageProps(
   const seed = useWikiSeed()
   const {
     setSlug,
-    pageMap,
     pageData,
-    wikiPages,
     renderedHtml,
     toc,
     activeHeadingId,
@@ -2683,14 +2663,7 @@ const useAssembledWikiPageProps = function useAssembledWikiPageProps(
     },
   })
 
-  const { latestRevision, breadcrumbs, showToc, createParentTitle, moveOptions } = deriveWikiPageState(
-    pageData,
-    pageMap,
-    wikiPages,
-    editState,
-    createForm,
-    toc,
-  )
+  const { latestRevision, breadcrumbs, showToc, createParentTitle, moveOptions } = deriveWikiPageState(state)
 
   const startEdit = function startEdit(): void {
     move.cancelMove()

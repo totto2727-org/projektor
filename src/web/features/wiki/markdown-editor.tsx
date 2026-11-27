@@ -260,11 +260,8 @@ const PreviewPane = ({ preview, mobilePreview }: { preview: string; mobilePrevie
 )
 
 const useMarkdownEditorView = function useMarkdownEditorView(
-  value: string,
-  onChange: (value: string) => void,
+  { value, onChange, onImageFile, ariaLabelledBy, ariaLabel = 'Markdown editor' }: Props,
   minHeight: string,
-  onImageFile: ((file: File) => Promise<string | null>) | undefined,
-  contentAttributes: Record<string, string>,
 ): { containerRef: React.RefObject<HTMLDivElement | null>; viewRef: React.RefObject<EditorView | null> } {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
@@ -292,6 +289,9 @@ const useMarkdownEditorView = function useMarkdownEditorView(
    * because the echoed update can race ahead of it).
    */
   const applyingExternal = useRef(false)
+  const contentAttributes: Record<string, string> = Predicate.isNullish(ariaLabelledBy)
+    ? { 'aria-label': ariaLabel }
+    : { 'aria-labelledby': ariaLabelledBy }
   const initialConfigRef = useRef({ value, minHeight, contentAttributes })
   const onChangeRef = useRef(onChange)
   useLayoutEffect(() => {
@@ -492,24 +492,12 @@ const useMarkdownCommands = function useMarkdownCommands(
   return { bold, italic, heading, link, codeBlock, bulletList, numberedList }
 }
 
-export const MarkdownEditor = ({
-  value,
-  onChange,
-  minHeight = '240px',
-  onImageFile,
-  ariaLabelledBy,
-  ariaLabel = 'Markdown editor',
-}: Props): JSX.Element => {
+export const MarkdownEditor = (props: Props): JSX.Element => {
+  const { value, minHeight = '240px' } = props
   const [mobilePreview, setMobilePreview] = useState(false)
   const { html: preview } = useMarkdownPreview(value)
 
-  const { containerRef, viewRef } = useMarkdownEditorView(
-    value,
-    onChange,
-    minHeight,
-    onImageFile,
-    Predicate.isNullish(ariaLabelledBy) ? { 'aria-label': ariaLabel } : { 'aria-labelledby': ariaLabelledBy },
-  )
+  const { containerRef, viewRef } = useMarkdownEditorView(props, minHeight)
   const { bold, italic, heading, link, codeBlock, bulletList, numberedList } = useMarkdownCommands(viewRef)
 
   return (

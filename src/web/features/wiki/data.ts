@@ -43,9 +43,7 @@ export const wikiCommands = {
     coreResult(Restored, core.webUndeleteWikiPage(proof, id)),
   restoreWikiRevision: (
     { core, proof }: BrowserCommandClient,
-    slug: string,
-    revisionId: string,
-    baseRevisionId: string | null,
+    { slug, revisionId, baseRevisionId }: { slug: string; revisionId: string; baseRevisionId: string | null },
   ): CoreResult<typeof Ok.Type> => coreResult(Ok, core.webRestoreWikiRevision(proof, slug, revisionId, baseRevisionId)),
 }
 export const wikiDraftCommands = {
