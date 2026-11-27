@@ -116,76 +116,83 @@ const IssueBreadcrumb = ({ issue, backHref }: { issue: IssueData; backHref: stri
   </nav>
 )
 
-const IssueDetailView = (
-  props: Readonly<{
-    issue: IssueData
-    issueId: string
-    workspaceSlug: string
-    reviewTargetsFocused: boolean
-    backHref: string | null
-    issueRef: string
-    copyUrl: string
-    parentEpic: IssueData | null
-    childIssues: Readonly<IssueData[]>
-    links: Readonly<IssueLink[]>
-    attachments: Readonly<Attachment[]>
-    comments: Readonly<Comment[]>
-    currentUserId: string | null
-    statuses: Readonly<TaskStatus[]>
-    taskTypes: Readonly<TaskType[]>
-    members: Readonly<Member[]>
-    mutations: {
-      updatingStatus: boolean
-      updatingPriority: boolean
-      updatingAssignee: boolean
-      updatingType: boolean
-      typeChangeError: string | undefined
-      changeStatus: (statusId: string) => void
-      changePriority: (priority: string) => void
-      changeAssignee: (assigneeId: string) => void
-      changeType: (typeId: string) => void
-    }
-  }>,
-): JSX.Element => {
+type IssueDetailViewProps = Readonly<{
+  issue: IssueData
+  issueId: string
+  workspaceSlug: string
+  reviewTargetsFocused: boolean
+  backHref: string | null
+  issueRef: string
+  copyUrl: string
+  parentEpic: IssueData | null
+  childIssues: Readonly<IssueData[]>
+  links: Readonly<IssueLink[]>
+  attachments: Readonly<Attachment[]>
+  comments: Readonly<Comment[]>
+  currentUserId: string | null
+  statuses: Readonly<TaskStatus[]>
+  taskTypes: Readonly<TaskType[]>
+  members: Readonly<Member[]>
+  mutations: {
+    updatingStatus: boolean
+    updatingPriority: boolean
+    updatingAssignee: boolean
+    updatingType: boolean
+    typeChangeError: string | undefined
+    changeStatus: (statusId: string) => void
+    changePriority: (priority: string) => void
+    changeAssignee: (assigneeId: string) => void
+    changeType: (typeId: string) => void
+  }
+}>
+
+const renderIssueBadges = (props: IssueDetailViewProps): JSX.Element => (
+  <div className='flex items-center gap-2 mb-3 flex-wrap'>
+    <RefChip issueRef={props.issueRef} copyUrl={props.copyUrl} />
+    <ShareButton issueId={props.issueId} workspaceSlug={props.workspaceSlug} />
+    {String.isNonEmpty(props.issue.type_name ?? '') && (
+      <span
+        className='inline-flex items-center px-2 py-[0.125rem] rounded bg-surface border
+								border-border text-xs font-medium text-text-muted'
+      >
+        {props.issue.type_name}
+      </span>
+    )}
+    <ParentBadge parentEpic={props.parentEpic} />
+  </div>
+)
+
+const renderIssueMainColumn = (props: IssueDetailViewProps): JSX.Element => (
+  <div className='flex-1 min-w-0 max-sm:w-full'>
+    <BodySection
+      issue={props.issue}
+      issueId={props.issueId}
+      workspaceSlug={props.workspaceSlug}
+      currentUserId={props.currentUserId}
+    />
+
+    <ChildIssuesSection issue={props.issue} childIssues={props.childIssues} />
+    <RelationsSection issueId={props.issueId} workspaceSlug={props.workspaceSlug} links={props.links} />
+    <ReviewTargetsSection
+      attachments={props.attachments}
+      workspaceSlug={props.workspaceSlug}
+      issueId={props.issueId}
+      issueHref={props.copyUrl}
+    />
+
+    <AttachmentsSection issueId={props.issueId} workspaceSlug={props.workspaceSlug} attachments={props.attachments} />
+    <CommentsSection
+      issueId={props.issueId}
+      workspaceSlug={props.workspaceSlug}
+      comments={props.comments}
+      currentUserId={props.currentUserId}
+    />
+  </div>
+)
+
+const IssueDetailView = (props: IssueDetailViewProps): JSX.Element => {
   const { issue, issueId, workspaceSlug, mutations } = props
   const blockedByLinks = props.links.filter((entry) => entry.type === 'blocked_by')
-  const renderIssueBadges = (): JSX.Element => (
-    <div className='flex items-center gap-2 mb-3 flex-wrap'>
-      <RefChip issueRef={props.issueRef} copyUrl={props.copyUrl} />
-      <ShareButton issueId={issueId} workspaceSlug={workspaceSlug} />
-      {String.isNonEmpty(issue.type_name ?? '') && (
-        <span
-          className='inline-flex items-center px-2 py-[0.125rem] rounded bg-surface border
-								border-border text-xs font-medium text-text-muted'
-        >
-          {issue.type_name}
-        </span>
-      )}
-      <ParentBadge parentEpic={props.parentEpic} />
-    </div>
-  )
-  const renderIssueMainColumn = (): JSX.Element => (
-    <div className='flex-1 min-w-0 max-sm:w-full'>
-      <BodySection issue={issue} issueId={issueId} workspaceSlug={workspaceSlug} currentUserId={props.currentUserId} />
-
-      <ChildIssuesSection issue={issue} childIssues={props.childIssues} />
-      <RelationsSection issueId={issueId} workspaceSlug={workspaceSlug} links={props.links} />
-      <ReviewTargetsSection
-        attachments={props.attachments}
-        workspaceSlug={workspaceSlug}
-        issueId={issueId}
-        issueHref={props.copyUrl}
-      />
-
-      <AttachmentsSection issueId={issueId} workspaceSlug={workspaceSlug} attachments={props.attachments} />
-      <CommentsSection
-        issueId={issueId}
-        workspaceSlug={workspaceSlug}
-        comments={props.comments}
-        currentUserId={props.currentUserId}
-      />
-    </div>
-  )
   return (
     <article className='max-w-[900px] mx-auto'>
       <IssueBreadcrumb issue={issue} backHref={props.backHref} />
@@ -205,7 +212,7 @@ const IssueDetailView = (
       )}
 
       <header className='mb-6'>
-        {renderIssueBadges()}
+        {renderIssueBadges(props)}
 
         <TitleSection issue={issue} issueId={issueId} workspaceSlug={workspaceSlug} />
       </header>
@@ -220,7 +227,7 @@ const IssueDetailView = (
         />
       ) : (
         <div className='flex gap-8 items-start max-sm:flex-col'>
-          {renderIssueMainColumn()}
+          {renderIssueMainColumn(props)}
 
           <SidebarPanel
             issue={issue}
