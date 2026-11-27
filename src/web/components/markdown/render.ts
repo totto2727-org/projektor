@@ -157,9 +157,12 @@ export const sanitizeMarkdownHtml = function sanitizeMarkdownHtml(html: string):
   })
 }
 
+const foldWikiTitle = function foldWikiTitle(title: string): string {
+  return title.normalize('NFC').toLowerCase()
+}
+
 const wikiLinks = function wikiLinks(options: MarkdownOptions): ComarkPlugin {
-  const fold = (title: string): string => title.normalize('NFC').toLowerCase()
-  const pages = new Map(options.pages?.map((page) => [fold(page.title), page.slug]))
+  const pages = new Map(options.pages?.map((page) => [foldWikiTitle(page.title), page.slug]))
   const scoped = (path: string): string => {
     const url = new URL(path, 'https://wiki.invalid')
     if (options.workspaceSlug) {
@@ -195,7 +198,7 @@ const wikiLinks = function wikiLinks(options: MarkdownOptions): ComarkPlugin {
             const parts: Record<string, string | undefined> | undefined = match.groups
             const title = parts?.title?.trim() ?? ''
             const label = parts?.label?.trim() ?? title
-            const slug = pages.get(fold(title))
+            const slug = pages.get(foldWikiTitle(title))
             if (Predicate.isNullish(slug) || String.isEmpty(slug)) {
               state.push('mdc_inline_span', 'span', OPEN_NESTING)
               state.push('text', '', NO_NESTING).content = `${label} `

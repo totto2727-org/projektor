@@ -306,6 +306,21 @@ export const seedDefaultTaskStatuses = async function seedDefaultTaskStatuses(
   await db.batch(buildDefaultTaskStatusStatements(db, workspaceId))
 }
 
+// No task_statuses row backs the key: only the built-in "in_review" is a review step.
+const statusFromLegacyKey = function statusFromLegacyKey(key: string): {
+  id: null
+  key: string
+  category: null
+  isReviewStep: boolean
+} {
+  return {
+    id: null,
+    key,
+    category: null,
+    isReviewStep: key === 'in_review',
+  }
+}
+
 /*
  * PROJ-870: also returns the resolved status's category, read from the same row lookup —
  * the issue write paths previously re-queried task_statuses by id just to get it.
@@ -335,17 +350,9 @@ export const resolveStatus = async function resolveStatus(
     ...row,
     isReviewStep: row.isReviewStep === SQLITE_TRUE,
   })
-  // No task_statuses row backs the key: only the built-in "in_review" is a review step.
-  const fromKey = (key: string): { id: null; key: string; category: null; isReviewStep: boolean } => ({
-    id: null,
-    key,
-    category: null,
-    isReviewStep: key === 'in_review',
-  })
-
   const selection = Option.fromNullOr(statusId)
   if (Option.isNone(selection)) {
-    return fromKey(isNonEmptyText(legacyStatus) ? legacyStatus : 'backlog')
+    return statusFromLegacyKey(isNonEmptyText(legacyStatus) ? legacyStatus : 'backlog')
   }
   const selectedId = selection.value
   if (Predicate.isNotNullish(selectedId) && String.isNonEmpty(selectedId)) {
@@ -365,12 +372,12 @@ export const resolveStatus = async function resolveStatus(
       .from(schema.taskStatuses)
       .where(and(eq(schema.taskStatuses.workspaceId, ctx.workspaceId), eq(schema.taskStatuses.key, legacyStatus)))
       .get()
-    return found ? fromRow(found) : fromKey(legacyStatus)
+    return found ? fromRow(found) : statusFromLegacyKey(legacyStatus)
   }
   const def = await orm
     .select(cols)
     .from(schema.taskStatuses)
     .where(and(eq(schema.taskStatuses.workspaceId, ctx.workspaceId), eq(schema.taskStatuses.isDefault, SQLITE_TRUE)))
     .get()
-  return def ? fromRow(def) : fromKey('backlog')
+  return def ? fromRow(def) : statusFromLegacyKey('backlog')
 }

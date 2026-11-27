@@ -25,7 +25,7 @@ export interface SavedViewFilters {
   hideEpics: boolean
   /** Date-range filter field: "" (off), "completed", or "updated" (PROJ-212). */
   dateField: string
-  /** Inclusive range bounds as YYYY-MM-DD date-input strings ("" when unset). */
+  /** Inclusive range bounds as YYYY-MM-DD date-input stringFilters ("" when unset). */
   dateFrom: string
   dateTo: string
 }
@@ -37,6 +37,14 @@ export interface SavedView {
 
 export const viewsStorageKey = function viewsStorageKey(project: string): string {
   return `issue-views-${project || 'all'}`
+}
+
+const stringFilters = function stringFilters(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item) => Predicate.isString(item)) : []
+}
+
+const stringFilter = function stringFilter(value: unknown): string {
+  return Predicate.isString(value) ? value : ''
 }
 
 /**
@@ -52,20 +60,17 @@ const normalizeFilters = function normalizeFilters(
   raw: Partial<SavedViewFilters> | null | undefined,
 ): SavedViewFilters {
   const filters = raw ?? {}
-  const strings = (value: unknown): string[] =>
-    Array.isArray(value) ? value.filter((item) => Predicate.isString(item)) : []
-  const str = (value: unknown): string => (Predicate.isString(value) ? value : '')
   return {
-    statuses: strings(filters.statuses),
-    priorities: strings(filters.priorities),
-    project: str(filters.project),
-    type: str(filters.type),
-    epicId: str(filters.epicId),
-    sprintId: str(filters.sprintId),
+    statuses: stringFilters(filters.statuses),
+    priorities: stringFilters(filters.priorities),
+    project: stringFilter(filters.project),
+    type: stringFilter(filters.type),
+    epicId: stringFilter(filters.epicId),
+    sprintId: stringFilter(filters.sprintId),
     hideEpics: filters.hideEpics === true,
-    dateField: str(filters.dateField),
-    dateFrom: str(filters.dateFrom),
-    dateTo: str(filters.dateTo),
+    dateField: stringFilter(filters.dateField),
+    dateFrom: stringFilter(filters.dateFrom),
+    dateTo: stringFilter(filters.dateTo),
   }
 }
 

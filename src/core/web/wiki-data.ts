@@ -179,19 +179,19 @@ export const loadWikiData = function loadWikiData(
       .filter((token) => Boolean(token) && /\w/u.test(token))
       .map((token) => `"${token.replaceAll('"', '""')}"`)
       .join(' ')
+    const fragment = (column: SQL): QueryWithTypings | undefined => {
+      const predicate = visibleProjectPredicate(scope, workspace.id, column)
+      return predicate ? new SQLiteSyncDialect().sqlToQuery(sql`${column} IS NULL OR ${predicate}`) : undefined
+    }
+
     // Serialize the same app-authored visibility predicate for the shared raw FTS query.
     const rawVisibility = yield* Effect.try({
       catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
-      try: () => {
-        const fragment = (column: SQL): QueryWithTypings | undefined => {
-          const predicate = visibleProjectPredicate(scope, workspace.id, column)
-          return predicate ? new SQLiteSyncDialect().sqlToQuery(sql`${column} IS NULL OR ${predicate}`) : undefined
-        }
-        return fieldsInOrder([
+      try: () =>
+        fieldsInOrder([
           ['search', fragment(sql`p.project_id`)],
           ['linkedWiki', fragment(sql`w.project_id`)],
-        ])
-      },
+        ]),
     })
     const data = yield* Effect.all(
       {

@@ -15,6 +15,16 @@ const DEFAULT_REVIEW_MODEL = 'opus'
 const DEFAULT_CADENCE = 2
 const DEFAULT_CHECKPOINT_INTERVAL = 10
 
+/*
+ * Plain split/join instead of String.replace: replace's *replacement* string
+ * treats "$&", "$`", "$'", "$$" as special patterns, so a caller-controlled
+ * epic title or review model containing e.g. "$'" would silently corrupt the
+ * directive.
+ */
+const fillPlaceholder = function fillPlaceholder(template: string, placeholder: string, value: string): string {
+  return template.split(placeholder).join(value)
+}
+
 const fillEpicGoalDirective = function fillEpicGoalDirective(params: {
   variant: 'bounded' | 'full'
   reviewModel: string
@@ -25,22 +35,18 @@ const fillEpicGoalDirective = function fillEpicGoalDirective(params: {
   openChildCount: number
   wipLimit: number
 }): string {
-  /*
-   * Plain split/join instead of String.replace: replace's *replacement* string
-   * treats "$&", "$`", "$'", "$$" as special patterns, so a caller-controlled
-   * epic title or review model containing e.g. "$'" would silently corrupt the
-   * directive.
-   */
-  const fill = (template: string, placeholder: string, value: string): string => template.split(placeholder).join(value)
-
   const epicLabel = `${params.epicRef} ("${params.epicTitle}")`
   const clauses = [
-    fill(EPIC_GOAL_TEMPLATE.goal, '{EPIC}', epicLabel),
+    fillPlaceholder(EPIC_GOAL_TEMPLATE.goal, '{EPIC}', epicLabel),
     EPIC_GOAL_TEMPLATE.auditFirst,
     EPIC_GOAL_TEMPLATE.loop,
     EPIC_GOAL_TEMPLATE.selfFeed[params.variant],
-    fill(fill(EPIC_GOAL_TEMPLATE.reviewCadence, '{N}', String(params.cadence)), '{MODEL}', params.reviewModel),
-    fill(EPIC_GOAL_TEMPLATE.humanCheckpoint, '{CHECKPOINT_INTERVAL}', String(params.checkpointInterval)),
+    fillPlaceholder(
+      fillPlaceholder(EPIC_GOAL_TEMPLATE.reviewCadence, '{N}', String(params.cadence)),
+      '{MODEL}',
+      params.reviewModel,
+    ),
+    fillPlaceholder(EPIC_GOAL_TEMPLATE.humanCheckpoint, '{CHECKPOINT_INTERVAL}', String(params.checkpointInterval)),
     EPIC_GOAL_TEMPLATE.doneWhen[params.variant],
     EPIC_GOAL_TEMPLATE.decisionsLog,
   ]

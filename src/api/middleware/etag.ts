@@ -28,6 +28,10 @@ import type { HonoEnv } from '#types'
 const CACHE_CONTROL = 'private, no-cache'
 const ETAG_DIGEST_PREFIX_BYTES = 16
 
+const stripWeakPrefix = function stripWeakPrefix(tag: string): string {
+  return tag.trim().replace(/^W\//u, '')
+}
+
 const ifNoneMatchMatches = function ifNoneMatchMatches(header: string | undefined, etag: string): boolean {
   if (Predicate.isNullish(header) || String.isEmpty(header)) {
     return false
@@ -35,8 +39,7 @@ const ifNoneMatchMatches = function ifNoneMatchMatches(header: string | undefine
   if (header.trim() === '*') {
     return true
   }
-  const stripWeak = (tag: string): string => tag.trim().replace(/^W\//u, '')
-  return header.split(',').some((tag) => stripWeak(tag) === stripWeak(etag))
+  return header.split(',').some((tag) => stripWeakPrefix(tag) === stripWeakPrefix(etag))
 }
 
 export const etagMiddleware = async function etagMiddleware(
