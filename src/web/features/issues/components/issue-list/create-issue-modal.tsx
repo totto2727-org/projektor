@@ -1,6 +1,6 @@
 'use client'
 import { String, Array } from 'effect'
-import { useId } from 'react'
+import { useCallback, useId } from 'react'
 import type { JSX } from 'react'
 
 import { hasMultipleItems } from '#contracts/item-count.ts'
@@ -150,6 +150,10 @@ export const CreateIssueModal = ({ modal, projects, taskTypes, statuses }: Creat
     setShowCreateModal,
   } = modal
   const descriptionId = useId()
+  const closeModal = useCallback((): void => {
+    setShowCreateModal(false)
+  }, [setShowCreateModal])
+
   const renderCreateIssueContent = (): JSX.Element => (
     <div className='flex-1 min-h-0 overflow-y-auto overscroll-contain px-6'>
       {String.isNonEmpty(createError ?? '') && (
@@ -181,13 +185,7 @@ export const CreateIssueModal = ({ modal, projects, taskTypes, statuses }: Creat
       <Button type='submit' variant='primary' disabled={submittingCreate || !modal.createValid}>
         {submittingCreate ? 'Creating…' : 'Create issue'}
       </Button>
-      <Button
-        type='button'
-        variant='outline'
-        onClick={() => {
-          setShowCreateModal(false)
-        }}
-      >
+      <Button type='button' variant='outline' onClick={closeModal}>
         Cancel
       </Button>
     </div>
@@ -196,9 +194,7 @@ export const CreateIssueModal = ({ modal, projects, taskTypes, statuses }: Creat
   return (
     <Dialog
       open
-      onClose={() => {
-        setShowCreateModal(false)
-      }}
+      onClose={closeModal}
       ariaLabel='Create new issue'
       className='flex flex-col gap-0 p-0 sm:max-w-[660px] overflow-hidden max-sm:h-[90dvh]'
     >
