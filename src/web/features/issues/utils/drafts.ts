@@ -44,13 +44,13 @@ export const loadDraft = function loadDraft(key: string): string | null {
     const parsed: unknown = JSON.parse(raw)
     if (!isStoredDraft(parsed) || currentEpochMilliseconds() - parsed.at > TTL_MS) {
       sessionStorage.removeItem(key)
-      return null
+    } else {
+      return parsed.value
     }
-    return parsed.value
   } catch {
     // Unreadable, blocked (private mode) or malformed — behave as if there's no draft.
-    return null
   }
+  return null
 }
 
 /**
