@@ -1129,20 +1129,19 @@ const staleConflict = async function staleConflict(ctx: ServiceCtx, pageId: stri
  */
 const resolveBaseContent = async function resolveBaseContent(
   db: D1Database,
-  pageId: string,
+  page: GuardedPage,
   baseRevisionId: string | null,
-  currentContent: string,
 ): Promise<string> {
   if (Predicate.isNullish(baseRevisionId)) {
     const row = await db
       .prepare('SELECT content FROM wiki_revisions WHERE page_id = ? ORDER BY created_at ASC, rowid ASC LIMIT 1')
-      .bind(pageId)
+      .bind(page.id)
       .first<{ content: string }>()
     return row?.content ?? ''
   }
   const baseRow = await db
     .prepare('SELECT created_at as createdAt, rowid FROM wiki_revisions WHERE id = ? AND page_id = ?')
-    .bind(baseRevisionId, pageId)
+    .bind(baseRevisionId, page.id)
     .first<{ createdAt: number; rowid: number }>()
   if (!baseRow) {
     throw new ValidationError(validationIssues(['baseRevisionId does not belong to this page'], {}))
@@ -1153,9 +1152,9 @@ const resolveBaseContent = async function resolveBaseContent(
 			 WHERE page_id = ? AND (created_at > ? OR (created_at = ? AND rowid > ?))
 			 ORDER BY created_at ASC, rowid ASC LIMIT 1`,
     )
-    .bind(pageId, baseRow.createdAt, baseRow.createdAt, baseRow.rowid)
+    .bind(page.id, baseRow.createdAt, baseRow.createdAt, baseRow.rowid)
     .first<{ content: string }>()
-  return nextRow?.content ?? currentContent
+  return nextRow?.content ?? page.content
 }
 
 /*
@@ -1376,7 +1375,7 @@ const assertNoUpdateConflict = async function assertNoUpdateConflict(
   }
   const currentRevisionId = await getLatestRevisionId(db, page.id)
   if (currentRevisionId !== baseRevisionId) {
-    const baseContent = await resolveBaseContent(db, page.id, baseRevisionId, page.content)
+    const baseContent = await resolveBaseContent(db, page, baseRevisionId)
     const diff = buildUnifiedDiff(baseContent, page.content)
     throw new ConflictError('Wiki page has been modified since baseRevisionId; rebase and retry', {
       currentRevisionId,
@@ -1956,16 +1955,15 @@ const findUniqueSectionOrThrow = function findUniqueSectionOrThrow(
 
 const assertNoSectionPatchConflict = async function assertNoSectionPatchConflict(
   ctx: ServiceCtx,
-  pageId: string,
-  currentContent: string,
+  page: GuardedPage,
   currentSection: HeadingSection,
   data: Readonly<{ baseRevisionId: string | null; heading: string }>,
 ): Promise<void> {
-  const currentRevisionId = await getLatestRevisionId(ctx.db, pageId)
+  const currentRevisionId = await getLatestRevisionId(ctx.db, page.id)
   if (currentRevisionId === data.baseRevisionId) {
     return
   }
-  const baseContent = await resolveBaseContent(ctx.db, pageId, data.baseRevisionId, currentContent)
+  const baseContent = await resolveBaseContent(ctx.db, page, data.baseRevisionId)
   /*
    * A heading that was absent — or ambiguous — at base but resolves uniquely now means
    * the section itself changed shape underneath the caller, so the empty base text
@@ -1973,7 +1971,7 @@ const assertNoSectionPatchConflict = async function assertNoSectionPatchConflict
    */
   const baseMatches = findSections(parseHeadingSections(baseContent), data.heading)
   const baseSectionText = hasSingleItem(baseMatches) ? extractSectionText(baseContent, baseMatches[0]) : ''
-  const currentSectionText = extractSectionText(currentContent, currentSection)
+  const currentSectionText = extractSectionText(page.content, currentSection)
   if (baseSectionText !== currentSectionText) {
     throw new ConflictError(`Section '${data.heading}' has been modified since baseRevisionId; rebase and retry`, {
       currentRevisionId,
@@ -1985,13 +1983,12 @@ const assertNoSectionPatchConflict = async function assertNoSectionPatchConflict
 const resolveSectionPatchContent = async function resolveSectionPatchContent(
   ctx: ServiceCtx,
   page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
-  currentContent: string,
   data: Extract<PatchWikiPageInput, { op: 'append_to_section' | 'replace_section' | 'insert_after_heading' }>,
 ): Promise<string> {
-  const currentSections = parseHeadingSections(currentContent)
+  const currentSections = parseHeadingSections(page.content)
   const currentSection = findUniqueSectionOrThrow(currentSections, data.heading)
-  await assertNoSectionPatchConflict(ctx, page.id, currentContent, currentSection, data)
-  return applySectionOp(currentContent, currentSection, data)
+  await assertNoSectionPatchConflict(ctx, page, currentSection, data)
+  return applySectionOp(page.content, currentSection, data)
 }
 
 const resolvePatchContent = async function resolvePatchContent(
@@ -2006,7 +2003,7 @@ const resolvePatchContent = async function resolvePatchContent(
       ? appendToPageEnd(currentContent, data.text)
       : setWikiFrontmatterFields(currentContent, data.values)
   }
-  return resolveSectionPatchContent(ctx, page, currentContent, data)
+  return resolveSectionPatchContent(ctx, page, data)
 }
 
 /*
