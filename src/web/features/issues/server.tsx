@@ -7,7 +7,7 @@ import { ReviewFilterSchema } from '#contracts/review-targets.ts'
 import { AGGREGATE_PAGE_SIZE, MAX_AGGREGATE_ISSUES } from '#contracts/web-limits.ts'
 import type { IssuePage } from '#contracts/web-schemas/issues.ts'
 import type { RequestScope } from '#core/web/scope.ts'
-import { renderMarkdownDocument } from '@/components/markdown/render.ts'
+import { renderMarkdownEffect } from '@/components/markdown/effect.ts'
 import type { RequestServices } from '@/request.ts'
 import { checkedPageRead, requireDataProject, requireDataWorkspace } from '@/server/data-context.ts'
 import { ApiError, ScopeError } from '@/server/errors.ts'
@@ -327,20 +327,20 @@ export const loadIssue = function loadIssue(
         issue: {
           ...issue,
           workspaceSlug,
-          renderedBody: yield* Effect.tryPromise({
-            catch: () => new ApiError('schema', HTTP_BAD_GATEWAY, 'The issue Markdown could not be rendered.'),
-            try: () => renderMarkdownDocument(issue.body ?? ''),
-          }),
+          renderedBody: yield* renderMarkdownEffect(issue.body ?? '').pipe(
+            Effect.mapError(
+              () => new ApiError('schema', HTTP_BAD_GATEWAY, 'The issue Markdown could not be rendered.'),
+            ),
+          ),
         },
         comments: yield* Effect.all(
           comments.map((comment) =>
-            Effect.tryPromise({
-              catch: () => new ApiError('schema', HTTP_BAD_GATEWAY, 'The comment Markdown could not be rendered.'),
-              try: async () => ({
-                ...comment,
-                renderedBody: await renderMarkdownDocument(comment.body),
-              }),
-            }),
+            renderMarkdownEffect(comment.body).pipe(
+              Effect.map((renderedBody) => ({ ...comment, renderedBody })),
+              Effect.mapError(
+                () => new ApiError('schema', HTTP_BAD_GATEWAY, 'The comment Markdown could not be rendered.'),
+              ),
+            ),
           ),
           { concurrency: CONCURRENCY },
         ),

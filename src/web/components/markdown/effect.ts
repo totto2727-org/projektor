@@ -20,5 +20,5 @@ export const renderMarkdownEffect = (
 ): Effect.Effect<Awaited<ReturnType<typeof renderMarkdownDocument>>, MarkdownRenderError> =>
   Effect.tryPromise({
     catch: (cause) => new MarkdownRenderError({ message: 'Markdown could not be rendered.', cause }),
-    try: () => renderMarkdownDocument(content, options),
+    try: async () => renderMarkdownDocument(content, options),
   })
