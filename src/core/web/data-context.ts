@@ -7,7 +7,6 @@ import { ApiError } from '#contracts/errors.ts'
 import { HTTP_INTERNAL_SERVER_ERROR } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { requireDataWorkspace } from '#contracts/web-data.ts'
-import type { ProjectSummaryVisibility } from '#services'
 
 import type { RequestScope, WorkspaceMembership } from './scope.ts'
 
@@ -21,18 +20,7 @@ export {
   requireDataWorkspace,
 } from '#contracts/web-data.ts'
 
-export const projectSummaryVisibility = function projectSummaryVisibility(userId: string): ProjectSummaryVisibility {
-  return fieldsInOrder([
-    [
-      'sql',
-      `wm.role IN ('owner','admin') OR EXISTS (
-      SELECT 1 FROM user_group_members ugm
-      JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
-      WHERE ugm.user_id = ? AND gpg.project_id = p.id)`,
-    ],
-    ['bindings', [userId]],
-  ])
-}
+export { projectSummaryVisibility } from './scope.ts'
 
 const hasPrepareMethod = function hasPrepareMethod(value: unknown): boolean {
   const present = Boolean(value)

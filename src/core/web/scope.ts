@@ -4,6 +4,8 @@ import type { SchemaAST } from 'effect'
 import { ScopeError } from '#contracts/errors.ts'
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { hasSingleItem } from '#contracts/item-count.ts'
+import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import type { ProjectSummaryVisibility } from '#services'
 import type { AuthInfo } from '#types'
 
 const webRequestFields = {
@@ -56,6 +58,24 @@ const projectSummaryFields = {
 export const ProjectSummarySchema = Schema.Struct(projectSummaryFields)
 export type ProjectSummary = typeof ProjectSummarySchema.Type
 export const ProjectCatalogSchema = Schema.Array(ProjectSummarySchema)
+
+/** The trusted workspace role/grant predicate shared by browser project catalogs.
+ *
+ * @param {string} userId The authenticated user whose project grants are visible.
+ * @returns {ProjectSummaryVisibility} The bound predicate for the catalog query.
+ */
+export const projectSummaryVisibility = function projectSummaryVisibility(userId: string): ProjectSummaryVisibility {
+  return fieldsInOrder([
+    [
+      'sql',
+      `wm.role IN ('owner','admin') OR EXISTS (
+      SELECT 1 FROM user_group_members ugm
+      JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
+      WHERE ugm.user_id = ? AND gpg.project_id = p.id)`,
+    ],
+    ['bindings', [userId]],
+  ])
+}
 
 const decodeAuthSessionResult = Schema.decodeUnknownResult(AuthSessionSchema)
 const decodeProjectCatalogResult = Schema.decodeUnknownResult(ProjectCatalogSchema)

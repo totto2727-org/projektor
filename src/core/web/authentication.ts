@@ -19,6 +19,7 @@ import {
   resolveScope,
   selectedWorkspace,
   ScopeOptionsSchema,
+  projectSummaryVisibility,
   WebRequestSchema,
 } from './scope.ts'
 import type { WebRequest, ScopeOptions, ProjectSummary, RequestScope, AuthSession } from './scope.ts'
@@ -116,13 +117,7 @@ export const loadBrowserScope = function loadBrowserScope(
   return Effect.gen(function* () {
     const { request, selected } = yield* validateBrowserScopeRequest(input, options)
     const { principal, session } = yield* readBrowserIdentity(env, request)
-    const visibility = fieldsInOrder([
-      [
-        'sql',
-        `wm.role IN ('owner','admin') OR EXISTS (SELECT 1 FROM user_group_members ugm JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id WHERE ugm.user_id = ? AND gpg.project_id = p.id)`,
-      ],
-      ['bindings', [session.user.id]],
-    ])
+    const visibility = projectSummaryVisibility(session.user.id)
     const catalog = (archived = false): Effect.Effect<ProjectSummary[], CatalogError> =>
       listProjectSummaries(env.DB, session.user.id, visibility, archived).pipe(
         Effect.map((rows) =>
