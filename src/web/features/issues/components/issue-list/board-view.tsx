@@ -6,7 +6,7 @@ import type { DragEvent, JSX } from 'react'
 import {
   BOARD_COLUMNS,
   readDraggedIssue,
-  categoryColor,
+  issueStatusStyles,
   getBoardColumnIssues,
   getFirstStatusForCategory,
   ISSUE_BOARD_WIDE_MIN_WIDTH,
@@ -17,7 +17,7 @@ import { BoardCard } from './board-card.tsx'
 
 const renderBoardColumnHeader = (col: (typeof BOARD_COLUMNS)[number], colIssues: Issue[]): JSX.Element => (
   <div className='px-3 py-2 bg-surface rounded-t-md border border-b-0 border-border flex justify-between items-center'>
-    <span className='font-semibold text-sm' style={{ color: categoryColor(col.category) }}>
+    <span className='font-semibold text-sm' style={issueStatusStyles(col.category).label}>
       {col.label}
     </span>
     <span
@@ -30,6 +30,9 @@ const renderBoardColumnHeader = (col: (typeof BOARD_COLUMNS)[number], colIssues:
     </span>
   </div>
 )
+
+const dropTarget = { border: '1px solid var(--accent)', background: 'var(--dropzone-bg)' }
+const restingColumn = { border: '1px solid var(--border)', background: 'var(--bg)' }
 
 export const BoardView = ({
   issues,
@@ -49,10 +52,7 @@ export const BoardView = ({
         'rounded-b-md min-h-24 max-h-[62vh] overflow-y-auto p-2 flex flex-col gap-2',
         'transition-[border-color,background] duration-100',
       ].join(' ')}
-      style={{
-        border: `1px solid ${isOver ? 'var(--accent)' : 'var(--border)'}`,
-        background: isOver ? 'var(--dropzone-bg)' : 'var(--bg)',
-      }}
+      style={isOver ? dropTarget : restingColumn}
     >
       {Array.isArrayEmpty(colIssues) ? (
         <p className='text-[0.8rem] text-text-muted text-center py-4 m-0'>No issues</p>

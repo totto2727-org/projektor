@@ -35,6 +35,9 @@ const renderBoardCardDetails = (issue: Issue, pts: ReturnType<typeof getStoryPoi
   </div>
 )
 
+const draggingCard = { opacity: 0.4 }
+const restingCard = { opacity: 1 }
+
 export const BoardCard = ({
   issue,
   statuses,
@@ -56,7 +59,7 @@ export const BoardCard = ({
         'bg-surface border border-border rounded-md px-3 py-2.5 shadow-xs select-none',
         'transition-all duration-150 hover:shadow-md hover:border-accent hover:-translate-y-px',
       ].join(' ')}
-      style={{ opacity: dragIssueId === issue.id ? 0.4 : 1 }}
+      style={dragIssueId === issue.id ? draggingCard : restingCard}
     >
       <IssueSelectionControl issue={issue} />
       <a

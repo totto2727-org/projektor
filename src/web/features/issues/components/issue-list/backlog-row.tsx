@@ -26,6 +26,9 @@ interface RowProps {
   onDragEnd: () => void
 }
 
+const draggingHandle = { cursor: 'grabbing' }
+const restingHandle = { cursor: 'grab' }
+
 export const BacklogRow = ({
   issue,
   statuses,
@@ -77,7 +80,7 @@ export const BacklogRow = ({
       <td className='px-2 py-2 align-middle w-8'>
         <span
           className='text-text-muted opacity-0 group-hover:opacity-100 transition-opacity select-none text-base leading-none'
-          style={{ cursor: isDragging ? 'grabbing' : 'grab' }}
+          style={isDragging ? draggingHandle : restingHandle}
           aria-hidden='true'
         >
           ⠿
