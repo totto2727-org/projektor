@@ -5,6 +5,7 @@ import { flattenError } from 'zod'
 
 import { MAX_MESSAGE_LENGTH } from '#contracts/inputs/agent-messages.ts'
 import { ClaimFilesSchema, ListFileClaimsSchema, ReleaseFilesSchema } from '#contracts/inputs/file-claims.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
 import { SQL_NULL, SQLITE_TRUE, drizzle, schema } from '#db'
@@ -388,7 +389,9 @@ export const claimFiles = async function claimFiles(ctx: ServiceCtx, raw: unknow
     await ctx.db.batch(statements)
     const [first] = contended
     const holderMessage = `Path "${first.path}" is held by issue ${first.existing.issueId}`
-    throw new ConflictError(`${holderMessage}${first.existing.agentId ? ` (agent ${first.existing.agentId})` : ''}`)
+    throw new ConflictError(
+      `${holderMessage}${isNonEmptyText(first.existing.agentId) ? ` (agent ${first.existing.agentId})` : ''}`,
+    )
   }
 
   /*
@@ -609,7 +612,9 @@ export const listFileClaims = async function listFileClaims(
     throw new ValidationError(flattenError(result.error))
   }
   const { issueId, path, includeStale } = result.data
-  const projectId = result.data.projectId ? await resolveVisibleProjectIdParam(ctx, result.data.projectId) : undefined
+  const projectId = isNonEmptyText(result.data.projectId)
+    ? await resolveVisibleProjectIdParam(ctx, result.data.projectId)
+    : undefined
 
   const orm = drizzle(ctx.db, { schema })
 

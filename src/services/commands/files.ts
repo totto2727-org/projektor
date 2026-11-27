@@ -11,6 +11,7 @@ import {
   RecordFileUploadSchema,
   SetAttachmentReviewStatusSchema,
 } from '#contracts/inputs/files.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import type { ReviewStatus } from '#contracts/review-targets.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -100,7 +101,7 @@ const assertEntityWritable = async function assertEntityWritable(
     .bind(entityId, ctx.workspaceId)
     .first<{ project_id: string | null }>()
 
-  if (!row?.project_id) {
+  if (!isNonEmptyText(row?.project_id)) {
     requireAttachmentWrite(ctx)
     return
   }

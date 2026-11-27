@@ -12,6 +12,7 @@ import {
   StartWorkSchema,
 } from '#contracts/inputs/agents.ts'
 import { JSON_NULL } from '#contracts/json-null.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
@@ -92,7 +93,8 @@ export const registerAgent = async function registerAgent(ctx: ServiceCtx, raw: 
        * this session. token_id keeps its FK meaning (api_tokens.id), so it is only set
        * for pk/pat credentials; an OAuth grant id lives in credential_id alone.
        */
-      tokenId: ctx.auth?.credentialId && isApiTokenMethod(ctx.auth.method) ? ctx.auth.credentialId : SQL_NULL,
+      tokenId:
+        isNonEmptyText(ctx.auth?.credentialId) && isApiTokenMethod(ctx.auth.method) ? ctx.auth.credentialId : SQL_NULL,
       authMethod: ctx.auth?.method ?? SQL_NULL,
       credentialId: agentSessionCredential(ctx) ?? SQL_NULL,
       name,
@@ -305,7 +307,9 @@ export const listActiveAgents = async function listActiveAgents(
     throw new ValidationError(flattenError(result.error))
   }
   const { issueId, includeStale } = result.data
-  const projectId = result.data.projectId ? await resolveVisibleProjectIdParam(ctx, result.data.projectId) : undefined
+  const projectId = isNonEmptyText(result.data.projectId)
+    ? await resolveVisibleProjectIdParam(ctx, result.data.projectId)
+    : undefined
 
   const orm = drizzle(ctx.db, { schema })
   const cutoff = currentEpochSeconds() - ACTIVE_TTL
@@ -362,7 +366,7 @@ export const listActiveAgents = async function listActiveAgents(
   const items = rows.map(({ projectKey, issueNumber, ...session }) =>
     Object.assign(session, {
       issueRef:
-        session.issueId && Predicate.isNotNullish(projectKey) && String.isNonEmpty(projectKey)
+        isNonEmptyText(session.issueId) && Predicate.isNotNullish(projectKey) && String.isNonEmpty(projectKey)
           ? `${projectKey}-${issueNumber}`
           : JSON_NULL,
       live: session.lastHeartbeatAt > cutoff,
