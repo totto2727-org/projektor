@@ -1,4 +1,3 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { Array, Iterable, Predicate, Number } from 'effect'
 import { Zip, ZipDeflate } from 'fflate'
 import { stringify as stringifyYaml } from 'yaml'
@@ -6,20 +5,12 @@ import { flattenError } from 'zod'
 
 import { BYTES_PER_MEBIBYTE } from '#contracts/file-limits.ts'
 import { ExportWikiInputSchema } from '#contracts/inputs/wiki.ts'
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { drizzle, schema } from '#db'
+import { childPageLookup, collectAttachments, pagesByIds, pagesInSpace, findExportRoot } from '#services/wiki-export.ts'
+import type { ExportedPage } from '#services/wiki-export.ts'
 
 import { assertProjectAccess } from './access.ts'
 import { NotFoundError, ValidationError, validationIssues } from './errors.ts'
-import { selectInChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
-
-interface ExportedPage {
-  id: string
-  slug: string
-  title: string
-  content: string
-}
 
 /*
  * A Worker isolate has a 128 MB memory ceiling and uploads allow up to 50 MB per file
@@ -73,58 +64,6 @@ const requireSpaceVisible = async function requireSpaceVisible(
 }
 
 /*
- * Mirrors wiki.ts's resolvePageByIdOrSlug direct-match branch (no redirect chasing —
- * this is an export utility, not a citation path that needs stale-link tolerance).
- */
-const resolveExportRoot = async function resolveExportRoot(
-  ctx: ServiceCtx,
-  idOrSlug: string,
-): Promise<{ id: string; slug: string; title: string; content: string; projectId: string | null }> {
-  const orm = drizzle(ctx.db, { schema })
-  const row = await orm
-    .select({
-      id: schema.wikiPages.id,
-      slug: schema.wikiPages.slug,
-      title: schema.wikiPages.title,
-      content: schema.wikiPages.content,
-      projectId: schema.wikiPages.projectId,
-    })
-    .from(schema.wikiPages)
-    .where(
-      and(
-        eq(schema.wikiPages.workspaceId, ctx.workspaceId),
-        eq(schema.wikiPages.id, idOrSlug),
-        isNull(schema.wikiPages.deletedAt),
-      ),
-    )
-    .get()
-  if (row) {
-    return row
-  }
-  const bySlug = await orm
-    .select({
-      id: schema.wikiPages.id,
-      slug: schema.wikiPages.slug,
-      title: schema.wikiPages.title,
-      content: schema.wikiPages.content,
-      projectId: schema.wikiPages.projectId,
-    })
-    .from(schema.wikiPages)
-    .where(
-      and(
-        eq(schema.wikiPages.workspaceId, ctx.workspaceId),
-        eq(schema.wikiPages.slug, idOrSlug),
-        isNull(schema.wikiPages.deletedAt),
-      ),
-    )
-    .get()
-  if (!bySlug) {
-    throw new NotFoundError('Wiki page not found')
-  }
-  return bySlug
-}
-
-/*
  * Mirrors wiki.ts's collectDescendantIds BFS over parent_id, chunked to stay under
  * D1's bound-parameter cap regardless of subtree size (see AGENTS.md's D1 limit note).
  *
@@ -140,23 +79,12 @@ const collectDescendantIds = async function collectDescendantIds(
   rootId: string,
   rootProjectId: string | null,
 ): Promise<string[]> {
-  const orm = drizzle(ctx.db, { schema })
+  const childrenOfPages = childPageLookup(ctx)
   const descendants: string[] = []
   let frontier = [rootId]
   while (Array.isArrayNonEmpty(frontier)) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- Each frontier supplies the next IDs and must pass the 500-page limit including the root.
-    const children = await selectInChunks(orm, frontier, (chunk) =>
-      orm
-        .select({ id: schema.wikiPages.id, projectId: schema.wikiPages.projectId })
-        .from(schema.wikiPages)
-        .where(
-          and(
-            inArray(schema.wikiPages.parentId, chunk),
-            eq(schema.wikiPages.workspaceId, ctx.workspaceId),
-            isNull(schema.wikiPages.deletedAt),
-          ),
-        ),
-    )
+    const children = await childrenOfPages(frontier)
     const inScope = children.filter((child) => (child.projectId ?? null) === rootProjectId)
     frontier = inScope.map((child) => child.id)
     descendants.push(...frontier)
@@ -168,29 +96,6 @@ const collectDescendantIds = async function collectDescendantIds(
     assertPageCountAllowed(Number.increment(descendants.length))
   }
   return descendants
-}
-
-const pagesByIds = async function pagesByIds(ctx: ServiceCtx, ids: string[]): Promise<ExportedPage[]> {
-  const orm = drizzle(ctx.db, { schema })
-  return selectInChunks(orm, ids, (chunk) =>
-    orm
-      .select(
-        fieldsInOrder([
-          ['id', schema.wikiPages.id],
-          ['slug', schema.wikiPages.slug],
-          ['title', schema.wikiPages.title],
-          ['content', schema.wikiPages.content],
-        ]),
-      )
-      .from(schema.wikiPages)
-      .where(
-        and(
-          inArray(schema.wikiPages.id, chunk),
-          eq(schema.wikiPages.workspaceId, ctx.workspaceId),
-          isNull(schema.wikiPages.deletedAt),
-        ),
-      ),
-  )
 }
 
 /*
@@ -205,53 +110,6 @@ const ensureFrontmatter = function ensureFrontmatter(page: ExportedPage): string
   }
   const yamlText = stringifyYaml({ title: page.title }).trimEnd()
   return `---\n${yamlText}\n---\n${page.content}`
-}
-
-/*
- * PROJ-426-style: only `kind: "file"` attachments carry a real R2 object (wiki_ref
- * pointer attachments have an empty r2_key and nothing to zip).
- */
-const collectAttachments = async function collectAttachments(
-  ctx: ServiceCtx,
-  pages: Readonly<ExportedPage[]>,
-): Promise<{ pageSlug: string; filename: string; r2Key: string; size: number }[]> {
-  if (Array.isReadonlyArrayEmpty(pages)) {
-    return []
-  }
-  const orm = drizzle(ctx.db, { schema })
-  const bySlug = new Map<string, string>()
-  Iterable.forEach(pages, (page) => {
-    bySlug.set(page.id, page.slug)
-  })
-  const pageIds = pages.map((page) => page.id)
-
-  const rows = await selectInChunks(orm, pageIds, (chunk) =>
-    orm
-      .select({
-        entityId: schema.attachments.entityId,
-        filename: schema.attachments.filename,
-        r2Key: schema.attachments.r2Key,
-        size: schema.attachments.size,
-      })
-      .from(schema.attachments)
-      .where(
-        and(
-          eq(schema.attachments.workspaceId, ctx.workspaceId),
-          eq(schema.attachments.entityType, 'wiki_page'),
-          inArray(schema.attachments.entityId, chunk),
-          eq(schema.attachments.kind, 'file'),
-        ),
-      ),
-  )
-
-  return rows
-    .filter((row) => row.r2Key)
-    .map((row) => ({
-      pageSlug: bySlug.get(row.entityId) ?? row.entityId,
-      filename: row.filename,
-      r2Key: row.r2Key,
-      size: row.size,
-    }))
 }
 
 const safeZipPathSegment = function safeZipPathSegment(value: string): string {
@@ -374,28 +232,7 @@ export const exportWiki = async function exportWiki(
   if (data.scope === 'space') {
     await requireSpaceVisible(ctx, data.projectId ?? null)
 
-    const orm = drizzle(ctx.db, { schema })
-    const pages = await orm
-      .select({
-        id: schema.wikiPages.id,
-        slug: schema.wikiPages.slug,
-        title: schema.wikiPages.title,
-        content: schema.wikiPages.content,
-      })
-      .from(schema.wikiPages)
-      .where(
-        and(
-          eq(schema.wikiPages.workspaceId, ctx.workspaceId),
-          // PROJ-813: trashed pages never leave the workspace via export.
-          isNull(schema.wikiPages.deletedAt),
-          data.projectId ? eq(schema.wikiPages.projectId, data.projectId) : isNull(schema.wikiPages.projectId),
-        ),
-      )
-      /*
-       * Fetch one row past the cap so an oversized space can be rejected here, before
-       * content bodies for the full (potentially huge) page set are ever loaded.
-       */
-      .limit(Number.increment(MAX_EXPORT_PAGES))
+    const pages = await pagesInSpace(ctx, data.projectId, Number.increment(MAX_EXPORT_PAGES))
     assertPageCountAllowed(pages.length)
 
     const stream = await buildZip(ctx, pages)
@@ -403,7 +240,10 @@ export const exportWiki = async function exportWiki(
     return { filename, stream }
   }
 
-  const root = await resolveExportRoot(ctx, data.pageId)
+  const root = await findExportRoot(ctx, data.pageId)
+  if (!root) {
+    throw new NotFoundError('Wiki page not found')
+  }
   await requireSpaceVisible(ctx, root.projectId)
   const descendantIds = await collectDescendantIds(ctx, root.id, root.projectId)
   const pages = await pagesByIds(ctx, [root.id, ...descendantIds])
