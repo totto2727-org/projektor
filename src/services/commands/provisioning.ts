@@ -170,23 +170,23 @@ const grantOwner = async function grantOwner(
     })
 }
 
+const defaultWorkspaceSlug = (env: ProvisioningEnvironment): string =>
+  trimNonEmptyText(env.DEFAULT_WORKSPACE_SLUG) ?? 'projektor'
+
 /**
  * Provision an admin: they own EVERY workspace on this instance. The first admin to log in
  * also bootstraps the default workspace if it doesn't exist yet (first-run).
  *
  * @param {ReturnType<typeof drizzle>} orm The Drizzle connection used for workspace writes.
  * @param {ProvisioningEnvironment} env The provisioning configuration and storage bindings.
- * @param {Readonly<{id: string, email: string}>} user The signed-in instance administrator.
- * @param {string} slug The configured default workspace slug.
- * @param {string} name The default workspace display name.
+ * @param {string} userId The signed-in instance administrator ID.
  */
 const provisionAdmin = async function provisionAdmin(
   orm: ReturnType<typeof drizzle>,
   env: ProvisioningEnvironment,
-  user: Readonly<{ id: string; email: string }>,
-  slug: string,
-  name: string,
+  userId: string,
 ): Promise<void> {
+  const slug = defaultWorkspaceSlug(env)
   /*
    * PROJ-433: every workspace plus this admin's role in each, in one query. The previous
    * shape read the workspace list and then looped a per-workspace membership SELECT, so
@@ -204,7 +204,7 @@ const provisionAdmin = async function provisionAdmin(
     .from(schema.workspaces)
     .leftJoin(
       schema.workspaceMembers,
-      and(eq(schema.workspaceMembers.workspaceId, schema.workspaces.id), eq(schema.workspaceMembers.userId, user.id)),
+      and(eq(schema.workspaceMembers.workspaceId, schema.workspaces.id), eq(schema.workspaceMembers.userId, userId)),
     )
     .all()
 
@@ -215,7 +215,8 @@ const provisionAdmin = async function provisionAdmin(
    */
   if (!rows.some((row) => row.slug === slug)) {
     try {
-      await createWorkspace(env.DB, user.id, { name, slug })
+      const name = trimNonEmptyText(env.DEFAULT_WORKSPACE_NAME) ?? 'Projektor'
+      await createWorkspace(env.DB, userId, { name, slug })
     } catch (caughtError) {
       /*
        * Lost a race with another admin's concurrent login — they created it, so we are
@@ -231,7 +232,7 @@ const provisionAdmin = async function provisionAdmin(
       .where(eq(schema.workspaces.slug, slug))
       .get()
     if (created) {
-      await grantOwner(orm, created.id, user.id)
+      await grantOwner(orm, created.id, userId)
     }
   }
 
@@ -243,7 +244,7 @@ const provisionAdmin = async function provisionAdmin(
   const grantNextOwner = async (): Promise<void> => {
     const next = missingOwnership.next()
     if (next.done !== true) {
-      await grantOwner(orm, next.value.id, user.id)
+      await grantOwner(orm, next.value.id, userId)
       await grantNextOwner()
     }
   }
@@ -333,15 +334,13 @@ const runProvisioning = async function runProvisioning(
   env: ProvisioningEnvironment,
   user: { id: string; email: string },
 ): Promise<boolean> {
-  const slug = trimNonEmptyText(env.DEFAULT_WORKSPACE_SLUG) ?? 'projektor'
-  const name = trimNonEmptyText(env.DEFAULT_WORKSPACE_NAME) ?? 'Projektor'
   const isAdmin = parseEmailSet(env.ADMIN_EMAILS).has(user.email.toLowerCase())
 
   const orm = drizzle(env.DB, { schema })
 
   // Admins own everything — bootstrap the default workspace if needed, then own all workspaces.
   if (isAdmin) {
-    await provisionAdmin(orm, env, user, slug, name)
+    await provisionAdmin(orm, env, user.id)
     return true
   }
 
@@ -388,7 +387,7 @@ const runProvisioning = async function runProvisioning(
   const ws = await orm
     .select({ id: schema.workspaces.id })
     .from(schema.workspaces)
-    .where(eq(schema.workspaces.slug, slug))
+    .where(eq(schema.workspaces.slug, defaultWorkspaceSlug(env)))
     .get()
   if (!ws) {
     // Wait for an admin to bootstrap the default workspace
@@ -492,7 +491,7 @@ export const provisionPublicViewer = async function provisionPublicViewer(
     return
   }
 
-  const slug = trimNonEmptyText(env.DEFAULT_WORKSPACE_SLUG) ?? 'projektor'
+  const slug = defaultWorkspaceSlug(env)
   const orm = drizzle(env.DB, { schema })
 
   const ws = await orm
