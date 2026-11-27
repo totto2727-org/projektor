@@ -14,10 +14,10 @@ import type { Project, ProjectSummary } from '#services/projects.ts'
 
 import { effectiveProjectRole, isWorkspaceAdmin, visibleProjectPredicate } from './access.ts'
 import { recordActivity } from './activity.ts'
-import * as cache from './cache.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import { deleteR2Keys } from './r2-delete.ts'
 import type { ServiceCtx } from './types.ts'
+import { createWorkspaceCatalogCache } from './workspace-catalog-cache.ts'
 
 interface ProjectIdentity {
   id: ReturnType<typeof crypto.randomUUID>
@@ -27,35 +27,12 @@ interface ProjectIdentity {
 }
 type CreatedProject = Types.Simplify<ProjectIdentity>
 
-const WS_META_TTL = 60
-const WS_META_LOCAL_TTL_MS = 5000
-const PROJECTS_CACHE_KEY = (workspaceId: string): string => `ws-meta:${workspaceId}:projects`
-const localCache = cache.createLocalCache<unknown[]>(WS_META_LOCAL_TTL_MS)
-
-const invalidateProjectsCache = async function invalidateProjectsCache(ctx: ServiceCtx): Promise<void> {
-  const cacheKey = PROJECTS_CACHE_KEY(ctx.workspaceId)
-  await cache.invalidate(ctx.kv, cacheKey)
-  localCache.invalidate(cacheKey)
-}
+const projectsCache = createWorkspaceCatalogCache('projects', data.listProjects)
+const invalidateProjectsCache = projectsCache.invalidate
 
 const ListProjectsOptionsSchema = z.object({ includeArchived: BooleanQueryParam.optional() })
 
-const listCachedActiveProjects = async function listCachedActiveProjects(ctx: ServiceCtx): Promise<unknown[]> {
-  const cacheKey = PROJECTS_CACHE_KEY(ctx.workspaceId)
-  const local = localCache.get(cacheKey)
-  if (local) {
-    return local
-  }
-  const cached = await cache.get<unknown[]>(ctx.kv, cacheKey)
-  if (cached) {
-    localCache.set(cacheKey, cached)
-    return cached
-  }
-  const result = await Effect.runPromise(data.listProjects(ctx.db, ctx.workspaceId))
-  await cache.set(ctx.kv, cacheKey, result, WS_META_TTL)
-  localCache.set(cacheKey, result)
-  return result
-}
+const listCachedActiveProjects = projectsCache.list
 
 export const listProjects = async function listProjects(ctx: ServiceCtx, opts: unknown = {}): Promise<unknown[]> {
   const parsed = ListProjectsOptionsSchema.safeParse(opts)
