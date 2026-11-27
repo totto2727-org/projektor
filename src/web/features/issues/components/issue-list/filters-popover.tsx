@@ -7,6 +7,7 @@ import type { TaskStatus } from '@/features/issues/components/board-utils.ts'
 
 import { computeFiltersPopoverPosition } from './filters-popover-position.ts'
 import type { FiltersPopoverPos } from './filters-popover-position.ts'
+import { parseDateField } from './use-filter-url-sync.ts'
 
 const ACTIVE_PILL_FONT_WEIGHT = 600
 const INACTIVE_PILL_FONT_WEIGHT = 400
@@ -159,7 +160,7 @@ const DateRangeFilter = ({
         aria-label='Date filter field'
         value={filterDateField}
         onChange={(event) => {
-          setFilterDateField(event.target.value as DateField)
+          setFilterDateField(parseDateField(event.currentTarget.value))
         }}
         className='w-full px-2 py-[0.3rem] border border-border rounded text-sm bg-bg text-text-base cursor-pointer'
       >
