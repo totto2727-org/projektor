@@ -172,7 +172,7 @@ const GlossaryHelp = ({ term }: { term: keyof typeof glossary }): JSX.Element =>
     </Popover>
   )
 }
-const OfflineBanner = (): null | JSX.Element => {
+const OfflineBanner = (): false | JSX.Element => {
   const [online, setOnline] = useState(true)
   useEffect(() => {
     const update = (): void => {
@@ -186,10 +186,12 @@ const OfflineBanner = (): null | JSX.Element => {
       removeEventListener('offline', update)
     }
   }, [])
-  return online ? null : (
-    <output className='offline-banner'>
-      You&apos;re offline. Changes won&apos;t save until your connection returns.
-    </output>
+  return (
+    !online && (
+      <output className='offline-banner'>
+        You&apos;re offline. Changes won&apos;t save until your connection returns.
+      </output>
+    )
   )
 }
 

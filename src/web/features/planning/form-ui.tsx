@@ -1,11 +1,11 @@
-import { Predicate } from 'effect'
+import { Array, Predicate } from 'effect'
 import type { JSX, ReactNode } from 'react'
 
 const messages = function messages(value: unknown): string[] {
   if (Predicate.isString(value)) {
     return [value]
   }
-  if (Array.isArray(value)) {
+  if (globalThis.Array.isArray(value)) {
     return value.flatMap((entry) => messages(entry))
   }
   if (Predicate.isObjectOrArray(value)) {
@@ -20,7 +20,7 @@ const messages = function messages(value: unknown): string[] {
  * Display Standard Schema issues without inventing a second validation layer.
  *
  * @param {{ errors: Readonly<unknown[]>; children?: ReactNode }} props The validation issues and optional content to display alongside them.
- * @returns {null | JSX.Element} An alert with distinct error messages, or null when no messages are present.
+ * @returns {false | JSX.Element} An alert with distinct error messages, or false when no messages are present.
  */
 export const FormErrors = ({
   errors,
@@ -28,16 +28,18 @@ export const FormErrors = ({
 }: {
   errors: Readonly<unknown[]>
   children?: ReactNode
-}): null | JSX.Element => {
+}): false | JSX.Element => {
   const text = [...new Set(errors.flatMap((entry) => messages(entry)))]
-  return text.length ? (
-    <div role='alert' className='text-danger-text text-[0.8rem] mb-3'>
-      {text.map((message) => (
-        <p key={message} className='m-0'>
-          {message}
-        </p>
-      ))}
-      {children}
-    </div>
-  ) : null
+  return (
+    Array.isReadonlyArrayNonEmpty(text) && (
+      <div role='alert' className='text-danger-text text-[0.8rem] mb-3'>
+        {text.map((message) => (
+          <p key={message} className='m-0'>
+            {message}
+          </p>
+        ))}
+        {children}
+      </div>
+    )
+  )
 }
