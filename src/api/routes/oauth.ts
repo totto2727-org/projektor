@@ -17,6 +17,7 @@ import {
   HTTP_OK,
   HTTP_FOUND,
 } from '#contracts/http-status.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import {
   describeScope,
   isLoopbackOnlyClient,
@@ -203,20 +204,20 @@ const authorizationFailure = function authorizationFailure(
   httpContext: Context<HonoEnv>,
   err: AuthorizationError,
 ): Response {
-  if (!err.redirectUri) {
+  if (!isNonEmptyText(err.redirectUri)) {
     return errorPage(httpContext, HTTP_BAD_REQUEST, 'Invalid authorization request', err.description)
   }
   const url = new URL(err.redirectUri)
   url.searchParams.set('error', err.code)
   url.searchParams.set('error_description', err.description)
-  if (err.state) {
+  if (isNonEmptyText(err.state)) {
     url.searchParams.set('state', err.state)
   }
   /*
    * RFC 9207: error responses carry `iss` too, so a client with several
    * authorization servers configured can tell which one rejected it.
    */
-  if (err.issuer) {
+  if (isNonEmptyText(err.issuer)) {
     url.searchParams.set('iss', err.issuer)
   }
   return httpContext.redirect(url.toString(), HTTP_FOUND)
