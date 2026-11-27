@@ -58,10 +58,12 @@ export class BrowserAuthenticationError extends Error {
 
 const JwtHeaderSchema = z.object({ alg: z.string(), kid: z.string().optional() })
 
+const JwtAudienceSchema = z.union([z.string(), z.array(z.string())])
+
 const JwtPayloadSchema = z.object({
   exp: z.number(),
   iat: z.number().optional(),
-  aud: z.union([z.string(), z.array(z.string())]),
+  aud: JwtAudienceSchema,
   iss: z.string(),
   email: z.string().min(MIN_JWT_EMAIL_LENGTH),
 })
@@ -150,20 +152,17 @@ export const verifyJwtPayload = async function verifyJwtPayload(
 type JwtHeader = z.infer<typeof JwtHeaderSchema>
 type JwtPayload = z.infer<typeof JwtPayloadSchema>
 // Access JWKS is public, independent of the API Worker transport or JWT_SECRET.
-const JwksSchema = Schema.Struct({
-  keys: Schema.Array(
-    Schema.Struct({
-      kty: Schema.String,
-      kid: Schema.optional(Schema.String),
-      alg: Schema.optional(Schema.String),
-      use: Schema.optional(Schema.String),
-      n: Schema.optional(Schema.String),
-      e: Schema.optional(Schema.String),
-      ext: Schema.optional(Schema.Boolean),
-      key_ops: Schema.optional(Schema.Array(Schema.String)),
-    }),
-  ),
+const JwkSchema = Schema.Struct({
+  kty: Schema.String,
+  kid: Schema.optional(Schema.String),
+  alg: Schema.optional(Schema.String),
+  use: Schema.optional(Schema.String),
+  n: Schema.optional(Schema.String),
+  e: Schema.optional(Schema.String),
+  ext: Schema.optional(Schema.Boolean),
+  key_ops: Schema.optional(Schema.Array(Schema.String)),
 })
+const JwksSchema = Schema.Struct({ keys: Schema.Array(JwkSchema) })
 const decodeJwksResponse = HttpClientResponse.schemaBodyJson(JwksSchema)
 let inMemoryCertsCache: { keys: JsonWebKey[]; expiresAt: number } | null = null
 
