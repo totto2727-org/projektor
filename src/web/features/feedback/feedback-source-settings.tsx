@@ -50,9 +50,9 @@ const renderSourceDetails = (source: FeedbackSource, onToggleActive: () => Promi
       <code className='font-mono text-[0.85rem]'>{source.tokenPreview}</code>
     </div>
 
-    <div className='flex flex-col gap-1 w-fit'>
+    <div className='flex flex-col gap-1'>
       <span className='text-[0.8rem] font-semibold text-text-muted'>Status</span>
-      <Button variant='outline' size='sm' onClick={asyncEventHandler(onToggleActive)}>
+      <Button variant='outline' size='sm' className='w-fit' onClick={asyncEventHandler(onToggleActive)}>
         {source.isActive ? 'Active' : 'Inactive'}
       </Button>
     </div>
