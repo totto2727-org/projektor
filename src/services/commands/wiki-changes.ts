@@ -251,8 +251,9 @@ const watchedPageIds = async function watchedPageIds(
   candidatePageIds: string[],
 ): Promise<Set<string>> {
   const { directWatchIds, subtreeRootIds } = await loadWikiWatchSets(ctx, orm)
+  const hasDirectWatches = Boolean(directWatchIds.size)
   const hasSubtreeWatches = Boolean(subtreeRootIds.size)
-  if (!Boolean(directWatchIds.size) && !hasSubtreeWatches) {
+  if (!hasDirectWatches && !hasSubtreeWatches) {
     return new Set()
   }
 
