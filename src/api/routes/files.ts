@@ -1,20 +1,17 @@
 import { Hono } from 'hono'
-import { flattenError } from 'zod'
 
+import { readAttachmentReview } from '#api/http/attachment-review.ts'
 import { jsonBody } from '#api/http/body.ts'
 import { coreFileRequest } from '#api/http/core-files.ts'
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import * as filesService from '#api/services/files.ts'
 import { ctxFromHono } from '#api/services/types.ts'
-import { ValidationError } from '#contracts/errors.ts'
 import { HTTP_CREATED } from '#contracts/http-status.ts'
-import { SetAttachmentReviewStatusSchema } from '#contracts/inputs/files.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import type { HonoEnv } from '#types'
 
 export const filesRouter = new Hono<HonoEnv>()
 const INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
-const ReviewStatusBodySchema = SetAttachmentReviewStatusSchema.omit({ attachmentId: true })
 filesRouter.get('/', async (httpContext) => {
   try {
     return httpContext.json(
@@ -54,13 +51,10 @@ filesRouter.post('/', async (httpContext) => {
 })
 filesRouter.patch('/:id/review-status', async (httpContext) => {
   try {
-    const parsed = ReviewStatusBodySchema.safeParse(await jsonBody(httpContext))
-    if (!parsed.success) {
-      throw new ValidationError(flattenError(parsed.error))
-    }
+    const parsed = await readAttachmentReview(httpContext)
     return httpContext.json(
       await filesService.setAttachmentReviewStatus(ctxFromHono(httpContext), {
-        ...parsed.data,
+        ...parsed,
         attachmentId: httpContext.req.param('id'),
       }),
     )
