@@ -44,7 +44,7 @@ export default defineConfig({
   resolve: { tsconfigPaths: true },
   run: {
     tasks: {
-      check: 'vp check',
+      check: { command: 'vp check', dependsOn: ['typecheck'] },
       ci: { command: '', dependsOn: ['check', 'test'] },
       deploy: { cache: false, command: 'alchemy deploy --config alchemy.run.ts --stage production' },
       dev: { cache: false, command: 'alchemy dev --config alchemy.run.ts' },
@@ -53,6 +53,7 @@ export default defineConfig({
       plan: { cache: false, command: 'alchemy plan --config alchemy.run.ts --stage production' },
       test: 'vp test run',
       'test:workers': 'vp test run --project workers',
+      typecheck: 'vp exec tsc --noEmit',
     },
   },
   test: {
