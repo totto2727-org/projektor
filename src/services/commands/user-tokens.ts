@@ -5,7 +5,6 @@ import { CreateUserTokenSchema } from '#contracts/inputs/user-tokens.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
-import { randomUuidTokenPair } from '#services/random-token.ts'
 
 import { ForbiddenError, ValidationError } from './errors.ts'
 
@@ -54,7 +53,7 @@ export const createUserToken = async function createUserToken(ctx: UserCtx, raw:
     }
   }
 
-  const rawToken = randomUuidTokenPair()
+  const rawToken = crypto.randomUUID() + crypto.randomUUID()
   const hash = await sha256Hex(rawToken)
 
   await ctx.db
