@@ -345,8 +345,8 @@ const WORKSPACE_CLEANUP_SQL: Readonly<string[]> = [
   'DELETE FROM workspaces WHERE id = ?1',
 ]
 
-const readBrand = async function readBrand(ctx: ServiceCtx): Promise<WorkspaceBrand> {
-  return Effect.runPromise(data.readWorkspaceBrand(ctx.db, ctx.workspaceId))
+const readBrand = async function readBrand(db: D1Database, workspaceId: string): Promise<WorkspaceBrand> {
+  return Effect.runPromise(data.readWorkspaceBrand(db, workspaceId))
 }
 
 const deleteWorkspaceData = async function deleteWorkspaceData(ctx: ServiceCtx, brand: WorkspaceBrand): Promise<void> {
@@ -408,7 +408,7 @@ export const deleteWorkspace = async function deleteWorkspace(
     throw new ConflictError('Delete all projects before deleting the workspace')
   }
 
-  const brand = await readBrand(ctx)
+  const brand = await readBrand(ctx.db, ctx.workspaceId)
   /*
    * PROJ-923: every table hanging off the workspace is cleaned up explicitly — D1
    * doesn't guarantee the FK cascades (PROJ-407), and FTS mirrors / R2 objects have no
@@ -478,7 +478,7 @@ export const getWorkspaceBrand = async function getWorkspaceBrand(
   ctx: ServiceCtx,
   workspaceSlug: string,
 ): Promise<WorkspaceBrandDto> {
-  return toBrandDto(await readBrand(ctx), workspaceSlug)
+  return toBrandDto(await readBrand(ctx.db, ctx.workspaceId), workspaceSlug)
 }
 
 export const getWorkspaceBrandForShare = async function getWorkspaceBrandForShare(
@@ -486,14 +486,14 @@ export const getWorkspaceBrandForShare = async function getWorkspaceBrandForShar
   workspaceId: string,
   workspaceSlug: string,
 ): Promise<WorkspaceBrandDto> {
-  return toBrandDto(await Effect.runPromise(data.readWorkspaceBrand(db, workspaceId)), workspaceSlug)
+  return toBrandDto(await readBrand(db, workspaceId), workspaceSlug)
 }
 
 export const getWorkspaceBrandLogoR2Key = async function getWorkspaceBrandLogoR2Key(
   db: D1Database,
   workspaceId: string,
 ): Promise<string | null> {
-  const workspaceBrand = await Effect.runPromise(data.readWorkspaceBrand(db, workspaceId))
+  const workspaceBrand = await readBrand(db, workspaceId)
   return workspaceBrand.logoR2Key ?? null
 }
 
@@ -510,7 +510,7 @@ export const updateWorkspaceBrand = async function updateWorkspaceBrand(
     throw new ValidationError(flattenError(parsed.error))
   }
 
-  const current = await readBrand(ctx)
+  const current = await readBrand(ctx.db, ctx.workspaceId)
   const cleared = BRAND_FIELDS.filter((key) => key in parsed.data && Predicate.isNullish(parsed.data[key]))
   const next: WorkspaceBrand = Struct.omit(current, cleared)
   Iterable.forEach(BRAND_FIELDS, (key) => {
@@ -541,7 +541,7 @@ export const uploadWorkspaceLogo = async function uploadWorkspaceLogo(
     throw new UnsupportedMediaTypeError('Logo must be PNG, JPEG or WebP')
   }
 
-  const current = await readBrand(ctx)
+  const current = await readBrand(ctx.db, ctx.workspaceId)
   const r2Key = `${ctx.workspaceId}/brand-logo/${crypto.randomUUID()}`
   await ctx.r2.put(r2Key, await file.arrayBuffer(), { httpMetadata: { contentType } })
 
@@ -565,7 +565,7 @@ export const uploadWorkspaceLogo = async function uploadWorkspaceLogo(
 
 export const deleteWorkspaceLogo = async function deleteWorkspaceLogo(ctx: ServiceCtx): Promise<{ ok: true }> {
   requireBrandWrite(ctx)
-  const current = await readBrand(ctx)
+  const current = await readBrand(ctx.db, ctx.workspaceId)
   const logoKey = current.logoR2Key ?? ''
   if (Predicate.isTruthy(logoKey)) {
     const next = { ...current }
@@ -583,7 +583,7 @@ const ownsLogoKey = function ownsLogoKey(workspaceId: string, r2Key: string): bo
 export const getWorkspaceLogoObject = async function getWorkspaceLogoObject(
   ctx: ServiceCtx,
 ): Promise<R2ObjectBody | null> {
-  const current = await readBrand(ctx)
+  const current = await readBrand(ctx.db, ctx.workspaceId)
   const logoKey = current.logoR2Key ?? ''
   if (!Predicate.isTruthy(logoKey) || !ownsLogoKey(ctx.workspaceId, logoKey)) {
     return null
