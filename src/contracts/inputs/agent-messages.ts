@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 import { objectInOrder } from './common.ts'
 
-const MAX_MESSAGE_LENGTH = 5000
+export const MAX_MESSAGE_LENGTH = 5000
 const MIN_PAGE_SIZE = 1
 const MAX_PAGE_SIZE = 100
 const DEFAULT_PAGE_SIZE = 50

@@ -3,11 +3,11 @@ import type { SQL } from 'drizzle-orm'
 import { String, Array, Iterable, Predicate } from 'effect'
 import { flattenError } from 'zod'
 
-import { PostMessageSchema } from '#contracts/inputs/agent-messages.ts'
+import { MAX_MESSAGE_LENGTH } from '#contracts/inputs/agent-messages.ts'
 import { ClaimFilesSchema, ListFileClaimsSchema, ReleaseFilesSchema } from '#contracts/inputs/file-claims.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
-import { SQL_NULL, drizzle, schema } from '#db'
+import { SQL_NULL, SQLITE_TRUE, drizzle, schema } from '#db'
 
 import { assertIssueAccess, assertProjectAccess, visibleProjectPredicate } from './access.ts'
 import { assertAgentSessionAccess } from './agent-identity.ts'
@@ -242,15 +242,12 @@ const releasedIdsFrom = function releasedIdsFrom(results: Readonly<D1Result[]>):
  * PostMessageSchema's body cap: force-claim notifications are built server-side and
  * inserted without re-validation (buildPostMessageStatements), so they must respect it
  * themselves.
- */
-const MESSAGE_BODY_MAX = PostMessageSchema.shape.body.maxLength ?? 5000
-
-/*
+ *
  * Quoted, comma-separated paths, cut short with "…and N more" so the result (plus the
- * caller's `overhead` characters of surrounding text) fits within MESSAGE_BODY_MAX.
+ * caller's `overhead` characters of surrounding text) fits within MAX_MESSAGE_LENGTH.
  */
 const formatPathList = function formatPathList(paths: Readonly<string[]>, overhead: number): string {
-  const max = MESSAGE_BODY_MAX - overhead
+  const max = MAX_MESSAGE_LENGTH - overhead
   let out = ''
   // oxlint-disable-next-line rules/no-for-loops -- Stop reading paths at the first one that would exceed the notification limit including the omitted count.
   for (const [index, path] of paths.entries()) {
@@ -643,7 +640,7 @@ export const listFileClaims = async function listFileClaims(
     conditions.push(eq(schema.issues.projectId, projectId))
   }
   if (includeStale !== true) {
-    conditions.push(eq(liveExpr, 1))
+    conditions.push(eq(liveExpr, SQLITE_TRUE))
   }
 
   /*
