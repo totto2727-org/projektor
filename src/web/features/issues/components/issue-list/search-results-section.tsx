@@ -6,21 +6,8 @@ import { ReviewTargetsSummary } from '@/features/issues/components/review-target
 import { formatIssueRef } from '@/features/issues/lib/issue-ref.ts'
 import { issueUrl } from '@/features/issues/utils/issue-url.ts'
 
+import { priorityBadge } from './issue-render-helpers.tsx'
 import type { SearchResult } from './use-issue-search.ts'
-
-const priorityBadge = function priorityBadge(result: SearchResult): JSX.Element {
-  return (
-    <span
-      className='inline-flex items-center px-1.5 py-0.5 rounded text-[0.7rem] font-semibold capitalize whitespace-nowrap'
-      style={{
-        background: `var(--priority-${result.priority}-bg, var(--priority-low-bg))`,
-        color: `var(--priority-${result.priority}-text, var(--text-muted))`,
-      }}
-    >
-      {result.priority === 'none' ? '–' : result.priority}
-    </span>
-  )
-}
 
 const statusBadge = function statusBadge(result: SearchResult): JSX.Element {
   return <span className='font-medium text-sm text-text-muted'>{result.status.replaceAll('_', ' ')}</span>

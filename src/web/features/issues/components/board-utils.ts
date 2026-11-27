@@ -97,6 +97,18 @@ export const categoryColor = function categoryColor(category: string | null): st
     : 'var(--text-muted)'
 }
 
+const statusStyles = (color: string): { label: { color: string }; button: { color: string; fontWeight: number } } => ({
+  label: { color },
+  button: { color, fontWeight: 500 },
+})
+const knownStatusStyles = new Map(
+  [...Object.values(CATEGORY_COLORS), 'var(--text-muted)'].map((color) => [color, statusStyles(color)]),
+)
+export const issueStatusStyles = (category: string | null): ReturnType<typeof statusStyles> => {
+  const color = categoryColor(category)
+  return knownStatusStyles.get(color) ?? statusStyles(color)
+}
+
 export const assigneeInitials = function assigneeInitials(name: string): string {
   const parts = name.trim().split(/\s+/u)
   if (parts.length >= MIN_MULTIWORD_NAME_PARTS) {

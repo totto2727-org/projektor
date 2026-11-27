@@ -4,7 +4,7 @@ import type { JSX } from 'react'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { Select } from '@/components/ui/select.tsx'
 import type { Issue } from '@/features/issues/components/board-utils.ts'
-import { PRIORITY_OPTIONS } from '@/features/issues/utils/issue-utils.ts'
+import { issuePriorityStyles, PRIORITY_OPTIONS } from '@/features/issues/utils/issue-utils.ts'
 
 export const PrioritySelect = ({
   issue,
@@ -24,12 +24,7 @@ export const PrioritySelect = ({
       capitalize
       onChange={onChange}
       options={PRIORITY_OPTIONS}
-      buttonStyle={{
-        background: `var(--priority-${issue.priority}-bg, var(--priority-low-bg))`,
-        color: `var(--priority-${issue.priority}-text, var(--text-muted))`,
-        fontWeight: 500,
-        borderColor: 'transparent',
-      }}
+      buttonStyle={issuePriorityStyles(issue.priority).button}
     />
   )
 }

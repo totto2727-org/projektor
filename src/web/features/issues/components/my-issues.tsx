@@ -5,12 +5,11 @@ import type { JSX } from 'react'
 
 import { hasSingleItem } from '#contracts/item-count.ts'
 import { formatIssueRef } from '@/features/issues/lib/issue-ref.ts'
-import { statusDisplayName } from '@/features/issues/lib/status.ts'
 import { issueUrl } from '@/features/issues/utils/issue-url.ts'
 import type { MyIssuesInitialData, ScopedIssue } from '@/features/issues/views/my-issues-page.tsx'
 
-import { categoryColor } from './board-utils.ts'
 import type { Issue } from './board-utils.ts'
+import { priorityBadge, statusBadge } from './issue-list/issue-render-helpers.tsx'
 import { ReviewTargetsSummary } from './review-targets-summary.tsx'
 
 const IN_REVIEW_ORDER = 0
@@ -67,28 +66,6 @@ const spBadge = function spBadge(pts: string): JSX.Element {
 				px-[0.3rem] font-semibold whitespace-nowrap leading-[1.6]'
     >
       {pts} SP
-    </span>
-  )
-}
-
-const priorityBadge = function priorityBadge(issue: Issue): JSX.Element {
-  return (
-    <span
-      className='inline-flex items-center px-1.5 py-0.5 rounded text-[0.7rem] font-semibold capitalize whitespace-nowrap'
-      style={{
-        background: `var(--priority-${issue.priority}-bg, var(--priority-low-bg))`,
-        color: `var(--priority-${issue.priority}-text, var(--text-muted))`,
-      }}
-    >
-      {issue.priority === 'none' ? '–' : issue.priority}
-    </span>
-  )
-}
-
-const statusBadge = function statusBadge(issue: Issue): JSX.Element {
-  return (
-    <span className='font-medium text-sm' style={{ color: categoryColor(issue.status_category) }}>
-      {statusDisplayName(issue.status_name, issue.status_key)}
     </span>
   )
 }

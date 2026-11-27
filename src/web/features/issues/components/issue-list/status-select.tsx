@@ -3,7 +3,7 @@ import { Array } from 'effect'
 import type { JSX } from 'react'
 
 import { Select } from '@/components/ui/select.tsx'
-import { categoryColor } from '@/features/issues/components/board-utils.ts'
+import { issueStatusStyles } from '@/features/issues/components/board-utils.ts'
 import type { Issue, TaskStatus } from '@/features/issues/components/board-utils.ts'
 import { formatIssueRef } from '@/features/issues/lib/issue-ref.ts'
 
@@ -30,10 +30,7 @@ export const StatusSelect = ({
       disabled={busy}
       onChange={onChange}
       options={statuses.map(({ id, name }) => ({ label: name, value: id }))}
-      buttonStyle={{
-        color: categoryColor(issue.status_category),
-        fontWeight: 500,
-      }}
+      buttonStyle={issueStatusStyles(issue.status_category).button}
     />
   )
 }

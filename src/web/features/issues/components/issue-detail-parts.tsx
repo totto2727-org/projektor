@@ -40,7 +40,7 @@ import { issueUrl } from '@/features/issues/utils/issue-url.ts'
 import { PRIORITY_OPTIONS } from '@/features/issues/utils/issue-utils.ts'
 import { useUnsavedUnloadGuard } from '@/features/issues/utils/use-unsaved-unload-guard.ts'
 
-import { categoryColor } from './board-utils.ts'
+import { issueStatusStyles } from './board-utils.ts'
 import type { Attachment, Comment, IssueData, IssueLink, Member, TaskStatus, TaskType } from './issue-detail-helpers.ts'
 import {
   formatBytes,
@@ -664,7 +664,7 @@ export const ChildIssuesSection = ({
             {child.status_category && (
               <span
                 className='px-2 py-[0.125rem] rounded text-xs font-medium border border-border shrink-0'
-                style={{ color: categoryColor(child.status_category) }}
+                style={issueStatusStyles(child.status_category).label}
               >
                 {child.status_name ?? child.status_category.replace('_', ' ')}
               </span>
@@ -737,7 +737,7 @@ const LinkItem = ({
         {link.linkedIssueStatusCategory && (
           <span
             className='px-[0.375rem] py-[0.0625rem] rounded-[3px] text-[0.7rem] bg-priority-low-bg font-medium'
-            style={{ color: categoryColor(link.linkedIssueStatusCategory) }}
+            style={issueStatusStyles(link.linkedIssueStatusCategory).label}
           >
             {link.linkedIssueStatusCategory.replace('_', ' ')}
           </span>
@@ -1907,13 +1907,13 @@ const StatusField = ({
           changeStatus(value)
         }}
         options={statuses.map(({ id, name }) => ({ label: name, value: id }))}
-        buttonStyle={{ color: categoryColor(issue.status_category), fontWeight: 500 }}
+        buttonStyle={issueStatusStyles(issue.status_category).button}
       />
     )
   }
   if (issue.status_name) {
     return (
-      <span className='text-sm font-medium' style={{ color: categoryColor(issue.status_category) }}>
+      <span className='text-sm font-medium' style={issueStatusStyles(issue.status_category).label}>
         {issue.status_name}
       </span>
     )

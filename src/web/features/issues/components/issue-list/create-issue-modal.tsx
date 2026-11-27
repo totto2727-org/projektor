@@ -9,7 +9,7 @@ import { Dialog } from '@/components/ui/dialog.tsx'
 import { Select } from '@/components/ui/select.tsx'
 import type { TaskStatus } from '@/features/issues/components/board-utils.ts'
 import { IssueMarkdownEditor as MarkdownEditor } from '@/features/issues/components/lazy-markdown-editor.tsx'
-import { PRIORITY_OPTIONS } from '@/features/issues/utils/issue-utils.ts'
+import { issuePriorityStyles, PRIORITY_OPTIONS } from '@/features/issues/utils/issue-utils.ts'
 
 import type { CreateIssueModalState, ProjectMeta } from './types.ts'
 
@@ -72,12 +72,7 @@ const CreateIssueModalFields = ({
           onChange={setCreatePriority}
           capitalize
           options={PRIORITY_OPTIONS}
-          buttonStyle={{
-            background: `var(--priority-${createPriority}-bg, var(--priority-low-bg))`,
-            color: `var(--priority-${createPriority}-text, var(--text-muted))`,
-            fontWeight: 500,
-            borderColor: 'transparent',
-          }}
+          buttonStyle={issuePriorityStyles(createPriority).button}
         />
       </div>
 
