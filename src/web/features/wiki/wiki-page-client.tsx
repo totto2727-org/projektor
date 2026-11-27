@@ -458,7 +458,7 @@ const TocList = ({
  * the viewport and crushed the title. Below 640px only Edit stays inline;
  * the rest move behind this menu. Mirrors AccountMenu's trigger+Popover shape.
  */
-const useDuplicateWikiPage = function useDuplicateWikiPage(): { duplicate: () => Promise<void>; duplicating: boolean } {
+const useDuplicateWikiPage = function useDuplicateWikiPage(): { duplicate: () => void; duplicating: boolean } {
   const seed = useWikiSeed()
   const [duplicating, setDuplicating] = useState(false)
   const duplicate = async function duplicate(): Promise<void> {
@@ -475,7 +475,7 @@ const useDuplicateWikiPage = function useDuplicateWikiPage(): { duplicate: () =>
     }
     setDuplicating(false)
   }
-  return { duplicate, duplicating }
+  return { duplicate: asyncEventHandler(duplicate), duplicating }
 }
 
 const PageActionOverflowMenu = ({
@@ -642,9 +642,7 @@ const PageActionOverflowMenu = ({
             className='page-action-menu-item'
             disabled={duplicating}
             onClick={() => {
-              runAndClose(() => {
-                void duplicate()
-              })
+              runAndClose(duplicate)
             }}
           >
             Duplicate
@@ -739,14 +737,7 @@ const PageHeader = ({
       <Button variant='outline' onClick={onStartEdit}>
         Edit
       </Button>
-      <Button
-        variant='outline'
-        size='sm'
-        disabled={duplicating}
-        onClick={() => {
-          void duplicate()
-        }}
-      >
+      <Button variant='outline' size='sm' disabled={duplicating} onClick={duplicate}>
         Duplicate
       </Button>
       <Button variant='danger' onClick={onDelete}>
@@ -2931,9 +2922,7 @@ const WikiPageContent = ({ workspaceSlug, projectId: projectIdProp, slug: slugPr
         pageTree={pageTree}
         slug={slug}
         onNavigate={navigateTo}
-        onCreate={() => {
-          startCreate(null)
-        }}
+        onCreate={startCreate}
         filters={filters}
         stale={stale}
       >
