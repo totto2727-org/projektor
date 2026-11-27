@@ -336,28 +336,12 @@ interface CreateEpicModalProps {
   submitCreate: (formData: FormData) => void
 }
 
-const CreateEpicModal = ({
-  showCreate,
-  closeCreate,
-  createTitle,
-  setCreateTitle,
-  createProjectId,
-  setCreateProjectId,
-  createPriority,
-  setCreatePriority,
-  submitting,
-  createError,
-  projects,
-  createValid,
-  workspaceSlug,
-  epicTypeId,
-  submitCreate,
-}: CreateEpicModalProps): undefined | JSX.Element => {
-  const formId = useId()
-  if (!showCreate) {
-    return undefined
-  }
-  const renderEpicTitleField = (): JSX.Element => (
+const renderEpicTitleField = function renderEpicTitleField(
+  formId: string,
+  createTitle: string,
+  setCreateTitle: (title: string) => void,
+): JSX.Element {
+  return (
     <div className='mb-[0.875rem]'>
       <label
         htmlFor={`${formId}-title`}
@@ -379,7 +363,29 @@ const CreateEpicModal = ({
       />
     </div>
   )
+}
 
+const CreateEpicModal = ({
+  showCreate,
+  closeCreate,
+  createTitle,
+  setCreateTitle,
+  createProjectId,
+  setCreateProjectId,
+  createPriority,
+  setCreatePriority,
+  submitting,
+  createError,
+  projects,
+  createValid,
+  workspaceSlug,
+  epicTypeId,
+  submitCreate,
+}: CreateEpicModalProps): undefined | JSX.Element => {
+  const formId = useId()
+  if (!showCreate) {
+    return undefined
+  }
   const renderEpicProjectField = (): JSX.Element => (
     <div>
       <label
@@ -444,7 +450,7 @@ const CreateEpicModal = ({
         <input type='hidden' name='projectId' value={createProjectId} />
         <input type='hidden' name='priority' value={createPriority} />
         {isNonEmptyText(epicTypeId) && <input type='hidden' name='typeId' value={epicTypeId} />}
-        {renderEpicTitleField()}
+        {renderEpicTitleField(formId, createTitle, setCreateTitle)}
 
         <div className='flex gap-3 mb-5 flex-wrap items-end'>
           {hasMultipleItems(projects) && renderEpicProjectField()}
@@ -456,6 +462,26 @@ const CreateEpicModal = ({
       </form>
     </Dialog>
   )
+}
+
+const useEpicSort = function useEpicSort(): {
+  sortBy: SortKey
+  sortDir: 'asc' | 'desc'
+  toggleSort: (key: SortKey) => void
+} {
+  const [sortBy, setSortBy] = useState<SortKey>('created_at')
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
+
+  const toggleSort = function toggleSort(key: SortKey): void {
+    if (sortBy === key) {
+      setSortDir((direction) => (direction === 'asc' ? 'desc' : 'asc'))
+    } else {
+      setSortBy(key)
+      setSortDir('asc')
+    }
+  }
+
+  return { sortBy, sortDir, toggleSort }
 }
 
 export const EpicList = ({
@@ -482,8 +508,7 @@ export const EpicList = ({
   const { projects } = initialData
   const epicTypeId = initialData.taskTypes.find((entry) => entry.key === 'epic')?.id
 
-  const [sortBy, setSortBy] = useState<SortKey>('created_at')
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
+  const { sortBy, sortDir, toggleSort } = useEpicSort()
 
   const epics: EpicItem[] = initialData.page.items
 
@@ -502,15 +527,6 @@ export const EpicList = ({
     openCreate,
     submitCreate,
   } = useCreateEpicForm(projectId, projects, epicTypeId)
-
-  const toggleSort = function toggleSort(key: SortKey): void {
-    if (sortBy === key) {
-      setSortDir((direction) => (direction === 'asc' ? 'desc' : 'asc'))
-    } else {
-      setSortBy(key)
-      setSortDir('asc')
-    }
-  }
 
   const filteredEpics = epics
   const derivedStatuses = computeDerivedStatuses(epics)
