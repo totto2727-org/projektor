@@ -78,7 +78,9 @@ export const Select = ({
       id={id}
       aria-label={ariaLabel}
       className={buttonClass}
-      style={{ textTransform: capitalize === true ? 'capitalize' : undefined, ...buttonStyle }}
+      style={
+        capitalize === true ? { textTransform: 'capitalize', ...buttonStyle } : (buttonStyle ?? DEFAULT_OPTION_STYLE)
+      }
     >
       <SelectValue>{label}</SelectValue>
     </SelectTrigger>
