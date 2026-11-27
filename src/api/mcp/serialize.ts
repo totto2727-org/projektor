@@ -232,8 +232,9 @@ const summarize = function summarize(issue: Record<string, unknown>): Record<str
   if (Predicate.isString(issue.body)) {
     out.body = issue.body
   }
-  if (issue.bodyTruncated) {
-    out.bodyTruncated = true
+  const bodyTruncated = Boolean(issue.bodyTruncated)
+  if (bodyTruncated) {
+    out.bodyTruncated = bodyTruncated
   }
   return out
 }
