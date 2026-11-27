@@ -61,13 +61,21 @@ const liveLeaseHoldersForProject = async function liveLeaseHoldersForProject(
   return live.map((lease) => lease.issueId)
 }
 
-// The claiming session must itself be live — a dead agent can't hold a lease.
-const assertAgentSessionLive = async function assertAgentSessionLive(
+/*
+ * PROJ-929: a call that carries a live agentId implicitly refreshes that session's
+ * heartbeat, so explicit heartbeat_agent calls become optional during a claim loop.
+ * Verify the session against one cutoff before updating its heartbeat, so the touch
+ * cannot revive a crashed agent's session. Return that same cutoff for the lease checks
+ * below; the heartbeat timestamp is read separately after the session has passed.
+ * Keep this local: agents.ts imports this module for releaseLeasesForAgent, so importing
+ * back would create a cycle.
+ */
+const assertLiveAndTouchAgentSession = async function assertLiveAndTouchAgentSession(
   orm: ReturnType<typeof drizzle>,
   ctx: ServiceCtx,
   agentId: string,
-  cutoff: number,
-): Promise<void> {
+): Promise<number> {
+  const cutoff = liveCutoff()
   const session = await orm
     .select({
       status: schema.agentSessions.status,
@@ -82,24 +90,6 @@ const assertAgentSessionLive = async function assertAgentSessionLive(
   if (session.status !== 'active' || session.heartbeat <= cutoff) {
     throw new ValidationError(validationIssues(['Agent session is not live — heartbeat before claiming'], {}))
   }
-}
-
-/*
- * PROJ-929: a call that carries a live agentId implicitly refreshes that session's
- * heartbeat, so explicit heartbeat_agent calls become optional during a claim loop.
- * Safe to call unconditionally at its one call site below: that call only happens after
- * assertAgentSessionLive already confirmed this session is live, so this can't revive a
- * crashed agent's session the way an unconditional touch in claimFiles could (see
- * touchAgentHeartbeatIfLive there, which guards it explicitly for that reason).
- * Local rather than imported from services/agents.ts for the same reason
- * SESSION_TTL_SECONDS is duplicated below: agents.ts already imports from this file
- * (releaseLeasesForAgent), so importing back would cycle.
- */
-const touchAgentHeartbeat = async function touchAgentHeartbeat(
-  orm: ReturnType<typeof drizzle>,
-  ctx: ServiceCtx,
-  agentId: string,
-): Promise<void> {
   await orm
     .update(schema.agentSessions)
     .set({ lastHeartbeatAt: currentEpochSeconds() })
@@ -110,27 +100,18 @@ const touchAgentHeartbeat = async function touchAgentHeartbeat(
         eq(schema.agentSessions.status, 'active'),
       ),
     )
-}
-
-const assertLiveAndTouchAgentSession = async function assertLiveAndTouchAgentSession(
-  orm: ReturnType<typeof drizzle>,
-  ctx: ServiceCtx,
-  agentId: string,
-): Promise<number> {
-  const cutoff = liveCutoff()
-  await assertAgentSessionLive(orm, ctx, agentId, cutoff)
-  await touchAgentHeartbeat(orm, ctx, agentId)
   return cutoff
 }
 
 /*
- * PROJ-929: statement-builder twin of touchAgentHeartbeat above, for callers (e.g.
- * updateIssue) that need it folded into their own ctx.db.batch() rather than executed
- * on its own — same PROJ-870 convention as buildReleaseLeaseForClosedIssueStatement.
+ * PROJ-929: batched counterpart to the heartbeat update in
+ * assertLiveAndTouchAgentSession above, for callers (e.g. updateIssue) that need it folded
+ * into their own ctx.db.batch() rather than executed on its own — same PROJ-870 convention
+ * as buildReleaseLeaseForClosedIssueStatement.
  * Gated on status='active' AND heartbeat > cutoff (not just active) so it's a no-op for
  * an already-stale session, same reasoning as touchAgentHeartbeatIfLive in
  * file-claims.ts: the caller here has NOT already confirmed liveness the way
- * claimIssue's touchAgentHeartbeat call site has, so the guard must be explicit.
+ * claimIssue's assertLiveAndTouchAgentSession call site has, so the guard must be explicit.
  */
 export const buildTouchAgentHeartbeatIfLiveStatement = function buildTouchAgentHeartbeatIfLiveStatement(
   ctx: ServiceCtx,
@@ -229,7 +210,7 @@ export const claimIssue = async function claimIssue(ctx: ServiceCtx, raw: unknow
   const orm = drizzle(ctx.db, { schema })
   /*
    * PROJ-929: this call carries a live agentId, so it refreshes the session's heartbeat
-   * (see touchAgentHeartbeat) — done even if the claim itself is later rejected below,
+   * (see assertLiveAndTouchAgentSession) — done even if the claim itself is later rejected below,
    * since the agent proved itself live regardless of whether this particular issue was
    * available.
    */
