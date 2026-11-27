@@ -1968,9 +1968,7 @@ const StatusField = ({
         ariaLabel='Change status'
         value={issue.status_id ?? ''}
         disabled={updatingStatus}
-        onChange={(value) => {
-          changeStatus(value)
-        }}
+        onChange={changeStatus}
         options={statuses.map(({ id, name }) => ({ label: name, value: id }))}
         buttonStyle={issueStatusStyles(issue.status_category).button}
       />
@@ -2006,9 +2004,7 @@ const TypeField = ({
           ariaLabel='Change type'
           value={issue.type_id ?? ''}
           disabled={updatingType}
-          onChange={(value) => {
-            changeType(value)
-          }}
+          onChange={changeType}
           options={[{ label: 'No type', value: '' }, ...taskTypes.map(({ id, name }) => ({ label: name, value: id }))]}
         />
         {/* PROJ-602: without this, a rejected type change (e.g. demoting an epic
@@ -2159,9 +2155,7 @@ export const SidebarPanel = ({
         value={issue.priority}
         disabled={updatingPriority}
         capitalize
-        onChange={(value) => {
-          changePriority(value)
-        }}
+        onChange={changePriority}
         options={PRIORITY_OPTIONS}
         buttonStyle={{
           color: priorityStyle.text,
