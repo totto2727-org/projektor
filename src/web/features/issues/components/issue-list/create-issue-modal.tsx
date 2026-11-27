@@ -1,5 +1,5 @@
 'use client'
-import { Array } from 'effect'
+import { String, Array } from 'effect'
 import { useId } from 'react'
 import type { JSX } from 'react'
 
@@ -152,7 +152,7 @@ export const CreateIssueModal = ({ modal, projects, taskTypes, statuses }: Creat
   const descriptionId = useId()
   const renderCreateIssueContent = (): JSX.Element => (
     <div className='flex-1 min-h-0 overflow-y-auto overscroll-contain px-6'>
-      {createError && (
+      {String.isNonEmpty(createError ?? '') && (
         <p role='alert' className='text-danger-text mb-3 text-sm'>
           {createError}
         </p>
@@ -205,7 +205,9 @@ export const CreateIssueModal = ({ modal, projects, taskTypes, statuses }: Creat
       <h2 className='shrink-0 px-6 pt-6 pb-4 text-lg font-bold text-text-base'>New issue</h2>
 
       <form action={submitCreate} className='flex flex-col flex-1 min-h-0'>
-        {modal.workspaceSlug && <input type='hidden' name='workspaceSlug' value={modal.workspaceSlug} />}
+        {String.isNonEmpty(modal.workspaceSlug ?? '') && (
+          <input type='hidden' name='workspaceSlug' value={modal.workspaceSlug} />
+        )}
         <input type='hidden' name='projectId' value={modal.createProjectId} />
         <input type='hidden' name='priority' value={modal.createPriority} />
         <input type='hidden' name='body' value={modal.createBody} />

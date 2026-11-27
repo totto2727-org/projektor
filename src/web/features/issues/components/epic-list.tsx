@@ -4,6 +4,7 @@ import { useActionState, useId, useState } from 'react'
 import type { JSX } from 'react'
 
 import { hasMultipleItems } from '#contracts/item-count.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { Button } from '@/components/ui/button.tsx'
 import { Card } from '@/components/ui/card.tsx'
 import { Dialog } from '@/components/ui/dialog.tsx'
@@ -67,7 +68,7 @@ const computeDerivedStatuses = function computeDerivedStatuses(epics: Readonly<I
   const derived: TaskStatus[] = []
   const seen = new Set<string>()
   Iterable.forEach(epics, (ep) => {
-    if (ep.status_id && !seen.has(ep.status_id)) {
+    if (isNonEmptyText(ep.status_id) && !seen.has(ep.status_id)) {
       seen.add(ep.status_id)
       derived.push({
         id: ep.status_id,
@@ -124,7 +125,7 @@ const EpicListHeader = (props: EpicListHeaderProps): JSX.Element => (
       setFilterDateTo={props.setFilterDateTo}
       isSearchActive={false}
     />
-    {props.epicTypeId && (
+    {isNonEmptyText(props.epicTypeId) && (
       <Button variant='primary' size='sm' onClick={props.onOpenCreate}>
         + New Epic
       </Button>
@@ -430,17 +431,17 @@ const CreateEpicModal = ({
     >
       <h2 className='mb-5 text-lg font-bold text-text-base'>New Epic</h2>
 
-      {createError && (
+      {isNonEmptyText(createError) && (
         <p role='alert' className='text-danger-text mb-3 text-sm'>
           {createError}
         </p>
       )}
 
       <form action={submitCreate}>
-        {workspaceSlug && <input type='hidden' name='workspaceSlug' value={workspaceSlug} />}
+        {isNonEmptyText(workspaceSlug) && <input type='hidden' name='workspaceSlug' value={workspaceSlug} />}
         <input type='hidden' name='projectId' value={createProjectId} />
         <input type='hidden' name='priority' value={createPriority} />
-        {epicTypeId && <input type='hidden' name='typeId' value={epicTypeId} />}
+        {isNonEmptyText(epicTypeId) && <input type='hidden' name='typeId' value={epicTypeId} />}
         {renderEpicTitleField()}
 
         <div className='flex gap-3 mb-5 flex-wrap items-end'>

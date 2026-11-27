@@ -1,6 +1,7 @@
 'use client'
 import type { JSX } from 'react'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { asyncEventHandler } from '@/async-event-handler.ts'
 import type { Issue } from '@/features/issues/components/board-utils.ts'
 
@@ -95,7 +96,7 @@ export const IssueListLayout = ({
 }: IssueListLayoutProps): JSX.Element => (
   <div>
     {/* Project description banner — shown when filtering by a specific project */}
-    {filters.filterProject && projectDescription && (
+    {filters.filterProject && isNonEmptyText(projectDescription) && (
       <p
         className={[
           'mb-4 px-[0.875rem] py-[0.625rem] bg-surface border border-border rounded-md text-sm',
@@ -115,7 +116,7 @@ export const IssueListLayout = ({
       issues={data.issues}
     />
 
-    {data.updateError && (
+    {isNonEmptyText(data.updateError) && (
       <p role='alert' className='text-danger-text mb-2'>
         {data.updateError}
       </p>

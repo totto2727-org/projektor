@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useMemo, useState } from 'react
 import type { JSX, ReactNode } from 'react'
 
 import { nativeErrorMessageOr } from '#contracts/error-message.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { unwrapResult } from '@/client/functions.ts'
 import { Button } from '@/components/ui/button.tsx'
 import { Select } from '@/components/ui/select.tsx'
@@ -140,7 +141,7 @@ export const IssueBulkProvider = ({
           Select all loaded
         </Button>
         {selected.size > 0 && renderBulkSelectionActions()}
-        {error && (
+        {isNonEmptyText(error) && (
           <p role='alert' className='text-danger-text'>
             {error}
           </p>

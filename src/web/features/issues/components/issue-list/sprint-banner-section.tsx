@@ -1,5 +1,5 @@
 'use client'
-import { Array, Schema } from 'effect'
+import { String, Array, Schema } from 'effect'
 import type { SubmitEvent, JSX, Dispatch, SetStateAction } from 'react'
 import { useState } from 'react'
 
@@ -226,7 +226,7 @@ const SprintEditForm = ({
   setSprintEditing: Dispatch<SetStateAction<boolean>>
 }): JSX.Element => (
   <form onSubmit={saveSprintEdit}>
-    {sprintEditError && (
+    {String.isNonEmpty(sprintEditError ?? '') && (
       <p role='alert' className='text-danger-text text-sm mb-2'>
         {sprintEditError}
       </p>
@@ -288,7 +288,9 @@ const SprintBannerView = ({
         ✕ Clear sprint
       </button>
     </div>
-    {sprintDetail.goal && <p className='mt-1 text-sm text-text-muted m-0'>{sprintDetail.goal}</p>}
+    {String.isNonEmpty(sprintDetail.goal ?? '') && (
+      <p className='mt-1 text-sm text-text-muted m-0'>{sprintDetail.goal}</p>
+    )}
     <SprintProgress issues={issues} />
   </>
 )
@@ -369,7 +371,7 @@ export const SprintBannerSection = ({
 
       setSprintEditing(false)
     } catch (error) {
-      setSprintEditError(String(error))
+      setSprintEditError(globalThis.String(error))
     }
     setSprintEditSaving(false)
   }

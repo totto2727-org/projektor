@@ -1,5 +1,5 @@
 'use client'
-import { Array } from 'effect'
+import { String, Array } from 'effect'
 import type { ComponentProps, JSX, Dispatch, RefObject, SetStateAction } from 'react'
 
 import { Button } from '@/components/ui/button.tsx'
@@ -91,7 +91,7 @@ const FilterSelects = ({
           { label: 'No epic', value: 'none' },
           ...epics.map((epic) => ({
             value: epic.id,
-            label: `${epic.project_key ? `${epic.project_key}-${epic.number}` : `#${epic.number}`} ${epic.title}`,
+            label: `${String.isNonEmpty(epic.project_key ?? '') ? `${epic.project_key}-${epic.number}` : `#${epic.number}`} ${epic.title}`,
           })),
         ]}
       />
