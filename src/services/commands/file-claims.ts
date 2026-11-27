@@ -20,10 +20,19 @@ import { selectInChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 
 /*
+ * PROJ-636: mirrors SESSION_TTL_SECONDS in services/issue-leases.ts, which in turn mirrors
+ * ACTIVE_TTL in services/agents.ts. Kept local for the same reason theirs are: agents.ts
+ * already imports releaseClaimsForAgent from here, so importing back would cycle.
+ */
+const SESSION_TTL_SECONDS = 120
+
+const liveCutoff = (): number => currentEpochSeconds() - SESSION_TTL_SECONDS
+
+/*
  * PROJ-929: a call that carries an already-live agentId implicitly refreshes that
  * session's heartbeat, so explicit heartbeat_agent calls become optional during a claim
  * loop. Local rather than imported from services/agents.ts for the same reason
- * SESSION_TTL_SECONDS below is duplicated: agents.ts already imports from this file
+ * SESSION_TTL_SECONDS is duplicated: agents.ts already imports from this file
  * (releaseClaimsForAgent), so importing back would cycle.
  *
  * Deliberately gated on the session being live ALREADY (status='active' AND heartbeat
@@ -37,8 +46,8 @@ const touchAgentHeartbeatIfLive = async function touchAgentHeartbeatIfLive(
   orm: ReturnType<typeof drizzle>,
   ctx: ServiceCtx,
   agentId: string,
-  cutoff: number,
 ): Promise<void> {
+  const cutoff = liveCutoff()
   await orm
     .update(schema.agentSessions)
     .set({ lastHeartbeatAt: currentEpochSeconds() })
@@ -51,15 +60,6 @@ const touchAgentHeartbeatIfLive = async function touchAgentHeartbeatIfLive(
       ),
     )
 }
-
-/*
- * PROJ-636: mirrors SESSION_TTL_SECONDS in services/issue-leases.ts, which in turn mirrors
- * ACTIVE_TTL in services/agents.ts. Kept local for the same reason theirs are: agents.ts
- * already imports releaseClaimsForAgent from here, so importing back would cycle.
- */
-const SESSION_TTL_SECONDS = 120
-
-const liveCutoff = (): number => currentEpochSeconds() - SESSION_TTL_SECONDS
 
 /*
  * PROJ-928: an agentless claim (agentId null — see loadActiveClaimsByPath) has no
@@ -314,7 +314,7 @@ export const claimFiles = async function claimFiles(ctx: ServiceCtx, raw: unknow
      * PROJ-929: refresh the acting session's heartbeat if it's already live (see
      * touchAgentHeartbeatIfLive) — done even if the claim itself is later rejected below.
      */
-    await touchAgentHeartbeatIfLive(orm, ctx, agentId, liveCutoff())
+    await touchAgentHeartbeatIfLive(orm, ctx, agentId)
   }
 
   // Pre-check all paths for active claims — all-or-nothing on conflict.
