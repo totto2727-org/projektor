@@ -57,7 +57,7 @@ const SourceCard = ({
 }): JSX.Element => {
   const total = summary?.totalCount ?? 0
   const timestamps = summary?.versions.flatMap((version) => version.lastSeenAt) ?? []
-  const lastSeenAt = Math.max(0, Number.ReducerMax.combineAll(timestamps))
+  const lastSeenAt = Number.ReducerMax.combineAll(timestamps)
   return (
     <a
       href={`/feedback/${encodeURIComponent(source.id)}?workspace=${encodeURIComponent(workspaceSlug)}&projectId=${encodeURIComponent(projectId)}`}
