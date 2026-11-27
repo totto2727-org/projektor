@@ -8,7 +8,7 @@ import { BooleanQueryParam, IdSchema } from '#contracts/inputs/common.ts'
 import { CreateProjectSchema, UpdateProjectSchema } from '#contracts/inputs/projects.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { drizzle, schema } from '#db'
+import { SQL_NULL, drizzle, schema } from '#db'
 import * as data from '#services'
 import type { Project, ProjectSummary } from '#services/projects.ts'
 
@@ -245,7 +245,7 @@ const projectChanges = function projectChanges(
     changes.agentWipLimit = agentWipLimit.value
   }
   if (Predicate.isNotNullish(input.archived)) {
-    changes.archivedAt = input.archived ? now : null
+    changes.archivedAt = input.archived ? now : SQL_NULL
   }
 
   if (Array.isArrayEmpty(Object.keys(changes))) {
