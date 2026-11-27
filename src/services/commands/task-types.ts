@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { Predicate, Effect } from 'effect'
+import { Predicate } from 'effect'
 import { z } from 'zod'
 
 import { IdSchema } from '#contracts/inputs/common.ts'
@@ -9,23 +9,14 @@ import { SQLITE_FALSE, SQLITE_TRUE, drizzle, schema } from '#db'
 import { SQL_NULL } from '#db/sql-null.ts'
 import { listTaskTypes as queryTypes } from '#services/task-types.ts'
 
-import * as cache from './cache.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import { prepareQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
+import { createWorkspaceCatalogCache } from './workspace-catalog-cache.ts'
 
 const INITIAL_TASK_POSITION = 0
 
-const WS_META_TTL = 60
-const WS_META_LOCAL_TTL_MS = 5000
-const TASK_TYPES_CACHE_KEY = (workspaceId: string): string => `ws-meta:${workspaceId}:task-types`
-const localCache = cache.createLocalCache<unknown[]>(WS_META_LOCAL_TTL_MS)
-
-const invalidateTaskTypesCache = async function invalidateTaskTypesCache(ctx: ServiceCtx): Promise<void> {
-  const cacheKey = TASK_TYPES_CACHE_KEY(ctx.workspaceId)
-  await cache.invalidate(ctx.kv, cacheKey)
-  localCache.invalidate(cacheKey)
-}
+const taskTypesCache = createWorkspaceCatalogCache('task-types', queryTypes)
 
 const buildTaskTypeUpdateSet = function buildTaskTypeUpdateSet(
   data: z.infer<typeof UpdateTaskTypeSchema>,
@@ -50,22 +41,7 @@ const buildTaskTypeUpdateSet = function buildTaskTypeUpdateSet(
 }
 
 export const listTaskTypes = async function listTaskTypes(ctx: ServiceCtx): Promise<unknown[]> {
-  const cacheKey = TASK_TYPES_CACHE_KEY(ctx.workspaceId)
-  const local = localCache.get(cacheKey)
-  if (local) {
-    return local
-  }
-
-  const cached = await cache.get<unknown[]>(ctx.kv, cacheKey)
-  if (cached) {
-    localCache.set(cacheKey, cached)
-    return cached
-  }
-
-  const result = await Effect.runPromise(queryTypes(ctx.db, ctx.workspaceId))
-  await cache.set(ctx.kv, cacheKey, result, WS_META_TTL)
-  localCache.set(cacheKey, result)
-  return result
+  return taskTypesCache.list(ctx)
 }
 
 interface CreatedTaskType {
@@ -112,7 +88,7 @@ export const createTaskType = async function createTaskType(ctx: ServiceCtx, raw
     ]),
   )
 
-  await invalidateTaskTypesCache(ctx)
+  await taskTypesCache.invalidate(ctx)
   return { id, key, name }
 }
 
@@ -155,7 +131,7 @@ export const updateTaskType = async function updateTaskType(
       : update
   await write
 
-  await invalidateTaskTypesCache(ctx)
+  await taskTypesCache.invalidate(ctx)
   return { ok: true }
 }
 
@@ -191,7 +167,7 @@ export const deleteTaskType = async function deleteTaskType(ctx: ServiceCtx, id:
     .delete(schema.taskTypes)
     .where(and(eq(schema.taskTypes.id, id), eq(schema.taskTypes.workspaceId, ctx.workspaceId)))
 
-  await invalidateTaskTypesCache(ctx)
+  await taskTypesCache.invalidate(ctx)
   return { ok: true }
 }
 
