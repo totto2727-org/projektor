@@ -60,7 +60,7 @@ export const BacklogRow = ({
   return (
     <tr
       key={issue.id}
-      className='border-b border-border group'
+      className={`border-b border-border group ${isDragging ? 'opacity-50' : 'opacity-100'}`}
       draggable
       onDragStart={(selectedEvent: DragEvent<HTMLElement>) => {
         onDragStart(selectedEvent, issue.id)
@@ -73,7 +73,6 @@ export const BacklogRow = ({
       }}
       onDragEnd={onDragEnd}
       style={{
-        opacity: isDragging ? 0.5 : 1,
         boxShadow: isOver ? 'inset 0 2px 0 0 var(--accent)' : undefined,
       }}
     >
