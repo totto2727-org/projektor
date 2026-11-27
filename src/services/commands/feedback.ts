@@ -1,4 +1,4 @@
-import { String, Iterable, Predicate, Effect, Number } from 'effect'
+import { String, Array, Iterable, Predicate, Effect, Number } from 'effect'
 import { flattenError } from 'zod'
 
 import {
@@ -17,6 +17,7 @@ import { createIssueFromFeedback } from './issues.ts'
 import { inChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 
+const FEEDBACK_READ_GROUP_SIZE = 90
 const ACTIVE_SOURCE_FLAG = 1
 const POSITIVE_THUMBS_THRESHOLD = 0
 const CONVERTED_TITLE_MAX_LENGTH = 120
@@ -318,7 +319,8 @@ export const bulkConvertToIssue = async function bulkConvertToIssue(
 
   await requireProjectWriteAccess(ctx, projectId)
 
-  const rows = await inChunks(feedbackIds, (chunk) => {
+  // Each group keeps IN's duplicate handling before the public missing/linked checks.
+  const reads = Array.chunksOf(feedbackIds, FEEDBACK_READ_GROUP_SIZE).map((chunk) => {
     const placeholders = chunk.map(() => '?').join(', ')
     return ctx.db
       .prepare(
@@ -326,9 +328,9 @@ export const bulkConvertToIssue = async function bulkConvertToIssue(
          FROM feedback WHERE id IN (${placeholders}) AND project_id = ? AND workspace_id = ?`,
       )
       .bind(...chunk, projectId, ctx.workspaceId)
-      .all<BulkConvertFeedbackRow>()
-      .then((result) => result.results)
   })
+  const batches = await ctx.db.batch<BulkConvertFeedbackRow>(reads)
+  const rows = batches.flatMap((batch) => batch.results)
   if (rows.length !== feedbackIds.length) {
     throw new NotFoundError('Feedback not found')
   }

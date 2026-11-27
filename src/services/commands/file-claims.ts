@@ -15,7 +15,7 @@ import { buildPostMessageStatements } from './agent-messages.ts'
 import { ConflictError, ValidationError } from './errors.ts'
 import { resolveVisibleProjectIdParam } from './projects.ts'
 import { broadcastWorkspaceEvent } from './realtime.ts'
-import { inChunks } from './sql.ts'
+import { selectInChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 
 /*
@@ -122,7 +122,7 @@ interface FileClaimResult {
   reclaimed: (ReleasedClaim & { live: boolean })[]
 }
 
-// The inChunks helper keeps each query under D1's 100-bound-parameter cap. See services/sql.ts.
+// Claim-map iteration determines the order of holder authorization and stale releases.
 const loadActiveClaimsByPath = async function loadActiveClaimsByPath(
   orm: ReturnType<typeof drizzle>,
   workspaceId: string,
@@ -130,7 +130,7 @@ const loadActiveClaimsByPath = async function loadActiveClaimsByPath(
   cutoff: number,
   agentlessCutoff: number,
 ): Promise<Map<string, ActiveClaim>> {
-  const activeClaims = await inChunks(paths, (chunk) =>
+  const activeClaims = await selectInChunks(orm, paths, (chunk) =>
     orm
       /*
        * Columns enumerated rather than `.select()` because the session fields have to
@@ -493,10 +493,8 @@ export const releaseFiles = async function releaseFiles(
   const orm = drizzle(ctx.db, { schema })
   const now = currentEpochSeconds()
 
-  /* The inChunks helper keeps each read under D1's 100-bound-parameter cap (paths are caller-scaled).
-   * projectId is joined in directly (PROJ-864) so the broadcast below needs no follow-up
-   * query, whether or not issueId was given. */
-  const toRelease = await inChunks(paths, (pathChunk) => {
+  // Keep project and session checks in first-seen order across the path groups.
+  const toRelease = await selectInChunks(orm, paths, (pathChunk) => {
     const conditions = [
       eq(schema.issueFileClaims.workspaceId, ctx.workspaceId),
       inArray(schema.issueFileClaims.path, pathChunk),

@@ -18,7 +18,7 @@ import type { Sprint } from '#services/sprints.ts'
 
 import { canWriteProject, effectiveProjectRole, isWorkspaceAdmin } from './access.ts'
 import { ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
-import { inChunks } from './sql.ts'
+import { inChunks, selectInChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 
 /*
@@ -282,7 +282,7 @@ export const moveIssuesToSprint = async function moveIssuesToSprint(
    * move issues from a project they have no access to (and sprints are
    * project-scoped, so cross-project membership would also be a data bug).
    */
-  const foreignIssues = await inChunks(issueIds, async (chunk) =>
+  const foreignIssues = await selectInChunks(orm, issueIds, (chunk) =>
     orm
       .select({ id: schema.issues.id })
       .from(schema.issues)
