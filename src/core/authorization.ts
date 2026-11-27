@@ -1,5 +1,6 @@
 import { Predicate, Result, Schema } from 'effect'
 
+import { parseFileClaimTtlSeconds } from '#commands/file-claims.ts'
 import { provisionPublicViewer } from '#commands/provisioning.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { VerifiedApiOauthGrant } from '#contracts/api-auth.ts'
@@ -8,9 +9,9 @@ import type { Capability } from '#contracts/auth-scopes.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_UNAUTHORIZED } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import { sha256Hex } from '#contracts/sha256.ts'
 import {
   MILLISECONDS_PER_SECOND,
-  SECONDS_PER_DAY,
   SECONDS_PER_MINUTE,
   currentEpochMilliseconds,
   currentEpochSeconds,
@@ -61,6 +62,7 @@ export const requireCoreCapability = function requireCoreCapability(
   }
 }
 
+const OAUTH_BEARER_PART_COUNT = 3
 const TOKEN_USAGE_WRITE_INTERVAL_SECONDS = SECONDS_PER_MINUTE
 const PUBLIC_VIEWER_EMAIL = 'public-viewer@projektor.local'
 const RoleSchema = Schema.Literals(['owner', 'admin', 'member', 'viewer'])
@@ -84,9 +86,7 @@ const authenticateOpaqueToken = async function authenticateOpaqueToken(
   token: string,
   env: CoreEnvironment,
 ): Promise<CorePrincipal> {
-  const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))]
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('')
+  const hash = await sha256Hex(token)
   const row = await env.DB.prepare(`SELECT at.id, at.workspace_id, at.expires_at, at.scopes, at.last_used_at,
     u.id AS user_id, u.email, u.name FROM api_tokens at LEFT JOIN users u ON u.id = at.user_id
     WHERE at.token_hash = ?`)
@@ -167,7 +167,7 @@ export const resolveCorePrincipal = async function resolveCorePrincipal(
     }
     const scopes = grant.scopes.map(capabilityForOAuthScope).filter((scope) => Predicate.isNotNullish(scope))
     const parts = actor.bearer?.split(':')
-    const credentialId = grant.credentialId ?? (parts?.length === 3 ? parts[1] : undefined)
+    const credentialId = grant.credentialId ?? (parts?.length === OAUTH_BEARER_PART_COUNT ? parts[1] : undefined)
     return fieldsInOrder([
       ['user', user],
       [
@@ -266,7 +266,7 @@ export const resolveCoreServiceCtx = async function resolveCoreServiceCtx(
     throw coreFailure(HTTP_FORBIDDEN, 'Forbidden')
   }
   const role = decoded.success
-  const ttl = Number(env.FILE_CLAIM_TTL_SECONDS)
+  const fileClaimTtlSeconds = parseFileClaimTtlSeconds(env.FILE_CLAIM_TTL_SECONDS)
   return fieldsInOrder([
     ['db', env.DB],
     ['kv', env.KV],
@@ -278,6 +278,6 @@ export const resolveCoreServiceCtx = async function resolveCoreServiceCtx(
     ['authKind', principal.auth.kind],
     ['workspaceHub', env.WORKSPACE_HUB],
     ['waitUntil', env.invocation?.waitUntil],
-    ['config', { fileClaimTtlSeconds: Number.isFinite(ttl) && ttl > 0 ? ttl : SECONDS_PER_DAY }],
+    ['config', { fileClaimTtlSeconds }],
   ])
 }
