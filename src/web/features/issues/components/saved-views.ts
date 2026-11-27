@@ -53,13 +53,11 @@ const stringFilter = function stringFilter(value: unknown): string {
  * a view saved before a new filter existed (e.g. hideEpics) still applies
  * cleanly instead of writing `undefined` into filter state.
  *
- * @param {Partial<SavedViewFilters> | null | undefined} raw The stored filter fields, which can be missing.
+ * @param {unknown} raw The stored filter fields, which can be missing.
  * @returns {SavedViewFilters} The complete filters with defaults for missing fields.
  */
-const normalizeFilters = function normalizeFilters(
-  raw: Partial<SavedViewFilters> | null | undefined,
-): SavedViewFilters {
-  const filters = raw ?? {}
+const normalizeFilters = function normalizeFilters(raw: unknown): SavedViewFilters {
+  const filters = Predicate.isObject(raw) ? raw : {}
   return {
     statuses: stringFilters(filters.statuses),
     priorities: stringFilters(filters.priorities),
@@ -95,16 +93,16 @@ export const parseSavedViews = function parseSavedViews(raw: string | null): Sav
   const { success: data } = parsed
   const out: SavedView[] = []
   Iterable.forEach(data, (candidate) => {
-    if (!Predicate.isObjectOrArray(candidate)) {
+    if (!Predicate.isObject(candidate)) {
       return
     }
-    const { name } = candidate as { name?: unknown }
+    const { name } = candidate
     if (!Predicate.isString(name) || String.isEmpty(name)) {
       return
     }
     out.push({
       name,
-      filters: normalizeFilters((candidate as { filters?: Partial<SavedViewFilters> }).filters),
+      filters: normalizeFilters(candidate.filters),
     })
   })
   return out
