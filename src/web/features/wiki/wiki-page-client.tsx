@@ -1596,6 +1596,45 @@ const useWikiEditing = function useWikiEditing(
     }
     const session = Number.increment(sessionRef.current)
     sessionRef.current = session
+    const loadDraftForEdit = async (): Promise<void> => {
+      try {
+        const state = unwrapResult(
+          await Effect.runPromise(query(getWikiDraftState)({ workspaceSlug, slug: page.slug })),
+        )
+        if (sessionRef.current !== session) {
+          return
+        }
+        adoptDraftState(state)
+        const { draft } = state
+        /*
+         * PROJ-797: offer any draft that differs from what's published, regardless
+         * of timestamp order — a publish by someone else after the last autosave
+         * used to hide the user's draft silently. The banner notes when the page
+         * has changed since the draft was started.
+         */
+        if (draft && (draft.content !== page.content || draft.title !== page.title)) {
+          const pageChangedSince = isWikiRevisionSpecified(page.revisionId)
+            ? draft.baseRevisionId !== page.revisionId
+            : draft.updatedAt <= page.updated_at
+          setDraftBanner({ ...draft, pageChangedSince })
+        }
+        /*
+         * A draft identical to the published page is still a row we may delete if
+         * the user types and then reverts.
+         */
+        serverHasDraftRef.current = Boolean(draft)
+        setDraftStatus('ready')
+      } catch {
+        if (sessionRef.current !== session) {
+          return
+        }
+        /*
+         * PROJ-799: we can't tell whether a draft from another device exists, so
+         * autosaving now could silently overwrite it. Keep editing, but don't autosave.
+         */
+        setDraftStatus('failed')
+      }
+    }
     setSaveError(undefined)
     setDraftBanner(undefined)
     setDraftStatus('loading')
@@ -1608,41 +1647,7 @@ const useWikiEditing = function useWikiEditing(
     setEditTitle(page.title)
     setEditContent(page.content)
     setEditing(true)
-    try {
-      const state = unwrapResult(await Effect.runPromise(query(getWikiDraftState)({ workspaceSlug, slug: page.slug })))
-      if (sessionRef.current !== session) {
-        return
-      }
-      adoptDraftState(state)
-      const { draft } = state
-      /*
-       * PROJ-797: offer any draft that differs from what's published, regardless
-       * of timestamp order — a publish by someone else after the last autosave
-       * used to hide the user's draft silently. The banner notes when the page
-       * has changed since the draft was started.
-       */
-      if (draft && (draft.content !== page.content || draft.title !== page.title)) {
-        const pageChangedSince = isWikiRevisionSpecified(page.revisionId)
-          ? draft.baseRevisionId !== page.revisionId
-          : draft.updatedAt <= page.updated_at
-        setDraftBanner({ ...draft, pageChangedSince })
-      }
-      /*
-       * A draft identical to the published page is still a row we may delete if
-       * the user types and then reverts.
-       */
-      serverHasDraftRef.current = Boolean(draft)
-      setDraftStatus('ready')
-    } catch {
-      if (sessionRef.current !== session) {
-        return
-      }
-      /*
-       * PROJ-799: we can't tell whether a draft from another device exists, so
-       * autosaving now could silently overwrite it. Keep editing, but don't autosave.
-       */
-      setDraftStatus('failed')
-    }
+    await loadDraftForEdit()
   }
 
   const restoreDraft = function restoreDraft(): void {
@@ -2102,13 +2107,20 @@ const useCreatePageForm = function useCreatePageForm(
       setCreateError('Check the title, slug, and content limits.')
       return undefined
     }
-    if (!createTitle.trim()) {
-      setCreateError('Title is required.')
-      return undefined
+    const validatedSlug = (): string | undefined => {
+      if (!createTitle.trim()) {
+        setCreateError('Title is required.')
+        return undefined
+      }
+      const finalSlug = createSlug.trim() || slugify(createTitle)
+      if (!finalSlug) {
+        setCreateError('Slug could not be derived from title.')
+        return undefined
+      }
+      return finalSlug
     }
-    const finalSlug = createSlug.trim() || slugify(createTitle)
-    if (!finalSlug) {
-      setCreateError('Slug could not be derived from title.')
+    const finalSlug = validatedSlug()
+    if (Predicate.isNullish(finalSlug)) {
       return undefined
     }
     setCreateSaving(true)
@@ -2580,7 +2592,6 @@ const useWikiPageState = function useWikiPageState(
   const pageData = useWikiPageData(workspaceSlug, slug)
 
   const renderedMarkdown = useRenderedPageMarkdown(pageData.page?.content, wikiPages)
-  const renderedHtml = renderedMarkdown.html
   const { toc, activeHeadingId } = useTableOfContents(pageData.contentMount, renderedMarkdown)
   useHashScroll(toc, pageData.contentRef, pageData.page?.slug)
   const attach = useWikiAttachments(workspaceSlug, pageData.page)
@@ -2606,7 +2617,7 @@ const useWikiPageState = function useWikiPageState(
     searchLoading,
     pageData,
     wikiPages,
-    renderedHtml,
+    renderedHtml: renderedMarkdown.html,
     toc,
     activeHeadingId,
     attach,
