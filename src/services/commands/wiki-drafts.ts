@@ -80,7 +80,11 @@ export const getWikiDraft = async function getWikiDraft(ctx: ServiceCtx, idOrSlu
 
 interface DraftHeadAdvance {
   expected: string | null | undefined
-  revision: string
+  revision: DraftRevision
+}
+
+const newDraftHeadAdvance = function newDraftHeadAdvance(expected: string | null | undefined): DraftHeadAdvance {
+  return { expected, revision: crypto.randomUUID() }
 }
 
 const advanceHead = function advanceHead(
@@ -121,10 +125,11 @@ export const saveWikiDraft = async function saveWikiDraft(
     throw new ValidationError(flattenError(parsed.error))
   }
   const page = await resolveDraftTarget(ctx, idOrSlug)
-  const revision = crypto.randomUUID()
+  const head = newDraftHeadAdvance(parsed.data.expectedDraftRevision)
+  const { revision } = head
   const now = currentEpochSeconds()
   const results = await ctx.db.batch([
-    advanceHead(ctx, page.id, { expected: parsed.data.expectedDraftRevision, revision }),
+    advanceHead(ctx, page.id, head),
     ctx.db
       .prepare(`INSERT INTO wiki_drafts(id,workspace_id,user_id,page_id,title,content,base_revision_id,updated_at)
       SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (
@@ -155,9 +160,10 @@ const discardResolvedDraft = async function discardResolvedDraft(
   pageId: string,
   expected: string | null | undefined,
 ): Promise<ChangedDraft> {
-  const revision = crypto.randomUUID()
+  const head = newDraftHeadAdvance(expected)
+  const { revision } = head
   const results = await ctx.db.batch([
-    advanceHead(ctx, pageId, { expected, revision }),
+    advanceHead(ctx, pageId, head),
     ctx.db
       .prepare(`DELETE FROM wiki_drafts WHERE workspace_id = ? AND user_id = ? AND page_id = ? AND EXISTS (
       SELECT 1 FROM wiki_draft_heads WHERE workspace_id = ? AND user_id = ? AND page_id = ? AND revision = ?
@@ -203,8 +209,9 @@ export const beginWikiDraftPublish = async function beginWikiDraftPublish(
     throw new ValidationError(flattenError(parsed.error))
   }
   const page = await resolveDraftTarget(ctx, idOrSlug)
-  const revision = crypto.randomUUID()
-  const result = await advanceHead(ctx, page.id, { expected: parsed.data.expectedDraftRevision, revision }).all()
+  const head = newDraftHeadAdvance(parsed.data.expectedDraftRevision)
+  const { revision } = head
+  const result = await advanceHead(ctx, page.id, head).all()
   requireAdvanced(result, revision)
   return { pageId: page.id, revision, input: parsed.data }
 }
