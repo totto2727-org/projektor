@@ -109,13 +109,15 @@ describe('shared file transfer commands over migrated SQLite and bounded R2', ()
   test('uploads exact bytes and metadata, reads archived-owner bytes, then deletes both stores', async () => {
     const testFixture = fixture()
     const uploaded = await uploadStoredAttachment(testFixture.ctx, input(testFixture.file))
+    const row = testFixture.sqlite
+      .prepare("SELECT * FROM attachments WHERE entity_id = 'i1' AND typeof(id) = 'text'")
+      .get()
     expect(uploaded).toStrictEqual({
       contentType: 'image/png',
       filename: 'diagram.png',
-      id: expect.any(String),
+      id: row?.id,
       size: 4,
     })
-    const row = testFixture.sqlite.prepare('SELECT * FROM attachments WHERE id = ?').get(uploaded.id)
     expect(row).toMatchObject({ created_by_id: 'u1', entity_id: 'i1', size: 4, workspace_id: 'w1' })
     expect(testFixture.put).toHaveBeenCalledWith(expect.stringMatching(/^w1\//u), expect.any(ReadableStream), {
       httpMetadata: { contentType: 'image/png' },
@@ -271,9 +273,10 @@ describe('shared file transfer commands over migrated SQLite and bounded R2', ()
       await expect(uploadStoredAttachment(testFixture.ctx, input(testFixture.file))).rejects.toThrow(
         'original insert failure',
       )
+      const workspaceKey: unknown = expect.stringMatching(/^w1\//u)
       expect(log).toHaveBeenCalledWith(
         'uploadStoredAttachment: compensation failed',
-        expect.objectContaining({ r2Key: expect.stringMatching(/^w1\//u) }),
+        expect.objectContaining({ r2Key: workspaceKey }),
       )
     } finally {
       log.mockRestore()

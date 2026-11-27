@@ -66,7 +66,7 @@ describe('native D1 domain invariants', () => {
       expect(remove.mock.calls.map(([keys]) => keys.length)).toStrictEqual([1000, 1])
       expect(log).toHaveBeenCalledWith(
         'deleteIssue: R2 cleanup failed',
-        expect.objectContaining({ r2Keys: expect.any(Array) }),
+        expect.objectContaining({ r2Keys: remove.mock.calls[0][0] }),
       )
       await expect(
         env.DB.prepare('SELECT id FROM issues WHERE id = ?').bind(testFixture.issue.id).first(),
