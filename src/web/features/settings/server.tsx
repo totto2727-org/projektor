@@ -2,6 +2,7 @@ import { Effect, Schema } from 'effect'
 import type { JSX } from 'react'
 
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN } from '#contracts/http-status.ts'
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import {
   ConnectorsSchema,
@@ -99,7 +100,7 @@ export const renderTokens = function renderTokens(scope: RequestScope, _url: URL
             `  --header "X-Workspace-Slug: ${workspace.slug}" \\`,
             `  projektor "${info.mcpUrl}"`,
           ].join('\n')
-        : null)
+        : JSON_NULL)
     return (
       <TokenSettings
         key={workspace.slug}
@@ -133,7 +134,7 @@ export const renderConnectAgent = function renderConnectAgent(
     }
     const mcpUrl = yield* runBrowserCommand({ scope, workspaceSlug: workspace.slug }, (client) =>
       coreResult(McpInfoSchema, client.core.webSettingsMcp(client.proof)),
-    ).pipe(Effect.match({ onFailure: () => null, onSuccess: (info) => info.mcpUrl }))
+    ).pipe(Effect.match({ onFailure: () => JSON_NULL, onSuccess: (info) => info.mcpUrl }))
     return <ConnectAgentGuide key={workspace.slug} workspaceSlug={workspace.slug} mcpUrl={mcpUrl} />
   })
 }
