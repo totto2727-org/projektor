@@ -267,6 +267,7 @@ app.get('*', async (httpContext) => {
  * @param {ApiEnv} env The API environment with the private Core binding.
  * @param {ExecutionContext} ctx The execution context that keeps maintenance alive after the handler returns.
  */
+// oxlint-disable-next-line typescript/require-await -- The hook registers background work without waiting and async preserves Promise<void> plus rejection of synchronous registration failures.
 export const scheduled = async function scheduled(
   _controller: ScheduledController,
   env: ApiEnv,
