@@ -106,6 +106,10 @@ export const IssueBulkProvider = ({
   const clearSelection = useCallback((): void => {
     setSelected(new Set())
   }, [])
+  const statusOptions = useMemo(
+    () => [{ label: 'Change status', value: '' }, ...statuses.map(({ id, name }) => ({ label: name, value: id }))],
+    [statuses],
+  )
   const selection = useMemo(() => ({ selected, toggle }), [selected, toggle])
   const { busy, error, change } = useBulkIssueUpdates(selected, workspaceSlug, clearSelection)
   const renderBulkSelectionActions = (): JSX.Element => (
@@ -113,10 +117,7 @@ export const IssueBulkProvider = ({
       <span>{selected.size} selected</span>
       <Select
         value=''
-        options={[
-          { label: 'Change status', value: '' },
-          ...statuses.map(({ id, name }) => ({ label: name, value: id })),
-        ]}
+        options={statusOptions}
         onChange={(value) => {
           if (value) {
             void change({ statusId: value })
