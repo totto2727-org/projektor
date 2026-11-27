@@ -5,6 +5,7 @@ import { Schema } from 'effect'
 import { useRef } from 'react'
 import type { JSX, ReactNode } from 'react'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { Button } from '@/components/ui/button.tsx'
 import { Select } from '@/components/ui/select.tsx'
 import { useFormDefaults } from '@/hooks/use-form-defaults.ts'
@@ -60,7 +61,7 @@ const DistributionTiles = ({
         <MetricHelp id={metricId} />
       </h2>
     )}
-    {showHeading && caption && <p className='m-0 mb-3 text-[0.72rem] text-text-muted'>{caption}</p>}
+    {showHeading && isNonEmptyText(caption) && <p className='m-0 mb-3 text-[0.72rem] text-text-muted'>{caption}</p>}
     <div className='grid grid-cols-2 sm:grid-cols-4 gap-3'>
       <StatTile label='Count' value={String(dist.count)} />
       <StatTile label='Avg' value={format(dist.avg)} />
@@ -95,7 +96,9 @@ const HealthTile = ({ metricId, value }: { metricId: MetricId; value: number }):
 }
 const SectionBand = ({ title, children }: { title?: string; children: ReactNode }): JSX.Element => (
   <section className='mb-10'>
-    {title && <h2 className='m-0 mb-4 pb-2 text-lg font-bold text-text-base border-b border-border'>{title}</h2>}
+    {isNonEmptyText(title) && (
+      <h2 className='m-0 mb-4 pb-2 text-lg font-bold text-text-base border-b border-border'>{title}</h2>
+    )}
     <div className='flex flex-col'>{children}</div>
   </section>
 )

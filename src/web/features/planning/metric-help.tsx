@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { JSX } from 'react'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { Popover } from '@/components/ui/popover.tsx'
 
 import { METRIC_DEFINITIONS } from './metric-definitions.ts'
@@ -136,6 +137,6 @@ export const SectionHeading = ({ metricId, caption }: { metricId: MetricId; capt
       {METRIC_DEFINITIONS[metricId].label}
       <MetricHelp id={metricId} />
     </h2>
-    {caption && <p className='m-0 mb-3 text-[0.72rem] text-text-muted'>{caption}</p>}
+    {isNonEmptyText(caption) && <p className='m-0 mb-3 text-[0.72rem] text-text-muted'>{caption}</p>}
   </>
 )

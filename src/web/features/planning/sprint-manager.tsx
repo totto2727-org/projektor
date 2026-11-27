@@ -6,6 +6,7 @@ import { useActionState, useEffect, useEffectEvent, useState } from 'react'
 import type { JSX } from 'react'
 
 import { hasSingleItem } from '#contracts/item-count.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { asyncEventHandler } from '@/async-event-handler.ts'
 import { unwrapResult } from '@/client/functions.ts'
 import { Badge } from '@/components/ui/badge.tsx'
@@ -238,7 +239,7 @@ const SprintForm = ({
     <form action={formAction}>
       <input type='hidden' name='workspaceSlug' value={defaults.workspaceSlug} />
       <input type='hidden' name='projectId' value={defaults.projectId} />
-      {sprint?.id && <input type='hidden' name='sprintId' value={sprint.id} />}
+      {isNonEmptyText(sprint?.id) && <input type='hidden' name='sprintId' value={sprint.id} />}
       {renderOffsetFields()}
       <form.Subscribe<SprintFormStatus>
         selector={(state) => ({
@@ -384,7 +385,7 @@ const MoveIssuesForm = ({
         {renderIssueList()}
         {renderDestinationField()}
         {showErrors && <FormErrors errors={errors} />}
-        {error && (
+        {isNonEmptyText(error) && (
           <p role='alert' className='text-danger-text text-xs'>
             {error}
           </p>
@@ -499,7 +500,7 @@ const SprintRow = ({
       <Button variant='outline' size='sm' disabled={completing} onClick={onCancelComplete}>
         Cancel
       </Button>
-      {completeError && (
+      {isNonEmptyText(completeError) && (
         <span role='alert' className='text-danger-text text-xs'>
           {completeError}
         </span>
@@ -530,7 +531,7 @@ const SprintRow = ({
         <span className='font-semibold text-base text-text-base'>{sprint.name}</span>
         <StatusBadge status={sprint.status} />
       </div>
-      {sprint.goal && <p className='text-sm text-text-muted italic mb-2'>{sprint.goal}</p>}
+      {isNonEmptyText(sprint.goal) && <p className='text-sm text-text-muted italic mb-2'>{sprint.goal}</p>}
       {renderSprintFacts()}
       {editing ? (
         <SprintForm
@@ -620,7 +621,7 @@ const SprintRow = ({
           )}
         </div>
       )}
-      {error && !editing && (
+      {isNonEmptyText(error) && !editing && (
         <p role='alert' className='text-danger-text text-xs mt-2'>
           {error}
         </p>

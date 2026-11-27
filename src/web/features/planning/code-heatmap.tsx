@@ -192,7 +192,7 @@ export const CodeHeatmap = ({
       />
       <div className='p-4 bg-surface border border-border rounded-lg'>
         {renderHeatmapModeLinks()}
-        {error && (
+        {isNonEmptyText(error) && (
           <p role='alert' className='text-danger-text'>
             {error}
           </p>
