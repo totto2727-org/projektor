@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { String, Predicate, Effect, Option } from 'effect'
+import { String, Predicate, Option } from 'effect'
 import { z } from 'zod'
 
 import { IdSchema } from '#contracts/inputs/common.ts'
@@ -9,42 +9,18 @@ import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SQL_NULL, SQLITE_FALSE, SQLITE_TRUE, drizzle, schema } from '#db'
 import { listTaskStatuses as queryStatuses } from '#services/task-statuses.ts'
 
-import * as cache from './cache.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import { buildCloseIssueReviewTargetsStatement } from './review-targets.ts'
 import { prepareQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
+import { createWorkspaceCatalogCache } from './workspace-catalog-cache.ts'
 
 const INITIAL_TASK_POSITION = 0
 
-const WS_META_TTL = 60
-const WS_META_LOCAL_TTL_MS = 5000
-const TASK_STATUSES_CACHE_KEY = (workspaceId: string): string => `ws-meta:${workspaceId}:task-statuses`
-const localCache = cache.createLocalCache<unknown[]>(WS_META_LOCAL_TTL_MS)
+const taskStatusesCache = createWorkspaceCatalogCache('task-statuses', queryStatuses)
 
 export const listTaskStatuses = async function listTaskStatuses(ctx: ServiceCtx): Promise<unknown[]> {
-  const cacheKey = TASK_STATUSES_CACHE_KEY(ctx.workspaceId)
-  const local = localCache.get(cacheKey)
-  if (local) {
-    return local
-  }
-
-  const cached = await cache.get<unknown[]>(ctx.kv, cacheKey)
-  if (cached) {
-    localCache.set(cacheKey, cached)
-    return cached
-  }
-
-  const result = await Effect.runPromise(queryStatuses(ctx.db, ctx.workspaceId))
-  await cache.set(ctx.kv, cacheKey, result, WS_META_TTL)
-  localCache.set(cacheKey, result)
-  return result
-}
-
-const invalidateTaskStatusesCache = async function invalidateTaskStatusesCache(ctx: ServiceCtx): Promise<void> {
-  const cacheKey = TASK_STATUSES_CACHE_KEY(ctx.workspaceId)
-  await cache.invalidate(ctx.kv, cacheKey)
-  localCache.invalidate(cacheKey)
+  return taskStatusesCache.list(ctx)
 }
 
 interface CreatedTaskStatus {
@@ -98,7 +74,7 @@ export const createTaskStatus = async function createTaskStatus(
     ]),
   )
 
-  await invalidateTaskStatusesCache(ctx)
+  await taskStatusesCache.invalidate(ctx)
   return { id, key, name }
 }
 
@@ -196,7 +172,7 @@ export const updateTaskStatus = async function updateTaskStatus(
     await statusUpdate
   }
 
-  await invalidateTaskStatusesCache(ctx)
+  await taskStatusesCache.invalidate(ctx)
   return { ok: true }
 }
 
@@ -235,7 +211,7 @@ export const deleteTaskStatus = async function deleteTaskStatus(ctx: ServiceCtx,
     .delete(schema.taskStatuses)
     .where(and(eq(schema.taskStatuses.id, id), eq(schema.taskStatuses.workspaceId, ctx.workspaceId)))
 
-  await invalidateTaskStatusesCache(ctx)
+  await taskStatusesCache.invalidate(ctx)
   return { ok: true }
 }
 
