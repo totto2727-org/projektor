@@ -71,11 +71,11 @@ const IssueHeader = ({ issue }: { issue: SharedIssue }): JSX.Element => {
           {PRIORITY_LABELS[issue.priority] ?? issue.priority}
         </Badge>
         {/* Status badge */}
-        {issue.status_name && (
+        {isNonEmptyText(issue.status_name) && (
           <Badge className='bg-surface text-text-muted border border-border'>{issue.status_name}</Badge>
         )}
         {/* Project */}
-        {issue.project_name && (
+        {isNonEmptyText(issue.project_name) && (
           <span className='text-xs text-text-muted'>
             {issue.project_name}
             {isNonEmptyText(issue.project_key) ? ` (${issue.project_key})` : ''}
@@ -84,7 +84,7 @@ const IssueHeader = ({ issue }: { issue: SharedIssue }): JSX.Element => {
       </div>
       <h1 className='m-0 text-[1.375rem] font-bold leading-[1.3]'>{issue.title}</h1>
       <div className='mt-2 text-[0.8rem] text-text-muted flex gap-4 flex-wrap'>
-        {issue.assignee_name && <span>Assignee: {issue.assignee_name}</span>}
+        {isNonEmptyText(issue.assignee_name) && <span>Assignee: {issue.assignee_name}</span>}
         <span>Created {formatLocalDate(issue.created_at)}</span>
       </div>
     </header>

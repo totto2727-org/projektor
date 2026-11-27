@@ -3,6 +3,7 @@ import { makeCoreClient } from 'projektor/core-client'
 import type React from 'react'
 
 import { HTTP_GONE, HTTP_NOT_FOUND, HTTP_INTERNAL_SERVER_ERROR } from '#contracts/http-status.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { SharedIssue } from '#contracts/web-schemas/share.ts'
 import { deploymentBrand } from '@/brand.ts'
 import { renderMarkdownEffect } from '@/components/markdown/effect.ts'
@@ -73,21 +74,21 @@ export const renderShare = function renderShare(
     )
     const brand = layerBrand(base, issue.brand)
     const style: React.CSSProperties = {
-      ...(brand.accent
+      ...(isNonEmptyText(brand.accent)
         ? {
             '--accent': brand.accent,
             '--light-accent': brand.accent,
             '--dark-accent': brand.accent,
           }
         : {}),
-      ...(brand.onAccent
+      ...(isNonEmptyText(brand.onAccent)
         ? {
             '--on-accent': brand.onAccent,
             '--light-on-accent': brand.onAccent,
             '--dark-on-accent': brand.onAccent,
           }
         : {}),
-      ...(brand.fontFamily ? { fontFamily: brand.fontFamily } : {}),
+      ...(isNonEmptyText(brand.fontFamily) ? { fontFamily: brand.fontFamily } : {}),
     }
     return (
       <div className='share-page' style={style}>
@@ -97,7 +98,7 @@ export const renderShare = function renderShare(
         <meta property='og:description' content={`Shared issue from ${brand.name}.`} />
         <link rel='icon' href={brand.logoUrl ?? '/favicon.svg'} />
         <link rel='apple-touch-icon' href={brand.logoUrl ?? '/icon-192.png'} />
-        {brand.fontUrl && <link rel='stylesheet' href={brand.fontUrl} />}
+        {isNonEmptyText(brand.fontUrl) && <link rel='stylesheet' href={brand.fontUrl} />}
         <style>{SHARE_STYLES}</style>
         <div className='page-wrap'>
           <ShareView issue={issue} renderedBody={renderedBody} />
