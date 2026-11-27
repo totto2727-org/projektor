@@ -354,8 +354,9 @@ const ShellContent = ({
   const projectsHref = workspaceHref('/', scope)
   const fullBleed = pathname === '/wiki' || pathname.startsWith('/wiki/')
   const cycleTheme = function cycleTheme(): void {
-    const order: Theme[] = ['system', 'light', 'dark']
-    update({ theme: order[(order.indexOf(prefs.theme) + 1) % order.length] })
+    const nextTheme: Theme =
+      prefs.theme === 'system' ? 'light' : prefs.theme === 'light' ? 'dark' : 'system'
+    update({ theme: nextTheme })
   }
   const renderTopbarBrand = (): JSX.Element => (
     <div className='flex min-w-0 items-center gap-2'>
