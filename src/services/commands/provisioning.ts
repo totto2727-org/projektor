@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { String, Iterable, Predicate } from 'effect'
+import { String, Iterable, Predicate, Result } from 'effect'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { trimNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -97,24 +97,16 @@ const parseDomainMapValue = function parseDomainMapValue(value: unknown): { slug
   ])
 }
 
-const parseDomainMapJson = function parseDomainMapJson(raw: string): unknown {
-  try {
-    return JSON.parse(raw)
-  } catch {
-    return null
-  }
-}
-
 const parseDomainMap = function parseDomainMap(raw?: string): Map<string, { slug: string; role: Role }> {
   const map = new Map<string, { slug: string; role: Role }>()
   if (Predicate.isNullish(raw) || String.isEmpty(raw)) {
     return map
   }
-  const obj = parseDomainMapJson(raw)
-  if (!Predicate.isObjectOrArray(obj)) {
+  const parsed = Result.try((): unknown => JSON.parse(raw))
+  if (Result.isFailure(parsed) || !Predicate.isObjectOrArray(parsed.success)) {
     return map
   }
-  Iterable.forEach(Object.entries(obj), ([domain, mapping]) => {
+  Iterable.forEach(Object.entries(parsed.success), ([domain, mapping]) => {
     const entry = parseDomainMapValue(mapping)
     const normalizedDomain = domain.trim().toLowerCase()
     if (entry && normalizedDomain) {
@@ -129,12 +121,12 @@ const MISSING_DOMAIN_SEPARATOR = -1
 const resolveDomainMapping = function resolveDomainMapping(
   raw: string | undefined,
   email: string,
-): { slug: string; role: Role } | null {
+): { slug: string; role: Role } | undefined {
   const at = email.lastIndexOf('@')
   if (at === MISSING_DOMAIN_SEPARATOR) {
-    return null
+    return undefined
   }
-  return parseDomainMap(raw).get(email.slice(at + 1).toLowerCase()) ?? null
+  return parseDomainMap(raw).get(email.slice(at + 1).toLowerCase())
 }
 
 /**
