@@ -116,6 +116,19 @@ const withWorkspaceSlug = <Row extends { id: string }>(issue: Row, slug: string)
   workspaceSlug: slug,
 })
 
+const configureIssueViewQuery = function configureIssueViewQuery(
+  url: URL,
+  query: URLSearchParams,
+): 'board' | 'backlog' | 'list' {
+  const requestedView = url.searchParams.get('view')
+  const view = requestedView === 'board' ? 'board' : requestedView === 'backlog' ? 'backlog' : 'list'
+  if (view !== 'list') {
+    query.set('limit', '100')
+    query.delete('cursor')
+  }
+  return view
+}
+
 const allPages = function allPages(
   scope: RequestScope,
   workspaceId: string,
@@ -186,17 +199,7 @@ export const loadIssues = function loadIssues(
       : undefined
     const query = filteredIssueQuery(url, projects, taskTypes, project)
     const epicType = taskTypes.find((entry) => entry.key === 'epic')
-    const readView = (): 'board' | 'backlog' | 'list' => {
-      if (url.searchParams.get('view') === 'board') {
-        return 'board'
-      }
-      return url.searchParams.get('view') === 'backlog' ? 'backlog' : 'list'
-    }
-    const view = readView()
-    if (view !== 'list') {
-      query.set('limit', '100')
-      query.delete('cursor')
-    }
+    const view = configureIssueViewQuery(url, query)
     const epicQuery = new URLSearchParams({ typeId: epicType?.id ?? '', limit: '100' })
     if (project) {
       epicQuery.set('project', project.id)
