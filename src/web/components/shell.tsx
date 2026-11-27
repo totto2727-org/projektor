@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { JSX, ReactNode } from 'react'
 
 import type { RequestScope } from '#core/web/scope.ts'
@@ -295,7 +295,7 @@ const renderSidebarFooter = (prefs: Prefs, cycleTheme: () => void): JSX.Element 
 const renderPrimaryNavigation = (
   pathname: string,
   scope: RequestScope | null,
-  setOpenMobile: (open: boolean) => void,
+  closeMobileNavigation: () => void,
 ): JSX.Element => {
   const renderNavigationMenu = (): JSX.Element => (
     <SidebarMenu aria-label='Primary navigation'>
@@ -306,9 +306,7 @@ const renderPrimaryNavigation = (
           <a
             href={workspaceHref(item.href, scope)}
             aria-current={active ? 'page' : undefined}
-            onClick={() => {
-              setOpenMobile(false)
-            }}
+            onClick={closeMobileNavigation}
           >
             <Icon>{item.icon}</Icon>
             <span>{item.label}</span>
@@ -347,6 +345,9 @@ const ShellContent = ({
   update,
 }: ShellProps & { prefs: Prefs; update: (patch: Partial<Prefs>) => void }): JSX.Element => {
   const { isMobile, setOpenMobile } = useSidebar()
+  const closeMobileNavigation = useCallback(() => {
+    setOpenMobile(false)
+  }, [setOpenMobile])
   const brandName = brand?.name ?? 'Projektor'
   const brandMark = brand?.mark ?? 'P'
   const projectsHref = workspaceHref('/', scope)
@@ -367,13 +368,7 @@ const ShellContent = ({
   )
 
   const renderMobileBrand = (): JSX.Element => (
-    <a
-      href={projectsHref}
-      className='topbar-brand'
-      onClick={() => {
-        setOpenMobile(false)
-      }}
-    >
+    <a href={projectsHref} className='topbar-brand' onClick={closeMobileNavigation}>
       <span className='brand-mark'>{brandMark}</span>
       <span>{brandName}</span>
     </a>
@@ -387,7 +382,7 @@ const ShellContent = ({
       </header>
       <Sidebar collapsible='icon' className='border-border pt-[var(--topbar-height)]'>
         <SidebarHeader className='md:hidden'>{renderMobileBrand()}</SidebarHeader>
-        {renderPrimaryNavigation(pathname, scope, setOpenMobile)}
+        {renderPrimaryNavigation(pathname, scope, closeMobileNavigation)}
         <SidebarSeparator />
         {renderSidebarFooter(prefs, cycleTheme)}
       </Sidebar>

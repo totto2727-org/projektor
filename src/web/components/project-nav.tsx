@@ -1,7 +1,7 @@
 'use client'
 
 import { Array, Number, Predicate } from 'effect'
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -75,6 +75,9 @@ export const ProjectNav = ({ scope, url }: ProjectNavProps): JSX.Element => {
   const [width, setWidth] = useState(NO_TAB_WIDTH)
   const [tabWidths, setTabWidths] = useState<number[]>()
   const [moreOpen, setMoreOpen] = useState(false)
+  const closeMoreMenu = useCallback(() => {
+    setMoreOpen(false)
+  }, [])
   const navRef = useRef<HTMLElement>(null)
   const measureRefs = useRef<(HTMLAnchorElement | null)[]>([])
   const moreRef = useRef<HTMLDivElement>(null)
@@ -114,12 +117,12 @@ export const ProjectNav = ({ scope, url }: ProjectNavProps): JSX.Element => {
     }
     const outside = (event: MouseEvent): void => {
       if (event.target instanceof Node && moreRef.current?.contains(event.target) !== true) {
-        setMoreOpen(false)
+        closeMoreMenu()
       }
     }
     const onEscapeKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
-        setMoreOpen(false)
+        closeMoreMenu()
         moreTrigger.current?.focus()
       }
     }
@@ -129,7 +132,7 @@ export const ProjectNav = ({ scope, url }: ProjectNavProps): JSX.Element => {
       document.removeEventListener('mousedown', outside)
       document.removeEventListener('keydown', onEscapeKey)
     }
-  }, [moreOpen])
+  }, [moreOpen, closeMoreMenu])
   const tabs = useMemo(
     () =>
       project
@@ -199,9 +202,7 @@ export const ProjectNav = ({ scope, url }: ProjectNavProps): JSX.Element => {
                 href={tab.href}
                 className='flex min-h-11 items-center gap-1.5 px-3 text-sm font-medium text-text-base no-underline hover:bg-surface'
                 aria-current={active ? 'page' : undefined}
-                onClick={() => {
-                  setMoreOpen(false)
-                }}
+                onClick={closeMoreMenu}
               >
                 {tab.label}
               </a>

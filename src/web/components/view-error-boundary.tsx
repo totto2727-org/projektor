@@ -3,6 +3,10 @@
 import { Component } from 'react'
 import type { ReactNode } from 'react'
 
+const reloadPage = (): void => {
+  globalThis.location.reload()
+}
+
 /** Expected operation failures stay in action results. This catches unexpected client/render faults only. */
 export class ViewErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   public constructor(props: { children: ReactNode }) {
@@ -21,13 +25,7 @@ export class ViewErrorBoundary extends Component<{ children: ReactNode }, { fail
       <div role='alert' className='page-container'>
         <h2>This view could not be completed.</h2>
         <p>An action may already have completed. Reload to check the latest state before submitting it again.</p>
-        <button
-          type='button'
-          className='btn btn-secondary'
-          onClick={() => {
-            globalThis.location.reload()
-          }}
-        >
+        <button type='button' className='btn btn-secondary' onClick={reloadPage}>
           Reload page
         </button>
       </div>
