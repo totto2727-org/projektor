@@ -37,6 +37,8 @@ const requireIssueProjectWrite = async function requireIssueProjectWrite(
   }
 }
 
+const endpointColumns = { id: schema.issues.id, projectId: schema.issues.projectId }
+
 type StoredLinkType = z.infer<typeof LinkTypeStoredEnum>
 // Normalise the (source, target, type) triple to its canonical stored form.
 // 'blocked_by' (A blocked_by B) becomes 'blocks' (B blocks A).
@@ -79,18 +81,17 @@ export const createLink = async function createLink(
   const orm = drizzle(ctx.db, { schema })
 
   // Verify both issues exist and belong to this workspace
-  const [src, tgt] = await Promise.all([
-    orm
-      .select({ id: schema.issues.id, projectId: schema.issues.projectId })
-      .from(schema.issues)
-      .where(and(eq(schema.issues.id, canon.source), eq(schema.issues.workspaceId, ctx.workspaceId)))
-      .get(),
-    orm
-      .select({ id: schema.issues.id, projectId: schema.issues.projectId })
-      .from(schema.issues)
-      .where(and(eq(schema.issues.id, canon.target), eq(schema.issues.workspaceId, ctx.workspaceId)))
-      .get(),
-  ])
+  const sourceEndpoint = orm
+    .select(endpointColumns)
+    .from(schema.issues)
+    .where(and(eq(schema.issues.id, canon.source), eq(schema.issues.workspaceId, ctx.workspaceId)))
+    .get()
+  const targetEndpoint = orm
+    .select(endpointColumns)
+    .from(schema.issues)
+    .where(and(eq(schema.issues.id, canon.target), eq(schema.issues.workspaceId, ctx.workspaceId)))
+    .get()
+  const [src, tgt] = await Promise.all([sourceEndpoint, targetEndpoint])
   if (!src) {
     throw new NotFoundError('Source issue not found')
   }
@@ -164,7 +165,7 @@ export const deleteLink = async function deleteLink(ctx: ServiceCtx, raw: unknow
 
   if (!isWorkspaceAdmin(ctx.role)) {
     const endpoints = await orm
-      .select({ id: schema.issues.id, projectId: schema.issues.projectId })
+      .select(endpointColumns)
       .from(schema.issues)
       .where(
         and(

@@ -149,6 +149,7 @@ export const findIssueIdByRef = function findIssueIdByRef(
     if (!match) {
       return null
     }
+    const issueNumber = Number(match[2])
     const row = await drizzle(db, { schema })
       .select({ id: schema.issues.id })
       .from(schema.issues)
@@ -157,7 +158,7 @@ export const findIssueIdByRef = function findIssueIdByRef(
         and(
           eq(schema.issues.workspaceId, workspaceId),
           eq(schema.projects.key, match[1]),
-          eq(schema.issues.number, Number(match[2])),
+          eq(schema.issues.number, issueNumber),
         ),
       )
       .get()

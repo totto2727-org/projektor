@@ -58,15 +58,11 @@ export const listLinksForIssue = function listLinksForIssue(
 ): Effect.Effect<IssueLinkRow[], DataQueryError> {
   return queryEffect('listLinksForIssue', async (): Promise<IssueLinkRow[]> => {
     const orm = drizzle(db, { schema })
+    const touchesIssue = or(eq(schema.issueLinks.sourceIssueId, issueId), eq(schema.issueLinks.targetIssueId, issueId))
     const rows = await orm
       .select()
       .from(schema.issueLinks)
-      .where(
-        and(
-          eq(schema.issueLinks.workspaceId, workspaceId),
-          or(eq(schema.issueLinks.sourceIssueId, issueId), eq(schema.issueLinks.targetIssueId, issueId)),
-        ),
-      )
+      .where(and(eq(schema.issueLinks.workspaceId, workspaceId), touchesIssue))
       .orderBy(asc(schema.issueLinks.createdAt))
     const enriched = rows.map((row) => relativeLink(row, issueId))
     if (Array.isArrayEmpty(enriched)) {
