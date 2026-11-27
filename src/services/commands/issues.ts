@@ -1403,32 +1403,27 @@ const authorizeIssueUpdate = async function authorizeIssueUpdate(
 const buildIssueUpdateStatements = async function buildIssueUpdateStatements(
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
-  {
-    id,
+  { id, data, existing }: { id: string; data: UpdateIssueData; existing: ExistingIssue },
+): Promise<{ statements: D1PreparedStatement[]; commentId: string; recordCompletionReport: boolean }> {
+  const { setValues, recordCompletionReport, gateRejectionStatement, closing } = await buildUpdateSetValues(
+    ctx,
+    orm,
     data,
     existing,
-    setValues,
-    cfWrites,
-    commentId,
-    commentNow,
-    diff,
-    recordCompletionReport,
-    gateRejectionStatement,
-    closing,
-  }: {
-    id: string
-    data: UpdateIssueData
-    existing: ExistingIssue
-    setValues: SetValues
-    cfWrites: Awaited<ReturnType<typeof validateCustomFields>>
-    commentId: string
-    commentNow: number
-    diff: ReturnType<typeof buildUpdateDiffCore>
-    recordCompletionReport: boolean
-    gateRejectionStatement: D1PreparedStatement | undefined
-    closing: boolean
-  },
-): Promise<D1PreparedStatement[]> {
+  )
+
+  /*
+   * PROJ-870: validate custom fields before assembling their batch statements.
+   */
+  const cfWrites =
+    data.customFields && Array.isArrayNonEmpty(Object.keys(data.customFields))
+      ? await validateCustomFields(ctx.db, ctx.workspaceId, data.customFields)
+      : []
+
+  const commentId = crypto.randomUUID()
+  const commentNow = now()
+  const diff = { ...buildUpdateDiffCore(data), ...buildUpdateDiffRefs(data) }
+
   const updateStatement = toD1Statement(
     ctx,
     orm.update(schema.issues).set(setValues).where(issueInWorkspace(ctx, id)).toSQL(),
@@ -1493,7 +1488,7 @@ const buildIssueUpdateStatements = async function buildIssueUpdateStatements(
     statements.push(buildTouchAgentHeartbeatIfLiveStatement(ctx, data.agentSessionId))
   }
 
-  return statements
+  return { statements, commentId, recordCompletionReport }
 }
 
 export const updateIssue = async function updateIssue(
@@ -1508,45 +1503,10 @@ export const updateIssue = async function updateIssue(
   const existing = await loadIssueForUpdate(ctx, orm, id)
   await authorizeIssueUpdate(ctx, existing.projectId, data)
 
-  const { setValues, recordCompletionReport, gateRejectionStatement, closing } = await buildUpdateSetValues(
-    ctx,
-    orm,
-    data,
-    existing,
-  )
-
-  /*
-   * PROJ-870: custom-field writes are validated (read) before the batch, same as before,
-   * but the upserts themselves are now built as statements and folded in below instead of
-   * looping one round trip per field.
-   */
-  const cfWrites =
-    data.customFields && Array.isArrayNonEmpty(Object.keys(data.customFields))
-      ? await validateCustomFields(ctx.db, ctx.workspaceId, data.customFields)
-      : []
-
-  const commentId = crypto.randomUUID()
-  const commentNow = now()
-  const diff = { ...buildUpdateDiffCore(data), ...buildUpdateDiffRefs(data) }
-
-  /*
-   * PROJ-870: the issue UPDATE (status_category included, from resolveStatus), the FTS delete+insert, the custom-field upserts, the completion-report
-   * comment insert, the gate-rejection insert, and the activity-log insert are all
-   * independent writes derived from data resolved above — fold them into one
-   * ctx.db.batch() instead of up to ~10 sequential round trips.
-   */
-  const statements = await buildIssueUpdateStatements(ctx, orm, {
+  const { statements, commentId, recordCompletionReport } = await buildIssueUpdateStatements(ctx, orm, {
     id,
     data,
     existing,
-    setValues,
-    cfWrites,
-    commentId,
-    commentNow,
-    diff,
-    recordCompletionReport,
-    gateRejectionStatement,
-    closing,
   })
 
   await ctx.db.batch(statements)
