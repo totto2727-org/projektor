@@ -2,7 +2,7 @@
 
 import { Array } from 'effect'
 import { Fragment } from 'react'
-import type { JSX } from 'react'
+import type { CSSProperties, JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { MarkdownPreview } from '@/components/markdown/markdown-preview.tsx'
@@ -35,12 +35,12 @@ const PRIORITY_LABELS: Record<string, string> = {
   urgent: 'Urgent',
 }
 
-const PRIORITY_COLORS: Record<string, { bg: string; text: string }> = {
-  urgent: { bg: 'var(--priority-urgent-bg)', text: 'var(--priority-urgent-text)' },
-  high: { bg: 'var(--priority-high-bg)', text: 'var(--priority-high-text)' },
-  medium: { bg: 'var(--priority-medium-bg)', text: 'var(--priority-medium-text)' },
-  low: { bg: 'var(--priority-low-bg)', text: 'var(--priority-low-text)' },
-  none: { bg: 'var(--priority-none-bg)', text: 'var(--priority-none-text)' },
+const PRIORITY_COLORS: Record<string, CSSProperties> = {
+  urgent: { background: 'var(--priority-urgent-bg)', color: 'var(--priority-urgent-text)' },
+  high: { background: 'var(--priority-high-bg)', color: 'var(--priority-high-text)' },
+  medium: { background: 'var(--priority-medium-bg)', color: 'var(--priority-medium-text)' },
+  low: { background: 'var(--priority-low-bg)', color: 'var(--priority-low-text)' },
+  none: { background: 'var(--priority-none-bg)', color: 'var(--priority-none-text)' },
 }
 
 export const ErrorState = ({ error }: { error: string }): JSX.Element => {
@@ -62,14 +62,17 @@ export const ErrorState = ({ error }: { error: string }): JSX.Element => {
 }
 
 const IssueHeader = ({ issue }: { issue: SharedIssue }): JSX.Element => {
-  const priorityStyle = PRIORITY_COLORS[issue.priority] ?? PRIORITY_COLORS.none
+  const priorityStyle = Object.hasOwn(PRIORITY_COLORS, issue.priority)
+    ? PRIORITY_COLORS[issue.priority]
+    : PRIORITY_COLORS.none
+  const priorityLabel = Object.hasOwn(PRIORITY_LABELS, issue.priority)
+    ? PRIORITY_LABELS[issue.priority]
+    : issue.priority
   return (
     <header className='mb-6'>
       <div className='flex items-center gap-2 mb-3 flex-wrap'>
         {/* Priority badge */}
-        <Badge style={{ background: priorityStyle.bg, color: priorityStyle.text }}>
-          {PRIORITY_LABELS[issue.priority] ?? issue.priority}
-        </Badge>
+        <Badge style={priorityStyle}>{priorityLabel}</Badge>
         {/* Status badge */}
         {isNonEmptyText(issue.status_name) && (
           <Badge className='bg-surface text-text-muted border border-border'>{issue.status_name}</Badge>
