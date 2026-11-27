@@ -16,7 +16,7 @@ import { SQL_NULL } from '#db/sql-null.ts'
 import * as sprintQueries from '#services/sprints.ts'
 import type { Sprint } from '#services/sprints.ts'
 
-import { canWriteProject, effectiveProjectRole, isWorkspaceAdmin } from './access.ts'
+import { canWriteProject, effectiveProjectRole, hasProjectAccess, isWorkspaceAdmin } from './access.ts'
 import { ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import { inChunks, selectInChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
@@ -25,18 +25,6 @@ import type { ServiceCtx } from './types.ts'
  * PROJ-311: sprints inherit their project's visibility. Reads on an ungranted
  * project 404/return empty; writes need a member/admin grant (owner/admin bypass).
  */
-const assertSprintProjectVisible = async function assertSprintProjectVisible(
-  ctx: ServiceCtx,
-  projectId: string,
-): Promise<void> {
-  if (isWorkspaceAdmin(ctx.role)) {
-    return
-  }
-  if (Predicate.isNullish(await effectiveProjectRole(ctx, projectId))) {
-    throw new NotFoundError('Sprint not found')
-  }
-}
-
 const requireSprintProjectWrite = async function requireSprintProjectWrite(
   ctx: ServiceCtx,
   projectId: string,
@@ -76,7 +64,9 @@ export const getSprint = async function getSprint(ctx: ServiceCtx, id: string): 
   if (!sprint) {
     throw new NotFoundError('Sprint not found')
   }
-  await assertSprintProjectVisible(ctx, sprint.projectId)
+  if (!(await hasProjectAccess(ctx, sprint.projectId))) {
+    throw new NotFoundError('Sprint not found')
+  }
   return sprint
 }
 
@@ -124,14 +114,8 @@ export const createSprint = async function createSprint(
 
 type SprintUpdateData = z.infer<typeof UpdateSprintSchema>
 
-interface SprintSetData {
-  updatedAt: number
-  name?: string
-  goal?: string | null
-  status?: 'planned' | 'active' | 'completed'
-  startDate?: number | null
-  endDate?: number | null
-}
+type SprintSetData = Pick<Sprint, 'updatedAt'> &
+  Partial<Pick<Sprint, 'name' | 'goal' | 'status' | 'startDate' | 'endDate'>>
 
 const buildSprintSetData = function buildSprintSetData(data: SprintUpdateData, now: number): SprintSetData {
   const setData: SprintSetData = { updatedAt: now }
@@ -155,6 +139,23 @@ const buildSprintSetData = function buildSprintSetData(data: SprintUpdateData, n
   return setData
 }
 
+const requireWritableSprintProject = async function requireWritableSprintProject(
+  ctx: ServiceCtx,
+  orm: ReturnType<typeof drizzle>,
+  id: string,
+): Promise<string> {
+  const existing = await orm
+    .select({ id: schema.sprints.id, projectId: schema.sprints.projectId })
+    .from(schema.sprints)
+    .where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId)))
+    .get()
+  if (!existing) {
+    throw new NotFoundError('Sprint not found')
+  }
+  await requireSprintProjectWrite(ctx, existing.projectId)
+  return existing.projectId
+}
+
 export const updateSprint = async function updateSprint(
   ctx: ServiceCtx,
   id: string,
@@ -167,15 +168,7 @@ export const updateSprint = async function updateSprint(
   const { data } = result
 
   const orm = drizzle(ctx.db, { schema })
-  const existing = await orm
-    .select({ id: schema.sprints.id, projectId: schema.sprints.projectId })
-    .from(schema.sprints)
-    .where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId)))
-    .get()
-  if (!existing) {
-    throw new NotFoundError('Sprint not found')
-  }
-  await requireSprintProjectWrite(ctx, existing.projectId)
+  await requireWritableSprintProject(ctx, orm, id)
 
   const now = currentEpochSeconds()
   const setData = buildSprintSetData(data, now)
@@ -195,12 +188,7 @@ export const completeSprint = async function completeSprint(ctx: ServiceCtx, id:
   }
   const orm = drizzle(ctx.db, { schema })
   const sprint = await orm
-    .select(
-      fieldsInOrder([
-        ['status', schema.sprints.status],
-        ['projectId', schema.sprints.projectId],
-      ]),
-    )
+    .select({ status: schema.sprints.status, projectId: schema.sprints.projectId })
     .from(schema.sprints)
     .where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId)))
     .get()
@@ -228,15 +216,7 @@ export const deleteSprint = async function deleteSprint(ctx: ServiceCtx, id: str
     throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors, {}))
   }
   const orm = drizzle(ctx.db, { schema })
-  const existing = await orm
-    .select({ id: schema.sprints.id, projectId: schema.sprints.projectId })
-    .from(schema.sprints)
-    .where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId)))
-    .get()
-  if (!existing) {
-    throw new NotFoundError('Sprint not found')
-  }
-  await requireSprintProjectWrite(ctx, existing.projectId)
+  await requireWritableSprintProject(ctx, orm, id)
 
   /*
    * PROJ-863: unassign its issues explicitly — D1 doesn't guarantee FK enforcement
@@ -265,15 +245,7 @@ export const moveIssuesToSprint = async function moveIssuesToSprint(
   const { issueIds, sprintId } = result.data
 
   const orm = drizzle(ctx.db, { schema })
-  const sprint = await orm
-    .select({ id: schema.sprints.id, projectId: schema.sprints.projectId })
-    .from(schema.sprints)
-    .where(and(eq(schema.sprints.id, sprintId), eq(schema.sprints.workspaceId, ctx.workspaceId)))
-    .get()
-  if (!sprint) {
-    throw new NotFoundError('Sprint not found')
-  }
-  await requireSprintProjectWrite(ctx, sprint.projectId)
+  const projectId = await requireWritableSprintProject(ctx, orm, sprintId)
 
   /*
    * PROJ-357: requireSprintProjectWrite only checked the *sprint's* project.
@@ -290,7 +262,7 @@ export const moveIssuesToSprint = async function moveIssuesToSprint(
         and(
           inArray(schema.issues.id, chunk),
           eq(schema.issues.workspaceId, ctx.workspaceId),
-          ne(schema.issues.projectId, sprint.projectId),
+          ne(schema.issues.projectId, projectId),
         ),
       ),
   )
