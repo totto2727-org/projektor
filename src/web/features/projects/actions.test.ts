@@ -12,17 +12,14 @@ describe('project native forms invoke real shared commands', () => {
       null,
       formData({ workspaceSlug: 'alpha', name: 'New project', key: 'NEW', description: '' }),
     )
+    const project = testFixture.sqlite
+      .prepare("SELECT id,name,key,description FROM projects WHERE key='NEW' AND typeof(id)='text'")
+      .get()
     expect(result).toMatchObject({
       ok: true,
-      value: { id: expect.any(String), key: 'NEW', name: 'New project', slug: 'new-project' },
+      value: { id: project?.id, key: 'NEW', name: 'New project', slug: 'new-project' },
     })
-    expect(testFixture.sqlite.prepare("SELECT name,key,description FROM projects WHERE key='NEW'").get()).toMatchObject(
-      {
-        description: '',
-        key: 'NEW',
-        name: 'New project',
-      },
-    )
+    expect(project).toMatchObject({ description: '', key: 'NEW', name: 'New project' })
     expect(testFixture.transport).not.toHaveBeenCalled()
     expect(testFixture.invalidated).toHaveBeenCalledOnce()
   })
