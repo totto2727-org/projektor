@@ -91,13 +91,13 @@ const restoreWikiRevision = async function restoreWikiRevision(
     Effect.gen(function* () {
       const page = yield* data.findWikiPage(ctx.db, ctx.workspaceId, slug)
       if (!page) {
-        return
+        return { found: false as const }
       }
       const revision = yield* data.getWikiRevision(ctx.db, ctx.workspaceId, page.id, revisionId)
-      return { revision }
+      return { found: true as const, revision }
     }),
   )
-  if (!result) {
+  if (!result.found) {
     throw coreFailure(HTTP_NOT_FOUND, 'Wiki page not found.')
   }
   const { revision } = result
