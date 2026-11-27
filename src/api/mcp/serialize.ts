@@ -105,21 +105,19 @@ export const VIEW_FIELDS_PROPS = {
   ]),
 } as const
 
+const IssueFieldSelection = z
+  .union([z.string(), z.array(z.string())])
+  .transform((csv) =>
+    (Predicate.isString(csv) ? csv.split(',') : csv)
+      .map((entry) => entry.trim())
+      .filter((entry) => String.isNonEmpty(entry)),
+  )
+  .pipe(z.array(z.enum(ISSUE_FIELD_NAMES)).max(ISSUE_FIELD_NAMES.length))
+
 const shapeOptionFields = fieldsInOrder([
   ['view', z.enum(['summary', 'full']).optional()],
   ['verbose', z.boolean().optional()],
-  [
-    'fields',
-    z
-      .union([z.string(), z.array(z.string())])
-      .transform((csv) =>
-        (Predicate.isString(csv) ? csv.split(',') : csv)
-          .map((entry) => entry.trim())
-          .filter((entry) => String.isNonEmpty(entry)),
-      )
-      .pipe(z.array(z.enum(ISSUE_FIELD_NAMES)).max(ISSUE_FIELD_NAMES.length))
-      .optional(),
-  ],
+  ['fields', IssueFieldSelection.optional()],
 ])
 
 const ShapeOptsSchema = z.object(shapeOptionFields)

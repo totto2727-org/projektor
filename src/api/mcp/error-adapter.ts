@@ -16,9 +16,11 @@ const MCP_SERVER_ERROR_CODE = -32_000
 // oxlint-disable-next-line unicorn/no-null -- The MCP error adapter's null result signals that the route should return a JSON-RPC error.
 const NO_TOOL_ERROR = null
 
+const ValidationMessages = z.array(z.string())
+
 const validationIssueFields = fieldsInOrder([
-  ['formErrors', z.array(z.string())],
-  ['fieldErrors', z.record(z.string(), z.array(z.string()).optional())],
+  ['formErrors', ValidationMessages],
+  ['fieldErrors', z.record(z.string(), ValidationMessages.optional())],
 ])
 
 const ValidationIssues = z.object(validationIssueFields)
