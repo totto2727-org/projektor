@@ -1,3 +1,4 @@
+import { Number } from 'effect'
 import { flattenError } from 'zod'
 
 import { ComposePlaybookSchema } from '#contracts/inputs/playbooks.ts'
@@ -51,12 +52,11 @@ const fillEpicGoalDirective = function fillEpicGoalDirective(params: {
     EPIC_GOAL_TEMPLATE.decisionsLog,
   ]
 
-  const liveData =
-    params.openChildCount > 0
-      ? `**Live data:** ${params.openChildCount} open child ticket(s) on the epic; ` +
-        `project agent WIP limit is ${params.wipLimit}.`
-      : `**Live data:** the epic has no open child tickets yet — file some before looping; ` +
-        `project agent WIP limit is ${params.wipLimit}.`
+  const liveData = Number.isGreaterThan(params.openChildCount, 0)
+    ? `**Live data:** ${params.openChildCount} open child ticket(s) on the epic; ` +
+      `project agent WIP limit is ${params.wipLimit}.`
+    : `**Live data:** the epic has no open child tickets yet — file some before looping; ` +
+      `project agent WIP limit is ${params.wipLimit}.`
 
   return [...clauses, liveData].map((clause) => `> ${clause}`).join('\n>\n')
 }
