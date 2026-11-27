@@ -178,8 +178,10 @@ export const startWork = async function startWork(ctx: ServiceCtx, raw: unknown)
   try {
     const lease = await claimIssue(ctx, { issueId, agentId: session.id })
 
-    const claimed =
-      paths && Array.isArrayNonEmpty(paths) ? await claimFiles(ctx, { issueId, agentId: session.id, paths }) : null
+    const { created: claimedFiles } =
+      paths && Array.isArrayNonEmpty(paths)
+        ? await claimFiles(ctx, { issueId, agentId: session.id, paths })
+        : { created: [] }
 
     await postMessage(ctx, {
       scope: `issue:${issueId}`,
@@ -190,7 +192,7 @@ export const startWork = async function startWork(ctx: ServiceCtx, raw: unknown)
     return fieldsInOrder([
       ['sessionId', session.id],
       ['lease', lease],
-      ['claimedFiles', claimed?.created ?? []],
+      ['claimedFiles', claimedFiles],
     ])
   } catch (error) {
     try {
