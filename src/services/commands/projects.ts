@@ -104,7 +104,7 @@ export const listProjectsAcrossWorkspaces = async function listProjectsAcrossWor
 
 const PROJECT_KEY_PATTERN = /^[A-Z][A-Z0-9]*$/u
 
-const findProjectIdByKeyInWorkspace = function findProjectIdByKeyInWorkspace(
+const findProjectIdByKeyInWorkspace = async function findProjectIdByKeyInWorkspace(
   ctx: ServiceCtx,
   key: string,
 ): Promise<{ id: string } | undefined> {
