@@ -71,16 +71,18 @@ const splitBodyChars = function splitBodyChars(rest: Record<string, unknown>): {
   if (
     !Predicate.isNumber(bodyChars) ||
     !Number.isInteger(bodyChars) ||
-    bodyChars < 0 ||
+    bodyChars < NO_BODY_PREVIEW_CHARS ||
     bodyChars > LIST_BODY_MAX_CHARS
   ) {
     throw new ValidationError(
-      validationIssues([], { bodyChars: [`must be an integer from 0 to ${LIST_BODY_MAX_CHARS}`] }),
+      validationIssues([], {
+        bodyChars: [`must be an integer from ${NO_BODY_PREVIEW_CHARS} to ${LIST_BODY_MAX_CHARS}`],
+      }),
     )
   }
   const previewChars = bodyChars
   return fieldsInOrder([
-    ['rest', previewChars > 0 ? { ...others, includeBody: true } : others],
+    ['rest', previewChars > NO_BODY_PREVIEW_CHARS ? { ...others, includeBody: true } : others],
     ['bodyChars', previewChars],
   ])
 }
@@ -89,7 +91,7 @@ const withBodyPreview = function withBodyPreview(
   item: Record<string, unknown>,
   bodyChars: number,
 ): Record<string, unknown> {
-  if (bodyChars <= 0) {
+  if (bodyChars <= NO_BODY_PREVIEW_CHARS) {
     return item
   }
   return { ...item, ...bodyPreview(item.body, bodyChars) }
