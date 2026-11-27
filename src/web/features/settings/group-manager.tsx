@@ -24,6 +24,7 @@ import {
   removeGroupMember,
   renameGroup,
 } from './actions.ts'
+import { useCreateGroupForm } from './group-create-form.tsx'
 import { renderGroupGrantRows, renderGroupMemberRows } from './group-editor-rows.tsx'
 import { GroupsList } from './group-list.tsx'
 import { MembersOverview } from './group-members-overview.tsx'
@@ -31,7 +32,6 @@ import { adminRole, ROLES } from './group-roles.ts'
 import { GroupSettingsTabs } from './group-settings-tabs.tsx'
 import { CARD, H2, INPUT } from './group-styles.ts'
 import {
-  CreateGroupInputSchema,
   GroupDescriptionInputSchema,
   GroupGrantInputSchema,
   GroupMemberInputSchema,
@@ -439,6 +439,26 @@ const GroupDetailEditor = ({
   )
 }
 
+const renderGroupIntroduction = (admin: boolean, role: GroupData['role']): JSX.Element => (
+  <>
+    <header className='mb-6'>
+      <h1 className='m-0 mb-1 text-2xl font-bold text-text-base'>Groups</h1>
+      <p className='m-0 text-sm text-text-muted'>
+        Groups grant members access to projects. A member with no groups sees nothing until an admin adds them to a
+        group that grants a project.
+      </p>
+    </header>
+    <div className={INFO}>
+      <span className={ROLE_TAG}>{role}</span>
+      <span>
+        {admin
+          ? 'You manage which groups can access which projects.'
+          : 'Only owners and admins manage groups. Below are the groups that grant you access.'}
+      </span>
+    </div>
+  </>
+)
+
 export const GroupManager = ({
   workspaceSlug,
   initialData: data,
@@ -456,17 +476,7 @@ export const GroupManager = ({
   const admin = adminRole(data.role)
   const activeTab = admin ? view : 'groups'
   const detail = data.details.find((item) => item.id === selected)
-  const defaults = useFormDefaults(() => ({ workspaceSlug, name: '' }))
-  const standard = Schema.toStandardSchemaV1(CreateGroupInputSchema)
-  const form = useForm({
-    defaultValues: defaults,
-    validators: { onMount: standard, onChange: standard, onSubmit: standard },
-  })
-  useEffect(() => {
-    if (createResult?.ok === true) {
-      form.reset()
-    }
-  }, [createResult, form])
+  const createForm = useCreateGroupForm({ workspaceSlug, createResult, createAction, busy })
   const remove = async function remove(id: string): Promise<void> {
     if (busy) {
       return
@@ -485,50 +495,11 @@ export const GroupManager = ({
     }
     setOperationBusy(false)
   }
-  const renderNewGroupNameField = (): JSX.Element => (
-    <form.Field name='name'>
-      {(field) => (
-        <Input
-          aria-label='New group name'
-          name='name'
-          placeholder='New group name'
-          value={field.state.value}
-          maxLength={100}
-          disabled={busy}
-          onBlur={field.handleBlur}
-          onChange={(event) => {
-            field.handleChange(event.currentTarget.value)
-          }}
-        />
-      )}
-    </form.Field>
-  )
-  const renderCreateGroupSubmission = ({
-    canSubmit,
-    dirty,
-    errors,
-  }: GroupFormStatus<typeof form.state.errors>): JSX.Element => (
-    <>
-      <Button type='submit' variant='primary' disabled={busy || !canSubmit}>
-        Create group
-      </Button>
-      {dirty && <FormErrors errors={errors} />}
-    </>
-  )
-  const renderCreateGroupForm = (): JSX.Element => (
-    <form className='flex items-center gap-2 mb-4' action={createAction}>
-      <input type='hidden' name='workspaceSlug' value={workspaceSlug} />
-      {renderNewGroupNameField()}
-      <form.Subscribe<GroupFormStatus<typeof form.state.errors>> selector={selectGroupFormStatus}>
-        {renderCreateGroupSubmission}
-      </form.Subscribe>
-    </form>
-  )
   const groups = (
     <>
       <section className={CARD}>
         <h2 className={H2}>{admin ? 'Groups' : 'Your groups'}</h2>
-        {admin && renderCreateGroupForm()}
+        {admin && createForm}
         {createResult?.ok === false && (
           <div role='alert' className='text-danger-text text-[0.8rem] mb-2'>
             {createResult.message}
@@ -566,21 +537,7 @@ export const GroupManager = ({
   )
   return (
     <div>
-      <header className='mb-6'>
-        <h1 className='m-0 mb-1 text-2xl font-bold text-text-base'>Groups</h1>
-        <p className='m-0 text-sm text-text-muted'>
-          Groups grant members access to projects. A member with no groups sees nothing until an admin adds them to a
-          group that grants a project.
-        </p>
-      </header>
-      <div className={INFO}>
-        <span className={ROLE_TAG}>{data.role}</span>
-        <span>
-          {admin
-            ? 'You manage which groups can access which projects.'
-            : 'Only owners and admins manage groups. Below are the groups that grant you access.'}
-        </span>
-      </div>
+      {renderGroupIntroduction(admin, data.role)}
       {isNonEmptyText(error) && (
         <p role='alert' className='text-danger-text'>
           {error}

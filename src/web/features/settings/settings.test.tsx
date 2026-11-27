@@ -169,6 +169,16 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     })
   })
 
+  test('retains the new group draft when switching tabs', () => {
+    const data = groupData()
+    const view = render(<GroupManager workspaceSlug='alpha' initialData={data} />)
+    fireEvent.change(screen.getByLabelText('New group name'), { target: { value: 'Draft across tabs' } })
+    view.rerender(<GroupManager workspaceSlug='alpha' initialData={data} view='members' />)
+    expect(screen.queryByLabelText('New group name')).toBeNull()
+    view.rerender(<GroupManager workspaceSlug='alpha' initialData={data} view='groups' />)
+    expect(screen.getByLabelText<HTMLInputElement>('New group name').value).toBe('Draft across tabs')
+  })
+
   test('never fetches primary lists/details and preserves all active group form drafts on canonical refresh', () => {
     const view = render(<GroupManager workspaceSlug='alpha' initialData={groupData()} />)
     fireEvent.click(screen.getAllByRole('button', { name: 'Team' })[0])
