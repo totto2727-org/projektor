@@ -43,91 +43,89 @@ export class DeploymentEnvironment extends Context.Service<
   }>
 >()('projektor/DeploymentEnvironment') {}
 
+const LocalEnvironment = Layer.effect(
+  DeploymentEnvironment,
+  Effect.gen(function* () {
+    const email = yield* Config.String('DEV_USER_EMAIL').pipe(
+      Config.withDefault(localDevelopment.userEmail),
+      Effect.orDie,
+    )
+    const sharedEnvironment = {
+      ...commonApplicationEnvironment,
+      ENVIRONMENT: 'development',
+      ADMIN_EMAILS: email,
+      DEV_USER_EMAIL: email,
+    }
+    const oauth = yield* Cloudflare.KV.Namespace('LocalOAuth', { title: 'projektor-oauth-local' })
+    return {
+      apiEnv: { ...sharedEnvironment, OAUTH_KV: oauth, JWT_SECRET: Redacted.make(localDevelopment.jwtSecret) },
+      frontendEnv: sharedEnvironment,
+      coreEnv: {
+        ...sharedEnvironment,
+        DB: yield* LocalDatabase,
+        KV: yield* Cloudflare.KV.Namespace('LocalCache', { title: 'projektor-local' }),
+        OAUTH_KV: oauth,
+        R2: yield* Cloudflare.R2.Bucket('LocalFiles', { name: 'projektor-files-local' }),
+      },
+      bindApi: () => Effect.void,
+      bindCore: () => Effect.void,
+    }
+  }).pipe(adopt(false), RemovalPolicy.retain()),
+)
+
 /** Development storage is registered once, with only protocol OAuth KV shared with API. */
-export const LocalLayer = Layer.mergeAll(
-  Layer.succeed(AdoptPolicy, false),
-  Layer.effect(
-    DeploymentEnvironment,
-    Effect.gen(function* () {
-      const email = yield* Config.String('DEV_USER_EMAIL').pipe(
-        Config.withDefault(localDevelopment.userEmail),
-        Effect.orDie,
-      )
-      const sharedEnvironment = {
-        ...commonApplicationEnvironment,
-        ENVIRONMENT: 'development',
-        ADMIN_EMAILS: email,
-        DEV_USER_EMAIL: email,
-      }
-      const oauth = yield* Cloudflare.KV.Namespace('LocalOAuth', { title: 'projektor-oauth-local' })
-      return {
-        apiEnv: { ...sharedEnvironment, OAUTH_KV: oauth, JWT_SECRET: Redacted.make(localDevelopment.jwtSecret) },
-        frontendEnv: sharedEnvironment,
-        coreEnv: {
-          ...sharedEnvironment,
-          DB: yield* LocalDatabase,
-          KV: yield* Cloudflare.KV.Namespace('LocalCache', { title: 'projektor-local' }),
-          OAUTH_KV: oauth,
-          R2: yield* Cloudflare.R2.Bucket('LocalFiles', { name: 'projektor-files-local' }),
-        },
-        bindApi: () => Effect.void,
-        bindCore: () => Effect.void,
-      }
-    }).pipe(adopt(false), RemovalPolicy.retain()),
-  ),
+export const LocalLayer = Layer.mergeAll(Layer.succeed(AdoptPolicy, false), LocalEnvironment)
+
+const ProductionEnvironment = Layer.effect(
+  DeploymentEnvironment,
+  Effect.gen(function* () {
+    const database = yield* Cloudflare.D1.Database('Database', {
+      name: deployment.storage.database.name,
+      migrations: './migrations',
+    })
+    const oauth = yield* Cloudflare.KV.Namespace('OAuth', { title: deployment.storage.oauth.title })
+    const secret = yield* Config.Redacted('JWT_SECRET').pipe(Config.option, Effect.orDie)
+    const secretEnv: WorkerBindingProps = Option.isSome(secret) ? { JWT_SECRET: secret.value } : {}
+    const sharedEnvironment = {
+      ...commonApplicationEnvironment,
+      /* The databaseId value is stable and resolves before migrations. This nonstable output
+       * gates every Worker on completed D1 reconciliation, even with unchanged Core. */
+      ENVIRONMENT: Output.map(() => 'production')(database.migrationsHashes),
+      ADMIN_EMAILS: 'kaihatu.totto2727@gmail.com',
+    }
+    return {
+      apiEnv: { ...sharedEnvironment, ...secretEnv, OAUTH_KV: oauth },
+      frontendEnv: sharedEnvironment,
+      coreEnv: {
+        ...sharedEnvironment,
+        DB: database,
+        KV: yield* Cloudflare.KV.Namespace('Cache', { title: deployment.storage.cache.title }),
+        OAUTH_KV: oauth,
+        R2: yield* Cloudflare.R2.Bucket('Files', {
+          name: deployment.storage.files.name,
+          publicAccess: false,
+          // Preserve the existing Cloudflare rule during adoption rather than clearing it.
+          lifecycleRules: [
+            {
+              id: 'Default Multipart Abort Rule',
+              abortMultipartUploadsTransition: { condition: { type: 'Age', maxAge: 604_800 } },
+            },
+          ],
+        }),
+      },
+      bindApi: (api: Worker) =>
+        Effect.gen(function* () {
+          if (Option.isNone(secret)) {
+            yield* api.bind('existing-jwt-secret', { bindings: [{ type: 'inherit', name: 'JWT_SECRET' }] })
+          }
+        }),
+      bindCore: () => Effect.void,
+    }
+  }).pipe(adopt(true), RemovalPolicy.retain()),
 )
 
 /** Adopt existing physical storage and use the same native migration provider as development. */
-export const ProductionLayer = Layer.mergeAll(
-  Layer.succeed(AdoptPolicy, true),
-  Layer.effect(
-    DeploymentEnvironment,
-    Effect.gen(function* () {
-      const database = yield* Cloudflare.D1.Database('Database', {
-        name: deployment.storage.database.name,
-        migrations: './migrations',
-      })
-      const oauth = yield* Cloudflare.KV.Namespace('OAuth', { title: deployment.storage.oauth.title })
-      const secret = yield* Config.Redacted('JWT_SECRET').pipe(Config.option, Effect.orDie)
-      const secretEnv: WorkerBindingProps = Option.isSome(secret) ? { JWT_SECRET: secret.value } : {}
-      const sharedEnvironment = {
-        ...commonApplicationEnvironment,
-        /* The databaseId value is stable and resolves before migrations. This nonstable output
-         * gates every Worker on completed D1 reconciliation, even with unchanged Core. */
-        ENVIRONMENT: Output.map(() => 'production')(database.migrationsHashes),
-        ADMIN_EMAILS: 'kaihatu.totto2727@gmail.com',
-      }
-      return {
-        apiEnv: { ...sharedEnvironment, ...secretEnv, OAUTH_KV: oauth },
-        frontendEnv: sharedEnvironment,
-        coreEnv: {
-          ...sharedEnvironment,
-          DB: database,
-          KV: yield* Cloudflare.KV.Namespace('Cache', { title: deployment.storage.cache.title }),
-          OAUTH_KV: oauth,
-          R2: yield* Cloudflare.R2.Bucket('Files', {
-            name: deployment.storage.files.name,
-            publicAccess: false,
-            // Preserve the existing Cloudflare rule during adoption rather than clearing it.
-            lifecycleRules: [
-              {
-                id: 'Default Multipart Abort Rule',
-                abortMultipartUploadsTransition: { condition: { type: 'Age', maxAge: 604_800 } },
-              },
-            ],
-          }),
-        },
-        bindApi: (api: Worker) =>
-          Effect.gen(function* () {
-            if (Option.isNone(secret)) {
-              yield* api.bind('existing-jwt-secret', { bindings: [{ type: 'inherit', name: 'JWT_SECRET' }] })
-            }
-          }),
-        bindCore: () => Effect.void,
-      }
-    }).pipe(adopt(true), RemovalPolicy.retain()),
-  ),
-)
+export const ProductionLayer = Layer.mergeAll(Layer.succeed(AdoptPolicy, true), ProductionEnvironment)
 
 // Runtime capture constructs symbolic identities without secrets, profiles or local storage.
 const RuntimeLayer = Layer.mergeAll(
