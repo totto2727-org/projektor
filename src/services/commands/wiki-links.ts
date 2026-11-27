@@ -766,6 +766,7 @@ export const countBacklinkSources = async function countBacklinkSources(
    */
   const visible = visibleProjectPredicate(ctx, schema.wikiPages.projectId)
   const targets = linkTargetSet(pageIds)
+  const visibleSource = visible ? or(isNull(schema.wikiPages.projectId), visible) : undefined
   const [row] = await orm
     .select({ sources: countDistinct(schema.wikiLinks.sourcePageId) })
     .from(schema.wikiLinks)
@@ -775,7 +776,7 @@ export const countBacklinkSources = async function countBacklinkSources(
         eq(schema.wikiLinks.workspaceId, ctx.workspaceId),
         inArray(schema.wikiLinks.targetPageId, targets),
         notInArray(schema.wikiLinks.sourcePageId, targets),
-        visible ? or(isNull(schema.wikiPages.projectId), visible) : undefined,
+        visibleSource,
       ),
     )
   return row.sources

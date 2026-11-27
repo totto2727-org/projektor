@@ -351,6 +351,7 @@ export const notifyWikiWatchers = async function notifyWikiWatchers(
 ): Promise<void> {
   const ancestorIds = await resolveAncestorChain(ctx.db, opts.pageId, opts.parentId, ctx.workspaceId)
   const orm = drizzle(ctx.db, { schema })
+  const matchesWatch = or(eq(schema.wikiWatchers.pageId, opts.pageId), eq(schema.wikiWatchers.subtree, true))
   const rows = await orm
     .select({ userId: schema.wikiWatchers.userId })
     .from(schema.wikiWatchers)
@@ -358,7 +359,7 @@ export const notifyWikiWatchers = async function notifyWikiWatchers(
       and(
         eq(schema.wikiWatchers.workspaceId, ctx.workspaceId),
         inArray(schema.wikiWatchers.pageId, ancestorIds),
-        or(eq(schema.wikiWatchers.pageId, opts.pageId), eq(schema.wikiWatchers.subtree, true)),
+        matchesWatch,
       ),
     )
 

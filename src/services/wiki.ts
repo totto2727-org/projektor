@@ -178,16 +178,11 @@ export const findWikiPage = function findWikiPage(
 ): Effect.Effect<WikiPageDetail | RedirectedWikiPage | undefined, DataQueryError> {
   return queryEffect('findWikiPage', async () => {
     const orm = drizzle(db, { schema })
+    const matchesIdOrSlug = or(eq(schema.wikiPages.id, idOrSlug), eq(schema.wikiPages.slug, idOrSlug))
     const direct = await orm
       .select(detailColumns)
       .from(schema.wikiPages)
-      .where(
-        and(
-          or(eq(schema.wikiPages.id, idOrSlug), eq(schema.wikiPages.slug, idOrSlug)),
-          eq(schema.wikiPages.workspaceId, workspaceId),
-          isNull(schema.wikiPages.deletedAt),
-        ),
-      )
+      .where(and(matchesIdOrSlug, eq(schema.wikiPages.workspaceId, workspaceId), isNull(schema.wikiPages.deletedAt)))
       .orderBy(sql`CASE WHEN ${schema.wikiPages.id} = ${idOrSlug} THEN 0 ELSE 1 END`)
       .get()
     if (direct) {

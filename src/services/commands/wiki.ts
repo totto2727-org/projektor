@@ -1341,9 +1341,8 @@ const buildUpdateWikiPageStatements = function buildUpdateWikiPageStatements(
   }
 
   const setData = buildWikiPageUpdateSet(now, ctx.userId, { content, meta, parentId, slug, title })
-  statements.push(
-    toD1Statement(ctx, orm.update(schema.wikiPages).set(setData).where(eq(schema.wikiPages.id, page.id)).toSQL()),
-  )
+  const pageUpdate = orm.update(schema.wikiPages).set(setData).where(eq(schema.wikiPages.id, page.id))
+  statements.push(toD1Statement(ctx, pageUpdate.toSQL()))
 
   /*
    * FTS and link-graph reindex statements are built separately by the caller (both need
