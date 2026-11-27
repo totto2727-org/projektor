@@ -1,7 +1,7 @@
 'use client'
 
 import { Array, Predicate, String } from 'effect'
-import { useId } from 'react'
+import { useId, useMemo } from 'react'
 import type { JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -34,10 +34,13 @@ export const CreatePageForm = ({ creation }: { creation: WikiPageCreation }): JS
     cancelCreate: handleCancel,
   } = form
   const formId = useId()
-  const templateOptions: SelectOption[] = [
-    { label: 'No template (blank page)', value: '' },
-    ...templates.map(({ slug: value, title: label }) => ({ label, value })),
-  ]
+  const templateOptions = useMemo<SelectOption[]>(
+    () => [
+      { label: 'No template (blank page)', value: '' },
+      ...templates.map(({ slug: value, title: label }) => ({ label, value })),
+    ],
+    [templates],
+  )
   const selectedTemplate = templates.find((template) => template.slug === form.createTemplateSlug)
 
   const renderCreatePageEditor = (): JSX.Element => (
