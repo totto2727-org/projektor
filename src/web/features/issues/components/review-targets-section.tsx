@@ -3,6 +3,7 @@ import { String, Array, Predicate } from 'effect'
 import { useRef, useState } from 'react'
 import type { JSX } from 'react'
 
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { firstNonEmptyText, isNonEmptyText } from '#contracts/non-empty-text.ts'
 import type { ReviewStatus } from '#contracts/review-targets.ts'
 import type { Attachment } from '#contracts/web-schemas/issues.ts'
@@ -132,7 +133,7 @@ const ReviewTargetRow = ({
         disabled={Predicate.isNotNullish(pending)}
         aria-label={`${name}をレビュー対象にする`}
         onChange={(event) => {
-          void changeStatus(event.currentTarget.checked ? 'fixing' : null)
+          void changeStatus(event.currentTarget.checked ? 'fixing' : JSON_NULL)
         }}
         className='size-4 accent-accent'
       />
