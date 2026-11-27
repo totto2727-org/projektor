@@ -7,6 +7,7 @@ import {
   HTTP_BAD_GATEWAY,
   HTTP_UNPROCESSABLE_CONTENT,
 } from '#contracts/http-status.ts'
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { AGGREGATE_PAGE_SIZE, MAX_AGGREGATE_ISSUES } from '#contracts/web-limits.ts'
 import { IssuePageSchema } from '#contracts/web-schemas/planning.ts'
 import type { RequestScope } from '#core/web/scope.ts'
@@ -161,10 +162,10 @@ export const renderMetrics = function renderMetrics(scope: RequestScope, url: UR
       [
         readFlowMetrics(workspace.id, queryRange),
         readCodeHeatmap(workspace.id, queryRange).pipe(
-          Effect.map((data) => ({ data, error: null })),
+          Effect.map((data) => ({ data, error: JSON_NULL })),
           Effect.catch(() =>
             Effect.succeed({
-              data: null,
+              data: JSON_NULL,
               error: 'Failed to load code heatmap. Try applying the range again.',
             }),
           ),
