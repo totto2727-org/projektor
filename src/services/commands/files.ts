@@ -78,6 +78,13 @@ const ownerVisibleFilter = function ownerVisibleFilter(ctx: ServiceCtx): { sql: 
   ])
 }
 
+const attachmentVisibility = function attachmentVisibility(ctx: ServiceCtx): attachmentData.AttachmentQueryOptions {
+  return {
+    linkedWikiVisibility: visibleProjectSqlFragment(ctx, 'w.project_id'),
+    ownerVisibility: ownerVisibleFilter(ctx),
+  }
+}
+
 /**
  * Read-side twin of `ownerVisibleFilter` for the write paths, which are keyed by
  * (entityType, entityId) rather than by attachment id. Resolves the owning row's project
@@ -180,14 +187,12 @@ export const listAttachments = async function listAttachments(
    * deleted page — the row still lists as an unavailable wiki_ref rather than leaking
    * the restricted page's title.
    */
-  const visible = visibleProjectSqlFragment(ctx, 'w.project_id')
-  const owner = ownerVisibleFilter(ctx)
+  const visibility = attachmentVisibility(ctx)
   const rows = await Effect.runPromise(
     attachmentData.listAttachments(ctx.db, ctx.workspaceId, {
       entityType,
       entityId,
-      linkedWikiVisibility: visible,
-      ownerVisibility: owner,
+      ...visibility,
     }),
   )
   return rows.map((row) => toDto(row))
@@ -552,13 +557,9 @@ export const getAttachment = async function getAttachment(ctx: ServiceCtx, input
     throw new ValidationError(flattenError(parsed.error))
   }
 
-  const visible = visibleProjectSqlFragment(ctx, 'w.project_id')
-  const owner = ownerVisibleFilter(ctx)
+  const visibility = attachmentVisibility(ctx)
   const row = await Effect.runPromise(
-    attachmentData.findAttachment(ctx.db, ctx.workspaceId, parsed.data.id, {
-      linkedWikiVisibility: visible,
-      ownerVisibility: owner,
-    }),
+    attachmentData.findAttachment(ctx.db, ctx.workspaceId, parsed.data.id, visibility),
   )
 
   if (!row) {
