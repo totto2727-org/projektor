@@ -67,7 +67,7 @@ const resolveAutoJoinRole = function resolveAutoJoinRole(raw?: string): Role | n
   if (choice === 'none') {
     return null
   }
-  return (VALID_ROLES as Readonly<string[]>).includes(choice) ? (choice as Role) : 'viewer'
+  return VALID_ROLES.find((role) => role === choice) ?? 'viewer'
 }
 
 /**
@@ -84,11 +84,10 @@ const parseDomainMapValue = function parseDomainMapValue(value: unknown): { slug
   if (!Predicate.isObjectOrArray(value)) {
     return null
   }
-  const slug = Predicate.isString((value as { slug?: unknown }).slug) ? (value as { slug: string }).slug.trim() : ''
-  const roleRaw = Predicate.isString((value as { role?: unknown }).role)
-    ? (value as { role: string }).role.trim().toLowerCase()
-    : 'member'
-  const role = (VALID_ROLES as Readonly<string[]>).includes(roleRaw) ? (roleRaw as Role) : 'member'
+  const slug = Predicate.hasProperty(value, 'slug') && Predicate.isString(value.slug) ? value.slug.trim() : ''
+  const roleRaw =
+    Predicate.hasProperty(value, 'role') && Predicate.isString(value.role) ? value.role.trim().toLowerCase() : 'member'
+  const role = VALID_ROLES.find((candidate) => candidate === roleRaw) ?? 'member'
   if (!slug) {
     return null
   }
@@ -115,7 +114,7 @@ const parseDomainMap = function parseDomainMap(raw?: string): Map<string, { slug
   if (!Predicate.isObjectOrArray(obj)) {
     return map
   }
-  Iterable.forEach(Object.entries(obj as Record<string, unknown>), ([domain, mapping]) => {
+  Iterable.forEach(Object.entries(obj), ([domain, mapping]) => {
     const entry = parseDomainMapValue(mapping)
     const normalizedDomain = domain.trim().toLowerCase()
     if (entry && normalizedDomain) {
