@@ -27,6 +27,8 @@ const ownershipFixture = async function ownershipFixture(role: 'owner' | 'admin'
   return { ...testFixture, foreignToken, sessionId: session.id, send }
 }
 
+const releasedClaimRows = z.array(z.object({ path: z.string(), released_at: z.number() }))
+
 type OwnershipFixture = Awaited<ReturnType<typeof ownershipFixture>>
 type ActAs = 'heartbeat' | 'message' | 'issue claim' | 'file claim' | 'issue attribution' | 'finish work'
 
@@ -131,7 +133,7 @@ describe.each(['owner', 'admin'] as const)('native Core session ownership for wo
     const response = await testFixture.send(`/api/issues/${testFixture.issueId}/release`, {}, testFixture.foreignToken)
     expect(response.status).toBe(200)
     const result = await coordinationState(testFixture)
-    expect(result.lease).toMatchObject({ released_at: expect.any(Number) })
+    expect(result.lease).toHaveProperty('released_at', expect.any(Number))
   })
 
   test('allows foreign-credential administrative files cleanup', async () => {
@@ -144,9 +146,7 @@ describe.each(['owner', 'admin'] as const)('native Core session ownership for wo
     expect(response.status).toBe(200)
     await expect(response.json()).resolves.toMatchObject({ count: 1 })
     const result = await coordinationState(testFixture)
-    expect(result.claims).toStrictEqual([
-      expect.objectContaining({ path: 'src/held.ts', released_at: expect.any(Number) }),
-    ])
+    expect(releasedClaimRows.parse(result.claims).map((claim) => claim.path)).toStrictEqual(['src/held.ts'])
   })
 
   test('allows foreign-credential administrative session cleanup', async () => {
@@ -155,10 +155,9 @@ describe.each(['owner', 'admin'] as const)('native Core session ownership for wo
     expect(response.status).toBe(200)
     await expect(response.json()).resolves.toMatchObject({ id: testFixture.sessionId, status: 'ended' })
     const state = await coordinationState(testFixture)
-    expect(state.session).toMatchObject({ ended_at: expect.any(Number), status: 'ended' })
-    expect(state.lease).toMatchObject({ released_at: expect.any(Number) })
-    expect(state.claims).toStrictEqual([
-      expect.objectContaining({ path: 'src/held.ts', released_at: expect.any(Number) }),
-    ])
+    const session = z.object({ ended_at: z.number(), status: z.string() }).parse(state.session)
+    expect(session.status).toBe('ended')
+    expect(state.lease).toHaveProperty('released_at', expect.any(Number))
+    expect(releasedClaimRows.parse(state.claims).map((claim) => claim.path)).toStrictEqual(['src/held.ts'])
   })
 })

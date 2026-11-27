@@ -323,9 +323,7 @@ describe('covers PROJ-870: recursive-CTE ancestor walk', () => {
     ).resolves.toStrictEqual(['Maximum nesting depth (5) exceeded'])
     await expect(
       createIssue(ctx, { projectId: fixture.projectId, title: 'ok', parentId: chain[4] }),
-    ).resolves.toMatchObject({
-      number: expect.any(Number),
-    })
+    ).resolves.toHaveProperty('number', expect.any(Number))
   })
 
   test<IssueWriteTestContext>("reports a cycle (not the depth cap) when the issue is the parent's 5th ancestor", async ({
@@ -377,6 +375,6 @@ describe('covers PROJ-870: recursive-CTE ancestor walk', () => {
 
     await expect(
       createIssue(ctx, { projectId: fixture.projectId, title: 'child of P', parentId: issue.id }),
-    ).resolves.toMatchObject({ number: expect.any(Number) })
+    ).resolves.toHaveProperty('number', expect.any(Number))
   })
 })

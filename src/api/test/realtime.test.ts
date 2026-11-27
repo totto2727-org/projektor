@@ -218,11 +218,13 @@ describe('realtime WebSockets (Opt-In)', () => {
     const resolvedValue = await hub.fetch(upgradeRequest(scenario, scenario.roles.owner.token))
     expect(resolvedValue.status).toBe(101)
     const [[accepted]] = state.acceptWebSocket.mock.calls
-    expect(accepted.deserializeAttachment()).toMatchObject({
-      role: 'owner',
-      visibleProjectIds: expect.arrayContaining([scenario.projectId, scenario.otherProjectId]),
-    })
-    expect(accepted.deserializeAttachment()).toHaveProperty('visibleProjectIds.length', 2)
+    const attachment: unknown = accepted.deserializeAttachment()
+    expect(attachment).toHaveProperty('role', 'owner')
+    expect(attachment).toHaveProperty(
+      'visibleProjectIds',
+      expect.arrayContaining([scenario.projectId, scenario.otherProjectId]),
+    )
+    expect(attachment).toHaveProperty('visibleProjectIds.length', 2)
   })
 
   test<RealtimeFixture>('rejects a revoked credential before accepting a socket', async (scenario) => {

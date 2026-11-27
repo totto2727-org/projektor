@@ -483,7 +483,7 @@ describe('files API', () => {
         ),
       )
       expect(res.status).toBe(201)
-      await expect(res.json()).resolves.toMatchObject({ id: expect.any(String), kind: 'wiki_ref' })
+      await expect(readNativeJson(res, ApiResults.apiCreateLinkAttachment)).resolves.toHaveProperty('kind', 'wiki_ref')
 
       const listRes = await fetchNativeApi(`http://localhost/api/files?entityType=issue&entityId=${ENTITY_ID}`, {
         headers: authHeaders(token, slug),
@@ -531,7 +531,7 @@ describe('files API', () => {
         ),
       )
       expect(res.status).toBe(201)
-      await expect(res.json()).resolves.toMatchObject({ id: expect.any(String), kind: 'url' })
+      await expect(readNativeJson(res, ApiResults.apiCreateLinkAttachment)).resolves.toHaveProperty('kind', 'url')
 
       const listRes = await fetchNativeApi(`http://localhost/api/files?entityType=issue&entityId=${ENTITY_ID}`, {
         headers: authHeaders(token, slug),
