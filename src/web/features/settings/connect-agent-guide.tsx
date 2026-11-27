@@ -4,6 +4,7 @@ import { String, Predicate } from 'effect'
 import { useState } from 'react'
 import type { JSX } from 'react'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { asyncEventHandler } from '@/async-event-handler.ts'
 import { Button } from '@/components/ui/button.tsx'
 
@@ -50,7 +51,7 @@ export const ConnectAgentGuide = ({
       ) : (
         <output className='block text-sm text-text-muted'>MCP URL unavailable for {workspaceSlug}.</output>
       )}
-      {message && <output className='block text-xs text-text-muted'>{message}</output>}
+      {isNonEmptyText(message) && <output className='block text-xs text-text-muted'>{message}</output>}
       <p className='m-0 mt-3 text-xs text-text-muted'>
         What you can see and do is automatically scoped to your workspace role and group access. No token or admin step
         needed.

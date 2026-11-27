@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import type { JSX } from 'react'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { Button } from '@/components/ui/button.tsx'
 
 import type { NewTokenResult } from './types.ts'
@@ -51,7 +52,7 @@ export const NewTokenPanel = ({
           Copy
         </Button>
       </div>
-      {template && (
+      {isNonEmptyText(template) && (
         <div className='mt-4'>
           <p className='m-0 mb-[0.375rem] text-[0.8rem] font-semibold text-text-muted'>Connect to Claude:</p>
           <div className={MCP_COMMAND}>{command}</div>
@@ -70,7 +71,7 @@ export const NewTokenPanel = ({
           </p>
         </div>
       )}
-      {copyMessage && <output className='block text-xs text-text-muted'>{copyMessage}</output>}
+      {isNonEmptyText(copyMessage) && <output className='block text-xs text-text-muted'>{copyMessage}</output>}
       <div className='mt-4'>
         <Button variant='outline' size='sm' onClick={onDone}>
           Done

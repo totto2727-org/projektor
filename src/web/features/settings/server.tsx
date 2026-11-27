@@ -2,6 +2,7 @@ import { Effect, Schema } from 'effect'
 import type { JSX } from 'react'
 
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN } from '#contracts/http-status.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import {
   ConnectorsSchema,
   McpInfoSchema,
@@ -91,7 +92,7 @@ export const renderTokens = function renderTokens(scope: RequestScope, _url: URL
     const { info } = data
     const template =
       info?.mcpAddCommandTemplate ??
-      (info?.mcpUrl
+      (isNonEmptyText(info?.mcpUrl)
         ? [
             `claude mcp add --transport http \\`,
             `  --header "Authorization: Bearer {{TOKEN}}" \\`,

@@ -5,6 +5,7 @@ import { Array, Schema } from 'effect'
 import { useActionState, useEffect, useState } from 'react'
 import type { JSX } from 'react'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { asyncEventHandler } from '@/async-event-handler.ts'
 import { unwrapResult } from '@/client/functions.ts'
 import { Button } from '@/components/ui/button.tsx'
@@ -402,7 +403,7 @@ const GroupDetailEditor = ({
     <section className={CARD}>
       {renderRenameGroupForm()}
       {renderEditDescriptionForm()}
-      {error && (
+      {isNonEmptyText(error) && (
         <div role='alert' className='text-danger-text text-[0.8rem] mb-2'>
           {error}
         </div>
@@ -573,7 +574,7 @@ export const GroupManager = ({
             : 'Only owners and admins manage groups. Below are the groups that grant you access.'}
         </span>
       </div>
-      {error && (
+      {isNonEmptyText(error) && (
         <p role='alert' className='text-danger-text'>
           {error}
         </p>

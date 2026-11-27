@@ -6,6 +6,7 @@ import { useActionState, useRef, useState } from 'react'
 import type { JSX } from 'react'
 
 import { hasSingleItem } from '#contracts/item-count.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { asyncEventHandler } from '@/async-event-handler.ts'
 import { unwrapResult } from '@/client/functions.ts'
 import { Button } from '@/components/ui/button.tsx'
@@ -210,7 +211,7 @@ export const TokenManager = ({
       {renderTokenNameField()}
       {renderTokenScope()}
       {renderTokenExpiryField()}
-      {error && (
+      {isNonEmptyText(error) && (
         <p role='alert' className='text-danger-text text-[0.8rem] m-0 mb-3'>
           {error}
         </p>

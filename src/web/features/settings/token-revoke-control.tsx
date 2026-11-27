@@ -2,6 +2,7 @@
 
 import type { JSX } from 'react'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { Button } from '@/components/ui/button.tsx'
 
 import type { Token } from './types.ts'
@@ -34,7 +35,7 @@ export const TokenRevokeControl = ({ token, state }: { token: Token; state: Revo
         <Button variant='outline' size='sm' disabled={state.busy} onClick={handleCancel}>
           No
         </Button>
-        {state.error && (
+        {isNonEmptyText(state.error) && (
           <span role='alert' className='text-danger-text text-xs'>
             {state.error}
           </span>

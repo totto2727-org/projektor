@@ -4,6 +4,7 @@ import { useState } from 'react'
 import type { JSX } from 'react'
 
 import { hasSingleItem } from '#contracts/item-count.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { asyncEventHandler } from '@/async-event-handler.ts'
 import { unwrapResult } from '@/client/functions.ts'
 import { Button } from '@/components/ui/button.tsx'
@@ -52,7 +53,7 @@ const RevokeControl = ({ id, state }: { id: string; state: RevokeState }): JSX.E
         <Button variant='outline' size='sm' disabled={state.busy} onClick={handleCancel}>
           No
         </Button>
-        {state.error && (
+        {isNonEmptyText(state.error) && (
           <span role='alert' className='text-danger-text text-xs'>
             {state.error}
           </span>

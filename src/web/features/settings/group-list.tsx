@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import type { JSX } from 'react'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { Button } from '@/components/ui/button.tsx'
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from '@/components/ui/table.tsx'
 
@@ -84,7 +85,9 @@ export const GroupsList = ({ groups, admin, busy, onSelect, onDelete }: GroupLis
     <TableRow key={group.id}>
       <TableCell>
         {name(group)}
-        {group.description && <p className='text-[0.75rem] text-text-muted m-0 mt-1'>{group.description}</p>}
+        {isNonEmptyText(group.description) && (
+          <p className='text-[0.75rem] text-text-muted m-0 mt-1'>{group.description}</p>
+        )}
       </TableCell>
       <TableCell>{group.memberCount}</TableCell>
       <TableCell>{group.grantCount}</TableCell>
@@ -98,7 +101,9 @@ export const GroupsList = ({ groups, admin, busy, onSelect, onDelete }: GroupLis
         {name(group)}
         {admin && remove(group)}
       </div>
-      {group.description && <p className='text-[0.75rem] text-text-muted m-0 mb-1'>{group.description}</p>}
+      {isNonEmptyText(group.description) && (
+        <p className='text-[0.75rem] text-text-muted m-0 mb-1'>{group.description}</p>
+      )}
       <div className='text-[0.75rem] text-text-muted'>
         {group.memberCount} members · {group.grantCount} projects
       </div>
