@@ -19,9 +19,9 @@ const renderBoardCardDetails = (issue: Issue, pts: ReturnType<typeof getStoryPoi
   <div className='flex justify-between items-center gap-2'>
     <div className='flex items-center gap-1.5'>
       {priorityBadge(issue)}
-      {pts && spBadge(pts)}
+      {spBadge(pts)}
     </div>
-    {issue.assignee_name && (
+    {isNonEmptyText(issue.assignee_name) && (
       <span
         title={issue.assignee_name}
         className={[

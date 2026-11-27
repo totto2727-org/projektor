@@ -1,6 +1,7 @@
 'use client'
 import type { JSX } from 'react'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { issueStatusStyles } from '@/features/issues/components/board-utils.ts'
 import type { Issue } from '@/features/issues/components/board-utils.ts'
 import { statusDisplayName } from '@/features/issues/lib/status.ts'
@@ -11,7 +12,10 @@ export const getStoryPoints = function getStoryPoints(issue: Issue): string | nu
   return field?.value ?? null
 }
 
-export const spBadge = function spBadge(pts: string): JSX.Element {
+export const spBadge = function spBadge(pts: string | null): JSX.Element | undefined {
+  if (!isNonEmptyText(pts)) {
+    return undefined
+  }
   return (
     <span
       className={[

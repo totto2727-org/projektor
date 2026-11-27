@@ -58,7 +58,7 @@ export const DesktopTable = ({
           changePriority(issue.id, value)
         }}
       />
-      {pts && spBadge(pts)}
+      {spBadge(pts)}
     </div>
   )
 

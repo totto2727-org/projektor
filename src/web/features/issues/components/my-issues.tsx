@@ -4,6 +4,7 @@ import { Array } from 'effect'
 import type { JSX } from 'react'
 
 import { hasSingleItem } from '#contracts/item-count.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { formatIssueRef } from '@/features/issues/lib/issue-ref.ts'
 import { issueUrl } from '@/features/issues/utils/issue-url.ts'
 import type { MyIssuesInitialData, ScopedIssue } from '@/features/issues/views/my-issues-page.tsx'
@@ -109,7 +110,7 @@ const renderMyIssueRow = (issue: ScopedIssue): JSX.Element => {
       <td className='px-3 py-2 align-middle whitespace-nowrap'>
         <div className='flex items-center gap-[0.375rem]'>
           {priorityBadge(issue)}
-          {pts && spBadge(pts)}
+          {isNonEmptyText(pts) && spBadge(pts)}
         </div>
       </td>
       <td className='px-3 py-2 align-middle whitespace-nowrap'>{statusBadge(issue)}</td>
