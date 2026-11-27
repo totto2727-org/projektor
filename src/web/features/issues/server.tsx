@@ -3,6 +3,7 @@ import type { ReactElement } from 'react'
 
 import { HTTP_BAD_REQUEST, HTTP_BAD_GATEWAY, HTTP_UNPROCESSABLE_CONTENT } from '#contracts/http-status.ts'
 import { hasSingleItem } from '#contracts/item-count.ts'
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { ReviewFilterSchema } from '#contracts/review-targets.ts'
 import type { ReviewFilter } from '#contracts/review-targets.ts'
@@ -229,10 +230,10 @@ export const loadIssues = function loadIssues(
         sprintDetail:
           Predicate.isNotNullish(sprintId) && String.isNonEmpty(sprintId)
             ? readSprint(workspace.id, sprintId)
-            : Effect.succeed(null),
+            : Effect.succeed(JSON_NULL),
         search: searchTerm
           ? searchDataIssues(workspace.id, searchTerm, { projectId: project?.id, review })
-          : Effect.succeed(null),
+          : Effect.succeed(JSON_NULL),
       },
       { concurrency: CONCURRENCY },
     )
@@ -331,7 +332,9 @@ export const loadIssue = function loadIssue(
         attachments: readDataAttachments(workspace.id, issue.id),
         metadata: lookups(scope, workspace.id),
         members: readIssueMembers(workspace.id),
-        parent: isNonEmptyText(issue.parent_id) ? readDataIssue(workspace.id, issue.parent_id) : Effect.succeed(null),
+        parent: isNonEmptyText(issue.parent_id)
+          ? readDataIssue(workspace.id, issue.parent_id)
+          : Effect.succeed(JSON_NULL),
         children:
           issue.type_key === 'epic'
             ? allPages(scope, workspace.id, new URLSearchParams({ parentId: issue.id, limit: '100' }))
