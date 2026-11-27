@@ -292,76 +292,37 @@ const buildClaimInsertStatements = function buildClaimInsertStatements(
   )
 }
 
-export const claimFiles = async function claimFiles(ctx: ServiceCtx, raw: unknown): Promise<FileClaimResult> {
-  const result = ClaimFilesSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
-  }
-  const { issueId, agentId, force } = result.data
-  /*
-   * A path listed twice would insert two active claims on it in one batch, which the
-   * active-claim unique index rejects (rolling the whole batch back). Claim it once,
-   * keeping the caller's order.
-   */
-  const paths = [...new Set(result.data.paths)]
-
-  const orm = drizzle(ctx.db, { schema })
-
-  const projectId = await assertIssueAccess(ctx, issueId, 'edit')
-  if (Predicate.isNotNullish(agentId) && String.isNonEmpty(agentId)) {
-    await assertAgentSessionAccess(ctx, agentId)
-    /*
-     * PROJ-929: refresh the acting session's heartbeat if it's already live (see
-     * touchAgentHeartbeatIfLive) — done even if the claim itself is later rejected below.
-     */
-    await touchAgentHeartbeatIfLive(orm, ctx, agentId)
-  }
-
-  // Pre-check all paths for active claims — all-or-nothing on conflict.
-  const now = currentEpochSeconds()
-  const claimsByPath = await loadActiveClaimsByPath(
-    orm,
-    ctx.workspaceId,
-    paths,
-    liveCutoff(),
-    fileClaimAgentlessCutoff(ctx, now),
-  )
-
+const authorizeClaimHolders = async function authorizeClaimHolders(
+  ctx: ServiceCtx,
+  claimsByPath: Map<string, ActiveClaim>,
+  force: boolean | undefined,
+): Promise<void> {
   // oxlint-disable-next-line rules/no-for-loops -- Check distinct holders in first-seen order before recording conflicts or changing claims.
   for (const issue of new Set([...claimsByPath.values()].map((claim) => claim.issueId))) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- A denied holder must stop later permission queries and claim writes.
     await assertIssueAccess(ctx, issue, force === true ? 'edit' : 'read')
   }
+}
 
-  /*
-   * PROJ-636: split stale holders out before conflict evaluation — a dead holder neither
-   * blocks the claim nor lands in claim_conflicts. Same semantics as before reclaimStaleClaims
-   * was inlined here; the release itself is now just one statement folded into the batch
-   * below instead of an immediate per-claim UPDATE.
-   */
-  const stale: ActiveClaim[] = []
-  Iterable.forEach(claimsByPath, ([path, claim]) => {
-    if (!claim.live) {
-      stale.push(claim)
-      claimsByPath.delete(path)
-    }
-  })
-  const reclaimed = stale.map((claim) => ({ ...claim, releasedAt: now, releaseReason: 'expired' }))
-
-  const statements: D1PreparedStatement[] = buildReleaseByIdsStatements(
-    ctx,
-    orm,
-    stale.map((claim) => claim.id),
+const rejectContendedClaims = async function rejectContendedClaims(
+  ctx: ServiceCtx,
+  orm: ReturnType<typeof drizzle>,
+  {
+    force,
+    contended,
+    statements,
+    issueId,
+    agentId,
     now,
-    'expired',
-  )
-
-  // Every path in this request that's still (genuinely) held once stale claims are excluded.
-  const contended = paths.flatMap((path) => {
-    const existing = claimsByPath.get(path)
-    return Predicate.isNotNullish(existing) ? [{ path, existing }] : []
-  })
-
+  }: {
+    force: boolean | undefined
+    contended: { path: string; existing: ActiveClaim }[]
+    statements: D1PreparedStatement[]
+    issueId: string
+    agentId: string | undefined
+    now: number
+  },
+): Promise<void> {
   if (force !== true && Array.isArrayNonEmpty(contended)) {
     /*
      * Record every contended path (rejection is all-or-nothing, but each simultaneously
@@ -393,11 +354,27 @@ export const claimFiles = async function claimFiles(ctx: ServiceCtx, raw: unknow
       `${holderMessage}${isNonEmptyText(first.existing.agentId) ? ` (agent ${first.existing.agentId})` : ''}`,
     )
   }
+}
 
-  /*
-   * Force:true — release every contended claim and record the override, in the same batch
-   * as everything else (no conflict is possible when force is false and contended is empty).
-   */
+const buildOverrides = function buildOverrides(
+  ctx: ServiceCtx,
+  orm: ReturnType<typeof drizzle>,
+  {
+    force,
+    contended,
+    statements,
+    issueId,
+    agentId,
+    now,
+  }: {
+    force: boolean | undefined
+    contended: { path: string; existing: ActiveClaim }[]
+    statements: D1PreparedStatement[]
+    issueId: string
+    agentId: string | undefined
+    now: number
+  },
+): ActiveClaim[] {
   const overridden: ActiveClaim[] = []
   if (force === true && Array.isArrayNonEmpty(contended)) {
     const displacedPaths = new Map<string, string[]>()
@@ -451,6 +428,101 @@ export const claimFiles = async function claimFiles(ctx: ServiceCtx, raw: unknow
     statements.push(...buildPostMessageStatements(ctx, orm, messages))
   }
 
+  return overridden
+}
+
+const prepareStaleReleases = function prepareStaleReleases(
+  ctx: ServiceCtx,
+  orm: ReturnType<typeof drizzle>,
+  { claimsByPath, now }: { claimsByPath: Map<string, ActiveClaim>; now: number },
+): { reclaimed: FileClaimResult['reclaimed']; statements: D1PreparedStatement[] } {
+  /*
+   * PROJ-636: split stale holders out before conflict evaluation — a dead holder neither
+   * blocks the claim nor lands in claim_conflicts. Same semantics as before reclaimStaleClaims
+   * was inlined here; the release itself is now just one statement folded into the batch
+   * below instead of an immediate per-claim UPDATE.
+   */
+  const stale: ActiveClaim[] = []
+  Iterable.forEach(claimsByPath, ([path, claim]) => {
+    if (!claim.live) {
+      stale.push(claim)
+      claimsByPath.delete(path)
+    }
+  })
+  const reclaimed = stale.map((claim) => ({ ...claim, releasedAt: now, releaseReason: 'expired' }))
+
+  const statements: D1PreparedStatement[] = buildReleaseByIdsStatements(
+    ctx,
+    orm,
+    stale.map((claim) => claim.id),
+    now,
+    'expired',
+  )
+
+  return { reclaimed, statements }
+}
+
+const authorizeClaimAgent = async function authorizeClaimAgent(
+  ctx: ServiceCtx,
+  orm: ReturnType<typeof drizzle>,
+  agentId: string | undefined,
+): Promise<void> {
+  if (Predicate.isNotNullish(agentId) && String.isNonEmpty(agentId)) {
+    await assertAgentSessionAccess(ctx, agentId)
+    /*
+     * PROJ-929: refresh the acting session's heartbeat if it's already live (see
+     * touchAgentHeartbeatIfLive) — done even if the claim itself is later rejected below.
+     */
+    await touchAgentHeartbeatIfLive(orm, ctx, agentId)
+  }
+}
+
+export const claimFiles = async function claimFiles(ctx: ServiceCtx, raw: unknown): Promise<FileClaimResult> {
+  const result = ClaimFilesSchema.safeParse(raw)
+  if (!result.success) {
+    throw new ValidationError(flattenError(result.error))
+  }
+  const { issueId, agentId, force } = result.data
+  /*
+   * A path listed twice would insert two active claims on it in one batch, which the
+   * active-claim unique index rejects (rolling the whole batch back). Claim it once,
+   * keeping the caller's order.
+   */
+  const paths = [...new Set(result.data.paths)]
+
+  const orm = drizzle(ctx.db, { schema })
+
+  const projectId = await assertIssueAccess(ctx, issueId, 'edit')
+  await authorizeClaimAgent(ctx, orm, agentId)
+
+  // Pre-check all paths for active claims — all-or-nothing on conflict.
+  const now = currentEpochSeconds()
+  const claimsByPath = await loadActiveClaimsByPath(
+    orm,
+    ctx.workspaceId,
+    paths,
+    liveCutoff(),
+    fileClaimAgentlessCutoff(ctx, now),
+  )
+
+  await authorizeClaimHolders(ctx, claimsByPath, force)
+
+  const { reclaimed, statements } = prepareStaleReleases(ctx, orm, { claimsByPath, now })
+
+  // Every path in this request that's still (genuinely) held once stale claims are excluded.
+  const contended = paths.flatMap((path) => {
+    const existing = claimsByPath.get(path)
+    return Predicate.isNotNullish(existing) ? [{ path, existing }] : []
+  })
+
+  await rejectContendedClaims(ctx, orm, { force, contended, statements, issueId, agentId, now })
+
+  /*
+   * Force:true — release every contended claim and record the override, in the same batch
+   * as everything else (no conflict is possible when force is false and contended is empty).
+   */
+  const overridden = buildOverrides(ctx, orm, { force, contended, statements, issueId, agentId, now })
+
   /*
    * Every field is caller-supplied or server-generated (id, timestamp), so the inserted
    * rows are built here directly — no RETURNING/re-SELECT needed (PROJ-864).
@@ -477,24 +549,13 @@ export const claimFiles = async function claimFiles(ctx: ServiceCtx, raw: unknow
   return { created, overridden, reclaimed }
 }
 
-export const releaseFiles = async function releaseFiles(
+const findClaimsToRelease = async function findClaimsToRelease(
+  orm: ReturnType<typeof drizzle>,
   ctx: ServiceCtx,
-  raw: unknown,
-): Promise<{ count: number; released: ReleasedClaim[] }> {
-  const result = ReleaseFilesSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
-  }
-  const { paths, issueId } = result.data
-  if (Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId)) {
-    await assertIssueAccess(ctx, issueId, 'edit')
-  }
-
-  const orm = drizzle(ctx.db, { schema })
-  const now = currentEpochSeconds()
-
+  { paths, issueId }: { paths: string[]; issueId: string | undefined },
+): Promise<(FileClaimRow & { projectId: string })[]> {
   // Keep project and session checks in first-seen order across the path groups.
-  const toRelease = await selectInChunks(orm, paths, (pathChunk) => {
+  return selectInChunks(orm, paths, (pathChunk) => {
     const conditions = [
       eq(schema.issueFileClaims.workspaceId, ctx.workspaceId),
       inArray(schema.issueFileClaims.path, pathChunk),
@@ -519,11 +580,12 @@ export const releaseFiles = async function releaseFiles(
       .innerJoin(schema.issues, eq(schema.issueFileClaims.issueId, schema.issues.id))
       .where(and(...conditions))
   })
+}
 
-  if (Array.isArrayEmpty(toRelease)) {
-    return { released: [], count: 0 }
-  }
-
+const authorizeClaimsToRelease = async function authorizeClaimsToRelease(
+  ctx: ServiceCtx,
+  toRelease: Awaited<ReturnType<typeof findClaimsToRelease>>,
+): Promise<void> {
   // oxlint-disable-next-line rules/no-for-loops -- Check projects in first-seen order before checking sessions or releasing claims.
   for (const projectId of new Set(toRelease.map((claim) => claim.projectId))) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- A denied project must stop later project and session checks and release writes.
@@ -537,27 +599,22 @@ export const releaseFiles = async function releaseFiles(
       await assertAgentSessionAccess(ctx, agentId, { allowAdministrativeOverride: true })
     }
   }
+}
 
-  const releaseIds = toRelease.map((claim) => claim.id)
-  const releaseStatements = buildReleaseByIdsStatements(ctx, orm, releaseIds, now, 'released')
-  const releasedIds = releasedIdsFrom(await ctx.db.batch<{ id: string }>(releaseStatements))
-
-  /*
-   * Every field is already known from the read above — the released row is just that
-   * snapshot with releasedAt/releaseReason applied, so no re-SELECT is needed (PROJ-864).
-   * Only rows this batch actually released count: one released by a concurrent request
-   * between the read and the batch is someone else's release.
-   */
-  const releasedRows = toRelease.filter((row) => releasedIds.has(row.id))
-  if (Array.isArrayEmpty(releasedRows)) {
-    return { released: [], count: 0 }
-  }
-  const released = releasedRows.map(({ projectId: _projectId, ...columns }) => ({
-    ...columns,
-    releasedAt: now,
-    releaseReason: 'released',
-  }))
-
+const broadcastReleases = async function broadcastReleases(
+  ctx: ServiceCtx,
+  {
+    releasedRows,
+    issueId,
+    paths,
+    count,
+  }: {
+    releasedRows: (FileClaimRow & { projectId: string })[]
+    issueId: string | undefined
+    paths: string[]
+    count: number
+  },
+): Promise<void> {
   /*
    * Stamp projectId on the broadcast. When issueId is provided there is exactly one
    * project; otherwise released rows may span projects, so fan out one event per project.
@@ -566,7 +623,7 @@ export const releaseFiles = async function releaseFiles(
     await broadcastWorkspaceEvent(ctx, {
       type: 'claims.released',
       projectId: releasedRows[0].projectId,
-      data: { issueId, paths, count: released.length },
+      data: { issueId, paths, count },
     })
   } else {
     const grouped = new Map<string, string[]>()
@@ -585,11 +642,117 @@ export const releaseFiles = async function releaseFiles(
       })
     }
   }
+}
+
+const releasedClaimResults = function releasedClaimResults(
+  releasedRows: (FileClaimRow & { projectId: string })[],
+  now: number,
+): ReleasedClaim[] {
+  return releasedRows.map(({ projectId: _projectId, ...columns }) => ({
+    ...columns,
+    releasedAt: now,
+    releaseReason: 'released',
+  }))
+}
+
+export const releaseFiles = async function releaseFiles(
+  ctx: ServiceCtx,
+  raw: unknown,
+): Promise<{ count: number; released: ReleasedClaim[] }> {
+  const result = ReleaseFilesSchema.safeParse(raw)
+  if (!result.success) {
+    throw new ValidationError(flattenError(result.error))
+  }
+  const { paths, issueId } = result.data
+  if (Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId)) {
+    await assertIssueAccess(ctx, issueId, 'edit')
+  }
+
+  const orm = drizzle(ctx.db, { schema })
+  const now = currentEpochSeconds()
+
+  const toRelease = await findClaimsToRelease(orm, ctx, { paths, issueId })
+
+  if (Array.isArrayEmpty(toRelease)) {
+    return { released: [], count: 0 }
+  }
+
+  await authorizeClaimsToRelease(ctx, toRelease)
+
+  const releaseStatements = buildReleaseByIdsStatements(
+    ctx,
+    orm,
+    toRelease.map((claim) => claim.id),
+    now,
+    'released',
+  )
+  const releasedIds = releasedIdsFrom(await ctx.db.batch<{ id: string }>(releaseStatements))
+
+  /*
+   * Every field is already known from the read above — the released row is just that
+   * snapshot with releasedAt/releaseReason applied, so no re-SELECT is needed (PROJ-864).
+   * Only rows this batch actually released count: one released by a concurrent request
+   * between the read and the batch is someone else's release.
+   */
+  const releasedRows = toRelease.filter((row) => releasedIds.has(row.id))
+  if (Array.isArrayEmpty(releasedRows)) {
+    return { released: [], count: 0 }
+  }
+  const released = releasedClaimResults(releasedRows, now)
+
+  await broadcastReleases(ctx, { releasedRows, issueId, paths, count: released.length })
 
   return fieldsInOrder([
     ['released', released],
     ['count', released.length],
   ])
+}
+
+const claimListConditions = function claimListConditions(
+  ctx: ServiceCtx,
+  liveExpr: SQL<number>,
+  {
+    issueId,
+    path,
+    projectId,
+    includeStale,
+  }: {
+    issueId: string | undefined
+    path: string | undefined
+    projectId: string | undefined
+    includeStale: boolean | undefined
+  },
+): SQL[] {
+  const conditions = [
+    eq(schema.issueFileClaims.workspaceId, ctx.workspaceId),
+    isNull(schema.issueFileClaims.releasedAt),
+  ]
+
+  if (Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId)) {
+    conditions.push(eq(schema.issueFileClaims.issueId, issueId))
+  }
+  if (Predicate.isNotNullish(path) && String.isNonEmpty(path)) {
+    conditions.push(eq(schema.issueFileClaims.path, path))
+  }
+  if (Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)) {
+    conditions.push(eq(schema.issues.projectId, projectId))
+  }
+  if (includeStale !== true) {
+    conditions.push(eq(liveExpr, SQLITE_TRUE))
+  }
+
+  /*
+   * PROJ-316: a non-admin member only sees claims on issues whose project they can
+   * access; owner/admin (predicate undefined) see every claim. Every claim is joined to
+   * its issue below (issue_id is NOT NULL), so the predicate can take the joined project
+   * id column directly instead of a correlated subquery.
+   */
+  const vis = visibleProjectPredicate(ctx, schema.issues.projectId)
+  if (vis) {
+    conditions.push(vis)
+  }
+
+  return conditions
 }
 
 /**
@@ -630,34 +793,7 @@ export const listFileClaims = async function listFileClaims(
    */
   const liveExpr = fileClaimLiveExpr(cutoff, agentlessCutoff)
 
-  const conditions = [
-    eq(schema.issueFileClaims.workspaceId, ctx.workspaceId),
-    isNull(schema.issueFileClaims.releasedAt),
-  ]
-
-  if (Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId)) {
-    conditions.push(eq(schema.issueFileClaims.issueId, issueId))
-  }
-  if (Predicate.isNotNullish(path) && String.isNonEmpty(path)) {
-    conditions.push(eq(schema.issueFileClaims.path, path))
-  }
-  if (Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)) {
-    conditions.push(eq(schema.issues.projectId, projectId))
-  }
-  if (includeStale !== true) {
-    conditions.push(eq(liveExpr, SQLITE_TRUE))
-  }
-
-  /*
-   * PROJ-316: a non-admin member only sees claims on issues whose project they can
-   * access; owner/admin (predicate undefined) see every claim. Every claim is joined to
-   * its issue below (issue_id is NOT NULL), so the predicate can take the joined project
-   * id column directly instead of a correlated subquery.
-   */
-  const vis = visibleProjectPredicate(ctx, schema.issues.projectId)
-  if (vis) {
-    conditions.push(vis)
-  }
+  const conditions = claimListConditions(ctx, liveExpr, { issueId, path, projectId, includeStale })
 
   const rows = await orm
     .select({
