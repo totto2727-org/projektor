@@ -558,7 +558,8 @@ const PageActionOverflowMenu = ({
         return
       }
       event.preventDefault()
-      const currentIndex = items.indexOf(document.activeElement as HTMLElement)
+      const { activeElement } = document
+      const currentIndex = items.findIndex((item) => item.isSameNode(activeElement))
       const delta = event.key === 'ArrowDown' ? MENU_NEXT_ITEM_OFFSET : MENU_PREVIOUS_ITEM_OFFSET
       const nextIndex = (currentIndex + delta + items.length) % items.length
       items[nextIndex]?.focus()
