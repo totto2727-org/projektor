@@ -58,8 +58,7 @@ const assertOptionsAllowedForType = function assertOptionsAllowedForType(
 const assertCustomFieldKeyAvailable = async function assertCustomFieldKeyAvailable(
   orm: ReturnType<typeof drizzle>,
   workspaceId: string,
-  projectId: string | null | undefined,
-  key: string,
+  { projectId, key }: Pick<ReturnType<typeof CreateCustomFieldDefSchema.parse>, 'projectId' | 'key'>,
 ): Promise<void> {
   const projCondition =
     Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)
@@ -126,7 +125,7 @@ export const createCustomFieldDef = async function createCustomFieldDef(
   assertOptionsAllowedForType(type, options)
 
   const orm = drizzle(ctx.db, { schema })
-  await assertCustomFieldKeyAvailable(orm, ctx.workspaceId, projectId, key)
+  await assertCustomFieldKeyAvailable(orm, ctx.workspaceId, result.data)
   await assertCustomFieldDefLimitNotReached(orm, ctx.workspaceId)
 
   const id = crypto.randomUUID()
