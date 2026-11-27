@@ -1,5 +1,6 @@
 'use client'
 
+import { String } from 'effect'
 import { useId, useMemo } from 'react'
 import type { JSX } from 'react'
 
@@ -35,7 +36,9 @@ const AVATAR_INITIALS_LENGTH = 2
 
 const initials = function initials(name: string, email: string): string {
   const [first = '?', second] = (name.trim() || email).split(/\s+/u).filter(Boolean)
-  return second ? `${first[0]}${second[0]}`.toUpperCase() : first.slice(0, AVATAR_INITIALS_LENGTH).toUpperCase()
+  return second
+    ? `${first[0]}${second[0]}`.toUpperCase()
+    : String.takeLeft(first, AVATAR_INITIALS_LENGTH).toUpperCase()
 }
 
 const Preferences = ({ prefs, update }: { prefs: Prefs; update: (patch: Partial<Prefs>) => void }): JSX.Element => {
