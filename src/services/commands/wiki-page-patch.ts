@@ -30,7 +30,6 @@ import {
   staleConflict,
   StaleWikiWriteError,
 } from './wiki-page-write.ts'
-import type { GuardedPage } from './wiki-page-write.ts'
 import {
   applySectionOp,
   appendToPageEnd,
@@ -39,7 +38,6 @@ import {
   findUniqueSectionOrThrow,
   parseHeadingSections,
 } from './wiki-section-markdown.ts'
-import type { HeadingSection } from './wiki-section-markdown.ts'
 import { notifyWikiWatchers } from './wiki-watchers.ts'
 
 const { buildUnifiedDiff } = wikiData
