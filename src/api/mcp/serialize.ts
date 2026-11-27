@@ -168,7 +168,7 @@ const parseLabels = function parseLabels(value: unknown): string[] | undefined {
 }
 
 const isZeroRollup = function isZeroRollup(value: unknown): boolean {
-  return Predicate.isObjectOrArray(value) && (value as { total?: unknown }).total === EMPTY_ROLLUP_TOTAL
+  return Predicate.isObjectOrArray(value) && Reflect.get(value, 'total') === EMPTY_ROLLUP_TOTAL
 }
 
 /*
