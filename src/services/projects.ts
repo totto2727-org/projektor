@@ -36,7 +36,7 @@ export const findProjectById = function findProjectById(
   workspaceId: string,
   id: string,
 ): Effect.Effect<Project | undefined, DataQueryError> {
-  return queryEffect('findProjectById', () =>
+  return queryEffect('findProjectById', async () =>
     drizzle(db, { schema })
       .select()
       .from(schema.projects)
@@ -50,7 +50,7 @@ export const findProjectBySlug = function findProjectBySlug(
   workspaceId: string,
   slug: string,
 ): Effect.Effect<Project | undefined, DataQueryError> {
-  return queryEffect('findProjectBySlug', () =>
+  return queryEffect('findProjectBySlug', async () =>
     drizzle(db, { schema })
       .select()
       .from(schema.projects)
@@ -64,7 +64,7 @@ export const findProjectIdByKey = function findProjectIdByKey(
   workspaceId: string,
   key: string,
 ): Effect.Effect<{ id: string } | undefined, DataQueryError> {
-  return queryEffect('findProjectIdByKey', () =>
+  return queryEffect('findProjectIdByKey', async () =>
     drizzle(db, { schema })
       .select({ id: schema.projects.id })
       .from(schema.projects)

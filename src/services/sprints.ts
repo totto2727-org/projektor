@@ -44,7 +44,7 @@ export const findSprintById = function findSprintById(
   workspaceId: string,
   id: string,
 ): Effect.Effect<Sprint | undefined, DataQueryError> {
-  return queryEffect('findSprintById', () =>
+  return queryEffect('findSprintById', async () =>
     drizzle(db, { schema })
       .select()
       .from(schema.sprints)

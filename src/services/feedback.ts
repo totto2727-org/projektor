@@ -151,7 +151,7 @@ export const findFeedbackSourceById = function findFeedbackSourceById(
   workspaceId: string,
   sourceId: string,
 ): Effect.Effect<FeedbackSourceRow | null, DataQueryError> {
-  return queryEffect('findFeedbackSourceById', () =>
+  return queryEffect('findFeedbackSourceById', async () =>
     db
       .prepare(`SELECT id, project_id, token_hash, name, description, is_active, allowed_origins, created_at, revoked_at
        FROM feedback_sources WHERE id = ? AND workspace_id = ?`)

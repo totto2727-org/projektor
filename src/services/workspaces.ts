@@ -47,7 +47,7 @@ export const findWorkspaceBySlug = function findWorkspaceBySlug(
   db: D1Database,
   slug: string,
 ): Effect.Effect<Workspace | undefined, DataQueryError> {
-  return queryEffect('findWorkspaceBySlug', () =>
+  return queryEffect('findWorkspaceBySlug', async () =>
     drizzle(db, { schema }).select().from(schema.workspaces).where(eq(schema.workspaces.slug, slug)).get(),
   )
 }
@@ -65,7 +65,7 @@ export const findWorkspaceMembership = function findWorkspaceMembership(
   workspaceId: string,
   userId: string,
 ): Effect.Effect<WorkspaceMemberRelation | undefined, DataQueryError> {
-  return queryEffect('findWorkspaceMembership', () =>
+  return queryEffect('findWorkspaceMembership', async () =>
     drizzle(db, { schema })
       .select()
       .from(schema.workspaceMembers)

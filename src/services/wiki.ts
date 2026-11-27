@@ -328,7 +328,7 @@ export const getWikiRevision = function getWikiRevision(
   pageId: string,
   revisionId: string,
 ): Effect.Effect<WikiRevisionDetail | undefined, DataQueryError> {
-  return queryEffect('getWikiRevision', () =>
+  return queryEffect('getWikiRevision', async () =>
     drizzle(db, { schema })
       .select({ ...revisionColumns, content: schema.wikiRevisions.content })
       .from(schema.wikiRevisions)
