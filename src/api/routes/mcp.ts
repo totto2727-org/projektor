@@ -89,9 +89,9 @@ const TOOLS_LIST_CACHE_SCOPE = 'private'
  * apps/docs/src/content/docs/agents/workflow-spec.md).
  * PROJ-933: takes the current workflow-spec version so agents know they can pass it
  * back as `get_workflow`'s `ifVersion` to skip re-reading an unchanged spec.
- * A null version (hash failed) drops the hint rather than failing the handshake.
+ * An unavailable version (hash failed) drops the hint rather than failing the handshake.
  */
-const buildServerInstructions = function buildServerInstructions(workflowVersion: string | null): string {
+const buildServerInstructions = function buildServerInstructions(workflowVersion?: string): string {
   const versionHint =
     Predicate.isNotNullish(workflowVersion) && String.isNonEmpty(workflowVersion)
       ? `Its current version is "${workflowVersion}" — pass that as get_workflow's \`ifVersion\` to skip re-reading an unchanged spec. `
@@ -300,16 +300,16 @@ mcpRouter.post('/:workspaceId', async (httpContext) => {
        * while still running the legacy handshake would be spec-incoherent.
        */
       const { id } = body
-      const workflowVersion = await getWorkflow(ctx).then(
-        (workflow) => workflow.version,
-        () => null,
+      const instructions = await getWorkflow(ctx).then(
+        (workflow) => buildServerInstructions(workflow.version),
+        () => buildServerInstructions(),
       )
       return httpContext.json(
         jsonRpcResult(id, {
           protocolVersion: '2025-11-25',
           capabilities: { tools: {}, prompts: {} },
           serverInfo: { name: 'projektor', version: SERVER_VERSION },
-          instructions: buildServerInstructions(workflowVersion),
+          instructions,
         }),
       )
     }
