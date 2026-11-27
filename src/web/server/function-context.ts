@@ -8,12 +8,10 @@ import { RequestServices } from '@/request.ts'
 import { ScopeError } from './errors.ts'
 import type { ApiError } from './errors.ts'
 
-const NonEmptyString = Schema.String.check(Schema.isMinLength(1))
-
 /** Semantic selectors only. Each feature owns its individual Effront ServerFns. */
 export const FunctionSelectorSchema = Schema.Struct({
-  workspaceSlug: Schema.optional(NonEmptyString),
-  projectId: Schema.optional(NonEmptyString),
+  workspaceSlug: Schema.optional(Schema.NonEmptyString),
+  projectId: Schema.optional(Schema.NonEmptyString),
 })
 export type FunctionSelector = typeof FunctionSelectorSchema.Type
 
@@ -100,7 +98,7 @@ export const resolveFunctionContext = function resolveFunctionContext(
   })
 }
 
-const SelectedWorkspace = Schema.Struct({ workspaceSlug: NonEmptyString })
+const SelectedWorkspace = Schema.Struct({ workspaceSlug: Schema.NonEmptyString })
 const hasWorkspaceSlug = Schema.is(SelectedWorkspace)
 type WorkspaceFunctionContext = FunctionContext & typeof SelectedWorkspace.Type
 
