@@ -1,6 +1,6 @@
 'use client'
 import { String, Array, Iterable, Predicate, Schema } from 'effect'
-import { useActionState, useCallback, useId, useState } from 'react'
+import { useActionState, useCallback, useId, useMemo, useState } from 'react'
 import type { Dispatch, JSX, SetStateAction } from 'react'
 
 import { hasMultipleItems } from '#contracts/item-count.ts'
@@ -394,6 +394,7 @@ const CreateEpicModal = ({
   submitCreate,
 }: CreateEpicModalProps): undefined | JSX.Element => {
   const formId = useId()
+  const projectOptions = useMemo(() => projects.map(({ id, name }) => ({ label: name, value: id })), [projects])
   if (!showCreate) {
     return undefined
   }
@@ -410,7 +411,7 @@ const CreateEpicModal = ({
         ariaLabel='Select project'
         value={createProjectId}
         onChange={setCreateProjectId}
-        options={projects.map(({ id, name }) => ({ label: name, value: id }))}
+        options={projectOptions}
       />
     </div>
   )
