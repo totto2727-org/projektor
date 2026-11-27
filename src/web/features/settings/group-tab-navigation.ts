@@ -1,4 +1,6 @@
-import { Array } from 'effect'
+import type { Array } from 'effect'
+
+import { nextTabIdForKey } from '@/tab-navigation.ts'
 
 export type Tab = 'groups' | 'members'
 
@@ -7,18 +9,5 @@ export const nextTabId = function nextTabId(
   active: Tab,
   key: string,
 ): Tab | null {
-  const index = tabs.indexOf(active)
-  if (key === 'ArrowRight') {
-    return tabs[(index + 1) % tabs.length]
-  }
-  if (key === 'ArrowLeft') {
-    return tabs[(index - 1 + tabs.length) % tabs.length]
-  }
-  if (key === 'Home') {
-    return tabs[0]
-  }
-  if (key === 'End') {
-    return Array.lastNonEmpty(tabs)
-  }
-  return null
+  return nextTabIdForKey(tabs, active, key)
 }
