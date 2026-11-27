@@ -122,23 +122,99 @@ const loadSummaries = function loadSummaries(
   return queries.readFeedbackSummary(env.DB, workspaceId, { projectId }).pipe(Effect.map(summaryDtos))
 }
 
-export const makeFeedbackHandlers = <R>(
+interface FeedbackDetailInput {
+  request: WebRequest
+  sourceId: string
+  status: string
+  workspaceId?: string
+}
+
+const readFeedbackDetail = function readFeedbackDetail(
+  env: CoreEnvironment,
+  { request, sourceId, status, workspaceId }: FeedbackDetailInput,
+): Effect.Effect<unknown, unknown> {
+  return Effect.gen(function* () {
+    const scope = yield* loadBrowserScope(env, request, { workspaceHint: '', projectHint: '' })
+    const feedbackStatus = yield* decodeFeedbackStatusQuery(status).pipe(
+      Effect.mapError(() => coreFailure(HTTP_BAD_REQUEST, 'Invalid feedback status.')),
+    )
+    const candidates =
+      Predicate.isNotNullish(workspaceId) && String.isNonEmpty(workspaceId)
+        ? scope.workspaces.filter((workspace) => workspace.id === workspaceId)
+        : scope.workspaces
+    const match = yield* Effect.findFirstFilter(candidates, (workspace) =>
+      queries
+        .findFeedbackSourceById(env.DB, workspace.id, sourceId)
+        .pipe(Effect.map((row) => (row ? Result.succeed({ workspace, projectId: row.project_id }) : Result.failVoid))),
+    )
+    const visibleMatch = Option.filter(match, ({ workspace, projectId }) =>
+      scope.projects.some(
+        (project) =>
+          project.id === projectId &&
+          project.workspace_id === workspace.id &&
+          project.workspace_slug === workspace.slug,
+      ),
+    )
+    if (Option.isNone(visibleMatch)) {
+      return null
+    }
+    const { workspace, projectId } = visibleMatch.value
+    yield* checkedPageRead(() => {
+      requireDataProject(scope, projectId, workspace.id)
+      admin(workspace.role)
+    })
+    const loaded = yield* Effect.all(
+      {
+        sources: loadSources(env, workspace.id, projectId),
+        summaries: loadSummaries(env, workspace.id, projectId),
+        rows: queries
+          .listFeedback(env.DB, workspace.id, {
+            projectId,
+            sourceId,
+            ...(feedbackStatus ? { status: feedbackStatus } : {}),
+          })
+          .pipe(
+            Effect.map((rows) =>
+              rows.map((item) =>
+                fieldsInOrder([
+                  ['id', item.id],
+                  ['sourceId', item.source_id],
+                  ['sourceName', item.source_name],
+                  ['rating', item.rating],
+                  ['ratingScale', item.rating_scale],
+                  ['body', item.body],
+                  ['submitterLabel', item.submitter_label],
+                  ['sourceUrl', item.source_url],
+                  ['appVersion', item.app_version],
+                  ['status', item.status],
+                  ['linkedIssueId', item.linked_issue_id],
+                  ['createdAt', item.created_at],
+                ]),
+              ),
+            ),
+          ),
+      },
+      { concurrency: 3 },
+    )
+    const source = loaded.sources.find((item) => item.id === sourceId)
+    if (!source) {
+      return null
+    }
+    return fieldsInOrder([
+      ['source', source],
+      ['sources', loaded.sources],
+      ['rows', loaded.rows],
+      ['summary', loaded.summaries.find((item) => item.sourceId === sourceId) ?? null],
+      ['status', feedbackStatus],
+      ['projectId', projectId],
+      ['workspaceSlug', workspace.slug],
+    ])
+  })
+}
+
+const makeFeedbackReadHandlers = function makeFeedbackReadHandlers<R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
-): Types.Simplify<FeedbackHandlers<R>> => {
-  const mutation = function mutation<S extends Schema.Top, A>(
-    name: string,
-    schema: S,
-    operation: (ctx: ServiceCtx, input: unknown) => Promise<A>,
-  ): (proof: BrowserCommand, input: unknown) => CoreReply<R, S> {
-    return (proof, input) =>
-      Effect.flatMap(envSource, (env) =>
-        coreReply(
-          name,
-          schema,
-          browserCommand(env, proof, async (ctx) => operation(ctx, input)),
-        ),
-      )
-  }
+): Pick<FeedbackHandlers<R>, 'webFeedbackIndex' | 'webFeedbackDetail'> {
   return {
     webFeedbackIndex: (request: WebRequest, workspaceId: string, projectId: string): CoreReply<R> =>
       Effect.flatMap(envSource, (env) =>
@@ -173,89 +249,30 @@ export const makeFeedbackHandlers = <R>(
         coreReply(
           'webFeedbackDetail',
           FeedbackDetailSchema,
-          Effect.gen(function* () {
-            const scope = yield* loadBrowserScope(env, request, { workspaceHint: '', projectHint: '' })
-            const feedbackStatus = yield* decodeFeedbackStatusQuery(status).pipe(
-              Effect.mapError(() => coreFailure(HTTP_BAD_REQUEST, 'Invalid feedback status.')),
-            )
-            const candidates =
-              Predicate.isNotNullish(workspaceId) && String.isNonEmpty(workspaceId)
-                ? scope.workspaces.filter((workspace) => workspace.id === workspaceId)
-                : scope.workspaces
-            const match = yield* Effect.findFirstFilter(candidates, (workspace) =>
-              queries
-                .findFeedbackSourceById(env.DB, workspace.id, sourceId)
-                .pipe(
-                  Effect.map((row) =>
-                    row ? Result.succeed({ workspace, projectId: row.project_id }) : Result.failVoid,
-                  ),
-                ),
-            )
-            const visibleMatch = Option.filter(match, ({ workspace, projectId }) =>
-              scope.projects.some(
-                (project) =>
-                  project.id === projectId &&
-                  project.workspace_id === workspace.id &&
-                  project.workspace_slug === workspace.slug,
-              ),
-            )
-            if (Option.isNone(visibleMatch)) {
-              return null
-            }
-            const { workspace, projectId } = visibleMatch.value
-            yield* checkedPageRead(() => {
-              requireDataProject(scope, projectId, workspace.id)
-              admin(workspace.role)
-            })
-            const loaded = yield* Effect.all(
-              {
-                sources: loadSources(env, workspace.id, projectId),
-                summaries: loadSummaries(env, workspace.id, projectId),
-                rows: queries
-                  .listFeedback(env.DB, workspace.id, {
-                    projectId,
-                    sourceId,
-                    ...(feedbackStatus ? { status: feedbackStatus } : {}),
-                  })
-                  .pipe(
-                    Effect.map((rows) =>
-                      rows.map((item) =>
-                        fieldsInOrder([
-                          ['id', item.id],
-                          ['sourceId', item.source_id],
-                          ['sourceName', item.source_name],
-                          ['rating', item.rating],
-                          ['ratingScale', item.rating_scale],
-                          ['body', item.body],
-                          ['submitterLabel', item.submitter_label],
-                          ['sourceUrl', item.source_url],
-                          ['appVersion', item.app_version],
-                          ['status', item.status],
-                          ['linkedIssueId', item.linked_issue_id],
-                          ['createdAt', item.created_at],
-                        ]),
-                      ),
-                    ),
-                  ),
-              },
-              { concurrency: 3 },
-            )
-            const source = loaded.sources.find((item) => item.id === sourceId)
-            if (!source) {
-              return null
-            }
-            return fieldsInOrder([
-              ['source', source],
-              ['sources', loaded.sources],
-              ['rows', loaded.rows],
-              ['summary', loaded.summaries.find((item) => item.sourceId === sourceId) ?? null],
-              ['status', feedbackStatus],
-              ['projectId', projectId],
-              ['workspaceSlug', workspace.slug],
-            ])
-          }).pipe(Effect.mapError(publicWebFailure)),
+          readFeedbackDetail(env, { request, sourceId, status, workspaceId }).pipe(Effect.mapError(publicWebFailure)),
         ),
       ),
+  }
+}
+
+const makeFeedbackMutationHandlers = function makeFeedbackMutationHandlers<R>(
+  envSource: Effect.Effect<CoreEnvironment, never, R>,
+): Omit<FeedbackHandlers<R>, 'webFeedbackIndex' | 'webFeedbackDetail'> {
+  const mutation = function mutation<S extends Schema.Top, A>(
+    name: string,
+    schema: S,
+    operation: (ctx: ServiceCtx, input: unknown) => Promise<A>,
+  ): (proof: BrowserCommand, input: unknown) => CoreReply<R, S> {
+    return (proof, input) =>
+      Effect.flatMap(envSource, (env) =>
+        coreReply(
+          name,
+          schema,
+          browserCommand(env, proof, async (ctx) => operation(ctx, input)),
+        ),
+      )
+  }
+  return {
     webCreateFeedbackSource: mutation('webCreateFeedbackSource', CreatedSource, sources.createFeedbackSource),
     webUpdateFeedbackSource: mutation('webUpdateFeedbackSource', Ok, sources.updateFeedbackSource),
     webRotateFeedbackSourceToken: mutation(
@@ -278,3 +295,10 @@ export const makeFeedbackHandlers = <R>(
     ),
   }
 }
+
+export const makeFeedbackHandlers = <R>(
+  envSource: Effect.Effect<CoreEnvironment, never, R>,
+): Types.Simplify<FeedbackHandlers<R>> => ({
+  ...makeFeedbackReadHandlers(envSource),
+  ...makeFeedbackMutationHandlers(envSource),
+})
