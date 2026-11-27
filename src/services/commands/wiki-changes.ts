@@ -1,13 +1,11 @@
 import { and, eq, gt, inArray, sql } from 'drizzle-orm'
 import { String, Array, Iterable, Predicate, Number } from 'effect'
-import { flattenError } from 'zod'
 
-import { ListWikiChangesInputSchema } from '#contracts/inputs/wiki.ts'
+import type { ListWikiChangesInputSchema } from '#contracts/inputs/wiki.ts'
 import { JSON_NULL } from '#contracts/json-null.ts'
 import { drizzle, schema } from '#db'
 
 import { hasProjectAccess } from './access.ts'
-import { ValidationError } from './errors.ts'
 import { selectInChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 import { WIKI_MAX_NESTING_DEPTH } from './wiki-lookup.ts'
@@ -308,18 +306,14 @@ const trimTrailingPartialSecond = function trimTrailingPartialSecond<T extends {
  * pages — it's a ground-truth delta feed, not a notification stream, and callers that
  * care can filter client-side on the page's `type`/`is_template` themselves.
  */
-export const listWikiChanges = async function listWikiChanges(
+export const listValidatedWikiChanges = async function listValidatedWikiChanges(
   ctx: ServiceCtx,
-  input: unknown,
+  input: ReturnType<typeof ListWikiChangesInputSchema.parse>,
 ): Promise<{
   changes: WikiChangeEvent[]
   nextSince: number
 }> {
-  const parsed = ListWikiChangesInputSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { since, limit, projectId, watchedOnly } = parsed.data
+  const { since, limit, projectId, watchedOnly } = input
 
   if (Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId) && !(await hasProjectAccess(ctx, projectId))) {
     return { changes: [], nextSince: since }

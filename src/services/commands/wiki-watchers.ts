@@ -3,6 +3,7 @@ import { String, Array, Iterable, Predicate, Number } from 'effect'
 import { flattenError } from 'zod'
 
 import {
+  ListWikiChangesInputSchema,
   ListWikiNotificationsInputSchema,
   MarkWikiNotificationsReadInputSchema,
   WatchWikiPageInputSchema,
@@ -27,6 +28,7 @@ import { assertProjectAccess, usersWithProjectReadAccess } from './access.ts'
 import { NotFoundError, ValidationError } from './errors.ts'
 import { inChunks, selectInChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
+import { listValidatedWikiChanges } from './wiki-changes.ts'
 import { idFirst, idOrSlugMatch, WIKI_MAX_NESTING_DEPTH } from './wiki-lookup.ts'
 
 type Orm = ReturnType<typeof drizzle<typeof schema>>
@@ -541,5 +543,14 @@ export const markWikiNotificationsRead = async function markWikiNotificationsRea
   return { ok: true }
 }
 
-export { listWikiChanges } from './wiki-changes.ts'
+export const listWikiChanges = async function listWikiChanges(
+  ctx: ServiceCtx,
+  input: unknown,
+): Promise<Awaited<ReturnType<typeof listValidatedWikiChanges>>> {
+  const parsed = ListWikiChangesInputSchema.safeParse(input)
+  if (!parsed.success) {
+    throw new ValidationError(flattenError(parsed.error))
+  }
+  return listValidatedWikiChanges(ctx, parsed.data)
+}
 export type { WikiChangeEvent } from './wiki-changes.ts'
