@@ -75,6 +75,26 @@ const authFailureLimited = async function authFailureLimited(httpContext: Contex
   }
 }
 
+const authFailureResponse = async function authFailureResponse(
+  httpContext: Context<HonoEnv>,
+  actor: CoreActor,
+  error: unknown,
+): Promise<Response> {
+  if (!(error instanceof CorePublicError)) {
+    throw error
+  }
+  const { status, message } = error
+  const limited =
+    status === HTTP_UNAUTHORIZED && Predicate.isNotNullish(actor.bearer) && (await authFailureLimited(httpContext))
+  const failure = limited ? { message: 'Too Many Requests', status: HTTP_TOO_MANY_REQUESTS } : { message, status }
+  const response = publicFailureResponse(failure)
+  const workspaceId = mcpWorkspaceIdFromPath(httpContext.req.path)
+  if (failure.status === HTTP_UNAUTHORIZED && Predicate.isNotNullish(workspaceId) && String.isNonEmpty(workspaceId)) {
+    response.headers.set('WWW-Authenticate', unauthorizedChallenge(httpContext.req.url, workspaceId))
+  }
+  return response
+}
+
 export const authMiddleware = async function authMiddleware(
   httpContext: Context<HonoEnv>,
   next: Next,
@@ -101,18 +121,6 @@ export const authMiddleware = async function authMiddleware(
     // oxlint-disable-next-line typescript/return-await -- This catch handles synchronous continuation failures. Downstream rejections still reach Hono.
     return next()
   } catch (error) {
-    if (!(error instanceof CorePublicError)) {
-      throw error
-    }
-    const { status, message } = error
-    const limited =
-      status === HTTP_UNAUTHORIZED && Predicate.isNotNullish(actor.bearer) && (await authFailureLimited(httpContext))
-    const failure = limited ? { message: 'Too Many Requests', status: HTTP_TOO_MANY_REQUESTS } : { message, status }
-    const response = publicFailureResponse(failure)
-    const workspaceId = mcpWorkspaceIdFromPath(httpContext.req.path)
-    if (failure.status === HTTP_UNAUTHORIZED && Predicate.isNotNullish(workspaceId) && String.isNonEmpty(workspaceId)) {
-      response.headers.set('WWW-Authenticate', unauthorizedChallenge(httpContext.req.url, workspaceId))
-    }
-    return response
+    return authFailureResponse(httpContext, actor, error)
   }
 }
