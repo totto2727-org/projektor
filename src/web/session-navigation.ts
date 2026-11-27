@@ -1,4 +1,4 @@
-import { Array, Effect, Schema, Stream, String } from 'effect'
+import { Array, Effect, Predicate, Schema, Stream, String } from 'effect'
 import { HttpServerRequest, HttpServerResponse, UrlParams } from 'effect/http'
 
 import { HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
@@ -39,7 +39,7 @@ export const sessionNavigation = function sessionNavigation(
     yield* checkSameOriginMutation(request)
     const contentType = incoming.headers['content-type']
     if (
-      typeof contentType !== 'string' ||
+      !Predicate.isString(contentType) ||
       Array.headNonEmpty(String.split(contentType, ';')) !== 'application/x-www-form-urlencoded'
     ) {
       return yield* new ApiError('request', HTTP_BAD_REQUEST, 'A session navigation form is required.')
