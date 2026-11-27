@@ -28,6 +28,9 @@ import type { MetricId } from './metric-definitions.ts'
 import { MetricHelp, SectionHeading } from './metric-help.tsx'
 import type { CodeHeatmapResponse, Distribution, FlowMetrics, HeatmapMode, RangeState } from './types.ts'
 
+// The select supplies a string. The metrics schema validates it before the native GET submission.
+type MetricsFormInput = Omit<typeof MetricsWindowSchema.Type, 'granularity'> & { granularity: string }
+
 const GRANULARITY_OPTIONS = [
   { label: 'Weekly', value: 'week' },
   { label: 'Daily', value: 'day' },
@@ -243,7 +246,7 @@ export const MetricsDashboard = ({
   heatmapMode?: HeatmapMode
   heatmapError?: string | null
 }): JSX.Element => {
-  const defaults = useFormDefaults(() => ({
+  const defaults = useFormDefaults<MetricsFormInput>(() => ({
     workspaceSlug,
     projectId,
     ...(initialRange ?? rangeFromUrl(new URL(initialUrl))),
@@ -315,7 +318,7 @@ export const MetricsDashboard = ({
             options={GRANULARITY_OPTIONS}
             ariaLabel='Chart granularity'
             onChange={(value) => {
-              field.handleChange(value as 'day' | 'week')
+              field.handleChange(value)
             }}
           />
         )}
