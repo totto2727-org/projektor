@@ -13,6 +13,7 @@ import {
   SavedDraft,
   Verified,
 } from '#contracts/web-schemas/wiki.ts'
+import { MAX_SLUG_LENGTH } from '#contracts/wiki-limits.ts'
 import { isWikiRevisionSpecified } from '#contracts/wiki-revision.ts'
 import { EFFRONT } from '@/effront.ts'
 import { actionFailure } from '@/function-result.ts'
@@ -42,15 +43,16 @@ const decodeVerifiedWikiPage = Schema.decodeEffect(Verified)
 const decodeDeletedWikiPage = Schema.decodeEffect(Deleted)
 const decodeRestoredWikiPage = Schema.decodeEffect(Restored)
 
-const identifier = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))
+const MAX_WIKI_ACTION_IDENTIFIER_LENGTH = 200
+const identifier = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(MAX_WIKI_ACTION_IDENTIFIER_LENGTH))
 const Reference = Schema.Struct({ ...FunctionSelectorSchema.fields, slug: identifier })
 const RevisionReference = Schema.Struct({ ...Reference.fields, revisionId: identifier })
 const Create = Schema.Struct({
   ...FunctionSelectorSchema.fields,
   title: EditFields.fields.title,
   slug: Schema.String.check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(200),
+    Schema.isNonEmpty(),
+    Schema.isMaxLength(MAX_SLUG_LENGTH),
     Schema.isPattern(/^[a-z0-9-]+$/u, { toJsonSchema: () => [{}, true] }),
   ),
   content: Schema.optional(EditFields.fields.content),
@@ -187,7 +189,7 @@ export const duplicateWikiPage = EFFRONT.ServerFn.make({
         const value = yield* runCommand(ctx, (command) =>
           wikiCommands.createWikiPage(command, {
             title: `${page.title} (copy)`,
-            slug: `${page.slug}-copy-${crypto.randomUUID().slice(0, 8)}`,
+            slug: `${page.slug}-copy-${crypto.randomUUID().split('-')[0]}`,
             content: page.content,
             ...(page.parent_id ? { parentId: page.parent_id } : {}),
             ...(page.project_id ? { projectId: page.project_id } : {}),
