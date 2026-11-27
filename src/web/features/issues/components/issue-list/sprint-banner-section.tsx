@@ -3,6 +3,7 @@ import { String, Array, Predicate, Schema } from 'effect'
 import type { SubmitEvent, JSX, Dispatch, SetStateAction } from 'react'
 import { useCallback, useState } from 'react'
 
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { asyncEventHandler } from '@/async-event-handler.ts'
 import { unwrapResult } from '@/client/functions.ts'
 import { Button } from '@/components/ui/button.tsx'
@@ -362,7 +363,7 @@ export const SprintBannerSection = ({
     try {
       const body = {
         name: sprintEditName.trim(),
-        goal: sprintEditGoal.trim() || null,
+        goal: sprintEditGoal.trim() || JSON_NULL,
         status: sprintEditStatus,
         startDate: dateInputToUnix(sprintEditStart),
         endDate: dateInputToUnix(sprintEditEnd),
