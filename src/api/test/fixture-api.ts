@@ -37,7 +37,7 @@ const isMissingMetadata = Schema.is(Schema.Undefined)
 
 const synchronizeConfiguration = function synchronizeConfiguration(): void {
   const configuration: Record<string, string | null> = {}
-  Iterable.forEach(Object.entries(nativeEnv), ([key, value]) => {
+  Iterable.forEach(Object.entries(nativeEnv), ([key, value]: [string, unknown]) => {
     if (key !== 'CORE_FIXTURE_CONFIGURATION' && isOptionalSetting(value)) {
       configuration[key] = value ?? null
     }
@@ -236,7 +236,7 @@ export const env: Env = new Proxy(nativeEnv, {
     }
     return Reflect.get(target, key, receiver)
   },
-  set(target, key, value): boolean {
+  set(target, key, value: unknown): boolean {
     const applied = Reflect.set(target, key, value)
     if (applied && key !== 'CORE_FIXTURE_CONFIGURATION' && isOptionalSetting(value)) {
       if (Predicate.isString(key)) {

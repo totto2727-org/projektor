@@ -408,7 +408,7 @@ export class NativeFixtureCore extends FixtureCore {
    * @param {FixtureConfiguration} settings The storage and policy settings isolated to this fixture session.
    * @returns {Fetcher} The native session binding configured with the supplied settings.
    */
-  public fixtureSession(settings: FixtureConfiguration): Fetcher {
+  public fixtureSession(this: Readonly<{ ctx: ExecutionContext }>, settings: FixtureConfiguration): Fetcher {
     const exports = this.ctx.exports as unknown as {
       Session: (options: { props: FixtureConfiguration }) => Fetcher
     }
