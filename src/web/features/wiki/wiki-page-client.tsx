@@ -1,8 +1,8 @@
 'use client'
 
 import { useForm, useSelector } from '@tanstack/react-form'
-import { String, Array, Iterable, Predicate, Result, Schema } from 'effect'
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { String, Iterable, Predicate, Schema } from 'effect'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX, RefObject } from 'react'
 
 import { hasMultipleItems } from '#contracts/item-count.ts'
@@ -18,7 +18,6 @@ import type { SelectOption } from '@/components/ui/select.tsx'
 import { formatTimestamp } from '@/features/timestamp.ts'
 
 import {
-  createWikiPage,
   deleteWikiAttachment,
   moveWikiPage,
   restoreTrashedWikiPage,
@@ -28,7 +27,7 @@ import {
 } from './actions.ts'
 import type { Attachment } from './attachment-entry.tsx'
 import { AttachmentsPanel } from './attachments-panel.tsx'
-import { CreateFields, FilterFields, MoveFields, SearchFields } from './form-schemas.ts'
+import { FilterFields, MoveFields, SearchFields } from './form-schemas.ts'
 import { LazyMarkdownEditor as MarkdownEditor } from './lazy-markdown-editor.tsx'
 import { navigateFeature } from './navigation.ts'
 import { stripFrontmatter } from './render-markdown.ts'
@@ -37,6 +36,10 @@ import type { WikiRevision } from './revisions-history.tsx'
 import { wikiHref } from './wiki-href.ts'
 import { WikiMetadataCard } from './wiki-metadata-card.tsx'
 import { PageHeader } from './wiki-page-action-menu.tsx'
+import { useCreatePageForm } from './wiki-page-creation-state.ts'
+import type { WikiCreateForm } from './wiki-page-creation-state.ts'
+import { CreatePageForm } from './wiki-page-creation.tsx'
+import type { WikiPageCreation } from './wiki-page-creation.tsx'
 import { isWikiSaveConflict, useWikiEditing } from './wiki-page-editing.ts'
 import type { WikiEditingState } from './wiki-page-editing.ts'
 import type { SearchResult, ServerDraft, TemplateOption, TreeNode, WikiPageData, WikiSeed } from './wiki-page-model.ts'
@@ -44,6 +47,8 @@ import { useHashScroll, useRenderedPageMarkdown } from './wiki-page-reading.ts'
 import { SeedContext, usePublicViewer, useWikiSeed } from './wiki-seed-context.ts'
 import { useIsMobileViewport, useWikiSidebarDrawer } from './wiki-sidebar-drawer.ts'
 import { WikiSidebar } from './wiki-sidebar.tsx'
+import { UndoToastView } from './wiki-undo-toast.tsx'
+import type { UndoToast } from './wiki-undo-toast.tsx'
 
 const LATEST_REVISION_INDEX = 0
 const FIRST_INNER_BREADCRUMB = 1
@@ -57,12 +62,6 @@ const MIN_TOC_ENTRIES = 3
 
 export type { DraftStatus, ServerDraft, WikiPageData, WikiSeed } from './wiki-page-model.ts'
 
-const slugify = function slugify(title: string): string {
-  return title
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/gu, '-')
-    .replaceAll(/^-|-$/gu, '')
-}
 const undeleteWikiPage = async function undeleteWikiPage(
   id: string,
   workspaceSlug?: string,
@@ -119,21 +118,6 @@ interface TocItem {
   id: string
 }
 
-// PROJ-807: state for the "page moved to trash" toast shown after a delete, with an
-// Undo action wired to the existing trash-undelete endpoint.
-interface UndoToast {
-  id: string
-  message: string
-  /** The undo itself. Only a rejection here is reported as "Undo failed". */
-  undo: () => Promise<string>
-  /**
-   * Best-effort follow-up once `undo` has succeeded (refresh the tree, go back to the
-   * page), given what `undo` resolved to. Its failures are swallowed: the page is
-   * already restored, so "Undo failed" would be false.
-   */
-  afterUndo?: (result: string) => void | Promise<void>
-}
-
 interface Props {
   workspaceSlug?: string
   projectId?: string
@@ -182,119 +166,6 @@ const getBreadcrumbs = function getBreadcrumbs(pageId: string, map: Record<strin
 }
 const useWikiTemplates = function useWikiTemplates(_workspaceSlug: string | undefined): TemplateOption[] {
   return useWikiSeed().templates
-}
-
-const renderCreatePageTitleLabel = (id: string): JSX.Element => (
-  <label htmlFor={id} className='block font-medium text-sm text-text-base mb-1'>
-    Title <span className='text-danger-text'>*</span>
-  </label>
-)
-
-interface WikiPageCreation {
-  form: WikiCreateForm
-  parentTitle: string | undefined
-  templates: TemplateOption[]
-  onSubmit: () => void
-}
-
-const CreatePageForm = ({ creation }: { creation: WikiPageCreation }): JSX.Element => {
-  const { form, templates, parentTitle, onSubmit } = creation
-  const {
-    setCreateContent: handleContentChange,
-    onCreateTemplateChange: handleTemplateChange,
-    cancelCreate: handleCancel,
-  } = form
-  const formId = useId()
-  const templateOptions: SelectOption[] = [
-    { label: 'No template (blank page)', value: '' },
-    ...templates.map(({ slug: value, title: label }) => ({ label, value })),
-  ]
-  const selectedTemplate = templates.find((template) => template.slug === form.createTemplateSlug)
-
-  const renderCreatePageEditor = (): JSX.Element => (
-    <>
-      <div id={`${formId}-content-caption`} className='block font-medium text-sm text-text-base mb-1'>
-        Content (Markdown)
-      </div>
-      <MarkdownEditor
-        ariaLabelledBy={`${formId}-content-caption`}
-        value={form.createContent}
-        onChange={handleContentChange}
-        minHeight='280px'
-      />
-    </>
-  )
-
-  return (
-    <div>
-      <h2 className='mb-6 text-2xl font-bold text-text-base'>
-        {Predicate.isNotNullish(parentTitle) && String.isNonEmpty(parentTitle)
-          ? `New child page under "${parentTitle}"`
-          : 'New page'}
-      </h2>
-      {isNonEmptyText(form.createError) && (
-        <p role='alert' className='text-danger-text mb-3'>
-          {form.createError}
-        </p>
-      )}
-      <div className='mb-4'>
-        {renderCreatePageTitleLabel(`${formId}-title`)}
-        <input
-          id={`${formId}-title`}
-          type='text'
-          value={form.createTitle}
-          onChange={(event) => {
-            form.onCreateTitleChange(event.target.value)
-          }}
-          placeholder='Page title'
-          className='w-full px-3 py-2 border border-border rounded text-sm bg-bg text-text-base box-border text-base'
-        />
-      </div>
-      <div className='mb-4'>
-        <label htmlFor={`${formId}-slug`} className='block font-medium text-sm text-text-base mb-1'>
-          Slug
-        </label>
-        <input
-          id={`${formId}-slug`}
-          type='text'
-          value={form.createSlug}
-          onChange={(event) => {
-            form.onCreateSlugChange(event.target.value)
-          }}
-          placeholder='auto-derived-from-title'
-          className='w-full px-3 py-2 border border-border rounded text-sm bg-bg text-text-base box-border font-mono'
-        />
-      </div>
-      {Array.isArrayNonEmpty(templates) && (
-        <div className='mb-4'>
-          <p className='m-0 mb-1 font-medium text-sm text-text-base'>Template</p>
-          <Select
-            value={form.createTemplateSlug}
-            options={templateOptions}
-            ariaLabel='Seed content from template'
-            onChange={handleTemplateChange}
-          />
-        </div>
-      )}
-      <div className='mb-5'>
-        {selectedTemplate ? (
-          <p className='text-sm text-text-muted'>
-            Content will be seeded from the &quot;{selectedTemplate.title}&quot; template on create.
-          </p>
-        ) : (
-          renderCreatePageEditor()
-        )}
-      </div>
-      <div className='flex gap-2'>
-        <Button variant='primary' onClick={onSubmit} disabled={form.createSaving}>
-          {form.createSaving ? 'Creating…' : 'Create page'}
-        </Button>
-        <Button variant='outline' onClick={handleCancel} disabled={form.createSaving}>
-          Cancel
-        </Button>
-      </div>
-    </div>
-  )
 }
 
 const BREADCRUMB_BUTTON_CLASS = [
@@ -1221,189 +1092,6 @@ const useWikiVerify = function useWikiVerify(
   return { verifying, verifyError, verifyPage }
 }
 
-interface WikiCreateForm {
-  creating: boolean
-  setCreating: React.Dispatch<React.SetStateAction<boolean>>
-  createTitle: string
-  createSlug: string
-  createContent: string
-  setCreateContent: (value: string) => void
-  createParentId: string | null
-  createError: string | undefined
-  createSaving: boolean
-  createTemplateSlug: string
-  startCreate: (parentId?: string | null) => void
-  cancelCreate: () => void
-  onCreateTitleChange: (title: string) => void
-  onCreateSlugChange: (slug: string) => void
-  onCreateTemplateChange: (templateSlug: string) => void
-  submitCreate: () => Promise<string | undefined>
-}
-
-interface WikiCreateInput {
-  values: typeof CreateFields.Type
-  resetInput: (parentId: string | null, clearError: () => void) => void
-  validate: () => unknown
-  isValid: () => boolean
-  setContent: (value: string) => void
-  onTitleChange: (value: string) => void
-  onSlugChange: (value: string) => void
-  onTemplateChange: (value: string) => void
-}
-
-const useWikiCreateInput = (seed: WikiSeed): WikiCreateInput => {
-  const createForm = useForm({
-    defaultValues: {
-      title: seed.createTitle,
-      slug: slugify(seed.createTitle),
-      content: '',
-      parentId: null as string | null,
-      templateSlug: '',
-    },
-    validators: { onChange: Schema.toStandardSchemaV1(CreateFields) },
-  })
-  const values = useSelector(createForm.store, (state) => state.values)
-  const [slugManuallyEdited, setSlugManuallyEdited] = useState(false)
-  const onCreateTitleChange = function onCreateTitleChange(title: string): void {
-    createForm.setFieldValue('title', title)
-    if (!slugManuallyEdited) {
-      createForm.setFieldValue('slug', slugify(title))
-    }
-  }
-
-  const onCreateSlugChange = function onCreateSlugChange(slug: string): void {
-    createForm.setFieldValue('slug', slug)
-    setSlugManuallyEdited(true)
-  }
-
-  const onCreateTemplateChange = function onCreateTemplateChange(templateSlug: string): void {
-    createForm.setFieldValue('templateSlug', templateSlug)
-    if (templateSlug) {
-      createForm.setFieldValue('content', '')
-    }
-  }
-
-  const resetInput = (parentId: string | null, clearError: () => void): void => {
-    createForm.setFieldValue('title', '')
-    createForm.setFieldValue('slug', '')
-    createForm.setFieldValue('content', '')
-    createForm.setFieldValue('parentId', parentId)
-    clearError()
-    setSlugManuallyEdited(false)
-    createForm.setFieldValue('templateSlug', '')
-  }
-  const validate = (): unknown => createForm.validate('change')
-  const isValid = (): boolean => createForm.state.isValid
-  return {
-    values,
-    resetInput,
-    validate,
-    isValid,
-    setContent: (value) => {
-      createForm.setFieldValue('content', value)
-    },
-    onTitleChange: onCreateTitleChange,
-    onSlugChange: onCreateSlugChange,
-    onTemplateChange: onCreateTemplateChange,
-  }
-}
-
-const useCreatePageForm = function useCreatePageForm(
-  workspaceSlug: string | undefined,
-  projectId: string,
-): WikiCreateForm {
-  const seed = useWikiSeed()
-  const [creating, setCreating] = useState(seed.mode === 'create' || Boolean(seed.createTitle))
-  const input = useWikiCreateInput(seed)
-  const {
-    title: createTitle,
-    slug: createSlug,
-    content: createContent,
-    parentId: createParentId,
-    templateSlug: createTemplateSlug,
-  } = input.values
-  const [createError, setCreateError] = useState<string>()
-  const [createSaving, setCreateSaving] = useState(false)
-
-  const startCreate = function startCreate(parentId: string | null = null): void {
-    setCreating(true)
-    input.resetInput(parentId, () => {
-      setCreateError(undefined)
-    })
-  }
-
-  const cancelCreate = function cancelCreate(): void {
-    setCreating(false)
-    setCreateError(undefined)
-  }
-
-  const submitCreate = async function submitCreate(): Promise<string | undefined> {
-    await input.validate()
-    if (!input.isValid()) {
-      setCreateError('Check the title, slug, and content limits.')
-      return undefined
-    }
-    const validatedSlug = (): string | undefined => {
-      if (!createTitle.trim()) {
-        setCreateError('Title is required.')
-        return undefined
-      }
-      const finalSlug = createSlug.trim() || slugify(createTitle)
-      if (!finalSlug) {
-        setCreateError('Slug could not be derived from title.')
-        return undefined
-      }
-      return finalSlug
-    }
-    const finalSlug = validatedSlug()
-    if (Predicate.isNullish(finalSlug)) {
-      return undefined
-    }
-    setCreateSaving(true)
-    setCreateError(undefined)
-    try {
-      const created = unwrapResult(
-        await createWikiPage({
-          workspaceSlug,
-          projectId: projectId || undefined,
-          title: createTitle.trim(),
-          slug: finalSlug,
-          ...(createTemplateSlug ? { templateSlug: createTemplateSlug } : { content: createContent }),
-          ...(Predicate.isNotNullish(createParentId) && String.isNonEmpty(createParentId)
-            ? { parentId: createParentId }
-            : {}),
-        }),
-      )
-      setCreating(false)
-      setCreateSaving(false)
-      return created.slug
-    } catch (caughtError) {
-      setCreateError(`Create failed: ${globalThis.String(caughtError)}`)
-    }
-    setCreateSaving(false)
-    return undefined
-  }
-
-  return {
-    creating,
-    setCreating,
-    createTitle,
-    createSlug,
-    createContent,
-    setCreateContent: input.setContent,
-    createParentId,
-    createError,
-    createSaving,
-    createTemplateSlug,
-    startCreate,
-    cancelCreate,
-    onCreateTitleChange: input.onTitleChange,
-    onCreateSlugChange: input.onSlugChange,
-    onCreateTemplateChange: input.onTemplateChange,
-    submitCreate,
-  }
-}
-
 interface WikiActions {
   navigateTo: (slug: string) => void
   startCreate: (parentId?: string | null) => void
@@ -1991,120 +1679,6 @@ const useAssembledWikiPageProps = function useAssembledWikiPageProps(
   const article = buildWikiArticle({ state, presentation, actions, workspaceSlug, startEdit })
 
   return { navigateTo, startCreate, creation, article }
-}
-
-/*
- * PROJ-807: shown after deleting a page. No existing toast utility in apps/web/src —
- * this is deliberately minimal (a fixed-position bar, not a general-purpose stack)
- * rather than introducing a new shared abstraction for a single call site.
- */
-const UNDO_TOAST_TIMEOUT_MS = 8000
-
-const undoChange = async function undoChange(toast: UndoToast): Promise<Result.Result<string, unknown>> {
-  try {
-    return Result.succeed(await toast.undo())
-  } catch (error) {
-    return Result.fail(error)
-  }
-}
-
-const UndoToastBar = ({ toast, onDismiss }: { toast: UndoToast; onDismiss: () => void }): JSX.Element => {
-  const [undoing, setUndoing] = useState(false)
-  const [undoError, setUndoError] = useState<string>()
-  const [hovered, setHovered] = useState(false)
-  const [focusWithin, setFocusWithin] = useState(false)
-  /*
-   * Don't pull the toast out from under someone who is reading it, reaching for Undo
-   * with a keyboard, or waiting on an Undo already in progress. Any of those resets the
-   * countdown; it restarts in full once they're all false again.
-   */
-  const paused = undoing || hovered || focusWithin
-
-  useEffect((): (() => void) | undefined => {
-    if (paused) {
-      return undefined
-    }
-    const timer = setTimeout(onDismiss, UNDO_TOAST_TIMEOUT_MS)
-    return () => {
-      clearTimeout(timer)
-    }
-  }, [paused, onDismiss])
-
-  const current = toast
-
-  const handleUndo = async function handleUndo(): Promise<void> {
-    setUndoing(true)
-    setUndoError(undefined)
-    const result = await undoChange(current)
-    if (Result.isFailure(result)) {
-      setUndoError(`Undo failed: ${globalThis.String(result.failure)}`)
-      setUndoing(false)
-      return
-    }
-    onDismiss()
-    try {
-      await current.afterUndo?.(result.success)
-    } catch {
-      // The undo itself succeeded — a failed refresh afterwards isn't an undo failure.
-    }
-  }
-
-  return (
-    <div
-      className={[
-        'fixed bottom-4 left-1/2 -translate-x-1/2 z-[200] flex items-center gap-3',
-        'bg-surface border border-border rounded shadow-lg px-4 py-3 text-sm text-text-base',
-      ].join(' ')}
-      onMouseEnter={() => {
-        setHovered(true)
-      }}
-      onMouseLeave={() => {
-        setHovered(false)
-      }}
-      onFocus={() => {
-        setFocusWithin(true)
-      }}
-      onBlur={(event) => {
-        const next = event.relatedTarget
-        if (!(next instanceof Node) || !event.currentTarget.contains(next)) {
-          setFocusWithin(false)
-        }
-      }}
-    >
-      <output>{undoError ?? current.message}</output>
-      {(Predicate.isNullish(undoError) || String.isEmpty(undoError)) && (
-        <Button variant='outline' size='sm' onClick={asyncEventHandler(handleUndo)} disabled={undoing}>
-          {undoing ? 'Undoing…' : 'Undo'}
-        </Button>
-      )}
-      <button
-        type='button'
-        aria-label='Dismiss'
-        className='bg-transparent border-none cursor-pointer text-text-muted'
-        onClick={onDismiss}
-      >
-        ×
-      </button>
-    </div>
-  )
-}
-
-/*
- * Each toast gets its own UndoToastBar instance (keyed when deletion succeeds), so undo/hover/
- * focus state always starts fresh — no reset effect that could race a hover or focus
- * arriving before it runs.
- */
-const UndoToastView = ({
-  toast,
-  onDismiss,
-}: {
-  toast: UndoToast | undefined
-  onDismiss: () => void
-}): undefined | JSX.Element => {
-  if (!toast) {
-    return undefined
-  }
-  return <UndoToastBar key={toast.id} toast={toast} onDismiss={onDismiss} />
 }
 
 const WikiPageContent = ({ workspaceSlug, projectId: projectIdProp, slug: slugProp }: Props): JSX.Element => {

@@ -22,6 +22,7 @@ import {
 import { navigateFeature } from './navigation.ts'
 import { WikiPageClient } from './wiki-page-client.tsx'
 import type { WikiSeed } from './wiki-page-client.tsx'
+import { UndoToastView } from './wiki-undo-toast.tsx'
 
 vi.mock(import('@/attachment-actions.ts'), () => ({
   uploadAttachment: vi.fn<typeof AttachmentActions.uploadAttachment>(),
@@ -217,6 +218,36 @@ describe('wiki page client', () => {
     fireEvent.pointerDown(blank, { pointerType: 'mouse' })
     fireEvent.click(blank)
     expect(screen.getByLabelText<HTMLTextAreaElement>('Markdown').value).toBe('')
+  })
+
+  test('restarts Undo timeout for a new toast and while its action has focus', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const dismiss = vi.fn<() => void>()
+    const undo = async (): Promise<string> => 'guide'
+    const view = render(<UndoToastView toast={{ id: 'first', message: 'First', undo }} onDismiss={dismiss} />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000)
+    })
+    view.rerender(<UndoToastView toast={{ id: 'second', message: 'Second', undo }} onDismiss={dismiss} />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000)
+    })
+    expect(dismiss).not.toHaveBeenCalled()
+    const button = screen.getByRole('button', { name: 'Undo' })
+    fireEvent.focus(button)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10000)
+    })
+    expect(dismiss).not.toHaveBeenCalled()
+    fireEvent.blur(button, { relatedTarget: document.body })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(7999)
+    })
+    expect(dismiss).not.toHaveBeenCalled()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    expect(dismiss).toHaveBeenCalledOnce()
   })
 
   describe('wiki delayed draft lifecycle', () => {
