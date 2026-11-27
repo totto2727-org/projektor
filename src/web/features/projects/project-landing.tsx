@@ -18,6 +18,8 @@ import { formatTimestampDate } from '@/features/timestamp.ts'
 import { archiveProject, updateDescription } from './actions.ts'
 import { ProjectFlowCharts } from './project-flow-charts.tsx'
 
+const selectCanSubmit = (state: { canSubmit: boolean }): boolean => state.canSubmit
+
 const colors: Record<string, string> = {
   cancelled: 'var(--status-cancelled)',
   done: 'var(--status-done)',
@@ -187,7 +189,7 @@ export const ProjectLanding = ({
           {requestError}
         </p>
       )}
-      <form.Subscribe<boolean> selector={(state) => state.canSubmit}>{renderProjectDescriptionActions}</form.Subscribe>
+      <form.Subscribe<boolean> selector={selectCanSubmit}>{renderProjectDescriptionActions}</form.Subscribe>
     </form>
   )
   const renderEditableProjectDescription = (): JSX.Element => (

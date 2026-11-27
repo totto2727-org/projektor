@@ -3,7 +3,7 @@
 import { useForm } from '@tanstack/react-form'
 import { Array, Schema, Predicate } from 'effect'
 import { useActionState, useEffect, useId, useRef } from 'react'
-import type { JSX } from 'react'
+import type { ChangeEvent, JSX } from 'react'
 
 import { hasMultipleItems, hasSingleItem } from '#contracts/item-count.ts'
 import { CreateProjectInputSchema } from '#contracts/web-schemas/projects.ts'
@@ -17,12 +17,18 @@ import { EmptyState } from '@/components/ui/empty-state.tsx'
 import { createProject } from './actions.ts'
 import { ProjectTile } from './project-tile.tsx'
 
+const selectCanSubmit = (state: { canSubmit: boolean }): boolean => state.canSubmit
+
 interface Membership {
   id: string
   name: string
   slug: string
   role: 'owner' | 'admin' | 'member' | 'viewer'
 }
+const submitArchivedFilter = (event: ChangeEvent<HTMLInputElement>): void => {
+  event.currentTarget.form?.requestSubmit()
+}
+
 const MAX_PROJECT_KEY_LENGTH = 10
 
 const deriveKey = (name: string): string =>
@@ -106,7 +112,7 @@ export const ProjectList = ({
         name='includeArchived'
         value='true'
         defaultChecked={showArchived}
-        onChange={(event) => event.currentTarget.form?.requestSubmit()}
+        onChange={submitArchivedFilter}
       />
       Show archived
     </label>
@@ -259,7 +265,7 @@ export const ProjectList = ({
           {result.message}
         </p>
       )}
-      <form.Subscribe<boolean> selector={(state) => state.canSubmit}>{renderCreateProjectActions}</form.Subscribe>
+      <form.Subscribe<boolean> selector={selectCanSubmit}>{renderCreateProjectActions}</form.Subscribe>
     </form>
   )
   return (
