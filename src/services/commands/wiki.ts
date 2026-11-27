@@ -40,7 +40,7 @@ import {
 import { recordActivity } from './activity.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import { deleteR2Keys } from './r2-delete.ts'
-import { inChunks, prepareQuery, sanitizeFtsQuery } from './sql.ts'
+import { inChunks, prepareQuery, sanitizeFtsQuery, selectInChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 import { deleteWikiDraftsForPages } from './wiki-drafts.ts'
 import { computeFreshness } from './wiki-freshness.ts'
@@ -2326,7 +2326,7 @@ const walkWikiDescendants = async function walkWikiDescendants(
   let frontier = [rootId]
   while (Array.isArrayNonEmpty(frontier)) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- Read the children of the previous frontier and stop before issuing further queries or writes if a read fails.
-    const children = await inChunks(frontier, (chunk) =>
+    const children = await selectInChunks(orm, frontier, (chunk) =>
       orm
         .select({ id: schema.wikiPages.id })
         .from(schema.wikiPages)
@@ -2511,7 +2511,7 @@ export const deleteWikiPage = async function deleteWikiPage(
      * otherwise hear nothing at all about their page being trashed.
      */
     if (Array.isArrayNonEmpty(descendantIds)) {
-      const descendants = await inChunks(descendantIds, (chunk) =>
+      const descendants = await selectInChunks(orm, descendantIds, (chunk) =>
         orm
           .select(
             fieldsInOrder([
@@ -2676,7 +2676,7 @@ export const undeleteWikiPage = async function undeleteWikiPage(
   const allIds = [page.id, ...descendantIds]
 
   const descendantRows = Array.isArrayNonEmpty(descendantIds)
-    ? await inChunks(descendantIds, (chunk) =>
+    ? await selectInChunks(orm, descendantIds, (chunk) =>
         orm
           .select(
             fieldsInOrder([

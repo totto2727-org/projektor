@@ -26,7 +26,7 @@ import { SQL_NULL } from '#db/sql-null.ts'
 
 import { assertProjectAccess, hasProjectAccess, usersWithProjectReadAccess } from './access.ts'
 import { NotFoundError, ValidationError } from './errors.ts'
-import { inChunks } from './sql.ts'
+import { inChunks, selectInChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 import { idFirst, idOrSlugMatch, WIKI_MAX_NESTING_DEPTH } from './wiki-lookup.ts'
 
@@ -247,7 +247,7 @@ const filterRecipientsWithAccess = async function filterRecipientsWithAccess<
 >(ctx: ServiceCtx, orm: Orm, entries: Readonly<E[]>): Promise<E[]> {
   const pageIds = [...new Set(entries.map((entry) => entry.pageId))]
   // Trashed pages are included on purpose: "deleted" notifications are sent for them.
-  const pages = await inChunks(pageIds, (chunk) =>
+  const pages = await selectInChunks(orm, pageIds, (chunk) =>
     orm
       .select({ id: schema.wikiPages.id, projectId: schema.wikiPages.projectId })
       .from(schema.wikiPages)
@@ -401,7 +401,8 @@ export const notifyCascadeDescendantWatchers = async function notifyCascadeDesce
   }
 
   const orm = drizzle(ctx.db, { schema })
-  const rows = await inChunks(
+  const rows = await selectInChunks(
+    orm,
     pages.map((page) => page.id),
     (chunk) =>
       orm
@@ -748,7 +749,7 @@ const matchSubtreeWatches = async function matchSubtreeWatches(
   ) {
     const frontier = [...new Set(pending.values())]
     // oxlint-disable-next-line eslint/no-await-in-loop -- The returned parents determine which unmatched candidates advance to the next depth.
-    const rows = await inChunks(frontier, (chunk) =>
+    const rows = await selectInChunks(orm, frontier, (chunk) =>
       orm
         .select({ id: schema.wikiPages.id, parentId: schema.wikiPages.parentId })
         .from(schema.wikiPages)

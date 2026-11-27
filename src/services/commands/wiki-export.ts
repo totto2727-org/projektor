@@ -11,7 +11,7 @@ import { drizzle, schema } from '#db'
 
 import { assertProjectAccess } from './access.ts'
 import { NotFoundError, ValidationError, validationIssues } from './errors.ts'
-import { inChunks } from './sql.ts'
+import { selectInChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 
 interface ExportedPage {
@@ -145,7 +145,7 @@ const collectDescendantIds = async function collectDescendantIds(
   let frontier = [rootId]
   while (Array.isArrayNonEmpty(frontier)) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- Each frontier supplies the next IDs and must pass the 500-page limit including the root.
-    const children = await inChunks(frontier, (chunk) =>
+    const children = await selectInChunks(orm, frontier, (chunk) =>
       orm
         .select({ id: schema.wikiPages.id, projectId: schema.wikiPages.projectId })
         .from(schema.wikiPages)
@@ -172,7 +172,7 @@ const collectDescendantIds = async function collectDescendantIds(
 
 const pagesByIds = async function pagesByIds(ctx: ServiceCtx, ids: string[]): Promise<ExportedPage[]> {
   const orm = drizzle(ctx.db, { schema })
-  return inChunks(ids, (chunk) =>
+  return selectInChunks(orm, ids, (chunk) =>
     orm
       .select(
         fieldsInOrder([
@@ -225,7 +225,7 @@ const collectAttachments = async function collectAttachments(
   })
   const pageIds = pages.map((page) => page.id)
 
-  const rows = await inChunks(pageIds, (chunk) =>
+  const rows = await selectInChunks(orm, pageIds, (chunk) =>
     orm
       .select({
         entityId: schema.attachments.entityId,
