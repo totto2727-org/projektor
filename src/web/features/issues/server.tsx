@@ -51,10 +51,11 @@ type EpicsLoaderData = Readonly<{
   initialData: EpicsInitialData
 }>
 const decodeReviewFilter = Schema.decodeEffect(Schema.String.pipe(Schema.decodeTo(ReviewFilterSchema)))
+const MIN_ISSUE_ROUTE_NUMBER = 1
 const IssueRouteNumber = Schema.String.pipe(
   Schema.check(Schema.isPattern(/^\d+$/u)),
   Schema.decodeTo(Schema.NumberFromString),
-  Schema.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)),
+  Schema.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(MIN_ISSUE_ROUTE_NUMBER)),
 )
 const decodeIssueRouteNumber = Schema.decodeOption(IssueRouteNumber)
 
