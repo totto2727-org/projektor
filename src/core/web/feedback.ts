@@ -204,7 +204,7 @@ const readFeedbackDetail = function readFeedbackDetail(
       ['source', source],
       ['sources', loaded.sources],
       ['rows', loaded.rows],
-      ['summary', loaded.summaries.find((item) => item.sourceId === sourceId) ?? null],
+      ['summary', loaded.summaries.find((item) => item.sourceId === sourceId) ?? JSON_NULL],
       ['status', feedbackStatus],
       ['projectId', projectId],
       ['workspaceSlug', workspace.slug],
