@@ -1,7 +1,7 @@
 'use client'
 
 import { Array } from 'effect'
-import type { JSX, ReactNode } from 'react'
+import type { CSSProperties, JSX, ReactNode } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { Select } from '@/components/ui/select.tsx'
@@ -11,6 +11,35 @@ import { issueStatusStyles } from './board-utils.ts'
 import type { IssueData, Member, TaskStatus, TaskType } from './issue-detail-helpers.ts'
 import { formatDate, PRIORITY_COLORS } from './issue-detail-helpers.ts'
 import { PointsField } from './issue-inline-editors.tsx'
+
+const PRIORITY_BUTTON_STYLES: Record<string, CSSProperties> = Object.fromEntries(
+  Object.entries(PRIORITY_COLORS).map(([priority, colors]) => [
+    priority,
+    {
+      color: colors.text,
+      background: colors.bg,
+      fontWeight: 500,
+      borderColor: 'transparent',
+    },
+  ]),
+)
+
+const INHERITED_PRIORITY_BUTTON_STYLE: CSSProperties = {
+  color: undefined,
+  background: undefined,
+  fontWeight: 500,
+  borderColor: 'transparent',
+}
+
+const priorityButtonStyleFor = function priorityButtonStyleFor(priority: string): CSSProperties {
+  if (Object.hasOwn(PRIORITY_BUTTON_STYLES, priority)) {
+    return PRIORITY_BUTTON_STYLES[priority]
+  }
+  if (priority in PRIORITY_COLORS) {
+    return INHERITED_PRIORITY_BUTTON_STYLE
+  }
+  return PRIORITY_BUTTON_STYLES.none
+}
 
 const SidebarField = ({ label, children }: { label: string; children: ReactNode }): JSX.Element => (
   <div className='flex items-start gap-2 py-2'>
@@ -98,7 +127,6 @@ const renderPriorityField = function renderPriorityField(
   updatingPriority: boolean,
   changePriority: (priority: string) => void,
 ): JSX.Element {
-  const priorityStyle = PRIORITY_COLORS[priority] ?? PRIORITY_COLORS.none
   return (
     <SidebarField label='Priority'>
       <Select
@@ -108,12 +136,7 @@ const renderPriorityField = function renderPriorityField(
         capitalize
         onChange={changePriority}
         options={PRIORITY_OPTIONS}
-        buttonStyle={{
-          color: priorityStyle.text,
-          background: priorityStyle.bg,
-          fontWeight: 500,
-          borderColor: 'transparent',
-        }}
+        buttonStyle={priorityButtonStyleFor(priority)}
       />
     </SidebarField>
   )
