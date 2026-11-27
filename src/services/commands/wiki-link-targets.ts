@@ -35,7 +35,7 @@ const MD_LINK_RE = /\[[^\]]*\]\((?<url>[^)\s]+)\)/gu
 
 type ParsedLinkTarget = { kind: 'title'; title: string } | { kind: 'slug'; slug: string }
 
-const extractWikiSlugFromUrl = function extractWikiSlugFromUrl(url: string): string | null {
+const extractWikiSlugFromUrl = function extractWikiSlugFromUrl(url: string): string | null | undefined {
   /*
    * Only relative, path-rooted URLs are treated as same-workspace links. An absolute
    * URL (http://, https://, //host/...) is never resolved here — we have no reliable
@@ -45,12 +45,12 @@ const extractWikiSlugFromUrl = function extractWikiSlugFromUrl(url: string): str
    * by the app, so this doesn't lose any real link).
    */
   if (/^(?:[A-Za-z][A-Za-z0-9+.-]*:)?\/\//u.test(url)) {
-    return null
+    return undefined
   }
   const pathSlug = /^\/[wW][iI][kK][iI]\/(?<slug>[A-Za-z0-9-]+)\/?$/u.exec(url)?.groups?.slug
   const raw = pathSlug ?? /[?&]slug=(?<slug>[^&]+)/u.exec(url)?.groups?.slug
   if (Predicate.isNullish(raw) || String.isEmpty(raw)) {
-    return null
+    return raw
   }
   /*
    * PROJ-510: a malformed percent-escape makes decodeURIComponent throw. This runs
