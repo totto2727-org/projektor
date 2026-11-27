@@ -41,6 +41,11 @@ export interface ShellProps {
 const glossaryAction = <SidebarMenuAction />
 
 const DEFAULT_PREFS: Prefs = { theme: 'system', density: 'comfortable', sidebar: 'expanded' }
+const NEXT_THEME: ReadonlyMap<Theme, Theme> = new Map([
+  ['system', 'light'],
+  ['light', 'dark'],
+  ['dark', 'system'],
+])
 const glossary = {
   groups: {
     label: 'Groups',
@@ -354,21 +359,7 @@ const ShellContent = ({
   const projectsHref = workspaceHref('/', scope)
   const fullBleed = pathname === '/wiki' || pathname.startsWith('/wiki/')
   const cycleTheme = function cycleTheme(): void {
-    let nextTheme: Theme
-    switch (prefs.theme) {
-      case 'system': {
-        nextTheme = 'light'
-        break
-      }
-      case 'light': {
-        nextTheme = 'dark'
-        break
-      }
-      default: {
-        nextTheme = 'system'
-      }
-    }
-    update({ theme: nextTheme })
+    update({ theme: NEXT_THEME.get(prefs.theme) ?? 'system' })
   }
   const renderTopbarBrand = (): JSX.Element => (
     <div className='flex min-w-0 items-center gap-2'>
