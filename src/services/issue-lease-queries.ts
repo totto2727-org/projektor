@@ -3,7 +3,6 @@ import { String, Predicate } from 'effect'
 import { flattenError } from 'zod'
 
 import { ListIssueLeasesSchema } from '#contracts/inputs/issue-leases.ts'
-import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 
@@ -59,9 +58,10 @@ export const listIssueLeases = async function listIssueLeases(
     throw new ValidationError(flattenError(result.error))
   }
   const { issueId, agentId, includeStale } = result.data
-  const projectId = isNonEmptyText(result.data.projectId)
-    ? await resolveVisibleProjectIdParam(ctx, result.data.projectId)
-    : undefined
+  const projectId =
+    Predicate.isNotNullish(result.data.projectId) && String.isNonEmpty(result.data.projectId)
+      ? await resolveVisibleProjectIdParam(ctx, result.data.projectId)
+      : undefined
 
   const orm = drizzle(ctx.db, { schema })
   const cutoff = liveCutoff()
