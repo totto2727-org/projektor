@@ -1,7 +1,7 @@
 'use client'
 
 import { useForm } from '@tanstack/react-form'
-import { Array, Schema, Predicate } from 'effect'
+import { Array, Predicate, Schema, String } from 'effect'
 import { useActionState, useEffect, useId, useRef } from 'react'
 import type { ChangeEvent, JSX } from 'react'
 
@@ -33,10 +33,7 @@ const submitArchivedFilter = (event: ChangeEvent<HTMLInputElement>): void => {
 const MAX_PROJECT_KEY_LENGTH = 10
 
 const deriveKey = (name: string): string =>
-  name
-    .toUpperCase()
-    .replaceAll(/[^A-Z0-9]/gu, '')
-    .slice(0, MAX_PROJECT_KEY_LENGTH)
+  String.takeLeft(name.toUpperCase().replaceAll(/[^A-Z0-9]/gu, ''), MAX_PROJECT_KEY_LENGTH)
 
 interface ProjectCreationField {
   handleBlur: () => void
