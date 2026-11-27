@@ -16,6 +16,8 @@ export const mcpWorkspaceIdFromPath = function mcpWorkspaceIdFromPath(path: stri
   return /^\/mcp\/(?<workspaceId>[^/]+)$/u.exec(path)?.groups?.workspaceId
 }
 
+const MIN_SUBDOMAIN_LABELS = 3
+
 const warnIfIgnoredSubdomain = async function warnIfIgnoredSubdomain(
   httpContext: Context<HonoEnv>,
   routingEnabled: boolean,
@@ -33,7 +35,7 @@ const warnIfIgnoredSubdomain = async function warnIfIgnoredSubdomain(
     return
   }
   const labels = hostname.split('.')
-  if (labels.length < 3 || !labels[0]) {
+  if (labels.length < MIN_SUBDOMAIN_LABELS || !labels[0]) {
     return
   }
   try {

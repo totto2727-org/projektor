@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import type { Context } from 'hono'
 
 import { jsonBody } from '#api/http/body.ts'
 import { coreFileRequest } from '#api/http/core-files.ts'
@@ -131,7 +132,7 @@ workspacesRouter.delete('/:slug/tokens/:tokenId', async (httpContext) => {
  * (routes/oauth.ts), which makes the list provably empty today — but that is an
  * invariant enforced two files away, and this endpoint should not depend on it.
  */
-const connectorsDenied = function connectorsDenied(httpContext: Parameters<typeof ctxFromHono>[0]): Response | null {
+const connectorsDenied = function connectorsDenied(httpContext: Context<HonoEnv>): Response | null {
   return requireInteractiveHuman(
     httpContext,
     'Connectors are personal credentials and need a signed-in browser session, not an API token or connected app',
