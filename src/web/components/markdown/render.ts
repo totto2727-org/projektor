@@ -1,16 +1,16 @@
-import { renderHtmlFromDocument } from '@comark/html'
-import footnotes from '@comark/html/plugins/footnotes'
-import math, { Math as MathComponent } from '@comark/html/plugins/math'
-import mermaid, { Mermaid } from '@comark/html/plugins/mermaid'
-import shiki from '@comark/html/plugins/shiki'
-import toc from '@comark/html/plugins/toc'
-import type { TocLink } from '@comark/html/plugins/toc'
-import { createMarkdownParser } from 'comark'
 import type { ComarkPlugin } from 'comark'
 import { String, Predicate } from 'effect'
 import sanitizeHtml from 'sanitize-html'
-import githubDark from 'shiki/themes/github-dark.mjs'
-import githubLight from 'shiki/themes/github-light.mjs'
+
+import { compileMarkdown } from './comark.ts'
+import type { MarkdownHeading } from './comark.ts'
+
+export type { MarkdownHeading } from './comark.ts'
+
+export type RenderedMarkdown = Readonly<{
+  html: string
+  toc: Readonly<MarkdownHeading[]>
+}>
 
 const OPEN_NESTING = 1
 const CLOSE_NESTING = -1
@@ -30,15 +30,6 @@ const wikiLinkNesting = function wikiLinkNesting(
   return NO_NESTING
 }
 
-export type MarkdownHeading = Readonly<{
-  id: string
-  level: number
-  text: string
-}>
-export type RenderedMarkdown = Readonly<{
-  html: string
-  toc: Readonly<MarkdownHeading[]>
-}>
 export type MarkdownOptions = Readonly<{
   pages?: Readonly<{ title: string; slug: string }[]>
   workspaceSlug?: string
@@ -246,22 +237,6 @@ export const renderMarkdownDocument = async function renderMarkdownDocument(
   markdown: string,
   options: MarkdownOptions = {},
 ): Promise<RenderedMarkdown> {
-  const plugins = [
-    footnotes(),
-    math(),
-    mermaid(),
-    shiki({ themes: { light: githubLight, dark: githubDark }, registerDefaultThemes: false }),
-    wikiLinks(options),
-    toc(),
-  ] as const
-  // Per invocation parser keeps tenant text out of a shared incremental parser cache.
-  const document = await createMarkdownParser({ plugins })(markdown)
-  const html = sanitizeMarkdownHtml(
-    await renderHtmlFromDocument(document, {
-      components: { Math: MathComponent, Mermaid },
-    }),
-  )
-  const flatten = (links: TocLink[]): MarkdownHeading[] =>
-    links.flatMap((link) => [{ id: link.id, level: link.depth, text: link.text }, ...flatten(link.children ?? [])])
-  return { html, toc: flatten(document.meta.toc.links) }
+  const { rawHtml, toc } = await compileMarkdown(markdown, wikiLinks(options))
+  return { html: sanitizeMarkdownHtml(rawHtml), toc }
 }
