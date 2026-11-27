@@ -125,6 +125,17 @@ const touchAgentHeartbeat = async function touchAgentHeartbeat(
     )
 }
 
+const assertLiveAndTouchAgentSession = async function assertLiveAndTouchAgentSession(
+  orm: ReturnType<typeof drizzle>,
+  ctx: ServiceCtx,
+  agentId: string,
+): Promise<number> {
+  const cutoff = liveCutoff()
+  await assertAgentSessionLive(orm, ctx, agentId, cutoff)
+  await touchAgentHeartbeat(orm, ctx, agentId)
+  return cutoff
+}
+
 /*
  * PROJ-929: statement-builder twin of touchAgentHeartbeat above, for callers (e.g.
  * updateIssue) that need it folded into their own ctx.db.batch() rather than executed
@@ -229,16 +240,13 @@ export const claimIssue = async function claimIssue(ctx: ServiceCtx, raw: unknow
   const agentId = await resolveAgentSessionId(ctx, result.data.agentId)
 
   const orm = drizzle(ctx.db, { schema })
-  const cutoff = liveCutoff()
-
-  await assertAgentSessionLive(orm, ctx, agentId, cutoff)
   /*
    * PROJ-929: this call carries a live agentId, so it refreshes the session's heartbeat
    * (see touchAgentHeartbeat) — done even if the claim itself is later rejected below,
    * since the agent proved itself live regardless of whether this particular issue was
    * available.
    */
-  await touchAgentHeartbeat(orm, ctx, agentId)
+  const cutoff = await assertLiveAndTouchAgentSession(orm, ctx, agentId)
   const cap = await fetchAgentWipCap(orm, ctx, projectId)
 
   const now = currentEpochSeconds()
@@ -272,6 +280,19 @@ export const claimIssue = async function claimIssue(ctx: ServiceCtx, raw: unknow
       throw caughtError
     }
   }
+
+  const throwForWipCap = async function throwForWipCap(): Promise<never> {
+    await ctx.db
+      .prepare(
+        'INSERT INTO wip_cap_denials (id, workspace_id, project_id, issue_id, agent_session_id, ' +
+          'occurred_at) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .bind(crypto.randomUUID(), ctx.workspaceId, projectId, issueId, agentId, now)
+      .run()
+    const held = await liveLeaseHoldersForProject(orm, ctx, projectId, cutoff)
+    throw new ConflictError(`Project agent WIP limit reached (${cap}); currently held: ${held.join(', ')}`)
+  }
+
   const { meta } = await insertLeaseIfBelowCap()
 
   // No row inserted and no UNIQUE violation ⇒ the WIP-cap guard subquery held.
@@ -280,16 +301,7 @@ export const claimIssue = async function claimIssue(ctx: ServiceCtx, raw: unknow
      * PROJ-342: record the denial — issue, project, timestamp, requesting agent —
      * so the factory-health tile has fault data instead of nothing tracked.
      */
-    await ctx.db
-      .prepare(
-        'INSERT INTO wip_cap_denials (id, workspace_id, project_id, issue_id, agent_session_id, ' +
-          'occurred_at) VALUES (?, ?, ?, ?, ?, ?)',
-      )
-      .bind(crypto.randomUUID(), ctx.workspaceId, projectId, issueId, agentId, now)
-      .run()
-
-    const held = await liveLeaseHoldersForProject(orm, ctx, projectId, cutoff)
-    throw new ConflictError(`Project agent WIP limit reached (${cap}); currently held: ${held.join(', ')}`)
+    await throwForWipCap()
   }
 
   const row = await orm.select().from(schema.issueLeases).where(eq(schema.issueLeases.id, id)).get()
@@ -571,19 +583,18 @@ export const listIssueLeases = async function listIssueLeases(
   const orm = drizzle(ctx.db, { schema })
   const cutoff = liveCutoff()
 
-  const conditions = [eq(schema.issueLeases.workspaceId, ctx.workspaceId), isNull(schema.issueLeases.releasedAt)]
-  if (Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId)) {
-    conditions.push(eq(schema.issueLeases.issueId, issueId))
-  }
-  if (Predicate.isNotNullish(agentId) && String.isNonEmpty(agentId)) {
-    conditions.push(eq(schema.issueLeases.agentSessionId, agentId))
-  }
-  if (Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)) {
-    conditions.push(eq(schema.issues.projectId, projectId))
-  }
-  if (includeStale !== true) {
-    conditions.push(...liveSessionConditions(cutoff))
-  }
+  const conditions = [
+    eq(schema.issueLeases.workspaceId, ctx.workspaceId),
+    isNull(schema.issueLeases.releasedAt),
+    ...(Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId) ? [eq(schema.issueLeases.issueId, issueId)] : []),
+    ...(Predicate.isNotNullish(agentId) && String.isNonEmpty(agentId)
+      ? [eq(schema.issueLeases.agentSessionId, agentId)]
+      : []),
+    ...(Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)
+      ? [eq(schema.issues.projectId, projectId)]
+      : []),
+    ...(includeStale === true ? [] : liveSessionConditions(cutoff)),
+  ]
 
   /*
    * PROJ-316: a non-admin member only sees leases on issues whose project they
