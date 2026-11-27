@@ -164,7 +164,7 @@ export const updateTaskStatus = async function updateTaskStatus(
    * same batch as the status update, so the two never drift (open/backlog tile counts
    * and anything else reading status_category depend on it staying in sync).
    */
-  const categoryChanged = Predicate.isNotNullish(setObj.category) && setObj.category !== existing.category
+  const categoryChanged = Predicate.isNotNullish(data.category) && data.category !== existing.category
 
   const statusUpdate = orm
     .update(schema.taskStatuses)
@@ -178,7 +178,7 @@ export const updateTaskStatus = async function updateTaskStatus(
   if (categoryChanged) {
     const issuesResync = orm
       .update(schema.issues)
-      .set({ statusCategory: setObj.category as string })
+      .set({ statusCategory: data.category })
       .where(and(eq(schema.issues.statusId, id), eq(schema.issues.workspaceId, ctx.workspaceId)))
     const statements = [
       ...(data.isDefault === true ? [prepareQuery(ctx.db, clearDefaults.toSQL())] : []),
@@ -275,7 +275,7 @@ export const buildDefaultTaskStatusStatements = function buildDefaultTaskStatusS
       isDefault: 0,
       isReviewStep: 0,
     },
-  ]
+  ] as const
   const orm = drizzle(db, { schema })
   return defaults.map((selectedStatus) =>
     prepareQuery(
@@ -287,7 +287,7 @@ export const buildDefaultTaskStatusStatements = function buildDefaultTaskStatusS
           workspaceId,
           key: selectedStatus.key,
           name: selectedStatus.name,
-          category: selectedStatus.category as 'todo' | 'in_progress' | 'done' | 'cancelled',
+          category: selectedStatus.category,
           color: SQL_NULL,
           position: selectedStatus.position,
           isDefault: selectedStatus.isDefault,

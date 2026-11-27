@@ -213,11 +213,11 @@ export const updateGroup = async function updateGroup(
   const orm = drizzle(ctx.db, { schema })
   await loadGroup(orm, ctx, groupId)
 
-  if (Predicate.isNotNullish(setObj.name)) {
+  if (Predicate.isNotNullish(parsed.data.name)) {
     const clash = await orm
       .select({ id: schema.userGroups.id })
       .from(schema.userGroups)
-      .where(and(eq(schema.userGroups.workspaceId, ctx.workspaceId), eq(schema.userGroups.name, setObj.name as string)))
+      .where(and(eq(schema.userGroups.workspaceId, ctx.workspaceId), eq(schema.userGroups.name, parsed.data.name)))
       .get()
     if (clash && clash.id !== groupId) {
       throw new ConflictError(`Group "${parsed.data.name}" already exists`)

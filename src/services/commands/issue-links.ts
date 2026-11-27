@@ -44,12 +44,11 @@ type StoredLinkType = z.infer<typeof LinkTypeStoredEnum>
 const canonicalize = function canonicalize(
   source: string,
   target: string,
-  inputType: string,
+  type: z.infer<typeof CreateIssueLinkSchema>['type'],
 ): { source: string; target: string; type: StoredLinkType } {
-  if (inputType === 'blocked_by') {
+  if (type === 'blocked_by') {
     return { source: target, target: source, type: 'blocks' }
   }
-  const type = inputType as StoredLinkType
   if (type === 'relates_to' || type === 'duplicates') {
     const [firstId, secondId] = source < target ? [source, target] : [target, source]
     return { source: firstId, target: secondId, type }
