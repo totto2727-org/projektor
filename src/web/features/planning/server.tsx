@@ -151,11 +151,14 @@ export const renderMetrics = function renderMetrics(scope: RequestScope, url: UR
       projectId: project.id,
       since: dateEpochStart(range.since),
       until: dateEpochEnd(range.until),
+      granularity: range.granularity,
+      mode,
+      prefix,
     }
     const [metrics, heatmap] = yield* Effect.all(
       [
-        readFlowMetrics(workspace.id, { ...queryRange, granularity: range.granularity, mode, prefix }),
-        readCodeHeatmap(workspace.id, { ...queryRange, granularity: range.granularity, mode, prefix }).pipe(
+        readFlowMetrics(workspace.id, queryRange),
+        readCodeHeatmap(workspace.id, queryRange).pipe(
           Effect.map((data) => ({ data, error: null })),
           Effect.catch(() =>
             Effect.succeed({
