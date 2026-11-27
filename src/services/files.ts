@@ -1,6 +1,7 @@
 import { Array, Iterable, Result, Schema } from 'effect'
 import type { Effect } from 'effect'
 
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { ReviewTargetSchema } from '#contracts/review-targets.ts'
 import type { ReviewStatus, ReviewTarget } from '#contracts/review-targets.ts'
@@ -71,7 +72,7 @@ const toMetadata = function toMetadata(row: AttachmentRow): AttachmentMetadata {
             slug: row.wiki_page_slug,
             projectId: row.wiki_page_project_id,
           }
-        : null,
+        : JSON_NULL,
   }
 }
 const metadataQuery = function metadataQuery(
