@@ -212,13 +212,13 @@ const issueWorkflowConditions = function issueWorkflowConditions(options: IssueL
     reviewCondition(options.review),
     options.status ? eq(schema.issues.status, options.status) : undefined,
     isNonEmptyText(options.statusId) ? eq(schema.issues.statusId, options.statusId) : undefined,
-    statusIds?.length
+    Predicate.isNotNullish(statusIds) && Array.isArrayNonEmpty(statusIds)
       ? sql`${schema.issues.statusId} IN (SELECT value FROM json_each(${JSON.stringify(statusIds)}))`
       : undefined,
     isNonEmptyText(options.category) ? eq(schema.issues.statusCategory, options.category) : undefined,
     Predicate.isNotNullish(options.needsAudit) ? eq(schema.issues.needsAudit, options.needsAudit) : undefined,
     options.priority ? eq(schema.issues.priority, options.priority) : undefined,
-    priorities?.length
+    Predicate.isNotNullish(priorities) && Array.isArrayNonEmpty(priorities)
       ? sql`${schema.issues.priority} IN (SELECT value FROM json_each(${JSON.stringify(priorities)}))`
       : undefined,
   ]
@@ -234,7 +234,7 @@ const issueRelationConditions = function issueRelationConditions(options: IssueL
     isNonEmptyText(options.parentId) ? eq(schema.issues.parentId, options.parentId) : undefined,
     options.noParent === true ? isNull(schema.issues.parentId) : undefined,
     isNonEmptyText(options.typeId) ? eq(schema.issues.typeId, options.typeId) : undefined,
-    excluded?.length
+    Predicate.isNotNullish(excluded) && Array.isArrayNonEmpty(excluded)
       ? or(
           isNull(schema.issues.typeId),
           sql`${schema.issues.typeId} NOT IN (SELECT value FROM json_each(${JSON.stringify(excluded)}))`,
@@ -243,6 +243,18 @@ const issueRelationConditions = function issueRelationConditions(options: IssueL
     isNonEmptyText(options.sprintId) ? eq(schema.issues.sprintId, options.sprintId) : undefined,
   ]
 }
+// A zero date bound (including an empty query parameter coerced to zero) leaves that end open.
+const issueDateRange = function issueDateRange(
+  column: typeof schema.issues.completedAt | typeof schema.issues.updatedAt,
+  after = 0,
+  before = 0,
+): (SQL | undefined)[] {
+  return [
+    Predicate.isTruthy(after) ? gte(column, after) : undefined,
+    Predicate.isTruthy(before) ? lte(column, before) : undefined,
+  ]
+}
+
 const listConditions = function listConditions(
   workspaceId: string,
   options: IssueListOptions,
@@ -252,19 +264,12 @@ const listConditions = function listConditions(
   if (visibility) {
     conditions.push(visibility)
   }
-  conditions.push(...issueWorkflowConditions(options), ...issueRelationConditions(options))
-  if (options.completedAfter) {
-    conditions.push(gte(schema.issues.completedAt, options.completedAfter))
-  }
-  if (options.completedBefore) {
-    conditions.push(lte(schema.issues.completedAt, options.completedBefore))
-  }
-  if (options.updatedAfter) {
-    conditions.push(gte(schema.issues.updatedAt, options.updatedAfter))
-  }
-  if (options.updatedBefore) {
-    conditions.push(lte(schema.issues.updatedAt, options.updatedBefore))
-  }
+  conditions.push(
+    ...issueWorkflowConditions(options),
+    ...issueRelationConditions(options),
+    ...issueDateRange(schema.issues.completedAt, options.completedAfter, options.completedBefore),
+    ...issueDateRange(schema.issues.updatedAt, options.updatedAfter, options.updatedBefore),
+  )
   const field = options.customField
   if (field) {
     const op = field.op ?? 'eq'
