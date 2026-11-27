@@ -54,16 +54,15 @@ const glossary = {
 
 const readPrefs = function readPrefs(): Prefs {
   try {
-    const value = JSON.parse(localStorage.getItem('prefs') ?? 'null')
+    const stored: unknown = JSON.parse(localStorage.getItem('prefs') ?? 'null')
+    const value = stored instanceof Object ? stored : {}
+    const theme = 'theme' in value ? value.theme : undefined
     const legacyTheme = localStorage.getItem('theme')
     const readLegacyTheme = (): Theme => (legacyTheme === 'light' || legacyTheme === 'dark' ? legacyTheme : 'system')
     return {
-      theme:
-        value?.theme === 'light' || value?.theme === 'dark' || value?.theme === 'system'
-          ? value.theme
-          : readLegacyTheme(),
-      density: value?.density === 'compact' ? 'compact' : 'comfortable',
-      sidebar: value?.sidebar === 'collapsed' ? 'collapsed' : 'expanded',
+      theme: theme === 'light' || theme === 'dark' || theme === 'system' ? theme : readLegacyTheme(),
+      density: 'density' in value && value.density === 'compact' ? 'compact' : 'comfortable',
+      sidebar: 'sidebar' in value && value.sidebar === 'collapsed' ? 'collapsed' : 'expanded',
     }
   } catch {
     return DEFAULT_PREFS
