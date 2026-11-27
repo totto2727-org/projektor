@@ -24,6 +24,9 @@ export const SESSION_TTL_SECONDS = 120
 
 const liveCutoff = (): number => currentEpochSeconds() - SESSION_TTL_SECONDS
 
+const liveSessionConditions = (cutoff = liveCutoff()) =>
+  [eq(schema.agentSessions.status, 'active'), gt(schema.agentSessions.lastHeartbeatAt, cutoff)] as const
+
 /*
  * PROJ-253: per-project agent WIP cap, used when a project doesn't set its own
  * projects.agent_wip_limit.
@@ -143,8 +146,7 @@ export const buildTouchAgentHeartbeatIfLiveStatement = function buildTouchAgentH
       and(
         eq(schema.agentSessions.id, agentSessionId),
         eq(schema.agentSessions.workspaceId, ctx.workspaceId),
-        eq(schema.agentSessions.status, 'active'),
-        gt(schema.agentSessions.lastHeartbeatAt, liveCutoff()),
+        ...liveSessionConditions(),
       ),
     )
     .toSQL()
@@ -426,8 +428,7 @@ export const liveLeasedIssueIds = async function liveLeasedIssueIds(ctx: Service
       and(
         eq(schema.issueLeases.workspaceId, ctx.workspaceId),
         isNull(schema.issueLeases.releasedAt),
-        eq(schema.agentSessions.status, 'active'),
-        gt(schema.agentSessions.lastHeartbeatAt, liveCutoff()),
+        ...liveSessionConditions(),
       ),
     )
   return new Set(rows.map((row) => row.issueId))
@@ -461,8 +462,7 @@ export const issueHasLiveAgentLease = async function issueHasLiveAgentLease(
         eq(schema.issueLeases.workspaceId, ctx.workspaceId),
         eq(schema.issueLeases.issueId, issueId),
         isNull(schema.issueLeases.releasedAt),
-        eq(schema.agentSessions.status, 'active'),
-        gt(schema.agentSessions.lastHeartbeatAt, liveCutoff()),
+        ...liveSessionConditions(),
       ),
     )
     .get()
@@ -522,8 +522,7 @@ export const isLiveAgentSessionId = async function isLiveAgentSessionId(
       and(
         eq(schema.agentSessions.id, agentSessionId),
         eq(schema.agentSessions.workspaceId, ctx.workspaceId),
-        eq(schema.agentSessions.status, 'active'),
-        gt(schema.agentSessions.lastHeartbeatAt, liveCutoff()),
+        ...liveSessionConditions(),
       ),
     )
     .get()
@@ -583,7 +582,7 @@ export const listIssueLeases = async function listIssueLeases(
     conditions.push(eq(schema.issues.projectId, projectId))
   }
   if (includeStale !== true) {
-    conditions.push(eq(schema.agentSessions.status, 'active'), gt(schema.agentSessions.lastHeartbeatAt, cutoff))
+    conditions.push(...liveSessionConditions(cutoff))
   }
 
   /*
