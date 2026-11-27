@@ -84,7 +84,7 @@ export const editSprint = EFFRONT.ServerFn.make({
       return yield* Effect.gen(function* () {
         yield* checkSameOriginMutation(services.request)
         const context = yield* resolveFunctionContext(input, { requireProject: true })
-        const selection = context.scope.selection
+        const { selection } = context.scope
         if (selection.kind !== 'project') {
           return yield* new ScopeError(HTTP_NOT_FOUND, 'Select an accessible project.')
         }
@@ -115,7 +115,7 @@ export const setSprintStatus = EFFRONT.ServerFn.make({
       return yield* Effect.gen(function* () {
         yield* checkSameOriginMutation(services.request)
         const context = yield* resolveFunctionContext(input, { requireProject: true })
-        const selection = context.scope.selection
+        const { selection } = context.scope
         if (selection.kind !== 'project') {
           return yield* new ScopeError(HTTP_NOT_FOUND, 'Select an accessible project.')
         }
@@ -141,7 +141,7 @@ export const archiveSprint = EFFRONT.ServerFn.make({
       return yield* Effect.gen(function* () {
         yield* checkSameOriginMutation(services.request)
         const context = yield* resolveFunctionContext(input, { requireProject: true })
-        const selection = context.scope.selection
+        const { selection } = context.scope
         if (selection.kind !== 'project') {
           return yield* new ScopeError(HTTP_NOT_FOUND, 'Select an accessible project.')
         }
@@ -167,7 +167,7 @@ export const moveSprintIssues = EFFRONT.ServerFn.make({
       return yield* Effect.gen(function* () {
         yield* checkSameOriginMutation(services.request)
         const context = yield* resolveFunctionContext(input, { requireProject: true })
-        const selection = context.scope.selection
+        const { selection } = context.scope
         if (selection.kind !== 'project') {
           return yield* new ScopeError(HTTP_NOT_FOUND, 'Select an accessible project.')
         }
