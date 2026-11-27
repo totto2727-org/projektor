@@ -191,17 +191,18 @@ export const readDataAttachments = function readDataAttachments(
       linkedWikiVisibility,
     }).pipe(Effect.mapError(dataError))
     return normalizeAttachments(
-      rows.map(({ wikiPage, ...attachment }: AttachmentMetadata) =>
-        Object.assign(attachment, {
-          wikiPage: wikiPage
-            ? {
-                id: wikiPage.id,
-                title: wikiPage.title ?? '',
-                url: `/wiki/${encodeURIComponent(wikiPage.slug ?? '')}`,
-              }
-            : null,
-        }),
-      ),
+      rows.map(({ wikiPage, ...attachment }: AttachmentMetadata) => {
+        if (!wikiPage) {
+          return attachment
+        }
+        return Object.assign(attachment, {
+          wikiPage: {
+            id: wikiPage.id,
+            title: wikiPage.title ?? '',
+            url: `/wiki/${encodeURIComponent(wikiPage.slug ?? '')}`,
+          },
+        })
+      }),
     )
   })
 }
