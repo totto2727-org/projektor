@@ -143,19 +143,6 @@ const consentHeaders = function consentHeaders(redirectUri?: string): Record<str
   return { ...CONSENT_HEADERS, 'Content-Security-Policy': consentCsp(redirectUri) }
 }
 
-const errorPage = function errorPage(
-  httpContext: Context<OAuthHonoEnv>,
-  kind: keyof typeof ERROR_PAGES,
-  detail: string = ERROR_PAGES[kind].detail ?? '',
-): Response {
-  const { heading, status } = ERROR_PAGES[kind]
-  return httpContext.html(
-    page(heading, `<h1>${escapeHtml(heading)}</h1><p>${escapeHtml(detail)}</p>`),
-    status,
-    consentHeaders(),
-  )
-}
-
 /**
  * The key the consent token is signed with.
  *
@@ -168,6 +155,48 @@ const errorPage = function errorPage(
 const NO_SIGNING_KEY =
   'This projektor instance has no JWT_SECRET configured, so it cannot safely process ' +
   'a consent request. Set it with `wrangler secret put JWT_SECRET` and try again.'
+
+const NO_CONSENTER =
+  'You are not signed in as a person who can authorize this. Sign in to projektor first; ' +
+  'anonymous read-only visitors and API tokens cannot connect an application.'
+
+const ERROR_PAGES = {
+  invalidAuthorizationRequest: {
+    status: HTTP_BAD_REQUEST,
+    heading: 'Invalid authorization request',
+    detail: undefined,
+  },
+  signInRequired: { status: HTTP_FORBIDDEN, heading: 'Sign-in required', detail: NO_CONSENTER },
+  notConfigured: { status: HTTP_INTERNAL_SERVER_ERROR, heading: 'Not configured', detail: NO_SIGNING_KEY },
+  unknownApplication: {
+    status: HTTP_BAD_REQUEST,
+    heading: 'Unknown application',
+    detail: 'This application is not registered with projektor.',
+  },
+  workspaceUnavailable: {
+    status: HTTP_FORBIDDEN,
+    heading: 'Workspace unavailable',
+    detail: 'That workspace does not exist, or you are not a member of it.',
+  },
+  expiredRequest: {
+    status: HTTP_BAD_REQUEST,
+    heading: 'This request has expired',
+    detail: 'Start the connection again from the application.',
+  },
+} as const
+
+const errorPage = function errorPage(
+  httpContext: Context<OAuthHonoEnv>,
+  kind: keyof typeof ERROR_PAGES,
+  detail: string = ERROR_PAGES[kind].detail ?? '',
+): Response {
+  const { heading, status } = ERROR_PAGES[kind]
+  return httpContext.html(
+    page(heading, `<h1>${escapeHtml(heading)}</h1><p>${escapeHtml(detail)}</p>`),
+    status,
+    consentHeaders(),
+  )
+}
 
 /**
  * Report an authorization failure the way OAuth expects.
@@ -251,35 +280,6 @@ const consentAuthorizationError = (failure: OAuthRequestError, request: AuthRequ
     issuer: request.issuer,
   })
 
-const NO_CONSENTER =
-  'You are not signed in as a person who can authorize this. Sign in to projektor first; ' +
-  'anonymous read-only visitors and API tokens cannot connect an application.'
-
-const ERROR_PAGES = {
-  invalidAuthorizationRequest: {
-    status: HTTP_BAD_REQUEST,
-    heading: 'Invalid authorization request',
-    detail: undefined,
-  },
-  signInRequired: { status: HTTP_FORBIDDEN, heading: 'Sign-in required', detail: NO_CONSENTER },
-  notConfigured: { status: HTTP_INTERNAL_SERVER_ERROR, heading: 'Not configured', detail: NO_SIGNING_KEY },
-  unknownApplication: {
-    status: HTTP_BAD_REQUEST,
-    heading: 'Unknown application',
-    detail: 'This application is not registered with projektor.',
-  },
-  workspaceUnavailable: {
-    status: HTTP_FORBIDDEN,
-    heading: 'Workspace unavailable',
-    detail: 'That workspace does not exist, or you are not a member of it.',
-  },
-  expiredRequest: {
-    status: HTTP_BAD_REQUEST,
-    heading: 'This request has expired',
-    detail: 'Start the connection again from the application.',
-  },
-} as const
-
 const readAuthorizationRequest = async function readAuthorizationRequest(
   httpContext: Context<OAuthHonoEnv>,
 ): Promise<AuthRequest | Response> {
@@ -293,7 +293,11 @@ const readAuthorizationRequest = async function readAuthorizationRequest(
     if (error instanceof AuthorizationError) {
       return authorizationFailure(httpContext, error)
     }
-    return errorPage(httpContext, 'unknownApplication', `The application could not be verified: ${globalThis.String(error)}`)
+    return errorPage(
+      httpContext,
+      'unknownApplication',
+      `The application could not be verified: ${globalThis.String(error)}`,
+    )
   }
 }
 
