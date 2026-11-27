@@ -146,13 +146,9 @@ export const listFeedback = async function listFeedback(ctx: ServiceCtx, input: 
   }))
 }
 
-interface FeedbackScopeRow {
-  project_id: string
-}
-
 // REST always passes the URL path's projectId (scoping the lookup, 404 on mismatch);
 // MCP omits it and the row's own project_id is used instead.
-const requireFeedbackScope = async function requireFeedbackScope(
+const requireWritableFeedbackProject = async function requireWritableFeedbackProject(
   ctx: ServiceCtx,
   feedbackId: string,
   projectId: string | undefined,
@@ -163,14 +159,15 @@ const requireFeedbackScope = async function requireFeedbackScope(
     clauses.push('project_id = ?')
     binds.push(projectId)
   }
-  const row = await ctx.db
+  const feedbackProject = await ctx.db
     .prepare(`SELECT project_id FROM feedback WHERE ${clauses.join(' AND ')}`)
     .bind(...binds)
-    .first<FeedbackScopeRow>()
-  if (!row) {
+    .first<string>('project_id')
+  if (Predicate.isNullish(feedbackProject)) {
     throw new NotFoundError('Feedback not found')
   }
-  return row.project_id
+  await requireProjectWriteAccess(ctx, feedbackProject)
+  return feedbackProject
 }
 
 export const updateFeedbackStatus = async function updateFeedbackStatus(
@@ -183,8 +180,7 @@ export const updateFeedbackStatus = async function updateFeedbackStatus(
   }
   const { projectId, feedbackId, status } = parsed.data
 
-  const resolvedProjectId = await requireFeedbackScope(ctx, feedbackId, projectId)
-  await requireProjectWriteAccess(ctx, resolvedProjectId)
+  await requireWritableFeedbackProject(ctx, feedbackId, projectId)
 
   await ctx.db
     .prepare('UPDATE feedback SET status = ? WHERE id = ? AND workspace_id = ?')
@@ -204,16 +200,12 @@ const ratingLabel = function ratingLabel(rating: number | null, scale: string | 
   return `${rating}★`
 }
 
-interface ConvertFeedbackRow {
-  rating: number | null
-  rating_scale: string | null
-  body: string | null
-  submitter_label: string | null
-  status: string
-  linked_issue_id: string | null
-}
+type ConversionFields = Pick<
+  feedbackQueries.FeedbackJoinRow,
+  'rating' | 'rating_scale' | 'body' | 'submitter_label' | 'linked_issue_id'
+>
 
-const feedbackFooter = (feedback: Pick<ConvertFeedbackRow, 'submitter_label' | 'rating' | 'rating_scale'>): string => {
+const feedbackFooter = (feedback: Pick<ConversionFields, 'submitter_label' | 'rating' | 'rating_scale'>): string => {
   const submitter = feedback.submitter_label ? ` by ${feedback.submitter_label}` : ''
   const rating = Predicate.isNotNullish(feedback.rating)
     ? `, rating: ${feedback.rating} (${feedback.rating_scale})`
@@ -231,8 +223,7 @@ export const convertFeedbackToIssue = async function convertFeedbackToIssue(
   }
   const { projectId, feedbackId } = parsed.data
 
-  const resolvedProjectId = await requireFeedbackScope(ctx, feedbackId, projectId)
-  await requireProjectWriteAccess(ctx, resolvedProjectId)
+  const resolvedProjectId = await requireWritableFeedbackProject(ctx, feedbackId, projectId)
 
   const fb = await ctx.db
     .prepare(
@@ -240,7 +231,7 @@ export const convertFeedbackToIssue = async function convertFeedbackToIssue(
        FROM feedback WHERE id = ? AND project_id = ? AND workspace_id = ?`,
     )
     .bind(feedbackId, resolvedProjectId, ctx.workspaceId)
-    .first<ConvertFeedbackRow>()
+    .first<ConversionFields & Pick<feedbackQueries.FeedbackJoinRow, 'status'>>()
   if (!fb) {
     throw new NotFoundError('Feedback not found')
   }
@@ -298,15 +289,6 @@ export const bulkMarkReviewed = async function bulkMarkReviewed(
   return { updated }
 }
 
-interface BulkConvertFeedbackRow {
-  id: string
-  rating: number | null
-  rating_scale: string | null
-  body: string | null
-  submitter_label: string | null
-  linked_issue_id: string | null
-}
-
 export const bulkConvertToIssue = async function bulkConvertToIssue(
   ctx: ServiceCtx,
   input: unknown,
@@ -329,7 +311,7 @@ export const bulkConvertToIssue = async function bulkConvertToIssue(
       )
       .bind(...chunk, projectId, ctx.workspaceId)
   })
-  const batches = await ctx.db.batch<BulkConvertFeedbackRow>(reads)
+  const batches = await ctx.db.batch<ConversionFields & Pick<feedbackQueries.FeedbackJoinRow, 'id'>>(reads)
   const rows = batches.flatMap((batch) => batch.results)
   if (rows.length !== feedbackIds.length) {
     throw new NotFoundError('Feedback not found')
