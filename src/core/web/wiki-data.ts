@@ -4,6 +4,7 @@ import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
 import type { Types } from 'effect'
 import { Iterable, Effect, Schema, String, Predicate } from 'effect'
 
+import { sanitizeFtsQuery } from '#commands/sql.ts'
 import { readWikiDraftState } from '#commands/wiki-drafts.ts'
 import { ApiError, ScopeError } from '#contracts/errors.ts'
 import { HTTP_FORBIDDEN, HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
@@ -83,6 +84,165 @@ const wikiRouteInput = function wikiRouteInput(
   }
 }
 
+const readWikiFilters = function readWikiFilters({
+  filterType,
+  filterStatus,
+  filterTags,
+}: ReturnType<typeof wikiRouteInput>): Effect.Effect<Effect.Success<ReturnType<typeof decodeWikiFilters>>, ApiError> {
+  return decodeWikiFilters({
+    ...(filterType ? { type: filterType } : {}),
+    ...(filterStatus ? { status: filterStatus } : {}),
+    ...(filterTags
+      ? {
+          tags: filterTags
+            .split(',')
+            .map((tag) => tag.trim())
+            .filter(Boolean),
+        }
+      : {}),
+  }).pipe(Effect.mapError(() => new ApiError('http', HTTP_BAD_REQUEST, 'Invalid wiki filters.')))
+}
+
+const wikiQueryVisibility = function wikiQueryVisibility(
+  scope: RequestScope,
+  workspaceId: string,
+): Effect.Effect<
+  { search: QueryWithTypings | undefined; linkedWiki: QueryWithTypings | undefined },
+  ApiError | ScopeError
+> {
+  const fragment = (column: SQL): QueryWithTypings | undefined => {
+    const predicate = visibleProjectPredicate(scope, workspaceId, column)
+    return predicate ? new SQLiteSyncDialect().sqlToQuery(sql`${column} IS NULL OR ${predicate}`) : undefined
+  }
+
+  // Serialize the same app-authored visibility predicate for the shared raw FTS query.
+  return Effect.try({
+    catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
+    try: () =>
+      fieldsInOrder([
+        ['search', fragment(sql`p.project_id`)],
+        ['linkedWiki', fragment(sql`w.project_id`)],
+      ]),
+  })
+}
+
+const wikiTree = function wikiTree(
+  treeRows: Effect.Success<ReturnType<typeof wikiData.listWikiTreeRows>>,
+): WikiSeed['tree'] {
+  const nodes = new Map<string, { node: WikiSeed['tree'][number]; parentId: string | null }>()
+  Iterable.forEach(treeRows, (item) => {
+    nodes.set(item.id, {
+      parentId: item.parentId,
+      node: {
+        id: item.id,
+        slug: item.slug,
+        title: item.title,
+        type: item.type,
+        children: [],
+      },
+    })
+  })
+  const roots: WikiSeed['tree'] = []
+  Iterable.forEach(nodes.values(), ({ node, parentId }) => {
+    const parent =
+      Predicate.isNotNullish(parentId) && String.isNonEmpty(parentId) ? nodes.get(parentId)?.node : undefined
+    if (parent) {
+      parent.children.push(node)
+    } else {
+      roots.push(node)
+    }
+  })
+  return roots
+}
+
+const wikiPageSnapshot = function wikiPageSnapshot(
+  { db, workspace, page }: Effect.Success<ReturnType<typeof readAuthorizedWikiPage>>,
+  now: number,
+): Effect.Effect<WikiPageData['page'], ApiError> {
+  return Effect.gen(function* () {
+    const revisionId = yield* wikiData
+      .getLatestWikiRevisionId(db, workspace.id, page.id)
+      .pipe(Effect.mapError(dataError))
+    return yield* decodeWikiPage({ ...page, revisionId, freshness: freshness(page, now) }).pipe(
+      Effect.mapError(dataError),
+    )
+  })
+}
+
+const selectedWikiWorkspace = function selectedWikiWorkspace(
+  scope: RequestScope,
+  selected: RequestScope['selection'],
+): Effect.Effect<ReturnType<typeof requireDataWorkspace>, ScopeError | ApiError> {
+  if (selected.kind !== 'project' && selected.kind !== 'workspace') {
+    return Effect.fail(new ScopeError(HTTP_FORBIDDEN, 'Select a workspace before opening the wiki.'))
+  }
+  return Effect.try({
+    catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
+    try: () => requireDataWorkspace(scope, selected.workspace.id),
+  })
+}
+
+const wikiPageVisibility = function wikiPageVisibility(
+  scope: RequestScope,
+  workspaceId: string,
+  projectId: string,
+): Effect.Effect<SQL | undefined, ApiError | ScopeError> {
+  return Effect.try({
+    catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
+    try: () => {
+      if (projectId) {
+        requireDataProject(scope, projectId, workspaceId)
+      }
+      const predicate = visibleProjectPredicate(scope, workspaceId, schema.wikiPages.projectId)
+      return predicate ? or(isNull(schema.wikiPages.projectId), predicate) : undefined
+    },
+  })
+}
+
+const readPersonalDraft = function readPersonalDraft(
+  read: () => ReturnType<typeof readWikiDraftState>,
+): Effect.Effect<typeof DraftState.Type & { status: 'ready' | 'failed' }> {
+  return Effect.tryPromise({
+    catch: dataError,
+    try: read,
+  }).pipe(
+    Effect.flatMap(decodeWikiDraftState),
+    Effect.mapError(dataError),
+    Effect.map((state) => ({ ...state, status: 'ready' as const })),
+    Effect.orElseSucceed(() => ({ draft: null, revision: null, status: 'failed' as const })),
+  )
+}
+
+const searchWikiPages = function searchWikiPages(
+  search: ReturnType<typeof wikiData.searchWiki>,
+  now: number,
+): Effect.Effect<WikiPageData['searchResults'], ApiError> {
+  return search.pipe(
+    Effect.map((rows) =>
+      rows.map((item: wikiData.WikiSearchResult) => ({
+        ...item,
+        freshness: freshness(item, now),
+      })),
+    ),
+    Effect.flatMap(decodeWikiSearchResults),
+    Effect.mapError(dataError),
+  )
+}
+
+const wikiProjectOptions = function wikiProjectOptions(
+  projects: RequestScope['projects'],
+  workspaceSlug: string,
+): WikiPageData['projects'] {
+  return projects
+    .filter((project) => project.workspace_slug === workspaceSlug)
+    .map((project) => ({
+      id: project.id,
+      key: project.key,
+      name: project.name,
+      workspace_slug: project.workspace_slug,
+    }))
+}
+
 /**
  * The request owns authorization, presentation and rendering. Shared queries own only SQL.
  *
@@ -100,29 +260,13 @@ export const loadWikiData = function loadWikiData(
 ): Effect.Effect<WikiPageData, ApiError | ScopeError> {
   return Effect.gen(function* () {
     const selected = scope.selection
-    if (selected.kind !== 'project' && selected.kind !== 'workspace') {
-      return yield* new ScopeError(HTTP_FORBIDDEN, 'Select a workspace before opening the wiki.')
-    }
-    const workspace = yield* Effect.try({
-      catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
-      try: () => requireDataWorkspace(scope, selected.workspace.id),
-    })
+    const workspace = yield* selectedWikiWorkspace(scope, selected)
     const db = yield* Effect.try({ catch: dataError, try: () => requireDataDatabase(env.DB) })
     const workspaceSlug = workspace.slug
     const route = wikiRouteInput(url, params.slug)
-    const { slug: ref, filterType, filterStatus, filterTags, searchQuery } = route
     const projectId =
       selected.kind === 'project' && url.searchParams.get('scope') !== 'workspace' ? selected.project.id : ''
-    const visibility = yield* Effect.try({
-      catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
-      try: () => {
-        if (projectId) {
-          requireDataProject(scope, projectId, workspace.id)
-        }
-        const predicate = visibleProjectPredicate(scope, workspace.id, schema.wikiPages.projectId)
-        return predicate ? or(isNull(schema.wikiPages.projectId), predicate) : undefined
-      },
-    })
+    const visibility = yield* wikiPageVisibility(scope, workspace.id, projectId)
     const mode = wikiRouteMode(url)
     const now = currentEpochSeconds()
     const options = {
@@ -130,73 +274,17 @@ export const loadWikiData = function loadWikiData(
       visibility,
     }
 
-    const filters = yield* decodeWikiFilters({
-      ...(filterType ? { type: filterType } : {}),
-      ...(filterStatus ? { status: filterStatus } : {}),
-      ...(filterTags
-        ? {
-            tags: filterTags
-              .split(',')
-              .map((tag) => tag.trim())
-              .filter(Boolean),
-          }
-        : {}),
-    }).pipe(Effect.mapError(() => new ApiError('http', HTTP_BAD_REQUEST, 'Invalid wiki filters.')))
-    const row = ref ? (yield* readAuthorizedWikiPage(db, scope, ref)).page : undefined
-    const page = row
-      ? yield* decodeWikiPage({
-          ...row,
-          revisionId: yield* wikiData
-            .getLatestWikiRevisionId(db, workspace.id, row.id)
-            .pipe(Effect.mapError(dataError)),
-          freshness: freshness(row, now),
-        }).pipe(Effect.mapError(dataError))
+    const filters = yield* readWikiFilters(route)
+    const page = route.slug
+      ? yield* readAuthorizedWikiPage(db, scope, route.slug).pipe(
+          Effect.flatMap((authorized) => wikiPageSnapshot(authorized, now)),
+        )
       : null
     const treeRows = yield* wikiData.listWikiTreeRows(db, workspace.id, options).pipe(Effect.mapError(dataError))
-    const nodes = new Map<string, { node: WikiSeed['tree'][number]; parentId: string | null }>()
-    Iterable.forEach(treeRows, (item) => {
-      nodes.set(item.id, {
-        parentId: item.parentId,
-        node: {
-          id: item.id,
-          slug: item.slug,
-          title: item.title,
-          type: item.type,
-          children: [],
-        },
-      })
-    })
-    const roots: WikiSeed['tree'] = []
-    Iterable.forEach(nodes.values(), ({ node, parentId }) => {
-      const parent =
-        Predicate.isNotNullish(parentId) && String.isNonEmpty(parentId) ? nodes.get(parentId)?.node : undefined
-      if (parent) {
-        parent.children.push(node)
-      } else {
-        roots.push(node)
-      }
-    })
-    const ftsQuery = searchQuery
-      .trim()
-      .split(/\s+/u)
-      .filter((token) => Boolean(token) && /\w/u.test(token))
-      .map((token) => `"${token.replaceAll('"', '""')}"`)
-      .join(' ')
-    const fragment = (column: SQL): QueryWithTypings | undefined => {
-      const predicate = visibleProjectPredicate(scope, workspace.id, column)
-      return predicate ? new SQLiteSyncDialect().sqlToQuery(sql`${column} IS NULL OR ${predicate}`) : undefined
-    }
-
-    // Serialize the same app-authored visibility predicate for the shared raw FTS query.
-    const rawVisibility = yield* Effect.try({
-      catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
-      try: () =>
-        fieldsInOrder([
-          ['search', fragment(sql`p.project_id`)],
-          ['linkedWiki', fragment(sql`w.project_id`)],
-        ]),
-    })
-    const data = yield* Effect.all(
+    const roots = wikiTree(treeRows)
+    const ftsQuery = sanitizeFtsQuery(route.searchQuery)
+    const rawVisibility = yield* wikiQueryVisibility(scope, workspace.id)
+    const { draftResult, ...collections } = yield* Effect.all(
       {
         tree: decodeWikiTree(roots).pipe(Effect.mapError(dataError)),
         templates: wikiData
@@ -208,31 +296,23 @@ export const loadWikiData = function loadWikiData(
           Effect.mapError(dataError),
         ),
         filteredPages:
-          filterType || filterStatus || filterTags
+          route.filterType || route.filterStatus || route.filterTags
             ? wikiData
                 .listWikiPages(db, workspace.id, { ...options, ...filters })
                 .pipe(Effect.flatMap(decodeWikiListItems), Effect.mapError(dataError))
             : Effect.succeed([]),
-        searchResults: searchQuery
-          ? wikiData
-              .searchWiki(db, workspace.id, ftsQuery, {
+        searchResults: route.searchQuery
+          ? searchWikiPages(
+              wikiData.searchWiki(db, workspace.id, ftsQuery, {
                 ...options,
                 ...filters,
                 now,
                 limit: 10,
                 offset: 0,
                 visibilitySql: rawVisibility.search,
-              })
-              .pipe(
-                Effect.map((rows) =>
-                  rows.map((item: wikiData.WikiSearchResult) => ({
-                    ...item,
-                    freshness: freshness(item, now),
-                  })),
-                ),
-                Effect.flatMap(decodeWikiSearchResults),
-                Effect.mapError(dataError),
-              )
+              }),
+              now,
+            )
           : Effect.succeed([]),
         revisions: page
           ? wikiData
@@ -249,47 +329,20 @@ export const loadWikiData = function loadWikiData(
           : Effect.succeed([]),
         draftResult:
           page && scope.user.email !== 'public-viewer@projektor.local'
-            ? Effect.tryPromise({
-                catch: dataError,
-                try: async () =>
-                  readWikiDraftState(
-                    db,
-                    fieldsInOrder([
-                      ['workspaceId', workspace.id],
-                      ['pageId', page.id],
-                      ['userId', scope.user.id],
-                    ]),
-                  ),
-              }).pipe(
-                Effect.flatMap(decodeWikiDraftState),
-                Effect.mapError(dataError),
-                Effect.map((state) => ({ ...state, status: 'ready' as const })),
-                Effect.catch(() => Effect.succeed({ draft: null, revision: null, status: 'failed' as const })),
+            ? readPersonalDraft(async () =>
+                readWikiDraftState(db, { workspaceId: workspace.id, pageId: page.id, userId: scope.user.id }),
               )
             : Effect.succeed({ draft: null, revision: null, status: 'ready' as const }),
       },
       { concurrency: 4 },
     )
-    const initial = {
+    return {
       page,
-      tree: data.tree,
-      templates: data.templates,
-      stalePages: data.stalePages,
-      filteredPages: data.filteredPages,
-      searchResults: data.searchResults,
-      revisions: data.revisions,
-      attachments: data.attachments,
-      draft: data.draftResult.draft,
-      draftRevision: data.draftResult.revision,
-      draftStatus: data.draftResult.status,
-      projects: scope.projects
-        .filter((project) => project.workspace_slug === workspaceSlug)
-        .map((project) => ({
-          id: project.id,
-          key: project.key,
-          name: project.name,
-          workspace_slug: project.workspace_slug,
-        })),
+      ...collections,
+      draft: draftResult.draft,
+      draftRevision: draftResult.revision,
+      draftStatus: draftResult.status,
+      projects: wikiProjectOptions(scope.projects, workspaceSlug),
       workspaceSlug,
       projectId,
       ...route,
@@ -297,6 +350,5 @@ export const loadWikiData = function loadWikiData(
       mode,
       publicViewer: scope.user.email === 'public-viewer@projektor.local',
     }
-    return initial
   })
 }
