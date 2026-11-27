@@ -57,14 +57,16 @@ const requireAttachmentWrite = function requireAttachmentWrite(ctx: ServiceCtx):
  * vanish from its own uploader's view. Wiki pages with a null project_id are
  * workspace-level and visible to every member.
  *
- * Queries applying this must alias `attachments` as `a`. Returns null for workspace
+ * Queries applying this must alias `attachments` as `a`. Returns no filter for workspace
  * owner/admin, who see every project.
  */
-const ownerVisibleFilter = function ownerVisibleFilter(ctx: ServiceCtx): { sql: string; params: unknown[] } | null {
+const ownerVisibleFilter = function ownerVisibleFilter(
+  ctx: ServiceCtx,
+): { sql: string; params: unknown[] } | undefined {
   const issue = visibleProjectSqlFragment(ctx, 'i.project_id')
   const page = visibleProjectSqlFragment(ctx, 'p.project_id')
   if (!issue || !page) {
-    return null
+    return undefined
   }
   return fieldsInOrder([
     [
