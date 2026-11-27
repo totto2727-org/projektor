@@ -78,7 +78,8 @@ export const listConnectorGrants = async function listConnectorGrants(
   const collectPage = async (page: number, cursor?: string): Promise<void> => {
     const result = await api.listUserGrants(userId, { limit: GRANT_PAGE_SIZE, cursor })
     Iterable.forEach(result.items, (grant) => {
-      if ((grant.metadata as { workspaceId?: string } | null)?.workspaceId !== workspaceId) {
+      const metadata: unknown = grant.metadata
+      if (!Predicate.hasProperty(metadata, 'workspaceId') || metadata.workspaceId !== workspaceId) {
         return
       }
       // An unredeemed authorization code is pending, not a live connector. Keep the provider's finite refresh TTL.
