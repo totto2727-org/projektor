@@ -28,6 +28,8 @@ interface RowProps {
 
 const draggingHandle = { cursor: 'grabbing' }
 const restingHandle = { cursor: 'grab' }
+const overRow = { boxShadow: 'inset 0 2px 0 0 var(--accent)' }
+const restingRow = { boxShadow: undefined }
 
 export const BacklogRow = ({
   issue,
@@ -72,9 +74,7 @@ export const BacklogRow = ({
         onDrop(selectedEvent, issue.id)
       }}
       onDragEnd={onDragEnd}
-      style={{
-        boxShadow: isOver ? 'inset 0 2px 0 0 var(--accent)' : undefined,
-      }}
+      style={isOver ? overRow : restingRow}
     >
       <td className='px-2 py-2 align-middle w-8'>
         <span
