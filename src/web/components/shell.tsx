@@ -354,8 +354,20 @@ const ShellContent = ({
   const projectsHref = workspaceHref('/', scope)
   const fullBleed = pathname === '/wiki' || pathname.startsWith('/wiki/')
   const cycleTheme = function cycleTheme(): void {
-    const nextTheme: Theme =
-      prefs.theme === 'system' ? 'light' : prefs.theme === 'light' ? 'dark' : 'system'
+    let nextTheme: Theme
+    switch (prefs.theme) {
+      case 'system': {
+        nextTheme = 'light'
+        break
+      }
+      case 'light': {
+        nextTheme = 'dark'
+        break
+      }
+      default: {
+        nextTheme = 'system'
+      }
+    }
     update({ theme: nextTheme })
   }
   const renderTopbarBrand = (): JSX.Element => (
