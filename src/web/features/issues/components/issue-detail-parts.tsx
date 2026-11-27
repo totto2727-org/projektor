@@ -639,7 +639,7 @@ export const ChildIssuesSection = ({
   childIssues,
 }: {
   issue: IssueData
-  childIssues: IssueData[]
+  childIssues: Readonly<IssueData[]>
 }): false | JSX.Element => {
   if (issue.type_key !== 'epic') {
     return false
@@ -689,7 +689,7 @@ export const ChildIssuesSection = ({
     <section className='mb-8'>
       <div className='flex items-center gap-3 mb-4'>
         <span className='text-[0.7rem] font-semibold uppercase tracking-wider text-text-muted whitespace-nowrap'>
-          Child issues{Array.isArrayNonEmpty(childIssues) && ` (${childIssues.length})`}
+          Child issues{Array.isReadonlyArrayNonEmpty(childIssues) && ` (${childIssues.length})`}
         </span>
         {issue.rollup && issue.rollup.total > EMPTY_ROLLUP_TOTAL && (
           <span className='text-xs text-text-muted whitespace-nowrap'>
@@ -698,7 +698,7 @@ export const ChildIssuesSection = ({
         )}
         <div className='flex-1 h-px bg-border' />
       </div>
-      {Array.isArrayEmpty(childIssues) ? (
+      {Array.isReadonlyArrayEmpty(childIssues) ? (
         <p className='text-text-muted italic'>No child issues yet.</p>
       ) : (
         renderChildIssueRows()
@@ -866,7 +866,7 @@ export const RelationsSection = ({
 }: {
   issueId: string
   workspaceSlug?: string
-  links: IssueLink[]
+  links: Readonly<IssueLink[]>
 }): JSX.Element => {
   const [linkFormOpen, setLinkFormOpen, restoreTrigger] = useInlineEditor()
   const relationForm = useIssueForm({ type: 'relates_to', ref: '' }, RelationFormSchema)
@@ -921,7 +921,7 @@ export const RelationsSection = ({
 
   return (
     <section className='mb-8'>
-      <SectionDivider title={`Relations${Array.isArrayNonEmpty(links) ? ` (${links.length})` : ''}`} />
+      <SectionDivider title={`Relations${Array.isReadonlyArrayNonEmpty(links) ? ` (${links.length})` : ''}`} />
 
       {Array.isArrayNonEmpty(linksByType) && (
         <div className='mb-4'>{renderLinkGroups(linksByType, workspaceSlug, removeLink)}</div>
@@ -1474,7 +1474,7 @@ export const AttachmentsSection = ({
 }: {
   issueId: string
   workspaceSlug?: string
-  attachments: Attachment[]
+  attachments: Readonly<Attachment[]>
 }): JSX.Element => {
   const { mode, setMode, links, resetForms, deleteAttachment, deleteError } = useAttachmentForms(issueId, workspaceSlug)
   const wikiTrigger = useEditorTrigger()
@@ -1525,14 +1525,16 @@ export const AttachmentsSection = ({
   )
   return (
     <section className='mb-8'>
-      <SectionDivider title={`Attachments${Array.isArrayNonEmpty(attachments) ? ` (${attachments.length})` : ''}`} />
+      <SectionDivider
+        title={`Attachments${Array.isReadonlyArrayNonEmpty(attachments) ? ` (${attachments.length})` : ''}`}
+      />
 
       {deleteError && (
         <p role='alert' className='mb-2 text-[0.8rem] text-danger-text'>
           {deleteError}
         </p>
       )}
-      {Array.isArrayNonEmpty(attachments) && (
+      {Array.isReadonlyArrayNonEmpty(attachments) && (
         <div className='mb-4 flex flex-col gap-2'>
           {attachments.map((attachment) => (
             <AttachmentRow
@@ -1796,7 +1798,7 @@ export const CommentsSection = ({
 }: {
   issueId: string
   workspaceSlug?: string
-  comments: Comment[]
+  comments: Readonly<Comment[]>
   currentUserId: string | null
 }): JSX.Element => {
   const {
@@ -1819,9 +1821,9 @@ export const CommentsSection = ({
 
   return (
     <section>
-      <SectionDivider title={`Comments${Array.isArrayNonEmpty(comments) ? ` (${comments.length})` : ''}`} />
+      <SectionDivider title={`Comments${Array.isReadonlyArrayNonEmpty(comments) ? ` (${comments.length})` : ''}`} />
 
-      {Array.isArrayEmpty(comments) ? (
+      {Array.isReadonlyArrayEmpty(comments) ? (
         <p className='text-text-muted mb-4'>No comments yet.</p>
       ) : (
         <div className='mb-6'>
@@ -1893,11 +1895,11 @@ const StatusField = ({
   changeStatus,
 }: {
   issue: IssueData
-  statuses: TaskStatus[]
+  statuses: Readonly<TaskStatus[]>
   updatingStatus: boolean
   changeStatus: (statusId: string) => void
 }): JSX.Element => {
-  if (Array.isArrayNonEmpty(statuses)) {
+  if (Array.isReadonlyArrayNonEmpty(statuses)) {
     return (
       <Select
         ariaLabel='Change status'
@@ -1929,12 +1931,12 @@ const TypeField = ({
   changeType,
 }: {
   issue: IssueData
-  taskTypes: TaskType[]
+  taskTypes: Readonly<TaskType[]>
   updatingType: boolean
   typeChangeError: string | null | undefined
   changeType: (typeId: string) => void
 }): JSX.Element => {
-  if (Array.isArrayNonEmpty(taskTypes)) {
+  if (Array.isReadonlyArrayNonEmpty(taskTypes)) {
     return (
       <>
         <Select
@@ -2071,9 +2073,9 @@ export const SidebarPanel = ({
   issue: IssueData
   issueId: string
   workspaceSlug?: string
-  statuses: TaskStatus[]
-  taskTypes: TaskType[]
-  members: Member[]
+  statuses: Readonly<TaskStatus[]>
+  taskTypes: Readonly<TaskType[]>
+  members: Readonly<Member[]>
   updatingStatus: boolean
   updatingPriority: boolean
   updatingAssignee: boolean
@@ -2109,7 +2111,7 @@ export const SidebarPanel = ({
   )
   const renderAssigneeField = (): JSX.Element => (
     <SidebarField label='Assignee'>
-      {Array.isArrayNonEmpty(members) ? (
+      {Array.isReadonlyArrayNonEmpty(members) ? (
         <Select
           ariaLabel='Change assignee'
           value={issue.assignee_id ?? ''}

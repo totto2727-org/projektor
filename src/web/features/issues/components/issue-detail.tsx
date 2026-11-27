@@ -112,16 +112,15 @@ const IssueDetailView = (
     backHref: string | null
     issueRef: string
     copyUrl: string
-    blockedByLinks: IssueLink[]
     parentEpic: IssueData | null
-    childIssues: IssueData[]
-    links: IssueLink[]
-    attachments: Attachment[]
-    comments: Comment[]
+    childIssues: Readonly<IssueData[]>
+    links: Readonly<IssueLink[]>
+    attachments: Readonly<Attachment[]>
+    comments: Readonly<Comment[]>
     currentUserId: string | null
-    statuses: TaskStatus[]
-    taskTypes: TaskType[]
-    members: Member[]
+    statuses: Readonly<TaskStatus[]>
+    taskTypes: Readonly<TaskType[]>
+    members: Readonly<Member[]>
     mutations: {
       updatingStatus: boolean
       updatingPriority: boolean
@@ -136,6 +135,7 @@ const IssueDetailView = (
   }>,
 ): JSX.Element => {
   const { issue, issueId, workspaceSlug, mutations } = props
+  const blockedByLinks = props.links.filter((entry) => entry.type === 'blocked_by')
   const renderIssueBadges = (): JSX.Element => (
     <div className='flex items-center gap-2 mb-3 flex-wrap'>
       <RefChip issueRef={props.issueRef} copyUrl={props.copyUrl} />
@@ -177,7 +177,7 @@ const IssueDetailView = (
     <article className='max-w-[900px] mx-auto'>
       <IssueBreadcrumb issue={issue} backHref={props.backHref} />
 
-      {Array.isArrayNonEmpty(props.blockedByLinks) && (
+      {Array.isArrayNonEmpty(blockedByLinks) && (
         <div
           role='alert'
           className='mb-4 px-[0.875rem] py-2 bg-warning-bg border border-warning-border
@@ -185,8 +185,8 @@ const IssueDetailView = (
         >
           <span>⚠</span>
           <span>
-            Blocked by {props.blockedByLinks.length} issue
-            {props.blockedByLinks.length > 1 ? 's' : ''}
+            Blocked by {blockedByLinks.length} issue
+            {blockedByLinks.length > 1 ? 's' : ''}
           </span>
         </div>
       )}
@@ -239,14 +239,8 @@ export const IssueDetail = ({
   workspaceSlug: string
   initialData: IssueDetailInitialData
 }): JSX.Element => {
-  const { issue } = initialData
-  const comments = [...initialData.comments]
-  const links = [...initialData.links]
-  const attachments = [...initialData.attachments]
+  const { issue, attachments, comments, links, members, statuses, taskTypes } = initialData
   const issueId = initialData.issue.id
-  const statuses = [...initialData.statuses]
-  const taskTypes = [...initialData.taskTypes]
-  const members = [...initialData.members]
   const mutations = useIssueMutations(issueId, workspaceSlug)
   const error = mutations.mutationError
   const copyUrl = issueUrl(issue.project_key, issue.number, issue.title, issue.id, workspaceSlug)
@@ -270,9 +264,8 @@ export const IssueDetail = ({
         backHref={backHref}
         issueRef={formatIssueRef(issue.project_key, issue.number)}
         copyUrl={copyUrl}
-        blockedByLinks={links.filter((entry) => entry.type === 'blocked_by')}
         parentEpic={initialData.parent}
-        childIssues={[...initialData.children]}
+        childIssues={initialData.children}
         links={links}
         attachments={attachments}
         comments={comments}
