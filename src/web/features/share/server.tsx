@@ -62,7 +62,7 @@ export const renderShare = function renderShare(
     const issue = yield* coreResult(SharedIssue, makeCoreClient(env.CORE).webSharedIssue(shareToken)).pipe(
       Effect.catchIf(
         (cause) => [HTTP_NOT_FOUND, HTTP_GONE].includes(cause.status),
-        () => Effect.succeed(null),
+        () => Effect.void,
       ),
     )
     const base = deploymentBrand(env)

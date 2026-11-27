@@ -2,6 +2,7 @@ import type { Types } from 'effect'
 import { Schema } from 'effect'
 
 import { firstCodePoint, isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { defaultBrand } from '@/brand.ts'
 
 interface LayeredBrand {
   name: string
@@ -31,13 +32,7 @@ export const DeploymentBrand = Schema.Struct({
   logoUrl: nullable,
 })
 export type DeploymentBrandDto = typeof DeploymentBrand.Type
-export const DEFAULT_BRAND: DeploymentBrandDto = {
-  name: 'Projektor',
-  mark: 'P',
-  accent: null,
-  onAccent: null,
-  logoUrl: null,
-}
+export const DEFAULT_BRAND: DeploymentBrandDto = { ...defaultBrand }
 
 export const layerBrand = function layerBrand(
   base: DeploymentBrandDto,
