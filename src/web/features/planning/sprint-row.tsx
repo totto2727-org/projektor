@@ -223,9 +223,7 @@ const renderSprintArchiveControl = function renderSprintArchiveControl({
         variant='outline'
         size='sm'
         disabled={busy}
-        onClick={() => {
-          cancelArchive()
-        }}
+        onClick={cancelArchive}
       >
         Cancel
       </Button>
@@ -239,9 +237,7 @@ const renderSprintArchiveControl = function renderSprintArchiveControl({
       variant='outline'
       size='sm'
       disabled={busy}
-      onClick={() => {
-        openArchive()
-      }}
+      onClick={openArchive}
     >
       Archive
     </Button>
