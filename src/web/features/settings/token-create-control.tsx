@@ -74,7 +74,7 @@ export const useTokenCreation = (
     setShowCreate(true)
     form.reset()
     setDismissedResult(createResult)
-    setTimeout(() => inputRef.current?.focus(), 0)
+    setTimeout(() => inputRef.current?.focus())
   }
   const close = function close(): void {
     setShowCreate(false)
