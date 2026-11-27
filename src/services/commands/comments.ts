@@ -1,70 +1,15 @@
 import { and, eq } from 'drizzle-orm'
-import { Effect } from 'effect'
 import { flattenError } from 'zod'
 
-import {
-  AddCommentSchema,
-  DeleteCommentSchema,
-  ListCommentsSchema,
-  UpdateCommentSchema,
-} from '#contracts/inputs/comments.ts'
+import { AddCommentSchema, DeleteCommentSchema, UpdateCommentSchema } from '#contracts/inputs/comments.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
-import { listComments as queryComments } from '#services/comments.ts'
 
-import { assertProjectAccess } from './access.ts'
-import type { AccessMode } from './access.ts'
+import { assertIssueAccess } from './access.ts'
 import { ForbiddenError, NotFoundError, ValidationError } from './errors.ts'
 import { broadcastWorkspaceEvent } from './realtime.ts'
 import type { ServiceCtx } from './types.ts'
-
-interface CommentRow {
-  id: string
-  body: string
-  created_at: number
-  updated_at: number
-  author_id: string
-  author_name: string
-  author_email: string
-}
-
-/*
- * PROJ-311: a comment is reachable only if its issue's project is visible to the
- * user (owner/admin bypass). Throw the issue-not-found error to avoid leaking that
- * an issue exists in a project the user was never granted.
- */
-const assertIssueVisible = async function assertIssueVisible(
-  ctx: ServiceCtx,
-  issueId: string,
-  mode: AccessMode = 'read',
-): Promise<string> {
-  const orm = drizzle(ctx.db, { schema })
-  const issue = await orm
-    .select({ projectId: schema.issues.projectId })
-    .from(schema.issues)
-    .where(and(eq(schema.issues.id, issueId), eq(schema.issues.workspaceId, ctx.workspaceId)))
-    .get()
-  if (!issue) {
-    throw new NotFoundError('Issue not found')
-  }
-  await assertProjectAccess(ctx, issue.projectId, mode, {
-    notFoundMessage: 'Issue not found',
-    projectLoadedFromWorkspaceRow: true,
-  })
-  return issue.projectId
-}
-
-export const listComments = async function listComments(ctx: ServiceCtx, input: unknown): Promise<CommentRow[]> {
-  const parsed = ListCommentsSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { issueId } = parsed.data
-
-  await assertIssueVisible(ctx, issueId)
-  return Effect.runPromise(queryComments(ctx.db, ctx.workspaceId, issueId))
-}
 
 /*
  * PROJ-870: build (without executing) the comment INSERT, for a caller that has already
@@ -106,7 +51,7 @@ export const addComment = async function addComment(ctx: ServiceCtx, input: unkn
   }
   const { issueId, body } = parsed.data
 
-  const projectId = await assertIssueVisible(ctx, issueId, 'edit')
+  const projectId = await assertIssueAccess(ctx, issueId, 'edit')
 
   const id = crypto.randomUUID()
   const now = currentEpochSeconds()
@@ -130,7 +75,7 @@ export const updateComment = async function updateComment(ctx: ServiceCtx, input
   }
   const { issueId, commentId, body } = parsed.data
 
-  const projectId = await assertIssueVisible(ctx, issueId, 'edit')
+  const projectId = await assertIssueAccess(ctx, issueId, 'edit')
 
   const orm = drizzle(ctx.db, { schema })
   const comment = await orm
@@ -166,7 +111,7 @@ export const deleteComment = async function deleteComment(ctx: ServiceCtx, input
   }
   const { issueId, commentId } = parsed.data
 
-  const projectId = await assertIssueVisible(ctx, issueId, 'edit')
+  const projectId = await assertIssueAccess(ctx, issueId, 'edit')
 
   const orm = drizzle(ctx.db, { schema })
   const comment = await orm
@@ -193,3 +138,5 @@ export const deleteComment = async function deleteComment(ctx: ServiceCtx, input
 
   return { ok: true }
 }
+
+export { listComments } from './comment-read.ts'
