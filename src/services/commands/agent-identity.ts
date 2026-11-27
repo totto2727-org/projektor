@@ -18,6 +18,7 @@ import type { ServiceCtx } from './types.ts'
  * this one, so importing back would cycle.
  */
 const LIVE_TTL_SECONDS = 120
+const AMBIGUOUS_SESSION_COUNT = 2
 
 export const agentSessionCredential = function agentSessionCredential(ctx: ServiceCtx): string | undefined {
   if (isNonEmptyText(ctx.auth?.credentialId)) {
@@ -129,7 +130,7 @@ export const resolveAgentSessionId = async function resolveAgentSessionId(
       .from(schema.agentSessions)
       .where(and(...base, ...extra))
       .orderBy(desc(schema.agentSessions.lastHeartbeatAt))
-      .limit(2)
+      .limit(AMBIGUOUS_SESSION_COUNT)
 
   const cutoff = currentEpochSeconds() - LIVE_TTL_SECONDS
   let rows = await find([gt(schema.agentSessions.lastHeartbeatAt, cutoff)])
