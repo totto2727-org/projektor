@@ -40,6 +40,23 @@ const invalidateProjectsCache = async function invalidateProjectsCache(ctx: Serv
 
 const ListProjectsOptionsSchema = z.object({ includeArchived: BooleanQueryParam.optional() })
 
+const listCachedActiveProjects = async function listCachedActiveProjects(ctx: ServiceCtx): Promise<unknown[]> {
+  const cacheKey = PROJECTS_CACHE_KEY(ctx.workspaceId)
+  const local = localCache.get(cacheKey)
+  if (local) {
+    return local
+  }
+  const cached = await cache.get<unknown[]>(ctx.kv, cacheKey)
+  if (cached) {
+    localCache.set(cacheKey, cached)
+    return cached
+  }
+  const result = await Effect.runPromise(data.listProjects(ctx.db, ctx.workspaceId))
+  await cache.set(ctx.kv, cacheKey, result, WS_META_TTL)
+  localCache.set(cacheKey, result)
+  return result
+}
+
 export const listProjects = async function listProjects(ctx: ServiceCtx, opts: unknown = {}): Promise<unknown[]> {
   const parsed = ListProjectsOptionsSchema.safeParse(opts)
   if (!parsed.success) {
@@ -52,20 +69,7 @@ export const listProjects = async function listProjects(ctx: ServiceCtx, opts: u
     if (includeArchived) {
       return Effect.runPromise(data.listProjects(ctx.db, ctx.workspaceId, { includeArchived }))
     }
-    const cacheKey = PROJECTS_CACHE_KEY(ctx.workspaceId)
-    const local = localCache.get(cacheKey)
-    if (local) {
-      return local
-    }
-    const cached = await cache.get<unknown[]>(ctx.kv, cacheKey)
-    if (cached) {
-      localCache.set(cacheKey, cached)
-      return cached
-    }
-    const result = await Effect.runPromise(data.listProjects(ctx.db, ctx.workspaceId))
-    await cache.set(ctx.kv, cacheKey, result, WS_META_TTL)
-    localCache.set(cacheKey, result)
-    return result
+    return listCachedActiveProjects(ctx)
   }
 
   return Effect.runPromise(
@@ -248,6 +252,35 @@ export const createProject = async function createProject(ctx: ServiceCtx, input
   ])
 }
 
+const projectChanges = function projectChanges(
+  input: z.infer<typeof UpdateProjectSchema>,
+  now: number,
+): Record<string, unknown> {
+  const changes: Record<string, unknown> = {}
+  if (Predicate.isNotNullish(input.name)) {
+    changes.name = input.name
+  }
+  if (Predicate.isNotNullish(input.key)) {
+    changes.key = input.key
+  }
+  if (Predicate.isNotNullish(input.description)) {
+    changes.description = input.description
+  }
+  const agentWipLimit = Option.fromUndefinedOr(input.agentWipLimit)
+  if (Option.isSome(agentWipLimit)) {
+    changes.agentWipLimit = agentWipLimit.value
+  }
+  if (Predicate.isNotNullish(input.archived)) {
+    changes.archivedAt = input.archived ? now : null
+  }
+
+  if (Array.isArrayEmpty(Object.keys(changes))) {
+    throw new ValidationError(validationIssues(['Nothing to update'], {}))
+  }
+
+  return changes
+}
+
 export const updateProject = async function updateProject(
   ctx: ServiceCtx,
   id: string,
@@ -264,29 +297,7 @@ export const updateProject = async function updateProject(
 
   const now = currentEpochSeconds()
 
-  const setObj: Record<string, unknown> = {}
-  if (Predicate.isNotNullish(parsed.data.name)) {
-    setObj.name = parsed.data.name
-  }
-  if (Predicate.isNotNullish(parsed.data.key)) {
-    setObj.key = parsed.data.key
-  }
-  if (Predicate.isNotNullish(parsed.data.description)) {
-    setObj.description = parsed.data.description
-  }
-  const agentWipLimit = Option.fromUndefinedOr(parsed.data.agentWipLimit)
-  if (Option.isSome(agentWipLimit)) {
-    setObj.agentWipLimit = agentWipLimit.value
-  }
-  if (Predicate.isNotNullish(parsed.data.archived)) {
-    setObj.archivedAt = parsed.data.archived ? now : null
-  }
-
-  if (Array.isArrayEmpty(Object.keys(setObj))) {
-    throw new ValidationError(validationIssues(['Nothing to update'], {}))
-  }
-
-  setObj.updatedAt = now
+  const diff = projectChanges(parsed.data, now)
 
   const orm = drizzle(ctx.db, { schema })
   const existing = await orm
@@ -300,11 +311,9 @@ export const updateProject = async function updateProject(
 
   await orm
     .update(schema.projects)
-    .set(setObj)
+    .set({ ...diff, updatedAt: now })
     .where(and(eq(schema.projects.id, id), eq(schema.projects.workspaceId, ctx.workspaceId)))
 
-  const diff: Record<string, unknown> = { ...setObj }
-  delete diff.updatedAt
   await recordActivity(ctx, { action: 'updated', diff, entityId: id, entityType: 'project' })
   await invalidateProjectsCache(ctx)
 

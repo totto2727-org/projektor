@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { Array, Predicate, Effect, Option } from 'effect'
+import { Predicate, Effect, Option } from 'effect'
 import { flattenError } from 'zod'
 
 import {
@@ -198,15 +198,8 @@ export const updateGroup = async function updateGroup(
     throw new ValidationError(flattenError(parsed.error))
   }
 
-  const setObj: Record<string, unknown> = {}
-  if (Predicate.isNotNullish(parsed.data.name)) {
-    setObj.name = parsed.data.name
-  }
-  const description = Option.fromUndefinedOr(parsed.data.description)
-  if (Option.isSome(description)) {
-    setObj.description = description.value
-  }
-  if (Array.isArrayEmpty(Object.keys(setObj))) {
+  const { name, description } = parsed.data
+  if (Predicate.isNullish(name) && Option.isNone(Option.fromUndefinedOr(description))) {
     throw new ValidationError(validationIssues(['Nothing to update'], {}))
   }
 
@@ -226,12 +219,12 @@ export const updateGroup = async function updateGroup(
 
   await orm
     .update(schema.userGroups)
-    .set(setObj)
+    .set(parsed.data)
     .where(and(eq(schema.userGroups.id, groupId), eq(schema.userGroups.workspaceId, ctx.workspaceId)))
 
   await recordActivity(ctx, {
     action: 'updated',
-    diff: setObj,
+    diff: parsed.data,
     entityId: groupId,
     entityType: 'group',
   })
