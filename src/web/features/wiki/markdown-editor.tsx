@@ -427,7 +427,19 @@ const useMarkdownEditorView = function useMarkdownEditorView(
   return { containerRef, viewRef }
 }
 
-const useMarkdownCommands = function useMarkdownCommands(viewRef: Readonly<{ current: EditorView | null }>) {
+interface MarkdownCommands {
+  bold: () => void
+  italic: () => void
+  heading: (level: HeadingLevel) => void
+  link: () => void
+  codeBlock: () => void
+  bulletList: () => void
+  numberedList: () => void
+}
+
+const useMarkdownCommands = function useMarkdownCommands(
+  viewRef: Readonly<{ current: EditorView | null }>,
+): MarkdownCommands {
   const bold = function bold(): void {
     if (viewRef.current) {
       wrapSelection(viewRef.current, '**', '**')

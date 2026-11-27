@@ -213,7 +213,7 @@ const renderCreatePageTitleLabel = (id: string): JSX.Element => (
 )
 
 interface WikiPageCreation {
-  form: ReturnType<typeof useCreatePageForm>
+  form: WikiCreateForm
   parentTitle: string | undefined
   templates: TemplateOption[]
   onSubmit: () => void
@@ -1068,7 +1068,7 @@ const WikiMainContent = (
   props: Readonly<{
     creation: WikiPageCreation
     slug: string
-    pageData: ReturnType<typeof useWikiPageData>
+    pageData: WikiPageLoadState
     article: WikiArticle
   }>,
 ): undefined | JSX.Element => {
@@ -1136,14 +1136,34 @@ const useWikiTree = function useWikiTree(
   return { pageTree, pageMap, treeLoading: false }
 }
 
+interface WikiStalePagesState {
+  staleOpen: boolean
+  handleToggleStale: React.Dispatch<React.SetStateAction<boolean>>
+  stalePages: WikiSeed['stalePages']
+  staleLoading: boolean
+}
+
 // Preserve the original collapsible maintenance queue, seeded with request-owned stale-page DTOs.
 const useWikiStalePages = function useWikiStalePages(
   _workspaceSlug: string | undefined,
   _projectId: string | undefined,
-) {
+): WikiStalePagesState {
   const seed = useWikiSeed()
   const [staleOpen, setStaleOpen] = useState(false)
   return { staleOpen, handleToggleStale: setStaleOpen, stalePages: seed.stalePages, staleLoading: false }
+}
+
+interface WikiFilterState {
+  filterType: string
+  handleFilterTypeChange: (value: string) => void
+  filterStatus: string
+  handleFilterStatusChange: (value: string) => void
+  filterTags: string
+  handleFilterTagsChange: (value: string) => void
+  filteredResults: WikiSeed['filteredPages']
+  filteredLoading: boolean
+  hasActiveFilters: boolean
+  typeOptions: SelectOption[]
 }
 
 /*
@@ -1155,7 +1175,7 @@ const useWikiFilters = function useWikiFilters(
   _workspaceSlug: string | undefined,
   _projectId: string | undefined,
   pageTree: Readonly<TreeNode[]>,
-) {
+): WikiFilterState {
   const seed = useWikiSeed()
   const filterForm = useForm({
     defaultValues: { type: seed.filterType, status: seed.filterStatus, tags: seed.filterTags },
@@ -1223,7 +1243,21 @@ interface ContentMount {
   contentRef: RefObject<HTMLDivElement | null>
 }
 
-const useWikiPageData = function useWikiPageData(_workspaceSlug: string | undefined, _slug: string) {
+interface WikiPageLoadState {
+  page: WikiSeed['page']
+  setPage: (value: WikiPageData | null) => void
+  loading: boolean
+  error: string | undefined
+  revisions: WikiSeed['revisions']
+  revisionsLoaded: boolean
+  showHistory: boolean
+  setShowHistory: React.Dispatch<React.SetStateAction<boolean>>
+  contentRef: RefObject<HTMLDivElement | null>
+  setContentRef: (node: HTMLDivElement | null) => void
+  contentMount: ContentMount
+}
+
+const useWikiPageData = function useWikiPageData(_workspaceSlug: string | undefined, _slug: string): WikiPageLoadState {
   const seed = useWikiSeed()
   const [deletedPageId, setDeletedPageId] = useState<string>()
   const [previousPage, setPreviousPage] = useState(seed.page)
@@ -1321,7 +1355,20 @@ const useTableOfContents = function useTableOfContents(
   return { toc, activeHeadingId }
 }
 
-const useWikiAttachments = function useWikiAttachments(workspaceSlug: string | undefined, page: WikiPageData | null) {
+interface WikiAttachmentState {
+  attachments: WikiSeed['attachments']
+  uploadFormOpen: boolean
+  setUploadFormOpen: React.Dispatch<React.SetStateAction<boolean>>
+  uploadError: string | undefined
+  cancelUpload: () => void
+  deleteAttachment: (attachmentId: string) => Promise<void>
+  uploadInlineImage: (file: File) => Promise<string | null>
+}
+
+const useWikiAttachments = function useWikiAttachments(
+  workspaceSlug: string | undefined,
+  page: WikiPageData | null,
+): WikiAttachmentState {
   const seed = useWikiSeed()
   const [uploadFormOpen, setUploadFormOpen] = useState(false)
   const [uploadError, setUploadError] = useState<string>()
@@ -1442,11 +1489,31 @@ const wikiSaveErrorMessage = function wikiSaveErrorMessage(failure: unknown): st
   return `Save failed: ${globalThis.String(failure)}`
 }
 
+interface WikiEditingState {
+  editing: boolean
+  setEditing: React.Dispatch<React.SetStateAction<boolean>>
+  editTitle: string
+  setEditTitle: (value: string) => void
+  editContent: string
+  setEditContent: (value: string) => void
+  saving: boolean
+  saveError: string | undefined
+  overwriteWithMine: (() => Promise<void>) | undefined
+  draftBanner: ServerDraft | undefined
+  draftWarning: string | undefined
+  flushDraftNow: () => void
+  startEdit: () => Promise<void>
+  restoreDraft: () => void
+  discardDraft: () => Promise<void>
+  cancelEdit: () => void
+  save: () => void
+}
+
 const useWikiEditing = function useWikiEditing(
   workspaceSlug: string | undefined,
   page: WikiPageData | null,
   latestRevisionId: string | null | undefined,
-) {
+): WikiEditingState {
   const seed = useWikiSeed()
   const [editing, setEditing] = useState(seed.mode === 'edit')
   const defaultValues: typeof EditFields.Type = {
@@ -1850,11 +1917,22 @@ const useWikiRestore = function useWikiRestore(
   return { restoringId, restore }
 }
 
+interface WikiMoveState {
+  moving: boolean
+  moveTargetId: string
+  setMoveTargetId: (value: string) => void
+  moveSaving: boolean
+  moveError: string | undefined
+  startMove: () => void
+  cancelMove: () => void
+  submitMove: () => Promise<void>
+}
+
 /*
  * PROJ-237: re-parent a page from the page menu. Backend validation (cycle guard,
  * workspace scoping) already exists on PUT /api/wiki/:slug — this is UI-only.
  */
-const useMovePage = function useMovePage(workspaceSlug: string | undefined, page: WikiPageData | null) {
+const useMovePage = function useMovePage(workspaceSlug: string | undefined, page: WikiPageData | null): WikiMoveState {
   const [moving, setMoving] = useState(false)
   const moveForm = useForm({
     defaultValues: { parentId: '' },
@@ -1937,7 +2015,29 @@ const useWikiVerify = function useWikiVerify(
   return { verifying, verifyError, verifyPage }
 }
 
-const useCreatePageForm = function useCreatePageForm(workspaceSlug: string | undefined, projectId: string) {
+interface WikiCreateForm {
+  creating: boolean
+  setCreating: React.Dispatch<React.SetStateAction<boolean>>
+  createTitle: string
+  createSlug: string
+  createContent: string
+  setCreateContent: (value: string) => void
+  createParentId: string | null
+  createError: string | undefined
+  createSaving: boolean
+  createTemplateSlug: string
+  startCreate: (parentId?: string | null) => void
+  cancelCreate: () => void
+  onCreateTitleChange: (title: string) => void
+  onCreateSlugChange: (slug: string) => void
+  onCreateTemplateChange: (templateSlug: string) => void
+  submitCreate: () => Promise<string | undefined>
+}
+
+const useCreatePageForm = function useCreatePageForm(
+  workspaceSlug: string | undefined,
+  projectId: string,
+): WikiCreateForm {
   const seed = useWikiSeed()
   const [creating, setCreating] = useState(seed.mode === 'create' || Boolean(seed.createTitle))
   const createForm = useForm({
@@ -2076,6 +2176,13 @@ const useCreatePageForm = function useCreatePageForm(workspaceSlug: string | und
   }
 }
 
+interface WikiActions {
+  navigateTo: (slug: string) => void
+  startCreate: (parentId?: string | null) => void
+  submitCreate: () => Promise<void>
+  deletePage: () => Promise<void>
+}
+
 const createWikiActions = function createWikiActions(
   args: Readonly<{
     workspaceSlug: string | undefined
@@ -2094,7 +2201,7 @@ const createWikiActions = function createWikiActions(
     showUndoToast: (toast: UndoToast) => void
     navigate: (path: string) => void
   }>,
-) {
+): WikiActions {
   const { workspaceSlug, page, setSlug, setEditing, setPage, showUndoToast } = args
 
   const navigateTo = function navigateTo(slug: string): void {
@@ -2330,8 +2437,8 @@ const WikiPageShell = (
     slug: string
     onNavigate: (slug: string) => void
     onCreate: () => void
-    filters: ReturnType<typeof useWikiFilters>
-    stale: ReturnType<typeof useWikiStalePages>
+    filters: WikiFilterState
+    stale: WikiStalePagesState
     children: JSX.Element
   }>,
 ): JSX.Element => {
@@ -2413,18 +2520,26 @@ const WikiPageShell = (
   )
 }
 
+interface WikiPagePresentation {
+  latestRevision: WikiRevision | null
+  breadcrumbs: FlatEntry[]
+  showToc: boolean
+  createParentTitle: string | undefined
+  moveOptions: SelectOption[]
+}
+
 const deriveWikiPageState = function deriveWikiPageState(
-  pageData: ReturnType<typeof useWikiPageData>,
+  pageData: WikiPageLoadState,
   pageMap: Record<string, FlatEntry>,
   /*
    * PROJ-860: passed in (memoised on [pageMap]) rather than recomputed here, so its
    * identity stays stable across renders this function runs on but pageMap doesn't change.
    */
   wikiPages: Readonly<FlatEntry[]>,
-  editState: ReturnType<typeof useWikiEditing>,
-  createForm: ReturnType<typeof useCreatePageForm>,
+  editState: WikiEditingState,
+  createForm: WikiCreateForm,
   toc: Readonly<TocItem[]>,
-) {
+): WikiPagePresentation {
   const latestRevision = pageData.revisions[0] ?? null
   // Breadcrumbs for current page (PROJ-114)
   const breadcrumbs = pageData.page ? getBreadcrumbs(pageData.page.id, pageMap) : []
@@ -2442,11 +2557,34 @@ const deriveWikiPageState = function deriveWikiPageState(
   return { latestRevision, breadcrumbs, showToc, createParentTitle, moveOptions }
 }
 
+interface WikiPageState
+  extends
+    ReturnType<typeof useWikiUrlState>,
+    ReturnType<typeof useWikiTree>,
+    ReturnType<typeof useWikiSearch>,
+    ReturnType<typeof useTableOfContents> {
+  projectId: string
+  filters: WikiFilterState
+  stale: WikiStalePagesState
+  pageData: WikiPageLoadState
+  wikiPages: FlatEntry[]
+  renderedHtml: string
+  attach: WikiAttachmentState
+  editState: WikiEditingState
+  createForm: WikiCreateForm
+  wikiTemplates: TemplateOption[]
+  move: WikiMoveState
+  verify: ReturnType<typeof useWikiVerify>
+  restoreState: ReturnType<typeof useWikiRestore>
+  undoToast: UndoToast | undefined
+  setUndoToast: React.Dispatch<React.SetStateAction<UndoToast | undefined>>
+}
+
 const useWikiPageState = function useWikiPageState(
   workspaceSlug: string | undefined,
   projectIdProp: string | undefined,
   slugProp: string | undefined,
-) {
+): WikiPageState {
   const { slug, setSlug } = useWikiUrlState(slugProp)
   const projectId = useWikiScope(workspaceSlug, projectIdProp)
   // PROJ-807: the "moved to trash" Undo toast shown after a delete.
@@ -2516,10 +2654,17 @@ const useWikiPageState = function useWikiPageState(
   }
 }
 
+interface WikiPageModels {
+  navigateTo: WikiActions['navigateTo']
+  startCreate: WikiActions['startCreate']
+  creation: WikiPageCreation
+  article: WikiArticle
+}
+
 const useAssembledWikiPageProps = function useAssembledWikiPageProps(
-  state: ReturnType<typeof useWikiPageState>,
+  state: WikiPageState,
   workspaceSlug?: string,
-) {
+): WikiPageModels {
   const seed = useWikiSeed()
   const {
     setSlug,
