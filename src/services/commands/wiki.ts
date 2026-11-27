@@ -433,9 +433,8 @@ const getSubtreeHeight = async function getSubtreeHeight(
  * single hop from parent to moved page.
  */
 const validateParentDepth = async function validateParentDepth(
-  db: D1Database,
+  ctx: ServiceCtx,
   parentId: string,
-  workspaceId: string,
   forbidPageId?: string,
 ): Promise<void> {
   if (Predicate.isNotNullish(forbidPageId) && String.isNonEmpty(forbidPageId) && parentId === forbidPageId) {
@@ -446,9 +445,9 @@ const validateParentDepth = async function validateParentDepth(
   // oxlint-disable-next-line rules/no-for-loops -- Follow one parent chain until it ends, repeats, or violates the nesting limit.
   for (;;) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- Use this parent ID for the next lookup and stop before querying the subtree if the ancestor check fails.
-    const row = await db
+    const row = await ctx.db
       .prepare('SELECT parent_id FROM wiki_pages WHERE id = ? AND workspace_id = ?')
-      .bind(cur, workspaceId)
+      .bind(cur, ctx.workspaceId)
       .first<{ parent_id: string | null }>()
     if (!isNonEmptyText(row?.parent_id)) {
       break
@@ -474,7 +473,7 @@ const validateParentDepth = async function validateParentDepth(
    * a brand-new page (validateNewPageParent) has no subtree yet, so height is 0. */
   const subtreeHeight =
     Predicate.isNotNullish(forbidPageId) && String.isNonEmpty(forbidPageId)
-      ? await getSubtreeHeight(db, forbidPageId, workspaceId)
+      ? await getSubtreeHeight(ctx.db, forbidPageId, ctx.workspaceId)
       : EMPTY_SUBTREE_HEIGHT
   if (seen.size + subtreeHeight > Number.decrement(WIKI_MAX_NESTING_DEPTH)) {
     throw new ValidationError(validationIssues([`Maximum wiki nesting depth (${WIKI_MAX_NESTING_DEPTH}) exceeded`], {}))
@@ -488,19 +487,18 @@ const sameWikiProject = function sameWikiProject(
   return left === right || (Predicate.isNullish(left) && Predicate.isNullish(right))
 }
 const validateNewPageParent = async function validateNewPageParent(
-  db: D1Database,
+  ctx: ServiceCtx,
   parentId: string,
-  workspaceId: string,
   projectId: string | null | undefined,
 ): Promise<void> {
-  const orm = drizzle(db, { schema })
+  const orm = drizzle(ctx.db, { schema })
   const parentPage = await orm
     .select({ id: schema.wikiPages.id, projectId: schema.wikiPages.projectId })
     .from(schema.wikiPages)
     .where(
       and(
         eq(schema.wikiPages.id, parentId),
-        eq(schema.wikiPages.workspaceId, workspaceId),
+        eq(schema.wikiPages.workspaceId, ctx.workspaceId),
         // PROJ-496: a page can't be (re)parented under a trashed page.
         isNull(schema.wikiPages.deletedAt),
       ),
@@ -512,22 +510,21 @@ const validateNewPageParent = async function validateNewPageParent(
   if (!sameWikiProject(projectId, parentPage.projectId)) {
     throw new ValidationError(validationIssues(['Parent page must belong to the same project'], {}))
   }
-  await validateParentDepth(db, parentId, workspaceId)
+  await validateParentDepth(ctx, parentId)
 }
 const validateUpdatedPageParent = async function validateUpdatedPageParent(
-  db: D1Database,
+  ctx: ServiceCtx,
   parentId: string,
-  workspaceId: string,
   page: Readonly<{ id: string; projectId: string | null }>,
 ): Promise<void> {
-  const orm = drizzle(db, { schema })
+  const orm = drizzle(ctx.db, { schema })
   const parentPage = await orm
     .select({ id: schema.wikiPages.id, projectId: schema.wikiPages.projectId })
     .from(schema.wikiPages)
     .where(
       and(
         eq(schema.wikiPages.id, parentId),
-        eq(schema.wikiPages.workspaceId, workspaceId),
+        eq(schema.wikiPages.workspaceId, ctx.workspaceId),
         // PROJ-496: a page can't be (re)parented under a trashed page.
         isNull(schema.wikiPages.deletedAt),
       ),
@@ -539,7 +536,7 @@ const validateUpdatedPageParent = async function validateUpdatedPageParent(
   if (!sameWikiProject(page.projectId, parentPage.projectId)) {
     throw new ValidationError(validationIssues(['Parent page must belong to the same project'], {}))
   }
-  await validateParentDepth(db, parentId, workspaceId, page.id)
+  await validateParentDepth(ctx, parentId, page.id)
 }
 
 const buildWikiPageUpdateSet = function buildWikiPageUpdateSet(
@@ -994,7 +991,7 @@ export const createWikiPage = async function createWikiPage(ctx: ServiceCtx, inp
 
   await requireWikiWrite(ctx, resolvedProjectId)
   if (Predicate.isNotNullish(parentId) && String.isNonEmpty(parentId)) {
-    await validateNewPageParent(ctx.db, parentId, ctx.workspaceId, projectId)
+    await validateNewPageParent(ctx, parentId, projectId)
   }
 
   const content =
@@ -1498,7 +1495,7 @@ export const updateWikiPage = async function updateWikiPage(
   await assertNoUpdateConflict(ctx.db, page, baseRevisionId)
 
   if (Predicate.isNotNullish(parentId)) {
-    await validateUpdatedPageParent(ctx.db, parentId, ctx.workspaceId, page)
+    await validateUpdatedPageParent(ctx, parentId, page)
   }
 
   /*
