@@ -274,8 +274,7 @@ export const bulkMarkReviewed = async function bulkMarkReviewed(
 
   await requireProjectWriteAccess(ctx, projectId)
 
-  let updated = 0
-  await inChunks(feedbackIds, async (chunk) => {
+  const changes = await inChunks(feedbackIds, async (chunk) => {
     const placeholders = chunk.map(() => '?').join(', ')
     const result = await ctx.db
       .prepare(
@@ -284,11 +283,10 @@ export const bulkMarkReviewed = async function bulkMarkReviewed(
       )
       .bind(...chunk, projectId, ctx.workspaceId)
       .run()
-    updated += result.meta.changes
-    return []
+    return [result.meta.changes]
   })
 
-  return { updated }
+  return { updated: Number.sumAll(changes) }
 }
 
 export const bulkConvertToIssue = async function bulkConvertToIssue(
@@ -380,10 +378,11 @@ export const getFeedbackSummary = async function getFeedbackSummary(
 
   const bySource = new Map<string, FeedbackSourceSummary>()
   Iterable.forEach(results, (result) => {
-    let src = bySource.get(result.source_id)
-    if (!src) {
-      src = { sourceId: result.source_id, sourceName: result.source_name, totalCount: 0, versions: [] }
-      bySource.set(result.source_id, src)
+    const src: FeedbackSourceSummary = bySource.get(result.source_id) ?? {
+      sourceId: result.source_id,
+      sourceName: result.source_name,
+      totalCount: 0,
+      versions: [],
     }
     src.totalCount += result.total
     src.versions.push({
@@ -397,6 +396,7 @@ export const getFeedbackSummary = async function getFeedbackSummary(
       avgFiveStar: result.five_star_total > NO_RATINGS ? result.five_star_avg : null,
       lastSeenAt: result.last_seen_at,
     })
+    bySource.set(result.source_id, src)
   })
   return [...bySource.values()]
 }
