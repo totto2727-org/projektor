@@ -20,9 +20,7 @@ describe('local Comark preview', () => {
 
   test('renders prepared canonical HTML during SSR without client effects', () => {
     expect(
-      renderToStaticMarkup(
-        <MarkdownPreview content='**Server**' initial={{ html: '<p><strong>Server</strong></p>', toc: [] }} />,
-      ),
+      renderToStaticMarkup(<MarkdownPreview content='**Server**' initial={document('<strong>Server</strong>')} />),
     ).toContain('<strong>Server</strong>')
     expect(renderDocument).not.toHaveBeenCalled()
   })
