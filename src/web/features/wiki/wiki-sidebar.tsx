@@ -13,46 +13,7 @@ import { ScopeControl } from './wiki-project-scope.tsx'
 import { usePublicViewer, useWikiSeed } from './wiki-seed-context.ts'
 import { StalePagesList } from './wiki-stale-pages.tsx'
 
-const renderStaleWikiPages = (
-  staleLoading: boolean,
-  stalePages: StalePageItem[],
-  onNavigate: (slug: string) => void,
-): JSX.Element => (
-  <div className='pt-2'>
-    <StalePagesList loading={staleLoading} results={stalePages} onSelect={onNavigate} />
-  </div>
-)
-
-export const WikiSidebar = ({
-  workspaceSlug,
-  projectId,
-  searchQuery,
-  onSearchQueryChange,
-  searchResults,
-  searchLoading,
-  treeLoading,
-  pageTree,
-  slug,
-  onNavigate,
-  onCreate,
-  filterType,
-  onFilterTypeChange,
-  typeOptions,
-  filterStatus,
-  onFilterStatusChange,
-  filterTags,
-  onFilterTagsChange,
-  hasActiveFilters,
-  filteredResults,
-  filteredLoading,
-  staleOpen,
-  onToggleStale,
-  stalePages,
-  staleLoading,
-  drawerOpen,
-  isMobile,
-  sidebarRef,
-}: {
+interface WikiSidebarProps {
   workspaceSlug: string | undefined
   projectId: string
   searchQuery: string
@@ -88,14 +49,38 @@ export const WikiSidebar = ({
    */
   isMobile: boolean
   sidebarRef: RefObject<HTMLElement | null>
-}): JSX.Element => {
-  const asideClass = [
-    'w-[240px] shrink-0 bg-surface border-r border-border p-4 overflow-y-auto',
-    'wiki-sidebar',
-    drawerOpen ? 'wiki-sidebar-open' : '',
-  ].join(' ')
-  const seed = useWikiSeed()
-  const isPublicViewer = usePublicViewer(workspaceSlug)
+}
+
+const renderWikiVerificationSection = ({
+  staleOpen,
+  onToggleStale,
+  stalePages,
+  staleLoading,
+  onNavigate,
+}: Pick<
+  WikiSidebarProps,
+  'staleOpen' | 'onToggleStale' | 'stalePages' | 'staleLoading' | 'onNavigate'
+>): JSX.Element => (
+  <details
+    className='mt-3 pt-3 border-t border-border'
+    open={staleOpen}
+    onToggle={(event) => {
+      onToggleStale(event.currentTarget.open)
+    }}
+  >
+    <summary className='cursor-pointer text-[0.8rem] text-text-muted select-none'>Needs verification</summary>
+    <div className='pt-2'>
+      <StalePagesList loading={staleLoading} results={stalePages} onSelect={onNavigate} />
+    </div>
+  </details>
+)
+
+const SIDEBAR_BASE_CLASS = 'w-[240px] shrink-0 bg-surface border-r border-border p-4 overflow-y-auto wiki-sidebar'
+
+const useWikiSearchSelection = function useWikiSearchSelection(
+  onSearchQueryChange: WikiSidebarProps['onSearchQueryChange'],
+  onNavigate: WikiSidebarProps['onNavigate'],
+): (slug: string) => void {
   const onSelectSearchResult = useCallback(
     (selectedSlug: string): void => {
       onSearchQueryChange('')
@@ -103,6 +88,43 @@ export const WikiSidebar = ({
     },
     [onNavigate, onSearchQueryChange],
   )
+  return onSelectSearchResult
+}
+
+export const WikiSidebar = ({
+  workspaceSlug,
+  projectId,
+  searchQuery,
+  onSearchQueryChange,
+  searchResults,
+  searchLoading,
+  treeLoading,
+  pageTree,
+  slug,
+  onNavigate,
+  onCreate,
+  filterType,
+  onFilterTypeChange,
+  typeOptions,
+  filterStatus,
+  onFilterStatusChange,
+  filterTags,
+  onFilterTagsChange,
+  hasActiveFilters,
+  filteredResults,
+  filteredLoading,
+  staleOpen,
+  onToggleStale,
+  stalePages,
+  staleLoading,
+  drawerOpen,
+  isMobile,
+  sidebarRef,
+}: WikiSidebarProps): JSX.Element => {
+  const asideClass = SIDEBAR_BASE_CLASS + (drawerOpen ? ' wiki-sidebar-open' : ' ')
+  const seed = useWikiSeed()
+  const isPublicViewer = usePublicViewer(workspaceSlug)
+  const onSelectSearchResult = useWikiSearchSelection(onSearchQueryChange, onNavigate)
   return (
     <aside
       id='wiki-page-tree'
@@ -162,16 +184,7 @@ export const WikiSidebar = ({
         slug,
         treeLoading,
       })}
-      <details
-        className='mt-3 pt-3 border-t border-border'
-        open={staleOpen}
-        onToggle={(event) => {
-          onToggleStale(event.currentTarget.open)
-        }}
-      >
-        <summary className='cursor-pointer text-[0.8rem] text-text-muted select-none'>Needs verification</summary>
-        {renderStaleWikiPages(staleLoading, stalePages, onNavigate)}
-      </details>
+      {renderWikiVerificationSection({ staleOpen, onToggleStale, stalePages, staleLoading, onNavigate })}
     </aside>
   )
 }
