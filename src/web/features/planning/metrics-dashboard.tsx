@@ -3,7 +3,7 @@
 import { useForm } from '@tanstack/react-form'
 import { Schema } from 'effect'
 import { useRef } from 'react'
-import type { JSX, ReactNode } from 'react'
+import type { ChangeEventHandler, JSX, ReactNode } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { Button } from '@/components/ui/button.tsx'
@@ -35,10 +35,17 @@ const GRANULARITY_OPTIONS = [
   { label: 'Weekly', value: 'week' },
   { label: 'Daily', value: 'day' },
 ]
+const METRICS_WINDOW_STANDARD = Schema.toStandardSchemaV1(MetricsWindowSchema)
+const METRICS_WINDOW_VALIDATORS = {
+  onMount: METRICS_WINDOW_STANDARD,
+  onChange: METRICS_WINDOW_STANDARD,
+  onSubmit: METRICS_WINDOW_STANDARD,
+}
 
 const FLAGGED_TILE_STYLE = { borderColor: 'var(--priority-high-text)', background: 'var(--priority-high-bg)' }
 
 const FLAGGED_VALUE_STYLE = { color: 'var(--priority-high-text)' }
+const NO_SUBMISSION_ATTEMPTS = 0
 
 type TileProps = { label: string; value: string } | { metricId: MetricId; value: number }
 
@@ -213,14 +220,99 @@ const FactoryHealthBand = ({ health }: { health: FlowMetrics['factoryHealth'] })
     </SectionBand>
   )
 }
-interface RangeControlState<Errors> {
+interface RangeControlState<Errors extends unknown[]> {
   range: MetricsFormInput
   canSubmit: boolean
   errors: Errors
   showErrors: boolean
 }
 
-const selectRangeControls = <Errors,>(state: {
+interface MetricsDateRangeFieldProps {
+  id: string
+  label: string
+  max?: string
+  min?: string
+  name: string
+  onBlur: () => void
+  onChange: ChangeEventHandler<HTMLInputElement>
+  value: string
+}
+
+const renderMetricsDateRangeField = ({
+  id,
+  label,
+  max,
+  min,
+  name,
+  onBlur,
+  onChange,
+  value,
+}: MetricsDateRangeFieldProps): JSX.Element => (
+  <label className='text-[0.7rem] text-text-muted' htmlFor={id}>
+    {label}
+    <input
+      id={id}
+      type='date'
+      name={name}
+      aria-label={`${label} date`}
+      value={value}
+      max={max}
+      min={min}
+      required
+      onBlur={onBlur}
+      onChange={onChange}
+      className='block px-2 py-[0.3rem] border border-border rounded text-sm bg-bg text-text-base mt-[0.2rem]'
+    />
+  </label>
+)
+
+interface MetricsDateFieldState {
+  state: { value: string }
+  handleBlur: () => void
+  handleChange: (value: string) => void
+}
+
+const renderMetricsDateField = ({
+  field,
+  id,
+  label,
+  max,
+  min,
+  name,
+}: {
+  field: MetricsDateFieldState
+  id: string
+  label: string
+  max?: string
+  min?: string
+  name: string
+}): JSX.Element =>
+  renderMetricsDateRangeField({
+    id,
+    label,
+    max,
+    min,
+    name,
+    onBlur: field.handleBlur,
+    onChange: (event) => {
+      field.handleChange(event.currentTarget.value)
+    },
+    value: field.state.value,
+  })
+
+const renderMetricsGranularityField = (field: {
+  state: { value: string }
+  handleChange: (value: string) => void
+}): JSX.Element => (
+  <Select
+    value={field.state.value}
+    options={GRANULARITY_OPTIONS}
+    ariaLabel='Chart granularity'
+    onChange={field.handleChange}
+  />
+)
+
+const selectRangeControls = <Errors extends unknown[]>(state: {
   values: MetricsFormInput
   canSubmit: boolean
   errors: Errors
@@ -230,8 +322,158 @@ const selectRangeControls = <Errors,>(state: {
   range: state.values,
   canSubmit: state.canSubmit,
   errors: state.errors,
-  showErrors: state.isDirty || state.submissionAttempts > 0,
+  showErrors: state.isDirty || state.submissionAttempts > NO_SUBMISSION_ATTEMPTS,
 })
+
+const metricsRangeFormDefaults = function metricsRangeFormDefaults({
+  projectId,
+  workspaceSlug,
+  initialUrl,
+  initialRange,
+  heatmapMode,
+}: {
+  projectId: string
+  workspaceSlug: string
+  initialUrl: string
+  initialRange?: RangeState
+  heatmapMode: HeatmapMode
+}): MetricsFormInput {
+  return {
+    workspaceSlug,
+    projectId,
+    ...(initialRange ?? rangeFromUrl(new URL(initialUrl))),
+    heatmapMode,
+    prefix: new URL(initialUrl).searchParams.get('prefix') ?? '',
+  }
+}
+
+const renderMetricsRangeControls = <Errors extends unknown[]>({
+  canSubmit,
+  errors,
+  granularityField,
+  heatmapMode,
+  projectId,
+  range,
+  showErrors,
+  sinceField,
+  untilField,
+  workspaceSlug,
+}: RangeControlState<Errors> & {
+  granularityField: ReactNode
+  heatmapMode: HeatmapMode
+  projectId: string
+  sinceField: ReactNode
+  untilField: ReactNode
+  workspaceSlug: string
+}): JSX.Element => (
+  <>
+    <input type='hidden' name='projectId' value={projectId} />
+    <input type='hidden' name='workspace' value={workspaceSlug} />
+    <input type='hidden' name='granularity' value={range.granularity} />
+    <input type='hidden' name='heatmapMode' value={heatmapMode} />
+    <input type='hidden' name='prefix' value={range.prefix} />
+    {sinceField}
+    {untilField}
+    <div className='text-[0.7rem] text-text-muted'>
+      Granularity
+      <div className='mt-[0.2rem]'>{granularityField}</div>
+    </div>
+    <Button type='submit' variant='outline' size='sm' disabled={!canSubmit}>
+      Apply
+    </Button>
+    {showErrors && <FormErrors errors={errors} />}
+  </>
+)
+
+const MetricsRangeForm = ({
+  projectId,
+  workspaceSlug,
+  initialUrl,
+  initialRange,
+  heatmapMode,
+}: {
+  projectId: string
+  workspaceSlug: string
+  initialUrl: string
+  initialRange?: RangeState
+  heatmapMode: HeatmapMode
+}): JSX.Element => {
+  const defaults = useFormDefaults<MetricsFormInput>(() =>
+    metricsRangeFormDefaults({
+      workspaceSlug,
+      projectId,
+      initialUrl,
+      initialRange,
+      heatmapMode,
+    }),
+  )
+  const element = useRef<HTMLFormElement>(null)
+  const form = useForm({
+    defaultValues: defaults,
+    validators: METRICS_WINDOW_VALIDATORS,
+    onSubmit: () => element.current?.submit(),
+  })
+  const renderRangeControls = ({
+    range,
+    canSubmit,
+    errors,
+    showErrors,
+  }: RangeControlState<typeof form.state.errors>): JSX.Element =>
+    renderMetricsRangeControls({
+      canSubmit,
+      errors,
+      granularityField: <form.Field name='granularity'>{(field) => renderMetricsGranularityField(field)}</form.Field>,
+      heatmapMode,
+      projectId,
+      range,
+      showErrors,
+      sinceField: (
+        <form.Field name='since'>
+          {(field) =>
+            renderMetricsDateField({
+              field,
+              id: 'metrics-since',
+              label: 'From',
+              max: range.until,
+              name: 'since',
+            })
+          }
+        </form.Field>
+      ),
+      untilField: (
+        <form.Field name='until'>
+          {(field) =>
+            renderMetricsDateField({
+              field,
+              id: 'metrics-until',
+              label: 'To',
+              min: range.since,
+              name: 'until',
+            })
+          }
+        </form.Field>
+      ),
+      workspaceSlug,
+    })
+
+  return (
+    <form
+      ref={element}
+      method='get'
+      action={new URL(initialUrl).pathname}
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault()
+        void form.handleSubmit()
+      }}
+      className='flex flex-wrap items-end gap-4 mb-6'
+    >
+      <form.Subscribe<RangeControlState<typeof form.state.errors>> selector={selectRangeControls}>
+        {renderRangeControls}
+      </form.Subscribe>
+    </form>
+  )
+}
 
 /**
  * All primary charts and heatmap arrive in SSR props. Applying a range is a normal GET.
@@ -258,127 +500,16 @@ export const MetricsDashboard = ({
   heatmapMode?: HeatmapMode
   heatmapError?: string | null
 }): JSX.Element => {
-  const defaults = useFormDefaults<MetricsFormInput>(() => ({
-    workspaceSlug,
-    projectId,
-    ...(initialRange ?? rangeFromUrl(new URL(initialUrl))),
-    heatmapMode,
-    prefix: new URL(initialUrl).searchParams.get('prefix') ?? '',
-  }))
-  const element = useRef<HTMLFormElement>(null)
-  const standard = Schema.toStandardSchemaV1(MetricsWindowSchema)
-  const form = useForm({
-    defaultValues: defaults,
-    validators: { onMount: standard, onChange: standard, onSubmit: standard },
-    onSubmit: () => element.current?.submit(),
-  })
-  const renderRangeStart = (range: typeof defaults): JSX.Element => (
-    <label className='text-[0.7rem] text-text-muted' htmlFor='metrics-since'>
-      From
-      <form.Field name='since'>
-        {(field) => (
-          <input
-            id='metrics-since'
-            type='date'
-            name='since'
-            aria-label='From date'
-            value={field.state.value}
-            max={range.until}
-            required
-            onBlur={field.handleBlur}
-            onChange={(event) => {
-              field.handleChange(event.currentTarget.value)
-            }}
-            className='block px-2 py-[0.3rem] border border-border rounded text-sm bg-bg text-text-base mt-[0.2rem]'
-          />
-        )}
-      </form.Field>
-    </label>
-  )
-
-  const renderRangeEnd = (range: typeof defaults): JSX.Element => (
-    <label className='text-[0.7rem] text-text-muted' htmlFor='metrics-until'>
-      To
-      <form.Field name='until'>
-        {(field) => (
-          <input
-            id='metrics-until'
-            type='date'
-            name='until'
-            aria-label='To date'
-            value={field.state.value}
-            min={range.since}
-            required
-            onBlur={field.handleBlur}
-            onChange={(event) => {
-              field.handleChange(event.currentTarget.value)
-            }}
-            className='block px-2 py-[0.3rem] border border-border rounded text-sm bg-bg text-text-base mt-[0.2rem]'
-          />
-        )}
-      </form.Field>
-    </label>
-  )
-
-  const renderGranularityField = (): JSX.Element => {
-    const { Field } = form
-    return (
-      <Field name='granularity'>
-        {(field) => (
-          <Select
-            value={field.state.value}
-            options={GRANULARITY_OPTIONS}
-            ariaLabel='Chart granularity'
-            onChange={field.handleChange}
-          />
-        )}
-      </Field>
-    )
-  }
-
-  const renderRangeControls = ({
-    range,
-    canSubmit,
-    errors,
-    showErrors,
-  }: RangeControlState<typeof form.state.errors>): JSX.Element => (
-    <>
-      <input type='hidden' name='projectId' value={projectId} />
-      <input type='hidden' name='workspace' value={workspaceSlug} />
-      <input type='hidden' name='granularity' value={range.granularity} />
-      <input type='hidden' name='heatmapMode' value={heatmapMode} />
-      <input type='hidden' name='prefix' value={range.prefix} />
-      {renderRangeStart(range)}
-      {renderRangeEnd(range)}
-      <div className='text-[0.7rem] text-text-muted'>
-        Granularity
-        <div className='mt-[0.2rem]'>{renderGranularityField()}</div>
-      </div>
-      <Button type='submit' variant='outline' size='sm' disabled={!canSubmit}>
-        Apply
-      </Button>
-      {showErrors && <FormErrors errors={errors} />}
-    </>
-  )
-
   return (
     <div>
       <h1 className='m-0 mb-5 text-2xl font-bold text-text-base'>Metrics</h1>
-      <form
-        ref={element}
-        method='get'
-        action={new URL(initialUrl).pathname}
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault()
-          void form.handleSubmit()
-        }}
-        className='flex flex-wrap items-end gap-4 mb-6'
-      >
-        <form.Subscribe<RangeControlState<typeof form.state.errors>> selector={selectRangeControls}>
-          {renderRangeControls}
-        </form.Subscribe>
-      </form>
+      <MetricsRangeForm
+        projectId={projectId}
+        workspaceSlug={workspaceSlug}
+        initialUrl={initialUrl}
+        initialRange={initialRange}
+        heatmapMode={heatmapMode}
+      />
       <FlowBand metrics={metrics} />
       <EfficiencyBand metrics={metrics} />
       <SectionBand>
