@@ -37,13 +37,14 @@ const continuation = function continuation(value: unknown): Continuation {
   if (isMissingContinuation(value)) {
     return { phase: 'grants' }
   }
-  const objectValue = Predicate.isObjectOrArray(value) ? value : undefined
-  const phase: unknown = objectValue ? Reflect.get(objectValue, 'phase') : undefined
-  const cursor: unknown = objectValue ? Reflect.get(objectValue, 'cursor') : undefined
-  if (!objectValue || (phase !== 'grants' && phase !== 'tokens') || !isContinuationCursor(cursor)) {
-    throw new Error('Invalid OAuth purge continuation')
+  if (Predicate.isObjectOrArray(value)) {
+    const phase: unknown = Reflect.get(value, 'phase')
+    const cursor: unknown = Reflect.get(value, 'cursor')
+    if ((phase === 'grants' || phase === 'tokens') && isContinuationCursor(cursor)) {
+      return Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) ? { phase, cursor } : { phase }
+    }
   }
-  return Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) ? { phase, cursor } : { phase }
+  throw new Error('Invalid OAuth purge continuation')
 }
 
 /**
