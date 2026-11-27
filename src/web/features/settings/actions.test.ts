@@ -18,6 +18,9 @@ const checkGrant = function checkGrant(testFixture: Fixture): void {
       ?.role,
   ).toBe('admin')
 }
+const generatedId: unknown = expect.any(String)
+const numericExpiry: unknown = expect.any(Number)
+const revealedToken: unknown = expect.stringMatching(/^pk_[0-9a-f]{64}$/u)
 const cases: {
   label: string
   expectedValue?: () => unknown
@@ -26,7 +29,7 @@ const cases: {
 }[] = [
   {
     label: 'create group',
-    expectedValue: () => ({ id: expect.any(String) }),
+    expectedValue: () => ({ id: generatedId }),
     invoke: (testFixture) =>
       testFixture.invoke(actions.createGroup, JSON_NULL, formData({ ...workspace, name: ' New team ' })),
     check: (testFixture) => {
@@ -108,11 +111,11 @@ const cases: {
   {
     label: 'create/reveal token',
     expectedValue: () => ({
-      expiresAt: expect.any(Number),
-      id: expect.any(String),
+      expiresAt: numericExpiry,
+      id: generatedId,
       name: 'Agent',
       scopes: ['read'],
-      token: expect.stringMatching(/^pk_[0-9a-f]{64}$/u),
+      token: revealedToken,
     }),
     invoke: (testFixture) =>
       testFixture.invoke(
@@ -126,7 +129,7 @@ const cases: {
           .prepare("SELECT name,scopes,user_id,workspace_id,expires_at FROM api_tokens WHERE name='Agent'")
           .get(),
       ).toMatchObject({
-        expires_at: expect.any(Number),
+        expires_at: numericExpiry,
         name: 'Agent',
         scopes: '["read"]',
         user_id: 'u1',
