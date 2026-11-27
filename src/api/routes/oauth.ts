@@ -275,22 +275,10 @@ const readAuthorizationRequest = async function readAuthorizationRequest(
   }
 }
 
-oauthRouter.get('/authorize', async (httpContext) => {
-  const user = consentingUser(httpContext)
-  if (!user) {
-    return errorPage(httpContext, HTTP_FORBIDDEN, 'Sign-in required', NO_CONSENTER)
-  }
-
-  const signingKey = httpContext.env.JWT_SECRET
-  if (!isNonEmptyText(signingKey)) {
-    return errorPage(httpContext, HTTP_INTERNAL_SERVER_ERROR, 'Not configured', NO_SIGNING_KEY)
-  }
-
-  const authRequest = await readAuthorizationRequest(httpContext)
-  if (authRequest instanceof Response) {
-    return authRequest
-  }
-
+const readConsentRequest = function readConsentRequest(
+  httpContext: Context<HonoEnv>,
+  authRequest: AuthRequest,
+): ReturnType<typeof parseConsentRequest> | Response {
   const parsed = Result.try(() => parseConsentRequest(authRequest))
   if (Result.isFailure(parsed)) {
     const error = parsed.failure
@@ -299,34 +287,27 @@ oauthRouter.get('/authorize', async (httpContext) => {
     }
     return authorizationFailure(httpContext, consentAuthorizationError(error, authRequest))
   }
-  const consent = parsed.success
+  return parsed.success
+}
 
-  // Read back for display only — parseAuthRequest already validated it.
-  const client = await helpers(httpContext).lookupClient(authRequest.clientId)
-  if (!client) {
-    return errorPage(
-      httpContext,
-      HTTP_BAD_REQUEST,
-      'Unknown application',
-      'This application is not registered with projektor.',
-    )
-  }
-
-  const workspace = await consentWorkspace(httpContext, consent.workspaceId)
-  if (!workspace) {
-    /*
-     * Rendered locally, not redirected: whether this user is a member of that
-     * workspace is not the client's business, and an `access_denied` bounce would
-     * tell it. The human is the one who needs to know, and they are right here.
-     */
-    return errorPage(
-      httpContext,
-      HTTP_FORBIDDEN,
-      'Workspace unavailable',
-      'That workspace does not exist, or you are not a member of it.',
-    )
-  }
-
+const renderConsent = async function renderConsent(
+  httpContext: Context<HonoEnv>,
+  {
+    user,
+    signingKey,
+    authRequest,
+    consent,
+    client,
+    workspace,
+  }: {
+    user: AuthUser
+    signingKey: string
+    authRequest: AuthRequest
+    consent: ReturnType<typeof parseConsentRequest>
+    client: NonNullable<Awaited<ReturnType<OAuthHelpers['lookupClient']>>>
+    workspace: NonNullable<typeof ApiConsentWorkspace.Type>
+  },
+): Promise<Response> {
   const token = await signConsentToken(
     { userId: user.id, workspaceId: workspace.id, scopes: consent.scopes, authRequest },
     signingKey,
@@ -372,6 +353,56 @@ oauthRouter.get('/authorize', async (httpContext) => {
        }: <strong>${escapeHtml(host)}</strong>. The application's name is self-declared.</p>`,
   )
   return httpContext.html(html, HTTP_OK, consentHeaders(authRequest.redirectUri))
+}
+
+oauthRouter.get('/authorize', async (httpContext) => {
+  const user = consentingUser(httpContext)
+  if (!user) {
+    return errorPage(httpContext, HTTP_FORBIDDEN, 'Sign-in required', NO_CONSENTER)
+  }
+
+  const signingKey = httpContext.env.JWT_SECRET
+  if (!isNonEmptyText(signingKey)) {
+    return errorPage(httpContext, HTTP_INTERNAL_SERVER_ERROR, 'Not configured', NO_SIGNING_KEY)
+  }
+
+  const authRequest = await readAuthorizationRequest(httpContext)
+  if (authRequest instanceof Response) {
+    return authRequest
+  }
+
+  const consent = readConsentRequest(httpContext, authRequest)
+  if (consent instanceof Response) {
+    return consent
+  }
+
+  // Read back for display only — parseAuthRequest already validated it.
+  const client = await helpers(httpContext).lookupClient(authRequest.clientId)
+  if (!client) {
+    return errorPage(
+      httpContext,
+      HTTP_BAD_REQUEST,
+      'Unknown application',
+      'This application is not registered with projektor.',
+    )
+  }
+
+  const workspace = await consentWorkspace(httpContext, consent.workspaceId)
+  if (!workspace) {
+    /*
+     * Rendered locally, not redirected: whether this user is a member of that
+     * workspace is not the client's business, and an `access_denied` bounce would
+     * tell it. The human is the one who needs to know, and they are right here.
+     */
+    return errorPage(
+      httpContext,
+      HTTP_FORBIDDEN,
+      'Workspace unavailable',
+      'That workspace does not exist, or you are not a member of it.',
+    )
+  }
+
+  return renderConsent(httpContext, { user, signingKey, authRequest, consent, client, workspace })
 })
 
 oauthRouter.post('/authorize', async (httpContext) => {
