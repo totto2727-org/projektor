@@ -32,6 +32,9 @@ export const getStoryPoints = function getStoryPoints(issue: SprintIssue): numbe
   }
   return parseStoryPoints(field.value) ?? DEFAULT_STORY_POINTS
 }
+export const sumStoryPoints = (issues: Readonly<SprintIssue[]>): number =>
+  issues.reduce((sum, issue) => sum + getStoryPoints(issue), DEFAULT_STORY_POINTS)
+
 export const issueHref = function issueHref(issue: SprintIssue, workspaceSlug: string): string {
   const query = new URLSearchParams({ id: issue.id, workspace: workspaceSlug })
   if (!isNonEmptyText(issue.project_key)) {

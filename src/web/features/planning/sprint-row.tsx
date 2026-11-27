@@ -1,7 +1,5 @@
 'use client'
 
-import { useForm } from '@tanstack/react-form'
-import { Array, Schema } from 'effect'
 import { useState } from 'react'
 import type { JSX } from 'react'
 
@@ -10,30 +8,14 @@ import { asyncEventHandler } from '@/async-event-handler.ts'
 import { unwrapResult } from '@/client/functions.ts'
 import { Badge } from '@/components/ui/badge.tsx'
 import { Button } from '@/components/ui/button.tsx'
-import { useFormDefaults } from '@/hooks/use-form-defaults.ts'
 
-import { archiveSprint, moveSprintIssues, setSprintStatus } from './actions.ts'
-import { FormErrors } from './form-ui.tsx'
-import { formatUnixDate, getStoryPoints, issueHref } from './helpers.ts'
-import { MoveSprintIssuesSchema } from './input-schemas.ts'
-import { selectSprintFormStatus, SprintForm } from './sprint-form.tsx'
-import type { MoveIssueField, SprintFormStatus, SubmissionState } from './sprint-form.tsx'
+import { archiveSprint, setSprintStatus } from './actions.ts'
+import { formatUnixDate, sumStoryPoints } from './helpers.ts'
+import { MoveIssuesForm } from './move-issues-form.tsx'
+import { SprintForm } from './sprint-form.tsx'
 import type { Sprint, SprintIssue } from './types.ts'
 
-const NO_STORY_POINTS = 0
 const CARD = 'px-5 py-4 bg-surface border border-border rounded-lg mb-3 last:mb-0'
-const selectMoveFormStatus = <Errors,>(
-  state: SubmissionState<Errors> & { isSubmitting: boolean },
-): SprintFormStatus<Errors> & { busy: boolean } => ({
-  busy: state.isSubmitting,
-  ...selectSprintFormStatus(state),
-})
-
-const selectMoveIssueCount = ({ values }: { values: { issueIds: string[] } }): number => values.issueIds.length
-
-export const sumStoryPoints = (issues: Readonly<SprintIssue[]>): number =>
-  issues.reduce((sum, issue) => sum + getStoryPoints(issue), NO_STORY_POINTS)
-
 const StatusBadge = ({ status }: { status: Sprint['status'] }): JSX.Element => {
   const style = {
     planned: { background: 'var(--surface)', color: 'var(--text-muted)' },
@@ -59,157 +41,6 @@ interface RowProps {
   onStartComplete: () => void
   onConfirmComplete: () => void
   onCancelComplete: () => void
-}
-
-const renderMoveIssueRows = function renderMoveIssueRows(
-  issues: SprintIssue[],
-  field: MoveIssueField<string[]>,
-  { workspaceSlug, busy }: { workspaceSlug: string; busy: boolean },
-): JSX.Element[] {
-  return issues.map((issue) => (
-    <label key={issue.id} className='text-sm flex gap-2 items-center'>
-      <input
-        type='checkbox'
-        checked={field.state.value.includes(issue.id)}
-        onBlur={field.handleBlur}
-        onChange={(event) => {
-          field.handleChange(
-            event.currentTarget.checked
-              ? [...field.state.value, issue.id]
-              : field.state.value.filter((id) => id !== issue.id),
-          )
-        }}
-        disabled={busy}
-      />
-      <a className='text-accent' href={issueHref(issue, workspaceSlug)}>
-        {issue.project_key}-{issue.number}: {issue.title}
-      </a>
-    </label>
-  ))
-}
-
-const renderMoveDestination = function renderMoveDestination(
-  field: MoveIssueField<string>,
-  { sprint, sprints, busy }: { sprint: Sprint; sprints: Readonly<Sprint[]>; busy: boolean },
-): JSX.Element {
-  return (
-    <select
-      id={`move-target-${sprint.id}`}
-      className='px-3 py-2 border border-border rounded bg-bg text-text-base'
-      value={field.state.value}
-      onBlur={field.handleBlur}
-      onChange={(event) => {
-        field.handleChange(event.currentTarget.value)
-      }}
-      disabled={busy}
-    >
-      <option value=''>Select sprint…</option>
-      {sprints
-        .filter((item) => item.id !== sprint.id && item.status !== 'completed')
-        .map((item) => (
-          <option key={item.id} value={item.id}>
-            {item.name}
-          </option>
-        ))}
-    </select>
-  )
-}
-
-// Keep the label and separator as separate text children.
-const MOVE_DESTINATION_LABEL = 'Destination'
-const MoveIssuesForm = ({
-  sprint,
-  sprints,
-  issues,
-  workspaceSlug,
-  projectId,
-  onClose,
-}: {
-  sprint: Sprint
-  sprints: Readonly<Sprint[]>
-  issues: SprintIssue[]
-  workspaceSlug: string
-  projectId: string
-  onClose: () => void
-}): JSX.Element => {
-  const defaults = useFormDefaults(() => ({
-    workspaceSlug,
-    projectId,
-    sprintId: sprint.id,
-    targetId: '',
-    issueIds: issues.filter((issue) => issue.status_category !== 'done').map((issue) => issue.id),
-  }))
-  const standard = Schema.toStandardSchemaV1(MoveSprintIssuesSchema)
-  const [error, setError] = useState<string>()
-  const form = useForm({
-    defaultValues: defaults,
-    validators: { onMount: standard, onChange: standard, onSubmit: standard },
-    onSubmit: async ({ value }) => {
-      setError(undefined)
-      try {
-        unwrapResult(await moveSprintIssues(value))
-        onClose()
-      } catch (currentError) {
-        setError(globalThis.String(currentError))
-      }
-    },
-  })
-  type MoveFormStatus = SprintFormStatus<typeof form.state.errors> & { busy: boolean }
-  const renderMoveFields = ({ busy, canSubmit, errors, showErrors }: MoveFormStatus): JSX.Element => {
-    const renderIssueSelection = (field: MoveIssueField<string[]>): JSX.Element => (
-      <>{renderMoveIssueRows(issues, field, { workspaceSlug, busy })}</>
-    )
-    const renderIssueList = (): JSX.Element => (
-      <div className='flex flex-col gap-1 mb-3'>
-        <form.Field name='issueIds'>{renderIssueSelection}</form.Field>
-        {Array.isArrayEmpty(issues) && <p className='text-text-muted text-sm'>No issues in this sprint.</p>}
-      </div>
-    )
-    const renderDestinationField = (): JSX.Element => (
-      <label className='text-sm' htmlFor={`move-target-${sprint.id}`}>
-        {MOVE_DESTINATION_LABEL}{' '}
-        <form.Field name='targetId'>{(field) => renderMoveDestination(field, { sprint, sprints, busy })}</form.Field>
-      </label>
-    )
-    const renderMoveSubmit = (): JSX.Element => (
-      <form.Subscribe selector={selectMoveIssueCount}>
-        {(count) => (
-          <Button type='submit' variant='primary' size='sm' disabled={busy || !canSubmit}>
-            Move {count} issues
-          </Button>
-        )}
-      </form.Subscribe>
-    )
-    return (
-      <>
-        <h3 className='text-sm font-semibold'>Move issues to another sprint</h3>
-        {renderIssueList()}
-        {renderDestinationField()}
-        {showErrors && <FormErrors errors={errors} />}
-        {isNonEmptyText(error) && (
-          <p role='alert' className='text-danger-text text-xs'>
-            {error}
-          </p>
-        )}
-        {renderMoveSubmit()}
-        <Button size='sm' variant='outline' disabled={busy} onClick={onClose}>
-          Cancel
-        </Button>
-      </>
-    )
-  }
-  return (
-    <form
-      className='mt-4'
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault()
-        void form.handleSubmit()
-      }}
-    >
-      <form.Subscribe<MoveFormStatus> selector={selectMoveFormStatus}>{renderMoveFields}</form.Subscribe>
-    </form>
-  )
 }
 
 const useSprintRowMutations = function useSprintRowMutations(

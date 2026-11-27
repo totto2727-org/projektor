@@ -9,10 +9,10 @@ import { unwrapResult } from '@/client/functions.ts'
 import { Button } from '@/components/ui/button.tsx'
 
 import { setSprintStatus } from './actions.ts'
-import { formatUnixDate, issueHref } from './helpers.ts'
+import { formatUnixDate, issueHref, sumStoryPoints } from './helpers.ts'
 import type { SprintListMode } from './input-schemas.ts'
 import { SprintForm } from './sprint-form.tsx'
-import { SprintRow, sumStoryPoints } from './sprint-row.tsx'
+import { SprintRow } from './sprint-row.tsx'
 import type { ProjectIdentity, Sprint, SprintIssue } from './types.ts'
 
 const TAB_LABEL_REMAINDER_START = 1
