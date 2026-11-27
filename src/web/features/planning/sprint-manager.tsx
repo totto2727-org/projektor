@@ -97,6 +97,139 @@ const StatusBadge = ({ status }: { status: Sprint['status'] }): JSX.Element => {
   )
 }
 
+const renderSprintInput = function renderSprintInput(
+  field: MoveIssueField<string>,
+  options: {
+    id: string
+    name: keyof Draft
+    type: 'text' | 'date'
+    placeholder?: string
+    required?: boolean
+    maxLength?: number
+    busy: boolean
+  },
+): JSX.Element {
+  return (
+    <Input
+      id={options.id}
+      name={options.name}
+      type={options.type}
+      placeholder={options.placeholder}
+      value={field.state.value}
+      onBlur={field.handleBlur}
+      onChange={(event) => {
+        field.handleChange(event.currentTarget.value)
+      }}
+      required={options.required}
+      maxLength={options.maxLength}
+      disabled={options.busy}
+    />
+  )
+}
+
+type SprintFormValues = Draft & { workspaceSlug: string; projectId: string }
+type SprintFormValidator = ReturnType<typeof Schema.toStandardSchemaV1<typeof SprintFormSchema>>
+type SprintFormApi = ReturnType<
+  typeof useForm<
+    SprintFormValues,
+    SprintFormValidator,
+    SprintFormValidator,
+    undefined,
+    undefined,
+    undefined,
+    SprintFormValidator,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined
+  >
+>
+
+const useSprintFieldForm = function useSprintFieldForm(defaults: SprintFormValues): SprintFormApi {
+  const standard = Schema.toStandardSchemaV1(SprintFormSchema)
+  return useForm({
+    defaultValues: defaults,
+    validators: { onMount: standard, onChange: standard, onSubmit: standard },
+  })
+}
+
+const renderSprintFormInputs = function renderSprintFormInputs(
+  form: ReturnType<typeof useSprintFieldForm>,
+  id: string,
+  busy: boolean,
+): JSX.Element {
+  const renderSprintNameField = (): JSX.Element => (
+    <div className='mb-4'>
+      <label className={LABEL} htmlFor={`${id}-name`}>
+        Name *
+      </label>
+      <form.Field name='name'>
+        {(field) =>
+          renderSprintInput(field, {
+            id: `${id}-name`,
+            name: 'name',
+            type: 'text',
+            placeholder: 'e.g. Sprint 1',
+            required: true,
+            maxLength: 100,
+            busy,
+          })
+        }
+      </form.Field>
+    </div>
+  )
+  const renderSprintGoalField = (): JSX.Element => (
+    <div className='mb-4'>
+      <label className={LABEL} htmlFor={`${id}-goal`}>
+        Goal (optional)
+      </label>
+      <form.Field name='goal'>
+        {(field) =>
+          renderSprintInput(field, {
+            id: `${id}-goal`,
+            name: 'goal',
+            type: 'text',
+            placeholder: 'What do you want to achieve this sprint?',
+            maxLength: 280,
+            busy,
+          })
+        }
+      </form.Field>
+    </div>
+  )
+  const renderSprintStartField = (): JSX.Element => (
+    <div className='flex-1'>
+      <label className={LABEL} htmlFor={`${id}-start`}>
+        Start date (optional)
+      </label>
+      <form.Field name='start'>
+        {(field) => renderSprintInput(field, { id: `${id}-start`, name: 'start', type: 'date', busy })}
+      </form.Field>
+    </div>
+  )
+  const renderSprintEndField = (): JSX.Element => (
+    <div className='flex-1'>
+      <label className={LABEL} htmlFor={`${id}-end`}>
+        End date (optional)
+      </label>
+      <form.Field name='end'>
+        {(field) => renderSprintInput(field, { id: `${id}-end`, name: 'end', type: 'date', busy })}
+      </form.Field>
+    </div>
+  )
+  return (
+    <>
+      {renderSprintNameField()}
+      {renderSprintGoalField()}
+      <div className='flex flex-col sm:flex-row gap-4 mb-4'>
+        {renderSprintStartField()}
+        {renderSprintEndField()}
+      </div>
+    </>
+  )
+}
+
 const SprintForm = ({
   id,
   workspaceSlug,
@@ -127,11 +260,7 @@ const SprintForm = ({
       closeAfterSuccess()
     }
   }, [result])
-  const standard = Schema.toStandardSchemaV1(SprintFormSchema)
-  const form = useForm({
-    defaultValues: defaults,
-    validators: { onMount: standard, onChange: standard, onSubmit: standard },
-  })
+  const form = useSprintFieldForm(defaults)
   const renderOffsetFields = (): JSX.Element => {
     const { Subscribe } = form
     return (
@@ -146,125 +275,25 @@ const SprintForm = ({
     )
   }
   type FormStatus = SprintFormStatus<typeof form.state.errors>
-  const renderSprintFields = ({ canSubmit, errors, showErrors }: FormStatus): JSX.Element => {
-    const renderSprintNameField = (): JSX.Element => (
-      <div className='mb-4'>
-        <label className={LABEL} htmlFor={`${id}-name`}>
-          Name *
-        </label>
-        <form.Field name='name'>
-          {(field) => (
-            <Input
-              id={`${id}-name`}
-              name='name'
-              type='text'
-              placeholder='e.g. Sprint 1'
-              value={field.state.value}
-              onBlur={field.handleBlur}
-              onChange={(event) => {
-                field.handleChange(event.currentTarget.value)
-              }}
-              required
-              maxLength={100}
-              disabled={busy}
-            />
-          )}
-        </form.Field>
+  const renderSprintFields = ({ canSubmit, errors, showErrors }: FormStatus): JSX.Element => (
+    <>
+      {renderSprintFormInputs(form, id, busy)}
+      {result?.ok === false && (
+        <p role='alert' className='text-danger-text text-[0.8rem] m-0 mb-3'>
+          {result.message}
+        </p>
+      )}
+      {showErrors && <FormErrors errors={errors} />}
+      <div className='flex gap-2 max-sm:flex-col'>
+        <Button type='submit' variant='primary' size='sm' className='max-sm:w-full' disabled={busy || !canSubmit}>
+          {busy ? 'Saving…' : submitLabel}
+        </Button>
+        <Button variant='outline' size='sm' className='max-sm:w-full' onClick={onClose} disabled={busy}>
+          Cancel
+        </Button>
       </div>
-    )
-    const renderSprintGoalField = (): JSX.Element => (
-      <div className='mb-4'>
-        <label className={LABEL} htmlFor={`${id}-goal`}>
-          Goal (optional)
-        </label>
-        <form.Field name='goal'>
-          {(field) => (
-            <Input
-              id={`${id}-goal`}
-              name='goal'
-              type='text'
-              placeholder='What do you want to achieve this sprint?'
-              value={field.state.value}
-              onBlur={field.handleBlur}
-              onChange={(event) => {
-                field.handleChange(event.currentTarget.value)
-              }}
-              maxLength={280}
-              disabled={busy}
-            />
-          )}
-        </form.Field>
-      </div>
-    )
-    const renderSprintStartField = (): JSX.Element => (
-      <div className='flex-1'>
-        <label className={LABEL} htmlFor={`${id}-start`}>
-          Start date (optional)
-        </label>
-        <form.Field name='start'>
-          {(field) => (
-            <Input
-              id={`${id}-start`}
-              name='start'
-              type='date'
-              value={field.state.value}
-              onBlur={field.handleBlur}
-              onChange={(event) => {
-                field.handleChange(event.currentTarget.value)
-              }}
-              disabled={busy}
-            />
-          )}
-        </form.Field>
-      </div>
-    )
-    const renderSprintEndField = (): JSX.Element => (
-      <div className='flex-1'>
-        <label className={LABEL} htmlFor={`${id}-end`}>
-          End date (optional)
-        </label>
-        <form.Field name='end'>
-          {(field) => (
-            <Input
-              id={`${id}-end`}
-              name='end'
-              type='date'
-              value={field.state.value}
-              onBlur={field.handleBlur}
-              onChange={(event) => {
-                field.handleChange(event.currentTarget.value)
-              }}
-              disabled={busy}
-            />
-          )}
-        </form.Field>
-      </div>
-    )
-    return (
-      <>
-        {renderSprintNameField()}
-        {renderSprintGoalField()}
-        <div className='flex flex-col sm:flex-row gap-4 mb-4'>
-          {renderSprintStartField()}
-          {renderSprintEndField()}
-        </div>
-        {result?.ok === false && (
-          <p role='alert' className='text-danger-text text-[0.8rem] m-0 mb-3'>
-            {result.message}
-          </p>
-        )}
-        {showErrors && <FormErrors errors={errors} />}
-        <div className='flex gap-2 max-sm:flex-col'>
-          <Button type='submit' variant='primary' size='sm' className='max-sm:w-full' disabled={busy || !canSubmit}>
-            {busy ? 'Saving…' : submitLabel}
-          </Button>
-          <Button variant='outline' size='sm' className='max-sm:w-full' onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-        </div>
-      </>
-    )
-  }
+    </>
+  )
   return (
     <form action={formAction}>
       <input type='hidden' name='workspaceSlug' value={defaults.workspaceSlug} />
