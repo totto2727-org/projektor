@@ -252,11 +252,7 @@ const renderSprintListControls = function renderSprintListControls(
         {allSprints.length} sprint{hasSingleItem(allSprints) ? '' : 's'}
       </p>
       {!showCreate && (
-        <Button
-          variant='primary'
-          size='sm'
-          onClick={onCreate}
-        >
+        <Button variant='primary' size='sm' onClick={onCreate}>
           + New sprint
         </Button>
       )}
