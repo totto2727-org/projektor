@@ -4,6 +4,7 @@ import { Array } from 'effect'
 import { useActionState, useState } from 'react'
 import type { JSX } from 'react'
 
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { asyncEventHandler } from '@/async-event-handler.ts'
 import { unwrapResult } from '@/client/functions.ts'
@@ -112,10 +113,10 @@ const GroupDetailEditor = ({
   projects: ProjectLite[]
   onClose: () => void
 }): JSX.Element => {
-  const [nameResult, nameAction, namePending] = useActionState(renameGroup, null)
-  const [descriptionResult, descriptionAction, descriptionPending] = useActionState(describeGroup, null)
-  const [memberResult, memberAction, memberPending] = useActionState(addGroupMember, null)
-  const [grantResult, grantAction, grantPending] = useActionState(createGroupGrant, null)
+  const [nameResult, nameAction, namePending] = useActionState(renameGroup, JSON_NULL)
+  const [descriptionResult, descriptionAction, descriptionPending] = useActionState(describeGroup, JSON_NULL)
+  const [memberResult, memberAction, memberPending] = useActionState(addGroupMember, JSON_NULL)
+  const [grantResult, grantAction, grantPending] = useActionState(createGroupGrant, JSON_NULL)
   const { busy, error, setError, setOperationBusy, removeMember, removeGrant } = useGroupRowOperations(
     slug,
     detail.id,
@@ -216,7 +217,7 @@ export const GroupManager = ({
   const [selected, setSelected] = useState<string>()
   const [error, setError] = useState<string>()
   const [operationBusy, setOperationBusy] = useState(false)
-  const [createResult, createAction, createPending] = useActionState(createGroup, null)
+  const [createResult, createAction, createPending] = useActionState(createGroup, JSON_NULL)
   const busy = operationBusy || createPending
   const admin = adminRole(data.role)
   const activeTab = admin ? view : 'groups'
