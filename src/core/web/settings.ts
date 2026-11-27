@@ -7,6 +7,7 @@ import { listConnectorGrants, revokeConnectorGrant } from '#commands/oauth.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import * as workspaces from '#commands/workspaces.ts'
 import { isInteractiveBrowserSession } from '#contracts/api-auth.ts'
+import type { ApiError, ScopeError } from '#contracts/errors.ts'
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import {
@@ -18,12 +19,13 @@ import {
   SettingsOkSchema,
   SettingsTokensSchema,
 } from '#contracts/web-schemas/settings.ts'
-import type { CoreReply } from '#core/contract.ts'
+import type { CorePublicError, CoreReply } from '#core/contract.ts'
 import { coreFailure, coreReply } from '#core/contract.ts'
 import { publicDomainFailure } from '#core/domain-errors.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
 import { schema } from '#db'
 import { apiOrigin } from '#deployment'
+import type { DataQueryError } from '#services/errors.ts'
 import * as groupQueries from '#services/groups.ts'
 import { listProjects } from '#services/projects.ts'
 import { listWorkspaceMembers, listWorkspaceTokenMetadata } from '#services/workspaces.ts'
@@ -34,7 +36,7 @@ import type { BrowserCommand } from './command-contract.ts'
 import { browserCommand } from './command.ts'
 import { checkedPageRead, requireDataWorkspace, visibleProjectPredicate } from './data-context.ts'
 import { webRead } from './issue-operations.ts'
-import type { RequestScope, WebRequest } from './scope.ts'
+import type { RequestScope, WebRequest, WorkspaceMembership } from './scope.ts'
 
 type SettingsCommand<R, Args extends unknown[] = []> = (proof: BrowserCommand, ...args: Args) => CoreReply<R>
 interface SettingsHandlers<R> {
@@ -55,7 +57,16 @@ interface SettingsHandlers<R> {
 }
 
 const admin = (role: string | undefined): boolean => role === 'owner' || role === 'admin'
-const readContext = function readContext(env: CoreEnvironment, proof: BrowserCommand) {
+interface SettingsReadContext {
+  ctx: ServiceCtx
+  workspace: WorkspaceMembership
+  scope: Effect.Success<ReturnType<typeof loadBrowserScope>>
+}
+
+const readContext = function readContext(
+  env: CoreEnvironment,
+  proof: BrowserCommand,
+): Effect.Effect<SettingsReadContext, unknown> {
   return Effect.gen(function* () {
     const input = yield* decodeBrowserCommand(proof).pipe(
       Effect.mapError(() => coreFailure(HTTP_BAD_REQUEST, 'Invalid browser request.')),
@@ -93,7 +104,7 @@ const authorizeGrantProject = function authorizeGrantProject(
   scope: RequestScope,
   workspaceId: string,
   projectId: string,
-) {
+): Effect.Effect<void, ScopeError | ApiError | DataQueryError | CorePublicError> {
   return Effect.gen(function* () {
     const visibility = yield* checkedPageRead(() =>
       and(visibleProjectPredicate(scope, workspaceId, schema.projects.id), eq(schema.projects.id, projectId)),

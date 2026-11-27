@@ -51,7 +51,10 @@ interface WikiCommandHandlers<R> {
 
 export const WikiDiffSchema = Schema.Struct({ diff: Schema.String })
 
-const importScope = function importScope(env: CoreEnvironment, proof: BrowserCommand) {
+const importScope = function importScope(
+  env: CoreEnvironment,
+  proof: BrowserCommand,
+): ReturnType<typeof loadBrowserScope> {
   return Effect.gen(function* () {
     const scope = yield* loadBrowserScope(env, proof.request, {
       workspaceHint: proof.workspaceSlug,
