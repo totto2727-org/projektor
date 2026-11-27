@@ -13,6 +13,8 @@ import { LazyMarkdownEditor as MarkdownEditor } from './lazy-markdown-editor.tsx
 import type { WikiCreateForm } from './wiki-page-creation-state.ts'
 import type { TemplateOption } from './wiki-page-model.ts'
 
+const BLANK_TEMPLATE_OPTION: SelectOption = { label: 'No template (blank page)', value: '' }
+
 const renderCreatePageTitleLabel = (id: string): JSX.Element => (
   <label htmlFor={id} className='block font-medium text-sm text-text-base mb-1'>
     Title <span className='text-danger-text'>*</span>
@@ -35,10 +37,7 @@ export const CreatePageForm = ({ creation }: { creation: WikiPageCreation }): JS
   } = form
   const formId = useId()
   const templateOptions = useMemo<SelectOption[]>(
-    () => [
-      { label: 'No template (blank page)', value: '' },
-      ...templates.map(({ slug: value, title: label }) => ({ label, value })),
-    ],
+    () => [BLANK_TEMPLATE_OPTION, ...templates.map(({ slug: value, title: label }) => ({ label, value }))],
     [templates],
   )
   const selectedTemplate = templates.find((template) => template.slug === form.createTemplateSlug)
