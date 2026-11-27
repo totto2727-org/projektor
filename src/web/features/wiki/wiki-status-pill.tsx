@@ -11,9 +11,7 @@ const WIKI_STATUS_PILL_STYLE: Record<string, CSSProperties> = {
 
 export const WikiStatusPill = ({ status }: { status: string }): JSX.Element => {
   const inheritedStatus = status in WIKI_STATUS_PILL_STYLE && !Object.hasOwn(WIKI_STATUS_PILL_STYLE, status)
-  const style = inheritedStatus
-    ? undefined
-    : (WIKI_STATUS_PILL_STYLE[status] ?? WIKI_STATUS_PILL_STYLE.draft)
+  const style = inheritedStatus ? undefined : (WIKI_STATUS_PILL_STYLE[status] ?? WIKI_STATUS_PILL_STYLE.draft)
   return (
     <span
       className='inline-flex items-center px-2 py-[0.1rem] rounded-full text-[0.72rem] font-semibold uppercase tracking-wide'
