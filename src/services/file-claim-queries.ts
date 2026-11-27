@@ -96,8 +96,7 @@ export const loadActiveClaimsByPath = async function loadActiveClaimsByPath(
          * next claimer just like a claim whose agent session went stale. */
         live: Predicate.isNullish(claim.agentId)
           ? claim.claimedAt > agentlessCutoff
-          : sessionStatus === 'active' &&
-            (sessionHeartbeat ?? MISSING_SESSION_HEARTBEAT_EPOCH_SECONDS) > cutoff,
+          : sessionStatus === 'active' && (sessionHeartbeat ?? MISSING_SESSION_HEARTBEAT_EPOCH_SECONDS) > cutoff,
       },
     ]),
   )
