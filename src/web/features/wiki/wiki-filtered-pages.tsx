@@ -6,9 +6,29 @@ import type { JSX } from 'react'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
 import { TagChips } from './tag-chips.tsx'
-import { WikiPageListButton } from './wiki-page-list-button.tsx'
+import { WIKI_PAGE_LIST_ITEM_CLASS } from './wiki-page-list-style.ts'
 import type { WikiListItem } from './wiki-page-model.ts'
 import { WikiStatusPill } from './wiki-status-pill.tsx'
+
+const renderFilteredWikiPageButton = (result: WikiListItem, onSelect: (slug: string) => void): JSX.Element => (
+  <button
+    type='button'
+    className={WIKI_PAGE_LIST_ITEM_CLASS}
+    onClick={() => {
+      onSelect(result.slug)
+    }}
+  >
+    <span className='font-medium'>{result.title}</span>
+    {(String.isNonEmpty(result.type ?? '') ||
+      String.isNonEmpty(result.status ?? '') ||
+      Array.isArrayNonEmpty(result.tags)) && (
+      <span className='block mt-[0.15rem]'>
+        {isNonEmptyText(result.status) && <WikiStatusPill status={result.status} />}
+        <TagChips tags={result.tags} />
+      </span>
+    )}
+  </button>
+)
 
 /*
  * PROJ-488: flat, non-hierarchical list shown in the sidebar when a type/status/tag
@@ -34,18 +54,7 @@ export const FilteredPagesList = ({
   return (
     <ul className='list-none m-0 p-0'>
       {results.map((result) => (
-        <li key={result.id}>
-          <WikiPageListButton result={result} onSelect={onSelect}>
-            {(String.isNonEmpty(result.type ?? '') ||
-              String.isNonEmpty(result.status ?? '') ||
-              Array.isArrayNonEmpty(result.tags)) && (
-              <span className='block mt-[0.15rem]'>
-                {isNonEmptyText(result.status) && <WikiStatusPill status={result.status} />}
-                <TagChips tags={result.tags} />
-              </span>
-            )}
-          </WikiPageListButton>
-        </li>
+        <li key={result.id}>{renderFilteredWikiPageButton(result, onSelect)}</li>
       ))}
     </ul>
   )
