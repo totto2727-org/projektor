@@ -10,7 +10,7 @@ import type * as AttachmentActions from '@/attachment-actions.ts'
 import { uploadInlineImage } from '@/attachment-actions.ts'
 
 import type * as Actions from './actions.ts'
-import { discardWikiDraft, getWikiDraft, getWikiPage, saveWikiDraft, saveWikiPage } from './actions.ts'
+import { createWikiPage, discardWikiDraft, getWikiDraft, getWikiPage, saveWikiDraft, saveWikiPage } from './actions.ts'
 import { navigateFeature } from './navigation.ts'
 import { WikiPageClient } from './wiki-page-client.tsx'
 import type { WikiSeed } from './wiki-page-client.tsx'
@@ -158,6 +158,59 @@ describe('wiki page client', () => {
     })
     vi.mocked(discardWikiDraft).mockResolvedValue({ ok: true, value: { ok: true, revision: 'discarded' } })
   })
+  test('keeps a manually edited slug and retries a failed page creation', async () => {
+    vi.mocked(createWikiPage).mockResolvedValueOnce({ ok: false, message: 'Create denied', status: 403 })
+    render(<WikiPageClient initial={seed('create')} />)
+    fireEvent.change(screen.getByLabelText('Title *'), { target: { value: 'Original title' } })
+    expect(screen.getByLabelText<HTMLInputElement>('Slug').value).toBe('original-title')
+    fireEvent.change(screen.getByLabelText('Slug'), { target: { value: 'custom-slug' } })
+    fireEvent.change(screen.getByLabelText('Title *'), { target: { value: 'Changed title' } })
+    expect(screen.getByLabelText<HTMLInputElement>('Slug').value).toBe('custom-slug')
+    fireEvent.change(screen.getByLabelText('Markdown'), { target: { value: 'Draft content' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create page' }))
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('Create denied')
+    })
+    expect(screen.getByLabelText<HTMLInputElement>('Title *').value).toBe('Changed title')
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Markdown').value).toBe('Draft content')
+    expect(vi.mocked(createWikiPage)).toHaveBeenCalledWith({
+      workspaceSlug: 'team',
+      projectId: undefined,
+      title: 'Changed title',
+      slug: 'custom-slug',
+      content: 'Draft content',
+    })
+    vi.mocked(createWikiPage).mockResolvedValueOnce({ ok: false, message: 'Still denied', status: 403 })
+    fireEvent.click(screen.getByRole('button', { name: 'Create page' }))
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('Still denied')
+    })
+    expect(vi.mocked(createWikiPage)).toHaveBeenCalledTimes(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(screen.getByRole('button', { name: '+ New page' }))
+    expect(screen.getByLabelText<HTMLInputElement>('Title *').value).toBe('')
+    expect(screen.getByLabelText<HTMLInputElement>('Slug').value).toBe('')
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Markdown').value).toBe('')
+    fireEvent.change(screen.getByLabelText('Title *'), { target: { value: 'Fresh title' } })
+    expect(screen.getByLabelText<HTMLInputElement>('Slug').value).toBe('fresh-title')
+  })
+
+  test('clears create content when selecting a template and retains blank content when clearing it', async () => {
+    const initial = { ...seed('create'), templates: [{ id: 'template-id', slug: 'starter', title: 'Starter' }] }
+    render(<WikiPageClient initial={initial} />)
+    fireEvent.change(screen.getByLabelText('Markdown'), { target: { value: 'Discard this text' } })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Seed content from template' }))
+    const starter = await screen.findByRole('option', { name: 'Starter' })
+    fireEvent.pointerDown(starter, { pointerType: 'mouse' })
+    fireEvent.click(starter)
+    expect(screen.queryByLabelText('Markdown')).toBeNull()
+    fireEvent.click(screen.getByRole('combobox', { name: 'Seed content from template' }))
+    const blank = await screen.findByRole('option', { name: 'No template (blank page)' })
+    fireEvent.pointerDown(blank, { pointerType: 'mouse' })
+    fireEvent.click(blank)
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Markdown').value).toBe('')
+  })
+
   describe('wiki delayed draft lifecycle', () => {
     const debounce = async function debounce(): Promise<void> {
       await act(async () => {

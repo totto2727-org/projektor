@@ -1729,12 +1729,18 @@ interface WikiCreateForm {
   submitCreate: () => Promise<string | undefined>
 }
 
-const useCreatePageForm = function useCreatePageForm(
-  workspaceSlug: string | undefined,
-  projectId: string,
-): WikiCreateForm {
-  const seed = useWikiSeed()
-  const [creating, setCreating] = useState(seed.mode === 'create' || Boolean(seed.createTitle))
+interface WikiCreateInput {
+  values: typeof CreateFields.Type
+  resetInput: (parentId: string | null, clearError: () => void) => void
+  validate: () => unknown
+  isValid: () => boolean
+  setContent: (value: string) => void
+  onTitleChange: (value: string) => void
+  onSlugChange: (value: string) => void
+  onTemplateChange: (value: string) => void
+}
+
+const useWikiCreateInput = (seed: WikiSeed): WikiCreateInput => {
   const createForm = useForm({
     defaultValues: {
       title: seed.createTitle,
@@ -1745,46 +1751,74 @@ const useCreatePageForm = function useCreatePageForm(
     },
     validators: { onChange: Schema.toStandardSchemaV1(CreateFields) },
   })
+  const values = useSelector(createForm.store, (state) => state.values)
+  const [slugManuallyEdited, setSlugManuallyEdited] = useState(false)
+  const onCreateTitleChange = function onCreateTitleChange(title: string): void {
+    createForm.setFieldValue('title', title)
+    if (!slugManuallyEdited) {
+      createForm.setFieldValue('slug', slugify(title))
+    }
+  }
+
+  const onCreateSlugChange = function onCreateSlugChange(slug: string): void {
+    createForm.setFieldValue('slug', slug)
+    setSlugManuallyEdited(true)
+  }
+
+  const onCreateTemplateChange = function onCreateTemplateChange(templateSlug: string): void {
+    createForm.setFieldValue('templateSlug', templateSlug)
+    if (templateSlug) {
+      createForm.setFieldValue('content', '')
+    }
+  }
+
+  const resetInput = (parentId: string | null, clearError: () => void): void => {
+    createForm.setFieldValue('title', '')
+    createForm.setFieldValue('slug', '')
+    createForm.setFieldValue('content', '')
+    createForm.setFieldValue('parentId', parentId)
+    clearError()
+    setSlugManuallyEdited(false)
+    createForm.setFieldValue('templateSlug', '')
+  }
+  const validate = (): unknown => createForm.validate('change')
+  const isValid = (): boolean => createForm.state.isValid
+  return {
+    values,
+    resetInput,
+    validate,
+    isValid,
+    setContent: (value) => {
+      createForm.setFieldValue('content', value)
+    },
+    onTitleChange: onCreateTitleChange,
+    onSlugChange: onCreateSlugChange,
+    onTemplateChange: onCreateTemplateChange,
+  }
+}
+
+const useCreatePageForm = function useCreatePageForm(
+  workspaceSlug: string | undefined,
+  projectId: string,
+): WikiCreateForm {
+  const seed = useWikiSeed()
+  const [creating, setCreating] = useState(seed.mode === 'create' || Boolean(seed.createTitle))
+  const input = useWikiCreateInput(seed)
   const {
     title: createTitle,
     slug: createSlug,
     content: createContent,
     parentId: createParentId,
     templateSlug: createTemplateSlug,
-  } = useSelector(createForm.store, (state) => state.values)
-  const setCreateTitle = (value: string): void => {
-    createForm.setFieldValue('title', value)
-  }
-  const setCreateSlug = (value: string): void => {
-    createForm.setFieldValue('slug', value)
-  }
-  const setCreateContent = (value: string): void => {
-    createForm.setFieldValue('content', value)
-  }
-  const setCreateParentId = (value: string | null): void => {
-    createForm.setFieldValue('parentId', value)
-  }
-  const setCreateTemplateSlug = (value: string): void => {
-    createForm.setFieldValue('templateSlug', value)
-  }
+  } = input.values
   const [createError, setCreateError] = useState<string>()
   const [createSaving, setCreateSaving] = useState(false)
-  const [slugManuallyEdited, setSlugManuallyEdited] = useState(false)
-  /*
-   * PROJ-491 (R9): "" means no template selected — content is edited freely. Selecting a
-   * template seeds content from create_wiki_page's templateSlug (server-side, mutually
-   * exclusive with content) rather than duplicating the strip-template-flag logic here.
-   */
 
   const startCreate = function startCreate(parentId: string | null = null): void {
     setCreating(true)
-    setCreateTitle('')
-    setCreateSlug('')
-    setCreateContent('')
-    setCreateParentId(parentId)
-    setCreateError(undefined)
-    setSlugManuallyEdited(false)
-    setCreateTemplateSlug('')
+    input.resetInput(parentId, () => {
+      setCreateError(undefined)
+    })
   }
 
   const cancelCreate = function cancelCreate(): void {
@@ -1792,28 +1826,9 @@ const useCreatePageForm = function useCreatePageForm(
     setCreateError(undefined)
   }
 
-  const onCreateTitleChange = function onCreateTitleChange(title: string): void {
-    setCreateTitle(title)
-    if (!slugManuallyEdited) {
-      setCreateSlug(slugify(title))
-    }
-  }
-
-  const onCreateSlugChange = function onCreateSlugChange(slug: string): void {
-    setCreateSlug(slug)
-    setSlugManuallyEdited(true)
-  }
-
-  const onCreateTemplateChange = function onCreateTemplateChange(templateSlug: string): void {
-    setCreateTemplateSlug(templateSlug)
-    if (templateSlug) {
-      setCreateContent('')
-    }
-  }
-
   const submitCreate = async function submitCreate(): Promise<string | undefined> {
-    await createForm.validate('change')
-    if (!createForm.state.isValid) {
+    await input.validate()
+    if (!input.isValid()) {
       setCreateError('Check the title, slug, and content limits.')
       return undefined
     }
@@ -1864,16 +1879,16 @@ const useCreatePageForm = function useCreatePageForm(
     createTitle,
     createSlug,
     createContent,
-    setCreateContent,
+    setCreateContent: input.setContent,
     createParentId,
     createError,
     createSaving,
     createTemplateSlug,
     startCreate,
     cancelCreate,
-    onCreateTitleChange,
-    onCreateSlugChange,
-    onCreateTemplateChange,
+    onCreateTitleChange: input.onTitleChange,
+    onCreateSlugChange: input.onSlugChange,
+    onCreateTemplateChange: input.onTemplateChange,
     submitCreate,
   }
 }
