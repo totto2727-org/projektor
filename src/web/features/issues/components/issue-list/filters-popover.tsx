@@ -27,6 +27,17 @@ const activePill = (background: string): typeof inactivePill => ({
   color: 'var(--on-accent)',
   fontWeight: ACTIVE_PILL_FONT_WEIGHT,
 })
+const activeFilterPill = activePill('var(--accent)')
+const filterToggleStyles = {
+  inactive: {
+    enabled: { ...inactivePill, cursor: 'pointer', opacity: 1 },
+    disabled: { ...inactivePill, cursor: 'default', opacity: 0.4 },
+  },
+  active: {
+    enabled: { ...activeFilterPill, cursor: 'pointer', opacity: 1 },
+    disabled: { ...activeFilterPill, cursor: 'default', opacity: 0.4 },
+  },
+}
 const priorityPills = (['urgent', 'high', 'medium', 'low'] as const).map((priority) => ({
   priority,
   selectedStyle: activePill(`var(--priority-${priority}-solid)`),
@@ -187,16 +198,7 @@ const FiltersToggleButton = ({
   activeFilterCount: number
   onToggle: () => void
 }): JSX.Element => {
-  const activeStyle =
-    activeFilterCount > NO_ACTIVE_FILTERS
-      ? { border: 'none', background: 'var(--accent)', color: 'var(--on-accent)', fontWeight: 600 }
-      : {
-          border: '1px solid var(--border)',
-          background: 'var(--bg)',
-          color: 'var(--text)',
-          fontWeight: 400,
-        }
-  const searchState = isSearchActive ? { cursor: 'default', opacity: 0.4 } : { cursor: 'pointer', opacity: 1 }
+  const styles = activeFilterCount > NO_ACTIVE_FILTERS ? filterToggleStyles.active : filterToggleStyles.inactive
 
   return (
     <button
@@ -205,10 +207,7 @@ const FiltersToggleButton = ({
       disabled={isSearchActive}
       onClick={onToggle}
       className='py-1 px-[0.625rem] rounded-full text-[0.8rem] transition-opacity duration-150'
-      style={{
-        ...activeStyle,
-        ...searchState,
-      }}
+      style={isSearchActive ? styles.disabled : styles.enabled}
     >
       {activeFilterCount > NO_ACTIVE_FILTERS ? `Filters (${activeFilterCount})` : 'Filters'}
     </button>
