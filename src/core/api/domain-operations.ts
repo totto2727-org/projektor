@@ -283,7 +283,7 @@ export const makeApiDomainHandlers = function makeApiDomainHandlers<R>(
       'apiRevokeConnectorGrant',
       personalCredential('apiRevokeConnectorGrant', 'write', async (env, ctx, grantId: string) => {
         const { oauthApi } = await import('#contracts/oauth-provider.ts')
-        return oauth.revokeConnectorGrant(oauthApi(env), ctx.userId, ctx.workspaceId, grantId)
+        return oauth.revokeConnectorGrant(oauthApi(env), ctx, grantId)
       }),
     ],
     ['apiDeleteWorkspace', operation('apiDeleteWorkspace', 'write', workspaces.deleteWorkspace)],

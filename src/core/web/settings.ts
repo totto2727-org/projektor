@@ -298,7 +298,7 @@ export const makeSettingsHandlers = <R>(
     webDisconnectConnector: (proof: BrowserCommand, connectorId: string): CoreReply<R> =>
       mutation('webDisconnectConnector', SettingsOkSchema, proof, async (ctx, env) => {
         const provider = await import('#services/oauth-provider.ts')
-        return revokeConnectorGrant(provider.oauthApi(env), ctx.userId, ctx.workspaceId, connectorId)
+        return revokeConnectorGrant(provider.oauthApi(env), ctx, connectorId)
       }),
   }
 }

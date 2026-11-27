@@ -7,6 +7,7 @@ import type { ConsentWorkspace } from '#contracts/oauth-consent.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 import { NotFoundError } from './errors.ts'
+import type { ServiceCtx } from './types.ts'
 
 export {
   describeScope,
@@ -107,15 +108,13 @@ export const listConnectorGrants = async function listConnectorGrants(
  * The provider enforces user ownership. This lookup additionally prevents cross-workspace revocation.
  *
  * @param {OAuthHelpers} api OAuth provider helpers for listing and revoking grants.
- * @param {string} userId User who granted consent.
- * @param {string} workspaceId Workspace in which the grant must be visible.
+ * @param {Pick<ServiceCtx, 'userId' | 'workspaceId'>} ctx The authenticated user and workspace in which the grant must be visible.
  * @param {string} grantId Provider identifier of the grant to revoke.
  * @returns {Promise<{ ok: true }>} An acknowledgment after the provider revokes the grant.
  */
 export const revokeConnectorGrant = async function revokeConnectorGrant(
   api: OAuthHelpers,
-  userId: string,
-  workspaceId: string,
+  { userId, workspaceId }: Pick<ServiceCtx, 'userId' | 'workspaceId'>,
   grantId: string,
 ): Promise<{ ok: true }> {
   const grants = await listConnectorGrants(api, userId, workspaceId)
