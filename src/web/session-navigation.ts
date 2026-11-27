@@ -5,6 +5,8 @@ import { HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
 
 import { ApiError, checkSameOriginMutation } from './server/server-context.ts'
 
+const MAX_SESSION_FORM_BYTES = 8192
+
 const FlatFormFields = Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Array(Schema.String)]))
 const SessionForm = Schema.Struct({
   action: Schema.Literals(['login', 'logout']),
@@ -37,7 +39,7 @@ export const sessionNavigation = function sessionNavigation(
         () => 0,
         (size, chunk) => {
           const next = size + chunk.byteLength
-          return next > 8192
+          return next > MAX_SESSION_FORM_BYTES
             ? Effect.fail(new ApiError('request', HTTP_BAD_REQUEST, 'The session navigation form is too large.'))
             : Effect.succeed([next, [chunk]] as const)
         },
