@@ -4,7 +4,7 @@ import { String, Array, Iterable, Predicate } from 'effect'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { safeDecodeURIComponent } from '#contracts/urls.ts'
-import { schema } from '#db'
+import { SQL_NULL, schema } from '#db'
 import type { drizzle } from '#db'
 
 import type { ServiceCtx } from './types.ts'
@@ -260,7 +260,7 @@ const resolveTargetsFromMaps = function resolveTargetsFromMaps(
   const resolved = new Map<string, ResolvedLink>()
   Iterable.forEach(targets, (target) => {
     if (target.kind === 'title') {
-      const targetPageId = titleMatches.get(foldWikiTitle(target.title)) ?? null
+      const targetPageId = titleMatches.get(foldWikiTitle(target.title)) ?? SQL_NULL
       const key = targetPageId ?? `title:${foldWikiTitle(target.title)}`
       if (!resolved.has(key)) {
         resolved.set(key, {
@@ -275,7 +275,7 @@ const resolveTargetsFromMaps = function resolveTargetsFromMaps(
       const key = page?.id ?? `slug:${target.slug.toLowerCase()}`
       if (!resolved.has(key)) {
         resolved.set(key, {
-          targetPageId: page?.id ?? null,
+          targetPageId: page?.id ?? SQL_NULL,
           targetTitle: page?.title ?? target.slug,
           targetText: target.slug,
           targetKind: 'slug',
