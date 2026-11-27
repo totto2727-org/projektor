@@ -15,6 +15,11 @@ const STATUS_OPTIONS = [
   { value: 'changes_requested', label: '要修正', color: 'text-text-muted bg-surface' },
   { value: 'done', label: '完了', color: 'text-text-base bg-success-bg' },
 ] satisfies { value: ReviewStatus; label: string; color: string }[]
+const STATUS_OPTION_ELEMENTS = STATUS_OPTIONS.map((entry) => (
+  <option key={entry.value} value={entry.value}>
+    {entry.label}
+  </option>
+))
 
 interface ReviewTargetDisplay {
   href: Attachment['url']
@@ -34,6 +39,43 @@ const getReviewTargetDisplay = (attachment: Attachment, workspaceSlug: string): 
   return { href, name, option, status }
 }
 
+const renderReviewTargetName = (display: ReviewTargetDisplay): JSX.Element =>
+  Predicate.isNotNullish(display.href) && String.isNonEmpty(display.href) && Predicate.isNotNullish(display.status) ? (
+    <a
+      href={display.href}
+      target='_blank'
+      rel='noreferrer'
+      className='text-accent underline break-words flex-1 min-w-0 order-first basis-full sm:order-none sm:basis-auto'
+    >
+      {display.name}
+    </a>
+  ) : (
+    <span className='break-words flex-1 min-w-0 order-first basis-full sm:order-none sm:basis-auto'>
+      {display.name}
+    </span>
+  )
+
+const renderReviewStatusLabel = (selectedStatus: (typeof STATUS_OPTIONS)[number]): JSX.Element => (
+  <>
+    <span className={`rounded px-2 py-1 text-sm font-medium ${selectedStatus.color}`}>{selectedStatus.label}</span>
+    {selectedStatus.value !== 'in_review' && <span className='text-xs text-text-muted'>レビュー不要</span>}
+  </>
+)
+
+const renderReviewTargetFeedback = (
+  pending: { attachment: Attachment; saved: boolean } | undefined,
+  error: string | undefined,
+): JSX.Element => (
+  <>
+    {pending && <output className='block mt-2 text-sm text-text-muted'>更新中…</output>}
+    {isNonEmptyText(error) && (
+      <p role='alert' className='mt-2 text-sm text-danger-text'>
+        {error}
+      </p>
+    )}
+  </>
+)
+
 const ReviewTargetRow = ({
   attachment,
   workspaceSlug,
@@ -46,7 +88,8 @@ const ReviewTargetRow = ({
   const [pending, setPending] = useState<{ attachment: Attachment; saved: boolean }>()
   const [error, setError] = useState<string>()
   const busy = useRef(false)
-  const { href, name, option, status } = getReviewTargetDisplay(attachment, workspaceSlug)
+  const display = getReviewTargetDisplay(attachment, workspaceSlug)
+  const { name, option, status } = display
 
   if (pending?.saved === true && pending.attachment !== attachment) {
     setPending(undefined)
@@ -99,8 +142,7 @@ const ReviewTargetRow = ({
 
   const renderReviewStatusControls = (selectedStatus: (typeof STATUS_OPTIONS)[number]): JSX.Element => (
     <>
-      <span className={`rounded px-2 py-1 text-sm font-medium ${selectedStatus.color}`}>{selectedStatus.label}</span>
-      {status !== 'in_review' && <span className='text-xs text-text-muted'>レビュー不要</span>}
+      {renderReviewStatusLabel(selectedStatus)}
       <select
         aria-label={`${name}のレビューステータス`}
         value={status ?? ''}
@@ -113,11 +155,7 @@ const ReviewTargetRow = ({
         }}
         className='min-h-[44px] max-w-full rounded border border-border bg-bg px-2 text-sm text-text-base'
       >
-        {STATUS_OPTIONS.map((entry) => (
-          <option key={entry.value} value={entry.value}>
-            {entry.label}
-          </option>
-        ))}
+        {STATUS_OPTION_ELEMENTS}
       </select>
     </>
   )
@@ -129,26 +167,10 @@ const ReviewTargetRow = ({
     >
       <div className='flex flex-wrap items-center gap-3'>
         {renderReviewTargetToggle()}
-        {Predicate.isNotNullish(href) && String.isNonEmpty(href) && Predicate.isNotNullish(status) ? (
-          <a
-            href={href}
-            target='_blank'
-            rel='noreferrer'
-            className='text-accent underline break-words flex-1 min-w-0 order-first basis-full sm:order-none sm:basis-auto'
-          >
-            {name}
-          </a>
-        ) : (
-          <span className='break-words flex-1 min-w-0 order-first basis-full sm:order-none sm:basis-auto'>{name}</span>
-        )}
+        {renderReviewTargetName(display)}
         {option ? renderReviewStatusControls(option) : <span className='text-sm text-text-muted'>対象外</span>}
       </div>
-      {pending && <output className='block mt-2 text-sm text-text-muted'>更新中…</output>}
-      {isNonEmptyText(error) && (
-        <p role='alert' className='mt-2 text-sm text-danger-text'>
-          {error}
-        </p>
-      )}
+      {renderReviewTargetFeedback(pending, error)}
     </li>
   )
 }
