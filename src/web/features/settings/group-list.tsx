@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -30,6 +30,9 @@ const renderGroupTableHead = (admin: boolean): JSX.Element => (
 
 export const GroupsList = ({ groups, admin, busy, onSelect, onDelete }: GroupListProps): JSX.Element => {
   const [deleteId, setDeleteId] = useState<string>()
+  const cancelDelete = useCallback(() => {
+    setDeleteId(undefined)
+  }, [])
   const name = (group: GroupSummary): JSX.Element =>
     admin ? (
       <button
@@ -58,14 +61,7 @@ export const GroupsList = ({ groups, admin, busy, onSelect, onDelete }: GroupLis
         >
           Yes
         </Button>
-        <Button
-          variant='outline'
-          size='sm'
-          disabled={busy}
-          onClick={() => {
-            setDeleteId(undefined)
-          }}
-        >
+        <Button variant='outline' size='sm' disabled={busy} onClick={cancelDelete}>
           No
         </Button>
       </span>
