@@ -27,6 +27,11 @@ import type { MetricId } from './metric-definitions.ts'
 import { MetricHelp, SectionHeading } from './metric-help.tsx'
 import type { CodeHeatmapResponse, Distribution, FlowMetrics, HeatmapMode, RangeState } from './types.ts'
 
+const GRANULARITY_OPTIONS = [
+  { label: 'Weekly', value: 'week' },
+  { label: 'Daily', value: 'day' },
+]
+
 const StatTile = ({ label, value }: { label: string; value: string }): JSX.Element => (
   <div className='px-4 py-3 bg-surface border border-border rounded-lg min-w-0'>
     <p className='m-0 mb-1 text-[0.72rem] font-semibold text-text-muted uppercase tracking-[0.04em]'>{label}</p>
@@ -304,10 +309,7 @@ export const MetricsDashboard = ({
         {(field) => (
           <Select
             value={field.state.value}
-            options={[
-              { label: 'Weekly', value: 'week' },
-              { label: 'Daily', value: 'day' },
-            ]}
+            options={GRANULARITY_OPTIONS}
             ariaLabel='Chart granularity'
             onChange={(value) => {
               field.handleChange(value as 'day' | 'week')

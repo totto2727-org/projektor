@@ -114,8 +114,8 @@ export const renderSprints = function renderSprints(scope: RequestScope, url: UR
         project={project}
         projectId={project.id}
         workspaceSlug={workspace.slug}
-        initialSprints={mode === 'all' ? [...sprints] : sprints.filter((sprint) => sprint.status === mode)}
-        allSprints={[...sprints]}
+        initialSprints={mode === 'all' ? sprints : sprints.filter((sprint) => sprint.status === mode)}
+        allSprints={sprints}
         mode={mode}
         initialIssues={issues}
       />

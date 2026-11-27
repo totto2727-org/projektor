@@ -255,7 +255,7 @@ const SprintForm = ({
 
 interface RowProps {
   sprint: Sprint
-  sprints: Sprint[]
+  sprints: Readonly<Sprint[]>
   issues: SprintIssue[]
   workspaceSlug: string
   projectId: string
@@ -278,7 +278,7 @@ const MoveIssuesForm = ({
   onClose,
 }: {
   sprint: Sprint
-  sprints: Sprint[]
+  sprints: Readonly<Sprint[]>
   issues: SprintIssue[]
   workspaceSlug: string
   projectId: string
@@ -721,7 +721,7 @@ const renderVelocityLegend = function renderVelocityLegend(): JSX.Element {
   )
 }
 
-const VelocityChart = ({ sprints, issues }: { sprints: Sprint[]; issues: SprintIssue[] }): JSX.Element => {
+const VelocityChart = ({ sprints, issues }: { sprints: Readonly<Sprint[]>; issues: SprintIssue[] }): JSX.Element => {
   const data = sprints.map((sprint) => {
     const rows = issues.filter((issue) => issue.sprint_id === sprint.id)
     return {
@@ -776,7 +776,7 @@ const VelocityChart = ({ sprints, issues }: { sprints: Sprint[]; issues: SprintI
 /**
  * Data stays prop-owned. A same-URL server refresh changes the list, not an open draft.
  *
- * @param {{ projectId: string; workspaceSlug: string; initialSprints: Sprint[]; initialIssues?: SprintIssue[]; allSprints?: Sprint[]; mode?: SprintListMode; project?: ProjectIdentity }} props The project scope and server-supplied sprint list, canonical sprints, and issues.
+ * @param {{ projectId: string; workspaceSlug: string; initialSprints: Readonly<Sprint[]>; initialIssues?: SprintIssue[]; allSprints?: Readonly<Sprint[]>; mode?: SprintListMode; project?: ProjectIdentity }} props The project scope and server-supplied sprint list, canonical sprints, and issues.
  * @returns {JSX.Element} The sprint list and its creation, editing, and issue controls.
  */
 export const SprintManager = ({
@@ -790,10 +790,10 @@ export const SprintManager = ({
 }: {
   projectId: string
   workspaceSlug: string
-  initialSprints: Sprint[]
+  initialSprints: Readonly<Sprint[]>
   initialIssues?: SprintIssue[]
   /** Full canonical context for activation, moves and velocity, not list selection. */
-  allSprints?: Sprint[]
+  allSprints?: Readonly<Sprint[]>
   mode?: SprintListMode
   project?: ProjectIdentity
 }): JSX.Element => {
@@ -921,7 +921,7 @@ export const SprintManager = ({
           </Button>
         ))}
       </nav>
-      {Array.isArrayEmpty(sprints) ? (
+      {Array.isReadonlyArrayEmpty(sprints) ? (
         <div className='p-8 text-center text-text-muted bg-surface rounded-lg border border-border'>
           <p className='m-0 mb-2'>{mode === 'all' ? 'No sprints yet.' : `No ${mode} sprints.`}</p>
           <p className='m-0 text-sm'>Create a sprint to organise issues into time-boxed iterations.</p>
