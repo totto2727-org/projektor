@@ -14,6 +14,17 @@ vi.mock(import('./actions.ts'), () => ({
   setFeedbackSourceActive: vi.fn<typeof Actions.setFeedbackSourceActive>(),
 }))
 
+const activeSource = Object.freeze({
+  id: 'source',
+  name: 'Source',
+  description: JSON_NULL,
+  isActive: true,
+  allowedOrigins: JSON_NULL,
+  tokenPreview: 'old…',
+  createdAt: 1,
+  revokedAt: JSON_NULL,
+})
+
 // The transport is deferred so repeated confirmation arrives before completion.
 describe('covers feedback source actions in progress', () => {
   afterEach(() => {
@@ -24,21 +35,7 @@ describe('covers feedback source actions in progress', () => {
   test('single-flights rapid rotation confirmation and reveals only its resulting token', async () => {
     const pending = Promise.withResolvers<Awaited<ReturnType<typeof rotateFeedbackSourceToken>>>()
     vi.mocked(rotateFeedbackSourceToken).mockReturnValue(pending.promise)
-    render(
-      <FeedbackSourceSettings
-        projectId='project'
-        source={{
-          id: 'source',
-          name: 'Source',
-          description: JSON_NULL,
-          isActive: true,
-          allowedOrigins: JSON_NULL,
-          tokenPreview: 'old…',
-          createdAt: 1,
-          revokedAt: JSON_NULL,
-        }}
-      />,
-    )
+    render(<FeedbackSourceSettings projectId='project' source={activeSource} />)
     fireEvent.click(screen.getByRole('button', { name: 'Rotate token' }))
     const confirm = screen.getByRole('button', { name: 'Yes' })
     act(() => {
@@ -58,21 +55,7 @@ describe('covers feedback source actions in progress', () => {
   test('releases rotation confirmation after a failure so a deliberate retry can succeed', async () => {
     vi.mocked(rotateFeedbackSourceToken).mockRejectedValueOnce(new Error('Unavailable'))
     vi.mocked(rotateFeedbackSourceToken).mockResolvedValueOnce({ ok: true, value: { token: 'retry-token' } })
-    render(
-      <FeedbackSourceSettings
-        projectId='project'
-        source={{
-          id: 'source',
-          name: 'Source',
-          description: JSON_NULL,
-          isActive: true,
-          allowedOrigins: JSON_NULL,
-          tokenPreview: 'old…',
-          createdAt: 1,
-          revokedAt: JSON_NULL,
-        }}
-      />,
-    )
+    render(<FeedbackSourceSettings projectId='project' source={activeSource} />)
     fireEvent.click(screen.getByRole('button', { name: 'Rotate token' }))
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Yes' })))
     expect(screen.getByRole('alert').textContent).toContain('Unavailable')
