@@ -96,13 +96,21 @@ const expectCoreService = function expectCoreService(service: unknown): void {
   expect(service.expr.src.LogicalId).toBe('Core')
 }
 
+const workerEnvironment = function workerEnvironment(resource: { Props: unknown }): Record<PropertyKey, unknown> {
+  const props = resource.Props
+  assert.ok(Predicate.hasProperty(props, 'env') && Predicate.isObject(props.env))
+  return props.env
+}
+
+const productionEnvironmentExpression: unknown = expect.objectContaining({ kind: 'ApplyExpr' })
+
 const storageNames = ['DB', 'KV', 'OAUTH_KV', 'R2']
 
 const expectNoStorage = function expectNoStorage(stack: Stack['Service'], id: 'Api' | 'Frontend'): void {
   const resource = stack.resources[id]
   const deniedNames = id === 'Api' ? storageNames.filter((name) => name !== 'OAUTH_KV') : storageNames
   Iterable.forEach(deniedNames, (name) => {
-    expect(resource.Props.env).not.toHaveProperty(name)
+    expect(workerEnvironment(resource)).not.toHaveProperty(name)
     expect(bindings(stack, id).some((binding) => binding.name === name)).toBe(false)
   })
   expect(
@@ -159,7 +167,7 @@ const captureRuntime = async function captureRuntime<E>(
       }),
     ),
   )
-  const coreEnv: unknown = stack.resources.Core.Props.env
+  const coreEnv = workerEnvironment(stack.resources.Core)
   return { stack, reads, coreEnv }
 }
 
@@ -169,9 +177,10 @@ describe('private Core deployment topology', () => {
     { id: 'Frontend', entrypoint: FrontendWorker },
   ])('selects the $id default export from its configured production module', async ({ id, entrypoint }) => {
     const { stack } = await register(false)
-    const { main } = stack.resources[id].Props
-    assert.ok(main)
-    const module: unknown = await import(main)
+    const props: unknown = stack.resources[id].Props
+    assert.ok(Predicate.hasProperty(props, 'main'))
+    assert.ok(Predicate.isString(props.main))
+    const module: unknown = await import(props.main)
     expect(module).toHaveProperty('default', entrypoint)
   })
 
@@ -206,7 +215,7 @@ describe('private Core deployment topology', () => {
     expectNoStorage(stack, 'Frontend')
     expect(bindings(stack, 'Frontend')).toContainEqual(expect.objectContaining({ name: 'CORE', type: 'service' }))
     Iterable.forEach(['API', 'API_BASE', 'JWT_SECRET'], (name) => {
-      expect(stack.resources.Frontend.Props.env).not.toHaveProperty(name)
+      expect(workerEnvironment(stack.resources.Frontend)).not.toHaveProperty(name)
     })
   })
 
@@ -229,7 +238,7 @@ describe('private Core deployment topology', () => {
       ] as const,
       ([id, adapter]) => {
         expectNoStorage(stack, id)
-        expect(adapter.Props.env?.CORE).toBe(core)
+        expect(workerEnvironment(adapter).CORE).toBe(core)
         const services = bindings(stack, id).filter((binding) => binding.type === 'service')
         expect(services).toHaveLength(1)
         expect(services[0].name).toBe('CORE')
@@ -249,10 +258,12 @@ describe('private Core deployment topology', () => {
     expect(stack.actions).toStrictEqual({})
     expect(stack.resources.Database.Props).toStrictEqual({ migrations: './migrations', name: 'projektor' })
     Iterable.forEach(['Core', 'Api', 'Frontend'], (id) => {
-      const environment = stack.resources[id].Props.env?.ENVIRONMENT
-      expect(Output.isOutput(environment)).toBe(true)
-      expect(environment.kind).toBe('ApplyExpr')
+      const environment = workerEnvironment(stack.resources[id]).ENVIRONMENT
+      assert.ok(Output.isOutput(environment))
+      assert.ok(Output.isApplyExpr(environment))
+      assert.ok(Output.isPropExpr(environment.expr))
       expect(environment.expr.identifier).toBe('migrationsHashes')
+      assert.ok(Output.isResourceExpr(environment.expr.expr))
       expect(environment.expr.expr.src.LogicalId).toBe('Database')
     })
     const local = await register(true)
@@ -447,7 +458,7 @@ describe('local development credentials', () => {
     const production = await register(false, null, undefined, { DEV_USER_EMAIL: 'untrusted@example.com' })
     Iterable.forEach([production.api, production.core, production.frontend], (resource) => {
       expect(resource.Props.env).toMatchObject({
-        ENVIRONMENT: expect.objectContaining({ kind: 'ApplyExpr' }),
+        ENVIRONMENT: productionEnvironmentExpression,
         AUTO_JOIN_ROLE: 'none',
         CF_ACCESS_TEAM_DOMAIN: deployment.access.teamDomain,
         CF_ACCESS_AUDIENCE: deployment.access.audience,
@@ -482,7 +493,7 @@ describe('deployment environment selection', () => {
     ])
     expect(production.api.Adopt).toBe(true)
     expect(production.core.Props.env).toMatchObject({
-      ENVIRONMENT: expect.objectContaining({ kind: 'ApplyExpr' }),
+      ENVIRONMENT: productionEnvironmentExpression,
     })
     expect((production.core.Props.env as WorkerBindingProps).DB).toBe(production.stack.resources.Database)
     expectNoStorage(production.stack, 'Api')
