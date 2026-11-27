@@ -77,18 +77,21 @@ filesRouter.get('/:id/metadata', async (httpContext) => {
     return serviceErrToResponse(httpContext, error)
   }
 })
+const attachmentFilename = function attachmentFilename(headers: Headers): string {
+  try {
+    return decodeURIComponent(headers.get('x-projektor-filename') ?? 'attachment')
+  } catch {
+    return 'attachment'
+  }
+}
+
 filesRouter.get('/:id', async (httpContext) => {
   const response = await coreFileRequest(httpContext, `/files/${encodeURIComponent(httpContext.req.param('id'))}`)
   if (!response.ok) {
     return response
   }
   const contentType = response.headers.get('content-type') ?? 'application/octet-stream'
-  let filename = 'attachment'
-  try {
-    filename = decodeURIComponent(response.headers.get('x-projektor-filename') ?? filename)
-  } catch {
-    /* Safe fallback */
-  }
+  const filename = attachmentFilename(response.headers)
   const inline = INLINE_TYPES.has(contentType)
   return new Response(response.body, {
     headers: {

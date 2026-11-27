@@ -228,22 +228,20 @@ const describeTool = function describeTool(tool: MCPTool): ToolDescription {
 
 const listTools = function listTools(httpContext: Context<HonoEnv>, workspace: { id: string }, id: unknown): Response {
   const domainsParam = httpContext.req.query('domains')
-  let tools = getAllTools(workspace.id)
+  const allTools = getAllTools(workspace.id)
   const requested = Predicate.isNotNullish(domainsParam) ? requestedDomains(domainsParam) : []
-  if (Array.isArrayNonEmpty(requested)) {
-    const invalid = requested.filter((slug) => !TOOL_DOMAIN_SLUGS.includes(slug))
-    if (Array.isArrayNonEmpty(invalid)) {
-      return httpContext.json(
-        jsonRpcError(id, {
-          code: JSON_RPC_INVALID_PARAMS,
-          message: `Unknown domain slug(s): ${invalid.join(', ')}. Valid domains: ${TOOL_DOMAIN_SLUGS.join(', ')}`,
-        }),
-        HTTP_BAD_REQUEST,
-      )
-    }
-    const allowed = toolNamesForDomains(requested)
-    tools = tools.filter((tool) => allowed.has(tool.name))
+  const invalid = requested.filter((slug) => !TOOL_DOMAIN_SLUGS.includes(slug))
+  if (Array.isArrayNonEmpty(invalid)) {
+    return httpContext.json(
+      jsonRpcError(id, {
+        code: JSON_RPC_INVALID_PARAMS,
+        message: `Unknown domain slug(s): ${invalid.join(', ')}. Valid domains: ${TOOL_DOMAIN_SLUGS.join(', ')}`,
+      }),
+      HTTP_BAD_REQUEST,
+    )
   }
+  const allowed = Array.isArrayNonEmpty(requested) ? toolNamesForDomains(requested) : undefined
+  const tools = allowed ? allTools.filter((tool) => allowed.has(tool.name)) : allTools
   return httpContext.json(
     jsonRpcResult(id, {
       tools: tools.map((tool) => describeTool(tool)),
