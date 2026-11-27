@@ -219,7 +219,7 @@ const matchSubtreeWatches = async function matchSubtreeWatches(
   // oxlint-disable-next-line rules/no-for-loops -- Stop when all watches are resolved or the ancestor depth limit is reached.
   for (
     let depth = 0;
-    depth < Number.increment(WIKI_MAX_NESTING_DEPTH) && !Iterable.isEmpty(pending);
+    depth < Number.increment(WIKI_MAX_NESTING_DEPTH) && Boolean(pending.size);
     depth = Number.increment(depth)
   ) {
     const frontier = [...new Set(pending.values())]
@@ -251,8 +251,8 @@ const watchedPageIds = async function watchedPageIds(
   candidatePageIds: string[],
 ): Promise<Set<string>> {
   const { directWatchIds, subtreeRootIds } = await loadWikiWatchSets(ctx, orm)
-  const hasSubtreeWatches = !Iterable.isEmpty(subtreeRootIds)
-  if (Iterable.isEmpty(directWatchIds) && !hasSubtreeWatches) {
+  const hasSubtreeWatches = Boolean(subtreeRootIds.size)
+  if (!Boolean(directWatchIds.size) && !hasSubtreeWatches) {
     return new Set()
   }
 
