@@ -17,6 +17,30 @@ import { useWikiSeed } from './wiki-seed-context.ts'
 
 type PublishedPage = (typeof Published)['Type']
 
+const EMPTY_DRAFT_QUEUE = 'empty'
+
+const blockExplicitQueue = function blockExplicitQueue(
+  blockedRef: RefObject<boolean>,
+  pendingRef: RefObject<DraftSnapshot | typeof EMPTY_DRAFT_QUEUE>,
+): void {
+  blockedRef.current = true
+  pendingRef.current = EMPTY_DRAFT_QUEUE
+}
+
+const clearPendingIfUnchanged = function clearPendingIfUnchanged(
+  pendingRef: RefObject<DraftSnapshot | typeof EMPTY_DRAFT_QUEUE>,
+  title: string,
+  content: string,
+): void {
+  if (
+    pendingRef.current !== EMPTY_DRAFT_QUEUE &&
+    pendingRef.current.title === title &&
+    pendingRef.current.content === content
+  ) {
+    pendingRef.current = EMPTY_DRAFT_QUEUE
+  }
+}
+
 const saveWikiPageEdit = async function saveWikiPageEdit(
   params: Readonly<{
     workspaceSlug: string | undefined
@@ -81,8 +105,7 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
   const revisionRef = useRef(seed.draftRevision ?? JSON_NULL)
   const lastPersistedRef = useRef('')
   const tailRef = useRef<Promise<unknown>>(Promise.resolve())
-  const emptyQueue = 'empty'
-  const pendingRef = useRef<DraftSnapshot | typeof emptyQueue>(emptyQueue)
+  const pendingRef = useRef<DraftSnapshot | typeof EMPTY_DRAFT_QUEUE>(EMPTY_DRAFT_QUEUE)
   const drainingRef = useRef(false)
   const blockedRef = useRef(false)
   const suspendedRef = useRef(false)
@@ -99,9 +122,9 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
     drainingRef.current = true
     const persistPendingDrafts = async (): Promise<void> => {
       await tailRef.current
-      while (pendingRef.current !== emptyQueue && !suspendedRef.current && !blockedRef.current) {
+      while (pendingRef.current !== EMPTY_DRAFT_QUEUE && !suspendedRef.current && !blockedRef.current) {
         const { page: draftPage, title, content, base } = pendingRef.current
-        pendingRef.current = emptyQueue
+        pendingRef.current = EMPTY_DRAFT_QUEUE
         const fingerprint = JSON.stringify([draftPage.id, title, content, base ?? JSON_NULL])
         if (lastPersistedRef.current !== fingerprint) {
           try {
@@ -141,7 +164,7 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
           } catch {
             blockedRef.current = true
             setWriteWarning('Autosave did not complete. Your text is still here. Save before leaving this page.')
-            pendingRef.current = emptyQueue
+            pendingRef.current = EMPTY_DRAFT_QUEUE
             break
           }
         }
@@ -175,7 +198,7 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
 
   const resumeAutosave = (): void => {
     suspendedRef.current = false
-    if (pendingRef.current !== emptyQueue) {
+    if (pendingRef.current !== EMPTY_DRAFT_QUEUE) {
       drainDrafts()
     }
   }
@@ -186,7 +209,7 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
     content: string,
   ): Promise<void> {
     suspendedRef.current = true
-    pendingRef.current = emptyQueue
+    pendingRef.current = EMPTY_DRAFT_QUEUE
     const discardServerDraft = async (): Promise<void> => {
       const result = unwrapResult(
         await discardWikiDraft(
@@ -200,17 +223,10 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
       revisionRef.current = result.revision
       serverHasDraftRef.current = false
       lastPersistedRef.current = ''
-      if (
-        pendingRef.current !== emptyQueue &&
-        pendingRef.current.title === title &&
-        pendingRef.current.content === content
-      ) {
-        pendingRef.current = emptyQueue
-      }
+      clearPendingIfUnchanged(pendingRef, title, content)
     }
     const task = runExplicitWrite(tailRef.current, discardServerDraft, () => {
-      blockedRef.current = true
-      pendingRef.current = emptyQueue
+      blockExplicitQueue(blockedRef, pendingRef)
     })
       // oxlint-disable-next-line promise/prefer-await-to-then -- Awaiting cleanup settles discard earlier and resumes autosave before newer typing replaces the pending edit.
       .finally(resumeAutosave)
@@ -220,7 +236,7 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
 
   const publishDraft = function publishDraft(snapshot: DraftSnapshot): Promise<PublishedPage> {
     suspendedRef.current = true
-    pendingRef.current = emptyQueue
+    pendingRef.current = EMPTY_DRAFT_QUEUE
     const task = runExplicitWrite(
       tailRef.current,
       async () => {
@@ -235,8 +251,7 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
           ]),
         )
         if (Predicate.isNullish(result.draftRevision)) {
-          blockedRef.current = true
-          pendingRef.current = emptyQueue
+          blockExplicitQueue(blockedRef, pendingRef)
           setWriteWarning(
             'The page was published, but its saved draft changed. Reopen editing to reconcile it before autosaving.',
           )
@@ -245,18 +260,11 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
           serverHasDraftRef.current = false
           lastPersistedRef.current = ''
         }
-        if (
-          pendingRef.current !== emptyQueue &&
-          pendingRef.current.title === snapshot.title &&
-          pendingRef.current.content === snapshot.content
-        ) {
-          pendingRef.current = emptyQueue
-        }
+        clearPendingIfUnchanged(pendingRef, snapshot.title, snapshot.content)
         return result
       },
       () => {
-        blockedRef.current = true
-        pendingRef.current = emptyQueue
+        blockExplicitQueue(blockedRef, pendingRef)
       },
     )
       // oxlint-disable-next-line promise/prefer-await-to-then -- Awaiting cleanup settles publish earlier and starts saving the intermediate edit before the latest edit arrives.
