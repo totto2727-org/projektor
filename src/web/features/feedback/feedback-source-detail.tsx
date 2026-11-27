@@ -5,8 +5,8 @@ import type { JSX } from 'react'
 
 import { hasMultipleItems } from '#contracts/item-count.ts'
 import { Select } from '@/components/ui/select.tsx'
-import { nextTabIdForKey } from '@/tab-navigation.ts'
 import { navigateFeature } from '@/features/wiki/navigation.ts'
+import { nextTabIdForKey } from '@/tab-navigation.ts'
 
 import type { Feedback } from './feedback-list.tsx'
 import { FeedbackList } from './feedback-list.tsx'
@@ -192,7 +192,7 @@ export const FeedbackSourceDetail = ({
   const onTabKeyDown = function onTabKeyDown(event: React.KeyboardEvent<HTMLAnchorElement>): void {
     const focused = TABS.find((id) => tabRefs.current[id] === document.activeElement) ?? tab
     const nextId = nextTabIdForKey(TABS, focused, event.key)
-    if (nextId === null) {
+    if (Predicate.isNull(nextId)) {
       return
     }
     event.preventDefault()
