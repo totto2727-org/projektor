@@ -11,6 +11,7 @@ import { isUniqueConstraintError } from '#services/errors.ts'
 
 import { recordActivity } from './activity.ts'
 import { ConflictError, NotFoundError, ValidationError } from './errors.ts'
+import { prepareQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 import { computeFreshness } from './wiki-freshness.ts'
 import type { WikiFreshness } from './wiki-freshness.ts'
@@ -38,7 +39,6 @@ import {
   getLatestRevisionId,
   staleConflict,
   StaleWikiWriteError,
-  toD1Statement,
 } from './wiki-page-write.ts'
 import type { GuardedPage } from './wiki-page-write.ts'
 import { notifyWikiWatchers } from './wiki-watchers.ts'
@@ -92,7 +92,7 @@ const buildWikiRedirectStatement = function buildWikiRedirectStatement(
     ['target', redirectTarget],
     ['set', redirectSet],
   ])
-  return toD1Statement(ctx, redirect.onConflictDoUpdate(redirectConflict).toSQL())
+  return prepareQuery(ctx.db, redirect.onConflictDoUpdate(redirectConflict).toSQL())
 }
 
 /*
@@ -134,7 +134,7 @@ const buildUpdateWikiPageStatements = function buildUpdateWikiPageStatements(
 
   const setData = buildWikiPageUpdateSet(now, ctx.userId, { content, meta, parentId, slug, title })
   const pageUpdate = orm.update(schema.wikiPages).set(setData).where(eq(schema.wikiPages.id, page.id))
-  statements.push(toD1Statement(ctx, pageUpdate.toSQL()))
+  statements.push(prepareQuery(ctx.db, pageUpdate.toSQL()))
 
   /*
    * FTS and link-graph reindex statements are built separately by the caller (both need

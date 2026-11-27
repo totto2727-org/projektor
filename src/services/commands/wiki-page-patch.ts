@@ -12,6 +12,7 @@ import * as wikiData from '#services/wiki.ts'
 
 import { recordActivity } from './activity.ts'
 import { ConflictError, ValidationError } from './errors.ts'
+import { prepareQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 import { parseWikiFrontmatter, setWikiFrontmatterFields } from './wiki-frontmatter.ts'
 import { buildWikiLinksReindexStatements } from './wiki-links.ts'
@@ -28,7 +29,6 @@ import {
   resolveBaseContent,
   staleConflict,
   StaleWikiWriteError,
-  toD1Statement,
 } from './wiki-page-write.ts'
 import type { GuardedPage } from './wiki-page-write.ts'
 import {
@@ -129,8 +129,8 @@ const patchWikiPageOnce = async function patchWikiPageOnce(
   const revisionStatement = buildWikiRevisionStatement(ctx, orm, { now, page, readSummary: () => data.summary })
 
   const setData = buildWikiPageUpdateSet(now, ctx.userId, { content: newContent, meta })
-  const updateStatement = toD1Statement(
-    ctx,
+  const updateStatement = prepareQuery(
+    ctx.db,
     orm.update(schema.wikiPages).set(setData).where(eq(schema.wikiPages.id, page.id)).toSQL(),
   )
 

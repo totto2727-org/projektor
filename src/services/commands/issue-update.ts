@@ -40,10 +40,10 @@ import {
   issueInWorkspace,
   now,
   requireIssueProjectWrite,
-  toD1Statement,
 } from './issue-write-context.ts'
 import { broadcastWorkspaceEvent } from './realtime.ts'
 import { buildCloseIssueReviewTargetsStatement } from './review-targets.ts'
+import { prepareQuery } from './sql.ts'
 import { resolveStatus } from './task-statuses.ts'
 import type { ServiceCtx } from './types.ts'
 
@@ -485,8 +485,8 @@ const buildIssueUpdateStatements = async function buildIssueUpdateStatements(
   const commentNow = now()
   const diff = { ...buildUpdateDiffCore(data), ...buildUpdateDiffRefs(data) }
 
-  const updateStatement = toD1Statement(
-    ctx,
+  const updateStatement = prepareQuery(
+    ctx.db,
     orm.update(schema.issues).set(setValues).where(issueInWorkspace(ctx, id)).toSQL(),
   )
 

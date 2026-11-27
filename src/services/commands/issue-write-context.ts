@@ -18,18 +18,6 @@ import type { ServiceCtx } from './types.ts'
 const REVIEW_BOUNCE_INCREMENT = 1
 export const NO_CHILD_ISSUES = 0
 
-/*
- * PROJ-870: turns a drizzle-built query into a D1PreparedStatement without executing it, so
- * it can be folded into a caller's own ctx.db.batch() array — same pattern as
- * services/wiki.ts and services/file-claims.ts.
- */
-export const toD1Statement = function toD1Statement(
-  ctx: ServiceCtx,
-  query: Readonly<{ sql: string; params: unknown[] }>,
-): D1PreparedStatement {
-  return ctx.db.prepare(query.sql).bind(...query.params)
-}
-
 export const issueInWorkspace = function issueInWorkspace(ctx: ServiceCtx, id: string): ReturnType<typeof and> {
   return and(eq(schema.issues.id, id), eq(schema.issues.workspaceId, ctx.workspaceId))
 }

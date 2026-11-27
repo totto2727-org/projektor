@@ -7,6 +7,7 @@ import { SQL_NULL, schema } from '#db'
 import type { drizzle } from '#db'
 
 import { ConflictError, ValidationError, validationIssues } from './errors.ts'
+import { prepareQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 import type { WikiFrontmatterMeta } from './wiki-frontmatter.ts'
 import { foldWikiTitle } from './wiki-links.ts'
@@ -90,19 +91,6 @@ export const buildWikiPageUpdateDiff = function buildWikiPageUpdateDiff(
     diff.contentChanged = true
   }
   return diff
-}
-
-/*
- * PROJ-511: converts an un-awaited drizzle query builder (insert/update/delete) into a
- * raw D1PreparedStatement, so it can sit in the same ctx.db.batch() array as hand-written
- * SQL (wiki_fts/wiki_links) — batch() is D1's native API and only accepts
- * D1PreparedStatement, not drizzle's own query builders.
- */
-export const toD1Statement = function toD1Statement(
-  ctx: ServiceCtx,
-  query: Readonly<{ sql: string; params: unknown[] }>,
-): D1PreparedStatement {
-  return ctx.db.prepare(query.sql).bind(...query.params)
 }
 
 /*
@@ -276,5 +264,5 @@ export const buildWikiRevisionStatement = function buildWikiRevisionStatement(
     ['authorId', ctx.userId],
     ['createdAt', now],
   ])
-  return toD1Statement(ctx, insertRevision.values(revisionValues).toSQL())
+  return prepareQuery(ctx.db, insertRevision.values(revisionValues).toSQL())
 }

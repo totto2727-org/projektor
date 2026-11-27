@@ -16,9 +16,10 @@ import { ForbiddenError, NotFoundError, ValidationError, validationIssues } from
 import { resolveIssueIdParam } from './issue-lookup.ts'
 import { withIssueUrl } from './issue-read.ts'
 import type { BatchIssuesPage } from './issue-read.ts'
-import { issueInWorkspace, toD1Statement } from './issue-write-context.ts'
+import { issueInWorkspace } from './issue-write-context.ts'
 import { deleteR2Keys } from './r2-delete.ts'
 import { broadcastWorkspaceEvent } from './realtime.ts'
+import { prepareQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 
 const issueLinkEndpoints = function issueLinkEndpoints(id: string): ReturnType<typeof or> {
@@ -167,27 +168,27 @@ export const deleteIssue = async function deleteIssue(ctx: ServiceCtx, rawId: st
     .all<{ id: string }>()
 
   const deleteStatements: D1PreparedStatement[] = [
-    toD1Statement(ctx, orm.delete(schema.issues).where(issueInWorkspace(ctx, id)).toSQL()),
+    prepareQuery(ctx.db, orm.delete(schema.issues).where(issueInWorkspace(ctx, id)).toSQL()),
     ctx.db.prepare('DELETE FROM issues_fts WHERE issue_id = ? AND workspace_id = ?').bind(id, ctx.workspaceId),
     /* Table share_tokens has no FK at all (0017), so nothing ever removed a deleted issue's
      * public share links. */
     ctx.db.prepare('DELETE FROM share_tokens WHERE issue_id = ? AND workspace_id = ?').bind(id, ctx.workspaceId),
     // ON DELETE CASCADE rows — delete outright.
-    toD1Statement(ctx, orm.delete(schema.issueComments).where(eq(schema.issueComments.issueId, id)).toSQL()),
-    toD1Statement(ctx, orm.delete(schema.issueLinks).where(issueLinkEndpoints(id)).toSQL()),
-    toD1Statement(ctx, orm.delete(schema.customFieldValues).where(eq(schema.customFieldValues.issueId, id)).toSQL()),
-    toD1Statement(ctx, orm.delete(schema.issueFileClaims).where(eq(schema.issueFileClaims.issueId, id)).toSQL()),
-    toD1Statement(ctx, orm.delete(schema.issueLeases).where(eq(schema.issueLeases.issueId, id)).toSQL()),
-    toD1Statement(ctx, orm.delete(schema.claimConflicts).where(issueConflictEndpoints(id)).toSQL()),
-    toD1Statement(ctx, orm.delete(schema.wipCapDenials).where(eq(schema.wipCapDenials.issueId, id)).toSQL()),
-    toD1Statement(
-      ctx,
+    prepareQuery(ctx.db, orm.delete(schema.issueComments).where(eq(schema.issueComments.issueId, id)).toSQL()),
+    prepareQuery(ctx.db, orm.delete(schema.issueLinks).where(issueLinkEndpoints(id)).toSQL()),
+    prepareQuery(ctx.db, orm.delete(schema.customFieldValues).where(eq(schema.customFieldValues.issueId, id)).toSQL()),
+    prepareQuery(ctx.db, orm.delete(schema.issueFileClaims).where(eq(schema.issueFileClaims.issueId, id)).toSQL()),
+    prepareQuery(ctx.db, orm.delete(schema.issueLeases).where(eq(schema.issueLeases.issueId, id)).toSQL()),
+    prepareQuery(ctx.db, orm.delete(schema.claimConflicts).where(issueConflictEndpoints(id)).toSQL()),
+    prepareQuery(ctx.db, orm.delete(schema.wipCapDenials).where(eq(schema.wipCapDenials.issueId, id)).toSQL()),
+    prepareQuery(
+      ctx.db,
       orm.delete(schema.issueGateRejections).where(eq(schema.issueGateRejections.issueId, id)).toSQL(),
     ),
-    toD1Statement(ctx, orm.delete(schema.attachments).where(issueAttachmentsInWorkspace(ctx, id)).toSQL()),
+    prepareQuery(ctx.db, orm.delete(schema.attachments).where(issueAttachmentsInWorkspace(ctx, id)).toSQL()),
     // ON DELETE SET NULL rows — null the referencing column instead.
-    toD1Statement(
-      ctx,
+    prepareQuery(
+      ctx.db,
       orm.update(schema.agentSessions).set({ issueId: SQL_NULL }).where(issueSessionsInWorkspace(ctx, id)).toSQL(),
     ),
     ctx.db
@@ -197,8 +198,8 @@ export const deleteIssue = async function deleteIssue(ctx: ServiceCtx, rawId: st
      * Not a physically-declared FK (issues.parent_id carries no REFERENCES clause), but
      * the same dangling-reference risk: null child issues' parent_id.
      */
-    toD1Statement(
-      ctx,
+    prepareQuery(
+      ctx.db,
       orm.update(schema.issues).set({ parentId: SQL_NULL }).where(issueChildrenInWorkspace(ctx, id)).toSQL(),
     ),
   ]
