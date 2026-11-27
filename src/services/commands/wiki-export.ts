@@ -118,35 +118,34 @@ const safeZipPathSegment = function safeZipPathSegment(value: string): string {
   return /^\.+$/u.test(stripped) ? '_' : stripped
 }
 
+const INITIAL_COLLISION_SUFFIX = 1
+
 /*
  * Keeps incrementing the collision suffix until it lands on a name nobody has used yet
  * (including previously-renamed names) — a plain "rename once" scheme can produce a
  * second collision (e.g. two "notes.txt" plus a real "1-notes.txt") that silently
  * clobbers a file, since the zip entries are looked up by name.
  *
- * Names are only added while building a ZIP. Map key presence reserves each name, while
- * its value caches the next suffix for repeated requests for that same candidate.
+ * Every reserved name stores its next suffix, so one get both detects a free name and
+ * retrieves the next suffix for a repeated candidate.
  */
-
-const INITIAL_COLLISION_SUFFIX = 1
-
 const reserveUniqueName = function reserveUniqueName(
-  reservedNames: Map<string, number | undefined>,
+  reservedNames: Map<string, number>,
   candidate: string,
   altFor: (suffix: number) => string,
 ): string {
-  if (!reservedNames.has(candidate)) {
-    reservedNames.set(candidate, undefined)
+  let suffix = reservedNames.get(candidate)
+  if (Predicate.isNullish(suffix)) {
+    reservedNames.set(candidate, INITIAL_COLLISION_SUFFIX)
     return candidate
   }
-  let suffix = reservedNames.get(candidate) ?? INITIAL_COLLISION_SUFFIX
   let alt = altFor(suffix)
-  while (reservedNames.has(alt)) {
+  while (Predicate.isNotNullish(reservedNames.get(alt))) {
     suffix = Number.increment(suffix)
     alt = altFor(suffix)
   }
   reservedNames.set(candidate, Number.increment(suffix))
-  reservedNames.set(alt, undefined)
+  reservedNames.set(alt, INITIAL_COLLISION_SUFFIX)
   return alt
 }
 
@@ -187,7 +186,7 @@ const buildZip = async function buildZip(ctx: ServiceCtx, pages: ExportedPage[])
       })
 
       try {
-        const reservedNames = new Map<string, number | undefined>()
+        const reservedNames = new Map<string, number>()
 
         Iterable.forEach(pages, (page) => {
           const base = safeZipPathSegment(page.slug || page.id)
