@@ -124,7 +124,7 @@ export const resolveAgentSessionId = async function resolveAgentSessionId(
     eq(schema.agentSessions.status, 'active'),
   ]
   // Two rows are enough to tell "exactly one" from "several".
-  const find = (extra: SQL[]) =>
+  const find = (extra: SQL[]): PromiseLike<{ id: string }[]> =>
     orm
       .select({ id: schema.agentSessions.id })
       .from(schema.agentSessions)
