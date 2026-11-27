@@ -22,6 +22,20 @@ const LATEST_REVISION_INDEX = 0
 const INITIAL_EDIT_VERSION = 0
 const INITIAL_EDIT_SESSION = 0
 
+const readServerDraftState = async function readServerDraftState(
+  workspaceSlug: string | undefined,
+  slug: string,
+): Promise<Extract<Awaited<ReturnType<typeof getWikiDraftState>>, { ok: true }>['value']> {
+  return unwrapResult(await Effect.runPromise(query(getWikiDraftState)({ workspaceSlug, slug })))
+}
+
+const readPublishedPage = async function readPublishedPage(
+  workspaceSlug: string | undefined,
+  slug: string,
+): Promise<Extract<Awaited<ReturnType<typeof getWikiPage>>, { ok: true }>['value']> {
+  return unwrapResult(await Effect.runPromise(query(getWikiPage)({ workspaceSlug, slug })))
+}
+
 /*
  * PROJ-800: closing or reloading the tab mid-edit asks first when there are unsaved
  * changes — a debounced draft can't be flushed from an unloading page reliably.
@@ -183,7 +197,7 @@ const useWikiDraftRecovery = (
   ): Promise<void> {
     const { adoptDraftState, serverHasDraftRef } = autosave
     try {
-      const state = unwrapResult(await Effect.runPromise(query(getWikiDraftState)({ workspaceSlug, slug: page.slug })))
+      const state = await readServerDraftState(workspaceSlug, page.slug)
       if (sessionRef.current !== session) {
         return
       }
@@ -416,9 +430,7 @@ export const useWikiEditing = function useWikiEditing(
           return
         }
         if (draftStatus === 'failed' || needsReconciliation()) {
-          const state = unwrapResult(
-            await Effect.runPromise(query(getWikiDraftState)({ workspaceSlug, slug: page.slug })),
-          )
+          const state = await readServerDraftState(workspaceSlug, page.slug)
           if (sessionRef.current !== session) {
             return
           }
@@ -442,9 +454,7 @@ export const useWikiEditing = function useWikiEditing(
             setDraftStatus('failed')
           }
           try {
-            const current = unwrapResult(
-              await Effect.runPromise(query(getWikiPage)({ workspaceSlug, slug: page.slug })),
-            )
+            const current = await readPublishedPage(workspaceSlug, page.slug)
             if (
               sessionRef.current === session &&
               current.title === snapshot.title &&
@@ -482,10 +492,10 @@ export const useWikiEditing = function useWikiEditing(
       return
     }
     try {
-      const state = unwrapResult(await Effect.runPromise(query(getWikiDraftState)({ workspaceSlug, slug: page.slug })))
+      const state = await readServerDraftState(workspaceSlug, page.slug)
       adoptDraftState(state)
       setDraftStatus('ready')
-      const current = unwrapResult(await Effect.runPromise(query(getWikiPage)({ workspaceSlug, slug: page.slug })))
+      const current = await readPublishedPage(workspaceSlug, page.slug)
       const base = current.revisionId
       setBaseRevisionId(base)
       /*
