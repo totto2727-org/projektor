@@ -158,7 +158,7 @@ const insufficientScope = function insufficientScope(
   workspaceId: string,
   id: unknown,
   required: Capability,
-) {
+): Response {
   httpContext.header('WWW-Authenticate', insufficientScopeChallenge(httpContext.req.url, workspaceId))
   return httpContext.json(
     jsonRpcError(id, { code: JSON_RPC_INSUFFICIENT_SCOPE, message: `Token lacks '${required}' scope` }),
@@ -301,17 +301,17 @@ mcpRouter.post('/:workspaceId', async (httpContext) => {
        * `_meta` era, which has no `initialize` method at all. Claiming it here
        * while still running the legacy handshake would be spec-incoherent.
        */
+      const { id } = body
+      const workflowVersion = await getWorkflow(ctx).then(
+        (workflow) => workflow.version,
+        () => null,
+      )
       return httpContext.json(
-        jsonRpcResult(body.id, {
+        jsonRpcResult(id, {
           protocolVersion: '2025-11-25',
           capabilities: { tools: {}, prompts: {} },
           serverInfo: { name: 'projektor', version: SERVER_VERSION },
-          instructions: buildServerInstructions(
-            await getWorkflow(ctx).then(
-              (workflow) => workflow.version,
-              () => null,
-            ),
-          ),
+          instructions: buildServerInstructions(workflowVersion),
         }),
       )
     }
