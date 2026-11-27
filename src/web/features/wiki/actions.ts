@@ -2,6 +2,7 @@
 
 import { Predicate, Effect, Schema } from 'effect'
 
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import {
   Created,
@@ -262,7 +263,7 @@ export const saveWikiDraft = EFFRONT.ServerFn.make({
           wikiDraftCommands.saveWikiDraft(command, input.slug, {
             title: input.title,
             content: input.content,
-            baseRevisionId: input.baseRevisionId ?? null,
+            baseRevisionId: input.baseRevisionId ?? JSON_NULL,
             expectedDraftRevision: input.expectedDraftRevision,
           }),
         ).pipe(Effect.flatMap((commandResult) => decodeSavedWikiDraft(commandResult).pipe(Effect.mapError(dataError))))
