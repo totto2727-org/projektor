@@ -13,6 +13,7 @@ import type { RequestScope, WorkspaceMembership } from './scope.ts'
 
 export {
   authorizeDataEntity,
+  checkedPageRead,
   dataError,
   requireAuthenticatedDataSession,
   requireBrowserDataRequest,

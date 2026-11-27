@@ -32,8 +32,7 @@ import { loadBrowserScope, publicWebFailure } from './authentication.ts'
 import { decodeBrowserCommand } from './command-contract.ts'
 import type { BrowserCommand } from './command-contract.ts'
 import { browserCommand } from './command.ts'
-import { requireDataWorkspace, visibleProjectPredicate } from './data-context.ts'
-import { checked } from './issue-data.ts'
+import { checkedPageRead, requireDataWorkspace, visibleProjectPredicate } from './data-context.ts'
 import { webRead } from './issue-operations.ts'
 import type { RequestScope, WebRequest } from './scope.ts'
 
@@ -66,7 +65,7 @@ const readContext = function readContext(env: CoreEnvironment, proof: BrowserCom
       projectHint: '',
       requireWorkspace: true,
     })
-    const workspace = yield* checked(() => requireDataWorkspace(scope))
+    const workspace = yield* checkedPageRead(() => requireDataWorkspace(scope))
     const { auth } = scope
     if (!isInteractiveBrowserSession(auth)) {
       return yield* coreFailure(HTTP_FORBIDDEN, 'An interactive browser session is required.')
@@ -96,7 +95,7 @@ const authorizeGrantProject = function authorizeGrantProject(
   projectId: string,
 ) {
   return Effect.gen(function* () {
-    const visibility = yield* checked(() =>
+    const visibility = yield* checkedPageRead(() =>
       and(visibleProjectPredicate(scope, workspaceId, schema.projects.id), eq(schema.projects.id, projectId)),
     )
     const projects = yield* listProjects(env.DB, workspaceId, { includeArchived: true, visibility })
@@ -153,7 +152,7 @@ export const makeSettingsHandlers = <R>(
           SettingsGroupsSchema,
           webRead(env, request, workspaceId, (scope) =>
             Effect.gen(function* () {
-              const workspace = yield* checked(() => requireDataWorkspace(scope, workspaceId))
+              const workspace = yield* checkedPageRead(() => requireDataWorkspace(scope, workspaceId))
               const isAdmin = admin(workspace.role)
               const [rows, members] = yield* Effect.all(
                 [

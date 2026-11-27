@@ -9,7 +9,7 @@ import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_BAD_REQUEST, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { VersionedWikiDraftInputSchema, WikiDraftRevisionInputSchema } from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { requireDataWorkspace } from '#contracts/web-data.ts'
+import { checkedPageRead, requireDataWorkspace } from '#contracts/web-data.ts'
 import {
   Created,
   Deleted,
@@ -30,7 +30,6 @@ import * as data from '#services/wiki.ts'
 import { loadBrowserScope, publicWebFailure } from './authentication.ts'
 import type { BrowserCommand } from './command-contract.ts'
 import { browserCommand } from './command.ts'
-import { checked } from './issue-data.ts'
 import type { RequestScope } from './scope.ts'
 import { pageFreshness, readAuthorizedWikiPage } from './wiki-policy.ts'
 
@@ -59,7 +58,7 @@ const importScope = function importScope(env: CoreEnvironment, proof: BrowserCom
       projectHint: proof.projectId ?? '',
       requireWorkspace: true,
     })
-    yield* checked(() => requireDataWorkspace(scope))
+    yield* checkedPageRead(() => requireDataWorkspace(scope))
     return scope
   })
 }

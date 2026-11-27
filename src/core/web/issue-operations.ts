@@ -26,7 +26,7 @@ import { listTaskTypes } from '#services/task-types.ts'
 import { listWorkspaceMembers } from '#services/workspaces.ts'
 
 import { loadBrowserScope, publicWebFailure } from './authentication.ts'
-import { authorizeDataEntity, requireDataWorkspace } from './data-context.ts'
+import { checkedPageRead, authorizeDataEntity, requireDataWorkspace } from './data-context.ts'
 import * as data from './issue-data.ts'
 import { CoreReadServices } from './read-services.ts'
 import type { RequestScope, WebRequest } from './scope.ts'
@@ -194,7 +194,7 @@ export const makeIssueReadHandlers = <R>(envSource: Effect.Effect<CoreEnvironmen
         webRead(env, request, workspaceId, (scope) =>
           Effect.gen(function* () {
             const sprint = yield* findSprintById(env.DB, workspaceId, sprintId)
-            return yield* data.checked(() => authorizeDataEntity(scope, workspaceId, sprint))
+            return yield* checkedPageRead(() => authorizeDataEntity(scope, workspaceId, sprint))
           }),
         ),
       ),

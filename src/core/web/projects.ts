@@ -24,8 +24,12 @@ import { listWikiPages } from '#services/wiki.ts'
 import { loadBrowserScope } from './authentication.ts'
 import type { BrowserCommand } from './command-contract.ts'
 import { browserCommand } from './command.ts'
-import { requireDataProject, projectSummaryVisibility, visibleProjectPredicate } from './data-context.ts'
-import { checked } from './issue-data.ts'
+import {
+  checkedPageRead,
+  requireDataProject,
+  projectSummaryVisibility,
+  visibleProjectPredicate,
+} from './data-context.ts'
 import { webRead } from './issue-operations.ts'
 import type { WebRequest } from './scope.ts'
 
@@ -81,7 +85,7 @@ export const makeProjectHandlers = <R>(
           workspaceId,
           (scope) =>
             Effect.gen(function* () {
-              yield* checked(() => requireDataProject(scope, projectId, workspaceId))
+              yield* checkedPageRead(() => requireDataProject(scope, projectId, workspaceId))
               const project = yield* findProjectById(env.DB, workspaceId, projectId)
               if (!project) {
                 return yield* coreFailure(HTTP_NOT_FOUND, 'Selected project is not accessible.')

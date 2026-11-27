@@ -1,4 +1,4 @@
-import { Predicate } from 'effect'
+import { Effect, Predicate } from 'effect'
 
 import { HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_INTERNAL_SERVER_ERROR } from '#contracts/http-status.ts'
 import type { AuthSession, ProjectSummary, RequestScope, WorkspaceMembership } from '#core/web/scope.ts'
@@ -28,6 +28,19 @@ export const dataError = function dataError(cause: unknown): ApiError {
     return cause
   }
   return new ApiError('request', HTTP_INTERNAL_SERVER_ERROR, 'Unable to load project data.', cause)
+}
+
+/**
+ * Keep application policy failures, and redact storage failures before reaching a client.
+ *
+ * @param {() => A} read The synchronous read that can throw a scope or storage error.
+ * @returns {Effect.Effect<A, ScopeError | ApiError>} An effect that preserves scope errors and maps storage errors to public failures.
+ */
+export const checkedPageRead = function checkedPageRead<A>(read: () => A): Effect.Effect<A, ScopeError | ApiError> {
+  return Effect.try({
+    catch: (cause) => (cause instanceof ScopeError ? cause : dataError(cause)),
+    try: read,
+  })
 }
 
 /**

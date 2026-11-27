@@ -9,7 +9,7 @@ import { HTTP_FORBIDDEN, HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
 import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { requireDataProject, requireDataWorkspace } from '#contracts/web-data.ts'
+import { checkedPageRead, requireDataProject, requireDataWorkspace } from '#contracts/web-data.ts'
 import {
   FeedbackIndexSchema,
   FeedbackDetailSchema,
@@ -28,7 +28,6 @@ import * as queries from '#services/feedback.ts'
 import { loadBrowserScope, publicWebFailure } from './authentication.ts'
 import type { BrowserCommand } from './command-contract.ts'
 import { browserCommand } from './command.ts'
-import { checked } from './issue-data.ts'
 import { webRead } from './issue-operations.ts'
 import type { WebRequest } from './scope.ts'
 
@@ -146,8 +145,8 @@ export const makeFeedbackHandlers = <R>(
             workspaceId,
             (scope) =>
               Effect.gen(function* () {
-                const workspace = yield* checked(() => requireDataWorkspace(scope, workspaceId))
-                yield* checked(() => {
+                const workspace = yield* checkedPageRead(() => requireDataWorkspace(scope, workspaceId))
+                yield* checkedPageRead(() => {
                   requireDataProject(scope, projectId, workspaceId)
                   admin(workspace.role)
                 })
@@ -200,7 +199,7 @@ export const makeFeedbackHandlers = <R>(
             ) {
               return null
             }
-            yield* checked(() => {
+            yield* checkedPageRead(() => {
               requireDataProject(scope, projectId, workspace.id)
               admin(workspace.role)
             })
