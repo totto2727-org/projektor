@@ -1,5 +1,5 @@
 'use client'
-import { String, Array, Schema } from 'effect'
+import { String, Array, Predicate, Schema } from 'effect'
 import type { SubmitEvent, JSX, Dispatch, SetStateAction } from 'react'
 import { useState } from 'react'
 
@@ -9,8 +9,7 @@ import { Button } from '@/components/ui/button.tsx'
 import { updateSprint } from '@/features/issues/actions.ts'
 import type { Issue } from '@/features/issues/components/board-utils.ts'
 import { RequiredText, Text, useIssueForm } from '@/features/issues/forms.ts'
-import { dateInputToUnix, unixToDateInput } from '@/features/issues/utils/date-input.ts'
-import { formatTimestampDate } from '@/features/timestamp.ts'
+import { dateInputToUnix, formatUnixDate, unixToDateInput } from '@/features/issues/utils/date-input.ts'
 
 export interface SprintDetail {
   id: string
@@ -22,7 +21,9 @@ export interface SprintDetail {
   projectId: string
 }
 
-const tsToDateInput = unixToDateInput
+// The banner treats epoch zero as an unset date; negative Unix seconds are scheduled dates.
+const sprintDateInput = (timestamp: number | null): string =>
+  Predicate.isTruthy(timestamp) ? unixToDateInput(timestamp) : ''
 
 const sprintStatusStyle = function sprintStatusStyle(status: SprintDetail['status']): {
   background: string
@@ -261,12 +262,14 @@ const SprintBannerView = ({
       >
         {sprintDetail.status}
       </span>
-      {sprintDetail.startDate && (
+      {Predicate.isTruthy(sprintDetail.startDate) ? (
         <span className='text-sm text-text-muted'>
-          {formatTimestampDate(sprintDetail.startDate)}
+          {formatUnixDate(sprintDetail.startDate)}
           {' – '}
-          {sprintDetail.endDate ? formatTimestampDate(sprintDetail.endDate) : 'ongoing'}
+          {Predicate.isTruthy(sprintDetail.endDate) ? formatUnixDate(sprintDetail.endDate) : 'ongoing'}
         </span>
+      ) : (
+        sprintDetail.startDate
       )}
       <button
         type='button'
@@ -342,8 +345,8 @@ export const SprintBannerSection = ({
     setSprintEditName(sprintDetail.name)
     setSprintEditGoal(sprintDetail.goal ?? '')
     setSprintEditStatus(sprintDetail.status)
-    setSprintEditStart(sprintDetail.startDate ? tsToDateInput(sprintDetail.startDate) : '')
-    setSprintEditEnd(sprintDetail.endDate ? tsToDateInput(sprintDetail.endDate) : '')
+    setSprintEditStart(sprintDateInput(sprintDetail.startDate))
+    setSprintEditEnd(sprintDateInput(sprintDetail.endDate))
     setSprintEditError(undefined)
     setSprintEditing(true)
   }
