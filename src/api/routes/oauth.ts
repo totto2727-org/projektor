@@ -145,10 +145,10 @@ const consentHeaders = function consentHeaders(redirectUri?: string): Record<str
 
 const errorPage = function errorPage(
   httpContext: Context<OAuthHonoEnv>,
-  status: typeof HTTP_BAD_REQUEST | typeof HTTP_FORBIDDEN | typeof HTTP_INTERNAL_SERVER_ERROR,
-  heading: string,
-  detail: string,
+  kind: keyof typeof ERROR_PAGES,
+  detail: string = ERROR_PAGES[kind].detail ?? '',
 ): Response {
+  const { heading, status } = ERROR_PAGES[kind]
   return httpContext.html(
     page(heading, `<h1>${escapeHtml(heading)}</h1><p>${escapeHtml(detail)}</p>`),
     status,
@@ -188,7 +188,7 @@ const authorizationFailure = function authorizationFailure(
   err: AuthorizationError,
 ): Response {
   if (!isNonEmptyText(err.redirectUri)) {
-    return errorPage(httpContext, HTTP_BAD_REQUEST, 'Invalid authorization request', err.description)
+    return errorPage(httpContext, 'invalidAuthorizationRequest', err.description)
   }
   const url = new URL(err.redirectUri)
   url.searchParams.set('error', err.code)
@@ -255,6 +255,31 @@ const NO_CONSENTER =
   'You are not signed in as a person who can authorize this. Sign in to projektor first; ' +
   'anonymous read-only visitors and API tokens cannot connect an application.'
 
+const ERROR_PAGES = {
+  invalidAuthorizationRequest: {
+    status: HTTP_BAD_REQUEST,
+    heading: 'Invalid authorization request',
+    detail: undefined,
+  },
+  signInRequired: { status: HTTP_FORBIDDEN, heading: 'Sign-in required', detail: NO_CONSENTER },
+  notConfigured: { status: HTTP_INTERNAL_SERVER_ERROR, heading: 'Not configured', detail: NO_SIGNING_KEY },
+  unknownApplication: {
+    status: HTTP_BAD_REQUEST,
+    heading: 'Unknown application',
+    detail: 'This application is not registered with projektor.',
+  },
+  workspaceUnavailable: {
+    status: HTTP_FORBIDDEN,
+    heading: 'Workspace unavailable',
+    detail: 'That workspace does not exist, or you are not a member of it.',
+  },
+  expiredRequest: {
+    status: HTTP_BAD_REQUEST,
+    heading: 'This request has expired',
+    detail: 'Start the connection again from the application.',
+  },
+} as const
+
 const readAuthorizationRequest = async function readAuthorizationRequest(
   httpContext: Context<OAuthHonoEnv>,
 ): Promise<AuthRequest | Response> {
@@ -268,12 +293,7 @@ const readAuthorizationRequest = async function readAuthorizationRequest(
     if (error instanceof AuthorizationError) {
       return authorizationFailure(httpContext, error)
     }
-    return errorPage(
-      httpContext,
-      HTTP_BAD_REQUEST,
-      'Unknown application',
-      `The application could not be verified: ${globalThis.String(error)}`,
-    )
+    return errorPage(httpContext, 'unknownApplication', `The application could not be verified: ${globalThis.String(error)}`)
   }
 }
 
@@ -360,12 +380,12 @@ const renderConsent = async function renderConsent(
 oauthRouter.get('/authorize', async (httpContext) => {
   const user = consentingUser(httpContext)
   if (!user) {
-    return errorPage(httpContext, HTTP_FORBIDDEN, 'Sign-in required', NO_CONSENTER)
+    return errorPage(httpContext, 'signInRequired')
   }
 
   const signingKey = httpContext.env.JWT_SECRET
   if (!isNonEmptyText(signingKey)) {
-    return errorPage(httpContext, HTTP_INTERNAL_SERVER_ERROR, 'Not configured', NO_SIGNING_KEY)
+    return errorPage(httpContext, 'notConfigured')
   }
 
   const authRequest = await readAuthorizationRequest(httpContext)
@@ -381,12 +401,7 @@ oauthRouter.get('/authorize', async (httpContext) => {
   // Read back for display only — parseAuthRequest already validated it.
   const client = await helpers(httpContext).lookupClient(authRequest.clientId)
   if (!client) {
-    return errorPage(
-      httpContext,
-      HTTP_BAD_REQUEST,
-      'Unknown application',
-      'This application is not registered with projektor.',
-    )
+    return errorPage(httpContext, 'unknownApplication')
   }
 
   const workspace = await consentWorkspace(httpContext, consent.workspaceId)
@@ -396,12 +411,7 @@ oauthRouter.get('/authorize', async (httpContext) => {
      * workspace is not the client's business, and an `access_denied` bounce would
      * tell it. The human is the one who needs to know, and they are right here.
      */
-    return errorPage(
-      httpContext,
-      HTTP_FORBIDDEN,
-      'Workspace unavailable',
-      'That workspace does not exist, or you are not a member of it.',
-    )
+    return errorPage(httpContext, 'workspaceUnavailable')
   }
 
   return renderConsent(httpContext, { user, signingKey, authRequest, consent, client, workspace })
@@ -410,24 +420,19 @@ oauthRouter.get('/authorize', async (httpContext) => {
 oauthRouter.post('/authorize', async (httpContext) => {
   const user = consentingUser(httpContext)
   if (!user) {
-    return errorPage(httpContext, HTTP_FORBIDDEN, 'Sign-in required', NO_CONSENTER)
+    return errorPage(httpContext, 'signInRequired')
   }
 
   const signingKey = httpContext.env.JWT_SECRET
   if (!isNonEmptyText(signingKey)) {
-    return errorPage(httpContext, HTTP_INTERNAL_SERVER_ERROR, 'Not configured', NO_SIGNING_KEY)
+    return errorPage(httpContext, 'notConfigured')
   }
 
   const form = await httpContext.req.parseBody()
   const submitted = Predicate.isString(form.consent_token) ? form.consent_token : ''
   const payload = await verifyConsentToken(submitted, user.id, signingKey)
   if (!payload) {
-    return errorPage(
-      httpContext,
-      HTTP_BAD_REQUEST,
-      'This request has expired',
-      'Start the connection again from the application.',
-    )
+    return errorPage(httpContext, 'expiredRequest')
   }
 
   if (form.decision !== 'approve') {
@@ -450,12 +455,7 @@ oauthRouter.post('/authorize', async (httpContext) => {
 
   const workspace = await consentWorkspace(httpContext, payload.workspaceId)
   if (!workspace) {
-    return errorPage(
-      httpContext,
-      HTTP_FORBIDDEN,
-      'Workspace unavailable',
-      'That workspace does not exist, or you are not a member of it.',
-    )
+    return errorPage(httpContext, 'workspaceUnavailable')
   }
 
   const { redirectTo } = await helpers(httpContext).completeAuthorization({
