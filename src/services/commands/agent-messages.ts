@@ -11,10 +11,6 @@ import { assertAgentSessionAccess } from './agent-identity.ts'
 import { ForbiddenError, ValidationError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 
-/*
- * PROJ-929: uses the shared session heartbeat window from contracts/time.ts, matching
- * agent listing, lease, file-claim, and session resolution liveness checks.
- */
 const MESSAGE_CURSOR_SEPARATOR = ':'
 const CURSOR_TIMESTAMP_START = 0
 const CURSOR_TIMESTAMP_RADIX = 10

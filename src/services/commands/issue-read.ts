@@ -7,7 +7,7 @@ import { DEFAULT_PRIORITIZED_ISSUE_LIMIT, MAX_PRIORITIZED_ISSUE_LIMIT } from '#c
 import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { currentEpochSeconds } from '#contracts/time.ts'
+import { AGENT_SESSION_HEARTBEAT_TTL_SECONDS, currentEpochSeconds } from '#contracts/time.ts'
 import { issuePath } from '#contracts/urls.ts'
 import { schema, SQLITE_TRUE } from '#db'
 import * as issueQueries from '#services/issues.ts'
@@ -16,7 +16,6 @@ import { effectiveProjectRole, isWorkspaceAdmin, visibleProjectPredicate, visibl
 import * as cache from './cache.ts'
 import { dorColumns } from './definition-of-ready.ts'
 import { NotFoundError, ValidationError, validationIssues } from './errors.ts'
-import { SESSION_TTL_SECONDS } from './issue-leases.ts'
 import { listLinksForIssue } from './issue-links.ts'
 import { resolveIssueIdParam } from './issue-lookup.ts'
 import { resolveVisibleProjectIdParam } from './projects.ts'
@@ -324,7 +323,7 @@ const queryPrioritized = async function queryPrioritized(
 			SELECT 1 FROM issue_leases l JOIN agent_sessions s ON s.id = l.agent_session_id
 			WHERE l.workspace_id = i.workspace_id AND l.issue_id = i.id AND l.released_at IS NULL
 			  AND s.status = 'active' AND s.last_heartbeat_at > ?)`)
-    params.push(currentEpochSeconds() - SESSION_TTL_SECONDS)
+    params.push(currentEpochSeconds() - AGENT_SESSION_HEARTBEAT_TTL_SECONDS)
   }
 
   const sqlText = `
