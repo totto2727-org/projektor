@@ -1,5 +1,8 @@
 import { DurableObject } from 'cloudflare:workers'
 
+const UNSTARTED_WINDOW_START = -1
+const EMPTY_REQUEST_COUNT = 0
+
 /*
  * PROJ-867: fixed-window rate-limit counter, one Durable Object per (class, subject) key
  * (see middleware/rate-limit.ts for how keys are named).
@@ -17,8 +20,8 @@ import { DurableObject } from 'cloudflare:workers'
  * the limiter's fail-open, and a key that is actually hammering the limiter stays hot.
  */
 export class RateLimiter extends DurableObject {
-  private windowStart = -1
-  private count = 0
+  private windowStart = UNSTARTED_WINDOW_START
+  private count = EMPTY_REQUEST_COUNT
 
   /**
    * Count one hit in the fixed window containing `nowSecs` and return the new count and
@@ -33,7 +36,7 @@ export class RateLimiter extends DurableObject {
     const slot = Math.floor(nowSecs / windowSecs) * windowSecs
     if (slot !== this.windowStart) {
       this.windowStart = slot
-      this.count = 0
+      this.count = EMPTY_REQUEST_COUNT
     }
     this.count += 1
     return { count: this.count, slot }
