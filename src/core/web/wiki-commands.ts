@@ -74,114 +74,107 @@ const recoverPublishedDraft = (cause: unknown): typeof Published.Type => {
 export const makeWikiCommandHandlers = <R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
 ): Types.Simplify<WikiCommandHandlers<R>> => {
-  const mutation = function mutation<S extends Schema.Top, A>(
+  const mutation = function mutation<S extends Schema.Top, Args extends unknown[], A>(
     name: string,
     schema: S,
-    proof: BrowserCommand,
-    operation: (ctx: ServiceCtx) => Promise<A>,
-  ): CoreReply<R, S> {
-    return Effect.flatMap(envSource, (env) => coreReply(name, schema, browserCommand(env, proof, operation)))
+    command: (ctx: ServiceCtx, ...args: Args) => Promise<A>,
+  ): WikiCommand<R | S['EncodingServices'], Args> {
+    return (proof, ...args) =>
+      Effect.flatMap(envSource, (env) =>
+        coreReply(
+          name,
+          schema,
+          browserCommand(env, proof, async (ctx) => command(ctx, ...args)),
+        ),
+      )
   }
-  const read = function read<S extends Schema.Top, A, E>(
+  const readPage = function readPage<S extends Schema.Top, Args extends unknown[], A, E>(
     name: string,
     schema: S,
-    proof: BrowserCommand,
-    operation: (env: CoreEnvironment, scope: RequestScope) => Effect.Effect<A, E>,
-  ): CoreReply<R, S> {
-    return Effect.flatMap(envSource, (env) =>
-      coreReply(
-        name,
-        schema,
-        Effect.gen(function* () {
-          const scope = yield* importScope(env, proof)
-          return yield* operation(env, scope).pipe(Effect.mapError(publicWebFailure))
-        }),
-      ),
-    )
+    project: (
+      authorized: Effect.Success<ReturnType<typeof readAuthorizedWikiPage>>,
+      scope: RequestScope,
+      ...args: Args
+    ) => Effect.Effect<A, E>,
+  ): WikiCommand<R | S['EncodingServices'], [slug: string, ...Args]> {
+    return (proof, slug, ...args) =>
+      Effect.flatMap(envSource, (env) =>
+        coreReply(
+          name,
+          schema,
+          Effect.gen(function* () {
+            const scope = yield* importScope(env, proof)
+            return yield* readAuthorizedWikiPage(env.DB, scope, slug).pipe(
+              Effect.flatMap((authorized) => project(authorized, scope, ...args)),
+              Effect.mapError(publicWebFailure),
+            )
+          }),
+        ),
+      )
   }
   return {
-    webWikiPage: (proof: BrowserCommand, slug: string): CoreReply<R> =>
-      read('webWikiPage', Page, proof, (env, scope) =>
-        Effect.gen(function* () {
-          const { workspace, page } = yield* readAuthorizedWikiPage(env.DB, scope, slug)
-          return {
-            ...page,
-            ...fieldsInOrder([
-              ['revisionId', yield* data.getLatestWikiRevisionId(env.DB, workspace.id, page.id)],
-              ['freshness', pageFreshness(page)],
+    webWikiPage: readPage('webWikiPage', Page, ({ workspace, page, db }) =>
+      Effect.gen(function* () {
+        return {
+          ...page,
+          ...fieldsInOrder([
+            ['revisionId', yield* data.getLatestWikiRevisionId(db, workspace.id, page.id)],
+            ['freshness', pageFreshness(page)],
+          ]),
+        }
+      }),
+    ),
+    webWikiDiff: readPage('webWikiDiff', WikiDiffSchema, ({ workspace, page, db }, _scope, revisionId: string) =>
+      Effect.gen(function* () {
+        const revision = yield* data.getWikiRevision(db, workspace.id, page.id, revisionId)
+        if (!revision) {
+          return yield* new ApiError('http', HTTP_NOT_FOUND, 'Revision not found.')
+        }
+        return { diff: data.buildUnifiedDiff(revision.content, page.content) }
+      }),
+    ),
+    webWikiDraft: readPage('webWikiDraft', DraftState, ({ workspace, page, db }, scope) =>
+      Effect.tryPromise({
+        catch: (cause) => new ApiError('network', HTTP_INTERNAL_SERVER_ERROR, 'Could not read the saved draft.', cause),
+        try: async () =>
+          drafts.readWikiDraftState(
+            db,
+            fieldsInOrder([
+              ['workspaceId', workspace.id],
+              ['pageId', page.id],
+              ['userId', scope.user.id],
             ]),
-          }
-        }),
-      ),
-    webWikiDiff: (proof: BrowserCommand, slug: string, revisionId: string): CoreReply<R> =>
-      read('webWikiDiff', WikiDiffSchema, proof, (env, scope) =>
-        Effect.gen(function* () {
-          const { workspace, page } = yield* readAuthorizedWikiPage(env.DB, scope, slug)
-          const revision = yield* data.getWikiRevision(env.DB, workspace.id, page.id, revisionId)
-          if (!revision) {
-            return yield* new ApiError('http', HTTP_NOT_FOUND, 'Revision not found.')
-          }
-          return { diff: data.buildUnifiedDiff(revision.content, page.content) }
-        }),
-      ),
-    webWikiDraft: (proof: BrowserCommand, slug: string): CoreReply<R> =>
-      read('webWikiDraft', DraftState, proof, (env, scope) =>
-        Effect.gen(function* () {
-          const { workspace, page } = yield* readAuthorizedWikiPage(env.DB, scope, slug)
-          return yield* Effect.tryPromise({
-            catch: (cause) =>
-              new ApiError('network', HTTP_INTERNAL_SERVER_ERROR, 'Could not read the saved draft.', cause),
-            try: async () =>
-              drafts.readWikiDraftState(
-                env.DB,
-                fieldsInOrder([
-                  ['workspaceId', workspace.id],
-                  ['pageId', page.id],
-                  ['userId', scope.user.id],
-                ]),
-              ),
-          })
-        }),
-      ),
-    webCreateWikiPage: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      mutation('webCreateWikiPage', Created, proof, async (ctx) => wiki.createWikiPage(ctx, input)),
-    webUpdateWikiPage: (proof: BrowserCommand, slug: string, input: unknown): CoreReply<R> =>
-      mutation('webUpdateWikiPage', Ok, proof, async (ctx) => wiki.updateWikiPage(ctx, slug, input)),
-    webPublishWikiPage: (proof: BrowserCommand, slug: string, input: unknown): CoreReply<R> =>
-      mutation('webPublishWikiPage', Published, proof, async (ctx) => {
-        const reserved = await drafts.beginWikiDraftPublish(ctx, slug, input)
-        await wiki.updateWikiPage(ctx, slug, reserved.input)
-        return drafts.finishWikiDraftPublish(ctx, reserved.pageId, reserved.revision).catch(recoverPublishedDraft)
+          ),
       }),
-    webSaveWikiDraft: (proof: BrowserCommand, slug: string, input: unknown): CoreReply<R> =>
-      mutation('webSaveWikiDraft', SavedDraft, proof, async (ctx) => {
-        const parsed = VersionedWikiDraftInputSchema.safeParse(input)
-        if (!parsed.success) {
-          throw coreFailure(HTTP_BAD_REQUEST, 'A draft revision precondition is required.')
-        }
-        return drafts.saveWikiDraft(ctx, slug, parsed.data)
-      }),
-    webDiscardWikiDraft: (proof: BrowserCommand, slug: string, input: unknown): CoreReply<R> =>
-      mutation('webDiscardWikiDraft', DraftRevision, proof, async (ctx) => {
-        const parsed = WikiDraftRevisionInputSchema.safeParse(input)
-        if (!parsed.success) {
-          throw coreFailure(HTTP_BAD_REQUEST, 'A draft revision precondition is required.')
-        }
-        return drafts.discardWikiDraft(ctx, slug, parsed.data)
-      }),
-    webVerifyWikiPage: (proof: BrowserCommand, slug: string): CoreReply<R> =>
-      mutation('webVerifyWikiPage', Verified, proof, async (ctx) => wiki.verifyWikiPage(ctx, slug)),
-    webDeleteWikiPage: (proof: BrowserCommand, slug: string, input: unknown): CoreReply<R> =>
-      mutation('webDeleteWikiPage', Deleted, proof, async (ctx) => wiki.deleteWikiPage(ctx, slug, input)),
-    webUndeleteWikiPage: (proof: BrowserCommand, id: string): CoreReply<R> =>
-      mutation('webUndeleteWikiPage', Restored, proof, async (ctx) => wiki.undeleteWikiPage(ctx, id)),
-    webRestoreWikiRevision: (
-      proof: BrowserCommand,
-      slug: string,
-      revisionId: string,
-      baseRevisionId: string | null,
-    ): CoreReply<R> =>
-      mutation('webRestoreWikiRevision', Ok, proof, async (ctx) => {
+    ),
+    webCreateWikiPage: mutation('webCreateWikiPage', Created, wiki.createWikiPage),
+    webUpdateWikiPage: mutation('webUpdateWikiPage', Ok, wiki.updateWikiPage),
+    webPublishWikiPage: mutation('webPublishWikiPage', Published, async (ctx, slug: string, input: unknown) => {
+      const reserved = await drafts.beginWikiDraftPublish(ctx, slug, input)
+      await wiki.updateWikiPage(ctx, slug, reserved.input)
+      return drafts.finishWikiDraftPublish(ctx, reserved.pageId, reserved.revision).catch(recoverPublishedDraft)
+    }),
+    webSaveWikiDraft: mutation('webSaveWikiDraft', SavedDraft, async (ctx, slug: string, input: unknown) => {
+      const parsed = VersionedWikiDraftInputSchema.safeParse(input)
+      if (!parsed.success) {
+        throw coreFailure(HTTP_BAD_REQUEST, 'A draft revision precondition is required.')
+      }
+      return drafts.saveWikiDraft(ctx, slug, parsed.data)
+    }),
+    webDiscardWikiDraft: mutation('webDiscardWikiDraft', DraftRevision, async (ctx, slug: string, input: unknown) => {
+      const parsed = WikiDraftRevisionInputSchema.safeParse(input)
+      if (!parsed.success) {
+        throw coreFailure(HTTP_BAD_REQUEST, 'A draft revision precondition is required.')
+      }
+      return drafts.discardWikiDraft(ctx, slug, parsed.data)
+    }),
+    webVerifyWikiPage: mutation('webVerifyWikiPage', Verified, wiki.verifyWikiPage),
+    webDeleteWikiPage: mutation('webDeleteWikiPage', Deleted, wiki.deleteWikiPage),
+    webUndeleteWikiPage: mutation('webUndeleteWikiPage', Restored, wiki.undeleteWikiPage),
+    webRestoreWikiRevision: mutation(
+      'webRestoreWikiRevision',
+      Ok,
+      async (ctx, slug: string, revisionId: string, baseRevisionId: string | null) => {
         const page = await Effect.runPromise(data.findWikiPage(ctx.db, ctx.workspaceId, slug))
         if (!page) {
           throw coreFailure(HTTP_NOT_FOUND, 'Wiki page not found.')
@@ -195,6 +188,7 @@ export const makeWikiCommandHandlers = <R>(
           baseRevisionId,
           summary: `Restored from revision dated ${DateTime.formatIso(DateTime.fromEpochSeconds(revision.created_at))}`,
         })
-      }),
+      },
+    ),
   }
 }

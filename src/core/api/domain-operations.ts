@@ -59,7 +59,6 @@ export const makeApiDomainHandlers = function makeApiDomainHandlers<R>(
     name: keyof typeof ApiResults,
     capability: 'read' | 'write',
     command: (ctx: ServiceCtx, ...args: Args) => A | Promise<A>,
-    interactive = false,
   ) {
     return (actor: CoreActor, workspaceId: string, ...args: Args) =>
       coreReply(
@@ -70,9 +69,6 @@ export const makeApiDomainHandlers = function makeApiDomainHandlers<R>(
             catch: publicDomainFailure,
             try: async () => {
               const ctx = await resolveCoreServiceCtx(actor, workspaceId, capability, env)
-              if (interactive) {
-                requireInteractive(ctx)
-              }
               return command(ctx, ...args)
             },
           }),
@@ -80,8 +76,8 @@ export const makeApiDomainHandlers = function makeApiDomainHandlers<R>(
       )
   }
 
-  const connectors = function connectors<Args extends unknown[], A>(
-    name: 'apiListConnectorGrants' | 'apiRevokeConnectorGrant',
+  const personalCredential = function personalCredential<Args extends unknown[], A>(
+    name: 'apiListConnectorGrants' | 'apiRevokeConnectorGrant' | 'apiCreateToken' | 'apiRevokeToken',
     capability: 'read' | 'write',
     command: (env: CoreEnvironment, ctx: ServiceCtx, ...args: Args) => Promise<A>,
   ) {
@@ -264,18 +260,28 @@ export const makeApiDomainHandlers = function makeApiDomainHandlers<R>(
     ['apiRemoveMember', operation('apiRemoveMember', 'write', workspaces.removeMember)],
     ['apiUpdateMemberRole', operation('apiUpdateMemberRole', 'write', workspaces.updateMemberRole)],
     ['apiListTokens', operation('apiListTokens', 'read', workspaces.listTokens)],
-    ['apiCreateToken', operation('apiCreateToken', 'write', workspaces.createToken, true)],
-    ['apiRevokeToken', operation('apiRevokeToken', 'write', workspaces.revokeToken, true)],
+    [
+      'apiCreateToken',
+      personalCredential('apiCreateToken', 'write', async (_env, ctx, input: unknown) =>
+        workspaces.createToken(ctx, input),
+      ),
+    ],
+    [
+      'apiRevokeToken',
+      personalCredential('apiRevokeToken', 'write', async (_env, ctx, tokenId: string) =>
+        workspaces.revokeToken(ctx, tokenId),
+      ),
+    ],
     [
       'apiListConnectorGrants',
-      connectors('apiListConnectorGrants', 'read', async (env, ctx) => {
+      personalCredential('apiListConnectorGrants', 'read', async (env, ctx) => {
         const { oauthApi } = await import('#contracts/oauth-provider.ts')
         return oauth.listConnectorGrants(oauthApi(env), ctx.userId, ctx.workspaceId)
       }),
     ],
     [
       'apiRevokeConnectorGrant',
-      connectors('apiRevokeConnectorGrant', 'write', async (env, ctx, grantId: string) => {
+      personalCredential('apiRevokeConnectorGrant', 'write', async (env, ctx, grantId: string) => {
         const { oauthApi } = await import('#contracts/oauth-provider.ts')
         return oauth.revokeConnectorGrant(oauthApi(env), ctx.userId, ctx.workspaceId, grantId)
       }),
