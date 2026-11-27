@@ -6,6 +6,7 @@ import { Effect, Number, Predicate, Schema } from 'effect'
 import { useEffect, useRef, useState } from 'react'
 
 import { HTTP_CONFLICT } from '#contracts/http-status.ts'
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { isWikiRevisionSpecified } from '#contracts/wiki-revision.ts'
 import { FunctionError, unwrapResult } from '@/client/functions.ts'
 import { useUnsavedUnloadGuard } from '@/features/issues/utils/use-unsaved-unload-guard.ts'
@@ -261,9 +262,9 @@ export const useWikiEditing = function useWikiEditing(
    * detect a concurrent edit landing between load and save (PROJ-484's optimistic
    * lock). Using the live `latestRevisionId` at save time instead would defeat the
    * check, since it tracks whatever the page's latest revision is *right now*.
-   * `undefined` (revisions not loaded when editing started) omits the field, which
-   * the server treats as the transitional last-write-wins path — sending `null` there
-   * would instead assert "this page has no revisions" and fail every save.
+   * An undefined base is omitted from the Core command payload by saveWikiPage and
+   * uses the transitional last-write-wins path; explicit null instead asserts that the
+   * page has no revisions and can conflict if any exist.
    * PROJ-495: this same value is what the draft autosave stamps as its own
    * baseRevisionId, and restoring a draft snaps it back to the draft's own
    * baseRevisionId — so publishing a restored draft conflict-checks against what the
@@ -499,10 +500,11 @@ export const useWikiEditing = function useWikiEditing(
       const base = current.revisionId
       setBaseRevisionId(base)
       /*
-       * Null is a real base ("page has no revisions"); undefined means "server
-       * predates revisionId", which falls back to last-write-wins.
+       * A legacy read without revisionId cannot establish an optimistic base. Send an
+       * explicit null so overwrite succeeds only if the page truly has no revisions;
+       * a string still guards against the exact revision that was just read.
        */
-      await saveWithBase(base ?? null)
+      await saveWithBase(base ?? JSON_NULL)
     } catch (caughtError) {
       setSaveError(wikiSaveErrorMessage(caughtError))
     }
