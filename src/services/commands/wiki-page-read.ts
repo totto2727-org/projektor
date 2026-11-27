@@ -107,6 +107,15 @@ const withWikiFreshness = <Row extends WikiFreshnessRow>(
   freshness: freshnessForWikiRow(row, now),
 })
 
+const restrictedWikiProject = function restrictedWikiProject(
+  projectId: string | null | undefined,
+  includeWorkspacePages: boolean | undefined,
+): string | undefined {
+  return Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId) && includeWorkspacePages !== true
+    ? projectId
+    : undefined
+}
+
 export const searchWiki = async function searchWiki(ctx: ServiceCtx, input: unknown): Promise<WikiSearchItem[]> {
   const parsed = SearchWikiInputSchema.safeParse(input)
   if (!parsed.success) {
@@ -117,19 +126,12 @@ export const searchWiki = async function searchWiki(ctx: ServiceCtx, input: unkn
   if (!ftsQuery) {
     return []
   }
-  if (
-    Predicate.isNotNullish(projectId) &&
-    String.isNonEmpty(projectId) &&
-    !includeWorkspacePages &&
-    !(await hasProjectAccess(ctx, projectId))
-  ) {
+  const restrictedProject = restrictedWikiProject(projectId, includeWorkspacePages)
+  if (Predicate.isNotNullish(restrictedProject) && !(await hasProjectAccess(ctx, restrictedProject))) {
     return []
   }
   const now = currentEpochSeconds()
-  const visible =
-    Predicate.isNullish(projectId) || String.isEmpty(projectId) || includeWorkspacePages
-      ? visibleProjectSqlFragment(ctx, 'p.project_id')
-      : undefined
+  const visible = Predicate.isNullish(restrictedProject) ? visibleProjectSqlFragment(ctx, 'p.project_id') : undefined
   const { db, workspaceId } = ctx
   const options = {
     ...parsed.data,
@@ -208,12 +210,8 @@ export const listStaleWikiPages = async function listStaleWikiPages(
   const { projectId, includeWorkspacePages } = parsed.data
 
   // PROJ-311: same as searchWiki — querying a project the caller can't see returns nothing.
-  if (
-    Predicate.isNotNullish(projectId) &&
-    String.isNonEmpty(projectId) &&
-    !includeWorkspacePages &&
-    !(await hasProjectAccess(ctx, projectId))
-  ) {
+  const restrictedProject = restrictedWikiProject(projectId, includeWorkspacePages)
+  if (Predicate.isNotNullish(restrictedProject) && !(await hasProjectAccess(ctx, restrictedProject))) {
     return []
   }
 
@@ -222,10 +220,7 @@ export const listStaleWikiPages = async function listStaleWikiPages(
     wikiData.listStaleWikiPages(ctx.db, ctx.workspaceId, {
       ...parsed.data,
       now,
-      visibility:
-        Predicate.isNullish(projectId) || String.isEmpty(projectId) || includeWorkspacePages
-          ? wikiReadVisibility(ctx)
-          : undefined,
+      visibility: Predicate.isNullish(restrictedProject) ? wikiReadVisibility(ctx) : undefined,
     }),
   )
   return rows.map((row) => withWikiFreshness(withWikiPageUrl(row), now))
