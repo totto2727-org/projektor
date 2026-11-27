@@ -35,6 +35,17 @@ interface HeaderRowProps {
   openCreateModal: () => void
 }
 
+const VIEW_MODE_STYLES = {
+  middle: {
+    selected: { borderRight: '1px solid var(--border)', background: 'var(--accent)', color: 'var(--on-accent)' },
+    unselected: { borderRight: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text-muted)' },
+  },
+  last: {
+    selected: { borderRight: 'none', background: 'var(--accent)', color: 'var(--on-accent)' },
+    unselected: { borderRight: 'none', background: 'var(--bg)', color: 'var(--text-muted)' },
+  },
+} as const
+
 const renderIssueViewModes = (view: ViewMode, setView: HeaderRowProps['setView']): JSX.Element => (
   <fieldset aria-label='View mode' className='flex border border-border rounded-md overflow-hidden m-0 p-0'>
     <legend className='hidden'>View mode</legend>
@@ -47,11 +58,7 @@ const renderIssueViewModes = (view: ViewMode, setView: HeaderRowProps['setView']
           setView(mode)
         }}
         className={`border-none py-1 px-3 cursor-pointer text-[0.8rem] capitalize transition-colors duration-100 ${view === mode ? 'font-semibold' : 'font-normal'}`}
-        style={{
-          borderRight: mode === 'backlog' ? 'none' : '1px solid var(--border)',
-          background: view === mode ? 'var(--accent)' : 'var(--bg)',
-          color: view === mode ? 'var(--on-accent)' : 'var(--text-muted)',
-        }}
+        style={VIEW_MODE_STYLES[mode === 'backlog' ? 'last' : 'middle'][view === mode ? 'selected' : 'unselected']}
       >
         {mode}
       </button>
