@@ -1,4 +1,4 @@
-import { and, eq, isNull, or } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { String, Array, Iterable, Predicate, Effect } from 'effect'
 import { flattenError } from 'zod'
@@ -18,7 +18,7 @@ import { wikiPagePath, withWikiPageUrl } from '#contracts/urls.ts'
 import { drizzle, schema } from '#db'
 import * as wikiData from '#services/wiki.ts'
 
-import { hasProjectAccess, visibleProjectPredicate, visibleProjectSqlFragment } from './access.ts'
+import { hasProjectAccess, visibleProjectOrWorkspacePredicate, visibleProjectSqlFragment } from './access.ts'
 import { NotFoundError, ValidationError } from './errors.ts'
 import { sanitizeFtsQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
@@ -69,8 +69,7 @@ interface WikiFreshnessRow {
 }
 // The app composes its authorization policy, including workspace-level pages.
 export const wikiReadVisibility = function wikiReadVisibility(ctx: ServiceCtx): SQL | undefined {
-  const visible = visibleProjectPredicate(ctx, schema.wikiPages.projectId)
-  return visible ? or(isNull(schema.wikiPages.projectId), visible) : undefined
+  return visibleProjectOrWorkspacePredicate(ctx, schema.wikiPages.projectId)
 }
 
 export const listWikiPages = async function listWikiPages(

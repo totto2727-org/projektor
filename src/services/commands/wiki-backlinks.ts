@@ -6,7 +6,12 @@ import { ListBrokenWikiLinksInputSchema } from '#contracts/inputs/wiki.ts'
 import { wikiPagePath } from '#contracts/urls.ts'
 import { drizzle, schema } from '#db'
 
-import { hasProjectAccess, isWorkspaceAdmin, visibleProjectPredicate } from './access.ts'
+import {
+  hasProjectAccess,
+  isWorkspaceAdmin,
+  visibleProjectOrWorkspacePredicate,
+  visibleProjectPredicate,
+} from './access.ts'
 import { ValidationError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 import { linkTargetSet } from './wiki-link-index.ts'
@@ -32,9 +37,8 @@ export const countBacklinkSources = async function countBacklinkSources(
    * PROJ-818: only count linking pages the caller can see — the count must not reveal
    * pages in projects hidden from them.
    */
-  const visible = visibleProjectPredicate(ctx, schema.wikiPages.projectId)
+  const visibleSource = visibleProjectOrWorkspacePredicate(ctx, schema.wikiPages.projectId)
   const targets = linkTargetSet(pageIds)
-  const visibleSource = visible ? or(isNull(schema.wikiPages.projectId), visible) : undefined
   const [row] = await orm
     .select({ sources: countDistinct(schema.wikiLinks.sourcePageId) })
     .from(schema.wikiLinks)
@@ -227,12 +231,9 @@ export const listBrokenWikiLinks = async function listBrokenWikiLinks(
    * PROJ-311: same visibility filter as listWikiPages — hide project-scoped source
    * pages the caller isn't granted, workspace-level pages stay visible to everyone.
    */
-  const visible = visibleProjectPredicate(ctx, schema.wikiPages.projectId)
+  const visible = visibleProjectOrWorkspacePredicate(ctx, schema.wikiPages.projectId)
   if (visible) {
-    const cond = or(isNull(schema.wikiPages.projectId), visible)
-    if (cond) {
-      conditions.push(cond)
-    }
+    conditions.push(visible)
   }
 
   const rows = await orm

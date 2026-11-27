@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import type { Column, SQL } from 'drizzle-orm'
 import { Array, Order, Predicate } from 'effect'
 
@@ -278,6 +278,22 @@ export const visibleProjectPredicate = function visibleProjectPredicate(
 		JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
 		WHERE ugm.user_id = ${ctx.userId} AND gpg.project_id = ${projectColumn}
 	)`
+}
+
+/**
+ * A list-query filter for nullable project-scoped rows: include workspace-level rows
+ * as well as project rows the caller can see. Owner/admin receives no filter.
+ *
+ * @param {ServiceCtx} ctx The caller and workspace database.
+ * @param {Column | SQL} projectColumn The outer query's nullable project ID column.
+ * @returns {SQL | undefined} A visibility condition, or undefined for workspace owners and admins.
+ */
+export const visibleProjectOrWorkspacePredicate = function visibleProjectOrWorkspacePredicate(
+  ctx: ServiceCtx,
+  projectColumn: Column | SQL,
+): SQL | undefined {
+  const visible = visibleProjectPredicate(ctx, projectColumn)
+  return visible ? or(isNull(projectColumn), visible) : undefined
 }
 
 /**
