@@ -98,6 +98,8 @@ export const resolveWikiPageForSsr = async function resolveWikiPageForSsr(
   return page
 }
 
+const EXCERPT_ELLIPSIS = '…'
+
 const plainTextExcerpt = function plainTextExcerpt(markdown: string, maxLen = 200): string {
   const plain = markdown
     .replaceAll(/```[\s\S]*?```/gu, ' ')
@@ -107,7 +109,7 @@ const plainTextExcerpt = function plainTextExcerpt(markdown: string, maxLen = 20
     .replaceAll(/[#>*_`~-]/gu, ' ')
     .replaceAll(/\s+/gu, ' ')
     .trim()
-  return plain.length > maxLen ? `${plain.slice(0, maxLen - 1)}…` : plain
+  return plain.length > maxLen ? `${plain.slice(0, maxLen - EXCERPT_ELLIPSIS.length)}${EXCERPT_ELLIPSIS}` : plain
 }
 
 /*
