@@ -614,11 +614,7 @@ const isOpenPastBacklog = function isOpenPastBacklog(key: string, category: stri
   return !isDoneState(category, key)
 }
 
-const createIssueInternal = async function createIssueInternal(
-  ctx: ServiceCtx,
-  raw: unknown,
-  feedbackIds?: Readonly<string[]>,
-): Promise<CreatedIssue> {
+const parseIssueCreation = async function parseIssueCreation(ctx: ServiceCtx, raw: unknown): Promise<CreateIssueData> {
   const result = CreateIssueSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))
@@ -628,8 +624,13 @@ const createIssueInternal = async function createIssueInternal(
     ? await resolveIssueIdParam(ctx, result.data.parentId)
     : result.data.parentId
   const data = { ...result.data, projectId, parentId }
-  const { title, body, priority, assigneeId, labels } = data
+  return data
+}
 
+const authorizeIssueCreation = async function authorizeIssueCreation(
+  ctx: ServiceCtx,
+  { projectId, assigneeId }: CreateIssueData,
+): Promise<void> {
   /*
    * PROJ-389: confirm projectId belongs to this workspace BEFORE the admin-bypass
    * check below, so an owner/admin can't write into another workspace's project.
@@ -645,6 +646,54 @@ const createIssueInternal = async function createIssueInternal(
   if (Predicate.isNotNullish(assigneeId) && String.isNonEmpty(assigneeId)) {
     await requireWorkspaceMember(ctx, assigneeId)
   }
+}
+
+const buildIssueCreationStatements = function buildIssueCreationStatements(
+  ctx: ServiceCtx,
+  orm: ReturnType<typeof drizzle>,
+  {
+    issueValues,
+    cfWrites,
+  }: { issueValues: IssueInsertValues; cfWrites: Awaited<ReturnType<typeof validateCustomFields>> },
+): D1PreparedStatement[] {
+  const { id, projectId, feedbackIds } = issueValues
+  const statements: D1PreparedStatement[] = [
+    buildInsertIssueStatement(ctx, issueValues),
+    buildFtsInsertStatement(ctx, issueValues),
+    ...buildCustomFieldUpsertStatements(ctx.db, id, cfWrites),
+    buildActivityInsertStatement(ctx, orm, {
+      entityType: 'issue',
+      entityId: id,
+      action: 'created',
+      requireExistingIssue: Predicate.isNotNullish(feedbackIds),
+    }),
+  ]
+
+  if (feedbackIds) {
+    // D1 batch is atomic: the guarded issue insert and this link cannot interleave with another conversion.
+    // When the guard loses, every dependent write is a no-op and no event is emitted.
+    statements.push(
+      ctx.db
+        .prepare(`UPDATE feedback SET linked_issue_id=?, status='actioned'
+      WHERE workspace_id=? AND project_id=? AND id IN (SELECT value FROM json_each(?))
+      AND EXISTS (SELECT 1 FROM issues WHERE id=? AND workspace_id=? AND project_id=?)`)
+        .bind(id, ctx.workspaceId, projectId, JSON.stringify(feedbackIds), id, ctx.workspaceId, projectId),
+    )
+  }
+
+  return statements
+}
+
+const createIssueInternal = async function createIssueInternal(
+  ctx: ServiceCtx,
+  raw: unknown,
+  feedbackIds?: Readonly<string[]>,
+): Promise<CreatedIssue> {
+  const data = await parseIssueCreation(ctx, raw)
+  const { projectId, parentId } = data
+  const { title, body, priority, assigneeId, labels } = data
+
+  await authorizeIssueCreation(ctx, data)
 
   const { resolvedTypeId, resolvedStatusId, resolvedStatusKey, resolvedStatusCategory, cfWrites } =
     await resolveCreateIssueDeps(ctx, data)
@@ -679,29 +728,7 @@ const createIssueInternal = async function createIssueInternal(
     now: nowTs,
     feedbackIds,
   }
-  const statements: D1PreparedStatement[] = [
-    buildInsertIssueStatement(ctx, issueValues),
-    buildFtsInsertStatement(ctx, issueValues),
-    ...buildCustomFieldUpsertStatements(ctx.db, id, cfWrites),
-    buildActivityInsertStatement(ctx, orm, {
-      entityType: 'issue',
-      entityId: id,
-      action: 'created',
-      requireExistingIssue: Predicate.isNotNullish(feedbackIds),
-    }),
-  ]
-
-  if (feedbackIds) {
-    // D1 batch is atomic: the guarded issue insert and this link cannot interleave with another conversion.
-    // When the guard loses, every dependent write is a no-op and no event is emitted.
-    statements.push(
-      ctx.db
-        .prepare(`UPDATE feedback SET linked_issue_id=?, status='actioned'
-      WHERE workspace_id=? AND project_id=? AND id IN (SELECT value FROM json_each(?))
-      AND EXISTS (SELECT 1 FROM issues WHERE id=? AND workspace_id=? AND project_id=?)`)
-        .bind(id, ctx.workspaceId, projectId, JSON.stringify(feedbackIds), id, ctx.workspaceId, projectId),
-    )
-  }
+  const statements = buildIssueCreationStatements(ctx, orm, { issueValues, cfWrites })
 
   const results = await ctx.db.batch<{ number?: number }>(statements)
   const number = results[0]?.results?.[0]?.number
@@ -1373,45 +1400,35 @@ const authorizeIssueUpdate = async function authorizeIssueUpdate(
   }
 }
 
-export const updateIssue = async function updateIssue(
+const buildIssueUpdateStatements = async function buildIssueUpdateStatements(
   ctx: ServiceCtx,
-  rawId: string,
-  raw: unknown,
-): Promise<{ ok: boolean }> {
-  const id = await resolveIssueIdParam(ctx, rawId)
-  const data = await parseIssueUpdate(ctx, id, raw)
-  const orm = drizzle(ctx.db, { schema })
-
-  const existing = await loadIssueForUpdate(ctx, orm, id)
-  await authorizeIssueUpdate(ctx, existing.projectId, data)
-
-  const { setValues, recordCompletionReport, gateRejectionStatement, closing } = await buildUpdateSetValues(
-    ctx,
-    orm,
+  orm: ReturnType<typeof drizzle>,
+  {
+    id,
     data,
     existing,
-  )
-
-  /*
-   * PROJ-870: custom-field writes are validated (read) before the batch, same as before,
-   * but the upserts themselves are now built as statements and folded in below instead of
-   * looping one round trip per field.
-   */
-  const cfWrites =
-    data.customFields && Array.isArrayNonEmpty(Object.keys(data.customFields))
-      ? await validateCustomFields(ctx.db, ctx.workspaceId, data.customFields)
-      : []
-
-  const commentId = crypto.randomUUID()
-  const commentNow = now()
-  const diff = { ...buildUpdateDiffCore(data), ...buildUpdateDiffRefs(data) }
-
-  /*
-   * PROJ-870: the issue UPDATE (status_category included, from resolveStatus), the FTS delete+insert, the custom-field upserts, the completion-report
-   * comment insert, the gate-rejection insert, and the activity-log insert are all
-   * independent writes derived from data resolved above — fold them into one
-   * ctx.db.batch() instead of up to ~10 sequential round trips.
-   */
+    setValues,
+    cfWrites,
+    commentId,
+    commentNow,
+    diff,
+    recordCompletionReport,
+    gateRejectionStatement,
+    closing,
+  }: {
+    id: string
+    data: UpdateIssueData
+    existing: ExistingIssue
+    setValues: SetValues
+    cfWrites: Awaited<ReturnType<typeof validateCustomFields>>
+    commentId: string
+    commentNow: number
+    diff: ReturnType<typeof buildUpdateDiffCore>
+    recordCompletionReport: boolean
+    gateRejectionStatement: D1PreparedStatement | undefined
+    closing: boolean
+  },
+): Promise<D1PreparedStatement[]> {
   const updateStatement = toD1Statement(
     ctx,
     orm.update(schema.issues).set(setValues).where(issueInWorkspace(ctx, id)).toSQL(),
@@ -1476,6 +1493,62 @@ export const updateIssue = async function updateIssue(
     statements.push(buildTouchAgentHeartbeatIfLiveStatement(ctx, data.agentSessionId))
   }
 
+  return statements
+}
+
+export const updateIssue = async function updateIssue(
+  ctx: ServiceCtx,
+  rawId: string,
+  raw: unknown,
+): Promise<{ ok: boolean }> {
+  const id = await resolveIssueIdParam(ctx, rawId)
+  const data = await parseIssueUpdate(ctx, id, raw)
+  const orm = drizzle(ctx.db, { schema })
+
+  const existing = await loadIssueForUpdate(ctx, orm, id)
+  await authorizeIssueUpdate(ctx, existing.projectId, data)
+
+  const { setValues, recordCompletionReport, gateRejectionStatement, closing } = await buildUpdateSetValues(
+    ctx,
+    orm,
+    data,
+    existing,
+  )
+
+  /*
+   * PROJ-870: custom-field writes are validated (read) before the batch, same as before,
+   * but the upserts themselves are now built as statements and folded in below instead of
+   * looping one round trip per field.
+   */
+  const cfWrites =
+    data.customFields && Array.isArrayNonEmpty(Object.keys(data.customFields))
+      ? await validateCustomFields(ctx.db, ctx.workspaceId, data.customFields)
+      : []
+
+  const commentId = crypto.randomUUID()
+  const commentNow = now()
+  const diff = { ...buildUpdateDiffCore(data), ...buildUpdateDiffRefs(data) }
+
+  /*
+   * PROJ-870: the issue UPDATE (status_category included, from resolveStatus), the FTS delete+insert, the custom-field upserts, the completion-report
+   * comment insert, the gate-rejection insert, and the activity-log insert are all
+   * independent writes derived from data resolved above — fold them into one
+   * ctx.db.batch() instead of up to ~10 sequential round trips.
+   */
+  const statements = await buildIssueUpdateStatements(ctx, orm, {
+    id,
+    data,
+    existing,
+    setValues,
+    cfWrites,
+    commentId,
+    commentNow,
+    diff,
+    recordCompletionReport,
+    gateRejectionStatement,
+    closing,
+  })
+
   await ctx.db.batch(statements)
 
   if (recordCompletionReport && data.completionReport) {
@@ -1496,6 +1569,34 @@ export const updateIssue = async function updateIssue(
   })
 
   return { ok: true }
+}
+
+const finishIssueDeletion = async function finishIssueDeletion(
+  ctx: ServiceCtx,
+  { id, affected, parentId }: { id: string; affected: { id: string }[]; parentId: string | null },
+): Promise<void> {
+  await recordActivity(ctx, { action: 'deleted', entityId: id, entityType: 'issue' })
+  const toInvalidate = new Set([id, ...affected.map((result) => result.id)])
+  if (isNonEmptyText(parentId)) {
+    toInvalidate.add(parentId)
+  }
+  await Promise.all([...toInvalidate].map((iid) => cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${iid}`)))
+}
+
+const authorizeIssueDeletion = async function authorizeIssueDeletion(
+  ctx: ServiceCtx,
+  projectId: string,
+): Promise<void> {
+  /*
+   * PROJ-311: deletion needs admin inside the project — workspace owner/admin bypass
+   * groups; everyone else needs a project-admin grant.
+   */
+  if (!isWorkspaceAdmin(ctx.role)) {
+    const projRole = await effectiveProjectRole(ctx, projectId)
+    if (projRole !== 'admin') {
+      throw new ForbiddenError('Insufficient permissions')
+    }
+  }
 }
 
 export const deleteIssue = async function deleteIssue(ctx: ServiceCtx, rawId: string): Promise<{ ok: boolean }> {
@@ -1521,16 +1622,7 @@ export const deleteIssue = async function deleteIssue(ctx: ServiceCtx, rawId: st
     throw new NotFoundError('Issue not found')
   }
 
-  /*
-   * PROJ-311: deletion needs admin inside the project — workspace owner/admin bypass
-   * groups; everyone else needs a project-admin grant.
-   */
-  if (!isWorkspaceAdmin(ctx.role)) {
-    const projRole = await effectiveProjectRole(ctx, existing.projectId)
-    if (projRole !== 'admin') {
-      throw new ForbiddenError('Insufficient permissions')
-    }
-  }
+  await authorizeIssueDeletion(ctx, existing.projectId)
 
   /*
    * PROJ-922: D1 does not reliably enforce the FK ON DELETE CASCADE/SET NULL declared in
@@ -1621,12 +1713,7 @@ export const deleteIssue = async function deleteIssue(ctx: ServiceCtx, rawId: st
     })
   })
 
-  await recordActivity(ctx, { action: 'deleted', entityId: id, entityType: 'issue' })
-  const toInvalidate = new Set([id, ...affected.results.map((result) => result.id)])
-  if (isNonEmptyText(existing.parentId)) {
-    toInvalidate.add(existing.parentId)
-  }
-  await Promise.all([...toInvalidate].map((iid) => cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${iid}`)))
+  await finishIssueDeletion(ctx, { id, affected: affected.results, parentId: existing.parentId })
 
   await broadcastWorkspaceEvent(ctx, { type: 'issue.deleted', projectId: existing.projectId, data: { id } })
 
