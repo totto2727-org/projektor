@@ -24,7 +24,7 @@ const validateNativeClient = function validateNativeClient({
   clientMetadata,
 }: ClientRegistrationCallbackOptions): { description: string } | undefined {
   const redirects = clientMetadata.redirect_uris
-  const redirect = Array.isArray(redirects) && hasSingleItem(redirects) ? redirects[0] : undefined
+  const redirect: unknown = Array.isArray(redirects) && hasSingleItem(redirects) ? redirects[0] : undefined
   if (clientMetadata.token_endpoint_auth_method === 'none' && Predicate.isString(redirect) && URL.canParse(redirect)) {
     const url = new URL(redirect)
     if (
