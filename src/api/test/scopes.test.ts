@@ -18,12 +18,11 @@ import {
  *  - MCP per-tool enforcement (read token blocked from write tools),
  *  - scope validation + membership check at token creation (/auth/tokens).
  */
-import { currentEpochSeconds } from '#contracts/time.ts'
 
 import { env } from './fixture-api.ts'
-import { authHeaders, seedProject, seedToken, seedUser, seedWorkspace } from './helpers.ts'
+import { authHeaders, seedMember, seedProject, seedToken, seedUser, seedWorkspace } from './helpers.ts'
 import type { FixtureId, JsonRpcError, JsonRpcResult } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, fetchNativeMcpTool, requestOptionsWithBody } from './native-fetch.ts'
 
 /**
  * Seed a workspace + owner + a project in it, for scope-enforcement tests.
@@ -38,11 +37,7 @@ const seedScopeFixture = async function seedScopeFixture(): Promise<{
 }> {
   const ws = await seedWorkspace(`ws-${crypto.randomUUID().slice(0, 8)}`)
   const user = await seedUser(`u-${crypto.randomUUID().slice(0, 8)}@example.com`)
-  await env.DB.prepare(
-    "INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)",
-  )
-    .bind(ws.id, user.id, currentEpochSeconds())
-    .run()
+  await seedMember(ws.id, user.id, 'owner')
   const project = await seedProject(ws.id)
   return { slug: ws.slug, workspaceId: ws.id, userId: user.id, projectId: project.id }
 }
@@ -176,19 +171,7 @@ const mcpCall = async function mcpCall(
   args: unknown,
   headers: Record<string, string>,
 ): Promise<JsonRpcResult | JsonRpcError> {
-  const res = await fetchNativeApi(
-    `http://localhost/mcp/${workspaceId}`,
-    requestOptionsWithBody(
-      'POST',
-      headers,
-      JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: { arguments: args, name },
-      }),
-    ),
-  )
+  const res = await fetchNativeMcpTool(workspaceId, { arguments: args, name }, headers)
   return res.json()
 }
 
@@ -243,11 +226,7 @@ describe('covers PROJ-17: POST /auth/tokens', () => {
     const email = `u-${crypto.randomUUID().slice(0, 8)}@example.com`
     const user = await seedUser(email)
     const userId = user.id
-    await env.DB.prepare(
-      "INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)",
-    )
-      .bind(workspaceId, userId, currentEpochSeconds())
-      .run()
+    await seedMember(workspaceId, userId, 'owner')
     const previousDevEmail = env.DEV_USER_EMAIL
     context.restoreDevEmail = () => {
       env.DEV_USER_EMAIL = previousDevEmail

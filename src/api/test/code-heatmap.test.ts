@@ -6,7 +6,7 @@ import { SQL_NULL } from '#db/sql-null.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssue, seedProjectFixture } from './helpers.ts'
-import { fetchNativeApi } from './native-fetch.ts'
+import { fetchNativeApi, fetchNativeMcpTool } from './native-fetch.ts'
 import { RpcTextResponse, readNativeJson } from './response-json.ts'
 
 const [ClaimsHeatmapResponse, ContentionHeatmapResponse] = ApiResults.apiGetCodeHeatmap.members
@@ -173,30 +173,19 @@ describe('code heatmap (PROJ-332)', () => {
   })
 
   test('covers MCP get_code_heatmap matches REST', async () => {
-    const { projectId, seedClaim, slug, token, userId, workspaceId } = await seedHeatmapFixture()
+    const { getHeatmap, projectId, seedClaim, slug, token, userId, workspaceId } = await seedHeatmapFixture()
     const now = currentEpochSeconds()
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Parity check' })
     await seedClaim(issue.id, 'apps/api/src/services/code-heatmap.ts', { claimedAt: now - 100 })
 
-    const query = `since=${now - 3600}&until=${now}`
-    const restRes = await fetchNativeApi(`http://localhost/api/projects/${projectId}/code-heatmap?${query}`, {
-      headers: authHeaders(token, slug),
-    })
+    const restRes = await getHeatmap({ since: String(now - 3600), until: String(now) })
     const restBody = await restRes.json()
 
-    const mcpRes = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, {
-      body: JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: {
-          arguments: { projectId, since: now - 3600, until: now },
-          name: 'get_code_heatmap',
-        },
-      }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
+    const mcpRes = await fetchNativeMcpTool(
+      workspaceId,
+      { arguments: { projectId, since: now - 3600, until: now }, name: 'get_code_heatmap' },
+      authHeaders(token, slug),
+    )
     const mcpJson = await readNativeJson(mcpRes, RpcTextResponse)
     const mcpBody = JSON.parse(mcpJson.result.content[0].text)
 
