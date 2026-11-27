@@ -3,7 +3,7 @@ import { String, Predicate } from 'effect'
 import { flattenError } from 'zod'
 
 import { ListIssueLeasesSchema } from '#contracts/inputs/issue-leases.ts'
-import { currentEpochSeconds } from '#contracts/time.ts'
+import { AGENT_SESSION_HEARTBEAT_TTL_SECONDS, currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 
 import { visibleProjectPredicate } from './commands/access.ts'
@@ -11,14 +11,9 @@ import { ValidationError } from './commands/errors.ts'
 import { resolveVisibleProjectIdParam } from './commands/projects.ts'
 import type { ServiceCtx } from './commands/types.ts'
 
-/*
- * Mirrors ACTIVE_TTL in services/agents.ts: a session (and therefore its leases)
- * is live only while it has heartbeat within this window. Kept separate from
- * agents.ts, which imports releaseLeasesForAgent from the lease commands.
- */
-export const SESSION_TTL_SECONDS = 120
+export { AGENT_SESSION_HEARTBEAT_TTL_SECONDS as SESSION_TTL_SECONDS } from '#contracts/time.ts'
 
-export const liveCutoff = (): number => currentEpochSeconds() - SESSION_TTL_SECONDS
+export const liveCutoff = (): number => currentEpochSeconds() - AGENT_SESSION_HEARTBEAT_TTL_SECONDS
 
 export const liveSessionConditions = (cutoff = liveCutoff()) =>
   [eq(schema.agentSessions.status, 'active'), gt(schema.agentSessions.lastHeartbeatAt, cutoff)] as const

@@ -28,9 +28,8 @@ import type { ServiceCtx } from './types.ts'
 /*
  * PROJ-929: a call that carries an already-live agentId implicitly refreshes that
  * session's heartbeat, so explicit heartbeat_agent calls become optional during a claim
- * loop. Local rather than imported from services/agents.ts for the same reason
- * SESSION_TTL_SECONDS is duplicated: agents.ts already imports from this file
- * (releaseClaimsForAgent), so importing back would cycle.
+ * loop. Keep the refresh here because agents.ts imports releaseClaimsForAgent from this
+ * file; the shared heartbeat window itself is owned by contracts/time.ts.
  *
  * Deliberately gated on the session being live ALREADY (status='active' AND heartbeat
  * > cutoff), not just active — otherwise this would revive a crashed agent's session

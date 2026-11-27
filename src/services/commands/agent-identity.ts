@@ -5,19 +5,13 @@ import { String, Predicate, Array } from 'effect'
 import { hasSingleItem } from '#contracts/item-count.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { currentEpochSeconds } from '#contracts/time.ts'
+import { AGENT_SESSION_HEARTBEAT_TTL_SECONDS, currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 
 import { assertIssueAccess, isWorkspaceAdmin } from './access.ts'
 import { ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 
-/*
- * Mirrors ACTIVE_TTL in services/agents.ts (and SESSION_TTL_SECONDS in
- * services/issue-leases.ts). Duplicated rather than imported: both of those files import
- * this one, so importing back would cycle.
- */
-const LIVE_TTL_SECONDS = 120
 const AMBIGUOUS_SESSION_COUNT = 2
 
 export const agentSessionCredential = function agentSessionCredential(ctx: ServiceCtx): string | undefined {
@@ -132,7 +126,7 @@ export const resolveAgentSessionId = async function resolveAgentSessionId(
       .orderBy(desc(schema.agentSessions.lastHeartbeatAt))
       .limit(AMBIGUOUS_SESSION_COUNT)
 
-  const cutoff = currentEpochSeconds() - LIVE_TTL_SECONDS
+  const cutoff = currentEpochSeconds() - AGENT_SESSION_HEARTBEAT_TTL_SECONDS
   const live = await find([gt(schema.agentSessions.lastHeartbeatAt, cutoff)])
   /* Heartbeat and end must be able to reach a session that has just gone stale (that call
    * revives it) — but only when no live session exists, so an abandoned session left

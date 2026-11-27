@@ -3,7 +3,7 @@ import { String, Array, Predicate, Number } from 'effect'
 import { flattenError } from 'zod'
 
 import { ListMessagesSchema, PostMessageSchema } from '#contracts/inputs/agent-messages.ts'
-import { currentEpochMilliseconds, currentEpochSeconds } from '#contracts/time.ts'
+import { AGENT_SESSION_HEARTBEAT_TTL_SECONDS, currentEpochMilliseconds, currentEpochSeconds } from '#contracts/time.ts'
 import { SQL_NULL, drizzle, schema } from '#db'
 
 import { assertIssueAccess } from './access.ts'
@@ -12,12 +12,9 @@ import { ForbiddenError, ValidationError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 
 /*
- * PROJ-929: mirrors ACTIVE_TTL in services/agents.ts (and SESSION_TTL_SECONDS in
- * services/issue-leases.ts / file-claims.ts). Kept local rather than imported for the
- * same circular-import reason as those: agents.ts already imports from sibling service
- * files, so importing back from here would cycle.
+ * PROJ-929: uses the shared session heartbeat window from contracts/time.ts, matching
+ * agent listing, lease, file-claim, and session resolution liveness checks.
  */
-const SESSION_TTL_SECONDS = 120
 const MESSAGE_CURSOR_SEPARATOR = ':'
 const CURSOR_TIMESTAMP_START = 0
 const CURSOR_TIMESTAMP_RADIX = 10
@@ -35,7 +32,7 @@ const touchAgentHeartbeatIfLive = async function touchAgentHeartbeatIfLive(
   ctx: ServiceCtx,
   agentId: string,
 ): Promise<void> {
-  const cutoff = currentEpochSeconds() - SESSION_TTL_SECONDS
+  const cutoff = currentEpochSeconds() - AGENT_SESSION_HEARTBEAT_TTL_SECONDS
   await orm
     .update(schema.agentSessions)
     .set({ lastHeartbeatAt: currentEpochSeconds() })

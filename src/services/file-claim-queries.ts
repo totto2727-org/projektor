@@ -2,22 +2,16 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { String, Predicate } from 'effect'
 
-import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
+import { AGENT_SESSION_HEARTBEAT_TTL_SECONDS, SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
 import { SQLITE_TRUE, drizzle, schema } from '#db'
 
 import { visibleProjectPredicate } from './commands/access.ts'
 import { selectInChunks } from './commands/sql.ts'
 import type { ServiceCtx } from './commands/types.ts'
 
-/*
- * PROJ-636: mirrors SESSION_TTL_SECONDS in services/issue-leases.ts, which in turn mirrors
- * ACTIVE_TTL in services/agents.ts. Keep it separate because agents.ts imports the
- * file claim commands that use this cutoff.
- */
-const SESSION_TTL_SECONDS = 120
 const MISSING_SESSION_HEARTBEAT_EPOCH_SECONDS = 0
 
-export const liveCutoff = (): number => currentEpochSeconds() - SESSION_TTL_SECONDS
+export const liveCutoff = (): number => currentEpochSeconds() - AGENT_SESSION_HEARTBEAT_TTL_SECONDS
 
 /*
  * The cutoff before which an agentless claim (no session to judge staleness by) counts as
