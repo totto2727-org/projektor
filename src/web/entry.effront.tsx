@@ -111,6 +111,16 @@ const groups = pageRenderer(renderGroups, { requireWorkspace: true })
 const tokens = pageRenderer(renderTokens, { requireWorkspace: true })
 const share = pageRenderer({ public: renderShare })
 
+const ProjectParams = Schema.Struct({ projectSlug: Schema.String })
+const IssueDetailParams = Schema.Struct({
+  projectSlug: Schema.String,
+  issueNumber: Schema.String,
+  titleSlug: Schema.String,
+})
+const WikiPageParams = Schema.Struct({ slug: Schema.String })
+const FeedbackSourceParams = Schema.Struct({ sourceId: Schema.String })
+const ShareParams = Schema.Struct({ token: Schema.String })
+
 const routes = EFFRONT.Routes.make({ layout: RootLayout })
   .mount('/', projects.factory.Routes.make().page('/', projects.factory.Page.make({ render: projects.render })))
   .mount(
@@ -120,7 +130,7 @@ const routes = EFFRONT.Routes.make({ layout: RootLayout })
       .page(
         '/projects/view/:projectSlug',
         overview.factory.Page.make({
-          params: Schema.Struct({ projectSlug: Schema.String }),
+          params: ProjectParams,
           render: overview.render,
         }),
       ),
@@ -134,11 +144,7 @@ const routes = EFFRONT.Routes.make({ layout: RootLayout })
       .page(
         '/projects/:projectSlug/issues/:issueNumber/:titleSlug',
         issue.factory.Page.make({
-          params: Schema.Struct({
-            projectSlug: Schema.String,
-            issueNumber: Schema.String,
-            titleSlug: Schema.String,
-          }),
+          params: IssueDetailParams,
           render: issue.render,
         }),
       ),
@@ -158,7 +164,7 @@ const routes = EFFRONT.Routes.make({ layout: RootLayout })
       .page(
         '/wiki/:slug',
         wiki.factory.Page.make({
-          params: Schema.Struct({ slug: Schema.String }),
+          params: WikiPageParams,
           render: wiki.render,
         }),
       ),
@@ -171,7 +177,7 @@ const routes = EFFRONT.Routes.make({ layout: RootLayout })
       .page(
         '/feedback/:sourceId',
         feedbackDetail.factory.Page.make({
-          params: Schema.Struct({ sourceId: Schema.String }),
+          params: FeedbackSourceParams,
           render: feedbackDetail.render,
         }),
       ),
@@ -191,7 +197,7 @@ const routes = EFFRONT.Routes.make({ layout: RootLayout })
       .page(
         '/share/:token',
         share.factory.Page.make({
-          params: Schema.Struct({ token: Schema.String }),
+          params: ShareParams,
           render: share.render,
         }),
       ),

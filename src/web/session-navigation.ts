@@ -48,7 +48,8 @@ export const sessionNavigation = function sessionNavigation(
       Stream.mkString,
       Effect.mapError(() => new ApiError('request', HTTP_BAD_REQUEST, 'Invalid session navigation form.')),
     )
-    const form = yield* decodeSessionForm(UrlParams.toRecord(UrlParams.fromInput(new URLSearchParams(text)))).pipe(
+    const params = UrlParams.fromInput(new URLSearchParams(text))
+    const form = yield* decodeSessionForm(UrlParams.toRecord(params)).pipe(
       Effect.mapError(() => new ApiError('request', HTTP_BAD_REQUEST, 'Invalid session navigation form.')),
     )
     let location = '/cdn-cgi/access/logout'
