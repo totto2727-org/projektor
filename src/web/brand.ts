@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import type { CSSProperties } from 'react'
 
-import { defaultBrand, deploymentBrand } from '#contracts/deployment-brand.ts'
+import { deploymentBrand } from '#contracts/deployment-brand.ts'
 import type { BrandConfig } from '#contracts/deployment-brand.ts'
 import { firstCodePoint, isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
