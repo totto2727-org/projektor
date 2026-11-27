@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { JSX, RefObject } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import type { RequestScope } from '#core/web/scope.ts'
+import type { ProjectSummary, RequestScope } from '#core/web/scope.ts'
 import { scopedHref } from '@/urls.ts'
 
 export interface ProjectNavProps {
@@ -39,6 +39,27 @@ const isTabActive = function isTabActive(path: string, pathname: string): boolea
   const current = normalPath(pathname)
   return path === '/projects/view' ? current === path || current.startsWith(`${path}/`) : current === path
 }
+const projectTabHref = (project: ProjectSummary, scope: RequestScope): string =>
+  scopedHref(
+    isNonEmptyText(project.slug) ? `/projects/view/${encodeURIComponent(project.slug)}` : '/projects/view',
+    scope,
+  )
+interface ProjectTab {
+  label: string
+  path: string
+  href: string
+}
+const projectTabs = (project: ProjectSummary, scope: RequestScope): ProjectTab[] =>
+  TABS.map(({ label, path }) => ({
+    label,
+    path,
+    href: scopedHref(
+      path === '/projects/view' && isNonEmptyText(project.slug)
+        ? `/projects/view/${encodeURIComponent(project.slug)}`
+        : path,
+      scope,
+    ),
+  }))
 const tabClass = function tabClass(active: boolean): string {
   return `${TAB_BASE_CLASS} ${active ? 'text-accent bg-bg border-border font-semibold' : 'text-text-muted border-transparent hover:text-text-base hover:bg-surface'}`
 }
@@ -56,6 +77,14 @@ const visibleCount = function visibleCount(width: number, tabs: Readonly<number[
   })
   return overflowIndex < FIRST_TAB_INDEX ? tabs.length : overflowIndex
 }
+const projectTabGroups = (
+  tabs: Readonly<ProjectTab[]>,
+  width: number,
+  tabWidths: number[] | undefined,
+): { visible: ProjectTab[]; overflow: ProjectTab[] } => {
+  const count = tabWidths && width > NO_TAB_WIDTH ? visibleCount(width, tabWidths) : tabs.length
+  return { visible: tabs.slice(FIRST_TAB_INDEX, count), overflow: tabs.slice(count) }
+}
 
 const measureAfterFonts = async ({ fonts }: Partial<Pick<Document, 'fonts'>>, measure: () => void): Promise<void> => {
   const ready = fonts?.ready
@@ -64,6 +93,51 @@ const measureAfterFonts = async ({ fonts }: Partial<Pick<Document, 'fonts'>>, me
     measure()
   }
 }
+
+interface ProjectTabMeasurement {
+  width: number
+  tabWidths: number[] | undefined
+  navRef: RefObject<HTMLElement | null>
+  measureRefs: RefObject<(HTMLAnchorElement | null)[]>
+}
+
+const useProjectTabMeasurement = (project: ProjectSummary | undefined): ProjectTabMeasurement => {
+  const [width, setWidth] = useState(NO_TAB_WIDTH)
+  const [tabWidths, setTabWidths] = useState<number[]>()
+  const navRef = useRef<HTMLElement>(null)
+  const measureRefs = useRef<(HTMLAnchorElement | null)[]>([])
+  useLayoutEffect((): (() => void) | undefined => {
+    const element = navRef.current
+    if (!element || !project) {
+      return undefined
+    }
+    const measure = (): void => {
+      setWidth(
+        element.clientWidth -
+          globalThis.Number.parseFloat(getComputedStyle(element).paddingLeft || '0') -
+          globalThis.Number.parseFloat(getComputedStyle(element).paddingRight || '0'),
+      )
+      const next = measureRefs.current.map((item) => item?.offsetWidth ?? NO_TAB_WIDTH)
+      if (next.every(Boolean)) {
+        setTabWidths(next)
+      }
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    void measureAfterFonts(document, measure)
+    return () => {
+      observer.disconnect()
+    }
+  }, [project])
+  return { width, tabWidths, navRef, measureRefs }
+}
+
+const renderProjectOverviewLink = (project: ProjectSummary, href: string): JSX.Element => (
+  <a href={href} className='no-underline'>
+    <h2 className='m-0 text-[0.9375rem] max-sm:text-[0.8125rem] font-semibold text-text-base'>{project.name}</h2>
+  </a>
+)
 
 interface ProjectOverflowMenu {
   moreOpen: boolean
@@ -117,55 +191,12 @@ const useProjectOverflowMenu = (): ProjectOverflowMenu => {
  * @returns {JSX.Element} The scoped project navigation with overflow controls when needed.
  */
 export const ProjectNav = ({ scope, url }: ProjectNavProps): JSX.Element => {
-  const [width, setWidth] = useState(NO_TAB_WIDTH)
-  const [tabWidths, setTabWidths] = useState<number[]>()
-  const navRef = useRef<HTMLElement>(null)
-  const measureRefs = useRef<(HTMLAnchorElement | null)[]>([])
   const { moreOpen, closeMoreMenu, toggleMoreMenu, moreRef, moreTrigger, menuId } = useProjectOverflowMenu()
   const pathname = normalPath(new URL(url, 'http://projektor.local').pathname)
   const project = scope.selection.kind === 'project' ? scope.selection.project : undefined
   const workspace = scope.selection.kind === 'project' ? scope.selection.workspace : undefined
-  useLayoutEffect((): (() => void) | undefined => {
-    const element = navRef.current
-    if (!element || !project) {
-      return undefined
-    }
-    const measure = (): void => {
-      setWidth(
-        element.clientWidth -
-          globalThis.Number.parseFloat(getComputedStyle(element).paddingLeft || '0') -
-          globalThis.Number.parseFloat(getComputedStyle(element).paddingRight || '0'),
-      )
-      const next = measureRefs.current.map((item) => item?.offsetWidth ?? NO_TAB_WIDTH)
-      if (next.every(Boolean)) {
-        setTabWidths(next)
-      }
-    }
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    void measureAfterFonts(document, measure)
-    return () => {
-      observer.disconnect()
-    }
-  }, [project])
-  const tabs = useMemo(
-    () =>
-      project
-        ? TABS.map(({ label, path }) => ({
-            label,
-            path,
-            href: scopedHref(
-              path === '/projects/view' && isNonEmptyText(project.slug)
-                ? `/projects/view/${encodeURIComponent(project.slug)}`
-                : path,
-              scope,
-            ),
-          }))
-        : [],
-    [project, scope],
-  )
-  const count = tabWidths && width > NO_TAB_WIDTH ? visibleCount(width, tabWidths) : tabs.length
+  const { width, tabWidths, navRef, measureRefs } = useProjectTabMeasurement(project)
+  const tabs = useMemo(() => (project ? projectTabs(project, scope) : []), [project, scope])
   if (!project || !workspace) {
     return (
       <p role='alert' className='text-danger-text px-3 py-2 text-sm'>
@@ -173,18 +204,9 @@ export const ProjectNav = ({ scope, url }: ProjectNavProps): JSX.Element => {
       </p>
     )
   }
-  const visible = tabs.slice(FIRST_TAB_INDEX, count)
-  const overflow = tabs.slice(count)
+  const { visible, overflow } = projectTabGroups(tabs, width, tabWidths)
   const activeOverflow = overflow.some((tab) => isTabActive(tab.path, pathname))
-  const overviewHref = scopedHref(
-    isNonEmptyText(project.slug) ? `/projects/view/${encodeURIComponent(project.slug)}` : '/projects/view',
-    scope,
-  )
-  const renderProjectOverviewLink = (): JSX.Element => (
-    <a href={overviewHref} className='no-underline'>
-      <h2 className='m-0 text-[0.9375rem] max-sm:text-[0.8125rem] font-semibold text-text-base'>{project.name}</h2>
-    </a>
-  )
+  const overviewHref = projectTabHref(project, scope)
 
   const renderProjectOverflowMenu = (): JSX.Element => (
     <div ref={moreRef} className='relative inline-flex items-center shrink-0'>
@@ -230,7 +252,7 @@ export const ProjectNav = ({ scope, url }: ProjectNavProps): JSX.Element => {
   return (
     <div className='projektor-project-nav border-b border-border bg-nav-bg'>
       <div className='flex items-center gap-2 px-6 pt-3 pb-[0.375rem] max-sm:px-3 max-sm:pt-1.5 max-sm:pb-1'>
-        {renderProjectOverviewLink()}
+        {renderProjectOverviewLink(project, overviewHref)}
         <span className={KEY_BADGE_CLASS}>{project.key}</span>
       </div>
       <nav
