@@ -162,18 +162,18 @@ const direct = function direct<Args extends unknown[]>(
   }
 }
 
-interface EditorToolbarProps {
-  onBold: () => void
-  onItalic: () => void
-  onHeading: (level: HeadingLevel) => void
-  onLink: () => void
-  onCodeBlock: () => void
-  onBulletList: () => void
-  onNumberedList: () => void
+interface MarkdownCommands {
+  bold: () => void
+  italic: () => void
+  heading: (level: HeadingLevel) => void
+  link: () => void
+  codeBlock: () => void
+  bulletList: () => void
+  numberedList: () => void
 }
 
 const renderHeadingButton = function renderHeadingButton(
-  onHeading: EditorToolbarProps['onHeading'],
+  onHeading: MarkdownCommands['heading'],
   level: HeadingLevel,
 ): JSX.Element {
   return (
@@ -188,42 +188,39 @@ const renderHeadingButton = function renderHeadingButton(
   )
 }
 
-const EditorToolbar = ({
-  onBold,
-  onItalic,
-  onHeading,
-  onLink,
-  onCodeBlock,
-  onBulletList,
-  onNumberedList,
-}: EditorToolbarProps): JSX.Element => (
+const EditorToolbar = ({ commands }: { commands: MarkdownCommands }): JSX.Element => (
   <div className='flex gap-[2px] px-[6px] py-1 bg-surface border-b border-border flex-wrap items-center'>
-    <button type='button' className={TOOLBAR_BUTTON_CLASS} onClick={direct(onBold)} title='Bold (Ctrl+B)'>
+    <button type='button' className={TOOLBAR_BUTTON_CLASS} onClick={direct(commands.bold)} title='Bold (Ctrl+B)'>
       <strong>B</strong>
     </button>
     <button
       type='button'
       className={`${TOOLBAR_BUTTON_CLASS} italic`}
-      onClick={direct(onItalic)}
+      onClick={direct(commands.italic)}
       title='Italic (Ctrl+I)'
     >
       I
     </button>
     <div className='w-px bg-border mx-[3px] my-[2px] self-stretch min-h-[16px]' />
-    {renderHeadingButton(onHeading, HEADING_ONE)}
-    {renderHeadingButton(onHeading, HEADING_TWO)}
-    {renderHeadingButton(onHeading, HEADING_THREE)}
+    {renderHeadingButton(commands.heading, HEADING_ONE)}
+    {renderHeadingButton(commands.heading, HEADING_TWO)}
+    {renderHeadingButton(commands.heading, HEADING_THREE)}
     <div className='w-px bg-border mx-[3px] my-[2px] self-stretch min-h-[16px]' />
-    <button type='button' className={TOOLBAR_BUTTON_CLASS} onClick={direct(onLink)} title='Link'>
+    <button type='button' className={TOOLBAR_BUTTON_CLASS} onClick={direct(commands.link)} title='Link'>
       Link
     </button>
-    <button type='button' className={TOOLBAR_BUTTON_CLASS} onClick={direct(onCodeBlock)} title='Code block'>
+    <button type='button' className={TOOLBAR_BUTTON_CLASS} onClick={direct(commands.codeBlock)} title='Code block'>
       Code
     </button>
-    <button type='button' className={TOOLBAR_BUTTON_CLASS} onClick={direct(onBulletList)} title='Bullet list'>
+    <button type='button' className={TOOLBAR_BUTTON_CLASS} onClick={direct(commands.bulletList)} title='Bullet list'>
       • List
     </button>
-    <button type='button' className={TOOLBAR_BUTTON_CLASS} onClick={direct(onNumberedList)} title='Numbered list'>
+    <button
+      type='button'
+      className={TOOLBAR_BUTTON_CLASS}
+      onClick={direct(commands.numberedList)}
+      title='Numbered list'
+    >
       1. List
     </button>
   </div>
@@ -427,16 +424,6 @@ const useMarkdownEditorView = function useMarkdownEditorView(
   return { containerRef, viewRef }
 }
 
-interface MarkdownCommands {
-  bold: () => void
-  italic: () => void
-  heading: (level: HeadingLevel) => void
-  link: () => void
-  codeBlock: () => void
-  bulletList: () => void
-  numberedList: () => void
-}
-
 const useMarkdownCommands = function useMarkdownCommands(
   viewRef: Readonly<{ current: EditorView | null }>,
 ): MarkdownCommands {
@@ -498,19 +485,11 @@ export const MarkdownEditor = (props: Props): JSX.Element => {
   const { html: preview } = useMarkdownPreview(value)
 
   const { containerRef, viewRef } = useMarkdownEditorView(props, minHeight)
-  const { bold, italic, heading, link, codeBlock, bulletList, numberedList } = useMarkdownCommands(viewRef)
+  const commands = useMarkdownCommands(viewRef)
 
   return (
     <div className='flex flex-col border border-border rounded overflow-hidden bg-bg normal-case font-normal'>
-      <EditorToolbar
-        onBold={bold}
-        onItalic={italic}
-        onHeading={heading}
-        onLink={link}
-        onCodeBlock={codeBlock}
-        onBulletList={bulletList}
-        onNumberedList={numberedList}
-      />
+      <EditorToolbar commands={commands} />
 
       {/* Mobile pane toggle — hidden on ≥640px */}
       <div className='hidden max-sm:flex gap-1 px-[6px] py-1 border-b border-border bg-surface'>

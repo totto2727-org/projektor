@@ -706,11 +706,15 @@ const PageHeader = ({
     </>
   )
 
+  const editButton = (
+    <Button variant='outline' onClick={onStartEdit}>
+      Edit
+    </Button>
+  )
+
   const renderMobilePageActions = (): JSX.Element => (
     <>
-      <Button variant='outline' onClick={onStartEdit}>
-        Edit
-      </Button>
+      {editButton}
       <PageActionOverflowMenu
         pageId={pageId}
         onStartCreateChild={onStartCreateChild}
@@ -734,9 +738,7 @@ const PageHeader = ({
       <Button variant='outline' size='sm' onClick={onStartMove}>
         Move
       </Button>
-      <Button variant='outline' onClick={onStartEdit}>
-        Edit
-      </Button>
+      {editButton}
       <Button variant='outline' size='sm' disabled={duplicating} onClick={duplicate}>
         Duplicate
       </Button>
