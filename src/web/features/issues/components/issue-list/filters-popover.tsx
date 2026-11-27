@@ -15,12 +15,22 @@ const ACTIVE_DATE_FILTER_COUNT = 1
 
 export type DateField = '' | 'completed' | 'updated'
 
-const PILL_COLORS: Record<string, { bg: string; text: string }> = {
-  urgent: { bg: 'var(--priority-urgent-solid)', text: 'var(--on-accent)' },
-  high: { bg: 'var(--priority-high-solid)', text: 'var(--on-accent)' },
-  medium: { bg: 'var(--priority-medium-solid)', text: 'var(--on-accent)' },
-  low: { bg: 'var(--priority-low-solid)', text: 'var(--on-accent)' },
+const inactivePill = {
+  border: '1px solid var(--border)',
+  background: 'var(--bg)',
+  color: 'var(--text)',
+  fontWeight: INACTIVE_PILL_FONT_WEIGHT,
 }
+const activePill = (background: string): typeof inactivePill => ({
+  border: 'none',
+  background,
+  color: 'var(--on-accent)',
+  fontWeight: ACTIVE_PILL_FONT_WEIGHT,
+})
+const priorityPills = (['urgent', 'high', 'medium', 'low'] as const).map((priority) => ({
+  priority,
+  selectedStyle: activePill(`var(--priority-${priority}-solid)`),
+}))
 
 const StatusPills = ({
   derivedStatuses,
@@ -45,12 +55,7 @@ const StatusPills = ({
             )
           }}
           className='py-1 px-[0.625rem] rounded-full cursor-pointer text-[0.8rem]'
-          style={{
-            border: active ? 'none' : '1px solid var(--border)',
-            background: active ? categoryColor(selectedStatus.category) : 'var(--bg)',
-            color: active ? 'var(--on-accent)' : 'var(--text)',
-            fontWeight: active ? ACTIVE_PILL_FONT_WEIGHT : INACTIVE_PILL_FONT_WEIGHT,
-          }}
+          style={active ? activePill(categoryColor(selectedStatus.category)) : inactivePill}
         >
           {selectedStatus.name}
         </button>
@@ -67,9 +72,8 @@ const PriorityPills = ({
   setFilterPriorities: Dispatch<SetStateAction<string[]>>
 }): JSX.Element => (
   <div className='flex flex-wrap gap-1'>
-    {(['urgent', 'high', 'medium', 'low'] as const).map((priority) => {
+    {priorityPills.map(({ priority, selectedStyle }) => {
       const active = filterPriorities.includes(priority)
-      const col = PILL_COLORS[priority]
       return (
         <button
           type='button'
@@ -81,12 +85,7 @@ const PriorityPills = ({
             )
           }}
           className='py-1 px-[0.625rem] rounded-full cursor-pointer text-[0.8rem] capitalize'
-          style={{
-            border: active ? 'none' : '1px solid var(--border)',
-            background: active ? col.bg : 'var(--bg)',
-            color: active ? col.text : 'var(--text)',
-            fontWeight: active ? ACTIVE_PILL_FONT_WEIGHT : INACTIVE_PILL_FONT_WEIGHT,
-          }}
+          style={active ? selectedStyle : inactivePill}
         >
           {priority}
         </button>
@@ -351,11 +350,7 @@ export const FiltersPopover = ({
         <div
           ref={popoverRef}
           className='fixed z-[200] bg-surface border border-border rounded-lg p-3 shadow-elevation-sm min-w-64 max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain'
-          style={{
-            top: `${popoverPos.top}px`,
-            left: `${popoverPos.left}px`,
-            maxHeight: `${popoverPos.maxHeight}px`,
-          }}
+          style={popoverPos}
         >
           <FiltersPopoverContent
             derivedStatuses={derivedStatuses}
