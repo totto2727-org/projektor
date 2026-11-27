@@ -164,7 +164,7 @@ export const stripTemplateFlag = function stripTemplateFlag(content: string): st
   }
   const rest = content.slice(match[0].length)
 
-  const raw = parseYaml(match.groups.yaml)
+  const raw: unknown = parseYaml(match.groups.yaml)
   if (!Predicate.isObject(raw)) {
     return content
   }
