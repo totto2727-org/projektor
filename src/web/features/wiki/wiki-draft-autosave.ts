@@ -93,6 +93,7 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
           try {
             if (differsFromPublished(draftPage, title, content)) {
               const result = unwrapResult(
+                // oxlint-disable-next-line eslint/no-await-in-loop -- Apply the acknowledged revision before reading the next edit, including edits queued around an explicit publish or discard.
                 await saveWikiDraft(
                   fieldsInOrder([
                     ['workspaceSlug', workspaceSlug],
@@ -108,6 +109,7 @@ export const useServerDraftAutosave = function useServerDraftAutosave(
               serverHasDraftRef.current = true
             } else if (serverHasDraftRef.current) {
               const result = unwrapResult(
+                // oxlint-disable-next-line eslint/no-await-in-loop -- Apply the deletion revision before draining the next edit so an explicit write and later typing keep their send order.
                 await discardWikiDraft(
                   fieldsInOrder([
                     ['workspaceSlug', workspaceSlug],
