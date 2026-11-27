@@ -11,16 +11,16 @@ import {
   SelectItem,
 } from '@/components/generated/select.tsx'
 
-export interface SelectOption {
-  value: string
+export interface SelectOption<Value extends string = string> {
+  value: Value
   label: string
   action?: { ariaLabel: string; icon?: string; onClick: () => void }
 }
-export interface SelectProps {
+export interface SelectProps<Value extends string = string> {
   id?: string
-  value: string
-  options: Readonly<SelectOption[]>
-  onChange: (value: string) => void
+  value: Value
+  options: Readonly<SelectOption<Value>[]>
+  onChange: (value: Value) => void
   ariaLabel: string
   disabled?: boolean
   buttonStyle?: CSSProperties
@@ -58,7 +58,7 @@ const renderLegacySelectOptions = (
  * @param {SelectProps} props The choices, selected value, change handler, and optional appearance and accessibility settings.
  * @returns {JSX.Element} The controlled Base UI select for the supplied choices.
  */
-export const Select = ({
+export const Select = <Value extends string = string>({
   id,
   options,
   value,
@@ -71,7 +71,7 @@ export const Select = ({
   placeholder,
   class: legacyClass,
   className,
-}: SelectProps): JSX.Element => {
+}: SelectProps<Value>): JSX.Element => {
   const label = options.find((option) => option.value === value)?.label ?? firstNonEmptyText(value, placeholder) ?? ''
   const renderLegacySelectTrigger = (): JSX.Element => (
     <SelectTrigger
@@ -88,7 +88,7 @@ export const Select = ({
 
   return (
     <div className={[legacyClass, className].filter(Boolean).join(' ')}>
-      <PrimitiveSelect
+      <PrimitiveSelect<Value>
         value={value}
         disabled={disabled}
         items={options}
