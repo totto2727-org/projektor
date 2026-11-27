@@ -31,6 +31,9 @@ export interface SelectProps {
   className?: string
 }
 
+const DEFAULT_OPTION_STYLE = { textTransform: undefined }
+const CAPITALIZED_OPTION_STYLE: CSSProperties = { textTransform: 'capitalize' }
+
 const renderLegacySelectOptions = (
   options: SelectProps['options'],
   capitalize: SelectProps['capitalize'],
@@ -41,7 +44,7 @@ const renderLegacySelectOptions = (
         key={option.value}
         value={option.value}
         label={option.label}
-        style={{ textTransform: capitalize === true ? 'capitalize' : undefined }}
+        style={capitalize === true ? CAPITALIZED_OPTION_STYLE : DEFAULT_OPTION_STYLE}
       >
         {option.label}
       </SelectItem>
