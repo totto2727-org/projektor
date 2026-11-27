@@ -92,7 +92,7 @@ export const readDataIssuePage = function readDataIssuePage(
         requireDataProject(scope, project?.id ?? projectValue, workspaceId),
       )).id
     }
-    if (options.parentId && issueQueries.ISSUE_REF_PATTERN.test(options.parentId)) {
+    if (Predicate.isNotNullish(options.parentId) && issueQueries.ISSUE_REF_PATTERN.test(options.parentId)) {
       options.parentId = (yield* readDataIssue(scope, workspaceId, options.parentId)).id
     }
     const { cfKey, cfOp, cfValue } = decoded

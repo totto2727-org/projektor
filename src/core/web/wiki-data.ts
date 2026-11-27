@@ -2,7 +2,7 @@ import { isNull, or, sql } from 'drizzle-orm'
 import type { QueryWithTypings, SQL } from 'drizzle-orm'
 import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
 import type { Types } from 'effect'
-import { Iterable, Effect, Schema, String } from 'effect'
+import { Iterable, Effect, Schema, String, Predicate } from 'effect'
 
 import { readWikiDraftState } from '#commands/wiki-drafts.ts'
 import { ApiError, ScopeError } from '#contracts/errors.ts'
@@ -167,7 +167,8 @@ export const loadWikiData = function loadWikiData(
     })
     const roots: WikiSeed['tree'] = []
     Iterable.forEach(nodes.values(), ({ node, parentId }) => {
-      const parent = parentId ? nodes.get(parentId)?.node : undefined
+      const parent =
+        Predicate.isNotNullish(parentId) && String.isNonEmpty(parentId) ? nodes.get(parentId)?.node : undefined
       if (parent) {
         parent.children.push(node)
       } else {

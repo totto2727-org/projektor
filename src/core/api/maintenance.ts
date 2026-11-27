@@ -23,7 +23,8 @@ const WikiTrashCursor = Schema.Struct({ workspaceIds: Schema.Array(Schema.Unknow
 
 export const runFtsDedupeOnce = async function runFtsDedupeOnce(env: CoreEnvironment): Promise<void> {
   try {
-    if (await env.KV.get(FTS_DEDUPE_ONCE_KV_KEY)) {
+    const marker = await env.KV.get(FTS_DEDUPE_ONCE_KV_KEY)
+    if (Predicate.isNotNullish(marker) && String.isNonEmpty(marker)) {
       return
     }
     await env.DB.prepare(`UPDATE OR IGNORE wiki_pages SET search_rowid = (

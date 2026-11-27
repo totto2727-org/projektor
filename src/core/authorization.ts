@@ -8,6 +8,7 @@ import { capabilityForOAuthScope, parseScopes, tokenAllows } from '#contracts/au
 import type { Capability } from '#contracts/auth-scopes.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_UNAUTHORIZED } from '#contracts/http-status.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
 import {
@@ -101,7 +102,7 @@ const authenticateOpaqueToken = async function authenticateOpaqueToken(
       email: string | null
       name: string | null
     }>()
-  if (!row?.user_id || !row.email || Predicate.isNullish(row.name)) {
+  if (!isNonEmptyText(row?.user_id) || !isNonEmptyText(row.email) || Predicate.isNullish(row.name)) {
     throw coreFailure(HTTP_UNAUTHORIZED, 'Unauthorized')
   }
   if (Predicate.isNotNullish(row.expires_at) && row.expires_at < currentEpochMilliseconds() / MILLISECONDS_PER_SECOND) {
@@ -109,7 +110,8 @@ const authenticateOpaqueToken = async function authenticateOpaqueToken(
   }
   const scopes = parseScopes(row.scopes)
   const now = currentEpochSeconds()
-  if (!row.last_used_at || now - row.last_used_at >= TOKEN_USAGE_WRITE_INTERVAL_SECONDS) {
+  const lastUsedAt = row.last_used_at
+  if (Predicate.isNullish(lastUsedAt) || !lastUsedAt || now - lastUsedAt >= TOKEN_USAGE_WRITE_INTERVAL_SECONDS) {
     const audit = observeTokenAudit(
       env.DB.prepare('UPDATE api_tokens SET last_used_at = ? WHERE token_hash = ?').bind(now, hash).run(),
     )
