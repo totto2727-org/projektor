@@ -1,5 +1,5 @@
 'use client'
-import { Array } from 'effect'
+import { Array, Effect, identity } from 'effect'
 import { createContext, useCallback, useContext, useMemo, useState } from 'react'
 import type { JSX, ReactNode } from 'react'
 
@@ -66,9 +66,17 @@ export const IssueBulkProvider = ({
     setBusy(true)
     setError(undefined)
     try {
-      for (const id of ids) {
-        unwrapResult(await updateIssue({ workspaceSlug, issueId: id, patch: changes }))
-      }
+      const updates = Effect.forEach(
+        ids,
+        (id) =>
+          Effect.tryPromise({
+            try: async () => unwrapResult(await updateIssue({ workspaceSlug, issueId: id, patch: changes })),
+            catch: identity,
+          }),
+        { discard: true },
+      )
+      // oxlint-disable-next-line rules/no-effect-runtime-run -- Run the selected updates once per toolbar action so its first failure reaches the alert and leaves the selection intact.
+      await Effect.runPromise(updates)
       setSelected(new Set())
     } catch (currentError) {
       setError(`Bulk update failed: ${nativeErrorMessageOr(currentError, String)}`)
