@@ -25,8 +25,8 @@ type SettingsView = Effect.Effect<JSX.Element, PageFailure, RequestServices>
 
 const decodeGroupView = Schema.decodeEffect(Schema.String.pipe(Schema.decodeTo(GroupViewSchema)))
 
-const choose = (scope: RequestScope): WorkspaceMembership | null =>
-  scope.selection.kind === 'workspace' || scope.selection.kind === 'project' ? scope.selection.workspace : null
+const choose = (scope: RequestScope): WorkspaceMembership | undefined =>
+  scope.selection.kind === 'workspace' || scope.selection.kind === 'project' ? scope.selection.workspace : undefined
 const forbidden = (error: { status: number }): boolean => error.status === HTTP_FORBIDDEN
 const selected = function selected(scope: RequestScope): Effect.Effect<WorkspaceMembership, ScopeError> {
   return Effect.try({
@@ -106,7 +106,7 @@ export const renderTokens = function renderTokens(scope: RequestScope, _url: URL
         workspaceSlug={workspace.slug}
         initialTokens={data.tokens}
         initialGrants={data.grants}
-        mcpUrl={info?.mcpUrl ?? null}
+        mcpUrl={info && info.mcpUrl}
         mcpCommandTemplate={template}
         tokensDenied={data.tokensDenied}
         connectorsDenied={data.connectorsDenied}
@@ -131,10 +131,10 @@ export const renderConnectAgent = function renderConnectAgent(
     if (!workspace) {
       return <p className='text-text-muted'>Select a workspace to connect an agent.</p>
     }
-    const info = yield* runBrowserCommand({ scope, workspaceSlug: workspace.slug }, (client) =>
+    const mcpUrl = yield* runBrowserCommand({ scope, workspaceSlug: workspace.slug }, (client) =>
       coreResult(McpInfoSchema, client.core.webSettingsMcp(client.proof)),
-    ).pipe(Effect.catch(() => Effect.succeed(null)))
-    return <ConnectAgentGuide key={workspace.slug} workspaceSlug={workspace.slug} mcpUrl={info?.mcpUrl ?? null} />
+    ).pipe(Effect.match({ onFailure: () => null, onSuccess: (info) => info.mcpUrl }))
+    return <ConnectAgentGuide key={workspace.slug} workspaceSlug={workspace.slug} mcpUrl={mcpUrl} />
   })
 }
 export const renderConnectors = function renderConnectors(scope: RequestScope, _url: URL): SettingsView {
