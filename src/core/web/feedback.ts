@@ -156,7 +156,7 @@ const readFeedbackDetail = function readFeedbackDetail(
       ),
     )
     if (Option.isNone(visibleMatch)) {
-      return null
+      return JSON_NULL
     }
     const { workspace, projectId } = visibleMatch.value
     yield* checkedPageRead(() => {
@@ -198,7 +198,7 @@ const readFeedbackDetail = function readFeedbackDetail(
     )
     const source = loaded.sources.find((item) => item.id === sourceId)
     if (!source) {
-      return null
+      return JSON_NULL
     }
     return fieldsInOrder([
       ['source', source],
