@@ -255,9 +255,7 @@ const renderSprintListControls = function renderSprintListControls(
         <Button
           variant='primary'
           size='sm'
-          onClick={() => {
-            onCreate()
-          }}
+          onClick={onCreate}
         >
           + New sprint
         </Button>
