@@ -1213,84 +1213,20 @@ const useWikiEditSession = function useWikiEditSession(): {
   return { operationRef, sessionRef }
 }
 
-interface WikiDraftStart {
-  workspaceSlug: string | undefined
-  page: WikiPageData | null
-  latestRevisionId: string | null | undefined
-  fields: ReturnType<typeof useWikiEditFields>
-  session: ReturnType<typeof useWikiEditSession>
-  autosave: Pick<ReturnType<typeof useServerDraftAutosave>, 'adoptDraftState' | 'serverHasDraftRef'>
-  onBegin: () => void
-  onOpen: () => void
-}
-
-const loadWikiDraftForEdit = async ({
-  workspaceSlug,
-  page,
-  sessionRef,
-  session,
-  autosave,
-  setDraftBanner,
-  setDraftStatus,
-}: {
-  workspaceSlug: string | undefined
-  page: WikiPageData
-  sessionRef: React.RefObject<number>
-  session: number
-  autosave: Pick<ReturnType<typeof useServerDraftAutosave>, 'adoptDraftState' | 'serverHasDraftRef'>
-  setDraftBanner: React.Dispatch<React.SetStateAction<ServerDraft | undefined>>
-  setDraftStatus: React.Dispatch<React.SetStateAction<DraftStatus>>
-}): Promise<void> => {
-  const { adoptDraftState, serverHasDraftRef } = autosave
-  try {
-    const state = unwrapResult(await Effect.runPromise(query(getWikiDraftState)({ workspaceSlug, slug: page.slug })))
-    if (sessionRef.current !== session) {
-      return
-    }
-    adoptDraftState(state)
-    const { draft } = state
-    /*
-     * PROJ-797: offer any draft that differs from what's published, regardless
-     * of timestamp order — a publish by someone else after the last autosave
-     * used to hide the user's draft silently. The banner notes when the page
-     * has changed since the draft was started.
-     */
-    if (draft && (draft.content !== page.content || draft.title !== page.title)) {
-      const pageChangedSince = isWikiRevisionSpecified(page.revisionId)
-        ? draft.baseRevisionId !== page.revisionId
-        : draft.updatedAt <= page.updated_at
-      setDraftBanner({ ...draft, pageChangedSince })
-    }
-    /*
-     * A draft identical to the published page is still a row we may delete if
-     * the user types and then reverts.
-     */
-    serverHasDraftRef.current = Boolean(draft)
-    setDraftStatus('ready')
-  } catch {
-    if (sessionRef.current !== session) {
-      return
-    }
-    /*
-     * PROJ-799: we can't tell whether a draft from another device exists, so
-     * autosaving now could silently overwrite it. Keep editing, but don't autosave.
-     */
-    setDraftStatus('failed')
-  }
-}
-
 const useWikiDraftRecovery = (
   seed: WikiSeed,
+  workspaceSlug: string | undefined,
+  sessionRef: React.RefObject<number>,
 ): {
   draftBanner: ServerDraft | undefined
   draftStatus: DraftStatus
   setDraftBanner: React.Dispatch<React.SetStateAction<ServerDraft | undefined>>
   setDraftStatus: React.Dispatch<React.SetStateAction<DraftStatus>>
-  startEdit: (context: () => WikiDraftStart) => Promise<void>
-  restoreDraft: (
-    fields: ReturnType<typeof useWikiEditFields>,
-    autosave: Pick<ReturnType<typeof useServerDraftAutosave>, 'serverHasDraftRef'>,
-  ) => void
+  loadDraftForEdit: (
+    page: WikiPageData,
+    session: number,
+    autosave: Pick<ReturnType<typeof useServerDraftAutosave>, 'adoptDraftState' | 'serverHasDraftRef'>,
+  ) => Promise<void>
 } => {
   const [draftBanner, setDraftBanner] = useState<ServerDraft | undefined>(
     seed.mode === 'edit' &&
@@ -1302,55 +1238,50 @@ const useWikiDraftRecovery = (
   )
   const [draftStatus, setDraftStatus] = useState<DraftStatus>(seed.draftStatus)
 
-  /*
-   * PROJ-495: draft is fetched from the server (not just a local check) so it
-   * restores across devices, not only after a same-browser crash. Editing opens
-   * immediately with the published content; the restore banner appears once the
-   * fetch resolves, matching the R10 diff/choice pattern of offering rather than
-   * silently applying.
-   */
-  const startEdit = async function startEdit(context: () => WikiDraftStart): Promise<void> {
-    const { workspaceSlug, page, latestRevisionId, fields, session: editSession, autosave, onBegin, onOpen } = context()
-    const { setBaseRevisionId, setEditTitle, setEditContent } = fields
-    const { sessionRef } = editSession
-    const { serverHasDraftRef } = autosave
-    if (!page) {
-      return
+  const loadDraftForEdit = async function loadDraftForEdit(
+    page: WikiPageData,
+    session: number,
+    autosave: Pick<ReturnType<typeof useServerDraftAutosave>, 'adoptDraftState' | 'serverHasDraftRef'>,
+  ): Promise<void> {
+    const { adoptDraftState, serverHasDraftRef } = autosave
+    try {
+      const state = unwrapResult(await Effect.runPromise(query(getWikiDraftState)({ workspaceSlug, slug: page.slug })))
+      if (sessionRef.current !== session) {
+        return
+      }
+      adoptDraftState(state)
+      const { draft } = state
+      /*
+       * PROJ-797: offer any draft that differs from what's published, regardless
+       * of timestamp order — a publish by someone else after the last autosave
+       * used to hide the user's draft silently. The banner notes when the page
+       * has changed since the draft was started.
+       */
+      if (draft && (draft.content !== page.content || draft.title !== page.title)) {
+        const pageChangedSince = isWikiRevisionSpecified(page.revisionId)
+          ? draft.baseRevisionId !== page.revisionId
+          : draft.updatedAt <= page.updated_at
+        setDraftBanner({ ...draft, pageChangedSince })
+      }
+      /*
+       * A draft identical to the published page is still a row we may delete if
+       * the user types and then reverts.
+       */
+      serverHasDraftRef.current = Boolean(draft)
+      setDraftStatus('ready')
+    } catch {
+      if (sessionRef.current !== session) {
+        return
+      }
+      /*
+       * PROJ-799: we can't tell whether a draft from another device exists, so
+       * autosaving now could silently overwrite it. Keep editing, but don't autosave.
+       */
+      setDraftStatus('failed')
     }
-    const session = Number.increment(sessionRef.current)
-    sessionRef.current = session
-    onBegin()
-    setDraftBanner(undefined)
-    setDraftStatus('loading')
-    serverHasDraftRef.current = false
-    /*
-     * PROJ-809: prefer the revision read together with this content; the separately
-     * fetched revisions list can already include a save that the content predates.
-     */
-    setBaseRevisionId(isWikiRevisionSpecified(page.revisionId) ? page.revisionId : latestRevisionId)
-    setEditTitle(page.title)
-    setEditContent(page.content)
-    onOpen()
-    await loadWikiDraftForEdit({ workspaceSlug, page, sessionRef, session, autosave, setDraftBanner, setDraftStatus })
   }
 
-  const restoreDraft = function restoreDraft(
-    fields: ReturnType<typeof useWikiEditFields>,
-    autosave: Pick<ReturnType<typeof useServerDraftAutosave>, 'serverHasDraftRef'>,
-  ): void {
-    const { setEditTitle, setEditContent, setBaseRevisionId } = fields
-    const { serverHasDraftRef } = autosave
-    if (!draftBanner) {
-      return
-    }
-    setEditTitle(draftBanner.title)
-    setEditContent(draftBanner.content)
-    setBaseRevisionId(draftBanner.baseRevisionId)
-    setDraftBanner(undefined)
-    serverHasDraftRef.current = true
-  }
-
-  return { draftBanner, draftStatus, setDraftBanner, setDraftStatus, startEdit, restoreDraft }
+  return { draftBanner, draftStatus, setDraftBanner, setDraftStatus, loadDraftForEdit }
 }
 
 const useWikiEditing = function useWikiEditing(
@@ -1360,22 +1291,18 @@ const useWikiEditing = function useWikiEditing(
 ): WikiEditingState {
   const seed = useWikiSeed()
   const [editing, setEditing] = useState(seed.mode === 'edit')
-  const fields = useWikiEditFields(seed)
   const { editTitle, editContent, baseRevisionId, editVersionRef, setEditTitle, setEditContent, setBaseRevisionId } =
-    fields
+    useWikiEditFields(seed)
   const { operationRef, sessionRef } = useWikiEditSession()
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string>()
   // PROJ-797: the last save hit a 409 (someone else saved first).
   const [conflict, setConflict] = useState(false)
-  const {
-    draftBanner,
-    draftStatus,
-    setDraftBanner,
-    setDraftStatus,
-    startEdit: startRecovery,
-    restoreDraft: restoreRecovery,
-  } = useWikiDraftRecovery(seed)
+  const { draftBanner, draftStatus, setDraftBanner, setDraftStatus, loadDraftForEdit } = useWikiDraftRecovery(
+    seed,
+    workspaceSlug,
+    sessionRef,
+  )
   /*
    * PROJ-507: the revision id of the content the user actually started editing,
    * frozen at startEdit() time — sent back as baseRevisionId so the server can
@@ -1405,6 +1332,7 @@ const useWikiEditing = function useWikiEditing(
   })
   const {
     skipLeaveFlushRef,
+    serverHasDraftRef,
     flushDraftNow,
     adoptDraftState,
     discardDraftNow,
@@ -1414,22 +1342,43 @@ const useWikiEditing = function useWikiEditing(
   } = autosave
   useUnsavedChangesGuard(editing && Predicate.isNotNullish(page) && differsFromPublished(page, editTitle, editContent))
 
-  const startEdit = startRecovery.bind(undefined, () => ({
-    workspaceSlug,
-    page,
-    latestRevisionId,
-    fields,
-    session: { operationRef, sessionRef },
-    autosave,
-    onBegin: () => {
-      setSaveError(undefined)
-    },
-    onOpen: () => {
-      setEditing(true)
-    },
-  }))
-  const restoreDraft = (): void => {
-    restoreRecovery(fields, autosave)
+  /*
+   * PROJ-495: draft is fetched from the server (not just a local check) so it
+   * restores across devices, not only after a same-browser crash. Editing opens
+   * immediately with the published content; the restore banner appears once the
+   * fetch resolves, matching the R10 diff/choice pattern of offering rather than
+   * silently applying.
+   */
+  const startEdit = async function startEdit(): Promise<void> {
+    if (!page) {
+      return
+    }
+    const session = Number.increment(sessionRef.current)
+    sessionRef.current = session
+    setSaveError(undefined)
+    setDraftBanner(undefined)
+    setDraftStatus('loading')
+    serverHasDraftRef.current = false
+    /*
+     * PROJ-809: prefer the revision read together with this content; the separately
+     * fetched revisions list can already include a save that the content predates.
+     */
+    setBaseRevisionId(isWikiRevisionSpecified(page.revisionId) ? page.revisionId : latestRevisionId)
+    setEditTitle(page.title)
+    setEditContent(page.content)
+    setEditing(true)
+    await loadDraftForEdit(page, session, autosave)
+  }
+
+  const restoreDraft = function restoreDraft(): void {
+    if (!draftBanner) {
+      return
+    }
+    setEditTitle(draftBanner.title)
+    setEditContent(draftBanner.content)
+    setBaseRevisionId(draftBanner.baseRevisionId)
+    setDraftBanner(undefined)
+    serverHasDraftRef.current = true
   }
 
   const discardDraft = async function discardDraft(): Promise<void> {
