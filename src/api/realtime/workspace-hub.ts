@@ -107,21 +107,7 @@ export class WorkspaceHub {
   public async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url)
     if (url.pathname === '/broadcast' && request.method === 'POST') {
-      try {
-        const event = await request.json<RealtimeEvent>()
-        const result = await this.broadcast(event)
-        return Response.json(result, {
-          headers: { 'Content-Type': 'application/json' },
-        })
-      } catch {
-        return Response.json(
-          { error: 'Invalid broadcast payload' },
-          {
-            headers: { 'Content-Type': 'application/json' },
-            status: 400,
-          },
-        )
-      }
+      return this.handleBroadcastRequest(request)
     }
 
     const upgradeHeader = request.headers.get('Upgrade')
@@ -156,6 +142,18 @@ export class WorkspaceHub {
       status: 101,
       webSocket: client,
     })
+  }
+
+  private async handleBroadcastRequest(request: Request): Promise<Response> {
+    try {
+      const event = await request.json<RealtimeEvent>()
+      return Response.json(await this.broadcast(event), { headers: { 'Content-Type': 'application/json' } })
+    } catch {
+      return Response.json(
+        { error: 'Invalid broadcast payload' },
+        { headers: { 'Content-Type': 'application/json' }, status: 400 },
+      )
+    }
   }
 
   private async authorizeUpgrade(
