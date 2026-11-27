@@ -441,7 +441,6 @@ const validateParentDepth = async function validateParentDepth(
   if (Predicate.isNotNullish(forbidPageId) && String.isNonEmpty(forbidPageId) && parentId === forbidPageId) {
     throw new ValidationError(validationIssues(['A page cannot be its own parent'], {}))
   }
-  let parentDepth = 0
   let cur = parentId
   const seen = new Set<string>([parentId])
   // oxlint-disable-next-line rules/no-for-loops -- Follow one parent chain until it ends, repeats, or violates the nesting limit.
@@ -465,8 +464,7 @@ const validateParentDepth = async function validateParentDepth(
       )
     }
     cur = pid
-    parentDepth = Number.increment(parentDepth)
-    if (parentDepth >= Number.decrement(WIKI_MAX_NESTING_DEPTH)) {
+    if (seen.size >= WIKI_MAX_NESTING_DEPTH) {
       throw new ValidationError(
         validationIssues([`Maximum wiki nesting depth (${WIKI_MAX_NESTING_DEPTH}) exceeded`], {}),
       )
@@ -478,7 +476,7 @@ const validateParentDepth = async function validateParentDepth(
     Predicate.isNotNullish(forbidPageId) && String.isNonEmpty(forbidPageId)
       ? await getSubtreeHeight(db, forbidPageId, workspaceId)
       : EMPTY_SUBTREE_HEIGHT
-  if (Number.increment(parentDepth) + subtreeHeight > Number.decrement(WIKI_MAX_NESTING_DEPTH)) {
+  if (seen.size + subtreeHeight > Number.decrement(WIKI_MAX_NESTING_DEPTH)) {
     throw new ValidationError(validationIssues([`Maximum wiki nesting depth (${WIKI_MAX_NESTING_DEPTH}) exceeded`], {}))
   }
 }
