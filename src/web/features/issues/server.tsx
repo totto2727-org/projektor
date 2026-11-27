@@ -25,7 +25,7 @@ import {
   readSprints,
   searchDataIssues,
 } from './data.ts'
-import { issueListQuery } from './query.ts'
+import { DEFAULT_ISSUE_LIST_PAGE_SIZE, issueListQuery } from './query.ts'
 import { EpicsPage } from './views/epics-page.tsx'
 import type { EpicsInitialData } from './views/epics-page.tsx'
 import { IssueDetailPage } from './views/issue-detail-page.tsx'
@@ -105,7 +105,7 @@ export const filteredIssueQuery = function filteredIssueQuery(
     }
   })
   if (!query.has('limit')) {
-    query.set('limit', '30')
+    query.set('limit', globalThis.String(DEFAULT_ISSUE_LIST_PAGE_SIZE))
   }
   return query
 }

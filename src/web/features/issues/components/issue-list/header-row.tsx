@@ -11,12 +11,12 @@ import type { ViewMode } from './types-view.ts'
 import type { SearchResult } from './use-issue-search.ts'
 
 const countLabel = function countLabel(view: ViewMode, filtered: Issue[], totalIssues: number | null): string {
-  const listCount = view === 'backlog' ? getBacklogIssues(filtered).length : filtered.length
+  const listed = view === 'backlog' ? getBacklogIssues(filtered) : filtered
   const suffix =
     view !== 'backlog' && Predicate.isNotNullish(totalIssues) && totalIssues !== filtered.length
       ? ` (of ${totalIssues})`
       : ''
-  return `${listCount} issue${listCount === 1 ? '' : 's'}${suffix}`
+  return `${listed.length} issue${hasSingleItem(listed) ? '' : 's'}${suffix}`
 }
 
 const searchCountLabel = function searchCountLabel(results: Readonly<SearchResult[]>, query: string): string {

@@ -1,5 +1,7 @@
 import { Iterable } from 'effect'
 
+export const DEFAULT_ISSUE_LIST_PAGE_SIZE = 30
+
 /**
  * Builds GET /api/issues query strings. This endpoint calls the project filter
  * `project`, unlike the search and next endpoints which have their own wire DTOs.

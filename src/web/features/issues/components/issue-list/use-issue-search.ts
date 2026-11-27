@@ -34,6 +34,8 @@ interface IssueSearch {
   setSearchQuery: Dispatch<SetStateAction<string>>
 }
 
+const SEARCH_SUBMIT_DEBOUNCE_MS = 300
+
 const IssueSearchSchema = Schema.Struct({ query: Text })
 
 /**
@@ -51,7 +53,7 @@ export const useIssueSearch = function useIssueSearch(seed: IssueSearchSeed, rou
     if (searchQuery === seed.query) {
       return undefined
     }
-    const timer = setTimeout(() => searchInputRef.current?.form?.requestSubmit(), 300)
+    const timer = setTimeout(() => searchInputRef.current?.form?.requestSubmit(), SEARCH_SUBMIT_DEBOUNCE_MS)
     return () => {
       clearTimeout(timer)
     }

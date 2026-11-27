@@ -31,6 +31,7 @@ import {
   searchDataIssues,
   searchDataWikiAttachments,
 } from './data.ts'
+import { DEFAULT_ISSUE_LIST_PAGE_SIZE } from './query.ts'
 
 const MIN_REQUIRED_INPUT_LENGTH = 1
 
@@ -209,7 +210,7 @@ export const readIssuePage = EFFRONT.ServerFn.make({
           }
         },
       )
-      params.set('limit', String(input.limit ?? 30))
+      params.set('limit', String(input.limit ?? DEFAULT_ISSUE_LIST_PAGE_SIZE))
       if (input.includeRollups === true) {
         params.set('includeRollups', '1')
       }
