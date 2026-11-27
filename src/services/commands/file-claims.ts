@@ -136,8 +136,31 @@ const formatClaimOverrideMessage = function formatClaimOverrideMessage(
 const buildConflictInsertStatements = function buildConflictInsertStatements(
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
-  rows: Readonly<(typeof schema.claimConflicts.$inferInsert)[]>,
+  {
+    contended,
+    issueId,
+    agentId,
+    now,
+    forced,
+  }: {
+    contended: { path: string; existing: ActiveClaim }[]
+    issueId: string
+    agentId: string | undefined
+    now: number
+    forced: boolean
+  },
 ): D1PreparedStatement[] {
+  const rows = contended.map(({ path, existing }) => ({
+    id: crypto.randomUUID(),
+    workspaceId: ctx.workspaceId,
+    path,
+    rejectedIssueId: issueId,
+    rejectedAgentId: agentId ?? SQL_NULL,
+    holdingIssueId: existing.issueId,
+    holdingAgentId: existing.agentId,
+    forced: Number(forced),
+    occurredAt: now,
+  }))
   return chunk(rows, CONFLICT_INSERT_CHUNK_SIZE).map((rowChunk) =>
     prepareQuery(ctx.db, orm.insert(schema.claimConflicts).values(rowChunk).toSQL()),
   )
@@ -191,23 +214,7 @@ const rejectContendedClaims = async function rejectContendedClaims(
      * these conflict records must persist even though the claim itself is rejected, so
      * they go out together before throwing.
      */
-    statements.push(
-      ...buildConflictInsertStatements(
-        ctx,
-        orm,
-        contended.map(({ path, existing }) => ({
-          id: crypto.randomUUID(),
-          workspaceId: ctx.workspaceId,
-          path,
-          rejectedIssueId: issueId,
-          rejectedAgentId: agentId ?? SQL_NULL,
-          holdingIssueId: existing.issueId,
-          holdingAgentId: existing.agentId,
-          forced: 0,
-          occurredAt: now,
-        })),
-      ),
-    )
+    statements.push(...buildConflictInsertStatements(ctx, orm, { contended, issueId, agentId, now, forced: false }))
     await ctx.db.batch(statements)
     const [first] = contended
     const holderMessage = `Path "${first.path}" is held by issue ${first.existing.issueId}`
@@ -253,21 +260,7 @@ const buildOverrides = function buildOverrides(
         now,
         'overridden',
       ),
-      ...buildConflictInsertStatements(
-        ctx,
-        orm,
-        contended.map(({ path, existing }) => ({
-          id: crypto.randomUUID(),
-          workspaceId: ctx.workspaceId,
-          path,
-          rejectedIssueId: issueId,
-          rejectedAgentId: agentId ?? SQL_NULL,
-          holdingIssueId: existing.issueId,
-          holdingAgentId: existing.agentId,
-          forced: 1,
-          occurredAt: now,
-        })),
-      ),
+      ...buildConflictInsertStatements(ctx, orm, { contended, issueId, agentId, now, forced: true }),
     )
     const messages: { scope: string; agentId?: string; body: string }[] = []
     Iterable.forEach(displacedPaths, ([displacedIssueId, displacedIssuePaths]) => {
