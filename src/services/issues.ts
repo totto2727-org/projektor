@@ -3,6 +3,7 @@ import type { SQL } from 'drizzle-orm'
 import { Array, String, Iterable, Predicate, Effect } from 'effect'
 
 import { ISSUE_REF_PATTERN } from '#contracts/issue-ref.ts'
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import type { ReviewFilter } from '#contracts/review-targets.ts'
 import { drizzle, schema } from '#db'
@@ -352,7 +353,7 @@ export const listIssues = function listIssues(
               : sql`(${schema.issues.createdAt} < ${cursor.createdAt} OR (${schema.issues.createdAt} = ${cursor.createdAt} AND ${schema.issues.id} < ${cursor.id}))`,
           ]
         : conditions
-      const total = cursor ? null : await orm.$count(schema.issues, and(...conditions))
+      const total = cursor ? JSON_NULL : await orm.$count(schema.issues, and(...conditions))
       const rows = await orm
         .select({ ...issueColumns, assignee_name: schema.users.name })
         .from(schema.issues)
@@ -366,7 +367,7 @@ export const listIssues = function listIssues(
       const hasMore = rows.length > options.limit
       const items = hasMore ? rows.slice(0, options.limit) : rows
       const last = Array.isReadonlyArrayNonEmpty(items) ? Array.lastNonEmpty(items) : undefined
-      return { items, total, nextCursor: hasMore && last ? `${last.created_at}:${last.id}` : null }
+      return { items, total, nextCursor: hasMore && last ? `${last.created_at}:${last.id}` : JSON_NULL }
     })
     const ids = page.items.map((item) => item.id)
     const fields = yield* batchLoadCustomFields(db, workspaceId, ids)
