@@ -113,24 +113,24 @@ export const getGroup = async function getGroup(ctx: ServiceCtx, groupId: string
     }
   }
 
-  const group = await Effect.runPromise(groupData.findGroup(ctx.db, ctx.workspaceId, groupId))
-  if (!group) {
-    throw new NotFoundError('Group not found')
-  }
-  const membersAndGrants = await Effect.runPromise(
-    groupData.listGroupMembers(ctx.db, ctx.workspaceId, groupId).pipe(
-      Effect.flatMap((members) =>
-        Effect.map(groupData.listGroupGrants(ctx.db, ctx.workspaceId, groupId), (grants) =>
-          fieldsInOrder([
-            ['members', members],
-            ['grants', grants],
-          ]),
-        ),
-      ),
-    ),
-  )
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const group = yield* groupData.findGroup(ctx.db, ctx.workspaceId, groupId)
+      if (!group) {
+        return yield* Effect.fail(new NotFoundError('Group not found'))
+      }
+      const members = yield* groupData.listGroupMembers(ctx.db, ctx.workspaceId, groupId)
+      const grants = yield* groupData.listGroupGrants(ctx.db, ctx.workspaceId, groupId)
 
-  return { ...group, ...membersAndGrants }
+      return {
+        ...group,
+        ...fieldsInOrder([
+          ['members', members],
+          ['grants', grants],
+        ]),
+      }
+    }),
+  )
 }
 
 /**
