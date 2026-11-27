@@ -10,7 +10,7 @@ import {
 } from '#contracts/inputs/groups.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { drizzle, schema } from '#db'
+import { SQL_NULL, drizzle, schema } from '#db'
 import * as groupData from '#services/groups.ts'
 
 import { isWorkspaceAdmin } from './access.ts'
@@ -154,7 +154,7 @@ export const createGroup = async function createGroup(ctx: ServiceCtx, input: un
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
   }
-  const { name, description = null } = parsed.data
+  const { name, description = SQL_NULL } = parsed.data
 
   const orm = drizzle(ctx.db, { schema })
   const existing = await orm
