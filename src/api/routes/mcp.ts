@@ -258,6 +258,147 @@ const listTools = function listTools(httpContext: Context<HonoEnv>, workspace: {
   )
 }
 
+const initializeRequest = async function initializeRequest(
+  httpContext: Context<HonoEnv>,
+  body: Record<string, unknown>,
+  ctx: ReturnType<typeof ctxFromHono>,
+): Promise<Response> {
+  /*
+   * "2025-11-25" is the latest *legacy* (initialize-handshake) protocol
+   * version, not "2026-07-28" — that string denotes the modern per-request
+   * `_meta` era, which has no `initialize` method at all. Claiming it here
+   * while still running the legacy handshake would be spec-incoherent.
+   */
+  const { id } = body
+  const instructions = await getWorkflow(ctx).then(
+    (workflow) => buildServerInstructions(workflow.version),
+    () => buildServerInstructions(),
+  )
+  return httpContext.json(
+    jsonRpcResult(id, {
+      protocolVersion: '2025-11-25',
+      capabilities: { tools: {}, prompts: {} },
+      serverInfo: { name: 'projektor', version: SERVER_VERSION },
+      instructions,
+    }),
+  )
+}
+
+const executeTool = async function executeTool(
+  httpContext: Context<HonoEnv>,
+  ctx: ReturnType<typeof ctxFromHono>,
+  {
+    body,
+    tool,
+    args,
+    name,
+  }: { body: Record<string, unknown>; tool: MCPTool; args: Record<string, unknown>; name: string },
+): Promise<Response> {
+  try {
+    const result = await tool.handler(args, ctx)
+    return httpContext.json(
+      jsonRpcResult(body.id, {
+        /*
+         * PROJ-931: minified — pretty-printing roughly doubled token cost
+         * for agents reading tool results. REST responses are unaffected.
+         */
+        content: [{ type: 'text', text: JSON.stringify(result) }],
+      }),
+    )
+  } catch (error) {
+    /*
+     * PROJ-893: service errors (validation, not_found, forbidden, conflict, …) are
+     * tool results the model can act on. Only an unexpected internal failure stays a
+     * JSON-RPC error, carrying just a request id.
+     */
+    const toolError = toToolError(error, { toolName: name, role: ctx.role })
+    if (toolError) {
+      return httpContext.json(jsonRpcResult(body.id, toolError))
+    }
+    const { code, message, data } = toMcpError(error, crypto.randomUUID())
+    return httpContext.json(jsonRpcError(body.id, { code, data, message }))
+  }
+}
+
+const callTool = async function callTool(
+  httpContext: Context<HonoEnv>,
+  body: Record<string, unknown>,
+  ctx: ReturnType<typeof ctxFromHono>,
+): Promise<Response> {
+  /*
+   * PROJ-877: params must name a tool; missing `arguments` is treated as {} and
+   * checked against the tool's declared required fields, so a handler never
+   * destructures undefined into a 500.
+   */
+  const call = parseToolCall(body.params)
+  if ('message' in call) {
+    return httpContext.json(jsonRpcError(body.id, { code: JSON_RPC_INVALID_PARAMS, message: call.message }))
+  }
+  const { name, args } = call
+  const tool = getAllTools(httpContext.get('workspace').id).find((candidate) => candidate.name === name)
+  if (!tool) {
+    return httpContext.json(
+      jsonRpcError(body.id, { code: JSON_RPC_METHOD_NOT_FOUND, message: `Tool not found: ${name}` }),
+    )
+  }
+  /*
+   * PROJ-877/920: required presence AND types/enums/lengths against the tool's
+   * inputSchema, before the handler runs. PROJ-893: a bad argument is a tool
+   * execution failure, so it comes back as an isError result naming each field
+   * (the model can fix and retry), not as a JSON-RPC protocol error.
+   */
+  const argIssues = validateToolArgs(tool.inputSchema, args)
+  if (Array.isArrayNonEmpty(argIssues)) {
+    return httpContext.json(jsonRpcResult(body.id, argumentFailure(argIssues)))
+  }
+
+  /*
+   * PROJ-17: enforce token scope per-tool. tokenScopes is undefined when
+   * auth came from Cloudflare Access / dev bypass — those are role-governed,
+   * not scope-restricted, so the check is skipped for them.
+   */
+  const scopes = httpContext.get('tokenScopes')
+  if (scopes) {
+    const required = capabilityForMcpTool(name)
+    if (!tokenAllows(scopes, required)) {
+      return insufficientScope(httpContext, body.id, required)
+    }
+  }
+
+  return executeTool(httpContext, ctx, { body, tool, args, name })
+}
+
+const getPromptResponse = async function getPromptResponse(
+  httpContext: Context<HonoEnv>,
+  body: Record<string, unknown>,
+  ctx: ReturnType<typeof ctxFromHono>,
+): Promise<Response> {
+  const { name, arguments: promptArgs } = (body.params ?? {}) as {
+    name: string
+    arguments?: Record<string, string>
+  }
+
+  /*
+   * PROJ-600: prompts/get delegates to compose_playbook under the hood, so it's
+   * gated by the same scope as calling that tool directly.
+   */
+  const scopes = httpContext.get('tokenScopes')
+  if (scopes) {
+    const required = capabilityForMcpTool('compose_playbook')
+    if (!tokenAllows(scopes, required)) {
+      return insufficientScope(httpContext, body.id, required)
+    }
+  }
+
+  try {
+    const result = await getPrompt(ctx, name, promptArgs ?? {})
+    return httpContext.json(jsonRpcResult(body.id, result))
+  } catch (error) {
+    const { code, message, data } = toMcpError(error, crypto.randomUUID())
+    return httpContext.json(jsonRpcError(body.id, { code, data, message }))
+  }
+}
+
 /*
  * MCP endpoint: POST /mcp/{workspaceId}
  * Implements JSON-RPC 2.0 over HTTP (MCP Streamable HTTP transport)
@@ -295,25 +436,7 @@ mcpRouter.post('/:workspaceId', async (httpContext) => {
 
   switch (body.method) {
     case 'initialize': {
-      /*
-       * "2025-11-25" is the latest *legacy* (initialize-handshake) protocol
-       * version, not "2026-07-28" — that string denotes the modern per-request
-       * `_meta` era, which has no `initialize` method at all. Claiming it here
-       * while still running the legacy handshake would be spec-incoherent.
-       */
-      const { id } = body
-      const instructions = await getWorkflow(ctx).then(
-        (workflow) => buildServerInstructions(workflow.version),
-        () => buildServerInstructions(),
-      )
-      return httpContext.json(
-        jsonRpcResult(id, {
-          protocolVersion: '2025-11-25',
-          capabilities: { tools: {}, prompts: {} },
-          serverInfo: { name: 'projektor', version: SERVER_VERSION },
-          instructions,
-        }),
-      )
+      return initializeRequest(httpContext, body, ctx)
     }
 
     case 'tools/list': {
@@ -321,70 +444,7 @@ mcpRouter.post('/:workspaceId', async (httpContext) => {
     }
 
     case 'tools/call': {
-      /*
-       * PROJ-877: params must name a tool; missing `arguments` is treated as {} and
-       * checked against the tool's declared required fields, so a handler never
-       * destructures undefined into a 500.
-       */
-      const call = parseToolCall(body.params)
-      if ('message' in call) {
-        return httpContext.json(jsonRpcError(body.id, { code: JSON_RPC_INVALID_PARAMS, message: call.message }))
-      }
-      const { name, args } = call
-      const tool = getAllTools(workspace.id).find((candidate) => candidate.name === name)
-      if (!tool) {
-        return httpContext.json(
-          jsonRpcError(body.id, { code: JSON_RPC_METHOD_NOT_FOUND, message: `Tool not found: ${name}` }),
-        )
-      }
-      /*
-       * PROJ-877/920: required presence AND types/enums/lengths against the tool's
-       * inputSchema, before the handler runs. PROJ-893: a bad argument is a tool
-       * execution failure, so it comes back as an isError result naming each field
-       * (the model can fix and retry), not as a JSON-RPC protocol error.
-       */
-      const argIssues = validateToolArgs(tool.inputSchema, args)
-      if (Array.isArrayNonEmpty(argIssues)) {
-        return httpContext.json(jsonRpcResult(body.id, argumentFailure(argIssues)))
-      }
-
-      /*
-       * PROJ-17: enforce token scope per-tool. tokenScopes is undefined when
-       * auth came from Cloudflare Access / dev bypass — those are role-governed,
-       * not scope-restricted, so the check is skipped for them.
-       */
-      const scopes = httpContext.get('tokenScopes')
-      if (scopes) {
-        const required = capabilityForMcpTool(name)
-        if (!tokenAllows(scopes, required)) {
-          return insufficientScope(httpContext, body.id, required)
-        }
-      }
-
-      try {
-        const result = await tool.handler(args, ctx)
-        return httpContext.json(
-          jsonRpcResult(body.id, {
-            /*
-             * PROJ-931: minified — pretty-printing roughly doubled token cost
-             * for agents reading tool results. REST responses are unaffected.
-             */
-            content: [{ type: 'text', text: JSON.stringify(result) }],
-          }),
-        )
-      } catch (error) {
-        /*
-         * PROJ-893: service errors (validation, not_found, forbidden, conflict, …) are
-         * tool results the model can act on. Only an unexpected internal failure stays a
-         * JSON-RPC error, carrying just a request id.
-         */
-        const toolError = toToolError(error, { toolName: name, role: ctx.role })
-        if (toolError) {
-          return httpContext.json(jsonRpcResult(body.id, toolError))
-        }
-        const { code, message, data } = toMcpError(error, crypto.randomUUID())
-        return httpContext.json(jsonRpcError(body.id, { code, data, message }))
-      }
+      return callTool(httpContext, body, ctx)
     }
 
     case 'prompts/list': {
@@ -392,30 +452,7 @@ mcpRouter.post('/:workspaceId', async (httpContext) => {
     }
 
     case 'prompts/get': {
-      const { name, arguments: promptArgs } = (body.params ?? {}) as {
-        name: string
-        arguments?: Record<string, string>
-      }
-
-      /*
-       * PROJ-600: prompts/get delegates to compose_playbook under the hood, so it's
-       * gated by the same scope as calling that tool directly.
-       */
-      const scopes = httpContext.get('tokenScopes')
-      if (scopes) {
-        const required = capabilityForMcpTool('compose_playbook')
-        if (!tokenAllows(scopes, required)) {
-          return insufficientScope(httpContext, body.id, required)
-        }
-      }
-
-      try {
-        const result = await getPrompt(ctx, name, promptArgs ?? {})
-        return httpContext.json(jsonRpcResult(body.id, result))
-      } catch (error) {
-        const { code, message, data } = toMcpError(error, crypto.randomUUID())
-        return httpContext.json(jsonRpcError(body.id, { code, data, message }))
-      }
+      return getPromptResponse(httpContext, body, ctx)
     }
 
     default: {
