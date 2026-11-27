@@ -23,12 +23,11 @@ authRouter.get('/login', (httpContext) => {
 
 authRouter.get('/me', authMiddleware, async (httpContext) => {
   try {
-    return httpContext.json(
-      await apiReply(
-        ApiUserBootstrap,
-        makeCoreClient(httpContext.env.CORE).apiUserBootstrap(httpContext.get('coreActor')),
-      ),
+    const result = await apiReply(
+      ApiUserBootstrap,
+      makeCoreClient(httpContext.env.CORE).apiUserBootstrap(httpContext.get('coreActor')),
     )
+    return httpContext.json(result)
   } catch (error) {
     return serviceErrToResponse(httpContext, error)
   }
@@ -62,15 +61,14 @@ authRouter.delete('/tokens/:id', authMiddleware, async (httpContext) => {
     return denied
   }
   try {
-    return httpContext.json(
-      await apiReply(
-        Schema.Struct({ ok: Schema.Boolean }),
-        makeCoreClient(httpContext.env.CORE).apiDeleteUserToken(
-          httpContext.get('coreActor'),
-          httpContext.req.param('id') ?? '',
-        ),
+    const result = await apiReply(
+      Schema.Struct({ ok: Schema.Boolean }),
+      makeCoreClient(httpContext.env.CORE).apiDeleteUserToken(
+        httpContext.get('coreActor'),
+        httpContext.req.param('id') ?? '',
       ),
     )
+    return httpContext.json(result)
   } catch (error) {
     return serviceErrToResponse(httpContext, error)
   }
