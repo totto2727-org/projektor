@@ -126,7 +126,7 @@ export const findAttachment = function findAttachment(
 ): Effect.Effect<AttachmentMetadata | null, DataQueryError> {
   return queryEffect('findAttachment', async () => {
     const row = await metadataQuery(db, workspaceId, 'a.id = ?', [id], options).first<AttachmentRow>()
-    return row ? toMetadata(row) : null
+    return row && toMetadata(row)
   })
 }
 
