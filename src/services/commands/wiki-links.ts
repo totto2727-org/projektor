@@ -492,6 +492,55 @@ export interface BackfillWikiLinksResult {
   pagesProcessed: number
 }
 
+type BackfillWikiPage = Pick<typeof schema.wikiPages.$inferSelect, 'id' | 'content' | 'updatedAt'>
+
+const backfillPageConditions = function backfillPageConditions(
+  workspaceId: string,
+  updatedSince: number | undefined,
+  cursor: BackfillWikiLinksCursor | null | undefined,
+): SQL[] {
+  const conditions: SQL[] = [
+    eq(schema.wikiPages.workspaceId, workspaceId),
+    // PROJ-815: trashed pages are skipped.
+    isNull(schema.wikiPages.deletedAt),
+  ]
+  if (Predicate.isNotNullish(updatedSince)) {
+    conditions.push(sql`${schema.wikiPages.updatedAt} >= ${updatedSince}`)
+  }
+  if (cursor) {
+    /*
+     * Resume strictly after the (updatedAt, id) pair the previous call stopped at —
+     * matches the ORDER BY below, so no page is skipped or repeated across calls.
+     */
+    conditions.push(
+      sql`(${schema.wikiPages.updatedAt} > ${cursor.updatedAt}
+				OR (${schema.wikiPages.updatedAt} = ${cursor.updatedAt} AND ${schema.wikiPages.id} > ${cursor.id}))`,
+    )
+  }
+  return conditions
+}
+
+const reindexBackfillPages = async function reindexBackfillPages(
+  ctx: ServiceCtx,
+  orm: Orm,
+  pages: Readonly<BackfillWikiPage[]>,
+): Promise<void> {
+  const parsedPages = pages.map((page) => ({ id: page.id, targets: parseWikiLinkTargets(page.content) }))
+  const resolvedByPage = await resolveLinkTargetsForPages(orm, ctx.workspaceId, parsedPages)
+  const statements: D1PreparedStatement[] = []
+  Iterable.forEach(parsedPages, (page) => {
+    statements.push(...buildLinkWriteStatements(ctx, page.id, resolvedByPage.get(page.id) ?? []))
+  })
+  /*
+   * One batch for the whole chunk — each individual statement already respects D1's
+   * per-statement bound-param cap (buildLinkWriteStatements/LINK_INSERT_CHUNK_SIZE), and
+   * db.batch() itself has no such cap, only a single round trip.
+   */
+  if (Array.isArrayNonEmpty(statements)) {
+    await ctx.db.batch(statements)
+  }
+}
+
 /**
  * Recompute wiki_links for existing pages in the workspace, one page-budget-sized chunk
  * per call. D1 migrations are pure SQL and can't run this parsing logic, so it's exposed
@@ -536,24 +585,7 @@ export const backfillWikiLinks = async function backfillWikiLinks(
   }
 
   const orm = drizzle(ctx.db, { schema })
-  const conditions = [
-    eq(schema.wikiPages.workspaceId, ctx.workspaceId),
-    // PROJ-815: trashed pages are skipped.
-    isNull(schema.wikiPages.deletedAt),
-  ]
-  if (Predicate.isNotNullish(updatedSince)) {
-    conditions.push(sql`${schema.wikiPages.updatedAt} >= ${updatedSince}`)
-  }
-  if (cursor) {
-    /*
-     * Resume strictly after the (updatedAt, id) pair the previous call stopped at —
-     * matches the ORDER BY below, so no page is skipped or repeated across calls.
-     */
-    conditions.push(
-      sql`(${schema.wikiPages.updatedAt} > ${cursor.updatedAt}
-				OR (${schema.wikiPages.updatedAt} = ${cursor.updatedAt} AND ${schema.wikiPages.id} > ${cursor.id}))`,
-    )
-  }
+  const conditions = backfillPageConditions(ctx.workspaceId, updatedSince, cursor)
 
   const pages = await orm
     .select({
@@ -570,21 +602,7 @@ export const backfillWikiLinks = async function backfillWikiLinks(
     return { processed: 0, nextCursor: null, pagesProcessed: 0 }
   }
 
-  const parsedPages = pages.map((page) => ({ id: page.id, targets: parseWikiLinkTargets(page.content) }))
-  const resolvedByPage = await resolveLinkTargetsForPages(orm, ctx.workspaceId, parsedPages)
-
-  const statements: D1PreparedStatement[] = []
-  Iterable.forEach(parsedPages, (page) => {
-    statements.push(...buildLinkWriteStatements(ctx, page.id, resolvedByPage.get(page.id) ?? []))
-  })
-  /*
-   * One batch for the whole chunk — each individual statement already respects D1's
-   * per-statement bound-param cap (buildLinkWriteStatements/LINK_INSERT_CHUNK_SIZE), and
-   * db.batch() itself has no such cap, only a single round trip.
-   */
-  if (Array.isArrayNonEmpty(statements)) {
-    await ctx.db.batch(statements)
-  }
+  await reindexBackfillPages(ctx, orm, pages)
 
   const last = Array.lastNonEmpty(pages)
   // A short page (fewer rows than requested) means we've reached the end of the scope.
