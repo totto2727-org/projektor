@@ -2146,7 +2146,7 @@ const createWikiActions = function createWikiActions(
           const restored = await undeleteWikiPage(deletedPage.id, workspaceSlug)
           return restored.slug
         },
-        afterUndo: async (restoredSlug) => {
+        afterUndo: (restoredSlug) => {
           navigateTo(restoredSlug || deletedPage.slug)
         },
       })
