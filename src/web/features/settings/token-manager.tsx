@@ -37,6 +37,43 @@ const selectTokenFormStatus = <Errors,>({
   isDirty,
 })
 
+const tokenValidator = Schema.toStandardSchemaV1(CreateTokenInputSchema)
+
+const useTokenRevocation = (workspaceSlug: string): RevokeState => {
+  const [revokeId, setRevokeId] = useState<string>()
+  const [revoking, setRevoking] = useState(false)
+  const [revokeError, setRevokeError] = useState<string>()
+  const revoke = async function revoke(id: string): Promise<void> {
+    if (revoking) {
+      return
+    }
+    setRevoking(true)
+    setRevokeError(undefined)
+    try {
+      unwrapResult(await revokeToken({ workspaceSlug, tokenId: id }))
+      setRevokeId(undefined)
+    } catch (currentError) {
+      setRevoking(false)
+      setRevokeError(String(currentError))
+      return
+    }
+    setRevoking(false)
+  }
+  return {
+    id: revokeId,
+    busy: revoking,
+    error: revokeError,
+    select: (id) => {
+      setRevokeId(id)
+      setRevokeError(undefined)
+    },
+    cancel: () => {
+      setRevokeId(undefined)
+    },
+    confirm: asyncEventHandler(revoke),
+  }
+}
+
 /**
  * The one-time secret is client-only mutation state. The token list always comes from SSR.
  *
@@ -54,13 +91,10 @@ export const TokenManager = ({
   mcpCommandTemplate?: string | null
 }): JSX.Element => {
   const [showCreate, setShowCreate] = useState(false)
-  const [revokeId, setRevokeId] = useState<string>()
-  const [revoking, setRevoking] = useState(false)
-  const [revokeError, setRevokeError] = useState<string>()
+  const state = useTokenRevocation(workspaceSlug)
   const [createResult, createAction, creating] = useActionState(createToken, null)
   const [dismissedResult, setDismissedResult] = useState<typeof createResult>()
   const visibleResult = createResult === dismissedResult ? undefined : createResult
-  const newToken = visibleResult?.ok === true ? visibleResult.value : undefined
   const error = visibleResult?.ok === false ? visibleResult.message : undefined
   const inputRef = useRef<HTMLInputElement>(null)
   const defaults = useFormDefaults(() => ({
@@ -69,10 +103,9 @@ export const TokenManager = ({
     scope: 'readwrite' as 'read' | 'readwrite',
     expiry: '',
   }))
-  const standard = Schema.toStandardSchemaV1(CreateTokenInputSchema)
   const form = useForm({
     defaultValues: defaults,
-    validators: { onMount: standard, onChange: standard, onSubmit: standard },
+    validators: { onMount: tokenValidator, onChange: tokenValidator, onSubmit: tokenValidator },
   })
   const open = function open(): void {
     setShowCreate(true)
@@ -83,35 +116,6 @@ export const TokenManager = ({
   const close = function close(): void {
     setShowCreate(false)
     setDismissedResult(createResult)
-  }
-  const revoke = async function revoke(id: string): Promise<void> {
-    if (revoking) {
-      return
-    }
-    setRevoking(true)
-    setRevokeError(undefined)
-    try {
-      unwrapResult(await revokeToken({ workspaceSlug, tokenId: id }))
-      setRevokeId(undefined)
-    } catch (currentError) {
-      setRevoking(false)
-      setRevokeError(String(currentError))
-      return
-    }
-    setRevoking(false)
-  }
-  const state: RevokeState = {
-    id: revokeId,
-    busy: revoking,
-    error: revokeError,
-    select: (id) => {
-      setRevokeId(id)
-      setRevokeError(undefined)
-    },
-    cancel: () => {
-      setRevokeId(undefined)
-    },
-    confirm: asyncEventHandler(revoke),
   }
   interface TokenScopeField {
     state: { value: (typeof defaults)['scope'] }
@@ -265,8 +269,8 @@ export const TokenManager = ({
       </div>
       {showCreate && (
         <div className='mb-6 px-5 py-4 bg-surface border border-border rounded-lg'>
-          {newToken ? (
-            <NewTokenPanel token={newToken} template={mcpCommandTemplate} onDone={close} />
+          {visibleResult?.ok === true ? (
+            <NewTokenPanel token={visibleResult.value} template={mcpCommandTemplate} onDone={close} />
           ) : (
             renderTokenCreateForm()
           )}
