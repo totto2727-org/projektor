@@ -1,4 +1,4 @@
-import { DateTime, Effect, Result, Schema, pipe } from 'effect'
+import { DateTime, Effect, Iterable, Result, Schema, pipe } from 'effect'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, test, vi } from 'vite-plus/test'
 
@@ -66,9 +66,9 @@ const issueRows = function issueRows(database: ReturnType<typeof featureDatabase
   const statement = database.sqlite.prepare(
     "INSERT INTO issues (id,workspace_id,project_id,number,title,created_by_id,created_at,updated_at,sprint_id,status) VALUES (?, 'w1', 'p1', ?, ?, 'u1', 1, 1, 's1', 'done')",
   )
-  for (let index = 0; index < count; index += 1) {
+  Iterable.forEach(Iterable.take(Iterable.range(0), Math.ceil(count)), (index): void => {
     statement.run(`i${String(index).padStart(3, '0')}`, index + 1, `Completed task ${index}`)
-  }
+  })
 }
 
 describe('planning SSR named shared queries on real migrated D1', () => {

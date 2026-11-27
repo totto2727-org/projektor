@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 import { FetchHttpClient, HttpServerResponse } from 'effect/http'
 import { assert, describe, expect, test, vi } from 'vite-plus/test'
 
-import { runTestEffect } from '#tests/run-effect.ts'
+import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { featureDatabase } from './features/planning/action-test-fixture.ts'
 import { downloadFile } from './file-download.ts'
@@ -118,16 +118,20 @@ describe('native Core authenticated Web file delivery', () => {
   })
 
   test('rejects foreign workspace, ambiguous hint and malformed identifier before R2', async () => {
+    expect.assertions(5)
     const testFixture = fixture()
-    for (const [path, status] of [
-      ['/api/files/a1?workspace=beta', 403],
-      ['/api/files/a1?workspace=alpha&workspace=beta', 400],
-      ['/api/files/%ZZ?workspace=alpha', 400],
-      ['/api/files/missing?workspace=alpha', 404],
-    ] as const) {
-      const response = await testFixture.execute(path)
-      expect(response.status).toBe(status)
-    }
+    await runInOrder(
+      [
+        ['/api/files/a1?workspace=beta', 403],
+        ['/api/files/a1?workspace=alpha&workspace=beta', 400],
+        ['/api/files/%ZZ?workspace=alpha', 400],
+        ['/api/files/missing?workspace=alpha', 404],
+      ] as const,
+      async ([path, status]): Promise<void> => {
+        const response = await testFixture.execute(path)
+        expect(response.status).toBe(status)
+      },
+    )
     expect(testFixture.get).not.toHaveBeenCalled()
   })
 

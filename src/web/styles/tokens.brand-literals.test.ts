@@ -35,15 +35,8 @@ describe('tokens.css — brand-derived tokens stay derived from --accent (PROJ-7
       const lightMatch = /--light-(?<property>[a-z0-9-]+):\s*(?<value>[^;]+);/gu
       const darkMatch = /--dark-(?<property>[a-z0-9-]+):\s*(?<value>[^;]+);/gu
 
-      const findValue = (regex: RegExp, propName: string): undefined | string => {
-        for (const match of tokensCss.matchAll(regex)) {
-          const { groups } = match
-          if (groups?.property === propName) {
-            return groups.value
-          }
-        }
-        return undefined
-      }
+      const findValue = (regex: RegExp, propName: string): undefined | string =>
+        tokensCss.matchAll(regex).find(({ groups }) => groups?.property === propName)?.groups?.value
 
       const lightValue = findValue(lightMatch, name)
       const darkValue = findValue(darkMatch, name)
