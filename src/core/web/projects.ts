@@ -1,6 +1,6 @@
 import { and, desc, eq, sql } from 'drizzle-orm'
 import type { Types } from 'effect'
-import { DateTime, Effect, Option } from 'effect'
+import { Array, DateTime, Effect, Option } from 'effect'
 
 import * as commands from '#commands/projects.ts'
 import { defaultFlowMetricsStartDate, flowMetricsUtcMidnight } from '#contracts/flow-metrics-range.ts'
@@ -32,6 +32,8 @@ import {
 } from './data-context.ts'
 import { webRead } from './issue-operations.ts'
 import type { WebRequest } from './scope.ts'
+
+const RECENT_PROJECT_ITEM_LIMIT = 5
 
 interface ProjectHandlers<R> {
   webProjectCatalog: (request: WebRequest, includeArchived: boolean) => Effect.Effect<string, never, R>
@@ -116,7 +118,7 @@ export const makeProjectHandlers = <R>(
                         ),
                       )
                       .orderBy(desc(schema.issues.updatedAt), desc(schema.issues.id))
-                      .limit(5)
+                      .limit(RECENT_PROJECT_ITEM_LIMIT)
                       .all(),
                   ),
                   listWikiPages(env.DB, workspaceId, {
@@ -124,11 +126,12 @@ export const makeProjectHandlers = <R>(
                     visibility: visibleProjectPredicate(scope, workspaceId, sql`wiki_pages.project_id`),
                   }).pipe(
                     Effect.map((pages) =>
-                      [...pages]
-                        .toSorted(
+                      Array.take(
+                        pages.toSorted(
                           (left, right) => right.updated_at - left.updated_at || right.id.localeCompare(left.id),
-                        )
-                        .slice(0, 5),
+                        ),
+                        RECENT_PROJECT_ITEM_LIMIT,
+                      ),
                     ),
                   ),
                   getFlowMetrics(env.DB, workspaceId, { projectId, ...sixWeekRange(), granularity: 'week' }),
