@@ -162,13 +162,12 @@ const validateParent = async function validateParent(
    * issue itself is the 5th ancestor, the cycle error still wins over the depth error.
    * If the parent already has 5 ancestors, the child would be at depth 6 — exceeds the cap.
    */
-  let ancestorCount = 0
-  Iterable.forEach(chain.slice(FIRST_ANCESTOR_INDEX), ({ id: ancestorId }) => {
+  Iterable.forEach(chain.slice(FIRST_ANCESTOR_INDEX), ({ id: ancestorId }, index) => {
     if (Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId) && ancestorId === issueId) {
       throw new ValidationError(validationIssues(['Setting this parent would create a cycle'], {}))
     }
 
-    ancestorCount = Number.increment(ancestorCount)
+    const ancestorCount = Number.increment(index)
     if (ancestorCount >= MAX_ISSUE_NESTING_DEPTH) {
       throw new ValidationError(validationIssues(['Maximum nesting depth (5) exceeded'], {}))
     }
