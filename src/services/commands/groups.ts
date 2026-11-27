@@ -117,16 +117,20 @@ export const getGroup = async function getGroup(ctx: ServiceCtx, groupId: string
   if (!group) {
     throw new NotFoundError('Group not found')
   }
-  const members = await Effect.runPromise(groupData.listGroupMembers(ctx.db, ctx.workspaceId, groupId))
-  const grants = await Effect.runPromise(groupData.listGroupGrants(ctx.db, ctx.workspaceId, groupId))
+  const membersAndGrants = await Effect.runPromise(
+    groupData.listGroupMembers(ctx.db, ctx.workspaceId, groupId).pipe(
+      Effect.flatMap((members) =>
+        Effect.map(groupData.listGroupGrants(ctx.db, ctx.workspaceId, groupId), (grants) =>
+          fieldsInOrder([
+            ['members', members],
+            ['grants', grants],
+          ]),
+        ),
+      ),
+    ),
+  )
 
-  return {
-    ...group,
-    ...fieldsInOrder([
-      ['members', members],
-      ['grants', grants],
-    ]),
-  }
+  return { ...group, ...membersAndGrants }
 }
 
 /**
