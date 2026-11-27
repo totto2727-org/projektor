@@ -104,19 +104,13 @@ export const authMiddleware = async function authMiddleware(
     if (!(error instanceof CorePublicError)) {
       throw error
     }
-    let { status } = error
-    let { message } = error
-    if (
-      status === HTTP_UNAUTHORIZED &&
-      Predicate.isNotNullish(actor.bearer) &&
-      (await authFailureLimited(httpContext))
-    ) {
-      status = HTTP_TOO_MANY_REQUESTS
-      message = 'Too Many Requests'
-    }
-    const response = publicFailureResponse({ message, status })
+    const { status, message } = error
+    const limited =
+      status === HTTP_UNAUTHORIZED && Predicate.isNotNullish(actor.bearer) && (await authFailureLimited(httpContext))
+    const failure = limited ? { message: 'Too Many Requests', status: HTTP_TOO_MANY_REQUESTS } : { message, status }
+    const response = publicFailureResponse(failure)
     const workspaceId = mcpWorkspaceIdFromPath(httpContext.req.path)
-    if (status === HTTP_UNAUTHORIZED && Predicate.isNotNullish(workspaceId) && String.isNonEmpty(workspaceId)) {
+    if (failure.status === HTTP_UNAUTHORIZED && Predicate.isNotNullish(workspaceId) && String.isNonEmpty(workspaceId)) {
       response.headers.set('WWW-Authenticate', unauthorizedChallenge(httpContext.req.url, workspaceId))
     }
     return response

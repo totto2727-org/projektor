@@ -29,6 +29,25 @@ export const bumpRateCounter = function bumpRateCounter(env: ApiEnv, key: string
   )
 }
 
+const checkRateLimit = async function checkRateLimit(
+  httpContext: Context<HonoEnv>,
+): Promise<typeof RateLimitResult.Type> {
+  try {
+    return await apiReply(
+      RateLimitResult,
+      makeCoreClient(httpContext.env.CORE).apiCheckRateLimit({
+        authorization: httpContext.req.header('Authorization'),
+        ip: httpContext.req.header('CF-Connecting-IP'),
+        testPolicy: rateLimitTestPolicy(httpContext.env),
+      }),
+    )
+  } catch {
+    // Preserve fail-open outage policy without logging credentials or remote diagnostics.
+    hostDiagnostics.error('Core rate-limit service unavailable, failing open')
+    return null
+  }
+}
+
 /**
  * HTTP response shaping stays at the API boundary, policy and storage do not.
  *
@@ -40,20 +59,7 @@ export const rateLimitMiddleware = async function rateLimitMiddleware(
   httpContext: Context<HonoEnv>,
   continueRequest: Next,
 ): Promise<Response | undefined> {
-  let limited: typeof RateLimitResult.Type = null
-  try {
-    limited = await apiReply(
-      RateLimitResult,
-      makeCoreClient(httpContext.env.CORE).apiCheckRateLimit({
-        authorization: httpContext.req.header('Authorization'),
-        ip: httpContext.req.header('CF-Connecting-IP'),
-        testPolicy: rateLimitTestPolicy(httpContext.env),
-      }),
-    )
-  } catch {
-    // Preserve fail-open outage policy without logging credentials or remote diagnostics.
-    hostDiagnostics.error('Core rate-limit service unavailable, failing open')
-  }
+  const limited = await checkRateLimit(httpContext)
   if (limited) {
     httpContext.header('Retry-After', String(limited.retryAfter))
     return httpContext.json({ error: 'Too Many Requests' }, HTTP_TOO_MANY_REQUESTS)
