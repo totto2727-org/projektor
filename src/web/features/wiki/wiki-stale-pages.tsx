@@ -4,25 +4,8 @@ import { Array } from 'effect'
 import type { JSX } from 'react'
 
 import { WikiFreshnessBadge } from './wiki-freshness-badge.tsx'
-import { WIKI_PAGE_LIST_ITEM_CLASS } from './wiki-page-list-style.ts'
+import { WikiPageListButton } from './wiki-page-list-button.tsx'
 import type { StalePageItem } from './wiki-page-model.ts'
-
-const renderStaleWikiPageButton = (result: StalePageItem, onSelect: (slug: string) => void): JSX.Element => (
-  <button
-    type='button'
-    className={WIKI_PAGE_LIST_ITEM_CLASS}
-    onClick={() => {
-      onSelect(result.slug)
-    }}
-  >
-    <span className='font-medium'>{result.title}</span>
-    {result.freshness && (
-      <span className='block mt-[0.15rem]'>
-        <WikiFreshnessBadge state={result.freshness.state} />
-      </span>
-    )}
-  </button>
-)
 
 /*
  * PROJ-489 (R7): the list_stale_pages maintenance queue — a simple flat list, matching
@@ -47,7 +30,15 @@ export const StalePagesList = ({
   return (
     <ul className='list-none m-0 p-0'>
       {results.map((result) => (
-        <li key={result.id}>{renderStaleWikiPageButton(result, onSelect)}</li>
+        <li key={result.id}>
+          <WikiPageListButton result={result} onSelect={onSelect}>
+            {result.freshness && (
+              <span className='block mt-[0.15rem]'>
+                <WikiFreshnessBadge state={result.freshness.state} />
+              </span>
+            )}
+          </WikiPageListButton>
+        </li>
       ))}
     </ul>
   )
