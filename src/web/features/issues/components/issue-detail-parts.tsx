@@ -290,6 +290,34 @@ export const ParentBadge = ({ parentEpic }: { parentEpic: IssueData | null }): f
 
 const TitleFormSchema = Schema.Struct({ title: TitleText })
 
+const renderIssueTitle = function renderIssueTitle(
+  title: string,
+  editButtonId: string,
+  { restoreTrigger, startEditTitle }: { restoreTrigger: EditorTrigger['restore']; startEditTitle: () => void },
+): JSX.Element {
+  return (
+    <div className='group flex items-start gap-2'>
+      <h1 className='m-0 text-2xl font-bold text-text-base leading-tight'>
+        <label htmlFor={editButtonId} className='cursor-pointer' title='Click to edit title'>
+          {title}
+        </label>
+      </h1>
+      <button
+        ref={restoreTrigger}
+        id={editButtonId}
+        type='button'
+        aria-label='Edit title'
+        onClick={startEditTitle}
+        title='Edit title'
+        className='shrink-0 mt-[0.35rem] text-text-muted opacity-0 group-hover:opacity-100
+					transition-opacity rounded p-0.5 hover:text-text-base'
+      >
+        <PencilIcon />
+      </button>
+    </div>
+  )
+}
+
 export const TitleSection = ({
   issue,
   issueId,
@@ -375,27 +403,7 @@ export const TitleSection = ({
     )
   }
 
-  return (
-    <div className='group flex items-start gap-2'>
-      <h1 className='m-0 text-2xl font-bold text-text-base leading-tight'>
-        <label htmlFor={editButtonId} className='cursor-pointer' title='Click to edit title'>
-          {issue.title}
-        </label>
-      </h1>
-      <button
-        ref={restoreTrigger}
-        id={editButtonId}
-        type='button'
-        aria-label='Edit title'
-        onClick={startEditTitle}
-        title='Edit title'
-        className='shrink-0 mt-[0.35rem] text-text-muted opacity-0 group-hover:opacity-100
-					transition-opacity rounded p-0.5 hover:text-text-base'
-      >
-        <PencilIcon />
-      </button>
-    </div>
-  )
+  return renderIssueTitle(issue.title, editButtonId, { restoreTrigger, startEditTitle })
 }
 
 interface BodyDraftPresence {
@@ -1155,23 +1163,10 @@ interface WikiSearchResult {
 
 const WikiSearchSchema = Schema.Struct({ query: Text })
 
-const WikiPageLinkForm = ({
-  workspaceSlug,
-  linking,
-  linkError,
-  setLinkError,
-  onLink,
-  onCancel,
-}: {
-  workspaceSlug?: string
-  linking: boolean
-  linkError: string | undefined
-  setLinkError: (error: string | undefined) => void
-  onLink: (wikiPageId: string) => void
-  onCancel: () => void
-}): JSX.Element => {
-  const wikiSearchForm = useIssueForm({ query: '' }, WikiSearchSchema)
-  const [query, setQuery] = wikiSearchForm.field('query')
+const useWikiAttachmentSearch = function useWikiAttachmentSearch(
+  query: string,
+  workspaceSlug: string | undefined,
+): { results: WikiSearchResult[]; searching: boolean; clearResults: () => void } {
   const [results, setResults] = useState<WikiSearchResult[]>([])
   const request = useMemo(() => ({ query, workspaceSlug }), [query, workspaceSlug])
   const [completed, setCompleted] = useState<typeof request>()
@@ -1207,6 +1202,34 @@ const WikiPageLinkForm = ({
     }
   }, [request])
 
+  return {
+    results,
+    searching,
+    clearResults: () => {
+      setResults([])
+    },
+  }
+}
+
+const WikiPageLinkForm = ({
+  workspaceSlug,
+  linking,
+  linkError,
+  setLinkError,
+  onLink,
+  onCancel,
+}: {
+  workspaceSlug?: string
+  linking: boolean
+  linkError: string | undefined
+  setLinkError: (error: string | undefined) => void
+  onLink: (wikiPageId: string) => void
+  onCancel: () => void
+}): JSX.Element => {
+  const wikiSearchForm = useIssueForm({ query: '' }, WikiSearchSchema)
+  const [query, setQuery] = wikiSearchForm.field('query')
+  const { results, searching, clearResults } = useWikiAttachmentSearch(query, workspaceSlug)
+
   const renderWikiSearchResults = (): JSX.Element => (
     <ul className='list-none m-0 p-0 flex flex-col gap-1 max-h-56 overflow-y-auto'>
       {results.map((result) => (
@@ -1235,7 +1258,7 @@ const WikiPageLinkForm = ({
           const { value } = event.currentTarget
           setQuery(value)
           if (!value.trim()) {
-            setResults([])
+            clearResults()
           }
           setLinkError(undefined)
         }}
@@ -1482,21 +1505,12 @@ const useAttachmentForms = function useAttachmentForms(
 
 const subscribeHydration = (): (() => void) => Function.constVoid
 
-export const AttachmentsSection = ({
-  issueId,
-  workspaceSlug,
-  attachments,
-}: {
-  issueId: string
-  workspaceSlug?: string
-  attachments: Readonly<Attachment[]>
-}): JSX.Element => {
-  const { mode, setMode, links, resetForms, deleteAttachment, deleteError } = useAttachmentForms(issueId, workspaceSlug)
-  const wikiTrigger = useEditorTrigger()
-  const urlTrigger = useEditorTrigger()
-  const canAddAttachment = useSyncExternalStore(subscribeHydration, Function.constTrue, Function.constFalse)
-
-  const renderAttachmentOptions = (): JSX.Element => (
+const renderAttachmentOptions = function renderAttachmentOptions(
+  canAddAttachment: boolean,
+  setMode: ReturnType<typeof useAttachmentForms>['setMode'],
+  { wikiTrigger, urlTrigger }: { wikiTrigger: EditorTrigger; urlTrigger: EditorTrigger },
+): JSX.Element {
+  return (
     <fieldset
       aria-label='Add an attachment'
       disabled={!canAddAttachment}
@@ -1538,6 +1552,22 @@ export const AttachmentsSection = ({
       </button>
     </fieldset>
   )
+}
+
+export const AttachmentsSection = ({
+  issueId,
+  workspaceSlug,
+  attachments,
+}: {
+  issueId: string
+  workspaceSlug?: string
+  attachments: Readonly<Attachment[]>
+}): JSX.Element => {
+  const { mode, setMode, links, resetForms, deleteAttachment, deleteError } = useAttachmentForms(issueId, workspaceSlug)
+  const wikiTrigger = useEditorTrigger()
+  const urlTrigger = useEditorTrigger()
+  const canAddAttachment = useSyncExternalStore(subscribeHydration, Function.constTrue, Function.constFalse)
+
   return (
     <section className='mb-8'>
       <SectionDivider
@@ -1591,7 +1621,7 @@ export const AttachmentsSection = ({
         />
       )}
 
-      {mode === 'none' && renderAttachmentOptions()}
+      {mode === 'none' && renderAttachmentOptions(canAddAttachment, setMode, { wikiTrigger, urlTrigger })}
     </section>
   )
 }
@@ -2087,6 +2117,32 @@ const PointsField = ({
   )
 }
 
+const renderPriorityField = function renderPriorityField(
+  priority: IssueData['priority'],
+  updatingPriority: boolean,
+  changePriority: (priority: string) => void,
+): JSX.Element {
+  const priorityStyle = PRIORITY_COLORS[priority] ?? PRIORITY_COLORS.none
+  return (
+    <SidebarField label='Priority'>
+      <Select
+        ariaLabel='Change priority'
+        value={priority}
+        disabled={updatingPriority}
+        capitalize
+        onChange={changePriority}
+        options={PRIORITY_OPTIONS}
+        buttonStyle={{
+          color: priorityStyle.text,
+          background: priorityStyle.bg,
+          fontWeight: 500,
+          borderColor: 'transparent',
+        }}
+      />
+    </SidebarField>
+  )
+}
+
 export const SidebarPanel = ({
   issue,
   issueId,
@@ -2120,27 +2176,8 @@ export const SidebarPanel = ({
   changeAssignee: (assigneeId: string) => void
   changeType: (typeId: string) => void
 }): JSX.Element => {
-  const priorityStyle = PRIORITY_COLORS[issue.priority] ?? PRIORITY_COLORS.none
   const storyPointsField = issue.customFields.find((field) => field.key === 'story_points')
 
-  const renderPriorityField = (): JSX.Element => (
-    <SidebarField label='Priority'>
-      <Select
-        ariaLabel='Change priority'
-        value={issue.priority}
-        disabled={updatingPriority}
-        capitalize
-        onChange={changePriority}
-        options={PRIORITY_OPTIONS}
-        buttonStyle={{
-          color: priorityStyle.text,
-          background: priorityStyle.bg,
-          fontWeight: 500,
-          borderColor: 'transparent',
-        }}
-      />
-    </SidebarField>
-  )
   const renderAssigneeField = (): JSX.Element => (
     <SidebarField label='Assignee'>
       {Array.isReadonlyArrayNonEmpty(members) ? (
@@ -2181,7 +2218,7 @@ export const SidebarPanel = ({
         />
       </SidebarField>
 
-      {renderPriorityField()}
+      {renderPriorityField(issue.priority, updatingPriority, changePriority)}
 
       {renderAssigneeField()}
 
