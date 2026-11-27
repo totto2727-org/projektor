@@ -2,7 +2,7 @@
 import { query as serverQuery } from '@effront/core/query'
 import { String, Array, Predicate, Effect, Function, Schema } from 'effect'
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { SubmitEvent, JSX, ReactNode } from 'react'
+import type { SubmitEvent, JSX, ReactNode, RefObject, Dispatch, SetStateAction } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { asyncEventHandler } from '@/async-event-handler.ts'
@@ -434,12 +434,25 @@ const serverBodyDraftPresence = (): boolean => false
 
 const BodyFormSchema = Schema.Struct({ body: BodyText })
 
+interface BodyEditor {
+  editingBody: boolean
+  editBody: string
+  savingBody: boolean
+  saveBodyError: string | undefined
+  hasDraft: boolean
+  bodyRef: RefObject<HTMLDivElement | null>
+  startEditBody: (fromDraft?: boolean) => void
+  updateBody: (value: string) => void
+  cancelEditBody: () => void
+  saveBody: () => Promise<void>
+}
+
 const useBodyEditor = function useBodyEditor(
   issue: IssueData,
   issueId: string,
   workspaceSlug: string | undefined,
   currentUserId: string | null,
-) {
+): BodyEditor {
   const [editingBody, setEditingBody] = useState(false)
   const bodyForm = useIssueForm({ body: '' }, BodyFormSchema)
   const [editBody, setEditBody] = bodyForm.field('body')
@@ -1196,11 +1209,10 @@ const WikiPageLinkForm = ({
     let cancelled = false
     const search = async (): Promise<void> => {
       try {
-        const data = unwrapResult(
-          await Effect.runPromise(
-            serverQuery(searchWikiAttachments)({ query: request.query.trim(), workspaceSlug: request.workspaceSlug }),
-          ),
+        const response = await Effect.runPromise(
+          serverQuery(searchWikiAttachments)({ query: request.query.trim(), workspaceSlug: request.workspaceSlug }),
         )
+        const data = unwrapResult(response)
         if (!cancelled) {
           setResults(globalThis.Array.isArray(data) ? data : [])
         }
@@ -1375,11 +1387,24 @@ type AttachMode = 'none' | 'file' | 'wiki' | 'url'
 
 const UrlFormSchema = Schema.Struct({ url: UrlText, label: Text })
 
+interface AttachmentLinks {
+  linking: boolean
+  linkError: string | undefined
+  setLinkError: Dispatch<SetStateAction<string | undefined>>
+  urlValue: string
+  setUrlValue: Dispatch<SetStateAction<string>>
+  labelValue: string
+  setLabelValue: Dispatch<SetStateAction<string>>
+  handleLinkWikiPage: (wikiPageId: string) => Promise<void>
+  handleAddUrl: () => Promise<void>
+  reset: () => void
+}
+
 const useAttachmentLinks = function useAttachmentLinks(
   issueId: string,
   workspaceSlug: string | undefined,
   onDone: () => void,
-) {
+): AttachmentLinks {
   const [linking, setLinking] = useState(false)
   const [linkError, setLinkError] = useState<string>()
   const urlForm = useIssueForm({ url: '', label: '' }, UrlFormSchema)
@@ -1442,7 +1467,19 @@ const useAttachmentLinks = function useAttachmentLinks(
   }
 }
 
-const useAttachmentForms = function useAttachmentForms(issueId: string, workspaceSlug: string | undefined) {
+interface AttachmentForms {
+  mode: AttachMode
+  setMode: Dispatch<SetStateAction<AttachMode>>
+  links: AttachmentLinks
+  resetForms: () => void
+  deleteAttachment: (attachmentId: string) => Promise<void>
+  deleteError: string | undefined
+}
+
+const useAttachmentForms = function useAttachmentForms(
+  issueId: string,
+  workspaceSlug: string | undefined,
+): AttachmentForms {
   const [mode, setMode] = useState<AttachMode>('none')
 
   const links = useAttachmentLinks(issueId, workspaceSlug, () => {
@@ -1668,7 +1705,22 @@ const CommentItem = ({
 
 const CommentFormSchema = Schema.Struct({ body: CommentText })
 
-const useCommentEditing = function useCommentEditing(issueId: string, workspaceSlug: string | undefined) {
+interface CommentEditing {
+  editingCommentId: string | undefined
+  editCommentBody: string
+  setEditCommentBody: (value: string) => void
+  savingComment: boolean
+  editCommentError: string | undefined
+  startEditComment: (comment: Comment) => void
+  cancelEditComment: () => void
+  saveEditComment: (commentId: string) => Promise<void>
+  doDeleteComment: (commentId: string) => Promise<void>
+}
+
+const useCommentEditing = function useCommentEditing(
+  issueId: string,
+  workspaceSlug: string | undefined,
+): CommentEditing {
   const [editingCommentId, setEditingCommentId] = useState<string>()
   const editForm = useIssueForm({ body: '' }, CommentFormSchema)
   const [editCommentBody, setEditCommentBody] = editForm.field('body')
@@ -1741,11 +1793,19 @@ const useCommentEditing = function useCommentEditing(issueId: string, workspaceS
   }
 }
 
+interface NewCommentForm {
+  newComment: string
+  setNewComment: (value: string) => void
+  postingComment: boolean
+  commentError: string | undefined
+  submitComment: (event: SubmitEvent<HTMLFormElement>) => Promise<void>
+}
+
 const useNewCommentForm = function useNewCommentForm(
   issueId: string,
   workspaceSlug: string | undefined,
   currentUserId: string | null,
-) {
+): NewCommentForm {
   const commentForm = useIssueForm({ body: '' }, CommentFormSchema)
   const [newComment, setNewComment] = commentForm.field('body')
   const newCommentRevision = useRef(INITIAL_DRAFT_REVISION)
