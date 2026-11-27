@@ -55,7 +55,7 @@ const parseEmailSet = function parseEmailSet(raw?: string): Set<string> {
   )
 }
 
-const resolveAutoJoinRole = function resolveAutoJoinRole(raw?: string): Role | null {
+const resolveAutoJoinRole = function resolveAutoJoinRole(raw?: string): Role | undefined {
   /*
    * Safe default for public self-hosting (PROJ-193): invite-only. When AUTO_JOIN_ROLE
    * is unset we do NOT auto-join CF-Access-admitted users — an operator who wants
@@ -65,7 +65,7 @@ const resolveAutoJoinRole = function resolveAutoJoinRole(raw?: string): Role | n
    */
   const choice = (raw ?? 'none').trim().toLowerCase()
   if (choice === 'none') {
-    return null
+    return undefined
   }
   return VALID_ROLES.find((role) => role === choice) ?? 'viewer'
 }
@@ -78,18 +78,18 @@ const resolveAutoJoinRole = function resolveAutoJoinRole(raw?: string): Role | n
  * default-workspace behaviour applies, never a crash).
  *
  * @param {unknown} value The decoded entry for one email domain.
- * @returns { {slug: string, role: Role} | null } The workspace and normalized role, or null for an invalid entry.
+ * @returns { {slug: string, role: Role} | undefined } The workspace and normalized role, or undefined for an invalid entry.
  */
-const parseDomainMapValue = function parseDomainMapValue(value: unknown): { slug: string; role: Role } | null {
+const parseDomainMapValue = function parseDomainMapValue(value: unknown): { slug: string; role: Role } | undefined {
   if (!Predicate.isObjectOrArray(value)) {
-    return null
+    return undefined
   }
   const slug = Predicate.hasProperty(value, 'slug') && Predicate.isString(value.slug) ? value.slug.trim() : ''
   const roleRaw =
     Predicate.hasProperty(value, 'role') && Predicate.isString(value.role) ? value.role.trim().toLowerCase() : 'member'
   const role = VALID_ROLES.find((candidate) => candidate === roleRaw) ?? 'member'
   if (!slug) {
-    return null
+    return undefined
   }
   return fieldsInOrder([
     ['slug', slug],
