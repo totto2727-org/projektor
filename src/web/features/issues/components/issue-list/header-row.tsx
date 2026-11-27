@@ -46,12 +46,11 @@ const renderIssueViewModes = (view: ViewMode, setView: HeaderRowProps['setView']
         onClick={() => {
           setView(mode)
         }}
-        className='border-none py-1 px-3 cursor-pointer text-[0.8rem] capitalize transition-colors duration-100'
+        className={`border-none py-1 px-3 cursor-pointer text-[0.8rem] capitalize transition-colors duration-100 ${view === mode ? 'font-semibold' : 'font-normal'}`}
         style={{
           borderRight: mode === 'backlog' ? 'none' : '1px solid var(--border)',
           background: view === mode ? 'var(--accent)' : 'var(--bg)',
           color: view === mode ? 'var(--on-accent)' : 'var(--text-muted)',
-          fontWeight: view === mode ? 600 : 400,
         }}
       >
         {mode}
