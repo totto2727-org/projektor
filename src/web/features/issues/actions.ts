@@ -1,7 +1,8 @@
 'use server'
-import { Iterable, Effect, Schema } from 'effect'
+import { Predicate, Iterable, Effect, Schema } from 'effect'
 
 import { HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_BAD_GATEWAY } from '#contracts/http-status.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { ReviewStatusSchema } from '#contracts/review-targets.ts'
 import {
   CreateIssueSchema,
@@ -112,10 +113,10 @@ export const createIssue = EFFRONT.ServerFn.make({
         const body = {
           projectId: ctx.projectId ?? input.projectId,
           title: input.title.trim(),
-          ...(input.body ? { body: input.body } : {}),
+          ...(isNonEmptyText(input.body) ? { body: input.body } : {}),
           ...(input.priority ? { priority: input.priority } : {}),
-          ...(input.statusId ? { statusId: input.statusId } : {}),
-          ...(input.typeId ? { typeId: input.typeId } : {}),
+          ...(Predicate.isNotNullish(input.statusId) ? { statusId: input.statusId } : {}),
+          ...(Predicate.isNotNullish(input.typeId) ? { typeId: input.typeId } : {}),
         }
         const created = yield* runCommand(ctx, (command) => issues.createIssue(command, body))
         const value = yield* decodeCreatedIssue(created).pipe(
@@ -142,7 +143,7 @@ export const updateIssue = EFFRONT.ServerFn.make({
         yield* checkSameOriginMutation(services.request)
         const ctx = yield* resolveFunctionContext(input, { requireWorkspace: true })
         yield* authorizedIssue(ctx, input.issueId)
-        if (input.patch.parentId) {
+        if (Predicate.isNotNullish(input.patch.parentId)) {
           yield* authorizedIssue(ctx, input.patch.parentId)
         }
         const updated = yield* runCommand(ctx, (command) => issues.updateIssue(command, input.issueId, input.patch))
@@ -186,7 +187,7 @@ export const readIssuePage = EFFRONT.ServerFn.make({
     Effect.gen(function* () {
       const ctx = yield* resolveFunctionContext(input, { requireWorkspace: true })
       const params = new URLSearchParams()
-      if (ctx.projectId) {
+      if (isNonEmptyText(ctx.projectId)) {
         params.set('project', ctx.projectId)
       }
       Iterable.forEach(
@@ -205,7 +206,7 @@ export const readIssuePage = EFFRONT.ServerFn.make({
           'cursor',
         ] as const,
         (name) => {
-          if (input[name]) {
+          if (isNonEmptyText(input[name])) {
             params.set(name, input[name])
           }
         },

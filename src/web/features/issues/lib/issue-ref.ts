@@ -1,5 +1,7 @@
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+
 export const formatIssueRef = function formatIssueRef(projectKey: string | null | undefined, number: number): string {
-  return projectKey ? `${projectKey}-${number}` : String(number)
+  return isNonEmptyText(projectKey) ? `${projectKey}-${number}` : String(number)
 }
 
 export const normalizeIssueRef = function normalizeIssueRef(ref: string): string {

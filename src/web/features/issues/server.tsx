@@ -3,6 +3,7 @@ import type { ReactElement } from 'react'
 
 import { HTTP_BAD_REQUEST, HTTP_BAD_GATEWAY, HTTP_UNPROCESSABLE_CONTENT } from '#contracts/http-status.ts'
 import { hasSingleItem } from '#contracts/item-count.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { ReviewFilterSchema } from '#contracts/review-targets.ts'
 import { AGGREGATE_PAGE_SIZE, MAX_AGGREGATE_ISSUES } from '#contracts/web-limits.ts'
 import type { IssuePage } from '#contracts/web-schemas/issues.ts'
@@ -264,7 +265,7 @@ const issueIdentifier = function issueIdentifier(
   if (Predicate.isNotNullish(id) && String.isNonEmpty(id)) {
     return id
   }
-  if (!params.issueNumber || !params.projectSlug) {
+  if (!isNonEmptyText(params.issueNumber) || !isNonEmptyText(params.projectSlug)) {
     return undefined
   }
   const project = selectedProject(scope)
@@ -312,7 +313,7 @@ export const loadIssue = function loadIssue(
         attachments: readDataAttachments(workspace.id, issue.id),
         metadata: lookups(scope, workspace.id),
         members: readIssueMembers(workspace.id),
-        parent: issue.parent_id ? readDataIssue(workspace.id, issue.parent_id) : Effect.succeed(null),
+        parent: isNonEmptyText(issue.parent_id) ? readDataIssue(workspace.id, issue.parent_id) : Effect.succeed(null),
         children:
           issue.type_key === 'epic'
             ? allPages(scope, workspace.id, new URLSearchParams({ parentId: issue.id, limit: '100' }))
