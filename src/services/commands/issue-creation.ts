@@ -14,8 +14,12 @@ import { buildCustomFieldUpsertStatements, validateCustomFields } from './custom
 import { dorColumns } from './definition-of-ready.ts'
 import { ConflictError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import { resolveIssueIdParam } from './issue-lookup.ts'
-import type { CreatedIssue } from './issues.ts'
-import { buildActivityInsertStatement, isOpenPastBacklog, now, requireIssueProjectWrite } from './issues.ts'
+import {
+  buildActivityInsertStatement,
+  isOpenPastBacklog,
+  now,
+  requireIssueProjectWrite,
+} from './issue-write-context.ts'
 import { resolveProjectIdParam } from './projects.ts'
 import { broadcastWorkspaceEvent } from './realtime.ts'
 import { resolveStatus } from './task-statuses.ts'
@@ -80,6 +84,11 @@ export const validateParent = async function validateParent(
       throw new ValidationError(validationIssues(['Maximum nesting depth (5) exceeded'], {}))
     }
   })
+}
+
+interface CreatedIssue {
+  id: ReturnType<typeof crypto.randomUUID>
+  number: number | undefined
 }
 
 export const resolveTypeId = async function resolveTypeId(

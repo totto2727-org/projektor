@@ -25,7 +25,7 @@ import {
   issueHasLiveAgentLease,
 } from './issue-leases.ts'
 import { resolveIssueIdParam } from './issue-lookup.ts'
-import type { CompletionReport, ExistingIssue, SetValues, UpdateIssueData } from './issues.ts'
+import type { CompletionReport, ExistingIssue, SetValues, UpdateIssueData } from './issue-write-context.ts'
 import {
   NO_CHILD_ISSUES,
   assertCompletionReportPresent,
@@ -41,7 +41,7 @@ import {
   now,
   requireIssueProjectWrite,
   toD1Statement,
-} from './issues.ts'
+} from './issue-write-context.ts'
 import { broadcastWorkspaceEvent } from './realtime.ts'
 import { buildCloseIssueReviewTargetsStatement } from './review-targets.ts'
 import { resolveStatus } from './task-statuses.ts'

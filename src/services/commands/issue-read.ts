@@ -18,9 +18,12 @@ import { NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import { SESSION_TTL_SECONDS } from './issue-leases.ts'
 import { listLinksForIssue } from './issue-links.ts'
 import { resolveIssueIdParam } from './issue-lookup.ts'
-import { EMPTY_PAGE_SIZE, ISSUE_REF_PATTERN, ISSUE_TTL } from './issues.ts'
 import { resolveVisibleProjectIdParam } from './projects.ts'
 import type { ServiceCtx } from './types.ts'
+
+const EMPTY_PAGE_SIZE = 0
+const ISSUE_TTL = 300
+const { ISSUE_REF_PATTERN } = issueQueries
 
 type IssueLocation = Pick<issueQueries.IssueRow, 'project_key' | 'number' | 'title'>
 
