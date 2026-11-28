@@ -38,15 +38,24 @@ const NewSourceForm = ({
   workspaceSlug?: string
   onCancel: () => void
 }): JSX.Element => {
-  const onNameChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
-    setFieldValue('name', event.target.value)
-  }, [setFieldValue])
-  const onDescriptionChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
-    setFieldValue('description', event.target.value)
-  }, [setFieldValue])
-  const onOriginsChange = useCallback((event: ChangeEvent<HTMLTextAreaElement>) => {
-    setFieldValue('origins', event.target.value)
-  }, [setFieldValue])
+  const onNameChange = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      setFieldValue('name', event.target.value)
+    },
+    [setFieldValue],
+  )
+  const onDescriptionChange = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      setFieldValue('description', event.target.value)
+    },
+    [setFieldValue],
+  )
+  const onOriginsChange = useCallback(
+    (event: ChangeEvent<HTMLTextAreaElement>) => {
+      setFieldValue('origins', event.target.value)
+    },
+    [setFieldValue],
+  )
 
   return (
     <form action={action}>
