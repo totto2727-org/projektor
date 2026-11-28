@@ -56,7 +56,13 @@ export const NewTokenPanel = ({
         <div className='mt-4'>
           <p className='m-0 mb-[0.375rem] text-[0.8rem] font-semibold text-text-muted'>Connect to Claude:</p>
           <div className={MCP_COMMAND}>{command}</div>
-          <Button variant='outline' size='sm' className='mt-2' onClick={copyCommand}>
+          <Button
+            variant='outline'
+            size='sm'
+            // oxlint-disable-next-line react/forbid-component-props -- Separate copying the MCP command from the command text.
+            className='mt-2'
+            onClick={copyCommand}
+          >
             Copy command
           </Button>
           <p className='m-0 mt-[0.375rem] text-xs text-text-muted'>
