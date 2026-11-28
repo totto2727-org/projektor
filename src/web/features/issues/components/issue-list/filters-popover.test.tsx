@@ -17,7 +17,7 @@ const { installIssueMatchMedia } = await vi.hoisted(async () => import('@/featur
  * @param {number} width The desired width in pixels.
  * @returns {DOMRect} The fixture dimensions and derived bottom and right edges.
  */
-const rectAt = function rectAt(top: number, left = 10, height = 24, width = 100): DOMRect {
+const rectAt = function rectAt(top: number, left = 10, { height = 24, width = 100 } = {}): DOMRect {
   return {
     top,
     bottom: top + height,
@@ -65,7 +65,7 @@ describe('computeFiltersPopoverPosition (PROJ-588)', () => {
     window.innerHeight = 500
     // Trigger near the bottom: 500 - 480 - 4 - 8 = 8px below (< the 160px floor).
     // Above: 460 - 4 - 8 = 448px, clamped to the 420px ceiling.
-    const pos = computeFiltersPopoverPosition(rectAt(460, 10, 20))
+    const pos = computeFiltersPopoverPosition(rectAt(460, 10, { height: 20 }))
     expect(pos.top).toBeLessThan(460)
     expect(pos.maxHeight).toBe(420)
   })
@@ -73,7 +73,7 @@ describe('computeFiltersPopoverPosition (PROJ-588)', () => {
   test("clamps left so the panel's 16rem width stays within a narrow viewport", () => {
     window.innerWidth = 300
     // Trigger near the right edge: left=280 would push the 256px-wide panel off-screen.
-    const pos = computeFiltersPopoverPosition(rectAt(50, 280, 24, 40))
+    const pos = computeFiltersPopoverPosition(rectAt(50, 280, { height: 24, width: 40 }))
     expect(pos.left).toBeLessThanOrEqual(300 - 256 - 8)
     expect(pos.left).toBeGreaterThanOrEqual(8)
   })
