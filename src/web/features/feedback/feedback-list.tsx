@@ -2,7 +2,7 @@
 
 import { useForm, useSelector } from '@tanstack/react-form'
 import { String, Array, Predicate, Schema } from 'effect'
-import { useOptimistic, useState, useTransition } from 'react'
+import { useCallback, useMemo, useOptimistic, useState, useTransition } from 'react'
 import type { JSX, Dispatch, SetStateAction } from 'react'
 
 import { Button } from '@/components/ui/button.tsx'
@@ -79,11 +79,11 @@ const useSelectedFeedback = function useSelectedFeedback(): FeedbackSelection {
     validators: { onChange: validator },
   })
   const selectedIds = useSelector(form.store, (state) => state.values.ids)
-  const selected = new Set(selectedIds)
-  const setSelected: Dispatch<SetStateAction<Set<string>>> = (value) => {
+  const selected = useMemo(() => new Set(selectedIds), [selectedIds])
+  const setSelected = useCallback<Dispatch<SetStateAction<Set<string>>>>((value) => {
     const current = new Set(form.getFieldValue('ids'))
     form.setFieldValue('ids', [...(Predicate.isFunction(value) ? value(current) : value)])
-  }
+  }, [form])
   const toggle = function toggle(id: string): void {
     setSelected((current) => {
       const next = new Set(current)
@@ -98,50 +98,24 @@ const useSelectedFeedback = function useSelectedFeedback(): FeedbackSelection {
   return [selected, toggle, setSelected] as const
 }
 
-interface StatusFilterInputs {
-  projectId: string
-  setSelected: (selected: Set<string>) => void
-  sourceId: string
+interface StatusFilterProps {
+  onChange: (value: string) => void
   status: string
-  workspaceSlug: string | undefined
 }
 
-const renderStatusFilter = function renderStatusFilter({
-  projectId,
-  setSelected,
-  sourceId,
-  status,
-  workspaceSlug,
-}: StatusFilterInputs): JSX.Element {
-  return (
-    <div className='flex gap-4 items-end mb-4'>
-      <div className='flex flex-col gap-1'>
-        <span className='text-[0.8rem] font-semibold text-text-muted'>Status</span>
-        <Select
-          ariaLabel='Status'
-          value={status}
-          onChange={(value) => {
-            setSelected(new Set())
-            const params = new URLSearchParams({ projectId, tab: 'items' })
-            if (Predicate.isNotNullish(workspaceSlug) && String.isNonEmpty(workspaceSlug)) {
-              params.set('workspace', workspaceSlug)
-            }
-            if (value) {
-              params.set('status', value)
-            }
-            navigateFeature(`/feedback/${encodeURIComponent(sourceId)}?${params}`)
-          }}
-          options={STATUS_OPTIONS}
-        />
-      </div>
+const StatusFilter = ({ onChange, status }: StatusFilterProps): JSX.Element => (
+  <div className='flex gap-4 items-end mb-4'>
+    <div className='flex flex-col gap-1'>
+      <span className='text-[0.8rem] font-semibold text-text-muted'>Status</span>
+      <Select ariaLabel='Status' value={status} onChange={onChange} options={STATUS_OPTIONS} />
     </div>
-  )
-}
+  </div>
+)
 
 const renderBulkFeedbackControls = function renderBulkFeedbackControls(
   selected: Set<string>,
-  bulkMarkReviewed: (selected: Set<string>) => void,
-  bulkConvertToIssue: (selected: Set<string>) => void,
+  bulkMarkReviewed: () => void,
+  bulkConvertToIssue: () => void,
 ): false | JSX.Element {
   return (
     selected.size > EMPTY_FEEDBACK_SELECTION && (
@@ -151,9 +125,7 @@ const renderBulkFeedbackControls = function renderBulkFeedbackControls(
           type='button'
           variant='outline'
           size='sm'
-          onClick={() => {
-            bulkMarkReviewed(selected)
-          }}
+          onClick={bulkMarkReviewed}
         >
           Mark all reviewed
         </Button>
@@ -161,9 +133,7 @@ const renderBulkFeedbackControls = function renderBulkFeedbackControls(
           type='button'
           variant='outline'
           size='sm'
-          onClick={() => {
-            bulkConvertToIssue(selected)
-          }}
+          onClick={bulkConvertToIssue}
         >
           Convert all to issue
         </Button>
@@ -249,12 +219,28 @@ export const FeedbackList = ({
   const toggleSelectAll = function toggleSelectAll(): void {
     setSelected((prev) => (prev.size === rows.length ? new Set() : new Set(rows.map((row) => row.id))))
   }
+  const handleStatusChange = useCallback(
+    (value: string) => {
+      setSelected(new Set())
+      const params = new URLSearchParams({ projectId, tab: 'items' })
+      if (Predicate.isNotNullish(workspaceSlug) && String.isNonEmpty(workspaceSlug)) {
+        params.set('workspace', workspaceSlug)
+      }
+      if (value) {
+        params.set('status', value)
+      }
+      navigateFeature(`/feedback/${encodeURIComponent(sourceId)}?${params}`)
+    },
+    [projectId, setSelected, sourceId, workspaceSlug],
+  )
+  const handleBulkMarkReviewed = useCallback(() => bulkMarkReviewed(selected), [bulkMarkReviewed, selected])
+  const handleBulkConvertToIssue = useCallback(() => bulkConvertToIssue(selected), [bulkConvertToIssue, selected])
 
   return (
     <section>
-      {renderStatusFilter({ projectId, setSelected, sourceId, status, workspaceSlug })}
+      <StatusFilter status={status} onChange={handleStatusChange} />
       {renderFeedbackError(error)}
-      {renderBulkFeedbackControls(selected, bulkMarkReviewed, bulkConvertToIssue)}
+      {renderBulkFeedbackControls(selected, handleBulkMarkReviewed, handleBulkConvertToIssue)}
       {pending && <p aria-live='polite'>Updating feedback…</p>}
       {renderFeedbackRows({
         expanded,
