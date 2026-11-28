@@ -51,6 +51,7 @@ export const providerOptions = function providerOptions<E extends OAuthEnvironme
 ): OAuthProviderOptions<E> {
   return {
     apiRoute: '/mcp/',
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Hono and the maintenance fetch handler both implement fetch, which Cloudflare's ExportedHandler declares optional and the OAuth SDK requires.
     apiHandler: app as OAuthProviderOptions<E>['apiHandler'],
     defaultHandler: app,
     authorizeEndpoint: AUTHORIZE_ENDPOINT,

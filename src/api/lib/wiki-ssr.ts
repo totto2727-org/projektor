@@ -91,6 +91,7 @@ export const resolveWikiPageForSsr = async function resolveWikiPageForSsr(
   httpContext: Context<HonoEnv>,
   slugOrId: string,
 ): Promise<WikiSsrPage | undefined> {
+  // oxlint-disable-next-line rules/no-let -- Hono's Next returns Promise<void>; publish the page only if auth actually invokes and completes the continuation.
   let page: WikiSsrPage | undefined = undefined
   await authMiddleware(httpContext, async () => {
     page = await readAuthenticatedWikiPage(httpContext, slugOrId)

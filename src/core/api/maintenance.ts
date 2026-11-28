@@ -9,6 +9,7 @@ import type { CoreEnvironment } from '#core/environment.ts'
 import { purgeOAuthPage } from './oauth-purge.ts'
 
 const FTS_DEDUPE_ONCE_KV_KEY = 'maint:fts-dedupe-0065'
+const EXCLUSIVE_MIN_RETENTION_DAYS = 0
 const RETENTION_CHUNK_SIZE = 500
 const RETENTION_MAX_CHUNKS_PER_CATEGORY = 20
 const NO_ROWS_DELETED = 0
@@ -41,7 +42,10 @@ export const runFtsDedupeOnce = async function runFtsDedupeOnce(env: CoreEnviron
 
 const retentionCutoff = function retentionCutoff(raw: string | undefined, defaultDays: number): number {
   const days = Predicate.isString(raw) && String.isNonEmpty(raw.trim()) ? globalThis.Number(raw) : globalThis.Number.NaN
-  return currentEpochSeconds() - (globalThis.Number.isFinite(days) && days > 0 ? days : defaultDays) * SECONDS_PER_DAY
+  return (
+    currentEpochSeconds() -
+    (globalThis.Number.isFinite(days) && days > EXCLUSIVE_MIN_RETENTION_DAYS ? days : defaultDays) * SECONDS_PER_DAY
+  )
 }
 
 const deleteExpiredInChunks = async function deleteExpiredInChunks(
@@ -152,17 +156,6 @@ export const purgeExpiredOAuthData = async function purgeExpiredOAuthData(env: C
   }
 }
 
-const createSubrequestBudget = function createSubrequestBudget(limit: number): SubrequestBudget {
-  let used = 0
-  return {
-    spend: (count = 1) => {
-      used += count
-    },
-    remaining: () => limit - used,
-    used: () => used,
-  }
-}
-
 /**
  * Count database requests as they execute.
  *
@@ -191,7 +184,7 @@ const wrapD1WithBudget = function wrapD1WithBudget(db: D1Database, budget: Subre
                       if (Predicate.isString(boundProperty) && reads.has(boundProperty)) {
                         // oxlint-disable-next-line typescript/require-await -- Preserve the D1 Promise boundary so sync spend/invocation throws reject and native async failures are adopted.
                         return async (...values: unknown[]): Promise<unknown> => {
-                          budget.spend()
+                          budget.used = Number.increment(budget.used)
                           return original.apply(boundTarget, values)
                         }
                       }
@@ -208,7 +201,7 @@ const wrapD1WithBudget = function wrapD1WithBudget(db: D1Database, budget: Subre
       }
       if (property === 'batch') {
         return async (statements: D1PreparedStatement[]) => {
-          budget.spend()
+          budget.used = Number.increment(budget.used)
           return Reflect.get(target, 'batch', receiver).call(target, statements)
         }
       }
@@ -226,7 +219,7 @@ const wrapCallsWithBudget = function wrapCallsWithBudget<T extends object>(targe
         return original
       }
       return (...args: unknown[]): unknown => {
-        budget.spend()
+        budget.used = Number.increment(budget.used)
         return original.apply(object, args)
       }
     },
@@ -254,15 +247,17 @@ const drainWikiTrashQueue = Effect.fn('drainWikiTrashQueue')(function* (
   remaining: string[],
   budget: SubrequestBudget,
 ) {
-  let purged = 0
-  const failedThisRun = new Set<string>()
-  while (remaining.length > failedThisRun.size && budget.remaining() >= WIKI_TRASH_MIN_BUDGET_TO_START_WORKSPACE) {
+  const progress = { purged: 0, failedWorkspaces: new Set<string>() }
+  while (
+    remaining.length > progress.failedWorkspaces.size &&
+    budget.limit - budget.used >= WIKI_TRASH_MIN_BUDGET_TO_START_WORKSPACE
+  ) {
     const [id] = remaining
-    if (failedThisRun.has(id)) {
+    if (progress.failedWorkspaces.has(id)) {
       remaining.shift()
       remaining.push(id)
     } else {
-      const usedBefore = budget.used()
+      const usedBefore = budget.used
       const ctx: ServiceCtx = {
         db: wrapD1WithBudget(env.DB, budget),
         kv: env.KV,
@@ -275,30 +270,30 @@ const drainWikiTrashQueue = Effect.fn('drainWikiTrashQueue')(function* (
         Effect.tryPromise({ try: async () => purgeExpiredWikiPages(ctx), catch: identity }),
       )
       if (Result.isFailure(result)) {
-        failedThisRun.add(id)
+        progress.failedWorkspaces.add(id)
         hostDiagnostics.error('scheduled wiki trash purge failed for one workspace', {
           workspaceId: id,
           error: result.failure,
         })
       } else {
-        purged = Number.increment(purged)
+        progress.purged = Number.increment(progress.purged)
       }
       remaining.shift()
       if (Result.isFailure(result) || result.success.moreExpired) {
         remaining.push(id)
       }
-      if (budget.used() === usedBefore) {
+      if (budget.used === usedBefore) {
         break
       }
     }
   }
-  return { purged, failedWorkspaces: failedThisRun.size }
+  return progress
 })
 
 export const purgeAllWorkspacesExpiredWikiPages = Effect.fn('purgeAllWorkspacesExpiredWikiPages')(function* (
   env: CoreEnvironment,
 ) {
-  const budget = createSubrequestBudget(WIKI_TRASH_SUBREQUEST_BUDGET)
+  const budget: SubrequestBudget = { limit: WIKI_TRASH_SUBREQUEST_BUDGET, used: 0 }
   const kv = wrapCallsWithBudget(env.KV, budget)
   const cursor = yield* Effect.promise(loadCursor.bind(undefined, kv))
   const { results } = yield* Effect.promise(async () =>
@@ -315,9 +310,9 @@ export const purgeAllWorkspacesExpiredWikiPages = Effect.fn('purgeAllWorkspacesE
   yield* Effect.promise(async () => cursorWrite)
   hostDiagnostics.log('scheduled wiki trash purge complete', {
     purgedWorkspaces: purged,
-    failedWorkspaces,
+    failedWorkspaces: failedWorkspaces.size,
     remainingWorkspaces: remaining.length,
-    subrequestsUsed: budget.used(),
+    subrequestsUsed: budget.used,
   })
 })
 
@@ -351,7 +346,6 @@ type RetentionTarget = Readonly<{
 type RetentionProgress = Readonly<{ chunksRemaining: number; totalDeleted: number }>
 
 interface SubrequestBudget {
-  spend: (count?: number) => void
-  remaining: () => number
-  used: () => number
+  limit: number
+  used: number
 }

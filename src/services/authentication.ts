@@ -46,7 +46,9 @@ export interface BrowserPrincipal {
   user: AuthUser
   auth: AuthInfo
 }
+// oxlint-disable-next-line rules/require-tagged-error -- Core classifies this constructor by instanceof and reads its status; native Error keeps message non-enumerable alongside the existing own name and tag.
 export class BrowserAuthenticationError extends Error {
+  // oxlint-disable-next-line rules/no-readonly -- Core maps this original, enumerable status to 401 or 503; consumers must not reassign the classification.
   public readonly status: typeof HTTP_UNAUTHORIZED | typeof HTTP_SERVICE_UNAVAILABLE
   // oxlint-disable-next-line rules/require-tagged-data -- Keep the enumerable authentication tag and name while Error.message stays non-enumerable during serialization.
   public _tag = 'BrowserAuthenticationError' as const
@@ -121,6 +123,7 @@ const validJwtPayload = function validJwtPayload(
  * @param {string} issuer Expected Access team issuer URL.
  * @returns {Promise<{ email: string } | null>} The verified email, or null if claims or signature verification fail.
  */
+// oxlint-disable-next-line eslint/max-params -- The injected-key verifier takes the JWT, rotating key set, expected audience and expected issuer as positional arguments at its existing callers.
 export const verifyJwtPayload = async function verifyJwtPayload(
   jwt: string,
   keys: JsonWebKey[],
@@ -149,9 +152,11 @@ export const verifyJwtPayload = async function verifyJwtPayload(
     }
     const jwk = next.value
     try {
+      // oxlint-disable-next-line rules/no-raw-crypto -- Import each Access issuer JWK for RS256; a key rejected by Workers must fall through to the next candidate.
       const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, [
         'verify',
       ])
+      // oxlint-disable-next-line rules/no-raw-crypto -- Verify the original compact JWT signing input using the candidate RSA public key.
       if (await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, signature.success, input)) {
         return true
       }
@@ -180,9 +185,10 @@ const JwksSchema = Schema.Struct({ keys: Schema.Array(JwkSchema) })
 const decodeJwksResponse = HttpClientResponse.schemaBodyJson(JwksSchema)
 const CERTS_CACHE_KEY = 'cf-access-certs'
 const CERTS_LOCAL_TTL_MS = SECONDS_PER_HOUR * MILLISECONDS_PER_SECOND
-const inMemoryCertsCache = createLocalCache<JsonWebKey[]>(CERTS_LOCAL_TTL_MS)
-
-let lastForcedRefreshAt = 0
+const certsCache = {
+  keys: createLocalCache<JsonWebKey[]>(CERTS_LOCAL_TTL_MS),
+  lastForcedRefreshAt: 0,
+}
 
 const FORCE_REFRESH_COOLDOWN_MS = SECONDS_PER_MINUTE * MILLISECONDS_PER_SECOND
 const readCachedAuthValue = async function readCachedAuthValue<T>(
@@ -201,6 +207,7 @@ const fetchAndCacheCfAccessKeys = async function fetchAndCacheCfAccessKeys(
   env: BrowserAuthEnvironment,
 ): Promise<JsonWebKey[]> {
   const request = HttpClientRequest.get(`https://${env.CF_ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs`)
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The Promise-based Access cache awaits the scoped Effect HTTP response before writing either cache.
   const body = await Effect.runPromise(
     HttpClient.execute(request).pipe(
       Effect.flatMap(HttpClientResponse.filterStatusOk),
@@ -218,18 +225,21 @@ const fetchAndCacheCfAccessKeys = async function fetchAndCacheCfAccessKeys(
   } catch (error) {
     hostDiagnostics.error('[auth] failed to cache cf-access-certs in KV, continuing without it:', error)
   }
-  inMemoryCertsCache.set(CERTS_CACHE_KEY, keys)
+  certsCache.keys.set(CERTS_CACHE_KEY, keys)
   return keys
 }
 const getCfAccessKeys = async function getCfAccessKeys(
   env: BrowserAuthEnvironment,
   opts?: { forceRefresh?: boolean },
 ): Promise<JsonWebKey[]> {
-  if (opts?.forceRefresh === true && currentEpochMilliseconds() - lastForcedRefreshAt >= FORCE_REFRESH_COOLDOWN_MS) {
-    lastForcedRefreshAt = currentEpochMilliseconds()
+  if (
+    opts?.forceRefresh === true &&
+    currentEpochMilliseconds() - certsCache.lastForcedRefreshAt >= FORCE_REFRESH_COOLDOWN_MS
+  ) {
+    certsCache.lastForcedRefreshAt = currentEpochMilliseconds()
     return fetchAndCacheCfAccessKeys(env)
   }
-  const localKeys = inMemoryCertsCache.get(CERTS_CACHE_KEY)
+  const localKeys = certsCache.keys.get(CERTS_CACHE_KEY)
   if (localKeys) {
     return localKeys
   }
@@ -238,7 +248,7 @@ const getCfAccessKeys = async function getCfAccessKeys(
     '[auth] failed to read cf-access-certs from KV, fetching fresh:',
   )
   if (keys) {
-    inMemoryCertsCache.set(CERTS_CACHE_KEY, keys)
+    certsCache.keys.set(CERTS_CACHE_KEY, keys)
     return keys
   }
   return fetchAndCacheCfAccessKeys(env)
@@ -285,10 +295,12 @@ export const upsertUserByEmail = async function upsertUserByEmail(
   await db
     .prepare(`INSERT INTO users (id,email,name,created_at) VALUES (?,?,?,?)
     ON CONFLICT(email) DO UPDATE SET name = excluded.name`)
+    // oxlint-disable-next-line rules/no-raw-crypto -- Generate the D1 user UUID synchronously after preparing the insert and before issuing the write.
     .bind(crypto.randomUUID(), email, email.split('@')[0], currentEpochSeconds())
     .run()
   const user = await db.prepare('SELECT id, email, name FROM users WHERE email = ?').bind(email).first<AuthUser>()
   if (!user) {
+    // oxlint-disable-next-line rules/require-tagged-error -- Core rethrows this unexpected D1 failure to infrastructure logging; keep the native Error name, message and absence of public authentication fields.
     throw new Error('Failed to upsert user')
   }
   if (kv) {
@@ -369,6 +381,6 @@ export const authenticateBrowser = async function authenticateBrowser(
   throw new BrowserAuthenticationError(HTTP_UNAUTHORIZED, 'Unauthorized')
 }
 export const resetAuthCachesForTests = function resetAuthCachesForTests(): void {
-  inMemoryCertsCache.invalidate(CERTS_CACHE_KEY)
+  certsCache.keys.invalidate(CERTS_CACHE_KEY)
   inMemoryUserCache.clear()
 }

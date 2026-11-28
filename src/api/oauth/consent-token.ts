@@ -44,6 +44,7 @@ const b64urlDecode = function b64urlDecode(value: string): Uint8Array<ArrayBuffe
 }
 
 const hmacKey = async function hmacKey(secret: string): Promise<CryptoKey> {
+  // oxlint-disable-next-line rules/no-raw-crypto -- The Worker imports the shared consent secret as a non-extractable HMAC-SHA-256 key for issuance and verification.
   return crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
     'sign',
     'verify',
@@ -59,6 +60,7 @@ export const signConsentToken = async function signConsentToken(
     exp: currentEpochSeconds() + CONSENT_TTL_SECS,
   }
   const body = b64urlEncode(new TextEncoder().encode(JSON.stringify(full)))
+  // oxlint-disable-next-line rules/no-raw-crypto -- Sign the encoded body bytes with the same HMAC format already issued to consent forms.
   const sig = await crypto.subtle.sign('HMAC', await hmacKey(secret), new TextEncoder().encode(body))
   return `${body}.${b64urlEncode(new Uint8Array(sig))}`
 }
@@ -82,6 +84,7 @@ export const verifyConsentToken = async function verifyConsentToken(
   }
 
   try {
+    // oxlint-disable-next-line rules/no-raw-crypto -- Native HMAC verification authenticates the original encoded bytes before the JSON is decoded.
     const valid = await crypto.subtle.verify(
       'HMAC',
       await hmacKey(secret),
@@ -96,6 +99,7 @@ export const verifyConsentToken = async function verifyConsentToken(
   }
 
   const decoded = Result.try(() => {
+    // oxlint-disable-next-line typescript/no-unsafe-assignment -- Issuance signs this JSON shape; historical signed forms are checked below for expiry and session without revalidating AuthRequest.
     const payload: ConsentPayload = JSON.parse(new TextDecoder().decode(b64urlDecode(body)))
     return payload
   })
