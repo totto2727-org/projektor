@@ -283,24 +283,28 @@ const MISSING_DELETION_TIMESTAMP = 0
  * trashed page is only listed for callers who could see that project (workspace admins
  * see everything).
  */
-export const listWikiTrash = async function listWikiTrash(ctx: ServiceCtx, input: unknown): Promise<WikiTrashItem[]> {
+export const listWikiTrash = Effect.fn('listWikiTrash')(function* (
+  ctx: ServiceCtx,
+  input: unknown,
+): Effect.fn.Return<WikiTrashItem[], unknown> {
   const parsed = ListWikiTrashInputSchema.safeParse(input)
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
   }
   const { projectId } = parsed.data
 
-  if (Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId) && !(await hasProjectAccess(ctx, projectId))) {
+  if (
+    Predicate.isNotNullish(projectId) &&
+    String.isNonEmpty(projectId) &&
+    !(yield* Effect.promise(async () => hasProjectAccess(ctx, projectId)))
+  ) {
     return []
   }
 
-  const rows = await Effect.runPromise(
-    wikiData.listWikiTrash(ctx.db, ctx.workspaceId, {
-      ...parsed.data,
-      visibility:
-        Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId) ? undefined : wikiReadVisibility(ctx),
-    }),
-  )
+  const rows = yield* wikiData.listWikiTrash(ctx.db, ctx.workspaceId, {
+    ...parsed.data,
+    visibility: Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId) ? undefined : wikiReadVisibility(ctx),
+  })
   return rows.map((row) =>
     Object.assign(row, {
       // PROJ-496: purge is due 30 days after deletedAt — surfaced so a UI/agent can show
@@ -308,4 +312,4 @@ export const listWikiTrash = async function listWikiTrash(ctx: ServiceCtx, input
       purgeAfter: (row.deleted_at ?? MISSING_DELETION_TIMESTAMP) + WIKI_TRASH_RETENTION_SECONDS,
     }),
   )
-}
+})

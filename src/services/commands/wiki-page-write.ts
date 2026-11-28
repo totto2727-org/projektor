@@ -1,5 +1,6 @@
+import { BrowserCrypto } from '@effect/platform-browser'
 import { sql } from 'drizzle-orm'
-import { Option, Predicate } from 'effect'
+import { Crypto, Effect, Option, Predicate } from 'effect'
 
 import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -11,6 +12,10 @@ import { prepareQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 import type { WikiFrontmatterMeta } from './wiki-frontmatter.ts'
 import { foldWikiTitle } from './wiki-links.ts'
+
+export const wikiWriteUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(
+  Effect.provide(BrowserCrypto.layer),
+)
 
 const STALE_WRITE_PATTERN = new RegExp(
   `${asciiCaseInsensitiveSource('malformed JSON')}|${asciiCaseInsensitiveSource('__projektor_stale_wiki_write__')}`,
@@ -241,7 +246,7 @@ export const assertRevisionBelongsToPage = async function assertRevisionBelongsT
   }
 }
 
-export const buildWikiRevisionStatement = function buildWikiRevisionStatement(
+export const buildWikiRevisionStatement = Effect.fn('buildWikiRevisionStatement')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   {
@@ -253,10 +258,10 @@ export const buildWikiRevisionStatement = function buildWikiRevisionStatement(
     page: Pick<typeof schema.wikiPages.$inferSelect, 'id' | 'content' | 'title'>
     readSummary: () => string | undefined
   }>,
-): D1PreparedStatement {
+): Effect.fn.Return<D1PreparedStatement, unknown> {
   const insertRevision = orm.insert(schema.wikiRevisions)
   const revisionValues = fieldsInOrder([
-    ['id', crypto.randomUUID()],
+    ['id', yield* wikiWriteUuid],
     ['pageId', page.id],
     ['content', page.content],
     ['title', page.title],
@@ -265,4 +270,4 @@ export const buildWikiRevisionStatement = function buildWikiRevisionStatement(
     ['createdAt', now],
   ])
   return prepareQuery(ctx.db, insertRevision.values(revisionValues).toSQL())
-}
+})

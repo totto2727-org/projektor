@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm'
-import { Number } from 'effect'
+import { Result, Effect, Number } from 'effect'
 import { flattenError } from 'zod'
 
 import { PatchWikiPageInputSchema } from '#contracts/inputs/wiki.ts'
@@ -93,13 +93,13 @@ const resolvePatchContent = async function resolvePatchContent(
 const LAST_PATCH_ATTEMPT = 1
 const PATCH_RETRIES = 3
 
-const patchWikiPageOnce = async function patchWikiPageOnce(
+const patchWikiPageOnce = Effect.fn('patchWikiPageOnce')(function* (
   ctx: ServiceCtx,
   page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
   data: PatchWikiPageInput,
-): Promise<{ ok: boolean; url: string }> {
-  await requireWikiWrite(ctx, page.projectId)
-  const newContent = await resolvePatchContent(ctx, page, data)
+): Effect.fn.Return<{ ok: boolean; url: string }, unknown> {
+  yield* Effect.promise(async () => requireWikiWrite(ctx, page.projectId))
+  const newContent = yield* Effect.promise(async () => resolvePatchContent(ctx, page, data))
 
   const now = currentEpochSeconds()
   const orm = drizzle(ctx.db, { schema })
@@ -115,7 +115,7 @@ const patchWikiPageOnce = async function patchWikiPageOnce(
    * PROJ-511: same atomic-batch shape as updateWikiPage — content write, revision
    * snapshot, FTS mirror, and wiki_links reindex all in one ctx.db.batch() call.
    */
-  const revisionStatement = buildWikiRevisionStatement(ctx, orm, { now, page, readSummary: () => data.summary })
+  const revisionStatement = yield* buildWikiRevisionStatement(ctx, orm, { now, page, readSummary: () => data.summary })
 
   const setData = buildWikiPageUpdateSet(now, ctx.userId, { content: newContent, meta })
   const updateStatement = prepareQuery(
@@ -128,16 +128,22 @@ const patchWikiPageOnce = async function patchWikiPageOnce(
     content: newContent,
     tags: meta.tags,
   })
-  const linkStatements = await buildWikiLinksReindexStatements(ctx, orm, page.id, newContent)
+  const linkStatements = yield* Effect.promise(async () =>
+    buildWikiLinksReindexStatements(ctx, orm, page.id, newContent),
+  )
 
-  await batchGuarded(ctx, page, [revisionStatement, updateStatement, ...ftsStatements, ...linkStatements])
+  yield* Effect.promise(async () =>
+    batchGuarded(ctx, page, [revisionStatement, updateStatement, ...ftsStatements, ...linkStatements]),
+  )
 
-  await recordActivity(ctx, {
-    entityType: 'wiki_page',
-    entityId: page.id,
-    action: 'updated',
-    diff: buildWikiPageUpdateDiff({ content: newContent }),
-  })
+  yield* Effect.promise(async () =>
+    recordActivity(ctx, {
+      entityType: 'wiki_page',
+      entityId: page.id,
+      action: 'updated',
+      diff: buildWikiPageUpdateDiff({ content: newContent }),
+    }),
+  )
 
   /*
    * PROJ-493 (R11): meta is always reparsed from newContent above (patches only touch
@@ -145,23 +151,25 @@ const patchWikiPageOnce = async function patchWikiPageOnce(
    * consistent with the other write paths).
    */
   if (!meta.isTemplate) {
-    await notifyWikiWatchers(ctx, {
-      pageId: page.id,
-      parentId: page.parentId,
-      slug: page.slug,
-      title: page.title,
-      action: 'updated',
-    })
+    yield* Effect.promise(async () =>
+      notifyWikiWatchers(ctx, {
+        pageId: page.id,
+        parentId: page.parentId,
+        slug: page.slug,
+        title: page.title,
+        action: 'updated',
+      }),
+    )
   }
 
   return { ok: true, url: wikiPagePath(page.slug) }
-}
+})
 
-export const patchWikiPage = async function patchWikiPage(
+export const patchWikiPage = Effect.fn('patchWikiPage')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
   input: unknown,
-): Promise<{ ok: boolean; url: string }> {
+): Effect.fn.Return<{ ok: boolean; url: string }, unknown> {
   const parsed = PatchWikiPageInputSchema.safeParse(input)
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
@@ -169,19 +177,21 @@ export const patchWikiPage = async function patchWikiPage(
   const { data } = parsed
   const retryable = data.op === 'append_to_page' || data.op === 'set_frontmatter'
 
-  const applyPatch = async function applyPatch(remaining: number): Promise<{ ok: boolean; url: string }> {
-    const page = await resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId)
-    try {
-      return await patchWikiPageOnce(ctx, page, data)
-    } catch (caughtError) {
-      if (!(caughtError instanceof StaleWikiWriteError)) {
-        throw caughtError
-      }
-      if (!retryable || remaining === LAST_PATCH_ATTEMPT) {
-        throw staleConflict(await getLatestRevisionId(ctx.db, page.id))
-      }
-      return applyPatch(Number.decrement(remaining))
+  const applyPatch = Effect.fn('applyPatch')(function* (
+    remaining: number,
+  ): Effect.fn.Return<{ ok: boolean; url: string }, unknown> {
+    const page = yield* Effect.promise(async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId))
+    const outcome = yield* Effect.result(patchWikiPageOnce(ctx, page, data).pipe(Effect.catchDefect(Effect.fail)))
+    if (Result.isSuccess(outcome)) {
+      return outcome.success
     }
-  }
-  return applyPatch(PATCH_RETRIES)
-}
+    if (!(outcome.failure instanceof StaleWikiWriteError)) {
+      return yield* Effect.fail(outcome.failure)
+    }
+    if (!retryable || remaining === LAST_PATCH_ATTEMPT) {
+      return yield* Effect.fail(staleConflict(yield* Effect.promise(async () => getLatestRevisionId(ctx.db, page.id))))
+    }
+    return yield* applyPatch(Number.decrement(remaining))
+  })
+  return yield* applyPatch(PATCH_RETRIES)
+})

@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
-import { Array } from 'effect'
+import { Effect, Array } from 'effect'
 import { flattenError } from 'zod'
 
 import { IdSchema } from '#contracts/inputs/common.ts'
@@ -15,6 +15,7 @@ import type { ServiceCtx } from './types.ts'
 import { countBacklinkSources } from './wiki-links.ts'
 import { resolvePageByIdOrSlug } from './wiki-page-resolve.ts'
 import { collectDescendantIds, requireWikiDelete } from './wiki-page-trash-shared.ts'
+import { wikiWriteUuid } from './wiki-page-write.ts'
 import { notifyCascadeDescendantWatchers, notifyWikiWatchers } from './wiki-watchers.ts'
 
 /*
@@ -40,7 +41,7 @@ const SINGLE_WIKI_PAGE_DELETED = 1
  * a delete-by-old-slug-after-rename request resolves to the same page rather than
  * 404ing, for consistency across every other page-reference entry point.
  */
-const trashWikiSubtree = async function trashWikiSubtree(
+const trashWikiSubtree = Effect.fn('trashWikiSubtree')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   {
@@ -55,7 +56,7 @@ const trashWikiSubtree = async function trashWikiSubtree(
     now: number
     deleteDiffBase: { slug: string; title: string; projectId: string | null }
   },
-): Promise<{ ok: boolean; deletedCount: number; linkedByCount: number }> {
+): Effect.fn.Return<{ ok: boolean; deletedCount: number; linkedByCount: number }, unknown> {
   /*
    * PROJ-496: moves the WHOLE subtree to trash as a single unit — every id here gets
    * the same deleted_at AND trash_batch_id stamp, so undeleting the root later doesn't
@@ -63,23 +64,27 @@ const trashWikiSubtree = async function trashWikiSubtree(
    * see undeleteWikiPage's "orphan-in-trash" note). trash_batch_id (not deleted_at) is
    * what identifies batch membership in collectDescendantIds.
    */
-  const descendantIds = await collectDescendantIds(ctx.db, page.id, { kind: 'live', workspaceId: ctx.workspaceId })
+  const descendantIds = yield* Effect.promise(async () =>
+    collectDescendantIds(ctx.db, page.id, { kind: 'live', workspaceId: ctx.workspaceId }),
+  )
   const allIds = [page.id, ...descendantIds]
-  const trashBatchId = crypto.randomUUID()
+  const trashBatchId = yield* wikiWriteUuid
   /*
    * PROJ-485: read before the trash stamp — not that it would change (soft delete
    * doesn't touch wiki_links), but kept for parity with the pre-R14 read-before-write
    * ordering and because a future purge racing this call shouldn't matter either way.
    */
-  const linkedByCount = await countBacklinkSources(ctx, allIds)
+  const linkedByCount = yield* Effect.promise(async () => countBacklinkSources(ctx, allIds))
   if (!page.isTemplate) {
-    await notifyWikiWatchers(ctx, {
-      pageId: page.id,
-      parentId: page.parentId,
-      slug: page.slug,
-      title: page.title,
-      action: 'deleted',
-    })
+    yield* Effect.promise(async () =>
+      notifyWikiWatchers(ctx, {
+        pageId: page.id,
+        parentId: page.parentId,
+        slug: page.slug,
+        title: page.title,
+        action: 'deleted',
+      }),
+    )
   }
   /*
    * PROJ-493: subtree watchers rooted at/above the cascade root got the single
@@ -87,58 +92,64 @@ const trashWikiSubtree = async function trashWikiSubtree(
    * otherwise hear nothing at all about their page being trashed.
    */
   if (Array.isArrayNonEmpty(descendantIds)) {
-    const descendants = await selectInChunks(orm, descendantIds, (chunk) =>
-      orm
-        .select(
-          fieldsInOrder([
-            ['id', schema.wikiPages.id],
-            ['slug', schema.wikiPages.slug],
-            ['title', schema.wikiPages.title],
-            ['isTemplate', schema.wikiPages.isTemplate],
-          ]),
-        )
-        .from(schema.wikiPages)
-        .where(and(inArray(schema.wikiPages.id, chunk), eq(schema.wikiPages.workspaceId, ctx.workspaceId))),
+    const descendants = yield* Effect.promise(async () =>
+      selectInChunks(orm, descendantIds, (chunk) =>
+        orm
+          .select(
+            fieldsInOrder([
+              ['id', schema.wikiPages.id],
+              ['slug', schema.wikiPages.slug],
+              ['title', schema.wikiPages.title],
+              ['isTemplate', schema.wikiPages.isTemplate],
+            ]),
+          )
+          .from(schema.wikiPages)
+          .where(and(inArray(schema.wikiPages.id, chunk), eq(schema.wikiPages.workspaceId, ctx.workspaceId))),
+      ),
     )
-    await notifyCascadeDescendantWatchers(ctx, descendants)
+    yield* Effect.promise(async () => notifyCascadeDescendantWatchers(ctx, descendants))
   }
-  await inChunks(allIds, async (chunk) => {
-    await orm
-      .update(schema.wikiPages)
-      .set({ deletedAt: now, trashBatchId, version: sql`${schema.wikiPages.version} + 1` })
-      .where(inArray(schema.wikiPages.id, chunk))
-    return []
-  })
+  yield* Effect.promise(async () =>
+    inChunks(allIds, async (chunk) => {
+      await orm
+        .update(schema.wikiPages)
+        .set({ deletedAt: now, trashBatchId, version: sql`${schema.wikiPages.version} + 1` })
+        .where(inArray(schema.wikiPages.id, chunk))
+      return []
+    }),
+  )
   /*
    * PROJ-814: links keep pointing at a trashed page (reads already treat a trashed
    * target as broken/hidden), so restore brings them back intact; a new page with the
    * same title/slug may claim them meanwhile (buildResolveIncomingLinksStatement).
    */
-  await recordActivity(ctx, {
-    entityType: 'wiki_page',
-    entityId: page.id,
-    action: 'deleted',
-    /*
-     * PROJ-526: descendant ids so a list_wiki_changes poller can evict them from a
-     * local mirror without a per-descendant activity row (which would make project
-     * activity feeds noisier — see the ticket's rationale for this shape).
-     */
-    diff: {
-      ...deleteDiffBase,
-      cascade: true,
-      deletedCount: allIds.length,
-      deletedPageIds: allIds.slice(PREFIX_START_INDEX, MAX_DELETED_PAGE_IDS),
-      deletedPageIdsTruncated: allIds.length > MAX_DELETED_PAGE_IDS,
-    },
-  })
+  yield* Effect.promise(async () =>
+    recordActivity(ctx, {
+      entityType: 'wiki_page',
+      entityId: page.id,
+      action: 'deleted',
+      /*
+       * PROJ-526: descendant ids so a list_wiki_changes poller can evict them from a
+       * local mirror without a per-descendant activity row (which would make project
+       * activity feeds noisier — see the ticket's rationale for this shape).
+       */
+      diff: {
+        ...deleteDiffBase,
+        cascade: true,
+        deletedCount: allIds.length,
+        deletedPageIds: allIds.slice(PREFIX_START_INDEX, MAX_DELETED_PAGE_IDS),
+        deletedPageIdsTruncated: allIds.length > MAX_DELETED_PAGE_IDS,
+      },
+    }),
+  )
   return fieldsInOrder([
     ['ok', true],
     ['deletedCount', allIds.length],
     ['linkedByCount', linkedByCount],
   ])
-}
+})
 
-const trashSingleWikiPage = async function trashSingleWikiPage(
+const trashSingleWikiPage = Effect.fn('trashSingleWikiPage')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   {
@@ -153,7 +164,7 @@ const trashSingleWikiPage = async function trashSingleWikiPage(
     now: number
     deleteDiffBase: { slug: string; title: string; projectId: string | null }
   },
-): Promise<{ ok: boolean; deletedCount: number; linkedByCount: number }> {
+): Effect.fn.Return<{ ok: boolean; deletedCount: number; linkedByCount: number }, unknown> {
   /*
    * PROJ-238: no FK constraint on parent_id, so a plain (non-cascade) trash would
    * otherwise leave children pointing at a parent that's no longer visible. Default
@@ -162,42 +173,49 @@ const trashSingleWikiPage = async function trashSingleWikiPage(
    * (a child that's independently trashed keeps its own parent_id untouched, same as
    * the pre-R14 behavior for a hard-deleted child).
    */
-  await orm
-    .update(schema.wikiPages)
-    .set({ parentId: page.parentId, version: sql`${schema.wikiPages.version} + 1` })
-    .where(and(eq(schema.wikiPages.parentId, page.id), isNull(schema.wikiPages.deletedAt)))
+  yield* Effect.promise(async () =>
+    orm
+      .update(schema.wikiPages)
+      .set({ parentId: page.parentId, version: sql`${schema.wikiPages.version} + 1` })
+      .where(and(eq(schema.wikiPages.parentId, page.id), isNull(schema.wikiPages.deletedAt))),
+  )
 
-  const linkedByCount = await countBacklinkSources(ctx, [page.id])
+  const linkedByCount = yield* Effect.promise(async () => countBacklinkSources(ctx, [page.id]))
   if (!page.isTemplate) {
-    await notifyWikiWatchers(ctx, {
-      pageId: page.id,
-      parentId: page.parentId,
-      slug: page.slug,
-      title: page.title,
-      action: 'deleted',
-    })
+    yield* Effect.promise(async () =>
+      notifyWikiWatchers(ctx, {
+        pageId: page.id,
+        parentId: page.parentId,
+        slug: page.slug,
+        title: page.title,
+        action: 'deleted',
+      }),
+    )
   }
-  await orm
+  const deletePage = orm
     .update(schema.wikiPages)
     .set({
       deletedAt: now,
-      trashBatchId: crypto.randomUUID(),
+      trashBatchId: yield* wikiWriteUuid,
       version: sql`${schema.wikiPages.version} + 1`,
     })
     .where(eq(schema.wikiPages.id, page.id))
-  await recordActivity(ctx, { entityType: 'wiki_page', entityId: page.id, action: 'deleted', diff: deleteDiffBase })
+  yield* Effect.promise(async () => deletePage)
+  yield* Effect.promise(async () =>
+    recordActivity(ctx, { entityType: 'wiki_page', entityId: page.id, action: 'deleted', diff: deleteDiffBase }),
+  )
   return fieldsInOrder([
     ['ok', true],
     ['deletedCount', SINGLE_WIKI_PAGE_DELETED],
     ['linkedByCount', linkedByCount],
   ])
-}
+})
 
-export const deleteWikiPage = async function deleteWikiPage(
+export const deleteWikiPage = Effect.fn('deleteWikiPage')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
   options?: unknown,
-): Promise<{ ok: boolean; deletedCount: number; linkedByCount: number }> {
+): Effect.fn.Return<{ ok: boolean; deletedCount: number; linkedByCount: number }, unknown> {
   const idCheck = IdSchema.safeParse(idOrSlug)
   if (!idCheck.success) {
     throw new ValidationError(validationIssues(flattenError(idCheck.error).formErrors, {}))
@@ -209,7 +227,7 @@ export const deleteWikiPage = async function deleteWikiPage(
   const { cascade } = parsedOptions.data
 
   const orm = drizzle(ctx.db, { schema })
-  const resolved = await resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId)
+  const resolved = yield* Effect.promise(async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId))
   const page = fieldsInOrder([
     ['id', resolved.id],
     ['slug', resolved.slug],
@@ -219,7 +237,7 @@ export const deleteWikiPage = async function deleteWikiPage(
     ['isTemplate', resolved.isTemplate],
   ])
 
-  await requireWikiDelete(ctx, page.projectId)
+  yield* Effect.promise(async () => requireWikiDelete(ctx, page.projectId))
 
   const now = currentEpochSeconds()
   /*
@@ -236,8 +254,8 @@ export const deleteWikiPage = async function deleteWikiPage(
   ])
 
   if (cascade) {
-    return trashWikiSubtree(ctx, orm, { page, now, deleteDiffBase })
+    return yield* trashWikiSubtree(ctx, orm, { page, now, deleteDiffBase })
   }
 
-  return trashSingleWikiPage(ctx, orm, { page, now, deleteDiffBase })
-}
+  return yield* trashSingleWikiPage(ctx, orm, { page, now, deleteDiffBase })
+})

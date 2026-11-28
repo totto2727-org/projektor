@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { Array, Option, Predicate } from 'effect'
+import { Effect, Array, Option, Predicate } from 'effect'
 import { flattenError } from 'zod'
 
 import { UpdatePageSchema } from '#contracts/inputs/wiki.ts'
@@ -31,6 +31,7 @@ import {
   requireWikiWrite,
   authorizeWikiPageUpdate,
 } from './wiki-page-validation.ts'
+import { wikiWriteUuid } from './wiki-page-write.ts'
 import {
   batchGuarded,
   buildWikiPageUpdateDiff,
@@ -63,7 +64,7 @@ const currentPageTags = async function currentPageTags(
   return row?.tags ?? []
 }
 
-const buildWikiRedirectStatement = function buildWikiRedirectStatement(
+const buildWikiRedirectStatement = Effect.fn('buildWikiRedirectStatement')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   {
@@ -73,10 +74,10 @@ const buildWikiRedirectStatement = function buildWikiRedirectStatement(
     now: number
     page: Pick<Awaited<ReturnType<typeof resolvePageByIdOrSlug>>, 'id' | 'slug'>
   }>,
-): D1PreparedStatement {
+): Effect.fn.Return<D1PreparedStatement, unknown> {
   const insertRedirect = orm.insert(schema.wikiRedirects)
   const redirectValues = fieldsInOrder([
-    ['id', crypto.randomUUID()],
+    ['id', yield* wikiWriteUuid],
     ['workspaceId', ctx.workspaceId],
     ['oldSlug', page.slug],
     ['pageId', page.id],
@@ -93,7 +94,7 @@ const buildWikiRedirectStatement = function buildWikiRedirectStatement(
     ['set', redirectSet],
   ])
   return prepareQuery(ctx.db, redirect.onConflictDoUpdate(redirectConflict).toSQL())
-}
+})
 
 /*
  * Builds the batch of statements for a single updateWikiPage call — content revision
@@ -102,7 +103,7 @@ const buildWikiRedirectStatement = function buildWikiRedirectStatement(
  * down; behavior (including the PROJ-511 atomicity guarantee — all of this lands in one
  * ctx.db.batch() call in the caller) is unchanged.
  */
-const buildUpdateWikiPageStatements = function buildUpdateWikiPageStatements(
+const buildUpdateWikiPageStatements = Effect.fn('buildUpdateWikiPageStatements')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
@@ -118,7 +119,7 @@ const buildUpdateWikiPageStatements = function buildUpdateWikiPageStatements(
     slug?: string
     summary?: string
   }>,
-): D1PreparedStatement[] {
+): Effect.fn.Return<D1PreparedStatement[], unknown> {
   const { now, isRename, meta } = opts
   const { title, content, parentId, slug, summary } = fields
   const statements: D1PreparedStatement[] = []
@@ -129,7 +130,7 @@ const buildUpdateWikiPageStatements = function buildUpdateWikiPageStatements(
      * this update applies any new title) — consistent with content, which snapshots
      * the pre-edit value too. summary is this edit's optional changelog note.
      */
-    statements.push(buildWikiRevisionStatement(ctx, orm, { now, page, readSummary: () => summary }))
+    statements.push(yield* buildWikiRevisionStatement(ctx, orm, { now, page, readSummary: () => summary }))
   }
 
   const setData = buildWikiPageUpdateSet(now, ctx.userId, { content, meta, parentId, slug, title })
@@ -147,11 +148,11 @@ const buildUpdateWikiPageStatements = function buildUpdateWikiPageStatements(
      * Upsert: the old slug may already carry a stale redirect from an earlier rename
      * of some other page — this rename takes ownership of it.
      */
-    statements.push(buildWikiRedirectStatement(ctx, orm, { now, page }))
+    statements.push(yield* buildWikiRedirectStatement(ctx, orm, { now, page }))
   }
 
   return statements
-}
+})
 
 /*
  * PROJ-486/PROJ-520: FTS is only reindexed when title or content actually changed — a
@@ -286,18 +287,18 @@ const appendWikiIncomingLinkUpdates = async function appendWikiIncomingLinkUpdat
   }
 }
 
-export const updateWikiPage = async function updateWikiPage(
+export const updateWikiPage = Effect.fn('updateWikiPage')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
   input: unknown,
-): Promise<{ ok: boolean; url: string }> {
+): Effect.fn.Return<{ ok: boolean; url: string }, unknown> {
   const parsed = UpdatePageSchema.safeParse(input)
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
   }
   const { title, content, parentId, slug, summary } = parsed.data
-  const page = await resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId)
-  const { now, orm } = await authorizeWikiPageUpdate(ctx, page, parsed.data)
+  const page = yield* Effect.promise(async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId))
+  const { now, orm } = yield* Effect.promise(async () => authorizeWikiPageUpdate(ctx, page, parsed.data))
 
   /*
    * PROJ-488 (R6): parse+validate frontmatter up front (before any write) when content
@@ -314,7 +315,7 @@ export const updateWikiPage = async function updateWikiPage(
   const isRename = Predicate.isNotNullish(slug) && slug !== page.slug
   if (isRename) {
     assertSlugNotIdShaped(slug)
-    await assertSlugAvailable(orm, ctx.workspaceId, { slug, excludePageId: page.id })
+    yield* Effect.promise(async () => assertSlugAvailable(orm, ctx.workspaceId, { slug, excludePageId: page.id }))
   }
 
   /*
@@ -338,27 +339,31 @@ export const updateWikiPage = async function updateWikiPage(
    * buildWikiLinksReindexStatements) happens before any of these exist, so it can no
    * longer leave the page updated with a stale/wiped links or FTS row.
    */
-  const statements = buildUpdateWikiPageStatements(
+  const statements = yield* buildUpdateWikiPageStatements(
     ctx,
     orm,
     page,
     { isRename, meta, now },
     { content, parentId, slug, summary, title },
   )
-  statements.push(...(await buildUpdateWikiPageReindexStatements(ctx, orm, page, { content, meta, title })))
+  statements.push(
+    ...(yield* Effect.promise(async () =>
+      buildUpdateWikiPageReindexStatements(ctx, orm, page, { content, meta, title }),
+    )),
+  )
 
   /*
    * PROJ-814: a title and/or slug change can make this page newly match (or stop
    * matching) other pages' raw link text — re-resolve both directions in the same
    * batch as the rename itself.
    */
-  await appendWikiIncomingLinkUpdates(ctx, page, { title, slug, isRename, statements })
+  yield* Effect.promise(async () => appendWikiIncomingLinkUpdates(ctx, page, { title, slug, isRename, statements }))
 
-  await writeUpdateWikiPageBatch(ctx, page, statements, isRename, slug)
-  await finalizeWikiPageUpdate(ctx, page, { content, meta, parentId, slug, title })
+  yield* Effect.promise(async () => writeUpdateWikiPageBatch(ctx, page, statements, isRename, slug))
+  yield* Effect.promise(async () => finalizeWikiPageUpdate(ctx, page, { content, meta, parentId, slug, title }))
 
   return { ok: true, url: wikiPagePath(slug ?? page.slug) }
-}
+})
 
 interface WikiVerificationReply {
   freshness: WikiFreshness | null
@@ -396,19 +401,17 @@ const wikiVerificationReply = function wikiVerificationReply(
  * the moment someone next makes an unrelated content-only edit (parseWikiFrontmatter
  * would re-parse the page's still-stale frontmatter and silently wipe the stamp).
  */
-export const verifyWikiPage = async function verifyWikiPage(
+export const verifyWikiPage = Effect.fn('verifyWikiPage')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
-): Promise<WikiVerificationReply> {
-  const page = await resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId)
-  await requireWikiWrite(ctx, page.projectId)
+): Effect.fn.Return<WikiVerificationReply, unknown> {
+  const page = yield* Effect.promise(async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId))
+  yield* Effect.promise(async () => requireWikiWrite(ctx, page.projectId))
 
   const orm = drizzle(ctx.db, { schema })
-  const user = await orm
-    .select({ email: schema.users.email })
-    .from(schema.users)
-    .where(eq(schema.users.id, ctx.userId))
-    .get()
+  const user = yield* Effect.promise(async () =>
+    orm.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, ctx.userId)).get(),
+  )
   if (!user) {
     throw new NotFoundError('Calling user not found')
   }
@@ -421,12 +424,12 @@ export const verifyWikiPage = async function verifyWikiPage(
    * a writer racing us either lands before both reads (we stamp on top of their edit) or
    * bumps the latest revision past our base (updateWikiPage rejects with a conflict).
    */
-  const baseRevisionId = await getLatestRevisionId(ctx.db, page.id)
-  const current = await resolvePageByIdOrSlug(ctx.db, page.id, ctx.workspaceId)
+  const baseRevisionId = yield* Effect.promise(async () => getLatestRevisionId(ctx.db, page.id))
+  const current = yield* Effect.promise(async () => resolvePageByIdOrSlug(ctx.db, page.id, ctx.workspaceId))
 
   const now = currentEpochSeconds()
   const newContent = stampWikiFrontmatterVerification(current.content, now, user.email)
-  await updateWikiPage(
+  yield* updateWikiPage(
     ctx,
     page.id,
     fieldsInOrder([
@@ -442,4 +445,4 @@ export const verifyWikiPage = async function verifyWikiPage(
    */
   const meta = parseWikiFrontmatter(newContent)
   return wikiVerificationReply(meta, page, now)
-}
+})

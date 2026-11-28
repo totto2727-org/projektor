@@ -1,4 +1,4 @@
-import { String, Predicate } from 'effect'
+import { Effect, String, Predicate } from 'effect'
 import { flattenError } from 'zod'
 
 import { CreatePageSchema, SlugSchema } from '#contracts/inputs/wiki.ts'
@@ -26,10 +26,11 @@ import {
   RESERVED_WIKI_SLUGS,
   slugify,
 } from './wiki-page-validation.ts'
+import { wikiWriteUuid } from './wiki-page-write.ts'
 import { notifyWikiWatchers } from './wiki-watchers.ts'
 
 type CreatedWikiPage = WikiFrontmatterMeta & {
-  id: ReturnType<typeof crypto.randomUUID>
+  id: string
   slug: string
   projectId: string | null
   url: string
@@ -74,10 +75,12 @@ const RANDOM_SLUG_SUFFIX_LENGTH = 8
  * opaque slug rather than hard-failing creation, since the title itself (unconstrained
  * by SlugSchema) remains the actual display name.
  */
-const deriveSlugFromTitle = function deriveSlugFromTitle(title: string): string {
+const deriveSlugFromTitle = Effect.fn('deriveSlugFromTitle')(function* (
+  title: string,
+): Effect.fn.Return<string, unknown> {
   const derivedSlug = SlugSchema.safeParse(slugify(title))
   if (!derivedSlug.success) {
-    return `page-${crypto.randomUUID().slice(PREFIX_START_INDEX, RANDOM_SLUG_SUFFIX_LENGTH)}`
+    return `page-${(yield* wikiWriteUuid).slice(PREFIX_START_INDEX, RANDOM_SLUG_SUFFIX_LENGTH)}`
   }
   /*
    * PROJ-811/812: a title that derives a reserved or id-shaped slug gets a suffix
@@ -85,7 +88,7 @@ const deriveSlugFromTitle = function deriveSlugFromTitle(title: string): string 
    */
   const needsSuffix = RESERVED_WIKI_SLUGS.has(derivedSlug.data) || isIdShapedSlug(derivedSlug.data)
   return needsSuffix ? `${derivedSlug.data}-page` : derivedSlug.data
-}
+})
 
 const buildCreateWikiPageInsertStatement = function buildCreateWikiPageInsertStatement(
   ctx: ServiceCtx,
@@ -252,27 +255,32 @@ const insertWikiPage = async function insertWikiPage(
   )
 }
 
-export const createWikiPage = async function createWikiPage(ctx: ServiceCtx, input: unknown): Promise<CreatedWikiPage> {
+export const createWikiPage = Effect.fn('createWikiPage')(function* (
+  ctx: ServiceCtx,
+  input: unknown,
+): Effect.fn.Return<CreatedWikiPage, unknown> {
   const parsed = CreatePageSchema.safeParse(input)
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
   }
   const { title, projectId, parentId, slug: customSlug, templateSlug } = parsed.data
 
-  const content = await prepareWikiPageContent(ctx, {
-    parentId,
-    projectId,
-    templateSlug,
-    content: parsed.data.content,
-  })
+  const content = yield* Effect.promise(async () =>
+    prepareWikiPageContent(ctx, {
+      parentId,
+      projectId,
+      templateSlug,
+      content: parsed.data.content,
+    }),
+  )
 
   const orm = drizzle(ctx.db, { schema })
   if (Predicate.isNotNullish(customSlug)) {
     assertSlugNotIdShaped(customSlug)
   }
-  const slug = customSlug ?? deriveSlugFromTitle(title)
-  await assertSlugAvailable(orm, ctx.workspaceId, { slug })
-  const id = crypto.randomUUID()
+  const slug = customSlug ?? (yield* deriveSlugFromTitle(title))
+  yield* Effect.promise(async () => assertSlugAvailable(orm, ctx.workspaceId, { slug }))
+  const id = yield* wikiWriteUuid
   const now = currentEpochSeconds()
   /*
    * PROJ-488 (R6): parse+validate the optional frontmatter block up front, so an
@@ -280,8 +288,10 @@ export const createWikiPage = async function createWikiPage(ctx: ServiceCtx, inp
    */
   const meta = parseWikiFrontmatter(content)
 
-  await insertWikiPage(ctx, orm, { content, id, meta, now, parentId, projectId, slug, title })
-  await finalizeWikiPageCreate(ctx, { id, meta, parentId, slug, title })
+  yield* Effect.promise(async () =>
+    insertWikiPage(ctx, orm, { content, id, meta, now, parentId, projectId, slug, title }),
+  )
+  yield* Effect.promise(async () => finalizeWikiPageCreate(ctx, { id, meta, parentId, slug, title }))
   return {
     ...fieldsInOrder([
       ['id', id],
@@ -292,4 +302,4 @@ export const createWikiPage = async function createWikiPage(ctx: ServiceCtx, inp
     ]),
     ...meta,
   }
-}
+})
