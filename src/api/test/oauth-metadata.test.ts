@@ -114,7 +114,7 @@ describe('unmatched OAuth discovery paths 404 as JSON, never the SPA shell', () 
      * self-hoster's security.txt or ACME challenge, which must still fall through.
      */
     const res = await fetchNativeApi(`${HOST}/.well-known/security.txt`)
-    expect(res.headers.get('Content-Type') ?? '').not.toContain('application/json')
+    expect(res.headers.get('Content-Type')?.includes('application/json')).not.toBe(true)
   })
 })
 
@@ -124,9 +124,11 @@ describe('covers RFC 8414 authorization server metadata', () => {
     expect(res.status).toBe(200)
 
     const body = await res.json<Record<string, unknown>>()
-    expect(body.issuer).toBe(HOST)
-    expect(body.authorization_endpoint).toBe(`${HOST}/oauth/authorize`)
-    expect(body.token_endpoint).toBe(`${HOST}/oauth/token`)
+    expect(body).toMatchObject({
+      issuer: HOST,
+      authorization_endpoint: `${HOST}/oauth/authorize`,
+      token_endpoint: `${HOST}/oauth/token`,
+    })
     /*
      * Deliberately the token endpoint, not a distinct /oauth/revoke: the provider
      * serves RFC 7009 revocation there. A separate path would 200 through the SPA
