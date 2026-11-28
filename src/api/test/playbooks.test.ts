@@ -7,21 +7,21 @@ import { authHeaders, seedFixture, toolError } from './helpers.ts'
 import { fetchNativeApi } from './native-fetch.ts'
 import { RpcTextResponse, parseNativeMcpText, readNativeJson, readNativeMcpResultText } from './response-json.ts'
 
+type TestData = Readonly<{
+  slug: string
+  token: string
+  workspaceId: string
+}>
+
+const seedTestData = async function seedTestData(): Promise<TestData> {
+  const fixture = await seedFixture()
+  const { token } = fixture
+  const { slug } = fixture.workspace
+  const workspaceId = fixture.workspace.id
+  return { slug, token, workspaceId }
+}
+
 describe('playbooks', () => {
-  type TestData = Readonly<{
-    slug: string
-    token: string
-    workspaceId: string
-  }>
-
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const fixture = await seedFixture()
-    const { token } = fixture
-    const { slug } = fixture.workspace
-    const workspaceId = fixture.workspace.id
-    return { slug, token, workspaceId }
-  }
-
   test('handles GET /api/playbooks lists the registry', async () => {
     const { slug, token } = await seedTestData()
     const res = await fetchNativeApi('http://localhost/api/playbooks', {
@@ -76,7 +76,9 @@ describe('playbooks', () => {
 
     expect(mcpBody).toStrictEqual(restBody)
   })
+})
 
+describe('playbook detail and lookup failures', () => {
   test('handles GET /api/playbooks/:name returns the full playbook', async () => {
     const { slug, token } = await seedTestData()
     const res = await fetchNativeApi('http://localhost/api/playbooks/epic-goal', {
