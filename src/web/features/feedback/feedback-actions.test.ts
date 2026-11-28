@@ -7,7 +7,7 @@ import { actionFixture, formData, planningIds } from '@/features/planning/action
 const actions = await import('./actions.ts')
 const feedbackToken: unknown = expect.stringMatching(/^fbk_/u)
 const scope = { workspaceSlug: 'alpha', projectId: planningIds.project }
-const fixture = function fixture(origin = 'https://front.example') {
+const fixture = function fixture(origin = 'https://front.example'): ReturnType<typeof actionFixture> {
   const testFixture = actionFixture(undefined, origin)
   testFixture.sqlite.exec(`
     INSERT INTO projects (id,workspace_id,name,key,slug,created_at,updated_at) VALUES ('${scope.projectId}','w1','Feedback','FEED','feedback',1,1);
@@ -24,6 +24,7 @@ describe('feedback concrete ServerFn shared commands', () => {
     const testFixture = fixture()
     const result = await testFixture.invoke(
       actions.createFeedbackSource,
+      // oxlint-disable-next-line unicorn/no-null -- Native form actions receive null as their initial state.
       null,
       formData({
         ...scope,
@@ -83,13 +84,16 @@ describe('feedback concrete ServerFn shared commands', () => {
     await expect(
       testFixture.invoke(
         actions.createFeedbackSource,
+        // oxlint-disable-next-line unicorn/no-null -- Native form actions receive null as their initial state.
         null,
         formData({ ...scope, name: 'Source', description: '', origins: 'x'.repeat(2001) }),
       ),
     ).rejects.toHaveProperty('_tag', 'SchemaError')
     expect(testFixture.transport).not.toHaveBeenCalled()
   })
+})
 
+describe('feedback source lifecycle and feedback mutations', () => {
   test('updates, rotates and revokes a real scoped feedback source', async () => {
     const testFixture = fixture()
     const reference = { ...scope, sourceId: 'source' }
@@ -143,7 +147,9 @@ describe('feedback concrete ServerFn shared commands', () => {
     )
     expect(testFixture.transport).not.toHaveBeenCalled()
   })
+})
 
+describe('feedback conversion and authorization', () => {
   test('converts feedback to a real issue and rejects duplicate conversion', async () => {
     const testFixture = fixture()
     const reference = { ...scope, feedbackId: 'feedback' }
