@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
+import { env } from './fixture-api.ts'
 import {
   authHeaders,
   seedFixture,
@@ -397,6 +398,23 @@ describe('task Statuses — issue integration', () => {
     })
     const updated = await readNativeJson(getRes, Schema.Struct({ status_key: Schema.String }))
     expect(updated.status_key).toBe('done')
+  })
+
+  test('patching to a legacy done key clears the stored status ID and records completion', async () => {
+    const { projectId, slug, token, userId, workspaceId } = await seedProjectFixture({ role: 'owner' })
+    const { id: statusId } = await seedTaskStatus(workspaceId, { category: 'todo', key: 'queued', name: 'Queued' })
+    const issue = await seedIssue(workspaceId, projectId, userId, { status: 'queued', statusId })
+
+    const res = await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
+      body: JSON.stringify({ status: 'done', completionReport: { summary: 'Finished', verification: 'Tests passed' } }),
+      headers: authHeaders(token, slug),
+      method: 'PATCH',
+    })
+    expect(res.status).toBe(200)
+    const row = await env.DB.prepare('SELECT status, status_id, status_category, completed_at FROM issues WHERE id = ?')
+      .bind(issue.id)
+      .first()
+    expect(row).toStrictEqual({ status: 'done', status_id: null, status_category: '', completed_at: expect.any(Number) })
   })
 
   test('handles GET /api/issues?statusId= filters by statusId', async () => {
