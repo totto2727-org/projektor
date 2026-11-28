@@ -103,7 +103,12 @@ describe('generated Base UI Shell', () => {
 
   test('retains a native login POST and the exact server return URL', () => {
     render(
-      <Shell scope={null} pathname='/help' returnTo='/help?workspace=team'>
+      <Shell
+        // oxlint-disable-next-line unicorn/no-null -- An unauthenticated SSR request supplies a null scope.
+        scope={null}
+        pathname='/help'
+        returnTo='/help?workspace=team'
+      >
         <h1>Help</h1>
       </Shell>,
     )
