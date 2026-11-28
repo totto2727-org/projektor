@@ -3,7 +3,7 @@
 import type { ValidationError } from '@tanstack/react-form'
 import { useForm, useSelector } from '@tanstack/react-form'
 import { Schema } from 'effect'
-import { useRef } from 'react'
+import { useCallback, useRef } from 'react'
 import type { JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -15,7 +15,7 @@ import { AttachmentFields } from './form-schemas.ts'
 import { useWikiSeed } from './wiki-seed-context.ts'
 
 const renderWikiAttachmentPicker = (
-  form: { setFieldValue: (name: 'file', value: File | undefined) => void },
+  onFileChange: (event: React.ChangeEvent<HTMLInputElement>) => void,
   uploadFile: File | undefined,
 ): JSX.Element => (
   <label className='relative cursor-pointer'>
@@ -24,9 +24,7 @@ const renderWikiAttachmentPicker = (
       name='file'
       required
       className='sr-only'
-      onChange={(event) => {
-        form.setFieldValue('file', event.currentTarget.files?.[0])
-      }}
+      onChange={onFileChange}
     />
     <Button as='span' variant='outline' size='sm'>
       {uploadFile ? uploadFile.name : 'Choose file'}
@@ -53,7 +51,7 @@ export const AttachmentUploadForm = ({
   const valid = useSelector(form.store, (state) => state.isValid)
   const errors = useSelector(form.store, (state): ValidationError[] => state.fieldMeta.file?.errors ?? [])
   const validatedSubmit = useRef(false)
-  const submit = async function submit(event: React.SyntheticEvent<HTMLFormElement>): Promise<void> {
+  const submit = useCallback(async function submit(event: React.SyntheticEvent<HTMLFormElement>): Promise<void> {
     if (validatedSubmit.current) {
       validatedSubmit.current = false
       return
@@ -66,7 +64,13 @@ export const AttachmentUploadForm = ({
     }
     validatedSubmit.current = true
     nativeForm.requestSubmit()
-  }
+  }, [form])
+  const onSubmit = useCallback((event: React.SyntheticEvent<HTMLFormElement>): void => {
+    void submit(event)
+  }, [submit])
+  const onFileChange = useCallback((event: React.ChangeEvent<HTMLInputElement>): void => {
+    form.setFieldValue('file', event.currentTarget.files?.[0])
+  }, [form])
   if (!seed.page) {
     return undefined
   }
@@ -75,12 +79,10 @@ export const AttachmentUploadForm = ({
       workspaceSlug={seed.workspaceSlug}
       entityType='wiki_page'
       entityId={seed.page.id}
-      onSubmit={(event) => {
-        void submit(event)
-      }}
+      onSubmit={onSubmit}
     >
       <div className='flex flex-wrap gap-2 items-center'>
-        {renderWikiAttachmentPicker(form, uploadFile)}
+        {renderWikiAttachmentPicker(onFileChange, uploadFile)}
         <Button type='submit' variant='primary' disabled={!valid}>
           Upload
         </Button>
