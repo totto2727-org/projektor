@@ -3,7 +3,7 @@
 import { query as serverQuery } from '@effront/core/query'
 import { Array, Effect, Predicate, Schema } from 'effect'
 import { useCallback, useState } from 'react'
-import type { InputEvent, JSX } from 'react'
+import type { InputEvent, JSX, KeyboardEvent } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { asyncEventHandler } from '@/async-event-handler.ts'
@@ -99,6 +99,17 @@ const LinkForm = ({
     },
     [setLinkFormRef, setLinkFormError],
   )
+  const handleReferenceKey = useCallback(
+    (event: KeyboardEvent<HTMLInputElement>): void => {
+      if (event.key === 'Enter') {
+        onAdd()
+      }
+      if (event.key === 'Escape') {
+        onCancel()
+      }
+    },
+    [onAdd, onCancel],
+  )
   return (
     <div className='flex flex-wrap gap-2 items-start max-sm:flex-col'>
       <Select ariaLabel='Link type' value={linkFormType} onChange={setLinkFormType} options={LINK_TYPE_OPTIONS} />
@@ -106,14 +117,7 @@ const LinkForm = ({
         type='text'
         value={linkFormRef}
         onInput={changeReference}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            onAdd()
-          }
-          if (event.key === 'Escape') {
-            onCancel()
-          }
-        }}
+        onKeyDown={handleReferenceKey}
         placeholder='PROJ-12'
         aria-label='Related issue reference'
         // oxlint-disable-next-line jsx-a11y/no-autofocus -- Keyboard activation replaces the trigger with this field.
@@ -191,6 +195,12 @@ export const RelationsSection = ({
   links: Readonly<IssueLink[]>
 }): JSX.Element => {
   const [linkFormOpen, setLinkFormOpen, restoreTrigger] = useInlineEditor()
+  const openLinkForm = useCallback((): void => {
+    setLinkFormOpen(true)
+  }, [setLinkFormOpen])
+  const closeLinkForm = useCallback((): void => {
+    setLinkFormOpen(false)
+  }, [setLinkFormOpen])
   const relationForm = useIssueForm({ type: 'relates_to', ref: '' }, RelationFormSchema)
   const [linkFormType, setLinkFormType] = relationForm.field('type')
   const [linkFormRef, setLinkFormRef] = relationForm.field('ref')
@@ -259,17 +269,13 @@ export const RelationsSection = ({
           setLinkFormError={setLinkFormError}
           addingLink={addingLink}
           onAdd={asyncEventHandler(addLink)}
-          onCancel={() => {
-            setLinkFormOpen(false)
-          }}
+          onCancel={closeLinkForm}
         />
       ) : (
         <button
           ref={restoreTrigger}
           type='button'
-          onClick={() => {
-            setLinkFormOpen(true)
-          }}
+          onClick={openLinkForm}
           className='text-sm text-text-muted hover:text-text-base transition-colors flex items-center gap-1'
         >
           <span className='text-base leading-none'>+</span>
