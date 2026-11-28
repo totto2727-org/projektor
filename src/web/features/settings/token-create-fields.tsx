@@ -43,6 +43,7 @@ const TokenExpiryField = ({ form, creating }: { form: TokenForm; creating: boole
           <Input
             id='tok-expiry'
             name='expiry'
+            // oxlint-disable-next-line react/forbid-component-props -- Limit the optional expiry field width on larger screens.
             className='sm:max-w-[240px]'
             type='number'
             min={1}
