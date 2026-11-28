@@ -96,13 +96,34 @@ const DangerZone = ({
         <Button variant='outline' size='sm' onClick={onRotateStart}>
           Rotate token
         </Button>
-        <Button variant='outline' size='sm' className='text-danger-text border-danger-border' onClick={onRevoke}>
+        <Button
+          variant='outline'
+          size='sm'
+          // oxlint-disable-next-line react/forbid-component-props -- Mark source revocation as a destructive action.
+          className='text-danger-text border-danger-border'
+          onClick={onRevoke}
+        >
           Revoke source
         </Button>
       </span>
     )}
   </div>
 )
+
+const renderRotatedToken = (token: string | undefined, onDone: () => void): false | JSX.Element =>
+  isNonEmptyText(token) && (
+    <FeedbackTokenReveal token={token}>
+      <Button
+        variant='outline'
+        size='sm'
+        // oxlint-disable-next-line react/forbid-component-props -- Separate the Done action from the newly rotated token.
+        className='mt-2'
+        onClick={onDone}
+      >
+        Done
+      </Button>
+    </FeedbackTokenReveal>
+  )
 
 export const FeedbackSourceSettings = ({ source, projectId, workspaceSlug, onChanged }: Props): JSX.Element => {
   const rotationInFlight = useRef(false)
@@ -183,13 +204,7 @@ export const FeedbackSourceSettings = ({ source, projectId, workspaceSlug, onCha
         </p>
       )}
 
-      {isNonEmptyText(newToken) && (
-        <FeedbackTokenReveal token={newToken}>
-          <Button variant='outline' size='sm' className='mt-2' onClick={handleNewTokenDone}>
-            Done
-          </Button>
-        </FeedbackTokenReveal>
-      )}
+      {renderRotatedToken(newToken, handleNewTokenDone)}
 
       {renderSourceDetails(source, toggleActive)}
 
