@@ -133,7 +133,7 @@ export const getIssue = function getIssue(
       ? eq(schema.issues.id, id)
       : match && and(eq(schema.projects.key, match[1]), eq(schema.issues.number, Number(match[2])))
     if (Predicate.isNullish(predicate)) {
-      return undefined
+      return
     }
     return issueSelect(db)
       .where(and(eq(schema.issues.workspaceId, workspaceId), predicate))
@@ -148,7 +148,7 @@ export const findIssueIdByRef = function findIssueIdByRef(
   return queryEffect('findIssueIdByRef', async () => {
     const match = ISSUE_REF_PATTERN.exec(ref)
     if (!match) {
-      return undefined
+      return
     }
     const issueNumber = Number(match[2])
     const row = await drizzle(db, { schema })
