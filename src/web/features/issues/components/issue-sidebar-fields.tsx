@@ -1,6 +1,7 @@
 'use client'
 
 import { Array } from 'effect'
+import { useMemo } from 'react'
 import type { CSSProperties, JSX, ReactNode } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -61,6 +62,7 @@ const StatusField = ({
   updatingStatus: boolean
   changeStatus: (statusId: string) => void
 }): JSX.Element => {
+  const statusOptions = useMemo(() => statuses.map(({ id, name }) => ({ label: name, value: id })), [statuses])
   if (Array.isReadonlyArrayNonEmpty(statuses)) {
     return (
       <Select
@@ -68,7 +70,7 @@ const StatusField = ({
         value={issue.status_id ?? ''}
         disabled={updatingStatus}
         onChange={changeStatus}
-        options={statuses.map(({ id, name }) => ({ label: name, value: id }))}
+        options={statusOptions}
         buttonStyle={issueStatusStyles(issue.status_category).button}
       />
     )
@@ -96,6 +98,10 @@ const TypeField = ({
   typeChangeError: string | null | undefined
   changeType: (typeId: string) => void
 }): JSX.Element => {
+  const typeOptions = useMemo(
+    () => [{ label: 'No type', value: '' }, ...taskTypes.map(({ id, name }) => ({ label: name, value: id }))],
+    [taskTypes],
+  )
   if (Array.isReadonlyArrayNonEmpty(taskTypes)) {
     return (
       <>
@@ -104,7 +110,7 @@ const TypeField = ({
           value={issue.type_id ?? ''}
           disabled={updatingType}
           onChange={changeType}
-          options={[{ label: 'No type', value: '' }, ...taskTypes.map(({ id, name }) => ({ label: name, value: id }))]}
+          options={typeOptions}
         />
         {/* PROJ-602: without this, a rejected type change (e.g. demoting an epic
 					that still has children) reverts the dropdown with zero explanation. */}
@@ -175,6 +181,13 @@ export const SidebarPanel = ({
   changeAssignee: (assigneeId: string) => void
   changeType: (typeId: string) => void
 }): JSX.Element => {
+  const memberOptions = useMemo(
+    () => [
+      { label: 'Unassigned', value: '' },
+      ...members.map((member) => ({ value: member.id, label: member.name ?? member.email })),
+    ],
+    [members],
+  )
   const storyPointsField = issue.customFields.find((field) => field.key === 'story_points')
 
   const renderAssigneeField = (): JSX.Element => (
@@ -185,10 +198,7 @@ export const SidebarPanel = ({
           value={issue.assignee_id ?? ''}
           disabled={updatingAssignee}
           onChange={changeAssignee}
-          options={[
-            { label: 'Unassigned', value: '' },
-            ...members.map((member) => ({ value: member.id, label: member.name ?? member.email })),
-          ]}
+          options={memberOptions}
         />
       ) : (
         <span className='text-sm text-text-base'>{issue.assignee_name ?? '—'}</span>
