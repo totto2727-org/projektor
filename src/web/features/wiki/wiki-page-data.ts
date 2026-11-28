@@ -7,7 +7,7 @@ import type { RefObject } from 'react'
 import type { RenderedMarkdown } from '@/components/markdown/render.ts'
 
 import type { WikiRevision } from './revisions-history.tsx'
-import type { WikiSeed } from './wiki-page-model.ts'
+import type { WikiPageData, WikiSeed } from './wiki-page-model.ts'
 import { useWikiSeed } from './wiki-seed-context.ts'
 
 const LATEST_REVISION_INDEX = 0
@@ -18,7 +18,7 @@ interface ContentMount {
 }
 
 export interface WikiPageLoadState {
-  page: WikiSeed['page']
+  page: WikiPageData | undefined
   markPageDeleted: () => void
   loading: boolean
   error: string | undefined
@@ -36,20 +36,21 @@ export const useWikiPageData = function useWikiPageData(
   _slug: string,
 ): WikiPageLoadState {
   const seed = useWikiSeed()
+  const seedPage = seed.page ?? undefined
   const [deletedPageId, setDeletedPageId] = useState<string>()
-  const [previousPage, setPreviousPage] = useState(seed.page)
-  if (previousPage !== seed.page) {
-    setPreviousPage(seed.page)
-    if (seed.page) {
+  const [previousPage, setPreviousPage] = useState(seedPage)
+  if (previousPage !== seedPage) {
+    setPreviousPage(seedPage)
+    if (seedPage) {
       setDeletedPageId(undefined)
     }
   }
-  const page = seed.page?.id === deletedPageId && Predicate.isNotNullish(deletedPageId) ? null : seed.page
+  const page = seedPage?.id === deletedPageId && Predicate.isNotNullish(deletedPageId) ? undefined : seedPage
   const markPageDeleted = (): void => {
-    setDeletedPageId(seed.page?.id)
+    setDeletedPageId(seedPage?.id)
   }
   const loading = false
-  const error = seed.slug && !seed.page ? '404' : undefined
+  const error = seed.slug && !seedPage ? '404' : undefined
   const { revisions } = seed
   const latestRevision = revisions.at(LATEST_REVISION_INDEX)
   const [showHistory, setShowHistory] = useState(false)

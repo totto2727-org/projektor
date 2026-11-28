@@ -36,7 +36,7 @@ export interface DraftAutosaveOptions {
   editing: boolean
   editTitle: string
   editContent: string
-  page: WikiPageData | null
+  page: WikiPageData | undefined
   draftBanner: ServerDraft | null | undefined
   basePrecondition: WikiRevisionPrecondition
   saving: boolean

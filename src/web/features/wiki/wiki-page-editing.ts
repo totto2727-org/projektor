@@ -193,7 +193,7 @@ const useWikiDraftRecovery = (
 
 interface WikiEditEditor {
   workspaceSlug: string | undefined
-  page: WikiPageData | null
+  page: WikiPageData | undefined
   latestRevisionId: string | null | undefined
   fields: ReturnType<typeof useWikiEditFields>
   session: ReturnType<typeof useWikiEditState>
@@ -533,7 +533,7 @@ const makeWikiPublishActions = function makeWikiPublishActions(editor: WikiEditE
 
 export const useWikiEditing = function useWikiEditing(
   workspaceSlug: string | undefined,
-  page: WikiPageData | null,
+  page: WikiPageData | undefined,
   latestRevisionId: string | null | undefined,
 ): WikiEditingState {
   const seed = useWikiSeed()

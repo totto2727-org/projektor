@@ -45,7 +45,7 @@ export interface WikiAttachmentState {
 
 export const useWikiAttachments = function useWikiAttachments(
   workspaceSlug: string | undefined,
-  page: WikiPageData | null,
+  page: WikiPageData | undefined,
 ): WikiAttachmentState {
   const seed = useWikiSeed()
   const [uploadFormOpen, setUploadFormOpen] = useState(false)
@@ -178,7 +178,7 @@ export interface WikiMoveState {
  */
 export const useMovePage = function useMovePage(
   workspaceSlug: string | undefined,
-  page: WikiPageData | null,
+  page: WikiPageData | undefined,
 ): WikiMoveState {
   const [moving, setMoving] = useState(false)
   const moveForm = useForm({
@@ -241,7 +241,7 @@ export const useMovePage = function useMovePage(
  */
 export const useWikiVerify = function useWikiVerify(
   workspaceSlug: string | undefined,
-  page: WikiPageData | null,
+  page: WikiPageData | undefined,
 ): { verifying: boolean; verifyError: string | undefined; verifyPage: () => Promise<void> } {
   const [verifying, setVerifying] = useState(false)
   const [verifyError, setVerifyError] = useState<string>()
@@ -273,7 +273,7 @@ export interface WikiActions {
 export const createWikiActions = function createWikiActions(
   args: Readonly<{
     workspaceSlug: string | undefined
-    page: WikiPageData | null
+    page: WikiPageData | undefined
     setSlug: (nextSlug: string) => void
     setEditing: (isEditing: boolean) => void
     flushDraftNow: () => void
