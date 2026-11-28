@@ -3,7 +3,7 @@
 import { useForm } from '@tanstack/react-form'
 import type { FormAsyncValidateOrFn, FormValidateOrFn } from '@tanstack/react-form'
 import { Schema } from 'effect'
-import { useActionState, useRef, useState } from 'react'
+import { useActionState, useCallback, useRef, useState } from 'react'
 import type { JSX } from 'react'
 
 import { Button } from '@/components/ui/button.tsx'
@@ -13,6 +13,8 @@ import { createToken } from './actions.ts'
 import { CreateTokenInputSchema } from './input-schemas.ts'
 import { NewTokenPanel } from './new-token-panel.tsx'
 import { TokenCreateForm } from './token-create-fields.tsx'
+
+const NEXT_TASK_DELAY_MS = 0
 
 const tokenValidator = Schema.toStandardSchemaV1(CreateTokenInputSchema)
 
@@ -70,16 +72,16 @@ export const useTokenCreation = (
   const error = visibleResult?.ok === false ? visibleResult.message : undefined
   const inputRef = useRef<HTMLInputElement>(null)
   const form = useTokenForm(workspaceSlug)
-  const open = function open(): void {
+  const open = useCallback(() => {
     setShowCreate(true)
     form.reset()
     setDismissedResult(createResult)
-    setTimeout(() => inputRef.current?.focus(), 0)
-  }
-  const close = function close(): void {
+    setTimeout(() => inputRef.current?.focus(), NEXT_TASK_DELAY_MS)
+  }, [createResult, form])
+  const close = useCallback(() => {
     setShowCreate(false)
     setDismissedResult(createResult)
-  }
+  }, [createResult])
   return {
     createButton: showCreate ? undefined : (
       <Button variant='primary' size='sm' onClick={open}>
