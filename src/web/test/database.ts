@@ -28,6 +28,7 @@ export const createTestDatabase = function createTestDatabase(): {
       },
       first: async (column?: string) => {
         const row = sqlite.prepare(query).get(...values)
+        // oxlint-disable-next-line unicorn/no-null -- D1 first() returns null for an absent row or column.
         return Predicate.isNotNullish(column) && String.isNonEmpty(column) ? (row?.[column] ?? null) : (row ?? null)
       },
       run: async () => {
