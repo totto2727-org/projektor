@@ -2,8 +2,8 @@
 
 import { useForm } from '@tanstack/react-form'
 import { Schema } from 'effect'
-import { useEffect } from 'react'
-import type { JSX } from 'react'
+import { useCallback, useEffect } from 'react'
+import type { ChangeEvent, JSX } from 'react'
 
 import { Button } from '@/components/ui/button.tsx'
 import { Input, Textarea } from '@/components/ui/input.tsx'
@@ -33,7 +33,6 @@ const selectGroupFormStatus = <Errors,>(state: {
 
 interface GroupTextField {
   handleBlur: () => void
-  handleChange: (value: string) => void
   state: { value: string }
 }
 
@@ -79,6 +78,12 @@ export const useRenameGroupForm = ({
     validators: { onMount: nameValidator, onChange: nameValidator, onSubmit: nameValidator },
   })
 
+  const changeName = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      nameForm.setFieldValue('name', event.currentTarget.value)
+    },
+    [nameForm],
+  )
   const renderGroupNameField = (): JSX.Element => (
     <nameForm.Field name='name'>
       {(field) => (
@@ -90,9 +95,7 @@ export const useRenameGroupForm = ({
           maxLength={100}
           disabled={busy}
           onBlur={field.handleBlur}
-          onChange={(event) => {
-            field.handleChange(event.currentTarget.value)
-          }}
+          onChange={changeName}
         />
       )}
     </nameForm.Field>
@@ -149,6 +152,12 @@ export const useEditDescriptionForm = ({
     },
   })
 
+  const changeDescription = useCallback(
+    (event: ChangeEvent<HTMLTextAreaElement>) => {
+      descriptionForm.setFieldValue('description', event.currentTarget.value)
+    },
+    [descriptionForm],
+  )
   const renderGroupDescriptionField = (): JSX.Element => (
     <descriptionForm.Field name='description'>
       {(field) => (
@@ -159,9 +168,7 @@ export const useEditDescriptionForm = ({
           maxLength={500}
           disabled={busy}
           onBlur={field.handleBlur}
-          onChange={(event) => {
-            field.handleChange(event.currentTarget.value)
-          }}
+          onChange={changeDescription}
         />
       )}
     </descriptionForm.Field>
@@ -221,6 +228,12 @@ export const useAddGroupMemberForm = ({
     (member) => !adminRole(member.role) && !detail.members.some((row) => row.userId === member.id),
   )
 
+  const changeMember = useCallback(
+    (event: ChangeEvent<HTMLSelectElement>) => {
+      memberForm.setFieldValue('userId', event.currentTarget.value)
+    },
+    [memberForm],
+  )
   const renderAddableMemberSelect = (field: GroupTextField): JSX.Element => (
     <select
       className={INPUT}
@@ -229,9 +242,7 @@ export const useAddGroupMemberForm = ({
       value={field.state.value}
       disabled={busy}
       onBlur={field.handleBlur}
-      onChange={(event) => {
-        field.handleChange(event.currentTarget.value)
-      }}
+      onChange={changeMember}
     >
       <option value=''>Add a member…</option>
       {addable.map((member) => (
@@ -289,6 +300,12 @@ export const useGrantProjectForm = ({
     }
   }, [result, grantForm])
 
+  const changeRole = useCallback(
+    (event: ChangeEvent<HTMLSelectElement>) => {
+      grantForm.setFieldValue('role', event.currentTarget.value)
+    },
+    [grantForm],
+  )
   const renderGrantRoleSelect = (field: GroupTextField): JSX.Element => (
     <select
       className={INPUT}
@@ -297,9 +314,7 @@ export const useGrantProjectForm = ({
       value={field.state.value}
       disabled={busy}
       onBlur={field.handleBlur}
-      onChange={(event) => {
-        field.handleChange(event.currentTarget.value)
-      }}
+      onChange={changeRole}
     >
       {ROLES.map((role) => (
         <option key={role} value={role}>
@@ -311,6 +326,12 @@ export const useGrantProjectForm = ({
 
   const grantable = projects.filter((project) => !detail.grants.some((row) => row.projectId === project.id))
 
+  const changeProject = useCallback(
+    (event: ChangeEvent<HTMLSelectElement>) => {
+      grantForm.setFieldValue('projectId', event.currentTarget.value)
+    },
+    [grantForm],
+  )
   const renderGrantableProjectSelect = (field: GroupTextField): JSX.Element => (
     <select
       id={`group-grant-project-${detail.id}`}
@@ -320,9 +341,7 @@ export const useGrantProjectForm = ({
       value={field.state.value}
       disabled={busy}
       onBlur={field.handleBlur}
-      onChange={(event) => {
-        field.handleChange(event.currentTarget.value)
-      }}
+      onChange={changeProject}
     >
       <option value=''>Grant a project…</option>
       {grantable.map((project) => (
