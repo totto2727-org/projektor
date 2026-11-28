@@ -45,24 +45,34 @@ const issue: IssueData = {
   title: 'Issue',
   body: 'Original body',
   priority: 'medium',
+  // oxlint-disable-next-line unicorn/no-null -- The issue DTO represents an unset assignee_id as null.
   assignee_id: null,
+  // oxlint-disable-next-line unicorn/no-null -- The issue DTO represents an unset assignee_name as null.
   assignee_name: null,
+  // oxlint-disable-next-line unicorn/no-null -- The issue DTO represents an unset parent_id as null.
   parent_id: null,
   project_key: 'PROJ',
   project_name: 'Project',
+  // oxlint-disable-next-line unicorn/no-null -- The issue DTO represents an unset type_id as null.
   type_id: null,
+  // oxlint-disable-next-line unicorn/no-null -- The issue DTO represents an unset type_key as null.
   type_key: null,
+  // oxlint-disable-next-line unicorn/no-null -- The issue DTO represents an unset type_name as null.
   type_name: null,
+  // oxlint-disable-next-line unicorn/no-null -- The issue DTO represents an unset status_id as null.
   status_id: null,
+  // oxlint-disable-next-line unicorn/no-null -- The issue DTO represents an unset status_key as null.
   status_key: null,
+  // oxlint-disable-next-line unicorn/no-null -- The issue DTO represents an unset status_name as null.
   status_name: null,
+  // oxlint-disable-next-line unicorn/no-null -- The issue DTO represents an unset status_category as null.
   status_category: null,
   created_at: 1,
   updated_at: 1,
   customFields: [],
 }
 
-const deferred = function deferred<T>() {
+const deferred = function deferred<T>(): Pick<PromiseWithResolvers<T>, 'promise' | 'resolve'> {
   const { promise, resolve } = Promise.withResolvers<T>()
   return { promise, resolve }
 }
