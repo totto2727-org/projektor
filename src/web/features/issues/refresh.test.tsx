@@ -33,14 +33,18 @@ const listData = function listData(): IssuesInitialData {
   return {
     currentUserId: scope.user.id,
     view: 'list',
+    // oxlint-disable-next-line unicorn/no-null -- The last SSR issue page has no next cursor.
     page: { items: [issue()], nextCursor: null, total: 1 },
     statuses,
     taskTypes,
+    // oxlint-disable-next-line unicorn/no-null -- Workspace-wide SSR has no selected project.
     project: null,
     projects: [project, secondProject],
     epics: [],
     sprints: [],
+    // oxlint-disable-next-line unicorn/no-null -- No sprint is selected in the SSR seed.
     sprintDetail: null,
+    // oxlint-disable-next-line unicorn/no-null -- Search has not yet produced a result.
     search: { query: '', results: null },
   }
 }
@@ -53,6 +57,7 @@ const detailData = function detailData(): IssueDetailInitialData {
     statuses,
     taskTypes,
     members: [scope.user],
+    // oxlint-disable-next-line unicorn/no-null -- The issue has no parent in the SSR detail DTO.
     parent: null,
     children: [],
     currentUserId: scope.user.id,
@@ -89,9 +94,11 @@ describe('canonical issues SSR refresh', () => {
         ...data,
         page: {
           items: [issue({ id: 'issue-b', title: 'Canonical replacement' })],
+          // oxlint-disable-next-line unicorn/no-null -- The refreshed page has no next cursor.
           nextCursor: null,
           total: 1,
         },
+        // oxlint-disable-next-line unicorn/no-null -- The added status has no configured color.
         statuses: [...statuses, { id: 'review', key: 'review', name: 'Review', category: 'started', color: null }],
       }),
     )
@@ -155,6 +162,7 @@ describe('canonical issues SSR refresh', () => {
     const initialData: EpicsInitialData = {
       page: {
         items: [issue({ type_key: 'epic', type_id: 'epic-type' })],
+        // oxlint-disable-next-line unicorn/no-null -- The refreshed page has no next cursor.
         nextCursor: null,
         total: 1,
       },
@@ -185,6 +193,7 @@ describe('canonical issues SSR refresh', () => {
             issue({ id: 'epic-first', title: 'First refreshed epic', type_key: 'epic' }),
             issue({ id: 'epic-last', title: 'Last refreshed epic', type_key: 'epic' }),
           ],
+          // oxlint-disable-next-line unicorn/no-null -- The refreshed page has no next cursor.
           nextCursor: null,
           total: 2,
         },
