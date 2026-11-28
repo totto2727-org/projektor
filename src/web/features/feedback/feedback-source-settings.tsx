@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -52,7 +52,7 @@ const renderSourceDetails = (source: FeedbackSource, onToggleActive: () => Promi
 
     <div className='flex flex-col gap-1'>
       <span className='text-[0.8rem] font-semibold text-text-muted'>Status</span>
-      <Button variant='outline' size='sm' className='w-fit' onClick={asyncEventHandler(onToggleActive)}>
+      <Button variant='outline' size='sm' onClick={asyncEventHandler(onToggleActive)}>
         {source.isActive ? 'Active' : 'Inactive'}
       </Button>
     </div>
@@ -111,7 +111,7 @@ export const FeedbackSourceSettings = ({ source, projectId, workspaceSlug, onCha
   const [newToken, setNewToken] = useState<string>()
   const [error, setError] = useState<string>()
 
-  const toggleActive = async function toggleActive(): Promise<void> {
+  const toggleActive = useCallback(async function toggleActive(): Promise<void> {
     try {
       unwrapResult(
         await setFeedbackSourceActive({
@@ -125,9 +125,9 @@ export const FeedbackSourceSettings = ({ source, projectId, workspaceSlug, onCha
     } catch (caughtError) {
       setError(String(caughtError))
     }
-  }
+  }, [onChanged, projectId, source.id, source.isActive, workspaceSlug])
 
-  const confirmRotate = async function confirmRotate(): Promise<void> {
+  const confirmRotate = useCallback(async function confirmRotate(): Promise<void> {
     if (rotationInFlight.current) {
       return
     }
@@ -147,9 +147,9 @@ export const FeedbackSourceSettings = ({ source, projectId, workspaceSlug, onCha
     }
     rotationInFlight.current = false
     setRotationBusy(false)
-  }
+  }, [onChanged, projectId, source.id, workspaceSlug])
 
-  const revoke = async function revoke(): Promise<void> {
+  const revoke = useCallback(async function revoke(): Promise<void> {
     // oxlint-disable-next-line no-alert -- Wait for approval before revoking the feedback source token.
     if (!globalThis.confirm(`Revoke ${source.name}? Its token will stop accepting feedback.`)) {
       return
@@ -160,7 +160,14 @@ export const FeedbackSourceSettings = ({ source, projectId, workspaceSlug, onCha
     } catch (caughtError) {
       setError(String(caughtError))
     }
-  }
+  }, [onChanged, projectId, source.id, source.name, workspaceSlug])
+
+  const handleNewTokenDone = useCallback(() => setNewToken(undefined), [])
+  const handleRotateStart = useCallback(() => setRotating(true), [])
+  const handleRotateCancel = useCallback(() => setRotating(false), [])
+  const handleRotateConfirm = useCallback(() => {
+    void confirmRotate()
+  }, [confirmRotate])
 
   return (
     <section className='flex flex-col gap-4 max-w-[520px]'>
@@ -176,9 +183,7 @@ export const FeedbackSourceSettings = ({ source, projectId, workspaceSlug, onCha
             variant='outline'
             size='sm'
             className='mt-2'
-            onClick={() => {
-              setNewToken(undefined)
-            }}
+            onClick={handleNewTokenDone}
           >
             Done
           </Button>
@@ -190,15 +195,9 @@ export const FeedbackSourceSettings = ({ source, projectId, workspaceSlug, onCha
       <DangerZone
         busy={rotationBusy}
         rotating={rotating}
-        onRotateStart={() => {
-          setRotating(true)
-        }}
-        onRotateCancel={() => {
-          setRotating(false)
-        }}
-        onRotateConfirm={() => {
-          void confirmRotate()
-        }}
+        onRotateStart={handleRotateStart}
+        onRotateCancel={handleRotateCancel}
+        onRotateConfirm={handleRotateConfirm}
         onRevoke={asyncEventHandler(revoke)}
       />
     </section>
