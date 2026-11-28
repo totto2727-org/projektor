@@ -13,7 +13,7 @@ type Orm = ReturnType<typeof drizzle<typeof schema>>
 
 export interface WikiChangeEvent {
   id: string
-  action: 'created' | 'updated' | 'deleted'
+  action: string
   pageId: string
   slug: string | null
   title: string | null
@@ -108,7 +108,7 @@ interface WikiActivityRow {
  * went away.
  */
 const eventFieldsFor = function eventFieldsFor(
-  action: 'created' | 'updated' | 'deleted',
+  action: string,
   row: WikiActivityRow,
 ): {
   slug: string | null | undefined
@@ -148,7 +148,7 @@ const toWikiChangeEvent = async function toWikiChangeEvent(
   projectId: string | undefined,
   canSeeProject: (id: string) => Promise<boolean>,
 ): Promise<WikiChangeEvent | undefined> {
-  const action = row.action as 'created' | 'updated' | 'deleted'
+  const { action } = row
   if (action !== 'deleted' && Predicate.isNotNullish(row.pageDeletedAt) && Predicate.isNotNullish(row.pageDeletedAt)) {
     return undefined
   }
@@ -204,14 +204,17 @@ const loadWikiWatchSets = async function loadWikiWatchSets(
  * `matched` in place.
  */
 const matchSubtreeWatches = async function matchSubtreeWatches(
-  ctx: ServiceCtx,
   orm: Orm,
-  pending: Map<string, string>,
-  subtreeRootIds: ReadonlySet<string>,
-  matched: Set<string>,
+  workspaceId: string,
+  {
+    pending,
+    matched,
+    subtreeRootIds,
+  }: { pending: Map<string, string>; matched: Set<string>; subtreeRootIds: ReadonlySet<string> },
 ): Promise<void> {
   // oxlint-disable-next-line rules/no-for-loops -- Stop when all watches are resolved or the ancestor depth limit is reached.
   for (
+    // oxlint-disable-next-line rules/no-let -- The depth advances one batched ancestor level at a time.
     let depth = 0;
     depth < Number.increment(WIKI_MAX_NESTING_DEPTH) && Boolean(pending.size);
     depth = Number.increment(depth)
@@ -222,7 +225,7 @@ const matchSubtreeWatches = async function matchSubtreeWatches(
       orm
         .select({ id: schema.wikiPages.id, parentId: schema.wikiPages.parentId })
         .from(schema.wikiPages)
-        .where(and(inArray(schema.wikiPages.id, chunk), eq(schema.wikiPages.workspaceId, ctx.workspaceId))),
+        .where(and(inArray(schema.wikiPages.id, chunk), eq(schema.wikiPages.workspaceId, workspaceId))),
     )
     const parentOf = new Map(rows.map((row) => [row.id, row.parentId]))
     Iterable.forEach(pending, ([candidate, cur]) => {
@@ -264,7 +267,7 @@ const watchedPageIds = async function watchedPageIds(
     }
   })
 
-  await matchSubtreeWatches(ctx, orm, pending, subtreeRootIds, matched)
+  await matchSubtreeWatches(orm, ctx.workspaceId, { pending, matched, subtreeRootIds })
   return matched
 }
 
