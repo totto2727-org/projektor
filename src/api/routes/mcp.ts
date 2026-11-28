@@ -50,7 +50,6 @@ import { capabilityForMcpTool, tokenAllows } from '#contracts/auth-scopes.ts'
 import type { Capability } from '#contracts/auth-scopes.ts'
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN } from '#contracts/http-status.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import type { HonoEnv } from '#types'
 
 /*
@@ -185,7 +184,8 @@ const parseRequest = function parseRequest(
   raw: unknown,
 ): { body: Record<string, unknown> } | { error: ReturnType<typeof jsonRpcError> } {
   if (!Predicate.isObject(raw) || !Predicate.isString(raw.method)) {
-    const id = Predicate.isObject(raw) ? (raw.id ?? JSON_NULL) : JSON_NULL
+    // oxlint-disable-next-line unicorn/no-null -- JSON-RPC requires a null response ID when the request ID is unknown.
+    const id = (Predicate.isObject(raw) ? raw.id : undefined) ?? null
     return { error: jsonRpcError(id, { code: JSON_RPC_INVALID_REQUEST, message: 'Invalid Request' }) }
   }
   if (raw.jsonrpc !== JSON_RPC_VERSION) {
@@ -428,7 +428,8 @@ mcpRouter.post('/:workspaceId', async (httpContext) => {
    * isn't a request object is an invalid request (-32600) — neither is a 500.
    */
   const request = await jsonBody(httpContext).then(parseRequest, () => ({
-    error: jsonRpcError(JSON_NULL, { code: JSON_RPC_PARSE_ERROR, message: 'Parse error' }),
+    // oxlint-disable-next-line unicorn/no-null -- JSON-RPC requires a null response ID when the request ID is unknown.
+    error: jsonRpcError(null, { code: JSON_RPC_PARSE_ERROR, message: 'Parse error' }),
   }))
   if ('error' in request) {
     return httpContext.json(request.error, HTTP_BAD_REQUEST)

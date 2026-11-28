@@ -1,7 +1,6 @@
 import type { Types } from 'effect'
 import { Effect, Schema } from 'effect'
 
-import { JSON_NULL } from '#contracts/json-null.ts'
 import type { CoreReply } from '#core/contract.ts'
 import { coreReply } from '#core/contract.ts'
 import { publicDomainFailure } from '#core/domain-errors.ts'
@@ -37,7 +36,8 @@ export const makeApiCoreHandlers = function makeApiCoreHandlers<R>(
         'apiMaintenance',
         Schema.Null,
         Effect.flatMap(envSource, (env) =>
-          runMaintenance(env).pipe(Effect.mapError(publicDomainFailure), Effect.as(JSON_NULL)),
+          // oxlint-disable-next-line unicorn/no-null -- The maintenance RPC encodes success with Schema.Null.
+          runMaintenance(env).pipe(Effect.mapError(publicDomainFailure), Effect.as(null)),
         ),
       ),
   }

@@ -8,7 +8,6 @@ import { ApiError } from '#contracts/errors.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_BAD_REQUEST, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { VersionedWikiDraftInputSchema, WikiDraftRevisionInputSchema } from '#contracts/inputs/wiki.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { checkedPageRead, requireDataWorkspace } from '#contracts/web-data.ts'
 import {
@@ -69,7 +68,8 @@ const importScope = function importScope(
 
 const recoverPublishedDraft = (cause: unknown): typeof Published.Type => {
   hostDiagnostics.error('[core] wiki draft cleanup failed after publication', cause)
-  return { ok: true, draftRevision: JSON_NULL }
+  // oxlint-disable-next-line unicorn/no-null -- A successful publication reports a null revision when draft cleanup fails.
+  return { ok: true, draftRevision: null }
 }
 
 const publishWikiPage = async function publishWikiPage(

@@ -1,6 +1,5 @@
 import { Schema } from 'effect'
 
-import { JSON_NULL } from './json-null.ts'
 import { firstCodePoint, trimNonEmptyText } from './non-empty-text.ts'
 import { fieldsInOrder } from './ordered-fields.ts'
 
@@ -19,9 +18,12 @@ export type BrandConfig = Schema.Schema.Type<typeof DeploymentBrand>
 export const defaultBrand: BrandConfig = fieldsInOrder([
   ['name', 'Projektor'],
   ['mark', 'P'],
-  ['accent', JSON_NULL],
-  ['onAccent', JSON_NULL],
-  ['logoUrl', JSON_NULL],
+  // oxlint-disable-next-line unicorn/no-null -- The serialized brand includes this nullable property when no override is configured.
+  ['accent', null],
+  // oxlint-disable-next-line unicorn/no-null -- The serialized brand includes this nullable property when no override is configured.
+  ['onAccent', null],
+  // oxlint-disable-next-line unicorn/no-null -- The serialized brand includes this nullable property when no override is configured.
+  ['logoUrl', null],
 ])
 
 interface BrandEnvironment {
@@ -41,8 +43,11 @@ export const deploymentBrand = function deploymentBrand(env: BrandEnvironment): 
   return fieldsInOrder([
     ['name', name],
     ['mark', firstCodePoint(env.BRAND_MARK?.trim() ?? '') ?? deriveBrandMark(name)],
-    ['accent', trimNonEmptyText(env.BRAND_ACCENT) ?? JSON_NULL],
-    ['onAccent', trimNonEmptyText(env.BRAND_ON_ACCENT) ?? JSON_NULL],
-    ['logoUrl', trimNonEmptyText(env.BRAND_LOGO_URL) ?? JSON_NULL],
+    // oxlint-disable-next-line unicorn/no-null -- The serialized brand includes this nullable property when no override is configured.
+    ['accent', trimNonEmptyText(env.BRAND_ACCENT) ?? null],
+    // oxlint-disable-next-line unicorn/no-null -- The serialized brand includes this nullable property when no override is configured.
+    ['onAccent', trimNonEmptyText(env.BRAND_ON_ACCENT) ?? null],
+    // oxlint-disable-next-line unicorn/no-null -- The serialized brand includes this nullable property when no override is configured.
+    ['logoUrl', trimNonEmptyText(env.BRAND_LOGO_URL) ?? null],
   ])
 }

@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { Array, Predicate, Effect } from 'effect'
+import { Array, Option, Predicate, Effect } from 'effect'
 import type { Schema, Types } from 'effect'
 
 import * as groups from '#commands/groups.ts'
@@ -9,7 +9,6 @@ import * as workspaces from '#commands/workspaces.ts'
 import { isInteractiveBrowserSession } from '#contracts/api-auth.ts'
 import type { ApiError, ScopeError } from '#contracts/errors.ts'
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import {
   ConnectorsSchema,
@@ -199,13 +198,14 @@ const makeSettingsReadHandlers = function makeSettingsReadHandlers<R>(
             const info = yield* Effect.try({
               catch: publicDomainFailure,
               try: () => workspaces.getWorkspaceMcpInfo(ctx, workspace, apiOrigin),
-            }).pipe(Effect.catch(() => Effect.succeed(JSON_NULL)))
+            }).pipe(Effect.option)
             return fieldsInOrder([
               ['tokens', tokens],
               ['tokensDenied', !admin(ctx.role)],
               ['grants', grants],
               ['connectorsDenied', false],
-              ['info', info],
+              // oxlint-disable-next-line unicorn/no-null -- The settings RPC includes a null info field when MCP discovery fails.
+              ['info', Option.isSome(info) ? info.value : null],
             ])
           }).pipe(Effect.mapError(publicWebFailure)),
         ),

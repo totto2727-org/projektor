@@ -2,7 +2,6 @@ import { String, Array, Iterable, Predicate, Number, Option, Struct } from 'effe
 import { z } from 'zod'
 
 import { ValidationError } from '#contracts/errors.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 /*
@@ -259,7 +258,8 @@ const selectIssueFields = function selectIssueFields(
   }
   const picked: Record<string, unknown> = {}
   Iterable.forEach(fields, (field) => {
-    picked[field] = Object.hasOwn(source, field) ? (source[field] ?? JSON_NULL) : JSON_NULL
+    // oxlint-disable-next-line unicorn/no-null -- MCP field selection includes every requested key, including missing values.
+    picked[field] = (Object.hasOwn(source, field) ? source[field] : undefined) ?? null
   })
   return picked
 }

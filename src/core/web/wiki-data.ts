@@ -8,7 +8,6 @@ import { sanitizeFtsQuery } from '#commands/sql.ts'
 import { readWikiDraftState } from '#commands/wiki-drafts.ts'
 import { ApiError, ScopeError } from '#contracts/errors.ts'
 import { HTTP_FORBIDDEN, HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import type { WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
@@ -202,15 +201,15 @@ const wikiPageVisibility = function wikiPageVisibility(
 
 const readPersonalDraft = function readPersonalDraft(
   read: () => ReturnType<typeof readWikiDraftState>,
-): Effect.Effect<typeof DraftState.Type & { status: 'ready' | 'failed' }> {
+): Effect.Effect<{ state?: typeof DraftState.Type; status: 'ready' | 'failed' }> {
   return Effect.tryPromise({
     catch: dataError,
     try: read,
   }).pipe(
     Effect.flatMap(decodeWikiDraftState),
     Effect.mapError(dataError),
-    Effect.map((state) => ({ ...state, status: 'ready' as const })),
-    Effect.orElseSucceed(() => ({ draft: JSON_NULL, revision: JSON_NULL, status: 'failed' as const })),
+    Effect.map((state) => ({ state, status: 'ready' as const })),
+    Effect.orElseSucceed(() => ({ state: undefined, status: 'failed' as const })),
   )
 }
 
@@ -261,14 +260,12 @@ export const loadWikiData = function loadWikiData(
 ): Effect.Effect<WikiPageData, ApiError | ScopeError> {
   return Effect.gen(function* () {
     const selected = scope.selection
-    const workspace = yield* selectedWikiWorkspace(scope, selected)
+    const { id: workspaceId, slug: workspaceSlug } = yield* selectedWikiWorkspace(scope, selected)
     const db = yield* Effect.try({ catch: dataError, try: () => requireDataDatabase(env.DB) })
-    const workspaceSlug = workspace.slug
     const route = wikiRouteInput(url, params.slug)
     const projectId =
       selected.kind === 'project' && url.searchParams.get('scope') !== 'workspace' ? selected.project.id : ''
-    const visibility = yield* wikiPageVisibility(scope, workspace.id, projectId)
-    const mode = wikiRouteMode(url)
+    const visibility = yield* wikiPageVisibility(scope, workspaceId, projectId)
     const now = currentEpochSeconds()
     const options = {
       ...(projectId ? { projectId, includeWorkspacePages: true } : {}),
@@ -280,18 +277,17 @@ export const loadWikiData = function loadWikiData(
       ? yield* readAuthorizedWikiPage(db, scope, route.slug).pipe(
           Effect.flatMap((authorized) => wikiPageSnapshot(authorized, now)),
         )
-      : JSON_NULL
-    const treeRows = yield* wikiData.listWikiTreeRows(db, workspace.id, options).pipe(Effect.mapError(dataError))
-    const roots = wikiTree(treeRows)
+      : undefined
+    const treeRows = yield* wikiData.listWikiTreeRows(db, workspaceId, options).pipe(Effect.mapError(dataError))
     const ftsQuery = sanitizeFtsQuery(route.searchQuery)
-    const rawVisibility = yield* wikiQueryVisibility(scope, workspace.id)
+    const rawVisibility = yield* wikiQueryVisibility(scope, workspaceId)
     const { draftResult, ...collections } = yield* Effect.all(
       {
-        tree: decodeWikiTree(roots).pipe(Effect.mapError(dataError)),
+        tree: decodeWikiTree(wikiTree(treeRows)).pipe(Effect.mapError(dataError)),
         templates: wikiData
-          .listWikiTemplates(db, workspace.id, { visibility })
+          .listWikiTemplates(db, workspaceId, { visibility })
           .pipe(Effect.flatMap(decodeWikiTemplates), Effect.mapError(dataError)),
-        stalePages: wikiData.listStaleWikiPages(db, workspace.id, { ...options, now, limit: 50, offset: 0 }).pipe(
+        stalePages: wikiData.listStaleWikiPages(db, workspaceId, { ...options, now, limit: 50, offset: 0 }).pipe(
           Effect.map((rows) => rows.map((item) => ({ ...item, freshness: freshness(item, now) }))),
           Effect.flatMap(decodeStaleWikiPages),
           Effect.mapError(dataError),
@@ -299,12 +295,12 @@ export const loadWikiData = function loadWikiData(
         filteredPages:
           route.filterType || route.filterStatus || route.filterTags
             ? wikiData
-                .listWikiPages(db, workspace.id, { ...options, ...filters })
+                .listWikiPages(db, workspaceId, { ...options, ...filters })
                 .pipe(Effect.flatMap(decodeWikiListItems), Effect.mapError(dataError))
             : Effect.succeed([]),
         searchResults: route.searchQuery
           ? searchWikiPages(
-              wikiData.searchWiki(db, workspace.id, ftsQuery, {
+              wikiData.searchWiki(db, workspaceId, ftsQuery, {
                 ...options,
                 ...filters,
                 now,
@@ -317,11 +313,11 @@ export const loadWikiData = function loadWikiData(
           : Effect.succeed([]),
         revisions: page
           ? wikiData
-              .listWikiRevisions(db, workspace.id, page.id)
+              .listWikiRevisions(db, workspaceId, page.id)
               .pipe(Effect.flatMap(decodeWikiRevisions), Effect.mapError(dataError))
           : Effect.succeed([]),
         attachments: page
-          ? listAttachments(db, workspace.id, {
+          ? listAttachments(db, workspaceId, {
               entityType: 'wiki_page',
               entityId: page.id,
               // The owner page was authorized above. A wiki_ref target is checked separately.
@@ -331,24 +327,27 @@ export const loadWikiData = function loadWikiData(
         draftResult:
           page && scope.user.email !== 'public-viewer@projektor.local'
             ? readPersonalDraft(async () =>
-                readWikiDraftState(db, { workspaceId: workspace.id, pageId: page.id, userId: scope.user.id }),
+                readWikiDraftState(db, { workspaceId, pageId: page.id, userId: scope.user.id }),
               )
-            : Effect.succeed({ draft: JSON_NULL, revision: JSON_NULL, status: 'ready' as const }),
+            : Effect.succeed({ state: undefined, status: 'ready' as const }),
       },
       { concurrency: 4 },
     )
     return {
-      page,
+      // oxlint-disable-next-line unicorn/no-null -- The wiki index RPC includes a null page when no slug was requested.
+      page: page ?? null,
       ...collections,
-      draft: draftResult.draft,
-      draftRevision: draftResult.revision,
+      // oxlint-disable-next-line unicorn/no-null -- The wiki RPC includes a null draft when no personal draft is available.
+      draft: draftResult.state?.draft ?? null,
+      // oxlint-disable-next-line unicorn/no-null -- The wiki RPC includes a null revision when no draft head is available.
+      draftRevision: draftResult.state?.revision ?? null,
       draftStatus: draftResult.status,
       projects: wikiProjectOptions(scope.projects, workspaceSlug),
       workspaceSlug,
       projectId,
       ...route,
       createTitle: url.searchParams.get('createTitle') ?? '',
-      mode,
+      mode: wikiRouteMode(url),
       publicViewer: scope.user.email === 'public-viewer@projektor.local',
     }
   })

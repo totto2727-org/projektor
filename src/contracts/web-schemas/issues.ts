@@ -1,6 +1,5 @@
 import { Schema } from 'effect'
 
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { structInOrder } from '#contracts/ordered-schema.ts'
 import { ReviewStatusSchema, ReviewTargetSchema } from '#contracts/review-targets.ts'
@@ -79,10 +78,14 @@ export const normalizeIssue = function normalizeIssue(dto: typeof IssueSchema.Ty
   return {
     ...dto,
     ...fieldsInOrder([
-      ['body', dto.body ?? JSON_NULL],
-      ['assignee_name', dto.assignee_name ?? JSON_NULL],
-      ['type_id', dto.type_id ?? JSON_NULL],
-      ['sprint_id', dto.sprint_id ?? JSON_NULL],
+      // oxlint-disable-next-line unicorn/no-null -- The page loader emits this nullable field even for older responses that omit it.
+      ['body', dto.body ?? null],
+      // oxlint-disable-next-line unicorn/no-null -- The page loader emits this nullable field even for older responses that omit it.
+      ['assignee_name', dto.assignee_name ?? null],
+      // oxlint-disable-next-line unicorn/no-null -- The page loader emits this nullable field even for older responses that omit it.
+      ['type_id', dto.type_id ?? null],
+      // oxlint-disable-next-line unicorn/no-null -- The page loader emits this nullable field even for older responses that omit it.
+      ['sprint_id', dto.sprint_id ?? null],
       ['customFields', dto.customFields?.map((entry) => ({ ...entry })) ?? []],
       ['reviewTargets', dto.reviewTargets.map((entry) => ({ ...entry }))],
       ['rollup', dto.rollup ? { ...dto.rollup, byStatus: { ...dto.rollup.byStatus } } : undefined],
@@ -108,7 +111,8 @@ export const StatusSchema = structInOrder([
 ])
 export const StatusesSchema = Schema.Array(StatusSchema)
 export const normalizeStatuses = function normalizeStatuses(dto: typeof StatusesSchema.Type): TaskStatus[] {
-  return dto.map((entry) => ({ ...entry, color: entry.color ?? JSON_NULL }))
+  // oxlint-disable-next-line unicorn/no-null -- The page loader emits this nullable field even for older responses that omit it.
+  return dto.map((entry) => ({ ...entry, color: entry.color ?? null }))
 }
 export const TaskTypeSchema = Schema.Struct({
   id: Schema.String,
@@ -179,8 +183,10 @@ export const normalizeAttachments = function normalizeAttachments(dto: typeof At
   return dto.map((entry) => ({
     ...entry,
     kind: entry.kind ?? 'file',
-    url: entry.url ?? JSON_NULL,
-    wikiPage: entry.wikiPage ? { ...entry.wikiPage } : JSON_NULL,
+    // oxlint-disable-next-line unicorn/no-null -- The page loader emits this nullable field even for older responses that omit it.
+    url: entry.url ?? null,
+    // oxlint-disable-next-line unicorn/no-null -- The page loader emits this nullable field even for older responses that omit it.
+    wikiPage: entry.wikiPage ? { ...entry.wikiPage } : null,
   }))
 }
 export const MemberSchema = structInOrder([

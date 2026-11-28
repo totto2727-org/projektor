@@ -6,7 +6,6 @@ import * as commands from '#commands/feedback.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { ScopeError } from '#contracts/errors.ts'
 import { HTTP_FORBIDDEN, HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { checkedPageRead, requireDataProject, requireDataWorkspace } from '#contracts/web-data.ts'
@@ -63,7 +62,8 @@ type SummaryProjection = Types.DeepMutable<typeof Summary.Type> & { sourceName: 
 type SummaryQueryError = Effect.Error<ReturnType<typeof queries.readFeedbackSummary>>
 
 const parseAllowedOrigins = function parseAllowedOrigins(origins: string | null): unknown {
-  return isNonEmptyText(origins) ? JSON.parse(origins) : JSON_NULL
+  // oxlint-disable-next-line unicorn/no-null -- The source RPC encodes an unconfigured allowedOrigins list as null.
+  return isNonEmptyText(origins) ? JSON.parse(origins) : null
 }
 
 const sourceDto = function sourceDto(row: queries.FeedbackSourceListRow): SourceProjection {
@@ -94,9 +94,11 @@ const summaryDtos = function summaryDtos(rows: queries.FeedbackSummaryRow[]): Su
         ['withCommentCount', row.with_comment_count],
         [
           'thumbsUpPct',
-          row.thumbs_total > NO_RATINGS ? Math.round((row.thumbs_up / row.thumbs_total) * PERCENT_UNIT) : JSON_NULL,
+          // oxlint-disable-next-line unicorn/no-null -- The feedback summary RPC encodes an unrated aggregate as null.
+          row.thumbs_total > NO_RATINGS ? Math.round((row.thumbs_up / row.thumbs_total) * PERCENT_UNIT) : null,
         ],
-        ['avgFiveStar', row.five_star_total > NO_RATINGS ? row.five_star_avg : JSON_NULL],
+        // oxlint-disable-next-line unicorn/no-null -- The feedback summary RPC encodes an unrated aggregate as null.
+        ['avgFiveStar', row.five_star_total > NO_RATINGS ? row.five_star_avg : null],
         ['lastSeenAt', row.last_seen_at],
       ]),
     )
@@ -156,7 +158,8 @@ const readFeedbackDetail = function readFeedbackDetail(
       ),
     )
     if (Option.isNone(visibleMatch)) {
-      return JSON_NULL
+      // oxlint-disable-next-line unicorn/no-null -- The feedback detail RPC returns null when the requested source is unavailable.
+      return null
     }
     const { workspace, projectId } = visibleMatch.value
     yield* checkedPageRead(() => {
@@ -198,13 +201,15 @@ const readFeedbackDetail = function readFeedbackDetail(
     )
     const source = loaded.sources.find((item) => item.id === sourceId)
     if (!source) {
-      return JSON_NULL
+      // oxlint-disable-next-line unicorn/no-null -- The feedback detail RPC returns null when the requested source is unavailable.
+      return null
     }
     return fieldsInOrder([
       ['source', source],
       ['sources', loaded.sources],
       ['rows', loaded.rows],
-      ['summary', loaded.summaries.find((item) => item.sourceId === sourceId) ?? JSON_NULL],
+      // oxlint-disable-next-line unicorn/no-null -- The detail RPC includes a null summary when the source has no aggregate.
+      ['summary', loaded.summaries.find((item) => item.sourceId === sourceId) ?? null],
       ['status', feedbackStatus],
       ['projectId', projectId],
       ['workspaceSlug', workspace.slug],

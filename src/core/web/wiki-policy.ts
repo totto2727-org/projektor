@@ -3,7 +3,6 @@ import { Array, Predicate, Effect } from 'effect'
 
 import { ApiError, ScopeError } from '#contracts/errors.ts'
 import { HTTP_NOT_FOUND } from '#contracts/http-status.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
 import { listProjects } from '#services/projects.ts'
@@ -99,18 +98,21 @@ export const pageFreshness = function pageFreshness(
       ? page.verified_at + page.verify_interval * SECONDS_PER_DAY
       : undefined
   if (Predicate.isNullish(page.status) && Predicate.isNullish(page.verify_interval)) {
-    return JSON_NULL
+    // oxlint-disable-next-line unicorn/no-null -- The wiki RPC encodes a missing verification policy as null.
+    return null
   }
   if (page.status === 'stale' || page.status === 'deprecated') {
     return fieldsInOrder([
       ['state', 'stale'],
-      ['staleSince', Predicate.isNotNullish(due) && due <= now ? due : JSON_NULL],
+      // oxlint-disable-next-line unicorn/no-null -- The verification RPC includes a null staleSince when no overdue date applies.
+      ['staleSince', Predicate.isNotNullish(due) && due <= now ? due : null],
     ])
   }
   if (Predicate.isNotNullish(page.verify_interval) && Predicate.isNullish(page.verified_at)) {
     return fieldsInOrder([
       ['state', 'unverified'],
-      ['staleSince', JSON_NULL],
+      // oxlint-disable-next-line unicorn/no-null -- The verification RPC includes a null staleSince when no overdue date applies.
+      ['staleSince', null],
     ])
   }
   return Predicate.isNotNullish(due) && due <= now
@@ -120,6 +122,7 @@ export const pageFreshness = function pageFreshness(
       ])
     : fieldsInOrder([
         ['state', 'fresh'],
-        ['staleSince', JSON_NULL],
+        // oxlint-disable-next-line unicorn/no-null -- The verification RPC includes a null staleSince when no overdue date applies.
+        ['staleSince', null],
       ])
 }
