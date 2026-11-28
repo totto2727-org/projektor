@@ -14,7 +14,10 @@ import { useCreateIssueModal } from './use-create-issue-modal.ts'
 
 const { installIssueMatchMedia } = await vi.hoisted(async () => import('@/features/issues/test/browser.ts'))
 
+// oxlint-disable-next-line unicorn/no-null -- Project DTOs use null when no description was supplied.
 const PROJECTS = [{ id: 'p1', key: 'PROJ', name: 'Projektor', description: null, workspace_slug: 'test-workspace' }]
+const NO_TASK_TYPES: Parameters<typeof CreateIssueModal>[0]['taskTypes'] = []
+const NO_STATUSES: Parameters<typeof CreateIssueModal>[0]['statuses'] = []
 
 const Harness = (): JSX.Element => {
   const modal = useCreateIssueModal({
@@ -27,7 +30,9 @@ const Harness = (): JSX.Element => {
       <button type='button' onClick={handleOpenCreateModal}>
         New issue
       </button>
-      {modal.showCreateModal && <CreateIssueModal modal={modal} projects={PROJECTS} taskTypes={[]} statuses={[]} />}
+      {modal.showCreateModal && (
+        <CreateIssueModal modal={modal} projects={PROJECTS} taskTypes={NO_TASK_TYPES} statuses={NO_STATUSES} />
+      )}
     </>
   )
 }
