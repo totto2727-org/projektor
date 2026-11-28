@@ -25,7 +25,6 @@ export type RouteRenderer = (
 ) => Effect.Effect<ReactNode, PageFailure, RequestServices>
 export type PublicRenderer = (
   env: Env,
-  scope: null,
   url: URL,
   params: RouteParams,
 ) => Effect.Effect<ReactNode, PageFailure, RequestServices>
@@ -85,11 +84,10 @@ export const pageRenderer = function pageRenderer(
             )
           return { content, scope }
         })
-      : render
-          .public(services.env, null, services.url, params)
-          .pipe(Effect.map((content) => ({ content, scope: null })))
+      : render.public(services.env, services.url, params).pipe(Effect.map((content) => ({ content, scope: undefined })))
     return (
-      <RuntimeProvider key={services.url.href} scope={page.scope} url={services.url.href}>
+      // oxlint-disable-next-line unicorn/no-null -- Public pages hydrate RuntimeProvider with an explicit null scope.
+      <RuntimeProvider key={services.url.href} scope={page.scope ?? null} url={services.url.href}>
         {options.projectNav === true && page.scope?.selection.kind === 'project' && (
           <ProjectNav scope={page.scope} url={services.url.href} />
         )}

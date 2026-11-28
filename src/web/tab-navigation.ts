@@ -4,7 +4,7 @@ export const nextTabIdForKey = function nextTabIdForKey<TabId extends string>(
   tabs: Array.NonEmptyReadonlyArray<TabId>,
   active: TabId,
   key: string,
-): TabId | null {
+): TabId | undefined {
   const index = tabs.indexOf(active)
   if (key === 'ArrowRight') {
     return tabs[(index + 1) % tabs.length]
@@ -18,5 +18,5 @@ export const nextTabIdForKey = function nextTabIdForKey<TabId extends string>(
   if (key === 'End') {
     return Array.lastNonEmpty(tabs)
   }
-  return null
+  return undefined
 }

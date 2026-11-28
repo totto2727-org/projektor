@@ -8,6 +8,6 @@ export const nextTabId = function nextTabId(
   tabs: Array.NonEmptyReadonlyArray<Tab>,
   active: Tab,
   key: string,
-): Tab | null {
+): Tab | undefined {
   return nextTabIdForKey(tabs, active, key)
 }

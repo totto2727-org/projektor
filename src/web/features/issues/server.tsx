@@ -200,11 +200,11 @@ const readReviewFilter = function readReviewFilter(url: URL): Effect.Effect<Revi
 export const loadIssues = function loadIssues(
   scope: RequestScope,
   url: URL,
-): Effect.Effect<IssuesLoaderData | null, ReadFailure, RequestServices> {
+): Effect.Effect<IssuesLoaderData | undefined, ReadFailure, RequestServices> {
   return Effect.gen(function* () {
     const workspace = workspaceSelection(scope)
     if (!workspace) {
-      return null
+      return undefined
     }
     yield* checkedPageRead(() => requireDataWorkspace(scope, workspace.id))
     const workspaceSlug = workspace.slug
@@ -271,7 +271,8 @@ export const renderIssues = function renderIssues(
         scope={scope}
         route={{ pathname: url.pathname, search: url.search }}
         workspaceSlug={data?.workspaceSlug ?? ''}
-        initialData={data && data.initialData}
+        // oxlint-disable-next-line unicorn/no-null -- The client page receives an explicit null initialData when the loader has no page.
+        initialData={data?.initialData ?? null}
       />
     )
   })
@@ -306,11 +307,11 @@ export const loadIssue = function loadIssue(
   scope: RequestScope,
   url: URL,
   params: IssueRouteParams = {},
-): Effect.Effect<IssueLoaderData | null, ReadFailure, RequestServices> {
+): Effect.Effect<IssueLoaderData | undefined, ReadFailure, RequestServices> {
   return Effect.gen(function* () {
     const identifier = yield* checkedPageRead(() => issueIdentifier(url, scope, params))
     if (Predicate.isNullish(identifier) || String.isEmpty(identifier)) {
-      return null
+      return undefined
     }
     const hint = url.searchParams.get('workspace')
     const workspace =
@@ -318,7 +319,7 @@ export const loadIssue = function loadIssue(
         ? scope.workspaces.find((entry) => entry.slug === hint)
         : (workspaceSelection(scope) ?? (hasSingleItem(scope.workspaces) ? scope.workspaces[0] : undefined))
     if (!workspace) {
-      return null
+      return undefined
     }
     const workspaceSlug = workspace.slug
     const issue = yield* readDataIssue(workspace.id, identifier)
@@ -394,7 +395,8 @@ export const renderIssue = function renderIssue(
       <IssueDetailPage
         scope={data?.scope ?? scope}
         workspaceSlug={data?.workspaceSlug ?? ''}
-        initialData={data && data.initialData}
+        // oxlint-disable-next-line unicorn/no-null -- The client page receives an explicit null initialData when the loader has no page.
+        initialData={data?.initialData ?? null}
       />
     )
   })
@@ -430,12 +432,12 @@ export const renderMyIssues = function renderMyIssues(
 export const loadEpics = function loadEpics(
   scope: RequestScope,
   url: URL,
-): Effect.Effect<EpicsLoaderData | null, ReadFailure, RequestServices> {
+): Effect.Effect<EpicsLoaderData | undefined, ReadFailure, RequestServices> {
   return Effect.gen(function* () {
     const workspace = workspaceSelection(scope)
     const project = selectedProject(scope)
     if (!workspace || !project) {
-      return null
+      return undefined
     }
     yield* checkedPageRead(() => requireDataProject(scope, project.id, workspace.id))
     const workspaceSlug = workspace.slug
@@ -467,6 +469,13 @@ export const renderEpics = function renderEpics(
 ): Effect.Effect<ReactElement, ReadFailure, RequestServices> {
   return Effect.gen(function* () {
     const data = yield* loadEpics(scope, url)
-    return <EpicsPage scope={scope} workspaceSlug={data?.workspaceSlug ?? ''} initialData={data && data.initialData} />
+    return (
+      <EpicsPage
+        scope={scope}
+        workspaceSlug={data?.workspaceSlug ?? ''}
+        // oxlint-disable-next-line unicorn/no-null -- The client page receives an explicit null initialData when no project is selected.
+        initialData={data?.initialData ?? null}
+      />
+    )
   })
 }

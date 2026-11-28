@@ -290,7 +290,7 @@ describe('complete direct D1 issues SSR loaders', () => {
     const data = fixture()
     await expect(
       data.run(loadIssue(scope, new URL('https://front.test/issues/view?id=issue-a&workspace=foreign'))),
-    ).resolves.toBeNull()
+    ).resolves.toBeUndefined()
     await runInOrder(['hidden-issue', 'other-issue'], async (id): Promise<void> => {
       const error = await data.run(
         Effect.flip(loadIssue(scope, new URL(`https://front.test/issues/view?id=${id}&workspace=workspace`))),

@@ -5,7 +5,7 @@ import { ProjectOverviewSchema, ProjectSummariesSchema } from '#contracts/web-sc
 import { browserRequest, coreResult } from '@/core.ts'
 import { HelpPage } from '@/features/help/help-page.tsx'
 import { RequestServices } from '@/request.ts'
-import type { Env, PageFailure } from '@/request.ts'
+import type { PageFailure } from '@/request.ts'
 import {
   checkedPageRead,
   requireAuthenticatedDataSession,
@@ -68,6 +68,6 @@ export const renderOverview = function renderOverview(
   })
 }
 
-export const renderHelp = function renderHelp(_env: Env, _scope: null, _url: URL): Effect.Effect<ReactNode> {
+export const renderHelp = function renderHelp(): Effect.Effect<ReactNode> {
   return Effect.succeed(<HelpPage />)
 }

@@ -50,6 +50,7 @@ const RootLayout = EFFRONT.Layout.make({
     Effect.gen(function* () {
       const services = yield* RequestServices
       const publicRoute = /^\/share(?:\/|$)/u.test(services.url.pathname) || /^\/help\/?$/u.test(services.url.pathname)
+      // oxlint-disable-next-line unicorn/no-null -- The public Shell hydrates with an explicit null scope.
       const scope = publicRoute ? null : yield* services.scope()
       const brand = yield* loadBrand(services.env, scope, services.request)
       return (
