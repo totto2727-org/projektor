@@ -113,11 +113,11 @@ const heartbeatOf = async function heartbeatOf(id: string): Promise<number> {
  * stamped on a real transition. PROJ-375 removed the old block on an agent (live lease)
  * transitioning to done — agents can close freely now; see the needsAudit tests below.
  */
-describe('review gating (PROJ-254/287/289/292/293/375)', () => {
-  beforeEach<ReviewGatingTestContext>(async (context) => {
-    context.projectFixture = await seedProjectFixture({ role: 'owner' })
-  })
+beforeEach<ReviewGatingTestContext>(async (context) => {
+  context.projectFixture = await seedProjectFixture({ role: 'owner' })
+})
 
+describe('review gating: completion reports (PROJ-254/287/289/292/293/375)', () => {
   // --- Agent path (live agent lease present) ---
 
   test<ReviewGatingTestContext>('rejects an agent (live lease) entering in_review without a completion report', async ({
@@ -190,7 +190,9 @@ describe('review gating (PROJ-254/287/289/292/293/375)', () => {
   })
 
   // --- PROJ-375: agents close to done directly, no block ---
+})
 
+describe('review gating: agent and human completion', () => {
   test<ReviewGatingTestContext>('lets an agent (live lease) transition an issue directly to done', async ({
     projectFixture: { projectId, slug, token, userId, workspaceId },
   }) => {
@@ -273,7 +275,9 @@ describe('review gating (PROJ-254/287/289/292/293/375)', () => {
   })
 
   // --- Human path scoped to agent-worked issues (PROJ-289) ---
+})
 
+describe('review gating: previous work and custom status', () => {
   test<ReviewGatingTestContext>('lets a human close a never-agent-leased issue with no report', async ({
     projectFixture: { projectId, slug, token, userId, workspaceId },
   }) => {
@@ -346,7 +350,9 @@ describe('review gating (PROJ-254/287/289/292/293/375)', () => {
   })
 
   // --- Audit query filter (PROJ-375) ---
+})
 
+describe('review gating: audit filtering and heartbeat', () => {
   test<ReviewGatingTestContext>('list_issues({ needsAudit: true }) surfaces flagged closures only', async ({
     projectFixture: { projectId, slug, token, userId, workspaceId },
   }) => {
