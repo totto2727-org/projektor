@@ -32,6 +32,7 @@ export const Field = ({
   return (
     <PrimitiveField
       data-invalid={invalid || undefined}
+      // oxlint-disable-next-line react/forbid-component-props -- Apply field spacing and caller classes to the root grouping its label, control and message.
       className={['mb-3', legacyClass, className].filter(Boolean).join(' ')}
     >
       <FieldLabel htmlFor={htmlFor}>
