@@ -172,7 +172,7 @@ export const patchWikiPage = Effect.fn('patchWikiPage')(function* (
 ): Effect.fn.Return<{ ok: boolean; url: string }, unknown> {
   const parsed = PatchWikiPageInputSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { data } = parsed
   const retryable = data.op === 'append_to_page' || data.op === 'set_frontmatter'
@@ -194,4 +194,4 @@ export const patchWikiPage = Effect.fn('patchWikiPage')(function* (
     return yield* applyPatch(Number.decrement(remaining))
   })
   return yield* applyPatch(PATCH_RETRIES)
-})
+}, Effect.uninterruptible)

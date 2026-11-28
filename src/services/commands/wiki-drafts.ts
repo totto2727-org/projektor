@@ -125,7 +125,7 @@ export const saveWikiDraft = Effect.fn('saveWikiDraft')(function* (
 ): Effect.fn.Return<SavedDraft, unknown> {
   const parsed = SaveWikiDraftInputSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const page = yield* Effect.promise(async () => resolveDraftTarget(ctx, idOrSlug))
   const head = yield* newDraftHeadAdvance(decodeWikiRevisionPrecondition(parsed.data, 'expectedDraftRevision'))
@@ -158,7 +158,7 @@ export const saveWikiDraft = Effect.fn('saveWikiDraft')(function* (
   const results = yield* Effect.promise(async () => ctx.db.batch(statements))
   requireAdvanced(results[0], revision)
   return { ok: true as const, pageId: page.id, updatedAt: now, revision }
-})
+}, Effect.uninterruptible)
 
 const discardResolvedDraft = Effect.fn('discardResolvedDraft')(function* (
   ctx: ServiceCtx,
@@ -200,7 +200,7 @@ export const discardWikiDraft = Effect.fn('discardWikiDraft')(function* (
   const expected = expectedDraftRevision(input)
   const page = yield* Effect.promise(async () => resolveDraftTarget(ctx, idOrSlug))
   return yield* discardResolvedDraft(ctx, page.id, expected)
-})
+}, Effect.uninterruptible)
 
 /*
  * Publication invalidates older writers first, without deleting recoverable text
@@ -213,7 +213,7 @@ export const beginWikiDraftPublish = Effect.fn('beginWikiDraftPublish')(function
 ): Effect.fn.Return<ReservedDraft, unknown> {
   const parsed = VersionedWikiDraftInputSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const page = yield* Effect.promise(async () => resolveDraftTarget(ctx, idOrSlug))
   const head = yield* newDraftHeadAdvance(decodeWikiRevisionPrecondition(parsed.data, 'expectedDraftRevision'))
@@ -221,7 +221,7 @@ export const beginWikiDraftPublish = Effect.fn('beginWikiDraftPublish')(function
   const result = yield* Effect.promise(async () => advanceHead(ctx, page.id, head).all())
   requireAdvanced(result, revision)
   return { pageId: page.id, revision, input: parsed.data }
-})
+}, Effect.uninterruptible)
 
 export const finishWikiDraftPublish = Effect.fn('finishWikiDraftPublish')(function* (
   ctx: ServiceCtx,
@@ -243,7 +243,7 @@ export const finishWikiDraftPublish = Effect.fn('finishWikiDraftPublish')(functi
   // Another editor advanced the head after publication. Preserve that editor's draft.
   // oxlint-disable-next-line unicorn/no-null -- The published draft response requires an explicit null revision.
   return { ok: true, draftRevision: null }
-})
+}, Effect.uninterruptible)
 
 /*
  * PROJ-495: app-level mirror of wiki_drafts.page_id's ON DELETE CASCADE, called from

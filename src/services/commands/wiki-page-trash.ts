@@ -18,6 +18,15 @@ import { collectDescendantIds, requireWikiDelete } from './wiki-page-trash-share
 import { wikiWriteUuid } from './wiki-page-write.ts'
 import { notifyCascadeDescendantWatchers, notifyWikiWatchers } from './wiki-watchers.ts'
 
+interface WikiTrashTarget {
+  page: Pick<
+    Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
+    'id' | 'slug' | 'title' | 'projectId' | 'parentId' | 'isTemplate'
+  >
+  now: number
+  deleteDiffBase: { slug: string; title: string; projectId: string | null }
+}
+
 /*
  * PROJ-526: caps the deletedPageIds list written into a cascade delete's activity row —
  * an unbounded BFS result (collectDescendantIds has no depth/count limit) would otherwise
@@ -44,18 +53,7 @@ const SINGLE_WIKI_PAGE_DELETED = 1
 const trashWikiSubtree = Effect.fn('trashWikiSubtree')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
-  {
-    page,
-    now,
-    deleteDiffBase,
-  }: {
-    page: Pick<
-      Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
-      'id' | 'slug' | 'title' | 'projectId' | 'parentId' | 'isTemplate'
-    >
-    now: number
-    deleteDiffBase: { slug: string; title: string; projectId: string | null }
-  },
+  { page, now, deleteDiffBase }: WikiTrashTarget,
 ): Effect.fn.Return<{ ok: boolean; deletedCount: number; linkedByCount: number }, unknown> {
   /*
    * PROJ-496: moves the WHOLE subtree to trash as a single unit — every id here gets
@@ -152,18 +150,7 @@ const trashWikiSubtree = Effect.fn('trashWikiSubtree')(function* (
 const trashSingleWikiPage = Effect.fn('trashSingleWikiPage')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
-  {
-    page,
-    now,
-    deleteDiffBase,
-  }: {
-    page: Pick<
-      Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
-      'id' | 'slug' | 'title' | 'projectId' | 'parentId' | 'isTemplate'
-    >
-    now: number
-    deleteDiffBase: { slug: string; title: string; projectId: string | null }
-  },
+  { page, now, deleteDiffBase }: WikiTrashTarget,
 ): Effect.fn.Return<{ ok: boolean; deletedCount: number; linkedByCount: number }, unknown> {
   /*
    * PROJ-238: no FK constraint on parent_id, so a plain (non-cascade) trash would
@@ -218,11 +205,12 @@ export const deleteWikiPage = Effect.fn('deleteWikiPage')(function* (
 ): Effect.fn.Return<{ ok: boolean; deletedCount: number; linkedByCount: number }, unknown> {
   const idCheck = IdSchema.safeParse(idOrSlug)
   if (!idCheck.success) {
-    throw new ValidationError(validationIssues(flattenError(idCheck.error).formErrors, {}))
+    const { formErrors } = flattenError(idCheck.error)
+    return yield* Effect.fail(new ValidationError(validationIssues(formErrors, {})))
   }
   const parsedOptions = DeleteWikiPageOptionsSchema.safeParse(options ?? {})
   if (!parsedOptions.success) {
-    throw new ValidationError(flattenError(parsedOptions.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsedOptions.error)))
   }
   const { cascade } = parsedOptions.data
 
@@ -258,4 +246,4 @@ export const deleteWikiPage = Effect.fn('deleteWikiPage')(function* (
   }
 
   return yield* trashSingleWikiPage(ctx, orm, { page, now, deleteDiffBase })
-})
+}, Effect.uninterruptible)

@@ -29,7 +29,7 @@ import * as data from '#services/wiki.ts'
 
 import { loadBrowserScope, publicWebFailure } from './authentication.ts'
 import type { BrowserCommand } from './command-contract.ts'
-import { browserCommand } from './command.ts'
+import { browserEffectCommand } from './command.ts'
 import type { RequestScope } from './scope.ts'
 import { pageFreshness, readAuthorizedWikiPage } from './wiki-policy.ts'
 
@@ -72,59 +72,49 @@ const recoverPublishedDraft = (cause: unknown): typeof Published.Type => {
   return { ok: true, draftRevision: null }
 }
 
-const publishWikiPage = async function publishWikiPage(
-  ctx: ServiceCtx,
-  slug: string,
-  input: unknown,
-): Promise<typeof Published.Type> {
-  const reserved = await drafts.beginWikiDraftPublish(ctx, slug, input)
-  await wiki.updateWikiPage(ctx, slug, reserved.input)
-  return drafts.finishWikiDraftPublish(ctx, reserved.pageId, reserved.revision).catch(recoverPublishedDraft)
-}
+const publishWikiPage = Effect.fn('publishWikiPage')(function* (ctx: ServiceCtx, slug: string, input: unknown) {
+  const reserved = yield* drafts.beginWikiDraftPublish(ctx, slug, input)
+  yield* wiki.updateWikiPage(ctx, slug, reserved.input)
+  return yield* drafts.finishWikiDraftPublish(ctx, reserved.pageId, reserved.revision).pipe(
+    Effect.catchDefect(Effect.fail),
+    Effect.catch((error) => Effect.succeed(recoverPublishedDraft(error))),
+  )
+}, Effect.uninterruptible)
 
 // oxlint-disable-next-line eslint/max-params -- The mutation adapter replaces the RPC proof with its authorized context and forwards the three positional revision arguments from Web.
-const restoreWikiRevision = async function restoreWikiRevision(
+const restoreWikiRevision = Effect.fn('restoreWikiRevision')(function* (
   ctx: ServiceCtx,
   slug: string,
   revisionId: string,
   baseRevisionId: string | null,
-): ReturnType<typeof wiki.updateWikiPage> {
-  const result = await Effect.runPromise(
-    Effect.gen(function* () {
-      const page = yield* data.findWikiPage(ctx.db, ctx.workspaceId, slug)
-      if (!page) {
-        return { found: false as const }
-      }
-      const revision = yield* data.getWikiRevision(ctx.db, ctx.workspaceId, { pageId: page.id, id: revisionId })
-      return { found: true as const, revision }
-    }),
-  )
-  if (!result.found) {
-    throw coreFailure(HTTP_NOT_FOUND, 'Wiki page not found.')
+) {
+  const page = yield* data.findWikiPage(ctx.db, ctx.workspaceId, slug)
+  if (!page) {
+    return yield* coreFailure(HTTP_NOT_FOUND, 'Wiki page not found.')
   }
-  const { revision } = result
+  const revision = yield* data.getWikiRevision(ctx.db, ctx.workspaceId, { pageId: page.id, id: revisionId })
   if (!revision) {
-    throw coreFailure(HTTP_NOT_FOUND, 'Revision not found.')
+    return yield* coreFailure(HTTP_NOT_FOUND, 'Revision not found.')
   }
-  return wiki.updateWikiPage(ctx, slug, {
+  return yield* wiki.updateWikiPage(ctx, slug, {
     content: revision.content,
     baseRevisionId,
     summary: `Restored from revision dated ${DateTime.formatIso(DateTime.fromEpochSeconds(revision.created_at))}`,
   })
-}
+}, Effect.uninterruptible)
 
 const makeMutationHandler = function makeMutationHandler<R>(envSource: Effect.Effect<CoreEnvironment, never, R>) {
   return function mutation<S extends Schema.Top, Args extends unknown[], A>(
     name: string,
     schema: S,
-    command: (ctx: ServiceCtx, ...args: Args) => Promise<A>,
+    command: (ctx: ServiceCtx, ...args: Args) => Effect.Effect<A, unknown>,
   ): WikiCommand<R | S['EncodingServices'], Args> {
     return (proof, ...args) =>
       Effect.flatMap(envSource, (env) =>
         coreReply(
           name,
           schema,
-          browserCommand(env, proof, async (ctx) => command(ctx, ...args)),
+          browserEffectCommand(env, proof, (ctx) => command(ctx, ...args)),
         ),
       )
   }
@@ -220,23 +210,25 @@ const mutationWikiCommandHandlers = function mutationWikiCommandHandlers<R>(
     webCreateWikiPage: mutation('webCreateWikiPage', Created, wiki.createWikiPage),
     webUpdateWikiPage: mutation('webUpdateWikiPage', Ok, wiki.updateWikiPage),
     webPublishWikiPage: mutation('webPublishWikiPage', Published, publishWikiPage),
-    webSaveWikiDraft: mutation('webSaveWikiDraft', SavedDraft, async (ctx, slug: string, input: unknown) => {
+    webSaveWikiDraft: mutation('webSaveWikiDraft', SavedDraft, (ctx, slug: string, input: unknown) => {
       const parsed = VersionedWikiDraftInputSchema.safeParse(input)
       if (!parsed.success) {
-        throw coreFailure(HTTP_BAD_REQUEST, 'A draft revision precondition is required.')
+        return Effect.fail(coreFailure(HTTP_BAD_REQUEST, 'A draft revision precondition is required.'))
       }
       return drafts.saveWikiDraft(ctx, slug, parsed.data)
     }),
-    webDiscardWikiDraft: mutation('webDiscardWikiDraft', DraftRevision, async (ctx, slug: string, input: unknown) => {
+    webDiscardWikiDraft: mutation('webDiscardWikiDraft', DraftRevision, (ctx, slug: string, input: unknown) => {
       const parsed = WikiDraftRevisionInputSchema.safeParse(input)
       if (!parsed.success) {
-        throw coreFailure(HTTP_BAD_REQUEST, 'A draft revision precondition is required.')
+        return Effect.fail(coreFailure(HTTP_BAD_REQUEST, 'A draft revision precondition is required.'))
       }
       return drafts.discardWikiDraft(ctx, slug, parsed.data)
     }),
     webVerifyWikiPage: mutation('webVerifyWikiPage', Verified, wiki.verifyWikiPage),
     webDeleteWikiPage: mutation('webDeleteWikiPage', Deleted, wiki.deleteWikiPage),
-    webUndeleteWikiPage: mutation('webUndeleteWikiPage', Restored, wiki.undeleteWikiPage),
+    webUndeleteWikiPage: mutation('webUndeleteWikiPage', Restored, (ctx, id: string) =>
+      Effect.promise(async () => wiki.undeleteWikiPage(ctx, id)),
+    ),
     webRestoreWikiRevision: mutation('webRestoreWikiRevision', Ok, restoreWikiRevision),
   }
 }

@@ -127,6 +127,7 @@ const TOOL_NAME_ALIASES: Record<string, string> = {
   'issue-links.ts:createLink': 'create_issue_link',
   'issue-links.ts:deleteLink': 'delete_issue_link',
   'issue-links.ts:listLinksForIssue': 'list_issue_links',
+  'wiki-page-read.ts:readWikiPage': 'get_wiki_page',
   'wiki-page-read.ts:getWikiBacklinks': 'get_backlinks',
   'wiki-page-read.ts:listStaleWikiPages': 'list_stale_pages',
   'wiki.ts:purgeExpiredWikiPages': 'purge_wiki_trash',
@@ -214,8 +215,24 @@ describe('covers MCP surface parity (PROJ-623): tracing', () => {
     )
     expect([...domainOperations(module, module.ast)].toSorted()).toStrictEqual([
       'issue-read.ts:getIssue',
-      'wiki-page-read.ts:getWikiPage',
+      'wiki-page-read.ts:readWikiPage',
     ])
+  })
+
+  test('indexes Effect generators through the imported factory and traces the registered Wiki read', () => {
+    const module = sourceModule(
+      nodePath.join(SRC, 'routes', 'parity-effect-fixture.ts'),
+      `
+        import { Effect as E } from 'effect'
+        import { Effect as unrelated } from './unrelated'
+        export const real = E.fn('real')(function* () { fetchVisiblePage() })
+        export const lookalike = unrelated.fn('lookalike')(function* () { unregistered() })
+      `,
+    )
+    const functions = fileIoCalls(module)
+    expect(functions.get('real')).toStrictEqual(new Set(['fetchVisiblePage']))
+    expect(functions.has('lookalike')).toBe(false)
+    expect(toolOperations.get('get_wiki_page')).toStrictEqual(new Set(['wiki-page-read.ts:readWikiPage']))
   })
 
   test('checks a public command re-exported from a service query module on both surfaces', () => {

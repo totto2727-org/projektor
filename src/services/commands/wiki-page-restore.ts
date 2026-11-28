@@ -289,7 +289,7 @@ export const listWikiTrash = Effect.fn('listWikiTrash')(function* (
 ): Effect.fn.Return<WikiTrashItem[], unknown> {
   const parsed = ListWikiTrashInputSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { projectId } = parsed.data
 

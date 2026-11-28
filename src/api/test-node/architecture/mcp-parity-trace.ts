@@ -350,24 +350,76 @@ export const domainOperations = function domainOperations(
   return keys
 }
 
+const importedEffectName = function importedEffectName(module: SourceModule, name: string): boolean {
+  return module.ast.statements.some((statement) => {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      statement.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      statement.moduleSpecifier.text !== 'effect'
+    ) {
+      return false
+    }
+    const bindings = statement.importClause?.namedBindings
+    return Boolean(
+      bindings &&
+      ts.isNamedImports(bindings) &&
+      bindings.elements.some(
+        (item) =>
+          !item.isTypeOnly && (item.propertyName?.text ?? item.name.text) === 'Effect' && item.name.text === name,
+      ),
+    )
+  })
+}
+
+const EFFECT_BODY_ARGUMENT_INDEX = 0
+
+const effectFunctionBody = function effectFunctionBody(
+  module: SourceModule,
+  initializer: ts.Expression,
+): ts.Node | undefined {
+  if (!ts.isCallExpression(initializer) || !ts.isCallExpression(initializer.expression)) {
+    return undefined
+  }
+  const factory = initializer.expression.expression
+  const body = initializer.arguments.at(EFFECT_BODY_ARGUMENT_INDEX)
+  return ts.isPropertyAccessExpression(factory) &&
+    factory.name.text === 'fn' &&
+    ts.isIdentifier(factory.expression) &&
+    importedEffectName(module, factory.expression.text) &&
+    Predicate.isNotNullish(body) &&
+    ts.isFunctionExpression(body) &&
+    body.asteriskToken
+    ? body.body
+    : undefined
+}
+
 const declaredFunctions = function declaredFunctions(
+  module: SourceModule,
   statement: ts.FunctionDeclaration | ts.VariableStatement,
 ): { name: string; body: ts.Node }[] {
   if (ts.isFunctionDeclaration(statement)) {
     return statement.name && statement.body ? [{ body: statement.body, name: statement.name.text }] : []
   }
-  return statement.declarationList.declarations.flatMap(({ name, initializer }) =>
-    ts.isIdentifier(name) && initializer && ts.isFunctionExpression(initializer) && initializer.name?.text === name.text
-      ? [{ body: initializer.body, name: name.text }]
-      : [],
-  )
+  return statement.declarationList.declarations.flatMap(({ name, initializer }) => {
+    if (!ts.isIdentifier(name) || !initializer) {
+      return []
+    }
+    const body =
+      ts.isFunctionExpression(initializer) && initializer.name?.text === name.text
+        ? initializer.body
+        : effectFunctionBody(module, initializer)
+    return body ? [{ name: name.text, body }] : []
+  })
 }
 
-const exportedFunctionNames = (path: string): string[] =>
-  sourceModule(path)
-    .ast.statements.filter(isFunctionStatement)
+const exportedFunctionNames = (path: string): string[] => {
+  const module = sourceModule(path)
+  return module.ast.statements
+    .filter(isFunctionStatement)
     .filter((statement) => statement.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.ExportKeyword) === true)
-    .flatMap((statement) => declaredFunctions(statement).map(({ name }) => name))
+    .flatMap((statement) => declaredFunctions(module, statement).map(({ name }) => name))
+}
 
 export const indexDomainFunctions = (): void => {
   Iterable.forEach(expandToFiles(COMMANDS), (path) => {
@@ -393,7 +445,7 @@ export const serviceOperationsUsedIn = function serviceOperationsUsedIn(...paths
       const module = sourceModule(path)
       return Iterable.flatMap(module.ast.statements, (statement) =>
         ts.isImportDeclaration(statement) ||
-        (isFunctionStatement(statement) && Array.isArrayNonEmpty(declaredFunctions(statement)))
+        (isFunctionStatement(statement) && Array.isArrayNonEmpty(declaredFunctions(module, statement)))
           ? []
           : domainOperations(module, statement),
       )
@@ -405,7 +457,7 @@ export const fileIoCalls = function fileIoCalls(module: SourceModule): Map<strin
   const calls = new Map<string, Set<string>>()
   const functions = module.ast.statements
     .filter(isFunctionStatement)
-    .flatMap((statement) => declaredFunctions(statement))
+    .flatMap((statement) => declaredFunctions(module, statement))
   Iterable.forEach(functions, (fn): void => {
     const names = new Set<string>()
     const visit = function visit(child: ts.Node): void {

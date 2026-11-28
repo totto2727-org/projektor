@@ -26,6 +26,7 @@ import * as types from '#commands/task-types.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import * as drafts from '#commands/wiki-drafts.ts'
 import * as wikiLinks from '#commands/wiki-links.ts'
+import { readWikiPage } from '#commands/wiki-page-read.ts'
 import * as watchers from '#commands/wiki-watchers.ts'
 import * as wiki from '#commands/wiki.ts'
 import * as workflow from '#commands/workflow.ts'
@@ -257,29 +258,29 @@ const makeIssuesPlanningHandlers = function makeIssuesPlanningHandlers<R>(factor
 const makeWikiHandlers = function makeWikiHandlers<R>(factory: DomainFactory<R>) {
   const { operation } = factory
   return fieldsInOrder([
-    ['apiListWikiPages', operation('apiListWikiPages', 'read', wiki.listWikiPages)],
-    ['apiSearchWiki', operation('apiSearchWiki', 'read', wiki.searchWiki)],
-    ['apiGetWikiPage', operation('apiGetWikiPage', 'read', wiki.getWikiPage)],
+    ['apiListWikiPages', factory.effectOperation('apiListWikiPages', 'read', wiki.listWikiPages)],
+    ['apiSearchWiki', factory.effectOperation('apiSearchWiki', 'read', wiki.searchWiki)],
+    ['apiGetWikiPage', factory.effectOperation('apiGetWikiPage', 'read', readWikiPage)],
     ['apiGetWikiBacklinks', operation('apiGetWikiBacklinks', 'read', wiki.getWikiBacklinks)],
     ['apiListBrokenWikiLinks', operation('apiListBrokenWikiLinks', 'read', wikiLinks.listBrokenWikiLinks)],
     ['apiBackfillWikiLinks', operation('apiBackfillWikiLinks', 'write', wikiLinks.backfillWikiLinks)],
     ['apiPurgeExpiredWikiPages', operation('apiPurgeExpiredWikiPages', 'write', wiki.purgeExpiredWikiPages)],
-    ['apiCreateWikiPage', operation('apiCreateWikiPage', 'write', wiki.createWikiPage)],
-    ['apiUpdateWikiPage', operation('apiUpdateWikiPage', 'write', wiki.updateWikiPage)],
-    ['apiVerifyWikiPage', operation('apiVerifyWikiPage', 'write', wiki.verifyWikiPage)],
-    ['apiListStaleWikiPages', operation('apiListStaleWikiPages', 'read', wiki.listStaleWikiPages)],
-    ['apiPatchWikiPage', operation('apiPatchWikiPage', 'write', wiki.patchWikiPage)],
-    ['apiListWikiTemplates', operation('apiListWikiTemplates', 'read', wiki.listWikiTemplates)],
-    ['apiDeleteWikiPage', operation('apiDeleteWikiPage', 'write', wiki.deleteWikiPage)],
+    ['apiCreateWikiPage', factory.effectOperation('apiCreateWikiPage', 'write', wiki.createWikiPage)],
+    ['apiUpdateWikiPage', factory.effectOperation('apiUpdateWikiPage', 'write', wiki.updateWikiPage)],
+    ['apiVerifyWikiPage', factory.effectOperation('apiVerifyWikiPage', 'write', wiki.verifyWikiPage)],
+    ['apiListStaleWikiPages', factory.effectOperation('apiListStaleWikiPages', 'read', wiki.listStaleWikiPages)],
+    ['apiPatchWikiPage', factory.effectOperation('apiPatchWikiPage', 'write', wiki.patchWikiPage)],
+    ['apiListWikiTemplates', factory.effectOperation('apiListWikiTemplates', 'read', wiki.listWikiTemplates)],
+    ['apiDeleteWikiPage', factory.effectOperation('apiDeleteWikiPage', 'write', wiki.deleteWikiPage)],
     ['apiUndeleteWikiPage', operation('apiUndeleteWikiPage', 'write', wiki.undeleteWikiPage)],
-    ['apiListWikiTrash', operation('apiListWikiTrash', 'read', wiki.listWikiTrash)],
-    ['apiGetWikiTree', operation('apiGetWikiTree', 'read', wiki.getWikiTree)],
-    ['apiListWikiRevisions', operation('apiListWikiRevisions', 'read', wiki.listWikiRevisions)],
-    ['apiGetWikiRevision', operation('apiGetWikiRevision', 'read', wiki.getWikiRevision)],
-    ['apiGetWikiRevisionDiff', operation('apiGetWikiRevisionDiff', 'read', wiki.getWikiRevisionDiff)],
+    ['apiListWikiTrash', factory.effectOperation('apiListWikiTrash', 'read', wiki.listWikiTrash)],
+    ['apiGetWikiTree', factory.effectOperation('apiGetWikiTree', 'read', wiki.getWikiTree)],
+    ['apiListWikiRevisions', factory.effectOperation('apiListWikiRevisions', 'read', wiki.listWikiRevisions)],
+    ['apiGetWikiRevision', factory.effectOperation('apiGetWikiRevision', 'read', wiki.getWikiRevision)],
+    ['apiGetWikiRevisionDiff', factory.effectOperation('apiGetWikiRevisionDiff', 'read', wiki.getWikiRevisionDiff)],
     ['apiGetWikiDraft', operation('apiGetWikiDraft', 'read', drafts.getWikiDraft)],
-    ['apiSaveWikiDraft', operation('apiSaveWikiDraft', 'write', drafts.saveWikiDraft)],
-    ['apiDiscardWikiDraft', operation('apiDiscardWikiDraft', 'write', drafts.discardWikiDraft)],
+    ['apiSaveWikiDraft', factory.effectOperation('apiSaveWikiDraft', 'write', drafts.saveWikiDraft)],
+    ['apiDiscardWikiDraft', factory.effectOperation('apiDiscardWikiDraft', 'write', drafts.discardWikiDraft)],
     ['apiWatchWikiPage', factory.effectOperation('apiWatchWikiPage', 'write', watchers.watchWikiPage)],
     ['apiUnwatchWikiPage', operation('apiUnwatchWikiPage', 'write', watchers.unwatchWikiPage)],
     ['apiListWikiWatches', operation('apiListWikiWatches', 'read', watchers.listWikiWatches)],

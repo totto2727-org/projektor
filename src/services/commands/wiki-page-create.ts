@@ -261,7 +261,7 @@ export const createWikiPage = Effect.fn('createWikiPage')(function* (
 ): Effect.fn.Return<CreatedWikiPage, unknown> {
   const parsed = CreatePageSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { title, projectId, parentId, slug: customSlug, templateSlug } = parsed.data
 
@@ -302,4 +302,4 @@ export const createWikiPage = Effect.fn('createWikiPage')(function* (
     ]),
     ...meta,
   }
-})
+}, Effect.uninterruptible)

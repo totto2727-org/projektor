@@ -31,7 +31,6 @@ import {
   requireWikiWrite,
   authorizeWikiPageUpdate,
 } from './wiki-page-validation.ts'
-import { wikiWriteUuid } from './wiki-page-write.ts'
 import {
   batchGuarded,
   buildWikiPageUpdateDiff,
@@ -40,8 +39,8 @@ import {
   getLatestRevisionId,
   staleConflict,
   StaleWikiWriteError,
+  wikiWriteUuid,
 } from './wiki-page-write.ts'
-import type { GuardedPage } from './wiki-page-write.ts'
 import { notifyWikiWatchers } from './wiki-watchers.ts'
 
 /*
@@ -96,6 +95,15 @@ const buildWikiRedirectStatement = Effect.fn('buildWikiRedirectStatement')(funct
   return prepareQuery(ctx.db, redirect.onConflictDoUpdate(redirectConflict).toSQL())
 })
 
+interface WikiPageEdit {
+  orm: ReturnType<typeof drizzle<typeof schema>>
+  page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>
+  now: number
+  isRename: boolean
+  meta: ReturnType<typeof parseWikiFrontmatter> | undefined
+  slug: string | undefined
+}
+
 /*
  * Builds the batch of statements for a single updateWikiPage call — content revision
  * snapshot, the page row update itself, FTS/link reindex, and the redirect upsert on
@@ -105,13 +113,7 @@ const buildWikiRedirectStatement = Effect.fn('buildWikiRedirectStatement')(funct
  */
 const buildUpdateWikiPageStatements = Effect.fn('buildUpdateWikiPageStatements')(function* (
   ctx: ServiceCtx,
-  orm: ReturnType<typeof drizzle>,
-  page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
-  opts: Readonly<{
-    now: number
-    isRename: boolean
-    meta: ReturnType<typeof parseWikiFrontmatter> | undefined
-  }>,
+  { orm, page, now, isRename, meta }: WikiPageEdit,
   fields: Readonly<{
     title?: string
     content?: string
@@ -120,7 +122,6 @@ const buildUpdateWikiPageStatements = Effect.fn('buildUpdateWikiPageStatements')
     summary?: string
   }>,
 ): Effect.fn.Return<D1PreparedStatement[], unknown> {
-  const { now, isRename, meta } = opts
   const { title, content, parentId, slug, summary } = fields
   const statements: D1PreparedStatement[] = []
 
@@ -162,15 +163,13 @@ const buildUpdateWikiPageStatements = Effect.fn('buildUpdateWikiPageStatements')
  */
 const buildUpdateWikiPageReindexStatements = async function buildUpdateWikiPageReindexStatements(
   ctx: ServiceCtx,
-  orm: ReturnType<typeof drizzle<typeof schema>>,
-  page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
+  { orm, page, meta }: WikiPageEdit,
   fields: Readonly<{
     title: string | undefined
     content: string | undefined
-    meta: ReturnType<typeof parseWikiFrontmatter> | undefined
   }>,
 ): Promise<D1PreparedStatement[]> {
-  const { title, content, meta } = fields
+  const { title, content } = fields
   const statements: D1PreparedStatement[] = []
   if (Predicate.isNotNullish(title) || Predicate.isNotNullish(content)) {
     const finalTitle = title ?? page.title
@@ -191,10 +190,8 @@ const buildUpdateWikiPageReindexStatements = async function buildUpdateWikiPageR
  */
 const writeUpdateWikiPageBatch = async function writeUpdateWikiPageBatch(
   ctx: ServiceCtx,
-  page: GuardedPage,
+  { page, isRename, slug }: WikiPageEdit,
   statements: Readonly<D1PreparedStatement[]>,
-  isRename: boolean,
-  slug: string | undefined,
 ): Promise<void> {
   try {
     await batchGuarded(ctx, page, statements)
@@ -294,7 +291,7 @@ export const updateWikiPage = Effect.fn('updateWikiPage')(function* (
 ): Effect.fn.Return<{ ok: boolean; url: string }, unknown> {
   const parsed = UpdatePageSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { title, content, parentId, slug, summary } = parsed.data
   const page = yield* Effect.promise(async () => resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId))
@@ -339,17 +336,10 @@ export const updateWikiPage = Effect.fn('updateWikiPage')(function* (
    * buildWikiLinksReindexStatements) happens before any of these exist, so it can no
    * longer leave the page updated with a stale/wiped links or FTS row.
    */
-  const statements = yield* buildUpdateWikiPageStatements(
-    ctx,
-    orm,
-    page,
-    { isRename, meta, now },
-    { content, parentId, slug, summary, title },
-  )
+  const edit = { orm, page, now, isRename, meta, slug }
+  const statements = yield* buildUpdateWikiPageStatements(ctx, edit, { content, parentId, slug, summary, title })
   statements.push(
-    ...(yield* Effect.promise(async () =>
-      buildUpdateWikiPageReindexStatements(ctx, orm, page, { content, meta, title }),
-    )),
+    ...(yield* Effect.promise(async () => buildUpdateWikiPageReindexStatements(ctx, edit, { content, title }))),
   )
 
   /*
@@ -359,11 +349,11 @@ export const updateWikiPage = Effect.fn('updateWikiPage')(function* (
    */
   yield* Effect.promise(async () => appendWikiIncomingLinkUpdates(ctx, page, { title, slug, isRename, statements }))
 
-  yield* Effect.promise(async () => writeUpdateWikiPageBatch(ctx, page, statements, isRename, slug))
+  yield* Effect.promise(async () => writeUpdateWikiPageBatch(ctx, edit, statements))
   yield* Effect.promise(async () => finalizeWikiPageUpdate(ctx, page, { content, meta, parentId, slug, title }))
 
   return { ok: true, url: wikiPagePath(slug ?? page.slug) }
-})
+}, Effect.uninterruptible)
 
 interface WikiVerificationReply {
   freshness: WikiFreshness | null
@@ -413,7 +403,7 @@ export const verifyWikiPage = Effect.fn('verifyWikiPage')(function* (
     orm.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, ctx.userId)).get(),
   )
   if (!user) {
-    throw new NotFoundError('Calling user not found')
+    return yield* Effect.fail(new NotFoundError('Calling user not found'))
   }
 
   /*
@@ -445,4 +435,4 @@ export const verifyWikiPage = Effect.fn('verifyWikiPage')(function* (
    */
   const meta = parseWikiFrontmatter(newContent)
   return wikiVerificationReply(meta, page, now)
-})
+}, Effect.uninterruptible)

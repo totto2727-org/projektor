@@ -78,7 +78,7 @@ export const listWikiPages = Effect.fn('listWikiPages')(function* (
 ): Effect.fn.Return<WikiPageListItem[], unknown> {
   const parsed = ListPagesInputSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const rows = yield* wikiData.listWikiPages(ctx.db, ctx.workspaceId, {
     ...parsed.data,
@@ -119,7 +119,7 @@ export const searchWiki = Effect.fn('searchWiki')(function* (
 ): Effect.fn.Return<WikiSearchItem[], unknown> {
   const parsed = SearchWikiInputSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { query, projectId, includeWorkspacePages } = parsed.data
   const ftsQuery = sanitizeFtsQuery(query)
@@ -157,7 +157,7 @@ export const readWikiPage = Effect.fn('getWikiPage')(function* (
 ): Effect.fn.Return<WikiPageRead, unknown> {
   const page = yield* wikiData.findWikiPage(ctx.db, ctx.workspaceId, slugOrId)
   if (!page) {
-    throw new NotFoundError('Wiki page not found')
+    return yield* Effect.fail(new NotFoundError('Wiki page not found'))
   }
   yield* Effect.promise(async () => assertWikiPageVisible(ctx, page.project_id))
   return {
@@ -218,7 +218,7 @@ export const listStaleWikiPages = Effect.fn('listStaleWikiPages')(function* (
 ): Effect.fn.Return<StaleWikiPageItem[], unknown> {
   const parsed = ListStaleWikiPagesInputSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { projectId, includeWorkspacePages } = parsed.data
 
@@ -251,7 +251,7 @@ export const listWikiTemplates = Effect.fn('listWikiTemplates')(function* (
 ): Effect.fn.Return<WikiTemplateItem[], unknown> {
   const parsed = ListWikiTemplatesInputSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { projectId } = parsed.data
 
@@ -280,7 +280,7 @@ export const getWikiTree = Effect.fn('getWikiTree')(function* (
 ): Effect.fn.Return<TreeNode[], unknown> {
   const parsed = WikiTreeInputSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const rows = yield* wikiData.listWikiTreeRows(ctx.db, ctx.workspaceId, {
     ...parsed.data,
@@ -321,7 +321,7 @@ const readPageRevision = Effect.fn('readPageRevision')(function* (
 ): Effect.fn.Return<WikiRevisionRead, unknown> {
   const revision = yield* wikiData.getWikiRevision(ctx.db, ctx.workspaceId, { pageId, id: revisionId })
   if (!revision) {
-    throw new NotFoundError('Revision not found')
+    return yield* Effect.fail(new NotFoundError('Revision not found'))
   }
 
   return revision
@@ -370,7 +370,7 @@ export const getWikiRevisionDiff = Effect.fn('getWikiRevisionDiff')(function* (
 ): Effect.fn.Return<{ from: string; to: string; diff: string }, unknown> {
   const parsed = WikiRevisionDiffInputSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { against } = parsed.data
 

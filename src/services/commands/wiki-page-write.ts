@@ -1,6 +1,6 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { sql } from 'drizzle-orm'
-import { Crypto, Effect, Option, Predicate } from 'effect'
+import { Data, Crypto, Effect, Option, Predicate } from 'effect'
 
 import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -116,9 +116,7 @@ const STALE_WRITE_MARKER = '__projektor_stale_wiki_write__'
  */
 export type GuardedPage = Readonly<{ id: string; content: string; version: number }>
 
-export class StaleWikiWriteError extends Error {
-  public override name = 'StaleWikiWriteError'
-}
+export class StaleWikiWriteError extends Data.TaggedError('StaleWikiWriteError') {}
 
 /*
  * PROJ-484: id of the most recently created revision for a page, or null if the page
