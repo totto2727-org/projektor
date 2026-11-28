@@ -48,6 +48,7 @@ export const renderWiki = function renderWiki(
     )
     const renderedMarkdown = yield* renderSeedMarkdown(data)
     const brand = yield* loadBrand(services.env, scope, services.request)
+    // oxlint-disable-next-line react-perf/jsx-no-new-object-as-prop -- The seed combines this request's wiki data, sanitized markdown and brand.
     const initial: WikiSeed = { ...data, renderedMarkdown, brandName: brand.name }
     return <WikiPageClient initial={initial} />
   })
