@@ -110,12 +110,13 @@ const seedWikiWatcherScenario = async function seedWikiWatcherScenario(): Promis
     title: string,
     content: string | { content: string; parentId: string } = '',
   ): Promise<{ id: string; slug: string }> {
+    const pageContent = Predicate.isString(content) ? { content } : content
     const res = await resetRateLimitAndFetch(
       'http://localhost/api/wiki',
       requestOptionsWithBody(
         'POST',
         authHeaders(token, slug),
-        JSON.stringify({ ...(Predicate.isString(content) ? { content } : content), slug: pageSlug, title }),
+        JSON.stringify({ ...pageContent, slug: pageSlug, title }),
       ),
     )
     expect(res.status).toBe(201)
@@ -164,8 +165,7 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
     })
     const watches = await readNativeJson(watchesResponse, ApiResults.apiListWikiWatches)
     const initial = watches.filter((watch) => watch.pageId === page.id)
-    expect(initial).toHaveLength(1)
-    expect(initial[0]).toMatchObject({ pageId: page.id, subtree: false })
+    expect(initial.map((watch) => watch.subtree)).toStrictEqual([false])
 
     // Watching the same page again with a different subtree flag upserts, not duplicates.
     await resetRateLimitAndFetch(
@@ -176,8 +176,9 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
       headers: authHeaders(token, slug),
     })
     const updatedWatches = await readNativeJson(updatedWatchesResponse, ApiResults.apiListWikiWatches)
-    expect(updatedWatches.filter((watch) => watch.pageId === page.id)).toHaveLength(1)
-    expect(updatedWatches.find((watch) => watch.pageId === page.id)?.subtree).toBe(true)
+    expect(updatedWatches.filter((watch) => watch.pageId === page.id).map((watch) => watch.subtree)).toStrictEqual([
+      true,
+    ])
 
     const unwatchRes = await resetRateLimitAndFetch(`http://localhost/api/wiki/${page.slug}/watch`, {
       headers: authHeaders(token, slug),
@@ -568,11 +569,12 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
       headers: authHeaders(token, slug),
     })
     const body = await readNativeJson(wikiResponse, ApiResults.apiListWikiChanges)
-    const deleteEvent = body.changes.find((change) => change.action === 'deleted' && change.pageId === parent.id)
+    const parentChanges = body.changes.filter((change) => change.pageId === parent.id)
+    const deleteEvent = parentChanges.find((change) => change.action === 'deleted')
     expect(deleteEvent?.deletedPageIds?.toSorted()).toStrictEqual([child.id, parent.id].toSorted())
 
     // Non-cascade events (e.g. the earlier "created" events) carry no deletedPageIds.
-    const createdEvent = body.changes.find((change) => change.action === 'created' && change.pageId === parent.id)
+    const createdEvent = parentChanges.find((change) => change.action === 'created')
     expect(Predicate.isNullish(createdEvent?.deletedPageIds)).toBe(true)
   })
 

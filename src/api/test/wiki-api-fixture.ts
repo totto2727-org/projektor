@@ -6,7 +6,7 @@ import type { JsonRpcResult, JsonRpcError } from './helpers.ts'
 import { fetchNativeApi, fetchNativeMcpTool } from './native-fetch.ts'
 import type { McpToolRequest } from './native-fetch.ts'
 import { resetRateLimits } from './rate-limit-reset.ts'
-import { parseNativeMcpText } from './response-json.ts'
+import { readNativeJson, IdListResponse, parseNativeMcpText } from './response-json.ts'
 
 export const mcpCall = async function mcpCall<T>(
   workspaceId: string,
@@ -89,4 +89,22 @@ export const seedWikiAdminWorkspaceFixture = async function seedWikiAdminWorkspa
     userId: fixture.user.id,
     workspaceId: fixture.workspace.id,
   }
+}
+
+export const stringifyDraftWithoutBaseRevision = function stringifyDraftWithoutBaseRevision(
+  title: string,
+  content: string,
+): string {
+  // oxlint-disable-next-line unicorn/no-null -- The draft payload explicitly records that the editor started without a base revision.
+  return JSON.stringify({ title, content, baseRevisionId: null })
+}
+
+export const readWikiBaseRevision = async function readWikiBaseRevision(
+  pageSlug: string,
+  headers: Record<string, string>,
+): Promise<string | null> {
+  const response = await resetRateLimitAndFetch(`http://localhost/api/wiki/${pageSlug}/revisions`, { headers })
+  const revisions = await readNativeJson(response, IdListResponse)
+  // oxlint-disable-next-line unicorn/no-null -- Both wiki draft and patch JSON encode an empty revision history as a null base ID.
+  return revisions[0]?.id ?? null
 }

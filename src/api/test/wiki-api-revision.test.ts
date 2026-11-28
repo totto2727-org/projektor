@@ -343,13 +343,14 @@ describe('wiki optimistic locking (PROJ-484)', () => {
       res,
       Schema.Struct({ currentRevisionId: Schema.String, diff: Schema.String, error: Schema.String }),
     )
-    expect(body.currentRevisionId).toBe(currentLatest.id)
-    expect(body.diff).toSatisfy(Predicate.isString)
+    expect({ currentRevisionId: body.currentRevisionId, hasDiff: Predicate.isString(body.diff) }).toStrictEqual({
+      currentRevisionId: currentLatest.id,
+      hasDiff: true,
+    })
     /* The staleRevision value snapshots the pre-edit content of the FIRST edit ("v1"), i.e. the
      * content the caller actually had once that edit landed is the NEXT revision's
      * snapshot ("v2"). The diff base is therefore "v2", not staleRevision's own "v1". */
-    expect(body.diff).toContain('v2')
-    expect(body.diff).toContain('v3')
+    expect(body.diff).toMatch(/v2[\s\S]*v3|v3[\s\S]*v2/u)
 
     // The stale write never applied.
     const pageRes = await resetRateLimitAndFetch('http://localhost/api/wiki/contested-doc', {
@@ -722,9 +723,9 @@ describe('wiki revision diff (PROJ-492)', () => {
      * revision, which is still present in history.
      */
     const revisions = await getRevisions('restorable-doc')
-    expect(revisions).toHaveLength(2)
-    expect(revisions[0].id).not.toBe(latest.id)
-    expect(revisions.map((revision) => revision.id)).toContain(latest.id)
+    const [restored, ...previous] = revisions
+    expect(restored.id).not.toBe(latest.id)
+    expect(previous.map((revision) => revision.id)).toStrictEqual([latest.id])
   })
 
   test('restore with a baseRevisionId stale from open history is a 409, not a silent overwrite', async () => {

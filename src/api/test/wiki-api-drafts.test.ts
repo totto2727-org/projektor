@@ -14,6 +14,8 @@ import { requestOptionsWithBody } from './native-fetch.ts'
 import { resetRateLimits } from './rate-limit-reset.ts'
 import { readNativeJson, IdAndSlugResponse, IdListResponse } from './response-json.ts'
 import {
+  readWikiBaseRevision,
+  stringifyDraftWithoutBaseRevision,
   seedWikiAdminWorkspaceFixture,
   resetRateLimitAndFetch,
   mcpCall,
@@ -48,11 +50,10 @@ const seedAdminWikiDraftFixture = async function seedAdminWikiDraftFixture(): Pr
   return { createPage, req: resetRateLimitAndFetch, slug, token, workspaceId }
 }
 
-const stringifyDraftWithoutBaseRevision = function stringifyDraftWithoutBaseRevision(
-  title: string,
-  content: string,
-): string {
-  return JSON.stringify({ title, content, baseRevisionId: null })
+const expectNoDraft = async function expectNoDraft(url: string, headers: Record<string, string>): Promise<void> {
+  const response = await resetRateLimitAndFetch(url, { headers })
+  expect(response.status).toBe(200)
+  await expect(response.json()).resolves.toBeNull()
 }
 
 describe('wiki server-side drafts (PROJ-495)', () => {
@@ -60,11 +61,9 @@ describe('wiki server-side drafts (PROJ-495)', () => {
     const { createPage, req, slug, token } = await seedAdminWikiDraftFixture()
     const page = await createPage('draft-page', 'Draft Page', 'original content')
 
-    const empty = await req(`http://localhost/api/wiki/${page.slug}/draft`, {
-      headers: authHeaders(token, slug),
-    })
-    expect(empty.status).toBe(200)
-    await expect(empty.json()).resolves.toBeNull()
+    const url = `http://localhost/api/wiki/${page.slug}/draft`
+    const headers = authHeaders(token, slug)
+    await expectNoDraft(url, headers)
 
     const saveRes = await req(
       `http://localhost/api/wiki/${page.slug}/draft`,
@@ -100,10 +99,7 @@ describe('wiki server-side drafts (PROJ-495)', () => {
       method: 'DELETE',
     })
     expect(discardRes.status).toBe(200)
-    const afterDiscard = await req(`http://localhost/api/wiki/${page.slug}/draft`, {
-      headers: authHeaders(token, slug),
-    })
-    await expect(afterDiscard.json()).resolves.toBeNull()
+    await expectNoDraft(url, headers)
   })
 
   test("drafts are per-user — one user's draft is invisible to another", async () => {
@@ -137,11 +133,7 @@ describe('wiki server-side drafts (PROJ-495)', () => {
     })
     const pageBody = await readNativeJson(pageRes, Schema.Struct({ updated_at: Schema.Number }))
 
-    const revRes = await req(`http://localhost/api/wiki/${page.slug}/revisions`, {
-      headers: authHeaders(token, slug),
-    })
-    const revisions = await readNativeJson(revRes, IdListResponse)
-    const baseRevisionId = revisions[0]?.id ?? null
+    const baseRevisionId = await readWikiBaseRevision(page.slug, authHeaders(token, slug))
 
     await req(
       `http://localhost/api/wiki/${page.slug}/draft`,
@@ -329,6 +321,7 @@ describe('wiki server-side drafts (PROJ-495)', () => {
         ['slug', page.slug],
         ['title', 'MCP Draft'],
         ['content', 'mcp draft content'],
+        // oxlint-disable-next-line unicorn/no-null -- The draft payload explicitly records that the editor started without a base revision.
         ['baseRevisionId', null],
       ]),
     )

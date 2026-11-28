@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Predicate, Schema } from 'effect'
 import { describe, test, expect } from 'vite-plus/test'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -300,9 +300,11 @@ describe('wiki slug uniqueness and redirects (PROJ-483)', () => {
     const oldRes = await fetchNativeApi('http://localhost/api/wiki/roadmap', {
       headers: authHeaders(token, slug),
     })
-    expect(oldRes.status).toBe(200)
     const oldPage = await readNativeJson(oldRes, Schema.Struct({ slug: Schema.String, title: Schema.String }))
-    expect(oldPage).toMatchObject({ slug: 'product-roadmap', title: 'Roadmap' })
+    expect({ status: oldRes.status, page: oldPage }).toMatchObject({
+      status: 200,
+      page: { slug: 'product-roadmap', title: 'Roadmap' },
+    })
   })
 
   test('handles PUT /api/wiki/:slug rejects renaming to a slug already used by another page (409)', async () => {
@@ -661,9 +663,8 @@ describe('wiki slug/id collisions (PROJ-812)', () => {
     const get = await resetRateLimitAndFetch(`http://localhost/api/wiki/${target.id}`, {
       headers: authHeaders(token, slug),
     })
-    expect(get.status).toBe(200)
     const page = await readNativeJson(get, IdResponse)
-    expect(page.id).toBe(target.id)
+    expect({ status: get.status, id: page.id }).toStrictEqual({ status: 200, id: target.id })
 
     const put = await resetRateLimitAndFetch(
       `http://localhost/api/wiki/${target.id}`,
@@ -681,9 +682,11 @@ describe('wiki slug/id collisions (PROJ-812)', () => {
       .bind(target.id, impostorId)
       .all<{ id: string; title: string; deleted_at: number | null }>()
     const byId = Object.fromEntries(rows.results.map((result) => [result.id, result]))
-    expect(byId[target.id].title).toBe('Target Renamed')
-    expect(byId[target.id].deleted_at).not.toBeNull()
-    expect(byId[impostorId].title).toBe('Impostor')
-    expect(byId[impostorId].deleted_at).toBeNull()
+    expect({ title: byId[target.id].title, deleted: Predicate.isNumber(byId[target.id].deleted_at) }).toStrictEqual({
+      title: 'Target Renamed',
+      deleted: true,
+    })
+    // oxlint-disable-next-line unicorn/no-null -- The untouched impostor row retains a SQL NULL deletion timestamp.
+    expect(byId[impostorId]).toMatchObject({ title: 'Impostor', deleted_at: null })
   })
 })

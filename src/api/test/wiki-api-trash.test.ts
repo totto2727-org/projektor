@@ -12,7 +12,13 @@ import type { JsonRpcError, JsonRpcResult } from './helpers.ts'
 import { requestOptionsWithBody } from './native-fetch.ts'
 import { resetRateLimits } from './rate-limit-reset.ts'
 import { readNativeJson, IdAndSlugResponse, SlugListResponse, IdResponse, IdListResponse } from './response-json.ts'
-import { seedWikiAdminWorkspaceFixture, resetRateLimitAndFetch, mcpCall, mcpData } from './wiki-api-fixture.ts'
+import {
+  stringifyDraftWithoutBaseRevision,
+  seedWikiAdminWorkspaceFixture,
+  resetRateLimitAndFetch,
+  mcpCall,
+  mcpData,
+} from './wiki-api-fixture.ts'
 import type { WikiWorkspaceFixture } from './wiki-api-fixture.ts'
 
 const seedAdminWikiTrashFixture = async function seedAdminWikiTrashFixture(): Promise<
@@ -59,16 +65,27 @@ const seedAdminWikiTrashFixture = async function seedAdminWikiTrashFixture(): Pr
   return { prepareExpiredTrash, createPage, req: resetRateLimitAndFetch, slug, token, trashPage, workspaceId }
 }
 
-const expectPurgedWikiDependents = async function expectPurgedWikiDependents(
+const uploadPurgeAttachment = async function uploadPurgeAttachment(
   pageId: string,
-  attachmentId: string,
-  r2Key: string | undefined,
-): Promise<void> {
-  await expect(env.DB.prepare('SELECT id FROM wiki_pages WHERE id = ?').bind(pageId).first()).resolves.toBeNull()
-  await expect(env.DB.prepare('SELECT id FROM attachments WHERE id = ?').bind(attachmentId).first()).resolves.toBeNull()
-  if (Predicate.isNotNullish(r2Key) && String.isNonEmpty(r2Key)) {
-    await expect(env.R2.get(r2Key)).resolves.toBeNull()
-  }
+  { slug, token }: { slug: string; token: string },
+  req: typeof resetRateLimitAndFetch,
+): Promise<{ oldAttachmentId: string; oldR2Key: string | undefined }> {
+  const oldForm = new FormData()
+  oldForm.append('file', new File(['old'], 'old.txt', { type: 'text/plain' }))
+  oldForm.append('entityType', 'wiki_page')
+  oldForm.append('entityId', pageId)
+  const oldUploadRes = await req(
+    'http://localhost/api/files',
+    requestOptionsWithBody('POST', { Authorization: `Bearer ${token}`, 'X-Workspace-Slug': slug }, oldForm),
+  )
+  const { id: oldAttachmentId } = await readNativeJson(oldUploadRes, IdResponse)
+  const resolvedValue = await env.DB.prepare('SELECT r2_key FROM attachments WHERE id = ?')
+    .bind(oldAttachmentId)
+    .first<{ r2_key: string }>()
+  return { oldAttachmentId, oldR2Key: resolvedValue?.r2_key }
+}
+
+const expectPurgedPageIndexes = async function expectPurgedPageIndexes(pageId: string): Promise<void> {
   await expect(
     env.DB.prepare('SELECT page_id FROM wiki_fts WHERE page_id = ?').bind(pageId).first(),
   ).resolves.toBeNull()
@@ -84,6 +101,19 @@ const expectPurgedWikiDependents = async function expectPurgedWikiDependents(
   await expect(
     env.DB.prepare('SELECT id FROM wiki_redirects WHERE page_id = ?').bind(pageId).first(),
   ).resolves.toBeNull()
+}
+
+const expectPurgedWikiDependents = async function expectPurgedWikiDependents(
+  pageId: string,
+  attachmentId: string,
+  r2Key: string | undefined,
+): Promise<void> {
+  await expect(env.DB.prepare('SELECT id FROM wiki_pages WHERE id = ?').bind(pageId).first()).resolves.toBeNull()
+  await expect(env.DB.prepare('SELECT id FROM attachments WHERE id = ?').bind(attachmentId).first()).resolves.toBeNull()
+  if (Predicate.isNotNullish(r2Key) && String.isNonEmpty(r2Key)) {
+    await expect(env.R2.get(r2Key)).resolves.toBeNull()
+  }
+  await expectPurgedPageIndexes(pageId)
 }
 
 describe('wiki trash (PROJ-496)', () => {
@@ -312,30 +342,14 @@ describe('wiki trash (PROJ-496)', () => {
         JSON.stringify({ content: 'see [[Trash Purge Old Target]]' }),
       ),
     )
-    const oldForm = new FormData()
-    oldForm.append('file', new File(['old'], 'old.txt', { type: 'text/plain' }))
-    oldForm.append('entityType', 'wiki_page')
-    oldForm.append('entityId', oldPage.id)
-    const oldUploadRes = await req(
-      'http://localhost/api/files',
-      requestOptionsWithBody('POST', { Authorization: `Bearer ${token}`, 'X-Workspace-Slug': slug }, oldForm),
-    )
-    const { id: oldAttachmentId } = await readNativeJson(oldUploadRes, IdResponse)
-    const resolvedValue = await env.DB.prepare('SELECT r2_key FROM attachments WHERE id = ?')
-      .bind(oldAttachmentId)
-      .first<{ r2_key: string }>()
-    const oldR2Key = resolvedValue?.r2_key
+    const { oldAttachmentId, oldR2Key } = await uploadPurgeAttachment(oldPage.id, { slug, token }, req)
     await req(
       `http://localhost/api/wiki/${oldPage.slug}/watch`,
       requestOptionsWithBody('POST', authHeaders(token, slug), JSON.stringify({})),
     )
     await req(
       `http://localhost/api/wiki/${oldPage.slug}/draft`,
-      requestOptionsWithBody(
-        'PUT',
-        authHeaders(token, slug),
-        JSON.stringify({ title: oldPage.slug, content: 'draft', baseRevisionId: null }),
-      ),
+      requestOptionsWithBody('PUT', authHeaders(token, slug), stringifyDraftWithoutBaseRevision(oldPage.slug, 'draft')),
     )
     await req(
       `http://localhost/api/wiki/${oldPage.slug}`,
@@ -549,7 +563,8 @@ describe('wiki trash (PROJ-496)', () => {
       undeleteRes,
       Schema.Struct({ error: Schema.optional(Schema.String), message: Schema.optional(Schema.String) }),
     )
-    const message = body.error ?? body.message ?? ''
+    const message = [body.error, body.message].find(Predicate.isString)
+    assert.isDefined(message)
     expect(message).toContain(child.slug)
 
     /*

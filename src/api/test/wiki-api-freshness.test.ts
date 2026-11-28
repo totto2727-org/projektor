@@ -12,6 +12,7 @@ import { seedWorkspaceFixture, mcpData, mcpCall } from './wiki-api-fixture.ts'
 
 const FreshnessState = Schema.Union([Schema.Struct({ state: Schema.String }), Schema.Null])
 
+// oxlint-disable-next-line unicorn/no-null -- An unstamped D1 page has SQL NULL for its verification timestamp, interval and status.
 const unstampedPage = { verifiedAt: null, verifyInterval: null, status: null }
 
 // PROJ-489 (R7): verification stamps + computed staleness surfacing.
@@ -22,6 +23,7 @@ describe('computeFreshness (PROJ-489)', () => {
 
   test("returns 'unverified' when verify_interval is set but verified_at is null", () => {
     expect(computeFreshness({ ...unstampedPage, verifyInterval: 30, now: 1_000_000 })).toStrictEqual({
+      // oxlint-disable-next-line unicorn/no-null -- Wiki freshness JSON includes staleSince with a null value when no due timestamp exists.
       staleSince: null,
       state: 'unverified',
     })
@@ -32,6 +34,7 @@ describe('computeFreshness (PROJ-489)', () => {
     // 10 days ago
     const verifiedAt = now - 10 * 86_400
     expect(computeFreshness({ ...unstampedPage, verifiedAt, verifyInterval: 30, now })).toStrictEqual({
+      // oxlint-disable-next-line unicorn/no-null -- Wiki freshness JSON includes staleSince with a null value when no due timestamp exists.
       staleSince: null,
       state: 'fresh',
     })
@@ -50,6 +53,7 @@ describe('computeFreshness (PROJ-489)', () => {
 
   test('treats an explicit status: stale as stale regardless of verify_interval', () => {
     expect(computeFreshness({ ...unstampedPage, status: 'stale', now: 1_000_000 })).toStrictEqual({
+      // oxlint-disable-next-line unicorn/no-null -- Wiki freshness JSON includes staleSince with a null value when no due timestamp exists.
       staleSince: null,
       state: 'stale',
     })
@@ -60,6 +64,7 @@ describe('computeFreshness (PROJ-489)', () => {
     // Verified yesterday
     const verifiedAt = now - 1 * 86_400
     expect(computeFreshness({ verifiedAt, verifyInterval: 365, status: 'deprecated', now })).toStrictEqual({
+      // oxlint-disable-next-line unicorn/no-null -- Wiki freshness JSON includes staleSince with a null value when no due timestamp exists.
       staleSince: null,
       state: 'stale',
     })
@@ -67,6 +72,7 @@ describe('computeFreshness (PROJ-489)', () => {
 
   test('treats status: current with no verify_interval as fresh', () => {
     expect(computeFreshness({ ...unstampedPage, status: 'current', now: 1_000_000 })).toStrictEqual({
+      // oxlint-disable-next-line unicorn/no-null -- Wiki freshness JSON includes staleSince with a null value when no due timestamp exists.
       staleSince: null,
       state: 'fresh',
     })

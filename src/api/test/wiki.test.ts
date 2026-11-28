@@ -762,6 +762,7 @@ describe('wiki API', () => {
     await seedWikiPageRow({
       pageSlug: 'shared-page',
       pageWorkspaceId: ws.id,
+      // oxlint-disable-next-line unicorn/no-null -- A workspace-wide wiki page binds SQL NULL to project_id.
       projectId: null,
       title: 'Shared Page',
     })
@@ -805,6 +806,7 @@ describe('wiki API', () => {
     await seedWikiPageRow({
       pageSlug: 'ungranted-shared-page',
       pageWorkspaceId: ws.id,
+      // oxlint-disable-next-line unicorn/no-null -- A workspace-wide wiki page binds SQL NULL to project_id.
       projectId: null,
       title: 'Shared Page',
     })

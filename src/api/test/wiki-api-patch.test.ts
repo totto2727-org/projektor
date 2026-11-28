@@ -20,6 +20,7 @@ import {
   SlugResponse,
 } from './response-json.ts'
 import {
+  readWikiBaseRevision,
   seedWorkspaceFixture,
   resetRateLimitAndMcpCall,
   resetRateLimitAndFetch,
@@ -36,6 +37,7 @@ const patchWithoutRevision = function patchWithoutRevision(
   headers: Record<string, string>,
   operation: { op: string } & Record<string, unknown>,
 ): RequestInit {
+  // oxlint-disable-next-line unicorn/no-null -- Wiki patch inputs require baseRevisionId and use JSON null when no base revision exists.
   return requestOptionsWithBody('PATCH', headers, JSON.stringify({ ...operation, baseRevisionId: null }))
 }
 
@@ -163,6 +165,7 @@ describe('wiki patch operations (PROJ-490)', () => {
           op: 'append_to_section',
           heading: 'Alpha',
           text: 'More alpha.',
+          // oxlint-disable-next-line unicorn/no-null -- Wiki patch inputs require baseRevisionId and use JSON null when no base revision exists.
           baseRevisionId: null,
           summary: 'added alpha detail',
         }),
@@ -337,6 +340,7 @@ describe('wiki patch operations (PROJ-490)', () => {
         'PATCH',
         authHeaders(roles.viewer.token, roles.workspace.slug),
         JSON.stringify({
+          // oxlint-disable-next-line unicorn/no-null -- Wiki patch inputs require baseRevisionId and use JSON null when no base revision exists.
           baseRevisionId: null,
           heading: 'Alpha',
           op: 'append_to_section',
@@ -472,6 +476,7 @@ describe('wiki patch operations (PROJ-490)', () => {
     )
     const res = await req(
       'http://localhost/api/wiki/patch-frontmatter-remove',
+      // oxlint-disable-next-line unicorn/no-null -- An explicit JSON null clears the frontmatter type.
       patchWithoutRevision(authHeaders(token, slug), { op: 'set_frontmatter', values: { type: null } }),
     )
     expect(res.status).toBe(200)
@@ -597,6 +602,7 @@ describe('wiki patch operations (PROJ-490)', () => {
         ['slug', created.slug],
         ['op', 'set_frontmatter'],
         ['values', { status: 'deprecated' }],
+        // oxlint-disable-next-line unicorn/no-null -- Wiki patch inputs require baseRevisionId and use JSON null when no base revision exists.
         ['baseRevisionId', null],
       ]),
     )
@@ -608,6 +614,7 @@ describe('wiki patch operations (PROJ-490)', () => {
         ['slug', created.slug],
         ['op', 'set_frontmatter'],
         ['values', { status: 'not-a-real-status' }],
+        // oxlint-disable-next-line unicorn/no-null -- Wiki patch inputs require baseRevisionId and use JSON null when no base revision exists.
         ['baseRevisionId', null],
       ]),
     )
@@ -634,6 +641,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       op: 'append_to_section',
       heading: 'Alpha',
       text: 'From MCP agent A.',
+      // oxlint-disable-next-line unicorn/no-null -- Wiki patch inputs require baseRevisionId and use JSON null when no base revision exists.
       baseRevisionId: null,
     })
     expect(isMcpError(okA)).toBe(false)
@@ -643,6 +651,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       op: 'append_to_section',
       heading: 'Beta',
       text: 'From MCP agent B.',
+      // oxlint-disable-next-line unicorn/no-null -- Wiki patch inputs require baseRevisionId and use JSON null when no base revision exists.
       baseRevisionId: null,
     })
     expect(isMcpError(okB)).toBe(false)
@@ -652,24 +661,30 @@ describe('wiki patch operations (PROJ-490)', () => {
       op: 'append_to_section',
       heading: 'Alpha',
       text: 'From MCP agent C.',
+      // oxlint-disable-next-line unicorn/no-null -- Wiki patch inputs require baseRevisionId and use JSON null when no base revision exists.
       baseRevisionId: null,
     })
-    expect(isMcpError(conflict)).toBe(false)
-    const conflictErr = toolError(conflict)
-    expect(conflictErr?.code).toBe('conflict')
-    expect(conflictErr?.details?.currentRevisionId).toSatisfy(Predicate.isString)
+    const conflictError = toolError(conflict)
+    expect({
+      protocolError: isMcpError(conflict),
+      code: conflictError?.code,
+      hasRevision: Predicate.isString(conflictError?.details?.currentRevisionId),
+    }).toStrictEqual({ protocolError: false, code: 'conflict', hasRevision: true })
 
     const missingHeading = await mcp('patch_wiki_page', {
       slug: created.slug,
       op: 'replace_section',
       heading: 'Nope',
       text: 'x',
+      // oxlint-disable-next-line unicorn/no-null -- Wiki patch inputs require baseRevisionId and use JSON null when no base revision exists.
       baseRevisionId: null,
     })
-    expect(isMcpError(missingHeading)).toBe(false)
     const missingErr = toolError(missingHeading)
-    expect(missingErr?.code).toBe('not_found')
-    expect(missingErr?.details?.currentHeadings).toStrictEqual(['Alpha', 'Beta'])
+    expect({
+      protocolError: isMcpError(missingHeading),
+      code: missingErr?.code,
+      currentHeadings: missingErr?.details?.currentHeadings,
+    }).toStrictEqual({ protocolError: false, code: 'not_found', currentHeadings: ['Alpha', 'Beta'] })
   })
 
   /*
@@ -698,6 +713,7 @@ describe('wiki patch operations (PROJ-490)', () => {
         ['op', 'replace_section'],
         ['heading', 'Notes'],
         ['text', 'Replaced.'],
+        // oxlint-disable-next-line unicorn/no-null -- Wiki patch inputs require baseRevisionId and use JSON null when no base revision exists.
         ['baseRevisionId', null],
       ]),
     )
@@ -723,9 +739,11 @@ describe('wiki patch operations (PROJ-490)', () => {
       'http://localhost/api/wiki/patch-fenced',
       patchWithoutRevision(authHeaders(token, slug), { op: 'append_to_section', heading: 'install deps', text: 'x' }),
     )
-    expect(missing.status).toBe(404)
     const body = await readNativeJson(missing, Schema.Struct({ currentHeadings: FieldMessages }))
-    expect(body.currentHeadings).toStrictEqual(['Setup', 'Usage'])
+    expect({ status: missing.status, currentHeadings: body.currentHeadings }).toStrictEqual({
+      status: 404,
+      currentHeadings: ['Setup', 'Usage'],
+    })
 
     const res = await req(
       'http://localhost/api/wiki/patch-fenced',
@@ -737,8 +755,7 @@ describe('wiki patch operations (PROJ-490)', () => {
      * The whole fenced block belonged to Setup, so it goes with the replaced body —
      * intact, not shredded into an orphan closing fence.
      */
-    expect(page.content).not.toContain('pnpm i')
-    expect(page.content).not.toContain('```')
+    expect(page.content).not.toMatch(/pnpm i|```/u)
     expect(page.content).toContain('## Setup\nReplaced.')
     expect(page.content).toContain('## Usage\nUse it.')
   })
@@ -784,10 +801,7 @@ describe('wiki patch operations (PROJ-490)', () => {
     const { createPage, getPage, req, slug, token } = await seedWikiPatchFixture()
     await createPage('patch-blanklines', 'Patch Blank Lines', TWO_SECTIONS)
     await runInOrder(['First.', 'Second.'], async (text): Promise<void> => {
-      const revRes = await req('http://localhost/api/wiki/patch-blanklines/revisions', {
-        headers: authHeaders(token, slug),
-      })
-      const revisions = await readNativeJson(revRes, IdListResponse)
+      const baseRevisionId = await readWikiBaseRevision('patch-blanklines', authHeaders(token, slug))
       const res = await req(
         'http://localhost/api/wiki/patch-blanklines',
         requestOptionsWithBody(
@@ -797,7 +811,7 @@ describe('wiki patch operations (PROJ-490)', () => {
             op: 'insert_after_heading',
             heading: 'Alpha',
             text,
-            baseRevisionId: revisions[0]?.id ?? null,
+            baseRevisionId,
           }),
         ),
       )
