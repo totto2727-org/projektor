@@ -6,6 +6,7 @@ import type { ServiceCtx } from '#commands/types.ts'
 import { encodeHexBytes } from '#contracts/hex.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { SQLITE_FALSE, SQLITE_TRUE } from '#db/sqlite-boolean.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -15,23 +16,16 @@ interface SeededPrincipal {
   token: string
 }
 
-export type FixtureId = ReturnType<typeof crypto.randomUUID>
+export type FixtureId = Effect.Success<typeof fixtureUuid>
+
+const seedWithId = async function seedWithId<A>(insert: (id: FixtureId) => Promise<A>): Promise<A> {
+  return runTestEffect(fixtureUuid.pipe(Effect.flatMap((id) => Effect.promise(async () => insert(id)))))
+}
 
 const UUID_PREFIX_START = 0
 const UUID_PREFIX_LENGTH = 8
 const INITIAL_TASK_POSITION = 0
 const ENDED_AGENT_HEARTBEAT_OFFSET_SECONDS = 1000
-
-export interface JsonRpcResult<T = unknown> {
-  jsonrpc: '2.0'
-  id: unknown
-  result: T
-}
-export interface JsonRpcError {
-  jsonrpc: '2.0'
-  id: unknown
-  error: { code: number; message: string; data?: unknown }
-}
 
 const tokenDigest = (token: string): Effect.Effect<string, PlatformError.PlatformError, Crypto.Crypto> =>
   Crypto.Crypto.use((service) => service.digest('SHA-256', new TextEncoder().encode(token))).pipe(
@@ -43,23 +37,31 @@ export const hashToken = async function hashToken(token: string): Promise<string
 }
 
 export const seedWorkspace = async function seedWorkspace(
-  slug = `test-ws-${crypto.randomUUID().slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`,
+  requestedSlug?: string,
 ): Promise<{ id: FixtureId; slug: string }> {
-  const id = crypto.randomUUID()
-  const now = currentEpochSeconds()
-  await env.DB.prepare('INSERT INTO workspaces (id, name, slug, created_at) VALUES (?, ?, ?, ?)')
-    .bind(id, 'Test Workspace', slug, now)
-    .run()
-  return { id, slug }
+  return runTestEffect(
+    Effect.gen(function* () {
+      const slug = requestedSlug ?? `test-ws-${(yield* fixtureUuid).slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`
+      const id = yield* fixtureUuid
+      const now = currentEpochSeconds()
+      yield* Effect.promise(async () =>
+        env.DB.prepare('INSERT INTO workspaces (id, name, slug, created_at) VALUES (?, ?, ?, ?)')
+          .bind(id, 'Test Workspace', slug, now)
+          .run(),
+      )
+      return { id, slug }
+    }),
+  )
 }
 
 export const seedUser = async function seedUser(email = 'user@example.com'): Promise<{ id: FixtureId; email: string }> {
-  const id = crypto.randomUUID()
-  const now = currentEpochSeconds()
-  await env.DB.prepare('INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)')
-    .bind(id, email, 'Test User', now)
-    .run()
-  return { id, email }
+  return seedWithId(async (id) => {
+    const now = currentEpochSeconds()
+    await env.DB.prepare('INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)')
+      .bind(id, email, 'Test User', now)
+      .run()
+    return { id, email }
+  })
 }
 
 export const seedMember = async function seedMember(
@@ -130,14 +132,15 @@ export const seedProject = async function seedProject(
   workspaceId: string,
   key = 'PROJ',
 ): Promise<{ id: FixtureId; key: string }> {
-  const id = crypto.randomUUID()
-  const now = currentEpochSeconds()
-  await env.DB.prepare(
-    'INSERT INTO projects (id, workspace_id, name, key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-  )
-    .bind(id, workspaceId, 'Test Project', key, now, now)
-    .run()
-  return { id, key }
+  return seedWithId(async (id) => {
+    const now = currentEpochSeconds()
+    await env.DB.prepare(
+      'INSERT INTO projects (id, workspace_id, name, key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+    )
+      .bind(id, workspaceId, 'Test Project', key, now, now)
+      .run()
+    return { id, key }
+  })
 }
 
 /**
@@ -208,15 +211,16 @@ export const seedComment = async function seedComment(
   body = 'Test comment',
   authorKind?: 'human' | 'agent',
 ): Promise<{ id: FixtureId; body: string }> {
-  const id = crypto.randomUUID()
-  const now = currentEpochSeconds()
-  await env.DB.prepare(
-    'INSERT INTO issue_comments (id, issue_id, author_id, body, created_at, updated_at, ' +
-      'author_kind) VALUES (?, ?, ?, ?, ?, ?, ?)',
-  )
-    .bind(id, issueId, authorId, body, now, now, authorKind ?? null)
-    .run()
-  return { id, body }
+  return seedWithId(async (id) => {
+    const now = currentEpochSeconds()
+    await env.DB.prepare(
+      'INSERT INTO issue_comments (id, issue_id, author_id, body, created_at, updated_at, ' +
+        'author_kind) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    )
+      .bind(id, issueId, authorId, body, now, now, authorKind ?? null)
+      .run()
+    return { id, body }
+  })
 }
 
 export const seedTaskType = async function seedTaskType(
@@ -265,24 +269,25 @@ export const seedTaskStatus = async function seedTaskStatus(
     isReviewStep?: boolean
   }>,
 ): Promise<{ id: FixtureId; key: string; name: string }> {
-  const id = crypto.randomUUID()
-  const key = opts?.key ?? `status-${id.slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`
-  await env.DB.prepare(
-    `INSERT INTO task_statuses (id, workspace_id, key, name, category, color, position, is_default, is_review_step)
+  return seedWithId(async (id) => {
+    const key = opts?.key ?? `status-${id.slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`
+    await env.DB.prepare(
+      `INSERT INTO task_statuses (id, workspace_id, key, name, category, color, position, is_default, is_review_step)
      VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
-  )
-    .bind(
-      id,
-      workspaceId,
-      key,
-      opts?.name ?? key,
-      opts?.category ?? 'todo',
-      opts?.position ?? INITIAL_TASK_POSITION,
-      opts?.isDefault === true ? SQLITE_TRUE : SQLITE_FALSE,
-      opts?.isReviewStep === true ? SQLITE_TRUE : SQLITE_FALSE,
     )
-    .run()
-  return { id, key, name: opts?.name ?? key }
+      .bind(
+        id,
+        workspaceId,
+        key,
+        opts?.name ?? key,
+        opts?.category ?? 'todo',
+        opts?.position ?? INITIAL_TASK_POSITION,
+        opts?.isDefault === true ? SQLITE_TRUE : SQLITE_FALSE,
+        opts?.isReviewStep === true ? SQLITE_TRUE : SQLITE_FALSE,
+      )
+      .run()
+    return { id, key, name: opts?.name ?? key }
+  })
 }
 
 export const seedIssue = async function seedIssue(
@@ -300,38 +305,39 @@ export const seedIssue = async function seedIssue(
     createdAt?: number
   }>,
 ): Promise<{ id: FixtureId; number: number; createdAt: number }> {
-  const id = crypto.randomUUID()
-  const now = opts?.createdAt ?? currentEpochSeconds()
-  await env.DB.prepare(
-    `INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, status_id, priority,
+  return seedWithId(async (id) => {
+    const now = opts?.createdAt ?? currentEpochSeconds()
+    await env.DB.prepare(
+      `INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, status_id, priority,
        assignee_id, labels, parent_id, type_id, created_by_id, created_at, updated_at)
      SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?
      FROM issues WHERE project_id = ?`,
-  )
-    .bind(
-      id,
-      workspaceId,
-      projectId,
-      opts?.title ?? 'Seeded issue',
-      opts?.status ?? 'backlog',
-      opts?.statusId ?? null,
-      opts?.priority ?? 'none',
-      opts?.assigneeId ?? null,
-      opts?.parentId ?? null,
-      opts?.typeId ?? null,
-      createdById,
-      now,
-      now,
-      projectId,
     )
-    .run()
-  await env.DB.prepare(
-    `UPDATE issues SET status_category = COALESCE((SELECT category FROM task_statuses WHERE id = ?), '') WHERE id = ?`,
-  )
-    .bind(opts?.statusId ?? null, id)
-    .run()
-  const row = await env.DB.prepare('SELECT number FROM issues WHERE id = ?').bind(id).first<{ number: number }>()
-  return { id, number: Option.getOrThrow(Option.fromNullishOr(row)).number, createdAt: now }
+      .bind(
+        id,
+        workspaceId,
+        projectId,
+        opts?.title ?? 'Seeded issue',
+        opts?.status ?? 'backlog',
+        opts?.statusId ?? null,
+        opts?.priority ?? 'none',
+        opts?.assigneeId ?? null,
+        opts?.parentId ?? null,
+        opts?.typeId ?? null,
+        createdById,
+        now,
+        now,
+        projectId,
+      )
+      .run()
+    await env.DB.prepare(
+      `UPDATE issues SET status_category = COALESCE((SELECT category FROM task_statuses WHERE id = ?), '') WHERE id = ?`,
+    )
+      .bind(opts?.statusId ?? null, id)
+      .run()
+    const row = await env.DB.prepare('SELECT number FROM issues WHERE id = ?').bind(id).first<{ number: number }>()
+    return { id, number: Option.getOrThrow(Option.fromNullishOr(row)).number, createdAt: now }
+  })
 }
 
 export const seedCustomFieldDef = async function seedCustomFieldDef(
@@ -344,24 +350,25 @@ export const seedCustomFieldDef = async function seedCustomFieldDef(
     projectId?: string | null
   }>,
 ): Promise<{ id: FixtureId; key: string }> {
-  const id = crypto.randomUUID()
-  const now = currentEpochSeconds()
-  await env.DB.prepare(
-    `INSERT INTO custom_field_definitions (id, workspace_id, project_id, key, label, type, options, created_at)
+  return seedWithId(async (id) => {
+    const now = currentEpochSeconds()
+    await env.DB.prepare(
+      `INSERT INTO custom_field_definitions (id, workspace_id, project_id, key, label, type, options, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(
-      id,
-      workspaceId,
-      opts.projectId ?? null,
-      opts.key,
-      opts.label ?? opts.key,
-      opts.type ?? 'text',
-      opts.options ? JSON.stringify(opts.options) : null,
-      now,
     )
-    .run()
-  return { id, key: opts.key }
+      .bind(
+        id,
+        workspaceId,
+        opts.projectId ?? null,
+        opts.key,
+        opts.label ?? opts.key,
+        opts.type ?? 'text',
+        opts.options ? JSON.stringify(opts.options) : null,
+        now,
+      )
+      .run()
+    return { id, key: opts.key }
+  })
 }
 
 export const seedCustomFieldValue = async function seedCustomFieldValue(
@@ -558,39 +565,5 @@ export const seedWorkspaceRoles = async function seedWorkspaceRoles(): Promise<{
   )
 }
 
-/*
- * PROJ-893: a failed tools/call is a *result* with `isError: true`, whose single text
- * content item is `{"error": {code, message, fields?, hint?, details?}}` — not a JSON-RPC
- * `error`. JSON-RPC errors remain only for protocol faults (parse error, invalid request,
- * method not found, unknown tool) and unexpected internal failures.
- */
-export interface ToolErrorBody {
-  code: 'not_found' | 'forbidden' | 'conflict' | 'validation' | 'payload_too_large' | 'rate_limited'
-  message: string
-  fields?: Record<string, string[]>
-  hint?: string
-  details?: Record<string, unknown>
-}
-
-/**
- * The `{error}` body of a failed tools/call, given the parsed JSON-RPC response, or
- * `undefined` when the call succeeded or failed as a JSON-RPC protocol error (check
- * `.error` on the response for that).
- *
- * @param {unknown} response - The parsed JSON-RPC response.
- * @returns {ToolErrorBody | undefined} The tool error or `undefined` if the response has no tool error text.
- */
-export const toolError = function toolError(response: unknown): ToolErrorBody | undefined {
-  if (!Predicate.hasProperty(response, 'result')) {
-    return undefined
-  }
-  const result = response.result as { isError?: boolean; content?: { type: string; text: string }[] } | undefined
-  if (result?.isError !== true) {
-    return undefined
-  }
-  const text = result.content?.[0]?.text
-  if (!Predicate.isString(text)) {
-    return undefined
-  }
-  return (JSON.parse(text) as { error: ToolErrorBody }).error
-}
+export { toolError } from './fixture-rpc.ts'
+export type { JsonRpcResult, JsonRpcError, ToolErrorBody } from './fixture-rpc.ts'
