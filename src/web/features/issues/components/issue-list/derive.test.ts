@@ -25,17 +25,23 @@ const makeIssue = function makeIssue(overrides: Partial<Issue> = {}): Issue {
     number: 1,
     title: 'Test issue',
     priority: 'medium',
+    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for an unset assignee_id.
     assignee_id: null,
+    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for an unset assignee_name.
     assignee_name: null,
+    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for an unset parent_id.
     parent_id: null,
     project_key: 'PROJ',
     project_name: 'Project',
+    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for an unset type_key.
     type_key: null,
+    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for an unset type_name.
     type_name: null,
     status_id: 'status-1',
     status_key: 'todo',
     status_name: 'To Do',
     status_category: 'todo',
+    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for an unset sprint_id.
     sprint_id: null,
     updated_at: 1000,
     created_at: 1000,
@@ -64,6 +70,7 @@ describe('deriveProjectDescription for the selected project filter', () => {
 
 describe('deriveStatusOptions from workflow statuses and issue data', () => {
   test('prefers the statuses endpoint result when non-empty', () => {
+    // oxlint-disable-next-line unicorn/no-null -- An uncolored status has a null color in the API DTO.
     const statuses: TaskStatus[] = [{ id: 's1', key: 'todo', name: 'To Do', category: 'todo', color: null }]
     expect(deriveStatusOptions([makeIssue()], statuses)).toBe(statuses)
   })
@@ -86,6 +93,7 @@ describe('deriveStatusOptions from workflow statuses and issue data', () => {
   })
 
   test('skips issues with no status_id', () => {
+    // oxlint-disable-next-line unicorn/no-null -- A missing status is represented by null in the issue DTO.
     const issues = [makeIssue({ status_id: null })]
     expect(deriveStatusOptions(issues, [])).toStrictEqual([])
   })
@@ -107,12 +115,14 @@ describe('deriveProjectOptions from available issues', () => {
   })
 
   test('falls back to the key as the name when project_name is missing', () => {
+    // oxlint-disable-next-line unicorn/no-null -- This tests the fallback for a null project name.
     expect(deriveProjectOptions([makeIssue({ project_key: 'A', project_name: null })])).toStrictEqual([
       { key: 'A', name: 'A' },
     ])
   })
 
   test('skips issues with no project_key', () => {
+    // oxlint-disable-next-line unicorn/no-null -- This checks that a null project key is skipped.
     expect(deriveProjectOptions([makeIssue({ project_key: null })])).toStrictEqual([])
   })
 })
@@ -133,10 +143,12 @@ describe('deriveTypeOptions from issue types', () => {
   })
 
   test('falls back to the key as the name when type_name is missing', () => {
+    // oxlint-disable-next-line unicorn/no-null -- This tests the fallback for a null type name.
     expect(deriveTypeOptions([makeIssue({ type_key: 'bug', type_name: null })])).toStrictEqual([['bug', 'bug']])
   })
 
   test('skips issues with no type_key', () => {
+    // oxlint-disable-next-line unicorn/no-null -- This checks that a null type key is skipped.
     expect(deriveTypeOptions([makeIssue({ type_key: null })])).toStrictEqual([])
   })
 })
