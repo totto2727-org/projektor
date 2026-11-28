@@ -1,5 +1,6 @@
 import { DateTime, Effect, Iterable, Result, Schema, pipe } from 'effect'
 import { renderToStaticMarkup } from 'react-dom/server'
+import type { MockInstance } from 'vite-plus/test'
 import { describe, expect, test, vi } from 'vite-plus/test'
 
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
@@ -45,7 +46,7 @@ const runWithDatabase = function runWithDatabase<T>(
   database: ReturnType<typeof featureDatabase>,
   url: URL,
   use: (scope: RequestScope) => Effect.Effect<T, ApiError | ScopeError, RequestServices>,
-) {
+): { result: Promise<T>; transport: MockInstance<typeof fetch> } {
   resetAuthCachesForTests()
   resetProvisioningCacheForTests()
   const transport = vi.spyOn(globalThis, 'fetch')
@@ -72,28 +73,30 @@ const issueRows = function issueRows(database: ReturnType<typeof featureDatabase
 }
 
 describe('planning SSR named shared queries on real migrated D1', () => {
-  test.each(['all', 'planned', 'active', 'completed'] as const)(
-    'renders URL %s mode with full sprint and velocity context without read HTTP',
-    async (mode) => {
-      const database = featureDatabase()
-      database.sqlite.exec(
-        "UPDATE sprints SET status='completed' WHERE id='s1'; UPDATE sprints SET status='active' WHERE id='s2'",
-      )
-      issueRows(database, 1)
-      const run = runWithDatabase(database, new URL(`https://front.example/sprints?status=${mode}`), (scope) =>
-        renderSprints(scope, new URL(`https://front.example/sprints?status=${mode}`)),
-      )
-      const node = renderedComponent(await run.result, SprintManager)
-      expect(node.props.mode).toBe(mode)
-      expect(node.props.allSprints?.map((item) => item.id)).toStrictEqual(['s1', 's2'])
-      expect(node.props.initialSprints.map((item) => item.status)).toStrictEqual(
-        ['completed', 'active'].filter((status) => mode === 'all' || status === mode),
-      )
-      expect(node.props.initialIssues).toHaveLength(1)
-      expect(renderToStaticMarkup(node)).toContain('Velocity')
-      expect(run.transport).toHaveBeenCalledTimes(0)
-    },
-  )
+  test.each([
+    ['all', ['completed', 'active']],
+    ['planned', []],
+    ['active', ['active']],
+    ['completed', ['completed']],
+  ] as const)('renders URL %s mode with full sprint and velocity context without read HTTP', async (mode, expected) => {
+    const database = featureDatabase()
+    database.sqlite.exec(
+      "UPDATE sprints SET status='completed' WHERE id='s1'; UPDATE sprints SET status='active' WHERE id='s2'",
+    )
+    issueRows(database, 1)
+    const run = runWithDatabase(database, new URL(`https://front.example/sprints?status=${mode}`), (scope) =>
+      renderSprints(scope, new URL(`https://front.example/sprints?status=${mode}`)),
+    )
+    const node = renderedComponent(await run.result, SprintManager)
+    expect({
+      mode: node.props.mode,
+      all: node.props.allSprints?.map(({ id }) => id),
+      visible: node.props.initialSprints.map(({ status }) => status),
+      issues: node.props.initialIssues?.length,
+    }).toStrictEqual({ mode, all: ['s1', 's2'], visible: expected, issues: 1 })
+    expect(renderToStaticMarkup(node)).toContain('Velocity')
+    expect(run.transport).toHaveBeenCalledTimes(0)
+  })
 
   test('loads every issue page, including same-timestamp ties and real custom fields, for velocity', async () => {
     const database = featureDatabase()
@@ -110,8 +113,10 @@ describe('planning SSR named shared queries on real migrated D1', () => {
     )
     const issues = await run.result
     expect(issues.some((item) => item.id === 'other-project-issue')).toBe(false)
-    expect(issues).toHaveLength(205)
-    expect(new Set(issues.map((item) => item.id)).size).toBe(205)
+    expect({ rows: issues.length, unique: new Set(issues.map(({ id }) => id)).size }).toStrictEqual({
+      rows: 205,
+      unique: 205,
+    })
     expect(issues.find((item) => item.id === 'i000')?.customFields).toStrictEqual([{ key: 'story_points', value: '5' }])
     expect(issues.some((item) => item.id === 'private')).toBe(false)
     expect(run.transport).toHaveBeenCalledTimes(0)
@@ -135,7 +140,9 @@ describe('planning SSR named shared queries on real migrated D1', () => {
     await expect(run.result).rejects.toHaveProperty('_tag', 'ScopeError')
     await expect(run.result).rejects.toMatchObject({ status: 404 })
   })
+})
 
+describe('planning scope and range validation', () => {
   test('rejects invalid sprint modes and metrics ranges rather than sending HTTP reads', async () => {
     expect.hasAssertions()
     const database = featureDatabase()
@@ -177,7 +184,9 @@ describe('planning SSR named shared queries on real migrated D1', () => {
     await expect(run.result).rejects.toHaveProperty('_tag', 'ScopeError')
     await expect(run.result).rejects.toMatchObject({ status: 400 })
   })
+})
 
+describe('metrics query and rendering', () => {
   test('uses the exact UTC metrics window and contention prefix from the URL against real rows', async () => {
     const database = featureDatabase()
     issueRows(database, 1)
@@ -195,16 +204,18 @@ describe('planning SSR named shared queries on real migrated D1', () => {
     )
     const run = runWithDatabase(database, url, (scope) => renderMetrics(scope, url))
     const node = renderedComponent(await run.result, MetricsDashboard)
-    expect(node.props.initialRange).toStrictEqual({
-      granularity: 'day',
-      since: '2026-09-01',
-      until: '2026-10-01',
-    })
-    expect(node.props.initialMetrics.leadTime).toStrictEqual({
-      avg: 3600,
-      count: 1,
-      p50: 3600,
-      p90: 3600,
+    expect({ range: node.props.initialRange, leadTime: node.props.initialMetrics.leadTime }).toStrictEqual({
+      range: {
+        granularity: 'day',
+        since: '2026-09-01',
+        until: '2026-10-01',
+      },
+      leadTime: {
+        avg: 3600,
+        count: 1,
+        p50: 3600,
+        p90: 3600,
+      },
     })
     expect(node.props.initialHeatmap).toStrictEqual({
       entries: [
@@ -239,7 +250,9 @@ describe('planning SSR named shared queries on real migrated D1', () => {
     await expect(operation).rejects.toHaveProperty('_tag', 'ApiError')
     await expect(operation).rejects.toMatchObject({ message: 'An unexpected error occurred.', status: 500 })
   })
+})
 
+describe('planning DTO and calendar contracts', () => {
   test('decodes the existing concrete sprint, metrics and heatmap DTO contracts', () => {
     const invalidSprintStatus = pipe(
       decodeSprints({ items: [{ id: 's1', status: 'archived' }] }),
