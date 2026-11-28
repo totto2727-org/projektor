@@ -1,8 +1,8 @@
 import { Iterable, Effect } from 'effect'
-import { isValidElement } from 'react'
-import type { ComponentProps, ReactElement } from 'react'
+import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
+import type { MockInstance } from 'vite-plus/test'
 
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
 import type { ServiceCtx } from '#commands/types.ts'
@@ -12,8 +12,10 @@ import { resetAuthCachesForTests } from '#services/authentication.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import type * as AttachmentActions from '@/attachment-actions.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
+import type { PageFailure } from '@/request.ts'
 import { testEnvironment } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
+import { renderedComponent } from '@/test/rendered-component.ts'
 
 import { renderWiki } from './server.tsx'
 import { WikiPageClient } from './wiki-page-client.tsx'
@@ -26,7 +28,7 @@ vi.mock(import('@/attachment-actions.ts'), () => ({
 }))
 vi.mock(import('@effront/core/query'), () => ({
   query: () => {
-    throw new Error('No client bootstrap during SSR')
+    assert.fail('No client bootstrap during SSR')
   },
 }))
 
@@ -40,9 +42,10 @@ const project = {
   key: 'ALLOW',
   slug: 'allowed',
   role: 'member' as const,
-  description: null,
+  description: 'Allowed project',
   open_issue_count: 0,
   backlog_issue_count: 0,
+  // oxlint-disable-next-line unicorn/no-null -- An active project has an explicit NULL archive timestamp.
   archived_at: null,
   created_at: 1,
   updated_at: 1,
@@ -54,14 +57,16 @@ const scope: RequestScope = {
   selection: { kind: 'workspace', workspace },
 }
 const initialData = function initialData(rendered: ReactElement): WikiSeed {
-  if (!isValidElement<ComponentProps<typeof WikiPageClient>>(rendered) || rendered.type !== WikiPageClient) {
-    throw new Error('Expected the Wiki page client with server-owned initial data')
-  }
-  return rendered.props.initial
+  return renderedComponent(rendered, WikiPageClient).props.initial
 }
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
-const fixture = async function fixture(currentScope: RequestScope = scope) {
+type WikiFixture = ReturnType<typeof createTestDatabase> & {
+  calls: MockInstance<typeof fetch>
+  ctx: ServiceCtx
+  effect: (path?: string, slug?: string) => Effect.Effect<ReactElement, PageFailure>
+}
+const fixture = async function fixture(currentScope: RequestScope = scope): Promise<WikiFixture> {
   resetAuthCachesForTests()
   resetProvisioningCacheForTests()
   const database = createTestDatabase()
@@ -91,49 +96,66 @@ const fixture = async function fixture(currentScope: RequestScope = scope) {
 	`)
   const calls = vi.spyOn(globalThis, 'fetch')
   const request = new Request('https://app.test/wiki/guide')
-  const services = await runTestEffect(makeRequestServices(request, testEnvironment(database.db, 'alice@example.test')))
+  const env = testEnvironment(database.db, 'alice@example.test')
+  const services = await runTestEffect(makeRequestServices(request, env))
   const authenticated = await runTestEffect(services.scope({ workspaceHint: 'team' }))
   expect(authenticated.user.id).toBe(currentScope.user.id)
-  const effect = (path = 'https://app.test/wiki/guide', slug = 'guide') =>
+  const effect = (path = 'https://app.test/wiki/guide', slug = 'guide'): Effect.Effect<ReactElement, PageFailure> =>
     renderWiki(currentScope, new URL(path), { slug }).pipe(Effect.provideService(RequestServices, services))
-  return { ...database, calls, effect }
+  return {
+    ...database,
+    calls,
+    effect,
+    ctx: {
+      db: database.db,
+      kv: env.KV,
+      r2: env.R2,
+      workspaceId: workspace.id,
+      userId: authenticated.user.id,
+      role: workspace.role,
+    },
+  }
+}
+
+const closeDatabases = (): void => {
+  Iterable.forEach(databases.splice(0), (database) => {
+    database.close()
+  })
 }
 
 describe('wiki direct request-owned queries', () => {
-  afterEach(() => {
-    Iterable.forEach(databases.splice(0), (database) => {
-      database.close()
-    })
-  })
+  afterEach(closeDatabases)
 
   test('reopens editing with the current personal draft head, including after legacy scratch and discard', async () => {
     const testFixture = await fixture()
     const reopen = async (): Promise<WikiSeed> =>
       initialData(await runTestEffect(testFixture.effect('https://app.test/wiki/guide/edit')))
     const initial = await reopen()
-    expect(initial.draftRevision).toBeNull()
-    expect(initial.draft).toMatchObject({ content: 'Personal body' })
-    const ctx = { db: testFixture.db, workspaceId: 'workspace', userId: 'user', role: 'member' } as ServiceCtx
-    const first = await saveWikiDraft(ctx, 'guide', {
-      title: 'Draft A',
-      content: 'A',
-      expectedDraftRevision: initial.draftRevision,
-    })
+    // oxlint-disable-next-line unicorn/no-null -- Legacy drafts have explicit null revision in the SSR payload.
+    expect(initial).toMatchObject({ draftRevision: null, draft: { content: 'Personal body' } })
+    const { ctx } = testFixture
+    const first = await runTestEffect(
+      saveWikiDraft(ctx, 'guide', {
+        title: 'Draft A',
+        content: 'A',
+        expectedDraftRevision: initial.draftRevision,
+      }),
+    )
     const next = await reopen()
-    expect(next.draftRevision).toBe(first.revision)
-    expect(next.draft).toMatchObject({ content: 'A' })
-    const discarded = await discardWikiDraft(ctx, 'guide', { expectedDraftRevision: next.draftRevision })
+    expect(next).toMatchObject({ draftRevision: first.revision, draft: { content: 'A' } })
+    const discarded = await runTestEffect(discardWikiDraft(ctx, 'guide', { expectedDraftRevision: next.draftRevision }))
     const empty = await reopen()
-    expect(empty.draft).toBeNull()
-    expect(empty.draftRevision).toBe(discarded.revision)
-    const saved = await saveWikiDraft(ctx, 'guide', {
-      title: 'Fresh edit',
-      content: 'B',
-      expectedDraftRevision: empty.draftRevision,
-    })
+    // oxlint-disable-next-line unicorn/no-null -- Reopening after discard returns a null draft together with its new head.
+    expect(empty).toMatchObject({ draft: null, draftRevision: discarded.revision })
+    const saved = await runTestEffect(
+      saveWikiDraft(ctx, 'guide', {
+        title: 'Fresh edit',
+        content: 'B',
+        expectedDraftRevision: empty.draftRevision,
+      }),
+    )
     const fresh = await reopen()
-    expect(fresh.draftRevision).toBe(saved.revision)
-    expect(fresh.draft).toMatchObject({ content: 'B', title: 'Fresh edit' })
+    expect(fresh).toMatchObject({ draftRevision: saved.revision, draft: { content: 'B', title: 'Fresh edit' } })
   })
 
   test('is lazy, preserves real SSR HTML and ToC, tree shaping, revision pointer and user-only draft without wiki HTTP', async () => {
@@ -142,24 +164,38 @@ describe('wiki direct request-owned queries', () => {
     expect(testFixture.calls).not.toHaveBeenCalled()
     const rendered = await runTestEffect(effect)
     const initial = initialData(rendered)
-    expect(initial.page).toMatchObject({
-      freshness: null,
-      id: 'page',
-      project_id: null,
-      revisionId: 'rev-new',
+    expect(initial).toMatchObject({
+      page: {
+        // oxlint-disable-next-line unicorn/no-null -- The SSR page has explicit null freshness without a schedule.
+        freshness: null,
+        id: 'page',
+        // oxlint-disable-next-line unicorn/no-null -- The SSR workspace page has an explicit null project ID.
+        project_id: null,
+        revisionId: 'rev-new',
+      },
+      draft: { content: 'Personal body', title: 'My draft' },
     })
-    expect(initial.draft).toMatchObject({ content: 'Personal body', title: 'My draft' })
-    expect(initial.attachments).toStrictEqual([
-      { contentType: 'text/plain', createdAt: 1, filename: 'guide.txt', id: 'attachment', size: 4 },
-    ])
-    expect(initial.tree.find((node) => node.id === 'page')?.children.map((node) => node.id)).toStrictEqual(['child'])
-    expect(initial.tree.map((node) => node.id)).not.toContain('hidden-page')
+    expect({
+      attachments: initial.attachments,
+      children: initial.tree.find((node) => node.id === 'page')?.children.map((node) => node.id),
+      hidden: initial.tree.some((node) => node.id === 'hidden-page'),
+    }).toStrictEqual({
+      attachments: [{ contentType: 'text/plain', createdAt: 1, filename: 'guide.txt', id: 'attachment', size: 4 }],
+      children: ['child'],
+      hidden: false,
+    })
     const html = renderToStaticMarkup(rendered)
-    expect(html).toContain('Loaded on the <strong>server</strong>.')
-    expect(html).toContain('Guide - Acme Wiki')
-    expect(html).toContain('initial-body')
+    expect({
+      body: html.includes('Loaded on the <strong>server</strong>.'),
+      title: html.includes('Guide - Acme Wiki'),
+      anchor: html.includes('initial-body'),
+    }).toStrictEqual({ body: true, title: true, anchor: true })
     expect(testFixture.calls).not.toHaveBeenCalled()
   })
+})
+
+describe('wiki authorized SSR reads', () => {
+  afterEach(closeDatabases)
 
   test.each(['owner', 'admin', 'member'])(
     'reads an existing archived page with the same grant policy as ServerFns for %s',
@@ -223,14 +259,10 @@ describe('wiki direct request-owned queries', () => {
     await expect(runTestEffect(testFixture.effect('https://app.test/wiki?status=invalid', ''))).rejects.toMatchObject({
       status: 400,
     })
-    await expect(
-      runTestEffect(
-        testFixture.effect(
-          `https://app.test/wiki?tags=${Array.from({ length: 51 }, (_value, index) => `tag${index}`).join(',')}`,
-          '',
-        ),
-      ),
-    ).rejects.toMatchObject({ status: 400 })
+    const tags = Array.from({ length: 51 }, (_value, index) => `tag${index}`).join(',')
+    await expect(runTestEffect(testFixture.effect(`https://app.test/wiki?tags=${tags}`, ''))).rejects.toMatchObject({
+      status: 400,
+    })
   })
 
   test('does not infer an unselected workspace from a lone membership', async () => {
