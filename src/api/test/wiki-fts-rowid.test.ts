@@ -8,7 +8,7 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { createWikiPage, updateWikiPage } from '#commands/wiki.ts'
-import { runInOrder } from '#tests/run-effect.ts'
+import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { seedFixture } from './helpers.ts'
@@ -50,16 +50,16 @@ describe("covers PROJ-816: wiki_fts is keyed by the page's search_rowid", () => 
 
   test("each save keeps exactly one FTS row per page, under the page's search_rowid", async () => {
     const ctx = await ctxFor()
-    const alphaPage = (await createWikiPage(ctx, { title: 'Alpha', content: 'one' })) as {
+    const alphaPage = (await runTestEffect(createWikiPage(ctx, { title: 'Alpha', content: 'one' }))) as {
       id: string
       slug: string
     }
-    const betaPage = (await createWikiPage(ctx, { title: 'Beta', content: 'two' })) as {
+    const betaPage = (await runTestEffect(createWikiPage(ctx, { title: 'Beta', content: 'two' }))) as {
       id: string
       slug: string
     }
     await runInOrder(['three', 'four', 'five'], async (content): Promise<void> => {
-      await updateWikiPage(ctx, alphaPage.slug, { content })
+      await runTestEffect(updateWikiPage(ctx, alphaPage.slug, { content }))
     })
     const rows = await env.DB.prepare(
       `SELECT f.page_id, f.content, f.rowid = p.search_rowid AS keyed
@@ -76,13 +76,13 @@ describe("covers PROJ-816: wiki_fts is keyed by the page's search_rowid", () => 
 
   test('a page with no search_rowid yet (written outside the service) gets one on save', async () => {
     const ctx = await ctxFor()
-    const page = (await createWikiPage(ctx, { title: 'Legacy', content: 'x' })) as {
+    const page = (await runTestEffect(createWikiPage(ctx, { title: 'Legacy', content: 'x' }))) as {
       id: string
       slug: string
     }
     await env.DB.prepare('DELETE FROM wiki_fts WHERE page_id = ?').bind(page.id).run()
     await env.DB.prepare('UPDATE wiki_pages SET search_rowid = NULL WHERE id = ?').bind(page.id).run()
-    await updateWikiPage(ctx, page.slug, { content: 'y' })
+    await runTestEffect(updateWikiPage(ctx, page.slug, { content: 'y' }))
     const row = await env.DB.prepare(
       'SELECT p.search_rowid AS r, (SELECT COUNT(*) FROM wiki_fts f WHERE f.rowid = p.search_rowid) AS n FROM wiki_pages p WHERE p.id = ?',
     )
