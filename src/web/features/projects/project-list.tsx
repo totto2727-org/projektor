@@ -270,6 +270,22 @@ const renderProjectCatalog = function renderProjectCatalog(initialProjects: Read
   )
 }
 
+const renderCatalogControls = (
+  url: URL,
+  { showArchived, isPublicViewer, canCreate }: { showArchived: boolean; isPublicViewer: boolean; canCreate: boolean },
+): JSX.Element => (
+  <div className='flex justify-between items-center mb-4'>
+    {renderArchivedCatalogFilter(url, showArchived)}
+    {isPublicViewer ? (
+      <p className='text-xs text-text-muted m-0'>Read-only demo — projects can&apos;t be created here.</p>
+    ) : (
+      !canCreate && (
+        <p className='text-xs text-text-muted m-0'>You need an owner or admin workspace role to create projects.</p>
+      )
+    )}
+  </div>
+)
+
 export const ProjectList = ({ initialProjects, memberships, showArchived = false }: ProjectListProps): JSX.Element => {
   const formId = useId()
   const runtime = useRuntime()
@@ -358,16 +374,7 @@ export const ProjectList = ({ initialProjects, memberships, showArchived = false
   return (
     <>
       <h1 className='mb-6 text-2xl font-semibold'>Projects</h1>
-      <div className='flex justify-between items-center mb-4'>
-        {renderArchivedCatalogFilter(url, showArchived)}
-        {isPublicViewer ? (
-          <p className='text-xs text-text-muted m-0'>Read-only demo — projects can&apos;t be created here.</p>
-        ) : (
-          Array.isArrayEmpty(writable) && (
-            <p className='text-xs text-text-muted m-0'>You need an owner or admin workspace role to create projects.</p>
-          )
-        )}
-      </div>
+      {renderCatalogControls(url, { showArchived, isPublicViewer, canCreate: Array.isArrayNonEmpty(writable) })}
       {Array.isArrayNonEmpty(writable) && (
         <details ref={disclosure} className='mb-5'>
           <summary className='btn btn-primary text-xs w-fit ml-auto cursor-pointer'>+ New project</summary>
