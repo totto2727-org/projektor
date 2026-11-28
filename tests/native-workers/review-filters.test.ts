@@ -1,4 +1,5 @@
-import { String, Predicate, Iterable } from 'effect'
+import { BrowserCrypto } from '@effect/platform-browser'
+import { Crypto, Effect, String, Predicate, Iterable } from 'effect'
 import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
 import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
@@ -8,6 +9,8 @@ import { SearchResultsSchema } from '#contracts/web-schemas/issue-actions.ts'
 import { IssuePageSchema } from '#contracts/web-schemas/issues.ts'
 import type { WebRequest } from '#core/web/scope.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
+
+const fixtureUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
 
 interface ReviewQueries {
   page: (query: string, workspace?: string) => Promise<typeof IssuePageSchema.Type>
@@ -27,20 +30,14 @@ interface ReviewFilterTestContext {
 
 const createReviewQueries = function createReviewQueries(request: WebRequest, workspaceId: string): ReviewQueries {
   return {
-    page(query, workspace = workspaceId) {
-      return runTestEffect(
-        decodeCoreReply(
-          IssuePageSchema,
-          makeCoreClient(Reflect.get(env, 'CORE')).webIssuePage(request, workspace, query),
-        ),
-      )
+    async page(query, workspace = workspaceId) {
+      const client = makeCoreClient(Reflect.get(env, 'CORE'))
+      return runTestEffect(decodeCoreReply(IssuePageSchema, client.webIssuePage(request, workspace, query)))
     },
-    search(review, projectId, workspace = workspaceId) {
+    async search(review, projectId, workspace = workspaceId) {
+      const client = makeCoreClient(Reflect.get(env, 'CORE'))
       return runTestEffect(
-        decodeCoreReply(
-          SearchResultsSchema,
-          makeCoreClient(Reflect.get(env, 'CORE')).webIssueSearch(request, workspace, 'Needle', projectId, review),
-        ),
+        decodeCoreReply(SearchResultsSchema, client.webIssueSearch(request, workspace, 'Needle', projectId, review)),
       )
     },
   }
@@ -61,9 +58,25 @@ const verifyReviewFilter = async function verifyReviewFilter(
   expect(resolvedValue.map((row) => row.id).toSorted()).toStrictEqual(expected)
 }
 
+const appendReviewPages = async (
+  page: ReviewQueries['page'],
+  cursor: (typeof IssuePageSchema.Type)['nextCursor'],
+  seen: string[],
+): Promise<void> => {
+  if (!Predicate.isString(cursor) || String.isEmpty(cursor)) {
+    return
+  }
+  const query = new URLSearchParams({ review: 'active', limit: '7', cursor })
+  const next = await page(query.toString())
+  expect(next.total).toBeNull()
+  expect(next.items).toHaveLength(7)
+  seen.push(...next.items.map((row) => row.id))
+  await appendReviewPages(page, next.nextCursor, seen)
+}
+
 describe('cross-project review filters through actual named Core bindings', () => {
   beforeEach<ReviewFilterTestContext>(async (context) => {
-    const suffix = crypto.randomUUID()
+    const suffix = await runTestEffect(fixtureUuid)
     const userId = `filter-user-${suffix}`
     const email = `filter-${suffix}@example.test`
     const slug = `filter-${suffix}`
@@ -130,6 +143,7 @@ describe('cross-project review filters through actual named Core bindings', () =
       if (index >= 60) {
         return 'in_review'
       }
+      // oxlint-disable-next-line unicorn/no-null -- A fixture with no selected review status binds SQL NULL.
       return index % 2 === 0 ? null : 'done'
     }
     Iterable.forEach(Iterable.range(0, 61), (index): void => {
@@ -183,20 +197,11 @@ describe('cross-project review filters through actual named Core bindings', () =
   test<ReviewFilterTestContext>('counts all filtered visible issues and pages them without unselected or hidden leaks', async ({
     reviewFixture: { page, selected },
   }) => {
-    const seen: string[] = []
-    let cursor = ''
-    do {
-      const query = new URLSearchParams({ review: 'active', limit: '7' })
-      if (String.isNonEmpty(cursor)) {
-        query.set('cursor', cursor)
-      }
-      // oxlint-disable-next-line eslint/no-await-in-loop -- Each request uses the previous response’s nextCursor and stops when that cursor is empty.
-      const result = await page(query.toString())
-      expect(result.total).toBe(String.isNonEmpty(cursor) ? null : 35)
-      expect(result.items).toHaveLength(7)
-      seen.push(...result.items.map((row) => row.id))
-      cursor = Predicate.isString(result.nextCursor) ? result.nextCursor : ''
-    } while (String.isNonEmpty(cursor))
+    const first = await page('review=active&limit=7')
+    expect(first.total).toBe(35)
+    expect(first.items).toHaveLength(7)
+    const seen = first.items.map((row) => row.id)
+    await appendReviewPages(page, first.nextCursor, seen)
     expect(seen).toStrictEqual(selected.map((row) => row.id).toReversed())
   })
 
