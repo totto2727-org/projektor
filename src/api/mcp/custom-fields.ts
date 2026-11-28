@@ -47,7 +47,8 @@ export const customFieldsTools: MCPTool[] = [
     annotations: IDEMPOTENT_WRITE,
     description: 'Update a custom field definition label or options (owner/admin only)',
     async handler(input, ctx) {
-      const { id, ...fields } = input as { id?: string; [k: string]: unknown }
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- MCP validates the object schema; direct calls still destructure and enumerate fields before the id check.
+      const { id, ...fields } = input as Record<string, unknown>
       if (!Predicate.isString(id) || String.isEmpty(id)) {
         throw new ValidationError(validationIssues(['id is required'], {}))
       }
@@ -64,7 +65,8 @@ export const customFieldsTools: MCPTool[] = [
     annotations: DESTRUCTIVE,
     description: 'Delete a custom field definition (owner/admin only). Fails if any issues have values for this field.',
     async handler(input, ctx) {
-      const { id } = input as { id?: string }
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- MCP validates the object schema; the following string check validates id for direct calls.
+      const { id } = input as Record<string, unknown>
       if (!Predicate.isString(id) || String.isEmpty(id)) {
         throw new ValidationError(validationIssues(['id is required'], {}))
       }
