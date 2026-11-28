@@ -14,10 +14,11 @@
  * with depth (a 4-ancestor parent cost 3 more round trips than a 1-ancestor one; now equal).
  */
 import { Predicate } from 'effect'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { createIssue, updateIssue } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
+import { ValidationError } from '#contracts/errors.ts'
 import { runIndexedInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -33,7 +34,7 @@ import {
 import { stringifyOrderedFields, fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 
 const trackD1RoundTrips = function trackD1RoundTrips(): { count: () => number } {
-  let statementCalls = 0
+  const recordStatement = vi.fn<() => void>()
   const origPrepare = env.DB.prepare.bind(env.DB)
   const EXEC_METHODS = new Set(['run', 'all', 'get', 'first', 'raw'])
 
@@ -45,13 +46,13 @@ const trackD1RoundTrips = function trackD1RoundTrips(): { count: () => number } 
           return value
         }
         if (prop === 'bind') {
-          return (...args: unknown[]) =>
-            wrapStmt((value as (...parameters: unknown[]) => D1PreparedStatement).apply(target, args))
+          return (...args: unknown[]) => wrapStmt(target.bind(...args))
         }
         if (Predicate.isString(prop) && EXEC_METHODS.has(prop)) {
           return (...args: unknown[]) => {
-            statementCalls += 1
-            return (value as (...parameters: unknown[]) => unknown).apply(target, args)
+            recordStatement()
+            const result: unknown = Reflect.apply(value, target, args)
+            return result
           }
         }
         return value.bind(target)
@@ -61,7 +62,7 @@ const trackD1RoundTrips = function trackD1RoundTrips(): { count: () => number } 
   vi.spyOn(env.DB, 'prepare').mockImplementation((sql: string) => wrapStmt(origPrepare(sql)))
   const batch = vi.spyOn(env.DB, 'batch')
 
-  return { count: () => statementCalls + batch.mock.calls.length }
+  return { count: () => recordStatement.mock.calls.length + batch.mock.calls.length }
 }
 
 type Fixture = Awaited<ReturnType<typeof seedProjectFixture>>
@@ -79,12 +80,12 @@ const ownerCtx = function ownerCtx(fixture: Fixture): ServiceCtx {
 
 // ValidationError's message is generic; the human-readable reason is in issues.formErrors.
 const formErrorOf = async function formErrorOf(pending: Promise<unknown>): Promise<string[]> {
-  const err = (await pending.then(
-    () => null,
+  const err: unknown = await pending.then(
+    () => assert.fail('expected issue validation to reject'),
     (error: unknown) => error,
-  )) as { issues?: { formErrors: string[] } } | null
-  expect(err, 'expected the call to be rejected').not.toBeNull()
-  return err?.issues?.formErrors ?? []
+  )
+  assert(err instanceof ValidationError, 'expected the call to reject with a validation error')
+  return err.issues.formErrors
 }
 
 const seedChain = async function seedChain(fixture: Fixture, length: number): Promise<string[]> {
@@ -279,6 +280,7 @@ describe('covers PROJ-870 review: completion report comment limit', () => {
     const row = await env.DB.prepare('SELECT status, completion_report_at FROM issues WHERE id = ?')
       .bind(issue.id)
       .first()
+    // oxlint-disable-next-line unicorn/no-null -- A rejected completion leaves the persisted D1 timestamp SQL NULL.
     expect(row).toStrictEqual({ completion_report_at: null, status: 'in_progress' })
     const comments = await env.DB.prepare('SELECT COUNT(*) AS n FROM issue_comments WHERE issue_id = ?')
       .bind(issue.id)
@@ -299,14 +301,14 @@ describe('covers PROJ-870: recursive-CTE ancestor walk', () => {
     // Parent has 4 ancestors (the deepest allowed)
     const deep = await seedChain(fixture, 5)
 
-    let tracker = trackD1RoundTrips()
+    const shallowTracker = trackD1RoundTrips()
     await createIssue(ctx, { projectId: fixture.projectId, title: 'shallow', parentId: shallow[1] })
-    const shallowTrips = tracker.count()
+    const shallowTrips = shallowTracker.count()
     vi.restoreAllMocks()
 
-    tracker = trackD1RoundTrips()
+    const deepTracker = trackD1RoundTrips()
     await createIssue(ctx, { projectId: fixture.projectId, title: 'deep', parentId: deep[4] })
-    const deepTrips = tracker.count()
+    const deepTrips = deepTracker.count()
     vi.restoreAllMocks()
 
     // Per-level SELECTs would make the deep create 3 round trips dearer than the shallow one.
