@@ -68,9 +68,11 @@ const IssueHeader = ({ issue }: { issue: SharedIssue }): JSX.Element => {
     <header className='mb-6'>
       <div className='flex items-center gap-2 mb-3 flex-wrap'>
         {/* Priority badge */}
+        {/* oxlint-disable-next-line react/forbid-component-props -- Badge forwards the priority's per-issue colors to its visible slot. */}
         <Badge style={priorityStyle}>{PRIORITY_LABELS[issue.priority] ?? issue.priority}</Badge>
         {/* Status badge */}
         {isNonEmptyText(issue.status_name) && (
+          // oxlint-disable-next-line react/forbid-component-props -- Badge forwards status styling to its visible slot.
           <Badge className='bg-surface text-text-muted border border-border'>{issue.status_name}</Badge>
         )}
         {/* Project */}
@@ -132,6 +134,7 @@ export const ShareView = ({
 
     {/* Body */}
     {isNonEmptyText(issue.body) ? (
+      // oxlint-disable-next-line react/forbid-component-props -- MarkdownPreview applies this spacing to the rendered description.
       <MarkdownPreview content={issue.body} initial={renderedBody} className='mb-6' />
     ) : (
       <p className='text-text-muted italic mb-6'>No description.</p>
