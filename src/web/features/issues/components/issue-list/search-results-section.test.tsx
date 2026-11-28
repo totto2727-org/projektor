@@ -32,6 +32,8 @@ const RESULTS: SearchResult[] = [
   },
 ]
 
+const NO_RESULTS: SearchResult[] = []
+
 describe('covers SearchResultsSection — mobile viewport', () => {
   beforeEach(installIssueMatchMedia)
 
@@ -44,14 +46,21 @@ describe('covers SearchResultsSection — mobile viewport', () => {
 
   test('shows the loading state regardless of viewport', () => {
     setViewportWidth(MOBILE_WIDTH)
-    render(<SearchResultsSection searchLoading searchResults={null} searchQuery='fix' />)
+    render(
+      <SearchResultsSection
+        searchLoading
+        // oxlint-disable-next-line unicorn/no-null -- Null means the search has not yet produced results.
+        searchResults={null}
+        searchQuery='fix'
+      />,
+    )
 
     expect(screen.getByText('Searching…')).toBeInstanceOf(Element)
   })
 
   test('shows the no-results state regardless of viewport', () => {
     setViewportWidth(MOBILE_WIDTH)
-    render(<SearchResultsSection searchLoading={false} searchResults={[]} searchQuery='fix' />)
+    render(<SearchResultsSection searchLoading={false} searchResults={NO_RESULTS} searchQuery='fix' />)
 
     expect(screen.getByText('No results for «fix»')).toBeInstanceOf(Element)
   })
