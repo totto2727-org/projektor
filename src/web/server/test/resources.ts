@@ -29,9 +29,10 @@ export const inMemoryKV = function inMemoryKV(): KVNamespace {
   const values = new Map<string, string>()
   return {
     get: async (key: string, options?: string | { type?: string }) => {
-      const value = values.get(key) ?? null
+      const value = values.get(key)
       const type = Predicate.isString(options) ? options : options?.type
       if (Predicate.isNullish(value)) {
+        // oxlint-disable-next-line unicorn/no-null -- KV and R2 return null when an object is absent.
         return null
       }
       if (type === 'json') {
@@ -45,6 +46,7 @@ export const inMemoryKV = function inMemoryKV(): KVNamespace {
       }
       return value
     },
+    // oxlint-disable-next-line unicorn/no-null -- Missing KV values and metadata use the native nullable result contract.
     getWithMetadata: async (key: string) => ({ value: values.get(key) ?? null, metadata: null, cacheStatus: null }),
     put: async (key: string, value: string | ArrayBuffer | ArrayBufferView | ReadableStream) => {
       const text = Predicate.isString(value) ? value : await new Response(value as BodyInit).text()
@@ -56,6 +58,7 @@ export const inMemoryKV = function inMemoryKV(): KVNamespace {
     list: async (options?: { prefix?: string }) => ({
       keys: [...values.keys()].filter((name) => name.startsWith(options?.prefix ?? '')).map((name) => ({ name })),
       list_complete: true,
+      // oxlint-disable-next-line unicorn/no-null -- The KV listing has no cache status.
       cacheStatus: null,
     }),
   } as KVNamespace
@@ -98,6 +101,7 @@ export const inMemoryR2 = function inMemoryR2(): R2Bucket {
     get: async (key: string) => {
       const value = values.get(key)
       if (!value) {
+        // oxlint-disable-next-line unicorn/no-null -- KV and R2 return null when an object is absent.
         return null
       }
       const response = new Response(value.bytes)
@@ -114,6 +118,7 @@ export const inMemoryR2 = function inMemoryR2(): R2Bucket {
     },
     head: async (key: string) => {
       const value = values.get(key)
+      // oxlint-disable-next-line unicorn/no-null -- R2 head returns null for an absent object.
       return value ? object(key, value) : null
     },
     delete: async (keys: string | string[]) => {
