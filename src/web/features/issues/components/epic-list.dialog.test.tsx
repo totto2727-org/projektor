@@ -13,15 +13,26 @@ const project = {
   key: 'PROJ',
   name: 'Project',
   slug: 'project',
+  // oxlint-disable-next-line unicorn/no-null -- The project DTO explicitly represents an absent description.
   description: null,
   workspace_id: 'workspace',
   workspace_name: 'Workspace',
   workspace_slug: 'workspace',
   open_issue_count: 0,
   backlog_issue_count: 0,
+  // oxlint-disable-next-line unicorn/no-null -- An active project has no archive timestamp.
   archived_at: null,
   created_at: 1,
   updated_at: 1,
+}
+
+const EPIC_SEED = {
+  project,
+  projects: [project],
+  search: '',
+  page: { items: [] },
+  statuses: [],
+  taskTypes: [{ id: 'epic', key: 'epic', name: 'Epic' }],
 }
 
 describe('covers Epic creation dialog', () => {
@@ -29,19 +40,7 @@ describe('covers Epic creation dialog', () => {
 
   test('opens epic creation with an interactive priority portal and restores focus on Escape', async () => {
     expect.hasAssertions()
-    render(
-      <EpicList
-        workspaceSlug='workspace'
-        initialData={{
-          project,
-          projects: [project],
-          search: '',
-          page: { items: [] },
-          statuses: [],
-          taskTypes: [{ id: 'epic', key: 'epic', name: 'Epic' }],
-        }}
-      />,
-    )
+    render(<EpicList workspaceSlug='workspace' initialData={EPIC_SEED} />)
     const trigger = screen.getByRole('button', { name: '+ New Epic' })
     trigger.focus()
     fireEvent.click(trigger)
