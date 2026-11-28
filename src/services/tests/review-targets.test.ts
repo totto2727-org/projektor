@@ -1,5 +1,4 @@
-import { Iterable } from 'effect'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { onTestFinished, expect, test, vi } from 'vite-plus/test'
 
 import { ForbiddenError, NotFoundError, ValidationError } from '#commands/errors.ts'
 import { setAttachmentReviewStatus } from '#commands/files.ts'
@@ -8,13 +7,12 @@ import type { ServiceCtx } from '#commands/types.ts'
 import { findAttachment, listIssueReviewTargets } from '#services/files.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 import { sqliteRowFields } from '#tests/sqlite-records.ts'
+import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
-
-const databases: ReturnType<typeof createTestDatabase>[] = []
 
 const fixture = function fixture() {
   const database = createTestDatabase()
-  databases.push(database)
+  onTestFinished(database.close)
   database.sqlite.exec(`
     INSERT INTO users (id,email,name,created_at) VALUES ('u','u@example.test','User',1);
     INSERT INTO workspaces (id,name,slug,created_at) VALUES ('w','Workspace','workspace',1),('other','Other','other',1);
@@ -38,208 +36,176 @@ const fixture = function fixture() {
   `)
   const ctx: ServiceCtx = {
     db: database.db,
-    kv: {
-      get: async () => null,
-      put: vi.fn<KVNamespace['put']>().mockResolvedValue(),
-      delete: vi.fn<KVNamespace['delete']>().mockResolvedValue(),
-    } as unknown as KVNamespace,
-    r2: {} as R2Bucket,
+    kv: inMemoryKV(),
+    r2: inMemoryR2(),
     workspaceId: 'w',
     userId: 'u',
     role: 'member',
   }
-  const set = (attachmentId: string, status: unknown, issueId = 'i'): Promise<{ ok: true }> =>
+  const set = async (attachmentId: string, status: unknown, issueId = 'i'): Promise<{ ok: true }> =>
     setAttachmentReviewStatus(ctx, { issueId, attachmentId, status })
   return { ...database, ctx, set }
 }
 
-describe('issue attachment review target storage and authorization', () => {
-  afterEach(() => {
-    Iterable.forEach(databases.splice(0), (database) => {
-      database.close()
-    })
-  })
-
-  test('defaults existing metadata to null and persists every review state, then removes selection', async () => {
-    expect.hasAssertions()
-    const testFixture = fixture()
+test('defaults existing metadata to null and persists every review state, then removes selection', async () => {
+  expect.hasAssertions()
+  const testFixture = fixture()
+  const attachment = await runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))
+  expect(attachment?.reviewStatus).toBeNull()
+  await runInOrder(['fixing', 'in_review', 'changes_requested', 'done', null], async (status): Promise<void> => {
+    await expect(testFixture.set('a', status)).resolves.toStrictEqual({ ok: true })
     await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
-      reviewStatus: null,
+      reviewStatus: status,
     })
-    await runInOrder(['fixing', 'in_review', 'changes_requested', 'done', null], async (status): Promise<void> => {
-      await expect(testFixture.set('a', status)).resolves.toStrictEqual({ ok: true })
-      await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
-        reviewStatus: status,
-      })
-    })
-    await expect(runTestEffect(listIssueReviewTargets(testFixture.db, 'w', ['i']))).resolves.toStrictEqual(new Map())
   })
+  await expect(runTestEffect(listIssueReviewTargets(testFixture.db, 'w', ['i']))).resolves.toStrictEqual(new Map())
+})
 
-  test('includes selected file and URL targets only and prioritizes in-review before creation/id order', async () => {
-    const testFixture = fixture()
-    await testFixture.set('a', 'fixing')
-    await testFixture.set('b', 'in_review')
-    await expect(
-      runTestEffect(listIssueReviewTargets(testFixture.db, 'w', ['i', 'other', 'missing'])),
-    ).resolves.toStrictEqual(
-      new Map([
+test('includes selected file and URL targets only and prioritizes in-review before creation/id order', async () => {
+  const testFixture = fixture()
+  await testFixture.set('a', 'fixing')
+  await testFixture.set('b', 'in_review')
+  await expect(
+    runTestEffect(listIssueReviewTargets(testFixture.db, 'w', ['i', 'other', 'missing'])),
+  ).resolves.toStrictEqual(
+    new Map([
+      [
+        'i',
         [
-          'i',
-          [
-            { id: 'b', kind: 'url', filename: 'Design', url: 'https://example.test', status: 'in_review' },
-            { id: 'a', kind: 'file', filename: 'a.pdf', url: null, status: 'fixing' },
-          ],
+          { id: 'b', kind: 'url', filename: 'Design', url: 'https://example.test', status: 'in_review' },
+          { id: 'a', kind: 'file', filename: 'a.pdf', url: null, status: 'fixing' },
         ],
-      ]),
-    )
-    await testFixture.set('b', 'done')
-    const result = await runTestEffect(listIssueReviewTargets(testFixture.db, 'w', ['i']))
-    expect(result.get('i')?.map((target) => target.id)).toStrictEqual(['a', 'b'])
-  })
-
-  test.each([
-    ['wiki', 'i'],
-    ['page', 'i'],
-    ['a', 'sibling'],
-    ['orphan', 'missing'],
-    ['other', 'other'],
-    ['hidden', 'hidden'],
-  ])('rejects ineligible or unowned target %s on %s without changing selection', async (attachmentId, issueId) => {
-    const testFixture = fixture()
-    await expect(testFixture.set(attachmentId, 'fixing', issueId)).rejects.toBeInstanceOf(NotFoundError)
-    expect(
-      sqliteRowFields(
-        testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM attachments WHERE review_status IS NOT NULL').get(),
-      ),
-    ).toStrictEqual({
-      n: 0,
-    })
-  })
-
-  test('rejects archived project mutations even for workspace admins', async () => {
-    const testFixture = fixture()
-    testFixture.ctx.role = 'owner'
-    testFixture.sqlite.exec("UPDATE projects SET archived_at=2 WHERE id='p'")
-    await expect(testFixture.set('a', 'fixing')).rejects.toBeInstanceOf(NotFoundError)
-    await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
-      reviewStatus: null,
-    })
-  })
-
-  test('rechecks current grants and forbids project viewers', async () => {
-    const testFixture = fixture()
-    testFixture.sqlite.exec("UPDATE group_project_grants SET role='viewer'")
-    await expect(testFixture.set('a', 'fixing')).rejects.toBeInstanceOf(ForbiddenError)
-    testFixture.sqlite.exec('DELETE FROM group_project_grants')
-    await expect(testFixture.set('a', 'fixing')).rejects.toBeInstanceOf(NotFoundError)
-  })
-
-  test('rejects malformed review states and enforces storage eligibility', async () => {
-    const testFixture = fixture()
-    await expect(testFixture.set('a', 'review')).rejects.toBeInstanceOf(ValidationError)
-    const reviewStatusConstraint = 'CHECK constraint failed: review_status'
-    expect(() => {
-      testFixture.sqlite.exec("UPDATE attachments SET review_status='fixing' WHERE id='wiki'")
-    }).toThrow(reviewStatusConstraint)
-    expect(() => {
-      testFixture.sqlite.exec("UPDATE attachments SET review_status='fixing' WHERE id='page'")
-    }).toThrow(reviewStatusConstraint)
-    expect(() => {
-      testFixture.sqlite.exec("UPDATE attachments SET review_status='review' WHERE id='a'")
-    }).toThrow(reviewStatusConstraint)
-  })
-
-  test.each(['done', 'cancelled'] as const)(
-    'synchronizes selected targets when their owning issue becomes %s',
-    async (status) => {
-      const testFixture = fixture()
-      await testFixture.set('a', 'in_review')
-      await testFixture.set('b', 'changes_requested')
-      testFixture.sqlite.exec(`
-      INSERT INTO attachments (id,workspace_id,kind,r2_key,filename,content_type,size,entity_type,entity_id,created_by_id,created_at,review_status) VALUES
-        ('sibling-target','w','file','w/sibling','sibling.pdf','application/pdf',1,'issue','sibling','u',1,'fixing');
-      UPDATE attachments SET review_status='fixing' WHERE id='other';
-    `)
-      const attachmentCount = testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM attachments').get()
-      await updateIssue(testFixture.ctx, 'i', { status })
-      const expected = status === 'done' ? 'done' : null
-      await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
-        reviewStatus: expected,
-      })
-      await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'b' }))).resolves.toMatchObject({
-        reviewStatus: expected,
-      })
-      await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'wiki' }))).resolves.toMatchObject({
-        reviewStatus: null,
-      })
-      await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'sibling-target' }))).resolves.toMatchObject(
-        {
-          reviewStatus: 'fixing',
-        },
-      )
-      await expect(runTestEffect(findAttachment(testFixture.db, 'other', { id: 'other' }))).resolves.toMatchObject({
-        reviewStatus: 'fixing',
-      })
-      expect(testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM attachments').get()).toStrictEqual(attachmentCount)
-      await updateIssue(testFixture.ctx, 'i', { status: 'todo' })
-      await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
-        reviewStatus: expected,
-      })
-    },
+      ],
+    ]),
   )
+  await testFixture.set('b', 'done')
+  const result = await runTestEffect(listIssueReviewTargets(testFixture.db, 'w', ['i']))
+  expect(result.get('i')?.map((target) => target.id)).toStrictEqual(['a', 'b'])
+})
 
-  test('closes review targets for custom done categories but leaves open status updates alone', async () => {
-    const testFixture = fixture()
-    const statusId = crypto.randomUUID()
-    testFixture.sqlite
-      .prepare(
-        "INSERT INTO task_statuses (id,workspace_id,key,name,category,position,is_default) VALUES (?,'w','shipped','Shipped','done',0,0)",
-      )
-      .run(statusId)
-    await testFixture.set('a', 'in_review')
-    await updateIssue(testFixture.ctx, 'i', { status: 'in_progress' })
-    await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
-      reviewStatus: 'in_review',
-    })
-    await updateIssue(testFixture.ctx, 'i', { statusId })
-    await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
-      reviewStatus: 'done',
-    })
+test.each([
+  ['wiki', 'i'],
+  ['page', 'i'],
+  ['a', 'sibling'],
+  ['orphan', 'missing'],
+  ['other', 'other'],
+  ['hidden', 'hidden'],
+])('rejects ineligible or unowned target %s on %s without changing selection', async (attachmentId, issueId) => {
+  const testFixture = fixture()
+  await expect(testFixture.set(attachmentId, 'fixing', issueId)).rejects.toBeInstanceOf(NotFoundError)
+  expect(
+    sqliteRowFields(
+      testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM attachments WHERE review_status IS NOT NULL').get(),
+    ),
+  ).toStrictEqual({
+    n: 0,
   })
+})
 
-  test('reads authorized targets with two binds regardless of issue count and ignores duplicate IDs', async () => {
-    const testFixture = fixture()
-    await testFixture.set('a', 'fixing')
-    const bindings: number[] = []
-    const bounded = new Proxy(testFixture.db, {
-      get(target, key, receiver): unknown {
-        if (key !== 'prepare') {
-          return Reflect.get(target, key, receiver)
-        }
-        return (query: string) => {
-          const statement = target.prepare(query)
-          return new Proxy(statement, {
-            get(prepared, method, preparedReceiver): unknown {
-              if (method !== 'bind') {
-                return Reflect.get(prepared, method, preparedReceiver)
-              }
-              return (...values: unknown[]) => {
-                bindings.push(values.length)
-                if (values.length > 100) {
-                  throw new Error('D1 parameter budget exceeded')
-                }
-                return prepared.bind(...values)
-              }
-            },
-          })
-        }
-      },
-    })
-    const ids = [...Array.from({ length: 205 }, (_value, index) => `missing-${index}`), 'i', 'i']
-    const result = await runTestEffect(listIssueReviewTargets(bounded, 'w', ids))
-    expect(result.get('i')).toHaveLength(1)
-    expect(bindings).toStrictEqual([2])
-    await expect(runTestEffect(listIssueReviewTargets(bounded, 'w', []))).resolves.toStrictEqual(new Map())
-    expect(bindings).toStrictEqual([2])
+test('rejects archived project mutations even for workspace admins', async () => {
+  const testFixture = fixture()
+  testFixture.ctx.role = 'owner'
+  testFixture.sqlite.exec("UPDATE projects SET archived_at=2 WHERE id='p'")
+  await expect(testFixture.set('a', 'fixing')).rejects.toBeInstanceOf(NotFoundError)
+  const attachment = await runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))
+  expect(attachment?.reviewStatus).toBeNull()
+})
+
+test('rechecks current grants and forbids project viewers', async () => {
+  const testFixture = fixture()
+  testFixture.sqlite.exec("UPDATE group_project_grants SET role='viewer'")
+  await expect(testFixture.set('a', 'fixing')).rejects.toBeInstanceOf(ForbiddenError)
+  testFixture.sqlite.exec('DELETE FROM group_project_grants')
+  await expect(testFixture.set('a', 'fixing')).rejects.toBeInstanceOf(NotFoundError)
+})
+
+test('rejects malformed review states and enforces storage eligibility', async () => {
+  const testFixture = fixture()
+  await expect(testFixture.set('a', 'review')).rejects.toBeInstanceOf(ValidationError)
+  const reviewStatusConstraint = 'CHECK constraint failed: review_status'
+  expect(() => {
+    testFixture.sqlite.exec("UPDATE attachments SET review_status='fixing' WHERE id='wiki'")
+  }).toThrow(reviewStatusConstraint)
+  expect(() => {
+    testFixture.sqlite.exec("UPDATE attachments SET review_status='fixing' WHERE id='page'")
+  }).toThrow(reviewStatusConstraint)
+  expect(() => {
+    testFixture.sqlite.exec("UPDATE attachments SET review_status='review' WHERE id='a'")
+  }).toThrow(reviewStatusConstraint)
+})
+
+test.each([
+  ['done', 'done'],
+  ['cancelled', null],
+] as const)('synchronizes selected targets when their owning issue becomes %s', async (status, expected) => {
+  const testFixture = fixture()
+  await testFixture.set('a', 'in_review')
+  await testFixture.set('b', 'changes_requested')
+  testFixture.sqlite.exec(`
+    INSERT INTO attachments (id,workspace_id,kind,r2_key,filename,content_type,size,entity_type,entity_id,created_by_id,created_at,review_status) VALUES
+      ('sibling-target','w','file','w/sibling','sibling.pdf','application/pdf',1,'issue','sibling','u',1,'fixing');
+    UPDATE attachments SET review_status='fixing' WHERE id='other';
+  `)
+  const attachmentCount = testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM attachments').get()
+  await updateIssue(testFixture.ctx, 'i', { status })
+  await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
+    reviewStatus: expected,
   })
+  await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'b' }))).resolves.toMatchObject({
+    reviewStatus: expected,
+  })
+  const attachment = await runTestEffect(findAttachment(testFixture.db, 'w', { id: 'wiki' }))
+  expect(attachment?.reviewStatus).toBeNull()
+  await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'sibling-target' }))).resolves.toMatchObject({
+    reviewStatus: 'fixing',
+  })
+  await expect(runTestEffect(findAttachment(testFixture.db, 'other', { id: 'other' }))).resolves.toMatchObject({
+    reviewStatus: 'fixing',
+  })
+  expect(testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM attachments').get()).toStrictEqual(attachmentCount)
+  await updateIssue(testFixture.ctx, 'i', { status: 'todo' })
+  await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
+    reviewStatus: expected,
+  })
+})
+
+test('closes review targets for custom done categories but leaves open status updates alone', async () => {
+  const testFixture = fixture()
+  const statusId = 'shipped-status'
+  testFixture.sqlite
+    .prepare(
+      "INSERT INTO task_statuses (id,workspace_id,key,name,category,position,is_default) VALUES (?,'w','shipped','Shipped','done',0,0)",
+    )
+    .run(statusId)
+  await testFixture.set('a', 'in_review')
+  await updateIssue(testFixture.ctx, 'i', { status: 'in_progress' })
+  await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
+    reviewStatus: 'in_review',
+  })
+  await updateIssue(testFixture.ctx, 'i', { statusId })
+  await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
+    reviewStatus: 'done',
+  })
+})
+
+test('reads authorized targets with two binds regardless of issue count and ignores duplicate IDs', async () => {
+  const testFixture = fixture()
+  await testFixture.set('a', 'fixing')
+  const bindings: number[] = []
+  const prepare = testFixture.db.prepare.bind(testFixture.db)
+  vi.spyOn(testFixture.db, 'prepare').mockImplementation((sql) => {
+    const statement = prepare(sql)
+    const bind = statement.bind.bind(statement)
+    vi.spyOn(statement, 'bind').mockImplementation((...values) => {
+      bindings.push(values.length)
+      return bind(...values)
+    })
+    return statement
+  })
+  const ids = [...Array.from({ length: 205 }, (_value, index) => `missing-${index}`), 'i', 'i']
+  const result = await runTestEffect(listIssueReviewTargets(testFixture.db, 'w', ids))
+  expect(result.get('i')).toHaveLength(1)
+  expect(bindings).toStrictEqual([2])
+  await expect(runTestEffect(listIssueReviewTargets(testFixture.db, 'w', []))).resolves.toStrictEqual(new Map())
+  expect(bindings).toStrictEqual([2])
 })
