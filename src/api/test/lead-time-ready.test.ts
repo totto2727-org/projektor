@@ -109,7 +109,8 @@ describe('covers PROJ-921: migration 0062 clears zero lead times', () => {
       { id: crypto.randomUUID(), ready: 100, done: 100 },
       // Real lead time
       { id: crypto.randomUUID(), ready: 50, done: 100 },
-      // Still open
+      // Still open; the SQL fixture must bind a null completion time.
+      // oxlint-disable-next-line unicorn/no-null -- Keep the database null that marks an open issue.
       { id: crypto.randomUUID(), ready: 50, done: null },
     ]
     await runInOrder(rows.entries(), async ([index, row]): Promise<void> => {
@@ -136,6 +137,7 @@ describe('covers PROJ-921: migration 0062 clears zero lead times', () => {
       ),
     )
     expect(after.map((row) => row?.number)).toStrictEqual([1000, 1001, 1002])
+    // oxlint-disable-next-line unicorn/no-null -- The migration must clear only the zero-duration ready timestamp.
     expect(after.map((row) => row?.ready_at)).toStrictEqual([null, 50, 50])
   })
 })
