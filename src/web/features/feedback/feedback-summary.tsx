@@ -35,6 +35,7 @@ const renderFeedbackVersion = (version: FeedbackVersionSummary): JSX.Element => 
   <li key={version.appVersion ?? 'unknown'} className='flex flex-wrap gap-x-3 text-[0.875rem] text-text-muted'>
     <span className='font-medium text-text-base'>{version.appVersion ?? 'Unknown version'}</span>
     <span>{versionMetric(version)}</span>
+    {/* oxlint-disable-next-line eslint/no-magic-numbers -- Show comment counts only when at least one comment exists. */}
     {version.withCommentCount > 0 && <span>{version.withCommentCount} with comments</span>}
   </li>
 )
