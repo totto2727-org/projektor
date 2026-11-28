@@ -70,11 +70,10 @@ const visibleCount = function visibleCount(width: number, tabs: Readonly<number[
   if (total <= width) {
     return tabs.length
   }
-  let used = NO_TAB_WIDTH
-  const overflowIndex = tabs.findIndex((tabWidth, index) => {
-    used = used + tabWidth + (index ? TAB_GAP_PX : NO_TAB_WIDTH)
-    return used + TAB_GAP_PX + MORE_TRIGGER_RESERVE_PX > width
-  })
+  const cumulativeWidths = Array.tailNonEmpty(Array.scan(tabs, NO_TAB_WIDTH, (sum, tabWidth) => sum + tabWidth))
+  const overflowIndex = cumulativeWidths.findIndex(
+    (used, index) => used + Number.increment(index) * TAB_GAP_PX + MORE_TRIGGER_RESERVE_PX > width,
+  )
   return overflowIndex < FIRST_TAB_INDEX ? tabs.length : overflowIndex
 }
 const projectTabGroups = (
@@ -98,14 +97,12 @@ interface ProjectTabMeasurement {
   width: number
   tabWidths: number[] | undefined
   navRef: RefObject<HTMLElement | null>
-  measureRefs: RefObject<(HTMLAnchorElement | null)[]>
 }
 
 const useProjectTabMeasurement = (project: ProjectSummary | undefined): ProjectTabMeasurement => {
   const [width, setWidth] = useState(NO_TAB_WIDTH)
   const [tabWidths, setTabWidths] = useState<number[]>()
   const navRef = useRef<HTMLElement>(null)
-  const measureRefs = useRef<(HTMLAnchorElement | null)[]>([])
   useLayoutEffect((): (() => void) | undefined => {
     const element = navRef.current
     if (!element || !project) {
@@ -117,8 +114,9 @@ const useProjectTabMeasurement = (project: ProjectSummary | undefined): ProjectT
           globalThis.Number.parseFloat(getComputedStyle(element).paddingLeft || '0') -
           globalThis.Number.parseFloat(getComputedStyle(element).paddingRight || '0'),
       )
-      const next = measureRefs.current.map((item) => item?.offsetWidth ?? NO_TAB_WIDTH)
-      if (next.every(Boolean)) {
+      const links = element.querySelectorAll<HTMLAnchorElement>(':scope > a')
+      const next = globalThis.Array.from(links, (link) => link.offsetWidth)
+      if (next.length === TABS.length && next.every(Boolean)) {
         setTabWidths(next)
       }
     }
@@ -130,7 +128,7 @@ const useProjectTabMeasurement = (project: ProjectSummary | undefined): ProjectT
       observer.disconnect()
     }
   }, [project])
-  return { width, tabWidths, navRef, measureRefs }
+  return { width, tabWidths, navRef }
 }
 
 const renderProjectOverviewLink = (project: ProjectSummary, href: string): JSX.Element => (
@@ -195,7 +193,7 @@ export const ProjectNav = ({ scope, url }: ProjectNavProps): JSX.Element => {
   const pathname = normalPath(new URL(url, 'http://projektor.local').pathname)
   const project = scope.selection.kind === 'project' ? scope.selection.project : undefined
   const workspace = scope.selection.kind === 'project' ? scope.selection.workspace : undefined
-  const { width, tabWidths, navRef, measureRefs } = useProjectTabMeasurement(project)
+  const { width, tabWidths, navRef } = useProjectTabMeasurement(project)
   const tabs = useMemo(() => (project ? projectTabs(project, scope) : []), [project, scope])
   if (!project || !workspace) {
     return (
@@ -265,18 +263,10 @@ export const ProjectNav = ({ scope, url }: ProjectNavProps): JSX.Element => {
         className={`flex flex-nowrap items-center gap-0.5 px-5 max-sm:px-3 ${Array.isArrayEmpty(overflow) ? 'overflow-x-auto' : ''}`}
         aria-label='Project sections'
       >
-        {visible.map((tab, index) => {
+        {visible.map((tab) => {
           const active = isTabActive(tab.path, pathname)
           return (
-            <a
-              key={tab.path}
-              ref={(element) => {
-                measureRefs.current[index] = element
-              }}
-              href={tab.href}
-              className={tabClass(active)}
-              aria-current={active ? 'page' : undefined}
-            >
+            <a key={tab.path} href={tab.href} className={tabClass(active)} aria-current={active ? 'page' : undefined}>
               {tab.label}
             </a>
           )
