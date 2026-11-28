@@ -45,6 +45,7 @@ export const installIssueMatchMedia = function installIssueMatchMedia(): void {
         ? globalThis.innerWidth < ISSUE_BOARD_WIDE_MIN_WIDTH
         : globalThis.innerWidth >= ISSUE_BOARD_WIDE_MIN_WIDTH,
       media: query,
+      // oxlint-disable-next-line unicorn/no-null -- MatchMedia exposes a nullable onchange handler.
       onchange: null,
       addListener: vi.fn(),
       removeListener: vi.fn(),
