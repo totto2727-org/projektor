@@ -364,6 +364,7 @@ const ShellContent = ({
   const renderTopbarBrand = (): JSX.Element => (
     <div className='flex min-w-0 items-center gap-2'>
       {/* CSS shows the trigger before the provider detects the mobile viewport. */}
+      {/* oxlint-disable-next-line react/forbid-component-props -- The drawer trigger must be hidden on desktop before viewport detection hydrates. */}
       <SidebarTrigger className='md:hidden' disabled={!isMobile} />
       <a href={projectsHref} className='topbar-brand min-w-0'>
         <span className='brand-mark'>{brandMark}</span>
@@ -385,12 +386,15 @@ const ShellContent = ({
         {renderTopbarBrand()}
         <AccountMenu scope={scope} returnTo={returnTo ?? '/'} prefs={prefs} update={update} />
       </header>
+      {/* oxlint-disable-next-line react/forbid-component-props -- The sidebar must clear the fixed top bar across collapsed and expanded layouts. */}
       <Sidebar collapsible='icon' className='border-border pt-[var(--topbar-height)]'>
+        {/* oxlint-disable-next-line react/forbid-component-props -- The drawer repeats the brand on mobile while the desktop top bar already displays it. */}
         <SidebarHeader className='md:hidden'>{renderMobileBrand()}</SidebarHeader>
         {renderPrimaryNavigation(pathname, scope, closeMobileNavigation)}
         <SidebarSeparator />
         {renderSidebarFooter(prefs, cycleTheme)}
       </Sidebar>
+      {/* oxlint-disable-next-line react/forbid-component-props -- The main landmark must clear the fixed header and shrink around wide wiki content. */}
       <SidebarInset id='main-content' tabIndex={-1} className='min-w-0 pt-[var(--topbar-height)]'>
         <div className='projektor-page-content' data-full-bleed={fullBleed || undefined}>
           {children}
@@ -410,6 +414,12 @@ export const Shell = (props: ShellProps): JSX.Element => {
   const store = useMemo(() => createPreferenceStore(), [])
   const prefs = useSyncExternalStore(store.subscribe, store.getSnapshot, serverPrefs)
   const { update } = store
+  const setSidebarOpen = useCallback(
+    (open: boolean) => {
+      update({ sidebar: open ? 'expanded' : 'collapsed' })
+    },
+    [update],
+  )
   const renderShellContent = (): JSX.Element => (
     <ShellContent
       scope={props.scope}
@@ -430,12 +440,7 @@ export const Shell = (props: ShellProps): JSX.Element => {
       </a>
       <OfflineBanner />
       <TooltipProvider>
-        <SidebarProvider
-          open={prefs.sidebar === 'expanded'}
-          onOpenChange={(open) => {
-            update({ sidebar: open ? 'expanded' : 'collapsed' })
-          }}
-        >
+        <SidebarProvider open={prefs.sidebar === 'expanded'} onOpenChange={setSidebarOpen}>
           {renderShellContent()}
         </SidebarProvider>
       </TooltipProvider>
