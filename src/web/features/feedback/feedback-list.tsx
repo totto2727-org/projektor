@@ -80,10 +80,13 @@ const useSelectedFeedback = function useSelectedFeedback(): FeedbackSelection {
   })
   const selectedIds = useSelector(form.store, (state) => state.values.ids)
   const selected = useMemo(() => new Set(selectedIds), [selectedIds])
-  const setSelected = useCallback<Dispatch<SetStateAction<Set<string>>>>((value) => {
-    const current = new Set(form.getFieldValue('ids'))
-    form.setFieldValue('ids', [...(Predicate.isFunction(value) ? value(current) : value)])
-  }, [form])
+  const setSelected = useCallback<Dispatch<SetStateAction<Set<string>>>>(
+    (value) => {
+      const current = new Set(form.getFieldValue('ids'))
+      form.setFieldValue('ids', [...(Predicate.isFunction(value) ? value(current) : value)])
+    },
+    [form],
+  )
   const toggle = function toggle(id: string): void {
     setSelected((current) => {
       const next = new Set(current)
@@ -121,20 +124,10 @@ const renderBulkFeedbackControls = function renderBulkFeedbackControls(
     selected.size > EMPTY_FEEDBACK_SELECTION && (
       <div className='flex gap-2 items-center mb-3 p-2 bg-surface border border-border rounded'>
         <span className='text-[0.85rem] text-text-muted'>{selected.size} selected</span>
-        <Button
-          type='button'
-          variant='outline'
-          size='sm'
-          onClick={bulkMarkReviewed}
-        >
+        <Button type='button' variant='outline' size='sm' onClick={bulkMarkReviewed}>
           Mark all reviewed
         </Button>
-        <Button
-          type='button'
-          variant='outline'
-          size='sm'
-          onClick={bulkConvertToIssue}
-        >
+        <Button type='button' variant='outline' size='sm' onClick={bulkConvertToIssue}>
           Convert all to issue
         </Button>
       </div>
@@ -233,8 +226,12 @@ export const FeedbackList = ({
     },
     [projectId, setSelected, sourceId, workspaceSlug],
   )
-  const handleBulkMarkReviewed = useCallback(() => bulkMarkReviewed(selected), [bulkMarkReviewed, selected])
-  const handleBulkConvertToIssue = useCallback(() => bulkConvertToIssue(selected), [bulkConvertToIssue, selected])
+  const handleBulkMarkReviewed = useCallback(() => {
+    bulkMarkReviewed(selected)
+  }, [bulkMarkReviewed, selected])
+  const handleBulkConvertToIssue = useCallback(() => {
+    bulkConvertToIssue(selected)
+  }, [bulkConvertToIssue, selected])
 
   return (
     <section>
