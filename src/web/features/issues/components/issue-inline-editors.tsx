@@ -366,7 +366,12 @@ export const BodySection = (props: BodySectionProps): JSX.Element => {
       )
     }
     return isNonEmptyText(issue.body) ? (
-      <MarkdownPreview content={issue.body} initial={issue.renderedBody} className='break-words' />
+      <MarkdownPreview
+        content={issue.body}
+        initial={issue.renderedBody}
+        // oxlint-disable-next-line react/forbid-component-props -- Break long issue description words within the preview container.
+        className='break-words'
+      />
     ) : (
       <p className='text-text-muted italic'>No description.</p>
     )
