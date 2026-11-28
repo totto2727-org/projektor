@@ -19,7 +19,9 @@ export interface BadgeProps {
 export const Badge = ({ class: legacyClass, className, style, children }: BadgeProps): JSX.Element => (
   <PrimitiveBadge
     variant='outline'
+    // oxlint-disable-next-line react/forbid-component-props -- Keep the badge class and caller overrides on the generated badge slot.
     className={['badge', legacyClass, className].filter(Boolean).join(' ')}
+    // oxlint-disable-next-line react/forbid-component-props -- Priority and status colors are supplied per badge and applied to its visible slot.
     style={style}
   >
     {children}
