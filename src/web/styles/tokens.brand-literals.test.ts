@@ -22,6 +22,9 @@ const BRAND_DERIVED_PROPERTIES = [
   'chart-seq-4',
 ]
 
+const findValue = (regex: RegExp, propName: string): undefined | string =>
+  tokensCss.matchAll(regex).find(({ groups }) => groups?.property === propName)?.groups?.value
+
 describe('tokens.css — brand-derived tokens stay derived from --accent (PROJ-754)', () => {
   test('never reintroduces the hardcoded indigo/blue literals that accent-derived tokens replaced', () => {
     expect(tokensCss).not.toContain('rgba(37, 99, 235')
@@ -34,9 +37,6 @@ describe('tokens.css — brand-derived tokens stay derived from --accent (PROJ-7
     (name) => {
       const lightMatch = /--light-(?<property>[a-z0-9-]+):\s*(?<value>[^;]+);/gu
       const darkMatch = /--dark-(?<property>[a-z0-9-]+):\s*(?<value>[^;]+);/gu
-
-      const findValue = (regex: RegExp, propName: string): undefined | string =>
-        tokensCss.matchAll(regex).find(({ groups }) => groups?.property === propName)?.groups?.value
 
       const lightValue = findValue(lightMatch, name)
       const darkValue = findValue(darkMatch, name)
