@@ -123,6 +123,7 @@ const reparentChildrenOfPurgedPages = async function reparentChildrenOfPurgedPag
   const ids = expired.map((page) => page.id)
   const parentById = new Map(expired.map((expiredPage) => [expiredPage.id, expiredPage.parentId]))
   const resolveReparentTarget = (id: string): string | undefined => {
+    // oxlint-disable-next-line rules/no-let -- Follow deleted ancestors until the first surviving parent or a cycle.
     let current = parentById.get(id)
     const seen = new Set<string>()
     while (Predicate.isNotNullish(current) && parentById.has(current) && !seen.has(current)) {
