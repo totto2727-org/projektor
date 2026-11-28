@@ -1,4 +1,4 @@
-import { Predicate } from 'effect'
+import { String, Predicate } from 'effect'
 import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { relyingPartyHost } from '#commands/oauth.ts'
@@ -6,7 +6,8 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochMilliseconds, currentEpochSeconds } from '#contracts/time.ts'
 import { purgeExpiredOAuthData } from '#core/api/maintenance.ts'
-import { runIndexedInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runIndexedInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env, resetCoreAuthCaches } from './fixture-api.ts'
 import { seedFixture, seedMember, seedToken, seedUser, seedWorkspace } from './helpers.ts'
@@ -54,7 +55,7 @@ const CF_DOMAIN = 'test-oauth.example.com'
 const CF_AUDIENCE = 'oauth-test-audience'
 
 const b64url = function b64url(bytes: Uint8Array): string {
-  return btoa(String.fromCodePoint(...bytes))
+  return btoa(globalThis.String.fromCodePoint(...bytes))
     .replaceAll('+', '-')
     .replaceAll('/', '_')
     .replaceAll('=', '')
@@ -119,7 +120,7 @@ const seedOAuthClientId = async function seedOAuthClientId(
    * Opaque, i.e. a DCR-registered client. A CIMD client's id is an HTTPS URL the
    * provider fetches over the network, which is not seedable from a test.
    */
-  const clientId = `test-client-${crypto.randomUUID().slice(0, 8)}`
+  const clientId = `test-client-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}`
   await env.OAUTH_KV.put(
     `client:${clientId}`,
     stringifyOrderedFields([
@@ -225,7 +226,7 @@ const exchange = async function exchange(body: Record<string, string>, ip?: stri
 }
 
 // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
-const registerClient = function registerClient(
+const registerClient = async function registerClient(
   browser: OAuthBrowser,
   metadata: Record<string, unknown> = {},
 ): Promise<Response> {
@@ -327,7 +328,7 @@ const connect = async function connect(
   return { tokens: await res.json<TokenResponse>(), clientId, resource }
 }
 
-const mcpCall = function mcpCall(
+const mcpCall = async function mcpCall(
   workspaceId: string,
   token: string,
   name: string,
@@ -354,7 +355,7 @@ const seedWorkspaceOwner = async function seedWorkspaceOwner(prefix: string): Pr
   email: string
 }> {
   const workspace = await seedWorkspace()
-  const email = `${prefix}-${crypto.randomUUID().slice(0, 8)}@example.com`
+  const email = `${prefix}-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
   const user = await seedUser(email)
   await seedMember(workspace.id, user.id, 'owner')
   return { workspace, user, email }
@@ -543,7 +544,7 @@ describe('oauth authorization and grant lifecycle', () => {
     const seedTestData = async function seedTestData(browser: OAuthBrowser): Promise<TestData> {
       const workspace = await seedWorkspace()
       const workspaceId = workspace.id
-      const email = `member-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const email = `member-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
       const user = await seedUser(email)
       await seedMember(workspaceId, user.id, 'member')
       const jwt = await accessJwt(browser, email)
@@ -680,7 +681,7 @@ describe('oauth authorization and grant lifecycle', () => {
     const seedTestData = async function seedTestData(): Promise<TestData> {
       const workspace = await seedWorkspace()
       const workspaceId = workspace.id
-      const email = `csrf-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const email = `csrf-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
       const user = await seedUser(email)
       await seedMember(workspaceId, user.id, 'member')
       return { email, workspaceId }
@@ -734,7 +735,7 @@ describe('oauth authorization and grant lifecycle', () => {
       )
       const token = consentTokenFrom(await consentPage.text())
 
-      const victim = `victim-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const victim = `victim-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
       const victimUser = await seedUser(victim)
       await seedMember(workspaceId, victimUser.id, 'member')
 
@@ -757,7 +758,7 @@ describe('oauth authorization and grant lifecycle', () => {
     const seedTestData = async function seedTestData(): Promise<TestData> {
       const workspace = await seedWorkspace()
       const workspaceId = workspace.id
-      const email = `grantee-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const email = `grantee-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
       const user = await seedUser(email)
       await seedMember(workspaceId, user.id, 'admin')
       return { email, workspaceId }
@@ -960,7 +961,7 @@ describe('oauth authorization and grant lifecycle', () => {
     const seedTestData = async function seedTestData(): Promise<TestData> {
       const workspace = await seedWorkspace()
       const workspaceId = workspace.id
-      const email = `token-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const email = `token-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
       const user = await seedUser(email)
       await seedMember(workspaceId, user.id, 'member')
       return { email, workspaceId }
@@ -1101,7 +1102,7 @@ describe('oauth authorization and grant lifecycle', () => {
        * their connectors with no token bookkeeping at all.
        */
       const workspace = await seedWorkspace()
-      const email = `offboard-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const email = `offboard-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
       const user = await seedUser(email)
       await seedMember(workspace.id, user.id, 'member')
 
@@ -1122,7 +1123,7 @@ describe('oauth authorization and grant lifecycle', () => {
        * still be reachable for up to the access token's remaining lifetime.
        */
       const workspace = await seedWorkspace()
-      const email = `cascade-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const email = `cascade-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
       const user = await seedUser(email)
       await seedMember(workspace.id, user.id, 'member')
 
@@ -1145,11 +1146,11 @@ describe('oauth authorization and grant lifecycle', () => {
     }) => {
       expect.hasAssertions()
       const workspace = await seedWorkspace()
-      const email = `limited-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const email = `limited-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
       const user = await seedUser(email)
       await seedMember(workspace.id, user.id, 'member')
 
-      env.RATE_LIMIT_TEST_NOW_MS = String(currentEpochMilliseconds())
+      env.RATE_LIMIT_TEST_NOW_MS = globalThis.String(currentEpochMilliseconds())
       const { tokens, clientId } = await connect(browser, { email, workspaceId: workspace.id })
       await runIndexedInOrder(API_LIMIT, async (): Promise<void> => {
         await expect(mcpCall(workspace.id, tokens.access_token, 'list_projects')).resolves.toHaveProperty('status', 200)
@@ -1181,7 +1182,7 @@ describe('oauth authorization and grant lifecycle', () => {
   })
 
   describe('settings lists and withdraws connectors (PROJ-659)', () => {
-    const settings = function settings(
+    const settings = async function settings(
       browser: OAuthBrowser,
       slug: string,
       jwt: string,
@@ -1198,7 +1199,7 @@ describe('oauth authorization and grant lifecycle', () => {
       browser,
     }) => {
       const workspace = await seedWorkspace()
-      const email = `settings-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const email = `settings-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
       const user = await seedUser(email)
       await seedMember(workspace.id, user.id, 'member')
 
@@ -1233,7 +1234,7 @@ describe('oauth authorization and grant lifecycle', () => {
      */
     test<OAuthTestContext>('hides a consent the client never came back to redeem', async ({ browser }) => {
       const workspace = await seedWorkspace()
-      const email = `abandoned-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const email = `abandoned-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
       const user = await seedUser(email)
       await seedMember(workspace.id, user.id, 'member')
 
@@ -1266,7 +1267,7 @@ describe('oauth authorization and grant lifecycle', () => {
 
     test<OAuthTestContext>('withdrawing a connector kills its token on the next request', async ({ browser }) => {
       const workspace = await seedWorkspace()
-      const email = `withdraw-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const email = `withdraw-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
       const user = await seedUser(email)
       await seedMember(workspace.id, user.id, 'member')
 
@@ -1293,7 +1294,7 @@ describe('oauth authorization and grant lifecycle', () => {
     test<OAuthTestContext>("keeps grants for another workspace off this workspace's page, and out of its reach", async ({
       browser,
     }) => {
-      const email = `two-ws-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const email = `two-ws-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
       const user = await seedUser(email)
       const first = await seedWorkspace()
       const second = await seedWorkspace()
@@ -1339,8 +1340,8 @@ describe('oauth authorization and grant lifecycle', () => {
 
     test<OAuthTestContext>("does not show one member's connectors to another", async ({ browser }) => {
       const workspace = await seedWorkspace()
-      const owner = `grantee-${crypto.randomUUID().slice(0, 8)}@example.com`
-      const other = `bystander-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const owner = `grantee-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
+      const other = `bystander-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
       const granteeUser = await seedUser(owner)
       const otherUser = await seedUser(other)
       await seedMember(workspace.id, granteeUser.id, 'member')
@@ -1361,7 +1362,7 @@ describe('oauth authorization and grant lifecycle', () => {
   describe('the scheduled purge', () => {
     test<OAuthTestContext>('clears dead OAuth records without touching a live grant', async ({ browser }) => {
       const workspace = await seedWorkspace()
-      const email = `purge-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const email = `purge-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
       const user = await seedUser(email)
       await seedMember(workspace.id, user.id, 'member')
       const { tokens } = await connect(browser, { email, workspaceId: workspace.id })
@@ -1376,7 +1377,7 @@ describe('oauth authorization and grant lifecycle', () => {
     beforeEach<ConsentTestContext>(async (context) => {
       const workspace = await seedWorkspace()
       const workspaceId = workspace.id
-      const email = `hardening-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const email = `hardening-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
       const user = await seedUser(email)
       await seedMember(workspaceId, user.id, 'member')
       context.consentFixture = { email, workspaceId }
@@ -1469,7 +1470,7 @@ describe('oauth authorization and grant lifecycle', () => {
        */
       const first = await seedWorkspace()
       const second = await seedWorkspace()
-      const email = `confined-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const email = `confined-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
       const user = await seedUser(email)
       await seedMember(first.id, user.id, 'admin')
       await seedMember(second.id, user.id, 'admin')

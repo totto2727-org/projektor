@@ -1,10 +1,11 @@
-import { Schema } from 'effect'
+import { String, Schema } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { runInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import {
@@ -24,7 +25,7 @@ import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 import { resetRateLimits } from './rate-limit-reset.ts'
 import { ErrorMessageResponse, IdAndSlugResponse, IdResponse, readNativeJson } from './response-json.ts'
 
-const ENTITY_ID = crypto.randomUUID()
+const ENTITY_ID = await runTestEffect(fixtureUuid)
 
 const mcpCall = async function mcpCall<T>(
   workspaceId: string,
@@ -59,7 +60,7 @@ const mcpToolResult = async function mcpToolResult<T>(
   return JSON.parse(res.result.content[0].text) as T
 }
 
-const makeUploadRequest = function makeUploadRequest(
+const makeUploadRequest = async function makeUploadRequest(
   token: string,
   slug: string,
   content = 'hello world',
@@ -127,9 +128,12 @@ describe('files API', () => {
 
   test('handles GET /api/files returns empty array when no attachments exist', async () => {
     const { slug, token } = await seedFilesApiFixture()
-    const res = await fetchNativeApi(`http://localhost/api/files?entityType=issue&entityId=${crypto.randomUUID()}`, {
-      headers: authHeaders(token, slug),
-    })
+    const res = await fetchNativeApi(
+      `http://localhost/api/files?entityType=issue&entityId=${await runTestEffect(fixtureUuid)}`,
+      {
+        headers: authHeaders(token, slug),
+      },
+    )
     expect(res.status).toBe(200)
     await expect(res.json()).resolves.toStrictEqual([])
   })
@@ -211,7 +215,7 @@ describe('files API', () => {
 
   test('handles GET /api/files/:id/metadata returns 404 for an unknown id', async () => {
     const { slug, token } = await seedFilesApiFixture()
-    const res = await fetchNativeApi(`http://localhost/api/files/${crypto.randomUUID()}/metadata`, {
+    const res = await fetchNativeApi(`http://localhost/api/files/${await runTestEffect(fixtureUuid)}/metadata`, {
       headers: authHeaders(token, slug),
     })
     expect(res.status).toBe(404)
@@ -382,7 +386,7 @@ describe('files API', () => {
 
   test('handles POST /api/files accepts wiki_page entityType', async () => {
     const { slug, token } = await seedFilesApiFixture()
-    const wikiPageId = crypto.randomUUID()
+    const wikiPageId = await runTestEffect(fixtureUuid)
     const form = new FormData()
     form.append('file', new File(['wiki content'], 'wiki.txt', { type: 'text/plain' }))
     form.append('entityType', 'wiki_page')
@@ -421,7 +425,7 @@ describe('files API', () => {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
-        crypto.randomUUID(),
+        await runTestEffect(fixtureUuid),
         workspaceId,
         'fake/r2key',
         'existing.png',
@@ -507,7 +511,12 @@ describe('files API', () => {
       const requestOptions = requestOptionsWithBody(
         'POST',
         { ...authHeaders(token, slug), 'Content-Type': 'application/json' },
-        JSON.stringify({ kind: 'wiki_ref', entityType: 'issue', entityId: ENTITY_ID, wikiPageId: crypto.randomUUID() }),
+        JSON.stringify({
+          kind: 'wiki_ref',
+          entityType: 'issue',
+          entityId: ENTITY_ID,
+          wikiPageId: await runTestEffect(fixtureUuid),
+        }),
       )
       const res = await fetchNativeApi('http://localhost/api/files/links', requestOptions)
       expect(res.status).toBe(404)
@@ -614,7 +623,7 @@ describe('files API', () => {
        * freshly created project-scoped page is invisible to them (PROJ-311
        * default-deny). Bootstrap an admin in the same workspace to create it.
        */
-      const adminUser = await seedUser(`admin-${crypto.randomUUID()}@example.com`)
+      const adminUser = await seedUser(`admin-${await runTestEffect(fixtureUuid)}@example.com`)
       await seedMember(workspaceId, adminUser.id, 'admin')
       const adminToken = await seedToken(workspaceId, adminUser.id)
 
@@ -648,7 +657,7 @@ describe('files API', () => {
 
     test("does not leak a project-scoped wiki page's title to a caller without project access", async () => {
       const { slug, token, workspaceId } = await seedFilesApiFixture()
-      const adminUser = await seedUser(`admin-${crypto.randomUUID()}@example.com`)
+      const adminUser = await seedUser(`admin-${await runTestEffect(fixtureUuid)}@example.com`)
       await seedMember(workspaceId, adminUser.id, 'admin')
       const adminToken = await seedToken(workspaceId, adminUser.id)
       const adminHeaders = { ...authHeaders(adminToken, slug), 'Content-Type': 'application/json' }
@@ -669,7 +678,7 @@ describe('files API', () => {
        * Admin attaches it to an entity — the attachment itself is workspace-visible,
        * only the joined wiki page details should be gated.
        */
-      const entityId = crypto.randomUUID()
+      const entityId = await runTestEffect(fixtureUuid)
       const linkRes = await fetchNativeApi('http://localhost/api/files/links', {
         body: JSON.stringify({
           entityId,
@@ -699,7 +708,7 @@ describe('files API', () => {
        * Deleting a workspace-level page requires admin/owner, so create+delete
        * through a dedicated admin rather than the default member fixture.
        */
-      const adminUser = await seedUser(`admin-${crypto.randomUUID()}@example.com`)
+      const adminUser = await seedUser(`admin-${await runTestEffect(fixtureUuid)}@example.com`)
       await seedMember(workspaceId, adminUser.id, 'admin')
       const adminToken = await seedToken(workspaceId, adminUser.id)
       const adminHeaders = { ...authHeaders(adminToken, slug), 'Content-Type': 'application/json' }
@@ -711,7 +720,7 @@ describe('files API', () => {
       })
       const { id: wikiPageId, slug: wikiPageSlug } = await readNativeJson(pageRes, IdAndSlugResponse)
 
-      const entityId = crypto.randomUUID()
+      const entityId = await runTestEffect(fixtureUuid)
       const linkRes = await fetchNativeApi('http://localhost/api/files/links', {
         body: JSON.stringify({ entityId, entityType: 'issue', kind: 'wiki_ref', wikiPageId }),
         headers: adminHeaders,
@@ -786,7 +795,7 @@ describe('files API', () => {
       const form = new FormData()
       form.append('file', new File(['data'], 'f.txt', { type: 'text/plain' }))
       form.append('entityType', 'issue')
-      form.append('entityId', crypto.randomUUID())
+      form.append('entityId', await runTestEffect(fixtureUuid))
       const res = await fetchNativeApi('http://localhost/api/files', {
         body: form,
         headers: { Authorization: `Bearer ${viewer.token}`, 'X-Workspace-Slug': workspace.slug },
@@ -804,7 +813,12 @@ describe('files API', () => {
           ...authHeaders(viewer.token, workspace.slug),
           'Content-Type': 'application/json',
         },
-        JSON.stringify({ kind: 'url', entityType: 'issue', entityId: crypto.randomUUID(), url: 'https://example.com' }),
+        JSON.stringify({
+          kind: 'url',
+          entityType: 'issue',
+          entityId: await runTestEffect(fixtureUuid),
+          url: 'https://example.com',
+        }),
       )
       const res = await fetchNativeApi('http://localhost/api/files/links', viewerRequestOptions)
       expect(res.status).toBe(403)
@@ -816,7 +830,7 @@ describe('files API', () => {
       const form = new FormData()
       form.append('file', new File(['data'], 'f.txt', { type: 'text/plain' }))
       form.append('entityType', 'issue')
-      form.append('entityId', crypto.randomUUID())
+      form.append('entityId', await runTestEffect(fixtureUuid))
       const uploadRes = await fetchNativeApi('http://localhost/api/files', {
         body: form,
         headers: { Authorization: `Bearer ${owner.token}`, 'X-Workspace-Slug': workspace.slug },
@@ -856,7 +870,7 @@ describe('files MCP tools', () => {
   test('create_link_attachment + list_attachments + get_attachment + delete_attachment round-trip', async () => {
     const { slug, token, workspaceId } = await seedTestData()
     const headers = authHeaders(token, slug)
-    const entityId = crypto.randomUUID()
+    const entityId = await runTestEffect(fixtureUuid)
 
     const created = await mcpToolResult<{ id: string; kind: string }>(
       workspaceId,
@@ -900,7 +914,7 @@ describe('files MCP tools', () => {
     const res = await mcpCall(
       workspaceId,
       'tools/call',
-      { name: 'get_attachment', arguments: { id: crypto.randomUUID() } },
+      { name: 'get_attachment', arguments: { id: await runTestEffect(fixtureUuid) } },
       authHeaders(token, slug),
     )
     expect('error' in (res as object)).toBe(false)
@@ -917,8 +931,8 @@ describe('files MCP tools', () => {
         arguments: {
           kind: 'wiki_ref',
           entityType: 'issue',
-          entityId: crypto.randomUUID(),
-          wikiPageId: crypto.randomUUID(),
+          entityId: await runTestEffect(fixtureUuid),
+          wikiPageId: await runTestEffect(fixtureUuid),
         },
       },
       authHeaders(token, slug),
@@ -932,7 +946,7 @@ describe('files MCP tools', () => {
     const form = new FormData()
     form.append('file', new File(['mcp delete test'], 'mcp.txt', { type: 'text/plain' }))
     form.append('entityType', 'issue')
-    form.append('entityId', crypto.randomUUID())
+    form.append('entityId', await runTestEffect(fixtureUuid))
     const uploadRes = await fetchNativeApi('http://localhost/api/files', {
       body: form,
       headers: { Authorization: `Bearer ${token}`, 'X-Workspace-Slug': slug },
@@ -972,7 +986,7 @@ describe('files MCP tools', () => {
         arguments: {
           kind: 'url',
           entityType: 'issue',
-          entityId: crypto.randomUUID(),
+          entityId: await runTestEffect(fixtureUuid),
           url: 'https://example.com',
         },
       },
@@ -991,7 +1005,7 @@ describe('files MCP tools', () => {
       {
         kind: 'url',
         entityType: 'issue',
-        entityId: crypto.randomUUID(),
+        entityId: await runTestEffect(fixtureUuid),
         url: 'https://example.com',
       },
       authHeaders(owner.token, workspace.slug),
@@ -1024,8 +1038,8 @@ const seedAttachment = async function seedAttachment(
   { workspaceId, memberId }: Pick<AttachmentVisibilityFixture, 'memberId' | 'workspaceId'>,
   { entityType, entityId, filename }: Readonly<{ entityType: string; entityId: string; filename: string }>,
 ): Promise<{ id: string; r2Key: string }> {
-  const id = crypto.randomUUID()
-  const r2Key = `${workspaceId}/${crypto.randomUUID()}`
+  const id = await runTestEffect(fixtureUuid)
+  const r2Key = `${workspaceId}/${await runTestEffect(fixtureUuid)}`
   await env.R2.put(r2Key, 'secret bytes')
   await env.DB.prepare(
     `INSERT INTO attachments (id, workspace_id, kind, r2_key, filename, content_type, size,
@@ -1043,7 +1057,7 @@ const seedAttachmentVisibilityFixture =
     const { slug, id: workspaceId } = workspace
     const memberId = user.id
 
-    const admin = await seedUser(`admin-${crypto.randomUUID().slice(0, 8)}@example.com`)
+    const admin = await seedUser(`admin-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`)
     await seedMember(workspaceId, admin.id, 'admin')
     const adminToken = await seedToken(workspaceId, admin.id)
 
@@ -1147,8 +1161,8 @@ describe('attachment project visibility', () => {
       .first<{ id: string }>()
 
     const pages: Record<string, string> = {
-      scoped: crypto.randomUUID(),
-      global: crypto.randomUUID(),
+      scoped: await runTestEffect(fixtureUuid),
+      global: await runTestEffect(fixtureUuid),
     }
     await runInOrder(Object.entries(pages), async ([name, id]): Promise<void> => {
       await env.DB.prepare(
@@ -1210,7 +1224,7 @@ describe('attachment project visibility', () => {
     /* The entity_id column is not a foreign key, so free-floating attachments are legal and have no
      * project to authorise against. Requiring a *visible* owner rather than the absence
      * of an invisible one would make these vanish from their own uploader's view. */
-    const orphanId = crypto.randomUUID()
+    const orphanId = await runTestEffect(fixtureUuid)
     await seedAttachment(visibilityFixture, { entityId: orphanId, entityType: 'issue', filename: 'orphan.txt' })
 
     const res = await fetchNativeApi(`http://localhost/api/files?entityType=issue&entityId=${orphanId}`, {
@@ -1270,7 +1284,7 @@ describe('attachment project visibility', () => {
 
   test("rejects an upload onto a project where the member's grant is viewer-only", async () => {
     const { grantedProjectId, memberId, slug, workspaceId } = await seedAttachmentVisibilityFixture()
-    const viewerUser = await seedUser(`viewer-${crypto.randomUUID().slice(0, 8)}@example.com`)
+    const viewerUser = await seedUser(`viewer-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`)
     await seedMember(workspaceId, viewerUser.id, 'member')
     await seedGroupGrant(workspaceId, viewerUser.id, grantedProjectId, 'viewer')
     const viewerToken = await seedToken(workspaceId, viewerUser.id)

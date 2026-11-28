@@ -5,6 +5,8 @@ import { startWork as startWorkDirect } from '#commands/agents.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedFixture, seedGroupGrant, seedIssue, seedProject, seedProjectFixture } from './helpers.ts'
@@ -36,7 +38,7 @@ const registerAgent = async function registerAgent(
   })
 }
 
-const startWork = function startWork(
+const startWork = async function startWork(
   { slug, token }: AgentRequestAuth,
   body: Record<string, unknown>,
 ): Promise<Response> {
@@ -47,7 +49,7 @@ const startWork = function startWork(
   })
 }
 
-const finishWork = function finishWork(
+const finishWork = async function finishWork(
   { slug, token }: AgentRequestAuth,
   body: Record<string, unknown>,
 ): Promise<Response> {
@@ -231,14 +233,14 @@ describe('agents API', () => {
   test<AgentApiTestContext>('handles POST /api/agents returns 404 for unknown issueId', async ({
     projectFixture: { slug, token },
   }) => {
-    const res = await registerAgent({ slug, token }, { name: 'orphan', issueId: crypto.randomUUID() })
+    const res = await registerAgent({ slug, token }, { name: 'orphan', issueId: await runTestEffect(fixtureUuid) })
     expect(res.status).toBe(404)
   })
 
   test<AgentApiTestContext>('handles POST /:id/heartbeat returns 404 for unknown id', async ({
     projectFixture: { slug, token },
   }) => {
-    const res = await fetchNativeApi(`http://localhost/api/agents/${crypto.randomUUID()}/heartbeat`, {
+    const res = await fetchNativeApi(`http://localhost/api/agents/${await runTestEffect(fixtureUuid)}/heartbeat`, {
       headers: authHeaders(token, slug),
       method: 'POST',
     })
@@ -248,7 +250,7 @@ describe('agents API', () => {
   test<AgentApiTestContext>('handles POST /:id/end returns 404 for unknown id', async ({
     projectFixture: { slug, token },
   }) => {
-    const res = await fetchNativeApi(`http://localhost/api/agents/${crypto.randomUUID()}/end`, {
+    const res = await fetchNativeApi(`http://localhost/api/agents/${await runTestEffect(fixtureUuid)}/end`, {
       headers: authHeaders(token, slug),
       method: 'POST',
     })

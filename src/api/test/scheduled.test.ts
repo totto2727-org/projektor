@@ -7,6 +7,7 @@ import {
   purgeExpiredRetentionData,
   runFtsDedupeOnce,
 } from '#core/api/maintenance.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runIndexedInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -189,8 +190,8 @@ describe('scheduled retention purge (PROJ-869)', () => {
     const { workspaceId, userId, issueId } = fixture
 
     // Table wiki_notifications: one older than 90 days, one recent.
-    const expiredNotificationId = crypto.randomUUID()
-    const freshNotificationId = crypto.randomUUID()
+    const expiredNotificationId = await runTestEffect(fixtureUuid)
+    const freshNotificationId = await runTestEffect(fixtureUuid)
     await env.DB.prepare(
       `INSERT INTO wiki_notifications
 			   (id, workspace_id, user_id, page_id, page_slug, page_title, action, actor_id, summary, created_at)
@@ -208,7 +209,7 @@ describe('scheduled retention purge (PROJ-869)', () => {
 
     /* Table agent_sessions: one ended 91 days ago with NO lease (should be purged), one ended
      * 91 days ago that STILL has a lease (must survive — flow metrics need it), one live. */
-    const expiredNoLeaseId = crypto.randomUUID()
+    const expiredNoLeaseId = await runTestEffect(fixtureUuid)
     await env.DB.prepare(
       `INSERT INTO agent_sessions
 			   (id, workspace_id, issue_id, token_id, name, kind, status, started_at, last_heartbeat_at, ended_at)
@@ -233,8 +234,8 @@ describe('scheduled retention purge (PROJ-869)', () => {
     const live = await seedAgentLease(workspaceId, issueId, { live: true })
 
     // Activity: one older than 1 year, one recent.
-    const expiredActivityId = crypto.randomUUID()
-    const freshActivityId = crypto.randomUUID()
+    const expiredActivityId = await runTestEffect(fixtureUuid)
+    const freshActivityId = await runTestEffect(fixtureUuid)
     await env.DB.prepare(
       `INSERT INTO activity (id, workspace_id, entity_type, entity_id, actor_id, action, diff, created_at)
 			 VALUES (?, ?, 'issue', ?, ?, 'updated', NULL, ?)`,
@@ -305,10 +306,10 @@ describe('scheduled wiki trash purge scaling (PROJ-865)', () => {
   const EXPIRED_AT = currentEpochSeconds() - 40 * 24 * 60 * 60
 
   test('50 workspaces / 300 expired pages / 100 files: each invocation stays within 100 subrequests, and repeated invocations purge everything', async () => {
-    const creator = await seedUser(`cron-purge-${crypto.randomUUID().slice(0, 8)}@example.com`)
+    const creator = await seedUser(`cron-purge-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`)
     const workspaceIds: string[] = []
     await runIndexedInOrder(50, async (index): Promise<void> => {
-      const ws = await seedWorkspace(`cron-purge-ws-${index}-${crypto.randomUUID().slice(0, 6)}`)
+      const ws = await seedWorkspace(`cron-purge-ws-${index}-${String.takeLeft(await runTestEffect(fixtureUuid), 6)}`)
       workspaceIds.push(ws.id)
     })
 
@@ -316,7 +317,7 @@ describe('scheduled wiki trash purge scaling (PROJ-865)', () => {
     const workspaceIdByPageId = new Map<string, string>()
     await runIndexedInOrder(300, async (index): Promise<void> => {
       const workspaceId = workspaceIds[index % workspaceIds.length]
-      const id = crypto.randomUUID()
+      const id = await runTestEffect(fixtureUuid)
       workspaceIdByPageId.set(id, workspaceId)
       await env.DB.prepare(
         `INSERT INTO wiki_pages
@@ -335,7 +336,7 @@ describe('scheduled wiki trash purge scaling (PROJ-865)', () => {
           EXPIRED_AT,
           EXPIRED_AT,
           EXPIRED_AT,
-          crypto.randomUUID(),
+          await runTestEffect(fixtureUuid),
         )
         .run()
       pageIds.push(id)
@@ -355,7 +356,7 @@ describe('scheduled wiki trash purge scaling (PROJ-865)', () => {
 				 VALUES (?, ?, 'file', ?, ?, 'text/plain', 3, NULL, NULL, 'wiki_page', ?, ?, ?)`,
       )
         .bind(
-          crypto.randomUUID(),
+          await runTestEffect(fixtureUuid),
           workspaceId,
           `cron-purge-file-${index}`,
           `file-${index}.txt`,
@@ -401,12 +402,14 @@ describe('scheduled wiki trash purge scaling (PROJ-865)', () => {
    * re-run while the cursor still lists it.
    */
   test('1 workspace / 500 expired pages: every run stays within budget, repeated runs purge them all', async () => {
-    const creator = await seedUser(`cron-purge-one-ws-${crypto.randomUUID().slice(0, 8)}@example.com`)
-    const ws = await seedWorkspace(`cron-purge-one-ws-${crypto.randomUUID().slice(0, 6)}`)
+    const creator = await seedUser(
+      `cron-purge-one-ws-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`,
+    )
+    const ws = await seedWorkspace(`cron-purge-one-ws-${String.takeLeft(await runTestEffect(fixtureUuid), 6)}`)
 
     const pageIds: string[] = []
     await runIndexedInOrder(500, async (index): Promise<void> => {
-      const id = crypto.randomUUID()
+      const id = await runTestEffect(fixtureUuid)
       await env.DB.prepare(
         `INSERT INTO wiki_pages
 				   (id, workspace_id, project_id, slug, title, content, parent_id,
@@ -425,7 +428,7 @@ describe('scheduled wiki trash purge scaling (PROJ-865)', () => {
           EXPIRED_AT,
           // Stagger deleted_at so ORDER BY is deterministic
           EXPIRED_AT - index,
-          crypto.randomUUID(),
+          await runTestEffect(fixtureUuid),
         )
         .run()
       pageIds.push(id)

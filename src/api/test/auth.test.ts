@@ -1,4 +1,4 @@
-import { Predicate, Schema } from 'effect'
+import { String, Predicate, Schema } from 'effect'
 import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
 import { assert, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vite-plus/test'
 
@@ -6,6 +6,7 @@ import { ApiPrincipal } from '#contracts/api-auth.ts'
 import { asciiCaseInsensitivePattern } from '#contracts/ascii-case.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { verifyJwtPayload } from '#services/authentication.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 /**
  * PROJ-79 — Auth-middleware & MCP error-mapping tests
  *
@@ -45,7 +46,7 @@ import { ErrorMessageResponse, TokenResponse, readNativeJson } from './response-
 // ---------------------------------------------------------------------------
 
 const b64urlEncode = function b64urlEncode(bytes: Uint8Array): string {
-  return btoa(String.fromCodePoint(...bytes))
+  return btoa(globalThis.String.fromCodePoint(...bytes))
     .replaceAll('+', '-')
     .replaceAll('/', '_')
     .replaceAll('=', '')
@@ -447,7 +448,7 @@ describe('covers PROJ-354: CF Access auth caches are isolate-local', () => {
 
     const domain = 'test-cf-access.example.com'
     const audience = 'proj-354-audience'
-    const email = `proj-354-${crypto.randomUUID().slice(0, 8)}@example.com`
+    const email = `proj-354-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
 
     env.CF_ACCESS_TEAM_DOMAIN = domain
     env.CF_ACCESS_AUDIENCE = audience
@@ -518,7 +519,7 @@ describe('native Core authentication invocation isolation', () => {
           true,
           ['sign', 'verify'],
         )
-        const epoch = crypto.randomUUID()
+        const epoch = await runTestEffect(fixtureUuid)
         const domain = `${name}-${epoch}.example.com`
         const email = `${name}-${epoch}@example.com`
         const audience = `${name}-${epoch}`
@@ -542,7 +543,7 @@ describe('native Core authentication invocation isolation', () => {
 
     await resetCoreAuthCaches()
     const principals = await Promise.all(
-      sessions.map(({ binding, jwt }) =>
+      sessions.map(async ({ binding, jwt }) =>
         runTestEffect(
           decodeCoreReply(
             ApiPrincipal,
@@ -570,7 +571,7 @@ describe('native Core authentication invocation isolation', () => {
 // A stale signing key forces one refresh, with a cooldown for invalid signatures.
 describe('covers PROJ-358: JWKS force-refresh on signature verification failure', () => {
   test("uncached-key token authenticates via forced refresh; bad sig within cooldown doesn't refetch again", async () => {
-    const genKeyPair = (): Promise<CryptoKeyPair> =>
+    const genKeyPair = async (): Promise<CryptoKeyPair> =>
       crypto.subtle.generateKey(
         {
           name: 'RSASSA-PKCS1-v1_5',
@@ -591,9 +592,9 @@ describe('covers PROJ-358: JWKS force-refresh on signature verification failure'
     const otherKeyPair = await genKeyPair()
     const currentPublicJwk = await crypto.subtle.exportKey('jwk', currentKeyPair.publicKey)
 
-    const domain = `proj-358-${crypto.randomUUID().slice(0, 8)}.example.com`
+    const domain = `proj-358-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}.example.com`
     const audience = 'proj-358-audience'
-    const email = `proj-358-${crypto.randomUUID().slice(0, 8)}@example.com`
+    const email = `proj-358-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
     const now = currentEpochSeconds()
 
     env.CF_ACCESS_TEAM_DOMAIN = domain
@@ -663,7 +664,7 @@ describe("covers PROJ-730: JWKS cache write failure doesn't fail auth", () => {
     )
     const publicJwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey)
 
-    const domain = `proj-730-${crypto.randomUUID().slice(0, 8)}.example.com`
+    const domain = `proj-730-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}.example.com`
     const audience = 'proj-730-audience'
     env.CF_ACCESS_TEAM_DOMAIN = domain
     env.CF_ACCESS_AUDIENCE = audience
@@ -682,7 +683,7 @@ describe("covers PROJ-730: JWKS cache write failure doesn't fail auth", () => {
         ['exp', currentEpochSeconds() + 3600],
         ['aud', audience],
         ['iss', `https://${domain}`],
-        ['email', `proj-730-${crypto.randomUUID().slice(0, 8)}@example.com`],
+        ['email', `proj-730-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`],
       ])
 
       const res = await fetchNativeApi('http://localhost/auth/me', {
@@ -713,7 +714,7 @@ describe('covers PROJ-735: JWKS cache read failure falls back to a fresh fetch',
     )
     const publicJwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey)
 
-    const domain = `proj-735-${crypto.randomUUID().slice(0, 8)}.example.com`
+    const domain = `proj-735-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}.example.com`
     const audience = 'proj-735-audience'
     env.CF_ACCESS_TEAM_DOMAIN = domain
     env.CF_ACCESS_AUDIENCE = audience
@@ -731,7 +732,7 @@ describe('covers PROJ-735: JWKS cache read failure falls back to a fresh fetch',
         ['exp', currentEpochSeconds() + 3600],
         ['aud', audience],
         ['iss', `https://${domain}`],
-        ['email', `proj-735-${crypto.randomUUID().slice(0, 8)}@example.com`],
+        ['email', `proj-735-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`],
       ])
 
       const res = await fetchNativeApi('http://localhost/auth/me', {
@@ -762,7 +763,7 @@ describe('covers PROJ-746: user-by-email cache read failure falls back to the DB
     )
     const publicJwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey)
 
-    const domain = `proj-746-${crypto.randomUUID().slice(0, 8)}.example.com`
+    const domain = `proj-746-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}.example.com`
     const audience = 'proj-746-audience'
     env.CF_ACCESS_TEAM_DOMAIN = domain
     env.CF_ACCESS_AUDIENCE = audience
@@ -776,7 +777,7 @@ describe('covers PROJ-746: user-by-email cache read failure falls back to the DB
     })
 
     try {
-      const email = `proj-746-${crypto.randomUUID().slice(0, 8)}@example.com`
+      const email = `proj-746-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
       const jwt = await signTestJwt(keyPair.privateKey, [
         ['exp', currentEpochSeconds() + 3600],
         ['aud', audience],
@@ -901,7 +902,7 @@ describe('covers PROJ-274: read-scoped token is denied write on every request', 
 
   test('workspace-scoped token used against a different member workspace returns 403 (PROJ-16 confinement)', async () => {
     const fixture = await seedFixture()
-    const otherWs = await seedWorkspace(`ws2-${crypto.randomUUID().slice(0, 8)}`)
+    const otherWs = await seedWorkspace(`ws2-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}`)
     await seedMember(otherWs.id, fixture.user.id, 'member')
 
     const res = await fetchNativeApi('http://localhost/api/issues', {
@@ -989,7 +990,7 @@ describe('covers PROJ-373: PUBLIC_READ_ONLY anonymous viewer', () => {
   })
 
   test('anonymous request is provisioned as viewer of the default workspace when PUBLIC_READ_ONLY is on', async () => {
-    const slug = `proj-373-${crypto.randomUUID().slice(0, 8)}`
+    const slug = `proj-373-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}`
     await seedWorkspace(slug)
     env.DEFAULT_WORKSPACE_SLUG = slug
     env.PUBLIC_READ_ONLY = 'true'
@@ -1021,7 +1022,7 @@ describe('covers PROJ-373: PUBLIC_READ_ONLY anonymous viewer', () => {
 
     const domain = `proj-373-cf.example.com`
     const audience = 'proj-373-audience'
-    const email = `proj-373-real-${crypto.randomUUID().slice(0, 8)}@example.com`
+    const email = `proj-373-real-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`
 
     env.CF_ACCESS_TEAM_DOMAIN = domain
     env.CF_ACCESS_AUDIENCE = audience
@@ -1046,7 +1047,7 @@ describe('covers PROJ-373: PUBLIC_READ_ONLY anonymous viewer', () => {
   })
 
   test('anonymous viewer is blocked from writes (403), same as any viewer-role member', async () => {
-    const slug = `proj-373-write-${crypto.randomUUID().slice(0, 8)}`
+    const slug = `proj-373-write-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}`
     await seedWorkspace(slug)
     env.DEFAULT_WORKSPACE_SLUG = slug
     env.PUBLIC_READ_ONLY = 'true'
@@ -1097,7 +1098,7 @@ describe('covers PROJ-79: GET /auth/me', () => {
 
   test('returns all workspaces the user belongs to', async () => {
     const fixture = await seedFixture()
-    const ws2 = await seedWorkspace(`ws2-${crypto.randomUUID().slice(0, 8)}`)
+    const ws2 = await seedWorkspace(`ws2-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}`)
     await seedMember(ws2.id, fixture.user.id, 'viewer')
     const token = await seedUserToken(fixture.user.id)
 
@@ -1234,7 +1235,7 @@ describe('covers PROJ-79: DELETE /auth/tokens/:id', () => {
   })
 
   test('returns 401 without authentication', async () => {
-    const res = await fetchNativeApi(`http://localhost/auth/tokens/${crypto.randomUUID()}`, {
+    const res = await fetchNativeApi(`http://localhost/auth/tokens/${await runTestEffect(fixtureUuid)}`, {
       method: 'DELETE',
     })
     expect(res.status).toBe(401)
@@ -1295,7 +1296,7 @@ describe('covers PROJ-79: MCP error contract — serviceErr → tool error codes
   test<McpErrorTestContext>('covers NotFoundError (unknown issue id) maps to a not_found tool error', async ({
     requestAuth,
   }) => {
-    const resp = await requestTool(requestAuth, 'get_issue', { id: crypto.randomUUID() })
+    const resp = await requestTool(requestAuth, 'get_issue', { id: await runTestEffect(fixtureUuid) })
     const err = expectToolError(resp, 'not_found')
     expect(err?.message).toMatch(/not found/iu)
   })
@@ -1401,14 +1402,16 @@ describe('covers PROJ-79: MCP protocol validation', () => {
   test('unknown workspace slug returns 404 from workspaceMiddleware', async () => {
     await seedTestData()
     const fixture = await seedFixture()
+    const missingId = await runTestEffect(fixtureUuid)
+    const missingSlug = `nonexistent-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}`
     const res = await fetchNativeApi(
-      `http://localhost/mcp/${crypto.randomUUID()}`,
+      `http://localhost/mcp/${missingId}`,
       requestOptionsWithBody(
         'POST',
         {
           // Valid token but X-Workspace-Slug points to a non-existent workspace
           Authorization: `Bearer ${fixture.token}`,
-          'X-Workspace-Slug': `nonexistent-${crypto.randomUUID().slice(0, 8)}`,
+          'X-Workspace-Slug': missingSlug,
           'Content-Type': 'application/json',
         },
         JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list', params: {} }),
@@ -1493,7 +1496,7 @@ describe('covers PROJ-430: CF Access certs fetch failure', () => {
         ['exp', currentEpochSeconds() + 3600],
         ['aud', audience],
         ['iss', `https://${domain}`],
-        ['email', `proj-430-${crypto.randomUUID().slice(0, 8)}@example.com`],
+        ['email', `proj-430-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`],
       ])
 
       const res = await fetchNativeApi('http://localhost/auth/me', {

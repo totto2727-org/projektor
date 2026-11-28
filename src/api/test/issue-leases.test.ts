@@ -4,7 +4,8 @@ import { assert, describe, expect, test } from 'vite-plus/test'
 import { fetchAgentWipCap } from '#commands/issue-leases.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
-import { runInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedAgentLease, seedFixture, seedIssue, seedProject, seedProjectFixture } from './helpers.ts'
@@ -33,7 +34,7 @@ const registerAgent = async function registerAgent(
   return session.id
 }
 
-const claim = function claim(
+const claim = async function claim(
   { token, slug }: LeaseProjectFixture,
   issueId: string,
   agentId: string,
@@ -55,7 +56,7 @@ const claimIssuesWithinLimit = async function claimIssuesWithinLimit(
   })
 }
 
-const release = function release(
+const release = async function release(
   { token, slug }: LeaseProjectFixture,
   issueId: string,
   agentId?: string,
@@ -118,7 +119,7 @@ const expectWipCapBlocksSecondClaim = async function expectWipCapBlocksSecondCla
   expect(res.status).toBe(409)
 }
 
-const patchStatus = function patchStatus(
+const patchStatus = async function patchStatus(
   { token, slug }: LeaseProjectFixture,
   id: string,
   { status, completionReport }: Readonly<{ status: string; completionReport?: object }>,
@@ -333,7 +334,7 @@ describe('claim_issue agent WIP limit (PROJ-253)', () => {
     const { workspaceId, projectId, userId } = leaseFixture
     const agent = await registerAgent(leaseFixture, 'worker')
     const issues = await Promise.all(
-      Array.from({ length: 4 }, (_value, index) =>
+      Array.from({ length: 4 }, async (_value, index) =>
         seedIssue(workspaceId, projectId, userId, { title: `Issue ${index}` }),
       ),
     )
@@ -364,7 +365,7 @@ describe('claim_issue agent WIP limit (PROJ-253)', () => {
 
     const agent = await registerAgent(leaseFixture, 'worker')
     const issues = await Promise.all(
-      Array.from({ length: cap + 1 }, (_value, index) =>
+      Array.from({ length: cap + 1 }, async (_value, index) =>
         seedIssue(workspaceId, projectId, userId, { title: `Cap ${index}` }),
       ),
     )
@@ -387,7 +388,7 @@ describe('claim_issue agent WIP limit (PROJ-253)', () => {
     const { workspaceId, projectId, userId } = leaseFixture
     const agent = await registerAgent(leaseFixture, 'worker')
     const issues = await Promise.all(
-      Array.from({ length: 4 }, (_value, index) =>
+      Array.from({ length: 4 }, async (_value, index) =>
         seedIssue(workspaceId, projectId, userId, { title: `Denial ${index}` }),
       ),
     )
@@ -413,14 +414,16 @@ describe('claim_issue agent WIP limit (PROJ-253)', () => {
     const { workspaceId, projectId, userId } = leaseFixture
     const agent = await registerAgent(leaseFixture, 'worker')
     const issues = await Promise.all(
-      Array.from({ length: 8 }, (_value, index) => seedIssue(workspaceId, projectId, userId, { title: `C${index}` })),
+      Array.from({ length: 8 }, async (_value, index) =>
+        seedIssue(workspaceId, projectId, userId, { title: `C${index}` }),
+      ),
     )
 
     /*
      * Fire all claims at once: the read-then-insert bug let several each see cap-1
      * and all proceed. The guarded INSERT must let at most `cap` (default 3) win.
      */
-    const results = await Promise.all(issues.map((iss) => claim(leaseFixture, iss.id, agent)))
+    const results = await Promise.all(issues.map(async (iss) => claim(leaseFixture, iss.id, agent)))
     const granted = results.filter((response) => response.status === 201).length
     expect(granted).toBeLessThanOrEqual(3)
 
@@ -788,7 +791,7 @@ describe('covers PROJ-932: list_issue_leases projectId + visibility for a non-ad
       `INSERT INTO issue_leases (id, workspace_id, issue_id, agent_session_id, claimed_at, released_at, release_reason)
 			 VALUES (?, ?, ?, ?, ?, NULL, NULL)`,
     )
-      .bind(crypto.randomUUID(), workspaceId, hiddenIssue.id, agent.id, now)
+      .bind(await runTestEffect(fixtureUuid), workspaceId, hiddenIssue.id, agent.id, now)
       .run()
 
     const mcpLeases = async function mcpLeases(args: Record<string, unknown>): Promise<{ items: unknown[] }> {

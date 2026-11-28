@@ -3,6 +3,8 @@ import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds, utcMidnightMilliseconds } from '#contracts/time.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedComment, seedIssue, seedProjectFixture, seedTaskType } from './helpers.ts'
@@ -81,7 +83,15 @@ const seedFlowMetricsFixture = async function seedFlowMetricsFixture() {
       `INSERT INTO issue_leases (id, workspace_id, issue_id, agent_session_id, claimed_at, released_at, release_reason)
 			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
-      .bind(crypto.randomUUID(), workspaceId, issueId, id, claimedAt, releasedAt, releasedAt ? 'released' : null)
+      .bind(
+        await runTestEffect(fixtureUuid),
+        workspaceId,
+        issueId,
+        id,
+        claimedAt,
+        releasedAt,
+        releasedAt ? 'released' : null,
+      )
       .run()
   }
 
@@ -478,7 +488,7 @@ describe('flow metrics (PROJ-252)', () => {
     const now = currentEpochSeconds()
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Leased' })
     await stampFlowTimestamps(issue.id, { claimedAt: now - 400, doneAt: now, readyAt: now - 500 })
-    await stampLease(crypto.randomUUID(), issue.id, now - 400, now - 200)
+    await stampLease(await runTestEffect(fixtureUuid), issue.id, now - 400, now - 200)
 
     const metrics = await getFlowMetrics()
 
@@ -493,7 +503,7 @@ describe('flow metrics (PROJ-252)', () => {
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Over-leased' })
     await stampFlowTimestamps(issue.id, { claimedAt: now - 400, doneAt: now, readyAt: now - 500 })
     // Lease still held past doneAt (released_at NULL) — counts through doneAt, not "now".
-    await stampLease(crypto.randomUUID(), issue.id, now - 400, null)
+    await stampLease(await runTestEffect(fixtureUuid), issue.id, now - 400, null)
 
     const metrics = await getFlowMetrics()
 
@@ -674,7 +684,7 @@ describe('flow metrics (PROJ-252)', () => {
     // Ready -500, claimed -300 (200s queued before claim), done now: lead time 500, cycle time 300.
     await stampFlowTimestamps(issue.id, { claimedAt: now - 300, doneAt: now, readyAt: now - 500 })
     // 150s held
-    await stampLease(crypto.randomUUID(), issue.id, now - 300, now - 150)
+    await stampLease(await runTestEffect(fixtureUuid), issue.id, now - 300, now - 150)
 
     const metrics = await getFlowMetrics()
 
@@ -808,7 +818,7 @@ const seedFactoryHealthFixture = async function seedFactoryHealthFixture() {
     releaseReason: string | null,
     releasedAt: number | null,
   ): Promise<void> {
-    const agentSessionId = crypto.randomUUID()
+    const agentSessionId = await runTestEffect(fixtureUuid)
     const now = currentEpochSeconds()
     await env.DB.prepare(
       `INSERT INTO agent_sessions
@@ -821,7 +831,7 @@ const seedFactoryHealthFixture = async function seedFactoryHealthFixture() {
       `INSERT INTO issue_leases (id, workspace_id, issue_id, agent_session_id, claimed_at, released_at, release_reason)
 			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
-      .bind(crypto.randomUUID(), workspaceId, issueId, agentSessionId, now, releasedAt, releaseReason)
+      .bind(await runTestEffect(fixtureUuid), workspaceId, issueId, agentSessionId, now, releasedAt, releaseReason)
       .run()
   }
 
@@ -835,7 +845,15 @@ const seedFactoryHealthFixture = async function seedFactoryHealthFixture() {
       'INSERT INTO issue_file_claims (id, workspace_id, issue_id, agent_id, path, claimed_at, ' +
         'released_at, release_reason) VALUES (?, ?, ?, NULL, ?, ?, ?, ?)',
     )
-      .bind(crypto.randomUUID(), workspaceId, issueId, `src/${crypto.randomUUID()}.ts`, now, releasedAt, releaseReason)
+      .bind(
+        await runTestEffect(fixtureUuid),
+        workspaceId,
+        issueId,
+        `src/${await runTestEffect(fixtureUuid)}.ts`,
+        now,
+        releasedAt,
+        releaseReason,
+      )
       .run()
   }
 
@@ -843,7 +861,7 @@ const seedFactoryHealthFixture = async function seedFactoryHealthFixture() {
     await env.DB.prepare(
       'INSERT INTO issue_gate_rejections (id, workspace_id, issue_id, occurred_at) VALUES (?, ?, ?, ?)',
     )
-      .bind(crypto.randomUUID(), workspaceId, issueId, occurredAt)
+      .bind(await runTestEffect(fixtureUuid), workspaceId, issueId, occurredAt)
       .run()
   }
 
@@ -856,7 +874,7 @@ const seedFactoryHealthFixture = async function seedFactoryHealthFixture() {
       'INSERT INTO wip_cap_denials (id, workspace_id, project_id, issue_id, agent_session_id, ' +
         'occurred_at) VALUES (?, ?, ?, ?, NULL, ?)',
     )
-      .bind(crypto.randomUUID(), workspaceId, project, issueId, occurredAt)
+      .bind(await runTestEffect(fixtureUuid), workspaceId, project, issueId, occurredAt)
       .run()
   }
 
@@ -942,7 +960,7 @@ describe('factory health tiles (PROJ-334)', () => {
 			   (id, workspace_id, issue_id, token_id, name, kind, status, started_at, last_heartbeat_at, ended_at)
 			 VALUES (?, ?, ?, NULL, 'seed-agent', 'agent', 'ended', ?, ?, ?)`,
     )
-      .bind(crypto.randomUUID(), other.workspaceId, otherIssue.id, now, now, now)
+      .bind(await runTestEffect(fixtureUuid), other.workspaceId, otherIssue.id, now, now, now)
       .run()
     await seedWipCapDenial(other.projectId, otherIssue.id, now)
 

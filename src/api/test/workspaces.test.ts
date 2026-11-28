@@ -1,9 +1,11 @@
-import { Schema, Predicate } from 'effect'
+import { String, Schema, Predicate } from 'effect'
 import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { REJECTED_SCRIPT_URL } from '#tests/rejected-script-url.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import {
@@ -97,7 +99,7 @@ describe('workspaces MCP', () => {
     workspaceFixture: { userHeaders, userId, workspaceId },
   }) => {
     // Add user to a second workspace
-    const ws2 = await seedWorkspace(`ws2-${crypto.randomUUID().slice(0, 8)}`)
+    const ws2 = await seedWorkspace(`ws2-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}`)
     await seedMember(ws2.id, userId, 'member')
     await seedToken(ws2.id, userId)
 
@@ -230,7 +232,7 @@ describe('workspaces MCP', () => {
   test('delete_workspace refuses while the workspace still has projects', async () => {
     const extra = await seedFixture({ role: 'owner' })
     const extraHeaders = authHeaders(extra.token, extra.workspace.slug)
-    await seedProject(extra.workspace.id, `P${crypto.randomUUID().slice(0, 6).toUpperCase()}`)
+    await seedProject(extra.workspace.id, `P${String.takeLeft(await runTestEffect(fixtureUuid), 6).toUpperCase()}`)
 
     const res = await mcpCall(
       extra.workspace.id,
@@ -244,7 +246,7 @@ describe('workspaces MCP', () => {
   describe('covers PROJ-884: delete_workspace cannot cross tenants', () => {
     test("owner of A cannot delete B (not a member of B) via A's MCP URL", async () => {
       const testFixture = await seedFixture({ role: 'owner' })
-      const victim = await seedWorkspace(`victim-${crypto.randomUUID().slice(0, 8)}`)
+      const victim = await seedWorkspace(`victim-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}`)
 
       const res = await mcpCall(
         testFixture.workspace.id,
@@ -260,7 +262,7 @@ describe('workspaces MCP', () => {
 
     test("owner of A and B, using a token confined to A, cannot delete B via A's MCP URL", async () => {
       const testFixture = await seedFixture({ role: 'owner' })
-      const workspace = await seedWorkspace(`both-${crypto.randomUUID().slice(0, 8)}`)
+      const workspace = await seedWorkspace(`both-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}`)
       await seedMember(workspace.id, testFixture.user.id, 'owner')
 
       const res = await mcpCall(
@@ -275,10 +277,8 @@ describe('workspaces MCP', () => {
   })
 
   test('delete_workspace returns error for non-owner', async () => {
-    const ws = await seedWorkspace(`mcp-del-${crypto.randomUUID().slice(0, 8)}`)
-    const memberUser = await import('./helpers.ts').then((helpers) =>
-      helpers.seedUser(`m-${crypto.randomUUID().slice(0, 8)}@example.com`),
-    )
+    const ws = await seedWorkspace(`mcp-del-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}`)
+    const memberUser = await seedUser(`m-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`)
     await seedMember(ws.id, memberUser.id, 'member')
     const memberToken = await seedToken(ws.id, memberUser.id)
     const memberHeaders = authHeaders(memberToken, ws.slug)
@@ -322,10 +322,8 @@ describe('workspaces MCP', () => {
   })
 
   test('update_workspace returns error for member role (PROJ-246)', async () => {
-    const ws = await seedWorkspace(`mcp-update-${crypto.randomUUID().slice(0, 8)}`)
-    const memberUser = await import('./helpers.ts').then((helpers) =>
-      helpers.seedUser(`m-${crypto.randomUUID().slice(0, 8)}@example.com`),
-    )
+    const ws = await seedWorkspace(`mcp-update-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}`)
+    const memberUser = await seedUser(`m-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`)
     await seedMember(ws.id, memberUser.id, 'member')
     const memberToken = await seedToken(ws.id, memberUser.id)
     const memberHeaders = authHeaders(memberToken, ws.slug)
@@ -372,10 +370,8 @@ describe('handles DELETE /api/workspaces/:slug (PROJ-96)', () => {
 
   test('non-owner gets 403', async () => {
     await seedTestData()
-    const ws = await seedWorkspace(`del-403-${crypto.randomUUID().slice(0, 8)}`)
-    const memberUser = await import('./helpers.ts').then((helpers) =>
-      helpers.seedUser(`m-${crypto.randomUUID().slice(0, 8)}@example.com`),
-    )
+    const ws = await seedWorkspace(`del-403-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}`)
+    const memberUser = await seedUser(`m-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`)
     await seedMember(ws.id, memberUser.id, 'member')
     const memberToken = await seedToken(ws.id, memberUser.id)
     const res = await fetchNativeApi(`http://localhost/api/workspaces/${ws.slug}`, {
@@ -389,9 +385,7 @@ describe('handles DELETE /api/workspaces/:slug (PROJ-96)', () => {
     await seedTestData()
     // The dev wrangler.toml sets DEFAULT_WORKSPACE_SLUG = "projektor"
     const defaultWs = await seedWorkspace('projektor')
-    const ownerUser = await import('./helpers.ts').then((helpers) =>
-      helpers.seedUser(`owner-def-${crypto.randomUUID().slice(0, 8)}@example.com`),
-    )
+    const ownerUser = await seedUser(`owner-def-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`)
     await seedMember(defaultWs.id, ownerUser.id, 'owner')
     const ownerTok = await seedToken(defaultWs.id, ownerUser.id)
     const res = await fetchNativeApi(`http://localhost/api/workspaces/projektor`, {
@@ -418,7 +412,7 @@ describe('handles DELETE /api/workspaces/:slug (PROJ-96)', () => {
      * not the URL. Naming a *different* workspace in the URL must not silently delete
      * the header's workspace, nor the URL's.
      */
-    const other = await seedWorkspace(`del-437-${crypto.randomUUID().slice(0, 8)}`)
+    const other = await seedWorkspace(`del-437-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}`)
     const res = await fetchNativeApi(`http://localhost/api/workspaces/${other.slug}`, {
       method: 'DELETE',
       // X-Workspace-Slug: slug (the fixture workspace, not `other`)
@@ -445,7 +439,7 @@ const tombstoneRow = async function tombstoneRow(
 describe('member removal tombstone (PROJ-436)', () => {
   test('removing a member records a tombstone; re-inviting them clears it', async () => {
     const fixture = await seedFixture({ role: 'owner' })
-    const memberUser = await seedUser(`m-436-${crypto.randomUUID().slice(0, 8)}@example.com`)
+    const memberUser = await seedUser(`m-436-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`)
     await seedMember(fixture.workspace.id, memberUser.id, 'member')
     const ownerHeaders = authHeaders(fixture.token, fixture.workspace.slug)
 
@@ -563,7 +557,7 @@ describe('workspace brand (PROJ-761)', () => {
     const { slug } = owner.workspace
     const ownerHeaders = authHeaders(owner.token, slug)
 
-    const memberUser = await seedUser(`m-${crypto.randomUUID().slice(0, 8)}@example.com`)
+    const memberUser = await seedUser(`m-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}@example.com`)
     await seedMember(owner.workspace.id, memberUser.id, 'member')
     const memberToken = await seedToken(owner.workspace.id, memberUser.id)
     const memberHeaders = authHeaders(memberToken, slug)
@@ -793,7 +787,7 @@ describe('workspace brand (PROJ-761)', () => {
   test('review finding 3: GET logo 404s when the stored R2 key belongs to another workspace', async () => {
     const { memberHeaders, slug } = await seedTestData()
     const { env: fixtureEnv } = await import('./fixture-api.ts')
-    const foreignKey = `${crypto.randomUUID()}/brand-logo/${crypto.randomUUID()}`
+    const foreignKey = `${await runTestEffect(fixtureUuid)}/brand-logo/${await runTestEffect(fixtureUuid)}`
     await fixtureEnv.R2.put(foreignKey, new Uint8Array([1, 2, 3]))
     await fixtureEnv.DB.prepare('UPDATE workspaces SET brand = ? WHERE slug = ?')
       .bind(JSON.stringify({ logoR2Key: foreignKey }), slug)
