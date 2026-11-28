@@ -222,12 +222,12 @@ class ArgumentValidator {
 /**
  * Validate a tool call's `arguments` object against the tool's inputSchema.
  *
- * @param {Schema} inputSchema The tool schema to apply at the MCP boundary.
+ * @param {Record<string, unknown>} inputSchema The tool schema to apply at the MCP boundary.
  * @param {Record<string, unknown>} args The parsed arguments received from the caller.
  * @returns {ArgIssue[]} The failed checks with their argument paths. An empty list means the arguments passed.
  */
 export const validateToolArgs = function validateToolArgs(
-  inputSchema: Schema,
+  inputSchema: Record<string, unknown>,
   args: Record<string, unknown>,
 ): ArgIssue[] {
   const validator = new ArgumentValidator()

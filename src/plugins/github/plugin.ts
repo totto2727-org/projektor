@@ -34,13 +34,8 @@ export const githubPlugin = definePlugin({
         },
       },
       async handler(input, ctx) {
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- MCP dispatch validates inputSchema; direct plugin calls remain unchecked and flow to the database.
-        const { issueId, prUrl, prNumber, repo } = input as {
-          issueId: string
-          prUrl: string
-          prNumber: number
-          repo: string
-        }
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- MCP validates the schema without coercion; direct calls still destructure their input unchanged.
+        const { issueId, prUrl, prNumber, repo } = input as Record<string, unknown>
         // oxlint-disable-next-line rules/no-raw-crypto -- The persisted link ID is a fresh UUID in the plugin database.
         const id = crypto.randomUUID()
         await ctx.db
