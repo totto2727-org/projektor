@@ -5,6 +5,11 @@ import { Iterable } from 'effect'
 import type { JSX } from 'react'
 import { assert, afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
+import { updateIssue, updateSprint } from '@/features/issues/actions.ts'
+import { PointsField } from '@/features/issues/components/issue-inline-editors.tsx'
+import { SprintBannerSection } from '@/features/issues/components/issue-list/sprint-banner-section.tsx'
+import { parseStoryPoints } from '@/features/issues/lib/story-points.ts'
+
 import type * as Actions from './actions.ts'
 import { dateInputToUnix, getStoryPoints, unixToDateInput } from './helpers.ts'
 import type { SprintListMode } from './input-schemas.ts'
@@ -12,6 +17,10 @@ import { calendarOffset, calendarTimestamp } from './input-schemas.ts'
 import { SprintManager } from './sprint-manager.tsx'
 import type { Sprint, SprintIssue } from './types.ts'
 
+vi.mock(import('@/features/issues/actions.ts'), () => ({
+  updateIssue: vi.fn<typeof updateIssue>().mockResolvedValue({ ok: true, value: { ok: true } }),
+  updateSprint: vi.fn<typeof updateSprint>().mockResolvedValue({ ok: true, value: { ok: true } }),
+}))
 const request = vi.hoisted(() => vi.fn<(operation: string, input: unknown) => void>())
 const nativeSubmitted = vi.hoisted(() => vi.fn<(previous: unknown, data: FormData) => void>())
 const mutation = vi.hoisted(() => vi.fn<() => ReturnType<typeof Actions.editSprint>>())
@@ -371,9 +380,65 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
     })
   })
 
+  test.each([
+    ['', null],
+    ['0', '0'],
+  ])('patches stored story points from input %j', async (input, expected) => {
+    render(<PointsField issueId='i' workspaceSlug='alpha' storyPointsValue='3' />)
+    fireEvent.click(screen.getByTitle('Edit story points'))
+    const field = screen.getByLabelText('Story points')
+    fireEvent.input(field, { target: { value: input } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await waitFor(() =>
+      expect(updateIssue).toHaveBeenCalledWith({
+        workspaceSlug: 'alpha',
+        issueId: 'i',
+        patch: { customFields: { story_points: expected } },
+      }),
+    )
+  })
+
+  test.each(['Start date', 'End date'])('clears the stored %s and submits the other local date', async (clear) => {
+    const detail = { ...sprint(), startDate: 1700000000, endDate: 1701000000 }
+    render(
+      <SprintBannerSection
+        filterSprintId={detail.id}
+        sprintDetail={detail}
+        issues={[]}
+        workspaceSlug='alpha'
+        setFilterSprintId={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.input(screen.getByLabelText(clear), { target: { value: '' } })
+    const other = clear === 'Start date' ? 'End date' : 'Start date'
+    fireEvent.input(screen.getByLabelText(other), { target: { value: '2026-10-04' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const midnight = new Date(2026, 9, 4).getTime() / 1000
+    await waitFor(() =>
+      expect(updateSprint).toHaveBeenCalledWith({
+        sprintId: detail.id,
+        workspaceSlug: 'alpha',
+        patch: {
+          name: detail.name,
+          status: detail.status,
+          goal: detail.goal,
+          startDate: clear === 'Start date' ? null : midnight,
+          endDate: clear === 'End date' ? null : midnight,
+        },
+      }),
+    )
+  })
+
   test('preserves timezone-safe timestamps and original story-point parsing', () => {
     const timestamp = dateInputToUnix('2026-10-04')
-    expect(timestamp).not.toBeNull()
+    expect(timestamp).toBe(new Date(2026, 9, 4).getTime() / 1000)
+    expect(dateInputToUnix('')).toBeUndefined()
+    expect(dateInputToUnix('invalid')).toBeUndefined()
+    expect(parseStoryPoints('')).toBeUndefined()
+    expect(parseStoryPoints('invalid')).toBeUndefined()
+    expect(parseStoryPoints('3.5 pts')).toBe(3.5)
+    expect(parseStoryPoints('0')).toBe(0)
     expect(unixToDateInput(timestamp)).toBe('2026-10-04')
     expect(calendarTimestamp('2026-10-04', calendarOffset('2026-10-04'))).toBe(timestamp)
     expect(getStoryPoints(issue('x', 'done', 'no-points'))).toBe(0)

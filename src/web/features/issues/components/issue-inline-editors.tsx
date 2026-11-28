@@ -418,7 +418,12 @@ export const PointsField = ({
         await updateIssue({
           workspaceSlug,
           issueId,
-          patch: { customFields: { story_points: Predicate.isNullish(parsed) ? parsed : globalThis.String(parsed) } },
+          patch: {
+            customFields: {
+              // oxlint-disable-next-line unicorn/no-null -- An explicit null clears stored story points in the Issue patch.
+              story_points: Predicate.isNullish(parsed) ? null : globalThis.String(parsed),
+            },
+          },
         }),
       )
     } catch {

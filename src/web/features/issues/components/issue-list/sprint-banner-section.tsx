@@ -365,8 +365,10 @@ export const SprintBannerSection = ({
         // oxlint-disable-next-line unicorn/no-null -- The sprint patch clears a blank goal explicitly; omission retains the stored goal.
         goal: sprintEditGoal.trim() || null,
         status: sprintEditStatus,
-        startDate: dateInputToUnix(sprintEditStart),
-        endDate: dateInputToUnix(sprintEditEnd),
+        // oxlint-disable-next-line unicorn/no-null -- An explicit null clears the stored sprint start date.
+        startDate: dateInputToUnix(sprintEditStart) ?? null,
+        // oxlint-disable-next-line unicorn/no-null -- An explicit null clears the stored sprint end date.
+        endDate: dateInputToUnix(sprintEditEnd) ?? null,
       }
       unwrapResult(await updateSprint({ sprintId: sprintDetail.id, workspaceSlug, patch: body }))
 

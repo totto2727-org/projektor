@@ -16,16 +16,15 @@ const MONTH_AND_DAY_DIGITS = 2
  */
 
 /**
- * "YYYY-MM-DD" → unix seconds at local midnight; empty/invalid → null.
+ * "YYYY-MM-DD" → unix seconds at local midnight; empty/invalid → undefined.
  *
  * @param {string} value The date input text.
- * @returns {number | null} Local midnight in Unix seconds, or null if the input cannot be converted.
+ * @returns {number | undefined} Local midnight in Unix seconds, or undefined if the input cannot be converted.
  */
-export const dateInputToUnix = function dateInputToUnix(value: string): number | null {
+export const dateInputToUnix = function dateInputToUnix(value: string): number | undefined {
   const parts = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/u.exec(value.trim())?.groups
   if (!parts) {
-    // oxlint-disable-next-line unicorn/no-null -- The sprint edit payload sends null to clear a date the form cannot encode.
-    return null
+    return undefined
   }
   const year = Number(parts.year)
   // The date input historically interprets two-digit years as 1900–1999.
@@ -37,7 +36,7 @@ export const dateInputToUnix = function dateInputToUnix(value: string): number |
     },
     { timeZone: DateTime.zoneMakeLocal(), adjustForTimeZone: true },
   )
-  return Option.getOrNull(
+  return Option.getOrUndefined(
     Option.map(instant, (date) => Math.floor(DateTime.toEpochMillis(date) / MILLISECONDS_PER_SECOND)),
   )
 }
