@@ -122,6 +122,7 @@ export const wikiWatchTools: MCPTool[] = [
         page,
         fieldsInOrder([
           ['cursorOf', (index: number) => globalThis.String(events[index].createdAt)],
+          // oxlint-disable-next-line eslint/no-magic-numbers -- Compare the last kept event with the next event to avoid splitting a second.
           ['canCutAt', (kept: number) => events[kept - 1].createdAt !== events[kept]?.createdAt],
         ]),
       )
