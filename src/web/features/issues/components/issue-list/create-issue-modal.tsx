@@ -1,7 +1,7 @@
 'use client'
 import { String, Array } from 'effect'
-import { useCallback, useId } from 'react'
-import type { JSX } from 'react'
+import { useCallback, useId, useMemo } from 'react'
+import type { InputEvent, InputEventHandler, JSX } from 'react'
 
 import { hasMultipleItems } from '#contracts/item-count.ts'
 import { Button } from '@/components/ui/button.tsx'
@@ -44,6 +44,15 @@ const CreateIssueModalFields = ({
   statuses,
 }: CreateIssueModalProps): JSX.Element => {
   const formId = useId()
+  const projectOptions = useMemo(() => projects.map(({ id, name }) => ({ label: name, value: id })), [projects])
+  const typeOptions = useMemo(
+    () => [{ label: 'No type', value: '' }, ...taskTypes.map(({ id, name }) => ({ label: name, value: id }))],
+    [taskTypes],
+  )
+  const statusOptions = useMemo(
+    () => [{ label: 'Default', value: '' }, ...statuses.map(({ id, name }) => ({ label: name, value: id }))],
+    [statuses],
+  )
   return (
     <div className='flex gap-3 mb-5 flex-wrap items-end'>
       {hasMultipleItems(projects) && (
@@ -56,7 +65,7 @@ const CreateIssueModalFields = ({
             ariaLabel='Select project'
             value={createProjectId}
             onChange={setCreateProjectId}
-            options={projects.map(({ id, name }) => ({ label: name, value: id }))}
+            options={projectOptions}
           />
         </div>
       )}
@@ -86,10 +95,7 @@ const CreateIssueModalFields = ({
             ariaLabel='Select type'
             value={createTypeId}
             onChange={setCreateTypeId}
-            options={[
-              { label: 'No type', value: '' },
-              ...taskTypes.map(({ id, name }) => ({ label: name, value: id })),
-            ]}
+            options={typeOptions}
           />
         </div>
       )}
@@ -104,7 +110,7 @@ const CreateIssueModalFields = ({
             ariaLabel='Select status'
             value={createStatusId}
             onChange={setCreateStatusId}
-            options={[{ label: 'Default', value: '' }, ...statuses.map(({ id, name }) => ({ label: name, value: id }))]}
+            options={statusOptions}
           />
         </div>
       )}
@@ -112,10 +118,7 @@ const CreateIssueModalFields = ({
   )
 }
 
-const renderCreateIssueTitle = (
-  createTitle: string,
-  setCreateTitle: CreateIssueModalState['setCreateTitle'],
-): JSX.Element => (
+const renderCreateIssueTitle = (createTitle: string, onInput: InputEventHandler<HTMLInputElement>): JSX.Element => (
   <div className='mb-[0.875rem]'>
     <label className='block text-[0.78rem] font-semibold text-text-muted uppercase tracking-[0.04em]'>
       Title *
@@ -124,9 +127,7 @@ const renderCreateIssueTitle = (
         name='title'
         maxLength={500}
         value={createTitle}
-        onInput={(event) => {
-          setCreateTitle(event.currentTarget.value)
-        }}
+        onInput={onInput}
         placeholder='Issue title'
         required
         className={[
@@ -149,6 +150,12 @@ export const CreateIssueModal = ({ modal, projects, taskTypes, statuses }: Creat
     submitCreate,
     setShowCreateModal,
   } = modal
+  const changeTitle = useCallback(
+    (event: InputEvent<HTMLInputElement>): void => {
+      setCreateTitle(event.currentTarget.value)
+    },
+    [setCreateTitle],
+  )
   const descriptionId = useId()
   const closeModal = useCallback((): void => {
     setShowCreateModal(false)
@@ -162,7 +169,7 @@ export const CreateIssueModal = ({ modal, projects, taskTypes, statuses }: Creat
         </p>
       )}
 
-      {renderCreateIssueTitle(createTitle, setCreateTitle)}
+      {renderCreateIssueTitle(createTitle, changeTitle)}
 
       <div className='mb-[0.875rem]'>
         <div id={descriptionId} className={FIELD_CAPTION_CLASS}>
