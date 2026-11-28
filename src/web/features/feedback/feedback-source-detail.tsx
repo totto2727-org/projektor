@@ -1,6 +1,6 @@
 'use client'
 import { String, Predicate } from 'effect'
-import { useRef } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import type { JSX } from 'react'
 
 import { hasMultipleItems } from '#contracts/item-count.ts'
@@ -60,28 +60,31 @@ const FeedbackSourceHeader = ({
   sources: Readonly<FeedbackSource[]>
   projectId: string
   workspaceSlug: string
-}): JSX.Element => (
-  <div className='flex flex-wrap items-center justify-between gap-3 mb-4'>
-    <div className='flex items-center gap-2'>
-      <h1 className='text-xl font-bold text-text-base m-0'>{source.name}</h1>
-      <span className='text-[0.7rem] font-medium px-1.5 py-0.5 rounded bg-surface border border-border text-text-muted'>
-        {statusLabel(source)}
-      </span>
+}): JSX.Element => {
+  const handleSourceChange = useCallback(
+    (id: string) => {
+      navigateFeature(
+        `/feedback/${encodeURIComponent(id)}?projectId=${encodeURIComponent(projectId)}&workspace=${encodeURIComponent(workspaceSlug)}`,
+      )
+    },
+    [projectId, workspaceSlug],
+  )
+  const options = useMemo(() => sources.map(({ id, name }) => ({ label: name, value: id })), [sources])
+
+  return (
+    <div className='flex flex-wrap items-center justify-between gap-3 mb-4'>
+      <div className='flex items-center gap-2'>
+        <h1 className='text-xl font-bold text-text-base m-0'>{source.name}</h1>
+        <span className='text-[0.7rem] font-medium px-1.5 py-0.5 rounded bg-surface border border-border text-text-muted'>
+          {statusLabel(source)}
+        </span>
+      </div>
+      {hasMultipleItems(sources) && (
+        <Select ariaLabel='Switch feedback source' value={source.id} onChange={handleSourceChange} options={options} />
+      )}
     </div>
-    {hasMultipleItems(sources) && (
-      <Select
-        ariaLabel='Switch feedback source'
-        value={source.id}
-        onChange={(id) => {
-          navigateFeature(
-            `/feedback/${encodeURIComponent(id)}?projectId=${encodeURIComponent(projectId)}&workspace=${encodeURIComponent(workspaceSlug)}`,
-          )
-        }}
-        options={sources.map(({ id, name }) => ({ label: name, value: id }))}
-      />
-    )}
-  </div>
-)
+  )
+}
 
 const FeedbackTabPanels = ({
   tab,
@@ -140,28 +143,43 @@ const FeedbackTabBar = ({
   tabRefs: { current: Partial<Record<TabId, HTMLAnchorElement | null>> }
   onTabKeyDown: (selectedEvent: React.KeyboardEvent<HTMLAnchorElement>) => void
   hrefForTab: (id: TabId) => string
-}): JSX.Element => (
-  <div role='tablist' aria-label='Feedback source' className={TAB_LIST}>
-    {TABS.map((id) => (
-      <a
-        key={id}
-        ref={(el) => {
-          tabRefs.current[id] = el
-        }}
-        href={hrefForTab(id)}
-        role='tab'
-        onKeyDown={onTabKeyDown}
-        id={`feedback-tab-${id}`}
-        aria-selected={tab === id}
-        aria-controls={`feedback-tabpanel-${id}`}
-        tabIndex={tab === id ? TAB_IN_SEQUENCE : TAB_OUTSIDE_SEQUENCE}
-        className={tabBtnClass(tab === id)}
-      >
-        {TAB_LABELS[id]}
-      </a>
-    ))}
-  </div>
-)
+}): JSX.Element => {
+  const tabRefCallbacks = useMemo(
+    () => ({
+      items: (element: HTMLAnchorElement | null) => {
+        tabRefs.current.items = element
+      },
+      summary: (element: HTMLAnchorElement | null) => {
+        tabRefs.current.summary = element
+      },
+      settings: (element: HTMLAnchorElement | null) => {
+        tabRefs.current.settings = element
+      },
+    }),
+    [tabRefs],
+  )
+
+  return (
+    <div role='tablist' aria-label='Feedback source' className={TAB_LIST}>
+      {TABS.map((id) => (
+        <a
+          key={id}
+          ref={tabRefCallbacks[id]}
+          href={hrefForTab(id)}
+          role='tab'
+          onKeyDown={onTabKeyDown}
+          id={`feedback-tab-${id}`}
+          aria-selected={tab === id}
+          aria-controls={`feedback-tabpanel-${id}`}
+          tabIndex={tab === id ? TAB_IN_SEQUENCE : TAB_OUTSIDE_SEQUENCE}
+          className={tabBtnClass(tab === id)}
+        >
+          {TAB_LABELS[id]}
+        </a>
+      ))}
+    </div>
+  )
+}
 
 export const FeedbackSourceDetail = ({
   workspaceSlug,
@@ -177,28 +195,32 @@ export const FeedbackSourceDetail = ({
   const sources = initialSources
   const tab = initialTab
   const tabRefs = useRef<Partial<Record<TabId, HTMLAnchorElement | null>>>({})
-  const hrefForTab = function hrefForTab(id: TabId): string {
-    const params = new URLSearchParams({ projectId, workspace: workspaceSlug, tab: id })
-    if (Predicate.isNotNullish(initialStatus) && String.isNonEmpty(initialStatus)) {
-      params.set('status', initialStatus)
-    }
-    return `/feedback/${encodeURIComponent(sourceId)}?${params}`
-  }
+  const hrefForTab = useCallback(
+    (id: TabId): string => {
+      const params = new URLSearchParams({ projectId, workspace: workspaceSlug, tab: id })
+      if (Predicate.isNotNullish(initialStatus) && String.isNonEmpty(initialStatus)) {
+        params.set('status', initialStatus)
+      }
+      return `/feedback/${encodeURIComponent(sourceId)}?${params}`
+    },
+    [initialStatus, projectId, sourceId, workspaceSlug],
+  )
 
-  const focusTab = function focusTab(id: TabId): void {
-    tabRefs.current[id]?.focus()
-  }
+  const focusTab = useCallback((id: TabId): void => tabRefs.current[id]?.focus(), [])
 
-  const onTabKeyDown = function onTabKeyDown(event: React.KeyboardEvent<HTMLAnchorElement>): void {
-    const focused = TABS.find((id) => tabRefs.current[id] === document.activeElement) ?? tab
-    const nextId = nextTabIdForKey(TABS, focused, event.key)
-    if (Predicate.isNullish(nextId)) {
-      return
-    }
-    event.preventDefault()
-    focusTab(nextId)
-    navigateFeature(hrefForTab(nextId))
-  }
+  const onTabKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLAnchorElement>): void => {
+      const focused = TABS.find((id) => tabRefs.current[id] === document.activeElement) ?? tab
+      const nextId = nextTabIdForKey(TABS, focused, event.key)
+      if (Predicate.isNullish(nextId)) {
+        return
+      }
+      event.preventDefault()
+      focusTab(nextId)
+      navigateFeature(hrefForTab(nextId))
+    },
+    [focusTab, hrefForTab, tab],
+  )
 
   const source = sources.find((selectedSource) => selectedSource.id === sourceId)
   if (!source) {
