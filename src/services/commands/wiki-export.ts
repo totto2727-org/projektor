@@ -81,6 +81,7 @@ const collectDescendantIds = async function collectDescendantIds(
 ): Promise<string[]> {
   const childrenOfPages = childPageLookup(ctx)
   const descendants: string[] = []
+  // oxlint-disable-next-line rules/no-let -- Each breadth-first read supplies the next frontier in discovery order.
   let frontier = [rootId]
   while (Array.isArrayNonEmpty(frontier)) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- Each frontier supplies the next IDs and must pass the 500-page limit including the root.
@@ -134,11 +135,13 @@ const reserveUniqueName = function reserveUniqueName(
   candidate: string,
   altFor: (suffix: number) => string,
 ): string {
+  // oxlint-disable-next-line rules/no-let -- The collision counter advances until an unused archive name is reserved.
   let suffix = reservedNames.get(candidate)
   if (Predicate.isNullish(suffix)) {
     reservedNames.set(candidate, INITIAL_COLLISION_SUFFIX)
     return candidate
   }
+  // oxlint-disable-next-line rules/no-let -- The candidate follows the advancing suffix while existing names are checked.
   let alt = altFor(suffix)
   while (Predicate.isNotNullish(reservedNames.get(alt))) {
     suffix = Number.increment(suffix)
