@@ -147,6 +147,7 @@ export const listFeedbackSources = async function listFeedbackSources(
     throw new ForbiddenError('Insufficient permissions')
   }
 
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The feedback source list command needs authorized rows to build public token previews.
   const results = await Effect.runPromise(feedbackQueries.listFeedbackSources(ctx.db, ctx.workspaceId, { projectId }))
 
   return results.map((result) => ({
@@ -171,6 +172,7 @@ export const getFeedbackSource = async function getFeedbackSource(
     throw new ValidationError(flattenError(parsed.error))
   }
 
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The feedback detail command reads the source before checking access to its project.
   const row = await Effect.runPromise(
     feedbackQueries.findFeedbackSourceById(ctx.db, ctx.workspaceId, parsed.data.sourceId),
   )
