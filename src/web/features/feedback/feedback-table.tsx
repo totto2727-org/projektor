@@ -61,8 +61,12 @@ const FeedbackRow = ({
   onMarkReviewed: (id: string) => void
   onConvert: (id: string) => void
 }): JSX.Element => {
-  const toggleRow = useCallback(() => onToggleRow(row.id), [onToggleRow, row.id])
-  const toggleExpanded = useCallback(() => onToggleExpanded(row.id), [onToggleExpanded, row.id])
+  const toggleRow = useCallback(() => {
+    onToggleRow(row.id)
+  }, [onToggleRow, row.id])
+  const toggleExpanded = useCallback(() => {
+    onToggleExpanded(row.id)
+  }, [onToggleExpanded, row.id])
 
   return (
     <tr>
