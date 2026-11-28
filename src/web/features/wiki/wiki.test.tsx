@@ -33,6 +33,7 @@ const wikiSeed = function wikiSeed(mode: WikiSeed['mode'] = 'read', createTitle 
     filterStatus: '',
     filterTags: '',
     searchQuery: '',
+    // oxlint-disable-next-line unicorn/no-null -- The SSR seed includes an explicit missing draft.
     draft: null,
     draftStatus: 'ready',
     tree: [{ id: 'page', slug: 'guide', title: 'Guide', type: 'reference', children: [] }],
@@ -65,7 +66,9 @@ const wikiSeed = function wikiSeed(mode: WikiSeed['mode'] = 'read', createTitle 
       title: 'Guide',
       content:
         '## Overview\n\nUseful **server rendered** text.\n\n[[Guide]]\n\n<script>evil()</script>\n\n```mermaid\ngraph TD; A-->B\n```',
+      // oxlint-disable-next-line unicorn/no-null -- A workspace-wide page has no project ID.
       project_id: null,
+      // oxlint-disable-next-line unicorn/no-null -- A root page has no parent ID.
       parent_id: null,
       revisionId: 'rev',
       updated_at: 1_700_000_000,
@@ -76,6 +79,7 @@ const wikiSeed = function wikiSeed(mode: WikiSeed['mode'] = 'read', createTitle 
       verified_at: 1_700_000_000,
       verified_by: 'Alice',
       verify_interval: 30,
+      // oxlint-disable-next-line unicorn/no-null -- A fresh page has no stale-since timestamp.
       freshness: { state: 'fresh', staleSince: null },
     },
   }
