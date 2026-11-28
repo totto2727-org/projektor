@@ -118,7 +118,7 @@ const applyStatusFields = async function applyStatusFields(
   gateRejectionStatement: D1PreparedStatement | undefined
   /*
    * PROJ-928: resolved to done/cancelled by category OR legacy key — a workspace with
-   * no custom task_statuses row backing this key has category === null (see
+   * no custom task_statuses row backing this key has no category (see
    * resolveStatus), so status_category alone would miss the legacy-key case.
    */
   closing: boolean
@@ -139,7 +139,7 @@ const applyStatusFields = async function applyStatusFields(
    */
   const resolved = await resolveStatus(ctx, 'statusId' in data ? data.statusId : undefined, data.status)
   const { id: resolvedStatusId, key: resolvedStatusKey } = resolved
-  const newStatusCategory = resolved.category ?? undefined
+  const newStatusCategory = resolved.category
 
   const newIsReviewStep = resolved.isReviewStep
   const transition = classifyStatusTransition(existing, resolved)
