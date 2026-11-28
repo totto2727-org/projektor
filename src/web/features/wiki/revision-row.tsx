@@ -2,7 +2,7 @@
 
 import { query } from '@effront/core/query'
 import { Effect, Predicate, String } from 'effect'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -58,6 +58,10 @@ export const RevisionRow = ({
   const [diffError, setDiffError] = useState<string>()
   const [diffLoading, setDiffLoading] = useState(false)
 
+  const restoreRevision = useCallback((): void => {
+    onRestore(revision)
+  }, [onRestore, revision])
+
   const toggleDiff = async function toggleDiff(): Promise<void> {
     if (diffOpen) {
       setDiffOpen(false)
@@ -107,9 +111,7 @@ export const RevisionRow = ({
         <Button
           variant='outline'
           size='sm'
-          onClick={() => {
-            onRestore(revision)
-          }}
+          onClick={restoreRevision}
           disabled={restoring || editing}
           title={editing ? RESTORE_DISABLED_WHILE_EDITING_REASON : undefined}
           className='text-text-muted py-0 px-2'
