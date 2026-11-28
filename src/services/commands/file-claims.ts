@@ -7,12 +7,7 @@ import { ClaimFilesSchema, ListFileClaimsSchema, ReleaseFilesSchema } from '#con
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
-import {
-  fileClaimAgentlessCutoff,
-  listFileClaimsQuery,
-  liveCutoff,
-  loadActiveClaimsByPath,
-} from '#services/file-claim-queries.ts'
+import { listFileClaimsQuery, loadActiveClaimsByPath } from '#services/file-claim-queries.ts'
 import type { ActiveClaim } from '#services/file-claim-queries.ts'
 
 import { assertIssueAccess } from './access.ts'
@@ -318,13 +313,7 @@ export const claimFiles = async function claimFiles(ctx: ServiceCtx, raw: unknow
 
   // Pre-check all paths for active claims — all-or-nothing on conflict.
   const now = currentEpochSeconds()
-  const claimsByPath = await loadActiveClaimsByPath(
-    orm,
-    ctx.workspaceId,
-    paths,
-    liveCutoff(),
-    fileClaimAgentlessCutoff(ctx, now),
-  )
+  const claimsByPath = await loadActiveClaimsByPath(ctx, paths, now)
 
   await authorizeClaimHolders(ctx, claimsByPath, force)
 

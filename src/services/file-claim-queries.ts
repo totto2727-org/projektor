@@ -11,15 +11,13 @@ import type { ServiceCtx } from './commands/types.ts'
 
 const MISSING_SESSION_HEARTBEAT_EPOCH_SECONDS = 0
 
-export { agentSessionHeartbeatCutoff as liveCutoff } from '#contracts/time.ts'
-
 /*
  * The cutoff before which an agentless claim (no session to judge staleness by) counts as
  * stale — see DEFAULT_FILE_CLAIM_TTL_SECONDS/parseFileClaimTtlSeconds in the commands. Shared by
  * claimFiles (stale-holder reclaim) and listFileClaims (default live-only filter and the
  * `live` flag) so the two definitions of "stale" can't drift apart.
  */
-export const fileClaimAgentlessCutoff = function fileClaimAgentlessCutoff(ctx: ServiceCtx, now: number): number {
+const fileClaimAgentlessCutoff = function fileClaimAgentlessCutoff(ctx: ServiceCtx, now: number): number {
   return now - (ctx.config?.fileClaimTtlSeconds ?? SECONDS_PER_DAY)
 }
 
@@ -44,12 +42,14 @@ type ListedClaim = ActiveClaim & { issueRef: string }
 
 // Claim-map iteration determines the order of holder authorization and stale releases.
 export const loadActiveClaimsByPath = async function loadActiveClaimsByPath(
-  orm: ReturnType<typeof drizzle>,
-  workspaceId: string,
+  ctx: ServiceCtx,
   paths: string[],
-  cutoff: number,
-  agentlessCutoff: number,
+  now: number,
 ): Promise<Map<string, ActiveClaim>> {
+  const { db, workspaceId } = ctx
+  const cutoff = agentSessionHeartbeatCutoff()
+  const agentlessCutoff = fileClaimAgentlessCutoff(ctx, now)
+  const orm = drizzle(db, { schema })
   const activeClaims = await selectInChunks(orm, paths, (chunk) =>
     orm
       /*
