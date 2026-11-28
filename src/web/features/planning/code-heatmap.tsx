@@ -1,6 +1,7 @@
 'use client'
 
 import { Array } from 'effect'
+import { useMemo } from 'react'
 import type { JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -49,6 +50,13 @@ const HeatmapRow = ({
 }): JSX.Element => {
   const count =
     mode === 'contention' ? (entry.distinctRejectedIssueCount ?? NO_ISSUES) : (entry.distinctIssueCount ?? NO_ISSUES)
+  const barStyle = useMemo(
+    () => ({
+      width: `${Math.max(MIN_BAR_PERCENT, ratio * FULL_BAR_PERCENT)}%`,
+      background: heatBackground(ratio),
+    }),
+    [ratio],
+  )
   const renderHeatmapRowContent = (): JSX.Element => (
     <>
       <span className='min-w-0 truncate text-[0.82rem] text-text-base' title={entry.path}>
@@ -56,13 +64,7 @@ const HeatmapRow = ({
         {entry.isLeaf ? '' : '/'}
       </span>
       <span className='flex-1 min-w-[60px] h-5 rounded-[3px] overflow-hidden' style={HEATMAP_TRACK_STYLE}>
-        <span
-          className='block h-full rounded-r-[4px]'
-          style={{
-            width: `${Math.max(MIN_BAR_PERCENT, ratio * FULL_BAR_PERCENT)}%`,
-            background: heatBackground(ratio),
-          }}
-        />
+        <span className='block h-full rounded-r-[4px]' style={barStyle} />
       </span>
       <span className='w-[5.5rem] shrink-0 text-right text-[0.78rem] tabular-nums text-text-muted'>
         {issueCount(count)}
