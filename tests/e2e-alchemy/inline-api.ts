@@ -7,13 +7,15 @@ import * as Plugin from '@alchemy.run/cloudflare-runtime/core/Plugin'
 import * as PluginContext from '@alchemy.run/cloudflare-runtime/core/PluginContext'
 import type * as RuntimeServices from '@alchemy.run/cloudflare-runtime/core/RuntimeServices'
 import type * as WorkerdConfig from '@alchemy.run/cloudflare-runtime/core/workerd/Config'
-import { Iterable, Predicate, Effect, Layer } from 'effect'
+import { Data, Iterable, Predicate, Effect, Layer } from 'effect'
 
 import { deployment } from '#worker-graph'
 
 import { apiWorkerOptions, coreServiceBinding, coreWorkerOptions, fixtureServices } from './api-host.ts'
 
 const apiStorage = 'projektor-e2e-api-do-storage'
+const InlineWorkerGraphError = Data.TaggedError('InlineWorkerGraphError')<Readonly<{ message: string }>>
+
 const loopbackNetwork = 'projektor-e2e-loopback-only'
 const MISSING_WORKER_MODULE_INDEX = -1
 
@@ -58,14 +60,14 @@ const readWorkerModules = async function readWorkerModules(
     if (['.txt', '.html', '.css'].includes(extension)) {
       return { name, text: await readFile(file, 'utf8') }
     }
-    throw new Error(`Unsupported official Worker build module: ${name}`)
+    throw new InlineWorkerGraphError({ message: `Unsupported official Worker build module: ${name}` })
   })
   const index = modules.findIndex((module) => module.name === entryName)
   if (index === MISSING_WORKER_MODULE_INDEX) {
-    throw new Error(`Build the official Worker artifact before previewing: ${entryName}`)
+    throw new InlineWorkerGraphError({ message: `Build the official Worker artifact before previewing: ${entryName}` })
   }
-  const entry = modules.splice(index, 1)
-  return [...entry, ...modules]
+  const ENTRY_MODULE_COUNT = 1
+  return [...modules.splice(index, ENTRY_MODULE_COUNT), ...modules]
 }
 
 export const makeInlineApiLayer = async function makeInlineApiLayer(
@@ -99,7 +101,9 @@ export const makeInlineApiLayer = async function makeInlineApiLayer(
           )
           Iterable.forEach(bindings.api, (binding) => {
             if (Predicate.isNotNullish(binding.name) && ['DB', 'KV', 'R2'].includes(binding.name)) {
-              throw new Error(`Public API fixture unexpectedly received storage: ${binding.name}`)
+              throw new InlineWorkerGraphError({
+                message: `Public API fixture unexpectedly received storage: ${binding.name}`,
+              })
             }
           })
           return yield* coreServiceBinding
@@ -107,7 +111,7 @@ export const makeInlineApiLayer = async function makeInlineApiLayer(
       },
       defer: Effect.sync((): Plugin.PluginConfig => {
         if (!bindings.api || !bindings.core) {
-          throw new Error('The native three-Worker graph was not initialized.')
+          throw new InlineWorkerGraphError({ message: 'The native three-Worker graph was not initialized.' })
         }
         return {
           userWorker: { globalOutbound: { name: loopbackNetwork } },
