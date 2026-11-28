@@ -2,7 +2,8 @@ import { Schema } from 'effect'
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { runIndexedInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runIndexedInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import {
@@ -38,6 +39,27 @@ const createSprint = async function createSprint(
  * viewer-role on the project so both can see it — the assertions then verify the
  * viewer's writes are still refused (read-only), not merely hidden.
  */
+
+const seedMemberSprintWithViewer = async function seedMemberSprintWithViewer(
+  sprintName: string,
+): Promise<{ id: string; roles: Awaited<ReturnType<typeof seedWorkspaceRoles>> }> {
+  const roles = await seedWorkspaceRoles()
+  const project = await seedProject(roles.workspace.id)
+  await seedGroupGrant(roles.workspace.id, roles.member.user.id, project.id, 'member')
+  await seedGroupGrant(roles.workspace.id, roles.viewer.user.id, project.id, 'viewer')
+
+  const createRes = await fetchNativeApi(
+    'http://localhost/api/sprints',
+    requestOptionsWithBody(
+      'POST',
+      authHeaders(roles.member.token, roles.workspace.slug),
+      JSON.stringify({ projectId: project.id, name: sprintName }),
+    ),
+  )
+  const { id } = await readNativeJson(createRes, IdResponse)
+
+  return { roles, id }
+}
 
 describe('sprints API', () => {
   beforeEach<SprintTestContext>(async (context) => {
@@ -101,7 +123,7 @@ describe('sprints API', () => {
   test<SprintTestContext>('handles GET /api/sprints/:id returns 404 for unknown id', async ({
     projectFixture: { slug, token },
   }) => {
-    const res = await fetchNativeApi(`http://localhost/api/sprints/${crypto.randomUUID()}`, {
+    const res = await fetchNativeApi(`http://localhost/api/sprints/${await runTestEffect(fixtureUuid)}`, {
       headers: authHeaders(token, slug),
     })
     expect(res.status).toBe(404)
@@ -293,7 +315,7 @@ describe('sprints API', () => {
   }) => {
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Orphan issue' })
 
-    const res = await fetchNativeApi(`http://localhost/api/sprints/${crypto.randomUUID()}/move-issues`, {
+    const res = await fetchNativeApi(`http://localhost/api/sprints/${await runTestEffect(fixtureUuid)}/move-issues`, {
       body: JSON.stringify({ issueIds: [issue.id] }),
       headers: authHeaders(token, slug),
       method: 'POST',
@@ -436,25 +458,6 @@ describe('sprints role guards', () => {
     )
     expect(res.status).toBe(403)
   })
-
-  const seedMemberSprintWithViewer = async function seedMemberSprintWithViewer(sprintName: string) {
-    const roles = await seedWorkspaceRoles()
-    const project = await seedProject(roles.workspace.id)
-    await seedGroupGrant(roles.workspace.id, roles.member.user.id, project.id, 'member')
-    await seedGroupGrant(roles.workspace.id, roles.viewer.user.id, project.id, 'viewer')
-
-    const createRes = await fetchNativeApi(
-      'http://localhost/api/sprints',
-      requestOptionsWithBody(
-        'POST',
-        authHeaders(roles.member.token, roles.workspace.slug),
-        JSON.stringify({ projectId: project.id, name: sprintName }),
-      ),
-    )
-    const { id } = await readNativeJson(createRes, IdResponse)
-
-    return { roles, id }
-  }
 
   test('viewer cannot update a sprint (403)', async () => {
     const { roles, id } = await seedMemberSprintWithViewer('Member Sprint')
