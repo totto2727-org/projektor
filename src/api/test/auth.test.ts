@@ -19,6 +19,7 @@ import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { REJECTED_SCRIPT_URL } from '#tests/rejected-script-url.ts'
 import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 
+import { encodeJwtPart, generateAccessSigningKeys, signTestJwt } from './access-signing-fixture.ts'
 import {
   configureCore,
   createCoreFixtureSession,
@@ -40,35 +41,6 @@ import {
 } from './helpers.ts'
 import { stringifyOrderedFields, fetchNativeApi, fetchNativeMcpTool, requestOptionsWithBody } from './native-fetch.ts'
 import { ErrorMessageResponse, TokenResponse, readNativeJson } from './response-json.ts'
-
-// ---------------------------------------------------------------------------
-// JWT generation utilities (used only by CF Access JWT tests)
-// ---------------------------------------------------------------------------
-
-const b64urlEncode = function b64urlEncode(bytes: Uint8Array): string {
-  return btoa(globalThis.String.fromCodePoint(...bytes))
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replaceAll('=', '')
-}
-
-const encodeJwtPart = function encodeJwtPart(fields: Parameters<typeof stringifyOrderedFields>[0]): string {
-  return b64urlEncode(new TextEncoder().encode(stringifyOrderedFields(fields)))
-}
-
-const signTestJwt = async function signTestJwt(
-  privateKey: CryptoKey,
-  payload: Parameters<typeof stringifyOrderedFields>[0],
-): Promise<string> {
-  const header = encodeJwtPart([
-    ['alg', 'RS256'],
-    ['typ', 'JWT'],
-  ])
-  const body = encodeJwtPart(payload)
-  const input = new TextEncoder().encode(`${header}.${body}`)
-  const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', privateKey, input)
-  return `${header}.${body}.${b64urlEncode(new Uint8Array(sig))}`
-}
 
 // ---------------------------------------------------------------------------
 // PROJ-79 §1: Token expiry
@@ -130,17 +102,7 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
   }
   const keys = Promise.withResolvers<SigningKeys>()
   beforeAll(async () => {
-    const keyPair = await crypto.subtle.generateKey(
-      {
-        name: 'RSASSA-PKCS1-v1_5',
-        modulusLength: 2048,
-        publicExponent: new Uint8Array([1, 0, 1]),
-        hash: 'SHA-256',
-      },
-      true,
-      ['sign', 'verify'],
-    )
-    keys.resolve({ privateKey: keyPair.privateKey, publicJwk: await crypto.subtle.exportKey('jwk', keyPair.publicKey) })
+    keys.resolve(await generateAccessSigningKeys())
   })
 
   test('valid signed JWT with correct audience and issuer is accepted', async () => {
@@ -243,20 +205,16 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
     const { privateKey, publicJwk } = await keys.promise
     // Manually craft a JWT with alg: HS256 to bypass the alg check
     const now = currentEpochSeconds()
-    const header = encodeJwtPart([
-      ['alg', 'HS256'],
-      ['typ', 'JWT'],
-    ])
-    const body = encodeJwtPart([
-      ['exp', now + 3600],
-      ['aud', TEST_AUDIENCE],
-      ['iss', TEST_ISSUER],
-      ['email', TEST_EMAIL],
-    ])
-    // Sign with RS256 anyway — the alg check fires before signature verification
-    const input = new TextEncoder().encode(`${header}.${body}`)
-    const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', privateKey, input)
-    const jwt = `${header}.${body}.${b64urlEncode(new Uint8Array(sig))}`
+    const jwt = await signTestJwt(
+      privateKey,
+      [
+        ['exp', now + 3600],
+        ['aud', TEST_AUDIENCE],
+        ['iss', TEST_ISSUER],
+        ['email', TEST_EMAIL],
+      ],
+      'HS256',
+    )
 
     const result = await verifyJwtPayload(jwt, [publicJwk], TEST_AUDIENCE, TEST_ISSUER)
     expect(result).toBeNull()
@@ -434,17 +392,8 @@ describe('covers PROJ-79: CF Access JWT HTTP rejection paths', () => {
 
 describe('covers PROJ-354: CF Access auth caches are isolate-local', () => {
   test('second CF Access login succeeds after both KV cache entries are deleted', async () => {
-    const keyPair = await crypto.subtle.generateKey(
-      {
-        name: 'RSASSA-PKCS1-v1_5',
-        modulusLength: 2048,
-        publicExponent: new Uint8Array([1, 0, 1]),
-        hash: 'SHA-256',
-      },
-      true,
-      ['sign', 'verify'],
-    )
-    const publicJwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey)
+    const keyPair = await generateAccessSigningKeys()
+    const { publicJwk } = keyPair
 
     const domain = 'test-cf-access.example.com'
     const audience = 'proj-354-audience'
@@ -509,21 +458,12 @@ describe('native Core authentication invocation isolation', () => {
     expect.hasAssertions()
     const sessions = await Promise.all(
       ['first', 'second'].map(async (name) => {
-        const pair = await crypto.subtle.generateKey(
-          {
-            name: 'RSASSA-PKCS1-v1_5',
-            modulusLength: 2048,
-            publicExponent: new Uint8Array([1, 0, 1]),
-            hash: 'SHA-256',
-          },
-          true,
-          ['sign', 'verify'],
-        )
+        const pair = await generateAccessSigningKeys()
         const epoch = await runTestEffect(fixtureUuid)
         const domain = `${name}-${epoch}.example.com`
         const email = `${name}-${epoch}@example.com`
         const audience = `${name}-${epoch}`
-        const publicJwk = await crypto.subtle.exportKey('jwk', pair.publicKey)
+        const { publicJwk } = pair
         const jwt = await signTestJwt(pair.privateKey, [
           ['exp', currentEpochSeconds() + 3600],
           ['aud', audience],
@@ -571,26 +511,14 @@ describe('native Core authentication invocation isolation', () => {
 // A stale signing key forces one refresh, with a cooldown for invalid signatures.
 describe('covers PROJ-358: JWKS force-refresh on signature verification failure', () => {
   test("uncached-key token authenticates via forced refresh; bad sig within cooldown doesn't refetch again", async () => {
-    const genKeyPair = async (): Promise<CryptoKeyPair> =>
-      crypto.subtle.generateKey(
-        {
-          name: 'RSASSA-PKCS1-v1_5',
-          modulusLength: 2048,
-          publicExponent: new Uint8Array([1, 0, 1]),
-          hash: 'SHA-256',
-        },
-        true,
-        ['sign', 'verify'],
-      )
-
     /*
      * `otherKeyPair` is never returned by the Core network fixture, so a token signed
      * with it never matches whatever the cache holds — used for the
      * cooldown assertion without needing a second real refresh.
      */
-    const currentKeyPair = await genKeyPair()
-    const otherKeyPair = await genKeyPair()
-    const currentPublicJwk = await crypto.subtle.exportKey('jwk', currentKeyPair.publicKey)
+    const currentKeyPair = await generateAccessSigningKeys()
+    const otherKeyPair = await generateAccessSigningKeys()
+    const currentPublicJwk = currentKeyPair.publicJwk
 
     const domain = `proj-358-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}.example.com`
     const audience = 'proj-358-audience'
@@ -606,7 +534,7 @@ describe('covers PROJ-358: JWKS force-refresh on signature verification failure'
      * A real but stale signing key makes the initial verification fail, so
      * success requires the production force-refresh path rather than a cold fetch.
      */
-    await env.KV.put('cf-access-certs', JSON.stringify([await crypto.subtle.exportKey('jwk', otherKeyPair.publicKey)]))
+    await env.KV.put('cf-access-certs', JSON.stringify([otherKeyPair.publicJwk]))
     await configureCore({ FIXTURE_JWKS_BODY: JSON.stringify({ keys: [currentPublicJwk] }) })
 
     try {
@@ -652,17 +580,8 @@ describe('covers PROJ-358: JWKS force-refresh on signature verification failure'
 
 describe("covers PROJ-730: JWKS cache write failure doesn't fail auth", () => {
   test('a successful JWKS fetch still authenticates when caching it in KV fails', async () => {
-    const keyPair = await crypto.subtle.generateKey(
-      {
-        name: 'RSASSA-PKCS1-v1_5',
-        modulusLength: 2048,
-        publicExponent: new Uint8Array([1, 0, 1]),
-        hash: 'SHA-256',
-      },
-      true,
-      ['sign', 'verify'],
-    )
-    const publicJwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey)
+    const keyPair = await generateAccessSigningKeys()
+    const { publicJwk } = keyPair
 
     const domain = `proj-730-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}.example.com`
     const audience = 'proj-730-audience'
@@ -702,17 +621,8 @@ describe("covers PROJ-730: JWKS cache write failure doesn't fail auth", () => {
 
 describe('covers PROJ-735: JWKS cache read failure falls back to a fresh fetch', () => {
   test("a KV read error doesn't fail auth — falls through to fetching fresh certs", async () => {
-    const keyPair = await crypto.subtle.generateKey(
-      {
-        name: 'RSASSA-PKCS1-v1_5',
-        modulusLength: 2048,
-        publicExponent: new Uint8Array([1, 0, 1]),
-        hash: 'SHA-256',
-      },
-      true,
-      ['sign', 'verify'],
-    )
-    const publicJwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey)
+    const keyPair = await generateAccessSigningKeys()
+    const { publicJwk } = keyPair
 
     const domain = `proj-735-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}.example.com`
     const audience = 'proj-735-audience'
@@ -751,17 +661,8 @@ describe('covers PROJ-735: JWKS cache read failure falls back to a fresh fetch',
 
 describe('covers PROJ-746: user-by-email cache read failure falls back to the DB upsert', () => {
   test("a KV read error on the user cache doesn't fail auth — falls through to the DB", async () => {
-    const keyPair = await crypto.subtle.generateKey(
-      {
-        name: 'RSASSA-PKCS1-v1_5',
-        modulusLength: 2048,
-        publicExponent: new Uint8Array([1, 0, 1]),
-        hash: 'SHA-256',
-      },
-      true,
-      ['sign', 'verify'],
-    )
-    const publicJwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey)
+    const keyPair = await generateAccessSigningKeys()
+    const { publicJwk } = keyPair
 
     const domain = `proj-746-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}.example.com`
     const audience = 'proj-746-audience'
@@ -1008,17 +909,8 @@ describe('covers PROJ-373: PUBLIC_READ_ONLY anonymous viewer', () => {
   })
 
   test('a real CF Access session is not demoted to anonymous viewer when PUBLIC_READ_ONLY is also on', async () => {
-    const keyPair = await crypto.subtle.generateKey(
-      {
-        name: 'RSASSA-PKCS1-v1_5',
-        modulusLength: 2048,
-        publicExponent: new Uint8Array([1, 0, 1]),
-        hash: 'SHA-256',
-      },
-      true,
-      ['sign', 'verify'],
-    )
-    const publicJwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey)
+    const keyPair = await generateAccessSigningKeys()
+    const { publicJwk } = keyPair
 
     const domain = `proj-373-cf.example.com`
     const audience = 'proj-373-audience'
@@ -1466,16 +1358,7 @@ describe('covers PROJ-79: MCP protocol validation', () => {
 
 describe('covers PROJ-430: CF Access certs fetch failure', () => {
   test('returns 503, not 401 or 500, when the JWKS endpoint is unreachable', async () => {
-    const keyPair = await crypto.subtle.generateKey(
-      {
-        name: 'RSASSA-PKCS1-v1_5',
-        modulusLength: 2048,
-        publicExponent: new Uint8Array([1, 0, 1]),
-        hash: 'SHA-256',
-      },
-      true,
-      ['sign', 'verify'],
-    )
+    const keyPair = await generateAccessSigningKeys()
 
     const domain = 'proj-430-unreachable.example.com'
     const audience = 'proj-430-audience'

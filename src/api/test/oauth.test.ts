@@ -9,6 +9,7 @@ import { purgeExpiredOAuthData } from '#core/api/maintenance.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runIndexedInOrder, runTestEffect } from '#tests/run-effect.ts'
 
+import { b64urlEncode, generateAccessSigningKeys, signTestJwt } from './access-signing-fixture.ts'
 import { env, resetCoreAuthCaches } from './fixture-api.ts'
 import { seedFixture, seedMember, seedToken, seedUser, seedWorkspace } from './helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody, stringifyOrderedFields } from './native-fetch.ts'
@@ -54,50 +55,22 @@ const browserHeaders = function browserHeaders(
 const CF_DOMAIN = 'test-oauth.example.com'
 const CF_AUDIENCE = 'oauth-test-audience'
 
-const b64url = function b64url(bytes: Uint8Array): string {
-  return btoa(globalThis.String.fromCodePoint(...bytes))
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replaceAll('=', '')
-}
-
 const installAccessKeys = async function installAccessKeys(): Promise<CryptoKey> {
-  const pair = await crypto.subtle.generateKey(
-    {
-      name: 'RSASSA-PKCS1-v1_5',
-      modulusLength: 2048,
-      publicExponent: new Uint8Array([1, 0, 1]),
-      hash: 'SHA-256',
-    },
-    true,
-    ['sign', 'verify'],
-  )
+  const pair = await generateAccessSigningKeys()
   await resetCoreAuthCaches()
   env.CF_ACCESS_TEAM_DOMAIN = CF_DOMAIN
   env.CF_ACCESS_AUDIENCE = CF_AUDIENCE
-  await env.KV.put('cf-access-certs', JSON.stringify([await crypto.subtle.exportKey('jwk', pair.publicKey)]))
+  await env.KV.put('cf-access-certs', JSON.stringify([pair.publicJwk]))
   return pair.privateKey
 }
 
 const accessJwt = async function accessJwt(browser: OAuthBrowser, email: string): Promise<string> {
-  const part = (fields: Parameters<typeof stringifyOrderedFields>[0]): string =>
-    b64url(new TextEncoder().encode(stringifyOrderedFields(fields)))
-  const header = part([
-    ['alg', 'RS256'],
-    ['typ', 'JWT'],
-  ])
-  const body = part([
+  return signTestJwt(browser.signingKey, [
     ['exp', currentEpochSeconds() + 3600],
     ['aud', CF_AUDIENCE],
     ['iss', `https://${CF_DOMAIN}`],
     ['email', email],
   ])
-  const sig = await crypto.subtle.sign(
-    'RSASSA-PKCS1-v1_5',
-    browser.signingKey,
-    new TextEncoder().encode(`${header}.${body}`),
-  )
-  return `${header}.${body}.${b64url(new Uint8Array(sig))}`
 }
 
 /*
@@ -142,9 +115,11 @@ const seedOAuthClientId = async function seedOAuthClientId(
 }
 
 const pkce = async function pkce(): Promise<{ verifier: string; challenge: string }> {
-  const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)))
+  // oxlint-disable-next-line rules/no-raw-crypto -- The OAuth client generates a fresh 32-byte PKCE verifier for each authorization flow.
+  const verifier = b64urlEncode(crypto.getRandomValues(new Uint8Array(32)))
+  // oxlint-disable-next-line rules/no-raw-crypto -- Derive the S256 challenge with the browser API independently of the provider under test.
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
-  return { verifier, challenge: b64url(new Uint8Array(digest)) }
+  return { verifier, challenge: b64urlEncode(new Uint8Array(digest)) }
 }
 
 const authorizeUrl = function authorizeUrl(
