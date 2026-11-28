@@ -3,7 +3,8 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import m0050 from '#migrations/0050_wiki_slug_slash_backfill.sql?raw'
-import { runInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { seedUser, seedWorkspace } from './helpers.ts'
@@ -36,7 +37,7 @@ const insertPage = async function insertPage(
   slug: string,
   createdAt: number,
 ): Promise<ReturnType<typeof crypto.randomUUID>> {
-  const id = crypto.randomUUID()
+  const id = await runTestEffect(fixtureUuid)
   await env.DB.prepare(
     `INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content,
 		 parent_id, created_by_id, updated_by_id, created_at, updated_at)
@@ -54,7 +55,8 @@ type TestData = Readonly<{
 
 const seedTestData = async function seedTestData(): Promise<TestData> {
   const ws = await seedWorkspace()
-  const user = await seedUser(`u-${crypto.randomUUID().slice(0, 8)}@example.com`)
+  const fixtureId = await runTestEffect(fixtureUuid)
+  const user = await seedUser(`u-${fixtureId.slice(0, 8)}@example.com`)
   const workspaceId = ws.id
   const userId = user.id
   return { userId, workspaceId }
@@ -114,7 +116,7 @@ describe('0050 wiki slug slash backfill', () => {
     await env.DB.prepare(
       'INSERT INTO wiki_redirects (id, workspace_id, old_slug, page_id, created_at) VALUES (?, ?, ?, ?, ?)',
     )
-      .bind(crypto.randomUUID(), workspaceId, 'legacy/page', otherPageId, now - 1000)
+      .bind(await runTestEffect(fixtureUuid), workspaceId, 'legacy/page', otherPageId, now - 1000)
       .run()
 
     const pageId = await insertPage(workspaceId, userId, 'legacy/page', now)
