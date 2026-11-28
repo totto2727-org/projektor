@@ -21,11 +21,11 @@ const envWith = function envWith(overrides: Partial<Env>): Env {
   return { ...env, ...overrides }
 }
 
-const memberRole = async function memberRole(workspaceId: string, userId: string): Promise<null | string> {
+const memberRole = async function memberRole(workspaceId: string, userId: string): Promise<string | undefined> {
   const row = await env.DB.prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
     .bind(workspaceId, userId)
     .first<{ role: string }>()
-  return row?.role ?? null
+  return row?.role
 }
 
 const dropMembership = async function dropMembership(workspaceId: string, userId: string): Promise<void> {
@@ -130,7 +130,7 @@ describe('user provisioning', () => {
         user,
       )
 
-      await expect(memberRole(ws.id, user.id)).resolves.toBeNull()
+      await expect(memberRole(ws.id, user.id)).resolves.toBeUndefined()
     })
 
     test('covers PROJ-193: defaults to invite-only (no auto-join) when AUTO_JOIN_ROLE is unset', async () => {
@@ -143,7 +143,7 @@ describe('user provisioning', () => {
         user,
       )
 
-      await expect(memberRole(ws.id, user.id)).resolves.toBeNull()
+      await expect(memberRole(ws.id, user.id)).resolves.toBeUndefined()
     })
 
     test('promotes an existing lower-role member to owner when they are now an admin', async () => {
@@ -177,7 +177,7 @@ describe('user provisioning', () => {
 
       await expect(memberRole(mappedWs.id, user.id)).resolves.toBe('member')
       // Confinement: they must NOT have been auto-joined to the default workspace.
-      await expect(memberRole(defaultWs.id, user.id)).resolves.toBeNull()
+      await expect(memberRole(defaultWs.id, user.id)).resolves.toBeUndefined()
     })
 
     test('an admin in a mapped domain owns default + mapped workspace (ADMIN_EMAILS beats confinement)', async () => {
@@ -257,7 +257,7 @@ describe('user provisioning', () => {
         admin,
       )
 
-      await expect(memberRole(removedFrom.id, admin.id)).resolves.toBeNull()
+      await expect(memberRole(removedFrom.id, admin.id)).resolves.toBeUndefined()
       await expect(memberRole(stillOwns.id, admin.id)).resolves.toBe('owner')
     })
 
@@ -271,7 +271,7 @@ describe('user provisioning', () => {
         user,
       )
 
-      await expect(memberRole(ws.id, user.id)).resolves.toBeNull()
+      await expect(memberRole(ws.id, user.id)).resolves.toBeUndefined()
     })
 
     test("a tombstoned user is not re-mapped into their domain's workspace", async () => {
@@ -288,7 +288,7 @@ describe('user provisioning', () => {
         user,
       )
 
-      await expect(memberRole(mappedWs.id, user.id)).resolves.toBeNull()
+      await expect(memberRole(mappedWs.id, user.id)).resolves.toBeUndefined()
     })
   })
 
@@ -312,7 +312,7 @@ describe('user provisioning', () => {
       await ensureUserProvisioned(config, user)
 
       // Still gone: the second call short-circuited instead of re-writing the membership.
-      await expect(memberRole(ws.id, user.id)).resolves.toBeNull()
+      await expect(memberRole(ws.id, user.id)).resolves.toBeUndefined()
     })
 
     test('re-runs once the marker is gone', async () => {
@@ -374,7 +374,7 @@ describe('user provisioning', () => {
       await dropMembership(ws.id, user.id)
       await provisionPublicViewer(config, user)
 
-      await expect(memberRole(ws.id, user.id)).resolves.toBeNull()
+      await expect(memberRole(ws.id, user.id)).resolves.toBeUndefined()
     })
   })
 
