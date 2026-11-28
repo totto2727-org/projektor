@@ -1,5 +1,5 @@
 import { Schema } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
+import { expect, describe, test } from 'vite-plus/test'
 
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -7,8 +7,268 @@ import { runTestEffect } from '#tests/run-effect.ts'
 import { authHeaders, seedFixture, seedUserToken, seedToken } from './helpers.ts'
 import { fetchNativeApi } from './native-fetch.ts'
 import { readNativeJson, TitleListResponse, IdAndSlugResponse } from './response-json.ts'
+import type { WikiCase, WikiWorkspaceFixture } from './wiki-api-fixture.ts'
 import { seedWorkspaceFixture, mcpData, mcpCall } from './wiki-api-fixture.ts'
-import type { WikiWorkspaceFixture } from './wiki-api-fixture.ts'
+
+const TEMPLATE_CONTENT = [
+  '---',
+  'type: runbook',
+  'status: draft',
+  'template: true',
+  '---',
+  '# Runbook: [Title]',
+  '',
+  '## Steps',
+].join('\n')
+
+const seedScenarioFixture = async function seedScenarioFixture(): Promise<
+  WikiWorkspaceFixture & { createTemplate: () => Promise<{ id: string; slug: string; isTemplate: boolean }> }
+> {
+  const { token, slug, workspaceId }: WikiWorkspaceFixture = await seedWorkspaceFixture()
+
+  const createTemplate = async function createTemplate(): Promise<{ id: string; slug: string; isTemplate: boolean }> {
+    const res = await fetchNativeApi('http://localhost/api/wiki', {
+      body: JSON.stringify({ content: TEMPLATE_CONTENT, title: 'Runbook Template' }),
+      headers: authHeaders(token, slug),
+      method: 'POST',
+    })
+    expect(res.status).toBe(201)
+    return readNativeJson(res, Schema.Struct({ id: Schema.String, isTemplate: Schema.Boolean, slug: Schema.String }))
+  }
+  return { createTemplate, slug, token, workspaceId }
+}
+
+const pageTemplatesCases: WikiCase[] = [
+  [
+    'covers REST: frontmatter template:true denormalizes into isTemplate on create',
+    async (): Promise<void> => {
+      const { createTemplate, slug, token } = await seedScenarioFixture()
+      const created = await createTemplate()
+      expect(created.isTemplate).toBe(true)
+
+      const getRes = await fetchNativeApi(`http://localhost/api/wiki/${created.slug}`, {
+        headers: authHeaders(token, slug),
+      })
+      const page = await readNativeJson(getRes, Schema.Struct({ is_template: Schema.Boolean }))
+      expect(page.is_template).toBe(true)
+    },
+  ],
+  [
+    'covers REST: create_wiki_page with templateSlug seeds content and strips template:true',
+    async (): Promise<void> => {
+      const { createTemplate, slug, token } = await seedScenarioFixture()
+      await createTemplate()
+
+      const res = await fetchNativeApi('http://localhost/api/wiki', {
+        body: JSON.stringify({ templateSlug: 'runbook-template', title: 'Deploy Runbook' }),
+        headers: authHeaders(token, slug),
+        method: 'POST',
+      })
+      expect(res.status).toBe(201)
+      const created = await readNativeJson(
+        res,
+        Schema.Struct({ isTemplate: Schema.Boolean, slug: Schema.String, type: Schema.String }),
+      )
+      /*
+       * The seeded page keeps the template's other frontmatter (type) but is not itself
+       * a template — only the `template` key is stripped.
+       */
+      expect(created).toMatchObject({ isTemplate: false, type: 'runbook' })
+
+      const getRes = await fetchNativeApi(`http://localhost/api/wiki/${created.slug}`, {
+        headers: authHeaders(token, slug),
+      })
+      const page = await readNativeJson(getRes, Schema.Struct({ content: Schema.String, is_template: Schema.Boolean }))
+      expect(page.content).toContain('## Steps')
+      expect(page.content).not.toContain('template: true')
+      expect(page.is_template).toBe(false)
+    },
+  ],
+  [
+    'covers MCP: create_wiki_page with templateSlug has parity with REST',
+    async (): Promise<void> => {
+      const { createTemplate, slug, token, workspaceId } = await seedScenarioFixture()
+      await createTemplate()
+
+      const result = mcpData(
+        await mcpCall(
+          workspaceId,
+          { arguments: { templateSlug: 'runbook-template', title: 'MCP Deploy Runbook' }, name: 'create_wiki_page' },
+          authHeaders(token, slug),
+        ),
+        Schema.Struct({ isTemplate: Schema.Boolean, type: Schema.String }),
+      )
+      expect(result.isTemplate).toBe(false)
+      expect(result.type).toBe('runbook')
+    },
+  ],
+  [
+    'rejects templateSlug that does not resolve to any page (not a silent blank fallback)',
+    async (): Promise<void> => {
+      const { slug, token } = await seedScenarioFixture()
+      const res = await fetchNativeApi('http://localhost/api/wiki', {
+        body: JSON.stringify({ templateSlug: 'does-not-exist', title: 'Orphan Page' }),
+        headers: authHeaders(token, slug),
+        method: 'POST',
+      })
+      expect(res.status).toBe(400)
+    },
+  ],
+  [
+    "rejects templateSlug pointing at a page that isn't flagged template:true",
+    async (): Promise<void> => {
+      const { slug, token } = await seedScenarioFixture()
+      await fetchNativeApi('http://localhost/api/wiki', {
+        body: JSON.stringify({ content: '# Just a page', title: 'Ordinary Page' }),
+        headers: authHeaders(token, slug),
+        method: 'POST',
+      })
+
+      const res = await fetchNativeApi('http://localhost/api/wiki', {
+        body: JSON.stringify({ templateSlug: 'ordinary-page', title: 'Bad Seed' }),
+        headers: authHeaders(token, slug),
+        method: 'POST',
+      })
+      expect(res.status).toBe(400)
+    },
+  ],
+  [
+    'rejects content and templateSlug provided together',
+    async (): Promise<void> => {
+      const { createTemplate, slug, token } = await seedScenarioFixture()
+      await createTemplate()
+
+      const res = await fetchNativeApi('http://localhost/api/wiki', {
+        body: JSON.stringify({
+          content: 'some content',
+          templateSlug: 'runbook-template',
+          title: 'Ambiguous Page',
+        }),
+        headers: authHeaders(token, slug),
+        method: 'POST',
+      })
+      expect(res.status).toBe(400)
+    },
+  ],
+  [
+    'search_wiki excludes template pages by default',
+    async (): Promise<void> => {
+      const { createTemplate, slug, token } = await seedScenarioFixture()
+      await createTemplate()
+      await fetchNativeApi('http://localhost/api/wiki', {
+        body: JSON.stringify({ content: '# Runbook body content', title: 'Runbook For Deploys' }),
+        headers: authHeaders(token, slug),
+        method: 'POST',
+      })
+
+      const res = await fetchNativeApi('http://localhost/api/wiki/search?q=Runbook', {
+        headers: authHeaders(token, slug),
+      })
+      const results = await readNativeJson(res, TitleListResponse)
+      expect(results.map((result) => result.title)).toContain('Runbook For Deploys')
+      expect(results.map((result) => result.title)).not.toContain('Runbook Template')
+    },
+  ],
+  /*
+   * PROJ-525: listWikiPages/GET /api/wiki previously had no is_template exclusion,
+   * unlike search_wiki and listStaleWikiPages above — so a type=runbook filter listed
+   * "Runbook Template" alongside real runbook pages.
+   */
+  [
+    'handles GET /api/wiki excludes template pages by default, matching search_wiki/list_stale_pages',
+    async (): Promise<void> => {
+      const { createTemplate, slug, token } = await seedScenarioFixture()
+      await createTemplate()
+      await fetchNativeApi('http://localhost/api/wiki', {
+        body: JSON.stringify({ content: '# Not a template', title: 'Ordinary Runbook' }),
+        headers: authHeaders(token, slug),
+        method: 'POST',
+      })
+
+      const defaultRes = await fetchNativeApi('http://localhost/api/wiki', {
+        headers: authHeaders(token, slug),
+      })
+      const defaultResults = await readNativeJson(defaultRes, TitleListResponse)
+      expect(defaultResults.map((resultPage) => resultPage.title)).toContain('Ordinary Runbook')
+      expect(defaultResults.map((resultPage) => resultPage.title)).not.toContain('Runbook Template')
+
+      const includedRes = await fetchNativeApi('http://localhost/api/wiki?includeTemplates=true', {
+        headers: authHeaders(token, slug),
+      })
+      const includedResults = await readNativeJson(includedRes, TitleListResponse)
+      expect(includedResults.map((resultPage) => resultPage.title)).toContain('Runbook Template')
+    },
+  ],
+  [
+    'list_stale_pages excludes template pages even with an overdue verify_interval',
+    async (): Promise<void> => {
+      const { slug, token } = await seedScenarioFixture()
+      const overdueTemplateContent = [
+        '---',
+        'template: true',
+        'verify_interval: 30',
+        'verified_at: 2020-01-01',
+        '---',
+        '# Stale-looking template',
+      ].join('\n')
+      await fetchNativeApi('http://localhost/api/wiki', {
+        body: JSON.stringify({ content: overdueTemplateContent, title: 'Overdue Template' }),
+        headers: authHeaders(token, slug),
+        method: 'POST',
+      })
+
+      const res = await fetchNativeApi('http://localhost/api/wiki/stale-pages', {
+        headers: authHeaders(token, slug),
+      })
+      const results = await readNativeJson(res, TitleListResponse)
+      expect(results.map((result) => result.title)).not.toContain('Overdue Template')
+    },
+  ],
+  [
+    'covers REST GET /api/wiki/templates lists only template-flagged pages',
+    async (): Promise<void> => {
+      const { createTemplate, slug, token } = await seedScenarioFixture()
+      await createTemplate()
+      await fetchNativeApi('http://localhost/api/wiki', {
+        body: JSON.stringify({ content: '# Not a template', title: 'Regular Page' }),
+        headers: authHeaders(token, slug),
+        method: 'POST',
+      })
+
+      const res = await fetchNativeApi('http://localhost/api/wiki/templates', {
+        headers: authHeaders(token, slug),
+      })
+      expect(res.status).toBe(200)
+      const results = await readNativeJson(res, TitleListResponse)
+      expect(results.map((result) => result.title)).toStrictEqual(['Runbook Template'])
+    },
+  ],
+  [
+    "rejects a page slugged 'templates' — it would be shadowed by GET /api/wiki/templates",
+    async (): Promise<void> => {
+      const { slug, token } = await seedScenarioFixture()
+      const res = await fetchNativeApi('http://localhost/api/wiki', {
+        body: JSON.stringify({ content: '', slug: 'templates', title: 'Templates' }),
+        headers: authHeaders(token, slug),
+        method: 'POST',
+      })
+      expect(res.status).toBe(400)
+    },
+  ],
+  [
+    'covers MCP list_wiki_templates has parity with REST',
+    async (): Promise<void> => {
+      const { createTemplate, slug, token, workspaceId } = await seedScenarioFixture()
+      await createTemplate()
+
+      const result = mcpData(
+        await mcpCall(workspaceId, { arguments: {}, name: 'list_wiki_templates' }, authHeaders(token, slug)),
+        TitleListResponse,
+      )
+      expect(result.map((resultPage) => resultPage.title)).toStrictEqual(['Runbook Template'])
+    },
+  ],
+]
 
 /*
  * PROJ-491 (R9): workspace-level page templates — `template: true` frontmatter,
@@ -16,237 +276,9 @@ import type { WikiWorkspaceFixture } from './wiki-api-fixture.ts'
  * throughout, same as the other frontmatter-driven features above.
  */
 describe('wiki page templates (PROJ-491)', () => {
-  const TEMPLATE_CONTENT = [
-    '---',
-    'type: runbook',
-    'status: draft',
-    'template: true',
-    '---',
-    '# Runbook: [Title]',
-    '',
-    '## Steps',
-  ].join('\n')
-
-  const seedScenarioFixture = async function seedScenarioFixture(): Promise<
-    WikiWorkspaceFixture & { createTemplate: () => Promise<{ id: string; slug: string; isTemplate: boolean }> }
-  > {
-    const { token, slug, workspaceId }: WikiWorkspaceFixture = await seedWorkspaceFixture()
-
-    const createTemplate = async function createTemplate(): Promise<{ id: string; slug: string; isTemplate: boolean }> {
-      const res = await fetchNativeApi('http://localhost/api/wiki', {
-        body: JSON.stringify({ content: TEMPLATE_CONTENT, title: 'Runbook Template' }),
-        headers: authHeaders(token, slug),
-        method: 'POST',
-      })
-      expect(res.status).toBe(201)
-      return readNativeJson(res, Schema.Struct({ id: Schema.String, isTemplate: Schema.Boolean, slug: Schema.String }))
-    }
-    return { createTemplate, slug, token, workspaceId }
-  }
-
-  test('covers REST: frontmatter template:true denormalizes into isTemplate on create', async () => {
-    const { createTemplate, slug, token } = await seedScenarioFixture()
-    const created = await createTemplate()
-    expect(created.isTemplate).toBe(true)
-
-    const getRes = await fetchNativeApi(`http://localhost/api/wiki/${created.slug}`, {
-      headers: authHeaders(token, slug),
-    })
-    const page = await readNativeJson(getRes, Schema.Struct({ is_template: Schema.Boolean }))
-    expect(page.is_template).toBe(true)
-  })
-
-  test('covers REST: create_wiki_page with templateSlug seeds content and strips template:true', async () => {
-    const { createTemplate, slug, token } = await seedScenarioFixture()
-    await createTemplate()
-
-    const res = await fetchNativeApi('http://localhost/api/wiki', {
-      body: JSON.stringify({ templateSlug: 'runbook-template', title: 'Deploy Runbook' }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
-    expect(res.status).toBe(201)
-    const created = await readNativeJson(
-      res,
-      Schema.Struct({ isTemplate: Schema.Boolean, slug: Schema.String, type: Schema.String }),
-    )
-    /*
-     * The seeded page keeps the template's other frontmatter (type) but is not itself
-     * a template — only the `template` key is stripped.
-     */
-    expect(created).toMatchObject({ isTemplate: false, type: 'runbook' })
-
-    const getRes = await fetchNativeApi(`http://localhost/api/wiki/${created.slug}`, {
-      headers: authHeaders(token, slug),
-    })
-    const page = await readNativeJson(getRes, Schema.Struct({ content: Schema.String, is_template: Schema.Boolean }))
-    expect(page.content).toContain('## Steps')
-    expect(page.content).not.toContain('template: true')
-    expect(page.is_template).toBe(false)
-  })
-
-  test('covers MCP: create_wiki_page with templateSlug has parity with REST', async () => {
-    const { createTemplate, slug, token, workspaceId } = await seedScenarioFixture()
-    await createTemplate()
-
-    const result = mcpData(
-      await mcpCall(
-        workspaceId,
-        { arguments: { templateSlug: 'runbook-template', title: 'MCP Deploy Runbook' }, name: 'create_wiki_page' },
-        authHeaders(token, slug),
-      ),
-      Schema.Struct({ isTemplate: Schema.Boolean, type: Schema.String }),
-    )
-    expect(result.isTemplate).toBe(false)
-    expect(result.type).toBe('runbook')
-  })
-
-  test('rejects templateSlug that does not resolve to any page (not a silent blank fallback)', async () => {
-    const { slug, token } = await seedScenarioFixture()
-    const res = await fetchNativeApi('http://localhost/api/wiki', {
-      body: JSON.stringify({ templateSlug: 'does-not-exist', title: 'Orphan Page' }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
-    expect(res.status).toBe(400)
-  })
-
-  test("rejects templateSlug pointing at a page that isn't flagged template:true", async () => {
-    const { slug, token } = await seedScenarioFixture()
-    await fetchNativeApi('http://localhost/api/wiki', {
-      body: JSON.stringify({ content: '# Just a page', title: 'Ordinary Page' }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
-
-    const res = await fetchNativeApi('http://localhost/api/wiki', {
-      body: JSON.stringify({ templateSlug: 'ordinary-page', title: 'Bad Seed' }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
-    expect(res.status).toBe(400)
-  })
-
-  test('rejects content and templateSlug provided together', async () => {
-    const { createTemplate, slug, token } = await seedScenarioFixture()
-    await createTemplate()
-
-    const res = await fetchNativeApi('http://localhost/api/wiki', {
-      body: JSON.stringify({
-        content: 'some content',
-        templateSlug: 'runbook-template',
-        title: 'Ambiguous Page',
-      }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
-    expect(res.status).toBe(400)
-  })
-
-  test('search_wiki excludes template pages by default', async () => {
-    const { createTemplate, slug, token } = await seedScenarioFixture()
-    await createTemplate()
-    await fetchNativeApi('http://localhost/api/wiki', {
-      body: JSON.stringify({ content: '# Runbook body content', title: 'Runbook For Deploys' }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
-
-    const res = await fetchNativeApi('http://localhost/api/wiki/search?q=Runbook', {
-      headers: authHeaders(token, slug),
-    })
-    const results = await readNativeJson(res, TitleListResponse)
-    expect(results.map((result) => result.title)).toContain('Runbook For Deploys')
-    expect(results.map((result) => result.title)).not.toContain('Runbook Template')
-  })
-
-  /*
-   * PROJ-525: listWikiPages/GET /api/wiki previously had no is_template exclusion,
-   * unlike search_wiki and listStaleWikiPages above — so a type=runbook filter listed
-   * "Runbook Template" alongside real runbook pages.
-   */
-  test('handles GET /api/wiki excludes template pages by default, matching search_wiki/list_stale_pages', async () => {
-    const { createTemplate, slug, token } = await seedScenarioFixture()
-    await createTemplate()
-    await fetchNativeApi('http://localhost/api/wiki', {
-      body: JSON.stringify({ content: '# Not a template', title: 'Ordinary Runbook' }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
-
-    const defaultRes = await fetchNativeApi('http://localhost/api/wiki', {
-      headers: authHeaders(token, slug),
-    })
-    const defaultResults = await readNativeJson(defaultRes, TitleListResponse)
-    expect(defaultResults.map((resultPage) => resultPage.title)).toContain('Ordinary Runbook')
-    expect(defaultResults.map((resultPage) => resultPage.title)).not.toContain('Runbook Template')
-
-    const includedRes = await fetchNativeApi('http://localhost/api/wiki?includeTemplates=true', {
-      headers: authHeaders(token, slug),
-    })
-    const includedResults = await readNativeJson(includedRes, TitleListResponse)
-    expect(includedResults.map((resultPage) => resultPage.title)).toContain('Runbook Template')
-  })
-
-  test('list_stale_pages excludes template pages even with an overdue verify_interval', async () => {
-    const { slug, token } = await seedScenarioFixture()
-    const overdueTemplateContent = [
-      '---',
-      'template: true',
-      'verify_interval: 30',
-      'verified_at: 2020-01-01',
-      '---',
-      '# Stale-looking template',
-    ].join('\n')
-    await fetchNativeApi('http://localhost/api/wiki', {
-      body: JSON.stringify({ content: overdueTemplateContent, title: 'Overdue Template' }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
-
-    const res = await fetchNativeApi('http://localhost/api/wiki/stale-pages', {
-      headers: authHeaders(token, slug),
-    })
-    const results = await readNativeJson(res, TitleListResponse)
-    expect(results.map((result) => result.title)).not.toContain('Overdue Template')
-  })
-
-  test('covers REST GET /api/wiki/templates lists only template-flagged pages', async () => {
-    const { createTemplate, slug, token } = await seedScenarioFixture()
-    await createTemplate()
-    await fetchNativeApi('http://localhost/api/wiki', {
-      body: JSON.stringify({ content: '# Not a template', title: 'Regular Page' }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
-
-    const res = await fetchNativeApi('http://localhost/api/wiki/templates', {
-      headers: authHeaders(token, slug),
-    })
-    expect(res.status).toBe(200)
-    const results = await readNativeJson(res, TitleListResponse)
-    expect(results.map((result) => result.title)).toStrictEqual(['Runbook Template'])
-  })
-
-  test("rejects a page slugged 'templates' — it would be shadowed by GET /api/wiki/templates", async () => {
-    const { slug, token } = await seedScenarioFixture()
-    const res = await fetchNativeApi('http://localhost/api/wiki', {
-      body: JSON.stringify({ content: '', slug: 'templates', title: 'Templates' }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
-    expect(res.status).toBe(400)
-  })
-
-  test('covers MCP list_wiki_templates has parity with REST', async () => {
-    const { createTemplate, slug, token, workspaceId } = await seedScenarioFixture()
-    await createTemplate()
-
-    const result = mcpData(
-      await mcpCall(workspaceId, { arguments: {}, name: 'list_wiki_templates' }, authHeaders(token, slug)),
-      TitleListResponse,
-    )
-    expect(result.map((resultPage) => resultPage.title)).toStrictEqual(['Runbook Template'])
+  test.for(pageTemplatesCases)('%s', async ([, run]) => {
+    expect.hasAssertions()
+    await run()
   })
 })
 

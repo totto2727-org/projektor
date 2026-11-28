@@ -108,3 +108,12 @@ export const readWikiBaseRevision = async function readWikiBaseRevision(
   // oxlint-disable-next-line unicorn/no-null -- Both wiki draft and patch JSON encode an empty revision history as a null base ID.
   return revisions[0]?.id ?? null
 }
+
+export const postWikiPage = async function postWikiPage(
+  payload: Record<string, unknown>,
+  headers: Record<string, string>,
+): Promise<Response> {
+  return fetchNativeApi('http://localhost/api/wiki', { body: JSON.stringify(payload), headers, method: 'POST' })
+}
+
+export type WikiCase = [title: string, run: () => Promise<void>]
