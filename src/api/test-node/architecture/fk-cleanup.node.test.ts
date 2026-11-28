@@ -67,15 +67,15 @@ const declaredFkActions = async function declaredFkActions(): Promise<Set<string
  * The source text of a top-level declaration (function or const): from its declaration
  * line up to the next top-level declaration.
  */
-const declarationSource = async function declarationSource(ref: string): Promise<string | null> {
+const declarationSource = async function declarationSource(ref: string): Promise<string | undefined> {
   const [file, name] = ref.split('#')
   const text = await readFile(nodePath.join(API_SRC, file), 'utf8').catch(() => '')
   if (String.isEmpty(text)) {
-    return null
+    return undefined
   }
   const start = new RegExp(`^(?:export )?(?:async )?(?:function\\s+${name}\\b|const\\s+${name}\\b)`, 'mu').exec(text)
   if (!start) {
-    return null
+    return undefined
   }
   const rest = text.slice(start.index + start[0].length)
   const next = /^(?:export |async function |function |const |let |type |interface )/mu.exec(rest)
@@ -121,12 +121,12 @@ describe('covers PROJ-923: FK ON DELETE actions have explicit app cleanup', asyn
     expect(Object.keys(FK_CLEANUP_ALLOWLIST).filter((key) => !declared.has(key))).toStrictEqual([])
   })
 
+  const cleanupReferences = Object.entries(FK_CLEANUP_ALLOWLIST).flatMap(([key, entry]) =>
+    'cleanedBy' in entry ? [{ key, refs: entry.cleanedBy }] : [],
+  )
+
   test('every cleanedBy reference exists and mentions the child table', async () => {
-    const results = await Promise.all(
-      Object.entries(FK_CLEANUP_ALLOWLIST).map(async ([key, entry]) =>
-        'cleanedBy' in entry ? cleanupProblems(key, entry.cleanedBy) : [],
-      ),
-    )
+    const results = await Promise.all(cleanupReferences.map(async ({ key, refs }) => cleanupProblems(key, refs)))
     const problems = results.flat()
     expect(problems).toStrictEqual([])
   })
