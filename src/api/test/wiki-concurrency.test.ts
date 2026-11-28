@@ -56,6 +56,22 @@ const contentOf = async function contentOf(ctx: ServiceCtx, slug: string): Promi
 describe('covers PROJ-809: get_wiki_page returns the revision it read', () => {
   afterEach(() => vi.restoreAllMocks())
 
+  test('omitted, null, matching and stale revision preconditions preserve writes', async () => {
+    const { ctx, slug } = await setup()
+    await expect(updateWikiPage(ctx, slug, { content: 'without precondition' })).resolves.toBeDefined()
+    await expect(
+      updateWikiPage(ctx, slug, { content: 'requires no revision', baseRevisionId: null }),
+    ).rejects.toBeInstanceOf(ConflictError)
+    const current = (await getWikiPage(ctx, slug)) as { revisionId: string }
+    await expect(
+      updateWikiPage(ctx, slug, { content: 'matched', baseRevisionId: current.revisionId }),
+    ).resolves.toBeDefined()
+    await expect(
+      updateWikiPage(ctx, slug, { content: 'stale', baseRevisionId: current.revisionId }),
+    ).rejects.toBeInstanceOf(ConflictError)
+    await expect(contentOf(ctx, slug)).resolves.toBe('matched')
+  })
+
   test("a stale reader using the GET's revisionId gets a 409, not a silent overwrite", async () => {
     const { ctx, slug } = await setup()
     const readByA = (await getWikiPage(ctx, slug)) as { revisionId: string | null }

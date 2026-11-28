@@ -1,4 +1,4 @@
-import { isWikiRevisionSpecified } from '#contracts/wiki-revision.ts'
+import type { WikiRevisionPrecondition } from '#contracts/wiki-revision.ts'
 import * as wikiData from '#services/wiki.ts'
 
 import { ConflictError } from './errors.ts'
@@ -17,11 +17,12 @@ const { buildUnifiedDiff } = wikiData
 export const assertNoUpdateConflict = async function assertNoUpdateConflict(
   db: D1Database,
   page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
-  baseRevisionId: string | null | undefined,
+  precondition: WikiRevisionPrecondition,
 ): Promise<void> {
-  if (!isWikiRevisionSpecified(baseRevisionId)) {
+  if (precondition.kind === 'unconditional') {
     return
   }
+  const baseRevisionId = precondition.kind === 'no-revision' ? null : precondition.revisionId
   const currentRevisionId = await getLatestRevisionId(db, page.id)
   if (currentRevisionId !== baseRevisionId) {
     const baseContent = await resolveBaseContent(db, page, baseRevisionId)

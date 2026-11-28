@@ -1,5 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm'
-import { Array, Predicate } from 'effect'
+import { Array } from 'effect'
 import { flattenError } from 'zod'
 
 import {
@@ -10,7 +10,8 @@ import {
 import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { isWikiRevisionSpecified } from '#contracts/wiki-revision.ts'
+import { decodeWikiRevisionPrecondition } from '#contracts/wiki-revision.ts'
+import type { WikiRevisionPrecondition } from '#contracts/wiki-revision.ts'
 /*
  * PROJ-495 (R13): server-side per-user drafts, replacing the PROJ-227 localStorage
  * autosave so an in-progress edit survives a device switch.
@@ -78,11 +79,11 @@ export const getWikiDraft = async function getWikiDraft(ctx: ServiceCtx, idOrSlu
 }
 
 interface DraftHeadAdvance {
-  expected: string | null | undefined
+  expected: WikiRevisionPrecondition
   revision: DraftRevision
 }
 
-const newDraftHeadAdvance = function newDraftHeadAdvance(expected: string | null | undefined): DraftHeadAdvance {
+const newDraftHeadAdvance = function newDraftHeadAdvance(expected: WikiRevisionPrecondition): DraftHeadAdvance {
   return { expected, revision: crypto.randomUUID() }
 }
 
@@ -92,7 +93,7 @@ const advanceHead = function advanceHead(
   { expected, revision }: DraftHeadAdvance,
 ): D1PreparedStatement {
   const key = [ctx.workspaceId, ctx.userId, pageId]
-  if (!isWikiRevisionSpecified(expected)) {
+  if (expected.kind === 'unconditional') {
     /*
      * Existing REST/MCP callers remain last-write-wins, but invalidate any older
      * versioned browser request rather than bypassing the head.
@@ -102,7 +103,7 @@ const advanceHead = function advanceHead(
       ON CONFLICT(workspace_id,user_id,page_id) DO UPDATE SET revision = excluded.revision RETURNING revision`)
       .bind(...key, revision)
   }
-  if (Predicate.isNullish(expected)) {
+  if (expected.kind === 'no-revision') {
     return ctx.db
       .prepare(`INSERT INTO wiki_draft_heads(workspace_id,user_id,page_id,revision) VALUES (?,?,?,?)
       ON CONFLICT(workspace_id,user_id,page_id) DO NOTHING RETURNING revision`)
@@ -111,7 +112,7 @@ const advanceHead = function advanceHead(
   return ctx.db
     .prepare(`UPDATE wiki_draft_heads SET revision = ?
     WHERE workspace_id = ? AND user_id = ? AND page_id = ? AND revision = ? RETURNING revision`)
-    .bind(revision, ...key, expected)
+    .bind(revision, ...key, expected.revisionId)
 }
 
 export const saveWikiDraft = async function saveWikiDraft(
@@ -124,7 +125,7 @@ export const saveWikiDraft = async function saveWikiDraft(
     throw new ValidationError(flattenError(parsed.error))
   }
   const page = await resolveDraftTarget(ctx, idOrSlug)
-  const head = newDraftHeadAdvance(parsed.data.expectedDraftRevision)
+  const head = newDraftHeadAdvance(decodeWikiRevisionPrecondition(parsed.data, 'expectedDraftRevision'))
   const { revision } = head
   const now = currentEpochSeconds()
   const results = await ctx.db.batch([
@@ -157,7 +158,7 @@ export const saveWikiDraft = async function saveWikiDraft(
 const discardResolvedDraft = async function discardResolvedDraft(
   ctx: ServiceCtx,
   pageId: string,
-  expected: string | null | undefined,
+  expected: WikiRevisionPrecondition,
 ): Promise<ChangedDraft> {
   const head = newDraftHeadAdvance(expected)
   const { revision } = head
@@ -175,13 +176,13 @@ const discardResolvedDraft = async function discardResolvedDraft(
 
 const DiscardDraftInput = WikiDraftRevisionInputSchema.optional()
 
-const expectedDraftRevision = function expectedDraftRevision(input: unknown): string | null | undefined {
+const expectedDraftRevision = function expectedDraftRevision(input: unknown): WikiRevisionPrecondition {
   const parsed = DiscardDraftInput.safeParse(input)
   if (!parsed.success) {
     const { formErrors, fieldErrors } = flattenError(parsed.error)
     throw new ValidationError(validationIssues(formErrors, fieldErrors ?? {}))
   }
-  return parsed.data?.expectedDraftRevision
+  return decodeWikiRevisionPrecondition(parsed.data ?? {}, 'expectedDraftRevision')
 }
 
 export const discardWikiDraft = async function discardWikiDraft(
@@ -208,7 +209,7 @@ export const beginWikiDraftPublish = async function beginWikiDraftPublish(
     throw new ValidationError(flattenError(parsed.error))
   }
   const page = await resolveDraftTarget(ctx, idOrSlug)
-  const head = newDraftHeadAdvance(parsed.data.expectedDraftRevision)
+  const head = newDraftHeadAdvance(decodeWikiRevisionPrecondition(parsed.data, 'expectedDraftRevision'))
   const { revision } = head
   const result = await advanceHead(ctx, page.id, head).all()
   requireAdvanced(result, revision)
@@ -222,7 +223,7 @@ export const finishWikiDraftPublish = async function finishWikiDraftPublish(
 ): Promise<PublishedDraft> {
   const page = await resolveDraftTarget(ctx, pageId)
   try {
-    const result = await discardResolvedDraft(ctx, page.id, reservedRevision)
+    const result = await discardResolvedDraft(ctx, page.id, { kind: 'matches', revisionId: reservedRevision })
     return { ok: true as const, draftRevision: result.revision }
   } catch (error) {
     if (!(error instanceof ConflictError)) {
