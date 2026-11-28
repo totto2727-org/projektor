@@ -22,7 +22,8 @@ describe('native client failure identity at the public HTTP adapter', () => {
           retryAfter: 7,
         },
       })
-      const error = await runTestEffect(Effect.flip(decodeCoreReply(Schema.String, Effect.succeed(wire))))
+      const reply = decodeCoreReply(Schema.String, Effect.succeed(wire))
+      const error = await runTestEffect(Effect.flip(reply))
       const app = new Hono<HonoEnv>()
       app.get('/', (httpContext) => serviceErrToResponse(httpContext, error))
       const response = await app.request('https://api.test/')
