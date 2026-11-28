@@ -1,4 +1,4 @@
-import { Predicate, Schema } from 'effect'
+import { Iterable, Predicate, Schema } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
 import { hashWorkflowContent } from '#commands/workflow.ts'
@@ -18,22 +18,23 @@ const workflowResultText = async function workflowResultText(
   return readNativeMcpResultText(result)
 }
 
+type TestData = Readonly<{
+  slug: string
+  token: string
+  workspaceId: string
+}>
+
+const seedTestData = async function seedTestData(): Promise<TestData> {
+  const fixture = await seedFixture()
+  const { token } = fixture
+  const { slug } = fixture.workspace
+  const workspaceId = fixture.workspace.id
+  return { slug, token, workspaceId }
+}
+
 describe('workflow spec', () => {
-  type TestData = Readonly<{
-    slug: string
-    token: string
-    workspaceId: string
-  }>
-
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const fixture = await seedFixture()
-    const { token } = fixture
-    const { slug } = fixture.workspace
-    const workspaceId = fixture.workspace.id
-    return { slug, token, workspaceId }
-  }
-
   test('handles GET /api/workflow returns the spec content plus a version', async () => {
+    expect.hasAssertions()
     const { slug, token } = await seedTestData()
     const res = await fetchNativeApi('http://localhost/api/workflow', {
       headers: authHeaders(token, slug),
@@ -49,15 +50,20 @@ describe('workflow spec', () => {
       }),
     )
     expect(body.title).toBe('Workflow spec')
-    expect(body.content).toContain('Definition of ready')
-    expect(body.content).toContain('Human gates')
-    // PROJ-599: a pointer only, per the spec's own single-home rule.
-    expect(body.content).toContain('## Playbooks')
-    expect(body.content).toContain('get_playbook("epic-goal")')
-    // PROJ-915: the human-authored files rule is stated in one line.
-    expect(body.content).toContain('**Human-authored files**')
-    expect(body.content).toContain('`README.md`')
-    expect(body.content).toContain('PROJ-914')
+    Iterable.forEach(
+      [
+        'Definition of ready',
+        'Human gates',
+        '## Playbooks',
+        'get_playbook("epic-goal")',
+        '**Human-authored files**',
+        '`README.md`',
+        'PROJ-914',
+      ],
+      (requirement) => {
+        expect(body.content).toContain(requirement)
+      },
+    )
     // PROJ-933: a stable content-hash version accompanies the spec.
     expect(body.version).toSatisfy(Predicate.isString)
     expect(body.version.length).toBeGreaterThan(0)
@@ -80,6 +86,9 @@ describe('workflow spec', () => {
    * PROJ-933: version present, stable across requests/processes, and the same on both
    * surfaces.
    */
+})
+
+describe('workflow version checks', () => {
   test('version is present and stable across repeated requests', async () => {
     const { slug, token, workspaceId } = await seedTestData()
     const res1 = await fetchNativeApi('http://localhost/api/workflow', {
@@ -157,7 +166,9 @@ describe('workflow spec', () => {
     expect(body.content).toContain('Definition of ready')
     expect(body.unchanged).toBeUndefined()
   })
+})
 
+describe('workflow content hash and validation', () => {
   test('hashWorkflowContent changes when content changes and is stable for the same content', async () => {
     await seedTestData()
     const a1 = await hashWorkflowContent('some spec content')
