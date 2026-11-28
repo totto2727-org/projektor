@@ -1,5 +1,6 @@
 'use client'
 
+import { useCallback } from 'react'
 import type { JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -17,19 +18,18 @@ export interface RevokeState {
 }
 
 export const TokenRevokeControl = ({ token, state }: { token: Token; state: RevokeState }): JSX.Element => {
-  const { cancel: handleCancel } = state
+  const { cancel: handleCancel, confirm, select } = state
+  const handleConfirm = useCallback(() => {
+    confirm(token.id)
+  }, [confirm, token.id])
+  const handleSelect = useCallback(() => {
+    select(token.id)
+  }, [select, token.id])
   if (state.id === token.id) {
     return (
       <span className='inline-flex gap-[0.375rem] items-center flex-wrap'>
         <span className='text-[0.8rem] text-text-muted'>Revoke?</span>
-        <Button
-          variant='danger'
-          size='sm'
-          disabled={state.busy}
-          onClick={() => {
-            state.confirm(token.id)
-          }}
-        >
+        <Button variant='danger' size='sm' disabled={state.busy} onClick={handleConfirm}>
           {state.busy ? '…' : 'Yes'}
         </Button>
         <Button variant='outline' size='sm' disabled={state.busy} onClick={handleCancel}>
@@ -49,9 +49,7 @@ export const TokenRevokeControl = ({ token, state }: { token: Token; state: Revo
       size='sm'
       className='text-danger-text border-danger-border'
       disabled={state.busy}
-      onClick={() => {
-        state.select(token.id)
-      }}
+      onClick={handleSelect}
     >
       Revoke
     </Button>
