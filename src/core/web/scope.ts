@@ -214,15 +214,13 @@ const selectProject = function selectProject(
  *
  * @param {AuthSession} session The authenticated user and their workspace memberships.
  * @param {Readonly<ProjectSummary[]>} projects The project catalog to consider for that session.
- * @param {URL} url The request URL used to resolve selectors.
- * @param {ScopeOptions} options Explicit selectors and requirements for the route.
+ * @param {{ url: URL; options?: ScopeOptions }} route The request URL and its explicit selection requirements.
  * @returns {RequestScope} The resolved global, workspace, or project scope, or a requirement to make a selection.
  */
 export const resolveScope = function resolveScope(
   session: AuthSession,
   projects: Readonly<ProjectSummary[]>,
-  url: URL,
-  options: ScopeOptions = {},
+  { url, options = {} }: { url: URL; options?: ScopeOptions },
 ): RequestScope {
   const workspaceHint = options.workspaceHint ?? queryHint(url, 'workspace')
   const projectHint = options.projectHint ?? readProjectHint(url)

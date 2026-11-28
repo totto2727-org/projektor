@@ -245,26 +245,27 @@ const wikiProjectOptions = function wikiProjectOptions(
     }))
 }
 
-/**
- * The request owns authorization, presentation and rendering. Shared queries own only SQL.
- *
- * @param {CoreEnvironment} env The private Core bindings for the request.
- * @param {RequestScope} scope The request scope used to authorize Wiki reads.
- * @param {URL} url The Wiki location and its search, filter, and editor parameters.
- * @param {Readonly<Record<string, string | undefined>>} params The route parameters. A route slug takes precedence over query selectors.
- * @returns {ReturnType<typeof loadWikiData>} An effect that loads the authorized Wiki page data and controls.
- */
-export const loadWikiData = function loadWikiData(
+interface WikiReadContext {
+  workspaceId: string
+  workspaceSlug: string
+  db: ReturnType<typeof requireDataDatabase>
+  route: ReturnType<typeof wikiRouteInput>
+  projectId: string
+  visibility: SQL | undefined
+  now: number
+  options: { projectId?: string; includeWorkspacePages?: boolean; visibility: SQL | undefined }
+  filters: Effect.Success<ReturnType<typeof readWikiFilters>>
+}
+const wikiReadContext = function wikiReadContext(
   env: CoreEnvironment,
   scope: RequestScope,
-  url: URL,
-  params: Readonly<Record<string, string | undefined>> = {},
-): Effect.Effect<WikiPageData, ApiError | ScopeError> {
+  { url, slug }: { url: URL; slug?: string },
+): Effect.Effect<WikiReadContext, ScopeError | ApiError> {
   return Effect.gen(function* () {
     const selected = scope.selection
     const { id: workspaceId, slug: workspaceSlug } = yield* selectedWikiWorkspace(scope, selected)
     const db = yield* Effect.try({ catch: dataError, try: () => requireDataDatabase(env.DB) })
-    const route = wikiRouteInput(url, params.slug)
+    const route = wikiRouteInput(url, slug)
     const projectId =
       selected.kind === 'project' && url.searchParams.get('scope') !== 'workspace' ? selected.project.id : ''
     const visibility = yield* wikiPageVisibility(scope, workspaceId, projectId)
@@ -275,6 +276,25 @@ export const loadWikiData = function loadWikiData(
     }
 
     const filters = yield* readWikiFilters(route)
+    return { workspaceId, workspaceSlug, db, route, projectId, visibility, now, options, filters }
+  })
+}
+/**
+ * The request owns authorization, presentation and rendering. Shared queries own only SQL.
+ *
+ * @param {CoreEnvironment} env The private Core bindings for the request.
+ * @param {RequestScope} scope The request scope used to authorize Wiki reads.
+ * @param {{ url: URL; slug?: string }} location The Wiki URL and optional route slug, which takes precedence over query selectors.
+ * @returns {ReturnType<typeof loadWikiData>} An effect that loads the authorized Wiki page data and controls.
+ */
+export const loadWikiData = function loadWikiData(
+  env: CoreEnvironment,
+  scope: RequestScope,
+  { url, slug }: { url: URL; slug?: string },
+): Effect.Effect<WikiPageData, ApiError | ScopeError> {
+  return Effect.gen(function* () {
+    const { workspaceId, workspaceSlug, db, route, projectId, visibility, now, options, filters } =
+      yield* wikiReadContext(env, scope, { url, slug })
     const page = route.slug
       ? yield* readAuthorizedWikiPage(db, scope, route.slug).pipe(
           Effect.flatMap((authorized) => wikiPageSnapshot(authorized, now)),

@@ -10,6 +10,7 @@ import { decodeCoreReply } from '#core/client.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
+import { createTestResources } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
 import { makeApiIdentityHandlers } from './identity-operations.ts'
@@ -37,20 +38,18 @@ const fixture = async function fixture(): Promise<
     .prepare(`INSERT INTO api_tokens(id,user_id,workspace_id,token_hash,name,scopes,created_at)
     VALUES('token','u','w',?,'Test','["write"]',1)`)
     .run(hash)
-  const env = {
+  const { KV, OAUTH_KV, R2 } = createTestResources()
+  // Discard cache writes so every identity check observes current database authorization.
+  vi.spyOn(KV, 'put').mockResolvedValue(undefined)
+  const env: CoreEnvironment = {
     DB: database.db,
-    KV: {
-      // oxlint-disable-next-line unicorn/no-null -- A native KV cache miss resolves to null on every read in this fixture.
-      get: vi.fn<() => Promise<null>>().mockResolvedValue(null),
-      put: async (): Promise<void> => {
-        // This fixture models a missing KV entry and discards writes.
-      },
-    },
-    R2: {},
+    KV,
+    OAUTH_KV,
+    R2,
     ENVIRONMENT: 'production',
     CF_ACCESS_TEAM_DOMAIN: '',
     CF_ACCESS_AUDIENCE: '',
-  } as unknown as CoreEnvironment
+  }
   const actor: CoreActor = { requestUrl: 'https://api.test/api/workspaces', method: 'GET', bearer }
   const source = Effect.succeed(env)
   const handlers = { ...makeApiIdentityHandlers(source), ...makeApiPublicHandlers(source) }

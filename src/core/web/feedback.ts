@@ -244,6 +244,7 @@ const makeFeedbackReadHandlers = function makeFeedbackReadHandlers<R>(
           ),
         ),
       ),
+    // oxlint-disable-next-line max-params -- The public feedback-detail RPC takes request, source ID, status and optional workspace ID in this order.
     webFeedbackDetail: (request: WebRequest, sourceId: string, status: string, workspaceId?: string): CoreReply<R> =>
       Effect.flatMap(envSource, (env) =>
         coreReply(

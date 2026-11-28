@@ -96,7 +96,9 @@ const makeRelatedIssueHandler = function makeRelatedIssueHandler<R, S extends Sc
   return (request, workspaceId, identifier, projectId) =>
     reply(name, schema, (env) =>
       webRead(env, { request, workspaceId, projectId }, (scope) =>
-        Effect.flatMap(data.readDataIssue(scope, workspaceId, identifier, projectId), (issue) => read(scope, issue)),
+        Effect.flatMap(data.readDataIssue(scope, { workspaceId, identifier, projectId }), (issue) =>
+          read(scope, issue),
+        ),
       ),
     )
 }
@@ -108,7 +110,7 @@ export const makeIssueReadHandlers = <R>(envSource: Effect.Effect<CoreEnvironmen
     webIssue: (request: WebRequest, workspaceId: string, identifier: string, projectId?: string): CoreReply<R> =>
       reply('webIssue', IssueSchema, (env) =>
         webRead(env, { request, workspaceId, projectId }, (scope) =>
-          data.readDataIssue(scope, workspaceId, identifier, projectId),
+          data.readDataIssue(scope, { workspaceId, identifier, projectId }),
         ),
       ),
     webIssuePage: (request: WebRequest, workspaceId: string, query: string): CoreReply<R> =>

@@ -145,7 +145,7 @@ export const loadBrowserScope = function loadBrowserScope(
     const visible = Predicate.isNotNullish(hint) && String.isNonEmpty(hint) && !active ? yield* catalog(true) : projects
     return yield* Effect.try({
       catch: publicWebFailure,
-      try: () => resolveScope(session, visible, url, selected),
+      try: () => resolveScope(session, visible, { url, options: selected }),
     }).pipe(Effect.map((scope) => withBrowserAuth(scope, principal.auth)))
   })
 }

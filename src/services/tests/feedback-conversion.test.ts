@@ -14,9 +14,8 @@ const serialFeedbackDatabase = (
   database: ReturnType<typeof createTestDatabase>,
   concurrentBatches: number,
 ): { db: D1Database; binds: number[] } => {
-  let arrivals = 0
+  const queue: { arrivals: number; tail: Promise<unknown> } = { arrivals: 0, tail: Promise.resolve() }
   const arrivalsAtRelease = Promise.withResolvers<number>()
-  let tail: Promise<unknown> = Promise.resolve()
   const binds: number[] = []
   const db = new Proxy(database.db, {
     get(target, key): unknown {
@@ -43,14 +42,14 @@ const serialFeedbackDatabase = (
         return Reflect.get(target, key)
       }
       return async (statements: D1PreparedStatement[]) => {
-        arrivals += 1
-        if (arrivals >= concurrentBatches) {
-          arrivalsAtRelease.resolve(arrivals)
+        queue.arrivals += 1
+        if (queue.arrivals >= concurrentBatches) {
+          arrivalsAtRelease.resolve(queue.arrivals)
         }
         await arrivalsAtRelease.promise
         // D1 serializes atomic batches. Both callers must reach the write boundary before either runs.
         const runBatch = async (): Promise<D1Result[]> => {
-          await tail
+          await queue.tail
           database.sqlite.exec('BEGIN')
           try {
             const results = Array.isArrayEmpty(statements)
@@ -64,7 +63,7 @@ const serialFeedbackDatabase = (
           }
         }
         const pending = runBatch()
-        tail = Promise.allSettled([pending])
+        queue.tail = Promise.allSettled([pending])
         return pending
       }
     },
@@ -91,6 +90,10 @@ const fixture = function fixture(concurrentBatches = 1): ReturnType<typeof creat
       VALUES ('s','hash','w','p','Source','u',1);`)
   const { db, binds } = serialFeedbackDatabase(database, concurrentBatches)
   const fetch = vi.fn<() => Promise<Response>>().mockResolvedValue(new Response())
+  const namespace = {
+    idFromName: vi.fn<DurableObjectNamespace['idFromName']>(),
+    get: () => ({ fetch }),
+  }
   const ctx: ServiceCtx = {
     db,
     kv: inMemoryKV(),
@@ -98,10 +101,8 @@ const fixture = function fixture(concurrentBatches = 1): ReturnType<typeof creat
     workspaceId: 'w',
     userId: 'u',
     role: 'owner',
-    workspaceHub: {
-      idFromName: vi.fn<DurableObjectNamespace['idFromName']>(),
-      get: () => ({ fetch }),
-    } as unknown as DurableObjectNamespace,
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The workerd namespace supplies branded stubs; this SQLite fixture records the post-commit broadcast fetch.
+    workspaceHub: namespace as unknown as DurableObjectNamespace,
   }
   const seed = (id: string): void => {
     database.sqlite

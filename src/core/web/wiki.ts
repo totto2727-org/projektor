@@ -16,6 +16,7 @@ interface WikiHandlers<R> {
 }
 
 export const makeWikiHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, never, R>): WikiHandlers<R> => ({
+  // oxlint-disable-next-line max-params -- The public wiki-seed RPC takes request, workspace ID, URL, slug and project ID in this order.
   webWikiSeed: (request: WebRequest, workspaceId: string, url: string, slug?: string, projectId?: string) =>
     Effect.flatMap(envSource, (env) =>
       coreReply(
@@ -27,12 +28,10 @@ export const makeWikiHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, ne
               ? scope.projects.find((item) => item.id === projectId && item.workspace_id === workspaceId)
               : undefined
           const { workspace } = scope.selection
-          return loadWikiData(
-            env,
-            project ? { ...scope, selection: { kind: 'project', project, workspace } } : scope,
-            new URL(url),
-            { slug },
-          )
+          return loadWikiData(env, project ? { ...scope, selection: { kind: 'project', project, workspace } } : scope, {
+            url: new URL(url),
+            slug,
+          })
         }),
       ),
     ),

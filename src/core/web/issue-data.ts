@@ -47,9 +47,7 @@ const withReviewTargets = <Row extends { id: string }>(
 
 export const readDataIssue = function readDataIssue(
   scope: RequestScope,
-  workspaceId: string,
-  identifier: string,
-  projectId?: string,
+  { workspaceId, identifier, projectId }: { workspaceId: string; identifier: string; projectId?: string },
 ): IssueRead<Issue> {
   return Effect.gen(function* () {
     const { db } = yield* RequestServices
@@ -93,7 +91,7 @@ export const readDataIssuePage = function readDataIssuePage(
       )).id
     }
     if (Predicate.isNotNullish(options.parentId) && issueQueries.ISSUE_REF_PATTERN.test(options.parentId)) {
-      options.parentId = (yield* readDataIssue(scope, workspaceId, options.parentId)).id
+      options.parentId = (yield* readDataIssue(scope, { workspaceId, identifier: options.parentId })).id
     }
     const { cfKey, cfOp, cfValue } = decoded
     if (Predicate.isNotNullish(cfKey) && String.isNonEmpty(cfKey)) {

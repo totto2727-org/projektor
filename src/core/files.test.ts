@@ -1,6 +1,7 @@
 import { Iterable } from 'effect'
 import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
+import { inMemoryKV } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
 import type { CoreActor } from './authorization.ts'
@@ -40,6 +41,7 @@ const fixture = function fixture(): BinaryFixture {
   `)
   const cancel = vi.fn<(reason?: unknown) => void>()
   const bytes = new Uint8Array([0, 255, 128, 7])
+  // oxlint-disable-next-line typescript/require-await -- R2 get returns a Promise and each call must allocate a fresh body so cancellation and reads stay independent.
   const get = vi.fn<() => Promise<{ body: ReadableStream<Uint8Array> }>>(async () => ({
     body: new ReadableStream<Uint8Array>({
       start(controller) {
@@ -49,7 +51,17 @@ const fixture = function fixture(): BinaryFixture {
     }),
   }))
   const head = vi.fn<() => Promise<{ size: number }>>().mockResolvedValue({ size: bytes.length })
-  const env = { DB: database.db, KV: {}, R2: { get, head }, ENVIRONMENT: 'production' } as unknown as CoreEnvironment
+  const streamBucket = { get, head }
+  const env: CoreEnvironment = {
+    DB: database.db,
+    KV: inMemoryKV(),
+    OAUTH_KV: inMemoryKV(),
+    ENVIRONMENT: 'production',
+    CF_ACCESS_TEAM_DOMAIN: '',
+    CF_ACCESS_AUDIENCE: '',
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The R2 test double supplies only the observed stream operations so each GET has its own cancellable body.
+    R2: streamBucket as unknown as R2Bucket,
+  }
   const actor: CoreActor = {
     requestUrl: 'https://api.test/mcp/w',
     method: 'POST',

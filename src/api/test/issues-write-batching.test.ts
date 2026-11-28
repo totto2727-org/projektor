@@ -114,6 +114,24 @@ const seedOwnerFixture = async function seedOwnerFixture(context: IssueWriteTest
   context.ownerFixture = { ctx, fixture }
 }
 
+const expectCreatedIssueIndexes = async function expectCreatedIssueIndexes(issueId: string): Promise<void> {
+  const fts = await env.DB.prepare('SELECT title, body FROM issues_fts WHERE issue_id = ?').bind(issueId).first()
+  expect(fts).toStrictEqual({ body: 'hello body', title: 'Batched create' })
+  const cf = await env.DB.prepare(
+    `SELECT d.key, v.value FROM custom_field_values v
+			 JOIN custom_field_definitions d ON d.id = v.field_id WHERE v.issue_id = ? ORDER BY d.key`,
+  )
+    .bind(issueId)
+    .all()
+  expect(cf.results).toStrictEqual([
+    { key: 'points', value: '3' },
+    { key: 'team', value: 'core' },
+  ])
+  const activity = await env.DB.prepare("SELECT action FROM activity WHERE entity_id = ? AND entity_type = 'issue'")
+    .bind(issueId)
+    .all()
+  expect(activity.results).toStrictEqual([{ action: 'created' }])
+}
 describe('covers PROJ-870: issue write batching', () => {
   beforeEach<IssueWriteTestContext>(seedOwnerFixture)
   afterEach(() => vi.restoreAllMocks())
@@ -158,22 +176,7 @@ describe('covers PROJ-870: issue write batching', () => {
       parent_id: chain[3],
       type_id: type.id,
     })
-    const fts = await env.DB.prepare('SELECT title, body FROM issues_fts WHERE issue_id = ?').bind(created.id).first()
-    expect(fts).toStrictEqual({ body: 'hello body', title: 'Batched create' })
-    const cf = await env.DB.prepare(
-      `SELECT d.key, v.value FROM custom_field_values v
-			 JOIN custom_field_definitions d ON d.id = v.field_id WHERE v.issue_id = ? ORDER BY d.key`,
-    )
-      .bind(created.id)
-      .all()
-    expect(cf.results).toStrictEqual([
-      { key: 'points', value: '3' },
-      { key: 'team', value: 'core' },
-    ])
-    const activity = await env.DB.prepare("SELECT action FROM activity WHERE entity_id = ? AND entity_type = 'issue'")
-      .bind(created.id)
-      .all()
-    expect(activity.results).toStrictEqual([{ action: 'created' }])
+    await expectCreatedIssueIndexes(created.id)
   })
 
   test<IssueWriteTestContext>('updateIssue changing title, body, status, parent and custom fields uses ≤7 D1 round trips', async ({
@@ -202,19 +205,25 @@ describe('covers PROJ-870: issue write batching', () => {
     )
       .bind(issue.id)
       .first()
+    const timestamp: unknown = expect.any(Number)
     expect(row).toMatchObject({
+      completed_at: timestamp,
+      done_at: timestamp,
       title: 'After',
       status: 'shipped',
       status_category: 'done',
       parent_id: chain[3],
     })
-    expect(row?.completed_at).not.toBeNull()
-    expect(row?.done_at).not.toBeNull()
     const fts = await env.DB.prepare('SELECT title, body FROM issues_fts WHERE issue_id = ?').bind(issue.id).all()
     expect(fts.results).toStrictEqual([{ body: 'new body', title: 'After' }])
     const cf = await env.DB.prepare('SELECT value FROM custom_field_values WHERE issue_id = ?').bind(issue.id).first()
     expect(cf).toStrictEqual({ value: '8' })
   })
+})
+
+describe('issue indexing and review updates', () => {
+  beforeEach<IssueWriteTestContext>(seedOwnerFixture)
+  afterEach(() => vi.restoreAllMocks())
 
   test<IssueWriteTestContext>('title-only update reindexes FTS with the untouched body (no re-SELECT needed)', async ({
     ownerFixture: { ctx, fixture },

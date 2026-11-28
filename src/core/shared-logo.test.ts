@@ -2,6 +2,7 @@ import { Iterable } from 'effect'
 import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { createShareToken } from '#commands/share.ts'
+import { inMemoryKV } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
 import type { CoreEnvironment } from './environment.ts'
@@ -33,6 +34,7 @@ const fixture = async function fixture(): Promise<BinaryFixture> {
   const bytes = new Uint8Array([0, 255, 7, 128])
   const cancel = vi.fn<(reason?: unknown) => void>()
   const buffer = vi.fn<() => never>(() => assert.fail('Logo transfer must not buffer bytes'))
+  // oxlint-disable-next-line typescript/require-await -- R2 get returns a Promise and each call must allocate a fresh body so cancellation and reads stay independent.
   const get = vi.fn<() => Promise<Pick<R2ObjectBody, 'body' | 'arrayBuffer' | 'httpMetadata'>>>(async () => ({
     body: new ReadableStream<Uint8Array>({
       start(controller) {
@@ -43,7 +45,17 @@ const fixture = async function fixture(): Promise<BinaryFixture> {
     arrayBuffer: buffer,
     httpMetadata: { contentType: 'image/png' },
   }))
-  const env = { DB: database.db, KV: {}, R2: { get } } as unknown as CoreEnvironment
+  const streamBucket = { get }
+  const env: CoreEnvironment = {
+    DB: database.db,
+    KV: inMemoryKV(),
+    OAUTH_KV: inMemoryKV(),
+    ENVIRONMENT: 'production',
+    CF_ACCESS_TEAM_DOMAIN: '',
+    CF_ACCESS_AUDIENCE: '',
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The R2 test double supplies only the observed stream operations so each GET has its own cancellable body.
+    R2: streamBucket as unknown as R2Bucket,
+  }
   const { token } = await createShareToken(
     { db: env.DB, kv: env.KV, r2: env.R2, workspaceId: 'w', userId: 'u', role: 'owner' },
     'i',
