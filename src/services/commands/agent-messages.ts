@@ -168,7 +168,9 @@ export const listMessages = async function listMessages(ctx: ServiceCtx, raw: un
   const hasMore = rows.length > limit
   const items = hasMore ? Array.take(rows, limit) : rows
   const lastItem = items.at(LAST_ITEM_OFFSET)
-  const nextCursor = hasMore && lastItem ? `${lastItem.createdAt}:${lastItem.id}` : null
-
-  return { items, nextCursor }
+  return {
+    items,
+    // oxlint-disable-next-line unicorn/no-null -- Message pagination returns nextCursor as null on the final page.
+    nextCursor: hasMore && lastItem ? `${lastItem.createdAt}:${lastItem.id}` : null,
+  }
 }

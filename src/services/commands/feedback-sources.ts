@@ -36,8 +36,8 @@ export interface FeedbackSourceDetailView extends FeedbackSourceView {
   projectId: string
 }
 
-const parseAllowedOrigins = function parseAllowedOrigins(stored: string | null): string[] | null {
-  return Predicate.isString(stored) && String.isNonEmpty(stored) ? (JSON.parse(stored) as string[]) : null
+const parseAllowedOrigins = function parseAllowedOrigins(stored: string | null): string[] | undefined {
+  return Predicate.isString(stored) && String.isNonEmpty(stored) ? (JSON.parse(stored) as string[]) : undefined
 }
 
 const newRawToken = function newRawToken(): string {
@@ -154,7 +154,8 @@ export const listFeedbackSources = async function listFeedbackSources(
     name: result.name,
     description: result.description,
     isActive: result.is_active === ACTIVE_SOURCE_FLAG,
-    allowedOrigins: parseAllowedOrigins(result.allowed_origins),
+    // oxlint-disable-next-line unicorn/no-null -- The feedback source response includes allowedOrigins as null when no list is configured.
+    allowedOrigins: parseAllowedOrigins(result.allowed_origins) ?? null,
     tokenPreview: `${String.takeLeft(result.token_hash, TOKEN_PREVIEW_LENGTH)}…`,
     createdAt: result.created_at,
     revokedAt: result.revoked_at,
@@ -189,7 +190,8 @@ export const getFeedbackSource = async function getFeedbackSource(
     name: row.name,
     description: row.description,
     isActive: row.is_active === ACTIVE_SOURCE_FLAG,
-    allowedOrigins: parseAllowedOrigins(row.allowed_origins),
+    // oxlint-disable-next-line unicorn/no-null -- The feedback source response includes allowedOrigins as null when no list is configured.
+    allowedOrigins: parseAllowedOrigins(row.allowed_origins) ?? null,
     tokenPreview: `${String.takeLeft(row.token_hash, TOKEN_PREVIEW_LENGTH)}…`,
     createdAt: row.created_at,
     revokedAt: row.revoked_at,

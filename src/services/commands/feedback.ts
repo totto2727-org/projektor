@@ -83,7 +83,7 @@ const resolveFeedbackSource = async function resolveFeedbackSource(
 const resolveCorsAllowOrigin = function resolveCorsAllowOrigin(
   source: SubmitSourceRow,
   requestOrigin: string | null,
-): string | null {
+): string | undefined {
   const origins = source.allowed_origins ?? ''
   const allowed = String.isNonEmpty(origins) ? (JSON.parse(origins) as string[]) : undefined
   return allowed &&
@@ -91,7 +91,7 @@ const resolveCorsAllowOrigin = function resolveCorsAllowOrigin(
     String.isNonEmpty(requestOrigin) &&
     allowed.includes(requestOrigin)
     ? requestOrigin
-    : null
+    : undefined
 }
 
 export const submitFeedback = async function submitFeedback(
@@ -104,8 +104,11 @@ export const submitFeedback = async function submitFeedback(
   const source = await resolveFeedbackSource(db, tokenHash)
   const input = parseSubmitFeedbackBody(rawBody)
   const id = await insertFeedbackRow(db, source, input)
-  const corsAllowOrigin = resolveCorsAllowOrigin(source, requestOrigin)
-  return { id, corsAllowOrigin }
+  return {
+    id,
+    // oxlint-disable-next-line unicorn/no-null -- The public Core submission reply requires a nullable CORS origin.
+    corsAllowOrigin: resolveCorsAllowOrigin(source, requestOrigin) ?? null,
+  }
 }
 
 export interface FeedbackView {

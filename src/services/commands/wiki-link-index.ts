@@ -157,10 +157,10 @@ export const backfillWikiLinks = async function backfillWikiLinks(
   const processed = pages.length
   const last = hasPages ? Array.lastNonEmpty(pages) : undefined
   // A short page (fewer rows than requested) means we've reached the end of the scope.
-  const nextCursor = last && processed >= pageBudget ? { updatedAt: last.updatedAt, id: last.id } : null
   return fieldsInOrder([
     ['processed', processed],
-    ['nextCursor', nextCursor],
+    // oxlint-disable-next-line unicorn/no-null -- Wiki link backfill clients stop when the response cursor is null.
+    ['nextCursor', last && processed >= pageBudget ? { updatedAt: last.updatedAt, id: last.id } : null],
     ['pagesProcessed', processed],
   ])
 }
