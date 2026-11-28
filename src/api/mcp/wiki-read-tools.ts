@@ -114,6 +114,7 @@ export const wikiReadTools: MCPTool[] = [
       'update_wiki_page (that would overwrite the page with the fragment) — use patch_wiki_page. ' +
       'See /projektor/agents/response-conventions/.',
     async handler(input, ctx) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires slug; the handler separately checks maxChars and preserves optional cursor and section.
       const { slug, maxChars, cursor, section } = input as {
         slug: string
         maxChars?: number
