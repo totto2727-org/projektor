@@ -36,6 +36,7 @@ const seed = function seed(): WikiSeed {
     filterStatus: '',
     filterTags: '',
     searchQuery: '',
+    // oxlint-disable-next-line unicorn/no-null -- The SSR seed contains an explicitly absent draft.
     draft: null,
     draftStatus: 'ready',
     tree: [],
@@ -51,17 +52,23 @@ const seed = function seed(): WikiSeed {
       slug: 'guide',
       title: 'Guide',
       content: 'Published',
+      // oxlint-disable-next-line unicorn/no-null -- A workspace page has no project ID.
       project_id: null,
+      // oxlint-disable-next-line unicorn/no-null -- A root page has no parent ID.
       parent_id: null,
       revisionId: 'rev',
       updated_at: timestamp,
+      // oxlint-disable-next-line unicorn/no-null -- The page DTO has no configured type.
       type: null,
+      // oxlint-disable-next-line unicorn/no-null -- The page DTO has no configured status.
       status: null,
       tags: [],
       owners: [],
       verified_at: timestamp,
       verified_by: 'Alice',
+      // oxlint-disable-next-line unicorn/no-null -- The page DTO has no verification interval.
       verify_interval: null,
+      // oxlint-disable-next-line unicorn/no-null -- The SSR seed has no freshness result.
       freshness: null,
     },
   }
