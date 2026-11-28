@@ -1,7 +1,6 @@
 import { Array, DateTime, Function, Iterable, Option, Predicate, Result } from 'effect'
 
 import { flowMetricsDefaultStarts, mondayAtOrBefore } from '#contracts/flow-metrics-range.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SECONDS_PER_DAY, SECONDS_PER_WEEK, formatUtcDatePrefix } from '#contracts/time.ts'
 
@@ -180,7 +179,8 @@ export const buildBugShareOverTime = function buildBugShareOverTime(
       ['bucketStart', dateLabel(bucketStart)],
       ['total', group.length],
       ['bugCount', bugCount],
-      ['bugSharePercent', Array.isArrayNonEmpty(group) ? bugCount / group.length : JSON_NULL],
+      // oxlint-disable-next-line unicorn/no-null -- An empty bucket has no computable bug share percentage.
+      ['bugSharePercent', Array.isArrayNonEmpty(group) ? bugCount / group.length : null],
     ])
   })
 }

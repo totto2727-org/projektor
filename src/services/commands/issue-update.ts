@@ -4,7 +4,6 @@ import { z } from 'zod'
 
 import { AddCommentSchema } from '#contracts/inputs/comments.ts'
 import { UpdateIssueSchema } from '#contracts/inputs/issues.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SQLITE_TRUE, drizzle, schema } from '#db'
@@ -350,7 +349,8 @@ const buildUpdateDiffRefs = function buildUpdateDiffRefs(data: UpdateIssueData):
   const diff: Record<string, unknown> = {}
   Iterable.forEach(['statusId', 'assigneeId', 'parentId', 'typeId'] as const, (key) => {
     if (key in data) {
-      diff[key] = data[key] ?? JSON_NULL
+      // oxlint-disable-next-line unicorn/no-null -- The stored activity diff distinguishes cleared references from omitted fields.
+      diff[key] = data[key] ?? null
     }
   })
   if (Predicate.isNotNullish(data.customFields)) {

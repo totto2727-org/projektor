@@ -1,7 +1,6 @@
 import { Array, Iterable, Result, Schema } from 'effect'
 import type { Effect } from 'effect'
 
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { ReviewTargetSchema } from '#contracts/review-targets.ts'
 import type { ReviewStatus, ReviewTarget } from '#contracts/review-targets.ts'
@@ -72,7 +71,8 @@ const toMetadata = function toMetadata(row: AttachmentRow): AttachmentMetadata {
             slug: row.wiki_page_slug,
             projectId: row.wiki_page_project_id,
           }
-        : JSON_NULL,
+        : // oxlint-disable-next-line unicorn/no-null -- Attachment metadata includes wikiPage even when no wiki page is linked.
+          null,
   }
 }
 const metadataQuery = function metadataQuery(

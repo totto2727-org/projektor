@@ -1,6 +1,5 @@
 import { Array, Predicate, Result } from 'effect'
 
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 export const MIN_DURATION_SECONDS = 0
@@ -28,9 +27,12 @@ export const summarize = function summarize(durations: Readonly<number[]>): Dist
   if (Array.isReadonlyArrayEmpty(durations)) {
     return fieldsInOrder([
       ['count', NO_EVENTS],
-      ['avg', JSON_NULL],
-      ['p50', JSON_NULL],
-      ['p90', JSON_NULL],
+      // oxlint-disable-next-line unicorn/no-null -- Empty distributions serialize unavailable statistics as null.
+      ['avg', null],
+      // oxlint-disable-next-line unicorn/no-null -- Empty distributions serialize unavailable statistics as null.
+      ['p50', null],
+      // oxlint-disable-next-line unicorn/no-null -- Empty distributions serialize unavailable statistics as null.
+      ['p90', null],
     ])
   }
   const sorted = [...durations].toSorted((left, right) => left - right)

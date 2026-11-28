@@ -4,7 +4,6 @@ import { flattenError } from 'zod'
 
 import { nativeErrorMessageOr } from '#contracts/error-message.ts'
 import { WikiFrontmatterSchema } from '#contracts/inputs/wiki.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { MILLISECONDS_PER_SECOND, parseDateMilliseconds } from '#contracts/time.ts'
 
@@ -28,17 +27,6 @@ export interface WikiFrontmatterMeta {
   isTemplate: boolean
 }
 
-const EMPTY_WIKI_FRONTMATTER: WikiFrontmatterMeta = fieldsInOrder([
-  ['type', JSON_NULL],
-  ['tags', Array.empty<string>()],
-  ['status', JSON_NULL],
-  ['verifiedAt', JSON_NULL],
-  ['verifiedBy', JSON_NULL],
-  ['owners', Array.empty<string>()],
-  ['verifyInterval', JSON_NULL],
-  ['isTemplate', false],
-])
-
 /*
  * YAML 1.1 (what the `yaml` package parses by default) auto-converts an unquoted
  * `verified_at: 2026-01-01`-shaped scalar into a JS Date — Zod's z.number() would reject
@@ -46,9 +34,11 @@ const EMPTY_WIKI_FRONTMATTER: WikiFrontmatterMeta = fieldsInOrder([
  * already-unix-seconds value (matching this repo's timestamp convention); a string is
  * parsed as an ISO date. The caller reports unsupported values and unparseable strings as validation issues.
  */
-const normalizeVerifiedAt = function normalizeVerifiedAt(value: unknown): number | null | { issue: string } {
-  if (value === JSON_NULL) {
-    return JSON_NULL
+const normalizeVerifiedAt = function normalizeVerifiedAt(
+  value: unknown,
+): number | null | undefined | { issue: string } {
+  if (Predicate.isNullish(value)) {
+    return value
   }
   if (value instanceof Date) {
     return Math.floor(value.getTime() / MILLISECONDS_PER_SECOND)
@@ -125,13 +115,18 @@ const toFrontmatterMeta = function toFrontmatterMeta(
   data: ReturnType<typeof WikiFrontmatterSchema.parse>,
 ): WikiFrontmatterMeta {
   return fieldsInOrder([
-    ['type', data.type ?? JSON_NULL],
+    // oxlint-disable-next-line unicorn/no-null -- Removing frontmatter must clear the corresponding persisted wiki column.
+    ['type', data.type ?? null],
     ['tags', data.tags ?? []],
-    ['status', data.status ?? JSON_NULL],
-    ['verifiedAt', data.verified_at ?? JSON_NULL],
-    ['verifiedBy', data.verified_by ?? JSON_NULL],
+    // oxlint-disable-next-line unicorn/no-null -- Removing frontmatter must clear the corresponding persisted wiki column.
+    ['status', data.status ?? null],
+    // oxlint-disable-next-line unicorn/no-null -- Removing frontmatter must clear the corresponding persisted wiki column.
+    ['verifiedAt', data.verified_at ?? null],
+    // oxlint-disable-next-line unicorn/no-null -- Removing frontmatter must clear the corresponding persisted wiki column.
+    ['verifiedBy', data.verified_by ?? null],
     ['owners', data.owners ?? []],
-    ['verifyInterval', data.verify_interval ?? JSON_NULL],
+    // oxlint-disable-next-line unicorn/no-null -- Removing frontmatter must clear the corresponding persisted wiki column.
+    ['verifyInterval', data.verify_interval ?? null],
     ['isTemplate', data.template ?? false],
   ])
 }
@@ -139,12 +134,12 @@ const toFrontmatterMeta = function toFrontmatterMeta(
 export const parseWikiFrontmatter = function parseWikiFrontmatter(content: string): WikiFrontmatterMeta {
   const match = FRONTMATTER_RE.exec(content)
   if (!match?.groups) {
-    return EMPTY_WIKI_FRONTMATTER
+    return toFrontmatterMeta({})
   }
 
   const raw = requireFrontmatterMapping(parseFrontmatterYaml(match.groups.yaml))
   if (Predicate.isNullish(raw)) {
-    return EMPTY_WIKI_FRONTMATTER
+    return toFrontmatterMeta({})
   }
 
   const normalized = normalizeFrontmatterRecord(raw)
@@ -200,15 +195,16 @@ export const setWikiFrontmatterFields = function setWikiFrontmatterFields(
   const match = FRONTMATTER_RE.exec(content)
   const rest = match ? content.slice(match[0].length) : content
 
-  const existing = editableFrontmatterRecord(match)
-  const updates = new Map(Object.entries(values))
-  const raw = Object.fromEntries(Object.entries(existing).filter(([key]) => updates.get(key) !== JSON_NULL))
-  Iterable.forEach(updates, ([key, value]) => {
-    if (value !== JSON_NULL) {
-      raw[key] = value
+  const fields = new Map(Object.entries(editableFrontmatterRecord(match)))
+  Iterable.forEach(Object.entries(values), ([key, value]) => {
+    if (Predicate.isNullish(value)) {
+      fields.delete(key)
+    } else {
+      fields.set(key, value)
     }
   })
 
+  const raw = Object.fromEntries(fields)
   if (Array.isArrayEmpty(Object.keys(raw))) {
     return rest
   }

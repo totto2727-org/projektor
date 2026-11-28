@@ -2,7 +2,6 @@ import { and, eq, gt, inArray, sql } from 'drizzle-orm'
 import { String, Array, Iterable, Predicate, Number } from 'effect'
 
 import type { ListWikiChangesInputSchema } from '#contracts/inputs/wiki.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { drizzle, schema } from '#db'
 
 import { hasProjectAccess } from './access.ts'
@@ -64,35 +63,26 @@ const parseJsonObject = function parseJsonObject(raw: string | null): Record<str
  * raw sql fragment loses the wiki_pages.diff column's mode:"json" auto-decoding.
  */
 const extractDeletedPageInfo = function extractDeletedPageInfo(rawDiff: string | null): {
-  slug: string | null
-  title: string | null
-  projectId: string | null
-  deletedPageIds: string[] | null
+  slug: string | undefined
+  title: string | undefined
+  projectId: string | undefined
+  deletedPageIds: string[] | undefined
   deletedPageIdsTruncated: boolean
 } {
   const diff = parseJsonObject(rawDiff)
-  if (!diff) {
-    return {
-      slug: JSON_NULL,
-      title: JSON_NULL,
-      projectId: JSON_NULL,
-      deletedPageIds: JSON_NULL,
-      deletedPageIdsTruncated: false,
-    }
-  }
   return {
-    slug: Predicate.isString(diff.slug) ? diff.slug : JSON_NULL,
-    title: Predicate.isString(diff.title) ? diff.title : JSON_NULL,
-    projectId: Predicate.isString(diff.projectId) ? diff.projectId : JSON_NULL,
+    slug: Predicate.isString(diff?.slug) ? diff.slug : undefined,
+    title: Predicate.isString(diff?.title) ? diff.title : undefined,
+    projectId: Predicate.isString(diff?.projectId) ? diff.projectId : undefined,
 
     /*
      * PROJ-526: only present on a cascade root's diff (services/wiki.ts#deleteWikiPage);
      * includes the root's own id — see WikiChangeEvent's doc for the full contract.
      */
-    deletedPageIds: globalThis.Array.isArray(diff.deletedPageIds)
+    deletedPageIds: globalThis.Array.isArray(diff?.deletedPageIds)
       ? diff.deletedPageIds.filter((id) => Predicate.isString(id))
-      : JSON_NULL,
-    deletedPageIdsTruncated: diff.deletedPageIdsTruncated === true,
+      : undefined,
+    deletedPageIdsTruncated: diff?.deletedPageIdsTruncated === true,
   }
 }
 
@@ -121,9 +111,9 @@ const eventFieldsFor = function eventFieldsFor(
   action: 'created' | 'updated' | 'deleted',
   row: WikiActivityRow,
 ): {
-  slug: string | null
-  title: string | null
-  eventProjectId: string | null
+  slug: string | null | undefined
+  title: string | null | undefined
+  eventProjectId: string | null | undefined
   deleted: ReturnType<typeof extractDeletedPageInfo> | undefined
 } {
   const deleted = action === 'deleted' ? extractDeletedPageInfo(row.diff) : undefined
@@ -137,7 +127,7 @@ const eventFieldsFor = function eventFieldsFor(
 
 const isEventVisible = async function isEventVisible(
   projectId: string | undefined,
-  eventProjectId: string | null,
+  eventProjectId: string | null | undefined,
   canSeeProject: (id: string) => Promise<boolean>,
 ): Promise<boolean> {
   if (Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)) {
@@ -172,12 +162,16 @@ const toWikiChangeEvent = async function toWikiChangeEvent(
     id: row.id,
     action,
     pageId: row.entityId,
-    slug,
-    title,
-    projectId: eventProjectId,
+    // oxlint-disable-next-line unicorn/no-null -- The change feed includes nullable event fields for incomplete historical activity.
+    slug: slug ?? null,
+    // oxlint-disable-next-line unicorn/no-null -- The change feed includes nullable event fields for incomplete historical activity.
+    title: title ?? null,
+    // oxlint-disable-next-line unicorn/no-null -- The change feed includes nullable event fields for incomplete historical activity.
+    projectId: eventProjectId ?? null,
     actorId: row.actorId,
     createdAt: row.createdAt,
-    deletedPageIds: deleted?.deletedPageIds ?? JSON_NULL,
+    // oxlint-disable-next-line unicorn/no-null -- The change feed includes nullable event fields for incomplete historical activity.
+    deletedPageIds: deleted?.deletedPageIds ?? null,
     deletedPageIdsTruncated: deleted?.deletedPageIdsTruncated ?? false,
   }
 }

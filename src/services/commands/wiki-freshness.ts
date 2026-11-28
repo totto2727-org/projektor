@@ -11,7 +11,6 @@
 
 import { Predicate } from 'effect'
 
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
 
 export type WikiFreshnessState = 'fresh' | 'stale' | 'unverified'
@@ -55,7 +54,8 @@ const computeTimeBasedFreshness = function computeTimeBasedFreshness(
   if (Predicate.isNotNullish(dueAt) && dueAt <= now) {
     return { state: 'stale', staleSince: dueAt }
   }
-  return { state: 'fresh', staleSince: JSON_NULL }
+  // oxlint-disable-next-line unicorn/no-null -- Wiki freshness responses use null when no staleness timestamp exists.
+  return { state: 'fresh', staleSince: null }
 }
 
 /*
@@ -69,7 +69,8 @@ const computeTimeBasedFreshness = function computeTimeBasedFreshness(
 export const computeFreshness = function computeFreshness(input: ComputeFreshnessInput): WikiFreshness | null {
   const { verifiedAt, verifyInterval, status } = input
   if (Predicate.isNullish(status) && Predicate.isNullish(verifyInterval)) {
-    return JSON_NULL
+    // oxlint-disable-next-line unicorn/no-null -- Pages without verification settings expose null freshness in detail and search responses.
+    return null
   }
 
   const now = input.now ?? currentEpochSeconds()
@@ -82,7 +83,8 @@ export const computeFreshness = function computeFreshness(input: ComputeFreshnes
    * scheduled re-verification).
    */
   if (status === 'stale' || status === 'deprecated') {
-    return { state: 'stale', staleSince: Predicate.isNotNullish(dueAt) && dueAt <= now ? dueAt : JSON_NULL }
+    // oxlint-disable-next-line unicorn/no-null -- Wiki freshness responses use null when no staleness timestamp exists.
+    return { state: 'stale', staleSince: Predicate.isNotNullish(dueAt) && dueAt <= now ? dueAt : null }
   }
 
   /*
@@ -90,7 +92,8 @@ export const computeFreshness = function computeFreshness(input: ComputeFreshnes
    * distinct from "verified, but overdue" (below).
    */
   if (Predicate.isNotNullish(verifyInterval) && Predicate.isNullish(verifiedAt)) {
-    return { state: 'unverified', staleSince: JSON_NULL }
+    // oxlint-disable-next-line unicorn/no-null -- Wiki freshness responses use null when no staleness timestamp exists.
+    return { state: 'unverified', staleSince: null }
   }
 
   return computeTimeBasedFreshness(dueAt, now)

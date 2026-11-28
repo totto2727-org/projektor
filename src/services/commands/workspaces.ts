@@ -13,7 +13,6 @@ import {
   UpdateWorkspaceBrandSchema,
   UpdateWorkspaceSchema,
 } from '#contracts/inputs/workspaces.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
 import type { WorkspaceBrand } from '#db'
@@ -256,7 +255,7 @@ export const createToken = async function createToken(ctx: ServiceCtx, input: un
 
   const id = crypto.randomUUID()
   const now = currentEpochSeconds()
-  const expiresAt = Predicate.isNotNullish(expiresInDays) ? now + expiresInDays * SECONDS_PER_DAY : SQL_NULL
+  const expiresAt = Predicate.isNotNullish(expiresInDays) ? now + expiresInDays * SECONDS_PER_DAY : undefined
 
   const orm = drizzle(ctx.db, { schema })
   await orm.insert(schema.apiTokens).values(
@@ -267,12 +266,13 @@ export const createToken = async function createToken(ctx: ServiceCtx, input: un
       ['name', name],
       ['tokenHash', hash],
       ['scopes', scopes],
-      ['expiresAt', expiresAt],
+      ['expiresAt', expiresAt ?? SQL_NULL],
       ['createdAt', now],
     ]),
   )
 
-  return { id, token, name, scopes, expiresAt }
+  // oxlint-disable-next-line unicorn/no-null -- Nonexpiring tokens include expiresAt as null in the creation response.
+  return { id, token, name, scopes, expiresAt: expiresAt ?? null }
 }
 
 export const listTokens = async function listTokens(ctx: ServiceCtx): Promise<data.WorkspaceTokenMetadata[]> {
@@ -464,12 +464,18 @@ const writeBrand = async function writeBrand(ctx: ServiceCtx, brand: WorkspaceBr
 
 const toBrandDto = function toBrandDto(brand: WorkspaceBrand, workspaceSlug: string): WorkspaceBrandDto {
   return fieldsInOrder([
-    ['displayName', brand.displayName ?? JSON_NULL],
-    ['accent', brand.accent ?? JSON_NULL],
-    ['onAccent', brand.onAccent ?? JSON_NULL],
-    ['fontFamily', brand.fontFamily ?? JSON_NULL],
-    ['fontUrl', brand.fontUrl ?? JSON_NULL],
-    ['logoUrl', Predicate.isTruthy(brand.logoR2Key) ? `/api/workspaces/${workspaceSlug}/brand/logo` : JSON_NULL],
+    // oxlint-disable-next-line unicorn/no-null -- The workspace brand response includes unset properties as null.
+    ['displayName', brand.displayName ?? null],
+    // oxlint-disable-next-line unicorn/no-null -- The workspace brand response includes unset properties as null.
+    ['accent', brand.accent ?? null],
+    // oxlint-disable-next-line unicorn/no-null -- The workspace brand response includes unset properties as null.
+    ['onAccent', brand.onAccent ?? null],
+    // oxlint-disable-next-line unicorn/no-null -- The workspace brand response includes unset properties as null.
+    ['fontFamily', brand.fontFamily ?? null],
+    // oxlint-disable-next-line unicorn/no-null -- The workspace brand response includes unset properties as null.
+    ['fontUrl', brand.fontUrl ?? null],
+    // oxlint-disable-next-line unicorn/no-null -- The workspace brand response includes unset properties as null.
+    ['logoUrl', Predicate.isTruthy(brand.logoR2Key) ? `/api/workspaces/${workspaceSlug}/brand/logo` : null],
   ])
 }
 

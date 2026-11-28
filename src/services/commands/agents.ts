@@ -11,7 +11,6 @@ import {
   RegisterAgentSchema,
   StartWorkSchema,
 } from '#contracts/inputs/agents.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { agentSessionHeartbeatCutoff, currentEpochSeconds } from '#contracts/time.ts'
@@ -367,7 +366,8 @@ export const listActiveAgents = async function listActiveAgents(
       issueRef:
         isNonEmptyText(session.issueId) && Predicate.isNotNullish(projectKey) && String.isNonEmpty(projectKey)
           ? `${projectKey}-${issueNumber}`
-          : JSON_NULL,
+          : // oxlint-disable-next-line unicorn/no-null -- The session response includes issueRef even without a linked issue.
+            null,
       live: session.lastHeartbeatAt > cutoff,
     }),
   )

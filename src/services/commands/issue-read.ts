@@ -4,7 +4,6 @@ import { z } from 'zod'
 import { BooleanQueryParam } from '#contracts/inputs/common.ts'
 import { GetIssueSchema, ListIssuesSchema, SearchIssuesInputSchema } from '#contracts/inputs/issues.ts'
 import { DEFAULT_PRIORITIZED_ISSUE_LIMIT, MAX_PRIORITIZED_ISSUE_LIMIT } from '#contracts/issue-limits.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { agentSessionHeartbeatCutoff } from '#contracts/time.ts'
@@ -28,7 +27,8 @@ const { ISSUE_REF_PATTERN } = issueQueries
 type IssueLocation = Pick<issueQueries.IssueRow, 'project_key' | 'number' | 'title'>
 
 const buildIssueUrl = function buildIssueUrl(issue: IssueLocation): string | null {
-  return isNonEmptyText(issue.project_key) ? issuePath(issue.project_key, issue.number, issue.title) : JSON_NULL
+  // oxlint-disable-next-line unicorn/no-null -- Issue responses include a nullable URL when the project key is missing.
+  return isNonEmptyText(issue.project_key) ? issuePath(issue.project_key, issue.number, issue.title) : null
 }
 
 export const withIssueUrl = <Row extends IssueLocation>(item: Row): Row & { url: string | null } => ({

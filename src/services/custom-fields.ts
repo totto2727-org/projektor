@@ -3,7 +3,6 @@ import type { SQL } from 'drizzle-orm'
 import { Iterable, Predicate, Option } from 'effect'
 import type { Effect } from 'effect'
 
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { drizzle, schema } from '#db'
 
@@ -26,7 +25,8 @@ const definitionColumns = getTableColumns(schema.customFieldDefinitions)
 const selectedDefinition = {
   ...definitionColumns,
   options: sql`${definitionColumns.options}`.mapWith((value: string) =>
-    isNonEmptyText(value) ? (JSON.parse(value) as string[]) : JSON_NULL,
+    // oxlint-disable-next-line unicorn/no-null -- Custom field definitions expose null options for legacy empty values.
+    isNonEmptyText(value) ? (JSON.parse(value) as string[]) : null,
   ),
 }
 

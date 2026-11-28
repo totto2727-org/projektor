@@ -1,6 +1,5 @@
 import { Predicate } from 'effect'
 
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import type { schema } from '#db'
 
@@ -44,7 +43,8 @@ export const readWikiDraftState = async function readWikiDraftState(
       updatedAt: number | null
     }>()
   return fieldsInOrder([
-    ['revision', row?.revision ?? JSON_NULL],
+    // oxlint-disable-next-line unicorn/no-null -- The draft-state response distinguishes a missing head from a discarded draft.
+    ['revision', row?.revision ?? null],
     [
       'draft',
       row &&
@@ -57,7 +57,8 @@ export const readWikiDraftState = async function readWikiDraftState(
             ['baseRevisionId', row.baseRevisionId],
             ['updatedAt', row.updatedAt],
           ])
-        : JSON_NULL,
+        : // oxlint-disable-next-line unicorn/no-null -- The draft-state response distinguishes a missing head from a discarded draft.
+          null,
     ],
   ])
 }
