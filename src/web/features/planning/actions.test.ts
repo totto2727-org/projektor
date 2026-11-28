@@ -30,8 +30,7 @@ const fixture = function fixture(origin = 'https://front.example'): ReturnType<t
 const seedIssues = function seedIssues(
   testFixture: ReturnType<typeof fixture>,
   count: number,
-  sprintId = planningIds.source,
-  projectId = planningIds.project,
+  { sprintId = planningIds.source, projectId = planningIds.project } = {},
 ): string[] {
   const ids = Array.from(
     { length: count },
@@ -180,43 +179,43 @@ describe('planning selector and move validation', () => {
     expect(testFixture.transport).not.toHaveBeenCalled()
   })
 
-  test.each(['stale', 'foreign-project', 'missing', 'completed-target'])(
-    'rejects %s issue movement without a write',
-    async (scenario) => {
-      const testFixture = fixture()
-      const issueIds =
-        scenario === 'missing'
-          ? ['10000000-0000-4000-8000-000000000000']
-          : seedIssues(
-              testFixture,
-              1,
-              scenario === 'stale' ? planningIds.target : planningIds.source,
-              scenario === 'foreign-project' ? 'other' : planningIds.project,
-            )
-      if (scenario === 'completed-target') {
+  test.each([
+    [
+      'stale',
+      (testFixture: ReturnType<typeof fixture>) => seedIssues(testFixture, 1, { sprintId: planningIds.target }),
+      planningIds.target,
+    ],
+    [
+      'foreign-project',
+      (testFixture: ReturnType<typeof fixture>) => seedIssues(testFixture, 1, { projectId: 'other' }),
+      planningIds.source,
+    ],
+    ['missing', () => ['10000000-0000-4000-8000-000000000000'], undefined],
+    [
+      'completed-target',
+      (testFixture: ReturnType<typeof fixture>) => {
+        const ids = seedIssues(testFixture, 1)
         testFixture.sqlite.prepare("UPDATE sprints SET status='completed' WHERE id=?").run(planningIds.target)
-      }
-      await expect(
-        testFixture.invoke(actions.moveSprintIssues, {
-          ...scope,
-          sprintId: planningIds.source,
-          targetId: planningIds.target,
-          issueIds,
-        }),
-      ).resolves.toMatchObject({ ok: false, status: 404 })
-      const sprintByScenario: Record<string, string | undefined> = {
-        missing: undefined,
-        stale: planningIds.target,
-        'foreign-project': planningIds.source,
-        'completed-target': planningIds.source,
-      }
-      const expectedSprint = sprintByScenario[scenario]
-      expect(testFixture.sqlite.prepare('SELECT sprint_id FROM issues WHERE id=?').get(issueIds[0])?.sprint_id).toBe(
-        expectedSprint,
-      )
-      expect(testFixture.transport).not.toHaveBeenCalled()
-    },
-  )
+        return ids
+      },
+      planningIds.source,
+    ],
+  ] as const)('rejects %s issue movement without a write', async (_scenario, prepare, expectedSprint) => {
+    const testFixture = fixture()
+    const issueIds = prepare(testFixture)
+    await expect(
+      testFixture.invoke(actions.moveSprintIssues, {
+        ...scope,
+        sprintId: planningIds.source,
+        targetId: planningIds.target,
+        issueIds,
+      }),
+    ).resolves.toMatchObject({ ok: false, status: 404 })
+    expect(testFixture.sqlite.prepare('SELECT sprint_id FROM issues WHERE id=?').get(issueIds[0])?.sprint_id).toBe(
+      expectedSprint,
+    )
+    expect(testFixture.transport).not.toHaveBeenCalled()
+  })
 })
 
 describe('planning authorization and errors', () => {
