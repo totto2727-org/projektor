@@ -1,9 +1,21 @@
 import { assert, describe, expect, test } from 'vite-plus/test'
+import { z } from 'zod'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssueFixture } from './helpers.ts'
-import type { JsonRpcError, JsonRpcResult } from './helpers.ts'
 import { fetchNativeApi } from './native-fetch.ts'
+
+const promptArgument = z.object({ name: z.string(), required: z.boolean() })
+const promptDefinition = z.object({ name: z.string(), arguments: z.array(promptArgument) })
+const promptListResult = z.object({ prompts: z.array(promptDefinition) })
+const promptsList = z.object({ result: promptListResult })
+const promptContent = z.object({ type: z.string(), text: z.string() })
+const message = z.object({ role: z.string(), content: promptContent })
+const messagesResult = z.object({ messages: z.array(message) })
+const promptMessages = z.object({ result: messagesResult })
+const promptError = z.object({
+  error: z.object({ code: z.number(), message: z.string(), data: z.unknown().optional() }),
+})
 
 type PromptFixture = Readonly<{
   epicNumber: number
@@ -38,13 +50,7 @@ const seedPromptFixture = async function seedPromptFixture(): Promise<PromptFixt
 describe('covers MCP prompts', () => {
   test('prompts/list returns the epic-goal prompt with its arguments', async () => {
     const { mcpCall } = await seedPromptFixture()
-    const json = (await mcpCall('prompts/list', {})) as JsonRpcResult<{
-      prompts: {
-        name: string
-        description: string
-        arguments: { name: string; required: boolean }[]
-      }[]
-    }>
+    const json = promptsList.parse(await mcpCall('prompts/list', {}))
     const prompt = json.result.prompts.find((listedPrompt) => listedPrompt.name === 'epic-goal')
     assert.isDefined(prompt)
     const argNames = prompt.arguments.map((argument) => argument.name)
@@ -55,16 +61,13 @@ describe('covers MCP prompts', () => {
 
   test('prompts/get with only epicRef returns the composed directive as a user message', async () => {
     const { epicNumber, mcpCall } = await seedPromptFixture()
-    const json = (await mcpCall('prompts/get', {
-      name: 'epic-goal',
-      arguments: { epicRef: `PROJ-${epicNumber}` },
-    })) as JsonRpcResult<{
-      description: string
-      messages: { role: string; content: { type: string; text: string } }[]
-    }>
-    expect(json.result.messages).toHaveLength(1)
-    expect(json.result.messages[0].role).toBe('user')
-    expect(json.result.messages[0].content.type).toBe('text')
+    const json = promptMessages.parse(
+      await mcpCall('prompts/get', {
+        name: 'epic-goal',
+        arguments: { epicRef: `PROJ-${epicNumber}` },
+      }),
+    )
+    expect(json.result.messages).toMatchObject([{ role: 'user', content: { type: 'text' } }])
     expect(json.result.messages[0].content.text).toContain('Ship the widget')
     expect(json.result.messages[0].content.text).toContain('Self-feed (bounded)')
     expect(json.result.messages[0].content.text).toContain('Human checkpoint')
@@ -73,16 +76,18 @@ describe('covers MCP prompts', () => {
 
   test('prompts/get honors string-valued variant/reviewModel/cadence/checkpointInterval arguments', async () => {
     const { epicNumber, mcpCall } = await seedPromptFixture()
-    const json = (await mcpCall('prompts/get', {
-      name: 'epic-goal',
-      arguments: {
-        epicRef: `PROJ-${epicNumber}`,
-        variant: 'full',
-        reviewModel: 'sonnet',
-        cadence: '5',
-        checkpointInterval: '3',
-      },
-    })) as JsonRpcResult<{ messages: { content: { text: string } }[] }>
+    const json = promptMessages.parse(
+      await mcpCall('prompts/get', {
+        name: 'epic-goal',
+        arguments: {
+          epicRef: `PROJ-${epicNumber}`,
+          variant: 'full',
+          reviewModel: 'sonnet',
+          cadence: '5',
+          checkpointInterval: '3',
+        },
+      }),
+    )
     const { text } = json.result.messages[0].content
     expect(text).toContain('Self-feed (full)')
     expect(text).toContain('every 5 completed tickets')
@@ -92,20 +97,24 @@ describe('covers MCP prompts', () => {
 
   test('prompts/get on an unresolvable epicRef surfaces the compose error', async () => {
     const { mcpCall } = await seedPromptFixture()
-    const json = (await mcpCall('prompts/get', {
-      arguments: { epicRef: 'PROJ-999999' },
-      name: 'epic-goal',
-    })) as JsonRpcError
+    const json = promptError.parse(
+      await mcpCall('prompts/get', {
+        arguments: { epicRef: 'PROJ-999999' },
+        name: 'epic-goal',
+      }),
+    )
     expect(json.error.code).toBe(-32_000)
     expect(json.error.message).toContain('not found')
   })
 
   test('prompts/get on an unknown prompt name errors, naming valid options', async () => {
     const { mcpCall } = await seedPromptFixture()
-    const json = (await mcpCall('prompts/get', {
-      arguments: {},
-      name: 'does-not-exist',
-    })) as JsonRpcError
+    const json = promptError.parse(
+      await mcpCall('prompts/get', {
+        arguments: {},
+        name: 'does-not-exist',
+      }),
+    )
     expect(json.error.message).toContain('does-not-exist')
     expect(json.error.data).toHaveProperty('validNames', expect.arrayContaining(['epic-goal']))
   })
