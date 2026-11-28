@@ -1,8 +1,9 @@
 import { Predicate, Schema } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
+import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { runIndexedInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect, runIndexedInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import type { FixtureId } from './helpers.ts'
@@ -49,12 +50,43 @@ const shareStatus = async function shareStatus(shareToken: string): Promise<numb
   return response.status
 }
 
-describe('share tokens', () => {
-  beforeEach<ShareTokenTestContext>(async (context) => {
-    context.issueFixture = await seedIssueFixture({
-      issueTitle: 'Shareable issue',
-    })
+const sharedIssue = async function sharedIssue(
+  workspaceRole: string,
+  grant: 'none' | 'member',
+): Promise<{
+  shareToken: string
+  workspaceId: FixtureId
+  userId: FixtureId
+  projectId: FixtureId
+  issueId: FixtureId
+  groupId: string | undefined
+}> {
+  const { workspace, user, token: fixtureToken } = await seedFixture({ role: workspaceRole })
+  const project = await seedProject(workspace.id)
+  const groupGrant = grant === 'member' ? await seedGroupGrant(workspace.id, user.id, project.id, 'member') : undefined
+  const issue = await seedIssue(workspace.id, project.id, user.id, { title: 'Shared' })
+  const res = await fetchNativeApi(`http://localhost/api/issues/${issue.id}/share`, {
+    headers: authHeaders(fixtureToken, workspace.slug),
+    method: 'POST',
   })
+  expect(res.status).toBe(201)
+  const { token: shareToken } = await readNativeJson(res, TokenResponse)
+  return {
+    shareToken,
+    workspaceId: workspace.id,
+    userId: user.id,
+    projectId: project.id,
+    issueId: issue.id,
+    groupId: groupGrant?.groupId,
+  }
+}
+
+const seedShareContext = async (context: ShareTokenTestContext): Promise<void> => {
+  context.issueFixture = await seedIssueFixture({ issueTitle: 'Shareable issue' })
+}
+
+describe('share tokens', () => {
+  beforeEach<ShareTokenTestContext>(seedShareContext)
 
   test<ShareTokenTestContext>('handles POST /api/issues/:id/share creates a token and returns { token, url }', async ({
     issueFixture: { issueId, slug, token },
@@ -132,6 +164,10 @@ describe('share tokens', () => {
     const res = await fetchNativeApi('http://localhost/api/share/ffffffffffffffffffffffffffffffff')
     expect(res.status).toBe(404)
   })
+})
+
+describe('share scope and public responses', () => {
+  beforeEach<ShareTokenTestContext>(seedShareContext)
 
   test<ShareTokenTestContext>('handles POST /api/issues/:id/share returns 404 for issue in another workspace', async ({
     issueFixture: { issueId },
@@ -204,6 +240,10 @@ describe('share tokens', () => {
     })
     expect(res.status).toBe(403)
   })
+})
+
+describe('public share fields and revocation', () => {
+  beforeEach<ShareTokenTestContext>(seedShareContext)
 
   test<ShareTokenTestContext>('covers PROJ-241: public share payload excludes internal custom fields, includes non-internal ones', async ({
     issueFixture: { issueId, slug, token, workspaceId },
@@ -211,7 +251,7 @@ describe('share tokens', () => {
     const { env: fixtureEnv } = await import('./fixture-api.ts')
     const now = currentEpochSeconds()
 
-    const internalFieldId = crypto.randomUUID()
+    const internalFieldId = await runTestEffect(fixtureUuid)
     await fixtureEnv.DB.prepare(
       'INSERT INTO custom_field_definitions (id, workspace_id, project_id, key, label, type, ' +
         "options, created_at, is_internal) VALUES (?, ?, NULL, ?, ?, 'text', NULL, ?, 1)",
@@ -222,7 +262,7 @@ describe('share tokens', () => {
       .bind(issueId, internalFieldId, 'confidential')
       .run()
 
-    const publicFieldId = crypto.randomUUID()
+    const publicFieldId = await runTestEffect(fixtureUuid)
     await fixtureEnv.DB.prepare(
       'INSERT INTO custom_field_definitions (id, workspace_id, project_id, key, label, type, ' +
         "options, created_at, is_internal) VALUES (?, ?, NULL, ?, ?, 'text', NULL, ?, 0)",
@@ -300,6 +340,10 @@ describe('share tokens', () => {
     expect(data.brand.accent).toBe('#ff8800')
     expect(data.brand.logoUrl).toBeNull()
   })
+})
+
+describe('shared workspace branding', () => {
+  beforeEach<ShareTokenTestContext>(seedShareContext)
 
   test<ShareTokenTestContext>('covers PROJ-762: GET /api/share/:token returns a null-fielded brand when the workspace has none set', async ({
     issueFixture: { issueId, slug, token },
@@ -354,6 +398,10 @@ describe('share tokens', () => {
     expect(logoRes.headers.get('Content-Type')).toBe('image/png')
     expect(new Uint8Array(await logoRes.arrayBuffer())).toStrictEqual(pngBytes)
   })
+})
+
+describe('share logo access', () => {
+  beforeEach<ShareTokenTestContext>(seedShareContext)
 
   test<ShareTokenTestContext>('review finding 1: GET /api/share/:token/logo 404s when the workspace has no logo set', async ({
     issueFixture: { issueId, slug, token },
@@ -396,148 +444,122 @@ describe('share tokens', () => {
     })
     expect(res.status).toBe(403)
   })
+})
 
-  describe('covers PROJ-792: share create/revoke honour project-level access', () => {
-    test('member without a grant cannot create a share link (404, existence hidden)', async () => {
-      const restrictedFixture = await restrictedIssue('none')
-      const res = await fetchNativeApi(`http://localhost/api/issues/${restrictedFixture.issueId}/share`, {
-        headers: authHeaders(restrictedFixture.token, restrictedFixture.slug),
-        method: 'POST',
-      })
-      expect(res.status).toBe(404)
-      const { env: fixtureEnv } = await import('./fixture-api.ts')
-      const row = await fixtureEnv.DB.prepare('SELECT COUNT(*) AS n FROM share_tokens WHERE issue_id = ?')
-        .bind(restrictedFixture.issueId)
-        .first<{ n: number }>()
-      expect(row?.n).toBe(0)
-    })
+describe('covers PROJ-792: share create/revoke honour project-level access', () => {
+  beforeEach<ShareTokenTestContext>(seedShareContext)
 
-    test("member without a grant cannot revoke someone else's share link", async () => {
-      const restrictedFixture = await restrictedIssue('none')
-      const { env: fixtureEnv } = await import('./fixture-api.ts')
-      const now = currentEpochSeconds()
-      await fixtureEnv.DB.prepare(
-        'INSERT INTO share_tokens (id, issue_id, workspace_id, created_by, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      )
-        .bind(
-          await hashToken('victim-link'),
-          restrictedFixture.issueId,
-          restrictedFixture.workspaceId,
-          restrictedFixture.userId,
-          now + 3600,
-          now,
-        )
-        .run()
-      const res = await fetchNativeApi(`http://localhost/api/issues/${restrictedFixture.issueId}/share`, {
-        headers: authHeaders(restrictedFixture.token, restrictedFixture.slug),
-        method: 'DELETE',
-      })
-      expect(res.status).toBe(404)
-      const row = await fixtureEnv.DB.prepare('SELECT COUNT(*) AS n FROM share_tokens WHERE issue_id = ?')
-        .bind(restrictedFixture.issueId)
-        .first<{ n: number }>()
-      expect(row?.n).toBe(1)
+  test('member without a grant cannot create a share link (404, existence hidden)', async () => {
+    const restrictedFixture = await restrictedIssue('none')
+    const res = await fetchNativeApi(`http://localhost/api/issues/${restrictedFixture.issueId}/share`, {
+      headers: authHeaders(restrictedFixture.token, restrictedFixture.slug),
+      method: 'POST',
     })
-
-    test('member with only a viewer grant gets 403', async () => {
-      const restrictedFixture = await restrictedIssue('viewer')
-      const res = await fetchNativeApi(`http://localhost/api/issues/${restrictedFixture.issueId}/share`, {
-        headers: authHeaders(restrictedFixture.token, restrictedFixture.slug),
-        method: 'POST',
-      })
-      expect(res.status).toBe(403)
-    })
-
-    test('workspace viewer with a member grant on the project can share (grant replaces workspace role)', async () => {
-      const restrictedFixture = await restrictedIssue('member', 'viewer')
-      const res = await fetchNativeApi(`http://localhost/api/issues/${restrictedFixture.issueId}/share`, {
-        headers: authHeaders(restrictedFixture.token, restrictedFixture.slug),
-        method: 'POST',
-      })
-      expect(res.status).toBe(201)
-    })
+    expect(res.status).toBe(404)
+    const { env: fixtureEnv } = await import('./fixture-api.ts')
+    const row = await fixtureEnv.DB.prepare('SELECT COUNT(*) AS n FROM share_tokens WHERE issue_id = ?')
+      .bind(restrictedFixture.issueId)
+      .first<{ n: number }>()
+    expect(row?.n).toBe(0)
   })
 
-  /*
-   * PROJ-794: a share link dies with its issue, its project's archival, or its
-   * creator's access — checked every time the link is read.
-   */
-  describe("covers PROJ-794: share links stop resolving when the issue or the creator's access goes", () => {
-    const sharedIssue = async function sharedIssue(
-      workspaceRole: string,
-      grant: 'none' | 'member',
-    ): Promise<{
-      shareToken: string
-      workspaceId: FixtureId
-      userId: FixtureId
-      projectId: FixtureId
-      issueId: FixtureId
-      groupId: string | null
-    }> {
-      const { workspace, user, token: fixtureToken } = await seedFixture({ role: workspaceRole })
-      const project = await seedProject(workspace.id)
-      const groupGrant = grant === 'member' ? await seedGroupGrant(workspace.id, user.id, project.id, 'member') : null
-      const issue = await seedIssue(workspace.id, project.id, user.id, { title: 'Shared' })
-      const res = await fetchNativeApi(`http://localhost/api/issues/${issue.id}/share`, {
-        headers: authHeaders(fixtureToken, workspace.slug),
-        method: 'POST',
-      })
-      expect(res.status).toBe(201)
-      const { token: shareToken } = await readNativeJson(res, TokenResponse)
-      return {
-        shareToken,
-        workspaceId: workspace.id,
-        userId: user.id,
-        projectId: project.id,
-        issueId: issue.id,
-        groupId: groupGrant?.groupId ?? null,
-      }
-    }
-
-    test('404s once the issue is deleted', async () => {
-      const sharedFixture = await sharedIssue('admin', 'none')
-      await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(200)
-      await env.DB.prepare('DELETE FROM issues WHERE id = ?').bind(sharedFixture.issueId).run()
-      await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(404)
+  test("member without a grant cannot revoke someone else's share link", async () => {
+    const restrictedFixture = await restrictedIssue('none')
+    const { env: fixtureEnv } = await import('./fixture-api.ts')
+    const now = currentEpochSeconds()
+    await fixtureEnv.DB.prepare(
+      'INSERT INTO share_tokens (id, issue_id, workspace_id, created_by, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    )
+      .bind(
+        await hashToken('victim-link'),
+        restrictedFixture.issueId,
+        restrictedFixture.workspaceId,
+        restrictedFixture.userId,
+        now + 3600,
+        now,
+      )
+      .run()
+    const res = await fetchNativeApi(`http://localhost/api/issues/${restrictedFixture.issueId}/share`, {
+      headers: authHeaders(restrictedFixture.token, restrictedFixture.slug),
+      method: 'DELETE',
     })
+    expect(res.status).toBe(404)
+    const row = await fixtureEnv.DB.prepare('SELECT COUNT(*) AS n FROM share_tokens WHERE issue_id = ?')
+      .bind(restrictedFixture.issueId)
+      .first<{ n: number }>()
+    expect(row?.n).toBe(1)
+  })
 
-    test("404s once the issue's project is archived", async () => {
-      const sharedFixture = await sharedIssue('admin', 'none')
-      await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(200)
-      await env.DB.prepare('UPDATE projects SET archived_at = ? WHERE id = ?')
-        .bind(currentEpochSeconds(), sharedFixture.projectId)
-        .run()
-      await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(404)
+  test('member with only a viewer grant gets 403', async () => {
+    const restrictedFixture = await restrictedIssue('viewer')
+    const res = await fetchNativeApi(`http://localhost/api/issues/${restrictedFixture.issueId}/share`, {
+      headers: authHeaders(restrictedFixture.token, restrictedFixture.slug),
+      method: 'POST',
     })
+    expect(res.status).toBe(403)
+  })
 
-    test("404s once the creator's project grant is revoked, and resolves again if restored", async () => {
-      const sharedFixture = await sharedIssue('member', 'member')
-      await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(200)
-
-      const grant = await env.DB.prepare('SELECT role FROM group_project_grants WHERE group_id = ? AND project_id = ?')
-        .bind(sharedFixture.groupId, sharedFixture.projectId)
-        .first<{ role: string }>()
-      await env.DB.prepare('DELETE FROM group_project_grants WHERE group_id = ? AND project_id = ?')
-        .bind(sharedFixture.groupId, sharedFixture.projectId)
-        .run()
-      await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(404)
-      await resetRateLimits()
-      const apiResponse = await fetchNativeApi(`http://localhost/api/share/${sharedFixture.shareToken}/logo`)
-      expect(apiResponse.status).toBe(404)
-
-      await env.DB.prepare('INSERT INTO group_project_grants (group_id, project_id, role) VALUES (?, ?, ?)')
-        .bind(sharedFixture.groupId, sharedFixture.projectId, grant?.role ?? 'member')
-        .run()
-      await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(200)
+  test('workspace viewer with a member grant on the project can share (grant replaces workspace role)', async () => {
+    const restrictedFixture = await restrictedIssue('member', 'viewer')
+    const res = await fetchNativeApi(`http://localhost/api/issues/${restrictedFixture.issueId}/share`, {
+      headers: authHeaders(restrictedFixture.token, restrictedFixture.slug),
+      method: 'POST',
     })
+    expect(res.status).toBe(201)
+  })
+})
 
-    test('404s once the creator is removed from the workspace', async () => {
-      const sharedFixture = await sharedIssue('admin', 'none')
-      await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(200)
-      await env.DB.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
-        .bind(sharedFixture.workspaceId, sharedFixture.userId)
-        .run()
-      await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(404)
-    })
+/*
+ * PROJ-794: a share link dies with its issue, its project's archival, or its
+ * creator's access — checked every time the link is read.
+ */
+describe("covers PROJ-794: share links stop resolving when the issue or the creator's access goes", () => {
+  beforeEach<ShareTokenTestContext>(seedShareContext)
+
+  test('404s once the issue is deleted', async () => {
+    const sharedFixture = await sharedIssue('admin', 'none')
+    await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(200)
+    await env.DB.prepare('DELETE FROM issues WHERE id = ?').bind(sharedFixture.issueId).run()
+    await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(404)
+  })
+
+  test("404s once the issue's project is archived", async () => {
+    const sharedFixture = await sharedIssue('admin', 'none')
+    await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(200)
+    await env.DB.prepare('UPDATE projects SET archived_at = ? WHERE id = ?')
+      .bind(currentEpochSeconds(), sharedFixture.projectId)
+      .run()
+    await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(404)
+  })
+
+  test("404s once the creator's project grant is revoked, and resolves again if restored", async () => {
+    const sharedFixture = await sharedIssue('member', 'member')
+    await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(200)
+
+    const grant = await env.DB.prepare('SELECT role FROM group_project_grants WHERE group_id = ? AND project_id = ?')
+      .bind(sharedFixture.groupId, sharedFixture.projectId)
+      .first<{ role: string }>()
+    await env.DB.prepare('DELETE FROM group_project_grants WHERE group_id = ? AND project_id = ?')
+      .bind(sharedFixture.groupId, sharedFixture.projectId)
+      .run()
+    await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(404)
+    await resetRateLimits()
+    const apiResponse = await fetchNativeApi(`http://localhost/api/share/${sharedFixture.shareToken}/logo`)
+    expect(apiResponse.status).toBe(404)
+
+    assert.isNotNull(grant)
+    await env.DB.prepare('INSERT INTO group_project_grants (group_id, project_id, role) VALUES (?, ?, ?)')
+      .bind(sharedFixture.groupId, sharedFixture.projectId, grant.role)
+      .run()
+    await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(200)
+  })
+
+  test('404s once the creator is removed from the workspace', async () => {
+    const sharedFixture = await sharedIssue('admin', 'none')
+    await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(200)
+    await env.DB.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
+      .bind(sharedFixture.workspaceId, sharedFixture.userId)
+      .run()
+    await expect(shareStatus(sharedFixture.shareToken)).resolves.toBe(404)
   })
 })
