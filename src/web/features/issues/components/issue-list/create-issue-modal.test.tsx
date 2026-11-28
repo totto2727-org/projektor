@@ -18,14 +18,17 @@ import { useCreateIssueModal } from './use-create-issue-modal.ts'
 
 const { installIssueMatchMedia } = await vi.hoisted(async () => import('@/features/issues/test/browser.ts'))
 
+// oxlint-disable-next-line unicorn/no-null -- The project DTO has an explicit missing description.
 const PROJECTS = [{ id: 'p1', key: 'PROJ', name: 'Projektor', description: null, workspace_slug: 'test-workspace' }]
+const NO_TASK_TYPES: Parameters<typeof CreateIssueModal>[0]['taskTypes'] = []
+const NO_STATUSES: TaskStatus[] = []
 
 const Harness = (): JSX.Element => {
   const modal = useCreateIssueModal({
     filterProject: '',
     projects: PROJECTS,
   })
-  return <CreateIssueModal modal={modal} projects={PROJECTS} taskTypes={[]} statuses={[]} />
+  return <CreateIssueModal modal={modal} projects={PROJECTS} taskTypes={NO_TASK_TYPES} statuses={NO_STATUSES} />
 }
 
 describe('covers CreateIssueModal — Description caption (PROJ-566)', () => {
@@ -48,9 +51,11 @@ describe('covers CreateIssueModal — Description caption (PROJ-566)', () => {
 
 const TWO_PROJECTS = [
   ...PROJECTS,
+  // oxlint-disable-next-line unicorn/no-null -- The second project also has no description in the DTO.
   { id: 'p2', key: 'OTHER', name: 'Other', description: null, workspace_slug: 'test-workspace' },
 ]
 const TASK_TYPES = [{ id: 't1', key: 'BUG', name: 'Bug' }]
+// oxlint-disable-next-line unicorn/no-null -- An unset status color is represented as null by the API.
 const STATUSES: TaskStatus[] = [{ id: 's1', key: 'todo', name: 'To do', category: 'todo', color: null }]
 
 const FieldsHarness = (): JSX.Element => {
