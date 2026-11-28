@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -38,8 +38,8 @@ interface RowProps {
   completeId: string | undefined
   completing: boolean
   completeError: string | undefined
-  onStartComplete: () => void
-  onConfirmComplete: () => void
+  onStartComplete: (id: string) => void
+  onConfirmComplete: (sprint: Sprint) => void
   onCancelComplete: () => void
 }
 
@@ -54,46 +54,55 @@ const useSprintRowMutations = function useSprintRowMutations(
   clearError: () => void
   openArchive: () => void
   cancelArchive: () => void
-  changeStatus: (status: Sprint['status']) => Promise<void>
+  startSprint: () => void
+  returnToPlanned: () => void
   archiveConfirmed: () => Promise<void>
 } {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [archive, setArchive] = useState(false)
-  const run = async (status: Sprint['status'] | 'archive'): Promise<void> => {
-    if (busy) {
-      return
-    }
-    setBusy(true)
-    setError(undefined)
-    try {
-      const result =
-        status === 'archive'
-          ? await archiveSprint({ workspaceSlug, projectId, sprintId: sprint.id })
-          : await setSprintStatus({ workspaceSlug, projectId, sprintId: sprint.id, status })
-      unwrapResult(result)
-      if (status === 'archive') {
-        setArchive(false)
+  const run = useCallback(
+    async (status: Sprint['status'] | 'archive'): Promise<void> => {
+      if (busy) {
+        return
       }
-    } catch (currentError) {
-      setError(globalThis.String(currentError))
-    }
-    setBusy(false)
-  }
+      setBusy(true)
+      setError(undefined)
+      try {
+        const result =
+          status === 'archive'
+            ? await archiveSprint({ workspaceSlug, projectId, sprintId: sprint.id })
+            : await setSprintStatus({ workspaceSlug, projectId, sprintId: sprint.id, status })
+        unwrapResult(result)
+        if (status === 'archive') {
+          setArchive(false)
+        }
+      } catch (currentError) {
+        setError(globalThis.String(currentError))
+      }
+      setBusy(false)
+    },
+    [busy, projectId, sprint.id, workspaceSlug],
+  )
   return {
     busy,
     error,
     archive,
-    clearError: () => {
+    clearError: useCallback(() => {
       setError(undefined)
-    },
+    }, []),
     openArchive: () => {
       setArchive(true)
     },
     cancelArchive: () => {
       setArchive(false)
     },
-    changeStatus: async (status) => run(status),
+    startSprint: useCallback(() => {
+      void run('active')
+    }, [run]),
+    returnToPlanned: useCallback(() => {
+      void run('planned')
+    }, [run]),
     archiveConfirmed: async () => run('archive'),
   }
 }
@@ -134,18 +143,15 @@ const renderSprintStatusActions = function renderSprintStatusActions({
   onStartComplete,
   onConfirmComplete,
   onCancelComplete,
-  changeStatus,
-}: Pick<
-  RowProps,
-  | 'sprint'
-  | 'sprints'
-  | 'completeId'
-  | 'completing'
-  | 'completeError'
-  | 'onStartComplete'
-  | 'onConfirmComplete'
-  | 'onCancelComplete'
-> & { busy: boolean; changeStatus: (status: Sprint['status']) => Promise<void> }): JSX.Element {
+  startSprint,
+  returnToPlanned,
+}: Pick<RowProps, 'sprint' | 'sprints' | 'completeId' | 'completing' | 'completeError' | 'onCancelComplete'> & {
+  busy: boolean
+  startSprint: () => void
+  returnToPlanned: () => void
+  onStartComplete: () => void
+  onConfirmComplete: () => void
+}): JSX.Element {
   const renderCompletionPrompt = (): JSX.Element => (
     <span className='inline-flex gap-[0.375rem] items-center flex-wrap'>
       <span className='text-[0.8rem] text-text-muted'>Mark complete?</span>
@@ -169,9 +175,7 @@ const renderSprintStatusActions = function renderSprintStatusActions({
           variant='primary'
           size='sm'
           disabled={busy || sprints.some((other) => other.status === 'active')}
-          onClick={() => {
-            void changeStatus('active')
-          }}
+          onClick={startSprint}
         >
           Start sprint
         </Button>
@@ -185,14 +189,7 @@ const renderSprintStatusActions = function renderSprintStatusActions({
           </Button>
         ))}
       {sprint.status === 'completed' && (
-        <Button
-          variant='outline'
-          size='sm'
-          disabled={busy}
-          onClick={() => {
-            void changeStatus('planned')
-          }}
-        >
+        <Button variant='outline' size='sm' disabled={busy} onClick={returnToPlanned}>
           Return to planned
         </Button>
       )}
@@ -248,10 +245,38 @@ export const SprintRow = ({
   onCancelComplete,
 }: RowProps): JSX.Element => {
   const [editing, setEditing] = useState(false)
-  const { busy, error, archive, clearError, openArchive, cancelArchive, changeStatus, archiveConfirmed } =
-    useSprintRowMutations(sprint, workspaceSlug, projectId)
+  const {
+    busy,
+    error,
+    archive,
+    clearError,
+    openArchive,
+    cancelArchive,
+    startSprint,
+    returnToPlanned,
+    archiveConfirmed,
+  } = useSprintRowMutations(sprint, workspaceSlug, projectId)
   const [moving, setMoving] = useState(false)
-  const sprintIssues = issues.filter((issue) => issue.sprint_id === sprint.id)
+  const sprintIssues = useMemo(() => issues.filter((issue) => issue.sprint_id === sprint.id), [issues, sprint.id])
+  const closeEditor = useCallback(() => {
+    setEditing(false)
+  }, [])
+  const openEditor = useCallback(() => {
+    setEditing(true)
+    clearError()
+  }, [clearError])
+  const toggleMoving = useCallback(() => {
+    setMoving((current) => !current)
+  }, [])
+  const closeMoving = useCallback(() => {
+    setMoving(false)
+  }, [])
+  const startCompletion = useCallback(() => {
+    onStartComplete(sprint.id)
+  }, [onStartComplete, sprint.id])
+  const confirmCompletion = useCallback(() => {
+    onConfirmComplete(sprint)
+  }, [onConfirmComplete, sprint])
   const query = new URLSearchParams({ projectId, workspace: workspaceSlug, sprintId: sprint.id })
   return (
     <div className={CARD}>
@@ -267,9 +292,7 @@ export const SprintRow = ({
           workspaceSlug={workspaceSlug}
           projectId={projectId}
           sprint={sprint}
-          onClose={() => {
-            setEditing(false)
-          }}
+          onClose={closeEditor}
           submitLabel='Save sprint'
         />
       ) : (
@@ -277,15 +300,7 @@ export const SprintRow = ({
           <Button as='a' href={`/issues?${query}`} variant='outline' size='sm'>
             View issues →
           </Button>
-          <Button
-            variant='outline'
-            size='sm'
-            disabled={busy}
-            onClick={() => {
-              setEditing(true)
-              clearError()
-            }}
-          >
+          <Button variant='outline' size='sm' disabled={busy} onClick={openEditor}>
             Edit
           </Button>
           {renderSprintStatusActions({
@@ -295,19 +310,13 @@ export const SprintRow = ({
             completeId,
             completing,
             completeError,
-            onStartComplete,
-            onConfirmComplete,
+            onStartComplete: startCompletion,
+            onConfirmComplete: confirmCompletion,
             onCancelComplete,
-            changeStatus,
+            startSprint,
+            returnToPlanned,
           })}
-          <Button
-            variant='outline'
-            size='sm'
-            disabled={busy}
-            onClick={() => {
-              setMoving(!moving)
-            }}
-          >
+          <Button variant='outline' size='sm' disabled={busy} onClick={toggleMoving}>
             Move issues
           </Button>
           {renderSprintArchiveControl({ archive, busy, archiveConfirmed, cancelArchive, openArchive })}
@@ -325,9 +334,7 @@ export const SprintRow = ({
           issues={sprintIssues}
           projectId={projectId}
           workspaceSlug={workspaceSlug}
-          onClose={() => {
-            setMoving(false)
-          }}
+          onClose={closeMoving}
         />
       )}
     </div>
