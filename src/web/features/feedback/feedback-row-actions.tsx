@@ -15,8 +15,12 @@ export const FeedbackRowActions = ({
   onMarkReviewed: (id: string) => void
   onConvert: (id: string) => void
 }): JSX.Element => {
-  const markReviewed = useCallback(() => onMarkReviewed(row.id), [onMarkReviewed, row.id])
-  const convert = useCallback(() => onConvert(row.id), [onConvert, row.id])
+  const markReviewed = useCallback(() => {
+    onMarkReviewed(row.id)
+  }, [onMarkReviewed, row.id])
+  const convert = useCallback(() => {
+    onConvert(row.id)
+  }, [onConvert, row.id])
 
   return (
     <div className='flex gap-2 flex-wrap'>
