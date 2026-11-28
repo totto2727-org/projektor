@@ -9,7 +9,17 @@ import { handleSharedLogoRequest } from './shared-logo.ts'
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
 
-const fixture = async function fixture() {
+interface BinaryFixture {
+  sqlite: ReturnType<typeof createTestDatabase>['sqlite']
+  env: CoreEnvironment
+  bytes: Uint8Array
+  cancel: (reason?: unknown) => void
+  request: (method?: string) => Request<unknown, CfProperties>
+  get: () => Promise<Pick<R2ObjectBody, 'body' | 'arrayBuffer' | 'httpMetadata'>>
+  buffer: () => never
+}
+
+const fixture = async function fixture(): Promise<BinaryFixture> {
   const database = createTestDatabase()
   databases.push(database)
   database.sqlite.exec(`
@@ -22,9 +32,7 @@ const fixture = async function fixture() {
   `)
   const bytes = new Uint8Array([0, 255, 7, 128])
   const cancel = vi.fn<(reason?: unknown) => void>()
-  const buffer = vi.fn<() => never>(() => {
-    throw new Error('Logo transfer must not buffer bytes')
-  })
+  const buffer = vi.fn<() => never>(() => assert.fail('Logo transfer must not buffer bytes'))
   const get = vi.fn<() => Promise<Pick<R2ObjectBody, 'body' | 'arrayBuffer' | 'httpMetadata'>>>(async () => ({
     body: new ReadableStream<Uint8Array>({
       start(controller) {
