@@ -1,8 +1,8 @@
 'use client'
 
 import { Predicate, Schema } from 'effect'
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { JSX, RefObject } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import type { InputEvent, InputEventHandler, JSX, RefObject } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { asyncEventHandler } from '@/async-event-handler.ts'
@@ -22,6 +22,14 @@ import { useInlineEditor } from './use-issue-editor-trigger.ts'
 import type { EditorTrigger } from './use-issue-editor-trigger.ts'
 
 const INITIAL_DRAFT_REVISION = 0
+
+const useTextInput = (setValue: (value: string) => void): InputEventHandler<HTMLInputElement> =>
+  useCallback(
+    (event: InputEvent<HTMLInputElement>): void => {
+      setValue(event.currentTarget.value)
+    },
+    [setValue],
+  )
 
 const TitleFormSchema = Schema.Struct({ title: TitleText })
 
@@ -70,6 +78,8 @@ export const TitleSection = ({
   const [saveTitleError, setSaveTitleError] = useState<string>()
   useUnsavedUnloadGuard(editingTitle && editTitle !== issue.title)
 
+  const onTitleInput = useTextInput(setEditTitle)
+
   const startEditTitle = function startEditTitle(): void {
     setEditTitle(issue.title)
     setSaveTitleError(undefined)
@@ -108,9 +118,7 @@ export const TitleSection = ({
         <input
           type='text'
           value={editTitle}
-          onInput={(event) => {
-            setEditTitle(event.currentTarget.value)
-          }}
+          onInput={onTitleInput}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               void saveTitle()
@@ -220,13 +228,16 @@ const useBodyEditor = function useBodyEditor({
     }
   }, [awaitingBody, draftPresence, editingBody, key])
 
-  const startEditBody = function startEditBody(fromDraft = false): void {
-    setAwaitingBody(undefined)
-    const body = fromDraft ? (loadDraft(key) ?? issue.body) : issue.body
-    setEditBody(body ?? '')
-    setSaveBodyError(undefined)
-    setEditingBody(true)
-  }
+  const startEditBody = useCallback(
+    (fromDraft = false): void => {
+      const body = fromDraft ? (loadDraft(key) ?? issue.body) : issue.body
+      setAwaitingBody(undefined)
+      setEditBody(body ?? '')
+      setSaveBodyError(undefined)
+      setEditingBody(true)
+    },
+    [issue.body, key, setEditBody],
+  )
 
   const updateBody = function updateBody(value: string): void {
     setAwaitingBody(undefined)
@@ -320,12 +331,17 @@ export const BodySection = (props: BodySectionProps): JSX.Element => {
     saveBody,
   } = useBodyEditor(props)
 
+  const editDescription = useCallback(() => {
+    startEditBody()
+  }, [startEditBody])
+  const resumeBodyDraft = useCallback(() => {
+    startEditBody(true)
+  }, [startEditBody])
+
   const renderEditDescriptionButton = (): JSX.Element => (
     <button
       type='button'
-      onClick={() => {
-        startEditBody()
-      }}
+      onClick={editDescription}
       title='Edit description'
       className='text-text-muted hover:text-text-base transition-colors rounded p-0.5'
     >
@@ -371,9 +387,7 @@ export const BodySection = (props: BodySectionProps): JSX.Element => {
           You have an unsaved description edit.{' '}
           <button
             type='button'
-            onClick={() => {
-              startEditBody(true)
-            }}
+            onClick={resumeBodyDraft}
             className='underline bg-transparent border-0 p-0 text-inherit cursor-pointer font-[inherit]'
           >
             Resume editing
@@ -401,6 +415,8 @@ export const PointsField = ({
   const pointsForm = useIssueForm({ points: '' }, PointsFormSchema)
   const [pointsValue, setPointsValue] = pointsForm.field('points')
   const [savingPoints, setSavingPoints] = useState(false)
+
+  const onPointsInput = useTextInput(setPointsValue)
 
   const startEditPoints = function startEditPoints(): void {
     setPointsValue(storyPointsValue)
@@ -439,9 +455,7 @@ export const PointsField = ({
         <input
           type='number'
           value={pointsValue}
-          onInput={(event) => {
-            setPointsValue(event.currentTarget.value)
-          }}
+          onInput={onPointsInput}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               void savePoints()
