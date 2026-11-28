@@ -26,7 +26,7 @@ vi.mock(import('@/client/functions.ts'), () => ({
   },
 }))
 
-const catalogProject = (name: string) => ({
+const catalogProject = (name: string): React.ComponentProps<typeof ProjectList>['initialProjects'][number] => ({
   id: 'project-1',
   name,
   key: 'PROJ',
@@ -37,6 +37,7 @@ const catalogProject = (name: string) => ({
   workspace_slug: 'workspace',
   open_issue_count: 1,
   backlog_issue_count: 0,
+  // oxlint-disable-next-line unicorn/no-null -- The catalog DTO has no archive timestamp.
   archived_at: null,
   created_at: 1,
   updated_at: 1,
@@ -48,6 +49,7 @@ const project = (description: string): Project => ({
   key: 'PROJ',
   slug: 'project',
   description,
+  // oxlint-disable-next-line unicorn/no-null -- The active project has no archive timestamp.
   archivedAt: null,
   workspaceId: 'workspace-1',
   createdAt: 1,
@@ -60,7 +62,11 @@ const emptyFlow: FlowMetrics = { throughputOverTime: [], cfdOverTime: [] }
 
 const withRuntime = function withRuntime(node: React.ReactNode): JSX.Element {
   return (
-    <RuntimeProvider scope={null} url='https://frontend.test/projects/view?projectId=project-1'>
+    <RuntimeProvider
+      // oxlint-disable-next-line unicorn/no-null -- The client receives an unavailable SSR scope.
+      scope={null}
+      url='https://frontend.test/projects/view?projectId=project-1'
+    >
       {node}
     </RuntimeProvider>
   )
