@@ -1,5 +1,5 @@
 'use client'
-import type { JSX, Dispatch, SetStateAction } from 'react'
+import type { InputEvent, ChangeEvent, JSX, Dispatch, SetStateAction } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { categoryColor } from '@/features/issues/components/board-utils.ts'
@@ -121,6 +121,24 @@ const DateRangeFilter = ({
   filterDateTo: string
   setFilterDateTo: Dispatch<SetStateAction<string>>
 }): JSX.Element => {
+  const changeDateFrom = useCallback(
+    (event: InputEvent<HTMLInputElement>): void => {
+      setFilterDateFrom(event.currentTarget.value)
+    },
+    [setFilterDateFrom],
+  )
+  const changeDateTo = useCallback(
+    (event: InputEvent<HTMLInputElement>): void => {
+      setFilterDateTo(event.currentTarget.value)
+    },
+    [setFilterDateTo],
+  )
+  const changeDateField = useCallback(
+    (event: ChangeEvent<HTMLSelectElement>): void => {
+      setFilterDateField(parseDateField(event.currentTarget.value))
+    },
+    [setFilterDateField],
+  )
   const renderDateRangeInputs = (): JSX.Element => (
     <div className='flex gap-2 mt-2'>
       <label className='flex-1 text-[0.7rem] text-text-muted'>
@@ -129,9 +147,7 @@ const DateRangeFilter = ({
           type='date'
           aria-label='From date'
           value={filterDateFrom}
-          onInput={(event) => {
-            setFilterDateFrom(event.currentTarget.value)
-          }}
+          onInput={changeDateFrom}
           className='w-full px-2 py-[0.3rem] border border-border rounded text-sm bg-bg text-text-base mt-[0.2rem]'
         />
       </label>
@@ -141,9 +157,7 @@ const DateRangeFilter = ({
           type='date'
           aria-label='To date'
           value={filterDateTo}
-          onInput={(event) => {
-            setFilterDateTo(event.currentTarget.value)
-          }}
+          onInput={changeDateTo}
           className='w-full px-2 py-[0.3rem] border border-border rounded text-sm bg-bg text-text-base mt-[0.2rem]'
         />
       </label>
@@ -159,9 +173,7 @@ const DateRangeFilter = ({
       <select
         aria-label='Date filter field'
         value={filterDateField}
-        onChange={(event) => {
-          setFilterDateField(parseDateField(event.currentTarget.value))
-        }}
+        onChange={changeDateField}
         className='w-full px-2 py-[0.3rem] border border-border rounded text-sm bg-bg text-text-base cursor-pointer'
       >
         <option value=''>No date filter</option>
@@ -310,7 +322,11 @@ export const FiltersPopover = ({
       return undefined
     }
     const onPointer = function onPointer(event: MouseEvent): void {
-      const target = event.target as Node
+      const { target } = event
+      if (!(target instanceof Node)) {
+        setShowFiltersPopover(false)
+        return
+      }
       if (containerRef.current?.contains(target) !== true && popoverRef.current?.contains(target) !== true) {
         setShowFiltersPopover(false)
       }
@@ -327,6 +343,14 @@ export const FiltersPopover = ({
     }
   }, [showFiltersPopover, reposition])
 
+  const togglePopover = useCallback((): void => {
+    if (showFiltersPopover) {
+      setShowFiltersPopover(false)
+    } else {
+      reposition()
+      setShowFiltersPopover(true)
+    }
+  }, [showFiltersPopover, reposition])
   const dateFilterActive = Boolean(filterDateField && (filterDateFrom || filterDateTo))
   const activeFilterCount =
     filterStatuses.length + filterPriorities.length + (dateFilterActive ? ACTIVE_DATE_FILTER_COUNT : NO_ACTIVE_FILTERS)
@@ -337,14 +361,7 @@ export const FiltersPopover = ({
         buttonRef={buttonRef}
         isSearchActive={isSearchActive}
         activeFilterCount={activeFilterCount}
-        onToggle={() => {
-          if (showFiltersPopover) {
-            setShowFiltersPopover(false)
-          } else {
-            reposition()
-            setShowFiltersPopover(true)
-          }
-        }}
+        onToggle={togglePopover}
       />
       {showFiltersPopover && popoverPos && (
         <div
