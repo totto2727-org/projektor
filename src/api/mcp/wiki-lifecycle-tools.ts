@@ -20,6 +20,7 @@ export const wikiLifecycleTools: MCPTool[] = [
       'so a stale draft hits the normal conflict response instead of silently clobbering ' +
       "someone else's newer edit.",
     async handler(input, ctx) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string slug; direct calls still forward their supplied value.
       const { slug } = input as { slug: string }
       return wikiDraftsService.getWikiDraft(ctx, slug)
     },
@@ -35,7 +36,8 @@ export const wikiLifecycleTools: MCPTool[] = [
       'debounce their own call frequency (e.g. ~1s after the last edit) — this tool does ' +
       'no server-side throttling.',
     async handler(input, ctx) {
-      const { slug, ...rest } = input as { slug: string; title: string; content: string }
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires slug; draft fields remain unknown for the downstream draft schema.
+      const { slug, ...rest } = input as { slug: string; [key: string]: unknown }
       return wikiDraftsService.saveWikiDraft(ctx, slug, rest)
     },
     inputSchema: requiredObjectInputSchema(['slug', 'title', 'content'], {
@@ -57,6 +59,7 @@ export const wikiLifecycleTools: MCPTool[] = [
       'is none). Call this after a successful publish, or whenever the user explicitly ' +
       'discards unsaved changes.',
     async handler(input, ctx) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string slug; direct calls still forward their supplied value.
       const { slug } = input as { slug: string }
       return wikiDraftsService.discardWikiDraft(ctx, slug)
     },
@@ -95,6 +98,7 @@ export const wikiLifecycleTools: MCPTool[] = [
       "restored page's parent may itself still be trashed; if so the page appears as a " +
       'root until the parent is also restored.',
     async handler(input, ctx) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string trashed-page id; direct calls still forward their supplied value.
       const { id } = input as { id: string }
       return wikiService.undeleteWikiPage(ctx, id)
     },
