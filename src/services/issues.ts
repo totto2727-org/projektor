@@ -146,18 +146,13 @@ export const findIssueIdByRef = function findIssueIdByRef(
 ): Effect.Effect<string | undefined, DataQueryError> {
   return queryEffect('findIssueIdByRef', async () => {
     const match = ISSUE_REF_PATTERN.exec(ref)
-    const row = match
+    const projectRef = match && and(eq(schema.projects.key, match[1]), eq(schema.issues.number, Number(match[2])))
+    const row = projectRef
       ? await drizzle(db, { schema })
           .select({ id: schema.issues.id })
           .from(schema.issues)
           .innerJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
-          .where(
-            and(
-              eq(schema.issues.workspaceId, workspaceId),
-              eq(schema.projects.key, match[1]),
-              eq(schema.issues.number, Number(match[2])),
-            ),
-          )
+          .where(and(eq(schema.issues.workspaceId, workspaceId), projectRef))
           .get()
       : undefined
     return row?.id
