@@ -1,4 +1,5 @@
 'use client'
+import { useCallback } from 'react'
 import type { DragEvent, JSX } from 'react'
 
 import type { Issue, TaskStatus } from '@/features/issues/components/board-utils.ts'
@@ -45,16 +46,40 @@ export const BacklogRow = ({
   onDrop,
   onDragEnd,
 }: RowProps): JSX.Element => {
+  const selectPriority = useCallback(
+    (value: string): void => {
+      changePriority(issue.id, value)
+    },
+    [changePriority, issue.id],
+  )
+  const selectStatus = useCallback(
+    (value: string): void => {
+      changeStatus(issue.id, value)
+    },
+    [changeStatus, issue.id],
+  )
+  const handleDragStart = useCallback(
+    (selectedEvent: DragEvent<HTMLElement>): void => {
+      onDragStart(selectedEvent, issue.id)
+    },
+    [onDragStart, issue.id],
+  )
+  const handleDragOver = useCallback(
+    (selectedEvent: DragEvent<HTMLElement>): void => {
+      onDragOver(selectedEvent, issue.id)
+    },
+    [onDragOver, issue.id],
+  )
+  const handleDrop = useCallback(
+    (selectedEvent: DragEvent<HTMLElement>): void => {
+      onDrop(selectedEvent, issue.id)
+    },
+    [onDrop, issue.id],
+  )
   const pts = getStoryPoints(issue)
   const renderBacklogPriority = (): JSX.Element => (
     <div className='flex items-center gap-[0.375rem]'>
-      <PrioritySelect
-        issue={issue}
-        busy={updatingPriorityId === issue.id}
-        onChange={(value) => {
-          changePriority(issue.id, value)
-        }}
-      />
+      <PrioritySelect issue={issue} busy={updatingPriorityId === issue.id} onChange={selectPriority} />
       {spBadge(pts)}
     </div>
   )
@@ -64,15 +89,9 @@ export const BacklogRow = ({
       key={issue.id}
       className={`border-b border-border group ${isDragging ? 'opacity-50' : 'opacity-100'}`}
       draggable
-      onDragStart={(selectedEvent: DragEvent<HTMLElement>) => {
-        onDragStart(selectedEvent, issue.id)
-      }}
-      onDragOver={(selectedEvent: DragEvent<HTMLElement>) => {
-        onDragOver(selectedEvent, issue.id)
-      }}
-      onDrop={(selectedEvent: DragEvent<HTMLElement>) => {
-        onDrop(selectedEvent, issue.id)
-      }}
+      onDragStart={handleDragStart}
+      onDragOver={handleDragOver}
+      onDrop={handleDrop}
       onDragEnd={onDragEnd}
       style={isOver ? overRow : restingRow}
     >
@@ -108,14 +127,7 @@ export const BacklogRow = ({
         {issue.assignee_name ?? <span className='text-text-muted'>—</span>}
       </td>
       <td className='px-3 py-2 align-middle whitespace-nowrap'>
-        <StatusSelect
-          issue={issue}
-          statuses={statuses}
-          busy={updatingId === issue.id}
-          onChange={(value) => {
-            changeStatus(issue.id, value)
-          }}
-        />
+        <StatusSelect issue={issue} statuses={statuses} busy={updatingId === issue.id} onChange={selectStatus} />
       </td>
     </tr>
   )
