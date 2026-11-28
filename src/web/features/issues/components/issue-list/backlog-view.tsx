@@ -1,6 +1,6 @@
 'use client'
 import { Array } from 'effect'
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { DragEvent, JSX } from 'react'
 
 import { readDraggedIssue, writeDraggedIssue, getBacklogIssues } from '@/features/issues/components/board-utils.ts'
@@ -10,6 +10,8 @@ import { BacklogRow } from './backlog-row.tsx'
 import { BacklogTableHead } from './backlog-table-head.tsx'
 import { MobileCards } from './list-mobile-cards.tsx'
 import type { IssueListTableProps } from './types-view.ts'
+
+const REMOVE_NO_ISSUES = 0
 
 const applyBacklogOrder = function applyBacklogOrder(
   issues: Readonly<Issue[]>,
@@ -57,38 +59,38 @@ export const BacklogView = ({
     setBacklogDragOverId(undefined)
   }, [])
 
-  const backlogIssues = getBacklogIssues(issues)
-  if (Array.isArrayEmpty(backlogIssues)) {
+  const orderedIssues = useMemo(() => applyBacklogOrder(getBacklogIssues(issues), backlogOrder), [issues, backlogOrder])
+  const onBacklogDrop = useCallback(
+    (event: DragEvent<HTMLElement>, targetId: string): void => {
+      event.preventDefault()
+      const draggedId = readDraggedIssue(event.dataTransfer)
+      if (!draggedId || draggedId === targetId) {
+        onBacklogDragEnd()
+        return
+      }
+      const ids = orderedIssues.map((issue) => issue.id)
+      const without = ids.filter((id) => id !== draggedId)
+      const targetIdx = without.indexOf(targetId)
+      without.splice(targetIdx, REMOVE_NO_ISSUES, draggedId)
+      setBacklogOrder(without)
+      onBacklogDragEnd()
+    },
+    [onBacklogDragEnd, orderedIssues],
+  )
+
+  const leaveBacklog = useCallback((event: DragEvent<HTMLElement>) => {
+    if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
+      setBacklogDragOverId(undefined)
+    }
+  }, [])
+  if (Array.isReadonlyArrayEmpty(orderedIssues)) {
     return <p className='text-text-base'>No backlog issues match the current filters.</p>
   }
-  const orderedIssues = applyBacklogOrder(backlogIssues, backlogOrder)
-
-  const onBacklogDrop = function onBacklogDrop(event: DragEvent<HTMLElement>, targetId: string): void {
-    event.preventDefault()
-    const draggedId = readDraggedIssue(event.dataTransfer)
-    if (!draggedId || draggedId === targetId) {
-      onBacklogDragEnd()
-      return
-    }
-    const ids = orderedIssues.map((issue) => issue.id)
-    const without = ids.filter((id) => id !== draggedId)
-    const targetIdx = without.indexOf(targetId)
-    without.splice(targetIdx, 0, draggedId)
-    setBacklogOrder(without)
-    onBacklogDragEnd()
-  }
-
   const renderBacklogTable = (): JSX.Element => (
     <table className='w-full border-collapse text-[0.9rem]'>
       <BacklogTableHead sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Clear the drag highlight only when leaving the entire row group. */}
-      <tbody
-        onDragLeave={(event: DragEvent<HTMLElement>) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node)) {
-            setBacklogDragOverId(undefined)
-          }
-        }}
-      >
+      <tbody onDragLeave={leaveBacklog}>
         {orderedIssues.map((issue) => (
           <BacklogRow
             key={issue.id}
