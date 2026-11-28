@@ -336,7 +336,7 @@ const useWikiPageState = function useWikiPageState(
   const { toc, activeHeadingId } = useTableOfContents(pageData.contentMount, renderedMarkdown)
   useHashScroll(toc, pageData.contentRef, pageData.page?.slug)
   const attach = useWikiAttachments(workspaceSlug, pageData.page)
-  const editState = useWikiEditing(workspaceSlug, pageData.page, pageData.latestRevision?.id ?? null)
+  const editState = useWikiEditing(workspaceSlug, pageData.page, pageData.latestRevision?.id)
   const createForm = useCreatePageForm(workspaceSlug, projectId)
   const wikiTemplates = useWikiTemplates(workspaceSlug)
   const move = useMovePage(workspaceSlug, pageData.page)
