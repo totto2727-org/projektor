@@ -1,6 +1,7 @@
 'use client'
 
 import { Array } from 'effect'
+import { useCallback } from 'react'
 import type { JSX } from 'react'
 
 import { AttachmentEntry } from './attachment-entry.tsx'
@@ -38,6 +39,9 @@ export const AttachmentsPanel = ({
   onDeleteAttachment: (attachmentId: string) => void
 }): JSX.Element => {
   const isPublicViewer = usePublicViewer(workspaceSlug)
+  const openUploadForm = useCallback((): void => {
+    onToggleUploadForm(true)
+  }, [onToggleUploadForm])
   return (
     <div className='mt-8'>
       <h3 className='text-xs uppercase tracking-[0.05em] text-text-muted font-semibold mb-3 pb-2 border-b border-border'>
@@ -65,9 +69,7 @@ export const AttachmentsPanel = ({
         ) : (
           <button
             type='button'
-            onClick={() => {
-              onToggleUploadForm(true)
-            }}
+            onClick={openUploadForm}
             className='text-sm text-text-muted hover:text-text-base transition-colors flex items-center gap-1'
           >
             <span className='text-base leading-none'>+</span>
