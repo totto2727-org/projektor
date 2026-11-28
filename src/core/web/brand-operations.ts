@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 
-import { getWorkspaceBrandForShare } from '#commands/workspaces.ts'
+import { getWorkspaceBrand } from '#commands/workspaces.ts'
 import { HTTP_FORBIDDEN } from '#contracts/http-status.ts'
 import { WorkspaceBrand } from '#contracts/web-brand.ts'
 import { coreFailure, coreReply } from '#core/contract.ts'
@@ -30,7 +30,7 @@ export const makeBrandHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, n
           return yield* coreFailure(HTTP_FORBIDDEN, 'Selected workspace is not accessible.')
         }
         const { workspace } = scope.selection
-        return yield* Effect.tryPromise(async () => getWorkspaceBrandForShare(env.DB, workspace.id, workspace.slug))
+        return yield* getWorkspaceBrand({ db: env.DB, workspaceId: workspace.id }, workspace.slug)
       }),
     ),
 })

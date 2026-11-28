@@ -1,3 +1,5 @@
+import { Effect } from 'effect'
+
 import type { ServiceCtx } from '#commands/types.ts'
 import { exportWiki } from '#commands/wiki-export.ts'
 import { getWorkspaceLogoObject, uploadWorkspaceLogo } from '#commands/workspaces.ts'
@@ -15,7 +17,9 @@ const workspaceLogoResponse = async function workspaceLogoResponse(
 ): Promise<Response> {
   if (request.method === 'POST') {
     const { file } = await readFileForm(request)
-    return Response.json(await uploadWorkspaceLogo(ctx, file), { status: 201 })
+    // oxlint-disable-next-line rules/no-effect-runtime-run -- The native logo upload fetch handler awaits storage completion before returning HTTP 201.
+    const uploaded = await Effect.runPromise(uploadWorkspaceLogo(ctx, file))
+    return Response.json(uploaded, { status: 201 })
   }
   const object = await getWorkspaceLogoObject(ctx)
   if (!object) {

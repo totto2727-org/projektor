@@ -10,6 +10,7 @@ import { updateTaskStatus } from '#commands/task-statuses.ts'
 import { updateTaskType } from '#commands/task-types.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { markWikiNotificationsRead } from '#commands/wiki-watchers.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
 const fixture = function fixture(): ReturnType<typeof createTestDatabase> & { ctx: ServiceCtx; binds: number[] } {
@@ -93,14 +94,14 @@ describe('current effective grants at shared command boundaries', () => {
     const testFixture = fixture()
     testFixture.sqlite.exec(`UPDATE projects SET archived_at = 1 WHERE id = 'hidden';
       INSERT INTO group_project_grants (group_id,project_id,role) VALUES ('g','hidden','member')`)
-    await expect(listProjects(testFixture.ctx, { includeArchived: 'false' })).resolves.toHaveLength(1)
-    await expect(listProjects(testFixture.ctx, { includeArchived: false })).resolves.toHaveLength(1)
-    await expect(listProjects(testFixture.ctx, { includeArchived: 'true' })).resolves.toHaveLength(2)
-    await expect(listProjects(testFixture.ctx, { includeArchived: 'garbage' })).rejects.toMatchObject({
+    await expect(runTestEffect(listProjects(testFixture.ctx, { includeArchived: 'false' }))).resolves.toHaveLength(1)
+    await expect(runTestEffect(listProjects(testFixture.ctx, { includeArchived: false }))).resolves.toHaveLength(1)
+    await expect(runTestEffect(listProjects(testFixture.ctx, { includeArchived: 'true' }))).resolves.toHaveLength(2)
+    await expect(runTestEffect(listProjects(testFixture.ctx, { includeArchived: 'garbage' }))).rejects.toMatchObject({
       kind: 'validation',
     })
     // oxlint-disable-next-line unicorn/no-null -- Reject an explicit JSON null in place of the MCP query object.
-    await expect(listProjects(testFixture.ctx, null)).rejects.toMatchObject({ kind: 'validation' })
+    await expect(runTestEffect(listProjects(testFixture.ctx, null))).rejects.toMatchObject({ kind: 'validation' })
   })
 
   test('rejects every comment write after downgrade, including the existing author', async () => {

@@ -33,7 +33,7 @@ import { listWorkspaceMembers, listWorkspaceTokenMetadata } from '#services/work
 import { loadBrowserScope, publicWebFailure } from './authentication.ts'
 import { decodeBrowserCommand } from './command-contract.ts'
 import type { BrowserCommand } from './command-contract.ts'
-import { browserCommand } from './command.ts'
+import { browserCommand, browserEffectCommand } from './command.ts'
 import { checkedPageRead, requireDataWorkspace, visibleProjectPredicate } from './data-context.ts'
 import { webRead } from './issue-operations.ts'
 import type { WebRequest, WorkspaceMembership } from './scope.ts'
@@ -312,8 +312,12 @@ const makeSettingsMutationHandlers = function makeSettingsMutationHandlers<R>(
     webRemoveGroupGrant: (proof: BrowserCommand, groupId: string, projectId: string): CoreReply<R> =>
       grant('webRemoveGroupGrant', proof, { groupId, projectId }),
     webCreateToken: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      mutation({ name: 'webCreateToken', codec: NewTokenSchema }, proof, async (ctx) =>
-        workspaces.createToken(ctx, input),
+      Effect.flatMap(envSource, (env) =>
+        coreReply(
+          'webCreateToken',
+          NewTokenSchema,
+          browserEffectCommand(env, proof, (ctx) => workspaces.createToken(ctx, input)),
+        ),
       ),
     webRevokeToken: (proof: BrowserCommand, tokenId: string): CoreReply<R> =>
       mutation({ name: 'webRevokeToken', codec: SettingsOkSchema }, proof, async (ctx) =>

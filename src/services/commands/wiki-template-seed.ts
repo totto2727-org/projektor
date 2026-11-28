@@ -1,4 +1,5 @@
-import { Iterable } from 'effect'
+import { BrowserCrypto } from '@effect/platform-browser'
+import { Crypto, Effect } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -92,15 +93,16 @@ const DEFAULT_WIKI_TEMPLATES: { slug: string; title: string; type: string; body:
  * for pre-existing workspaces (kept in sync by hand, same as seedDefaultTaskTypes/0016 for
  * task types). Authored as the workspace's creator (the only user guaranteed to exist yet).
  */
-export const buildDefaultWikiTemplateStatements = function buildDefaultWikiTemplateStatements(
+export const buildDefaultWikiTemplateStatements = Effect.fn('buildDefaultWikiTemplateStatements')(function* (
   db: D1Database,
   workspaceId: string,
   userId: string,
-): D1PreparedStatement[] {
+) {
   const orm = drizzle(db, { schema })
   const now = currentEpochSeconds()
 
-  const parentId = crypto.randomUUID()
+  const cryptoService = yield* Crypto.Crypto.pipe(Effect.provide(BrowserCrypto.layer))
+  const parentId = yield* cryptoService.randomUUIDv4()
   const insertTemplateParent = orm.insert(schema.wikiPages)
   const parentValues = fieldsInOrder([
     ['id', parentId],
@@ -132,36 +134,42 @@ export const buildDefaultWikiTemplateStatements = function buildDefaultWikiTempl
       .bind(parentId, parentId, workspaceId, 'Templates', '', ''),
   ]
 
-  Iterable.forEach(DEFAULT_WIKI_TEMPLATES, (template) => {
-    const content = `---\ntype: ${template.type}\nstatus: draft\ntemplate: true\n---\n${template.body}`
-    const insertTemplate = orm.insert(schema.wikiPages)
-    const templateValues = fieldsInOrder([
-      ['id', crypto.randomUUID()],
-      // PROJ-816
-      ['searchRowid', newSearchRowid()],
-      ['workspaceId', workspaceId],
-      ['slug', template.slug],
-      ['title', template.title],
-      ['titleFold', foldWikiTitle(template.title)],
-      ['content', content],
-      ['parentId', parentId],
-      ['createdById', userId],
-      ['updatedById', userId],
-      ['createdAt', now],
-      ['updatedAt', now],
-      ['type', template.type],
-      ['status', 'draft'],
-      ['isTemplate', true],
-    ])
-    statements.push(prepareQuery(db, insertTemplate.values(templateValues).toSQL()))
-  })
+  yield* Effect.forEach(
+    DEFAULT_WIKI_TEMPLATES,
+    (template) =>
+      Effect.gen(function* () {
+        const content = `---\ntype: ${template.type}\nstatus: draft\ntemplate: true\n---\n${template.body}`
+        const insertTemplate = orm.insert(schema.wikiPages)
+        const templateValues = fieldsInOrder([
+          ['id', yield* cryptoService.randomUUIDv4()],
+          // PROJ-816
+          ['searchRowid', newSearchRowid()],
+          ['workspaceId', workspaceId],
+          ['slug', template.slug],
+          ['title', template.title],
+          ['titleFold', foldWikiTitle(template.title)],
+          ['content', content],
+          ['parentId', parentId],
+          ['createdById', userId],
+          ['updatedById', userId],
+          ['createdAt', now],
+          ['updatedAt', now],
+          ['type', template.type],
+          ['status', 'draft'],
+          ['isTemplate', true],
+        ])
+        statements.push(prepareQuery(db, insertTemplate.values(templateValues).toSQL()))
+      }),
+    { discard: true },
+  )
   return statements
-}
+})
 
-export const seedDefaultWikiTemplates = async function seedDefaultWikiTemplates(
+export const seedDefaultWikiTemplates = Effect.fn('seedDefaultWikiTemplates')(function* (
   db: D1Database,
   workspaceId: string,
   userId: string,
-): Promise<void> {
-  await db.batch(buildDefaultWikiTemplateStatements(db, workspaceId, userId))
-}
+) {
+  const statements = yield* buildDefaultWikiTemplateStatements(db, workspaceId, userId)
+  yield* Effect.promise(async () => db.batch(statements))
+})

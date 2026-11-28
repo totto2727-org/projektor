@@ -108,9 +108,9 @@ const REST_ONLY: Record<string, string> = {
   'projects.ts:listProjectsAcrossWorkspaces':
     "cross-workspace summary for the browser's project switcher; MCP is scoped to one workspace per endpoint",
   'wiki-export.ts:exportWiki': 'file download response, not a JSON operation',
-  'workspaces.ts:uploadWorkspaceLogo': 'second half of the multipart logo-upload handshake',
-  'workspaces.ts:deleteWorkspaceLogo': 'browser settings-UI action',
-  'workspaces.ts:getWorkspaceLogoObject': 'streams bytes for the browser, no JSON operation',
+  'workspace-brand.ts:uploadWorkspaceLogo': 'second half of the multipart logo-upload handshake',
+  'workspace-brand.ts:deleteWorkspaceLogo': 'browser settings-UI action',
+  'workspace-brand.ts:getWorkspaceLogoObject': 'streams bytes for the browser, no JSON operation',
 }
 
 /**
@@ -133,6 +133,7 @@ const TOOL_NAME_ALIASES: Record<string, string> = {
   'wiki.ts:purgeExpiredWikiPages': 'purge_wiki_trash',
   'wiki-page-read.ts:getWikiTree': 'wiki_tree',
   'workspaces.ts:getWorkspaceWithMembers': 'list_members',
+  'workspaces.ts:initializeWorkspace': 'create_workspace',
 }
 
 const snakeCase = function snakeCase(name: string): string {
@@ -306,7 +307,7 @@ describe('covers MCP surface parity (PROJ-623): source discovery', () => {
      * makes that regression fail here rather than resurface as a false parity gap.
      */
     expect(restIdentifiers.has('listProjectsAcrossWorkspaces')).toBe(true)
-    expect(restIdentifiers.has('createWorkspace')).toBe(true)
+    expect(restIdentifiers.has('initializeWorkspace')).toBe(true)
   })
 
   test('traces concrete file I/O wrappers to metadata operations without creating binary MCP contracts', () => {

@@ -1,6 +1,7 @@
+import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq } from 'drizzle-orm'
 import type { Types } from 'effect'
-import { Array, Predicate, Effect, Number, Option } from 'effect'
+import { Crypto, Array, Predicate, Effect, Number, Option } from 'effect'
 import { z } from 'zod'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
@@ -20,7 +21,7 @@ import type { ServiceCtx } from './types.ts'
 import { createWorkspaceCatalogCache } from './workspace-catalog-cache.ts'
 
 interface ProjectIdentity {
-  id: ReturnType<typeof crypto.randomUUID>
+  id: string
   name: string
   key: string
   slug: string
@@ -34,55 +35,65 @@ const ListProjectsOptionsSchema = z.object({ includeArchived: BooleanQueryParam.
 
 const listCachedActiveProjects = projectsCache.list
 
-export const listProjects = async function listProjects(ctx: ServiceCtx, opts: unknown = {}): Promise<unknown[]> {
+const projectUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
+
+export const listProjects = Effect.fn('listProjects')(function* (
+  ctx: ServiceCtx,
+  opts: unknown = {},
+): Effect.fn.Return<Project[], unknown> {
   const parsed = ListProjectsOptionsSchema.safeParse(opts)
   if (!parsed.success) {
-    throw new ValidationError(z.flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(z.flattenError(parsed.error)))
   }
   // PROJ-311: owner/admin share the cached workspace list; others get an uncached per-user set.
   const visible = visibleProjectPredicate(ctx, schema.projects.id)
   const includeArchived = parsed.data.includeArchived ?? false
   if (!visible && !includeArchived) {
-    return listCachedActiveProjects(ctx)
+    return yield* Effect.promise(async () => listCachedActiveProjects(ctx))
   }
 
   const options = visible ? { includeArchived, visibility: visible } : { includeArchived }
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The listProjects command returns the authorized uncached project list as a Promise.
-  return Effect.runPromise(data.listProjects(ctx.db, ctx.workspaceId, options))
-}
+  return yield* data.listProjects(ctx.db, ctx.workspaceId, options)
+})
 
 export type { ProjectSummary } from '#services/projects.ts'
 
-export const listProjectsAcrossWorkspaces = async function listProjectsAcrossWorkspaces(
+export const listProjectsAcrossWorkspaces = Effect.fn('listProjectsAcrossWorkspaces')(function* (
   userId: string,
   db: D1Database,
-  includeArchived = false,
-): Promise<ProjectSummary[]> {
+  includeArchived?: boolean,
+): Effect.fn.Return<ProjectSummary[], unknown> {
   /*
    * PROJ-311: The shared application policy supplies visibility. The generic query
    * still evaluates it within the user's workspace memberships.
    */
   const visibility = data.projectSummaryVisibility(userId)
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The cross-workspace catalog command returns summaries restricted to the supplied user.
-  return Effect.runPromise(data.listProjectSummaries(db, userId, { visibility, includeArchived }))
-}
+  return yield* data.listProjectSummaries(db, userId, { visibility, includeArchived: includeArchived ?? false })
+})
 
 const PROJECT_KEY_PATTERN = /^[A-Z][A-Z0-9]*$/u
+
+export const resolveProjectKey = Effect.fn('resolveProjectKey')(function* (
+  ctx: ServiceCtx,
+  param: string,
+): Effect.fn.Return<string, unknown> {
+  if (!PROJECT_KEY_PATTERN.test(param)) {
+    return param
+  }
+
+  const row = yield* data.findProjectIdByKey(ctx.db, ctx.workspaceId, param)
+  if (!row) {
+    return yield* Effect.fail(new NotFoundError('Project not found'))
+  }
+  return row.id
+})
 
 export const resolveProjectIdParam = async function resolveProjectIdParam(
   ctx: ServiceCtx,
   param: string,
 ): Promise<string> {
-  if (!PROJECT_KEY_PATTERN.test(param)) {
-    return param
-  }
-
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- Promise command callers must resolve project keys before issuing their own project writes.
-  const row = await Effect.runPromise(data.findProjectIdByKey(ctx.db, ctx.workspaceId, param))
-  if (!row) {
-    throw new NotFoundError('Project not found')
-  }
-  return row.id
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- Issue creation awaits project-key resolution before building its write.
+  return Effect.runPromise(resolveProjectKey(ctx, param))
 }
 
 export const resolveVisibleProject = Effect.fn('resolveVisibleProject')(function* (ctx: ServiceCtx, param: string) {
@@ -96,7 +107,7 @@ export const resolveVisibleProject = Effect.fn('resolveVisibleProject')(function
     (!isWorkspaceAdmin(ctx.role) &&
       Predicate.isNullish(yield* Effect.promise(async () => effectiveProjectRole(ctx, row.id))))
   ) {
-    return crypto.randomUUID()
+    return yield* projectUuid
   }
   return row.id
 })
@@ -109,36 +120,46 @@ export const resolveVisibleProjectIdParam = async function resolveVisibleProject
   return Effect.runPromise(resolveVisibleProject(ctx, param))
 }
 
-export const getProject = async function getProject(ctx: ServiceCtx, id: string): Promise<Project> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The project detail command reads the scoped row before checking the caller's project role.
-  const project = await Effect.runPromise(data.findProjectById(ctx.db, ctx.workspaceId, id))
+export const getProject = Effect.fn('getProject')(function* (
+  ctx: ServiceCtx,
+  id: string,
+): Effect.fn.Return<Project, unknown> {
+  const project = yield* data.findProjectById(ctx.db, ctx.workspaceId, id)
   if (!project) {
-    throw new NotFoundError('Project not found')
+    return yield* Effect.fail(new NotFoundError('Project not found'))
   }
 
   // PROJ-311: default-deny — a non-admin without a grant 404s (existence hidden).
-  if (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(await effectiveProjectRole(ctx, id))) {
-    throw new NotFoundError('Project not found')
+  if (
+    !isWorkspaceAdmin(ctx.role) &&
+    Predicate.isNullish(yield* Effect.promise(async () => effectiveProjectRole(ctx, id)))
+  ) {
+    return yield* Effect.fail(new NotFoundError('Project not found'))
   }
   return project
-}
+})
 
 /*
  * PROJ-376: pretty project URLs (/projects/view/<slug>) resolve here instead of
  * the UUID route. Same visibility rules as getProject.
  */
-export const getProjectBySlug = async function getProjectBySlug(ctx: ServiceCtx, slug: string): Promise<Project> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The slug-based project command reads the scoped row before checking the caller's project role.
-  const project = await Effect.runPromise(data.findProjectBySlug(ctx.db, ctx.workspaceId, slug))
+export const getProjectBySlug = Effect.fn('getProjectBySlug')(function* (
+  ctx: ServiceCtx,
+  slug: string,
+): Effect.fn.Return<Project, unknown> {
+  const project = yield* data.findProjectBySlug(ctx.db, ctx.workspaceId, slug)
   if (!project) {
-    throw new NotFoundError('Project not found')
+    return yield* Effect.fail(new NotFoundError('Project not found'))
   }
 
-  if (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(await effectiveProjectRole(ctx, project.id))) {
-    throw new NotFoundError('Project not found')
+  if (
+    !isWorkspaceAdmin(ctx.role) &&
+    Predicate.isNullish(yield* Effect.promise(async () => effectiveProjectRole(ctx, project.id)))
+  ) {
+    return yield* Effect.fail(new NotFoundError('Project not found'))
   }
   return project
-}
+})
 
 const slugify = function slugify(name: string): string {
   return (
@@ -176,55 +197,62 @@ const generateUniqueSlug = async function generateUniqueSlug(
   }
 }
 
-export const createProject = async function createProject(ctx: ServiceCtx, input: unknown): Promise<CreatedProject> {
+export const createProject = Effect.fn('createProject')(function* (
+  ctx: ServiceCtx,
+  input: unknown,
+): Effect.fn.Return<CreatedProject, unknown> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
-    throw new ForbiddenError()
+    return yield* Effect.fail(new ForbiddenError())
   }
 
   const parsed = CreateProjectSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(z.flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(z.flattenError(parsed.error)))
   }
 
   const { name, key, description, agentWipLimit } = parsed.data
 
   const orm = drizzle(ctx.db, { schema })
-  const existing = await orm
-    .select({ id: schema.projects.id })
-    .from(schema.projects)
-    .where(and(eq(schema.projects.workspaceId, ctx.workspaceId), eq(schema.projects.key, key)))
-    .get()
+  const existing = yield* Effect.promise(async () =>
+    orm
+      .select({ id: schema.projects.id })
+      .from(schema.projects)
+      .where(and(eq(schema.projects.workspaceId, ctx.workspaceId), eq(schema.projects.key, key)))
+      .get(),
+  )
   if (existing) {
-    throw new ConflictError(`Project key ${key} already exists`)
+    return yield* Effect.fail(new ConflictError(`Project key ${key} already exists`))
   }
 
-  const id = crypto.randomUUID()
+  const id = yield* projectUuid
   const now = currentEpochSeconds()
-  const slug = await generateUniqueSlug(orm, ctx.workspaceId, name)
+  const slug = yield* Effect.promise(async () => generateUniqueSlug(orm, ctx.workspaceId, name))
 
-  await orm.insert(schema.projects).values(
-    fieldsInOrder([
-      ['id', id],
-      ['workspaceId', ctx.workspaceId],
-      ['name', name],
-      ['key', key],
-      ['slug', slug],
-      ['description', description],
-      ['agentWipLimit', agentWipLimit],
-      ['createdAt', now],
-      ['updatedAt', now],
-    ]),
+  yield* Effect.promise(async () =>
+    orm.insert(schema.projects).values(
+      fieldsInOrder([
+        ['id', id],
+        ['workspaceId', ctx.workspaceId],
+        ['name', name],
+        ['key', key],
+        ['slug', slug],
+        ['description', description],
+        ['agentWipLimit', agentWipLimit],
+        ['createdAt', now],
+        ['updatedAt', now],
+      ]),
+    ),
   )
 
-  await recordActivity(ctx, { action: 'created', entityId: id, entityType: 'project' })
-  await invalidateProjectsCache(ctx)
+  yield* Effect.promise(async () => recordActivity(ctx, { action: 'created', entityId: id, entityType: 'project' }))
+  yield* Effect.promise(async () => invalidateProjectsCache(ctx))
   return fieldsInOrder([
     ['id', id],
     ['name', name],
     ['key', key],
     ['slug', slug],
   ])
-}
+}, Effect.uninterruptible)
 
 const projectChanges = function projectChanges(
   input: z.infer<typeof UpdateProjectSchema>,

@@ -1,10 +1,12 @@
-import { sha256Hex } from '#contracts/sha256.ts'
+import { Crypto, Effect } from 'effect'
 
-import { randomHexToken } from './random-token.ts'
+import { encodeHexBytes } from '#contracts/hex.ts'
 
 const WORKSPACE_TOKEN_BYTES = 32
 
-export const issueWorkspaceToken = async function issueWorkspaceToken(): Promise<{ token: string; hash: string }> {
-  const token = `pk_${randomHexToken(WORKSPACE_TOKEN_BYTES)}`
-  return { token, hash: await sha256Hex(token) }
-}
+export const issueWorkspaceToken = Effect.fn('issueWorkspaceToken')(function* () {
+  const cryptoService = yield* Crypto.Crypto
+  const token = `pk_${encodeHexBytes(yield* cryptoService.randomBytes(WORKSPACE_TOKEN_BYTES))}`
+  const digest = yield* cryptoService.digest('SHA-256', new TextEncoder().encode(token))
+  return { token, hash: encodeHexBytes(digest) }
+})

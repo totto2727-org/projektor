@@ -1,3 +1,5 @@
+import { Effect } from 'effect'
+import { describe, expect, test } from 'vite-plus/test'
 /*
  * PROJ-581: project visibility is default-deny (PROJ-311) for every non-admin member,
  * including a bare `viewer` and the anonymous PUBLIC_READ_ONLY viewer — the
@@ -6,29 +8,32 @@
  * project to anonymous visitors is one explicit grant to that group.
  */
 
-import { describe, expect, test } from 'vite-plus/test'
-
 import { updateIssue } from '#commands/issues.ts'
 import { listProjects, listProjectsAcrossWorkspaces } from '#commands/projects.ts'
 import { PUBLIC_VIEWERS_GROUP_NAME, provisionPublicViewer } from '#commands/provisioning.ts'
 import type { ServiceCtx } from '#commands/types.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 import type { Env } from '#types'
 
 import { env } from './fixture-api.ts'
 import { seedGroupGrant, seedIssue, seedMember, seedProject, seedUser, seedWorkspace } from './helpers.ts'
 
+const fixtureSuffix = fixtureUuid.pipe(Effect.map((id) => id.slice(0, 8)))
+
 const viewerCtx = function viewerCtx(workspaceId: string, userId: string): ServiceCtx {
   return { db: env.DB, kv: env.KV, r2: env.R2, workspaceId, userId, role: 'viewer' }
 }
 
-const ids = async function ids(pending: Promise<unknown>): Promise<string[]> {
-  return ((await pending) as { id: string }[]).map((project) => project.id).toSorted()
+const ids = async function ids(pending: Effect.Effect<{ id: string }[], unknown>): Promise<string[]> {
+  const projects = await runTestEffect(pending)
+  return projects.map((project) => project.id).toSorted()
 }
 
 describe('covers PROJ-581: viewers see projects only through grants, consistently on both lists', () => {
   test('a bare viewer sees no projects in either list; a granted one sees exactly the granted project', async () => {
-    const ws = await seedWorkspace(`ws-${crypto.randomUUID().slice(0, 8)}`)
-    const viewer = await seedUser(`v-${crypto.randomUUID().slice(0, 8)}@example.com`)
+    const ws = await seedWorkspace(`ws-${await runTestEffect(fixtureSuffix)}`)
+    const viewer = await seedUser(`v-${await runTestEffect(fixtureSuffix)}@example.com`)
     await seedMember(ws.id, viewer.id, 'viewer')
     const project = await seedProject(ws.id, 'AAA')
     await seedProject(ws.id, 'BBB')
@@ -43,9 +48,9 @@ describe('covers PROJ-581: viewers see projects only through grants, consistentl
   })
 
   test("the public viewer is put in the 'Public viewers' group; granting that group publishes a project", async () => {
-    const slug = `pub-${crypto.randomUUID().slice(0, 8)}`
+    const slug = `pub-${await runTestEffect(fixtureSuffix)}`
     const ws = await seedWorkspace(slug)
-    const pub = await seedUser(`public-${crypto.randomUUID().slice(0, 8)}@projektor.local`)
+    const pub = await seedUser(`public-${await runTestEffect(fixtureSuffix)}@projektor.local`)
     const published = await seedProject(ws.id, 'PUB')
     await seedProject(ws.id, 'PRV')
     await provisionPublicViewer({ ...env, DEFAULT_WORKSPACE_SLUG: slug }, pub)
@@ -62,13 +67,14 @@ describe('covers PROJ-581: viewers see projects only through grants, consistentl
       .bind(group?.id, published.id)
       .run()
     await expect(ids(listProjectsAcrossWorkspaces(pub.id, env.DB))).resolves.toStrictEqual([published.id])
-    await expect(ids(listProjects(viewerCtx(ws.id, pub.id)))).resolves.toStrictEqual([published.id])
+    const publicViewer = viewerCtx(ws.id, pub.id)
+    await expect(ids(listProjects(publicViewer))).resolves.toStrictEqual([published.id])
   })
 
   test("the public viewer can't write even when its group is granted `member`", async () => {
-    const ws = await seedWorkspace(`pw-${crypto.randomUUID().slice(0, 8)}`)
-    const owner = await seedUser(`o-${crypto.randomUUID().slice(0, 8)}@example.com`)
-    const pub = await seedUser(`public-${crypto.randomUUID().slice(0, 8)}@projektor.local`)
+    const ws = await seedWorkspace(`pw-${await runTestEffect(fixtureSuffix)}`)
+    const owner = await seedUser(`o-${await runTestEffect(fixtureSuffix)}@example.com`)
+    const pub = await seedUser(`public-${await runTestEffect(fixtureSuffix)}@projektor.local`)
     await seedMember(ws.id, pub.id, 'viewer')
     const project = await seedProject(ws.id, 'PWR')
     await seedGroupGrant(ws.id, pub.id, project.id, 'member')
@@ -87,10 +93,10 @@ describe('covers PROJ-581: viewers see projects only through grants, consistentl
   })
 
   test("adopts an existing 'Public viewers' group and stays idempotent across runs", async () => {
-    const slug = `pa-${crypto.randomUUID().slice(0, 8)}`
+    const slug = `pa-${await runTestEffect(fixtureSuffix)}`
     const ws = await seedWorkspace(slug)
-    const pub = await seedUser(`public-${crypto.randomUUID().slice(0, 8)}@projektor.local`)
-    const existing = crypto.randomUUID()
+    const pub = await seedUser(`public-${await runTestEffect(fixtureSuffix)}@projektor.local`)
+    const existing = await runTestEffect(fixtureUuid)
     await env.DB.prepare('INSERT INTO user_groups (id, workspace_id, name, created_at) VALUES (?, ?, ?, 0)')
       .bind(existing, ws.id, PUBLIC_VIEWERS_GROUP_NAME)
       .run()

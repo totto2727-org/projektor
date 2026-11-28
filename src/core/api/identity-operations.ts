@@ -3,7 +3,7 @@ import { Effect, Schema, Predicate, Result } from 'effect'
 
 import { listProjectsAcrossWorkspaces } from '#commands/projects.ts'
 import { createUserToken, deleteUserToken, getUserWorkspaces } from '#commands/user-tokens.ts'
-import { createWorkspace, listWorkspaces } from '#commands/workspaces.ts'
+import { initializeWorkspace, listWorkspaces } from '#commands/workspaces.ts'
 import { ApiDevelopmentBootstrap, ApiPrincipal } from '#contracts/api-auth.ts'
 import { ApiResults } from '#contracts/api-results.ts'
 import { HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
@@ -124,13 +124,11 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
       coreReply(
         'apiListWorkspaces',
         ApiResults.apiListWorkspaces,
-        attempt(async (env) => {
-          const principal = await resolveUser(actor, env, 'read')
-          const memberships = await listWorkspaces(env.DB, principal.user.id)
-          return Predicate.isNotNullish(principal.tokenWorkspaceId)
-            ? memberships.filter((workspace) => workspace.id === principal.tokenWorkspaceId)
-            : memberships
-        }),
+        Effect.gen(function* () {
+          const env = yield* envSource
+          const principal = yield* Effect.promise(async () => resolveUser(actor, env, 'read'))
+          return yield* listWorkspaces(env.DB, principal)
+        }).pipe(Effect.catchDefect(Effect.fail), Effect.mapError(publicDomainFailure)),
       ),
     apiUserBootstrap: (actor: CoreActor): CoreReply<R> =>
       coreReply(
@@ -149,25 +147,27 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
       coreReply(
         'apiListProjects',
         ApiResults.apiListProjects,
-        attempt(async (env) => {
-          const principal = await resolveUser(actor, env, 'read')
-          const projects = await listProjectsAcrossWorkspaces(principal.user.id, env.DB, includeArchived)
+        Effect.gen(function* () {
+          const env = yield* envSource
+          const principal = yield* Effect.promise(async () => resolveUser(actor, env, 'read'))
+          const projects = yield* listProjectsAcrossWorkspaces(principal.user.id, env.DB, includeArchived)
           return Predicate.isNotNullish(principal.tokenWorkspaceId)
             ? projects.filter((project) => project.workspace_id === principal.tokenWorkspaceId)
             : projects
-        }),
+        }).pipe(Effect.catchDefect(Effect.fail), Effect.mapError(publicDomainFailure)),
       ),
     apiCreateWorkspace: (actor: CoreActor, input: unknown): CoreReply<R> =>
       coreReply(
         'apiCreateWorkspace',
         ApiResults.apiCreateWorkspace,
-        attempt(async (env) => {
-          const principal = await resolveUser(actor, env, 'write')
+        Effect.gen(function* () {
+          const env = yield* envSource
+          const principal = yield* Effect.promise(async () => resolveUser(actor, env, 'write'))
           if (Predicate.isNotNullish(principal.tokenWorkspaceId)) {
             throw coreFailure(HTTP_FORBIDDEN, 'Workspace-scoped credentials cannot create workspaces')
           }
-          return createWorkspace(env.DB, principal.user.id, input)
-        }),
+          return yield* initializeWorkspace(env.DB, principal.user.id, input)
+        }).pipe(Effect.catchDefect(Effect.fail), Effect.mapError(publicDomainFailure)),
       ),
     apiCreateUserToken: (actor: CoreActor, input: unknown): CoreReply<R> =>
       coreReply(

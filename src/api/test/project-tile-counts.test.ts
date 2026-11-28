@@ -7,6 +7,7 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import { listProjectsAcrossWorkspaces } from '#commands/projects.ts'
 import m0066 from '#migrations/0066_repair_status_category.sql?raw'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import {
@@ -40,7 +41,7 @@ describe('listProjectsAcrossWorkspaces: open vs backlog counts (PROJ-849)', () =
      * falls back to the raw `status` column, still open, not backlog. */
     await seedIssue(ws.id, project.id, user.id, { status: 'triage' })
 
-    const rows = await listProjectsAcrossWorkspaces(user.id, env.DB)
+    const rows = await runTestEffect(listProjectsAcrossWorkspaces(user.id, env.DB))
     const row = rows.find((selectedRow) => selectedRow.id === project.id)
     // Backlog, todo, in_progress, triage
     expect(row?.open_issue_count).toBe(4)

@@ -61,7 +61,7 @@ interface DomainFactory<R> {
   personalCredential: <Args extends unknown[], A>(
     name: 'apiListConnectorGrants' | 'apiRevokeConnectorGrant' | 'apiCreateToken' | 'apiRevokeToken',
     capability: 'read' | 'write',
-    command: (env: CoreEnvironment, ctx: ServiceCtx, ...args: Args) => Promise<A>,
+    command: (env: CoreEnvironment, ctx: ServiceCtx, ...args: Args) => Promise<A> | Effect.Effect<A, unknown>,
   ) => (actor: CoreActor, workspaceId: string, ...args: Args) => CoreReply<R>
   globalRead: <Args extends unknown[], A>(
     name: 'apiListPlaybooks' | 'apiGetPlaybook' | 'apiGetWorkflow',
@@ -106,16 +106,13 @@ const makeDomainFactory = function makeDomainFactory<R>(
         coreReply(
           name,
           ApiResults[name],
-          Effect.flatMap(envSource, (env) =>
-            Effect.tryPromise({
-              catch: publicDomainFailure,
-              try: async () => {
-                const ctx = await resolveCoreServiceCtx(actor, workspaceId, capability, env)
-                requireInteractive(ctx)
-                return command(env, ctx, ...args)
-              },
-            }),
-          ),
+          Effect.gen(function* () {
+            const env = yield* envSource
+            const ctx = yield* Effect.promise(async () => resolveCoreServiceCtx(actor, workspaceId, capability, env))
+            requireInteractive(ctx)
+            const result = command(env, ctx, ...args)
+            return Effect.isEffect(result) ? yield* result : yield* Effect.promise(async () => result)
+          }).pipe(Effect.catchDefect(Effect.fail), Effect.mapError(publicDomainFailure)),
         )
     },
     globalRead(name, command) {
@@ -223,15 +220,21 @@ const makeIssuesPlanningHandlers = function makeIssuesPlanningHandlers<R>(factor
     ['apiGetPlaybook', globalRead('apiGetPlaybook', playbooks.getPlaybook)],
     ['apiGetWorkflow', globalRead('apiGetWorkflow', workflow.getWorkflow)],
     ['apiListProjectActivity', operation('apiListProjectActivity', 'read', activity.listProjectActivity)],
-    ['apiListProjectsInWorkspace', operation('apiListProjectsInWorkspace', 'read', projects.listProjects)],
-    ['apiGetProject', operation('apiGetProject', 'read', projects.getProject)],
-    ['apiGetProjectBySlug', operation('apiGetProjectBySlug', 'read', projects.getProjectBySlug)],
-    ['apiResolveProjectIdParam', operation('apiResolveProjectIdParam', 'read', projects.resolveProjectIdParam)],
+    [
+      'apiListProjectsInWorkspace',
+      factory.effectOperation('apiListProjectsInWorkspace', 'read', projects.listProjects),
+    ],
+    ['apiGetProject', factory.effectOperation('apiGetProject', 'read', projects.getProject)],
+    ['apiGetProjectBySlug', factory.effectOperation('apiGetProjectBySlug', 'read', projects.getProjectBySlug)],
+    [
+      'apiResolveProjectIdParam',
+      factory.effectOperation('apiResolveProjectIdParam', 'read', projects.resolveProjectKey),
+    ],
     [
       'apiResolveVisibleProjectIdParam',
-      operation('apiResolveVisibleProjectIdParam', 'read', projects.resolveVisibleProjectIdParam),
+      factory.effectOperation('apiResolveVisibleProjectIdParam', 'read', projects.resolveVisibleProject),
     ],
-    ['apiCreateProject', operation('apiCreateProject', 'write', projects.createProject)],
+    ['apiCreateProject', factory.effectOperation('apiCreateProject', 'write', projects.createProject)],
     ['apiUpdateProject', operation('apiUpdateProject', 'write', projects.updateProject)],
     ['apiDeleteProject', operation('apiDeleteProject', 'write', projects.deleteProject)],
     ['apiCreateShareToken', operation('apiCreateShareToken', 'write', share.createShareToken)],
@@ -297,17 +300,18 @@ const makeWikiHandlers = function makeWikiHandlers<R>(factory: DomainFactory<R>)
 const makeWorkspaceHandlers = function makeWorkspaceHandlers<R>(factory: DomainFactory<R>) {
   const { operation, personalCredential } = factory
   return fieldsInOrder([
-    ['apiGetWorkspaceWithMembers', operation('apiGetWorkspaceWithMembers', 'read', workspaces.getWorkspaceWithMembers)],
+    [
+      'apiGetWorkspaceWithMembers',
+      factory.effectOperation('apiGetWorkspaceWithMembers', 'read', workspaces.getWorkspaceWithMembers),
+    ],
     ['apiUpdateWorkspace', operation('apiUpdateWorkspace', 'write', workspaces.updateWorkspace)],
-    ['apiInviteMember', operation('apiInviteMember', 'write', workspaces.inviteMember)],
+    ['apiInviteMember', factory.effectOperation('apiInviteMember', 'write', workspaces.inviteMember)],
     ['apiRemoveMember', operation('apiRemoveMember', 'write', workspaces.removeMember)],
     ['apiUpdateMemberRole', operation('apiUpdateMemberRole', 'write', workspaces.updateMemberRole)],
-    ['apiListTokens', operation('apiListTokens', 'read', workspaces.listTokens)],
+    ['apiListTokens', factory.effectOperation('apiListTokens', 'read', workspaces.listTokens)],
     [
       'apiCreateToken',
-      personalCredential('apiCreateToken', 'write', async (_env, ctx, input: unknown) =>
-        workspaces.createToken(ctx, input),
-      ),
+      personalCredential('apiCreateToken', 'write', (_env, ctx, input: unknown) => workspaces.createToken(ctx, input)),
     ],
     [
       'apiRevokeToken',
@@ -331,9 +335,15 @@ const makeWorkspaceHandlers = function makeWorkspaceHandlers<R>(factory: DomainF
     ],
     ['apiDeleteWorkspace', operation('apiDeleteWorkspace', 'write', workspaces.deleteWorkspace)],
     ['apiGetWorkspaceMcpInfo', operation('apiGetWorkspaceMcpInfo', 'read', workspaces.getWorkspaceMcpInfo)],
-    ['apiGetWorkspaceBrand', operation('apiGetWorkspaceBrand', 'read', workspaces.getWorkspaceBrand)],
-    ['apiUpdateWorkspaceBrand', operation('apiUpdateWorkspaceBrand', 'write', workspaces.updateWorkspaceBrand)],
-    ['apiDeleteWorkspaceLogo', operation('apiDeleteWorkspaceLogo', 'write', workspaces.deleteWorkspaceLogo)],
+    ['apiGetWorkspaceBrand', factory.effectOperation('apiGetWorkspaceBrand', 'read', workspaces.getWorkspaceBrand)],
+    [
+      'apiUpdateWorkspaceBrand',
+      factory.effectOperation('apiUpdateWorkspaceBrand', 'write', workspaces.updateWorkspaceBrand),
+    ],
+    [
+      'apiDeleteWorkspaceLogo',
+      factory.effectOperation('apiDeleteWorkspaceLogo', 'write', workspaces.deleteWorkspaceLogo),
+    ],
   ])
 }
 

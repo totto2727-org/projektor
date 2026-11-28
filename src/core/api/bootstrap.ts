@@ -86,7 +86,7 @@ export const bootstrapDevelopment = Effect.fn('bootstrapDevelopment')(function* 
     await seedDefaultTaskStatuses(env.DB, workspace.id)
     await seedDefaultCustomFields(env.DB, workspace.id)
   })
-  const { token, hash } = yield* Effect.promise(issueWorkspaceToken)
+  const { token, hash } = yield* issueWorkspaceToken().pipe(Effect.provide(BrowserCrypto.layer))
   const tokenInsert =
     env.DB.prepare(`INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash, scopes, created_at)
     VALUES (?, ?, ?, 'bootstrap', ?, '["read","write"]', ?)`).bind(
