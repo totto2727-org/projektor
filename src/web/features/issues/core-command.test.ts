@@ -14,7 +14,12 @@ import { issueDataFixture } from './test/data-fixture.ts'
 
 const databases: ReturnType<typeof issueDataFixture>[] = []
 
-const fixture = function fixture() {
+const fixture = function fixture(): {
+  database: ReturnType<typeof issueDataFixture>
+  env: ReturnType<typeof issueDataFixture>['env']
+  proof: BrowserCommand
+  invoke: (input: BrowserCommand) => Promise<Exit.Exit<unknown, unknown>>
+} {
   const database = issueDataFixture()
   databases.push(database)
   const { env } = database
@@ -26,7 +31,7 @@ const fixture = function fixture() {
     workspaceSlug: 'workspace',
     projectId: 'project-a',
   }
-  const invoke = (input: BrowserCommand) => {
+  const invoke = async (input: BrowserCommand): Promise<Exit.Exit<unknown, unknown>> => {
     const reply = handlers.webUpdateIssue(input, 'issue-a', { title: 'From Core' })
     const decoded = decodeCoreReply(CommandOkSchema, reply)
     return runTestEffect(Effect.exit(decoded))
@@ -34,15 +39,21 @@ const fixture = function fixture() {
   return { database, env, proof, invoke }
 }
 
-const signedAccess = async function signedAccess(email: string) {
+const encodeJwtPart = (value: unknown): string => Base64Url.encode(JSON.stringify(value))
+
+const signedAccess = async function signedAccess(
+  email: string,
+): Promise<{ token: string; jwk: JsonWebKey & { kid: string } }> {
+  // oxlint-disable-next-line rules/no-raw-crypto -- Generate a real RSA key to verify the production Access JWT path.
   const keys = await crypto.subtle.generateKey(
     { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
     true,
     ['sign', 'verify'],
   )
+  // oxlint-disable-next-line rules/no-raw-crypto -- Publish the corresponding verification key into the test JWKS.
   const jwk = await crypto.subtle.exportKey('jwk', keys.publicKey)
-  const encode = (value: unknown) => Base64Url.encode(JSON.stringify(value))
-  const input = `${encode({ alg: 'RS256', kid: 'test-key' })}.${encode({ email, aud: 'test-audience', iss: 'https://team.example.test', exp: currentEpochSeconds() + 300 })}`
+  const input = `${encodeJwtPart({ alg: 'RS256', kid: 'test-key' })}.${encodeJwtPart({ email, aud: 'test-audience', iss: 'https://team.example.test', exp: currentEpochSeconds() + 300 })}`
+  // oxlint-disable-next-line rules/no-raw-crypto -- The Access boundary must verify a real RS256 signature.
   const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', keys.privateKey, new TextEncoder().encode(input))
   return { token: `${input}.${Base64Url.encode(new Uint8Array(signature))}`, jwk: { ...jwk, kid: 'test-key' } }
 }
@@ -68,29 +79,24 @@ describe('private browser command boundary', () => {
     expect(Exit.isSuccess(await invoke({ ...proof, request }))).toBe(true)
   })
 
-  test.each(['missing', 'bearer', 'invalid-access', 'public-viewer'] as const)(
-    'rejects %s browser provenance before a mutation',
-    async (kind) => {
-      const { env, proof, invoke, database } = fixture()
-      if (kind === 'missing') {
-        env.ENVIRONMENT = 'production'
-      }
-      if (kind === 'public-viewer') {
-        env.DEV_USER_EMAIL = 'public-viewer@projektor.local'
-      }
-      const headers = [...proof.request.headers]
-      if (kind === 'bearer') {
-        headers.push(['Authorization', 'Bearer pk_test'])
-      }
-      if (kind === 'invalid-access') {
-        headers.push(['Cf-Access-Jwt-Assertion', 'invalid-token'])
-      }
-      expect(Exit.isFailure(await invoke({ ...proof, request: { ...proof.request, headers } }))).toBe(true)
-      expect(database.sqlite.prepare("SELECT title FROM issues WHERE id='issue-a'").get()).not.toMatchObject({
-        title: 'From Core',
-      })
-    },
-  )
+  test.each([
+    { kind: 'missing', environment: { ENVIRONMENT: 'production' }, headers: [] },
+    { kind: 'bearer', environment: {}, headers: [['Authorization', 'Bearer pk_test']] },
+    { kind: 'invalid-access', environment: {}, headers: [['Cf-Access-Jwt-Assertion', 'invalid-token']] },
+    { kind: 'public-viewer', environment: { DEV_USER_EMAIL: 'public-viewer@projektor.local' }, headers: [] },
+  ] satisfies {
+    kind: string
+    environment: Partial<ReturnType<typeof issueDataFixture>['env']>
+    headers: [string, string][]
+  }[])('rejects $kind browser provenance before a mutation', async ({ environment, headers }) => {
+    const { env, proof, invoke, database } = fixture()
+    Object.assign(env, environment)
+    const request = { ...proof.request, headers: [...proof.request.headers, ...headers] }
+    expect(Exit.isFailure(await invoke({ ...proof, request }))).toBe(true)
+    expect(database.sqlite.prepare("SELECT title FROM issues WHERE id='issue-a'").get()).not.toMatchObject({
+      title: 'From Core',
+    })
+  })
 
   test('persists the explicit authorized operation through the encoded boundary', async () => {
     const { database, proof, invoke } = fixture()
