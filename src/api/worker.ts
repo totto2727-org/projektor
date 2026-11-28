@@ -37,6 +37,7 @@ import { configRouter } from './routes/config.ts'
 import { customFieldsRouter } from './routes/custom-fields.ts'
 import { feedbackSourceLookupRouter, feedbackSourcesRouter } from './routes/feedback-sources.ts'
 import { feedbackPublicRouter } from './routes/feedback.ts'
+// oxlint-disable-next-line import/max-dependencies -- This API entry point registers public routes before authentication and workspace-scoped routes after their middleware.
 import { fileClaimsRouter } from './routes/file-claims.ts'
 import { filesRouter } from './routes/files.ts'
 import { flowMetricsRouter } from './routes/flow-metrics.ts'
