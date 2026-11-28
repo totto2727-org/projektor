@@ -71,6 +71,7 @@ export const renderShare = function renderShare(
       Effect.mapError((cause) => new ApiError('request', HTTP_INTERNAL_SERVER_ERROR, cause.message, cause.cause)),
     )
     const brand = layerBrand(base, issue.brand)
+    // oxlint-disable-next-line react-perf/jsx-no-new-object-as-prop -- Brand colors and font are specific to this SSR request.
     const style: React.CSSProperties = {
       ...(isNonEmptyText(brand.accent)
         ? {
