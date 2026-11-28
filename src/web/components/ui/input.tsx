@@ -16,6 +16,7 @@ export const Input = ({ class: legacyClass, className, inputRef, ...props }: Inp
     // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward native control attributes before assigning the inputRef and merged classes.
     {...props}
     ref={inputRef}
+    // oxlint-disable-next-line react/forbid-component-props -- Merge both class props on the input element that receives the native ref.
     className={[legacyClass, className].filter(Boolean).join(' ')}
   />
 )
@@ -24,6 +25,7 @@ export const Textarea = ({ class: legacyClass, className, inputRef, ...props }: 
     // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward native control attributes before assigning the inputRef and merged classes.
     {...props}
     ref={inputRef}
+    // oxlint-disable-next-line react/forbid-component-props -- Merge both class props on the textarea element that receives the native ref.
     className={[legacyClass, className].filter(Boolean).join(' ')}
   />
 )
