@@ -31,6 +31,7 @@ import { assert, beforeAll, describe, expect, test } from 'vite-plus/test'
 
 import { TOOL_DOMAINS } from '#api/mcp/catalog.ts'
 import { coreMCPTools } from '#api/routes/mcp.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
 const SRC = nodePath.join(import.meta.dirname, '..')
 const SERVICES = nodePath.join(SRC, '..', 'services')
@@ -260,7 +261,7 @@ const importedSymbol = function importedSymbol(
 ): { path: string; name: string } | undefined {
   if (ts.isIdentifier(expression)) {
     const target = module.imports.get(expression.text)
-    if (target?.name) {
+    if (target && isNonEmptyText(target.name)) {
       return { path: target.path, name: target.name }
     }
     if (module.functions.has(expression.text)) {
@@ -269,7 +270,7 @@ const importedSymbol = function importedSymbol(
   }
   if (ts.isPropertyAccessExpression(expression) && ts.isIdentifier(expression.expression)) {
     const target = module.imports.get(expression.expression.text)
-    if (target && !target.name) {
+    if (target && !isNonEmptyText(target.name)) {
       return { path: target.path, name: expression.name.text }
     }
   }
@@ -515,20 +516,71 @@ interface ServiceFn {
  */
 const FILE_IO_WRAPPERS = ['uploadStoredAttachment', 'getStoredAttachment', 'deleteStoredAttachment'] as const
 
+// Named re-exports can place a public command implementation in a service query module.
+const exportedDomainFunctions = new Map<string, { path: string; name: string }>()
+interface TraceContext {
+  binary?: BinaryContext
+  visited?: Set<string>
+}
+
+interface CallTrace {
+  module: SourceModule
+  binaryRequest: (pathname: string, method: string) => void
+  native: (name: string) => void
+  target: (path: string, name: string) => void
+}
+const traceCall = (
+  child: ts.CallExpression,
+  method: string,
+  { module, binaryRequest, native, target }: CallTrace,
+): void => {
+  const { expression } = child
+  const imported = importedSymbol(module, expression)
+  if (imported?.name === 'coreFileRequest') {
+    const pathname = pathLiteral(child.arguments[1])
+    if (Predicate.isNullish(pathname) || String.isEmpty(pathname)) {
+      assert.fail(`Unresolved Core file path in ${module.path}`)
+    }
+    binaryRequest(pathname, method)
+  } else if (ts.isPropertyAccessExpression(expression) && coreMethodName.test(expression.name.text)) {
+    native(expression.name.text)
+  } else if (
+    ts.isPropertyAccessExpression(expression) &&
+    expression.name.text === 'fetch' &&
+    ts.isPropertyAccessExpression(expression.expression) &&
+    expression.expression.name.text === 'CORE'
+  ) {
+    const request = child.arguments.at(0)
+    const pathname =
+      Predicate.isNotNullish(request) && ts.isNewExpression(request) ? pathLiteral(request.arguments?.[0]) : undefined
+    if (Predicate.isNullish(pathname) || String.isEmpty(pathname)) {
+      assert.fail(`Unresolved native fetch address in ${module.path}`)
+    }
+    binaryRequest(new URL(pathname).pathname, method)
+  } else if (imported) {
+    target(imported.path, imported.name)
+  }
+  // Factory arguments bind commands just as calls do: operation(..., agents.registerAgent).
+  Iterable.forEach(child.arguments, (argument): void => {
+    const reference = importedSymbol(module, argument)
+    if (reference) {
+      target(reference.path, reference.name)
+    }
+  })
+}
+
 /**
  * Trace named functions, native method bindings and only the selected binary request branch.
  *
  * @param {SourceModule} module The parsed module that owns the node.
  * @param {ts.Node} node The function or statement to trace.
- * @param {BinaryContext} binary The optional context that selects the binary request branch.
- * @param {Set<string>} visited The trace targets already visited along this path.
+ * @param {TraceContext} context The selected binary request branch and the targets visited along this path.
  * @returns {Set<string>} The qualified domain operations reachable from the selected node.
  */
 const domainOperations = function domainOperations(
   module: SourceModule,
   node: ts.Node,
-  binary?: BinaryContext,
-  visited = new Set<string>(),
+  { binary, visited = new Set<string>() }: TraceContext = {},
 ): Set<string> {
   const keys = new Set<string>()
   const merge = (items: Iterable<string>): void => {
@@ -542,8 +594,7 @@ const domainOperations = function domainOperations(
       return
     }
     if (exportedDomainFunctions.has(id) || path.startsWith(`${COMMANDS}/`)) {
-      const command = sourceModule(path)
-      const reexport = command.reexports.get(name)
+      const reexport = sourceModule(path).reexports.get(name)
       if (reexport) {
         visited.add(id)
         target(reexport.path, reexport.name)
@@ -569,10 +620,10 @@ const domainOperations = function domainOperations(
     const implementation = sourceModule(path)
     const body = implementation.functions.get(name)
     if (body) {
-      merge(domainOperations(implementation, body, binary, new Set([...visited, id])))
+      merge(domainOperations(implementation, body, { binary, visited: new Set([...visited, id]) }))
     } else {
       const reexport = implementation.imports.get(name)
-      if (reexport?.name) {
+      if (reexport && isNonEmptyText(reexport.name)) {
         target(reexport.path, reexport.name)
       }
     }
@@ -580,7 +631,7 @@ const domainOperations = function domainOperations(
   const native = function native(name: string): void {
     const handler = coreMethods.get(name)
     if (handler) {
-      merge(domainOperations(handler.module, handler.node, undefined, new Set([...visited, name])))
+      merge(domainOperations(handler.module, handler.node, { visited: new Set([...visited, name]) }))
     } else {
       assert.fail(`No concrete Core handler for ${name}`)
     }
@@ -590,7 +641,9 @@ const domainOperations = function domainOperations(
     const findFetch = function findFetch(child: ts.Node): void {
       if (ts.isPropertyAssignment(child) && ts.isIdentifier(child.name) && child.name.text === 'fetch') {
         merge(
-          domainOperations(worker, child.initializer, { pathname: pathname.split('?')[0], method, values: new Map() }),
+          domainOperations(worker, child.initializer, {
+            binary: { pathname: pathname.split('?')[0], method, values: new Map() },
+          }),
         )
         return
       }
@@ -598,41 +651,7 @@ const domainOperations = function domainOperations(
     }
     findFetch(worker.ast)
   }
-  const traceCall = function traceCall(child: ts.CallExpression, method: string): void {
-    const { expression } = child
-    const imported = importedSymbol(module, expression)
-    if (imported?.name === 'coreFileRequest') {
-      const pathname = pathLiteral(child.arguments[1])
-      if (Predicate.isNullish(pathname) || String.isEmpty(pathname)) {
-        assert.fail(`Unresolved Core file path in ${module.path}`)
-      }
-      binaryRequest(pathname, method)
-    } else if (ts.isPropertyAccessExpression(expression) && coreMethodName.test(expression.name.text)) {
-      native(expression.name.text)
-    } else if (
-      ts.isPropertyAccessExpression(expression) &&
-      expression.name.text === 'fetch' &&
-      ts.isPropertyAccessExpression(expression.expression) &&
-      expression.expression.name.text === 'CORE'
-    ) {
-      const request = child.arguments.at(0)
-      const pathname =
-        Predicate.isNotNullish(request) && ts.isNewExpression(request) ? pathLiteral(request.arguments?.[0]) : undefined
-      if (Predicate.isNullish(pathname) || String.isEmpty(pathname)) {
-        assert.fail(`Unresolved native fetch address in ${module.path}`)
-      }
-      binaryRequest(new URL(pathname).pathname, method)
-    } else if (imported) {
-      target(imported.path, imported.name)
-    }
-    // Factory arguments bind commands just as calls do: operation(..., agents.registerAgent).
-    Iterable.forEach(child.arguments, (argument): void => {
-      const reference = importedSymbol(module, argument)
-      if (reference) {
-        target(reference.path, reference.name)
-      }
-    })
-  }
+  const calls = { module, binaryRequest, native, target }
   const visit = function visit(child: ts.Node, method = binary?.method ?? 'GET'): boolean {
     if (binary) {
       const returns = visitBinaryControl(child, binary, (nested) => visit(nested, method))
@@ -642,7 +661,7 @@ const domainOperations = function domainOperations(
     }
     const isCall = ts.isCallExpression(child)
     if (isCall) {
-      traceCall(child, method)
+      traceCall(child, method, calls)
     }
     const nestedMethod =
       isCall &&
@@ -678,14 +697,12 @@ const exportedFunctionNames = (path: string): string[] =>
     .filter((statement) => statement.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.ExportKeyword) === true)
     .flatMap((statement) => declaredFunctions(statement).map(({ name }) => name))
 
-// Named re-exports can place a public command implementation in a service query module.
-const exportedDomainFunctions = new Map<string, { path: string; name: string }>()
 const indexDomainFunctions = (): void => {
-  for (const path of expandToFiles(COMMANDS)) {
-    for (const name of exportedFunctionNames(path)) {
+  Iterable.forEach(expandToFiles(COMMANDS), (path) => {
+    Iterable.forEach(exportedFunctionNames(path), (name) => {
       exportedDomainFunctions.set(`${path}:${name}`, { path, name })
-    }
-    for (const target of sourceModule(path).reexports.values()) {
+    })
+    Iterable.forEach(sourceModule(path).reexports.values(), (target) => {
       if (
         target.path.startsWith(`${SERVICES}/`) &&
         !target.path.startsWith(`${COMMANDS}/`) &&
@@ -693,8 +710,8 @@ const indexDomainFunctions = (): void => {
       ) {
         exportedDomainFunctions.set(`${target.path}:${target.name}`, target)
       }
-    }
-  }
+    })
+  })
 }
 
 const serviceOperationsUsedIn = function serviceOperationsUsedIn(...paths: string[]): Set<string> {
@@ -787,6 +804,19 @@ const runtimeToolNames = coreMCPTools.map((tool) => tool.name)
 
 // ---------------------------------------------------------------------------
 
+const binaryFixtureOperations = function binaryFixtureOperations(method: string, pathname: string): Set<string> {
+  const module = sourceModule(
+    nodePath.join(SRC, 'routes', `parity-binary-${method}-${encodeURIComponent(pathname)}.ts`),
+    `
+        import { coreFileRequest } from '../http/core-files'
+        router.${method}('/surface', (ctx) => coreFileRequest(ctx, '${pathname}'))
+      `,
+  )
+  return domainOperations(module, module.ast)
+}
+const expectedToolName = (serviceFunction: ServiceFn): string =>
+  TOOL_NAME_ALIASES[serviceFunction.key] ?? snakeCase(serviceFunction.fn)
+
 describe('covers MCP surface parity (PROJ-623)', () => {
   const toolOperations = new Map<string, Set<string>>()
   const serviceFns: ServiceFn[] = []
@@ -808,10 +838,10 @@ describe('covers MCP surface parity (PROJ-623)', () => {
       mcpIdentifiers.add(key.split(':')[1])
     })
 
-    for (const { path, name: fn } of exportedDomainFunctions.values()) {
+    Iterable.forEach(exportedDomainFunctions.values(), ({ path, name: fn }) => {
       const key = `${nodePath.basename(path)}:${fn}`
       serviceFns.push({ key, fn, onMcp: mcpOperations.has(key), onRest: restOperations.has(key) })
-    }
+    })
   })
 
   test('traces qualified aliases and namespace facade calls to their actual Core commands', () => {
@@ -870,23 +900,18 @@ describe('covers MCP surface parity (PROJ-623)', () => {
   })
 
   test('traces only the selected native binary pathname and HTTP method', () => {
-    const operations = function operations(method: string, pathname: string): Set<string> {
-      const module = sourceModule(
-        nodePath.join(SRC, 'routes', `parity-binary-${method}-${encodeURIComponent(pathname)}.ts`),
-        `
-        import { coreFileRequest } from '../http/core-files'
-        router.${method}('/surface', (ctx) => coreFileRequest(ctx, '${pathname}'))
-      `,
-      )
-      return domainOperations(module, module.ast)
-    }
-    expect([...operations('get', '/files/attachment')]).toStrictEqual(['files.ts:getAttachmentForDownload'])
-    const upload = operations('post', '/files')
+    expect([...binaryFixtureOperations('get', '/files/attachment')]).toStrictEqual([
+      'files.ts:getAttachmentForDownload',
+    ])
+    expect([...binaryFixtureOperations('get', '/wiki-export')]).toStrictEqual(['wiki-export.ts:exportWiki'])
+    expect([...binaryFixtureOperations('get', '/unregistered')]).toStrictEqual([])
+  })
+
+  test('traces uploads to both writes without reaching download', () => {
+    const upload = binaryFixtureOperations('post', '/files')
     expect(upload.has('files.ts:uploadStoredAttachment')).toBe(true)
     expect(upload.has('files.ts:recordUpload')).toBe(true)
     expect(upload.has('files.ts:getAttachmentForDownload')).toBe(false)
-    expect([...operations('get', '/wiki-export')]).toStrictEqual(['wiki-export.ts:exportWiki'])
-    expect([...operations('get', '/unregistered')]).toStrictEqual([])
   })
 
   test('finds the source it is meant to be checking', () => {
@@ -954,10 +979,7 @@ describe('covers MCP surface parity (PROJ-623)', () => {
 
   test('has no service function name exported from two different files', () => {
     // Count only canonical domain exports, not the intentional same-named adapter facades.
-    const byName = new Map<string, string[]>()
-    Iterable.forEach(serviceFns, ({ fn, key }): void => {
-      byName.set(fn, [...(byName.get(fn) ?? []), key.split(':')[0]])
-    })
+    const byName = Map.groupBy(serviceFns, ({ fn }) => fn)
     const collisions = [...byName].filter(([, files]) => files.length > 1)
     expect(collisions).toStrictEqual([])
   })
@@ -980,26 +1002,23 @@ describe('covers MCP surface parity (PROJ-623)', () => {
     })
 
     test('has no duplicate tool names', () => {
-      const counts = new Map<string, number>()
-      Iterable.forEach(runtimeToolNames, (name): void => {
-        counts.set(name, (counts.get(name) ?? 0) + 1)
-      })
-      const dupes = [...counts].filter(([, count]) => count > 1).map(([name]) => name)
+      const dupes = [...Map.groupBy(runtimeToolNames, (name) => name)]
+        .filter(([, occurrences]) => occurrences.length > 1)
+        .map(([name]) => name)
       expect(dupes).toStrictEqual([])
     })
 
     test('classifies every tool into exactly one group', () => {
       expect.hasAssertions()
-      const byTool = new Map<string, string[]>()
-      Iterable.forEach(TOOL_DOMAINS, (domain): void => {
-        Iterable.forEach(domain.tools, (tool): void => {
-          byTool.set(tool.name, [...(byTool.get(tool.name) ?? []), domain.group])
-        })
-      })
-      const unclassified = runtimeToolNames.filter((toolName) => (byTool.get(toolName) ?? []).length !== 1)
+      const byTool = Map.groupBy(
+        TOOL_DOMAINS.flatMap((domain) => domain.tools.map((tool) => ({ name: tool.name, group: domain.group }))),
+        (entry) => entry.name,
+      )
+      const classifiedOnce = new Set([...byTool].filter(([, entries]) => entries.length === 1).map(([name]) => name))
+      const unclassified = runtimeToolNames.filter((name) => !classifiedOnce.has(name))
       expect(unclassified).toStrictEqual([])
       Iterable.forEach(byTool.values(), (groups): void => {
-        expect(['Coordination', 'Project data']).toContain(groups[0])
+        expect(['Coordination', 'Project data']).toContain(groups[0].group)
       })
     })
 
@@ -1009,21 +1028,24 @@ describe('covers MCP surface parity (PROJ-623)', () => {
     })
   })
 
+  const isRegisteredToolOperation = (key: string, tool: string): boolean =>
+    catalogToolNames.includes(tool) && toolOperations.get(tool)?.has(key) === true
+
   describe('service functions vs both surfaces', () => {
     test('exposes every MCP-wired operation over REST too', () => {
       const gaps = serviceFns
-        .filter(
-          (serviceFunction) => serviceFunction.onMcp && !serviceFunction.onRest && !(serviceFunction.key in MCP_ONLY),
-        )
+        .filter((serviceFunction) => serviceFunction.onMcp)
+        .filter((serviceFunction) => !serviceFunction.onRest)
+        .filter((serviceFunction) => !(serviceFunction.key in MCP_ONLY))
         .map((serviceFunction) => serviceFunction.key)
       expect(gaps).toStrictEqual([])
     })
 
     test('exposes every REST-wired operation as an MCP tool too', () => {
       const gaps = serviceFns
-        .filter(
-          (serviceFunction) => serviceFunction.onRest && !serviceFunction.onMcp && !(serviceFunction.key in REST_ONLY),
-        )
+        .filter((serviceFunction) => serviceFunction.onRest)
+        .filter((serviceFunction) => !serviceFunction.onMcp)
+        .filter((serviceFunction) => !(serviceFunction.key in REST_ONLY))
         .map((serviceFunction) => serviceFunction.key)
       expect(gaps).toStrictEqual([])
     })
@@ -1031,14 +1053,9 @@ describe('covers MCP surface parity (PROJ-623)', () => {
     test("names every MCP-wired operation's tool after its service function", () => {
       const mismatched = serviceFns
         .filter((serviceFunction) => serviceFunction.onMcp)
-        .filter((serviceFunction) => {
-          const expected = TOOL_NAME_ALIASES[serviceFunction.key] ?? snakeCase(serviceFunction.fn)
-          return !catalogToolNames.includes(expected) || toolOperations.get(expected)?.has(serviceFunction.key) !== true
-        })
-        .map(
-          (serviceFunction) =>
-            `${serviceFunction.key} -> ${TOOL_NAME_ALIASES[serviceFunction.key] ?? snakeCase(serviceFunction.fn)}`,
-        )
+        .map((serviceFunction) => ({ key: serviceFunction.key, expected: expectedToolName(serviceFunction) }))
+        .filter(({ key, expected }) => !isRegisteredToolOperation(key, expected))
+        .map(({ key, expected }) => `${key} -> ${expected}`)
       expect(mismatched).toStrictEqual([])
     })
   })
