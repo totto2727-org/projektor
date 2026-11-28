@@ -29,5 +29,6 @@ export const runProjectMetricQuery = async function runProjectMetricQuery<
   if (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(await effectiveProjectRole(ctx, input.projectId))) {
     throw new NotFoundError('Project not found')
   }
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The Promise metric commands delegate the project membership check and metric query to this operation.
   return Effect.runPromise(query(ctx.db, ctx.workspaceId, input))
 }
