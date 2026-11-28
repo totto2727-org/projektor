@@ -25,13 +25,19 @@ import { createTestDatabase } from '@/test/database.ts'
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
 
-const fixture = function fixture() {
+type IncrementCounter = (key: string, windowSecs: number, nowSecs: number) => Promise<{ count: number; slot: number }>
+interface RateLimitFixture {
+  env: RequestRateLimitEnv
+  apiEnv: ApiEnv
+  handlers: ReturnType<typeof makeApiRateLimitHandlers<never>>
+  increment: ReturnType<typeof vi.fn<IncrementCounter>>
+  idFromName: ReturnType<typeof vi.fn<(key: string) => string>>
+}
+const fixture = function fixture(): ReturnType<typeof createTestDatabase> & RateLimitFixture {
   const database = createTestDatabase()
   databases.push(database)
   const counters = new Map<string, { count: number; slot: number }>()
-  const increment = vi.fn<
-    (key: string, windowSecs: number, nowSecs: number) => Promise<{ count: number; slot: number }>
-  >(async (key: string, windowSecs: number, nowSecs: number) => {
+  const increment = vi.fn<IncrementCounter>(async (key: string, windowSecs: number, nowSecs: number) => {
     const slot = Math.floor(nowSecs / windowSecs) * windowSecs
     const previous = counters.get(key)
     const counter = { count: previous?.slot === slot ? previous.count + 1 : 1, slot }
@@ -76,14 +82,16 @@ const consume = async function consume(count: number, req: Request, env: Request
   })
 }
 
-describe('shared request rate-limit policy', () => {
-  afterEach(() => {
-    vi.useRealTimers()
-    vi.restoreAllMocks()
-    Iterable.forEach(databases.splice(0), (database) => {
-      database.close()
-    })
+const resetRateLimitFixture = (): void => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  Iterable.forEach(databases.splice(0), (database) => {
+    database.close()
   })
+}
+
+describe('shared request rate-limit policy', () => {
+  afterEach(resetRateLimitFixture)
 
   test('retains 300 IP and 600 bearer defaults, with no JWT or app auth bindings', async () => {
     const testFixture = fixture()
@@ -145,15 +153,22 @@ describe('shared request rate-limit policy', () => {
     await expect(
       apiBumpRateCounter({ ...testFixture.apiEnv, ENVIRONMENT: 'production' }, 'authfail:ip:test', 60),
     ).resolves.toBe(1)
-    expect(apiTimeout).toBe(LIMITER_TIMEOUT_MS)
-    expect(apiObjectName).toBe(rateLimiterObjectName)
+    expect({ timeout: apiTimeout, objectName: apiObjectName }).toStrictEqual({
+      timeout: LIMITER_TIMEOUT_MS,
+      objectName: rateLimiterObjectName,
+    })
     await expect(bumpRateCounter(testFixture.env, 'authfail:ip:test', 60)).resolves.toBe(2)
     expect(testFixture.increment).toHaveBeenCalledWith('authfail:ip:test', 60, 185)
   })
+})
+
+describe('rate limit storage failures and pruning', () => {
+  afterEach(resetRateLimitFixture)
 
   test('fails open on rejected or stalled DO calls without switching to D1', async () => {
     const testFixture = fixture()
     vi.spyOn(console, 'error').mockImplementation(Function.constVoid)
+    // oxlint-disable-next-line rules/require-tagged-error -- A failed Durable Object RPC rejects with a native untagged Error.
     testFixture.increment.mockRejectedValueOnce(new Error('offline'))
     await expect(checkRateLimit(request(), testFixture.env)).resolves.toBeUndefined()
     vi.useFakeTimers()
@@ -181,6 +196,7 @@ describe('shared request rate-limit policy', () => {
     testFixture.env.RATE_LIMIT_TEST_NOW_MS = '180000'
     await expect(checkRateLimit(request(), testFixture.env)).resolves.toBeUndefined()
     expect(testFixture.sqlite.prepare('SELECT count FROM rate_limit').get()?.count).toBe(1)
+    // oxlint-disable-next-line rules/require-tagged-error -- The fallback exercises a D1 driver rejection during its atomic batch.
     vi.spyOn(testFixture.db, 'batch').mockRejectedValueOnce(new Error('D1 unavailable'))
     vi.spyOn(console, 'error').mockImplementation(Function.constVoid)
     await expect(checkRateLimit(request(), testFixture.env)).resolves.toBeUndefined()
@@ -210,6 +226,10 @@ describe('shared request rate-limit policy', () => {
       window_start: 120,
     })
   })
+})
+
+describe('rate limits through the API binding', () => {
+  afterEach(resetRateLimitFixture)
 
   test('shares the same counter between the API HTTP wrapper and another kernel caller', async () => {
     const testFixture = fixture()
@@ -260,9 +280,8 @@ describe('shared request rate-limit policy', () => {
     const env = {
       ...testFixture.apiEnv,
       CORE: {
-        apiCheckRateLimit: async () => {
-          throw new Error('private-driver-detail')
-        },
+        // oxlint-disable-next-line rules/require-tagged-error -- Model a native transport rejection with a private driver diagnostic.
+        apiCheckRateLimit: vi.fn<() => Promise<string>>().mockRejectedValue(new Error('private-driver-detail')),
       } as unknown as Fetcher,
     }
     const app = new Hono<HonoEnv>()
@@ -275,14 +294,9 @@ describe('shared request rate-limit policy', () => {
 
   test('rejects malformed counter requests before touching storage', async () => {
     const testFixture = fixture()
-    const result = await runTestEffect(
-      Effect.flip(
-        decodeCoreReply(
-          Schema.Number,
-          testFixture.handlers.apiBumpRateCounter({ key: 'authfail:ip:test', windowSecs: 0 }),
-        ),
-      ),
-    )
+    const invocation = testFixture.handlers.apiBumpRateCounter({ key: 'authfail:ip:test', windowSecs: 0 })
+    const decoded = decodeCoreReply(Schema.Number, invocation)
+    const result = await runTestEffect(Effect.flip(decoded))
     expect(result.status).toBe(400)
     expect(testFixture.increment).not.toHaveBeenCalled()
     expect(testFixture.sqlite.prepare('SELECT COUNT(*) AS count FROM rate_limit').get()?.count).toBe(0)
