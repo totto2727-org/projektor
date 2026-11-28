@@ -1,11 +1,12 @@
-import { Predicate, Schema, Iterable } from 'effect'
+import { Effect, Predicate, Schema, Iterable } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { issuesTools } from '#api/mcp/issues.ts'
 import { ApiResults } from '#contracts/api-results.ts'
 import { ListIssuesSchema } from '#contracts/inputs/issues.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { runIndexedInOrder, runInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect, runIndexedInOrder, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import {
@@ -33,6 +34,7 @@ import {
   ItemsResponse,
   parseNativeMcpText,
   IdResponse,
+  IdListResponse,
   JsonListResponse,
   TitleListResponse,
   readNativeJson,
@@ -40,9 +42,7 @@ import {
 } from './response-json.ts'
 
 const callMcpTool = async function callMcpTool(
-  workspaceId: string,
-  token: string,
-  slug: string,
+  { workspaceId, token, slug }: Pick<IssueProjectFixture, 'workspaceId' | 'token' | 'slug'>,
   params: unknown,
 ): Promise<{
   result?: { content: { text: string }[] }
@@ -93,7 +93,9 @@ const seedScenarioFixture = async function seedScenarioFixture(): Promise<
     role: 'owner',
   })
 
-  const listIssues = async function listIssues(url = 'http://localhost/api/issues') {
+  const listIssues = async function listIssues(
+    url = 'http://localhost/api/issues',
+  ): Promise<{ res: Response; page: typeof ApiResults.apiListIssues.Type }> {
     const res = await fetchNativeApi(url, { headers: authHeaders(token, slug) })
     return { res, page: await readNativeJson(res, ApiResults.apiListIssues) }
   }
@@ -118,7 +120,8 @@ const completedAtOf = async function completedAtOf(id: string): Promise<number |
   const row = await env.DB.prepare('SELECT completed_at FROM issues WHERE id = ?')
     .bind(id)
     .first<{ completed_at: number | null }>()
-  return row?.completed_at ?? null
+  assert.exists(row)
+  return row.completed_at
 }
 
 const flowTimestampsOf = async function flowTimestampsOf(
@@ -127,7 +130,8 @@ const flowTimestampsOf = async function flowTimestampsOf(
   const row = await env.DB.prepare('SELECT ready_at, claimed_at, done_at FROM issues WHERE id = ?')
     .bind(id)
     .first<{ ready_at: number | null; claimed_at: number | null; done_at: number | null }>()
-  return row ?? { ready_at: null, claimed_at: null, done_at: null }
+  assert.exists(row)
+  return row
 }
 
 const reviewFieldsOf = async function reviewFieldsOf(
@@ -136,7 +140,8 @@ const reviewFieldsOf = async function reviewFieldsOf(
   const row = await env.DB.prepare('SELECT in_review_at, review_bounce_count FROM issues WHERE id = ?')
     .bind(id)
     .first<{ in_review_at: number | null; review_bounce_count: number }>()
-  return row ?? { in_review_at: null, review_bounce_count: 0 }
+  assert.exists(row)
+  return row
 }
 
 const gateRejectionCountOf = async function gateRejectionCountOf(id: string): Promise<number> {
@@ -540,7 +545,7 @@ describe('issues API', () => {
 
   test('handles GET /api/issues/:id returns 404 for unknown id', async () => {
     const { slug, token } = await seedScenarioFixture()
-    const res = await fetchNativeApi(`http://localhost/api/issues/${crypto.randomUUID()}`, {
+    const res = await fetchNativeApi(`http://localhost/api/issues/${await runTestEffect(fixtureUuid)}`, {
       headers: authHeaders(token, slug),
     })
     expect(res.status).toBe(404)
@@ -1427,9 +1432,7 @@ describe('issues API — includeRollups/includeBody/assignee=me (perf sweep)', (
     await seedIssue(workspaceId, projectId, userId, { parentId, status: 'done' })
 
     const { page } = await listIssues(`http://localhost/api/issues?noParent=true&includeRollups=1`)
-    const parentItem = page.items.find((item) => item.id === parentId) as {
-      rollup: { total: number; byStatus: Record<string, number>; done: number; remaining: number }
-    }
+    const parentItem = page.items.find((item) => item.id === parentId)
     expect(parentItem).toMatchObject({ rollup: { total: 3, byStatus: { backlog: 2, done: 1 }, done: 1, remaining: 2 } })
   })
 
@@ -1468,11 +1471,9 @@ describe('issues API — includeRollups/includeBody/assignee=me (perf sweep)', (
     expect(single.rollup.done).toBe(1)
 
     const { page } = await listIssues(`http://localhost/api/issues?noParent=true&includeRollups=1`)
-    const parentItem = page.items.find((item) => item.id === parentId) as {
-      rollup: { total: number; done: number }
-    }
-    expect(parentItem.rollup.total).toBe(single.rollup.total)
-    expect(parentItem.rollup.done).toBe(single.rollup.done)
+    const parentItem = page.items.find((item) => item.id === parentId)
+    expect(parentItem).toHaveProperty('rollup.total', single.rollup.total)
+    expect(parentItem).toHaveProperty('rollup.done', single.rollup.done)
   })
 
   test('includeRollups groups by raw status even when status_category diverges, matching getIssue', async () => {
@@ -1506,12 +1507,11 @@ describe('issues API — includeRollups/includeBody/assignee=me (perf sweep)', (
     const single = await readNativeJson(getRes, singleShape)
 
     const { page } = await listIssues(`http://localhost/api/issues?noParent=true&includeRollups=1`)
-    const parentItem = page.items.find((item) => item.id === parentId) as {
-      rollup: { total: number; byStatus: Record<string, number>; done: number }
-    }
+    const parentItem = page.items.find((item) => item.id === parentId)
+    assert.exists(parentItem)
     expect(parentItem.rollup).toStrictEqual(single.rollup)
-    expect(parentItem.rollup.byStatus).toStrictEqual({ backlog: 1 })
-    expect(parentItem.rollup.done).toBe(0)
+    expect(single.rollup.byStatus).toStrictEqual({ backlog: 1 })
+    expect(parentItem).toHaveProperty('rollup.done', 0)
   })
 
   // PROJ-442
@@ -1573,7 +1573,7 @@ const seedOwnerMcpFixture = async function seedOwnerMcpFixture(): Promise<
   const { token, slug, workspaceId, projectId }: Omit<IssueProjectFixture, 'userId'> = await seedOwnerProjectFixture()
 
   const mcpCall = async function mcpCall(params: unknown): ReturnType<typeof callMcpTool> {
-    return callMcpTool(workspaceId, token, slug, params)
+    return callMcpTool({ workspaceId, token, slug }, params)
   }
   return { mcpCall, projectId, slug, token, workspaceId }
 }
@@ -1790,16 +1790,10 @@ describe('issues MCP — list_issues filter parity (PROJ-243)', () => {
         JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list' }),
       ),
     )
-    const bodyShape = Schema.Struct({
-      result: Schema.Struct({
-        tools: Schema.Array(
-          Schema.Struct({
-            inputSchema: Schema.Struct({ properties: Schema.Record(Schema.String, Schema.Unknown) }),
-            name: Schema.String,
-          }),
-        ).pipe(Schema.mutable),
-      }),
-    })
+    const inputSchema = Schema.Struct({ properties: JsonRecordResponse })
+    const catalogTool = Schema.Struct({ name: Schema.String, inputSchema })
+    const result = Schema.Struct({ tools: Schema.Array(catalogTool) })
+    const bodyShape = Schema.Struct({ result })
     const body = await readNativeJson(res, bodyShape)
     const listIssuesTool = body.result.tools.find((tool) => tool.name === 'list_issues')
     assert.isDefined(listIssuesTool)
@@ -1866,7 +1860,7 @@ describe('issues KV cache', () => {
 			 SELECT ?, workspace_id, project_id, number + 1000, 'sneaky child', 'todo', 'none', '[]',
 			   id, created_by_id, created_at, updated_at FROM issues WHERE id = ?`,
     )
-      .bind(crypto.randomUUID(), id)
+      .bind(await runTestEffect(fixtureUuid), id)
       .run()
 
     // Second GET should return the cached value, not the corrupted D1 row
@@ -1978,7 +1972,7 @@ describe('issues KV cache', () => {
 			 SELECT ?, workspace_id, project_id, number + 1000, 'sneaky child', 'todo', 'none', '[]',
 			   id, created_by_id, created_at, updated_at FROM issues WHERE id = ?`,
     )
-      .bind(crypto.randomUUID(), id)
+      .bind(await runTestEffect(fixtureUuid), id)
       .run()
 
     // Second GET by ref should return the cached value, not the corrupted D1 row
@@ -2138,13 +2132,16 @@ describe('get_prioritized_issues MCP tool', () => {
 
     const body = await callPrioritized({ includeNotReady: true })
     expect(body.error).toBeUndefined()
-    const data = JSON.parse(readNativeMcpResultText(body.result)) as {
-      issues: {
-        title: string
-        _score: number
-        _score_breakdown: { centrality: number; priority: number; story_points: number }
-      }[]
-    }
+    const scoreBreakdown = Schema.Struct({
+      centrality: Schema.Number,
+      priority: Schema.Number,
+      story_points: Schema.Number,
+    })
+    const rankedIssue = Schema.Struct({ title: Schema.String, _score: Schema.Number, _score_breakdown: scoreBreakdown })
+    const data = parseNativeMcpText(
+      readNativeMcpResultText(body.result),
+      Schema.Struct({ issues: Schema.Array(rankedIssue) }),
+    )
     expect(data.issues.length).toBeGreaterThan(0)
     expect(data.issues.some((issue) => issue.title === 'High prio')).toBe(true)
     Iterable.forEach(data.issues, ({ _score: score, _score_breakdown: breakdown }) => {
@@ -2207,10 +2204,11 @@ describe('get_prioritized_issues MCP tool', () => {
 
     const body = await callPrioritized({ includeNotReady: true })
     expect(body.error).toBeUndefined()
+    const scoredIssue = Schema.Struct({ _score: Schema.Number, title: Schema.String })
     const data = parseNativeMcpText(
       readNativeMcpResultText(body.result),
       Schema.Struct({
-        issues: Schema.Array(Schema.Struct({ _score: Schema.Number, title: Schema.String })).pipe(Schema.mutable),
+        issues: Schema.Array(scoredIssue),
       }),
     )
     const smallRow = data.issues.find((issue) => issue.title === 'Small')
@@ -2248,7 +2246,7 @@ describe('get_prioritized_issues MCP tool', () => {
       readNativeMcpResultText(defaultBody.result),
       Schema.Struct({
         droppedNotReady: Schema.Number,
-        issues: Schema.Array(Schema.Struct({ title: Schema.String })).pipe(Schema.mutable),
+        issues: TitleListResponse,
       }),
     )
     const defaultTitles = defaultParsed.issues.map((issue) => issue.title)
@@ -2257,17 +2255,16 @@ describe('get_prioritized_issues MCP tool', () => {
     // PROJ-291: dropped not-ready issues are surfaced as a count, not silently gone.
     expect(defaultParsed.droppedNotReady).toBeGreaterThanOrEqual(1)
 
+    const groomingIssue = Schema.Struct({
+      title: Schema.String,
+      needsGrooming: Schema.optional(Schema.Boolean),
+      missingCriteria: Schema.optional(Schema.Array(Schema.String)),
+    })
     const withNotReady = await callPrioritized({ includeNotReady: true })
     const data = parseNativeMcpText(
       readNativeMcpResultText(withNotReady.result),
       Schema.Struct({
-        issues: Schema.Array(
-          Schema.Struct({
-            missingCriteria: Schema.optional(Schema.Array(Schema.String).pipe(Schema.mutable)),
-            needsGrooming: Schema.optional(Schema.Boolean),
-            title: Schema.String,
-          }),
-        ).pipe(Schema.mutable),
+        issues: Schema.Array(groomingIssue),
       }),
     )
     const notReadyRow = data.issues.find((issue) => issue.title === 'Not ready')
@@ -2298,14 +2295,13 @@ describe('get_prioritized_issues MCP tool', () => {
 
     const body = await callPrioritized()
     expect(body.error).toBeUndefined()
+    const groomingStatus = Schema.Struct({ needsGrooming: Schema.optional(Schema.Boolean), title: Schema.String })
     const data = parseNativeMcpText(
       readNativeMcpResultText(body.result),
       Schema.Struct({
         degraded: Schema.optional(Schema.Boolean),
         droppedNotReady: Schema.Number,
-        issues: Schema.Array(
-          Schema.Struct({ needsGrooming: Schema.optional(Schema.Boolean), title: Schema.String }),
-        ).pipe(Schema.mutable),
+        issues: Schema.Array(groomingStatus),
       }),
     )
     expect(data.issues.map((issue) => issue.title)).toContain('Not ready')
@@ -2422,7 +2418,7 @@ const seedIssueInputValidationFixture = async function seedIssueInputValidationF
   })
 
   const mcpCall = async function mcpCall(params: unknown): ReturnType<typeof callMcpTool> {
-    return callMcpTool(workspaceId, token, slug, params)
+    return callMcpTool({ workspaceId, token, slug }, params)
   }
   return { mcpCall, projectId, slug, token, userId, workspaceId }
 }
@@ -2484,7 +2480,7 @@ const callIssueFixtureMcpTool = async function callIssueFixtureMcpTool(
   { slug, token, workspaceId }: IssueProjectFixture,
   params: unknown,
 ): ReturnType<typeof callMcpTool> {
-  return callMcpTool(workspaceId, token, slug, params)
+  return callMcpTool({ workspaceId, token, slug }, params)
 }
 
 describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => {
@@ -2615,14 +2611,20 @@ describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => 
       title: 'Hidden',
     })
 
-    const missingRes = await callMcpTool(roles.workspace.id, roles.member.token, roles.workspace.slug, {
-      arguments: { id: mine.id, parentId: crypto.randomUUID() },
-      name: 'update_issue',
-    })
-    const invisibleRes = await callMcpTool(roles.workspace.id, roles.member.token, roles.workspace.slug, {
-      arguments: { id: mine.id, parentId: hidden.id },
-      name: 'update_issue',
-    })
+    const missingRes = await callMcpTool(
+      { workspaceId: roles.workspace.id, token: roles.member.token, slug: roles.workspace.slug },
+      {
+        arguments: { id: mine.id, parentId: await runTestEffect(fixtureUuid) },
+        name: 'update_issue',
+      },
+    )
+    const invisibleRes = await callMcpTool(
+      { workspaceId: roles.workspace.id, token: roles.member.token, slug: roles.workspace.slug },
+      {
+        arguments: { id: mine.id, parentId: hidden.id },
+        name: 'update_issue',
+      },
+    )
 
     expect(missingRes.error).toBeUndefined()
     expect(invisibleRes.error).toBeUndefined()
@@ -2644,14 +2646,20 @@ describe('covers PROJ-713 — write tools resolve refs/keys server-side', () => 
       title: 'Hidden',
     })
 
-    const nonexistentRes = await callMcpTool(roles.workspace.id, roles.member.token, roles.workspace.slug, {
-      arguments: { projectId: 'NOPE' },
-      name: 'list_issues',
-    })
-    const invisibleRes = await callMcpTool(roles.workspace.id, roles.member.token, roles.workspace.slug, {
-      arguments: { projectId: 'HIDE' },
-      name: 'list_issues',
-    })
+    const nonexistentRes = await callMcpTool(
+      { workspaceId: roles.workspace.id, token: roles.member.token, slug: roles.workspace.slug },
+      {
+        arguments: { projectId: 'NOPE' },
+        name: 'list_issues',
+      },
+    )
+    const invisibleRes = await callMcpTool(
+      { workspaceId: roles.workspace.id, token: roles.member.token, slug: roles.workspace.slug },
+      {
+        arguments: { projectId: 'HIDE' },
+        name: 'list_issues',
+      },
+    )
 
     expect(nonexistentRes.error).toBeUndefined()
     expect(invisibleRes.error).toBeUndefined()
@@ -2720,9 +2728,10 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
       method: 'POST',
     })
     expect(res.status).toBe(400)
+    const fieldErrors = Schema.Record(Schema.String, Schema.Array(Schema.String))
     const bodyShape = Schema.Struct({
       error: Schema.Struct({
-        fieldErrors: Schema.Record(Schema.String, Schema.Array(Schema.String).pipe(Schema.mutable)),
+        fieldErrors,
       }),
     })
     const body = await readNativeJson(res, bodyShape)
@@ -3040,7 +3049,7 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     const issueMcpFixture = await seedProjectFixture({
       role: 'owner',
     })
-    const ids = Array.from({ length: 51 }, () => crypto.randomUUID())
+    const ids = await runTestEffect(Effect.replicateEffect(fixtureUuid, 51))
     const res = await callIssueFixtureMcpTool(issueMcpFixture, { arguments: { ids }, name: 'get_issues' })
     expect(res.error).toBeUndefined()
     expect(toolError(res)?.code).toBe('validation')
@@ -3057,7 +3066,7 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     assert.exists(row)
     const refA = `${row.key}-${issue.number}`
     const missingRef = `${row.key}-999999`
-    const missingId = crypto.randomUUID()
+    const missingId = await runTestEffect(fixtureUuid)
 
     const res = await callIssueFixtureMcpTool(issueMcpFixture, {
       arguments: { ids: [missingId, currentIssue.id], refs: [missingRef, refA] },
@@ -3067,7 +3076,7 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     const data = parseNativeMcpText(
       readNativeMcpResultText(res.result),
       Schema.Struct({
-        items: Schema.Array(Schema.Struct({ id: Schema.String })).pipe(Schema.mutable),
+        items: IdListResponse,
         missing: Schema.Array(Schema.String).pipe(Schema.mutable),
       }),
     )
@@ -3122,7 +3131,7 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     })
     expect(res.status).toBe(200)
     const dataShape = Schema.Struct({
-      items: Schema.Array(Schema.Struct({ title: Schema.String })).pipe(Schema.mutable),
+      items: TitleListResponse,
     })
     const data = await readNativeJson(res, dataShape)
     expect(data.items.map((item) => item.title).toSorted()).toStrictEqual(['REST Batch A', 'REST Batch B'])
@@ -3174,7 +3183,7 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     const data = parseNativeMcpText(
       readNativeMcpResultText(res.result),
       Schema.Struct({
-        items: Schema.Array(Schema.Struct({ id: Schema.String })).pipe(Schema.mutable),
+        items: IdListResponse,
         missing: Schema.Array(Schema.String).pipe(Schema.mutable),
       }),
     )
@@ -3255,14 +3264,15 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     )
     expect(res.status).toBe(200)
     const dataShape = Schema.Struct({
-      items: Schema.Array(Schema.Struct({ id: Schema.String })).pipe(Schema.mutable),
+      items: IdListResponse,
       missing: Schema.Array(Schema.String).pipe(Schema.mutable),
     })
     const data = await readNativeJson(res, dataShape)
     expect(data.items.map((item) => item.id)).toStrictEqual([issue.id])
     expect(data.missing).toStrictEqual([gone])
 
-    const ids = Array.from({ length: 51 }, () => crypto.randomUUID()).join(',')
+    const issueIds = await runTestEffect(Effect.replicateEffect(fixtureUuid, 51))
+    const ids = issueIds.join(',')
     const tooMany = await fetchNativeApi(`http://localhost/api/issues/batch?ids=${ids}`, {
       headers: authHeaders(token, slug),
     })
@@ -3285,15 +3295,18 @@ describe('covers PROJ-931 — get_issues project visibility', () => {
     const hiddenRef = `HIDN-${hidden.number}`
     const visibleRef = `SEEN-${visible.number}`
 
-    const res = await callMcpTool(roles.workspace.id, roles.member.token, roles.workspace.slug, {
-      arguments: { ids: [hidden.id], refs: [hiddenRef, visibleRef] },
-      name: 'get_issues',
-    })
+    const res = await callMcpTool(
+      { workspaceId: roles.workspace.id, token: roles.member.token, slug: roles.workspace.slug },
+      {
+        arguments: { ids: [hidden.id], refs: [hiddenRef, visibleRef] },
+        name: 'get_issues',
+      },
+    )
     expect(res.error).toBeUndefined()
     const data = parseNativeMcpText(
       readNativeMcpResultText(res.result),
       Schema.Struct({
-        items: Schema.Array(Schema.Struct({ id: Schema.String })).pipe(Schema.mutable),
+        items: IdListResponse,
         missing: Schema.Array(Schema.String).pipe(Schema.mutable),
       }),
     )
@@ -3305,7 +3318,7 @@ describe('covers PROJ-931 — get_issues project visibility', () => {
       { headers: authHeaders(roles.member.token, roles.workspace.slug) },
     )
     const restDataShape = Schema.Struct({
-      items: Schema.Array(Schema.Struct({ id: Schema.String })).pipe(Schema.mutable),
+      items: IdListResponse,
       missing: Schema.Array(Schema.String).pipe(Schema.mutable),
     })
     const restData = await readNativeJson(rest, restDataShape)
@@ -3322,10 +3335,13 @@ describe('covers PROJ-931 — get_issues project visibility', () => {
       title: 'Other tenant',
     })
     const ref = `DUPE-${theirIssue.number}`
-    const res = await callMcpTool(mine.workspace.id, mine.owner.token, mine.workspace.slug, {
-      arguments: { ids: [theirIssue.id], refs: [ref] },
-      name: 'get_issues',
-    })
+    const res = await callMcpTool(
+      { workspaceId: mine.workspace.id, token: mine.owner.token, slug: mine.workspace.slug },
+      {
+        arguments: { ids: [theirIssue.id], refs: [ref] },
+        name: 'get_issues',
+      },
+    )
     const data = parseNativeMcpText(
       readNativeMcpResultText(res.result),
       Schema.Struct({
