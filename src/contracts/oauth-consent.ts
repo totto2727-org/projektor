@@ -1,19 +1,18 @@
 import type { AuthRequest } from '@cloudflare/workers-oauth-provider'
-import { String, Array, Predicate } from 'effect'
+import { String, Array, Predicate, Data } from 'effect'
 
 import { hasSingleItem } from '#contracts/item-count.ts'
 
 import { OAUTH_SCOPE_READ, OAUTH_SCOPE_WRITE, OAUTH_SCOPES_SUPPORTED } from './auth-scopes.ts'
 
 /** Provider mechanics validate clients, redirect URIs and PKCE. This contract binds the workspace audience. */
-export class OAuthRequestError extends Error {
-  public readonly code: 'invalid_target' | 'invalid_scope'
-  public readonly reason: string
+export class OAuthRequestError extends Data.TaggedError('OAuthRequestError')<{
+  code: 'invalid_target' | 'invalid_scope'
+  reason: string
+  message: string
+}> {
   public constructor(code: 'invalid_target' | 'invalid_scope', reason: string) {
-    super(reason)
-    this.code = code
-    this.reason = reason
-    this.name = 'OAuthRequestError'
+    super({ code, reason, message: reason })
   }
 }
 
