@@ -90,6 +90,7 @@ export const createExplicitDraftWrites = function createExplicitDraftWrites(
     }
   }
 
+  // oxlint-disable-next-line typescript/promise-function-async -- Return the queued task itself so its identity and tail settlement order remain unchanged.
   const discardDraftNow = function discardDraftNow(
     draftPage: WikiPageData,
     title: string,
@@ -121,6 +122,7 @@ export const createExplicitDraftWrites = function createExplicitDraftWrites(
     return task
   }
 
+  // oxlint-disable-next-line typescript/promise-function-async -- Return the queued task itself so its identity and tail settlement order remain unchanged.
   const publishDraft = function publishDraft(snapshot: DraftSnapshot): Promise<PublishedPage> {
     queue.suspendedRef.current = true
     queue.pendingRef.current = EMPTY_DRAFT_QUEUE
