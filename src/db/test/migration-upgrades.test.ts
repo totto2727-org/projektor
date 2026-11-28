@@ -43,7 +43,30 @@ const checkIntegrity = function checkIntegrity(db: DatabaseSync): void {
   expect(sqliteRowFields(db.prepare('PRAGMA integrity_check').get())).toStrictEqual({ integrity_check: 'ok' })
 }
 
-const pages = function pages(db: DatabaseSync) {
+const verifySearchIndex = (
+  db: DatabaseSync,
+  originalPages: ReturnType<ReturnType<DatabaseSync['prepare']>['all']>,
+): void => {
+  expect(
+    sqliteRowsFields(
+      db.prepare("SELECT page_id FROM wiki_fts WHERE wiki_fts MATCH 'searchneedle' ORDER BY page_id").all(),
+    ),
+  ).toStrictEqual(originalPages.map(({ id }) => ({ page_id: id })))
+  expect(sqliteRowsFields(db.prepare('SELECT page_id FROM wiki_fts ORDER BY page_id').all())).toStrictEqual(
+    originalPages.map(({ id }) => ({ page_id: id })),
+  )
+  expect(
+    sqliteRowsFields(
+      db
+        .prepare(
+          'SELECT p.id FROM wiki_pages p JOIN wiki_fts f ON f.rowid=p.search_rowid AND f.page_id=p.id ORDER BY p.id',
+        )
+        .all(),
+    ),
+  ).toStrictEqual(originalPages.map(({ id }) => ({ id })))
+}
+
+const pages = function pages(db: DatabaseSync): ReturnType<ReturnType<DatabaseSync['prepare']>['all']> {
   const rows = db.prepare('SELECT id,workspace_id,slug,version FROM wiki_pages ORDER BY id').all()
   return rows.map(({ id, slug, version, workspace_id }) => ({ id, slug, version, workspace_id }))
 }
@@ -172,23 +195,7 @@ describe('offline populated historical upgrades with approved fixture mappings',
           db.prepare('SELECT id,page_id,content,author_id,created_at FROM wiki_revisions ORDER BY id').all(),
         ).toStrictEqual(originalRevisions)
         verify(db)
-        expect(
-          sqliteRowsFields(
-            db.prepare("SELECT page_id FROM wiki_fts WHERE wiki_fts MATCH 'searchneedle' ORDER BY page_id").all(),
-          ),
-        ).toStrictEqual(originalPages.map(({ id }) => ({ page_id: id })))
-        expect(sqliteRowsFields(db.prepare('SELECT page_id FROM wiki_fts ORDER BY page_id').all())).toStrictEqual(
-          originalPages.map(({ id }) => ({ page_id: id })),
-        )
-        expect(
-          sqliteRowsFields(
-            db
-              .prepare(
-                'SELECT p.id FROM wiki_pages p JOIN wiki_fts f ON f.rowid=p.search_rowid AND f.page_id=p.id ORDER BY p.id',
-              )
-              .all(),
-          ),
-        ).toStrictEqual(originalPages.map(({ id }) => ({ id })))
+        verifySearchIndex(db, originalPages)
         checkIntegrity(db)
       } finally {
         db.close()
