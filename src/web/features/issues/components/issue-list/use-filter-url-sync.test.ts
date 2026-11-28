@@ -13,6 +13,7 @@ describe('parseDateField from the issue list URL', () => {
   })
 
   test('returns an empty string for null', () => {
+    // oxlint-disable-next-line unicorn/no-null -- URLSearchParams.get returns null for a missing key.
     expect(parseDateField(null)).toBe('')
   })
 
