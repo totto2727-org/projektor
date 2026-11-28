@@ -1,12 +1,14 @@
 import { makeWorkerBridge } from 'alchemy/Cloudflare/Bridge'
 import { WorkerEntrypoint } from 'cloudflare:workers'
-import { Iterable, Predicate } from 'effect'
+import { Data, Iterable, Predicate } from 'effect'
 import migrations from 'virtual:fixture-migrations'
 import entrypoint from 'virtual:production-core-entrypoint'
 
 import type { CoreEnvironment } from '#core/environment.ts'
 import { FixtureInitialization } from '#tests/fixture-initialization.ts'
 import { runInOrder } from '#tests/run-effect.ts'
+
+const MigrationHistoryError = Data.TaggedError('MigrationHistoryError')<Readonly<{ message: string }>>
 
 // Use the configured production module's default export, just like Alchemy's bundler.
 const NativeCore = makeWorkerBridge(WorkerEntrypoint, {
@@ -19,6 +21,7 @@ const migrationsReady = new FixtureInitialization<{ migrations: number }>()
 /** Acceptance-only entrypoint. Production Core never imports or applies migrations. */
 // oxlint-disable-next-line import/no-default-export -- Workerd loads the test Core service class from the default export.
 export default class FixtureCore extends NativeCore {
+  // oxlint-disable-next-line rules/no-readonly -- Workerd owns the inherited read-only environment binding.
   declare public readonly env: CoreEnvironment
   public async initializeFixture(): Promise<{ migrations: number }> {
     return migrationsReady.run(async () => this.applyFixtureMigrations())
@@ -46,14 +49,14 @@ export default class FixtureCore extends NativeCore {
     const known = new Set(migrations.map((migration) => migration.name))
     Iterable.forEach(history.keys(), (name) => {
       if (!known.has(name)) {
-        throw new Error(`Unknown fixture migration history: ${name}`)
+        throw new MigrationHistoryError({ message: `Unknown fixture migration history: ${name}` })
       }
     })
     await runInOrder(migrations, async (migration) => {
       const previous = history.get(migration.name)
       if (Predicate.isNotNullish(previous)) {
         if (previous !== migration.hash) {
-          throw new Error(`Changed fixture migration history: ${migration.name}`)
+          throw new MigrationHistoryError({ message: `Changed fixture migration history: ${migration.name}` })
         }
       } else {
         // D1 batches commit each migration and its ledger row together or roll both back.
