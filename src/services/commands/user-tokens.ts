@@ -1,10 +1,11 @@
-import { Predicate } from 'effect'
+import { Crypto, Effect, Predicate } from 'effect'
 import { flattenError } from 'zod'
 
+import { encodeHexBytes } from '#contracts/hex.ts'
 import { CreateUserTokenSchema } from '#contracts/inputs/user-tokens.ts'
-import { sha256Hex } from '#contracts/sha256.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 
+import { commandUuid } from './command-uuid.ts'
 import { ForbiddenError, ValidationError } from './errors.ts'
 
 /*
@@ -29,7 +30,10 @@ export const getUserWorkspaces = async function getUserWorkspaces(ctx: UserCtx):
   return results
 }
 
-export const createUserToken = async function createUserToken(ctx: UserCtx, raw: unknown): Promise<{ token: string }> {
+export const createUserToken = Effect.fn('createUserToken')(function* (
+  ctx: UserCtx,
+  raw: unknown,
+): Effect.fn.Return<{ token: string }, unknown, Crypto.Crypto> {
   const result = CreateUserTokenSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(flattenError(result.error))
@@ -43,25 +47,28 @@ export const createUserToken = async function createUserToken(ctx: UserCtx, raw:
    * which is valid across all workspaces the user is a member of.
    */
   if (Predicate.isNotNullish(workspaceId)) {
-    const member = await ctx.db
-      .prepare('SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
-      .bind(workspaceId, ctx.userId)
-      .first()
+    const member = yield* Effect.promise(async () =>
+      ctx.db
+        .prepare('SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
+        .bind(workspaceId, ctx.userId)
+        .first(),
+    )
     if (!member) {
       throw new ForbiddenError()
     }
   }
 
-  const rawToken = crypto.randomUUID() + crypto.randomUUID()
-  const hash = await sha256Hex(rawToken)
+  const rawToken = (yield* commandUuid) + (yield* commandUuid)
+  const cryptoService = yield* Crypto.Crypto
+  const hash = encodeHexBytes(yield* cryptoService.digest('SHA-256', new TextEncoder().encode(rawToken)))
 
-  await ctx.db
+  const insert = ctx.db
     .prepare(
       `INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash, scopes, expires_at, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
-      crypto.randomUUID(),
+      yield* commandUuid,
       // oxlint-disable-next-line unicorn/no-null -- The token INSERT requires D1 bindings for optional scope and expiration.
       workspaceId ?? null,
       ctx.userId,
@@ -72,10 +79,10 @@ export const createUserToken = async function createUserToken(ctx: UserCtx, raw:
       expiresAt ?? null,
       currentEpochSeconds(),
     )
-    .run()
+  yield* Effect.promise(async () => insert.run())
 
   return { token: rawToken }
-}
+}, Effect.uninterruptible)
 
 export const deleteUserToken = async function deleteUserToken(ctx: UserCtx, id: string): Promise<{ ok: boolean }> {
   /*

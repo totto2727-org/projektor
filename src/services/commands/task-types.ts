@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm'
-import { Predicate } from 'effect'
+import type { Crypto } from 'effect'
+import { Effect, Predicate } from 'effect'
 import { z } from 'zod'
 
 import { IdSchema } from '#contracts/inputs/common.ts'
@@ -8,6 +9,7 @@ import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SQLITE_FALSE, SQLITE_TRUE, drizzle, schema } from '#db'
 import { listTaskTypes as queryTypes } from '#services/task-types.ts'
 
+import { commandUuid } from './command-uuid.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import { prepareQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
@@ -46,12 +48,15 @@ export const listTaskTypes = async function listTaskTypes(ctx: ServiceCtx): Prom
 }
 
 interface CreatedTaskType {
-  id: ReturnType<typeof crypto.randomUUID>
+  id: string
   key: string
   name: string
 }
 
-export const createTaskType = async function createTaskType(ctx: ServiceCtx, raw: unknown): Promise<CreatedTaskType> {
+export const createTaskType = Effect.fn('createTaskType')(function* (
+  ctx: ServiceCtx,
+  raw: unknown,
+): Effect.fn.Return<CreatedTaskType, unknown, Crypto.Crypto> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     throw new ForbiddenError()
   }
@@ -62,36 +67,42 @@ export const createTaskType = async function createTaskType(ctx: ServiceCtx, raw
   const { key, name, color, icon, position, isDefault } = result.data
 
   const orm = drizzle(ctx.db, { schema })
-  const existing = await orm
-    .select({ id: schema.taskTypes.id })
-    .from(schema.taskTypes)
-    .where(and(eq(schema.taskTypes.workspaceId, ctx.workspaceId), eq(schema.taskTypes.key, key)))
-    .get()
+  const existing = yield* Effect.promise(async () =>
+    orm
+      .select({ id: schema.taskTypes.id })
+      .from(schema.taskTypes)
+      .where(and(eq(schema.taskTypes.workspaceId, ctx.workspaceId), eq(schema.taskTypes.key, key)))
+      .get(),
+  )
   if (existing) {
     throw new ConflictError(`Task type key '${key}' already exists`)
   }
 
   if (isDefault === true) {
-    await orm.update(schema.taskTypes).set({ isDefault: 0 }).where(eq(schema.taskTypes.workspaceId, ctx.workspaceId))
+    yield* Effect.promise(async () =>
+      orm.update(schema.taskTypes).set({ isDefault: 0 }).where(eq(schema.taskTypes.workspaceId, ctx.workspaceId)),
+    )
   }
 
-  const id = crypto.randomUUID()
-  await orm.insert(schema.taskTypes).values(
-    fieldsInOrder([
-      ['id', id],
-      ['workspaceId', ctx.workspaceId],
-      ['key', key],
-      ['name', name],
-      ['color', color],
-      ['icon', icon],
-      ['position', position ?? INITIAL_TASK_POSITION],
-      ['isDefault', isDefault === true ? SQLITE_TRUE : SQLITE_FALSE],
-    ]),
+  const id = yield* commandUuid
+  yield* Effect.promise(async () =>
+    orm.insert(schema.taskTypes).values(
+      fieldsInOrder([
+        ['id', id],
+        ['workspaceId', ctx.workspaceId],
+        ['key', key],
+        ['name', name],
+        ['color', color],
+        ['icon', icon],
+        ['position', position ?? INITIAL_TASK_POSITION],
+        ['isDefault', isDefault === true ? SQLITE_TRUE : SQLITE_FALSE],
+      ]),
+    ),
   )
 
-  await taskTypesCache.invalidate(ctx)
+  yield* Effect.promise(async () => taskTypesCache.invalidate(ctx))
   return { id, key, name }
-}
+}, Effect.uninterruptible)
 
 export const updateTaskType = async function updateTaskType(
   ctx: ServiceCtx,
@@ -172,10 +183,10 @@ export const deleteTaskType = async function deleteTaskType(ctx: ServiceCtx, id:
   return { ok: true }
 }
 
-export const buildDefaultTaskTypeStatements = function buildDefaultTaskTypeStatements(
+export const buildDefaultTaskTypeStatements = Effect.fn('buildDefaultTaskTypeStatements')(function* (
   db: D1Database,
   workspaceId: string,
-): D1PreparedStatement[] {
+): Effect.fn.Return<D1PreparedStatement[], unknown, Crypto.Crypto> {
   const defaults = [
     { key: 'epic', name: 'Epic', position: 1, isDefault: 0 },
     { key: 'story', name: 'Story', position: 2, isDefault: 0 },
@@ -183,28 +194,33 @@ export const buildDefaultTaskTypeStatements = function buildDefaultTaskTypeState
     { key: 'bug', name: 'Bug', position: 4, isDefault: 0 },
   ]
   const orm = drizzle(db, { schema })
-  return defaults.map((taskType) =>
-    prepareQuery(
-      db,
-      orm
-        .insert(schema.taskTypes)
-        .values({
-          id: crypto.randomUUID(),
-          workspaceId,
-          key: taskType.key,
-          name: taskType.name,
-          position: taskType.position,
-          isDefault: taskType.isDefault,
-        })
-        .onConflictDoNothing()
-        .toSQL(),
+  return yield* Effect.forEach(defaults, (taskType) =>
+    commandUuid.pipe(
+      Effect.map((id) =>
+        prepareQuery(
+          db,
+          orm
+            .insert(schema.taskTypes)
+            .values({
+              id,
+              workspaceId,
+              key: taskType.key,
+              name: taskType.name,
+              position: taskType.position,
+              isDefault: taskType.isDefault,
+            })
+            .onConflictDoNothing()
+            .toSQL(),
+        ),
+      ),
     ),
   )
-}
+})
 
-export const seedDefaultTaskTypes = async function seedDefaultTaskTypes(
+export const seedDefaultTaskTypes = Effect.fn('seedDefaultTaskTypes')(function* (
   db: D1Database,
   workspaceId: string,
-): Promise<void> {
-  await db.batch(buildDefaultTaskTypeStatements(db, workspaceId))
-}
+): Effect.fn.Return<void, unknown, Crypto.Crypto> {
+  const statements = yield* buildDefaultTaskTypeStatements(db, workspaceId)
+  yield* Effect.promise(async () => db.batch(statements))
+})

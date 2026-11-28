@@ -1,4 +1,5 @@
 import { and, eq } from 'drizzle-orm'
+import type { Crypto } from 'effect'
 import { Predicate, Effect, Option } from 'effect'
 import { flattenError } from 'zod'
 
@@ -14,7 +15,8 @@ import { drizzle, schema } from '#db'
 import * as groupData from '#services/groups.ts'
 
 import { isWorkspaceAdmin } from './access.ts'
-import { recordActivity } from './activity.ts'
+import { insertActivity, recordActivity } from './activity.ts'
+import { commandUuid } from './command-uuid.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 
@@ -23,7 +25,7 @@ type GroupDetails = groupData.GroupRow & {
   grants: Effect.Success<ReturnType<typeof groupData.listGroupGrants>>
   members: Effect.Success<ReturnType<typeof groupData.listGroupMembers>>
 }
-type CreatedGroup = Pick<groupData.GroupRow, 'name' | 'description'> & { id: ReturnType<typeof crypto.randomUUID> }
+type CreatedGroup = Pick<groupData.GroupRow, 'name' | 'description'> & { id: string }
 
 const requireAdmin = function requireAdmin(ctx: ServiceCtx): void {
   if (!isWorkspaceAdmin(ctx.role)) {
@@ -151,7 +153,10 @@ export const listMemberGroups = async function listMemberGroups(
   return Effect.runPromise(groupData.listMemberGroups(ctx.db, ctx.workspaceId))
 }
 
-export const createGroup = async function createGroup(ctx: ServiceCtx, input: unknown): Promise<CreatedGroup> {
+export const createGroup = Effect.fn('createGroup')(function* (
+  ctx: ServiceCtx,
+  input: unknown,
+): Effect.fn.Return<CreatedGroup, unknown, Crypto.Crypto> {
   requireAdmin(ctx)
   const parsed = CreateGroupSchema.safeParse(input)
   if (!parsed.success) {
@@ -160,28 +165,32 @@ export const createGroup = async function createGroup(ctx: ServiceCtx, input: un
   const { name, description } = parsed.data
 
   const orm = drizzle(ctx.db, { schema })
-  const existing = await orm
-    .select({ id: schema.userGroups.id })
-    .from(schema.userGroups)
-    .where(and(eq(schema.userGroups.workspaceId, ctx.workspaceId), eq(schema.userGroups.name, name)))
-    .get()
+  const existing = yield* Effect.promise(async () =>
+    orm
+      .select({ id: schema.userGroups.id })
+      .from(schema.userGroups)
+      .where(and(eq(schema.userGroups.workspaceId, ctx.workspaceId), eq(schema.userGroups.name, name)))
+      .get(),
+  )
   if (existing) {
     throw new ConflictError(`Group "${name}" already exists`)
   }
 
-  const id = crypto.randomUUID()
+  const id = yield* commandUuid
   const now = currentEpochSeconds()
-  await orm.insert(schema.userGroups).values(
-    fieldsInOrder([
-      ['id', id],
-      ['workspaceId', ctx.workspaceId],
-      ['name', name],
-      ['description', description],
-      ['createdAt', now],
-    ]),
+  yield* Effect.promise(async () =>
+    orm.insert(schema.userGroups).values(
+      fieldsInOrder([
+        ['id', id],
+        ['workspaceId', ctx.workspaceId],
+        ['name', name],
+        ['description', description],
+        ['createdAt', now],
+      ]),
+    ),
   )
 
-  await recordActivity(ctx, {
+  yield* insertActivity(ctx, {
     action: 'created',
     diff: { name },
     entityId: id,
@@ -193,7 +202,7 @@ export const createGroup = async function createGroup(ctx: ServiceCtx, input: un
     // oxlint-disable-next-line unicorn/no-null -- The created group response includes description even when it is absent.
     ['description', description ?? null],
   ])
-}
+}, Effect.uninterruptible)
 
 export const updateGroup = async function updateGroup(
   ctx: ServiceCtx,

@@ -1,4 +1,5 @@
 import { and, eq, isNull, sql } from 'drizzle-orm'
+import type { Crypto } from 'effect'
 import { Iterable, Array, Predicate, Effect, String, Option } from 'effect'
 import { flattenError } from 'zod'
 
@@ -11,6 +12,7 @@ import { drizzle, schema } from '#db'
 import * as fieldQueries from '#services/custom-fields.ts'
 
 import { visibleProjectFilter } from './access.ts'
+import { commandUuid } from './command-uuid.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 
@@ -98,7 +100,7 @@ const assertCustomFieldDefLimitNotReached = async function assertCustomFieldDefL
 }
 
 interface CreatedCustomField {
-  id: ReturnType<typeof crypto.randomUUID>
+  id: string
   key: string
   label: string
   type: ReturnType<typeof CreateCustomFieldDefSchema.parse>['type']
@@ -108,10 +110,10 @@ const serializeFieldOptions = function serializeFieldOptions(options: string[] |
   return options && Array.isArrayNonEmpty(options) ? JSON.stringify(options) : undefined
 }
 
-export const createCustomFieldDef = async function createCustomFieldDef(
+export const createCustomFieldDef = Effect.fn('createCustomFieldDef')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Promise<CreatedCustomField> {
+): Effect.fn.Return<CreatedCustomField, unknown, Crypto.Crypto> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     throw new ForbiddenError()
   }
@@ -124,26 +126,28 @@ export const createCustomFieldDef = async function createCustomFieldDef(
   assertOptionsAllowedForType(type, options)
 
   const orm = drizzle(ctx.db, { schema })
-  await assertCustomFieldKeyAvailable(orm, ctx.workspaceId, result.data)
-  await assertCustomFieldDefLimitNotReached(orm, ctx.workspaceId)
+  yield* Effect.promise(async () => assertCustomFieldKeyAvailable(orm, ctx.workspaceId, result.data))
+  yield* Effect.promise(async () => assertCustomFieldDefLimitNotReached(orm, ctx.workspaceId))
 
-  const id = crypto.randomUUID()
+  const id = yield* commandUuid
   const now = currentEpochSeconds()
-  await orm.insert(schema.customFieldDefinitions).values(
-    fieldsInOrder([
-      ['id', id],
-      ['workspaceId', ctx.workspaceId],
-      ['projectId', projectId],
-      ['key', key],
-      ['label', label],
-      ['type', type],
-      ['options', serializeFieldOptions(options)],
-      ['createdAt', now],
-    ]),
+  yield* Effect.promise(async () =>
+    orm.insert(schema.customFieldDefinitions).values(
+      fieldsInOrder([
+        ['id', id],
+        ['workspaceId', ctx.workspaceId],
+        ['projectId', projectId],
+        ['key', key],
+        ['label', label],
+        ['type', type],
+        ['options', serializeFieldOptions(options)],
+        ['createdAt', now],
+      ]),
+    ),
   )
 
   return { id, key, label, type }
-}
+}, Effect.uninterruptible)
 
 const getCustomFieldDefForUpdate = async function getCustomFieldDefForUpdate(
   orm: ReturnType<typeof drizzle>,
@@ -255,10 +259,10 @@ export const deleteCustomFieldDef = async function deleteCustomFieldDef(
   return { ok: true }
 }
 
-export const buildDefaultCustomFieldStatements = function buildDefaultCustomFieldStatements(
+export const buildDefaultCustomFieldStatements = Effect.fn('buildDefaultCustomFieldStatements')(function* (
   db: D1Database,
   workspaceId: string,
-): D1PreparedStatement[] {
+): Effect.fn.Return<D1PreparedStatement[], unknown, Crypto.Crypto> {
   return [
     db
       .prepare(`INSERT INTO custom_field_definitions
@@ -266,16 +270,17 @@ export const buildDefaultCustomFieldStatements = function buildDefaultCustomFiel
     SELECT ?, ?, NULL, 'story_points', 'Story Points', 'number', NULL, ?
     WHERE NOT EXISTS (SELECT 1 FROM custom_field_definitions
       WHERE workspace_id = ? AND project_id IS NULL AND key = 'story_points')`)
-      .bind(crypto.randomUUID(), workspaceId, currentEpochSeconds(), workspaceId),
+      .bind(yield* commandUuid, workspaceId, currentEpochSeconds(), workspaceId),
   ]
-}
+})
 
-export const seedDefaultCustomFields = async function seedDefaultCustomFields(
+export const seedDefaultCustomFields = Effect.fn('seedDefaultCustomFields')(function* (
   db: D1Database,
   workspaceId: string,
-): Promise<void> {
-  await db.batch(buildDefaultCustomFieldStatements(db, workspaceId))
-}
+): Effect.fn.Return<void, unknown, Crypto.Crypto> {
+  const statements = yield* buildDefaultCustomFieldStatements(db, workspaceId)
+  yield* Effect.promise(async () => db.batch(statements))
+})
 
 const assertValidCustomFieldValue = function assertValidCustomFieldValue(
   key: string,
@@ -288,7 +293,12 @@ const assertValidCustomFieldValue = function assertValidCustomFieldValue(
       throw new ValidationError(validationIssues([], { [key]: [`Custom field '${key}' expects a number`] }))
     }
   } else if (def.type === 'select') {
-    const options: string[] = isNonEmptyText(def.options) ? (JSON.parse(def.options) as string[]) : []
+    const options: unknown = isNonEmptyText(def.options) ? JSON.parse(def.options) : []
+    // Historical select options include strings and mixed arrays. Both support the original includes(value) operation.
+    if (!Predicate.isString(options) && !globalThis.Array.isArray(options)) {
+      // oxlint-disable-next-line rules/require-tagged-error -- Invalid stored JSON shapes failed with a native TypeError before validation and still signal a storage error.
+      throw new TypeError('Stored select options do not support includes')
+    }
     if (!options.includes(value)) {
       throw new ValidationError(
         validationIssues([], { [key]: [`Value '${value}' is not a valid option for field '${key}'`] }),

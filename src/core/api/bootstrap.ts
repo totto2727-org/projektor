@@ -1,6 +1,6 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { Crypto, Effect } from 'effect'
+import { Effect } from 'effect'
 
+import { commandUuid } from '#commands/command-uuid.ts'
 import { seedDefaultCustomFields } from '#commands/custom-fields.ts'
 import { seedDefaultTaskStatuses } from '#commands/task-statuses.ts'
 import { seedDefaultTaskTypes } from '#commands/task-types.ts'
@@ -35,6 +35,20 @@ const requireDevelopmentBootstrap = function requireDevelopmentBootstrap(
   }
 }
 
+const developmentConnection = function developmentConnection(
+  { workspace, user, token }: Pick<DevelopmentBootstrap, 'workspace' | 'user' | 'token'>,
+  requestUrl: string,
+): DevelopmentBootstrap {
+  const mcpUrl = `${new URL(requestUrl).origin}/mcp/${workspace.id}`
+  return {
+    workspace,
+    user,
+    token,
+    mcpUrl,
+    mcpAddCommand: buildMcpAddCommand({ workspaceSlug: workspace.slug, mcpUrl, token }),
+  }
+}
+
 /**
  * Development provisioning stays private and rechecks its secret in Core.
  *
@@ -51,14 +65,8 @@ export const bootstrapDevelopment = Effect.fn('bootstrapDevelopment')(function* 
   requireDevelopmentBootstrap(env, provided)
   const email = env.DEV_USER_EMAIL ?? 'admin@projektor.dev'
   const now = currentEpochSeconds()
-  const cryptoService = yield* Crypto.Crypto.pipe(Effect.provide(BrowserCrypto.layer))
   const userInsert = env.DB.prepare(`INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)
-    ON CONFLICT(email) DO UPDATE SET name = excluded.name`).bind(
-    yield* cryptoService.randomUUIDv4(),
-    email,
-    email.split('@')[0],
-    now,
-  )
+    ON CONFLICT(email) DO UPDATE SET name = excluded.name`).bind(yield* commandUuid, email, email.split('@')[0], now)
   yield* Effect.promise(async () => userInsert.run())
   const user = yield* Effect.promise(async () =>
     env.DB.prepare('SELECT id, email, name FROM users WHERE email = ?')
@@ -67,7 +75,7 @@ export const bootstrapDevelopment = Effect.fn('bootstrapDevelopment')(function* 
   )
   const workspaceInsert =
     env.DB.prepare(`INSERT INTO workspaces (id, name, slug, created_at) VALUES (?, 'projektor', 'projektor', ?)
-    ON CONFLICT(slug) DO NOTHING`).bind(yield* cryptoService.randomUUIDv4(), now)
+    ON CONFLICT(slug) DO NOTHING`).bind(yield* commandUuid, now)
   yield* Effect.promise(async () => workspaceInsert.run())
   const workspace = yield* Effect.promise(async () =>
     env.DB.prepare('SELECT id, name, slug FROM workspaces WHERE slug = ?')
@@ -82,27 +90,14 @@ export const bootstrapDevelopment = Effect.fn('bootstrapDevelopment')(function* 
     VALUES (?, ?, 'owner', ?) ON CONFLICT(workspace_id, user_id) DO NOTHING`)
       .bind(workspace.id, user.id, now)
       .run()
-    await seedDefaultTaskTypes(env.DB, workspace.id)
-    await seedDefaultTaskStatuses(env.DB, workspace.id)
-    await seedDefaultCustomFields(env.DB, workspace.id)
   })
-  const { token, hash } = yield* issueWorkspaceToken().pipe(Effect.provide(BrowserCrypto.layer))
+  yield* seedDefaultTaskTypes(env.DB, workspace.id)
+  yield* seedDefaultTaskStatuses(env.DB, workspace.id)
+  yield* seedDefaultCustomFields(env.DB, workspace.id)
+  const { token, hash } = yield* issueWorkspaceToken()
   const tokenInsert =
     env.DB.prepare(`INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash, scopes, created_at)
-    VALUES (?, ?, ?, 'bootstrap', ?, '["read","write"]', ?)`).bind(
-      yield* cryptoService.randomUUIDv4(),
-      workspace.id,
-      user.id,
-      hash,
-      now,
-    )
+    VALUES (?, ?, ?, 'bootstrap', ?, '["read","write"]', ?)`).bind(yield* commandUuid, workspace.id, user.id, hash, now)
   yield* Effect.promise(async () => tokenInsert.run())
-  const mcpUrl = `${new URL(requestUrl).origin}/mcp/${workspace.id}`
-  return {
-    workspace,
-    user,
-    token,
-    mcpUrl,
-    mcpAddCommand: buildMcpAddCommand({ workspaceSlug: workspace.slug, mcpUrl, token }),
-  }
+  return developmentConnection({ workspace, user, token }, requestUrl)
 })

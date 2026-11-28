@@ -1,5 +1,7 @@
+import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq } from 'drizzle-orm'
-import { String, Iterable, Predicate, Result } from 'effect'
+import type { Crypto } from 'effect'
+import { Effect, String, Iterable, Predicate, Result } from 'effect'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { trimNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -8,6 +10,7 @@ import { currentEpochMilliseconds, currentEpochSeconds } from '#contracts/time.t
 import { drizzle, schema } from '#db'
 import type { Env } from '#types'
 
+import { commandUuid } from './command-uuid.ts'
 import { ConflictError } from './errors.ts'
 import { createWorkspace } from './workspaces.ts'
 
@@ -465,45 +468,45 @@ export const ensureUserProvisioned = async function ensureUserProvisioned(
 export const PUBLIC_VIEWERS_GROUP_NAME = 'Public viewers'
 const PUBLIC_VIEWER_MARKER_SUFFIX = ':public-v2'
 
-export const provisionPublicViewer = async function provisionPublicViewer(
+const addPublicViewer = Effect.fn('addPublicViewer')(function* (
   env: ProvisioningEnvironment,
   user: Readonly<{ id: string }>,
-): Promise<void> {
+): Effect.fn.Return<void, unknown, Crypto.Crypto> {
   const marker = `${user.id}${PUBLIC_VIEWER_MARKER_SUFFIX}`
-  if (await alreadyProvisioned(env, marker)) {
+  if (yield* Effect.promise(async () => alreadyProvisioned(env, marker))) {
     return
   }
 
   const slug = defaultWorkspaceSlug(env)
   const orm = drizzle(env.DB, { schema })
 
-  const ws = await orm
-    .select({ id: schema.workspaces.id })
-    .from(schema.workspaces)
-    .where(eq(schema.workspaces.slug, slug))
-    .get()
+  const ws = yield* Effect.promise(async () =>
+    orm.select({ id: schema.workspaces.id }).from(schema.workspaces).where(eq(schema.workspaces.slug, slug)).get(),
+  )
   if (!ws) {
     return
   }
 
-  await orm
-    .insert(schema.workspaceMembers)
-    .values(
-      fieldsInOrder([
-        ['workspaceId', ws.id],
-        ['userId', user.id],
-        ['role', 'viewer'],
-        ['joinedAt', currentEpochSeconds()],
-      ]),
-    )
-    .onConflictDoNothing()
+  yield* Effect.promise(async () =>
+    orm
+      .insert(schema.workspaceMembers)
+      .values(
+        fieldsInOrder([
+          ['workspaceId', ws.id],
+          ['userId', user.id],
+          ['role', 'viewer'],
+          ['joinedAt', currentEpochSeconds()],
+        ]),
+      )
+      .onConflictDoNothing(),
+  )
 
   const now = currentEpochSeconds()
-  await orm
+  const insertGroup = orm
     .insert(schema.userGroups)
     .values(
       fieldsInOrder([
-        ['id', crypto.randomUUID()],
+        ['id', yield* commandUuid],
         ['workspaceId', ws.id],
         ['name', PUBLIC_VIEWERS_GROUP_NAME],
         ['description', 'Anonymous PUBLIC_READ_ONLY visitors. Grant a project to this group to publish it read-only.'],
@@ -511,23 +514,36 @@ export const provisionPublicViewer = async function provisionPublicViewer(
       ]),
     )
     .onConflictDoNothing()
-  const group = await orm
-    .select({ id: schema.userGroups.id })
-    .from(schema.userGroups)
-    .where(and(eq(schema.userGroups.workspaceId, ws.id), eq(schema.userGroups.name, PUBLIC_VIEWERS_GROUP_NAME)))
-    .get()
+  yield* Effect.promise(async () => insertGroup)
+  const group = yield* Effect.promise(async () =>
+    orm
+      .select({ id: schema.userGroups.id })
+      .from(schema.userGroups)
+      .where(and(eq(schema.userGroups.workspaceId, ws.id), eq(schema.userGroups.name, PUBLIC_VIEWERS_GROUP_NAME)))
+      .get(),
+  )
   if (group) {
-    await orm
-      .insert(schema.userGroupMembers)
-      .values(
-        fieldsInOrder([
-          ['groupId', group.id],
-          ['userId', user.id],
-          ['addedBy', user.id],
-          ['addedAt', now],
-        ]),
-      )
-      .onConflictDoNothing()
+    yield* Effect.promise(async () =>
+      orm
+        .insert(schema.userGroupMembers)
+        .values(
+          fieldsInOrder([
+            ['groupId', group.id],
+            ['userId', user.id],
+            ['addedBy', user.id],
+            ['addedAt', now],
+          ]),
+        )
+        .onConflictDoNothing(),
+    )
   }
-  await markProvisioned(env, marker)
+  yield* Effect.promise(async () => markProvisioned(env, marker))
+}, Effect.uninterruptible)
+
+export const provisionPublicViewer = async function provisionPublicViewer(
+  env: ProvisioningEnvironment,
+  user: Readonly<{ id: string }>,
+): Promise<void> {
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- Promise-based principal resolution waits for the viewer membership, group grant and provisioning marker.
+  return Effect.runPromise(addPublicViewer(env, user).pipe(Effect.provide(BrowserCrypto.layer)))
 }

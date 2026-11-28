@@ -3,6 +3,7 @@ import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { seedDefaultCustomFields } from '#commands/custom-fields.ts'
 import { createWorkspace } from '#commands/workspaces.ts'
+import { runTestCrypto } from '#tests/run-crypto.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
@@ -68,8 +69,8 @@ describe('atomic workspace provisioning', () => {
       wikiPages: testFixture.count('wiki_pages'),
       indexedPages: testFixture.count('wiki_fts'),
     }).toStrictEqual({ types: 4, statuses: 6, customFields: 1, wikiPages: 4, indexedPages: 1 })
-    await seedDefaultCustomFields(testFixture.db, workspace.id)
-    await seedDefaultCustomFields(testFixture.db, workspace.id)
+    await runTestCrypto(seedDefaultCustomFields(testFixture.db, workspace.id))
+    await runTestCrypto(seedDefaultCustomFields(testFixture.db, workspace.id))
     expect(testFixture.count('custom_field_definitions')).toBe(1)
   })
 

@@ -1,4 +1,3 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 import { Crypto, Effect } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -101,7 +100,7 @@ export const buildDefaultWikiTemplateStatements = Effect.fn('buildDefaultWikiTem
   const orm = drizzle(db, { schema })
   const now = currentEpochSeconds()
 
-  const cryptoService = yield* Crypto.Crypto.pipe(Effect.provide(BrowserCrypto.layer))
+  const cryptoService = yield* Crypto.Crypto
   const parentId = yield* cryptoService.randomUUIDv4()
   const insertTemplateParent = orm.insert(schema.wikiPages)
   const parentValues = fieldsInOrder([

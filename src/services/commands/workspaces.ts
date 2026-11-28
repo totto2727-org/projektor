@@ -19,6 +19,7 @@ import * as data from '#services'
 import { issueWorkspaceToken } from '#services/workspace-token.ts'
 import { buildMcpAddCommand } from '#types'
 
+import { commandUuid } from './command-uuid.ts'
 import { buildDefaultCustomFieldStatements } from './custom-fields.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import { deleteR2Keys } from './r2-delete.ts'
@@ -56,7 +57,7 @@ export const initializeWorkspace = Effect.fn('initializeWorkspace')(function* (
   db: D1Database,
   userId: string,
   input: unknown,
-): Effect.fn.Return<WorkspaceIdentity, unknown> {
+): Effect.fn.Return<WorkspaceIdentity, unknown, Crypto.Crypto> {
   const parsed = CreateWorkspaceSchema.safeParse(input)
   if (!parsed.success) {
     return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
@@ -71,7 +72,7 @@ export const initializeWorkspace = Effect.fn('initializeWorkspace')(function* (
     return yield* Effect.fail(new ConflictError('Slug already taken'))
   }
 
-  const id = yield* workspaceUuid
+  const id = yield* commandUuid
   const now = currentEpochSeconds()
   const statements = [
     prepareQuery(db, orm.insert(schema.workspaces).values({ createdAt: now, id, name, slug }).toSQL()),
@@ -79,9 +80,9 @@ export const initializeWorkspace = Effect.fn('initializeWorkspace')(function* (
       db,
       orm.insert(schema.workspaceMembers).values({ joinedAt: now, role: 'owner', userId, workspaceId: id }).toSQL(),
     ),
-    ...buildDefaultTaskTypeStatements(db, id),
-    ...buildDefaultTaskStatusStatements(db, id),
-    ...buildDefaultCustomFieldStatements(db, id),
+    ...(yield* buildDefaultTaskTypeStatements(db, id)),
+    ...(yield* buildDefaultTaskStatusStatements(db, id)),
+    ...(yield* buildDefaultCustomFieldStatements(db, id)),
     ...(yield* buildDefaultWikiTemplateStatements(db, id, userId)),
   ]
   yield* Effect.promise(async () => db.batch(statements))
@@ -95,7 +96,7 @@ export const createWorkspace = async function createWorkspace(
   input: unknown,
 ): Promise<WorkspaceIdentity> {
   // oxlint-disable-next-line rules/no-effect-runtime-run -- Provisioning awaits workspace creation and recovers from a concurrent slug conflict.
-  return Effect.runPromise(initializeWorkspace(db, userId, input))
+  return Effect.runPromise(initializeWorkspace(db, userId, input).pipe(Effect.provide(BrowserCrypto.layer)))
 }
 
 export const getWorkspaceWithMembers = Effect.fn('getWorkspaceWithMembers')(function* (

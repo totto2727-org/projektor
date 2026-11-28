@@ -4,6 +4,7 @@ import { assert, describe, expect, test } from 'vite-plus/test'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -488,7 +489,7 @@ describe('custom Fields — story_points seed', () => {
       .bind(ws, 'Test WS', `seed-test-${ws.slice(0, 8)}`, now)
       .run()
 
-    await seedDefaultCustomFields(env.DB, ws)
+    await runTestCrypto(seedDefaultCustomFields(env.DB, ws))
 
     const row = await env.DB.prepare(
       `SELECT key, label, type FROM custom_field_definitions WHERE workspace_id = ? AND key = 'story_points'`,
@@ -509,8 +510,8 @@ describe('custom Fields — story_points seed', () => {
       .bind(ws, 'Test WS 2', `seed-idempotent-${ws.slice(0, 8)}`, now)
       .run()
 
-    await seedDefaultCustomFields(env.DB, ws)
-    await seedDefaultCustomFields(env.DB, ws)
+    await runTestCrypto(seedDefaultCustomFields(env.DB, ws))
+    await runTestCrypto(seedDefaultCustomFields(env.DB, ws))
 
     const { results } = await env.DB.prepare(
       `SELECT id FROM custom_field_definitions WHERE workspace_id = ? AND key = 'story_points'`,

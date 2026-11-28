@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm'
-import { String, Predicate, Option } from 'effect'
+import type { Crypto } from 'effect'
+import { Effect, String, Predicate, Option } from 'effect'
 import { z } from 'zod'
 
 import { IdSchema } from '#contracts/inputs/common.ts'
@@ -9,6 +10,7 @@ import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SQLITE_FALSE, SQLITE_TRUE, drizzle, schema } from '#db'
 import { listTaskStatuses as queryStatuses } from '#services/task-statuses.ts'
 
+import { commandUuid } from './command-uuid.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import { buildCloseIssueReviewTargetsStatement } from './review-targets.ts'
 import { prepareQuery } from './sql.ts'
@@ -24,15 +26,15 @@ export const listTaskStatuses = async function listTaskStatuses(ctx: ServiceCtx)
 }
 
 interface CreatedTaskStatus {
-  id: ReturnType<typeof crypto.randomUUID>
+  id: string
   key: string
   name: string
 }
 
-export const createTaskStatus = async function createTaskStatus(
+export const createTaskStatus = Effect.fn('createTaskStatus')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Promise<CreatedTaskStatus> {
+): Effect.fn.Return<CreatedTaskStatus, unknown, Crypto.Crypto> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     throw new ForbiddenError()
   }
@@ -43,40 +45,43 @@ export const createTaskStatus = async function createTaskStatus(
   const { key, name, category, color, position, isDefault, isReviewStep } = result.data
 
   const orm = drizzle(ctx.db, { schema })
-  const existing = await orm
-    .select({ id: schema.taskStatuses.id })
-    .from(schema.taskStatuses)
-    .where(and(eq(schema.taskStatuses.workspaceId, ctx.workspaceId), eq(schema.taskStatuses.key, key)))
-    .get()
+  const existing = yield* Effect.promise(async () =>
+    orm
+      .select({ id: schema.taskStatuses.id })
+      .from(schema.taskStatuses)
+      .where(and(eq(schema.taskStatuses.workspaceId, ctx.workspaceId), eq(schema.taskStatuses.key, key)))
+      .get(),
+  )
   if (existing) {
     throw new ConflictError(`Task status key '${key}' already exists`)
   }
 
   if (isDefault === true) {
-    await orm
-      .update(schema.taskStatuses)
-      .set({ isDefault: 0 })
-      .where(eq(schema.taskStatuses.workspaceId, ctx.workspaceId))
+    yield* Effect.promise(async () =>
+      orm.update(schema.taskStatuses).set({ isDefault: 0 }).where(eq(schema.taskStatuses.workspaceId, ctx.workspaceId)),
+    )
   }
 
-  const id = crypto.randomUUID()
-  await orm.insert(schema.taskStatuses).values(
-    fieldsInOrder([
-      ['id', id],
-      ['workspaceId', ctx.workspaceId],
-      ['key', key],
-      ['name', name],
-      ['category', category],
-      ['color', color],
-      ['position', position ?? INITIAL_TASK_POSITION],
-      ['isDefault', isDefault === true ? SQLITE_TRUE : SQLITE_FALSE],
-      ['isReviewStep', isReviewStep === true ? SQLITE_TRUE : SQLITE_FALSE],
-    ]),
+  const id = yield* commandUuid
+  yield* Effect.promise(async () =>
+    orm.insert(schema.taskStatuses).values(
+      fieldsInOrder([
+        ['id', id],
+        ['workspaceId', ctx.workspaceId],
+        ['key', key],
+        ['name', name],
+        ['category', category],
+        ['color', color],
+        ['position', position ?? INITIAL_TASK_POSITION],
+        ['isDefault', isDefault === true ? SQLITE_TRUE : SQLITE_FALSE],
+        ['isReviewStep', isReviewStep === true ? SQLITE_TRUE : SQLITE_FALSE],
+      ]),
+    ),
   )
 
-  await taskStatusesCache.invalidate(ctx)
+  yield* Effect.promise(async () => taskStatusesCache.invalidate(ctx))
   return { id, key, name }
-}
+}, Effect.uninterruptible)
 
 type TaskStatusUpdateData = z.infer<typeof UpdateTaskStatusSchema>
 
@@ -216,10 +221,10 @@ export const deleteTaskStatus = async function deleteTaskStatus(ctx: ServiceCtx,
   return { ok: true }
 }
 
-export const buildDefaultTaskStatusStatements = function buildDefaultTaskStatusStatements(
+export const buildDefaultTaskStatusStatements = Effect.fn('buildDefaultTaskStatusStatements')(function* (
   db: D1Database,
   workspaceId: string,
-): D1PreparedStatement[] {
+): Effect.fn.Return<D1PreparedStatement[], unknown, Crypto.Crypto> {
   const defaults = [
     {
       key: 'backlog',
@@ -257,33 +262,38 @@ export const buildDefaultTaskStatusStatements = function buildDefaultTaskStatusS
     },
   ] as const
   const orm = drizzle(db, { schema })
-  return defaults.map((selectedStatus) =>
-    prepareQuery(
-      db,
-      orm
-        .insert(schema.taskStatuses)
-        .values({
-          id: crypto.randomUUID(),
-          workspaceId,
-          key: selectedStatus.key,
-          name: selectedStatus.name,
-          category: selectedStatus.category,
-          position: selectedStatus.position,
-          isDefault: selectedStatus.isDefault,
-          isReviewStep: selectedStatus.isReviewStep,
-        })
-        .onConflictDoNothing()
-        .toSQL(),
+  return yield* Effect.forEach(defaults, (selectedStatus) =>
+    commandUuid.pipe(
+      Effect.map((id) =>
+        prepareQuery(
+          db,
+          orm
+            .insert(schema.taskStatuses)
+            .values({
+              id,
+              workspaceId,
+              key: selectedStatus.key,
+              name: selectedStatus.name,
+              category: selectedStatus.category,
+              position: selectedStatus.position,
+              isDefault: selectedStatus.isDefault,
+              isReviewStep: selectedStatus.isReviewStep,
+            })
+            .onConflictDoNothing()
+            .toSQL(),
+        ),
+      ),
     ),
   )
-}
+})
 
-export const seedDefaultTaskStatuses = async function seedDefaultTaskStatuses(
+export const seedDefaultTaskStatuses = Effect.fn('seedDefaultTaskStatuses')(function* (
   db: D1Database,
   workspaceId: string,
-): Promise<void> {
-  await db.batch(buildDefaultTaskStatusStatements(db, workspaceId))
-}
+): Effect.fn.Return<void, unknown, Crypto.Crypto> {
+  const statements = yield* buildDefaultTaskStatusStatements(db, workspaceId)
+  yield* Effect.promise(async () => db.batch(statements))
+})
 
 // No task_statuses row backs the key: only the built-in "in_review" is a review step.
 const statusFromLegacyKey = function statusFromLegacyKey(key: string): {

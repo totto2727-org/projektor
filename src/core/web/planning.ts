@@ -1,3 +1,4 @@
+import { BrowserCrypto } from '@effect/platform-browser'
 import type { Types } from 'effect'
 import { Effect, Schema } from 'effect'
 
@@ -15,7 +16,7 @@ import { getFlowMetrics } from '#services/flow-metrics.ts'
 import { publicWebFailure } from './authentication.ts'
 import { CommandIdSchema, CommandOkSchema } from './command-contract.ts'
 import type { BrowserCommand } from './command-contract.ts'
-import { browserCommand } from './command.ts'
+import { browserCommand, browserEffectCommand } from './command.ts'
 import { webRead } from './issue-operations.ts'
 import type { WebRequest } from './scope.ts'
 
@@ -99,7 +100,9 @@ export const makePlanningHandlers = <R>(
       coreReply(
         'webCreateSprint',
         CommandIdSchema,
-        browserCommand(env, proof, async (ctx) => sprints.createSprint(ctx, input)),
+        browserEffectCommand(env, proof, (ctx) =>
+          sprints.createSprint(ctx, input).pipe(Effect.provide(BrowserCrypto.layer)),
+        ),
       ),
     ),
   webDeleteSprint: (proof: BrowserCommand, id: string) =>

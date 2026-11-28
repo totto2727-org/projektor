@@ -18,15 +18,15 @@ export interface CustomFieldValue {
 }
 
 type CustomFieldDefinition = Omit<typeof schema.customFieldDefinitions.$inferSelect, 'options'> & {
-  options: string[] | null
+  options: unknown
 }
 
 const definitionColumns = getTableColumns(schema.customFieldDefinitions)
 const selectedDefinition = {
   ...definitionColumns,
-  options: sql`${definitionColumns.options}`.mapWith((value: string) =>
+  options: sql`${definitionColumns.options}`.mapWith((value: string): unknown =>
     // oxlint-disable-next-line unicorn/no-null -- Custom field definitions expose null options for legacy empty values.
-    isNonEmptyText(value) ? (JSON.parse(value) as string[]) : null,
+    isNonEmptyText(value) ? JSON.parse(value) : null,
   ),
 }
 

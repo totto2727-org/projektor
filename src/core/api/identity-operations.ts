@@ -1,3 +1,4 @@
+import { BrowserCrypto } from '@effect/platform-browser'
 import type { Types } from 'effect'
 import { Effect, Schema, Predicate, Result } from 'effect'
 
@@ -86,6 +87,16 @@ const resolveWorkspace = async function resolveWorkspace(
   return { ...row, role: ctx.role ?? 'viewer' }
 }
 
+const mintPersonalToken = Effect.fn('mintPersonalToken')(function* (
+  env: CoreEnvironment,
+  actor: CoreActor,
+  input: unknown,
+) {
+  const principal = yield* Effect.promise(async () => resolveUser(actor, env, 'write'))
+  requireInteractive(principal.auth)
+  return yield* createUserToken({ db: env.DB, userId: principal.user.id }, input)
+}, Effect.provide(BrowserCrypto.layer))
+
 /**
  * These named methods never accept caller-supplied user IDs or roles.
  *
@@ -111,6 +122,7 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
         ApiDevelopmentBootstrap,
         Effect.flatMap(envSource, (env) =>
           bootstrapDevelopment(env, provided, requestUrl).pipe(
+            Effect.provide(BrowserCrypto.layer),
             Effect.catchDefect(Effect.fail),
             Effect.mapError(publicDomainFailure),
           ),
@@ -166,18 +178,17 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
           if (Predicate.isNotNullish(principal.tokenWorkspaceId)) {
             throw coreFailure(HTTP_FORBIDDEN, 'Workspace-scoped credentials cannot create workspaces')
           }
-          return yield* initializeWorkspace(env.DB, principal.user.id, input)
+          return yield* initializeWorkspace(env.DB, principal.user.id, input).pipe(Effect.provide(BrowserCrypto.layer))
         }).pipe(Effect.catchDefect(Effect.fail), Effect.mapError(publicDomainFailure)),
       ),
     apiCreateUserToken: (actor: CoreActor, input: unknown): CoreReply<R> =>
       coreReply(
         'apiCreateUserToken',
         ApiResults.apiCreateUserToken,
-        attempt(async (env) => {
-          const principal = await resolveUser(actor, env, 'write')
-          requireInteractive(principal.auth)
-          return createUserToken({ db: env.DB, userId: principal.user.id }, input)
-        }),
+        Effect.flatMap(envSource, (env) => mintPersonalToken(env, actor, input)).pipe(
+          Effect.catchDefect(Effect.fail),
+          Effect.mapError(publicDomainFailure),
+        ),
       ),
     apiDeleteUserToken: (actor: CoreActor, id: string): CoreReply<R> =>
       coreReply(

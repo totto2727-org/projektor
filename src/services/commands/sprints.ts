@@ -1,4 +1,5 @@
 import { and, eq, inArray, ne } from 'drizzle-orm'
+import type { Crypto } from 'effect'
 import { Array, Predicate, Effect } from 'effect'
 import { z } from 'zod'
 
@@ -16,6 +17,7 @@ import * as sprintQueries from '#services/sprints.ts'
 import type { Sprint } from '#services/sprints.ts'
 
 import { canWriteProject, effectiveProjectRole, hasProjectAccess, isWorkspaceAdmin } from './access.ts'
+import { commandUuid } from './command-uuid.ts'
 import { ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import { inChunks, selectInChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
@@ -71,10 +73,10 @@ export const getSprint = async function getSprint(ctx: ServiceCtx, id: string): 
   return sprint
 }
 
-export const createSprint = async function createSprint(
+export const createSprint = Effect.fn('createSprint')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Promise<{ id: ReturnType<typeof crypto.randomUUID> }> {
+): Effect.fn.Return<{ id: string }, unknown, Crypto.Crypto> {
   const result = CreateSprintSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))
@@ -82,36 +84,40 @@ export const createSprint = async function createSprint(
   const { projectId, name, goal, startDate, endDate } = result.data
 
   const orm = drizzle(ctx.db, { schema })
-  const project = await orm
-    .select({ id: schema.projects.id })
-    .from(schema.projects)
-    .where(and(eq(schema.projects.id, projectId), eq(schema.projects.workspaceId, ctx.workspaceId)))
-    .get()
+  const project = yield* Effect.promise(async () =>
+    orm
+      .select({ id: schema.projects.id })
+      .from(schema.projects)
+      .where(and(eq(schema.projects.id, projectId), eq(schema.projects.workspaceId, ctx.workspaceId)))
+      .get(),
+  )
   if (!project) {
     throw new NotFoundError('Project not found')
   }
-  await requireSprintProjectWrite(ctx, projectId)
+  yield* Effect.promise(async () => requireSprintProjectWrite(ctx, projectId))
 
-  const id = crypto.randomUUID()
+  const id = yield* commandUuid
   const now = currentEpochSeconds()
 
-  await orm.insert(schema.sprints).values(
-    fieldsInOrder([
-      ['id', id],
-      ['workspaceId', ctx.workspaceId],
-      ['projectId', projectId],
-      ['name', name],
-      ['goal', goal],
-      ['status', 'planned'],
-      ['startDate', startDate],
-      ['endDate', endDate],
-      ['createdAt', now],
-      ['updatedAt', now],
-    ]),
+  yield* Effect.promise(async () =>
+    orm.insert(schema.sprints).values(
+      fieldsInOrder([
+        ['id', id],
+        ['workspaceId', ctx.workspaceId],
+        ['projectId', projectId],
+        ['name', name],
+        ['goal', goal],
+        ['status', 'planned'],
+        ['startDate', startDate],
+        ['endDate', endDate],
+        ['createdAt', now],
+        ['updatedAt', now],
+      ]),
+    ),
   )
 
   return { id }
-}
+}, Effect.uninterruptible)
 
 type SprintUpdateData = z.infer<typeof UpdateSprintSchema>
 

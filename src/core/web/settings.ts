@@ -1,3 +1,4 @@
+import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq } from 'drizzle-orm'
 import { Array, Option, Predicate, Effect } from 'effect'
 import type { Schema, Types } from 'effect'
@@ -283,8 +284,14 @@ const makeSettingsMutationHandlers = function makeSettingsMutationHandlers<R>(
   }
   return {
     webCreateGroup: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      mutation({ name: 'webCreateGroup', codec: CreatedGroupSchema }, proof, async (ctx) =>
-        groups.createGroup(ctx, input),
+      Effect.flatMap(envSource, (env) =>
+        coreReply(
+          'webCreateGroup',
+          CreatedGroupSchema,
+          browserEffectCommand(env, proof, (ctx) =>
+            groups.createGroup(ctx, input).pipe(Effect.provide(BrowserCrypto.layer)),
+          ),
+        ),
       ),
     webUpdateGroup: (proof: BrowserCommand, groupId: string, input: unknown): CoreReply<R> =>
       mutation({ name: 'webUpdateGroup', codec: SettingsOkSchema }, proof, async (ctx) =>
