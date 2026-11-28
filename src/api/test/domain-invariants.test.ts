@@ -1,4 +1,5 @@
-import { describe, expect, test, vi } from 'vite-plus/test'
+import { Effect } from 'effect'
+import { assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { addComment, deleteComment, updateComment } from '#commands/comments.ts'
 import { listLinksForIssue } from '#commands/issue-links.ts'
@@ -6,7 +7,8 @@ import { deleteIssue } from '#commands/issues.ts'
 import { updateTaskStatus } from '#commands/task-statuses.ts'
 import { updateTaskType } from '#commands/task-types.ts'
 import { markWikiNotificationsRead } from '#commands/wiki-watchers.ts'
-import { runIndexedInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect, runIndexedInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import {
@@ -22,7 +24,13 @@ import {
 const ATTACHMENT_COUNT = 1001
 const INSERT_BATCH_SIZE = 100
 
-const fixture = async function fixture() {
+const fixture = async function fixture(): Promise<
+  Awaited<ReturnType<typeof seedFixture>> & {
+    project: Awaited<ReturnType<typeof seedProject>>
+    issue: Awaited<ReturnType<typeof seedIssue>>
+    ctx: ReturnType<typeof createFixtureServiceContext>
+  }
+> {
   const testFixture = await seedFixture({ role: 'member' })
   const project = await seedProject(testFixture.workspace.id)
   const issue = await seedIssue(testFixture.workspace.id, project.id, testFixture.user.id)
@@ -40,30 +48,35 @@ describe('native D1 domain invariants', () => {
     testFixture.ctx.role = 'owner'
     await runIndexedInOrder(Math.ceil(ATTACHMENT_COUNT / INSERT_BATCH_SIZE), async (batchIndex): Promise<void> => {
       const offset = batchIndex * INSERT_BATCH_SIZE
-      const statements = Array.from(
-        { length: Math.min(INSERT_BATCH_SIZE, ATTACHMENT_COUNT - offset) },
-        (_value, index) => {
-          const id = crypto.randomUUID()
-          return env.DB.prepare(`INSERT INTO attachments
+      const ids = await runTestEffect(
+        Effect.replicateEffect(fixtureUuid, Math.min(INSERT_BATCH_SIZE, ATTACHMENT_COUNT - offset)),
+      )
+      const statements = ids.map((id, index) =>
+        env.DB.prepare(`INSERT INTO attachments
           (id,workspace_id,r2_key,filename,content_type,size,entity_type,entity_id,created_by_id,created_at)
           VALUES (?, ?, ?, 'file','text/plain',1,'issue', ?, ?, 1)`).bind(
-            id,
-            testFixture.workspace.id,
-            `${testFixture.workspace.id}/key-${offset + index}`,
-            testFixture.issue.id,
-            testFixture.user.id,
-          )
-        },
+          id,
+          testFixture.workspace.id,
+          `${testFixture.workspace.id}/key-${offset + index}`,
+          testFixture.issue.id,
+          testFixture.user.id,
+        ),
       )
       await env.DB.batch(statements)
     })
-    const remove = vi.fn<(keys: string[]) => Promise<void>>().mockResolvedValue()
-    remove.mockRejectedValueOnce(new Error('storage outage'))
-    testFixture.ctx.r2 = { delete: remove } as unknown as R2Bucket
+    const remove = vi.fn<R2Bucket['delete']>().mockResolvedValue()
+    remove.mockRejectedValueOnce(new DOMException('storage outage', 'NetworkError'))
+    const bucket = testFixture.ctx.r2
+    const deleteSpy = vi.spyOn(bucket, 'delete').mockImplementation(remove)
     const log = vi.spyOn(console, 'error').mockReturnValue()
     try {
       await deleteIssue(testFixture.ctx, testFixture.issue.id)
-      expect(remove.mock.calls.map(([keys]) => keys.length)).toStrictEqual([1000, 1])
+      expect(
+        remove.mock.calls.map(([keys]) => {
+          assert(Array.isArray(keys))
+          return keys.length
+        }),
+      ).toStrictEqual([1000, 1])
       expect(log).toHaveBeenCalledWith(
         'deleteIssue: R2 cleanup failed',
         expect.objectContaining({ r2Keys: remove.mock.calls[0][0] }),
@@ -73,6 +86,7 @@ describe('native D1 domain invariants', () => {
       ).resolves.toBeNull()
     } finally {
       log.mockRestore()
+      deleteSpy.mockRestore()
     }
   })
 
@@ -105,18 +119,26 @@ describe('native D1 domain invariants', () => {
     await seedGroupGrant(testFixture.workspace.id, testFixture.user.id, hidden.id, 'member')
     await env.DB.prepare(`INSERT INTO issue_links (id,workspace_id,source_issue_id,target_issue_id,type,created_by_id,created_at)
       VALUES (?, ?, ?, ?, 'blocks', ?, 1)`)
-      .bind(crypto.randomUUID(), testFixture.workspace.id, testFixture.issue.id, linked.id, testFixture.user.id)
+      .bind(
+        await runTestEffect(fixtureUuid),
+        testFixture.workspace.id,
+        testFixture.issue.id,
+        linked.id,
+        testFixture.user.id,
+      )
       .run()
     await expect(listLinksForIssue(testFixture.ctx, { issueId: testFixture.issue.id })).resolves.toHaveLength(1)
     await env.DB.prepare('DELETE FROM group_project_grants WHERE project_id = ?').bind(hidden.id).run()
     await expect(listLinksForIssue(testFixture.ctx, { issueId: testFixture.issue.id })).resolves.toStrictEqual([])
   })
+})
 
+describe('workspace notification and taxonomy invariants', () => {
   test.each([98, 200])(
     'marks %i notifications without exceeding native D1 bind limits or touching another user',
     async (count) => {
       const testFixture = await fixture()
-      const ids = Array.from({ length: count }, () => crypto.randomUUID())
+      const ids = await runTestEffect(Effect.replicateEffect(fixtureUuid, count))
       await env.DB.batch(
         ids.map((id) =>
           env.DB.prepare(`INSERT INTO wiki_notifications
@@ -147,7 +169,9 @@ describe('native D1 domain invariants', () => {
       const testFixture = await fixture()
       testFixture.ctx.role = 'owner'
       const target = await seed(testFixture.workspace.id, { isDefault: true })
-      await expect(update(testFixture.ctx, crypto.randomUUID(), { isDefault: true })).rejects.toMatchObject({
+      await expect(
+        update(testFixture.ctx, await runTestEffect(fixtureUuid), { isDefault: true }),
+      ).rejects.toMatchObject({
         kind: 'not_found',
       })
       await expect(
