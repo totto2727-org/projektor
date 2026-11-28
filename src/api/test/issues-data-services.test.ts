@@ -122,12 +122,11 @@ describe('shared issue queries over the API D1 pool', () => {
     const definition = await runTestEffect(queries.findIssueCustomField(env.DB, scenario.fixture.workspaceId, 'size'))
     expect(definition?.id).toBe(field.id)
     const page = await runTestEffect(
-      queries.listIssues(
-        env.DB,
-        scenario.fixture.workspaceId,
-        { limit: 30, customField: { id: field.id, op: 'gte', value: '5' } },
-        eq(schema.issues.projectId, scenario.fixture.projectId),
-      ),
+      queries.listIssues(env.DB, scenario.fixture.workspaceId, {
+        limit: 30,
+        customField: { id: field.id, op: 'gte', value: '5' },
+        visibility: eq(schema.issues.projectId, scenario.fixture.projectId),
+      }),
     )
     expect(page.items.map((item) => item.id)).toStrictEqual([visible.id])
     await expect(

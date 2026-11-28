@@ -140,7 +140,7 @@ export const searchDataIssues = function searchDataIssues(
     const predicate = yield* checkedPageRead(() => visibleProjectPredicate(scope, workspaceId, sql`i.project_id`))
     const visibility = predicate ? new SQLiteSyncDialect().sqlToQuery(predicate) : undefined
     const rows = yield* issueQueries
-      .searchIssues(db, workspaceId, { query, projectId, review: reviewFilter, limit: 20 }, visibility)
+      .searchIssues(db, workspaceId, { query, projectId, review: reviewFilter, limit: 20, visibility })
       .pipe(Effect.mapError(dataError))
     const targets = yield* listIssueReviewTargets(
       db,
