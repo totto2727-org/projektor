@@ -1,7 +1,8 @@
 'use client'
 
 import { Predicate, String } from 'effect'
-import type { JSX, RefObject } from 'react'
+import { useCallback } from 'react'
+import type { ChangeEvent, JSX, RefObject } from 'react'
 
 import { Button } from '@/components/ui/button.tsx'
 import { Input } from '@/components/ui/input.tsx'
@@ -25,40 +26,49 @@ const selectTokenFormStatus = <Errors,>({
   isDirty,
 })
 
-const renderTokenExpiryField = (form: TokenForm, creating: boolean): JSX.Element => (
-  <div className='flex flex-col gap-1 mb-[0.875rem]'>
-    <label className='text-[0.8rem] font-semibold text-text-muted' htmlFor='tok-expiry'>
-      Expires in (days, optional)
-    </label>
-    <form.Field name='expiry'>
-      {(field) => (
-        <Input
-          id='tok-expiry'
-          name='expiry'
-          className='sm:max-w-[240px]'
-          type='number'
-          min={1}
-          max={365}
-          placeholder='e.g. 90 (leave blank for no expiry)'
-          value={field.state.value}
-          disabled={creating}
-          onBlur={field.handleBlur}
-          onChange={(event) => {
-            field.handleChange(event.currentTarget.value)
-          }}
-        />
-      )}
-    </form.Field>
-  </div>
-)
+const TokenExpiryField = ({ form, creating }: { form: TokenForm; creating: boolean }): JSX.Element => {
+  const changeExpiry = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      form.setFieldValue('expiry', event.currentTarget.value)
+    },
+    [form],
+  )
+  return (
+    <div className='flex flex-col gap-1 mb-[0.875rem]'>
+      <label className='text-[0.8rem] font-semibold text-text-muted' htmlFor='tok-expiry'>
+        Expires in (days, optional)
+      </label>
+      <form.Field name='expiry'>
+        {(field) => (
+          <Input
+            id='tok-expiry'
+            name='expiry'
+            className='sm:max-w-[240px]'
+            type='number'
+            min={1}
+            max={365}
+            placeholder='e.g. 90 (leave blank for no expiry)'
+            value={field.state.value}
+            disabled={creating}
+            onBlur={field.handleBlur}
+            onChange={changeExpiry}
+          />
+        )}
+      </form.Field>
+    </div>
+  )
+}
 
 interface TokenScopeField {
   state: { value: 'read' | 'readwrite' }
   handleBlur: () => void
-  handleChange: (value: 'read' | 'readwrite') => void
 }
 
-const renderTokenScopeOptions = (field: TokenScopeField, creating: boolean): JSX.Element => (
+const renderTokenScopeOptions = (
+  field: TokenScopeField,
+  creating: boolean,
+  changeScope: (event: ChangeEvent<HTMLInputElement>) => void,
+): JSX.Element => (
   <>
     <label className='flex items-center gap-2 cursor-pointer text-sm text-text-base'>
       <input
@@ -68,9 +78,7 @@ const renderTokenScopeOptions = (field: TokenScopeField, creating: boolean): JSX
         checked={field.state.value === 'readwrite'}
         disabled={creating}
         onBlur={field.handleBlur}
-        onChange={() => {
-          field.handleChange('readwrite')
-        }}
+        onChange={changeScope}
       />
       Read + Write (recommended)
     </label>
@@ -82,14 +90,32 @@ const renderTokenScopeOptions = (field: TokenScopeField, creating: boolean): JSX
         checked={field.state.value === 'read'}
         disabled={creating}
         onBlur={field.handleBlur}
-        onChange={() => {
-          field.handleChange('read')
-        }}
+        onChange={changeScope}
       />
       Read-only
     </label>
   </>
 )
+
+const TokenScope = ({ form, creating }: { form: TokenForm; creating: boolean }): JSX.Element => {
+  const changeScope = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const { value } = event.currentTarget
+      if (value === 'read' || value === 'readwrite') {
+        form.setFieldValue('scope', value)
+      }
+    },
+    [form],
+  )
+  return (
+    <div className='flex flex-col gap-1 mb-[0.875rem]'>
+      <span className='text-[0.8rem] font-semibold text-text-muted'>Scope</span>
+      <div className='flex flex-col gap-[0.375rem]'>
+        <form.Field name='scope'>{(field) => renderTokenScopeOptions(field, creating, changeScope)}</form.Field>
+      </div>
+    </div>
+  )
+}
 
 export const TokenCreateForm = ({
   form,
@@ -108,17 +134,12 @@ export const TokenCreateForm = ({
   createAction: (data: FormData) => void
   workspaceSlug: string
 }): JSX.Element => {
-  const renderTokenScopeField = (): JSX.Element => (
-    <form.Field name='scope'>{(field) => renderTokenScopeOptions(field, creating)}</form.Field>
+  const changeName = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      form.setFieldValue('name', event.currentTarget.value)
+    },
+    [form],
   )
-
-  const renderTokenScope = (): JSX.Element => (
-    <div className='flex flex-col gap-1 mb-[0.875rem]'>
-      <span className='text-[0.8rem] font-semibold text-text-muted'>Scope</span>
-      <div className='flex flex-col gap-[0.375rem]'>{renderTokenScopeField()}</div>
-    </div>
-  )
-
   const renderTokenNameField = (): JSX.Element => (
     <div className='flex flex-col gap-1 mb-[0.875rem]'>
       <label className='text-[0.8rem] font-semibold text-text-muted' htmlFor='tok-name'>
@@ -134,9 +155,7 @@ export const TokenCreateForm = ({
             placeholder='e.g. Claude Code agent'
             value={field.state.value}
             onBlur={field.handleBlur}
-            onChange={(event) => {
-              field.handleChange(event.currentTarget.value)
-            }}
+            onChange={changeName}
             disabled={creating}
             required
             maxLength={100}
@@ -154,8 +173,8 @@ export const TokenCreateForm = ({
     <>
       <h3 className='m-0 mb-4 text-base font-semibold text-text-base'>New API token</h3>
       {renderTokenNameField()}
-      {renderTokenScope()}
-      {renderTokenExpiryField(form, creating)}
+      <TokenScope form={form} creating={creating} />
+      <TokenExpiryField form={form} creating={creating} />
       {Predicate.isNotNullish(error) && String.isNonEmpty(error) && (
         <p role='alert' className='text-danger-text text-[0.8rem] m-0 mb-3'>
           {error}
