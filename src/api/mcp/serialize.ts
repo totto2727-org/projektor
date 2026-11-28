@@ -133,6 +133,7 @@ export type ShapeOpts = z.infer<typeof ShapeOptsSchema>
  * @returns {{rest: Record<string, unknown>} & ShapeOpts} The validated shaping options and remaining service input.
  */
 export const splitShapeOpts = function splitShapeOpts(input: unknown): { rest: Record<string, unknown> } & ShapeOpts {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Keep JavaScript destructuring of direct primitive inputs; shaping fields are validated below.
   const { view, verbose, fields, ...rest } = (input ?? {}) as Record<string, unknown>
   const result = ShapeOptsSchema.safeParse(
     fieldsInOrder([
@@ -372,6 +373,7 @@ const largestFittingCount = function largestFittingCount(
   if (lower >= upper) {
     return lower
   }
+  // oxlint-disable-next-line eslint/no-magic-numbers -- A binary search divides the remaining interval into two halves.
   const middle = Math.ceil((lower + upper) / 2)
   return fits(middle)
     ? largestFittingCount(middle, upper, fits)
