@@ -1,5 +1,6 @@
 'use client'
 import { Array } from 'effect'
+import { useMemo } from 'react'
 import type { JSX } from 'react'
 
 import { Select } from '@/components/ui/select.tsx'
@@ -20,6 +21,7 @@ export const StatusSelect = ({
   busy: boolean
   onChange: (value: string) => void
 }): JSX.Element => {
+  const options = useMemo(() => statuses.map(({ id, name }) => ({ label: name, value: id })), [statuses])
   if (Array.isArrayEmpty(statuses)) {
     return statusBadge(issue)
   }
@@ -29,7 +31,7 @@ export const StatusSelect = ({
       value={issue.status_id ?? ''}
       disabled={busy}
       onChange={onChange}
-      options={statuses.map(({ id, name }) => ({ label: name, value: id }))}
+      options={options}
       buttonStyle={issueStatusStyles(issue.status_category).button}
     />
   )
