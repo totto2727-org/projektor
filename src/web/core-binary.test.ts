@@ -21,6 +21,7 @@ const execute = function execute(
 describe('web same-binding binary transport', () => {
   test('preserves response streams and forwards only raw Access proof, never claimed identity headers', async () => {
     const stream = new ReadableStream<Uint8Array>()
+    // oxlint-disable-next-line typescript/require-await -- The native fetch mock returns its prebuilt Response without async work.
     const fetch = vi.fn<(request: Request) => Promise<Response>>(async () => new Response(stream))
     const incoming = new Request('https://front.test/api/files/a', {
       headers: { cookie: 'other=value; CF_Authorization=verified.jwt', 'x-user-id': 'forged' },
@@ -40,6 +41,7 @@ describe('web same-binding binary transport', () => {
     expect.hasAssertions()
     const abort = new AbortController()
     const incoming = new Request('https://front.test/api/files/a', { signal: abort.signal })
+    // oxlint-disable-next-line typescript/require-await -- The native fetch mock observes cancellation synchronously before returning its Response.
     const fetch = vi.fn<(request: Request) => Promise<Response>>(async (request: Request) => {
       abort.abort('disconnected')
       expect(request.signal.aborted).toBe(true)
@@ -51,13 +53,16 @@ describe('web same-binding binary transport', () => {
   test('does not expose transport diagnostics or malformed failure response contents', async () => {
     const incoming = new Request('https://front.test/api/files/a')
     const failure = await runTestEffect(
+      // oxlint-disable-next-line typescript/require-await -- Native fetch turns a synchronous driver throw into its rejected Promise contract.
       execute(incoming, async () => {
+        // oxlint-disable-next-line rules/require-tagged-error -- Native fetch rejects ordinary Error values; the adapter must redact this driver diagnostic.
         throw new Error('private driver diagnostic')
       }).pipe(Effect.flip),
     )
     expect(failure.status).toBe(502)
     expect(failure.message).not.toContain('private driver')
     const malformed = await runTestEffect(
+      // oxlint-disable-next-line typescript/require-await -- The native fetch stub uses its required Promise-returning interface for a prebuilt Response.
       execute(incoming, async () => new Response('private SQL diagnostic', { status: 500 })).pipe(Effect.flip),
     )
     expect(malformed.status).toBe(500)
