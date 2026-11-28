@@ -39,6 +39,7 @@ const walkWikiDescendants = async function walkWikiDescendants(
 ): Promise<string[]> {
   const orm = drizzle(db, { schema })
   const descendants: string[] = []
+  // oxlint-disable-next-line rules/no-let -- Each chunked breadth-first read determines the next frontier.
   let frontier = [rootId]
   while (Array.isArrayNonEmpty(frontier)) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- Read the children of the previous frontier and stop before issuing further queries or writes if a read fails.
