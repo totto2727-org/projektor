@@ -1,7 +1,7 @@
 'use client'
 
 import { Array, Function, Predicate, Schema, String } from 'effect'
-import { useState, useSyncExternalStore } from 'react'
+import { useCallback, useState, useSyncExternalStore } from 'react'
 import type { Dispatch, JSX, ReactNode, SetStateAction } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -109,8 +109,11 @@ const AttachmentRow = ({
 }: {
   attachment: Attachment
   workspaceSlug?: string
-  onDelete: () => void
+  onDelete: (id: string) => Promise<void>
 }): JSX.Element => {
+  const removeAttachment = useCallback(() => {
+    void onDelete(attachment.id)
+  }, [attachment.id, onDelete])
   const qs =
     Predicate.isNotNullish(workspaceSlug) && String.isNonEmpty(workspaceSlug) ? `?workspace=${workspaceSlug}` : ''
   const { icon, href, label, meta, external } = resolveAttachmentDisplay(attachment, qs)
@@ -132,7 +135,7 @@ const AttachmentRow = ({
       )}
       {isNonEmptyText(meta) && <span className='text-xs text-text-muted shrink-0'>{meta}</span>}
       <Button
-        onClick={onDelete}
+        onClick={removeAttachment}
         aria-label={`Remove ${label}`}
         size='sm'
         className='bg-transparent border-none text-text-muted px-[0.125rem] leading-none min-h-[44px] min-w-[44px]'
@@ -253,14 +256,17 @@ const useAttachmentForms = function useAttachmentForms(
 
   // PROJ-876: a failed delete is shown, not swallowed.
   const [deleteError, setDeleteError] = useState<string>()
-  const deleteAttachment = async function deleteAttachment(attachmentId: string): Promise<void> {
-    setDeleteError(undefined)
-    try {
-      unwrapResult(await deleteIssueAttachment({ workspaceSlug, issueId, attachmentId }))
-    } catch (caughtError) {
-      setDeleteError(`Couldn't delete attachment: ${globalThis.String(caughtError)}`)
-    }
-  }
+  const deleteAttachment = useCallback(
+    async (attachmentId: string): Promise<void> => {
+      setDeleteError(undefined)
+      try {
+        unwrapResult(await deleteIssueAttachment({ workspaceSlug, issueId, attachmentId }))
+      } catch (caughtError) {
+        setDeleteError(`Couldn't delete attachment: ${globalThis.String(caughtError)}`)
+      }
+    },
+    [workspaceSlug, issueId],
+  )
 
   return { mode, setMode, links, resetForms, deleteAttachment, deleteError }
 }
@@ -348,9 +354,7 @@ export const AttachmentsSection = ({
               key={attachment.id}
               attachment={attachment}
               workspaceSlug={workspaceSlug}
-              onDelete={() => {
-                void deleteAttachment(attachment.id)
-              }}
+              onDelete={deleteAttachment}
             />
           ))}
         </div>
