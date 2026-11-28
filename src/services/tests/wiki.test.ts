@@ -203,11 +203,11 @@ describe('wiki API collection projections', () => {
     const { db } = wikiReadFixture()
     const ctx: ServiceCtx = { db, kv: inMemoryKV(), r2: inMemoryR2(), workspaceId: 'wa', userId: 'u', role: 'owner' }
     const rows = await runTestEffect(wiki.listWikiPages(db, 'wa'))
-    const pages = await apiWiki.listWikiPages(ctx, {})
+    const pages = await runTestEffect(apiWiki.listWikiPages(ctx, {}))
     expect(pages.map(({ url, ...fields }) => [url, fields])).toStrictEqual(
       rows.map((row) => [`/wiki/${row.slug}`, row]),
     )
-    await expect(apiWiki.listWikiTemplates(ctx, {})).resolves.toStrictEqual([
+    await expect(runTestEffect(apiWiki.listWikiTemplates(ctx, {}))).resolves.toStrictEqual([
       {
         id: 'template',
         // oxlint-disable-next-line unicorn/no-null -- This workspace-level page belongs to no project.
@@ -218,7 +218,7 @@ describe('wiki API collection projections', () => {
         url: '/wiki/template',
       },
     ])
-    await expect(apiWiki.listWikiTrash(ctx, {})).resolves.toStrictEqual([
+    await expect(runTestEffect(apiWiki.listWikiTrash(ctx, {}))).resolves.toStrictEqual([
       {
         id: 'trash',
         slug: 'trash',
@@ -231,7 +231,7 @@ describe('wiki API collection projections', () => {
         purgeAfter: 50 + apiWiki.WIKI_TRASH_RETENTION_SECONDS,
       },
     ])
-    await expect(apiWiki.getWikiTree(ctx)).resolves.toStrictEqual([
+    await expect(runTestEffect(apiWiki.getWikiTree(ctx))).resolves.toStrictEqual([
       {
         children: [
           {
@@ -274,10 +274,10 @@ describe('wiki detail and revision commands', () => {
       freshness: null,
     })
     await expect(apiWiki.getWikiPage(ctx, 'old-root')).resolves.toHaveProperty('version', 0)
-    await expect(apiWiki.listWikiRevisions(ctx, 'old-root')).resolves.toStrictEqual(
+    await expect(runTestEffect(apiWiki.listWikiRevisions(ctx, 'old-root'))).resolves.toStrictEqual(
       await runTestEffect(wiki.listWikiRevisions(db, 'wa', 'root')),
     )
-    await expect(apiWiki.getWikiRevision(ctx, 'old-root', 'r1')).resolves.toStrictEqual(
+    await expect(runTestEffect(apiWiki.getWikiRevision(ctx, 'old-root', 'r1'))).resolves.toStrictEqual(
       await runTestEffect(wiki.getWikiRevision(db, 'wa', { pageId: 'root', id: 'r1' })),
     )
   })
@@ -288,10 +288,12 @@ describe('wiki detail and revision commands', () => {
     await expect(apiWiki.getWikiPage(ctx, 'foreign')).rejects.toMatchObject({
       message: 'Wiki page not found',
     })
-    await expect(apiWiki.getWikiRevision(ctx, 'root', 'rf')).rejects.toMatchObject({
+    await expect(runTestEffect(apiWiki.getWikiRevision(ctx, 'root', 'rf'))).rejects.toMatchObject({
       message: 'Revision not found',
     })
-    await expect(apiWiki.getWikiRevisionDiff(ctx, 'root', 'r1', { against: 'r2' })).resolves.toStrictEqual({
+    await expect(
+      runTestEffect(apiWiki.getWikiRevisionDiff(ctx, 'root', 'r1', { against: 'r2' })),
+    ).resolves.toStrictEqual({
       diff: '--- base\n+++ current\n@@ -1,1 +1,1 @@\n-Before\n+After',
       from: 'r1',
       to: 'r2',
@@ -301,22 +303,22 @@ describe('wiki detail and revision commands', () => {
   test('leaves validation, project authorization and search freshness in the API', async () => {
     const { sqlite, db } = wikiReadFixture()
     const ctx: ServiceCtx = { db, kv: inMemoryKV(), r2: inMemoryR2(), workspaceId: 'wa', userId: 'u', role: 'viewer' }
-    const visiblePages = await apiWiki.listWikiPages(ctx, {})
+    const visiblePages = await runTestEffect(apiWiki.listWikiPages(ctx, {}))
     expect(visiblePages.map((page) => page.id)).toStrictEqual(['root'])
     await expect(apiWiki.getWikiPage(ctx, 'child')).rejects.toMatchObject({
       message: 'Wiki page not found',
     })
-    await expect(apiWiki.listWikiPages(ctx, { projectId: 'not-a-uuid' })).rejects.toMatchObject({
+    await expect(runTestEffect(apiWiki.listWikiPages(ctx, { projectId: 'not-a-uuid' }))).rejects.toMatchObject({
       kind: 'validation',
     })
     sqlite.exec(
       "CREATE VIRTUAL TABLE wiki_fts USING fts5(page_id UNINDEXED, workspace_id UNINDEXED, title, content, tags); INSERT INTO wiki_fts(page_id,workspace_id,title,content,tags) SELECT id,workspace_id,title,'needle',tags FROM wiki_pages;",
     )
-    await expect(apiWiki.searchWiki(ctx, { query: 'needle' })).resolves.toStrictEqual([
+    await expect(runTestEffect(apiWiki.searchWiki(ctx, { query: 'needle' }))).resolves.toStrictEqual([
       // oxlint-disable-next-line unicorn/no-null -- The wiki API returns null freshness for an unverified page.
       expect.objectContaining({ freshness: null, id: 'root', owners: ['u'], tags: ['ops'] }),
     ])
-    await expect(apiWiki.listStaleWikiPages(ctx, {})).resolves.toStrictEqual([])
+    await expect(runTestEffect(apiWiki.listStaleWikiPages(ctx, {}))).resolves.toStrictEqual([])
   })
 
   test('keeps bounded unified diff behavior for unchanged content, contextual hunks and huge pages', () => {
