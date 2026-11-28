@@ -517,18 +517,10 @@ export const MarkdownEditor = (props: Props): JSX.Element => {
 
       {/* Mobile pane toggle — hidden on ≥640px */}
       <div className='hidden max-sm:flex gap-1 px-[6px] py-1 border-b border-border bg-surface'>
-        <button
-          type='button'
-          className={mobileToggleClass(!mobilePreview)}
-          onClick={showEditor}
-        >
+        <button type='button' className={mobileToggleClass(!mobilePreview)} onClick={showEditor}>
           Edit
         </button>
-        <button
-          type='button'
-          className={mobileToggleClass(mobilePreview)}
-          onClick={showPreview}
-        >
+        <button type='button' className={mobileToggleClass(mobilePreview)} onClick={showPreview}>
           Preview
         </button>
       </div>
