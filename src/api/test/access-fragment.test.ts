@@ -2,7 +2,8 @@ import { Iterable } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
 import { visibleProjectSqlFragment } from '#commands/access.ts'
-import type { ServiceCtx } from '#commands/types.ts'
+
+import { createFixtureServiceContext } from './helpers.ts'
 
 /*
  * PROJ-317: visibleProjectSqlFragment inlines its column expression verbatim into
@@ -10,8 +11,8 @@ import type { ServiceCtx } from '#commands/types.ts'
  * before it can become an injection vector.
  */
 
-const memberCtx = { role: 'member', userId: 'u1' } as unknown as ServiceCtx
-const ownerCtx = { role: 'owner', userId: 'u1' } as unknown as ServiceCtx
+const memberCtx = createFixtureServiceContext({ role: 'member', userId: 'u1', workspaceId: 'w1' })
+const ownerCtx = createFixtureServiceContext({ role: 'owner', userId: 'u1', workspaceId: 'w1' })
 
 describe('visibleProjectSqlFragment column-expression guard', () => {
   test.each(['project_id', 'i.project_id'])('filters %s by the project grants for the member', (column) => {
