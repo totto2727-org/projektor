@@ -77,15 +77,32 @@ const metricsDashboardView = (initialMetrics: FlowMetrics = metrics()): JSX.Elem
   />
 )
 
+const contentionHeatmap = {
+  entries: [
+    { distinctRejectedIssueCount: 3, isLeaf: false, path: 'src/api', segment: 'api' },
+    {
+      distinctRejectedIssueCount: 1,
+      isLeaf: true,
+      path: 'src/index.ts',
+      segment: 'index.ts',
+    },
+  ],
+  prefix: 'src',
+  totalDistinctIssues: 3,
+}
+const emptyHeatmap = { entries: [], prefix: '', totalDistinctIssues: 0 }
+
+const setUp = (): void => {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function measureResponsiveContainer(
+    this: HTMLElement,
+  ) {
+    return new DOMRect(0, 0, 600, this.classList.contains('recharts-legend-wrapper') ? 24 : 220)
+  })
+}
+
 describe('full original metrics surfaces', () => {
   // Jsdom has no layout. Give the real ResponsiveContainer a representative measured rectangle.
-  beforeEach(() => {
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function measureResponsiveContainer(
-      this: HTMLElement,
-    ) {
-      return new DOMRect(0, 0, 600, this.classList.contains('recharts-legend-wrapper') ? 24 : 220)
-    })
-  })
+  beforeEach(setUp)
 
   afterEach(cleanup)
 
@@ -107,13 +124,17 @@ describe('full original metrics surfaces', () => {
   test('renders all seven real Recharts surfaces, distribution tiles, help controls, and factory signals without mount loads', async () => {
     expect.hasAssertions()
     render(metricsDashboardView())
-    expect(screen.getAllByTestId(/^flow-chart-/u)).toHaveLength(7)
-    expect(document.querySelectorAll('svg.recharts-surface')).toHaveLength(7)
+    expect({
+      charts: screen.getAllByTestId(/^flow-chart-/u).length,
+      surfaces: document.querySelectorAll('svg.recharts-surface').length,
+    }).toStrictEqual({ charts: 7, surfaces: 7 })
     await waitFor(() => {
       expect(document.querySelectorAll('.recharts-area')).toHaveLength(4)
     })
-    expect(document.querySelectorAll('.recharts-scatter-symbol')).toHaveLength(2)
-    expect(document.querySelectorAll('.recharts-reference-line')).toHaveLength(2)
+    expect({
+      points: document.querySelectorAll('.recharts-scatter-symbol').length,
+      guides: document.querySelectorAll('.recharts-reference-line').length,
+    }).toStrictEqual({ points: 2, guides: 2 })
     expect(screen.getByTestId('flow-chart-cfd').querySelector('.recharts-legend-wrapper')?.textContent).toBe(
       'Backlog/todoIn progressIn reviewDone',
     )
@@ -170,6 +191,13 @@ describe('full original metrics surfaces', () => {
       expect(screen.getByRole('button', { name: `About ${label}` })).toBeInstanceOf(Element)
     })
   })
+})
+
+describe('metrics range and heatmap navigation', () => {
+  // Jsdom has no layout. Give the real ResponsiveContainer a representative measured rectangle.
+  beforeEach(setUp)
+
+  afterEach(cleanup)
 
   test('adopts refreshed metrics while preserving unsaved range and uses shareable normal GET forms', () => {
     const view = render(metricsDashboardView())
@@ -216,37 +244,13 @@ describe('full original metrics surfaces', () => {
   })
 
   test('preserves claim/contention toggle, breadcrumb drill paths, proportional bars and leaf distinction', () => {
-    const view = render(
-      <CodeHeatmap
-        data={{
-          entries: [
-            { distinctRejectedIssueCount: 3, isLeaf: false, path: 'src/api', segment: 'api' },
-            {
-              distinctRejectedIssueCount: 1,
-              isLeaf: true,
-              path: 'src/index.ts',
-              segment: 'index.ts',
-            },
-          ],
-          prefix: 'src',
-          totalDistinctIssues: 3,
-        }}
-        mode='contention'
-        initialUrl={props.initialUrl}
-      />,
-    )
+    const view = render(<CodeHeatmap data={contentionHeatmap} mode='contention' initialUrl={props.initialUrl} />)
     expect(screen.getByRole('heading', { name: 'Where the fleet queues up' })).toBeInstanceOf(Element)
     const drill = screen.getByTitle('View files under src/api')
     expect(drill.getAttribute('href')).toContain('prefix=src%2Fapi')
     expect(screen.getByRole('link', { name: 'Claim volume' }).getAttribute('href')).toContain('heatmapMode=claims')
     expect(screen.getByText('index.ts').closest('a')).toBeNull()
-    view.rerender(
-      <CodeHeatmap
-        data={{ entries: [], prefix: '', totalDistinctIssues: 0 }}
-        mode='contention'
-        initialUrl={props.initialUrl}
-      />,
-    )
+    view.rerender(<CodeHeatmap data={emptyHeatmap} mode='contention' initialUrl={props.initialUrl} />)
     expect(screen.getByText('No claim conflicts in this window')).toBeInstanceOf(Element)
   })
 })
