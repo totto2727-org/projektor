@@ -2,7 +2,8 @@ import { Schema } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import m0062 from '#migrations/0062_repair_zero_lead_time.sql?raw'
-import { runInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedProjectFixture } from './helpers.ts'
@@ -106,12 +107,12 @@ describe('covers PROJ-921: migration 0062 clears zero lead times', () => {
     const { workspaceId, projectId, userId } = await seedProjectFixture({ role: 'owner' })
     const rows = [
       // Skipped ready
-      { id: crypto.randomUUID(), ready: 100, done: 100 },
+      { id: await runTestEffect(fixtureUuid), ready: 100, done: 100 },
       // Real lead time
-      { id: crypto.randomUUID(), ready: 50, done: 100 },
+      { id: await runTestEffect(fixtureUuid), ready: 50, done: 100 },
       // Still open; the SQL fixture must bind a null completion time.
       // oxlint-disable-next-line unicorn/no-null -- Keep the database null that marks an open issue.
-      { id: crypto.randomUUID(), ready: 50, done: null },
+      { id: await runTestEffect(fixtureUuid), ready: 50, done: null },
     ]
     await runInOrder(rows.entries(), async ([index, row]): Promise<void> => {
       await env.DB.prepare(
