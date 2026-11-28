@@ -1,6 +1,7 @@
 'use client'
 import { Predicate } from 'effect'
-import type { JSX } from 'react'
+import { useCallback } from 'react'
+import type { JSX, MouseEvent } from 'react'
 
 import { hasSingleItem } from '#contracts/item-count.ts'
 import { Button } from '@/components/ui/button.tsx'
@@ -35,6 +36,9 @@ interface HeaderRowProps {
   openCreateModal: () => void
 }
 
+const MIN_PROJECTS_TO_CREATE_ISSUE = 1
+const VIEW_MODES = ['list', 'board', 'backlog'] as const
+
 const VIEW_MODE_STYLES = {
   middle: {
     selected: { borderRight: '1px solid var(--border)', background: 'var(--accent)', color: 'var(--on-accent)' },
@@ -46,25 +50,35 @@ const VIEW_MODE_STYLES = {
   },
 } as const
 
-const renderIssueViewModes = (view: ViewMode, setView: HeaderRowProps['setView']): JSX.Element => (
-  <fieldset aria-label='View mode' className='flex border border-border rounded-md overflow-hidden m-0 p-0'>
-    <legend className='hidden'>View mode</legend>
-    {(['list', 'board', 'backlog'] as const).map((mode) => (
-      <button
-        type='button'
-        key={mode}
-        aria-pressed={view === mode}
-        onClick={() => {
-          setView(mode)
-        }}
-        className={`border-none py-1 px-3 cursor-pointer text-[0.8rem] capitalize transition-colors duration-100 ${view === mode ? 'font-semibold' : 'font-normal'}`}
-        style={VIEW_MODE_STYLES[mode === 'backlog' ? 'last' : 'middle'][view === mode ? 'selected' : 'unselected']}
-      >
-        {mode}
-      </button>
-    ))}
-  </fieldset>
-)
+const IssueViewModes = ({ view, setView }: Pick<HeaderRowProps, 'view' | 'setView'>): JSX.Element => {
+  const changeView = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      const selected = VIEW_MODES.find((mode) => mode === event.currentTarget.value)
+      if (selected) {
+        setView(selected)
+      }
+    },
+    [setView],
+  )
+  return (
+    <fieldset aria-label='View mode' className='flex border border-border rounded-md overflow-hidden m-0 p-0'>
+      <legend className='hidden'>View mode</legend>
+      {VIEW_MODES.map((mode) => (
+        <button
+          type='button'
+          key={mode}
+          aria-pressed={view === mode}
+          value={mode}
+          onClick={changeView}
+          className={`border-none py-1 px-3 cursor-pointer text-[0.8rem] capitalize transition-colors duration-100 ${view === mode ? 'font-semibold' : 'font-normal'}`}
+          style={VIEW_MODE_STYLES[mode === 'backlog' ? 'last' : 'middle'][view === mode ? 'selected' : 'unselected']}
+        >
+          {mode}
+        </button>
+      ))}
+    </fieldset>
+  )
+}
 
 export const HeaderRow = ({
   isSearchActive,
@@ -87,13 +101,13 @@ export const HeaderRow = ({
       <p className='text-sm text-text-muted m-0'>{label}</p>
 
       <div className='flex gap-2 items-center max-sm:justify-between'>
-        {projectsCount > 0 && (
+        {projectsCount >= MIN_PROJECTS_TO_CREATE_ISSUE && (
           <Button variant='primary' size='sm' onClick={openCreateModal}>
             + New issue
           </Button>
         )}
 
-        {!isSearchActive && renderIssueViewModes(view, setView)}
+        {!isSearchActive && <IssueViewModes view={view} setView={setView} />}
       </div>
     </div>
   )
