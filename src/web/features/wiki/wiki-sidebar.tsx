@@ -53,20 +53,18 @@ interface WikiSidebarProps {
 
 const renderWikiVerificationSection = ({
   staleOpen,
-  onToggleStale,
   stalePages,
   staleLoading,
   onNavigate,
+  onToggle,
 }: Pick<
   WikiSidebarProps,
   'staleOpen' | 'onToggleStale' | 'stalePages' | 'staleLoading' | 'onNavigate'
->): JSX.Element => (
+> & { onToggle: React.ReactEventHandler<HTMLDetailsElement> }): JSX.Element => (
   <details
     className='mt-3 pt-3 border-t border-border'
     open={staleOpen}
-    onToggle={(event) => {
-      onToggleStale(event.currentTarget.open)
-    }}
+    onToggle={onToggle}
   >
     <summary className='cursor-pointer text-[0.8rem] text-text-muted select-none'>Needs verification</summary>
     <div className='pt-2'>
@@ -125,6 +123,12 @@ export const WikiSidebar = ({
   const seed = useWikiSeed()
   const isPublicViewer = usePublicViewer(workspaceSlug)
   const onSelectSearchResult = useWikiSearchSelection(onSearchQueryChange, onNavigate)
+  const handleSearchChange = useCallback((event: React.ChangeEvent<HTMLInputElement>): void => {
+    onSearchQueryChange(event.target.value)
+  }, [onSearchQueryChange])
+  const handleStaleToggle = useCallback((event: React.SyntheticEvent<HTMLDetailsElement>): void => {
+    onToggleStale(event.currentTarget.open)
+  }, [onToggleStale])
   return (
     <aside
       id='wiki-page-tree'
@@ -151,9 +155,7 @@ export const WikiSidebar = ({
           name='q'
           maxLength={2000}
           value={searchQuery}
-          onChange={(event) => {
-            onSearchQueryChange(event.target.value)
-          }}
+          onChange={handleSearchChange}
           placeholder='Search pages…'
           className='w-full px-3 py-[0.375rem] mb-3 border border-border rounded text-sm bg-bg text-text-base box-border'
           aria-label='Search wiki pages'
@@ -184,7 +186,7 @@ export const WikiSidebar = ({
         slug,
         treeLoading,
       })}
-      {renderWikiVerificationSection({ staleOpen, onToggleStale, stalePages, staleLoading, onNavigate })}
+      {renderWikiVerificationSection({ staleOpen, onToggleStale, stalePages, staleLoading, onNavigate, onToggle: handleStaleToggle })}
     </aside>
   )
 }
