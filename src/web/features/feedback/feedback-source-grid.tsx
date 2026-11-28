@@ -1,6 +1,6 @@
 'use client'
 import { Number, Predicate } from 'effect'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { JSX } from 'react'
 
 import { formatTimestampDate } from '@/features/timestamp.ts'
@@ -99,6 +99,8 @@ export const FeedbackSourceGrid = ({
   const sources = initialSources
   const summaries = initialSummaries
   const [showCreate, setShowCreate] = useState(false)
+  const openCreate = useCallback(() => setShowCreate(true), [])
+  const closeCreate = useCallback(() => setShowCreate(false), [])
 
   const summaryBySource = new Map(summaries.map((summary) => [summary.sourceId, summary]))
 
@@ -115,19 +117,13 @@ export const FeedbackSourceGrid = ({
             projectId={projectId}
           />
         ))}
-        <NewSourceCard
-          onClick={() => {
-            setShowCreate(true)
-          }}
-        />
+        <NewSourceCard onClick={openCreate} />
       </div>
       {showCreate && (
         <NewSourceModal
           projectId={projectId}
           workspaceSlug={workspaceSlug}
-          onClose={() => {
-            setShowCreate(false)
-          }}
+          onClose={closeCreate}
         />
       )}
     </section>
