@@ -1,7 +1,8 @@
 import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import m0061 from '#migrations/0061_task_status_review_step.sql?raw'
-import { runInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedAgentLease, seedIssue, seedProjectFixture, seedTaskStatus } from './helpers.ts'
@@ -14,7 +15,7 @@ interface ReviewStepTestContext {
 
 type ReviewRequestAuth = Pick<ReviewStepTestContext['projectFixture'], 'slug' | 'token'>
 
-const patch = function patch(
+const patch = async function patch(
   { slug, token }: ReviewRequestAuth,
   id: string,
   body: Record<string, unknown>,
@@ -26,22 +27,24 @@ const patch = function patch(
   })
 }
 
+const reviewState = async function reviewState(
+  id: string,
+): Promise<{ in_review_at?: number | null; review_bounce_count?: number; gateRejections: number }> {
+  const row = await env.DB.prepare('SELECT in_review_at, review_bounce_count FROM issues WHERE id = ?')
+    .bind(id)
+    .first<{ in_review_at: number | null; review_bounce_count: number }>()
+  const rejections = await env.DB.prepare('SELECT COUNT(*) AS n FROM issue_gate_rejections WHERE issue_id = ?')
+    .bind(id)
+    .first<{ n: number }>()
+  return { ...row, gateRejections: rejections?.n ?? 0 }
+}
+
 // PROJ-749: a status is a review step because the workspace flagged it
 // (task_statuses.is_review_step), not because its key contains "review".
 describe('covers PROJ-749: review steps are explicit, not inferred from the status key', () => {
   beforeEach<ReviewStepTestContext>(async (context) => {
     context.projectFixture = await seedProjectFixture({ role: 'owner' })
   })
-
-  const reviewState = async function reviewState(id: string) {
-    const row = await env.DB.prepare('SELECT in_review_at, review_bounce_count FROM issues WHERE id = ?')
-      .bind(id)
-      .first<{ in_review_at: number | null; review_bounce_count: number }>()
-    const rejections = await env.DB.prepare('SELECT COUNT(*) AS n FROM issue_gate_rejections WHERE issue_id = ?')
-      .bind(id)
-      .first<{ n: number }>()
-    return { ...row, gateRejections: rejections?.n ?? 0 }
-  }
 
   test<ReviewStepTestContext>('a "Contract Review" status that is not a review step is not gated and not counted', async ({
     projectFixture: { projectId, slug, token, userId, workspaceId },
@@ -61,9 +64,10 @@ describe('covers PROJ-749: review steps are explicit, not inferred from the stat
     const resolvedValue = await patch({ slug, token }, issue.id, { status: 'in_progress' })
     expect(resolvedValue.status).toBe(200)
 
-    await expect(reviewState(issue.id)).resolves.toStrictEqual({
+    const { in_review_at, ...counts } = await reviewState(issue.id)
+    expect(in_review_at).toBeNull()
+    expect(counts).toStrictEqual({
       gateRejections: 0,
-      in_review_at: null,
       review_bounce_count: 0,
     })
   })
@@ -88,8 +92,7 @@ describe('covers PROJ-749: review steps are explicit, not inferred from the stat
 
     const state = await reviewState(issue.id)
     expect(state.in_review_at).not.toBeNull()
-    expect(state.review_bounce_count).toBe(1)
-    expect(state.gateRejections).toBe(1)
+    expect(state).toMatchObject({ review_bounce_count: 1, gateRejections: 1 })
   })
 
   test<ReviewStepTestContext>('create/update_task_status set and clear the flag (REST)', async ({
@@ -127,7 +130,8 @@ describe('covers PROJ-749: review steps are explicit, not inferred from the stat
 
 describe("covers PROJ-749: migration 0061 backfill preserves today's behaviour", () => {
   test("flags every existing status whose key contains 'review', and nothing else", async () => {
-    const ws = `ws-${crypto.randomUUID().slice(0, 8)}`
+    const id = await runTestEffect(fixtureUuid)
+    const ws = `ws-${id.slice(0, 8)}`
     await env.DB.prepare('INSERT INTO workspaces (id, slug, name, created_at) VALUES (?, ?, ?, 0)')
       .bind(ws, ws, ws)
       .run()
@@ -136,7 +140,7 @@ describe("covers PROJ-749: migration 0061 backfill preserves today's behaviour",
       await env.DB.prepare(
         "INSERT INTO task_statuses (id, workspace_id, key, name, category, position, is_default, is_review_step) VALUES (?, ?, ?, ?, 'todo', 0, 0, 0)",
       )
-        .bind(crypto.randomUUID(), ws, key, key)
+        .bind(await runTestEffect(fixtureUuid), ws, key, key)
         .run()
     })
     const backfill = m0061
