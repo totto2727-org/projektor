@@ -2,8 +2,8 @@
 
 import { useForm } from '@tanstack/react-form'
 import { Array, Predicate, Schema, String } from 'effect'
-import { useActionState, useEffect, useId, useRef } from 'react'
-import type { ChangeEvent, JSX } from 'react'
+import { useCallback, useActionState, useEffect, useId, useRef } from 'react'
+import type { ChangeEvent, JSX, SubmitEvent } from 'react'
 
 import { hasMultipleItems, hasSingleItem } from '#contracts/item-count.ts'
 import { CreateProjectInputSchema } from '#contracts/web-schemas/projects.ts'
@@ -90,8 +90,23 @@ const catalogAccess = (
   return { accessPending, isPublicViewer, writable }
 }
 
-const renderWorkspaceChoice = (field: ProjectCreationField, writable: Membership[], pending: boolean): JSX.Element =>
-  hasMultipleItems(writable) ? (
+const WorkspaceChoice = ({
+  field,
+  writable,
+  pending,
+}: {
+  field: ProjectCreationField
+  writable: Membership[]
+  pending: boolean
+}): JSX.Element => {
+  const { handleChange } = field
+  const changeWorkspace = useCallback(
+    (event: ChangeEvent<HTMLSelectElement>) => {
+      handleChange(event.currentTarget.value)
+    },
+    [handleChange],
+  )
+  return hasMultipleItems(writable) ? (
     <select
       // Native selects otherwise size to their longest option, overflowing narrow forms.
       className='w-full min-w-0'
@@ -99,9 +114,7 @@ const renderWorkspaceChoice = (field: ProjectCreationField, writable: Membership
       required
       aria-label='Workspace'
       value={field.state.value}
-      onChange={(event) => {
-        field.handleChange(event.currentTarget.value)
-      }}
+      onChange={changeWorkspace}
       onBlur={field.handleBlur}
       disabled={pending}
     >
@@ -120,62 +133,88 @@ const renderWorkspaceChoice = (field: ProjectCreationField, writable: Membership
       </p>
     </>
   )
-const renderProjectKeyInput = (field: ProjectCreationField, formId: string): JSX.Element => (
-  <label htmlFor={`${formId}-key`} className='grid min-w-0 gap-1'>
-    Key
-    <Input
-      id={`${formId}-key`}
-      name='key'
-      required
-      maxLength={MAX_PROJECT_KEY_LENGTH}
-      placeholder='MYPROJ'
-      value={field.state.value}
-      onBlur={field.handleBlur}
-      onChange={(event) => {
-        field.handleChange(event.currentTarget.value.toUpperCase())
-      }}
-    />
-  </label>
-)
-const renderProjectDescriptionInput = (field: ProjectCreationField, formId: string): JSX.Element => (
-  <label htmlFor={`${formId}-description`} className='grid min-w-0 gap-1'>
-    Description
-    <Input
-      id={`${formId}-description`}
-      name='description'
-      maxLength={500}
-      placeholder='Optional description'
-      value={field.state.value}
-      onBlur={field.handleBlur}
-      onChange={(event) => {
-        field.handleChange(event.currentTarget.value)
-      }}
-    />
-  </label>
-)
-const renderProjectNameInput = (
-  field: ProjectCreationField,
-  formId: string,
-  deriveUntouchedKey: (value: string) => void,
-): JSX.Element => (
-  <label htmlFor={`${formId}-name`} className='grid min-w-0 gap-1'>
-    Name
-    <Input
-      id={`${formId}-name`}
-      name='name'
-      required
-      maxLength={100}
-      placeholder='My Project'
-      value={field.state.value}
-      onBlur={field.handleBlur}
-      onChange={(event) => {
-        const { value } = event.currentTarget
-        field.handleChange(value)
-        deriveUntouchedKey(value)
-      }}
-    />
-  </label>
-)
+}
+const ProjectKeyInput = ({ field, formId }: { field: ProjectCreationField; formId: string }): JSX.Element => {
+  const { handleChange } = field
+  const changeKey = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      handleChange(event.currentTarget.value.toUpperCase())
+    },
+    [handleChange],
+  )
+  return (
+    <label htmlFor={`${formId}-key`} className='grid min-w-0 gap-1'>
+      Key
+      <Input
+        id={`${formId}-key`}
+        name='key'
+        required
+        maxLength={MAX_PROJECT_KEY_LENGTH}
+        placeholder='MYPROJ'
+        value={field.state.value}
+        onBlur={field.handleBlur}
+        onChange={changeKey}
+      />
+    </label>
+  )
+}
+const ProjectDescriptionInput = ({ field, formId }: { field: ProjectCreationField; formId: string }): JSX.Element => {
+  const { handleChange } = field
+  const changeDescription = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      handleChange(event.currentTarget.value)
+    },
+    [handleChange],
+  )
+  return (
+    <label htmlFor={`${formId}-description`} className='grid min-w-0 gap-1'>
+      Description
+      <Input
+        id={`${formId}-description`}
+        name='description'
+        maxLength={500}
+        placeholder='Optional description'
+        value={field.state.value}
+        onBlur={field.handleBlur}
+        onChange={changeDescription}
+      />
+    </label>
+  )
+}
+const ProjectNameInput = ({
+  field,
+  formId,
+  deriveUntouchedKey,
+}: {
+  field: ProjectCreationField
+  formId: string
+  deriveUntouchedKey: (value: string) => void
+}): JSX.Element => {
+  const { handleChange } = field
+  const changeName = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const { value } = event.currentTarget
+      handleChange(value)
+      deriveUntouchedKey(value)
+    },
+    [handleChange, deriveUntouchedKey],
+  )
+  return (
+    <label htmlFor={`${formId}-name`} className='grid min-w-0 gap-1'>
+      Name
+      <Input
+        id={`${formId}-name`}
+        name='name'
+        required
+        maxLength={100}
+        placeholder='My Project'
+        value={field.state.value}
+        onBlur={field.handleBlur}
+        onChange={changeName}
+      />
+    </label>
+  )
+}
 
 const renderProjectAccessPending = function renderProjectAccessPending(): JSX.Element {
   return (
@@ -255,38 +294,46 @@ export const ProjectList = ({ initialProjects, memberships, showArchived = false
       disclosure.current.open = false
     }
   }, [result])
+  const deriveUntouchedKey = useCallback(
+    (value: string) => {
+      if (form.getFieldMeta('key')?.isTouched !== true) {
+        form.setFieldValue('key', deriveKey(value))
+      }
+    },
+    [form],
+  )
+  const validateSubmit = useCallback(
+    (event: SubmitEvent<HTMLFormElement>) => {
+      if (!form.state.canSubmit) {
+        event.preventDefault()
+      }
+    },
+    [form],
+  )
   if (accessPending) {
     return renderProjectAccessPending()
   }
   const renderWorkspaceField = (): JSX.Element => (
     <div>
       <p className='m-0 mb-1 text-xs font-semibold text-text-muted'>Workspace</p>
-      <form.Field name='workspaceSlug'>{(field) => renderWorkspaceChoice(field, writable, pending)}</form.Field>
+      <form.Field name='workspaceSlug'>
+        {(field) => <WorkspaceChoice field={field} writable={writable} pending={pending} />}
+      </form.Field>
     </div>
   )
   const renderProjectFields = (): JSX.Element => (
     <div className='grid gap-3 sm:grid-cols-[2fr_1fr_3fr]'>
       <form.Field name='name'>
-        {(field) =>
-          renderProjectNameInput(field, formId, (value) => {
-            if (form.getFieldMeta('key')?.isTouched !== true) {
-              form.setFieldValue('key', deriveKey(value))
-            }
-          })
-        }
+        {(field) => <ProjectNameInput field={field} formId={formId} deriveUntouchedKey={deriveUntouchedKey} />}
       </form.Field>
-      <form.Field name='key'>{(field) => renderProjectKeyInput(field, formId)}</form.Field>
-      <form.Field name='description'>{(field) => renderProjectDescriptionInput(field, formId)}</form.Field>
+      <form.Field name='key'>{(field) => <ProjectKeyInput field={field} formId={formId} />}</form.Field>
+      <form.Field name='description'>{(field) => <ProjectDescriptionInput field={field} formId={formId} />}</form.Field>
     </div>
   )
   const renderCreateProjectForm = (): JSX.Element => (
     <form
       action={formAction}
-      onSubmit={(event) => {
-        if (!form.state.canSubmit) {
-          event.preventDefault()
-        }
-      }}
+      onSubmit={validateSubmit}
       className='bg-surface border border-border rounded-lg p-4 mt-3 flex flex-col gap-3'
     >
       {renderWorkspaceField()}
