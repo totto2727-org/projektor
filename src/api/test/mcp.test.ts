@@ -2,7 +2,8 @@ import { Predicate, Schema, Iterable } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { runIndexedInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runIndexedInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import {
   authHeaders,
@@ -33,11 +34,29 @@ import {
   readNativeJson,
 } from './response-json.ts'
 
+type TestData = Readonly<{
+  headers: Record<string, string>
+  projectId: string
+  slug: string
+  token: string
+  workspaceId: string
+}>
+
+const seedTestData = async function seedTestData(): Promise<TestData> {
+  const fixture = await seedFixture()
+  const { token } = fixture
+  const { slug } = fixture.workspace
+  const workspaceId = fixture.workspace.id
+  const headers = authHeaders(token, slug)
+  const project = await seedProject(workspaceId)
+  const projectId = project.id
+  await seedGroupGrant(workspaceId, fixture.user.id, projectId)
+  return { headers, projectId, slug, token, workspaceId }
+}
+
 const mcpFetch = async function mcpFetch(
-  workspaceId: string,
-  method: string,
-  params: unknown,
-  headers: Record<string, string>,
+  { workspaceId, headers }: Pick<TestData, 'workspaceId' | 'headers'>,
+  { method, params }: Readonly<{ method: string; params: unknown }>,
   query = '',
 ): Promise<Response> {
   return fetchNativeApi(
@@ -46,26 +65,38 @@ const mcpFetch = async function mcpFetch(
   )
 }
 
-const mcpCall = async function mcpCall<T>(
+const mcpCall = async function mcpCall(
   workspaceId: string,
-  method: string,
   params: unknown,
   headers: Record<string, string>,
-  query = '',
-): Promise<JsonRpcResult<T> | JsonRpcError> {
-  const res = await mcpFetch(workspaceId, method, params, headers, query)
-  return res.json()
+): Promise<JsonRpcResult | JsonRpcError> {
+  const response = await mcpFetch({ workspaceId, headers }, { method: 'tools/call', params })
+  return response.json()
 }
-
+const toolName = Schema.Struct({ name: Schema.String })
+const listResult = Schema.Struct({ result: Schema.Struct({ tools: Schema.Array(toolName) }) })
+const cacheResult = Schema.Struct({ result: Schema.Struct({ ttlMs: Schema.Number, cacheScope: Schema.String }) })
+const protocolError = Schema.Struct({ error: Schema.Struct({ code: Schema.Number, message: Schema.String }) })
 const callMcpTool = async function callMcpTool(
   workspaceId: string,
   params: unknown,
   headers: Record<string, string>,
 ): Promise<typeof RpcTextResponse.Type> {
-  const response = await mcpFetch(workspaceId, 'tools/call', params, headers)
+  const response = await mcpFetch({ workspaceId, headers }, { method: 'tools/call', params })
   return readNativeJson(response, RpcTextResponse)
 }
 
+const rankedIssue = Schema.Struct({ _score: Schema.Number, title: Schema.String })
+const rankedIssues = Schema.Struct({ issues: Schema.Array(rankedIssue) })
+const scoreBreakdown = Schema.Struct({
+  centrality: Schema.Number,
+  priority: Schema.Number,
+  story_points: Schema.Number,
+})
+const rankedIssueDetails = Schema.Struct({ ...rankedIssue.fields, _score_breakdown: scoreBreakdown })
+const rankedDetails = Schema.Struct({ issues: Schema.Array(rankedIssueDetails) })
+const wikiExcerpt = Schema.Struct({ excerpt: Schema.String })
+const wikiExcerpts = Schema.Struct({ items: Schema.Array(wikiExcerpt) })
 const IssuePageCursor = Schema.Union([Schema.Number, Schema.Null])
 const IssuePageResponse = Schema.Struct({
   ...RecordItemsResponse.fields,
@@ -74,33 +105,12 @@ const IssuePageResponse = Schema.Struct({
 })
 
 describe('covers MCP endpoint', () => {
-  type TestData = Readonly<{
-    headers: Record<string, string>
-    projectId: string
-    slug: string
-    token: string
-    workspaceId: string
-  }>
-
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const fixture = await seedFixture()
-    const { token } = fixture
-    const { slug } = fixture.workspace
-    const workspaceId = fixture.workspace.id
-    const headers = authHeaders(token, slug)
-    const project = await seedProject(workspaceId)
-    const projectId = project.id
-    await seedGroupGrant(workspaceId, fixture.user.id, projectId)
-    return { headers, projectId, slug, token, workspaceId }
-  }
-
   test('initialize returns server info', async () => {
     const { headers, workspaceId } = await seedTestData()
-    const res = (await mcpCall(workspaceId, 'initialize', {}, headers)) as JsonRpcResult<{
-      protocolVersion: string
-      serverInfo: { name: string; version: string }
-      instructions: string
-    }>
+    const response = await mcpFetch({ workspaceId, headers }, { method: 'initialize', params: {} })
+    const serverInfo = Schema.Struct({ name: Schema.String, version: Schema.String })
+    const initializeResult = Schema.Struct({ protocolVersion: Schema.String, serverInfo, instructions: Schema.String })
+    const res = await readNativeJson(response, Schema.Struct({ result: initializeResult }))
     /*
      * "2025-11-25" is the latest *legacy* protocol version (initialize handshake).
      * "2026-07-28" denotes the modern per-request `_meta` era, which has no
@@ -124,7 +134,7 @@ describe('covers MCP endpoint', () => {
 
   test('initialize response carries no session identifier (PROJ-452)', async () => {
     const { headers, workspaceId } = await seedTestData()
-    const res = await mcpFetch(workspaceId, 'initialize', {}, headers)
+    const res = await mcpFetch({ workspaceId, headers }, { method: 'initialize', params: {} })
     expect(res.headers.get('Mcp-Session-Id')).toBeNull()
     const body = await readNativeJson(res, Schema.Struct({ result: JsonRecordResponse }))
     expect(body.result).not.toHaveProperty('sessionId')
@@ -138,53 +148,36 @@ describe('covers MCP endpoint', () => {
      * either in the first place — a fresh request with no session state
      * attached succeeds identically to one preceded by `initialize`.
      */
-    const res = (await mcpCall<{ tools: { name: string }[] }>(
-      workspaceId,
-      'tools/list',
-      {},
-      headers,
-    )) as JsonRpcResult<{ tools: { name: string }[] }>
+    const resResponse = await mcpFetch({ workspaceId, headers }, { method: 'tools/list', params: {} })
+    const res = await readNativeJson(resResponse, listResult)
     expect(res.result.tools.length).toBeGreaterThan(0)
   })
 
   test('tools/list includes cache hints (PROJ-454)', async () => {
     const { headers, workspaceId } = await seedTestData()
-    const res = (await mcpCall<{ ttlMs: number; cacheScope: string }>(
-      workspaceId,
-      'tools/list',
-      {},
-      headers,
-    )) as JsonRpcResult<{ ttlMs: number; cacheScope: string }>
+    const resResponse = await mcpFetch({ workspaceId, headers }, { method: 'tools/list', params: {} })
+    const res = await readNativeJson(resResponse, cacheResult)
     expect(res.result.ttlMs).toBeGreaterThan(0)
     expect(res.result.cacheScope).toBe('private')
   })
 
   test('tools/list responses differ by query string back to back, same path (PROJ-717)', async () => {
     const { headers, workspaceId } = await seedTestData()
-    const filtered = (await mcpCall<{ tools: { name: string }[] }>(
-      workspaceId,
-      'tools/list',
-      {},
-      headers,
+    const filteredResponse = await mcpFetch(
+      { workspaceId, headers },
+      { method: 'tools/list', params: {} },
       '?domains=issues',
-    )) as JsonRpcResult<{ tools: { name: string }[] }>
-    const unfiltered = (await mcpCall<{ tools: { name: string }[] }>(
-      workspaceId,
-      'tools/list',
-      {},
-      headers,
-    )) as JsonRpcResult<{ tools: { name: string }[] }>
+    )
+    const filtered = await readNativeJson(filteredResponse, listResult)
+    const unfilteredResponse = await mcpFetch({ workspaceId, headers }, { method: 'tools/list', params: {} })
+    const unfiltered = await readNativeJson(unfilteredResponse, listResult)
     expect(filtered.result.tools.length).toBeLessThan(unfiltered.result.tools.length)
   })
 
   test('tools/list returns core tools', async () => {
     const { headers, workspaceId } = await seedTestData()
-    const res = (await mcpCall<{ tools: { name: string }[] }>(
-      workspaceId,
-      'tools/list',
-      {},
-      headers,
-    )) as JsonRpcResult<{ tools: { name: string }[] }>
+    const resResponse = await mcpFetch({ workspaceId, headers }, { method: 'tools/list', params: {} })
+    const res = await readNativeJson(resResponse, listResult)
     const names = res.result.tools.map((tool) => tool.name)
     expect(names).toContain('list_issues')
     expect(names).toContain('create_issue')
@@ -205,7 +198,6 @@ describe('covers MCP endpoint', () => {
     const { headers, projectId, workspaceId } = await seedTestData()
     await mcpCall(
       workspaceId,
-      'tools/call',
       { name: 'create_issue', arguments: { projectId, title: 'MCP-created issue', priority: 'high' } },
       headers,
     )
@@ -213,8 +205,8 @@ describe('covers MCP endpoint', () => {
     const listRes = await callMcpTool(workspaceId, { arguments: {}, name: 'list_issues' }, headers)
     const data = parseNativeMcpText(listRes.result.content[0].text, IssuePageResponse)
     expect(data.items).toHaveLength(1)
-    expect((data.items[0] as { title: string }).title).toBe('MCP-created issue')
-    expect((data.items[0] as { priority: string }).priority).toBe('high')
+    expect(data.items[0]).toHaveProperty('title', 'MCP-created issue')
+    expect(data.items[0]).toHaveProperty('priority', 'high')
   })
 
   test('tools/call search_wiki finds pages', async () => {
@@ -252,18 +244,20 @@ describe('covers MCP endpoint', () => {
 
   test('returns JSON-RPC error for unknown method', async () => {
     const { headers, workspaceId } = await seedTestData()
-    const res = (await mcpCall(workspaceId, 'not/a/method', {}, headers)) as JsonRpcError
+    const res = await readNativeJson(
+      await mcpFetch({ workspaceId, headers }, { method: 'not/a/method', params: {} }),
+      protocolError,
+    )
     expect(res.error.code).toBe(-32_601)
   })
 
   test('returns JSON-RPC error for unknown tool', async () => {
     const { headers, workspaceId } = await seedTestData()
-    const res = (await mcpCall<{ content: { text: string }[] }>(
-      workspaceId,
-      'tools/call',
-      { arguments: {}, name: 'does_not_exist' },
-      headers,
-    )) as JsonRpcError
+    const response = await mcpFetch(
+      { workspaceId, headers },
+      { method: 'tools/call', params: { arguments: {}, name: 'does_not_exist' } },
+    )
+    const res = await readNativeJson(response, protocolError)
     expect(res.error.code).toBe(-32_601)
     expect(res.error.message).toContain('does_not_exist')
   })
@@ -272,12 +266,7 @@ describe('covers MCP endpoint', () => {
   // `fields` member of a successful JSON-RPC response.
   test('tools/call ValidationError carries Zod issues in the tool error fields', async () => {
     const { headers, projectId, workspaceId } = await seedTestData()
-    const res = await mcpCall(
-      workspaceId,
-      'tools/call',
-      { name: 'create_issue', arguments: { projectId, title: 123 } },
-      headers,
-    )
+    const res = await mcpCall(workspaceId, { name: 'create_issue', arguments: { projectId, title: 123 } }, headers)
     const err = toolError(res)
     expect(err?.code).toBe('validation')
     expect(isNonEmptyText(err?.message)).toBe(true)
@@ -293,8 +282,7 @@ describe('covers MCP endpoint', () => {
     const { headers, workspaceId } = await seedTestData()
     const res = await mcpCall(
       workspaceId,
-      'tools/call',
-      { name: 'get_issue', arguments: { id: crypto.randomUUID() } },
+      { name: 'get_issue', arguments: { id: await runTestEffect(fixtureUuid) } },
       headers,
     )
     const err = toolError(res)
@@ -346,7 +334,6 @@ describe('covers MCP endpoint', () => {
 
     await mcpCall(
       workspaceId,
-      'tools/call',
       { name: 'update_issue', arguments: { id, assigneeId: assignee.id, labels: ['updated'] } },
       headers,
     )
@@ -363,15 +350,9 @@ describe('covers MCP endpoint', () => {
     await seedMember(workspaceId, assignee.id)
 
     // Create two issues; only one assigned
+    await mcpCall(workspaceId, { name: 'create_issue', arguments: { projectId, title: 'Unassigned' } }, headers)
     await mcpCall(
       workspaceId,
-      'tools/call',
-      { name: 'create_issue', arguments: { projectId, title: 'Unassigned' } },
-      headers,
-    )
-    await mcpCall(
-      workspaceId,
-      'tools/call',
       { name: 'create_issue', arguments: { projectId, title: 'Assigned', assigneeId: assignee.id } },
       headers,
     )
@@ -384,7 +365,7 @@ describe('covers MCP endpoint', () => {
     )
     const mcpData = parseNativeMcpText(mcpRes.result.content[0].text, IssuePageResponse)
     expect(mcpData.items).toHaveLength(1)
-    expect((mcpData.items[0] as { title: string }).title).toBe('Assigned')
+    expect(mcpData.items[0]).toHaveProperty('title', 'Assigned')
 
     // REST filter — same result
     const restRes = await fetchNativeApi(`http://localhost/api/issues?assignee=${assignee.id}`, {
@@ -392,7 +373,7 @@ describe('covers MCP endpoint', () => {
     })
     const restData = await readNativeJson(restRes, IssuePageResponse)
     expect(restData.items).toHaveLength(1)
-    expect((restData.items[0] as { title: string }).title).toBe('Assigned')
+    expect(restData.items[0]).toHaveProperty('title', 'Assigned')
   })
 
   test('covers MCP list_issues returns { items, next } (PROJ-891); REST keeps { items, nextCursor }', async () => {
@@ -412,12 +393,7 @@ describe('covers MCP endpoint', () => {
   test('covers MCP get_issue by ref returns issue', async () => {
     const { headers, projectId, workspaceId } = await seedTestData()
     // Create via MCP; project key is 'PROJ', first issue = PROJ-1
-    await mcpCall(
-      workspaceId,
-      'tools/call',
-      { name: 'create_issue', arguments: { projectId, title: 'Ref via MCP' } },
-      headers,
-    )
+    await mcpCall(workspaceId, { name: 'create_issue', arguments: { projectId, title: 'Ref via MCP' } }, headers)
 
     const res = await callMcpTool(workspaceId, { arguments: { ref: 'PROJ-1' }, name: 'get_issue' }, headers)
     const issue = parseNativeMcpText(res.result.content[0].text, Schema.Struct({ title: Schema.String }))
@@ -428,8 +404,7 @@ describe('covers MCP endpoint', () => {
     const { headers, workspaceId } = await seedTestData()
     const res = await mcpCall(
       workspaceId,
-      'tools/call',
-      { name: 'get_issue', arguments: { id: crypto.randomUUID() } },
+      { name: 'get_issue', arguments: { id: await runTestEffect(fixtureUuid) } },
       headers,
     )
     const err = toolError(res)
@@ -482,10 +457,7 @@ describe('covers MCP endpoint', () => {
     )
 
     const res = await callMcpTool(workspaceId, { arguments: { query: 'Verbose' }, name: 'search_wiki' }, headers)
-    const results = parseNativeMcpText(
-      res.result.content[0].text,
-      Schema.Struct({ items: Schema.Array(Schema.Struct({ excerpt: Schema.String })).pipe(Schema.mutable) }),
-    ).items
+    const results = parseNativeMcpText(res.result.content[0].text, wikiExcerpts).items
     expect(results).toHaveLength(1)
     expect(results[0].excerpt.length).toBeLessThanOrEqual(250)
   })
@@ -510,7 +482,7 @@ describe('covers MCP endpoint', () => {
     )
     const { id } = parseNativeMcpText(createRes.result.content[0].text, IdResponse)
 
-    await mcpCall(workspaceId, 'tools/call', { name: 'update_wiki_page', arguments: { id, content: 'v2' } }, headers)
+    await mcpCall(workspaceId, { name: 'update_wiki_page', arguments: { id, content: 'v2' } }, headers)
 
     const revRes = await fetchNativeApi(`http://localhost/api/wiki/rev-test/revisions`, {
       headers,
@@ -528,12 +500,7 @@ describe('covers MCP endpoint', () => {
     )
     const { id } = parseNativeMcpText(createRes.result.content[0].text, IdResponse)
 
-    await mcpCall(
-      workspaceId,
-      'tools/call',
-      { name: 'update_wiki_page', arguments: { id, title: 'New Title' } },
-      headers,
-    )
+    await mcpCall(workspaceId, { name: 'update_wiki_page', arguments: { id, title: 'New Title' } }, headers)
 
     const revRes = await fetchNativeApi('http://localhost/api/wiki/title-only/revisions', {
       headers,
@@ -551,7 +518,6 @@ describe('covers MCP endpoint', () => {
 
     await mcpCall(
       workspaceId,
-      'tools/call',
       {
         arguments: { slug: 'slug-update', content: 'updated' },
         name: 'update_wiki_page',
@@ -566,12 +532,7 @@ describe('covers MCP endpoint', () => {
 
   test('covers MCP create_wiki_page with invalid title returns a validation tool error', async () => {
     const { headers, workspaceId } = await seedTestData()
-    const res = await mcpCall(
-      workspaceId,
-      'tools/call',
-      { arguments: { title: '' }, name: 'create_wiki_page' },
-      headers,
-    )
+    const res = await mcpCall(workspaceId, { arguments: { title: '' }, name: 'create_wiki_page' }, headers)
     expect('error' in (res as object)).toBe(false)
     expect(toolError(res)?.code).toBe('validation')
   })
@@ -631,12 +592,7 @@ describe('covers MCP endpoint', () => {
     })
     const child = await readNativeJson(childRes, SlugResponse)
 
-    await mcpCall(
-      owner.workspace.id,
-      'tools/call',
-      { name: 'delete_wiki_page', arguments: { slug: parent.slug } },
-      ownerHeaders,
-    )
+    await mcpCall(owner.workspace.id, { name: 'delete_wiki_page', arguments: { slug: parent.slug } }, ownerHeaders)
 
     const childRes2 = await fetchNativeApi(`http://localhost/api/wiki/${child.slug}`, {
       headers: ownerHeaders,
@@ -678,13 +634,7 @@ describe('covers MCP endpoint', () => {
       { arguments: { includeNotReady: true }, name: 'get_prioritized_issues' },
       headers,
     )
-    const data = JSON.parse(res.result.content[0].text) as {
-      issues: {
-        title: string
-        _score: number
-        _score_breakdown: { centrality: number; priority: number; story_points: number }
-      }[]
-    }
+    const data = parseNativeMcpText(res.result.content[0].text, rankedDetails)
     expect(data.issues.length).toBeGreaterThan(0)
     Iterable.forEach(data.issues, ({ _score: score, _score_breakdown: breakdown }) => {
       expect(score).toSatisfy(Predicate.isNumber)
@@ -705,12 +655,7 @@ describe('covers MCP endpoint', () => {
       { arguments: { includeNotReady: true }, name: 'get_prioritized_issues' },
       headers,
     )
-    const data = parseNativeMcpText(
-      res.result.content[0].text,
-      Schema.Struct({
-        issues: Schema.Array(Schema.Struct({ _score: Schema.Number, title: Schema.String })).pipe(Schema.mutable),
-      }),
-    )
+    const data = parseNativeMcpText(res.result.content[0].text, rankedIssues)
     const titles = data.issues.map((issue) => issue.title)
     expect(titles.indexOf('Urgent')).toBeLessThan(titles.indexOf('None'))
   })
@@ -784,14 +729,7 @@ describe('covers MCP endpoint', () => {
       { arguments: { includeNotReady: true }, name: 'get_prioritized_issues' },
       headers,
     )
-    const data = parseNativeMcpText(
-      res.result.content[0].text,
-      Schema.Struct({
-        issues: Schema.Array(
-          Schema.Struct({ _score_breakdown: Schema.Struct({ centrality: Schema.Number }), title: Schema.String }),
-        ).pipe(Schema.mutable),
-      }),
-    )
+    const data = parseNativeMcpText(res.result.content[0].text, rankedDetails)
     const targetRow = data.issues.find((issue) => issue.title === 'Target')
     const blockerRow = data.issues.find((issue) => issue.title === 'Blocker')
     expect(targetRow).toMatchObject({ _score_breakdown: { centrality: 1 } })
@@ -822,12 +760,7 @@ describe('covers MCP endpoint', () => {
       { arguments: { includeNotReady: true }, name: 'get_prioritized_issues' },
       headers,
     )
-    const data = parseNativeMcpText(
-      res.result.content[0].text,
-      Schema.Struct({
-        issues: Schema.Array(Schema.Struct({ _score: Schema.Number, title: Schema.String })).pipe(Schema.mutable),
-      }),
-    )
+    const data = parseNativeMcpText(res.result.content[0].text, rankedIssues)
     const smallRow = data.issues.find((issue) => issue.title === 'Small (1pt)')
     const largeRow = data.issues.find((issue) => issue.title === 'Large (8pt)')
     // Smaller story points → higher score (1/sp is larger for small sp)
