@@ -62,6 +62,12 @@ const selected: RequestScope = { ...scope, selection: { kind: 'project', workspa
 const listUrl = new URL('https://front.test/issues?workspace=workspace')
 const detailUrl = new URL('https://front.test/issues/view?id=issue-a&workspace=workspace')
 
+const hiddenFilter = new URLSearchParams({ project: 'hidden-project' })
+const foreignUrl = new URL('https://front.test/issues/view?id=issue-a&workspace=foreign')
+const detailPath = new URL('https://front.test/projects/a/issues/1/outdated-title?workspace=workspace')
+const boardUrl = new URL('https://front.test/issues?workspace=workspace&projectId=project-a&view=board')
+const mineUrl = new URL('https://front.test/my-issues')
+const invalidUrl = new URL('https://front.test/issues?workspace=workspace&cursor=not-a-cursor')
 const expectRenderedText = function expectRenderedText(html: string, fragments: Readonly<string[]>): void {
   expect(fragments.filter((fragment) => !html.includes(fragment))).toStrictEqual([])
 }
@@ -70,12 +76,14 @@ const expectHiddenText = function expectHiddenText(html: string, fragments: Read
   expect(fragments.filter((fragment) => html.includes(fragment))).toStrictEqual([])
 }
 
-describe('complete direct D1 issues SSR loaders', () => {
-  afterEach(() => {
-    Iterable.forEach(databases.splice(0), (data) => {
-      data.close()
-    })
+const resetFixture = (): void => {
+  Iterable.forEach(databases.splice(0), (data) => {
+    data.close()
   })
+}
+
+describe('complete direct D1 issues SSR loaders', () => {
+  afterEach(resetFixture)
 
   test('requires an explicit nullable review status in API and Web attachment replies', () => {
     expect.hasAssertions()
@@ -132,6 +140,10 @@ describe('complete direct D1 issues SSR loaders', () => {
     expect(results.length).toBeGreaterThan(0)
     expect(results.map((entry) => entry.reviewTargets)).toStrictEqual(results.map(() => []))
   })
+})
+
+describe('canonical review targets', () => {
+  afterEach(resetFixture)
 
   test('includes only explicitly selected targets in canonical list, search, My Issues and focused detail reads', async () => {
     const data = fixture()
@@ -154,9 +166,11 @@ describe('complete direct D1 issues SSR loaders', () => {
         .some((entry) => entry.id === 'hidden-target'),
     ).toBe(false)
     const search = await data.run(searchDataIssues(workspace.id, 'Original'))
-    expect(search.find((entry) => entry.id === 'issue-a')?.reviewTargets).toStrictEqual(targets)
-    const mine = await data.run(loadMyIssues(scope, new URL('https://front.test/my-issues')))
-    expect(mine.issues.find((entry) => entry.id === 'issue-a')?.reviewTargets).toStrictEqual(targets)
+    const mine = await data.run(loadMyIssues(scope, mineUrl))
+    expect({
+      search: search.find((entry) => entry.id === 'issue-a')?.reviewTargets,
+      mine: mine.issues.find((entry) => entry.id === 'issue-a')?.reviewTargets,
+    }).toStrictEqual({ search: targets, mine: targets })
     const focused = await data.run(loadIssue(scope, new URL(`${detailUrl}&tab=review-targets`)))
     expect([
       focused?.initialData.reviewTargetsFocused,
@@ -164,8 +178,10 @@ describe('complete direct D1 issues SSR loaders', () => {
       focused?.initialData.attachments.find((entry) => entry.id === 'file-a')?.reviewStatus,
     ]).toStrictEqual([true, targets, 'fixing'])
     const html = renderToString(await data.run(renderIssues(scope, listUrl)))
-    expect(html).toContain('Review targets: Review first +1 (レビュー中)')
-    expect(html).not.toContain('Hidden target')
+    expect({
+      summary: html.includes('Review targets: Review first +1 (レビュー中)'),
+      hidden: html.includes('Hidden target'),
+    }).toStrictEqual({ summary: true, hidden: false })
   })
 
   test('loads cross-project review matches before pagination and applies the same filter to search', async () => {
@@ -179,14 +195,24 @@ describe('complete direct D1 issues SSR loaders', () => {
     data.insertIssue({ createdAt: 99, id: 'newest-ordinary', number: 2, title: 'Ordinary issue' })
     const url = new URL(`${listUrl}&review=in_review&limit=1`)
     const first = await data.run(loadIssues(scope, url))
-    expect(first?.initialData.project).toBeNull()
-    expect(first?.initialData.page.total).toBe(2)
-    expect(first?.initialData.page.items.map((entry) => entry.id)).toStrictEqual(['issue-b'])
-    expect(first?.initialData.page.items[0].assignee_id).toBeNull()
+    expect({
+      project: first?.initialData.project,
+      total: first?.initialData.page.total,
+      items: first?.initialData.page.items.map(({ id, assignee_id }) => ({ id, assignee_id })),
+    }).toStrictEqual({
+      // oxlint-disable-next-line unicorn/no-null -- Workspace-wide review results include unassigned issues and no selected project.
+      project: null,
+      total: 2,
+      // oxlint-disable-next-line unicorn/no-null -- Unassigned issues expose a null assignee in the paginated reply.
+      items: [{ id: 'issue-b', assignee_id: null }],
+    })
     url.searchParams.set('cursor', String(first?.initialData.page.nextCursor))
     const second = await data.run(loadIssues(scope, url))
-    expect(second?.initialData.page.items.map((entry) => entry.id)).toStrictEqual(['issue-a'])
-    expect(second?.initialData.page.nextCursor).toBeNull()
+    expect({
+      ids: second?.initialData.page.items.map(({ id }) => id),
+      next: second?.initialData.page.nextCursor,
+      // oxlint-disable-next-line unicorn/no-null -- The canonical page publishes a null cursor after its last result.
+    }).toStrictEqual({ ids: ['issue-a'], next: null })
     const searchUrl = new URL(`${listUrl}&review=in_review&q=issue`)
     const search = await data.run(loadIssues(scope, searchUrl))
     expect(search?.initialData.search.results?.map((entry) => entry.id).toSorted()).toStrictEqual([
@@ -195,18 +221,27 @@ describe('complete direct D1 issues SSR loaders', () => {
     ])
     data.sqlite.exec("UPDATE attachments SET review_status='done' WHERE id='review-b'")
     const refreshed = await data.run(loadIssues(scope, searchUrl))
-    expect(refreshed?.initialData.search.results?.map((entry) => entry.id)).toStrictEqual(['issue-a'])
-    expect(refreshed?.initialData.page.total).toBe(1)
+    expect({
+      ids: refreshed?.initialData.search.results?.map(({ id }) => id),
+      total: refreshed?.initialData.page.total,
+    }).toStrictEqual({ ids: ['issue-a'], total: 1 })
     const html = renderToString(await data.run(renderIssues(scope, searchUrl)))
-    expect(html).toContain('Original issue')
-    expectHiddenText(html, ['Second project issue', 'Secret review'])
+    expect({
+      visible: html.includes('Original issue'),
+      hidden: ['Second project issue', 'Secret review'].filter((title) => html.includes(title)),
+    }).toStrictEqual({ visible: true, hidden: [] })
   })
+})
+
+describe('issue filters and list SSR', () => {
+  afterEach(resetFixture)
 
   test.each(['done', 'all', '', 'invalid'])(
     'rejects unsupported review mode %s instead of silently broadening results',
     async (review) => {
       const data = fixture()
-      await expect(data.run(loadIssues(scope, new URL(`${listUrl}&review=${review}&q=issue`)))).rejects.toMatchObject({
+      const url = new URL(`${listUrl}&review=${review}&q=issue`)
+      await expect(data.run(loadIssues(scope, url))).rejects.toMatchObject({
         status: 400,
       })
     },
@@ -246,6 +281,10 @@ describe('complete direct D1 issues SSR loaders', () => {
     expectRenderedText(html, ['Original issue', '3', 'New issue', 'Filter by project', 'workspace=workspace'])
     expect(html).not.toContain('Loading issues')
   })
+})
+
+describe('issue detail authorization', () => {
+  afterEach(resetFixture)
 
   test('resolves a UUID in its authorized membership before selecting its catalog project', async () => {
     const data = fixture()
@@ -268,7 +307,7 @@ describe('complete direct D1 issues SSR loaders', () => {
 
   test('renders the actual detail projection without the list-only assignee_name alias', async () => {
     const data = fixture()
-    const url = new URL('https://front.test/projects/a/issues/1/outdated-title?workspace=workspace')
+    const url = detailPath
     const params = { projectSlug: 'a', issueNumber: '1', titleSlug: 'outdated-title' }
     const detail = await data.run(loadIssue(selected, url, params))
     expect(detail?.initialData.issue.assignee_name).toBeNull()
@@ -285,21 +324,16 @@ describe('complete direct D1 issues SSR loaders', () => {
     data.sqlite.exec("UPDATE projects SET archived_at = 2 WHERE id IN ('project-a', 'hidden-project')")
     const page = await data.run(readDataIssuePage(workspace.id, new URLSearchParams({ project: project.id })))
     expect(page.items.map((item) => item.id)).toContain('issue-a')
-    await expect(
-      data.run(readDataIssuePage(workspace.id, new URLSearchParams({ project: 'hidden-project' }))),
-    ).rejects.toMatchObject({ status: 404 })
+    await expect(data.run(readDataIssuePage(workspace.id, hiddenFilter))).rejects.toMatchObject({ status: 404 })
   })
 
   test('does not fetch an unauthorized workspace or expand an unauthorized catalog project', async () => {
     expect.hasAssertions()
     const data = fixture()
-    await expect(
-      data.run(loadIssue(scope, new URL('https://front.test/issues/view?id=issue-a&workspace=foreign'))),
-    ).resolves.toBeUndefined()
+    await expect(data.run(loadIssue(scope, foreignUrl))).resolves.toBeUndefined()
     await runInOrder(['hidden-issue', 'other-issue'], async (id): Promise<void> => {
-      const error = await data.run(
-        Effect.flip(loadIssue(scope, new URL(`https://front.test/issues/view?id=${id}&workspace=workspace`))),
-      )
+      const entityUrl = new URL(`https://front.test/issues/view?id=${id}&workspace=workspace`)
+      const error = await data.run(Effect.flip(loadIssue(scope, entityUrl)))
       expect(error).toBeInstanceOf(ScopeError)
       expect(error.status).toBe(404)
     })
@@ -309,7 +343,7 @@ describe('complete direct D1 issues SSR loaders', () => {
     const data = fixture()
     const html = renderToString(
       await data.run(
-        renderIssue(selected, new URL('https://front.test/projects/a/issues/1/outdated-title?workspace=workspace'), {
+        renderIssue(selected, detailPath, {
           projectSlug: 'a',
           issueNumber: '1',
           titleSlug: 'outdated-title',
@@ -325,6 +359,10 @@ describe('complete direct D1 issues SSR loaders', () => {
     ])
     expect(html).not.toContain('No issue ID')
   })
+})
+
+describe('issue pagination and board limits', () => {
+  afterEach(resetFixture)
 
   test('pages through each authenticated membership for MyIssues without imposing the selected project', async () => {
     const data = fixture()
@@ -364,11 +402,7 @@ describe('complete direct D1 issues SSR loaders', () => {
     Iterable.forEach(Iterable.range(0, 1000 - 1), (index): void => {
       data.insertIssue({ id: `budget-${index}`, number: 100 + index })
     })
-    await expect(
-      data.run(
-        loadIssues(selected, new URL('https://front.test/issues?workspace=workspace&projectId=project-a&view=board')),
-      ),
-    ).rejects.toMatchObject({ status: 422 })
+    await expect(data.run(loadIssues(selected, boardUrl))).rejects.toMatchObject({ status: 422 })
     const result = await data.run(
       loadIssues(selected, new URL('https://front.test/issues?workspace=workspace&projectId=project-a&view=list')),
     )
@@ -380,11 +414,14 @@ describe('complete direct D1 issues SSR loaders', () => {
     'rejects invalid calendar query %s',
     async (query) => {
       const data = fixture()
-      await expect(
-        data.run(loadIssues(scope, new URL(`https://front.test/issues?workspace=workspace&${query}`))),
-      ).rejects.toMatchObject({ status: 400 })
+      const filterUrl = new URL(`https://front.test/issues?workspace=workspace&${query}`)
+      await expect(data.run(loadIssues(scope, filterUrl))).rejects.toMatchObject({ status: 400 })
     },
   )
+})
+
+describe('my issues ordering and board search', () => {
+  afterEach(resetFixture)
 
   test('covers SSR-renders later-page review work first while excluding closed and unassigned work', async () => {
     const data = fixture()
@@ -416,7 +453,7 @@ describe('complete direct D1 issues SSR loaders', () => {
       statusId: 'done',
       title: 'Closed work excluded',
     })
-    const html = renderToStaticMarkup(await data.run(renderMyIssues(selected, new URL('https://front.test/my-issues'))))
+    const html = renderToStaticMarkup(await data.run(renderMyIssues(selected, mineUrl)))
     expect(html.match(/<table/gu)).toHaveLength(1)
     expect(html).toContain('105 issues')
     expect(html.indexOf('Old review first')).toBeLessThan(html.indexOf('New todo'))
@@ -448,16 +485,19 @@ describe('complete direct D1 issues SSR loaders', () => {
     expect(result?.initialData.view).toBe('board')
     expect(result?.initialData.page.items).toHaveLength(103)
     expect(result?.initialData.page.nextCursor).toBeNull()
-    expect(result?.initialData.search.results).toHaveLength(20)
-    expect(result?.initialData.search.results?.every((entry) => entry.project_id === project.id)).toBe(true)
+    expect(result?.initialData.search.results?.map(({ project_id }) => project_id)).toStrictEqual(
+      Array.from({ length: 20 }, () => project.id),
+    )
     await expect(data.run(searchDataIssues(workspace.id, 'secret'))).resolves.toStrictEqual([])
   })
+})
+
+describe('query failures and related data', () => {
+  afterEach(resetFixture)
 
   test('keeps query schema and driver failures in the typed Effect error channel', async () => {
     const data = fixture()
-    const invalid = await data.run(
-      Effect.flip(loadIssues(scope, new URL('https://front.test/issues?workspace=workspace&cursor=not-a-cursor'))),
-    )
+    const invalid = await data.run(Effect.flip(loadIssues(scope, invalidUrl)))
     expect(invalid).toBeInstanceOf(ScopeError)
     expect(invalid.status).toBe(400)
     data.sqlite.exec('DROP TABLE task_statuses')
