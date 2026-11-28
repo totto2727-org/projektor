@@ -125,6 +125,7 @@ export const DropdownMenuSubTrigger = ({
     {...props}
   >
     {children}
+    {/* oxlint-disable-next-line react/forbid-component-props -- Lucide forwards the alignment class to the submenu icon SVG. */}
     <ChevronRightIcon className='ml-auto' />
   </MenuPrimitive.SubmenuTrigger>
 )
@@ -139,6 +140,7 @@ export const DropdownMenuSubContent = ({
 }: React.ComponentProps<typeof DropdownMenuContent>): React.JSX.Element => (
   <DropdownMenuContent
     data-slot='dropdown-menu-sub-content'
+    // oxlint-disable-next-line react/forbid-component-props -- DropdownMenuContent forwards caller and submenu classes to the popup.
     className={cn(
       'w-auto min-w-[96px] rounded-lg bg-popover p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
       className,
