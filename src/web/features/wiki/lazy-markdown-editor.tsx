@@ -25,7 +25,7 @@ const EditorFallback = ({
   onFocus,
 }: MarkdownEditorModule.Props & { onFocus: () => void }): JSX.Element => {
   const handleInput = useCallback(
-    (event: React.FormEvent<HTMLTextAreaElement>): void => {
+    (event: React.InputEvent<HTMLTextAreaElement>): void => {
       onChange(event.currentTarget.value)
     },
     [onChange],
@@ -46,6 +46,7 @@ const EditorFallback = ({
         onFocus={onFocus}
         aria-labelledby={ariaLabelledBy}
         aria-label={ariaLabel}
+        // oxlint-disable-next-line react-perf/jsx-no-new-object-as-prop -- The fallback textarea height follows its current minHeight prop.
         style={{ minHeight }}
         className='w-full px-3 py-2 border-0 resize-y box-border bg-bg text-text-base font-mono
 					text-base sm:text-sm leading-[1.6] focus:outline-hidden'
@@ -58,6 +59,7 @@ const useMarkdownEditor = (): ComponentType<MarkdownEditorModule.Props> | undefi
   const [editor, setEditor] = useState<ComponentType<MarkdownEditorModule.Props>>()
 
   useEffect(() => {
+    // oxlint-disable-next-line rules/no-let -- Cleanup must invalidate the in-flight dynamic import before it can update state.
     let cancelled = false
     const loadEditor = async (): Promise<void> => {
       try {
