@@ -7,7 +7,8 @@ import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
  */
 import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { runIndexedInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runIndexedInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedFixture } from './helpers.ts'
@@ -20,44 +21,58 @@ const WIKI_LOOKUP_PATTERN = new RegExp(
   'u',
 )
 
+const seedLinkedPages = async function seedLinkedPages(
+  workspaceId: string,
+  userId: string,
+): Promise<{ direct: string[]; redirected: string[] }> {
+  const now = currentEpochSeconds()
+  const preparePageInsert = ({
+    id,
+    slug,
+    title,
+    deletedAt,
+  }: Readonly<{ id: string; slug: string; title: string; deletedAt?: number }>): D1PreparedStatement =>
+    env.DB.prepare(
+      `INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content, parent_id,
+				   created_by_id, updated_by_id, created_at, updated_at, deleted_at)
+				 VALUES (?, ?, NULL, ?, ?, '', NULL, ?, ?, ?, ?, ?)`,
+      // oxlint-disable-next-line unicorn/no-null -- D1 requires SQL NULL for a live page with no deletion timestamp.
+    ).bind(id, workspaceId, slug, title, userId, userId, now, now, deletedAt ?? null)
+
+  // 80 pages linked by their current slug.
+  const direct: string[] = []
+  await runIndexedInOrder(80, async (index): Promise<void> => {
+    const id = await runTestEffect(fixtureUuid)
+    direct.push(id)
+    await preparePageInsert({ id, slug: `direct-${index}`, title: `Direct ${index}` }).run()
+  })
+  // 40 pages linked by an old slug (redirect) — 5 of them trashed, so unresolved.
+  const redirected: string[] = []
+  await runIndexedInOrder(40, async (index): Promise<void> => {
+    const id = await runTestEffect(fixtureUuid)
+    redirected.push(id)
+    await preparePageInsert({
+      id,
+      slug: `renamed-${index}`,
+      title: `Renamed ${index}`,
+      deletedAt: index < 5 ? now : undefined,
+    }).run()
+    await env.DB.prepare(
+      'INSERT INTO wiki_redirects (id, workspace_id, old_slug, page_id, created_at) VALUES (?, ?, ?, ?, ?)',
+    )
+      .bind(await runTestEffect(fixtureUuid), workspaceId, `old-${index}`, id, now)
+      .run()
+  })
+
+  return { direct, redirected }
+}
+
 describe('covers PROJ-858: batched slug link resolution on save', () => {
   afterEach(() => vi.restoreAllMocks())
 
   test('200 distinct slug links (direct, redirected, missing) resolve correctly in O(1) reads', async () => {
     const { workspace, user, token } = await seedFixture({ role: 'owner' })
-    const now = currentEpochSeconds()
-    const preparePageInsert = (
-      id: string,
-      slug: string,
-      title: string,
-      deletedAt: number | null = null,
-    ): D1PreparedStatement =>
-      env.DB.prepare(
-        `INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content, parent_id,
-				   created_by_id, updated_by_id, created_at, updated_at, deleted_at)
-				 VALUES (?, ?, NULL, ?, ?, '', NULL, ?, ?, ?, ?, ?)`,
-      ).bind(id, workspace.id, slug, title, user.id, user.id, now, now, deletedAt)
-
-    // 80 pages linked by their current slug.
-    const direct: string[] = []
-    await runIndexedInOrder(80, async (index): Promise<void> => {
-      const id = crypto.randomUUID()
-      direct.push(id)
-      await preparePageInsert(id, `direct-${index}`, `Direct ${index}`).run()
-    })
-    // 40 pages linked by an old slug (redirect) — 5 of them trashed, so unresolved.
-    const redirected: string[] = []
-    await runIndexedInOrder(40, async (index): Promise<void> => {
-      const id = crypto.randomUUID()
-      redirected.push(id)
-      await preparePageInsert(id, `renamed-${index}`, `Renamed ${index}`, index < 5 ? now : null).run()
-      await env.DB.prepare(
-        'INSERT INTO wiki_redirects (id, workspace_id, old_slug, page_id, created_at) VALUES (?, ?, ?, ?, ?)',
-      )
-        .bind(crypto.randomUUID(), workspace.id, `old-${index}`, id, now)
-        .run()
-    })
-
+    const { direct, redirected } = await seedLinkedPages(workspace.id, user.id)
     const links = [
       ...Array.from({ length: 80 }, (_value, index) => `[d${index}](/wiki/direct-${index})`),
       ...Array.from({ length: 40 }, (_value, index) => `[r${index}](/wiki/old-${index})`),
