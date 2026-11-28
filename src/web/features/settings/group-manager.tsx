@@ -1,7 +1,7 @@
 'use client'
 
 import { Array } from 'effect'
-import { useActionState, useState } from 'react'
+import { useActionState, useCallback, useState } from 'react'
 import type { JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -221,6 +221,9 @@ export const GroupManager = ({
   const admin = adminRole(data.role)
   const activeTab = admin ? view : 'groups'
   const detail = data.details.find((item) => item.id === selected)
+  const closeDetail = useCallback(() => {
+    setSelected(undefined)
+  }, [])
   const createForm = useCreateGroupForm({ workspaceSlug, createResult, createAction, busy })
   const remove = async function remove(id: string): Promise<void> {
     if (busy) {
@@ -273,9 +276,7 @@ export const GroupManager = ({
           detail={detail}
           members={data.members}
           projects={data.projects}
-          onClose={() => {
-            setSelected(undefined)
-          }}
+          onClose={closeDetail}
         />
       )}
     </>
