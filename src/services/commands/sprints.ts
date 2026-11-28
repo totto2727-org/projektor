@@ -52,12 +52,14 @@ export const listSprints = async function listSprints(ctx: ServiceCtx, raw: unkn
     return { items: [] }
   }
 
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The sprint list command reads rows only after the project grant check.
   const items = await Effect.runPromise(sprintQueries.listSprints(ctx.db, ctx.workspaceId, { projectId }))
 
   return { items }
 }
 
 export const getSprint = async function getSprint(ctx: ServiceCtx, id: string): Promise<Sprint> {
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The sprint detail command needs the stored project ID to authorize its response.
   const sprint = await Effect.runPromise(sprintQueries.findSprintById(ctx.db, ctx.workspaceId, id))
 
   if (!sprint) {
