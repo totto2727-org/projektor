@@ -6,7 +6,7 @@ import { EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import type { ViewUpdate } from '@codemirror/view'
 import { Array, Iterable, Number, Predicate } from 'effect'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { JSX } from 'react'
 
 import { useMarkdownPreview } from '@/components/markdown/use-markdown-preview.ts'
@@ -504,6 +504,12 @@ export const MarkdownEditor = (props: Props): JSX.Element => {
 
   const { containerRef, viewRef } = useMarkdownEditorView(props, minHeight)
   const commands = useMarkdownCommands(viewRef)
+  const showEditor = useCallback((): void => {
+    setMobilePreview(false)
+  }, [])
+  const showPreview = useCallback((): void => {
+    setMobilePreview(true)
+  }, [])
 
   return (
     <div className='flex flex-col border border-border rounded overflow-hidden bg-bg normal-case font-normal'>
@@ -514,18 +520,14 @@ export const MarkdownEditor = (props: Props): JSX.Element => {
         <button
           type='button'
           className={mobileToggleClass(!mobilePreview)}
-          onClick={() => {
-            setMobilePreview(false)
-          }}
+          onClick={showEditor}
         >
           Edit
         </button>
         <button
           type='button'
           className={mobileToggleClass(mobilePreview)}
-          onClick={() => {
-            setMobilePreview(true)
-          }}
+          onClick={showPreview}
         >
           Preview
         </button>
