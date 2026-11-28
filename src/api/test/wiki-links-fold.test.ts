@@ -1,6 +1,9 @@
 import { Schema } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
+
 import { env } from './fixture-api.ts'
 import { authHeaders, seedFixture, seedProject, seedWorkspaceRoles } from './helpers.ts'
 import { fetchNativeApi } from './native-fetch.ts'
@@ -50,11 +53,11 @@ const broken = async function broken(
   )
 }
 
-const targetOf = async function targetOf(sourceId: string): Promise<null | string> {
+const targetOf = async function targetOf(sourceId: string): Promise<string | null | undefined> {
   const row = await env.DB.prepare('SELECT target_page_id AS t FROM wiki_links WHERE source_page_id = ?')
     .bind(sourceId)
     .first<{ t: string | null }>()
-  return row?.t ?? null
+  return row?.t
 }
 
 describe('covers PROJ-818: accented Latin titles fold on both sides', () => {
@@ -75,7 +78,7 @@ describe('covers PROJ-818: accented Latin titles fold on both sides', () => {
 
   test('pre-migration rows with a NULL fold are healed before matching', async () => {
     const { token, workspace, user } = await seedFixture({ role: 'owner' })
-    const legacyId = crypto.randomUUID()
+    const legacyId = await runTestEffect(fixtureUuid)
     await env.DB.prepare(
       `INSERT INTO wiki_pages (id, workspace_id, slug, title, content, created_by_id, updated_by_id, created_at, updated_at)
 			 VALUES (?, ?, 'legacy-uber', 'Über Legacy', '', ?, ?, 0, 0)`,
@@ -126,7 +129,7 @@ describe("covers PROJ-818: legacy link rows don't leak a hidden page's title", (
       `INSERT INTO wiki_links (id, workspace_id, source_page_id, target_page_id, target_title, created_at)
 			 VALUES (?, ?, ?, ?, 'Hidden Title', 0)`,
     )
-      .bind(crypto.randomUUID(), workspace.id, src.id, secret.id)
+      .bind(await runTestEffect(fixtureUuid), workspace.id, src.id, secret.id)
       .run()
     const rowsResult = await broken(member.token, workspace.slug)
     const rows = rowsResult.filter((backlink) => backlink.sourceSlug === src.slug)
