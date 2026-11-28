@@ -6,6 +6,23 @@ import { findIssueIdByRef } from '#services/issues.ts'
 import { NotFoundError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 
+export const resolveIssueReference = Effect.fn('resolveIssueReference')(function* (
+  ctx: ServiceCtx,
+  param: string,
+  notFoundMessage: string,
+) {
+  const match = param.match(ISSUE_REF_PATTERN)
+  if (!match) {
+    return param
+  }
+
+  const id = yield* findIssueIdByRef(ctx.db, ctx.workspaceId, param)
+  if (Predicate.isNullish(id) || String.isEmpty(id)) {
+    return yield* Effect.fail(new NotFoundError(notFoundMessage))
+  }
+  return id
+})
+
 /**
  * Accept either identifier in an `:issueId` path segment.
  *
@@ -31,14 +48,6 @@ export const resolveIssueIdParam = async function resolveIssueIdParam(
   param: string,
   notFoundMessage = 'Issue not found',
 ): Promise<string> {
-  const match = param.match(ISSUE_REF_PATTERN)
-  if (!match) {
-    return param
-  }
-
-  const id = await Effect.runPromise(findIssueIdByRef(ctx.db, ctx.workspaceId, param))
-  if (Predicate.isNullish(id) || String.isEmpty(id)) {
-    throw new NotFoundError(notFoundMessage)
-  }
-  return id
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- Promise commands use this entry point for workspace-scoped reference lookup.
+  return Effect.runPromise(resolveIssueReference(ctx, param, notFoundMessage))
 }

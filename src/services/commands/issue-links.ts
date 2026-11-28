@@ -13,7 +13,7 @@ import type { IssueLinkRow } from '#services/issue-links.ts'
 import { canWriteProject, effectiveProjectRole, isWorkspaceAdmin, visibleProjectPredicate } from './access.ts'
 import * as cache from './cache.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
-import { resolveIssueIdParam } from './issue-lookup.ts'
+import { resolveIssueReference } from './issue-lookup.ts'
 import type { ServiceCtx } from './types.ts'
 
 /*
@@ -99,8 +99,14 @@ export const createLink = async function createLink(
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))
   }
-  const sourceIssueId = await resolveIssueIdParam(ctx, result.data.sourceIssueId, 'Source issue not found')
-  const targetIssueId = await resolveIssueIdParam(ctx, result.data.targetIssueId, 'Target issue not found')
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- Link creation resolves both endpoints before authorizing and persisting the link.
+  const [sourceIssueId, targetIssueId] = await Effect.runPromise(
+    Effect.gen(function* () {
+      const source = yield* resolveIssueReference(ctx, result.data.sourceIssueId, 'Source issue not found')
+      const target = yield* resolveIssueReference(ctx, result.data.targetIssueId, 'Target issue not found')
+      return [source, target] as const
+    }),
+  )
 
   const canon = canonicalize(sourceIssueId, targetIssueId, result.data.type)
   const orm = drizzle(ctx.db, { schema })
@@ -196,29 +202,35 @@ export const deleteLink = async function deleteLink(ctx: ServiceCtx, raw: unknow
   return { ok: true }
 }
 
-export const listLinksForIssue = async function listLinksForIssue(
-  ctx: ServiceCtx,
-  raw: unknown,
-): Promise<IssueLinkRow[]> {
+export const readIssueLinks = Effect.fn('readIssueLinks')(function* (ctx: ServiceCtx, raw: unknown) {
   const result = ListIssueLinksSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(z.flattenError(result.error)))
   }
-  const issueId = await resolveIssueIdParam(ctx, result.data.issueId)
+  const issueId = yield* resolveIssueReference(ctx, result.data.issueId, 'Issue not found')
 
   const orm = drizzle(ctx.db, { schema })
 
   // PROJ-311: don't leak links for an issue in a project the user can't see.
   if (!isWorkspaceAdmin(ctx.role)) {
-    const issue = await orm
-      .select({ projectId: schema.issues.projectId })
-      .from(schema.issues)
-      .where(and(eq(schema.issues.id, issueId), eq(schema.issues.workspaceId, ctx.workspaceId)))
-      .get()
-    if (!issue || Predicate.isNullish(await effectiveProjectRole(ctx, issue.projectId))) {
-      throw new NotFoundError('Issue not found')
+    const issue = yield* Effect.promise(async () =>
+      orm
+        .select({ projectId: schema.issues.projectId })
+        .from(schema.issues)
+        .where(and(eq(schema.issues.id, issueId), eq(schema.issues.workspaceId, ctx.workspaceId)))
+        .get(),
+    )
+    if (!issue || Predicate.isNullish(yield* Effect.promise(async () => effectiveProjectRole(ctx, issue.projectId)))) {
+      return yield* Effect.fail(new NotFoundError('Issue not found'))
     }
   }
 
-  return Effect.runPromise(queryLinks(ctx, issueId, visibleProjectPredicate(ctx, schema.projects.id) ?? undefined))
+  return yield* queryLinks(ctx, issueId, visibleProjectPredicate(ctx, schema.projects.id))
+})
+export const listLinksForIssue = async function listLinksForIssue(
+  ctx: ServiceCtx,
+  raw: unknown,
+): Promise<IssueLinkRow[]> {
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The links command returns the result of reference resolution, authorization and the linked-row query as one Promise.
+  return Effect.runPromise(readIssueLinks(ctx, raw))
 }

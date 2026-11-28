@@ -15,9 +15,9 @@ import { effectiveProjectRole, isWorkspaceAdmin, visibleProjectPredicate, visibl
 import * as cache from './cache.ts'
 import { dorColumns } from './definition-of-ready.ts'
 import { NotFoundError, ValidationError, validationIssues } from './errors.ts'
-import { listLinksForIssue } from './issue-links.ts'
-import { resolveIssueIdParam } from './issue-lookup.ts'
-import { resolveVisibleProjectIdParam } from './projects.ts'
+import { readIssueLinks } from './issue-links.ts'
+import { resolveIssueReference } from './issue-lookup.ts'
+import { resolveVisibleProject, resolveVisibleProjectIdParam } from './projects.ts'
 import type { ServiceCtx } from './types.ts'
 
 const EMPTY_PAGE_SIZE = 0
@@ -49,18 +49,19 @@ export const listIssues = async function listIssues(ctx: ServiceCtx, raw: unknow
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))
   }
-  const filters = {
-    ...result.data,
-    projectId: isNonEmptyText(result.data.projectId)
-      ? await resolveVisibleProjectIdParam(ctx, result.data.projectId)
-      : result.data.projectId,
-    parentId: isNonEmptyText(result.data.parentId)
-      ? await resolveIssueIdParam(ctx, result.data.parentId)
-      : result.data.parentId,
-    assignee: result.data.assignee === 'me' ? ctx.userId : result.data.assignee,
-  }
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The issue list command runs reference resolution, optional field lookup and the scoped page read in order.
   const page = await Effect.runPromise(
     Effect.gen(function* () {
+      const filters = {
+        ...result.data,
+        projectId: isNonEmptyText(result.data.projectId)
+          ? yield* resolveVisibleProject(ctx, result.data.projectId)
+          : result.data.projectId,
+        parentId: isNonEmptyText(result.data.parentId)
+          ? yield* resolveIssueReference(ctx, result.data.parentId, 'Issue not found')
+          : result.data.parentId,
+        assignee: result.data.assignee === 'me' ? ctx.userId : result.data.assignee,
+      }
       const field = isNonEmptyText(filters.cfKey)
         ? yield* issueQueries.findIssueCustomField(ctx.db, ctx.workspaceId, filters.cfKey)
         : undefined
@@ -112,9 +113,9 @@ interface CachedIssueExtras {
   customFields: unknown[]
 }
 
-const loadIssueExtras = async function loadIssueExtras(ctx: ServiceCtx, issueId: string): Promise<CachedIssueExtras> {
+const loadIssueExtras = Effect.fn('loadIssueExtras')(function* (ctx: ServiceCtx, issueId: string) {
   const key = `issue:${ctx.workspaceId}:${issueId}`
-  const cached = await cache.get<Partial<CachedIssueExtras>>(ctx.kv, key)
+  const cached = yield* Effect.promise(async () => cache.get<Partial<CachedIssueExtras>>(ctx.kv, key))
   if (cached?.rollup && cached.customFields) {
     return fieldsInOrder([
       ['rollup', cached.rollup],
@@ -122,16 +123,14 @@ const loadIssueExtras = async function loadIssueExtras(ctx: ServiceCtx, issueId:
     ])
   }
 
-  const extras: CachedIssueExtras = await Effect.runPromise(
-    issueQueries.getIssueExtras(ctx.db, ctx.workspaceId, issueId),
-  )
-  await cache.set(ctx.kv, key, extras, ISSUE_TTL)
+  const extras: CachedIssueExtras = yield* issueQueries.getIssueExtras(ctx.db, ctx.workspaceId, issueId)
+  yield* Effect.promise(async () => cache.set(ctx.kv, key, extras, ISSUE_TTL))
   return extras
-}
+})
 
 type IssueDetail = issueQueries.IssueRow &
   CachedIssueExtras & {
-    links: Awaited<ReturnType<typeof listLinksForIssue>>
+    links: Effect.Success<ReturnType<typeof readIssueLinks>>
     url: ReturnType<typeof buildIssueUrl>
   }
 
@@ -150,24 +149,29 @@ export const getIssue = async function getIssue(ctx: ServiceCtx, raw: unknown): 
   ) {
     throw new ValidationError(validationIssues(['ref must be in format KEY-NUMBER'], {}))
   }
-  const issue = await Effect.runPromise(issueQueries.getIssue(ctx.db, ctx.workspaceId, { id, ref }))
-  if (!issue) {
-    throw new NotFoundError('Issue not found')
-  }
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The issue detail command owns the authorized row, cached extras and linked-issue reads.
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const issue = yield* issueQueries.getIssue(ctx.db, ctx.workspaceId, { id, ref })
+      if (!issue) {
+        return yield* Effect.fail(new NotFoundError('Issue not found'))
+      }
 
-  await assertIssueProjectVisible(ctx, issue.project_id)
-  const issueId = issue.id
+      yield* Effect.promise(async () => assertIssueProjectVisible(ctx, issue.project_id))
+      const issueId = issue.id
 
-  const { rollup, customFields } = await loadIssueExtras(ctx, issueId)
-  const links = await listLinksForIssue(ctx, { issueId })
+      const { rollup, customFields } = yield* loadIssueExtras(ctx, issueId)
+      const links = yield* readIssueLinks(ctx, { issueId })
 
-  return {
-    ...issue,
-    rollup,
-    links,
-    customFields,
-    url: buildIssueUrl(issue),
-  }
+      return {
+        ...issue,
+        rollup,
+        links,
+        customFields,
+        url: buildIssueUrl(issue),
+      }
+    }),
+  )
 }
 
 interface PrioritizedFilters {
@@ -462,16 +466,19 @@ export const searchIssues = async function searchIssues(
     throw new ValidationError(z.flattenError(result.error))
   }
   const { query, limit } = result.data
-  const projectId = isNonEmptyText(result.data.projectId)
-    ? await resolveVisibleProjectIdParam(ctx, result.data.projectId)
-    : result.data.projectId
-
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The issue search command resolves the optional project filter before running its scoped full-text query.
   return Effect.runPromise(
-    issueQueries.searchIssues(ctx.db, ctx.workspaceId, {
-      query,
-      limit,
-      projectId,
-      visibility: visibleProjectSqlFragment(ctx, 'i.project_id'),
+    Effect.gen(function* () {
+      const projectId = isNonEmptyText(result.data.projectId)
+        ? yield* resolveVisibleProject(ctx, result.data.projectId)
+        : result.data.projectId
+
+      return yield* issueQueries.searchIssues(ctx.db, ctx.workspaceId, {
+        query,
+        limit,
+        projectId,
+        visibility: visibleProjectSqlFragment(ctx, 'i.project_id'),
+      })
     }),
   )
 }

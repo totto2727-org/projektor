@@ -47,6 +47,7 @@ export const listProjects = async function listProjects(ctx: ServiceCtx, opts: u
   }
 
   const options = visible ? { includeArchived, visibility: visible } : { includeArchived }
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The listProjects command returns the authorized uncached project list as a Promise.
   return Effect.runPromise(data.listProjects(ctx.db, ctx.workspaceId, options))
 }
 
@@ -62,17 +63,11 @@ export const listProjectsAcrossWorkspaces = async function listProjectsAcrossWor
    * still evaluates it within the user's workspace memberships.
    */
   const visibility = data.projectSummaryVisibility(userId)
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The cross-workspace catalog command returns summaries restricted to the supplied user.
   return Effect.runPromise(data.listProjectSummaries(db, userId, { visibility, includeArchived }))
 }
 
 const PROJECT_KEY_PATTERN = /^[A-Z][A-Z0-9]*$/u
-
-const findProjectIdByKeyInWorkspace = async function findProjectIdByKeyInWorkspace(
-  ctx: ServiceCtx,
-  key: string,
-): Promise<{ id: string } | undefined> {
-  return Effect.runPromise(data.findProjectIdByKey(ctx.db, ctx.workspaceId, key))
-}
 
 export const resolveProjectIdParam = async function resolveProjectIdParam(
   ctx: ServiceCtx,
@@ -82,29 +77,40 @@ export const resolveProjectIdParam = async function resolveProjectIdParam(
     return param
   }
 
-  const row = await findProjectIdByKeyInWorkspace(ctx, param)
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- Promise command callers must resolve project keys before issuing their own project writes.
+  const row = await Effect.runPromise(data.findProjectIdByKey(ctx.db, ctx.workspaceId, param))
   if (!row) {
     throw new NotFoundError('Project not found')
   }
   return row.id
 }
 
-export const resolveVisibleProjectIdParam = async function resolveVisibleProjectIdParam(
-  ctx: ServiceCtx,
-  param: string,
-): Promise<string> {
+export const resolveVisibleProject = Effect.fn('resolveVisibleProject')(function* (ctx: ServiceCtx, param: string) {
   if (!PROJECT_KEY_PATTERN.test(param)) {
     return param
   }
 
-  const row = await findProjectIdByKeyInWorkspace(ctx, param)
-  if (!row || (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(await effectiveProjectRole(ctx, row.id)))) {
+  const row = yield* data.findProjectIdByKey(ctx.db, ctx.workspaceId, param)
+  if (
+    !row ||
+    (!isWorkspaceAdmin(ctx.role) &&
+      Predicate.isNullish(yield* Effect.promise(async () => effectiveProjectRole(ctx, row.id))))
+  ) {
     return crypto.randomUUID()
   }
   return row.id
+})
+
+export const resolveVisibleProjectIdParam = async function resolveVisibleProjectIdParam(
+  ctx: ServiceCtx,
+  param: string,
+): Promise<string> {
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- Promise commands need the authorized project ID before their work can proceed.
+  return Effect.runPromise(resolveVisibleProject(ctx, param))
 }
 
 export const getProject = async function getProject(ctx: ServiceCtx, id: string): Promise<Project> {
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The project detail command reads the scoped row before checking the caller's project role.
   const project = await Effect.runPromise(data.findProjectById(ctx.db, ctx.workspaceId, id))
   if (!project) {
     throw new NotFoundError('Project not found')
@@ -122,6 +128,7 @@ export const getProject = async function getProject(ctx: ServiceCtx, id: string)
  * the UUID route. Same visibility rules as getProject.
  */
 export const getProjectBySlug = async function getProjectBySlug(ctx: ServiceCtx, slug: string): Promise<Project> {
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The slug-based project command reads the scoped row before checking the caller's project role.
   const project = await Effect.runPromise(data.findProjectBySlug(ctx.db, ctx.workspaceId, slug))
   if (!project) {
     throw new NotFoundError('Project not found')
