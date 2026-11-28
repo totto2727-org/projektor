@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 /*
@@ -7,7 +7,8 @@ import { ApiResults } from '#contracts/api-results.ts'
  */
 import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { runIndexedInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect, runIndexedInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedFixture } from './helpers.ts'
@@ -25,15 +26,14 @@ const insertPage = async function insertPage(
     title: string
     content?: string
     updatedAt?: number
-    deletedAt?: number | null
   }>,
 ): Promise<string> {
-  const id = fields.id ?? crypto.randomUUID()
+  const id = fields.id ?? (await runTestEffect(fixtureUuid))
   const now = currentEpochSeconds()
   await env.DB.prepare(
     `INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content, parent_id,
 		   created_by_id, updated_by_id, created_at, updated_at, deleted_at)
-		 VALUES (?, ?, NULL, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
+		 VALUES (?, ?, NULL, ?, ?, ?, NULL, ?, ?, ?, ?, NULL)`,
   )
     .bind(
       id,
@@ -45,7 +45,6 @@ const insertPage = async function insertPage(
       userId,
       now,
       fields.updatedAt ?? now,
-      fields.deletedAt ?? null,
     )
     .run()
   return id
@@ -75,8 +74,10 @@ describe('covers PROJ-815: backfillWikiLinks batching, trash, cursor, updatedSin
       slug: 'trashed-linker',
       title: 'Trashed Linker',
       content: '[[Target]]',
-      deletedAt: currentEpochSeconds(),
     })
+    await env.DB.prepare('UPDATE wiki_pages SET deleted_at = ? WHERE id = ?')
+      .bind(currentEpochSeconds(), trashedId)
+      .run()
 
     const result = await backfill(token, workspace.slug)
     // Only "target" — the trashed page is skipped
@@ -92,25 +93,22 @@ describe('covers PROJ-815: backfillWikiLinks batching, trash, cursor, updatedSin
 
   test('bounds D1 calls for 200 pages regardless of page count', async () => {
     const { workspace, user, token } = await seedFixture({ role: 'owner' })
-    await runIndexedInOrder(200, async (index): Promise<void> => {
+    await insertPage(workspace.id, user.id, { slug: 'page-0', title: 'Page 0', content: '' })
+    await runIndexedInOrder(199, async (previous): Promise<void> => {
+      const index = previous + 1
       await insertPage(workspace.id, user.id, {
         slug: `page-${index}`,
         title: `Page ${index}`,
-        content: index > 0 ? `[[Page ${index - 1}]]` : '',
+        content: `[[Page ${previous}]]`,
       })
     })
 
-    const selects: string[] = []
-    const origPrepare = env.DB.prepare.bind(env.DB)
-    vi.spyOn(env.DB, 'prepare').mockImplementation((sql: string) => {
-      if (SELECT_PATTERN.test(sql.trim())) {
-        selects.push(sql)
-      }
-      return origPrepare(sql)
-    })
+    const prepareSpy = vi.spyOn(env.DB, 'prepare')
     const batchSpy = vi.spyOn(env.DB, 'batch')
 
     const result = await backfill(token, workspace.slug, { pageBudget: 200 })
+    const selects = prepareSpy.mock.calls.filter(([sql]) => SELECT_PATTERN.test(sql.trim()))
+    const batchCount = batchSpy.mock.calls.length
     vi.restoreAllMocks()
 
     expect(result.processed).toBe(200)
@@ -125,9 +123,11 @@ describe('covers PROJ-815: backfillWikiLinks batching, trash, cursor, updatedSin
      * whole chunk, not one batch per page.
      * one link-write batch, plus at most one PROJ-818 fold-heal batch (constant, not per page)
      */
-    expect(batchSpy.mock.calls.length).toBeLessThanOrEqual(2)
+    expect(batchCount).toBeLessThanOrEqual(2)
   })
+})
 
+describe('wiki link backfill pagination', () => {
   test('a cursor resumes where the previous call stopped', async () => {
     const { workspace, user, token } = await seedFixture({ role: 'owner' })
     const now = currentEpochSeconds()
@@ -144,14 +144,14 @@ describe('covers PROJ-815: backfillWikiLinks batching, trash, cursor, updatedSin
 
     const first = await backfill(token, workspace.slug, { pageBudget: 4 })
     expect(first.processed).toBe(4)
-    expect(first.nextCursor).not.toBeNull()
+    assert.isNotNull(first.nextCursor)
 
     const second = await backfill(token, workspace.slug, {
       pageBudget: 4,
       cursor: first.nextCursor,
     })
     expect(second.processed).toBe(4)
-    expect(second.nextCursor).not.toBeNull()
+    assert.isNotNull(second.nextCursor)
 
     const third = await backfill(token, workspace.slug, {
       pageBudget: 4,
