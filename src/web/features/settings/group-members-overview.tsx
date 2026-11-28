@@ -67,7 +67,10 @@ export const MembersOverview = ({
     <section className={CARD}>
       <h2 className={H2}>Members</h2>
       <div className='overflow-x-auto max-sm:hidden'>
-        <Table className='text-[0.85rem]'>
+        <Table
+          // oxlint-disable-next-line react/forbid-component-props -- Keep member table text at the specified 0.85rem size.
+          className='text-[0.85rem]'
+        >
           {renderMemberTableHead()}
           {renderMemberTableBody(members, byUser)}
         </Table>
