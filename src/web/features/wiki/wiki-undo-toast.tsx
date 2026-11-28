@@ -59,9 +59,15 @@ const UndoToastBar = ({ toast, onDismiss }: { toast: UndoToast; onDismiss: () =>
     }
   }, [paused, onDismiss])
 
-  const onMouseEnter = useCallback((): void => { setHovered(true) }, [])
-  const onMouseLeave = useCallback((): void => { setHovered(false) }, [])
-  const onFocus = useCallback((): void => { setFocusWithin(true) }, [])
+  const onMouseEnter = useCallback((): void => {
+    setHovered(true)
+  }, [])
+  const onMouseLeave = useCallback((): void => {
+    setHovered(false)
+  }, [])
+  const onFocus = useCallback((): void => {
+    setFocusWithin(true)
+  }, [])
   const onBlur = useCallback((event: React.FocusEvent<HTMLDivElement>): void => {
     const next = event.relatedTarget
     if (!(next instanceof Node) || !event.currentTarget.contains(next)) {
