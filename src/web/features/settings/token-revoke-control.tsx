@@ -47,6 +47,7 @@ export const TokenRevokeControl = ({ token, state }: { token: Token; state: Revo
     <Button
       variant='outline'
       size='sm'
+      // oxlint-disable-next-line react/forbid-component-props -- Mark token revocation as a destructive action.
       className='text-danger-text border-danger-border'
       disabled={state.busy}
       onClick={handleSelect}
