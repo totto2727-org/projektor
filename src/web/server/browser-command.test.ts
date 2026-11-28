@@ -12,7 +12,12 @@ import { resolveFunctionContext } from './function-context.ts'
 import { testEnvironment } from './test/resources.ts'
 
 const databases: ReturnType<typeof issueDataFixture>[] = []
-const fixture = function fixture() {
+const fixture = function fixture(): {
+  database: ReturnType<typeof issueDataFixture>
+  env: ReturnType<typeof testEnvironment>
+  run: <A, E>(effect: Effect.Effect<A, E, RequestServices>) => Promise<A>
+  context: ReturnType<typeof resolveFunctionContext>
+} {
   const database = issueDataFixture()
   databases.push(database)
   const env = testEnvironment(database.db, 'user@example.test')
@@ -20,7 +25,7 @@ const fixture = function fixture() {
     method: 'POST',
     headers: { origin: 'https://front.test' },
   })
-  const run = <A, E>(effect: Effect.Effect<A, E, RequestServices>): Promise<A> =>
+  const run = async <A, E>(effect: Effect.Effect<A, E, RequestServices>): Promise<A> =>
     runTestEffect(
       makeRequestServices(request, env).pipe(
         Effect.flatMap((services) => effect.pipe(Effect.provideService(RequestServices, services))),
