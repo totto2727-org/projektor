@@ -2,6 +2,8 @@ import { Schema } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import {
   authHeaders,
@@ -160,7 +162,7 @@ describe('task Types API updates', () => {
 
   test('handles PATCH /api/task-types/:id returns 404 for unknown id', async () => {
     const { slug, token } = await seedProjectFixture({ role: 'owner' })
-    const res = await fetchNativeApi(`http://localhost/api/task-types/${crypto.randomUUID()}`, {
+    const res = await fetchNativeApi(`http://localhost/api/task-types/${await runTestEffect(fixtureUuid)}`, {
       body: JSON.stringify({ name: 'Ghost' }),
       headers: authHeaders(token, slug),
       method: 'PATCH',
@@ -219,7 +221,7 @@ describe('task Types API deletion and isolation', () => {
 
   test('handles DELETE /api/task-types/:id returns 404 for unknown id', async () => {
     const { slug, token } = await seedProjectFixture({ role: 'owner' })
-    const res = await fetchNativeApi(`http://localhost/api/task-types/${crypto.randomUUID()}`, {
+    const res = await fetchNativeApi(`http://localhost/api/task-types/${await runTestEffect(fixtureUuid)}`, {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
@@ -336,6 +338,7 @@ describe('task Types — issue updates', () => {
     const issue = await seedIssue(workspaceId, projectId, userId, { typeId })
 
     await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
+      // oxlint-disable-next-line unicorn/no-null -- An explicit JSON null clears the persisted issue type.
       body: JSON.stringify({ typeId: null }),
       headers: authHeaders(token, slug),
       method: 'PATCH',
