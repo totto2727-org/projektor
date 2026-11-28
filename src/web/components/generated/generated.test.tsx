@@ -13,10 +13,13 @@ import { Card, CardContent, CardHeader, CardTitle } from './card.tsx'
 import { Field, FieldError, FieldLabel } from './field.tsx'
 import { Input } from './input.tsx'
 
+const titleRequiredErrors = [{ message: 'Title is required' }]
+
 // Application integration checks, not modifications to official generated primitives.
 describe('official Base UI component integration', () => {
   test('retains Base UI button semantics and merges caller classes', () => {
     const html = renderToStaticMarkup(
+      // oxlint-disable-next-line react/forbid-component-props -- This assertion covers caller class forwarding through Base UI Button.
       <Button disabled className='h-12'>
         Save
       </Button>,
@@ -33,7 +36,7 @@ describe('official Base UI component integration', () => {
       <Field>
         <FieldLabel htmlFor='generated-title'>Title</FieldLabel>
         <Input id='generated-title' name='title' required aria-invalid />
-        <FieldError errors={[{ message: 'Title is required' }]} />
+        <FieldError errors={titleRequiredErrors} />
       </Field>,
     )
     expect(html).toContain('for="generated-title"')
