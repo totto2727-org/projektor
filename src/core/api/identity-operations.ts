@@ -106,7 +106,16 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
   }
   return {
     apiBootstrap: (provided: string | undefined, requestUrl: string): CoreReply<R> =>
-      coreReply('apiBootstrap', ApiDevelopmentBootstrap, attempt(bootstrapDevelopment, provided, requestUrl)),
+      coreReply(
+        'apiBootstrap',
+        ApiDevelopmentBootstrap,
+        Effect.flatMap(envSource, (env) =>
+          bootstrapDevelopment(env, provided, requestUrl).pipe(
+            Effect.catchDefect(Effect.fail),
+            Effect.mapError(publicDomainFailure),
+          ),
+        ),
+      ),
     apiAuthenticate: (actor: CoreActor): CoreReply<R> =>
       coreReply('apiAuthenticate', ApiPrincipal, attempt(resolveCorePrincipal.bind(undefined, actor))),
     apiResolveWorkspace: (actor: CoreActor, target: { kind: 'slug' | 'id'; value: string }): CoreReply<R> =>
