@@ -208,20 +208,20 @@ const rateLimitRows = async function rateLimitRows(): Promise<number> {
   return row?.n ?? 0
 }
 
-describe('covers PROJ-867: counters live in the RateLimiter Durable Object, not D1', () => {
-  const ENDPOINT = 'http://localhost/api/workspaces'
+const DURABLE_COUNTER_ENDPOINT = 'http://localhost/api/workspaces'
 
+describe('covers PROJ-867: counters live in the RateLimiter Durable Object, not D1', () => {
   test('handles GET requests write nothing to D1', async () => {
     expect.hasAssertions()
     const fixture = await seedFixture()
     await runIndexedInOrder(3, async (): Promise<void> => {
-      const res = await fetchNativeApi(ENDPOINT, {
+      const res = await fetchNativeApi(DURABLE_COUNTER_ENDPOINT, {
         headers: authHeaders(fixture.token, fixture.workspace.slug),
       })
       expect(res.status).toBe(200)
     })
     // IP-keyed, unauthenticated
-    await fetchNativeApi(ENDPOINT)
+    await fetchNativeApi(DURABLE_COUNTER_ENDPOINT)
     await expect(rateLimitRows()).resolves.toBe(0)
   })
 
@@ -229,7 +229,7 @@ describe('covers PROJ-867: counters live in the RateLimiter Durable Object, not 
     const fixture = await seedFixture()
     const statuses: number[] = []
     await runIndexedInOrder(API_LIMIT + 1, async () => {
-      const res = await fetchNativeApi(ENDPOINT, {
+      const res = await fetchNativeApi(DURABLE_COUNTER_ENDPOINT, {
         headers: authHeaders(fixture.token, fixture.workspace.slug),
       })
       statuses.push(res.status)
@@ -246,7 +246,8 @@ describe('covers PROJ-867: counters live in the RateLimiter Durable Object, not 
     await configureCore()
     try {
       const ip = `203.0.113.${Math.floor(Math.random() * 200) + 1}`
-      const request = async (): Promise<Response> => fetchNativeApi(ENDPOINT, { headers: { 'CF-Connecting-IP': ip } })
+      const request = async (): Promise<Response> =>
+        fetchNativeApi(DURABLE_COUNTER_ENDPOINT, { headers: { 'CF-Connecting-IP': ip } })
       await runIndexedInOrder(AUTH_LIMIT, async () => {
         await request()
       })
@@ -259,7 +260,9 @@ describe('covers PROJ-867: counters live in the RateLimiter Durable Object, not 
       await configureCore()
     }
   })
+})
 
+describe('covers PROJ-867: limiter availability', () => {
   describe('fails open when the limiter is unavailable', () => {
     afterEach(async () => {
       await configureCore()
@@ -268,7 +271,7 @@ describe('covers PROJ-867: counters live in the RateLimiter Durable Object, not 
     test('allows the request when the Durable Object call throws', async () => {
       await configureCore({ FIXTURE_LIMITER_MODE: 'reject' })
       const fixture = await seedFixture()
-      const res = await fetchNativeApi(ENDPOINT, {
+      const res = await fetchNativeApi(DURABLE_COUNTER_ENDPOINT, {
         headers: authHeaders(fixture.token, fixture.workspace.slug),
       })
       await expect(getCoreLimiterCalls()).resolves.toBeGreaterThan(0)
@@ -277,7 +280,7 @@ describe('covers PROJ-867: counters live in the RateLimiter Durable Object, not 
 
     test('an invalid token still gets 401, not 500, from the auth-failure throttle', async () => {
       await configureCore({ FIXTURE_LIMITER_MODE: 'reject' })
-      const res = await fetchNativeApi(ENDPOINT, {
+      const res = await fetchNativeApi(DURABLE_COUNTER_ENDPOINT, {
         headers: { Authorization: 'Bearer pk_not_a_real_token' },
       })
       await expect(getCoreLimiterCalls()).resolves.toBeGreaterThanOrEqual(2)
@@ -288,7 +291,7 @@ describe('covers PROJ-867: counters live in the RateLimiter Durable Object, not 
       await configureCore({ FIXTURE_LIMITER_MODE: 'hang' })
       const fixture = await seedFixture()
       const started = currentEpochMilliseconds()
-      const res = await fetchNativeApi(ENDPOINT, {
+      const res = await fetchNativeApi(DURABLE_COUNTER_ENDPOINT, {
         headers: authHeaders(fixture.token, fixture.workspace.slug),
       })
       await expect(getCoreLimiterCalls()).resolves.toBeGreaterThan(0)
@@ -304,7 +307,7 @@ describe('covers PROJ-867: counters live in the RateLimiter Durable Object, not 
         env.RATE_LIMITER = undefined
         await configureCore()
         await seedD1Counter('ip:127.0.0.1', AUTH_LIMIT)
-        const res = await fetchNativeApi(ENDPOINT)
+        const res = await fetchNativeApi(DURABLE_COUNTER_ENDPOINT)
         expect(res.status).toBe(429)
       } finally {
         env.RATE_LIMITER = saved
