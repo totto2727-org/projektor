@@ -337,17 +337,19 @@ export const AttachmentsSection = ({
   const { mode, setMode, links, resetForms, deleteAttachment, deleteError } = useAttachmentForms(issueId, workspaceSlug)
   const wikiTrigger = useEditorTrigger()
   const urlTrigger = useEditorTrigger()
+  const { opened: markWikiOpened } = wikiTrigger
+  const { opened: markUrlOpened } = urlTrigger
   const openFile = useCallback((): void => {
     setMode('file')
   }, [setMode])
   const openWiki = useCallback((): void => {
-    wikiTrigger.opened()
+    markWikiOpened()
     setMode('wiki')
-  }, [wikiTrigger.opened, setMode])
+  }, [markWikiOpened, setMode])
   const openUrl = useCallback((): void => {
-    urlTrigger.opened()
+    markUrlOpened()
     setMode('url')
-  }, [urlTrigger.opened, setMode])
+  }, [markUrlOpened, setMode])
   const canAddAttachment = useSyncExternalStore(subscribeHydration, Function.constTrue, Function.constFalse)
 
   return (
