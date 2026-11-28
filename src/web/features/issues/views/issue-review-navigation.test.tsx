@@ -33,6 +33,7 @@ const route = {
 
 describe('review filter links', () => {
   test.each([
+    // oxlint-disable-next-line unicorn/no-null -- A missing review query is returned by URLSearchParams as null.
     ['All issues', null, 'board'],
     ['レビュー中', 'in_review', 'list'],
     ['修正中', 'fixing', 'list'],
@@ -68,6 +69,7 @@ describe('review filter links', () => {
         <IssueReviewNavigation
           route={{ pathname: '/issues', search: `?workspace=workspace&view=${view}&cursor=old` }}
           workspaceSlug={workspace.slug}
+          // oxlint-disable-next-line unicorn/no-null -- Workspace-wide navigation has no project selection.
           project={null}
         />,
       )
@@ -84,6 +86,7 @@ describe('review filter links', () => {
 
 describe('current review filter', () => {
   test.each([
+    // oxlint-disable-next-line unicorn/no-null -- Null represents an absent review filter.
     [null, 'All issues'],
     ['in_review', 'レビュー中'],
     ['fixing', '修正中'],
@@ -100,6 +103,7 @@ describe('current review filter', () => {
       <IssueReviewNavigation
         route={{ pathname: '/issues', search: `?${search}` }}
         workspaceSlug={workspace.slug}
+        // oxlint-disable-next-line unicorn/no-null -- Workspace-wide navigation has no project selection.
         project={null}
       />,
     )
@@ -136,6 +140,7 @@ describe('cross-project review scope', () => {
       <IssueReviewNavigation
         route={{ pathname: '/issues', search: '?workspace=workspace' }}
         workspaceSlug={workspace.slug}
+        // oxlint-disable-next-line unicorn/no-null -- Workspace-wide navigation has no project selection.
         project={null}
       />,
     )
@@ -203,11 +208,14 @@ describe('cross-project issue results', () => {
       },
       statuses: [],
       taskTypes: [],
+      // oxlint-disable-next-line unicorn/no-null -- SSR has no selected project in workspace-wide mode.
       project: null,
       projects: [project, secondProject],
       epics: [],
       sprints: [],
+      // oxlint-disable-next-line unicorn/no-null -- No sprint is selected in the SSR seed.
       sprintDetail: null,
+      // oxlint-disable-next-line unicorn/no-null -- Search has not been performed in this seed.
       search: { query: '', results: null },
     }
     renderView(
