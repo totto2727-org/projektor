@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { configureCore, env } from './fixture-api.ts'
 import { authHeaders, hashToken, seedFixture, seedIssue, seedIssueFixture, seedProject, toolError } from './helpers.ts'
@@ -99,7 +101,7 @@ const seedSession = async function seedSession(
   { token, workspaceId }: FileClaimSessionFixture,
   opts: Readonly<{ status?: string; heartbeatAgeSecs?: number; name?: string }> = {},
 ): Promise<string> {
-  const id = crypto.randomUUID()
+  const id = await runTestEffect(fixtureUuid)
   const now = currentEpochSeconds()
   await env.DB.prepare(
     `INSERT INTO agent_sessions
@@ -159,7 +161,7 @@ const seedStaleAgentSession = async function seedStaleAgentSession({
   token,
   workspaceId,
 }: FileClaimSessionFixture): Promise<string> {
-  const id = crypto.randomUUID()
+  const id = await runTestEffect(fixtureUuid)
   const now = currentEpochSeconds()
   // 200s > the 120s TTL
   await env.DB.prepare(
@@ -266,6 +268,7 @@ describe('file Claims API', () => {
     const forceRes = await claimFiles({ issueId: issue2.id, paths: ['src/steal.ts'], force: true }, { slug, token })
     expect(forceRes.status).toBe(201)
     const forceBody = await readNativeJson(forceRes, ApiResults.apiClaimFiles)
+    // oxlint-disable-next-line unicorn/no-null -- An active claim has an explicit null release timestamp.
     expect(forceBody.created).toMatchObject([{ issueId: issue2.id, releasedAt: null }])
     expect(forceBody.overridden).toMatchObject([{ issueId }])
     expect(forceBody.overridden[0].releasedAt).toBeGreaterThan(0)
@@ -586,6 +589,7 @@ describe('file Claims API', () => {
       const issue2 = await seedIssue(workspaceId, projectId, userId, { title: 'Blocked' })
       const resolvedValue = await claimFiles({ issueId: issue2.id, paths: ['src/held.ts'] }, { slug, token })
       expect(resolvedValue.status).toBe(409)
+      // oxlint-disable-next-line unicorn/no-null -- An active claim has an explicit null release timestamp.
       await expect(claimRow(workspaceId, 'src/held.ts')).resolves.toMatchObject({ released_at: null })
     })
 
@@ -667,6 +671,7 @@ describe('file Claims API', () => {
       expect(res.status).toBe(409)
 
       // The live path is untouched.
+      // oxlint-disable-next-line unicorn/no-null -- An active claim has an explicit null release timestamp.
       await expect(claimRow(workspaceId, 'src/live-path.ts')).resolves.toMatchObject({ released_at: null })
       /*
        * The dead one was released on the way through. Documenting the actual behaviour
@@ -983,7 +988,7 @@ describe('covers PROJ-932: list_file_claims projectId + visibility for a non-adm
     await env.DB.prepare(`INSERT INTO issue_file_claims
       (id, workspace_id, issue_id, path, claimed_at)
       VALUES (?, ?, ?, 'hidden/secret.ts', ?)`)
-      .bind(crypto.randomUUID(), workspaceId, hiddenIssue.id, currentEpochSeconds())
+      .bind(await runTestEffect(fixtureUuid), workspaceId, hiddenIssue.id, currentEpochSeconds())
       .run()
 
     const list = async function list(params: Record<string, string>): Promise<Response> {
