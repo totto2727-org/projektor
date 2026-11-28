@@ -1,0 +1,409 @@
+// oxlint-disable-next-line rules/no-node-imports -- Playwright uses native filesystem access for the acceptance artifacts.
+import { readFile } from 'node:fs/promises'
+
+import { expect } from '@playwright/test'
+import type { Locator, Browser, APIRequestContext, Page, TestInfo } from '@playwright/test'
+
+import { HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
+
+import { observeBrowser, checkpoint, assertShell } from './browser-audit.ts'
+import { ATTACHMENT_FIXTURE_BYTES, createFixtureSuffix, textAttachment } from './reader-fixtures.ts'
+
+const NO_MATCHES = 0
+
+const SINGLE_MATCH = 1
+
+const SEE_OTHER_STATUS = 303
+
+export const verifyColdHtml = async (
+  { browser, baseURL }: { browser: Browser; baseURL: string | undefined },
+  testInfo: TestInfo,
+): Promise<void> => {
+  const context = await browser.newContext({
+    baseURL,
+    javaScriptEnabled: false,
+    viewport: testInfo.project.name === 'mobile' ? { height: 851, width: 393 } : { height: 1000, width: 1440 },
+  })
+  try {
+    const page = await context.newPage()
+    observeBrowser(page, testInfo)
+    const response = await page.goto('/?workspace=projektor')
+    expect(response?.status()).toBe(HTTP_OK)
+    expect(response?.headers()['cache-control']).toMatch(/private/u)
+    await expect(page.getByRole('main')).toBeVisible()
+    await expect(page.getByRole('heading', { exact: true, name: 'Projects' })).toBeVisible()
+    await expect(page.getByRole('button', { name: /^Account(?::|$)/u })).toBeVisible()
+    if (testInfo.project.name === 'mobile') {
+      const menu = page.getByRole('button', { exact: true, name: 'Toggle Sidebar' })
+      await expect(menu).toBeVisible()
+      await expect(menu).toBeDisabled()
+    }
+    await expect(page.getByText('temporarily unavailable').or(page.getByText('session has expired'))).toHaveCount(
+      NO_MATCHES,
+    )
+    await checkpoint(page, testInfo, 'initial-no-js')
+  } finally {
+    await context.close()
+  }
+}
+
+const createProjectFromList = async ({
+  page,
+  testInfo,
+  projectName,
+  projectKey,
+}: {
+  page: Page
+  testInfo: TestInfo
+  projectName: string
+  projectKey: string
+}): Promise<string> => {
+  await page.goto('/?workspace=projektor')
+  await assertShell(page)
+  await checkpoint(page, testInfo, 'initial-shell')
+  // Native <details> remains operable without depending on CSS/component internals.
+  await page.getByText('+ New project', { exact: true }).click()
+  await page.getByRole('textbox', { exact: true, name: 'Name' }).fill(projectName)
+  await page.getByRole('textbox', { exact: true, name: 'Key' }).fill(projectKey)
+  await checkpoint(page, testInfo, 'native-project-form')
+  await page.getByRole('button', { exact: true, name: 'Create project' }).click()
+  const projectLink = page.getByRole('link').filter({ hasText: projectName })
+  await expect(projectLink).toHaveCount(SINGLE_MATCH)
+  await checkpoint(page, testInfo, 'project-created-canonical-list')
+  await projectLink.click()
+  await expect(page.getByRole('heading', { exact: true, level: 1, name: projectName })).toBeVisible()
+  await checkpoint(page, testInfo, 'project-created-detail')
+  await expect(page).toHaveURL((url) => url.pathname.startsWith('/projects/view/'))
+  const projectUrl = page.url()
+  return projectUrl
+}
+
+const openNewIssueFromProject = async (page: Page, testInfo: TestInfo): Promise<string> => {
+  const sections = page.getByRole('navigation', { name: 'Project sections' })
+  await sections.getByRole('link', { exact: true, name: 'Issues' }).click()
+  await expect(page).toHaveURL((url) => url.pathname === '/issues')
+  const issuesUrl = page.url()
+  expect(new URL(issuesUrl).searchParams.get('workspace')).toBe('projektor')
+  expect(new URL(issuesUrl).searchParams.get('projectId')).toBeTruthy()
+  await checkpoint(page, testInfo, 'project-scoped-issues')
+  await page.getByRole('button', { name: /New issue/u }).click()
+  return issuesUrl
+}
+
+const createIssueFromDialog = async (page: Page, issueTitle: string, testInfo: TestInfo): Promise<string> => {
+  const dialog = page.getByRole('dialog', { name: 'Create new issue' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByPlaceholder('Issue title').fill(issueTitle)
+  await checkpoint(page, testInfo, 'native-issue-form')
+  await dialog.getByRole('button', { exact: true, name: 'Create issue' }).click()
+  await expect(dialog).not.toBeVisible()
+  const issueLink = page.getByRole('link', { exact: true, name: issueTitle })
+  await expect(issueLink).toBeVisible()
+  await checkpoint(page, testInfo, 'issue-created-canonical-list')
+  const canonicalIssueUrl = new URL((await issueLink.getAttribute('href')) ?? '', page.url()).href
+  await issueLink.click()
+  await expect(page.getByRole('heading', { exact: true, name: issueTitle })).toBeVisible()
+  await checkpoint(page, testInfo, 'issue-created-detail')
+  await expect(page).toHaveURL(canonicalIssueUrl)
+  const issueUrl = page.url()
+  return issueUrl
+}
+
+const verifyIssueBodyUpdate = async (suffix: string, page: Page, testInfo: TestInfo): Promise<void> => {
+  const issueBody = `Native Core-backed update ${suffix}`
+  await page.getByTitle('Edit description', { exact: true }).click()
+  await page.getByRole('textbox', { exact: true, name: 'Markdown editor' }).fill(issueBody)
+  await page.getByRole('button', { exact: true, name: 'Save' }).click()
+  await expect(page.getByText(issueBody, { exact: true })).toBeVisible()
+  await expect(page.locator('.markdown-content').getByText(issueBody, { exact: true })).toBeVisible()
+  await checkpoint(page, testInfo, 'issue-updated-canonical-body')
+  await page.reload()
+  await expect(page.getByText(issueBody, { exact: true })).toBeVisible()
+  await expect(page.locator('.markdown-content').getByText(issueBody, { exact: true })).toBeVisible()
+  await checkpoint(page, testInfo, 'issue-updated-body-reload')
+}
+
+const verifyAttachmentDownload = async ({
+  page,
+  attachment,
+  testInfo,
+  filename,
+  file,
+}: {
+  page: Page
+  attachment: Locator
+  testInfo: TestInfo
+  filename: string
+  file: ReturnType<typeof textAttachment>
+}): Promise<void> => {
+  const downloadPromise = page.waitForEvent('download')
+  await attachment.click()
+  const download = await downloadPromise
+  const downloadedFile = testInfo.outputPath(filename)
+  await download.saveAs(downloadedFile)
+  expect(await readFile(downloadedFile)).toEqual(file.buffer)
+  await checkpoint(page, testInfo, 'native-attachment-download')
+}
+
+const verifyAttachmentResponse = async (
+  request: APIRequestContext,
+  filePath: string,
+  file: ReturnType<typeof textAttachment>,
+): Promise<void> => {
+  const apiFile = await request.get(`http://127.0.0.1:4392${filePath}`, {
+    headers: { 'X-Workspace-Slug': 'projektor' },
+  })
+  expect(apiFile.status()).toBe(HTTP_OK)
+  expect(await apiFile.body()).toEqual(file.buffer)
+  expect(apiFile.headers()['content-type']).toBe('application/octet-stream')
+  expect(apiFile.headers()['x-content-type-options']).toBe('nosniff')
+}
+
+const verifyAttachmentRemoval = async ({
+  page,
+  request,
+  testInfo,
+  filename,
+  attachment,
+  filePath,
+}: {
+  page: Page
+  request: APIRequestContext
+  testInfo: TestInfo
+  filename: string
+  attachment: Locator
+  filePath: string
+}): Promise<void> => {
+  await page.getByRole('button', { exact: true, name: `Remove ${filename}` }).click()
+  await expect(attachment).toHaveCount(NO_MATCHES)
+  await page.reload()
+  await expect(attachment).toHaveCount(NO_MATCHES)
+  const removedFile = await request.get(`http://127.0.0.1:4392${filePath}`, {
+    headers: { 'X-Workspace-Slug': 'projektor' },
+  })
+  expect(removedFile.status()).toBe(HTTP_NOT_FOUND)
+  await checkpoint(page, testInfo, 'native-attachment-deleted-reload')
+}
+
+const verifyNativeAttachment = async ({
+  suffix,
+  page,
+  testInfo,
+  request,
+}: {
+  suffix: string
+  page: Page
+  testInfo: TestInfo
+  request: APIRequestContext
+}): Promise<void> => {
+  const filename = `native-attachment-${suffix}.txt`
+  const file = textAttachment(filename, 'native-effront-attachment\n', ATTACHMENT_FIXTURE_BYTES)
+  await page.getByRole('button', { name: /Attach file/u }).click()
+  await page.getByLabel('Choose file', { exact: true }).setInputFiles(file)
+  await checkpoint(page, testInfo, 'native-attachment-form')
+  await page.getByRole('button', { exact: true, name: 'Upload' }).click()
+  const attachment = page.locator('a[href^="/api/files/"]').filter({ hasText: filename })
+  await expect(attachment).toBeVisible()
+  const filePath = new URL((await attachment.getAttribute('href')) ?? '', page.url()).pathname
+  await verifyAttachmentResponse(request, filePath, file)
+  await page.reload()
+  await expect(attachment).toBeVisible()
+  await checkpoint(page, testInfo, 'native-attachment-reload')
+  await verifyAttachmentDownload({ page, attachment, testInfo, filename, file })
+  await verifyAttachmentRemoval({ page, request, testInfo, filename, attachment, filePath })
+}
+
+const verifyIssueHistory = async ({
+  page,
+  issuesUrl,
+  issueTitle,
+  testInfo,
+  issueUrl,
+}: {
+  page: Page
+  issuesUrl: string
+  issueTitle: string
+  testInfo: TestInfo
+  issueUrl: string
+}): Promise<void> => {
+  await page.goBack()
+  await expect(page).toHaveURL(issuesUrl)
+  await expect(page.getByRole('link', { exact: true, name: issueTitle })).toBeVisible()
+  await checkpoint(page, testInfo, 'issue-back-scoped-list')
+  await page.goForward()
+  await expect(page).toHaveURL(issueUrl)
+  await expect(page.getByRole('heading', { exact: true, name: issueTitle })).toBeVisible()
+  await checkpoint(page, testInfo, 'issue-forward-detail')
+  await assertShell(page)
+}
+
+const openProjectWikiEditor = async (page: Page, projectUrl: string, testInfo: TestInfo): Promise<void> => {
+  await page.goto(projectUrl)
+  await checkpoint(page, testInfo, 'project')
+  await page
+    .getByRole('navigation', { name: 'Project sections' })
+    .getByRole('link', { exact: true, name: 'Wiki' })
+    .click()
+  await expect(page).toHaveURL((url) => url.pathname === '/wiki')
+  const wikiScope = new URL(page.url())
+  expect(wikiScope.searchParams.get('workspace')).toBe('projektor')
+  expect(wikiScope.searchParams.get('projectId')).toBe(new URL(projectUrl).searchParams.get('projectId'))
+  await checkpoint(page, testInfo, 'project-scoped-wiki')
+  const pages = page.getByRole('button', { exact: true, name: 'Pages' })
+  if (await pages.isVisible()) {
+    await pages.click()
+  }
+  await page.getByRole('button', { exact: true, name: '+ New page' }).click()
+}
+
+const verifyRenderedWiki = async ({
+  page,
+  wikiTitle,
+  suffix,
+  projectUrl,
+  testInfo,
+}: {
+  page: Page
+  wikiTitle: string
+  suffix: string
+  projectUrl: string
+  testInfo: TestInfo
+}): Promise<void> => {
+  await page.getByRole('button', { exact: true, name: 'Create page' }).click()
+  await expect(page.getByRole('heading', { exact: true, level: 1, name: wikiTitle })).toBeVisible()
+  await expect(page.getByRole('heading', { exact: true, level: 2, name: `Comark acceptance ${suffix}` })).toBeVisible()
+  await expect(page.locator('.markdown-content table')).toBeVisible()
+  await expect(page.locator('.markdown-content pre.shiki')).toBeVisible()
+  await expect(page.locator('strong').filter({ hasText: /^strong$/u })).toBeVisible()
+  await expect(page.getByRole('link', { exact: true, name: 'Scoped project' })).toHaveAttribute('href', projectUrl)
+  expect(await page.evaluate(() => '__acceptanceInjected' in globalThis)).toBe(false)
+  await checkpoint(page, testInfo, 'wiki-created-comark-render')
+  await expect(page).toHaveURL((url) => url.pathname.startsWith('/wiki/'))
+}
+
+const createAndReloadWiki = async ({
+  page,
+  projectUrl,
+  testInfo,
+  suffix,
+}: {
+  page: Page
+  projectUrl: string
+  testInfo: TestInfo
+  suffix: string
+}): Promise<{ wikiUrl: string; wikiTitle: string }> => {
+  await openProjectWikiEditor(page, projectUrl, testInfo)
+  const wikiTitle = `Native wiki ${suffix}`
+  await page.getByPlaceholder('Page title', { exact: true }).fill(wikiTitle)
+  const editor = page.getByRole('textbox', { exact: true, name: 'Content (Markdown)' })
+  await expect(editor).toBeVisible()
+  await editor.fill(
+    `## Comark acceptance ${suffix}\n\nA **strong** native paragraph.\n\n- One\n- Two\n\n| Surface | Status |\n| --- | --- |\n| Web | Ready |\n\n\`\`\`ts\nconst ready = true\n\`\`\`\n\n[Scoped project](${projectUrl})\n\n<script>window.__acceptanceInjected = true</script>`,
+  )
+  await checkpoint(page, testInfo, 'native-wiki-form')
+  await verifyRenderedWiki({ page, wikiTitle, suffix, projectUrl, testInfo })
+  const wikiUrl = page.url()
+  expect(new URL(wikiUrl).searchParams.get('workspace')).toBe('projektor')
+  expect(new URL(wikiUrl).searchParams.get('projectId')).toBe(new URL(projectUrl).searchParams.get('projectId'))
+  await page.reload()
+  await expect(page.getByRole('heading', { exact: true, level: 1, name: wikiTitle })).toBeVisible()
+  await expect(page.getByRole('heading', { exact: true, level: 2, name: `Comark acceptance ${suffix}` })).toBeVisible()
+  expect(await page.evaluate(() => '__acceptanceInjected' in globalThis)).toBe(false)
+  await checkpoint(page, testInfo, 'wiki-reload-comark-render')
+  return { wikiUrl, wikiTitle }
+}
+
+const verifySessionRefresh = async ({
+  page,
+  wikiUrl,
+  wikiTitle,
+  testInfo,
+}: {
+  page: Page
+  wikiUrl: string
+  wikiTitle: string
+  testInfo: TestInfo
+}): Promise<void> => {
+  const timeOrigin = await page.evaluate(() => performance.timeOrigin)
+  const refreshPost = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/auth/session' && response.request().method() === 'POST',
+  )
+  const refreshedDocument = page.waitForEvent('framenavigated', {
+    predicate: (frame) => frame === page.mainFrame(),
+  })
+  await page.getByRole('button', { name: /^Account(?::|$)/u }).click()
+  await page.getByRole('menuitem', { exact: true, name: 'Refresh session' }).click()
+  const refreshedResponse = await refreshPost
+  expect(refreshedResponse.status()).toBe(SEE_OTHER_STATUS)
+  await refreshedDocument
+  await expect(page).toHaveURL(wikiUrl)
+  await expect(page.getByRole('heading', { exact: true, level: 1, name: wikiTitle })).toBeVisible()
+  expect(await page.evaluate(() => performance.timeOrigin)).not.toBe(timeOrigin)
+  await checkpoint(page, testInfo, 'native-session-document-refresh')
+}
+
+const verifyPersistedColdIssue = async ({
+  browser,
+  baseURL,
+  page,
+  testInfo,
+  issueUrl,
+  issueTitle,
+}: {
+  browser: Browser
+  baseURL: string | undefined
+  page: Page
+  testInfo: TestInfo
+  issueUrl: string
+  issueTitle: string
+}): Promise<void> => {
+  /*
+   * A fresh document with JS disabled proves the mutation reached real D1,
+   * rather than being held in hydrated component state.
+   */
+  const noJs = await browser.newContext({
+    baseURL,
+    javaScriptEnabled: false,
+    viewport: page.viewportSize(),
+  })
+  try {
+    const cold = await noJs.newPage()
+    observeBrowser(cold, testInfo)
+    const issueNavigationResponse = await cold.goto(issueUrl)
+    expect(issueNavigationResponse?.status()).toBe(HTTP_OK)
+    await expect(cold.getByRole('heading', { exact: true, name: issueTitle })).toBeVisible()
+    await checkpoint(cold, testInfo, 'cold-persisted-issue-no-js')
+  } finally {
+    await noJs.close()
+  }
+}
+
+export const verifyNativeCreation = async (
+  {
+    page,
+    browser,
+    baseURL,
+    request,
+  }: { page: Page; browser: Browser; baseURL: string | undefined; request: APIRequestContext },
+  testInfo: TestInfo,
+): Promise<void> => {
+  const suffix = createFixtureSuffix().toUpperCase()
+  const projectName = `Alchemy acceptance ${suffix}`
+  const projectKey = `E${suffix}`
+  const issueTitle = `Native issue ${suffix}`
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  const projectUrl = await createProjectFromList({ page, testInfo, projectName, projectKey })
+  const issuesUrl = await openNewIssueFromProject(page, testInfo)
+  const issueUrl = await createIssueFromDialog(page, issueTitle, testInfo)
+  await page.reload()
+  await expect(page.getByRole('heading', { exact: true, name: issueTitle })).toBeVisible()
+  await checkpoint(page, testInfo, 'issue')
+  await verifyIssueBodyUpdate(suffix, page, testInfo)
+  await verifyNativeAttachment({ suffix, page, testInfo, request })
+  await verifyIssueHistory({ page, issuesUrl, issueTitle, testInfo, issueUrl })
+  const { wikiUrl, wikiTitle } = await createAndReloadWiki({ page, projectUrl, testInfo, suffix })
+  await verifySessionRefresh({ page, wikiUrl, wikiTitle, testInfo })
+  await verifyPersistedColdIssue({ browser, baseURL, page, testInfo, issueUrl, issueTitle })
+  expect(errors).toEqual([])
+}
