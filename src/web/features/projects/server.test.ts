@@ -27,7 +27,7 @@ const runWithDatabase = function runWithDatabase<T>(
   database: ReturnType<typeof featureDatabase>,
   url: URL,
   use: (scope: RequestScope) => Effect.Effect<T, ApiError | ScopeError, RequestServices>,
-) {
+): { result: Promise<T>; transport: ReturnType<typeof vi.spyOn> } {
   resetAuthCachesForTests()
   resetProvisioningCacheForTests()
   const transport = vi.spyOn(globalThis, 'fetch')
@@ -77,7 +77,9 @@ describe('project pages read named shared queries against migrated D1', () => {
     expect(node.props.initialProjects.map((project) => project.id)).toStrictEqual(['p1'])
     expect(run.transport).toHaveBeenCalledTimes(0)
   })
+})
 
+describe('project overview shared queries', () => {
   test('maps the camelCase project model and canonical recent issue/wiki/flow DTOs without API reads', async () => {
     const database = featureDatabase()
     database.sqlite.exec(`UPDATE projects SET description='From actual D1' WHERE id='p1';
@@ -92,6 +94,7 @@ describe('project pages read named shared queries against migrated D1', () => {
     const node = await run.result
     assert(isValidElement<ComponentProps<typeof ProjectLanding>>(node), 'Expected project landing')
     expect(node.props.initialProject).toStrictEqual({
+      // oxlint-disable-next-line unicorn/no-null -- An active project exposes a null archive timestamp.
       archivedAt: null,
       createdAt: 1,
       description: 'From actual D1',
