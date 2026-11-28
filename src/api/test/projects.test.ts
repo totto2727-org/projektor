@@ -2,6 +2,8 @@ import { Predicate, Schema } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { authHeaders, seedWorkspaceRoles, toolError } from './helpers.ts'
 import { stringifyOrderedFields, fetchNativeApi, fetchNativeMcpTool, requestOptionsWithBody } from './native-fetch.ts'
@@ -35,32 +37,41 @@ const mcpCall = async function mcpCall(
   return readNativeJson(response, McpRpcResponse)
 }
 
-describe('projects REST', () => {
-  type TestData = Readonly<{
-    memberHeaders: Record<string, string>
-    memberToken: string
-    ownerHeaders: Record<string, string>
-    ownerToken: string
-    slug: string
-    viewerHeaders: Record<string, string>
-    viewerToken: string
-  }>
+type TestData = Readonly<{
+  memberHeaders: Record<string, string>
+  ownerHeaders: Record<string, string>
+  viewerHeaders: Record<string, string>
+  workspaceId: string
+}>
 
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const roles = await seedWorkspaceRoles()
-    const { slug } = roles.workspace
-    const ownerToken = roles.owner.token
-    const memberToken = roles.member.token
-    const viewerToken = roles.viewer.token
-    const ownerHeaders = authHeaders(ownerToken, slug)
-    const memberHeaders = authHeaders(memberToken, slug)
-    const viewerHeaders = authHeaders(viewerToken, slug)
-    return { memberHeaders, memberToken, ownerHeaders, ownerToken, slug, viewerHeaders, viewerToken }
+const seedTestData = async function seedTestData(): Promise<TestData> {
+  const roles = await seedWorkspaceRoles()
+  const { slug } = roles.workspace
+  const ownerToken = roles.owner.token
+  const ownerHeaders = authHeaders(ownerToken, slug)
+  const memberHeaders = authHeaders(roles.member.token, slug)
+  const viewerHeaders = authHeaders(roles.viewer.token, slug)
+  return {
+    workspaceId: roles.workspace.id,
+    memberHeaders,
+    ownerHeaders,
+    viewerHeaders,
   }
+}
 
+const createProject = async (
+  headers: Record<string, string>,
+  body: { key: string; name: string; description?: string },
+): Promise<Response> =>
+  fetchNativeApi('http://localhost/api/projects', requestOptionsWithBody('POST', headers, JSON.stringify(body)))
+
+const listProjects = async (headers: Record<string, string>): Promise<Response> =>
+  fetchNativeApi('http://localhost/api/projects', { headers })
+
+describe('projects REST', () => {
   test('handles GET /api/projects returns empty list initially', async () => {
     const { ownerHeaders } = await seedTestData()
-    const res = await fetchNativeApi('http://localhost/api/projects', { headers: ownerHeaders })
+    const res = await listProjects(ownerHeaders)
     expect(res.status).toBe(200)
     const body = await readNativeJson(res, JsonListResponse)
     expect(Array.isArray(body)).toBe(true)
@@ -69,10 +80,7 @@ describe('projects REST', () => {
 
   test('handles POST /api/projects creates a project (owner)', async () => {
     const { ownerHeaders } = await seedTestData()
-    const res = await fetchNativeApi(
-      'http://localhost/api/projects',
-      requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ key: 'ALPHA', name: 'Alpha' })),
-    )
+    const res = await createProject(ownerHeaders, { key: 'ALPHA', name: 'Alpha' })
     expect(res.status).toBe(201)
     const body = await readNativeJson(
       res,
@@ -85,10 +93,7 @@ describe('projects REST', () => {
 
   test('handles POST /api/projects accepts lowercase key and uppercases it', async () => {
     const { ownerHeaders } = await seedTestData()
-    const res = await fetchNativeApi(
-      'http://localhost/api/projects',
-      requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ key: 'beta', name: 'Beta' })),
-    )
+    const res = await createProject(ownerHeaders, { key: 'beta', name: 'Beta' })
     expect(res.status).toBe(201)
     const body = await readNativeJson(res, Schema.Struct({ key: Schema.String }))
     expect(body.key).toBe('BETA')
@@ -96,59 +101,40 @@ describe('projects REST', () => {
 
   test('handles POST /api/projects rejects member role (403)', async () => {
     const { memberHeaders } = await seedTestData()
-    const res = await fetchNativeApi(
-      'http://localhost/api/projects',
-      requestOptionsWithBody('POST', memberHeaders, JSON.stringify({ key: 'GAMMA', name: 'Gamma' })),
-    )
+    const res = await createProject(memberHeaders, { key: 'GAMMA', name: 'Gamma' })
     expect(res.status).toBe(403)
   })
 
   test('handles POST /api/projects rejects viewer role (403)', async () => {
     const { viewerHeaders } = await seedTestData()
-    const res = await fetchNativeApi(
-      'http://localhost/api/projects',
-      requestOptionsWithBody('POST', viewerHeaders, JSON.stringify({ key: 'DELTA', name: 'Delta' })),
-    )
+    const res = await createProject(viewerHeaders, { key: 'DELTA', name: 'Delta' })
     expect(res.status).toBe(403)
   })
 
   test('handles POST /api/projects returns 409 for duplicate key', async () => {
     const { ownerHeaders } = await seedTestData()
-    await fetchNativeApi(
-      'http://localhost/api/projects',
-      requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ key: 'DUPL', name: 'First' })),
-    )
-    const res = await fetchNativeApi(
-      'http://localhost/api/projects',
-      requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ key: 'DUPL', name: 'Second' })),
-    )
+    await createProject(ownerHeaders, { key: 'DUPL', name: 'First' })
+    const res = await createProject(ownerHeaders, { key: 'DUPL', name: 'Second' })
     expect(res.status).toBe(409)
   })
+})
 
+describe('project key and name validation', () => {
   test('handles POST /api/projects returns 400 for invalid key format', async () => {
     const { ownerHeaders } = await seedTestData()
-    const res = await fetchNativeApi(
-      'http://localhost/api/projects',
-      requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ key: 'BAD KEY!', name: 'Bad' })),
-    )
+    const res = await createProject(ownerHeaders, { key: 'BAD KEY!', name: 'Bad' })
     expect(res.status).toBe(400)
   })
 
   test('handles POST /api/projects returns 400 for a key starting with a digit (PROJ-440)', async () => {
     const { ownerHeaders } = await seedTestData()
-    const res = await fetchNativeApi(
-      'http://localhost/api/projects',
-      requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ key: '2FA', name: 'Leading digit' })),
-    )
+    const res = await createProject(ownerHeaders, { key: '2FA', name: 'Leading digit' })
     expect(res.status).toBe(400)
   })
 
   test('handles POST /api/projects accepts a key containing digits after the first character (PROJ-440)', async () => {
     const { ownerHeaders } = await seedTestData()
-    const res = await fetchNativeApi(
-      'http://localhost/api/projects',
-      requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ key: 'WEB2', name: 'Digit key' })),
-    )
+    const res = await createProject(ownerHeaders, { key: 'WEB2', name: 'Digit key' })
     expect(res.status).toBe(201)
   })
 
@@ -168,11 +154,8 @@ describe('projects REST', () => {
 
   test('handles POST /api/projects stores NULL description by default', async () => {
     const { ownerHeaders } = await seedTestData()
-    await fetchNativeApi(
-      'http://localhost/api/projects',
-      requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ key: 'NULLD', name: 'NullDesc' })),
-    )
-    const listRes = await fetchNativeApi('http://localhost/api/projects', { headers: ownerHeaders })
+    await createProject(ownerHeaders, { key: 'NULLD', name: 'NullDesc' })
+    const listRes = await listProjects(ownerHeaders)
     const projectsShape = Schema.Array(
       Schema.Struct({ description: Schema.Union([Schema.String, Schema.Null]), key: Schema.String }),
     ).pipe(Schema.mutable)
@@ -184,10 +167,7 @@ describe('projects REST', () => {
 
   test('handles GET /api/projects/:id returns the project', async () => {
     const { ownerHeaders } = await seedTestData()
-    const createRes = await fetchNativeApi(
-      'http://localhost/api/projects',
-      requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ key: 'GETME', name: 'GetMe' })),
-    )
+    const createRes = await createProject(ownerHeaders, { key: 'GETME', name: 'GetMe' })
     const { id } = await readNativeJson(createRes, IdResponse)
 
     const res = await fetchNativeApi(`http://localhost/api/projects/${id}`, { headers: ownerHeaders })
@@ -199,18 +179,17 @@ describe('projects REST', () => {
 
   test('handles GET /api/projects/:id returns 404 for missing project', async () => {
     const { ownerHeaders } = await seedTestData()
-    const res = await fetchNativeApi(`http://localhost/api/projects/${crypto.randomUUID()}`, {
+    const res = await fetchNativeApi(`http://localhost/api/projects/${await runTestEffect(fixtureUuid)}`, {
       headers: ownerHeaders,
     })
     expect(res.status).toBe(404)
   })
+})
 
+describe('project updates', () => {
   test('handles PATCH /api/projects/:id updates name (owner)', async () => {
     const { ownerHeaders } = await seedTestData()
-    const createRes = await fetchNativeApi(
-      'http://localhost/api/projects',
-      requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ key: 'PATCH1', name: 'OldName' })),
-    )
+    const createRes = await createProject(ownerHeaders, { key: 'PATCH1', name: 'OldName' })
     const { id } = await readNativeJson(createRes, IdResponse)
 
     const patchRes = await fetchNativeApi(
@@ -222,10 +201,7 @@ describe('projects REST', () => {
 
   test('handles PATCH /api/projects/:id rejects member (403)', async () => {
     const { memberHeaders, ownerHeaders } = await seedTestData()
-    const createRes = await fetchNativeApi(
-      'http://localhost/api/projects',
-      requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ key: 'PTGT', name: 'PatchTarget' })),
-    )
+    const createRes = await createProject(ownerHeaders, { key: 'PTGT', name: 'PatchTarget' })
     const { id } = await readNativeJson(createRes, IdResponse)
 
     const patchRes = await fetchNativeApi(
@@ -237,10 +213,7 @@ describe('projects REST', () => {
 
   test('handles PATCH /api/projects/:id archives and unarchives a project', async () => {
     const { ownerHeaders } = await seedTestData()
-    const createRes = await fetchNativeApi(
-      'http://localhost/api/projects',
-      requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ key: 'ARCH1', name: 'Archivable' })),
-    )
+    const createRes = await createProject(ownerHeaders, { key: 'ARCH1', name: 'Archivable' })
     const { id } = await readNativeJson(createRes, IdResponse)
 
     const archiveRes = await fetchNativeApi(
@@ -249,10 +222,9 @@ describe('projects REST', () => {
     )
     expect(archiveRes.status).toBe(200)
 
-    const listRes = await fetchNativeApi('http://localhost/api/projects', { headers: ownerHeaders })
+    const listRes = await listProjects(ownerHeaders)
     const projects = await readNativeJson(listRes, KeyListResponse)
-    const keys = projects.map((project) => project.key)
-    expect(keys).not.toContain('ARCH1')
+    expect(projects.map((project) => project.key)).not.toContain('ARCH1')
 
     const includeArchivedRes = await fetchNativeApi('http://localhost/api/projects?includeArchived=true', {
       headers: ownerHeaders,
@@ -277,16 +249,14 @@ describe('projects REST', () => {
       headers: ownerHeaders,
     })
     const visibleProjects = await readNativeJson(afterUnarchive, KeyListResponse)
-    const afterKeys = visibleProjects.map((project) => project.key)
-    expect(afterKeys).toContain('ARCH1')
+    expect(visibleProjects.map((project) => project.key)).toContain('ARCH1')
   })
+})
 
+describe('project deletion', () => {
   test('handles DELETE /api/projects/:id works for owner', async () => {
     const { ownerHeaders } = await seedTestData()
-    const createRes = await fetchNativeApi(
-      'http://localhost/api/projects',
-      requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ key: 'DEL1', name: 'ToDelete' })),
-    )
+    const createRes = await createProject(ownerHeaders, { key: 'DEL1', name: 'ToDelete' })
     const { id } = await readNativeJson(createRes, IdResponse)
 
     const delRes = await fetchNativeApi(`http://localhost/api/projects/${id}`, {
@@ -298,10 +268,7 @@ describe('projects REST', () => {
 
   test('handles DELETE /api/projects/:id rejects member (403)', async () => {
     const { memberHeaders, ownerHeaders } = await seedTestData()
-    const createRes = await fetchNativeApi(
-      'http://localhost/api/projects',
-      requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ key: 'NODEL', name: 'NoDelete' })),
-    )
+    const createRes = await createProject(ownerHeaders, { key: 'NODEL', name: 'NoDelete' })
     const { id } = await readNativeJson(createRes, IdResponse)
 
     const delRes = await fetchNativeApi(`http://localhost/api/projects/${id}`, {
@@ -313,26 +280,6 @@ describe('projects REST', () => {
 })
 
 describe('projects MCP', () => {
-  type TestData = Readonly<{
-    memberHeaders: Record<string, string>
-    ownerHeaders: Record<string, string>
-    ownerToken: string
-    slug: string
-    viewerHeaders: Record<string, string>
-    workspaceId: string
-  }>
-
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const roles = await seedWorkspaceRoles()
-    const { slug } = roles.workspace
-    const workspaceId = roles.workspace.id
-    const ownerToken = roles.owner.token
-    const ownerHeaders = authHeaders(ownerToken, slug)
-    const memberHeaders = authHeaders(roles.member.token, slug)
-    const viewerHeaders = authHeaders(roles.viewer.token, slug)
-    return { memberHeaders, ownerHeaders, ownerToken, slug, viewerHeaders, workspaceId }
-  }
-
   test('list_projects returns empty list initially', async () => {
     const { ownerHeaders, workspaceId } = await seedTestData()
     const res = await callMcpTool(workspaceId, { arguments: {}, name: 'list_projects' }, ownerHeaders)
@@ -390,7 +337,9 @@ describe('projects MCP', () => {
     )
     expect(toolError(res)?.code).toBe('forbidden')
   })
+})
 
+describe('mCP project validation', () => {
   test('create_project rejects duplicate key', async () => {
     const { ownerHeaders, workspaceId } = await seedTestData()
     await mcpCall(workspaceId, { arguments: { key: 'DUPL', name: 'First' }, name: 'create_project' }, ownerHeaders)
@@ -427,25 +376,20 @@ describe('projects MCP', () => {
     await mcpCall(workspaceId, { arguments: { key: 'MCPND', name: 'NullDesc' }, name: 'create_project' }, ownerHeaders)
 
     const listRes = await callMcpTool(workspaceId, { arguments: {}, name: 'list_projects' }, ownerHeaders)
-    const projects = parseNativeMcpText(
-      listRes.result.content[0].text,
-      Schema.Array(Schema.Struct({ description: Schema.Union([Schema.String, Schema.Null]), key: Schema.String })).pipe(
-        Schema.mutable,
-      ),
-    )
+    const projectSummary = Schema.Struct({ description: Schema.NullOr(Schema.String), key: Schema.String })
+    const projects = parseNativeMcpText(listRes.result.content[0].text, Schema.Array(projectSummary))
     const proj = projects.find((project) => project.key === 'MCPND')
     assert.isDefined(proj)
     expect(proj.description).toBeNull()
   })
+})
 
+describe('project listing parity', () => {
   test('covers REST GET /api/projects returns workspace_slug and open_issue_count fields', async () => {
     const { ownerHeaders } = await seedTestData()
-    await fetchNativeApi(
-      'http://localhost/api/projects',
-      requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ key: 'SHAPE', name: 'Shape Check' })),
-    )
+    await createProject(ownerHeaders, { key: 'SHAPE', name: 'Shape Check' })
 
-    const res = await fetchNativeApi('http://localhost/api/projects', { headers: ownerHeaders })
+    const res = await listProjects(ownerHeaders)
     const projects = await readNativeJson(
       res,
       Schema.Array(
@@ -470,12 +414,9 @@ describe('projects MCP', () => {
   test('covers REST and MCP list_projects return the same keys', async () => {
     const { ownerHeaders, workspaceId } = await seedTestData()
     // Create via REST
-    await fetchNativeApi(
-      'http://localhost/api/projects',
-      requestOptionsWithBody('POST', ownerHeaders, JSON.stringify({ key: 'PARITY', name: 'Parity Test' })),
-    )
+    await createProject(ownerHeaders, { key: 'PARITY', name: 'Parity Test' })
 
-    const restRes = await fetchNativeApi('http://localhost/api/projects', { headers: ownerHeaders })
+    const restRes = await listProjects(ownerHeaders)
     const restProjects = await readNativeJson(
       restRes,
       Schema.Array(Schema.Struct({ key: Schema.String })).pipe(Schema.mutable),
@@ -486,7 +427,9 @@ describe('projects MCP', () => {
 
     expect(restProjects.map((project) => project.key)).toStrictEqual(mcpProjects.map((project) => project.key))
   })
+})
 
+describe('mCP project lifecycle', () => {
   test('update_project archives a project and list_projects excludes it by default', async () => {
     const { ownerHeaders, workspaceId } = await seedTestData()
     const createRes = await callMcpTool(
@@ -521,10 +464,7 @@ describe('projects MCP', () => {
 
   test('covers REST create_project and MCP create_project enforce the same role guard', async () => {
     const { memberHeaders, workspaceId } = await seedTestData()
-    const restRes = await fetchNativeApi(
-      'http://localhost/api/projects',
-      requestOptionsWithBody('POST', memberHeaders, JSON.stringify({ key: 'MEMBR', name: 'ByMember' })),
-    )
+    const restRes = await createProject(memberHeaders, { key: 'MEMBR', name: 'ByMember' })
     const mcpRes = await mcpCall(
       workspaceId,
       { arguments: { key: 'MEMBR', name: 'ByMember' }, name: 'create_project' },
