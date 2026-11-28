@@ -11,7 +11,7 @@ const scoped = function scoped(overrides: Partial<ScopedIssue> = {}): ScopedIssu
   return { ...issue(), workspaceSlug: workspace.slug, ...overrides }
 }
 
-const show = function show(issues: Readonly<ScopedIssue[]>) {
+const show = function show(issues: Readonly<ScopedIssue[]>): ReturnType<typeof render> {
   return render(<MyIssues initialData={{ issues, memberships: [workspace] }} />)
 }
 
@@ -94,6 +94,10 @@ describe('my Issues focus order', () => {
     ])
     expect(titles()).toStrictEqual(['New', 'Middle', 'Old'])
   })
+})
+
+describe('my Issues completion and mobile states', () => {
+  afterEach(cleanup)
 
   test('orders custom status keys by their progress category', () => {
     show([
