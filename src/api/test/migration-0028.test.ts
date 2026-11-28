@@ -3,7 +3,8 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import m0028 from '#migrations/0028_downgrade_viewer_grants.sql?raw'
-import { runInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { seedMember, seedProject, seedUser, seedWorkspace } from './helpers.ts'
@@ -36,8 +37,10 @@ const seed0027Backfill = async function seed0027Backfill() {
   const memberGroupId = `grp-allproj-${ws.id}`
   const pX = await seedProject(ws.id, 'X')
   const pY = await seedProject(ws.id, 'Y')
-  const viewer = await seedUser(`v-${crypto.randomUUID().slice(0, 8)}@example.com`)
-  const member = await seedUser(`m-${crypto.randomUUID().slice(0, 8)}@example.com`)
+  const viewerId = await runTestEffect(fixtureUuid)
+  const viewer = await seedUser(`v-${viewerId.slice(0, 8)}@example.com`)
+  const memberId = await runTestEffect(fixtureUuid)
+  const member = await seedUser(`m-${memberId.slice(0, 8)}@example.com`)
   await seedMember(ws.id, viewer.id, 'viewer')
   await seedMember(ws.id, member.id, 'member')
 
@@ -119,7 +122,8 @@ describe('0028 viewer-preserving migration', () => {
     const ws = await seedWorkspace()
     const groupId = `grp-allproj-${ws.id}`
     const project = await seedProject(ws.id, 'Z')
-    const member = await seedUser(`m2-${crypto.randomUUID().slice(0, 8)}@example.com`)
+    const memberId = await runTestEffect(fixtureUuid)
+    const member = await seedUser(`m2-${memberId.slice(0, 8)}@example.com`)
     await seedMember(ws.id, member.id, 'member')
     const now = currentEpochSeconds()
     await env.DB.prepare(
