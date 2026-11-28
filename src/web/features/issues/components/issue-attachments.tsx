@@ -138,6 +138,7 @@ const AttachmentRow = ({
         onClick={removeAttachment}
         aria-label={`Remove ${label}`}
         size='sm'
+        // oxlint-disable-next-line react/forbid-component-props -- Keep attachment removal visually secondary and touch-sized.
         className='bg-transparent border-none text-text-muted px-[0.125rem] leading-none min-h-[44px] min-w-[44px]'
       >
         ×
