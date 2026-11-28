@@ -8,8 +8,8 @@ import { useIssueMutations } from './use-issue-mutations.ts'
 type IssueListData = ReturnType<typeof useIssueLookups> &
   ReturnType<typeof useIssueMutations> & {
     issues: IssuesInitialData['page']['items']
-    pagination: { nextCursor: IssuePagination['nextCursor']; route: IssuesRoute }
-    total: number | null
+    pagination: IssuePagination
+    total: number | undefined
   }
 
 /**
@@ -31,7 +31,7 @@ export const useIssueListData = function useIssueListData(
     ...lookups,
     ...mutations,
     issues: initialData.page.items,
-    total: initialData.page.total ?? null,
-    pagination: { route, nextCursor: initialData.page.nextCursor ?? null },
+    total: initialData.page.total ?? undefined,
+    pagination: { route, nextCursor: initialData.page.nextCursor ?? undefined },
   }
 }

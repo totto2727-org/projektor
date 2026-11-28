@@ -10,7 +10,7 @@ import type { Issue } from '@/features/issues/components/board-utils.ts'
 import type { ViewMode } from './types-view.ts'
 import type { SearchResult } from './use-issue-search.ts'
 
-const countLabel = function countLabel(view: ViewMode, filtered: Issue[], totalIssues: number | null): string {
+const countLabel = function countLabel(view: ViewMode, filtered: Issue[], totalIssues: number | undefined): string {
   const listed = view === 'backlog' ? getBacklogIssues(filtered) : filtered
   const suffix =
     view !== 'backlog' && Predicate.isNotNullish(totalIssues) && totalIssues !== filtered.length
@@ -30,7 +30,7 @@ interface HeaderRowProps {
   view: ViewMode
   setView: (view: ViewMode) => void
   filtered: Issue[]
-  totalIssues: number | null
+  totalIssues: number | undefined
   projectsCount: number
   openCreateModal: () => void
 }

@@ -6,7 +6,7 @@ import type { IssuesRoute } from '@/features/issues/views/issues-page.tsx'
 
 export type IssuePagination = Readonly<{
   route: IssuesRoute
-  nextCursor: string | number | null
+  nextCursor: string | number | undefined
 }>
 
 /**
