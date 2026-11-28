@@ -8,7 +8,6 @@ import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { asciiCaseInsensitivePattern } from '#contracts/ascii-case.ts'
 import { createIssue } from '@/features/issues/actions.ts'
-
 import { project } from '@/features/issues/test/fixtures.ts'
 
 import { CreateIssueModal } from './create-issue-modal.tsx'

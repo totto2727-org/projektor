@@ -12,7 +12,6 @@ import type { JSX } from 'react'
 import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import type { TaskStatus } from '@/features/issues/components/board-utils.ts'
-
 import { project } from '@/features/issues/test/fixtures.ts'
 
 import { CreateIssueModal } from './create-issue-modal.tsx'

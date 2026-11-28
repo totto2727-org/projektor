@@ -14,16 +14,16 @@ describe('getStoryPoints from custom field values', () => {
   })
 
   test('returns undefined when no custom field has the story_points key', () => {
-    const issue = makeIssue({
+    const testIssue = makeIssue({
       customFields: [{ key: 'team', label: 'Team', type: 'text', value: 'Core' }],
     })
-    expect(getStoryPoints(issue)).toBeUndefined()
+    expect(getStoryPoints(testIssue)).toBeUndefined()
   })
 
   test('returns the story_points field value when present', () => {
-    const issue = makeIssue({
+    const testIssue = makeIssue({
       customFields: [{ key: 'story_points', label: 'Story Points', type: 'number', value: '5' }],
     })
-    expect(getStoryPoints(issue)).toBe('5')
+    expect(getStoryPoints(testIssue)).toBe('5')
   })
 })
