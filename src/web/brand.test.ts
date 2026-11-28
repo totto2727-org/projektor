@@ -17,7 +17,10 @@ const scope: RequestScope = {
   projects: [],
   selection: { kind: 'workspace', workspace },
 }
-const fixture = function fixture() {
+const fixture = function fixture(): {
+  database: ReturnType<typeof createTestDatabase>
+  env: ReturnType<typeof testEnvironment>
+} {
   const database = createTestDatabase()
   databases.push(database)
   database.sqlite
