@@ -51,7 +51,7 @@ const CommentItem = ({
   const saveComment = useCallback((): void => {
     void onSave(comment.id)
   }, [onSave, comment.id])
-  const deleteComment = useCallback((): void => {
+  const deleteCurrentComment = useCallback((): void => {
     void onDelete(comment.id)
   }, [onDelete, comment.id])
   const renderCommentActions = (): JSX.Element => (
