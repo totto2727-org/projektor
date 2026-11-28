@@ -81,16 +81,16 @@ interface JwtFields {
   payload: JwtPayload
 }
 
-const decodeJwtFields = function decodeJwtFields(parts: Readonly<string[]>): JwtFields | null {
+const decodeJwtFields = function decodeJwtFields(parts: Readonly<string[]>): JwtFields | undefined {
   if (parts.length !== JWT_SEGMENT_COUNT) {
-    return null
+    return undefined
   }
   try {
     const header = JwtHeaderSchema.parse(JSON.parse(base64urlDecode(parts[0])))
     const payload = JwtPayloadSchema.parse(JSON.parse(base64urlDecode(parts[1])))
     return { header, payload }
   } catch {
-    return null
+    return undefined
   }
 }
 const jwtClaimsValid = function jwtClaimsValid(
@@ -108,9 +108,9 @@ const validJwtPayload = function validJwtPayload(
   parts: Readonly<string[]>,
   audience: string,
   issuer: string,
-): JwtPayload | null {
+): JwtPayload | undefined {
   const decoded = decodeJwtFields(parts)
-  return decoded && jwtClaimsValid(decoded, audience, issuer) ? decoded.payload : null
+  return decoded && jwtClaimsValid(decoded, audience, issuer) ? decoded.payload : undefined
 }
 /**
  * Injectable keys preserve the API's native regression verifier contract.
@@ -130,12 +130,14 @@ export const verifyJwtPayload = async function verifyJwtPayload(
   const parts = jwt.split('.')
   const payload = validJwtPayload(parts, audience, issuer)
   if (!payload) {
-    return payload
+    // oxlint-disable-next-line unicorn/no-null -- The exported JWT verifier reports an invalid credential as null.
+    return null
   }
   const signature = Result.try(() =>
     Uint8Array.from(base64urlDecode(parts[2]), (character) => character.codePointAt(DECODED_BYTE_INDEX) ?? Number.NaN),
   )
   if (Result.isFailure(signature)) {
+    // oxlint-disable-next-line unicorn/no-null -- The exported JWT verifier reports an invalid credential as null.
     return null
   }
   const input = new TextEncoder().encode(`${parts[0]}.${parts[1]}`)
@@ -158,6 +160,7 @@ export const verifyJwtPayload = async function verifyJwtPayload(
     }
     return verifyNextKey()
   }
+  // oxlint-disable-next-line unicorn/no-null -- The exported JWT verifier reports an invalid credential as null.
   return (await verifyNextKey()) ? { email: payload.email } : null
 }
 type JwtHeader = z.infer<typeof JwtHeaderSchema>
@@ -327,9 +330,9 @@ export const authenticateAccessJwt = async function authenticateAccessJwt(
 }
 export const authenticateDevelopment = async function authenticateDevelopment(
   env: BrowserAuthEnvironment,
-): Promise<BrowserPrincipal | null> {
+): Promise<BrowserPrincipal | undefined> {
   if (env.ENVIRONMENT !== 'development' || !isNonEmptyText(env.DEV_USER_EMAIL)) {
-    return null
+    return undefined
   }
   const user = await upsertUserByEmail(env.DEV_USER_EMAIL, env.DB)
   await ensureUserProvisioned(env, user)
