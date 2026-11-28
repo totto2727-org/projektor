@@ -1,7 +1,7 @@
 'use client'
 
 import { Array, Predicate } from 'effect'
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { JSX } from 'react'
 
 import { hasSingleItem } from '#contracts/item-count.ts'
@@ -105,45 +105,48 @@ const renderVelocityLegend = function renderVelocityLegend(): JSX.Element {
 }
 
 const VelocityChart = ({ sprints, issues }: { sprints: Readonly<Sprint[]>; issues: SprintIssue[] }): JSX.Element => {
-  const data = sprints.map((sprint) => {
-    const rows = issues.filter((issue) => issue.sprint_id === sprint.id)
-    return {
-      sprint,
-      pointsCompleted: sumStoryPoints(rows.filter((issue) => issue.status_category === 'done')),
-      pointsTotal: sumStoryPoints(rows),
-    }
-  })
-  const max = Math.max(MIN_POINT_AXIS_MAX, ...data.map((row) => row.pointsTotal))
-  const renderVelocityBars = (): JSX.Element[] =>
-    data.map(({ sprint, pointsCompleted, pointsTotal }) => {
+  const bars = useMemo(() => {
+    const totals = sprints.map((sprint) => {
+      const rows = issues.filter((issue) => issue.sprint_id === sprint.id)
+      return {
+        sprint,
+        pointsCompleted: sumStoryPoints(rows.filter((issue) => issue.status_category === 'done')),
+        pointsTotal: sumStoryPoints(rows),
+      }
+    })
+    const max = Math.max(MIN_POINT_AXIS_MAX, ...totals.map((row) => row.pointsTotal))
+    return totals.map(({ sprint, pointsCompleted, pointsTotal }) => {
       const totalH = Math.round((pointsTotal / max) * BAR_AREA_HEIGHT_PX)
       const doneH =
         totalH > ZERO_BAR_HEIGHT_PX ? Math.round((pointsCompleted / pointsTotal) * totalH) : ZERO_BAR_HEIGHT_PX
-      return (
-        <div key={sprint.id} className='flex-1 flex flex-col items-center justify-end min-w-0 h-[148px]'>
-          <div className='text-[0.7rem] font-semibold text-text-base mb-1'>
-            {pointsCompleted}
-            {pointsTotal > NO_STORY_POINTS && pointsCompleted !== pointsTotal && (
-              <span className='font-normal text-text-muted'>/{pointsTotal}</span>
-            )}
-          </div>
-          <div
-            className='relative w-full rounded-t bg-velocity-bar-bg'
-            style={{ height: `${Math.max(totalH, MIN_VISIBLE_BAR_HEIGHT_PX)}px` }}
-          >
-            {doneH > ZERO_BAR_HEIGHT_PX && (
-              <div
-                className='absolute bottom-0 left-0 right-0 rounded-t bg-status-done opacity-80'
-                style={{ height: `${doneH}px` }}
-              />
-            )}
-          </div>
-          <div className='mt-1 text-[0.65rem] text-text-muted truncate w-full text-center leading-tight px-1'>
-            {sprint.name}
-          </div>
-        </div>
-      )
+      return {
+        sprint,
+        pointsCompleted,
+        pointsTotal,
+        totalStyle: { height: `${Math.max(totalH, MIN_VISIBLE_BAR_HEIGHT_PX)}px` },
+        doneStyle: doneH > ZERO_BAR_HEIGHT_PX ? { height: `${doneH}px` } : undefined,
+      }
     })
+  }, [sprints, issues])
+  const renderVelocityBars = (): JSX.Element[] =>
+    bars.map(({ sprint, pointsCompleted, pointsTotal, totalStyle, doneStyle }) => (
+      <div key={sprint.id} className='flex-1 flex flex-col items-center justify-end min-w-0 h-[148px]'>
+        <div className='text-[0.7rem] font-semibold text-text-base mb-1'>
+          {pointsCompleted}
+          {pointsTotal > NO_STORY_POINTS && pointsCompleted !== pointsTotal && (
+            <span className='font-normal text-text-muted'>/{pointsTotal}</span>
+          )}
+        </div>
+        <div className='relative w-full rounded-t bg-velocity-bar-bg' style={totalStyle}>
+          {doneStyle && (
+            <div className='absolute bottom-0 left-0 right-0 rounded-t bg-status-done opacity-80' style={doneStyle} />
+          )}
+        </div>
+        <div className='mt-1 text-[0.65rem] text-text-muted truncate w-full text-center leading-tight px-1'>
+          {sprint.name}
+        </div>
+      </div>
+    ))
   return (
     <div className='mt-8 p-5 bg-surface border border-border rounded-lg'>
       <h2 className='m-0 mb-4 text-base font-semibold text-text-base'>Velocity</h2>
@@ -315,44 +318,58 @@ export const SprintManager = ({
   const [completeError, setCompleteError] = useState<string>()
   const [summary, setSummary] = useState<{ sprint: Sprint; issues: SprintIssue[] }>()
   const active = allSprints.filter((sprint) => sprint.status === 'active')
-  const completed = allSprints.filter((sprint) => sprint.status === 'completed')
-  const complete = async function complete(sprint: Sprint): Promise<void> {
-    if (completing) {
-      return
-    }
-    setCompleting(true)
+  const completed = useMemo(
+    () => allSprints.filter((sprint) => sprint.status === 'completed').slice(VELOCITY_HISTORY_START),
+    [allSprints],
+  )
+  const complete = useCallback(
+    async (sprint: Sprint): Promise<void> => {
+      if (completing) {
+        return
+      }
+      setCompleting(true)
+      setCompleteError(undefined)
+      // Snapshot the SSR issues before the mutation refresh, as in the original summary.
+      const completedIssues = issues.filter((issue) => issue.sprint_id === sprint.id)
+      try {
+        unwrapResult(
+          await setSprintStatus({
+            workspaceSlug,
+            projectId,
+            sprintId: sprint.id,
+            status: 'completed',
+          }),
+        )
+        setCompleteId(undefined)
+        setSummary({ sprint, issues: completedIssues })
+      } catch (error) {
+        setCompleteError(globalThis.String(error))
+      }
+      setCompleting(false)
+    },
+    [completing, issues, projectId, workspaceSlug],
+  )
+  const confirmCompletion = useCallback(
+    (sprint: Sprint) => {
+      void complete(sprint)
+    },
+    [complete],
+  )
+  const startCompletion = useCallback((id: string) => {
+    setCompleteId(id)
     setCompleteError(undefined)
-    // Snapshot the SSR issues before the mutation refresh, as in the original summary.
-    const completedIssues = issues.filter((issue) => issue.sprint_id === sprint.id)
-    try {
-      unwrapResult(
-        await setSprintStatus({
-          workspaceSlug,
-          projectId,
-          sprintId: sprint.id,
-          status: 'completed',
-        }),
-      )
-      setCompleteId(undefined)
-      setSummary({ sprint, issues: completedIssues })
-    } catch (error) {
-      setCompleteError(globalThis.String(error))
-    }
-    setCompleting(false)
-  }
+  }, [])
+  const cancelCompletion = useCallback(() => {
+    setCompleteId(undefined)
+  }, [])
+  const closeSummary = useCallback(() => {
+    setSummary(undefined)
+  }, [])
   const scopeQuery = new URLSearchParams({ projectId, workspace: workspaceSlug })
   return (
     <div>
       {renderSprintHeading(project, scopeQuery)}
-      {summary && (
-        <CompletionSummaryPanel
-          summary={summary}
-          workspaceSlug={workspaceSlug}
-          onClose={() => {
-            setSummary(undefined)
-          }}
-        />
-      )}
+      {summary && <CompletionSummaryPanel summary={summary} workspaceSlug={workspaceSlug} onClose={closeSummary} />}
       {renderActiveSprintNotice(active, showCreate)}
       {renderSprintListControls(allSprints, showCreate, () => {
         setShowCreate(true)
@@ -380,21 +397,12 @@ export const SprintManager = ({
               completeId={completeId}
               completing={completing}
               completeError={completeError}
-              onStartComplete={() => {
-                setCompleteId(sprint.id)
-                setCompleteError(undefined)
-              }}
-              onConfirmComplete={() => {
-                void complete(sprint)
-              }}
-              onCancelComplete={() => {
-                setCompleteId(undefined)
-              }}
+              onStartComplete={startCompletion}
+              onConfirmComplete={confirmCompletion}
+              onCancelComplete={cancelCompletion}
             />
           ))}
-      {Array.isArrayNonEmpty(completed) && (
-        <VelocityChart sprints={completed.slice(VELOCITY_HISTORY_START)} issues={issues} />
-      )}
+      {Array.isArrayNonEmpty(completed) && <VelocityChart sprints={completed} issues={issues} />}
     </div>
   )
 }
