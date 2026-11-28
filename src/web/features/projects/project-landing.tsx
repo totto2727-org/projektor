@@ -2,8 +2,8 @@
 
 import { useForm } from '@tanstack/react-form'
 import { Array, Schema, Predicate } from 'effect'
-import { useActionState, useState } from 'react'
-import type { JSX } from 'react'
+import { useCallback, useActionState, useState } from 'react'
+import type { ChangeEvent, JSX, SubmitEvent } from 'react'
 
 import { nativeErrorMessageOr } from '#contracts/error-message.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -20,13 +20,14 @@ import { ProjectFlowCharts } from './project-flow-charts.tsx'
 
 const selectCanSubmit = (state: { canSubmit: boolean }): boolean => state.canSubmit
 
-const colors: Record<string, string> = {
-  cancelled: 'var(--status-cancelled)',
-  done: 'var(--status-done)',
-  in_progress: 'var(--status-in-progress)',
-  in_review: 'var(--status-in-review)',
-  todo: 'var(--status-todo)',
+const statusStyles: Record<string, { color: string }> = {
+  cancelled: { color: 'var(--status-cancelled)' },
+  done: { color: 'var(--status-done)' },
+  in_progress: { color: 'var(--status-in-progress)' },
+  in_review: { color: 'var(--status-in-review)' },
+  todo: { color: 'var(--status-todo)' },
 }
+const unknownStatusStyle = { color: 'var(--text-muted)' }
 const heading = 'text-xs font-semibold text-text-muted m-0 mb-3 uppercase tracking-[0.05em]'
 const badge = 'font-mono text-xs font-medium px-2 py-[0.125rem] rounded bg-surface border border-border text-text-muted'
 const date = formatTimestampDate
@@ -41,7 +42,7 @@ interface ArchiveControls {
 const useProjectArchive = (project: Project, workspaceSlug: string): ArchiveControls => {
   const [archiveBusy, setArchiveBusy] = useState(false)
   const [requestError, setRequestError] = useState<string>()
-  const toggleArchived = async function toggleArchived(): Promise<void> {
+  const toggleArchived = useCallback(async (): Promise<void> => {
     setArchiveBusy(true)
     setRequestError(undefined)
     const archived = !Predicate.isNotNullish(project.archivedAt)
@@ -53,7 +54,7 @@ const useProjectArchive = (project: Project, workspaceSlug: string): ArchiveCont
       return
     }
     setArchiveBusy(false)
-  }
+  }, [project.archivedAt, project.id, workspaceSlug])
 
   return {
     archiveBusy,
@@ -114,11 +115,22 @@ const renderProjectDescriptionActions = function renderProjectDescriptionActions
   )
 }
 
-const renderProjectDescriptionTextarea = function renderProjectDescriptionTextarea(field: {
-  state: { value: string }
-  handleBlur: () => void
-  handleChange: (value: string) => void
-}): JSX.Element {
+const ProjectDescriptionTextarea = ({
+  field,
+}: {
+  field: {
+    state: { value: string }
+    handleBlur: () => void
+    handleChange: (value: string) => void
+  }
+}): JSX.Element => {
+  const { handleChange } = field
+  const changeDescription = useCallback(
+    (event: ChangeEvent<HTMLTextAreaElement>) => {
+      handleChange(event.currentTarget.value)
+    },
+    [handleChange],
+  )
   return (
     <textarea
       name='description'
@@ -128,9 +140,7 @@ const renderProjectDescriptionTextarea = function renderProjectDescriptionTextar
       aria-label='Project description'
       className='w-full px-3 py-2 border border-border rounded text-sm bg-bg text-text-base font-[inherit] leading-[1.5] resize-y'
       onBlur={field.handleBlur}
-      onChange={(event) => {
-        field.handleChange(event.currentTarget.value)
-      }}
+      onChange={changeDescription}
     />
   )
 }
@@ -157,6 +167,14 @@ const ProjectDescription = function ProjectDescription({
     },
   })
 
+  const validateSubmit = useCallback(
+    (event: SubmitEvent<HTMLFormElement>) => {
+      if (!form.state.canSubmit) {
+        event.preventDefault()
+      }
+    },
+    [form],
+  )
   const [editSession, setEditSession] = useState<{ initialResult: typeof result }>()
   const editing = Predicate.isNotNullish(editSession) && (result === editSession.initialResult || result?.ok !== true)
 
@@ -177,17 +195,10 @@ const ProjectDescription = function ProjectDescription({
 
   const renderProjectDescriptionInput = (): JSX.Element => {
     const { Field } = form
-    return <Field name='description'>{renderProjectDescriptionTextarea}</Field>
+    return <Field name='description'>{(field) => <ProjectDescriptionTextarea field={field} />}</Field>
   }
   const renderProjectDescriptionEditor = (): JSX.Element => (
-    <form
-      action={formAction}
-      onSubmit={(event) => {
-        if (!form.state.canSubmit) {
-          event.preventDefault()
-        }
-      }}
-    >
+    <form action={formAction} onSubmit={validateSubmit}>
       <input type='hidden' name='workspaceSlug' value={effectiveSlug} />
       <input type='hidden' name='projectId' value={project.id} />
       {renderProjectDescriptionInput()}
@@ -244,7 +255,7 @@ const renderRecentIssueRows = function renderRecentIssueRows(
       </span>
       <span
         className='text-[0.8rem] font-medium shrink-0 min-w-[4rem]'
-        style={{ color: colors[issue.status_category ?? ''] ?? 'var(--text-muted)' }}
+        style={statusStyles[issue.status_category ?? ''] ?? unknownStatusStyle}
       >
         {issue.status_name ?? issue.status_key ?? 'Unscheduled'}
       </span>
@@ -305,6 +316,9 @@ export const ProjectLanding = ({
   const effectiveSlug =
     runtime.scope?.selection.kind === 'project' ? runtime.scope.selection.workspace.slug : workspaceSlug
   const { archiveBusy, requestError, clearError, toggleArchived } = useProjectArchive(project, effectiveSlug)
+  const archive = useCallback(() => {
+    void toggleArchived()
+  }, [toggleArchived])
   const renderProjectBreadcrumb = (): JSX.Element => (
     <nav className='text-sm text-text-muted mb-2'>
       <a href={`/?workspace=${encodeURIComponent(effectiveSlug)}`} className='text-text-muted no-underline'>
@@ -320,14 +334,7 @@ export const ProjectLanding = ({
       <span className={badge}>{project.key}</span>
       {Predicate.isNotNullish(project.archivedAt) && <span className={badge}>Archived</span>}
       {canMutate && (
-        <Button
-          variant='outline'
-          size='sm'
-          onClick={() => {
-            void toggleArchived()
-          }}
-          disabled={archiveBusy || pending}
-        >
+        <Button variant='outline' size='sm' onClick={archive} disabled={archiveBusy || pending}>
           {Predicate.isNotNullish(project.archivedAt) ? 'Unarchive' : 'Archive'}
         </Button>
       )}
