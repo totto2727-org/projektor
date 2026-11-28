@@ -129,6 +129,7 @@ export const ShareButton = ({ issueId, workspaceSlug }: { issueId: string; works
         onClick={copyShareUrl}
         variant='outline'
         size='sm'
+        // oxlint-disable-next-line react/forbid-component-props -- Keep the copy action visible beside a long share URL.
         className='shrink-0'
         title={copiedShare ? 'Copied!' : 'Copy'}
       >
@@ -221,6 +222,7 @@ export const ChildIssuesSection = ({
             {child.priority && child.priority !== 'none' && (
               <span
                 className='px-2 py-[0.125rem] rounded text-xs font-medium shrink-0 capitalize'
+                // oxlint-disable-next-line react-perf/jsx-no-new-object-as-prop -- Each child priority selects its own CSS variable pair from the current DTO.
                 style={{
                   background: `var(--priority-${child.priority}-bg)`,
                   color: `var(--priority-${child.priority}-text)`,
