@@ -2,6 +2,8 @@ import { Predicate } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import {
@@ -37,11 +39,10 @@ const getIssues = async function getIssues(token: string, slug: string): Promise
 const postIssue = async function postIssue(
   token: string,
   slug: string,
-  projectId: string,
-  title: string,
+  issue: Readonly<{ projectId: string; title: string }>,
 ): Promise<Response> {
   return fetchNativeApi('http://localhost/api/issues', {
-    body: JSON.stringify({ projectId, title }),
+    body: JSON.stringify(issue),
     headers: authHeaders(token, slug),
     method: 'POST',
   })
@@ -51,27 +52,29 @@ const postIssue = async function postIssue(
 // §1: User-scoped token access for member workspaces
 // ---------------------------------------------------------------------------
 
+type TestData = Readonly<{
+  projectId: string
+  slug: string
+  userId: string
+  userToken: string
+}>
+
+const seedTestData = async function seedTestData(): Promise<TestData> {
+  const wsUuid = await runTestEffect(fixtureUuid)
+  const ws = await seedWorkspace(`ws-${wsUuid.slice(0, 8)}`)
+  const { slug } = ws
+  const userUuid = await runTestEffect(fixtureUuid)
+  const user = await seedUser(`u-${userUuid.slice(0, 8)}@example.com`)
+  const userId = user.id
+  await seedMember(ws.id, userId, 'member')
+  const userToken = await seedUserToken(userId)
+  const projectIdResult = await seedProject(ws.id)
+  const projectId = projectIdResult.id
+  await seedGroupGrant(ws.id, userId, projectId)
+  return { projectId, slug, userId, userToken }
+}
+
 describe('covers PROJ-91: user-scoped token — member workspace', () => {
-  type TestData = Readonly<{
-    projectId: string
-    slug: string
-    userId: string
-    userToken: string
-  }>
-
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const ws = await seedWorkspace(`ws-${crypto.randomUUID().slice(0, 8)}`)
-    const { slug } = ws
-    const user = await seedUser(`u-${crypto.randomUUID().slice(0, 8)}@example.com`)
-    const userId = user.id
-    await seedMember(ws.id, userId, 'member')
-    const userToken = await seedUserToken(userId)
-    const projectIdResult = await seedProject(ws.id)
-    const projectId = projectIdResult.id
-    await seedGroupGrant(ws.id, userId, projectId)
-    return { projectId, slug, userId, userToken }
-  }
-
   test('can read issues in a workspace the user is a member of', async () => {
     const { slug, userToken } = await seedTestData()
     const res = await getIssues(userToken, slug)
@@ -80,7 +83,7 @@ describe('covers PROJ-91: user-scoped token — member workspace', () => {
 
   test('can write (create issue) in a workspace the user is a member of', async () => {
     const { projectId, slug, userToken } = await seedTestData()
-    const res = await postIssue(userToken, slug, projectId, 'user-token write test')
+    const res = await postIssue(userToken, slug, { projectId, title: 'user-token write test' })
     expect(res.status).toBe(201)
     const body = await readNativeJson(res, IdResponse)
     expect(isNonEmptyText(body.id)).toBe(true)
@@ -88,7 +91,8 @@ describe('covers PROJ-91: user-scoped token — member workspace', () => {
 
   test('works across multiple workspaces the user belongs to', async () => {
     const { userId, userToken } = await seedTestData()
-    const ws2 = await seedWorkspace(`ws2-${crypto.randomUUID().slice(0, 8)}`)
+    const ws2Uuid = await runTestEffect(fixtureUuid)
+    const ws2 = await seedWorkspace(`ws2-${ws2Uuid.slice(0, 8)}`)
     await seedMember(ws2.id, userId, 'viewer')
 
     // Same user-scoped token, different workspace
@@ -103,13 +107,16 @@ describe('covers PROJ-91: user-scoped token — member workspace', () => {
 
 describe('covers PROJ-91: user-scoped token — non-member workspace', () => {
   test('returns 403 when user is not a member of the target workspace', async () => {
-    const ws1 = await seedWorkspace(`ws1-${crypto.randomUUID().slice(0, 8)}`)
-    const user = await seedUser(`u-${crypto.randomUUID().slice(0, 8)}@example.com`)
+    const ws1Uuid = await runTestEffect(fixtureUuid)
+    const ws1 = await seedWorkspace(`ws1-${ws1Uuid.slice(0, 8)}`)
+    const userUuid = await runTestEffect(fixtureUuid)
+    const user = await seedUser(`u-${userUuid.slice(0, 8)}@example.com`)
     await seedMember(ws1.id, user.id, 'member')
     const userToken = await seedUserToken(user.id)
 
     // In ws2, the user has NO membership
-    const ws2 = await seedWorkspace(`ws2-${crypto.randomUUID().slice(0, 8)}`)
+    const ws2Uuid = await runTestEffect(fixtureUuid)
+    const ws2 = await seedWorkspace(`ws2-${ws2Uuid.slice(0, 8)}`)
 
     const res = await getIssues(userToken, ws2.slug)
     expect(res.status).toBe(403)
@@ -126,7 +133,8 @@ describe('covers PROJ-91: workspace-scoped token regression', () => {
     const fixture = await seedFixture()
 
     // Add the same user to a second workspace
-    const ws2 = await seedWorkspace(`ws2-${crypto.randomUUID().slice(0, 8)}`)
+    const ws2Uuid = await runTestEffect(fixtureUuid)
+    const ws2 = await seedWorkspace(`ws2-${ws2Uuid.slice(0, 8)}`)
     await seedMember(ws2.id, fixture.user.id, 'member')
 
     // Use the ws1-scoped token to access ws2 → must be 403
@@ -159,8 +167,8 @@ const asHuman = async function asHuman<T>(email: string, fn: () => Promise<T>): 
   }
 }
 
-const mintAsHuman = function mintAsHuman(email: string, body: unknown): Promise<Response> {
-  return asHuman(email, () =>
+const mintAsHuman = async function mintAsHuman(email: string, body: unknown): Promise<Response> {
+  return asHuman(email, async () =>
     fetchNativeApi('http://localhost/auth/tokens', {
       body: JSON.stringify(body),
       headers: { 'Content-Type': 'application/json' },
@@ -272,7 +280,7 @@ describe('covers PROJ-903: only a human session can mint or revoke a PAT', () =>
     })
     expect(byToken.status).toBe(403)
 
-    const byHuman = await asHuman(fixture.user.email, () =>
+    const byHuman = await asHuman(fixture.user.email, async () =>
       fetchNativeApi(`http://localhost/auth/tokens/${id}`, { method: 'DELETE' }),
     )
     expect(byHuman.status).toBe(200)
