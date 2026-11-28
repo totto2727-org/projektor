@@ -175,7 +175,9 @@ export const findIssueCustomField = function findIssueCustomField(
     drizzle(db, { schema })
       .select({ id: schema.customFieldDefinitions.id, type: schema.customFieldDefinitions.type })
       .from(schema.customFieldDefinitions)
-      .where(and(eq(schema.customFieldDefinitions.workspaceId, workspaceId), eq(schema.customFieldDefinitions.key, key)))
+      .where(
+        and(eq(schema.customFieldDefinitions.workspaceId, workspaceId), eq(schema.customFieldDefinitions.key, key)),
+      )
       .get(),
   )
 }
