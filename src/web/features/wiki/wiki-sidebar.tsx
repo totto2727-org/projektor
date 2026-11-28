@@ -57,15 +57,10 @@ const renderWikiVerificationSection = ({
   staleLoading,
   onNavigate,
   onToggle,
-}: Pick<
-  WikiSidebarProps,
-  'staleOpen' | 'onToggleStale' | 'stalePages' | 'staleLoading' | 'onNavigate'
-> & { onToggle: React.ReactEventHandler<HTMLDetailsElement> }): JSX.Element => (
-  <details
-    className='mt-3 pt-3 border-t border-border'
-    open={staleOpen}
-    onToggle={onToggle}
-  >
+}: Pick<WikiSidebarProps, 'staleOpen' | 'onToggleStale' | 'stalePages' | 'staleLoading' | 'onNavigate'> & {
+  onToggle: React.ReactEventHandler<HTMLDetailsElement>
+}): JSX.Element => (
+  <details className='mt-3 pt-3 border-t border-border' open={staleOpen} onToggle={onToggle}>
     <summary className='cursor-pointer text-[0.8rem] text-text-muted select-none'>Needs verification</summary>
     <div className='pt-2'>
       <StalePagesList loading={staleLoading} results={stalePages} onSelect={onNavigate} />
@@ -123,12 +118,18 @@ export const WikiSidebar = ({
   const seed = useWikiSeed()
   const isPublicViewer = usePublicViewer(workspaceSlug)
   const onSelectSearchResult = useWikiSearchSelection(onSearchQueryChange, onNavigate)
-  const handleSearchChange = useCallback((event: React.ChangeEvent<HTMLInputElement>): void => {
-    onSearchQueryChange(event.target.value)
-  }, [onSearchQueryChange])
-  const handleStaleToggle = useCallback((event: React.SyntheticEvent<HTMLDetailsElement>): void => {
-    onToggleStale(event.currentTarget.open)
-  }, [onToggleStale])
+  const handleSearchChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>): void => {
+      onSearchQueryChange(event.target.value)
+    },
+    [onSearchQueryChange],
+  )
+  const handleStaleToggle = useCallback(
+    (event: React.SyntheticEvent<HTMLDetailsElement>): void => {
+      onToggleStale(event.currentTarget.open)
+    },
+    [onToggleStale],
+  )
   return (
     <aside
       id='wiki-page-tree'
@@ -186,7 +187,14 @@ export const WikiSidebar = ({
         slug,
         treeLoading,
       })}
-      {renderWikiVerificationSection({ staleOpen, onToggleStale, stalePages, staleLoading, onNavigate, onToggle: handleStaleToggle })}
+      {renderWikiVerificationSection({
+        staleOpen,
+        onToggleStale,
+        stalePages,
+        staleLoading,
+        onNavigate,
+        onToggle: handleStaleToggle,
+      })}
     </aside>
   )
 }
