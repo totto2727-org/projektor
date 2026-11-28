@@ -1,31 +1,40 @@
-import { Iterable, Predicate } from 'effect'
+import { Effect, Iterable, Predicate } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { bulkConvertToIssue, convertFeedbackToIssue } from '#commands/feedback.ts'
 import type { ServiceCtx } from '#commands/types.ts'
-import { runInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { seedProjectFixture } from './helpers.ts'
 
-const fixture = async function fixture(concurrentBatches = 1) {
+const fixture = async function fixture(
+  concurrentBatches = 1,
+): Promise<
+  Awaited<ReturnType<typeof seedProjectFixture>> & { ctx: ServiceCtx; seed: () => Promise<string>; sourceId: string }
+> {
   const testFixture = await seedProjectFixture({ role: 'owner' })
-  const sourceId = crypto.randomUUID()
+  const sourceId = await runTestEffect(fixtureUuid)
   await env.DB.prepare(`INSERT INTO feedback_sources
     (id,token_hash,workspace_id,project_id,name,created_by,created_at) VALUES (?,?,?,?,?,?,1)`)
-    .bind(sourceId, crypto.randomUUID(), testFixture.workspaceId, testFixture.projectId, 'Source', testFixture.userId)
+    .bind(
+      sourceId,
+      await runTestEffect(fixtureUuid),
+      testFixture.workspaceId,
+      testFixture.projectId,
+      'Source',
+      testFixture.userId,
+    )
     .run()
-  let arrivals = 0
-  const arrivalsAtRelease = Promise.withResolvers<number>()
+  const pendingArrivals = Array.from({ length: concurrentBatches }, () => Promise.withResolvers<number>())
+  const allArrived = Promise.all(pendingArrivals.map(async (arrival) => arrival.promise))
   const db = new Proxy(env.DB, {
     get(target, key): unknown {
       if (key === 'batch') {
         return async (statements: D1PreparedStatement[]) => {
-          arrivals += 1
-          if (arrivals >= concurrentBatches) {
-            arrivalsAtRelease.resolve(arrivals)
-          }
-          await arrivalsAtRelease.promise
+          pendingArrivals.pop()?.resolve(statements.length)
+          await allArrived
           return target.batch(statements)
         }
       }
@@ -42,7 +51,7 @@ const fixture = async function fixture(concurrentBatches = 1) {
     role: 'owner',
   }
   const seed = async (): Promise<ReturnType<typeof crypto.randomUUID>> => {
-    const id = crypto.randomUUID()
+    const id = await runTestEffect(fixtureUuid)
     await env.DB.prepare(`INSERT INTO feedback (id,source_id,workspace_id,project_id,body,created_at)
       VALUES (?,?,?,?,'Feedback',1)`)
       .bind(id, sourceId, testFixture.workspaceId, testFixture.projectId)
@@ -65,23 +74,21 @@ describe('native D1 atomic feedback conversion', () => {
     const issues = await env.DB.prepare('SELECT id,number FROM issues WHERE project_id=?')
       .bind(testFixture.projectId)
       .all<{ id: string; number: number }>()
-    expect(issues.results).toHaveLength(1)
+    expect(issues.results).toMatchObject([{ number: 1 }])
     const [issue] = issues.results
     assert.exists(issue)
-    expect(issue.number).toBe(1)
     await expect(
       env.DB.prepare('SELECT linked_issue_id FROM feedback WHERE id=?').bind(id).first('linked_issue_id'),
     ).resolves.toBe(issue.id)
-    await expect(
-      env.DB.prepare('SELECT COUNT(*) AS n FROM issues_fts WHERE workspace_id=?')
-        .bind(testFixture.workspaceId)
-        .first('n'),
-    ).resolves.toBe(1)
-    await expect(
-      env.DB.prepare("SELECT COUNT(*) AS n FROM activity WHERE workspace_id=? AND entity_type='issue'")
-        .bind(testFixture.workspaceId)
-        .first('n'),
-    ).resolves.toBe(1)
+    const ftsCount = await env.DB.prepare('SELECT COUNT(*) AS n FROM issues_fts WHERE workspace_id=?')
+      .bind(testFixture.workspaceId)
+      .first('n')
+    const activityCount = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM activity WHERE workspace_id=? AND entity_type='issue'",
+    )
+      .bind(testFixture.workspaceId)
+      .first('n')
+    expect({ ftsCount, activityCount }).toStrictEqual({ ftsCount: 1, activityCount: 1 })
   })
 
   test('rolls back an issue and FTS when feedback linking fails, then retries with number one', async () => {
@@ -113,7 +120,7 @@ describe('native D1 atomic feedback conversion', () => {
 
   test('converts 500 feedback records in one bounded transaction using native json_each', async () => {
     const testFixture = await fixture()
-    const ids = Array.from({ length: 500 }, () => crypto.randomUUID())
+    const ids = await runTestEffect(Effect.replicateEffect(fixtureUuid, 500))
     await runInOrder(Iterable.chunksOf(ids, 50), async (batch): Promise<void> => {
       await env.DB.batch(
         batch.map((id) =>
