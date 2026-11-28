@@ -1,14 +1,13 @@
 'use client'
 
+import { Data } from 'effect'
+
 import type { ActionResult } from '@/function-result.ts'
 
 /** A safe expected domain failure, without exposing an HTTP request interface. */
-export class FunctionError extends Error {
-  public readonly status: number
+export class FunctionError extends Data.TaggedError('FunctionError')<{ status: number; message: string }> {
   public constructor(status: number, message: string) {
-    super(message)
-    this.status = status
-    this.name = 'FunctionError'
+    super({ status, message })
   }
 }
 
