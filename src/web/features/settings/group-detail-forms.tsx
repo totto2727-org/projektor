@@ -90,6 +90,7 @@ export const useRenameGroupForm = ({
         <Input
           id={`group-name-${detail.id}`}
           name='name'
+          // oxlint-disable-next-line react/forbid-component-props -- Input applies the width constraint to its native form control.
           className='max-w-[22rem]'
           value={field.state.value}
           maxLength={100}
@@ -179,6 +180,7 @@ export const useEditDescriptionForm = ({
     errors,
   }: GroupFormStatus<typeof descriptionForm.state.errors>): JSX.Element => (
     <>
+      {/* oxlint-disable-next-line react/forbid-component-props -- Button forwards the description form spacing to its visible control. */}
       <Button type='submit' variant='outline' size='sm' className='mt-2' disabled={busy || !canSubmit || !dirty}>
         Save description
       </Button>
