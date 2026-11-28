@@ -1,5 +1,6 @@
+import { BrowserCrypto } from '@effect/platform-browser'
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm'
-import { String, Array, Iterable, Predicate, Number } from 'effect'
+import { String, Array, Iterable, Predicate, Number, Crypto, Effect } from 'effect'
 import { flattenError } from 'zod'
 
 import {
@@ -115,24 +116,21 @@ const resolveWatchTarget = async function resolveWatchTarget(
   return page
 }
 
-export const watchWikiPage = async function watchWikiPage(
-  ctx: ServiceCtx,
-  idOrSlug: string,
-  input: unknown,
-): Promise<{ ok: boolean; pageId: string; subtree: boolean; url: string }> {
+export const watchWikiPage = Effect.fn('watchWikiPage')(function* (ctx: ServiceCtx, idOrSlug: string, input: unknown) {
   const parsed = WatchWikiPageInputSchema.safeParse(input)
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
   }
-  const page = await resolveWatchTarget(ctx, idOrSlug)
+  const page = yield* Effect.promise(async () => resolveWatchTarget(ctx, idOrSlug))
 
   const orm = drizzle(ctx.db, { schema })
   const now = currentEpochSeconds()
-  await orm
+  const cryptoService = yield* Crypto.Crypto.pipe(Effect.provide(BrowserCrypto.layer))
+  const upsert = orm
     .insert(schema.wikiWatchers)
     .values(
       fieldsInOrder([
-        ['id', crypto.randomUUID()],
+        ['id', yield* cryptoService.randomUUIDv4()],
         ['workspaceId', ctx.workspaceId],
         ['userId', ctx.userId],
         ['pageId', page.id],
@@ -145,8 +143,9 @@ export const watchWikiPage = async function watchWikiPage(
       set: { subtree: parsed.data.subtree },
     })
 
+  yield* Effect.promise(async () => upsert.execute())
   return { ok: true, pageId: page.id, subtree: parsed.data.subtree, url: wikiPagePath(page.slug) }
-}
+})
 
 export const unwatchWikiPage = async function unwatchWikiPage(
   ctx: ServiceCtx,

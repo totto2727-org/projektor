@@ -52,6 +52,11 @@ interface DomainFactory<R> {
     capability: 'read' | 'write',
     command: (ctx: ServiceCtx, ...args: Args) => A | Promise<A>,
   ) => (actor: CoreActor, workspaceId: string, ...args: Args) => CoreReply<R>
+  effectOperation: <Args extends unknown[], A>(
+    name: keyof typeof ApiResults,
+    capability: 'read' | 'write',
+    command: (ctx: ServiceCtx, ...args: Args) => Effect.Effect<A, unknown>,
+  ) => (actor: CoreActor, workspaceId: string, ...args: Args) => CoreReply<R>
   personalCredential: <Args extends unknown[], A>(
     name: 'apiListConnectorGrants' | 'apiRevokeConnectorGrant' | 'apiCreateToken' | 'apiRevokeToken',
     capability: 'read' | 'write',
@@ -81,6 +86,18 @@ const makeDomainFactory = function makeDomainFactory<R>(
               },
             }),
           ),
+        )
+    },
+    effectOperation(name, capability, command) {
+      return (actor, workspaceId, ...args) =>
+        coreReply(
+          name,
+          ApiResults[name],
+          Effect.gen(function* () {
+            const env = yield* envSource
+            const ctx = yield* Effect.promise(async () => resolveCoreServiceCtx(actor, workspaceId, capability, env))
+            return yield* command(ctx, ...args)
+          }).pipe(Effect.catchDefect(Effect.fail), Effect.mapError(publicDomainFailure)),
         )
     },
     personalCredential(name, capability, command) {
@@ -263,7 +280,7 @@ const makeWikiHandlers = function makeWikiHandlers<R>(factory: DomainFactory<R>)
     ['apiGetWikiDraft', operation('apiGetWikiDraft', 'read', drafts.getWikiDraft)],
     ['apiSaveWikiDraft', operation('apiSaveWikiDraft', 'write', drafts.saveWikiDraft)],
     ['apiDiscardWikiDraft', operation('apiDiscardWikiDraft', 'write', drafts.discardWikiDraft)],
-    ['apiWatchWikiPage', operation('apiWatchWikiPage', 'write', watchers.watchWikiPage)],
+    ['apiWatchWikiPage', factory.effectOperation('apiWatchWikiPage', 'write', watchers.watchWikiPage)],
     ['apiUnwatchWikiPage', operation('apiUnwatchWikiPage', 'write', watchers.unwatchWikiPage)],
     ['apiListWikiWatches', operation('apiListWikiWatches', 'read', watchers.listWikiWatches)],
     ['apiListWikiNotifications', operation('apiListWikiNotifications', 'read', watchers.listWikiNotifications)],
