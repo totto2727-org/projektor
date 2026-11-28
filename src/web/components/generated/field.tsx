@@ -2,6 +2,7 @@
 
 import { cva } from 'class-variance-authority'
 import type { VariantProps } from 'class-variance-authority'
+import { Array } from 'effect'
 import { useMemo } from 'react'
 
 import { hasSingleItem } from '#contracts/item-count.ts'
@@ -145,6 +146,7 @@ export const FieldSeparator = ({
   >
     {/* oxlint-disable-next-line react/forbid-component-props -- Separator forwards its positioning classes to the rendered element. */}
     <Separator className='absolute inset-0 top-1/2' />
+    {/* oxlint-disable-next-line typescript/strict-boolean-expressions -- ReactNode truthiness preserves zero and empty-string rendering. */}
     {children && (
       <span
         className='relative mx-auto block w-fit bg-background px-2 text-muted-foreground'
@@ -164,12 +166,15 @@ export const FieldError = ({
 }: React.ComponentProps<'div'> & {
   errors?: ({ message?: string } | undefined)[]
 }): React.JSX.Element | null => {
+  // oxlint-disable-next-line typescript/promise-function-async -- ReactNode may itself be a promise; useMemo must return it without wrapping other nodes.
   const content = useMemo(() => {
+    // oxlint-disable-next-line typescript/strict-boolean-expressions -- Preserve ReactNode truthiness, including zero, empty string and promises.
     if (children) {
       return children
     }
 
-    if (!errors || errors.length === 0) {
+    if (!errors || Array.isArrayEmpty(errors)) {
+      // oxlint-disable-next-line unicorn/no-useless-undefined -- An explicit return value keeps the memo callback consistent with its other return paths.
       return undefined
     }
 
@@ -181,12 +186,14 @@ export const FieldError = ({
 
     return (
       <ul className='ml-4 flex list-disc flex-col gap-1'>
-        {uniqueErrors.map(([message, error]) => error?.message && <li key={message}>{error.message}</li>)}
+        {uniqueErrors.map(([message, error]) => Boolean(error?.message) && <li key={message}>{error?.message}</li>)}
       </ul>
     )
   }, [children, errors])
 
+  // oxlint-disable-next-line typescript/strict-boolean-expressions -- ReactNode falsy content must retain the existing empty-render behavior.
   if (!content) {
+    // oxlint-disable-next-line unicorn/no-null -- This component's React render contract explicitly returns null when there is no error.
     return null
   }
 
