@@ -38,10 +38,15 @@ export interface DraftAutosaveOptions {
   editContent: string
   page: WikiPageData | null
   draftBanner: ServerDraft | null | undefined
-  baseRevisionId: string | null | undefined
   basePrecondition: WikiRevisionPrecondition
   saving: boolean
   draftStatus: DraftStatus
+}
+
+export const draftBaseRevisionId = function draftBaseRevisionId(
+  condition: WikiRevisionPrecondition,
+): string | undefined {
+  return condition.kind === 'matches' ? condition.revisionId : undefined
 }
 
 export const differsFromPublished = function differsFromPublished(
@@ -60,7 +65,6 @@ export interface DraftSnapshot {
   page: WikiPageData
   title: string
   content: string
-  base: string | null | undefined
   precondition: WikiRevisionPrecondition
 }
 
@@ -75,7 +79,6 @@ const persistWritableDraft = function persistWritableDraft(
     return
   }
   persistDraft({
-    base: options.baseRevisionId,
     precondition: options.basePrecondition,
     content: options.editContent,
     page,
@@ -87,14 +90,12 @@ const useDebouncedDraftWrite = function useDebouncedDraftWrite(
   options: DraftAutosaveOptions,
   persistDraft: PersistDraft,
 ): void {
-  const { editing, editTitle, editContent, page, draftBanner, baseRevisionId, basePrecondition, saving, draftStatus } =
-    options
+  const { editing, editTitle, editContent, page, draftBanner, basePrecondition, saving, draftStatus } = options
   useEffect(() => {
     const timer =
       editing && page && !draftBanner && !saving && draftStatus === 'ready'
         ? setTimeout(() => {
             persistDraft({
-              base: baseRevisionId,
               precondition: basePrecondition,
               content: editContent,
               page,
@@ -107,18 +108,7 @@ const useDebouncedDraftWrite = function useDebouncedDraftWrite(
         clearTimeout(timer)
       }
     }
-  }, [
-    editing,
-    editTitle,
-    editContent,
-    page,
-    draftBanner,
-    baseRevisionId,
-    saving,
-    draftStatus,
-    basePrecondition,
-    persistDraft,
-  ])
+  }, [editing, editTitle, editContent, page, draftBanner, saving, draftStatus, basePrecondition, persistDraft])
 }
 
 export const useDraftAutosaveLifecycle = function useDraftAutosaveLifecycle(

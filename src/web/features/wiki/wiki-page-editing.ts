@@ -13,7 +13,8 @@ import { FunctionError, unwrapResult } from '@/client/functions.ts'
 import { getWikiDraftState, getWikiPage } from './actions.ts'
 import { EditFields } from './form-schemas.ts'
 import { useServerDraftAutosave } from './wiki-draft-autosave.ts'
-import { differsFromPublished, initialDraftPrecondition } from './wiki-draft-lifecycle.ts'
+import { differsFromPublished, draftBaseRevisionId, initialDraftPrecondition } from './wiki-draft-lifecycle.ts'
+import type { DraftSnapshot } from './wiki-draft-lifecycle.ts'
 import { useUnsavedChangesGuard } from './wiki-edit-unsaved-guard.ts'
 import type { DraftStatus, ServerDraft, WikiPageData, WikiSeed } from './wiki-page-model.ts'
 import { useWikiSeed } from './wiki-seed-context.ts'
@@ -81,26 +82,20 @@ const useWikiEditFields = function useWikiEditFields(seed: WikiSeed): Pick<
   WikiEditingState,
   'editTitle' | 'editContent' | 'setEditTitle' | 'setEditContent'
 > & {
-  baseRevisionId: string | null | undefined
   editVersionRef: React.RefObject<number>
   basePrecondition: WikiRevisionPrecondition
-  applyBasePrecondition: (value: WikiRevisionPrecondition) => void
+  setBasePrecondition: (value: WikiRevisionPrecondition) => void
 } {
   const initialCondition = initialDraftPrecondition(seed)
   const defaultValues: typeof EditFields.Type = {
     title: seed.page?.title ?? '',
     content: seed.page?.content ?? '',
-    baseRevisionId: initialCondition.kind === 'matches' ? initialCondition.revisionId : undefined,
   }
   const editForm = useForm({
     defaultValues,
     validators: { onChange: Schema.toStandardSchemaV1(EditFields) },
   })
-  const {
-    title: editTitle,
-    content: editContent,
-    baseRevisionId,
-  } = useSelector(editForm.store, (state) => state.values)
+  const { title: editTitle, content: editContent } = useSelector(editForm.store, (state) => state.values)
   const [basePrecondition, setBasePrecondition] = useState<WikiRevisionPrecondition>(initialCondition)
   const editVersionRef = useRef(INITIAL_EDIT_VERSION)
   const setEditTitle = (value: string): void => {
@@ -111,19 +106,14 @@ const useWikiEditFields = function useWikiEditFields(seed: WikiSeed): Pick<
     editVersionRef.current += 1
     editForm.setFieldValue('content', value)
   }
-  const applyBasePrecondition = (value: WikiRevisionPrecondition): void => {
-    setBasePrecondition(value)
-    editForm.setFieldValue('baseRevisionId', value.kind === 'matches' ? value.revisionId : undefined)
-  }
   return {
     editTitle,
     editContent,
-    baseRevisionId,
     basePrecondition,
     editVersionRef,
     setEditTitle,
     setEditContent,
-    applyBasePrecondition,
+    setBasePrecondition,
   }
 }
 
@@ -269,7 +259,7 @@ const makeWikiEditStartActions = function makeWikiEditStartActions(editor: WikiE
   restoreDraft: () => void
 } {
   const { page, latestRevisionId, autosave } = editor
-  const { setEditTitle, setEditContent, applyBasePrecondition } = editor.fields
+  const { setEditTitle, setEditContent, setBasePrecondition } = editor.fields
   const { sessionRef, setSaveError, setEditing } = editor.session
   const { draftBanner, setDraftBanner, setDraftStatus, loadDraftForEdit } = editor.recovery
   const { serverHasDraftRef } = autosave
@@ -295,7 +285,7 @@ const makeWikiEditStartActions = function makeWikiEditStartActions(editor: WikiE
      * fetched revisions list can already include a save that the content predates.
      */
     const pageCondition = decodeWikiRevisionPrecondition(page, 'revisionId')
-    applyBasePrecondition(
+    setBasePrecondition(
       pageCondition.kind === 'unconditional'
         ? decodeWikiRevisionPrecondition({ revisionId: latestRevisionId }, 'revisionId')
         : pageCondition,
@@ -312,7 +302,7 @@ const makeWikiEditStartActions = function makeWikiEditStartActions(editor: WikiE
     }
     setEditTitle(draftBanner.title)
     setEditContent(draftBanner.content)
-    applyBasePrecondition(decodeWikiRevisionPrecondition(draftBanner, 'baseRevisionId'))
+    setBasePrecondition(decodeWikiRevisionPrecondition(draftBanner, 'baseRevisionId'))
     setDraftBanner(undefined)
     serverHasDraftRef.current = true
   }
@@ -391,11 +381,19 @@ const recordWikiSaveFailure = function recordWikiSaveFailure(
   editor.recovery.setDraftStatus('failed')
 }
 
+const isValidWikiSnapshot = function isValidWikiSnapshot(snapshot: DraftSnapshot): boolean {
+  return Schema.is(EditFields)({
+    title: snapshot.title,
+    content: snapshot.content,
+    baseRevisionId: draftBaseRevisionId(snapshot.precondition),
+  })
+}
+
 const makeWikiSaveWithBase = function makeWikiSaveWithBase(
   editor: WikiEditEditor,
 ): (baseOverride?: WikiRevisionPrecondition) => Promise<void> {
   const { page, workspaceSlug } = editor
-  const { editTitle, editContent, basePrecondition, editVersionRef, applyBasePrecondition } = editor.fields
+  const { editTitle, editContent, basePrecondition, editVersionRef, setBasePrecondition } = editor.fields
   const { sessionRef, setSaving, setSaveError, setEditing, setConflict, startOperation, releaseOperation } =
     editor.session
   const { draftStatus, setDraftStatus, setDraftBanner } = editor.recovery
@@ -411,15 +409,7 @@ const makeWikiSaveWithBase = function makeWikiSaveWithBase(
       page,
       title: editTitle,
       content: editContent,
-      base: precondition.kind === 'matches' ? precondition.revisionId : undefined,
       precondition,
-    }
-    const validateSnapshot = (): boolean => {
-      if (!Schema.is(EditFields)({ title: snapshot.title, content: snapshot.content, baseRevisionId: snapshot.base })) {
-        setSaveError('Use a title between 1 and 300 characters and content at most 500000 characters.')
-        return false
-      }
-      return true
     }
     const skipPublishedRevisionRefresh = (): boolean => {
       if (sessionRef.current !== session) {
@@ -437,7 +427,8 @@ const makeWikiSaveWithBase = function makeWikiSaveWithBase(
     setConflict(false)
     await (async () => {
       try {
-        if (!validateSnapshot()) {
+        if (!isValidWikiSnapshot(snapshot)) {
+          setSaveError('Use a title between 1 and 300 characters and content at most 500000 characters.')
           return
         }
         if (draftStatus === 'failed' || needsReconciliation()) {
@@ -451,7 +442,8 @@ const makeWikiSaveWithBase = function makeWikiSaveWithBase(
             if (state.draft && differsFromPublished(snapshot, state.draft.title, state.draft.content)) {
               setDraftBanner({
                 ...state.draft,
-                pageChangedSince: (state.draft.baseRevisionId ?? undefined) !== snapshot.base,
+                pageChangedSince:
+                  (state.draft.baseRevisionId ?? undefined) !== draftBaseRevisionId(snapshot.precondition),
               })
               setSaveError('Review the saved draft before publishing. Your current text has been kept.')
               return false
@@ -474,7 +466,7 @@ const makeWikiSaveWithBase = function makeWikiSaveWithBase(
               current.title === snapshot.title &&
               current.content === snapshot.content
             ) {
-              applyBasePrecondition(decodeWikiRevisionPrecondition(current, 'revisionId'))
+              setBasePrecondition(decodeWikiRevisionPrecondition(current, 'revisionId'))
             }
           } catch {
             // Keep the prior publication precondition if the refreshed page cannot be read.
@@ -496,7 +488,7 @@ const makeWikiPublishActions = function makeWikiPublishActions(editor: WikiEditE
   overwriteWithMine: () => Promise<void>
 } {
   const { page, workspaceSlug } = editor
-  const { applyBasePrecondition } = editor.fields
+  const { setBasePrecondition } = editor.fields
   const { setSaveError } = editor.session
   const { setDraftStatus } = editor.recovery
   const { adoptDraftState } = editor.autosave
@@ -524,7 +516,7 @@ const makeWikiPublishActions = function makeWikiPublishActions(editor: WikiEditE
       const override: WikiRevisionPrecondition = Predicate.isNullish(base)
         ? { kind: 'no-revision' }
         : { kind: 'matches', revisionId: base }
-      applyBasePrecondition(override)
+      setBasePrecondition(override)
       /*
        * A legacy read without revisionId cannot establish an optimistic base. Send an
        * explicit null so overwrite succeeds only if the page truly has no revisions;
@@ -549,7 +541,7 @@ export const useWikiEditing = function useWikiEditing(
   const session = useWikiEditState(seed)
   const recovery = useWikiDraftRecovery(seed, workspaceSlug, session.sessionRef)
   const { editing, saving, saveError, conflict, setEditing } = session
-  const { editTitle, editContent, baseRevisionId, basePrecondition, setEditTitle, setEditContent } = fields
+  const { editTitle, editContent, basePrecondition, setEditTitle, setEditContent } = fields
   const { draftBanner, draftStatus } = recovery
   /*
    * The revision of the content the user started editing is frozen for optimistic
@@ -563,7 +555,6 @@ export const useWikiEditing = function useWikiEditing(
     editContent,
     page,
     draftBanner,
-    baseRevisionId,
     basePrecondition,
     saving,
     draftStatus,

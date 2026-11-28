@@ -8,7 +8,7 @@ import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { unwrapResult } from '@/client/functions.ts'
 
 import { discardWikiDraft, saveWikiDraft } from './actions.ts'
-import { differsFromPublished } from './wiki-draft-lifecycle.ts'
+import { differsFromPublished, draftBaseRevisionId } from './wiki-draft-lifecycle.ts'
 import type { DraftSnapshot } from './wiki-draft-lifecycle.ts'
 import type { ServerDraft } from './wiki-page-model.ts'
 
@@ -40,9 +40,9 @@ const persistPendingDrafts = async function persistPendingDrafts(
 ): Promise<void> {
   await state.tailRef.current
   while (state.pendingRef.current !== EMPTY_DRAFT_QUEUE && !state.suspendedRef.current && !state.blockedRef.current) {
-    const { page: draftPage, title, content, base } = state.pendingRef.current
+    const { page: draftPage, title, content, precondition } = state.pendingRef.current
     state.pendingRef.current = EMPTY_DRAFT_QUEUE
-    const fingerprint = JSON.stringify([draftPage.id, title, content, base])
+    const fingerprint = JSON.stringify([draftPage.id, title, content, draftBaseRevisionId(precondition)])
     if (state.lastPersistedRef.current !== fingerprint) {
       try {
         if (differsFromPublished(draftPage, title, content)) {
@@ -55,7 +55,7 @@ const persistPendingDrafts = async function persistPendingDrafts(
                 ['title', title],
                 ['content', content],
                 // oxlint-disable-next-line unicorn/no-null -- Draft RPC requires an explicit null when no base revision exists.
-                ['baseRevisionId', base ?? null],
+                ['baseRevisionId', precondition.kind === 'matches' ? precondition.revisionId : null],
                 ['expectedDraftRevision', state.revisionRef.current],
               ]),
             ),
