@@ -31,7 +31,7 @@ vi.mock('@effront/core/query', async () => {
   const { Effect } = await import('effect')
   return {
     query: (operation: (input: unknown) => Promise<unknown>) => (input: unknown) =>
-      Effect.tryPromise({ catch: (error) => error, try: () => operation(input) }),
+      Effect.tryPromise({ catch: (error) => error, try: async () => operation(input) }),
   }
 })
 
