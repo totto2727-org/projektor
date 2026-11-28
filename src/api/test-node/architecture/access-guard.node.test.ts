@@ -29,7 +29,7 @@ import { Iterable, Predicate } from 'effect'
 import * as ts from 'typescript/unstable/ast'
 import { createVirtualFileSystem } from 'typescript/unstable/fs'
 import { API } from 'typescript/unstable/sync'
-import { describe, expect, test } from 'vite-plus/test'
+import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { ACCESS_GUARD_ALLOWLIST } from './access-guard-allowlist.ts'
 import { readArchitectureSources } from './source-files.ts'
@@ -75,6 +75,88 @@ const paramName = function paramName(parameter: ts.ParameterDeclaration): string
   return ts.isIdentifier(parameter.name) ? parameter.name.text : ''
 }
 
+const collectFile = (file: string, src: ts.SourceFile, fns: Map<string, FnInfo>): void => {
+  // Import name → "file:name" (or "guard:name" for access.ts guards)
+  const imports = new Map<string, string>()
+  const locals: {
+    name: string
+    node: ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression
+    exported: boolean
+    params: string[]
+  }[] = []
+
+  Iterable.forEach(src.statements, (stmt) => {
+    if (
+      ts.isImportDeclaration(stmt) &&
+      ts.isStringLiteral(stmt.moduleSpecifier) &&
+      stmt.moduleSpecifier.text.startsWith('./')
+    ) {
+      const from = stmt.moduleSpecifier.text.slice(2).replace(/\.ts$/u, '')
+      const named = stmt.importClause?.namedBindings
+      if (named && ts.isNamedImports(named)) {
+        Iterable.forEach(named.elements, (el) => {
+          const orig = (el.propertyName ?? el.name).text
+          imports.set(el.name.text, from === 'access' && GUARDS.has(orig) ? `guard:${orig}` : `${from}:${orig}`)
+        })
+      }
+    }
+    const exported =
+      (ts.isFunctionDeclaration(stmt) || ts.isVariableStatement(stmt)) &&
+      stmt.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) === true
+    if (ts.isFunctionDeclaration(stmt) && stmt.name) {
+      locals.push({
+        name: stmt.name.text,
+        node: stmt,
+        exported,
+        params: stmt.parameters.map(paramName),
+      })
+    } else if (ts.isVariableStatement(stmt)) {
+      Iterable.forEach(stmt.declarationList.declarations, (declaration) => {
+        if (
+          ts.isIdentifier(declaration.name) &&
+          declaration.initializer &&
+          (ts.isArrowFunction(declaration.initializer) || ts.isFunctionExpression(declaration.initializer))
+        ) {
+          locals.push({
+            name: declaration.name.text,
+            node: declaration.initializer,
+            exported,
+            params: declaration.initializer.parameters.map(paramName),
+          })
+        }
+      })
+    }
+  })
+
+  const localNames = new Set(locals.map((local) => local.name))
+  Iterable.forEach(locals, (local) => {
+    const calls: string[] = []
+    const visit = (node: ts.Node): void => {
+      // Any reference counts (call, or passed as a callback / predicate).
+      if (ts.isIdentifier(node) && node !== (ts.isArrowFunction(local.node) ? undefined : local.node.name)) {
+        const id = node.text
+        const imported = imports.get(id)
+        if (file === 'access' && GUARDS.has(id)) {
+          calls.push(`guard:${id}`)
+        } else if (localNames.has(id)) {
+          calls.push(`${file}:${id}`)
+        } else if (Predicate.isString(imported)) {
+          calls.push(imported)
+        }
+      }
+      node.forEachChild(visit)
+    }
+    local.node.forEachChild(visit)
+    fns.set(`${file}:${local.name}`, {
+      file,
+      name: local.name,
+      exported: local.exported,
+      params: local.params,
+      calls,
+    })
+  })
+}
+
 const collect = async function collect(): Promise<Map<string, FnInfo>> {
   const fns = new Map<string, FnInfo>()
   const files = await readArchitectureSources(['services/commands'], { includeDeclarations: false })
@@ -83,103 +165,26 @@ const collect = async function collect(): Promise<Map<string, FnInfo>> {
   // Explicit roots retain the original source coverage without resolving dependencies.
   const configFile = '/tsconfig.access-guard.json'
   const sources = Object.fromEntries(files.map(({ path, text }) => [path, text]))
-  const api = new API({
-    fs: createVirtualFileSystem({
-      ...sources,
-      [configFile]: JSON.stringify({
-        compilerOptions: { target: 'esnext', noLib: true, noResolve: true, types: [] },
-        files: Object.keys(sources),
-      }),
-    }),
+  const filesConfig = JSON.stringify({
+    compilerOptions: { target: 'esnext', noLib: true, noResolve: true, types: [] },
+    files: Object.keys(sources),
   })
+  const api = new API({ fs: createVirtualFileSystem({ ...sources, [configFile]: filesConfig }) })
   try {
     const snapshot = api.updateSnapshot({ openProjects: [configFile] })
     const project = snapshot.getProject(configFile)
     if (!project) {
-      throw new Error(`Could not load architecture sources: ${configFile}`)
+      assert.fail(`Could not load architecture sources: ${configFile}`)
     }
 
     Iterable.forEach(files, ({ name: fileName, path }) => {
       const file = fileName.replace(/\.ts$/u, '')
       const src = project.program.getSourceFile(path)
       if (!src) {
-        throw new Error(`Could not parse architecture source: ${fileName}`)
+        assert.fail(`Could not parse architecture source: ${fileName}`)
       }
 
-      // Import name → "file:name" (or "guard:name" for access.ts guards)
-      const imports = new Map<string, string>()
-      const locals: { name: string; node: ts.Node; exported: boolean; params: string[] }[] = []
-
-      Iterable.forEach(src.statements, (stmt) => {
-        if (
-          ts.isImportDeclaration(stmt) &&
-          ts.isStringLiteral(stmt.moduleSpecifier) &&
-          stmt.moduleSpecifier.text.startsWith('./')
-        ) {
-          const from = stmt.moduleSpecifier.text.slice(2).replace(/\.ts$/u, '')
-          const named = stmt.importClause?.namedBindings
-          if (named && ts.isNamedImports(named)) {
-            Iterable.forEach(named.elements, (el) => {
-              const orig = (el.propertyName ?? el.name).text
-              imports.set(el.name.text, from === 'access' && GUARDS.has(orig) ? `guard:${orig}` : `${from}:${orig}`)
-            })
-          }
-        }
-        const exported =
-          (ts.isFunctionDeclaration(stmt) || ts.isVariableStatement(stmt)) &&
-          stmt.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) === true
-        if (ts.isFunctionDeclaration(stmt) && stmt.name) {
-          locals.push({
-            name: stmt.name.text,
-            node: stmt,
-            exported,
-            params: stmt.parameters.map(paramName),
-          })
-        } else if (ts.isVariableStatement(stmt)) {
-          Iterable.forEach(stmt.declarationList.declarations, (declaration) => {
-            if (
-              ts.isIdentifier(declaration.name) &&
-              declaration.initializer &&
-              (ts.isArrowFunction(declaration.initializer) || ts.isFunctionExpression(declaration.initializer))
-            ) {
-              locals.push({
-                name: declaration.name.text,
-                node: declaration.initializer,
-                exported,
-                params: declaration.initializer.parameters.map(paramName),
-              })
-            }
-          })
-        }
-      })
-
-      const localNames = new Set(locals.map((local) => local.name))
-      Iterable.forEach(locals, (local) => {
-        const calls: string[] = []
-        const visit = (node: ts.Node): void => {
-          // Any reference counts (call, or passed as a callback / predicate).
-          if (ts.isIdentifier(node) && node !== (local.node as ts.FunctionDeclaration).name) {
-            const id = node.text
-            const imported = imports.get(id)
-            if (file === 'access' && GUARDS.has(id)) {
-              calls.push(`guard:${id}`)
-            } else if (localNames.has(id)) {
-              calls.push(`${file}:${id}`)
-            } else if (Predicate.isString(imported)) {
-              calls.push(imported)
-            }
-          }
-          node.forEachChild(visit)
-        }
-        local.node.forEachChild(visit)
-        fns.set(`${file}:${local.name}`, {
-          file,
-          name: local.name,
-          exported: local.exported,
-          params: local.params,
-          calls,
-        })
-      })
+      collectFile(file, src, fns)
     })
     return fns
   } finally {
@@ -192,19 +197,21 @@ const guardedSet = function guardedSet(fns: Map<string, FnInfo>): Set<string> {
   Iterable.forEach(GUARDS, (guard) => {
     guarded.add(`access:${guard}`)
   })
-  let changed = true
   const addGuarded = function addGuarded([key, fn]: [string, FnInfo]): void {
     if (guarded.has(key)) {
       return
     }
     if (fn.calls.some((call) => call.startsWith('guard:') || guarded.has(call))) {
       guarded.add(key)
-      changed = true
     }
   }
-  while (changed) {
-    changed = false
+  const propagate = (): boolean => {
+    const previousSize = guarded.size
     Iterable.forEach(fns, addGuarded)
+    return guarded.size !== previousSize
+  }
+  while (propagate()) {
+    // Continue until no additional caller reaches a guard.
   }
   return guarded
 }
@@ -235,7 +242,8 @@ describe('covers PROJ-837: project-scoped service operations reach the access gu
 
   test('every target calls the guard, directly or through a helper', () => {
     const unguarded = targets
-      .filter(([key]) => !guarded.has(key) && !(key in ACCESS_GUARD_ALLOWLIST))
+      .filter(([key]) => !guarded.has(key))
+      .filter(([key]) => !(key in ACCESS_GUARD_ALLOWLIST))
       .map(([key]) => key)
       .toSorted()
     // Call assertProjectAccess/hasProjectAccess (or a helper that does) for each unguarded service.
@@ -244,10 +252,8 @@ describe('covers PROJ-837: project-scoped service operations reach the access gu
   })
 
   test('allowlist entries are live: each names a real target that is still unguarded', () => {
-    const stale = Object.keys(ACCESS_GUARD_ALLOWLIST).filter((key) => {
-      const fn = fns.get(key)
-      return !fn || !isTarget(fn) || guarded.has(key)
-    })
+    const unguardedTargets = new Set(targets.map(([key]) => key).filter((key) => !guarded.has(key)))
+    const stale = Object.keys(ACCESS_GUARD_ALLOWLIST).filter((key) => !unguardedTargets.has(key))
     expect(stale, 'Remove these allowlist entries — they no longer need an exception').toStrictEqual([])
   })
 
