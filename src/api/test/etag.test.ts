@@ -40,20 +40,21 @@ describe('covers PROJ-439 — ETag / conditional GET', () => {
     const testFixture = await seedIssueFixture({ role: 'owner' })
 
     const first = await get(`/api/issues/${testFixture.issueId}`, testFixture.token, testFixture.slug)
-    expect(first.status).toBe(200)
     const etag = first.headers.get('ETag')
     expect(etag).toMatch(/^"[0-9a-f]{32}"$/u)
-    expect(first.headers.get('Cache-Control')).toBe('private, no-cache')
+    expect({ status: first.status, cache: first.headers.get('Cache-Control') }).toStrictEqual({
+      status: 200,
+      cache: 'private, no-cache',
+    })
 
     const second = await get(`/api/issues/${testFixture.issueId}`, testFixture.token, testFixture.slug, etag)
-    expect(second.status).toBe(304)
-    await expect(second.text()).resolves.toBe('')
-    expect(second.headers.get('ETag')).toBe(etag)
-    /*
-     * Retained on the 304 so the browser keeps revalidating rather than falling back
-     * to a heuristic freshness lifetime for the entry it just refreshed.
-     */
-    expect(second.headers.get('Cache-Control')).toBe('private, no-cache')
+    // A 304 retains the cache policy and validator for future revalidation.
+    expect({
+      status: second.status,
+      body: await second.text(),
+      etag: second.headers.get('ETag'),
+      cache: second.headers.get('Cache-Control'),
+    }).toStrictEqual({ status: 304, body: '', etag, cache: 'private, no-cache' })
   })
 
   test('accepts a weak validator and a comma-separated If-None-Match list', async () => {
@@ -78,7 +79,9 @@ describe('covers PROJ-439 — ETag / conditional GET', () => {
     const res = await get(`/api/issues/${testFixture.issueId}`, testFixture.token, testFixture.slug, '"deadbeef"')
     expect(res.status).toBe(200)
   })
+})
 
+describe('covers PROJ-439 — ETag invalidation after mutations', () => {
   // ---- a mutation must never leave a stale 304 behind ----
 
   test('handles PATCH to an issue makes the next conditional GET a 200 with the new content', async () => {
@@ -142,7 +145,9 @@ describe('covers PROJ-439 — ETag / conditional GET', () => {
     const after = await get('/api/task-statuses', testFixture.token, testFixture.slug, etag)
     expect(after.status).toBe(200)
   })
+})
 
+describe('covers PROJ-439 — ETag authorization', () => {
   /*
    * ---- a 304 must never stand in for a 403 or a 404 ----
    *
