@@ -362,6 +362,7 @@ export const getWikiRevision = Effect.fn('getWikiRevision')(function* (
  * resolveBaseContent's off-by-one lookahead, which exists only to answer "what did the
  * caller actually have"), so both sides are read directly with no shifting.
  */
+// oxlint-disable-next-line eslint/max-params -- The public RPC supplies context, page identity, revision identity, and diff options separately.
 export const getWikiRevisionDiff = Effect.fn('getWikiRevisionDiff')(function* (
   ctx: ServiceCtx,
   idOrSlug: string,
