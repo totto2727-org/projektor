@@ -1,7 +1,9 @@
 import { Schema } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
+import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import {
@@ -25,14 +27,19 @@ import {
   readNativeMcpResultText,
 } from './response-json.ts'
 
+const todoStatus = { category: 'todo', key: 'todo', name: 'Todo' } as const
+const doneStatus = { category: 'done', key: 'done', name: 'Done' } as const
+const inProgressStatus = { category: 'in_progress', key: 'in_progress', name: 'In Progress' } as const
+
+const listStatuses = async (token: string, slug: string): Promise<Response> =>
+  fetchNativeApi('http://localhost/api/task-statuses', { headers: authHeaders(token, slug) })
+
 describe('task Statuses API', () => {
   // ---- list ----
 
   test('handles GET /api/task-statuses returns empty list initially', async () => {
     const { slug, token } = await seedProjectFixture({ role: 'owner' })
-    const res = await fetchNativeApi('http://localhost/api/task-statuses', {
-      headers: authHeaders(token, slug),
-    })
+    const res = await listStatuses(token, slug)
     expect(res.status).toBe(200)
     const list = await readNativeJson(res, JsonListResponse)
     expect(Array.isArray(list)).toBe(true)
@@ -44,9 +51,7 @@ describe('task Statuses API', () => {
     await seedTaskStatus(workspaceId, { category: 'done', key: 'done', name: 'Done', position: 2 })
     await seedTaskStatus(workspaceId, { category: 'todo', key: 'todo', name: 'Todo', position: 1 })
 
-    const res = await fetchNativeApi('http://localhost/api/task-statuses', {
-      headers: authHeaders(token, slug),
-    })
+    const res = await listStatuses(token, slug)
     const list = await readNativeJson(res, Schema.Array(Schema.Struct({ key: Schema.String })).pipe(Schema.mutable))
     expect(list).toHaveLength(2)
     expect(list[0].key).toBe('todo')
@@ -70,7 +75,7 @@ describe('task Statuses API', () => {
 
   test('handles POST /api/task-statuses rejects duplicate key', async () => {
     const { slug, token, workspaceId } = await seedProjectFixture({ role: 'owner' })
-    await seedTaskStatus(workspaceId, { category: 'done', key: 'done', name: 'Done' })
+    await seedTaskStatus(workspaceId, doneStatus)
     const res = await fetchNativeApi('http://localhost/api/task-statuses', {
       body: JSON.stringify({ key: 'done', name: 'Done 2', category: 'done' }),
       headers: authHeaders(token, slug),
@@ -88,7 +93,9 @@ describe('task Statuses API', () => {
     })
     expect(res.status).toBe(400)
   })
+})
 
+describe('workspace default statuses', () => {
   test('handles POST /api/task-statuses clears other defaults when isDefault=true', async () => {
     const { slug, token, workspaceId } = await seedProjectFixture({ role: 'owner' })
     await seedTaskStatus(workspaceId, {
@@ -104,9 +111,7 @@ describe('task Statuses API', () => {
       method: 'POST',
     })
 
-    const res = await fetchNativeApi('http://localhost/api/task-statuses', {
-      headers: authHeaders(token, slug),
-    })
+    const res = await listStatuses(token, slug)
     const list = await readNativeJson(
       res,
       Schema.Array(Schema.Struct({ is_default: Schema.Number, key: Schema.String })).pipe(Schema.mutable),
@@ -134,11 +139,7 @@ describe('task Statuses API', () => {
 
   test('handles PATCH /api/task-statuses/:id updates name', async () => {
     const { slug, token, workspaceId } = await seedProjectFixture({ role: 'owner' })
-    const { id } = await seedTaskStatus(workspaceId, {
-      category: 'todo',
-      key: 'todo',
-      name: 'Todo',
-    })
+    const { id } = await seedTaskStatus(workspaceId, todoStatus)
 
     const res = await fetchNativeApi(`http://localhost/api/task-statuses/${id}`, {
       body: JSON.stringify({ name: 'To Do' }),
@@ -147,9 +148,7 @@ describe('task Statuses API', () => {
     })
     expect(res.status).toBe(200)
 
-    const listRes = await fetchNativeApi('http://localhost/api/task-statuses', {
-      headers: authHeaders(token, slug),
-    })
+    const listRes = await listStatuses(token, slug)
     const list = await readNativeJson(
       listRes,
       Schema.Array(Schema.Struct({ key: Schema.String, name: Schema.String })).pipe(Schema.mutable),
@@ -159,14 +158,16 @@ describe('task Statuses API', () => {
 
   test('handles PATCH /api/task-statuses/:id returns 404 for unknown id', async () => {
     const { slug, token } = await seedProjectFixture({ role: 'owner' })
-    const res = await fetchNativeApi(`http://localhost/api/task-statuses/${crypto.randomUUID()}`, {
+    const res = await fetchNativeApi(`http://localhost/api/task-statuses/${await runTestEffect(fixtureUuid)}`, {
       body: JSON.stringify({ name: 'Ghost' }),
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
     expect(res.status).toBe(404)
   })
+})
 
+describe('default status transitions', () => {
   test('handles PATCH /api/task-statuses/:id with isDefault=true clears others', async () => {
     const { slug, token, workspaceId } = await seedProjectFixture({ role: 'owner' })
     const { id: todoId } = await seedTaskStatus(workspaceId, {
@@ -175,11 +176,7 @@ describe('task Statuses API', () => {
       key: 'todo',
       name: 'Todo',
     })
-    const { id: doneId } = await seedTaskStatus(workspaceId, {
-      category: 'done',
-      key: 'done',
-      name: 'Done',
-    })
+    const { id: doneId } = await seedTaskStatus(workspaceId, doneStatus)
 
     await fetchNativeApi(`http://localhost/api/task-statuses/${doneId}`, {
       body: JSON.stringify({ isDefault: true }),
@@ -187,9 +184,7 @@ describe('task Statuses API', () => {
       method: 'PATCH',
     })
 
-    const res = await fetchNativeApi('http://localhost/api/task-statuses', {
-      headers: authHeaders(token, slug),
-    })
+    const res = await listStatuses(token, slug)
     const list = await readNativeJson(
       res,
       Schema.Array(Schema.Struct({ id: Schema.String, is_default: Schema.Number })).pipe(Schema.mutable),
@@ -201,7 +196,9 @@ describe('task Statuses API', () => {
   })
 
   // ---- delete ----
+})
 
+describe('status deletion', () => {
   test('handles DELETE /api/task-statuses/:id removes a status', async () => {
     const { slug, token, workspaceId } = await seedProjectFixture({ role: 'owner' })
     const { id } = await seedTaskStatus(workspaceId, {
@@ -216,16 +213,14 @@ describe('task Statuses API', () => {
     })
     expect(res.status).toBe(200)
 
-    const listRes = await fetchNativeApi('http://localhost/api/task-statuses', {
-      headers: authHeaders(token, slug),
-    })
+    const listRes = await listStatuses(token, slug)
     const list = await readNativeJson(listRes, JsonListResponse)
     expect(list).toHaveLength(0)
   })
 
   test('handles DELETE /api/task-statuses/:id returns 404 for unknown id', async () => {
     const { slug, token } = await seedProjectFixture({ role: 'owner' })
-    const res = await fetchNativeApi(`http://localhost/api/task-statuses/${crypto.randomUUID()}`, {
+    const res = await fetchNativeApi(`http://localhost/api/task-statuses/${await runTestEffect(fixtureUuid)}`, {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
@@ -234,11 +229,7 @@ describe('task Statuses API', () => {
 
   test('handles DELETE /api/task-statuses/:id returns 409 when status is in use', async () => {
     const { projectId, slug, token, userId, workspaceId } = await seedProjectFixture({ role: 'owner' })
-    const { id: statusId } = await seedTaskStatus(workspaceId, {
-      category: 'done',
-      key: 'done',
-      name: 'Done',
-    })
+    const { id: statusId } = await seedTaskStatus(workspaceId, doneStatus)
     await seedIssue(workspaceId, projectId, userId, { statusId })
 
     const res = await fetchNativeApi(`http://localhost/api/task-statuses/${statusId}`, {
@@ -268,12 +259,10 @@ describe('task Statuses API', () => {
 
   test('handles GET /api/task-statuses is workspace-scoped', async () => {
     const { workspaceId } = await seedProjectFixture({ role: 'owner' })
-    await seedTaskStatus(workspaceId, { category: 'done', key: 'done', name: 'Done' })
+    await seedTaskStatus(workspaceId, doneStatus)
     const other = await seedFixture({ role: 'owner' })
 
-    const res = await fetchNativeApi('http://localhost/api/task-statuses', {
-      headers: authHeaders(other.token, other.workspace.slug),
-    })
+    const res = await listStatuses(other.token, other.workspace.slug)
     const list = await readNativeJson(res, JsonListResponse)
     expect(list).toHaveLength(0)
   })
@@ -311,11 +300,7 @@ describe('task Statuses — issue integration', () => {
 
   test('handles POST /api/issues with statusId sets the status_id', async () => {
     const { projectId, slug, token, workspaceId } = await seedProjectFixture({ role: 'owner' })
-    const { id: statusId } = await seedTaskStatus(workspaceId, {
-      category: 'done',
-      key: 'done',
-      name: 'Done',
-    })
+    const { id: statusId } = await seedTaskStatus(workspaceId, doneStatus)
 
     const res = await fetchNativeApi('http://localhost/api/issues', {
       body: JSON.stringify({ projectId, statusId, title: 'Done issue' }),
@@ -335,11 +320,7 @@ describe('task Statuses — issue integration', () => {
 
   test('handles POST /api/issues with legacy status string sets status_id via key lookup', async () => {
     const { projectId, slug, token, workspaceId } = await seedProjectFixture({ role: 'owner' })
-    await seedTaskStatus(workspaceId, {
-      category: 'in_progress',
-      key: 'in_progress',
-      name: 'In Progress',
-    })
+    await seedTaskStatus(workspaceId, inProgressStatus)
 
     const res = await fetchNativeApi('http://localhost/api/issues', {
       body: JSON.stringify({ projectId, status: 'in_progress', title: 'Legacy status' }),
@@ -360,11 +341,7 @@ describe('task Statuses — issue integration', () => {
   test('handles POST /api/issues rejects statusId from another workspace', async () => {
     const { projectId, slug, token } = await seedProjectFixture({ role: 'owner' })
     const other = await seedFixture({ role: 'owner' })
-    const { id: foreignStatusId } = await seedTaskStatus(other.workspace.id, {
-      category: 'done',
-      key: 'done',
-      name: 'Done',
-    })
+    const { id: foreignStatusId } = await seedTaskStatus(other.workspace.id, doneStatus)
 
     const res = await fetchNativeApi('http://localhost/api/issues', {
       body: JSON.stringify({ projectId, statusId: foreignStatusId, title: 'Cross-ws status' }),
@@ -373,14 +350,12 @@ describe('task Statuses — issue integration', () => {
     })
     expect(res.status).toBe(400)
   })
+})
 
+describe('issue status updates', () => {
   test('handles PATCH /api/issues/:id updates statusId', async () => {
     const { projectId, slug, token, userId, workspaceId } = await seedProjectFixture({ role: 'owner' })
-    const { id: statusId } = await seedTaskStatus(workspaceId, {
-      category: 'done',
-      key: 'done',
-      name: 'Done',
-    })
+    const { id: statusId } = await seedTaskStatus(workspaceId, doneStatus)
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'No status' })
 
     const res = await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
@@ -414,26 +389,19 @@ describe('task Statuses — issue integration', () => {
     const row = await env.DB.prepare('SELECT status, status_id, status_category, completed_at FROM issues WHERE id = ?')
       .bind(issue.id)
       .first()
-    expect(row).toStrictEqual({
-      status: 'done',
-      status_id: null,
-      status_category: '',
-      completed_at: expect.any(Number),
-    })
+    assert.isNotNull(row)
+    const { status_id, completed_at, ...status } = row
+    expect(status_id).toBeNull()
+    expect(completed_at).toBeTypeOf('number')
+    expect(status).toStrictEqual({ status: 'done', status_category: '' })
   })
+})
 
+describe('issue filtering by status', () => {
   test('handles GET /api/issues?statusId= filters by statusId', async () => {
     const { projectId, slug, token, userId, workspaceId } = await seedProjectFixture({ role: 'owner' })
-    const { id: doneId } = await seedTaskStatus(workspaceId, {
-      category: 'done',
-      key: 'done',
-      name: 'Done',
-    })
-    const { id: todoId } = await seedTaskStatus(workspaceId, {
-      category: 'todo',
-      key: 'todo',
-      name: 'Todo',
-    })
+    const { id: doneId } = await seedTaskStatus(workspaceId, doneStatus)
+    const { id: todoId } = await seedTaskStatus(workspaceId, todoStatus)
 
     await seedIssue(workspaceId, projectId, userId, { statusId: doneId, title: 'Done 1' })
     await seedIssue(workspaceId, projectId, userId, { statusId: doneId, title: 'Done 2' })
@@ -452,21 +420,9 @@ describe('task Statuses — issue integration', () => {
 
   test('handles GET /api/issues?category= filters by category', async () => {
     const { projectId, slug, token, userId, workspaceId } = await seedProjectFixture({ role: 'owner' })
-    const { id: doneId } = await seedTaskStatus(workspaceId, {
-      category: 'done',
-      key: 'done',
-      name: 'Done',
-    })
-    const { id: todoId } = await seedTaskStatus(workspaceId, {
-      category: 'todo',
-      key: 'todo',
-      name: 'Todo',
-    })
-    const { id: inProgressId } = await seedTaskStatus(workspaceId, {
-      category: 'in_progress',
-      key: 'in_progress',
-      name: 'In Progress',
-    })
+    const { id: doneId } = await seedTaskStatus(workspaceId, doneStatus)
+    const { id: todoId } = await seedTaskStatus(workspaceId, todoStatus)
+    const { id: inProgressId } = await seedTaskStatus(workspaceId, inProgressStatus)
 
     await seedIssue(workspaceId, projectId, userId, { statusId: doneId, title: 'Done issue' })
     await seedIssue(workspaceId, projectId, userId, { statusId: todoId, title: 'Todo issue' })
@@ -501,14 +457,12 @@ describe('task Statuses — issue integration', () => {
     expect(page.items).toHaveLength(1)
     expect(page.items[0].title).toBe('Backlog issue')
   })
+})
 
+describe('issue status metadata', () => {
   test('handles GET /api/issues returns status_key, status_name, status_category in list', async () => {
     const { projectId, slug, token, userId, workspaceId } = await seedProjectFixture({ role: 'owner' })
-    const { id: statusId } = await seedTaskStatus(workspaceId, {
-      category: 'done',
-      key: 'done',
-      name: 'Done',
-    })
+    const { id: statusId } = await seedTaskStatus(workspaceId, doneStatus)
     await seedIssue(workspaceId, projectId, userId, { statusId, title: 'Done issue' })
 
     const res = await fetchNativeApi('http://localhost/api/issues', {
@@ -527,11 +481,7 @@ describe('task Statuses — issue integration', () => {
 
   test('handles GET /api/issues/:id returns status_key, status_name, status_category', async () => {
     const { projectId, slug, token, userId, workspaceId } = await seedProjectFixture({ role: 'owner' })
-    const { id: statusId } = await seedTaskStatus(workspaceId, {
-      category: 'in_progress',
-      key: 'in_progress',
-      name: 'In Progress',
-    })
+    const { id: statusId } = await seedTaskStatus(workspaceId, inProgressStatus)
     const issue = await seedIssue(workspaceId, projectId, userId, { statusId })
 
     const res = await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
