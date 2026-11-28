@@ -111,7 +111,7 @@ export const FeedbackSourceSettings = ({ source, projectId, workspaceSlug, onCha
   const [newToken, setNewToken] = useState<string>()
   const [error, setError] = useState<string>()
 
-  const toggleActive = useCallback(async function toggleActive(): Promise<void> {
+  const toggleActive = useCallback(async (): Promise<void> => {
     try {
       unwrapResult(
         await setFeedbackSourceActive({
@@ -127,7 +127,7 @@ export const FeedbackSourceSettings = ({ source, projectId, workspaceSlug, onCha
     }
   }, [onChanged, projectId, source.id, source.isActive, workspaceSlug])
 
-  const confirmRotate = useCallback(async function confirmRotate(): Promise<void> {
+  const confirmRotate = useCallback(async (): Promise<void> => {
     if (rotationInFlight.current) {
       return
     }
@@ -149,7 +149,7 @@ export const FeedbackSourceSettings = ({ source, projectId, workspaceSlug, onCha
     setRotationBusy(false)
   }, [onChanged, projectId, source.id, workspaceSlug])
 
-  const revoke = useCallback(async function revoke(): Promise<void> {
+  const revoke = useCallback(async (): Promise<void> => {
     // oxlint-disable-next-line no-alert -- Wait for approval before revoking the feedback source token.
     if (!globalThis.confirm(`Revoke ${source.name}? Its token will stop accepting feedback.`)) {
       return
@@ -162,9 +162,15 @@ export const FeedbackSourceSettings = ({ source, projectId, workspaceSlug, onCha
     }
   }, [onChanged, projectId, source.id, source.name, workspaceSlug])
 
-  const handleNewTokenDone = useCallback(() => setNewToken(undefined), [])
-  const handleRotateStart = useCallback(() => setRotating(true), [])
-  const handleRotateCancel = useCallback(() => setRotating(false), [])
+  const handleNewTokenDone = useCallback(() => {
+    setNewToken(undefined)
+  }, [])
+  const handleRotateStart = useCallback(() => {
+    setRotating(true)
+  }, [])
+  const handleRotateCancel = useCallback(() => {
+    setRotating(false)
+  }, [])
   const handleRotateConfirm = useCallback(() => {
     void confirmRotate()
   }, [confirmRotate])
@@ -179,12 +185,7 @@ export const FeedbackSourceSettings = ({ source, projectId, workspaceSlug, onCha
 
       {isNonEmptyText(newToken) && (
         <FeedbackTokenReveal token={newToken}>
-          <Button
-            variant='outline'
-            size='sm'
-            className='mt-2'
-            onClick={handleNewTokenDone}
-          >
+          <Button variant='outline' size='sm' className='mt-2' onClick={handleNewTokenDone}>
             Done
           </Button>
         </FeedbackTokenReveal>
