@@ -309,14 +309,13 @@ describe('covers PROJ-891: MCP tools', () => {
     })
     const seen = new Set<string>()
     const args: { limit: number; cursor?: string } = { limit: 60 }
-    let truncatedPages = 0
+    const pageTruncations: boolean[] = []
     const issuePage = Schema.Struct({
       items: Schema.Array(Schema.Struct({ ref: Schema.String })),
       next: Schema.optional(Schema.String),
       truncated: Schema.optional(Schema.Boolean),
     })
-    // oxlint-disable-next-line rules/no-for-loops -- Follow response cursors until the final issue page, with a ten-request limit if the server keeps returning a cursor.
-    for (let guard = 0; guard < 10; guard += 1) {
+    while (pageTruncations.length < 10) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- Send the next issue request only after the preceding page supplies a nonempty cursor.
       const res = await fetchNativeMcpTool(
         fixture.workspaceId,
@@ -328,9 +327,7 @@ describe('covers PROJ-891: MCP tools', () => {
       const text = readNativeMcpResultText(reply.result)
       expect(text.length).toBeLessThanOrEqual(20_000)
       const page = parseNativeMcpText(text, issuePage)
-      if (page.truncated === true) {
-        truncatedPages += 1
-      }
+      pageTruncations.push(page.truncated === true)
       Iterable.forEach(page.items, (item) => {
         seen.add(item.ref)
       })
@@ -339,7 +336,7 @@ describe('covers PROJ-891: MCP tools', () => {
       }
       args.cursor = page.next
     }
-    expect(truncatedPages).toBeGreaterThan(0)
+    expect(pageTruncations).toContain(true)
     // Nothing skipped, nothing repeated
     expect(seen.size).toBe(60)
   })
