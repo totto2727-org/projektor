@@ -7,7 +7,7 @@ import { runTestEffect } from '#tests/run-effect.ts'
 
 import { sessionNavigation as navigate } from './session-navigation.ts'
 
-const sessionNavigation = (request: Request): Promise<Response> =>
+const sessionNavigation = async (request: Request): Promise<Response> =>
   runTestEffect(navigate(request).pipe(Effect.map(HttpServerResponse.toWeb)))
 
 const origin = 'https://frontend.example'
@@ -49,9 +49,10 @@ describe('native session document navigation', () => {
     await expect(sessionNavigation(form({ action: 'logout' }, 'https://evil.example'))).rejects.toMatchObject({
       status: 403,
     })
-    await expect(
-      sessionNavigation(form({ action: 'login', redirect_url: `/${'x'.repeat(8192)}` })),
-    ).rejects.toMatchObject({ status: 400 })
+    const oversizedPath = `/${'x'.repeat(8192)}`
+    await expect(sessionNavigation(form({ action: 'login', redirect_url: oversizedPath }))).rejects.toMatchObject({
+      status: 400,
+    })
     await expect(sessionNavigation(form({ action: 'unknown' }))).rejects.toMatchObject({
       status: 400,
     })
