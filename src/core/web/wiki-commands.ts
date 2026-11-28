@@ -167,14 +167,20 @@ const readWikiCommandHandlers = function readWikiCommandHandlers<R>(
       Effect.gen(function* () {
         const revision = yield* data.getWikiRevision(db, workspace.id, { pageId: page.id, id: revisionId })
         if (!revision) {
-          return yield* new ApiError('http', HTTP_NOT_FOUND, 'Revision not found.')
+          return yield* new ApiError({ kind: 'http', status: HTTP_NOT_FOUND, message: 'Revision not found.' })
         }
         return { diff: data.buildUnifiedDiff(revision.content, page.content) }
       }),
     ),
     webWikiDraft: readPage('webWikiDraft', DraftState, ({ workspace, page, db }, scope) =>
       Effect.tryPromise({
-        catch: (cause) => new ApiError('network', HTTP_INTERNAL_SERVER_ERROR, 'Could not read the saved draft.', cause),
+        catch: (cause) =>
+          new ApiError({
+            kind: 'network',
+            status: HTTP_INTERNAL_SERVER_ERROR,
+            message: 'Could not read the saved draft.',
+            cause,
+          }),
         try: async () =>
           drafts.readWikiDraftState(
             db,

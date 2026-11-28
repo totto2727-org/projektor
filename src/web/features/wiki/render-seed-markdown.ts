@@ -16,5 +16,15 @@ export const renderSeedMarkdown = function renderSeedMarkdown(
     pages: wikiPages(data.tree),
     workspaceSlug: data.workspaceSlug,
     projectId: data.projectId,
-  }).pipe(Effect.mapError((cause) => new ApiError('request', HTTP_INTERNAL_SERVER_ERROR, cause.message, cause.cause)))
+  }).pipe(
+    Effect.mapError(
+      (cause) =>
+        new ApiError({
+          kind: 'request',
+          status: HTTP_INTERNAL_SERVER_ERROR,
+          message: cause.message,
+          cause: cause.cause,
+        }),
+    ),
+  )
 }

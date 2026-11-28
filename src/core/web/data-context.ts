@@ -27,7 +27,11 @@ const hasPrepareMethod = function hasPrepareMethod(value: unknown): boolean {
 
 export const requireDataDatabase = function requireDataDatabase(db: D1Database): D1Database {
   if (!hasPrepareMethod(db)) {
-    throw new ApiError('configuration', HTTP_INTERNAL_SERVER_ERROR, 'The application database is not configured.')
+    throw new ApiError({
+      kind: 'configuration',
+      status: HTTP_INTERNAL_SERVER_ERROR,
+      message: 'The application database is not configured.',
+    })
   }
   return db
 }

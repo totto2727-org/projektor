@@ -63,7 +63,7 @@ export const readAuthorizedWikiPage = function readAuthorizedWikiPage(
     })
     const page = yield* wikiData.findWikiPage(db, workspace.id, ref).pipe(Effect.mapError(dataError))
     if (!page) {
-      return yield* new ApiError('http', HTTP_NOT_FOUND, 'Wiki page not found.')
+      return yield* new ApiError({ kind: 'http', status: HTTP_NOT_FOUND, message: 'Wiki page not found.' })
     }
     if (
       Predicate.isNotNullish(page.project_id) &&

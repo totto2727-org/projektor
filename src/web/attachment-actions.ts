@@ -26,11 +26,19 @@ export const uploadAttachment = EFFRONT.ServerFn.make({
           const context = yield* resolveFunctionContext(input, { requireWorkspace: true })
           // Preserve the Web transport's effective 10 MiB limit, not the API's larger cap.
           if (input.file.size > MAX_SERVER_FUNCTION_UPLOAD_BYTES) {
-            return yield* new ApiError('request', HTTP_PAYLOAD_TOO_LARGE, 'File too large (max 10 MB)')
+            return yield* new ApiError({
+              kind: 'request',
+              status: HTTP_PAYLOAD_TOO_LARGE,
+              message: 'File too large (max 10 MB)',
+            })
           }
           const { selection } = context.scope
           if (selection.kind !== 'workspace' && selection.kind !== 'project') {
-            return yield* new ApiError('request', HTTP_FORBIDDEN, 'Selected workspace is not accessible.')
+            return yield* new ApiError({
+              kind: 'request',
+              status: HTTP_FORBIDDEN,
+              message: 'Selected workspace is not accessible.',
+            })
           }
           return yield* uploadToCore(input, selection.workspace.id)
         }),
@@ -59,11 +67,19 @@ export const uploadInlineImage = EFFRONT.ServerFn.make({
           const context = yield* resolveFunctionContext(input, { requireWorkspace: true })
           // Preserve the Web transport's effective 10 MiB limit, not the API's larger cap.
           if (input.file.size > MAX_SERVER_FUNCTION_UPLOAD_BYTES) {
-            return yield* new ApiError('request', HTTP_PAYLOAD_TOO_LARGE, 'File too large (max 10 MB)')
+            return yield* new ApiError({
+              kind: 'request',
+              status: HTTP_PAYLOAD_TOO_LARGE,
+              message: 'File too large (max 10 MB)',
+            })
           }
           const { selection } = context.scope
           if (selection.kind !== 'workspace' && selection.kind !== 'project') {
-            return yield* new ApiError('request', HTTP_FORBIDDEN, 'Selected workspace is not accessible.')
+            return yield* new ApiError({
+              kind: 'request',
+              status: HTTP_FORBIDDEN,
+              message: 'Selected workspace is not accessible.',
+            })
           }
           return yield* uploadToCore(input, selection.workspace.id)
         }),

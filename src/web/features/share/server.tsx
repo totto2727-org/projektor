@@ -68,7 +68,15 @@ export const renderShare = function renderShare(
       return <ErrorState error='not_found' />
     }
     const renderedBody = yield* renderMarkdownEffect(issue.body ?? '').pipe(
-      Effect.mapError((cause) => new ApiError('request', HTTP_INTERNAL_SERVER_ERROR, cause.message, cause.cause)),
+      Effect.mapError(
+        (cause) =>
+          new ApiError({
+            kind: 'request',
+            status: HTTP_INTERNAL_SERVER_ERROR,
+            message: cause.message,
+            cause: cause.cause,
+          }),
+      ),
     )
     const brand = layerBrand(base, issue.brand)
     // oxlint-disable-next-line react-perf/jsx-no-new-object-as-prop -- Brand colors and font are specific to this SSR request.

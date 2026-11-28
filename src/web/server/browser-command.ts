@@ -37,7 +37,7 @@ export const runBrowserCommand = function runBrowserCommand<A, E, R>(
       catch: (cause) =>
         cause instanceof ScopeError
           ? cause
-          : new ApiError('request', HTTP_FORBIDDEN, 'Selected workspace is not accessible.'),
+          : new ApiError({ kind: 'request', status: HTTP_FORBIDDEN, message: 'Selected workspace is not accessible.' }),
       try: () => requireDataWorkspace(context.scope),
     })
     return yield* operation({

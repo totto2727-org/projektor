@@ -50,14 +50,15 @@ export const transferCoreBinary = function transferCoreBinary(
             signal: AbortSignal.any([services.request.signal, signal]),
           }),
         ),
-      catch: () => new ApiError('request', HTTP_BAD_GATEWAY, 'The operation could not be completed.'),
+      catch: () =>
+        new ApiError({ kind: 'request', status: HTTP_BAD_GATEWAY, message: 'The operation could not be completed.' }),
     })
     if (!response.ok) {
       const problem = yield* Effect.tryPromise(async () => response.text()).pipe(
         Effect.flatMap(decodeBinaryFailure),
         Effect.catch(() => Effect.succeed({ error: 'The operation could not be completed.' })),
       )
-      return yield* new ApiError('request', response.status, problem.error)
+      return yield* new ApiError({ kind: 'request', status: response.status, message: problem.error })
     }
     return response
   })

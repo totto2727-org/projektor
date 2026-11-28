@@ -158,14 +158,18 @@ const allPages = function allPages(
     const seen = new Set<string>()
     while (Predicate.isNotNullish(cursor)) {
       if (items.length >= MAX_AGGREGATE_ISSUES) {
-        return yield* new ApiError(
-          'request',
-          HTTP_UNPROCESSABLE_CONTENT,
-          `This view supports at most ${MAX_AGGREGATE_ISSUES} issues. Narrow the filters or use the paginated list.`,
-        )
+        return yield* new ApiError({
+          kind: 'request',
+          status: HTTP_UNPROCESSABLE_CONTENT,
+          message: `This view supports at most ${MAX_AGGREGATE_ISSUES} issues. Narrow the filters or use the paginated list.`,
+        })
       }
       if (seen.has(globalThis.String(cursor))) {
-        return yield* new ApiError('schema', HTTP_BAD_GATEWAY, 'The data query returned a repeated issue cursor.')
+        return yield* new ApiError({
+          kind: 'schema',
+          status: HTTP_BAD_GATEWAY,
+          message: 'The data query returned a repeated issue cursor.',
+        })
       }
       seen.add(globalThis.String(cursor))
       const qs = new URLSearchParams(query)
@@ -355,7 +359,12 @@ export const loadIssue = function loadIssue(
           workspaceSlug,
           renderedBody: yield* renderMarkdownEffect(issue.body ?? '').pipe(
             Effect.mapError(
-              () => new ApiError('schema', HTTP_BAD_GATEWAY, 'The issue Markdown could not be rendered.'),
+              () =>
+                new ApiError({
+                  kind: 'schema',
+                  status: HTTP_BAD_GATEWAY,
+                  message: 'The issue Markdown could not be rendered.',
+                }),
             ),
           ),
         },
@@ -364,7 +373,12 @@ export const loadIssue = function loadIssue(
             renderMarkdownEffect(comment.body).pipe(
               Effect.map((renderedBody) => ({ ...comment, renderedBody })),
               Effect.mapError(
-                () => new ApiError('schema', HTTP_BAD_GATEWAY, 'The comment Markdown could not be rendered.'),
+                () =>
+                  new ApiError({
+                    kind: 'schema',
+                    status: HTTP_BAD_GATEWAY,
+                    message: 'The comment Markdown could not be rendered.',
+                  }),
               ),
             ),
           ),

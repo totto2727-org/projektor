@@ -42,7 +42,11 @@ export const sessionNavigation = function sessionNavigation(
       !Predicate.isString(contentType) ||
       Array.headNonEmpty(String.split(contentType, ';')) !== 'application/x-www-form-urlencoded'
     ) {
-      return yield* new ApiError('request', HTTP_BAD_REQUEST, 'A session navigation form is required.')
+      return yield* new ApiError({
+        kind: 'request',
+        status: HTTP_BAD_REQUEST,
+        message: 'A session navigation form is required.',
+      })
     }
     // The Web adapter's text/form accessors do not enforce MaxBodySize in rc.116.
     const text = yield* incoming.stream.pipe(
@@ -51,28 +55,43 @@ export const sessionNavigation = function sessionNavigation(
         (size, chunk) => {
           const next = size + chunk.byteLength
           return next > MAX_SESSION_FORM_BYTES
-            ? Effect.fail(new ApiError('request', HTTP_BAD_REQUEST, 'The session navigation form is too large.'))
+            ? Effect.fail(
+                new ApiError({
+                  kind: 'request',
+                  status: HTTP_BAD_REQUEST,
+                  message: 'The session navigation form is too large.',
+                }),
+              )
             : Effect.succeed([next, [chunk]] as const)
         },
       ),
       Stream.decodeText(),
       Stream.mkString,
-      Effect.mapError(() => new ApiError('request', HTTP_BAD_REQUEST, 'Invalid session navigation form.')),
+      Effect.mapError(
+        () => new ApiError({ kind: 'request', status: HTTP_BAD_REQUEST, message: 'Invalid session navigation form.' }),
+      ),
     )
     const params = UrlParams.fromInput(new URLSearchParams(text))
     const form = yield* decodeSessionForm(UrlParams.toRecord(params)).pipe(
-      Effect.mapError(() => new ApiError('request', HTTP_BAD_REQUEST, 'Invalid session navigation form.')),
+      Effect.mapError(
+        () => new ApiError({ kind: 'request', status: HTTP_BAD_REQUEST, message: 'Invalid session navigation form.' }),
+      ),
     )
     if (form.action === 'logout') {
       return sessionRedirect('/cdn-cgi/access/logout')
     }
     const { origin } = new URL(request.url)
     const destination = yield* Effect.try({
-      catch: () => new ApiError('request', HTTP_BAD_REQUEST, 'A local session redirect is required.'),
+      catch: () =>
+        new ApiError({ kind: 'request', status: HTTP_BAD_REQUEST, message: 'A local session redirect is required.' }),
       try: () => new URL(form.redirect_url ?? '/', origin),
     })
     if (destination.origin !== origin) {
-      return yield* new ApiError('request', HTTP_BAD_REQUEST, 'A local session redirect is required.')
+      return yield* new ApiError({
+        kind: 'request',
+        status: HTTP_BAD_REQUEST,
+        message: 'A local session redirect is required.',
+      })
     }
     const location = `/auth/login?${new URLSearchParams({ redirect_url: `${destination.pathname}${destination.search}${destination.hash}` })}`
     return sessionRedirect(location)

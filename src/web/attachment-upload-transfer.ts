@@ -13,7 +13,9 @@ import { ApiError } from './server/errors.ts'
 const decodeUploadedAttachment = Schema.decodeEffect(Schema.fromJsonString(UploadedAttachmentSchema))
 
 const toUploadError = (error: unknown): ApiError =>
-  error instanceof ApiError ? error : new ApiError('request', HTTP_BAD_GATEWAY, 'The operation could not be completed.')
+  error instanceof ApiError
+    ? error
+    : new ApiError({ kind: 'request', status: HTTP_BAD_GATEWAY, message: 'The operation could not be completed.' })
 
 export const uploadToCore = function uploadToCore(
   input: UploadAttachmentInput,
@@ -33,8 +35,13 @@ export const uploadToCore = function uploadToCore(
       }),
     )
     if (limited) {
-      return yield* new ApiError('request', HTTP_TOO_MANY_REQUESTS, 'Too many requests', undefined, {
-        retryAfter: limited.retryAfter,
+      return yield* new ApiError({
+        kind: 'request',
+        status: HTTP_TOO_MANY_REQUESTS,
+        message: 'Too many requests',
+        details: {
+          retryAfter: limited.retryAfter,
+        },
       })
     }
     return yield* transferCoreBinary(`/files?workspaceId=${encodeURIComponent(workspaceId)}`, {

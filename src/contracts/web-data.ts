@@ -27,7 +27,12 @@ export const dataError = function dataError(cause: unknown): ApiError {
   if (cause instanceof ApiError) {
     return cause
   }
-  return new ApiError('request', HTTP_INTERNAL_SERVER_ERROR, 'Unable to load project data.', cause)
+  return new ApiError({
+    kind: 'request',
+    status: HTTP_INTERNAL_SERVER_ERROR,
+    message: 'Unable to load project data.',
+    cause,
+  })
 }
 
 /**

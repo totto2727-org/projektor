@@ -15,7 +15,11 @@ export const assertSameOriginMutation = function assertSameOriginMutation(reques
     request.headers.get('origin') !== new URL(request.url).origin ||
     request.headers.get('sec-fetch-site') === 'cross-site'
   ) {
-    throw new ApiError('request', HTTP_FORBIDDEN, 'A same-origin mutation request is required.')
+    throw new ApiError({
+      kind: 'request',
+      status: HTTP_FORBIDDEN,
+      message: 'A same-origin mutation request is required.',
+    })
   }
 }
 

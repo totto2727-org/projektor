@@ -100,7 +100,9 @@ const readWikiFilters = function readWikiFilters({
             .filter(Boolean),
         }
       : {}),
-  }).pipe(Effect.mapError(() => new ApiError('http', HTTP_BAD_REQUEST, 'Invalid wiki filters.')))
+  }).pipe(
+    Effect.mapError(() => new ApiError({ kind: 'http', status: HTTP_BAD_REQUEST, message: 'Invalid wiki filters.' })),
+  )
 }
 
 const wikiQueryVisibility = function wikiQueryVisibility(

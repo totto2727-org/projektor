@@ -127,7 +127,7 @@ describe('frontend application data authorization', () => {
     expect(error).toHaveProperty('_tag', 'ApiError')
     expect(error).toMatchObject({ message: 'Unable to load project data.', status: 500 })
     expect(JSON.stringify(error)).not.toContain('SQL private credentials')
-    const existing = new ApiError('configuration', 500, 'Unavailable')
+    const existing = new ApiError({ kind: 'configuration', status: 500, message: 'Unavailable' })
     expect(dataError(existing)).toBe(existing)
   })
 })

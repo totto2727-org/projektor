@@ -121,7 +121,13 @@ export const createIssue = EFFRONT.ServerFn.make({
         const created = yield* runCommand(ctx, (command) => issues.createIssue(command, body))
         const value = yield* decodeCreatedIssue(created).pipe(
           Effect.mapError(
-            (cause) => new ApiError('schema', HTTP_BAD_GATEWAY, 'The operation returned an invalid result.', cause),
+            (cause) =>
+              new ApiError({
+                kind: 'schema',
+                status: HTTP_BAD_GATEWAY,
+                message: 'The operation returned an invalid result.',
+                cause,
+              }),
           ),
         )
         return { ok: true as const, value }
@@ -149,7 +155,13 @@ export const updateIssue = EFFRONT.ServerFn.make({
         const updated = yield* runCommand(ctx, (command) => issues.updateIssue(command, input.issueId, input.patch))
         const value = yield* decodeIssueCommandOk(updated).pipe(
           Effect.mapError(
-            (cause) => new ApiError('schema', HTTP_BAD_GATEWAY, 'The operation returned an invalid result.', cause),
+            (cause) =>
+              new ApiError({
+                kind: 'schema',
+                status: HTTP_BAD_GATEWAY,
+                message: 'The operation returned an invalid result.',
+                cause,
+              }),
           ),
         )
         return { ok: true as const, value }
@@ -392,7 +404,13 @@ export const deleteIssueLink = EFFRONT.ServerFn.make({
         const deleted = yield* runCommand(ctx, (command) => links.deleteLink(command, { id: input.linkId }))
         const value = yield* decodeIssueCommandOk(deleted).pipe(
           Effect.mapError(
-            (cause) => new ApiError('schema', HTTP_BAD_GATEWAY, 'The operation returned an invalid result.', cause),
+            (cause) =>
+              new ApiError({
+                kind: 'schema',
+                status: HTTP_BAD_GATEWAY,
+                message: 'The operation returned an invalid result.',
+                cause,
+              }),
           ),
         )
         return { ok: true as const, value }
@@ -548,7 +566,13 @@ export const updateSprint = EFFRONT.ServerFn.make({
         const updated = yield* runCommand(ctx, (command) => sprints.updateSprint(command, input.sprintId, input.patch))
         const value = yield* decodeIssueCommandOk(updated).pipe(
           Effect.mapError(
-            (cause) => new ApiError('schema', HTTP_BAD_GATEWAY, 'The operation returned an invalid result.', cause),
+            (cause) =>
+              new ApiError({
+                kind: 'schema',
+                status: HTTP_BAD_GATEWAY,
+                message: 'The operation returned an invalid result.',
+                cause,
+              }),
           ),
         )
         return { ok: true as const, value }

@@ -90,13 +90,19 @@ export class ApiError extends Data.TaggedError('ApiError')<
     details?: Readonly<Record<string, unknown>>
   }>
 > {
-  public constructor(
-    kind: ApiFailureKind,
-    status: number,
-    message: string,
-    cause?: unknown,
-    details?: Readonly<Record<string, unknown>>,
-  ) {
+  public constructor({
+    kind,
+    status,
+    message,
+    cause,
+    details,
+  }: {
+    kind: ApiFailureKind
+    status: number
+    message: string
+    cause?: unknown
+    details?: Readonly<Record<string, unknown>>
+  }) {
     const suppliedCause = Option.fromUndefinedOr(cause)
     super({
       kind,
@@ -129,5 +135,10 @@ export const responseError = function responseError(cause: unknown): ApiError {
   if (cause instanceof ApiError) {
     return cause
   }
-  return new ApiError('schema', HTTP_BAD_GATEWAY, 'The API returned an unexpected response.', cause)
+  return new ApiError({
+    kind: 'schema',
+    status: HTTP_BAD_GATEWAY,
+    message: 'The API returned an unexpected response.',
+    cause,
+  })
 }

@@ -85,15 +85,19 @@ export const loadSprintIssues = function loadSprintIssues(
         issues.length > MAX_AGGREGATE_ISSUES ||
         (issues.length === MAX_AGGREGATE_ISSUES && Predicate.isNotNullish(nextPageCursor))
       ) {
-        return yield* new ApiError(
-          'request',
-          HTTP_UNPROCESSABLE_CONTENT,
-          `Sprint overview supports at most ${MAX_AGGREGATE_ISSUES} issues. Use the paginated issue list for larger projects.`,
-        )
+        return yield* new ApiError({
+          kind: 'request',
+          status: HTTP_UNPROCESSABLE_CONTENT,
+          message: `Sprint overview supports at most ${MAX_AGGREGATE_ISSUES} issues. Use the paginated issue list for larger projects.`,
+        })
       }
       if (Predicate.isNotNullish(nextPageCursor)) {
         if (cursors.has(nextPageCursor)) {
-          return yield* new ApiError('schema', HTTP_BAD_GATEWAY, 'Repeated issue pagination cursor')
+          return yield* new ApiError({
+            kind: 'schema',
+            status: HTTP_BAD_GATEWAY,
+            message: 'Repeated issue pagination cursor',
+          })
         }
         cursors.add(nextPageCursor)
       }
