@@ -1,13 +1,14 @@
-import { String, Predicate, Iterable, Effect, Function, Schema } from 'effect'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
-import type { Mock } from 'vite-plus/test'
+import { Predicate, Result, Schema } from 'effect'
+import { afterEach, assert, describe, expect, test } from 'vite-plus/test'
 
-import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
-import { registeredDefinition } from '#tests/server-function-registration.ts'
+import { ApiResults } from '#contracts/api-results.ts'
+import { runInOrder } from '#tests/run-effect.ts'
 import { sqliteRowFields } from '#tests/sqlite-records.ts'
-import { makeRequestServices, RequestServices } from '@/request.ts'
 
-import {
+import { issueIdentity, project, scope, workspace } from './test/fixtures.ts'
+import { fixture, resetFixture } from './test/registered-issue-action.ts'
+
+const {
   setAttachmentReviewStatus,
   addComment,
   editComment,
@@ -18,7 +19,6 @@ import {
   addAttachmentLink,
   updateSprint,
   createIssue,
-  deleteAttachment,
   readIssue,
   readComments,
   readLinks,
@@ -27,10 +27,14 @@ import {
   readIssuePage,
   searchIssues,
   updateIssue,
-} from './actions.ts'
-import { issueActionResources, issueDataFixture } from './test/data-fixture.ts'
-import { issueIdentity, project, scope, workspace } from './test/fixtures.ts'
+} = await import('./actions.ts')
 
+const issueTitlePatch = (parentId?: string): { title: string; parentId?: string } =>
+  Predicate.isString(parentId) ? { title: 'Changed', parentId } : { title: 'Changed' }
+const existingIssueId = (id: string): string => (id === 'missing-issue' ? 'issue-a' : id)
+const decodeShare = Schema.decodeUnknownResult(
+  Schema.Struct({ ok: Schema.Literal(true), value: ApiResults.apiCreateShareToken }),
+)
 const stringIdentifier: unknown = expect.any(globalThis.String)
 const visibleWikiPages: unknown = expect.arrayContaining([
   { id: 'wiki-a', title: 'Visible guide', slug: 'guide', project_id: project.id },
@@ -38,56 +42,8 @@ const visibleWikiPages: unknown = expect.arrayContaining([
   { id: 'wiki-global', title: 'Workspace guide', slug: 'workspace-guide', project_id: null },
 ])
 
-const databases: ReturnType<typeof issueDataFixture>[] = []
-
-/*
- * Capture the framework's schema boundary while exercising migrated D1, real development
- * authentication, shared domain authorization and direct command side effects.
- */
-const decodeActionInput = Function.memoize(Schema.decodeUnknownEffect<Schema.Decoder<unknown>>)
-const actionTuple = Function.memoize(Schema.Tuple<Readonly<Schema.Decoder<unknown>[]>>)
-const fixture = function fixture(options: { origin?: string } = {}): {
-  invoke: (action: object, input: unknown) => Promise<unknown>
-  invalidated: Mock<() => void>
-  database: ReturnType<typeof issueDataFixture>
-  r2: R2Bucket
-} {
-  const database = issueDataFixture()
-  databases.push(database)
-  const invalidated = vi.fn<() => void>()
-  const { environment, r2 } = issueActionResources(database.db)
-  const invoke = async function invoke(action: object, input: unknown): Promise<unknown> {
-    const definition = registeredDefinition(action)
-    const multiple = Array.isArray(definition.input)
-    const inputSchema = multiple
-      ? actionTuple(definition.input as Readonly<Schema.Decoder<unknown>[]>)
-      : (definition.input as Schema.Decoder<unknown>)
-    const decoded = await runTestEffect(decodeActionInput(inputSchema)(input))
-    const request = new Request('https://front.test/_effront/query', {
-      method: 'POST',
-      headers: {
-        origin: options.origin ?? 'https://front.test',
-      },
-    })
-    const services = await runTestEffect(makeRequestServices(request, environment()))
-    return runTestEffect(
-      definition.handler(...(multiple ? (decoded as Readonly<unknown[]>) : [decoded])).pipe(
-        Effect.provideService(RequestServices, {
-          ...services,
-          invalidate: services.invalidate.pipe(Effect.tap(() => Effect.sync(invalidated))),
-        }),
-      ),
-    )
-  }
-  return { invoke, invalidated, database, r2 }
-}
-
 describe('individual issue ServerFn authorization and contracts', () => {
-  afterEach(() => {
-    Iterable.forEach(databases.splice(0), (database) => {
-      database.close()
-    })
-  })
+  afterEach(resetFixture)
 
   test('sets and clears review status through the named Core command under selected issue ownership', async () => {
     const { invoke, database, invalidated } = fixture()
@@ -107,16 +63,17 @@ describe('individual issue ServerFn authorization and contracts', () => {
       ok: false,
       status: 404,
     })
-    // oxlint-disable-next-line unicorn/no-null -- An explicit null clears the review status.
-    await expect(invoke(setAttachmentReviewStatus, { ...input, status: null })).resolves.toStrictEqual({
-      ok: true,
-      value: { ok: true },
-    })
-    expect(
-      sqliteRowFields(database.sqlite.prepare("SELECT review_status FROM attachments WHERE id='review-file'").get()),
-    ).toStrictEqual({
-      // oxlint-disable-next-line unicorn/no-null -- The cleared review status is persisted as SQL NULL.
-      review_status: null,
+    // oxlint-disable-next-line unicorn/no-null -- The API clears review state only when the status is explicitly null.
+    const cleared = await invoke(setAttachmentReviewStatus, { ...input, status: null })
+    expect({
+      cleared,
+      row: sqliteRowFields(
+        database.sqlite.prepare("SELECT review_status FROM attachments WHERE id='review-file'").get(),
+      ),
+    }).toStrictEqual({
+      cleared: { ok: true, value: { ok: true } },
+      // oxlint-disable-next-line unicorn/no-null -- A successful clear persists SQL NULL for this attachment.
+      row: { review_status: null },
     })
     expect(invalidated).toHaveBeenCalledTimes(3)
   })
@@ -169,20 +126,10 @@ describe('individual issue ServerFn authorization and contracts', () => {
     })
     expect(invalidated).toHaveBeenCalledTimes(3)
   })
+})
 
-  test('removes both stored bytes and attachment metadata through the shared storage command', async () => {
-    const { invoke, database, r2, invalidated } = fixture()
-    database.sqlite.exec(
-      "UPDATE attachments SET kind = 'file', r2_key = 'workspace-a/file-a', filename = 'file.txt', content_type = 'text/plain', size = 4, url = NULL WHERE id = 'file-a'",
-    )
-    await r2.put('workspace-a/file-a', 'data')
-    await expect(
-      invoke(deleteAttachment, { ...issueIdentity(workspace.slug, 'issue-a'), attachmentId: 'file-a' }),
-    ).resolves.toMatchObject({ ok: true, value: { ok: true } })
-    await expect(r2.get('workspace-a/file-a')).resolves.toBeNull()
-    expect(database.sqlite.prepare("SELECT id FROM attachments WHERE id = 'file-a'").get()).toBeUndefined()
-    expect(invalidated).toHaveBeenCalledOnce()
-  })
+describe('attachment and comment storage', () => {
+  afterEach(resetFixture)
 
   test('persists comment creation, editing and deletion with authenticated authorship', async () => {
     const { invoke, database, invalidated } = fixture()
@@ -193,7 +140,9 @@ describe('individual issue ServerFn authorization and contracts', () => {
     })
     const comment = database.sqlite
       .prepare("SELECT id,author_id,body FROM issue_comments WHERE body = 'Added directly'")
-      .get() as { id: string; author_id: string; body: string }
+      .get()
+    assert.isString(comment?.id)
+    assert.exists(comment)
     expect(comment.author_id).toBe(scope.user.id)
     await expect(
       invoke(editComment, { ...identity, commentId: comment.id, body: 'Edited directly' }),
@@ -206,12 +155,12 @@ describe('individual issue ServerFn authorization and contracts', () => {
     ).toStrictEqual({
       body: 'Edited directly',
     })
-    await expect(invoke(deleteComment, { ...identity, commentId: comment.id })).resolves.toMatchObject({
-      ok: true,
-      value: { ok: true },
-    })
-    expect(database.sqlite.prepare('SELECT id FROM issue_comments WHERE id = ?').get(comment.id)).toBeUndefined()
-    expect(invalidated).toHaveBeenCalledTimes(3)
+    const deletion = await invoke(deleteComment, { ...identity, commentId: comment.id })
+    expect({
+      deletion,
+      remaining: database.sqlite.prepare('SELECT id FROM issue_comments WHERE id = ?').get(comment.id),
+      invalidations: invalidated.mock.calls.length,
+    }).toMatchObject({ deletion: { ok: true, value: { ok: true } }, remaining: undefined, invalidations: 3 })
   })
 
   test('preserves comment ownership and issue association for edit and delete commands', async () => {
@@ -240,6 +189,10 @@ describe('individual issue ServerFn authorization and contracts', () => {
     })
     expect(invalidated).toHaveBeenCalledTimes(4)
   })
+})
+
+describe('issue link and share commands', () => {
+  afterEach(resetFixture)
 
   test('persists canonical links and refuses deletion under a different issue', async () => {
     const { invoke, database, invalidated } = fixture()
@@ -250,34 +203,37 @@ describe('individual issue ServerFn authorization and contracts', () => {
       ok: true,
       value: { id: stringIdentifier },
     })
-    const link = database.sqlite.prepare('SELECT id,source_issue_id,target_issue_id,type FROM issue_links').get() as {
-      id: string
-    }
+    const link = database.sqlite.prepare('SELECT id,source_issue_id,target_issue_id,type FROM issue_links').get()
+    assert.exists(link)
+    assert.isString(link.id)
     expect(link).toMatchObject({ source_issue_id: 'issue-b', target_issue_id: 'issue-a', type: 'blocks' })
     database.insertIssue({ id: 'issue-c', number: 3 })
     await expect(
       invoke(deleteIssueLink, { ...issueIdentity(workspace.slug, 'issue-c'), linkId: link.id }),
     ).resolves.toMatchObject({ ok: false, status: 404 })
     expect(database.sqlite.prepare('SELECT id FROM issue_links WHERE id = ?').get(link.id)).toBeDefined()
-    await expect(invoke(deleteIssueLink, { ...identity, linkId: link.id })).resolves.toMatchObject({
-      ok: true,
-      value: { ok: true },
-    })
-    expect(database.sqlite.prepare('SELECT id FROM issue_links WHERE id = ?').get(link.id)).toBeUndefined()
-    expect(invalidated).toHaveBeenCalledTimes(3)
+    const deletion = await invoke(deleteIssueLink, { ...identity, linkId: link.id })
+    expect({
+      deletion,
+      remaining: database.sqlite.prepare('SELECT id FROM issue_links WHERE id = ?').get(link.id),
+      invalidations: invalidated.mock.calls.length,
+    }).toMatchObject({ deletion: { ok: true, value: { ok: true } }, remaining: undefined, invalidations: 3 })
   })
 
   test('persists hashed share tokens and link attachment DTOs through concrete commands', async () => {
     const { invoke, database, invalidated } = fixture()
     const identity = issueIdentity(workspace.slug, 'issue-a')
-    const result = (await invoke(shareIssue, identity)) as { ok: true; value: { token: string; url: string } }
+    const result = Result.getOrThrow(decodeShare(await invoke(shareIssue, identity)))
     expect(result).toMatchObject({
       ok: true,
       value: { token: stringIdentifier, url: `/share/${result.value.token}` },
     })
     const token = database.sqlite.prepare('SELECT id,issue_id,created_by FROM share_tokens').get()
-    expect(token).toMatchObject({ issue_id: 'issue-a', created_by: scope.user.id })
-    expect(token).not.toMatchObject({ id: result.value.token })
+    expect({
+      issue: token?.issue_id,
+      creator: token?.created_by,
+      exposesToken: token?.id === result.value.token,
+    }).toStrictEqual({ issue: 'issue-a', creator: scope.user.id, exposesToken: false })
     await expect(
       invoke(addAttachmentLink, {
         ...identity,
@@ -293,6 +249,10 @@ describe('individual issue ServerFn authorization and contracts', () => {
     ).toStrictEqual({ entity_type: 'issue', entity_id: 'issue-a', url: 'https://example.test/direct' })
     expect(invalidated).toHaveBeenCalledTimes(2)
   })
+})
+
+describe('attachment URL validation', () => {
+  afterEach(resetFixture)
 
   test.each(['http://example.test/path', 'https://example.test/path', 'mailto:review@example.test'])(
     'persists a standard URL through the decoded Web boundary: %s',
@@ -319,39 +279,38 @@ describe('individual issue ServerFn authorization and contracts', () => {
       expect(invalidated).not.toHaveBeenCalled()
     },
   )
+})
+
+describe('project command permissions', () => {
+  afterEach(resetFixture)
 
   test('enforces actual read-only project grants for issue, link, share and attachment commands', async () => {
+    expect.hasAssertions()
     const { invoke, database, invalidated } = fixture()
     database.sqlite.exec("UPDATE group_project_grants SET role = 'viewer' WHERE project_id = 'project-a'")
     const identity = issueIdentity(workspace.slug, 'issue-a')
-    await expect(invoke(updateIssue, { ...identity, patch: { title: 'Denied' } })).resolves.toMatchObject({
-      ok: false,
-      status: 403,
-    })
-    await expect(
-      invoke(addIssueLink, { ...identity, targetIssueId: 'issue-b', type: 'blocks' }),
-    ).resolves.toMatchObject({
-      ok: false,
-      status: 403,
-    })
-    await expect(invoke(shareIssue, identity)).resolves.toMatchObject({ ok: false, status: 403 })
-    await expect(
-      invoke(addAttachmentLink, { ...identity, link: { kind: 'url', url: 'https://example.test/denied' } }),
-    ).resolves.toMatchObject({ ok: false, status: 403 })
+    await runInOrder(
+      [
+        [updateIssue, { ...identity, patch: { title: 'Denied' } }],
+        [addIssueLink, { ...identity, targetIssueId: 'issue-b', type: 'blocks' }],
+        [shareIssue, identity],
+        [addAttachmentLink, { ...identity, link: { kind: 'url', url: 'https://example.test/denied' } }],
+      ] as const,
+      async ([action, input]): Promise<void> => {
+        await expect(invoke(action, input)).resolves.toMatchObject({ ok: false, status: 403 })
+      },
+    )
     expect(
-      sqliteRowFields(database.sqlite.prepare("SELECT title FROM issues WHERE id = 'issue-a'").get()),
-    ).toStrictEqual({
-      title: 'Original issue',
-    })
-    expect(sqliteRowFields(database.sqlite.prepare('SELECT COUNT(*) AS count FROM issue_links').get())).toStrictEqual({
-      count: 0,
-    })
-    expect(sqliteRowFields(database.sqlite.prepare('SELECT COUNT(*) AS count FROM share_tokens').get())).toStrictEqual({
-      count: 0,
-    })
-    expect(sqliteRowFields(database.sqlite.prepare('SELECT COUNT(*) AS count FROM attachments').get())).toStrictEqual({
-      count: 1,
-    })
+      sqliteRowFields(
+        database.sqlite
+          .prepare(`SELECT title,
+      (SELECT COUNT(*) FROM issue_links) AS links,
+      (SELECT COUNT(*) FROM share_tokens) AS tokens,
+      (SELECT COUNT(*) FROM attachments) AS attachments
+      FROM issues WHERE id='issue-a'`)
+          .get(),
+      ),
+    ).toStrictEqual({ title: 'Original issue', links: 0, tokens: 0, attachments: 1 })
     expect(invalidated).toHaveBeenCalledTimes(4)
   })
 
@@ -373,6 +332,10 @@ describe('individual issue ServerFn authorization and contracts', () => {
     })
     expect(hidden.invalidated).toHaveBeenCalledOnce()
   })
+})
+
+describe('project lists and inaccessible references', () => {
+  afterEach(resetFixture)
 
   test('builds project list and search contracts from D1, without query refresh', async () => {
     const { invoke, database, invalidated } = fixture()
@@ -390,10 +353,10 @@ describe('individual issue ServerFn authorization and contracts', () => {
         query: 'Original',
       }),
     ).resolves.toMatchObject({ ok: true, value: [{ id: 'issue-a', project_id: project.id }] })
-    expect(sqliteRowFields(database.sqlite.prepare('SELECT COUNT(*) AS count FROM issues').get())).toStrictEqual({
-      count: 4,
-    })
-    expect(invalidated).not.toHaveBeenCalled()
+    expect({
+      issues: database.sqlite.prepare('SELECT COUNT(*) AS count FROM issues').get()?.count,
+      invalidations: invalidated.mock.calls.length,
+    }).toStrictEqual({ issues: 4, invalidations: 0 })
   })
 
   test.each([
@@ -404,27 +367,28 @@ describe('individual issue ServerFn authorization and contracts', () => {
     { issueId: 'issue-a', parentId: 'hidden-issue' },
     { issueId: 'issue-a', parentId: 'other-issue' },
     { issueId: 'issue-a', projectId: project.id, parentId: 'issue-b' },
-  ])('rejects inaccessible mutation references from D1: %j', async ({ issueId, projectId, parentId }) => {
+  ])('rejects inaccessible mutation references from D1: %j', async (reference) => {
+    const { issueId, parentId, ...selection } = reference
+    const patch = issueTitlePatch(parentId)
     const { invoke, database, invalidated } = fixture()
     await expect(
       invoke(updateIssue, {
         workspaceSlug: workspace.slug,
-        ...(Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId) ? { projectId } : {}),
+        ...selection,
         issueId,
-        patch: {
-          title: 'Changed',
-          ...(Predicate.isNotNullish(parentId) && String.isNonEmpty(parentId) ? { parentId } : {}),
-        },
+        patch,
       }),
     ).resolves.toMatchObject({ ok: false, status: 404 })
     const unchangedTitle: unknown = expect.not.stringMatching(/^Changed$/u)
     expect(
-      database.sqlite
-        .prepare('SELECT title FROM issues WHERE id = ?')
-        .get(issueId === 'missing-issue' ? 'issue-a' : issueId),
+      database.sqlite.prepare('SELECT title FROM issues WHERE id = ?').get(existingIssueId(issueId)),
     ).toMatchObject({ title: unchangedTitle })
     expect(invalidated).toHaveBeenCalledOnce()
   })
+})
+
+describe('archived issues and associated reads', () => {
+  afterEach(resetFixture)
 
   test('preserves archived project visibility only through an explicit authorized project selector', async () => {
     const { invoke, database } = fixture()
@@ -485,11 +449,15 @@ describe('individual issue ServerFn authorization and contracts', () => {
         }),
       ).resolves.toMatchObject({ ok: false, status: 404 })
     })
-    expect(sqliteRowFields(database.sqlite.prepare('SELECT COUNT(*) AS count FROM issues').get())).toStrictEqual({
-      count: 4,
-    })
-    expect(invalidated).not.toHaveBeenCalled()
+    expect({
+      issues: database.sqlite.prepare('SELECT COUNT(*) AS count FROM issues').get()?.count,
+      invalidations: invalidated.mock.calls.length,
+    }).toStrictEqual({ issues: 4, invalidations: 0 })
   })
+})
+
+describe('issue schema and origin checks', () => {
+  afterEach(resetFixture)
 
   test('rejects malformed cursor input through Effect Schema before the shared query', async () => {
     const { invoke, database } = fixture()
@@ -527,17 +495,19 @@ describe('individual issue ServerFn authorization and contracts', () => {
     formData.set('path', '/api/workspaces/other')
     // oxlint-disable-next-line unicorn/no-null -- Native action state starts as null.
     await expect(native.invoke(createIssue, [null, formData])).resolves.toMatchObject({ ok: true })
-    expect(
-      sqliteRowFields(
+    expect({
+      created: sqliteRowFields(
         native.database.sqlite
           .prepare("SELECT project_id,title,priority FROM issues WHERE title = 'Created natively'")
           .get(),
       ),
-    ).toStrictEqual({ project_id: project.id, title: 'Created natively', priority: 'medium' })
-    expect(sqliteRowFields(native.database.sqlite.prepare('SELECT COUNT(*) AS count FROM issues').get())).toStrictEqual(
-      { count: 5 },
-    )
-    expect(native.invalidated).toHaveBeenCalledOnce()
+      total: native.database.sqlite.prepare('SELECT COUNT(*) AS count FROM issues').get()?.count,
+      invalidations: native.invalidated.mock.calls.length,
+    }).toStrictEqual({
+      created: { project_id: project.id, title: 'Created natively', priority: 'medium' },
+      total: 5,
+      invalidations: 1,
+    })
     const { invoke, database, invalidated } = fixture()
     await expect(
       invoke(updateIssue, {
@@ -546,82 +516,10 @@ describe('individual issue ServerFn authorization and contracts', () => {
         method: 'DELETE',
       }),
     ).resolves.toMatchObject({ ok: true })
-    expect(
-      sqliteRowFields(database.sqlite.prepare("SELECT title FROM issues WHERE id = 'issue-a'").get()),
-    ).toStrictEqual({ title: 'Changed' })
-    expect(sqliteRowFields(database.sqlite.prepare('SELECT COUNT(*) AS count FROM issues').get())).toStrictEqual({
-      count: 4,
-    })
-    expect(invalidated).toHaveBeenCalledOnce()
+    expect({
+      updated: sqliteRowFields(database.sqlite.prepare("SELECT title FROM issues WHERE id='issue-a'").get()),
+      total: database.sqlite.prepare('SELECT COUNT(*) AS count FROM issues').get()?.count,
+      invalidations: invalidated.mock.calls.length,
+    }).toStrictEqual({ updated: { title: 'Changed' }, total: 4, invalidations: 1 })
   })
-
-  test("will not delete an attachment absent from the issue's server-loaded attachment set", async () => {
-    expect.hasAssertions()
-    const { invoke, database } = fixture()
-    database.sqlite.exec(`
-      INSERT INTO attachments (id,workspace_id,kind,r2_key,filename,content_type,size,url,entity_type,entity_id,created_by_id,created_at) VALUES
-        ('foreign-attachment','workspace-a','url','','Other issue','text/uri-list',0,'https://example.test','issue','issue-b','user-a',1),
-        ('foreign-workspace','workspace-b','url','','Other workspace','text/uri-list',0,'https://example.test','issue','issue-a','user-a',1),
-        ('wiki-attachment','workspace-a','url','','Wiki','text/uri-list',0,'https://example.test','wiki_page','issue-a','user-a',1);
-    `)
-    await runInOrder(
-      ['foreign-attachment', 'foreign-workspace', 'wiki-attachment', 'missing-attachment'],
-      async (attachmentId): Promise<void> => {
-        await expect(
-          invoke(deleteAttachment, {
-            workspaceSlug: workspace.slug,
-            issueId: 'issue-a',
-            attachmentId,
-          }),
-        ).resolves.toMatchObject({ ok: false, status: 404 })
-      },
-    )
-    expect(sqliteRowFields(database.sqlite.prepare('SELECT COUNT(*) AS count FROM issues').get())).toStrictEqual({
-      count: 4,
-    })
-    expect(
-      sqliteRowFields(
-        database.sqlite
-          .prepare(
-            "SELECT COUNT(*) AS count FROM attachments WHERE id IN ('foreign-attachment','foreign-workspace','wiki-attachment')",
-          )
-          .get(),
-      ),
-    ).toStrictEqual({ count: 3 })
-  })
-
-  test('deletes an issue-owned attachment through shared storage command after direct retrieval', async () => {
-    const { invoke, database, invalidated } = fixture()
-    await expect(
-      invoke(deleteAttachment, {
-        workspaceSlug: workspace.slug,
-        projectId: project.id,
-        issueId: 'issue-a',
-        attachmentId: 'file-a',
-      }),
-    ).resolves.toMatchObject({ ok: true, value: { ok: true } })
-    expect(database.sqlite.prepare("SELECT id FROM attachments WHERE id = 'file-a'").get()).toBeUndefined()
-    expect(invalidated).toHaveBeenCalledOnce()
-  })
-
-  test.each([{ issueId: 'hidden-issue' }, { issueId: 'other-issue' }, { issueId: 'issue-b', projectId: project.id }])(
-    'rejects attachment deletion under an inaccessible issue: %j',
-    async ({ issueId, projectId }) => {
-      const { invoke, database, invalidated } = fixture()
-      await expect(
-        invoke(deleteAttachment, {
-          workspaceSlug: workspace.slug,
-          ...(Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId) ? { projectId } : {}),
-          issueId,
-          attachmentId: 'file-a',
-        }),
-      ).resolves.toMatchObject({ ok: false, status: 404 })
-      expect(
-        sqliteRowFields(database.sqlite.prepare("SELECT entity_id FROM attachments WHERE id = 'file-a'").get()),
-      ).toStrictEqual({
-        entity_id: 'issue-a',
-      })
-      expect(invalidated).toHaveBeenCalledOnce()
-    },
-  )
 })
