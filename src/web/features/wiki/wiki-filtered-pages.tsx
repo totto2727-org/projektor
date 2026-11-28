@@ -19,22 +19,22 @@ const FilteredWikiPageButton = ({ result, onSelect }: {
     onSelect(result.slug)
   }, [onSelect, result.slug])
   return (
-  <button
-    type='button'
-    className={WIKI_PAGE_LIST_ITEM_CLASS}
-    onClick={selectPage}
-  >
-    <span className='font-medium'>{result.title}</span>
-    {(String.isNonEmpty(result.type ?? '') ||
-      String.isNonEmpty(result.status ?? '') ||
-      Array.isArrayNonEmpty(result.tags)) && (
-      <span className='block mt-[0.15rem]'>
-        {isNonEmptyText(result.status) && <WikiStatusPill status={result.status} />}
-        <TagChips tags={result.tags} />
-      </span>
-    )}
-  </button>
-)
+    <button
+      type='button'
+      className={WIKI_PAGE_LIST_ITEM_CLASS}
+      onClick={selectPage}
+    >
+      <span className='font-medium'>{result.title}</span>
+      {(String.isNonEmpty(result.type ?? '') ||
+        String.isNonEmpty(result.status ?? '') ||
+        Array.isArrayNonEmpty(result.tags)) && (
+        <span className='block mt-[0.15rem]'>
+          {isNonEmptyText(result.status) && <WikiStatusPill status={result.status} />}
+          <TagChips tags={result.tags} />
+        </span>
+      )}
+    </button>
+  )
 }
 
 /*
@@ -61,7 +61,9 @@ export const FilteredPagesList = ({
   return (
     <ul className='list-none m-0 p-0'>
       {results.map((result) => (
-        <li key={result.id}><FilteredWikiPageButton result={result} onSelect={onSelect} /></li>
+        <li key={result.id}>
+          <FilteredWikiPageButton result={result} onSelect={onSelect} />
+        </li>
       ))}
     </ul>
   )
