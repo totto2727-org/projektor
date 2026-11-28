@@ -17,6 +17,7 @@ const workspaceBrand = {
   onAccent: '#ffffff',
   fontFamily: 'serif',
   fontUrl: 'https://example.com/fonts.css',
+  // oxlint-disable-next-line unicorn/no-null -- The stored brand has no logo URL.
   logoUrl: null,
 }
 const body = '## Details\n\nComplete **SSR body**.\n\n<script>evil()</script>\n\n```mermaid\ngraph TD; A-->B\n```'
@@ -123,6 +124,7 @@ describe('public Share SSR', () => {
   })
 
   test('layers null workspace fields over native deployment defaults', async () => {
+    // oxlint-disable-next-line unicorn/no-null -- Explicit null brand fields exercise deployment fallback behavior.
     expect(layerBrand(DEFAULT_BRAND, { ...workspaceBrand, displayName: null, accent: null, logoUrl: null }).name).toBe(
       'Projektor',
     )
