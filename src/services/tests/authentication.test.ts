@@ -1,7 +1,7 @@
 import { Predicate, Effect, Function } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { Hono } from 'hono'
-import { beforeAll, describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
+import { assert, beforeAll, describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 
 import { authMiddleware } from '#api/middleware/auth.ts'
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
@@ -114,7 +114,8 @@ const simulateJwksFailure = function simulateJwksFailure(
   failure: string,
 ): void {
   if (failure === 'network') {
-    externalFetch.mockRejectedValue(new Error('offline'))
+    // oxlint-disable-next-line rules/require-tagged-error -- Fetch rejects with TypeError when the JWKS endpoint is offline.
+    externalFetch.mockRejectedValue(new TypeError('offline'))
   } else if (failure === 'status') {
     externalFetch.mockResolvedValue(new Response('Unavailable', { status: 503 }))
   } else {
@@ -138,6 +139,7 @@ const createAuthFixture = function createAuthFixture(signingKeys: SigningKeys): 
       get: async (name: string, type?: string) => {
         const value = cache.get(name)
         if (Predicate.isNullish(value)) {
+          // oxlint-disable-next-line unicorn/no-null -- Workers KV returns null when the JWKS cache entry is missing.
           return null
         }
         if (type === 'json') {
@@ -163,12 +165,14 @@ const createAuthFixture = function createAuthFixture(signingKeys: SigningKeys): 
   return { database, env, cache, externalFetch, api, ...signingKeys }
 }
 
-describe('shared browser authentication without API transport or signing secrets', () => {
-  const keys = Promise.withResolvers<SigningKeys>()
-  beforeAll(async () => {
-    keys.resolve(await generateSigningKeys())
-  })
+const keys = Promise.withResolvers<SigningKeys>()
 
+// oxlint-disable-next-line vitest/require-top-level-describe -- All authentication suites must share exactly one pair of generated signing keys and one rotation key per file.
+beforeAll(async () => {
+  keys.resolve(await generateSigningKeys())
+})
+
+describe('shared browser authentication and provisioning', () => {
   test.each([false, true])(
     'verifies a real signed Access %s credential and provisions its current identity',
     async (cookie) => {
@@ -199,7 +203,9 @@ describe('shared browser authentication without API transport or signing secrets
       verifyJwtPayload(await token({ aud: ['wrong-audience'] }), [key], audience, issuer),
     ).resolves.toBeNull()
   })
+})
 
+describe('authentication API transport', () => {
   test('preserves exact API Access success and invalid-token response contracts', async () => {
     const { api, token } = createAuthFixture(await keys.promise)
     const allowed = await api(browser(await token(), true))
@@ -217,7 +223,7 @@ describe('shared browser authentication without API transport or signing secrets
   test('preserves API 503 when Access JWKS is unavailable instead of a login verdict', async () => {
     const { cache, externalFetch, api, token } = createAuthFixture(await keys.promise)
     cache.delete('cf-access-certs')
-    externalFetch.mockRejectedValue(new Error('offline'))
+    simulateJwksFailure(externalFetch, 'network')
     const denied = await api(browser(await token()))
     expect(denied.status).toBe(503)
     await expect(denied.json()).resolves.toStrictEqual({ error: 'Authentication temporarily unavailable' })
@@ -247,7 +253,9 @@ describe('shared browser authentication without API transport or signing secrets
     expect(denied.status).toBe(401)
     await expect(denied.json()).resolves.toStrictEqual({ error: 'Invalid Access token' })
   })
+})
 
+describe('signed claim validation and signing key refresh', () => {
   test.each([
     { exp: 1 },
     { exp: undefined },
@@ -260,7 +268,8 @@ describe('shared browser authentication without API transport or signing secrets
   ])('rejects invalid or expired signed claims %j without DB or JWKS IO', async (claims) => {
     const { database, env, externalFetch, token } = createAuthFixture(await keys.promise)
     const prepare = vi.spyOn(database.db, 'prepare')
-    await expect(authenticateBrowser(browser(await token(claims)), env)).rejects.toMatchObject({
+    const jwt = await token(claims)
+    await expect(authenticateBrowser(browser(jwt), env)).rejects.toMatchObject({
       message: 'Invalid Access token',
       status: 401,
     })
@@ -270,7 +279,8 @@ describe('shared browser authentication without API transport or signing secrets
 
   test('rejects an unsupported signing algorithm before JWKS IO', async () => {
     const { env, externalFetch, token, pair } = createAuthFixture(await keys.promise)
-    await expect(authenticateBrowser(browser(await token({}, pair, 'HS256')), env)).rejects.toMatchObject({
+    const jwt = await token({}, pair, 'HS256')
+    await expect(authenticateBrowser(browser(jwt), env)).rejects.toMatchObject({
       status: 401,
     })
     expect(externalFetch).not.toHaveBeenCalled()
@@ -280,7 +290,8 @@ describe('shared browser authentication without API transport or signing secrets
     const { database, env, token, otherPair } = createAuthFixture(await keys.promise)
     const prepare = vi.spyOn(database.db, 'prepare')
     await expect(authenticateBrowser(browser('not-a-jwt'), env)).rejects.toMatchObject({ status: 401 })
-    await expect(authenticateBrowser(browser(await token({}, otherPair)), env)).rejects.toMatchObject({
+    const jwt = await token({}, otherPair)
+    await expect(authenticateBrowser(browser(jwt), env)).rejects.toMatchObject({
       message: 'Invalid Access token',
       status: 401,
     })
@@ -291,12 +302,13 @@ describe('shared browser authentication without API transport or signing secrets
     const { database, env, token } = createAuthFixture(await keys.promise)
     env.ENVIRONMENT = 'development'
     env.DEV_USER_EMAIL = 'dev@example.test'
+    const cookieToken = await token()
     await expect(
       authenticateBrowser(
         new Request('https://front.example.test/', {
           headers: {
             'cf-access-jwt-assertion': 'invalid',
-            cookie: `CF_Authorization=${await token()}`,
+            cookie: `CF_Authorization=${cookieToken}`,
           },
         }),
         env,
@@ -304,7 +316,9 @@ describe('shared browser authentication without API transport or signing secrets
     ).rejects.toMatchObject({ message: 'Invalid Access token', status: 401 })
     expect(database.sqlite.prepare('SELECT COUNT(*) AS count FROM users').get()?.count).toBe(0)
   })
+})
 
+describe('key refresh and browser fallback', () => {
   test.each(['network', 'status', 'schema'])(
     'distinguishes JWKS %s unavailability from an invalid credential',
     async (failure) => {
@@ -312,13 +326,15 @@ describe('shared browser authentication without API transport or signing secrets
       cache.delete('cf-access-certs')
       const prepare = vi.spyOn(database.db, 'prepare')
       simulateJwksFailure(externalFetch, failure)
-      await expect(authenticateBrowser(browser(await token()), env)).rejects.toMatchObject({
+      const jwt = await token()
+      await expect(authenticateBrowser(browser(jwt), env)).rejects.toMatchObject({
         message: 'Authentication temporarily unavailable',
         status: 503,
       })
       expect(prepare).not.toHaveBeenCalled()
       const input = externalFetch.mock.calls[0]?.[0]
-      expect(input instanceof Request ? input.url : String(input)).toBe(`${issuer}/cdn-cgi/access/certs`)
+      assert.isDefined(input)
+      expect(new Request(input).url).toBe(`${issuer}/cdn-cgi/access/certs`)
     },
   )
 
@@ -326,11 +342,14 @@ describe('shared browser authentication without API transport or signing secrets
     const { env, cache, externalFetch, token, otherPair, otherKey } = createAuthFixture(await keys.promise)
     vi.spyOn(Date, 'now').mockReturnValue(currentEpochMilliseconds() + 120_000)
     externalFetch.mockResolvedValue(Response.json({ keys: [otherKey] }))
-    await expect(authenticateBrowser(browser(await token({}, otherPair)), env)).resolves.toMatchObject({
+    const jwt = await token({}, otherPair)
+    await expect(authenticateBrowser(browser(jwt), env)).resolves.toMatchObject({
       auth: { kind: 'human', method: 'access' },
     })
     expect(externalFetch).toHaveBeenCalledOnce()
-    expect(JSON.parse(cache.get('cf-access-certs') ?? '[]')).toMatchObject([otherKey])
+    const cached = cache.get('cf-access-certs')
+    assert.ok(Predicate.isString(cached))
+    expect(JSON.parse(cached)).toMatchObject([otherKey])
   })
 
   test('uses the dev identity only in explicit development and never in production', async () => {
