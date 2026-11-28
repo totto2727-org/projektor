@@ -1,3 +1,5 @@
+import { Predicate } from 'effect'
+
 import type { WikiRevisionPrecondition } from '#contracts/wiki-revision.ts'
 import * as wikiData from '#services/wiki.ts'
 
@@ -22,10 +24,16 @@ export const assertNoUpdateConflict = async function assertNoUpdateConflict(
   if (precondition.kind === 'unconditional') {
     return
   }
-  const baseRevisionId = precondition.kind === 'no-revision' ? null : precondition.revisionId
   const currentRevisionId = await getLatestRevisionId(db, page.id)
-  if (currentRevisionId !== baseRevisionId) {
-    const baseContent = await resolveBaseContent(db, page, baseRevisionId)
+  const matches =
+    precondition.kind === 'no-revision'
+      ? Predicate.isNullish(currentRevisionId)
+      : currentRevisionId === precondition.revisionId
+  if (!matches) {
+    const baseContent =
+      precondition.kind === 'no-revision'
+        ? await resolveBaseContent(db, page)
+        : await resolveBaseContent(db, page, precondition.revisionId)
     const diff = buildUnifiedDiff(baseContent, page.content)
     throw new ConflictError('Wiki page has been modified since baseRevisionId; rebase and retry', {
       currentRevisionId,
