@@ -124,7 +124,9 @@ describe('groups REST', () => {
     })
     expect(clash.status).toBe(409)
   })
+})
 
+describe('groups REST membership and grants', () => {
   test('add/remove members and reject non-workspace members', async () => {
     const { createGroup, ownerHeaders, roles, slug } = await seedGroupFixture()
     const gid = await createGroup('Team')
@@ -200,7 +202,9 @@ describe('groups REST', () => {
     })
     expect(res.status).toBe(404)
   })
+})
 
+describe('groups REST visibility and deletion', () => {
   test('member sees only their own groups; owner sees all', async () => {
     const { createGroup, memberHeaders, ownerHeaders, roles, slug } = await seedGroupFixture()
     const mine = await createGroup('Mine')
