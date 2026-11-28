@@ -1,12 +1,14 @@
-import { Iterable, Effect, Function, Predicate, Schema } from 'effect'
+import { Predicate } from 'effect'
 import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
-import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
-import { registeredDefinition } from '#tests/server-function-registration.ts'
+import { runInOrder } from '#tests/run-effect.ts'
 import { sqliteRowFields, sqliteRowsFields } from '#tests/sqlite-records.ts'
-import { RequestServices } from '@/request.ts'
 
-import {
+import { wikiPageInput } from './test/action-environment.ts'
+import type { WikiActionDatabase } from './test/action-environment.ts'
+import { fixture, closeDatabases } from './test/registered-wiki-action.ts'
+
+const {
   createWikiPage,
   deleteWikiAttachment,
   discardWikiDraft,
@@ -22,14 +24,16 @@ import {
   saveWikiPage,
   trashWikiPage,
   verifyWikiPage,
-} from './actions.ts'
-import { createWikiActionEnvironment, wikiPageInput } from './test/action-environment.ts'
-import type { WikiActionDatabase, WikiActionOptions } from './test/action-environment.ts'
+} = await import('./actions.ts')
 
+const initialGuideDraft = {
+  ...wikiPageInput('team', 'guide'),
+  // oxlint-disable-next-line unicorn/no-null -- The command requires an explicit no-head precondition for the first draft.
+  expectedDraftRevision: null,
+}
 const stringValue: unknown = expect.any(String)
 const timestamp: unknown = expect.any(Number)
 const verification: unknown = expect.stringContaining('verified_by: alice@example.test')
-const decodeActionInput = Function.memoize(Schema.decodeUnknownEffect<Schema.Decoder<unknown>>)
 const readGuideContent = function readGuideContent(
   sqlite: WikiActionDatabase['sqlite'],
 ): ReturnType<typeof sqliteRowFields> {
@@ -37,27 +41,8 @@ const readGuideContent = function readGuideContent(
   return sqliteRowFields(row)
 }
 
-const databases: WikiActionDatabase[] = []
-const fixture = async function fixture(options: WikiActionOptions = {}) {
-  const { database, invalidate, resources, services } = await createWikiActionEnvironment(databases, options)
-  const run = function run(operation: object, input: unknown): Promise<unknown> {
-    const definition = registeredDefinition(operation)
-    assert(Schema.isSchema(definition.input), 'Wiki actions use one input schema.')
-    return runTestEffect(
-      decodeActionInput(definition.input)(input).pipe(
-        Effect.flatMap((value) => definition.handler(value)),
-        Effect.provideService(RequestServices, services),
-      ),
-    )
-  }
-  return { run, invalidate, sqlite: database.sqlite, resources }
-}
 describe('wiki semantic ServerFn contracts', () => {
-  afterEach(() => {
-    Iterable.forEach(databases.splice(0), (database) => {
-      database.close()
-    })
-  })
+  afterEach(closeDatabases)
 
   test('requires browser draft preconditions and returns conflicts without altering a newer draft', async () => {
     expect.hasAssertions()
@@ -70,22 +55,21 @@ describe('wiki semantic ServerFn contracts', () => {
     })
     await expect(run(getWikiDraftState, wikiPageInput('team', 'guide'))).resolves.toStrictEqual({
       ok: true,
+      // oxlint-disable-next-line unicorn/no-null -- A successful lookup with no stored draft returns explicit null for the draft and its head.
       value: { draft: null, revision: null },
     })
     await run(saveWikiDraft, {
-      ...wikiPageInput('team', 'guide'),
       content: 'Keep B',
-      expectedDraftRevision: null,
+      ...initialGuideDraft,
       title: 'Newer',
     })
     const head = sqlite.prepare('SELECT revision FROM wiki_draft_heads').get()?.revision
     await runInOrder([saveWikiDraft, discardWikiDraft, saveWikiPage], async (operation): Promise<void> => {
       await expect(
         run(operation, {
-          ...wikiPageInput('team', 'guide'),
           baseRevisionId: 'revision',
           content: 'Late A',
-          expectedDraftRevision: null,
+          ...initialGuideDraft,
           title: 'Stale',
         }),
       ).resolves.toMatchObject({ ok: false, status: 409 })
@@ -119,6 +103,7 @@ describe('wiki semantic ServerFn contracts', () => {
       ).resolves.toMatchObject({ ok: true, value: { diff: stringValue } })
       await expect(testFixture.run(getWikiDraft, wikiPageInput('team', 'guide'))).resolves.toStrictEqual({
         ok: true,
+        // oxlint-disable-next-line unicorn/no-null -- The draft API returns a successful null payload when the selected user has no draft.
         value: null,
       })
       expect(
@@ -139,6 +124,10 @@ describe('wiki semantic ServerFn contracts', () => {
       ).resolves.toMatchObject({ ok: false, status: 404 })
     })
   })
+})
+
+describe('wiki mutation authorization', () => {
+  afterEach(closeDatabases)
 
   test('rejects cross-origin writes before any backend request and invalidates failed mutation scope', async () => {
     const testFixture = await fixture({ origin: 'https://attacker.test' })
@@ -146,10 +135,8 @@ describe('wiki semantic ServerFn contracts', () => {
       testFixture.run(saveWikiPage, {
         baseRevisionId: 'revision',
         content: 'Body',
-        expectedDraftRevision: null,
-        slug: 'guide',
+        ...initialGuideDraft,
         title: 'Draft',
-        workspaceSlug: 'team',
       }),
     ).resolves.toStrictEqual({ message: 'A same-origin mutation request is required.', ok: false, status: 403 })
     expect(
@@ -170,8 +157,7 @@ describe('wiki semantic ServerFn contracts', () => {
     await expect(
       testFixture.run(saveWikiPage, {
         content: 'Body',
-        expectedDraftRevision: null,
-        slug: 'guide',
+        ...initialGuideDraft,
         title: 'Draft',
         workspaceSlug: 'other',
       }),
@@ -199,10 +185,8 @@ describe('wiki semantic ServerFn contracts', () => {
       testFixture.run(saveWikiPage, {
         baseRevisionId: 'revision',
         content: 'Mine',
-        expectedDraftRevision: null,
-        slug: 'guide',
+        ...initialGuideDraft,
         title: 'My title',
-        workspaceSlug: 'team',
       }),
     ).resolves.toStrictEqual({
       details: { currentRevisionId: 'latest', diff: '--- base\n+++ current\n@@ -1,1 +1,1 @@\n-Body\n+Concurrent edit' },
@@ -218,11 +202,16 @@ describe('wiki semantic ServerFn contracts', () => {
     ).toStrictEqual({ content: 'Mine' })
     expect(testFixture.invalidate).toHaveBeenCalledOnce()
   })
+})
+
+describe('wiki authorized read models', () => {
+  afterEach(closeDatabases)
 
   test('reads a draft without invalidating and resolves the explicit authorized workspace', async () => {
     const testFixture = await fixture()
     await expect(testFixture.run(getWikiDraft, wikiPageInput('team', 'guide'))).resolves.toStrictEqual({
       ok: true,
+      // oxlint-disable-next-line unicorn/no-null -- The draft API returns a successful null payload when the selected user has no draft.
       value: null,
     })
     expect(testFixture.invalidate).not.toHaveBeenCalled()
@@ -239,6 +228,7 @@ describe('wiki semantic ServerFn contracts', () => {
     expect(result).toStrictEqual({ ok: true, value: { id, slug } })
     expect(fields).toStrictEqual({
       content: 'Body',
+      // oxlint-disable-next-line unicorn/no-null -- SQLite represents a root-level wiki page with a NULL parent.
       parent_id: null,
       project_id: '00000000-0000-4000-8000-000000000002',
       title: 'Guide (copy)',
@@ -252,6 +242,7 @@ describe('wiki semantic ServerFn contracts', () => {
       ok: true,
       value: {
         content: 'Body',
+        // oxlint-disable-next-line unicorn/no-null -- The page DTO has explicit null freshness for unscheduled verification.
         freshness: null,
         id: '00000000-0000-4000-8000-000000000001',
         revisionId: 'revision',
@@ -287,6 +278,10 @@ describe('wiki semantic ServerFn contracts', () => {
       title: 'Guide',
     })
   })
+})
+
+describe('wiki revision restoration', () => {
+  afterEach(closeDatabases)
 
   test('binds revision diffs and restore reads to the authorized page and workspace', async () => {
     expect.hasAssertions()
@@ -332,16 +327,18 @@ describe('wiki semantic ServerFn contracts', () => {
       summary: 'Restored from revision dated 1970-01-01T00:00:01.000Z',
     })
   })
+})
+
+describe('wiki mutation preconditions', () => {
+  afterEach(closeDatabases)
 
   test.each([
     [createWikiPage, { slug: 'new-page', title: 'New' }],
     [duplicateWikiPage, { slug: 'guide' }],
-    [
-      saveWikiPage,
-      { baseRevisionId: 'revision', content: 'New', expectedDraftRevision: null, slug: 'guide', title: 'New' },
-    ],
-    [saveWikiDraft, { content: 'Draft', expectedDraftRevision: null, slug: 'guide', title: 'Draft' }],
-    [discardWikiDraft, { expectedDraftRevision: null, slug: 'guide' }],
+    [saveWikiPage, { baseRevisionId: 'revision', content: 'New', ...initialGuideDraft, title: 'New' }],
+    [saveWikiDraft, { content: 'Draft', ...initialGuideDraft, title: 'Draft' }],
+    [discardWikiDraft, { ...initialGuideDraft }],
+    // oxlint-disable-next-line unicorn/no-null -- Moving a page to the root requires clearing its parent explicitly.
     [moveWikiPage, { parentId: null, slug: 'guide' }],
     [verifyWikiPage, { slug: 'guide' }],
     [trashWikiPage, { slug: 'guide' }],
@@ -362,6 +359,7 @@ describe('wiki semantic ServerFn contracts', () => {
           )
           .get(),
       ),
+      // oxlint-disable-next-line unicorn/no-null -- A rejected mutation must leave the SQL deletion timestamp NULL.
     ).toStrictEqual({ content: 'Body', deleted_at: null, title: 'Guide', version: 0 })
     expect(testFixture.invalidate).toHaveBeenCalledOnce()
   })
@@ -373,10 +371,8 @@ describe('wiki semantic ServerFn contracts', () => {
       await expect(
         testFixture.run(saveWikiPage, {
           content: 'New',
-          expectedDraftRevision: null,
-          slug: 'guide',
+          ...initialGuideDraft,
           title: 'New',
-          workspaceSlug: 'team',
         }),
       ).resolves.toMatchObject({ ok: false, status: 403 })
       expect(readGuideContent(testFixture.sqlite)).toStrictEqual({ content: 'Body' })
@@ -384,35 +380,40 @@ describe('wiki semantic ServerFn contracts', () => {
   )
 
   test.each([
-    ['missing', {}, 200],
-    ['null', { baseRevisionId: null }, 409],
-    ['undefined', { baseRevisionId: undefined }, 409],
-    ['matching', { baseRevisionId: 'revision' }, 200],
-    ['stale', { baseRevisionId: 'stale-revision' }, 400],
-  ])('honors %s publication revision precondition through the real command', async (_label, condition, status) => {
-    const testFixture = await fixture()
-    const result = await testFixture.run(saveWikiPage, {
-      ...wikiPageInput('team', 'guide'),
-      title: 'Published',
-      content: 'Updated body',
-      expectedDraftRevision: null,
-      ...condition,
-    })
-    expect(result).toMatchObject(status === 200 ? { ok: true } : { ok: false, status })
-    expect(readGuideContent(testFixture.sqlite)).toStrictEqual({ content: status === 200 ? 'Updated body' : 'Body' })
-  })
+    ['missing', {}, { outcome: { ok: true }, content: 'Updated body' }],
+    // oxlint-disable-next-line unicorn/no-null -- An explicit no-revision precondition differs from omission on a versioned page.
+    ['null', { baseRevisionId: null }, { outcome: { ok: false, status: 409 }, content: 'Body' }],
+    ['undefined', { baseRevisionId: undefined }, { outcome: { ok: false, status: 409 }, content: 'Body' }],
+    ['matching', { baseRevisionId: 'revision' }, { outcome: { ok: true }, content: 'Updated body' }],
+    ['stale', { baseRevisionId: 'stale-revision' }, { outcome: { ok: false, status: 400 }, content: 'Body' }],
+  ])(
+    'honors %s publication revision precondition through the real command',
+    async (_label, condition, { outcome, content }) => {
+      const testFixture = await fixture()
+      const result = await testFixture.run(saveWikiPage, {
+        title: 'Published',
+        content: 'Updated body',
+        ...initialGuideDraft,
+        ...condition,
+      })
+      expect(result).toMatchObject(outcome)
+      expect(readGuideContent(testFixture.sqlite)).toStrictEqual({ content })
+    },
+  )
+})
+
+describe('wiki publication and page lifecycle', () => {
+  afterEach(closeDatabases)
 
   test('publishes canonical content through real commands and clears only the current user draft', async () => {
     const testFixture = await fixture()
-    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Wiki must not use HTTP'))
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue('Unexpected Wiki HTTP call')
     await expect(
       testFixture.run(saveWikiDraft, {
         baseRevisionId: 'revision',
         content: 'Mine',
-        expectedDraftRevision: null,
-        slug: 'guide',
+        ...initialGuideDraft,
         title: 'Draft',
-        workspaceSlug: 'team',
       }),
     ).resolves.toMatchObject({
       ok: true,
@@ -438,53 +439,53 @@ describe('wiki semantic ServerFn contracts', () => {
     expect(
       sqliteRowsFields(testFixture.sqlite.prepare('SELECT user_id, content FROM wiki_drafts').all()),
     ).toStrictEqual([{ content: 'Private', user_id: 'other-user' }])
-    expect(fetch).not.toHaveBeenCalled()
-    expect(testFixture.invalidate).toHaveBeenCalledTimes(2)
+    expect({ http: fetch.mock.calls.length, invalidations: testFixture.invalidate.mock.calls.length }).toStrictEqual({
+      http: 0,
+      invalidations: 2,
+    })
   })
 
   test('moves, verifies, cascades trash and restores real wiki records', async () => {
     const testFixture = await fixture({ role: 'owner' })
-    await expect(
-      testFixture.run(createWikiPage, {
-        content: 'Child body',
-        parentId: '00000000-0000-4000-8000-000000000001',
-        slug: 'child',
-        title: 'Child',
-        workspaceSlug: 'team',
-      }),
-    ).resolves.toMatchObject({ ok: true, value: { id: stringValue, slug: 'child' } })
-    await expect(
-      testFixture.run(moveWikiPage, { ...wikiPageInput('team', 'child'), parentId: null }),
-    ).resolves.toStrictEqual({
-      ok: true,
-      value: { ok: true },
+    const creation = await testFixture.run(createWikiPage, {
+      content: 'Child body',
+      parentId: '00000000-0000-4000-8000-000000000001',
+      slug: 'child',
+      title: 'Child',
+      workspaceSlug: 'team',
     })
-    expect(
-      sqliteRowFields(testFixture.sqlite.prepare("SELECT parent_id FROM wiki_pages WHERE slug = 'child'").get()),
-    ).toStrictEqual({
-      parent_id: null,
+    const detached = await testFixture.run(moveWikiPage, {
+      ...wikiPageInput('team', 'child'),
+      // oxlint-disable-next-line unicorn/no-null -- Moving a child to the root explicitly clears its parent.
+      parentId: null,
     })
-    await expect(
-      testFixture.run(moveWikiPage, {
-        ...wikiPageInput('team', 'child'),
-        parentId: '00000000-0000-4000-8000-000000000001',
-      }),
-    ).resolves.toStrictEqual({
-      ok: true,
-      value: { ok: true },
+    const createdChild: unknown = expect.objectContaining({ id: stringValue, slug: 'child' })
+    const creationResult: unknown = expect.objectContaining({ ok: true, value: createdChild })
+    expect({
+      creation,
+      detached,
+      row: sqliteRowFields(testFixture.sqlite.prepare("SELECT parent_id FROM wiki_pages WHERE slug = 'child'").get()),
+    }).toStrictEqual({
+      creation: creationResult,
+      detached: { ok: true, value: { ok: true } },
+      // oxlint-disable-next-line unicorn/no-null -- The resulting root record must have a SQL NULL parent.
+      row: { parent_id: null },
     })
-    await expect(testFixture.run(verifyWikiPage, wikiPageInput('team', 'guide'))).resolves.toMatchObject({
-      ok: true,
-      value: { ok: true, verifiedAt: timestamp, verifiedBy: 'alice@example.test' },
+    const reattached = await testFixture.run(moveWikiPage, {
+      ...wikiPageInput('team', 'child'),
+      parentId: '00000000-0000-4000-8000-000000000001',
     })
-    expect(readGuideContent(testFixture.sqlite)).toStrictEqual({ content: verification })
-    await expect(testFixture.run(trashWikiPage, wikiPageInput('team', 'guide'))).resolves.toMatchObject({
-      ok: true,
-      value: { deletedCount: 2, ok: true },
+    expect(reattached).toStrictEqual({ ok: true, value: { ok: true } })
+    const verified = await testFixture.run(verifyWikiPage, wikiPageInput('team', 'guide'))
+    expect({ verified, row: readGuideContent(testFixture.sqlite) }).toMatchObject({
+      verified: { ok: true, value: { ok: true, verifiedAt: timestamp, verifiedBy: 'alice@example.test' } },
+      row: { content: verification },
     })
-    await expect(testFixture.run(getWikiPage, wikiPageInput('team', 'guide'))).resolves.toMatchObject({
-      ok: false,
-      status: 404,
+    const trashed = await testFixture.run(trashWikiPage, wikiPageInput('team', 'guide'))
+    const readAfterTrash = await testFixture.run(getWikiPage, wikiPageInput('team', 'guide'))
+    expect({ trashed, readAfterTrash }).toMatchObject({
+      trashed: { ok: true, value: { deletedCount: 2, ok: true } },
+      readAfterTrash: { ok: false, status: 404 },
     })
     await expect(
       testFixture.run(restoreTrashedWikiPage, {
@@ -496,16 +497,18 @@ describe('wiki semantic ServerFn contracts', () => {
       value: { id: '00000000-0000-4000-8000-000000000001', ok: true, restoredCount: 2, slug: 'guide' },
     })
   })
+})
+
+describe('wiki write permissions and attachment ownership', () => {
+  afterEach(closeDatabases)
 
   test('enforces actual mutation project permissions and workspace selectors', async () => {
     const hidden = await fixture({ inaccessible: true, pageProject: '00000000-0000-4000-8000-000000000002' })
     await expect(
       hidden.run(saveWikiPage, {
         content: 'Hidden',
-        expectedDraftRevision: null,
-        slug: 'guide',
+        ...initialGuideDraft,
         title: 'Hidden',
-        workspaceSlug: 'team',
       }),
     ).resolves.toMatchObject({ ok: false, status: 404 })
     await expect(
@@ -520,10 +523,8 @@ describe('wiki semantic ServerFn contracts', () => {
     await expect(
       viewer.run(saveWikiPage, {
         content: 'New',
-        expectedDraftRevision: null,
-        slug: 'guide',
+        ...initialGuideDraft,
         title: 'New',
-        workspaceSlug: 'team',
       }),
     ).resolves.toMatchObject({ ok: false, status: 403 })
   })
@@ -551,6 +552,9 @@ describe('wiki semantic ServerFn contracts', () => {
     expect(sqliteRowsFields(testFixture.sqlite.prepare('SELECT id FROM attachments').all())).toStrictEqual([
       { id: 'foreign' },
     ])
+  })
+
+  test('keeps attachment storage for an ungranted wiki project', async () => {
     const hidden = await fixture({ inaccessible: true, pageProject: '00000000-0000-4000-8000-000000000002' })
     hidden.sqlite.exec(
       "INSERT INTO attachments (id,workspace_id,r2_key,filename,content_type,size,entity_type,entity_id,created_by_id,created_at) VALUES ('hidden','workspace','objects/hidden','hidden.txt','text/plain',4,'wiki_page','00000000-0000-4000-8000-000000000001','user',1)",
