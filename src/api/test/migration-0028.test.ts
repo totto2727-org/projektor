@@ -67,17 +67,17 @@ const memberCount = async function memberCount(groupId: string, userId: string):
   return row?.n ?? 0
 }
 
+type TestData = Readonly<{
+  ctx: Awaited<ReturnType<typeof seed0027Backfill>>
+}>
+
+const seedTestData = async function seedTestData(): Promise<TestData> {
+  const ctx = await seed0027Backfill()
+  await runMigration0028()
+  return { ctx }
+}
+
 describe('0028 viewer-preserving migration', () => {
-  type TestData = Readonly<{
-    ctx: Awaited<ReturnType<typeof seed0027Backfill>>
-  }>
-
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const ctx = await seed0027Backfill()
-    await runMigration0028()
-    return { ctx }
-  }
-
   test('gives the viewer a read-only grant on the same projects', async () => {
     const { ctx } = await seedTestData()
     const grants = await env.DB.prepare('SELECT role FROM group_project_grants WHERE group_id = ?')
