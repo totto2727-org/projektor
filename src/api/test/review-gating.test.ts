@@ -2,6 +2,8 @@ import { Schema } from 'effect'
 import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import {
@@ -48,11 +50,11 @@ const patch = function patch(
   })
 }
 
-const completionReportAtOf = async function completionReportAtOf(id: string): Promise<number | null> {
+const completionReportAtOf = async function completionReportAtOf(id: string): Promise<number | null | undefined> {
   const row = await env.DB.prepare('SELECT completion_report_at FROM issues WHERE id = ?')
     .bind(id)
     .first<{ completion_report_at: number | null }>()
-  return row?.completion_report_at ?? null
+  return row?.completion_report_at
 }
 
 const needsAuditOf = async function needsAuditOf(id: string): Promise<boolean> {
@@ -252,7 +254,7 @@ describe('review gating: agent and human completion', () => {
     await patch({ slug, token }, issue.id, {
       status: 'done',
       // Never existed — can't resolve to a live session
-      agentSessionId: crypto.randomUUID(),
+      agentSessionId: await runTestEffect(fixtureUuid),
       completionReport: report,
     })
     await expect(needsAuditOf(issue.id)).resolves.toBe(false)
