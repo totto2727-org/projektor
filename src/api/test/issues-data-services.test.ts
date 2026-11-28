@@ -132,7 +132,7 @@ describe('shared issue queries over the API D1 pool', () => {
     expect(page.items.map((item) => item.id)).toStrictEqual([visible.id])
     await expect(
       runTestEffect(queries.findIssueCustomField(env.DB, scenario.fixture.workspaceId, 'missing')),
-    ).resolves.toBeNull()
+    ).resolves.toBeUndefined()
   })
 
   test<IssueQueryFixture>('preserves batch order, padded refs, deduplication and caller identifiers for missing rows', async (scenario) => {
@@ -186,7 +186,7 @@ describe('shared issue queries over the API D1 pool', () => {
     const issue = await seedIssue(scenario.fixture.workspaceId, scenario.fixture.projectId, scenario.fixture.userId)
     await seedComment(issue.id, scenario.fixture.userId, 'Shared comment')
     const other = await seedProjectFixture({ role: 'owner' })
-    await expect(runTestEffect(queries.getIssue(env.DB, other.workspaceId, { id: issue.id }))).resolves.toBeNull()
+    await expect(runTestEffect(queries.getIssue(env.DB, other.workspaceId, { id: issue.id }))).resolves.toBeUndefined()
     await expect(runTestEffect(queries.listComments(env.DB, other.workspaceId, issue.id))).resolves.toStrictEqual([])
     await expect(runTestEffect(queries.listLinksForIssue(env.DB, other.workspaceId, issue.id))).resolves.toStrictEqual(
       [],

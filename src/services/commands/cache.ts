@@ -1,12 +1,12 @@
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { currentEpochMilliseconds } from '#contracts/time.ts'
 
-export const get = async function get<T>(kv: KVNamespace, key: string): Promise<T | null> {
+export const get = async function get<T>(kv: KVNamespace, key: string): Promise<T | undefined> {
   try {
-    return await kv.get<T>(key, { type: 'json' })
+    return (await kv.get<T>(key, { type: 'json' })) ?? undefined
   } catch (error) {
     hostDiagnostics.error(`[cache] get failed for key "${key}", treating as a cache miss:`, error)
-    return null
+    return undefined
   }
 }
 

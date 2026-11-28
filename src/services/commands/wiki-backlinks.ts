@@ -57,14 +57,14 @@ export const countBacklinkSources = async function countBacklinkSources(
 /*
  * PROJ-485: best-effort citing context for a backlink — the raw text surrounding the
  * first occurrence of the link syntax in the source page's current content. Returns
- * null rather than guessing if the exact text can't be located (e.g. content changed
+ * undefined if the exact text cannot be located (e.g. content changed
  * since the link was indexed).
  */
-const extractSnippet = function extractSnippet(content: string, targetTitle: string): string | null {
+const extractSnippet = function extractSnippet(content: string, targetTitle: string): string | undefined {
   const marker = `[[${targetTitle.toLowerCase()}`
   const idx = content.toLowerCase().indexOf(marker)
   if (idx === MISSING_SNIPPET_MATCH) {
-    return null
+    return undefined
   }
   const SNIPPET_RADIUS = 60
   const start = Math.max(SNIPPET_START_OFFSET, idx - SNIPPET_RADIUS)
@@ -160,7 +160,8 @@ export const backlinksForResolvedPage = async function backlinksForResolvedPage(
     slug: row.slug,
     title: row.title,
     url: wikiPagePath(row.slug),
-    snippet: extractSnippet(row.content, row.targetTitle),
+    // oxlint-disable-next-line unicorn/no-null -- Backlink replies include snippet as null if the indexed link text is no longer present.
+    snippet: extractSnippet(row.content, row.targetTitle) ?? null,
   }))
 }
 

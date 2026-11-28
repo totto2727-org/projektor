@@ -118,13 +118,13 @@ const NEXT_PAGE_LOOKAHEAD_ROWS = 1
  * @param {D1Database} db Database that stores issues and projects.
  * @param {string} workspaceId Workspace that owns the issue.
  * @param {object} options Issue ID or validated project reference.
- * @returns {Effect.Effect<IssueRow | null, DataQueryError>} The matching issue or null.
+ * @returns {Effect.Effect<IssueRow | undefined, DataQueryError>} The matching issue, if one exists.
  */
 export const getIssue = function getIssue(
   db: D1Database,
   workspaceId: string,
   options: { id?: string; ref?: string },
-): Effect.Effect<IssueRow | null, DataQueryError> {
+): Effect.Effect<IssueRow | undefined, DataQueryError> {
   return queryEffect('getIssue', async () => {
     const { ref } = options
     const match = Predicate.isNullish(ref) ? undefined : ISSUE_REF_PATTERN.exec(ref)
@@ -133,24 +133,22 @@ export const getIssue = function getIssue(
       ? eq(schema.issues.id, id)
       : match && and(eq(schema.projects.key, match[1]), eq(schema.issues.number, Number(match[2])))
     if (Predicate.isNullish(predicate)) {
-      return null
+      return undefined
     }
-    return (
-      (await issueSelect(db)
-        .where(and(eq(schema.issues.workspaceId, workspaceId), predicate))
-        .get()) ?? null
-    )
+    return issueSelect(db)
+      .where(and(eq(schema.issues.workspaceId, workspaceId), predicate))
+      .get()
   })
 }
 export const findIssueIdByRef = function findIssueIdByRef(
   db: D1Database,
   workspaceId: string,
   ref: string,
-): Effect.Effect<string | null, DataQueryError> {
+): Effect.Effect<string | undefined, DataQueryError> {
   return queryEffect('findIssueIdByRef', async () => {
     const match = ISSUE_REF_PATTERN.exec(ref)
     if (!match) {
-      return match
+      return undefined
     }
     const issueNumber = Number(match[2])
     const row = await drizzle(db, { schema })
@@ -165,24 +163,20 @@ export const findIssueIdByRef = function findIssueIdByRef(
         ),
       )
       .get()
-    return row?.id ?? null
+    return row?.id
   })
 }
 export const findIssueCustomField = function findIssueCustomField(
   db: D1Database,
   workspaceId: string,
   key: string,
-): Effect.Effect<Pick<typeof schema.customFieldDefinitions.$inferSelect, 'id' | 'type'> | null, DataQueryError> {
-  return queryEffect(
-    'findIssueCustomField',
-    async () =>
-      (await drizzle(db, { schema })
-        .select({ id: schema.customFieldDefinitions.id, type: schema.customFieldDefinitions.type })
-        .from(schema.customFieldDefinitions)
-        .where(
-          and(eq(schema.customFieldDefinitions.workspaceId, workspaceId), eq(schema.customFieldDefinitions.key, key)),
-        )
-        .get()) ?? null,
+): Effect.Effect<Pick<typeof schema.customFieldDefinitions.$inferSelect, 'id' | 'type'> | undefined, DataQueryError> {
+  return queryEffect('findIssueCustomField', async () =>
+    drizzle(db, { schema })
+      .select({ id: schema.customFieldDefinitions.id, type: schema.customFieldDefinitions.type })
+      .from(schema.customFieldDefinitions)
+      .where(and(eq(schema.customFieldDefinitions.workspaceId, workspaceId), eq(schema.customFieldDefinitions.key, key)))
+      .get(),
   )
 }
 const reviewCondition = function reviewCondition(review: IssueListOptions['review']): SQL | undefined {

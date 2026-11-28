@@ -278,7 +278,7 @@ describe('covers KV caching', () => {
 
     test('get() degrades to a cache miss instead of throwing', async () => {
       const kv = throwingKv(new Error('10048: your account has reached the free usage limit'))
-      await expect(cache.get(kv, 'any-key')).resolves.toBeNull()
+      await expect(cache.get(kv, 'any-key')).resolves.toBeUndefined()
     })
 
     test('set() resolves instead of throwing', async () => {

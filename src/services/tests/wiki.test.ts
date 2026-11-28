@@ -156,8 +156,8 @@ describe('pure wiki reads', () => {
       title: 'Draft',
       updatedAt: 90,
     })
-    await expect(runTestEffect(wiki.getWikiDraft(db, 'wa', 'root', 'v'))).resolves.toBeNull()
-    await expect(runTestEffect(wiki.getWikiDraft(db, 'wb', 'root', 'u'))).resolves.toBeNull()
+    await expect(runTestEffect(wiki.getWikiDraft(db, 'wa', 'root', 'v'))).resolves.toBeUndefined()
+    await expect(runTestEffect(wiki.getWikiDraft(db, 'wb', 'root', 'u'))).resolves.toBeUndefined()
   })
 
   test('keeps FTS weighting, stable paging, JSON mapping, templates/trash exclusion and permission fragments', async () => {

@@ -72,7 +72,7 @@ export const createShareToken = async function createShareToken(
  *
  * @param {D1Database} db Database used for the token, issue and access lookups.
  * @param {string} tokenHash Stored hash of the share token.
- * @returns {Promise<{ issueId: string, workspaceId: string } | null>} The issue and workspace IDs for a valid link, or null when access fails.
+ * @returns {Promise<{ issueId: string, workspaceId: string } | undefined>} The issue and workspace IDs for a valid link, or null when access fails.
  */
 const resolveLiveShareToken = async function resolveLiveShareToken(
   db: D1Database,
@@ -91,14 +91,14 @@ const resolveLiveShareToken = async function resolveLiveShareToken(
     .bind(tokenHash, now)
     .first<{ issue_id: string; workspace_id: string; created_by: string; project_id: string }>()
   if (!row) {
-    return row
+    return undefined
   }
 
   const allowed = await usersWithProjectReadAccess({ db, workspaceId: row.workspace_id }, row.project_id, [
     row.created_by,
   ])
   if (!allowed.has(row.created_by)) {
-    return null
+    return undefined
   }
   return { issueId: row.issue_id, workspaceId: row.workspace_id }
 }
@@ -185,7 +185,7 @@ export const getSharedLogo = async function getSharedLogo(
   db: D1Database,
   r2: R2Bucket,
   token: string,
-): Promise<R2ObjectBody | null> {
+): Promise<R2ObjectBody | undefined> {
   const live = await resolveLiveShareToken(db, await sha256Hex(token))
   if (!live) {
     return live
@@ -193,10 +193,10 @@ export const getSharedLogo = async function getSharedLogo(
 
   const r2Key = await getWorkspaceBrandLogoR2Key(db, live.workspaceId)
   if (Predicate.isNullish(r2Key) || String.isEmpty(r2Key)) {
-    return null
+    return undefined
   }
 
-  return r2.get(r2Key)
+  return (await r2.get(r2Key)) ?? undefined
 }
 
 export const revokeShareToken = async function revokeShareToken(ctx: ServiceCtx, issueId: string): Promise<void> {

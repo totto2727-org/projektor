@@ -343,6 +343,7 @@ export const getLatestWikiRevisionId = function getLatestWikiRevisionId(
       .where(revisionScope(workspaceId, pageId))
       .orderBy(desc(schema.wikiRevisions.createdAt), desc(sql`wiki_revisions.rowid`))
       .get()
+    // oxlint-disable-next-line unicorn/no-null -- Wiki page replies include revisionId as null until the first revision exists.
     return row?.id ?? null
   })
 }
@@ -455,11 +456,11 @@ export const getWikiDraft = function getWikiDraft(
   pageId: string,
   userId: string,
 ): Effect.Effect<
-  Pick<typeof schema.wikiDrafts.$inferSelect, 'title' | 'content' | 'baseRevisionId' | 'updatedAt'> | null,
+  Pick<typeof schema.wikiDrafts.$inferSelect, 'title' | 'content' | 'baseRevisionId' | 'updatedAt'> | undefined,
   DataQueryError
 > {
-  return queryEffect('getWikiDraft', async () => {
-    const row = await drizzle(db, { schema })
+  return queryEffect('getWikiDraft', async () =>
+    drizzle(db, { schema })
       .select({
         title: schema.wikiDrafts.title,
         content: schema.wikiDrafts.content,
@@ -474,9 +475,8 @@ export const getWikiDraft = function getWikiDraft(
           eq(schema.wikiDrafts.userId, userId),
         ),
       )
-      .get()
-    return row ?? null
-  })
+      .get(),
+  )
 }
 
 export { buildUnifiedDiff } from './wiki-diff.ts'

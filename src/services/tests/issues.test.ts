@@ -106,7 +106,7 @@ describe('issue and related pure data queries', () => {
       updated_at: 101,
       workspace_id: 'wa',
     })
-    await expect(runTestEffect(issues.getIssue(db, 'wa', { id: 'other' }))).resolves.toBeNull()
+    await expect(runTestEffect(issues.getIssue(db, 'wa', { id: 'other' }))).resolves.toBeUndefined()
     await expect(runTestEffect(issues.findIssueIdByRef(db, 'wb', 'A-1'))).resolves.toBe('other')
   })
 
@@ -153,7 +153,7 @@ describe('issue and related pure data queries', () => {
       id: 'f',
       type: 'number',
     })
-    await expect(runTestEffect(issues.findIssueCustomField(db, 'wa', 'missing'))).resolves.toBeNull()
+    await expect(runTestEffect(issues.findIssueCustomField(db, 'wa', 'missing'))).resolves.toBeUndefined()
     await expect(runTestEffect(issues.getIssueExtras(db, 'wa', 'i1'))).resolves.toStrictEqual({
       customFields: [{ key: 'size', label: 'Size', type: 'number', value: '10' }],
       rollup: { byStatus: { done: 1 }, done: 1, remaining: 0, total: 1 },

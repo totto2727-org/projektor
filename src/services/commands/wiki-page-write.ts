@@ -139,6 +139,7 @@ export const getLatestRevisionId = async function getLatestRevisionId(
     .prepare('SELECT id FROM wiki_revisions WHERE page_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1')
     .bind(pageId)
     .first<{ id: string }>()
+  // oxlint-disable-next-line unicorn/no-null -- Verification submits null as the baseRevisionId precondition when this read finds no revision.
   return row?.id ?? null
 }
 const staleWriteGuard = function staleWriteGuard(ctx: ServiceCtx, page: GuardedPage): D1PreparedStatement {

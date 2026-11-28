@@ -497,9 +497,9 @@ export const getWorkspaceBrandForShare = async function getWorkspaceBrandForShar
 export const getWorkspaceBrandLogoR2Key = async function getWorkspaceBrandLogoR2Key(
   db: D1Database,
   workspaceId: string,
-): Promise<string | null> {
+): Promise<string | undefined> {
   const workspaceBrand = await readBrand(db, workspaceId)
-  return workspaceBrand.logoR2Key ?? null
+  return workspaceBrand.logoR2Key ?? undefined
 }
 
 const BRAND_FIELDS = ['displayName', 'accent', 'onAccent', 'fontFamily', 'fontUrl'] as const
@@ -587,11 +587,11 @@ const ownsLogoKey = function ownsLogoKey(workspaceId: string, r2Key: string): bo
 
 export const getWorkspaceLogoObject = async function getWorkspaceLogoObject(
   ctx: ServiceCtx,
-): Promise<R2ObjectBody | null> {
+): Promise<R2ObjectBody | undefined> {
   const current = await readBrand(ctx.db, ctx.workspaceId)
   const logoKey = current.logoR2Key ?? ''
   if (!Predicate.isTruthy(logoKey) || !ownsLogoKey(ctx.workspaceId, logoKey)) {
-    return null
+    return undefined
   }
-  return ctx.r2.get(logoKey)
+  return (await ctx.r2.get(logoKey)) ?? undefined
 }
