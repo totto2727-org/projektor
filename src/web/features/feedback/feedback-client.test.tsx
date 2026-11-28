@@ -34,6 +34,7 @@ vi.mock(import('./actions.ts'), () => ({
 const row: Feedback = {
   id: 'row',
   sourceId: 'source',
+  // oxlint-disable-next-line unicorn/no-null -- The feedback DTO can omit a source name as null.
   sourceName: null,
   rating: 5,
   ratingScale: 'five_star',
@@ -42,17 +43,21 @@ const row: Feedback = {
   sourceUrl: 'https://example.test/page?screen=home',
   appVersion: 'v1',
   status: 'new',
+  // oxlint-disable-next-line unicorn/no-null -- Unconverted feedback has no linked issue.
   linkedIssueId: null,
   createdAt: 1,
 }
 const source: FeedbackSource = {
   id: 'source',
   name: 'Customer feedback',
+  // oxlint-disable-next-line unicorn/no-null -- The source has no description.
   description: null,
   isActive: true,
+  // oxlint-disable-next-line unicorn/no-null -- Null origins mean no origin restrictions.
   allowedOrigins: null,
   tokenPreview: 'pk_...',
   createdAt: 1,
+  // oxlint-disable-next-line unicorn/no-null -- An active source has no revocation timestamp.
   revokedAt: null,
 }
 const feedbackList = (initialRows: Feedback[] = [row], initialStatus?: string): ReactElement => (
@@ -73,6 +78,7 @@ const feedbackSourceDetail = (initialTab?: 'summary'): ReactElement => {
       initialSource={source}
       initialSources={fixture.sources}
       initialRows={fixture.rows}
+      // oxlint-disable-next-line unicorn/no-null -- The initial SSR summary is unavailable.
       initialSummary={null}
       initialTab={initialTab}
     />
