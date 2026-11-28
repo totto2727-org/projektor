@@ -41,7 +41,7 @@ export const transferCoreBinary = function transferCoreBinary(
       }),
     )
     const response = yield* Effect.tryPromise({
-      try: (signal) =>
+      try: async (signal) =>
         services.env.CORE.fetch(
           new Request(`https://core.internal${path}`, {
             method: options.method ?? 'GET',

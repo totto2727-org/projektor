@@ -9,7 +9,7 @@ import { decodeCoreReply } from 'projektor/core-client'
  * @param {Effect.Effect<string, E>} invocation An effect that returns the Core JSON envelope.
  * @returns {Promise<S['Type']>} The decoded success payload. A public Core failure rejects the promise.
  */
-export const apiReply = function apiReply<S extends Schema.Top & Readonly<{ DecodingServices: never }>, E>(
+export const apiReply = async function apiReply<S extends Schema.Top & Readonly<{ DecodingServices: never }>, E>(
   schema: S,
   invocation: Effect.Effect<string, E>,
 ): Promise<S['Type']> {

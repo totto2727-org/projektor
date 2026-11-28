@@ -196,8 +196,8 @@ workspacesRouter.patch('/:slug/brand', async (httpContext) => {
   }
 })
 
-workspacesRouter.post('/:slug/brand/logo', (httpContext) =>
-  coreFileRequest(httpContext, '/workspace-logo', httpContext.req.raw.body, httpContext.req.header('Content-Type')),
+workspacesRouter.post('/:slug/brand/logo', async (httpContext) =>
+  coreFileRequest(httpContext, '/workspace-logo', httpContext.req.raw),
 )
 
 workspacesRouter.delete('/:slug/brand/logo', async (httpContext) => {
@@ -210,7 +210,7 @@ workspacesRouter.delete('/:slug/brand/logo', async (httpContext) => {
   }
 })
 
-workspacesRouter.get('/:slug/brand/logo', (httpContext) => coreFileRequest(httpContext, '/workspace-logo'))
+workspacesRouter.get('/:slug/brand/logo', async (httpContext) => coreFileRequest(httpContext, '/workspace-logo'))
 
 workspacesRouter.get('/:slug/mcp-info', async (httpContext) => {
   const ctx = ctxFromHono(httpContext)

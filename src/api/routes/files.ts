@@ -36,12 +36,7 @@ filesRouter.post('/links', async (httpContext) => {
   }
 })
 filesRouter.post('/', async (httpContext) => {
-  const response = await coreFileRequest(
-    httpContext,
-    '/files',
-    httpContext.req.raw.body,
-    httpContext.req.header('Content-Type'),
-  )
+  const response = await coreFileRequest(httpContext, '/files', httpContext.req.raw)
   return new Response(
     response.body,
     fieldsInOrder([

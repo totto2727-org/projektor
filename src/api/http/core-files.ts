@@ -9,22 +9,21 @@ import type { HonoEnv } from '#types'
  *
  * @param {Context<HonoEnv>} httpContext API request context with the method, workspace and authentication proof.
  * @param {string} pathname Internal Core file route.
- * @param {BodyInit | null} [body] Optional request body to forward.
- * @param {string} [contentType] Optional Content-Type header for the forwarded body.
+ * @param {Request} [upload] Original upload request supplying the stream and its Content-Type.
  * @returns {Promise<Response>} The response from Core.
  */
-export const coreFileRequest = function coreFileRequest(
+export const coreFileRequest = async function coreFileRequest(
   httpContext: Context<HonoEnv>,
   pathname: string,
-  body?: BodyInit | null,
-  contentType?: string,
+  upload?: Request,
 ): Promise<Response> {
   const workspace = httpContext.get('workspace')
   const url = new URL(pathname, 'https://core.internal')
   url.searchParams.set('workspaceId', workspace.id)
   const headers = new Headers({ [CORE_ACTOR_HEADER]: JSON.stringify(httpContext.get('coreActor')) })
+  const contentType = upload?.headers.get('Content-Type')
   if (Predicate.isNotNullish(contentType)) {
     headers.set('Content-Type', contentType)
   }
-  return httpContext.env.CORE.fetch(new Request(url, { method: httpContext.req.method, headers, body }))
+  return httpContext.env.CORE.fetch(new Request(url, { method: httpContext.req.method, headers, body: upload?.body }))
 }

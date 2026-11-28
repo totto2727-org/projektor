@@ -56,3 +56,18 @@ export const VerifiedApiOauthGrant = structInOrder([
   ['clientId', Schema.optional(Schema.String)],
   ['credentialId', Schema.optional(Schema.String)],
 ])
+
+// oxlint-disable-next-line eslint/no-redeclare -- CoreActor is both the request schema and its decoded request type under the same import name.
+export type CoreActor = typeof CoreActor.Type
+
+/** OAuth admission is supplied only by the bound API after provider verification. */
+export const CoreActor = Schema.Struct({
+  requestUrl: Schema.String,
+  method: Schema.String,
+  accessJwt: Schema.optional(Schema.String),
+  bearer: Schema.optional(Schema.String),
+  verifiedOauthGrant: Schema.optional(VerifiedApiOauthGrant),
+})
+
+const CoreActorHeader = Schema.fromJsonString(CoreActor)
+export const decodeCoreActorHeader = Schema.decodeUnknownResult(CoreActorHeader)

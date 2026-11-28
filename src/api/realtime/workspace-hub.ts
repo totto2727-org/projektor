@@ -1,11 +1,12 @@
-import { Effect, References, String, Array, Predicate, Number } from 'effect'
+import { Effect, References, String, Array, Predicate, Number, Result, Schema } from 'effect'
 import { makeCoreClient } from 'projektor/core-client'
 
 import { apiReply } from '#api/services/reply.ts'
+import { CoreActor, decodeCoreActorHeader } from '#contracts/api-auth.ts'
 import { ApiRealtimeSnapshot } from '#contracts/api-public.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { structInOrder } from '#contracts/ordered-schema.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import type { CoreActor } from '#core/authorization.ts'
 import { CORE_ACTOR_HEADER } from '#core/contract.ts'
 import type { ApiEnv, RealtimeEvent, Role } from '#types'
 
@@ -20,21 +21,25 @@ const INTERNAL_ERROR_CLOSE_CODE = 1011
 const TOPIC_PREFIX_START = 0
 const WILDCARD_SUFFIX_START = -2
 
-export interface SubscriptionFilters {
-  projects?: string[]
-  eventTypes?: string[]
-}
+const stringList = Schema.mutable(Schema.Array(Schema.String))
+const subscriptionFilters = Schema.Struct({
+  projects: Schema.optional(stringList),
+  eventTypes: Schema.optional(stringList),
+})
+export type SubscriptionFilters = typeof subscriptionFilters.Type
 
-export interface SocketAttachment {
-  actor: CoreActor
-  userId: string
-  workspaceId: string
-  role?: Role
-  visibleProjectIds: string[]
-  subscribedAt: number
-  snapshotAt: number
-  filters?: SubscriptionFilters
-}
+const socketAttachment = structInOrder([
+  ['actor', CoreActor],
+  ['userId', Schema.String],
+  ['workspaceId', Schema.String],
+  ['role', Schema.optional(ApiRealtimeSnapshot.fields.role)],
+  ['visibleProjectIds', Schema.mutable(ApiRealtimeSnapshot.fields.visibleProjectIds)],
+  ['subscribedAt', Schema.Number],
+  ['snapshotAt', Schema.Number],
+  ['filters', Schema.optional(subscriptionFilters)],
+])
+export type SocketAttachment = typeof socketAttachment.Type
+const isSocketAttachment = Schema.is(socketAttachment)
 
 const INTERNAL_WORKSPACE_ID_HEADER = 'X-Internal-Workspace-Id'
 
@@ -170,7 +175,7 @@ export class WorkspaceHub {
       ) {
         return undefined
       }
-      const actor = JSON.parse(serialized) as CoreActor
+      const actor = Result.getOrThrow(decodeCoreActorHeader(serialized))
       const snapshot = await this.loadSnapshot(actor, workspaceId)
       return { actor, snapshot }
     } catch {
@@ -178,7 +183,7 @@ export class WorkspaceHub {
     }
   }
 
-  private loadSnapshot(actor: CoreActor, workspaceId: string): Promise<typeof ApiRealtimeSnapshot.Type> {
+  private async loadSnapshot(actor: CoreActor, workspaceId: string): Promise<typeof ApiRealtimeSnapshot.Type> {
     return apiReply(ApiRealtimeSnapshot, makeCoreClient(this.env.CORE).apiRealtimeSnapshot(actor, workspaceId))
   }
 
@@ -200,8 +205,8 @@ export class WorkspaceHub {
     try {
       const data: unknown = JSON.parse(message)
 
-      const stored = ws.deserializeAttachment() as SocketAttachment | null
-      if (!stored) {
+      const stored: unknown = ws.deserializeAttachment()
+      if (!isSocketAttachment(stored)) {
         return
       }
 
@@ -268,8 +273,8 @@ export class WorkspaceHub {
       (count, ws) =>
         Effect.catchCause(
           Effect.suspend(() => {
-            const attachment = ws.deserializeAttachment() as SocketAttachment | null
-            if (!attachment || attachment.workspaceId !== event.workspaceId) {
+            const attachment: unknown = ws.deserializeAttachment()
+            if (!isSocketAttachment(attachment) || attachment.workspaceId !== event.workspaceId) {
               return Effect.succeed(count)
             }
             return Effect.map(Effect.promise(this.refreshSnapshot.bind(this, attachment)), (refreshed) => {

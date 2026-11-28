@@ -3,7 +3,8 @@ import { Predicate, Result, Schema } from 'effect'
 import { parseFileClaimTtlSeconds } from '#commands/file-claims.ts'
 import { provisionPublicViewer } from '#commands/provisioning.ts'
 import type { ServiceCtx } from '#commands/types.ts'
-import { VerifiedApiOauthGrant } from '#contracts/api-auth.ts'
+import { CoreActor } from '#contracts/api-auth.ts'
+import type { VerifiedApiOauthGrant } from '#contracts/api-auth.ts'
 import { capabilityForOAuthScope, parseScopes, tokenAllows } from '#contracts/auth-scopes.ts'
 import type { Capability } from '#contracts/auth-scopes.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
@@ -29,20 +30,7 @@ import type { AuthInfo } from '#types'
 import { coreFailure, coreFailureFromStatus, newCoreOccurrenceId } from './contract.ts'
 import type { CoreEnvironment } from './environment.ts'
 
-// oxlint-disable-next-line eslint/no-redeclare -- CoreActor is both the request schema and its decoded request type under the same import name.
-export type CoreActor = typeof CoreActor.Type
-
-/** OAuth admission is supplied only by the bound API after provider verification. */
-export const CoreActor = Schema.Struct({
-  requestUrl: Schema.String,
-  method: Schema.String,
-  accessJwt: Schema.optional(Schema.String),
-  bearer: Schema.optional(Schema.String),
-  verifiedOauthGrant: Schema.optional(VerifiedApiOauthGrant),
-})
-
-const CoreActorHeader = Schema.fromJsonString(CoreActor)
-export const decodeCoreActorHeader = Schema.decodeUnknownResult(CoreActorHeader)
+export { CoreActor, decodeCoreActorHeader } from '#contracts/api-auth.ts'
 
 export interface CorePrincipal {
   user: AuthUser

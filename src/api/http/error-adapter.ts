@@ -1,6 +1,5 @@
 import { Predicate } from 'effect'
 import type { Context } from 'hono'
-import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { CorePublicError } from 'projektor/core-client'
 
 import {
@@ -24,20 +23,15 @@ import type { HonoEnv } from '#types'
 export const serviceErrToResponse = function serviceErrToResponse(
   httpContext: Context<HonoEnv>,
   err: unknown,
-):
-  | ReturnType<
-      typeof httpContext.json<{ error: string | NonNullable<CorePublicError['details']> }, ContentfulStatusCode>
-    >
-  | ReturnType<typeof httpContext.json<{ error: ValidationError['issues'] }, typeof HTTP_BAD_REQUEST>> {
+): Response {
   if (err instanceof CorePublicError) {
     if (Predicate.isNotNullish(err.retryAfter)) {
       httpContext.header('Retry-After', String(err.retryAfter))
     }
     const error = err.kind === 'validation' && Predicate.isNotNullish(err.details) ? err.details : err.message
-    return httpContext.json(
-      { error, ...(err.kind === 'validation' ? {} : err.details) },
-      err.status as ContentfulStatusCode,
-    )
+    const headers = new Headers(httpContext.res.headers)
+    headers.set('Content-Type', 'application/json')
+    return Response.json({ error, ...(err.kind === 'validation' ? {} : err.details) }, { status: err.status, headers })
   }
   if (err instanceof ValidationError) {
     return httpContext.json({ error: err.issues }, HTTP_BAD_REQUEST)

@@ -18,7 +18,11 @@ export { LIMITER_TIMEOUT_MS, rateLimiterObjectName } from '#contracts/request-ra
  * @param {number} windowSecs The fixed window length in seconds.
  * @returns {Promise<number>} The count after Core increments the current window.
  */
-export const bumpRateCounter = function bumpRateCounter(env: ApiEnv, key: string, windowSecs: number): Promise<number> {
+export const bumpRateCounter = async function bumpRateCounter(
+  env: ApiEnv,
+  key: string,
+  windowSecs: number,
+): Promise<number> {
   return apiReply(
     Schema.Number,
     makeCoreClient(env.CORE).apiBumpRateCounter({

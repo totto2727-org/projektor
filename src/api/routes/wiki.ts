@@ -227,7 +227,7 @@ wikiRouter.get('/changes', async (httpContext) => {
  * other fixed-path route above. REST-only — see AGENTS.md's "Deliberate REST↔MCP
  * parity exceptions" for why (binary zip response, same rationale as file downloads).
  */
-wikiRouter.get('/export', (httpContext) => {
+wikiRouter.get('/export', async (httpContext) => {
   const query = new URLSearchParams()
   Iterable.forEach(['scope', 'projectId', 'pageId'], (name) => {
     const value = httpContext.req.query(name)
