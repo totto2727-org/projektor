@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { Data, Function } from 'effect'
 import type { JSX } from 'react'
 import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
@@ -12,20 +13,13 @@ import { archiveProject, createProject } from './actions.ts'
 import { ProjectLanding } from './project-landing.tsx'
 import { ProjectList } from './project-list.tsx'
 
+class ArchiveTransportError extends Data.TaggedError('ArchiveTransportError')<{ message: string }> {}
+
 vi.mock(import('./actions.ts'), () => ({
   createProject: vi.fn<typeof Actions.createProject>(),
   updateDescription: vi.fn<typeof Actions.updateDescription>(),
   archiveProject: vi.fn<typeof Actions.archiveProject>(),
 }))
-vi.mock(import('@/client/functions.ts'), () => ({
-  unwrapResult: <T,>(result: { ok: true; value: T } | { ok: false; message: string }) => {
-    if (!result.ok) {
-      throw new Error(result.message)
-    }
-    return result.value
-  },
-}))
-
 const catalogProject = (name: string): React.ComponentProps<typeof ProjectList>['initialProjects'][number] => ({
   id: 'project-1',
   name,
@@ -133,6 +127,10 @@ describe('project server-prop refresh', () => {
     expect(new FormData(form).get('includeArchived')).toBe('true')
     expect(new FormData(form).get('projectId')).toBe('project-1')
   })
+})
+
+describe('project selection and overview refresh', () => {
+  afterEach(cleanup)
 
   test('bounds the native workspace selector without losing explicit second-workspace submission', async () => {
     expect.hasAssertions()
@@ -150,10 +148,12 @@ describe('project server-prop refresh', () => {
     const workspace = screen.getByRole('combobox', { name: 'Workspace' })
     assert(workspace instanceof HTMLSelectElement, 'Workspace must remain a native select')
     // JSDOM cannot measure layout. Guard the sizing contract used by the real mobile acceptance test.
-    expect(workspace.classList.contains('w-full')).toBe(true)
-    expect(workspace.classList.contains('min-w-0')).toBe(true)
-    expect(workspace.value).toBe('')
-    expect(workspace.required).toBe(true)
+    expect({
+      fullWidth: workspace.classList.contains('w-full'),
+      shrinks: workspace.classList.contains('min-w-0'),
+      value: workspace.value,
+      required: workspace.required,
+    }).toStrictEqual({ fullWidth: true, shrinks: true, value: '', required: true })
     expect(screen.getByRole('option', { name: 'Second workspace abc123 (second-abc123)' })).toBeInstanceOf(Element)
 
     fireEvent.change(screen.getByPlaceholderText('My Project'), { target: { value: 'Second native abc123' } })
@@ -167,8 +167,12 @@ describe('project server-prop refresh', () => {
     assert(workspace.form, 'Expected the workspace selector to belong to a form')
     expect(new FormData(workspace.form).get('workspaceSlug')).toBe('second-abc123')
   })
+})
 
-  test('adopts refreshed overview props without erasing an active description draft', () => {
+describe('project description and archive controls', () => {
+  afterEach(cleanup)
+
+  test('adopts refreshed overview props without erasing an active description draft', async () => {
     expect.hasAssertions()
     const view = render(
       withRuntime(
@@ -207,6 +211,7 @@ describe('project server-prop refresh', () => {
   })
 
   test('releases a failed archive request without erasing the active description draft', async () => {
+    expect.hasAssertions()
     const pending = Promise.withResolvers<Awaited<ReturnType<typeof archiveProject>>>()
     vi.mocked(archiveProject).mockReturnValueOnce(pending.promise)
     vi.mocked(archiveProject).mockResolvedValueOnce({ ok: true, value: { ok: true } })
@@ -227,13 +232,16 @@ describe('project server-prop refresh', () => {
     expect(screen.getByRole('button', { name: 'Archive' }).hasAttribute('disabled')).toBe(true)
     fireEvent.change(screen.getByLabelText('Project description'), { target: { value: 'Draft during archive' } })
     await act(async () => {
-      pending.reject(new Error('Archive unavailable'))
+      pending.reject(new ArchiveTransportError({ message: 'Archive unavailable' }))
+      await pending.promise.catch(Function.constVoid)
     })
     expect(screen.getByRole('alert').textContent).toContain('Archive unavailable')
     expect(screen.getByRole('button', { name: 'Archive' }).hasAttribute('disabled')).toBe(false)
     expect(screen.getByLabelText('Project description')).toHaveProperty('value', 'Draft during archive')
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Archive' })))
-    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
     expect(screen.getByRole('button', { name: 'Archive' }).hasAttribute('disabled')).toBe(false)
   })
 })
