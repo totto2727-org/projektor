@@ -91,6 +91,9 @@ describe('task Types API', () => {
     expect(res.status).toBe(400)
   })
 
+})
+
+describe('task Types API default and permissions', () => {
   test('handles POST /api/task-types clears other defaults when isDefault=true', async () => {
     const { slug, token, workspaceId } = await seedProjectFixture({ role: 'owner' })
     await seedTaskType(workspaceId, { isDefault: true, key: 'task', name: 'Task' })
@@ -132,7 +135,9 @@ describe('task Types API', () => {
   })
 
   // ---- update ----
+})
 
+describe('task Types API updates', () => {
   test('handles PATCH /api/task-types/:id updates name', async () => {
     const { slug, token, workspaceId } = await seedProjectFixture({ role: 'owner' })
     const { id } = await seedTaskType(workspaceId, { key: 'bug', name: 'Bug' })
@@ -193,7 +198,9 @@ describe('task Types API', () => {
   })
 
   // ---- delete ----
+})
 
+describe('task Types API deletion and isolation', () => {
   test('handles DELETE /api/task-types/:id removes a type', async () => {
     const { slug, token, workspaceId } = await seedProjectFixture({ role: 'owner' })
     const { id } = await seedTaskType(workspaceId, { key: 'epic', name: 'Epic' })
@@ -302,7 +309,9 @@ describe('task Types — issue integration', () => {
     })
     expect(res.status).toBe(400)
   })
+})
 
+describe('task Types — issue updates', () => {
   test('handles PATCH /api/issues/:id updates typeId', async () => {
     const { projectId, slug, token, userId, workspaceId } = await seedProjectFixture({ role: 'owner' })
     const { id: typeId } = await seedTaskType(workspaceId, { key: 'story', name: 'Story' })
