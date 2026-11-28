@@ -1,6 +1,9 @@
 import { Schema, Iterable } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
+
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssue, seedProjectFixture } from './helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
@@ -17,8 +20,7 @@ const mintSource = async function mintSource(
 
 const seedFeedbackRow = async function seedFeedbackRow(
   sourceId: string,
-  workspaceId: string,
-  projectId: string,
+  { workspaceId, projectId }: Readonly<{ workspaceId: string; projectId: string }>,
   opts: Readonly<{
     rating?: number
     ratingScale?: string
@@ -28,7 +30,7 @@ const seedFeedbackRow = async function seedFeedbackRow(
     linkedIssueId?: string
   }> = {},
 ): Promise<string> {
-  const id = crypto.randomUUID()
+  const id = await runTestEffect(fixtureUuid)
   await env.DB.prepare(
     `INSERT INTO feedback
        (id, source_id, workspace_id, project_id, rating, rating_scale, body, submitter_label,
@@ -40,11 +42,16 @@ const seedFeedbackRow = async function seedFeedbackRow(
       sourceId,
       workspaceId,
       projectId,
+      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent rating as SQL NULL.
       opts.rating ?? null,
+      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent ratingScale as SQL NULL.
       opts.ratingScale ?? null,
+      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent body as SQL NULL.
       opts.body ?? null,
+      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent submitterLabel as SQL NULL.
       opts.submitterLabel ?? null,
       opts.status ?? 'new',
+      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent linkedIssueId as SQL NULL.
       opts.linkedIssueId ?? null,
       100,
     )
@@ -65,8 +72,8 @@ describe('handles POST /api/projects/:id/feedback/bulk-mark-reviewed', () => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
     await mintSource(testFixture)
     const src = await firstSourceId(testFixture.projectId)
-    const id1 = await seedFeedbackRow(src, testFixture.workspaceId, testFixture.projectId, { status: 'new' })
-    const id2 = await seedFeedbackRow(src, testFixture.workspaceId, testFixture.projectId, { status: 'actioned' })
+    const id1 = await seedFeedbackRow(src, testFixture, { status: 'new' })
+    const id2 = await seedFeedbackRow(src, testFixture, { status: 'actioned' })
 
     const res = await fetchNativeApi(
       `http://localhost/api/projects/${testFixture.projectId}/feedback/bulk-mark-reviewed`,
@@ -90,7 +97,7 @@ describe('handles POST /api/projects/:id/feedback/bulk-mark-reviewed', () => {
     const other = await seedProjectFixture({ role: 'owner' })
     await mintSource(other)
     const otherSrc = await firstSourceId(other.projectId)
-    const foreignId = await seedFeedbackRow(otherSrc, other.workspaceId, other.projectId)
+    const foreignId = await seedFeedbackRow(otherSrc, other)
 
     const res = await fetchNativeApi(
       `http://localhost/api/projects/${testFixture.projectId}/feedback/bulk-mark-reviewed`,
@@ -130,13 +137,13 @@ describe('handles POST /api/projects/:id/feedback/bulk-convert-to-issue', () => 
     const testFixture = await seedProjectFixture({ role: 'owner' })
     await mintSource(testFixture)
     const src = await firstSourceId(testFixture.projectId)
-    const id1 = await seedFeedbackRow(src, testFixture.workspaceId, testFixture.projectId, {
+    const id1 = await seedFeedbackRow(src, testFixture, {
       body: 'Love it',
       rating: 1,
       ratingScale: 'thumbs',
       submitterLabel: 'a@b.com',
     })
-    const id2 = await seedFeedbackRow(src, testFixture.workspaceId, testFixture.projectId, {
+    const id2 = await seedFeedbackRow(src, testFixture, {
       rating: -1,
       ratingScale: 'thumbs',
     })
@@ -158,8 +165,7 @@ describe('handles POST /api/projects/:id/feedback/bulk-convert-to-issue', () => 
       .all<{ linked_issue_id: string; status: string }>()
     expect(rows.results).toHaveLength(2)
     Iterable.forEach(rows.results, (row) => {
-      expect(row.linked_issue_id).toBe(created.id)
-      expect(row.status).toBe('actioned')
+      expect(row).toMatchObject({ linked_issue_id: created.id, status: 'actioned' })
     })
 
     const issue = await env.DB.prepare('SELECT title, body FROM issues WHERE id = ?')
@@ -175,9 +181,9 @@ describe('handles POST /api/projects/:id/feedback/bulk-convert-to-issue', () => 
     const testFixture = await seedProjectFixture({ role: 'owner' })
     await mintSource(testFixture)
     const src = await firstSourceId(testFixture.projectId)
-    const freshId = await seedFeedbackRow(src, testFixture.workspaceId, testFixture.projectId)
+    const freshId = await seedFeedbackRow(src, testFixture)
     const existingIssue = await seedIssue(testFixture.workspaceId, testFixture.projectId, testFixture.userId)
-    const convertedId = await seedFeedbackRow(src, testFixture.workspaceId, testFixture.projectId, {
+    const convertedId = await seedFeedbackRow(src, testFixture, {
       linkedIssueId: existingIssue.id,
       status: 'actioned',
     })
@@ -215,7 +221,7 @@ describe('handles POST /api/projects/:id/feedback/bulk-convert-to-issue', () => 
     const testFixture = await seedProjectFixture({ role: 'owner' })
     await mintSource(testFixture)
     const src = await firstSourceId(testFixture.projectId)
-    const id1 = await seedFeedbackRow(src, testFixture.workspaceId, testFixture.projectId)
+    const id1 = await seedFeedbackRow(src, testFixture)
 
     const res = await fetchNativeApi(
       `http://localhost/api/projects/${testFixture.projectId}/feedback/bulk-convert-to-issue`,
