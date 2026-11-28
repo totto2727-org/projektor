@@ -220,6 +220,7 @@ const resolveAncestorChain = async function resolveAncestorChain(
   page: Pick<WikiPageChange, 'pageId' | 'parentId'>,
 ): Promise<string[]> {
   const chain = [page.pageId]
+  // oxlint-disable-next-line rules/no-let -- The cursor advances up the current parent chain until the depth or root limit.
   let cur = page.parentId
   while (
     Predicate.isNotNullish(cur) &&
@@ -313,6 +314,7 @@ const insertNotifications = async function insertNotifications(
   }
   const now = currentEpochSeconds()
   const values = deliverable.map((delivery) => ({
+    // oxlint-disable-next-line rules/no-raw-crypto -- Allocate notification IDs synchronously in delivery order before batch inserts.
     id: crypto.randomUUID(),
     workspaceId: ctx.workspaceId,
     userId: delivery.userId,
