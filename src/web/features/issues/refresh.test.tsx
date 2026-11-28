@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+import { Array } from 'effect'
+import { useCallback } from 'react'
+import { assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { createIssue, readIssuePage, searchIssues, updateIssue } from './actions.ts'
 import { IssueBulkProvider, IssueSelectionControl } from './components/issue-list/bulk-actions.tsx'
@@ -19,15 +21,15 @@ import type { IssuesInitialData, IssuesRoute } from './views/issues-page.tsx'
 const { installIssueMatchMedia } = await vi.hoisted(async () => import('./test/browser.ts'))
 
 vi.mock(import('./components/lazy-markdown-editor.tsx'), () => ({
-  IssueMarkdownEditor: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
-    <textarea
-      aria-label='Markdown editor'
-      value={value}
-      onChange={(event) => {
+  IssueMarkdownEditor: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => {
+    const handleChange = useCallback(
+      (event: React.ChangeEvent<HTMLTextAreaElement>): void => {
         onChange(event.currentTarget.value)
-      }}
-    />
-  ),
+      },
+      [onChange],
+    )
+    return <textarea aria-label='Markdown editor' value={value} onChange={handleChange} />
+  },
 }))
 const listData = function listData(): IssuesInitialData {
   return {
@@ -156,6 +158,10 @@ describe('canonical issues SSR refresh', () => {
     })
     expect(fetch).not.toHaveBeenCalled()
   })
+})
+
+describe('canonical epic refresh and issue navigation', () => {
+  beforeEach(installIssueMatchMedia)
 
   test('renders canonical refreshed epics after creation without any browser primary query', async () => {
     expect.hasAssertions()
@@ -204,6 +210,10 @@ describe('canonical issues SSR refresh', () => {
     expect(fetch).not.toHaveBeenCalled()
     expect(readIssuePage).not.toHaveBeenCalled()
   })
+})
+
+describe('canonical issue search and pagination', () => {
+  beforeEach(installIssueMatchMedia)
 
   test('submits canonical search and cursor GET navigation with all authorized selectors and no primary query', async () => {
     expect.hasAssertions()
@@ -216,7 +226,8 @@ describe('canonical issues SSR refresh', () => {
     const submissions: { method: string; action: string | null; values: FormData }[] = []
     view.container.addEventListener('submit', (event) => {
       event.preventDefault()
-      const form = event.target as HTMLFormElement
+      const form = event.target
+      assert.instanceOf(form, HTMLFormElement)
       submissions.push({
         method: form.method,
         action: form.getAttribute('action'),
@@ -224,28 +235,54 @@ describe('canonical issues SSR refresh', () => {
       })
     })
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
-    expect(submissions[0].method).toBe('get')
-    expect(submissions[0].action).toBe('/issues')
-    expect(submissions[0].values.get('cursor')).toBe('next-page')
-    expect(submissions[0].values.get('workspace')).toBe(workspace.slug)
-    expect(submissions[0].values.get('projectId')).toBe(project.id)
-    expect(submissions[0].values.get('status')).toBe('todo')
-    expect(submissions[0].values.getAll('tag')).toStrictEqual(['one', 'one', 'two'])
+    const [first] = submissions
+    expect({
+      method: first.method,
+      action: first.action,
+      cursor: first.values.get('cursor'),
+      workspace: first.values.get('workspace'),
+      projectId: first.values.get('projectId'),
+      status: first.values.get('status'),
+      tags: first.values.getAll('tag'),
+    }).toStrictEqual({
+      method: 'get',
+      action: '/issues',
+      cursor: 'next-page',
+      workspace: workspace.slug,
+      projectId: project.id,
+      status: 'todo',
+      tags: ['one', 'one', 'two'],
+    })
     fireEvent.input(screen.getByRole('searchbox', { name: 'Search issues' }), {
       target: { value: 'Canonical term' },
     })
     await waitFor(() => {
       expect(submissions).toHaveLength(2)
     })
-    expect(submissions[1].values.get('q')).toBe('Canonical term')
-    expect(submissions[1].values.has('cursor')).toBe(false)
-    expect(submissions[1].values.get('workspace')).toBe(workspace.slug)
-    expect(submissions[1].values.get('projectId')).toBe(project.id)
-    expect(submissions[1].values.getAll('tag')).toStrictEqual(['one', 'one', 'two'])
-    expect(screen.getAllByText('Original issue').length).toBeGreaterThan(0)
-    expect(readIssuePage).not.toHaveBeenCalled()
-    expect(searchIssues).not.toHaveBeenCalled()
+    const [, second] = submissions
+    expect({
+      query: second.values.get('q'),
+      hasCursor: second.values.has('cursor'),
+      workspace: second.values.get('workspace'),
+      projectId: second.values.get('projectId'),
+      tags: second.values.getAll('tag'),
+    }).toStrictEqual({
+      query: 'Canonical term',
+      hasCursor: false,
+      workspace: workspace.slug,
+      projectId: project.id,
+      tags: ['one', 'one', 'two'],
+    })
+    expect({
+      hasOriginalIssue: Array.isArrayNonEmpty(screen.getAllByText('Original issue')),
+      pageQueries: vi.mocked(readIssuePage).mock.calls.length,
+      searchQueries: vi.mocked(searchIssues).mock.calls.length,
+    }).toStrictEqual({ hasOriginalIssue: true, pageQueries: 0, searchQueries: 0 })
   })
+})
+
+describe('saved views and unload protection', () => {
+  beforeEach(installIssueMatchMedia)
 
   test('scopes named views per user and workspace, applying only on explicit interaction', async () => {
     sessionStorage.clear()
@@ -276,20 +313,22 @@ describe('canonical issues SSR refresh', () => {
     await act(async () => {
       await hook.result.current.doSaveView()
     })
-    expect(hook.result.current.savedViews).toHaveLength(1)
-    expect(onApply).not.toHaveBeenCalled()
-    expect(localStorage).toHaveLength(0)
+    expect({
+      saved: hook.result.current.savedViews.length,
+      applied: onApply.mock.calls.length,
+      local: localStorage.length,
+    }).toStrictEqual({ saved: 1, applied: 0, local: 0 })
     expect(sessionStorage.key(0)).toContain('user-a:workspace:')
     act(() => {
       hook.result.current.applyView(hook.result.current.savedViews[0])
     })
     expect(onApply).toHaveBeenCalledWith(filters)
     hook.rerender({ userId: 'user-b', workspaceSlug: 'workspace' })
-    expect(hook.result.current.savedViews).toHaveLength(0)
+    const otherUserCount = hook.result.current.savedViews.length
     hook.rerender({ userId: 'user-a', workspaceSlug: 'other' })
-    expect(hook.result.current.savedViews).toHaveLength(0)
+    const otherWorkspaceCount = hook.result.current.savedViews.length
     hook.rerender({ userId: 'user-a', workspaceSlug: 'workspace' })
-    expect(hook.result.current.savedViews).toHaveLength(1)
+    expect([otherUserCount, otherWorkspaceCount, hook.result.current.savedViews.length]).toStrictEqual([0, 0, 1])
     act(() => {
       hook.result.current.deleteView('Personal')
     })
@@ -317,6 +356,10 @@ describe('canonical issues SSR refresh', () => {
     globalThis.dispatchEvent(saved)
     expect(saved.defaultPrevented).toBe(false)
   })
+})
+
+describe('bulk issue status refresh', () => {
+  beforeEach(installIssueMatchMedia)
 
   test('applies bulk status changes through scoped mutations and refreshes canonical results', async () => {
     expect.hasAssertions()
