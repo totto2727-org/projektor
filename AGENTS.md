@@ -56,6 +56,9 @@ Resolve native request dependencies only at execution boundaries.
 Treat `null` and `undefined` as the same missing value in application logic.
 When a protocol assigns different meanings to an omitted field and an explicit `null`, decode that distinction into named states at the boundary.
 Reserve local `rules/prefer-is-nullish` exceptions for a documented external contract that requires the distinction.
+Reject exceptions justified solely by earlier application behavior.
+Write a required JSON `null` at the field or return site. If lint flags it, limit the `unicorn/no-null` exception to that line and name the contract it serves.
+Avoid constants, wrappers and re-exports whose sole purpose is to bypass lint.
 Entity retrieval, authorization and mutations execute in Core through concrete, typed domain operations.
 Each browser ServerFn calls its named Core operation, not a public HTTP endpoint, generic dispatcher or remote SQL interface.
 Core verifies credentials and resolves current membership, credential confinement and effective project permissions.
