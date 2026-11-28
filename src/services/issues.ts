@@ -132,12 +132,11 @@ export const getIssue = function getIssue(
     const predicate = isNonEmptyText(id)
       ? eq(schema.issues.id, id)
       : match && and(eq(schema.projects.key, match[1]), eq(schema.issues.number, Number(match[2])))
-    if (Predicate.isNullish(predicate)) {
-      return
-    }
-    return issueSelect(db)
-      .where(and(eq(schema.issues.workspaceId, workspaceId), predicate))
-      .get()
+    return Predicate.isNullish(predicate)
+      ? undefined
+      : issueSelect(db)
+          .where(and(eq(schema.issues.workspaceId, workspaceId), predicate))
+          .get()
   })
 }
 export const findIssueIdByRef = function findIssueIdByRef(
@@ -147,22 +146,20 @@ export const findIssueIdByRef = function findIssueIdByRef(
 ): Effect.Effect<string | undefined, DataQueryError> {
   return queryEffect('findIssueIdByRef', async () => {
     const match = ISSUE_REF_PATTERN.exec(ref)
-    if (!match) {
-      return
-    }
-    const issueNumber = Number(match[2])
-    const row = await drizzle(db, { schema })
-      .select({ id: schema.issues.id })
-      .from(schema.issues)
-      .innerJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
-      .where(
-        and(
-          eq(schema.issues.workspaceId, workspaceId),
-          eq(schema.projects.key, match[1]),
-          eq(schema.issues.number, issueNumber),
-        ),
-      )
-      .get()
+    const row = match
+      ? await drizzle(db, { schema })
+          .select({ id: schema.issues.id })
+          .from(schema.issues)
+          .innerJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
+          .where(
+            and(
+              eq(schema.issues.workspaceId, workspaceId),
+              eq(schema.projects.key, match[1]),
+              eq(schema.issues.number, Number(match[2])),
+            ),
+          )
+          .get()
+      : undefined
     return row?.id
   })
 }
