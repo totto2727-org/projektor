@@ -1,5 +1,6 @@
 import { String, Predicate, Iterable, Effect, Function, Schema } from 'effect'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import type { Mock } from 'vite-plus/test'
 
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 import { registeredDefinition } from '#tests/server-function-registration.ts'
@@ -33,6 +34,7 @@ import { issueIdentity, project, scope, workspace } from './test/fixtures.ts'
 const stringIdentifier: unknown = expect.any(globalThis.String)
 const visibleWikiPages: unknown = expect.arrayContaining([
   { id: 'wiki-a', title: 'Visible guide', slug: 'guide', project_id: project.id },
+  // oxlint-disable-next-line unicorn/no-null -- Workspace-wide Wiki pages have no project ID.
   { id: 'wiki-global', title: 'Workspace guide', slug: 'workspace-guide', project_id: null },
 ])
 
@@ -44,7 +46,12 @@ const databases: ReturnType<typeof issueDataFixture>[] = []
  */
 const decodeActionInput = Function.memoize(Schema.decodeUnknownEffect<Schema.Decoder<unknown>>)
 const actionTuple = Function.memoize(Schema.Tuple<Readonly<Schema.Decoder<unknown>[]>>)
-const fixture = function fixture(options: { origin?: string } = {}) {
+const fixture = function fixture(options: { origin?: string } = {}): {
+  invoke: (action: object, input: unknown) => Promise<unknown>
+  invalidated: Mock<() => void>
+  database: ReturnType<typeof issueDataFixture>
+  r2: R2Bucket
+} {
   const database = issueDataFixture()
   databases.push(database)
   const invalidated = vi.fn<() => void>()
@@ -100,6 +107,7 @@ describe('individual issue ServerFn authorization and contracts', () => {
       ok: false,
       status: 404,
     })
+    // oxlint-disable-next-line unicorn/no-null -- An explicit null clears the review status.
     await expect(invoke(setAttachmentReviewStatus, { ...input, status: null })).resolves.toStrictEqual({
       ok: true,
       value: { ok: true },
@@ -107,6 +115,7 @@ describe('individual issue ServerFn authorization and contracts', () => {
     expect(
       sqliteRowFields(database.sqlite.prepare("SELECT review_status FROM attachments WHERE id='review-file'").get()),
     ).toStrictEqual({
+      // oxlint-disable-next-line unicorn/no-null -- The cleared review status is persisted as SQL NULL.
       review_status: null,
     })
     expect(invalidated).toHaveBeenCalledTimes(3)
@@ -134,7 +143,9 @@ describe('individual issue ServerFn authorization and contracts', () => {
       name: 'Updated',
       goal: 'Direct command',
       status: 'active',
+      // oxlint-disable-next-line unicorn/no-null -- Explicit null clears the sprint start date.
       startDate: null,
+      // oxlint-disable-next-line unicorn/no-null -- Explicit null clears the sprint end date.
       endDate: null,
     }
     await runInOrder(['sprint-hidden', 'sprint-other'], async (sprintId): Promise<void> => {
@@ -497,6 +508,7 @@ describe('individual issue ServerFn authorization and contracts', () => {
     data.set('workspaceSlug', workspace.slug)
     data.set('projectId', project.id)
     data.set('title', 'Created')
+    // oxlint-disable-next-line unicorn/no-null -- Native action state starts as null.
     await expect(invoke(createIssue, [null, data])).resolves.toMatchObject({ ok: false, status: 403 })
     expect(sqliteRowFields(database.sqlite.prepare('SELECT COUNT(*) AS count FROM issues').get())).toStrictEqual({
       count: 4,
@@ -513,6 +525,7 @@ describe('individual issue ServerFn authorization and contracts', () => {
     formData.set('priority', 'medium')
     formData.set('method', 'DELETE')
     formData.set('path', '/api/workspaces/other')
+    // oxlint-disable-next-line unicorn/no-null -- Native action state starts as null.
     await expect(native.invoke(createIssue, [null, formData])).resolves.toMatchObject({ ok: true })
     expect(
       sqliteRowFields(
