@@ -188,7 +188,7 @@ describe('upload policy and compensation', () => {
       role: 'member',
       grant: `
     INSERT INTO user_groups (id,workspace_id,name,created_at) VALUES ('g1','w1','Readers',1);
-    INSERT INTO user_group_members (group_id,user_id,added_by,added_at) VALUES ('g1','u1',1);
+    INSERT INTO user_group_members (group_id,user_id,added_by,added_at) VALUES ('g1','u1','u1',1);
     INSERT INTO group_project_grants (group_id,project_id,role) VALUES ('g1','p1','viewer');
   `,
       denial: 'forbidden',
