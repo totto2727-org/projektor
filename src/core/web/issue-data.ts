@@ -159,7 +159,7 @@ export const readDataComments = function readDataComments(workspaceId: string, i
 export const readDataLinks = function readDataLinks(workspaceId: string, issue: Issue): IssueRead<IssueLink[]> {
   return Effect.gen(function* () {
     const { db } = yield* RequestServices
-    return normalizeLinks(yield* listLinksForIssue(db, workspaceId, issue.id).pipe(Effect.mapError(dataError)))
+    return normalizeLinks(yield* listLinksForIssue({ db, workspaceId }, issue.id).pipe(Effect.mapError(dataError)))
   })
 }
 export const readDataAttachments = function readDataAttachments(

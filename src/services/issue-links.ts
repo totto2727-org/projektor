@@ -5,6 +5,7 @@ import type { Effect } from 'effect'
 
 import { drizzle, schema } from '#db'
 
+import type { ServiceCtx } from './commands/types.ts'
 import { queryEffect } from './errors.ts'
 import type { DataQueryError } from './errors.ts'
 
@@ -46,19 +47,18 @@ const relativeLink = function relativeLink(
 /**
  * The application supplies current linked-project visibility alongside parent authorization.
  *
- * @param {D1Database} db Database that stores issues and links.
- * @param {string} workspaceId Workspace that owns the issue.
+ * @param {Pick<ServiceCtx, 'db' | 'workspaceId'>} scope The database and workspace containing the issue.
  * @param {string} issueId Issue whose incoming and outgoing links to read.
  * @param {SQL} [visibility] Current visibility predicate for linked projects.
  * @returns {Effect.Effect<IssueLinkRow[], DataQueryError>} Links visible to the caller in creation order.
  */
 export const listLinksForIssue = function listLinksForIssue(
-  db: D1Database,
-  workspaceId: string,
+  scope: Pick<ServiceCtx, 'db' | 'workspaceId'>,
   issueId: string,
   visibility?: SQL,
 ): Effect.Effect<IssueLinkRow[], DataQueryError> {
   return queryEffect('listLinksForIssue', async (): Promise<IssueLinkRow[]> => {
+    const { db, workspaceId } = scope
     const orm = drizzle(db, { schema })
     const touchesIssue = or(eq(schema.issueLinks.sourceIssueId, issueId), eq(schema.issueLinks.targetIssueId, issueId))
     const rows = await orm

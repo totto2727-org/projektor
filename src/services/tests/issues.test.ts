@@ -188,7 +188,7 @@ describe('issue and related pure data queries', () => {
       },
     ])
     await expect(runTestEffect(listComments(db, 'wb', 'i1'))).resolves.toStrictEqual([])
-    await expect(runTestEffect(listLinksForIssue(db, 'wa', 'i2'))).resolves.toStrictEqual([
+    await expect(runTestEffect(listLinksForIssue({ db, workspaceId: 'wa' }, 'i2'))).resolves.toStrictEqual([
       {
         createdAt: 1,
         createdById: 'u',
@@ -201,7 +201,7 @@ describe('issue and related pure data queries', () => {
         type: 'blocked_by',
       },
     ])
-    await expect(runTestEffect(listLinksForIssue(db, 'wb', 'i2'))).resolves.toStrictEqual([])
+    await expect(runTestEffect(listLinksForIssue({ db, workspaceId: 'wb' }, 'i2'))).resolves.toStrictEqual([])
     await expect(runTestEffect(batchLoadCustomFields(db, 'wa', ['other']))).resolves.toStrictEqual({})
   })
 
@@ -296,7 +296,7 @@ describe('issue and related pure data queries', () => {
       issueInsert.run(id, index + 100)
       linkInsert.run(`link-${index}`, id)
     })
-    const links = await runTestEffect(listLinksForIssue(db, 'wa', 'i1'))
+    const links = await runTestEffect(listLinksForIssue({ db, workspaceId: 'wa' }, 'i1'))
     expect({
       reads: prepares.mock.calls.length,
       total: links.length,

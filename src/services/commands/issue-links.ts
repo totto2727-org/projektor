@@ -220,7 +220,5 @@ export const listLinksForIssue = async function listLinksForIssue(
     }
   }
 
-  return Effect.runPromise(
-    queryLinks(ctx.db, ctx.workspaceId, issueId, visibleProjectPredicate(ctx, schema.projects.id) ?? undefined),
-  )
+  return Effect.runPromise(queryLinks(ctx, issueId, visibleProjectPredicate(ctx, schema.projects.id) ?? undefined))
 }

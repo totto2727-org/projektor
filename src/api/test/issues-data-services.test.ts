@@ -187,9 +187,9 @@ describe('shared issue queries over the API D1 pool', () => {
     const other = await seedProjectFixture({ role: 'owner' })
     await expect(runTestEffect(queries.getIssue(env.DB, other.workspaceId, { id: issue.id }))).resolves.toBeUndefined()
     await expect(runTestEffect(queries.listComments(env.DB, other.workspaceId, issue.id))).resolves.toStrictEqual([])
-    await expect(runTestEffect(queries.listLinksForIssue(env.DB, other.workspaceId, issue.id))).resolves.toStrictEqual(
-      [],
-    )
+    await expect(
+      runTestEffect(queries.listLinksForIssue({ db: env.DB, workspaceId: other.workspaceId }, issue.id)),
+    ).resolves.toStrictEqual([])
     await expect(
       runTestEffect(queries.batchLoadCustomFields(env.DB, other.workspaceId, [issue.id])),
     ).resolves.toStrictEqual({})
@@ -214,7 +214,9 @@ describe('shared issue queries over the API D1 pool', () => {
         1,
       )
       .run()
-    const links = await runTestEffect(queries.listLinksForIssue(env.DB, scenario.fixture.workspaceId, target.id))
+    const links = await runTestEffect(
+      queries.listLinksForIssue({ db: env.DB, workspaceId: scenario.fixture.workspaceId }, target.id),
+    )
     expect(links[0]).toMatchObject({
       type: 'blocked_by',
       linkedIssueId: source.id,
