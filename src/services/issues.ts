@@ -508,10 +508,9 @@ export const searchIssues = function searchIssues(
       clauses.push('AND i.project_id = ?')
       params.push(options.projectId)
     }
-    const { visibility } = options
-    if (visibility) {
-      clauses.push(`AND ${visibility.sql}`)
-      params.push(...visibility.params)
+    if (options.visibility) {
+      clauses.push(`AND ${options.visibility.sql}`)
+      params.push(...options.visibility.params)
     }
     if (options.review) {
       clauses.push(`AND EXISTS (SELECT 1 FROM attachments review_attachment
