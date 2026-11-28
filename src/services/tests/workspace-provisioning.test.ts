@@ -1,5 +1,5 @@
-import { Array, Iterable } from 'effect'
-import { afterEach, describe, expect, test } from 'vite-plus/test'
+import { Array, Iterable, Predicate } from 'effect'
+import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { seedDefaultCustomFields } from '#commands/custom-fields.ts'
 import { createWorkspace } from '#commands/workspaces.ts'
@@ -7,37 +7,43 @@ import { createTestDatabase } from '@/test/database.ts'
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
 
-const fixture = function fixture() {
+const fixture = function fixture(): ReturnType<typeof createTestDatabase> & {
+  count: (table: string) => number
+  batches: () => number
+} {
   const database = createTestDatabase()
   databases.push(database)
   // The node fixture omits FTS5. This mirror checks provisioning writes, not search behavior.
   database.sqlite.exec(`CREATE TABLE wiki_fts (page_id TEXT, workspace_id TEXT, title TEXT, content TEXT, tags TEXT);
     INSERT INTO users (id,email,name,created_at) VALUES ('u','u@example.test','User',1);`)
-  let batches = 0
+  const batch = vi.fn<(statements: D1PreparedStatement[]) => Promise<D1Result[]>>(async (statements) => {
+    database.sqlite.exec('BEGIN')
+    try {
+      const results = Array.isArrayEmpty(statements)
+        ? []
+        : await globalThis.Array.fromAsync(statements.values().map(async (statement) => statement.all()))
+      database.sqlite.exec('COMMIT')
+      return results
+    } catch (error) {
+      database.sqlite.exec('ROLLBACK')
+      throw error
+    }
+  })
   // Model D1 batch atomicity explicitly: the general node fixture uses Promise.all.
   const db = new Proxy(database.db, {
     get(target, key): unknown {
       if (key !== 'batch') {
         return Reflect.get(target, key)
       }
-      return async (statements: D1PreparedStatement[]) => {
-        batches += 1
-        database.sqlite.exec('BEGIN')
-        try {
-          const results = Array.isArrayEmpty(statements)
-            ? []
-            : await globalThis.Array.fromAsync(statements.values().map(async (statement) => statement.all()))
-          database.sqlite.exec('COMMIT')
-          return results
-        } catch (error) {
-          database.sqlite.exec('ROLLBACK')
-          throw error
-        }
-      }
+      return batch
     },
   })
-  const count = (table: string) => database.sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n
-  return { ...database, db, count, batches: () => batches }
+  const count = (table: string): number => {
+    const total = database.sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n
+    assert.ok(Predicate.isNumber(total))
+    return total
+  }
+  return { ...database, db, count, batches: () => batch.mock.calls.length }
 }
 
 describe('atomic workspace provisioning', () => {
@@ -55,11 +61,13 @@ describe('atomic workspace provisioning', () => {
     expect(
       testFixture.sqlite.prepare('SELECT user_id,role FROM workspace_members WHERE workspace_id=?').get(workspace.id),
     ).toMatchObject({ role: 'owner', user_id: 'u' })
-    expect(testFixture.count('task_types')).toBe(4)
-    expect(testFixture.count('task_statuses')).toBe(6)
-    expect(testFixture.count('custom_field_definitions')).toBe(1)
-    expect(testFixture.count('wiki_pages')).toBe(4)
-    expect(testFixture.count('wiki_fts')).toBe(1)
+    expect({
+      types: testFixture.count('task_types'),
+      statuses: testFixture.count('task_statuses'),
+      customFields: testFixture.count('custom_field_definitions'),
+      wikiPages: testFixture.count('wiki_pages'),
+      indexedPages: testFixture.count('wiki_fts'),
+    }).toStrictEqual({ types: 4, statuses: 6, customFields: 1, wikiPages: 4, indexedPages: 1 })
     await seedDefaultCustomFields(testFixture.db, workspace.id)
     await seedDefaultCustomFields(testFixture.db, workspace.id)
     expect(testFixture.count('custom_field_definitions')).toBe(1)
