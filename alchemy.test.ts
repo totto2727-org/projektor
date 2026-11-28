@@ -47,7 +47,7 @@ const register = async function register(
     extraConfig?: Record<string, string>
     accountId?: string
   } = {},
-) {
+): Promise<Effect.Success<typeof WorkerResources> & { stack: Stack['Service'] }> {
   const stack: Stack['Service'] = {
     name: 'projektor',
     stage: local ? 'dev' : 'production',
@@ -60,6 +60,12 @@ const register = async function register(
     ...(includeSecret ? { JWT_SECRET: 'test-existing-production-value' } : {}),
     ...extraConfig,
   })
+  const environment = Effect.succeed({
+    type: 'apiToken' as const,
+    apiToken: Redacted.make('unused-test-only-token'),
+    accountId,
+    source: { type: 'env' as const },
+  })
   const resources = await runTestEffect(
     registration.pipe(
       Effect.provide(NodeServices.layer),
@@ -67,15 +73,7 @@ const register = async function register(
       Effect.provideService(HttpClient.HttpClient, offlineClient),
       Effect.provideService(Stack, stack),
       Effect.provideService(AdoptPolicy, true),
-      Effect.provideService(
-        CloudflareEnvironment,
-        Effect.succeed({
-          type: 'apiToken',
-          apiToken: Redacted.make('unused-test-only-token'),
-          accountId,
-          source: { type: 'env' },
-        }),
-      ),
+      Effect.provideService(CloudflareEnvironment, environment),
       // Registration must not resolve providers, credentials or cloud APIs.
       Effect.provideService(Providers, { kind: 'ProviderCollection', providers: {}, get: Function.constUndefined }),
     ),
@@ -159,6 +157,9 @@ const captureRuntime = async function captureRuntime<E>(
     }
     return Effect.die(new DeploymentIsolationError({ message: `Runtime read deployment input ${key}` }))
   })
+  const forbiddenEnvironment = Effect.die(
+    new DeploymentIsolationError({ message: 'Runtime resolved deployment profile' }),
+  )
   await runTestEffect(
     entrypoint.pipe(
       Effect.provide(NodeServices.layer),
@@ -166,10 +167,7 @@ const captureRuntime = async function captureRuntime<E>(
       Effect.provideService(HttpClient.HttpClient, offlineClient),
       Effect.provideService(Stack, stack),
       Effect.provideService(ConfigProvider.ConfigProvider, provider),
-      Effect.provideService(
-        CloudflareEnvironment,
-        Effect.die(new DeploymentIsolationError({ message: 'Runtime resolved deployment profile' })),
-      ),
+      Effect.provideService(CloudflareEnvironment, forbiddenEnvironment),
       Effect.provideService(Providers, {
         kind: 'ProviderCollection',
         providers: {},
@@ -181,6 +179,19 @@ const captureRuntime = async function captureRuntime<E>(
   )
   const coreEnv = workerEnvironment(stack.resources.Core)
   return { stack, reads, coreEnv }
+}
+
+const expectRateLimiterBinding = function expectRateLimiterBinding(
+  stack: Stack['Service'],
+  id: string,
+  scriptName: string | undefined,
+): void {
+  const namespaces = bindings(stack, id).filter((binding) => binding.type === 'durable_object_namespace')
+  expect(namespaces).toHaveLength(1)
+  expect(namespaces[0]).toMatchObject({ className: 'RateLimiter', name: 'RATE_LIMITER' })
+  expect([namespaces[0].scriptName, namespaces[0].transferredFrom]).toStrictEqual([scriptName, undefined])
+  expect(namespaces[0]).not.toHaveProperty('namespaceId')
+  expect(bindings(stack, id).some((binding) => binding.className === 'WorkspaceHub')).toBe(false)
 }
 
 describe('private Core deployment topology', () => {
@@ -263,7 +274,9 @@ describe('private Core deployment topology', () => {
     })
     expect(core.Props.env).not.toHaveProperty('JWT_SECRET')
   })
+})
 
+describe('registered Worker storage registration', () => {
   test('uses native D1 migrations without custom Actions and directly gates every Worker update', async () => {
     expect.hasAssertions()
     const { stack } = await register(false)
@@ -304,13 +317,14 @@ describe('private Core deployment topology', () => {
       ],
       ([name, id]) => {
         expect(workerEnvironment(core)[name]).toBe(stack.resources[id])
-        expect(stack.resources[id].Adopt).toBe(true)
-        expect(stack.resources[id].RemovalPolicy).toBe('retain')
+        expect(stack.resources[id]).toMatchObject({ Adopt: true, RemovalPolicy: 'retain' })
       },
     )
     expect(workerEnvironment(api).OAUTH_KV).toBe(stack.resources.OAuth)
-    expect(stack.resources.Cache.Props).toStrictEqual({ title: 'projektor' })
-    expect(stack.resources.OAuth.Props).toStrictEqual({ title: 'projektor-oauth' })
+    expect([stack.resources.Cache.Props, stack.resources.OAuth.Props]).toStrictEqual([
+      { title: 'projektor' },
+      { title: 'projektor-oauth' },
+    ])
     expect(stack.resources.Files.Props).toStrictEqual({
       lifecycleRules: [
         {
@@ -360,22 +374,26 @@ describe('private Core deployment topology', () => {
     expect([api.Adopt, core.Adopt]).toStrictEqual([false, false])
     expect(bindings(stack, 'Core').some((binding) => binding.type === 'd1')).toBe(true)
   })
+})
 
+describe('public Worker deployment policies', () => {
   test.each([false, true])('keeps the API-owned RateLimiter namespace and sole cron (dev=%s)', async (local) => {
     expect.hasAssertions()
     const { api, stack } = await register(local)
     expect(api.Props.crons).toStrictEqual(['0 3 * * *'])
-    Iterable.forEach(['Api', 'Core', 'Frontend'], (id) => {
-      const namespaces = bindings(stack, id).filter((binding) => binding.type === 'durable_object_namespace')
-      expect(namespaces).toHaveLength(1)
-      expect(namespaces[0]).toMatchObject({ className: 'RateLimiter', name: 'RATE_LIMITER' })
-      expect(namespaces[0].scriptName).toBe(id === 'Api' ? undefined : deployment.api.name)
-      expect(namespaces[0].transferredFrom).toBeUndefined()
-      expect(namespaces[0]).not.toHaveProperty('namespaceId')
-      expect(bindings(stack, id).some((binding) => binding.className === 'WorkspaceHub')).toBe(false)
+    Iterable.forEach(
+      [
+        ['Api', undefined],
+        ['Core', deployment.api.name],
+        ['Frontend', deployment.api.name],
+      ] as const,
+      ([id, scriptName]) => {
+        expectRateLimiterBinding(stack, id, scriptName)
+      },
+    )
+    Iterable.forEach([stack.resources.Core, stack.resources.Frontend], (resource) => {
+      expect(resource.Props).not.toHaveProperty('crons')
     })
-    expect(stack.resources.Core.Props).not.toHaveProperty('crons')
-    expect(stack.resources.Frontend.Props).not.toHaveProperty('crons')
   })
 
   test('preserves exact public identities, compatibility, adoption and external Access policies', async () => {
@@ -403,9 +421,11 @@ describe('private Core deployment topology', () => {
       expect(resource.Adopt).toBe(true)
       expect(resource.Props).not.toHaveProperty('access')
     })
-    expect(deployment.accountId).toBe('5643a837ef66765e7881c0831a36ebed')
-    expect(deployment.api.origin).toBe('https://projektor-api.totto2727.dev')
-    expect(deployment.frontend.origin).toBe('https://projektor.totto2727.dev')
+    expect(deployment).toMatchObject({
+      accountId: '5643a837ef66765e7881c0831a36ebed',
+      api: { origin: 'https://projektor-api.totto2727.dev' },
+      frontend: { origin: 'https://projektor.totto2727.dev' },
+    })
     expect(deployment.access.domain).toBe(deployment.frontend.hostname)
   })
 })
@@ -502,9 +522,9 @@ describe('deployment environment selection', () => {
       'Frontend',
       'OAuth',
     ])
-    expect(production.api.Adopt).toBe(true)
-    expect(production.core.Props.env).toMatchObject({
-      ENVIRONMENT: productionEnvironmentExpression,
+    expect({ apiAdopt: production.api.Adopt, coreEnv: workerEnvironment(production.core) }).toMatchObject({
+      apiAdopt: true,
+      coreEnv: { ENVIRONMENT: productionEnvironmentExpression },
     })
     expect(workerEnvironment(production.core).DB).toBe(production.stack.resources.Database)
     expectNoStorage(production.stack, 'Api')
