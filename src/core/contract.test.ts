@@ -1,13 +1,21 @@
 import { makeRpcStub, WorkerEnvironment } from 'alchemy/Cloudflare/Workers'
-import { Cause, Effect, Exit, Function, Schema } from 'effect'
+import { Cause, Data, Effect, Exit, Function, Schema } from 'effect'
 import { describe, expect, test, vi } from 'vite-plus/test'
 
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import { decodeCoreReply, invocationCoreBinding } from './client.ts'
+import type { CorePublicError } from './contract.ts'
 import { coreFailure, coreReply } from './contract.ts'
 
+const OriginError = Data.TaggedError('OriginError')<Readonly<{ message: string }>>
+
 const Success = Schema.Struct({ id: Schema.String })
+
+const decodeFailure = async (wire: string): Promise<CorePublicError> => {
+  const decoded = decodeCoreReply(Success, Effect.succeed(wire))
+  return runTestEffect(Effect.flip(decoded))
+}
 
 describe('encoding Core replies', () => {
   test('round trips a validated success through the SDK native envelope', async () => {
@@ -15,7 +23,8 @@ describe('encoding Core replies', () => {
       load: async () => runTestEffect(coreReply('load', Success, Effect.succeed({ id: 'project' }))),
     }
     const client = makeRpcStub<{ load: () => Effect.Effect<string> }>(binding)
-    await expect(runTestEffect(decodeCoreReply(Success, client.load()))).resolves.toStrictEqual({ id: 'project' })
+    const decoded = decodeCoreReply(Success, client.load())
+    await expect(runTestEffect(decoded)).resolves.toStrictEqual({ id: 'project' })
   })
 
   test('returns only explicitly selected public failure fields', async () => {
@@ -30,15 +39,15 @@ describe('encoding Core replies', () => {
         occurrenceId: publicError.occurrenceId,
       },
     })
-    const result = await runTestEffect(Effect.flip(decodeCoreReply(Success, Effect.succeed(wire))))
+    const result = await decodeFailure(wire)
     expect(result.status).toBe(403)
     expect(result.message).toBe('Forbidden')
   })
 
   test.each([
-    ['checked', (secret: string) => Effect.fail(new Error(secret))],
-    ['defect', (secret: string) => Effect.die(new Error(secret))],
-    ['outbound codec', () => Effect.succeed({ id: 42 } as unknown as { id: string })],
+    ['checked', (secret: string) => Effect.fail(new OriginError({ message: secret }))],
+    ['defect', (secret: string) => Effect.die(new OriginError({ message: secret }))],
+    ['outbound codec', () => Effect.succeed({ id: 42 })],
   ] as const)('logs %s diagnostics only at the origin', async (_kind, makeEffect) => {
     const log = vi.spyOn(console, 'error').mockImplementation(Function.constVoid)
     try {
@@ -59,7 +68,7 @@ describe('encoding Core replies', () => {
 describe('validating Core reply schemas', () => {
   test('discards secret-bearing malformed peer responses', async () => {
     const secret = 'private-malformed-wire'
-    const result = await runTestEffect(Effect.flip(decodeCoreReply(Success, Effect.succeed(secret))))
+    const result = await decodeFailure(secret)
     expect(result.status).toBe(502)
     expect(JSON.stringify(result)).not.toContain(secret)
   })
@@ -71,7 +80,7 @@ describe('validating Core reply schemas', () => {
       retryAfter: 5,
     })
     const wire = await runTestEffect(coreReply('update', Success, Effect.fail(error)))
-    const result = await runTestEffect(Effect.flip(decodeCoreReply(Success, Effect.succeed(wire))))
+    const result = await decodeFailure(wire)
     expect(result).toMatchObject({
       details: { currentRevisionId: 'revision', diff: 'public diff' },
       kind: 'conflict',
@@ -82,7 +91,7 @@ describe('validating Core reply schemas', () => {
 
   test('rejects malformed success payloads without including them in the local failure', async () => {
     const wire = '{"_tag":"Success","success":{"id":{"private":"secret"}}}'
-    const result = await runTestEffect(Effect.flip(decodeCoreReply(Success, Effect.succeed(wire))))
+    const result = await decodeFailure(wire)
     expect(result.status).toBe(502)
     expect(JSON.stringify(result)).not.toContain('secret')
   })
@@ -92,7 +101,10 @@ describe('sanitizing errors at the Core origin', () => {
   test('treats mixed defect and checked failures as unexpected at the origin', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(Function.constVoid)
     try {
-      const cause = Cause.combine(Cause.fail(coreFailure(403, 'Forbidden')), Cause.die(new Error('private defect')))
+      const cause = Cause.combine(
+        Cause.fail(coreFailure(403, 'Forbidden')),
+        Cause.die(new OriginError({ message: 'private defect' })),
+      )
       const wire = await runTestEffect(coreReply('load', Success, Effect.failCause(cause)))
       expect(JSON.parse(wire)).toMatchObject({ failure: { status: 500 } })
       expect(wire).not.toContain('private defect')
@@ -105,7 +117,8 @@ describe('sanitizing errors at the Core origin', () => {
   test('sanitizes a malformed application error instead of leaking an encoder defect', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(Function.constVoid)
     try {
-      const wire = await runTestEffect(coreReply('load', Success, Effect.fail(coreFailure(999, 'private bad status'))))
+      const invalid = Effect.fail(coreFailure(999, 'private bad status'))
+      const wire = await runTestEffect(coreReply('load', Success, invalid))
       expect(JSON.parse(wire)).toMatchObject({ failure: { status: 500 } })
       expect(wire).not.toContain('private bad status')
       expect(log).toHaveBeenCalledOnce()
@@ -115,22 +128,29 @@ describe('sanitizing errors at the Core origin', () => {
   })
 })
 
+const expectSanitized = (value: unknown): void => {
+  const json = JSON.stringify(value)
+  expect(json).not.toContain('private detail')
+  expect(json).not.toContain('invalid wire')
+}
+
 describe('handling Core client transport failures', () => {
   test('sanitizes native SDK errors before application reply decoding', async () => {
     const secret = 'private-native-error'
     const binding = {
-      load: async () => {
-        throw new Error(secret)
-      },
+      // oxlint-disable-next-line rules/require-tagged-error -- An SDK transport rejection carries an ordinary Error with private details.
+      load: vi.fn<() => Promise<string>>().mockRejectedValue(new Error(secret)),
     }
     const client = makeRpcStub<{ load: () => Effect.Effect<string> }>(binding)
-    const result = await runTestEffect(Effect.flip(decodeCoreReply(Success, client.load())))
+    const decoded = decodeCoreReply(Success, client.load())
+    const result = await runTestEffect(Effect.flip(decoded))
     expect(result.status).toBe(502)
     expect(JSON.stringify(result)).not.toContain(secret)
     expect(result.message).toBe('The Core service is temporarily unavailable.')
   })
 
   test.each([
+    // oxlint-disable-next-line rules/require-tagged-error -- The client receives untagged transport failures from the remote SDK.
     ['transport', () => Effect.fail(new Error('private detail'))],
     ['reply', () => Effect.succeed('invalid wire')],
   ] as const)('records safe %s correlation without copying private diagnostics', async (stage, makeInvocation) => {
@@ -139,11 +159,9 @@ describe('handling Core client transport failures', () => {
       const invocation = makeInvocation()
       const problem = await runTestEffect(Effect.flip(decodeCoreReply(Success, invocation)))
       expect(problem).toMatchObject({ status: 502 })
-      expect(JSON.stringify(problem)).not.toContain('private detail')
-      expect(JSON.stringify(problem)).not.toContain('invalid wire')
+      expectSanitized(problem)
       expect(log).toHaveBeenCalledWith('[core-client]', { stage, occurrenceId: problem.occurrenceId })
-      expect(JSON.stringify(log.mock.calls)).not.toContain('private detail')
-      expect(JSON.stringify(log.mock.calls)).not.toContain('invalid wire')
+      expectSanitized(log.mock.calls)
     } finally {
       log.mockRestore()
     }
@@ -166,15 +184,14 @@ describe('isolating Core invocations', () => {
 
   test('resolves distinct invocation bindings after a single client construction', async () => {
     const client = makeRpcStub<{ load: () => Effect.Effect<string, never, WorkerEnvironment> }>(invocationCoreBinding)
-    const invocation = (id: string) =>
+    const invocation = (id: string): Effect.Effect<typeof Success.Type, CorePublicError> =>
       decodeCoreReply(Success, client.load()).pipe(
         Effect.provideService(WorkerEnvironment, {
           CORE: { load: async () => runTestEffect(coreReply('load', Success, Effect.succeed({ id }))) },
         }),
       )
-    await expect(Promise.all(['first', 'second'].map((id) => runTestEffect(invocation(id))))).resolves.toStrictEqual([
-      { id: 'first' },
-      { id: 'second' },
-    ])
+    await expect(
+      Promise.all(['first', 'second'].map(async (id) => runTestEffect(invocation(id)))),
+    ).resolves.toStrictEqual([{ id: 'first' }, { id: 'second' }])
   })
 })
