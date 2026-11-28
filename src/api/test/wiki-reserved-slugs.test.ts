@@ -1,10 +1,12 @@
+import { String, Predicate } from 'effect'
 import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { wikiRouter } from '#api/routes/wiki.ts'
 import { RESERVED_WIKI_SLUGS } from '#commands/wiki.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import m0060 from '#migrations/0060_wiki_reserved_slug_rename.sql?raw'
-import { runInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedFixture } from './helpers.ts'
@@ -30,6 +32,29 @@ const applyReservedSlugMigration = async function applyReservedSlugMigration(): 
  * PROJ-811: every fixed first path segment under /api/wiki is matched before the /:slug
  * catch-all, so a page with that slug could never load.
  */
+const slugOf = async (id: string): Promise<undefined | string> => {
+  const page = await env.DB.prepare('SELECT slug FROM wiki_pages WHERE id = ?').bind(id).first<{
+    slug: string
+  }>()
+  return page?.slug
+}
+
+describe('wiki router reserved paths', () => {
+  test('reserves every fixed first segment registered on the wiki router', () => {
+    const fixedSegments = new Set(
+      wikiRouter.routes
+        .map((route) => route.path.split('/')[1])
+        .filter((segment) => Predicate.isString(segment))
+        .filter((seg) => String.isNonEmpty(seg))
+        .filter((seg) => !seg.startsWith(':'))
+        .filter((seg) => seg !== '*'),
+    )
+    expect(fixedSegments.size).toBeGreaterThan(5)
+    const missing = [...fixedSegments].filter((seg) => !RESERVED_WIKI_SLUGS.has(seg))
+    expect(missing).toStrictEqual([])
+  })
+})
+
 describe('reserved wiki slugs (PROJ-811)', () => {
   beforeEach<WikiSlugTestContext>(async (context) => {
     const fixture = await seedFixture({ role: 'admin' })
@@ -38,18 +63,6 @@ describe('reserved wiki slugs (PROJ-811)', () => {
     const workspaceId = fixture.workspace.id
     const userId = fixture.user.id
     context.wikiFixture = { slug, token, userId, workspaceId }
-  })
-
-  test('reserves every fixed first segment registered on the wiki router', () => {
-    const fixedSegments = new Set(
-      wikiRouter.routes
-        .map((route) => route.path.split('/')[1] ?? '')
-        .filter(Boolean)
-        .filter((seg) => !seg.startsWith(':') && seg !== '*'),
-    )
-    expect(fixedSegments.size).toBeGreaterThan(5)
-    const missing = [...fixedSegments].filter((seg) => !RESERVED_WIKI_SLUGS.has(seg))
-    expect(missing).toStrictEqual([])
   })
 
   test<WikiSlugTestContext>('auto-slugs a reserved title with a -page suffix, and the page loads', async ({
@@ -98,35 +111,32 @@ describe('reserved wiki slugs (PROJ-811)', () => {
     wikiFixture: { userId, workspaceId },
   }) => {
     const now = currentEpochSeconds()
-    const insert = (
-      pageSlug: string,
-      deletedAt: number | null,
-    ): { id: ReturnType<typeof crypto.randomUUID>; stmt: D1PreparedStatement } => {
-      const id = crypto.randomUUID()
+    const insert = async (pageSlug: string): Promise<{ id: string; stmt: D1PreparedStatement }> => {
+      const id = await runTestEffect(fixtureUuid)
       return {
         id,
         stmt: env.DB.prepare(
           `INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content,
 					 parent_id, created_by_id, updated_by_id, created_at, updated_at, deleted_at)
-					 VALUES (?, ?, NULL, ?, ?, '', NULL, ?, ?, ?, ?, ?)`,
-        ).bind(id, workspaceId, pageSlug, pageSlug, userId, userId, now, now, deletedAt),
+					 VALUES (?, ?, NULL, ?, ?, '', NULL, ?, ?, ?, ?, NULL)`,
+        ).bind(id, workspaceId, pageSlug, pageSlug, userId, userId, now, now),
       }
     }
-    const search = insert('search', null)
-    const exportPage = insert('export', null)
+    const search = await insert('search')
+    const exportPage = await insert('export')
     // Forces the second pass
-    const exportTaken = insert('export-page', null)
-    const trashed = insert('trash', now)
-    await env.DB.batch([search.stmt, exportPage.stmt, exportTaken.stmt, trashed.stmt])
+    const exportTaken = await insert('export-page')
+    const trashed = await insert('trash')
+    await env.DB.batch([
+      search.stmt,
+      exportPage.stmt,
+      exportTaken.stmt,
+      trashed.stmt,
+      env.DB.prepare('UPDATE wiki_pages SET deleted_at = ? WHERE id = ?').bind(now, trashed.id),
+    ])
 
     await applyReservedSlugMigration()
 
-    const slugOf = async (id: string): Promise<undefined | string> => {
-      const page = await env.DB.prepare('SELECT slug FROM wiki_pages WHERE id = ?').bind(id).first<{
-        slug: string
-      }>()
-      return page?.slug
-    }
     await expect(slugOf(search.id)).resolves.toBe('search-page')
     await expect(slugOf(exportTaken.id)).resolves.toBe('export-page')
     await expect(slugOf(exportPage.id)).resolves.toBe(`export-page-${exportPage.id.replaceAll('-', '').slice(0, 8)}`)
