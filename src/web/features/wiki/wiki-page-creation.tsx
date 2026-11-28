@@ -1,7 +1,7 @@
 'use client'
 
 import { Array, Predicate, String } from 'effect'
-import { useId, useMemo } from 'react'
+import { useCallback, useId, useMemo } from 'react'
 import type { JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -34,7 +34,15 @@ export const CreatePageForm = ({ creation }: { creation: WikiPageCreation }): JS
     setCreateContent: handleContentChange,
     onCreateTemplateChange: handleTemplateChange,
     cancelCreate: handleCancel,
+    onCreateTitleChange,
+    onCreateSlugChange,
   } = form
+  const onTitleChange = useCallback((event: React.ChangeEvent<HTMLInputElement>): void => {
+    onCreateTitleChange(event.target.value)
+  }, [onCreateTitleChange])
+  const onSlugChange = useCallback((event: React.ChangeEvent<HTMLInputElement>): void => {
+    onCreateSlugChange(event.target.value)
+  }, [onCreateSlugChange])
   const formId = useId()
   const templateOptions = useMemo<SelectOption[]>(
     () => [BLANK_TEMPLATE_OPTION, ...templates.map(({ slug: value, title: label }) => ({ label, value }))],
@@ -74,9 +82,7 @@ export const CreatePageForm = ({ creation }: { creation: WikiPageCreation }): JS
           id={`${formId}-title`}
           type='text'
           value={form.createTitle}
-          onChange={(event) => {
-            form.onCreateTitleChange(event.target.value)
-          }}
+          onChange={onTitleChange}
           placeholder='Page title'
           className='w-full px-3 py-2 border border-border rounded text-sm bg-bg text-text-base box-border text-base'
         />
@@ -89,9 +95,7 @@ export const CreatePageForm = ({ creation }: { creation: WikiPageCreation }): JS
           id={`${formId}-slug`}
           type='text'
           value={form.createSlug}
-          onChange={(event) => {
-            form.onCreateSlugChange(event.target.value)
-          }}
+          onChange={onSlugChange}
           placeholder='auto-derived-from-title'
           className='w-full px-3 py-2 border border-border rounded text-sm bg-bg text-text-base box-border font-mono'
         />
