@@ -42,16 +42,29 @@ export const AttachmentUploadForm = ({
           as='span'
           variant='outline'
           size='sm'
+          // oxlint-disable-next-line react/forbid-component-props -- Keep the file-picker label full-width and touch-sized on narrow screens.
           className='max-sm:w-full max-sm:min-h-[44px] truncate block text-center'
         >
           {filename || 'Choose file'}
         </Button>
       </label>
       <div className='flex gap-2 max-sm:w-full'>
-        <Button type='submit' disabled={!filename} variant='primary' className='max-sm:flex-1 max-sm:min-h-[44px]'>
+        <Button
+          type='submit'
+          disabled={!filename}
+          variant='primary'
+          // oxlint-disable-next-line react/forbid-component-props -- Keep this attachment action touch-sized and flexible on narrow screens.
+          className='max-sm:flex-1 max-sm:min-h-[44px]'
+        >
           Upload
         </Button>
-        <Button type='button' onClick={onCancel} variant='outline' className='max-sm:flex-1 max-sm:min-h-[44px]'>
+        <Button
+          type='button'
+          onClick={onCancel}
+          variant='outline'
+          // oxlint-disable-next-line react/forbid-component-props -- Keep this attachment action touch-sized and flexible on narrow screens.
+          className='max-sm:flex-1 max-sm:min-h-[44px]'
+        >
           Cancel
         </Button>
       </div>
@@ -89,6 +102,7 @@ const useWikiAttachmentSearch = function useWikiAttachmentSearch(
     const controller = new AbortController()
     const search = async (): Promise<void> => {
       try {
+        // oxlint-disable-next-line rules/no-effect-runtime-run -- This debounced search effect owns the request and aborts it on cleanup.
         const response = await Effect.runPromise(
           serverQuery(searchWikiAttachments)({ query: request.query.trim(), workspaceSlug: request.workspaceSlug }),
           { signal: controller.signal },
@@ -122,6 +136,29 @@ const useWikiAttachmentSearch = function useWikiAttachmentSearch(
     clearResults,
   }
 }
+
+const renderWikiSearchResults = (
+  results: WikiSearchResult[],
+  linking: boolean,
+  selectWikiPage: React.MouseEventHandler<HTMLButtonElement>,
+): JSX.Element => (
+  <ul className='list-none m-0 p-0 flex flex-col gap-1 max-h-56 overflow-y-auto'>
+    {results.map((result) => (
+      <li key={result.id}>
+        <button
+          type='button'
+          disabled={linking}
+          data-page-id={result.id}
+          onClick={selectWikiPage}
+          className='w-full text-left px-[0.625rem] py-2 border border-border rounded text-sm
+									bg-surface hover:bg-bg transition-colors min-h-[44px]'
+        >
+          {result.title}
+        </button>
+      </li>
+    ))}
+  </ul>
+)
 
 export const WikiPageLinkForm = ({
   workspaceSlug,
@@ -170,24 +207,7 @@ export const WikiPageLinkForm = ({
     },
     [onCancel],
   )
-  const renderWikiSearchResults = (): JSX.Element => (
-    <ul className='list-none m-0 p-0 flex flex-col gap-1 max-h-56 overflow-y-auto'>
-      {results.map((result) => (
-        <li key={result.id}>
-          <button
-            type='button'
-            disabled={linking}
-            data-page-id={result.id}
-            onClick={selectWikiPage}
-            className='w-full text-left px-[0.625rem] py-2 border border-border rounded text-sm
-									bg-surface hover:bg-bg transition-colors min-h-[44px]'
-          >
-            {result.title}
-          </button>
-        </li>
-      ))}
-    </ul>
-  )
+
   return (
     <div className='flex flex-col gap-2 max-w-sm max-sm:max-w-none'>
       <input
@@ -203,13 +223,14 @@ export const WikiPageLinkForm = ({
         className='px-[0.625rem] py-[0.5rem] border border-border rounded text-sm bg-bg text-text-base min-h-[44px]'
       />
       {searching && <p className='text-xs text-text-muted m-0'>Searching…</p>}
-      {Array.isArrayNonEmpty(results) && renderWikiSearchResults()}
+      {Array.isArrayNonEmpty(results) && renderWikiSearchResults(results, linking, selectWikiPage)}
       <div className='flex gap-2'>
         <Button
           onClick={onCancel}
           disabled={linking}
           variant='outline'
           size='sm'
+          // oxlint-disable-next-line react/forbid-component-props -- Keep the attachment action touch-sized and flexible on narrow screens.
           className='max-sm:flex-1 max-sm:min-h-[44px]'
         >
           Cancel
@@ -299,11 +320,18 @@ export const UrlLinkForm = ({
           onClick={onAdd}
           disabled={linking || !urlValue.trim()}
           variant='primary'
+          // oxlint-disable-next-line react/forbid-component-props -- Keep the attachment action touch-sized and flexible on narrow screens.
           className='max-sm:flex-1 max-sm:min-h-[44px]'
         >
           {linking ? 'Adding…' : 'Add'}
         </Button>
-        <Button onClick={onCancel} disabled={linking} variant='outline' className='max-sm:flex-1 max-sm:min-h-[44px]'>
+        <Button
+          onClick={onCancel}
+          disabled={linking}
+          variant='outline'
+          // oxlint-disable-next-line react/forbid-component-props -- Keep this attachment action touch-sized and flexible on narrow screens.
+          className='max-sm:flex-1 max-sm:min-h-[44px]'
+        >
           Cancel
         </Button>
       </div>
