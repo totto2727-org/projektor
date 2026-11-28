@@ -3,7 +3,7 @@ import { readdir, readFile, writeFile } from 'node:fs/promises'
 
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Locator, Page, TestInfo } from '@playwright/test'
-import { Iterable, Predicate } from 'effect'
+import { Data, Iterable, Predicate } from 'effect'
 
 import { HTTP_FORBIDDEN, HTTP_CREATED, HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -16,6 +16,8 @@ import {
   textAttachment,
 } from './reader-fixtures.ts'
 import { readAcceptanceJson } from './response-json.ts'
+
+const BrowserGeometryError = Data.TaggedError('BrowserGeometryError')<Readonly<{ message: string }>>
 
 const JSON_INDENT = 2
 const NO_MATCHES = 0
@@ -88,7 +90,7 @@ const observeBrowser = function observeBrowser(page: Page, testInfo: TestInfo): 
   return audit
 }
 
-test.beforeEach(async ({ page }, testInfo) => {
+test.beforeEach(({ page }, testInfo) => {
   observeBrowser(page, testInfo)
 })
 
@@ -96,7 +98,7 @@ test.afterEach(async ({ page }, testInfo) => {
   observeBrowser(page, testInfo)
   const audits = testAudits.get(testInfo.testId) ?? []
   const path = testInfo.outputPath('browser-audit.json')
-  await writeFile(path, JSON.stringify({ project: testInfo.project.name, audits }, null, JSON_INDENT))
+  await writeFile(path, JSON.stringify({ project: testInfo.project.name, audits }, undefined, JSON_INDENT))
   await testInfo.attach('browser-audit', { path, contentType: 'application/json' })
   testAudits.delete(testInfo.testId)
   Iterable.forEach(audits, (audit) => {
@@ -113,6 +115,29 @@ const waitForViewTransitions = async function waitForViewTransitions(): Promise<
   }
 }
 
+const verifyCheckpointLayout = (layout: BrowserAudit['checkpoints'][number]['layout'], name: string): void => {
+  if (Predicate.isNotNullish(layout.gap)) {
+    expect(layout.gutter, `${name}: page gutter must be positive`).toBeGreaterThan(ZERO_PIXELS)
+    expect(layout.gutter, `${name}: content must not touch the project navigation border`).toBeCloseTo(
+      layout.gap,
+      DECIMAL_PIXEL_PRECISION,
+    )
+  }
+  if (Predicate.isNotNullish(layout.sidebarBorder)) {
+    expect(layout.sidebarBorder, `${name}: sidebar divider must use the theme border color`).toBe(layout.themeBorder)
+  }
+  Iterable.forEach(layout.tables, (table) => {
+    expect(table.display, `${name}: Markdown must preserve native table layout`).toBe('table')
+    expect(table.wrap, `${name}: wide table cells must not collapse into single-letter columns`).toBe('normal')
+    if (Predicate.isNotNullish(table.rowWidth)) {
+      expect(table.rowWidth, `${name}: Markdown rows must fill the table`).toBeCloseTo(
+        table.width,
+        WHOLE_PIXEL_PRECISION,
+      )
+    }
+  })
+}
+
 const checkpoint = async function checkpoint(page: Page, testInfo: TestInfo, name: string): Promise<void> {
   await page.evaluate(waitForViewTransitions)
   if (new URL(page.url()).pathname === '/settings/groups') {
@@ -126,7 +151,7 @@ const checkpoint = async function checkpoint(page: Page, testInfo: TestInfo, nam
   const viewportWidth = page.viewportSize()?.width
   expect(viewportWidth, 'Acceptance viewport must be explicit').toBeDefined()
   if (Predicate.isNullish(viewportWidth)) {
-    throw new Error('Acceptance viewport must be explicit.')
+    throw new BrowserGeometryError({ message: 'Acceptance viewport must be explicit.' })
   }
   const layout = await page.evaluate(() => {
     const content = document.querySelector<HTMLElement>('.projektor-page-content')
@@ -155,26 +180,7 @@ const checkpoint = async function checkpoint(page: Page, testInfo: TestInfo, nam
       })),
     }
   })
-  if (Predicate.isNotNullish(layout.gap)) {
-    expect(layout.gutter, `${name}: page gutter must be positive`).toBeGreaterThan(ZERO_PIXELS)
-    expect(layout.gutter, `${name}: content must not touch the project navigation border`).toBeCloseTo(
-      layout.gap,
-      DECIMAL_PIXEL_PRECISION,
-    )
-  }
-  if (Predicate.isNotNullish(layout.sidebarBorder)) {
-    expect(layout.sidebarBorder, `${name}: sidebar divider must use the theme border color`).toBe(layout.themeBorder)
-  }
-  Iterable.forEach(layout.tables, (table) => {
-    expect(table.display, `${name}: Markdown must preserve native table layout`).toBe('table')
-    expect(table.wrap, `${name}: wide table cells must not collapse into single-letter columns`).toBe('normal')
-    if (Predicate.isNotNullish(table.rowWidth)) {
-      expect(table.rowWidth, `${name}: Markdown rows must fill the table`).toBeCloseTo(
-        table.width,
-        WHOLE_PIXEL_PRECISION,
-      )
-    }
-  })
+  verifyCheckpointLayout(layout, name)
   observeBrowser(page, testInfo).checkpoints.push({
     name,
     url: page.url(),
@@ -325,7 +331,7 @@ const assertShell = async function assertShell(page: Page): Promise<void> {
   } else {
     await expect(page.getByRole('list', { exact: true, name: 'Primary navigation' })).toBeVisible()
   }
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 }
 
 test('issue review targets persist optional selection and four statuses across focused views and issue summaries', async ({
@@ -346,7 +352,7 @@ test('issue review targets persist optional selection and four statuses across f
   })
   expect(createdProject.status(), await createdProject.text()).toBe(HTTP_CREATED)
   const project = await readAcceptanceJson(createdProject, 'project')
-  const createIssue = async (title: string) => {
+  const createIssue = async (title: string): ReturnType<typeof readAcceptanceJson<'issue'>> => {
     const response = await request.post('http://127.0.0.1:4392/api/issues', {
       data: { projectId: project.id, title, status: 'backlog', assigneeId: user.id },
       headers,
@@ -648,14 +654,14 @@ test('workspace review spans projects and unassigned issues with native filtered
     { assigned: false, project: 0, review: 'fixing', tag: 'Fixing' },
     { assigned: true, project: 1, review: 'changes_requested', tag: 'Changes requested' },
     { assigned: false, project: 0, review: 'done', tag: 'Completed target' },
-    { assigned: false, project: 1, review: null, tag: 'Ordinary newest' },
+    { assigned: false, project: 1, tag: 'Ordinary newest' },
   ]
   const issues: {
     id: string
     number: number
     title: string
     targetLabel: string
-    review: string | null
+    review?: string
     project: (typeof projects)[number]
   }[] = []
   await runInOrder(cases, async (fixture): Promise<void> => {
@@ -870,7 +876,7 @@ test('shared Recharts render raw CFD bands and Wiki mobile drawer leaves the hea
     inReview: 1,
   })
   await testInfo.attach('chart-api-data', {
-    body: JSON.stringify(metrics, null, JSON_INDENT),
+    body: JSON.stringify(metrics, undefined, JSON_INDENT),
     contentType: 'application/json',
   })
   await page.reload()
@@ -889,7 +895,7 @@ test('shared Recharts render raw CFD bands and Wiki mobile drawer leaves the hea
   const surface = chart.locator('svg.recharts-surface')
   const box = await surface.boundingBox()
   if (!box) {
-    throw new Error('CFD chart has no rendered surface')
+    throw new BrowserGeometryError({ message: 'CFD chart has no rendered surface' })
   }
   await page.mouse.move(box.x + box.width - TOOLTIP_RIGHT_INSET_PX, box.y + TOOLTIP_TOP_INSET_PX)
   const tooltip = chart.locator('.recharts-tooltip-wrapper')
@@ -900,7 +906,7 @@ test('shared Recharts render raw CFD bands and Wiki mobile drawer leaves the hea
   await page.mouse.move(ZERO_PIXELS, ZERO_PIXELS)
   const lightFill = await areas.last().evaluate((element) => getComputedStyle(element).fill)
   await page.emulateMedia({ colorScheme: 'dark' })
-  await expect.poll(() => areas.last().evaluate((element) => getComputedStyle(element).fill)).not.toBe(lightFill)
+  await expect.poll(async () => areas.last().evaluate((element) => getComputedStyle(element).fill)).not.toBe(lightFill)
   await checkpoint(page, testInfo, 'charts-system-dark-theme')
   await page.emulateMedia({ colorScheme: 'light' })
   const metricsPageResponse = await page.goto(`/metrics?${query}`)
