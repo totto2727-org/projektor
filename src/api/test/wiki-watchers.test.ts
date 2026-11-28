@@ -22,7 +22,7 @@ const seedWatcherFixture = async function seedWatcherFixture(): Promise<WatcherF
   const adminToken = fixture.token
   const { slug } = fixture.workspace
   const workspaceId = fixture.workspace.id
-  const watcher = await seedUser(`w-${crypto.randomUUID().slice(0, 8)}@example.com`)
+  const watcher = await seedUser(`w-${workspaceId}@example.com`)
   const watcherId = watcher.id
   await seedMember(workspaceId, watcherId, 'member')
   const watcherToken = await seedToken(workspaceId, watcherId)
