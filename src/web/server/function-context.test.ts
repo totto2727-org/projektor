@@ -1,4 +1,4 @@
-import { Iterable, Cause, Effect, Exit } from 'effect'
+import { Iterable, Cause, Data, Effect, Exit } from 'effect'
 import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import type { AuthSession, ProjectSummary } from '#core/web/scope.ts'
@@ -38,11 +38,27 @@ const project: ProjectSummary = {
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
 
+class ProgrammerDefect extends Data.TaggedError('ProgrammerDefect')<Record<string, never>> {}
+
+const cleanupDatabases = function cleanupDatabases(): void {
+  resetAuthCachesForTests()
+  Iterable.forEach(databases.splice(0), (database) => {
+    database.close()
+  })
+}
+
+interface FunctionContextFixture {
+  run: <A, E>(operation: Effect.Effect<A, E, RequestServices>) => Promise<A>
+  env: ReturnType<typeof testEnvironment>
+  database: ReturnType<typeof createTestDatabase>
+  invalidated: ReturnType<typeof vi.fn<() => void>>
+}
+
 const fixture = function fixture(
   path = '/_effront/query',
   auth: AuthSession = session,
   catalog: Readonly<ProjectSummary[]> = [project],
-) {
+): FunctionContextFixture {
   resetAuthCachesForTests()
   const database = createTestDatabase()
   databases.push(database)
@@ -87,8 +103,8 @@ const fixture = function fixture(
   })
   const invalidated = vi.fn<() => void>()
   const env = testEnvironment(database.db, auth.user.email)
-  const run = function run<A, E>(operation: Effect.Effect<A, E, RequestServices>): Promise<A> {
-    return runTestEffect(
+  const run = async function run<A, E>(operation: Effect.Effect<A, E, RequestServices>): Promise<A> {
+    const result = await runTestEffect(
       Effect.gen(function* () {
         const request = new Request(`https://front.example.test${path}`, {
           method: 'POST',
@@ -99,34 +115,27 @@ const fixture = function fixture(
           },
         })
         const services = yield* makeRequestServices(request, env)
-        return yield* operation.pipe(
-          Effect.provideService(RequestServices, {
-            ...services,
-            invalidate: services.invalidate.pipe(Effect.tap(() => Effect.sync(invalidated))),
-          }),
-        )
+        const invalidate = services.invalidate.pipe(Effect.tap(() => Effect.sync(invalidated)))
+        const requestServices = { ...services, invalidate }
+        return yield* operation.pipe(Effect.provideService(RequestServices, requestServices))
       }),
     )
+    return result
   }
   return { run, env, database, invalidated }
 }
 
-describe('independent ServerFn authentication and semantic selection', () => {
-  afterEach(() => {
-    resetAuthCachesForTests()
-    Iterable.forEach(databases.splice(0), (database) => {
-      database.close()
-    })
-  })
+describe('workspace and project selectors', () => {
+  afterEach(cleanupDatabases)
 
   test('resolves a workspace query without a page URL or inferred project', async () => {
     const { run, invalidated } = fixture()
     const context = await run(resolveFunctionContext({ workspaceSlug: 'alpha' }, { requireWorkspace: true }))
-    expect(context.workspaceSlug).toBe('alpha')
+    expect(context).toMatchObject({
+      workspaceSlug: 'alpha',
+      scope: { selection: { kind: 'workspace' }, user: { id: 'user-a' }, auth: { kind: 'human', method: 'dev' } },
+    })
     expect(context.projectId).toBeUndefined()
-    expect(context.scope.selection.kind).toBe('workspace')
-    expect(context.scope.user.id).toBe('user-a')
-    expect(context.scope.auth).toStrictEqual({ kind: 'human', method: 'dev' })
     expect(context).not.toHaveProperty('api')
     expect(invalidated).not.toHaveBeenCalled()
   })
@@ -154,6 +163,10 @@ describe('independent ServerFn authentication and semantic selection', () => {
     expect(context.workspaceSlug).toBe('beta')
     expect(context.projectId).toBeUndefined()
   })
+})
+
+describe('invalid and unauthorized selectors', () => {
+  afterEach(cleanupDatabases)
 
   test.each([
     [{ requireWorkspace: true }, 'Select a workspace for this operation.'],
@@ -209,6 +222,10 @@ describe('independent ServerFn authentication and semantic selection', () => {
     await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
     await expect(operation).rejects.toMatchObject({ status: 404 })
   })
+})
+
+describe('serverfn failure propagation', () => {
+  afterEach(cleanupDatabases)
 
   test('preserves typed authentication failures and never invalidates during resolution', async () => {
     const { run, env, invalidated } = fixture()
@@ -221,7 +238,7 @@ describe('independent ServerFn authentication and semantic selection', () => {
 
   test('does not catch defects or transform interruption into a result abstraction', async () => {
     const { run } = fixture()
-    const failure = new Error('programmer defect')
+    const failure = new ProgrammerDefect({})
     const defect = await run(
       Effect.gen(function* () {
         const services = yield* RequestServices
