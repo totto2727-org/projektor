@@ -9,14 +9,13 @@ import { HTTP_CONFLICT } from '#contracts/http-status.ts'
 import { JSON_NULL } from '#contracts/json-null.ts'
 import { isWikiRevisionSpecified } from '#contracts/wiki-revision.ts'
 import { FunctionError, unwrapResult } from '@/client/functions.ts'
-import { useUnsavedUnloadGuard } from '@/features/issues/utils/use-unsaved-unload-guard.ts'
 
 import { getWikiDraftState, getWikiPage } from './actions.ts'
 import { EditFields } from './form-schemas.ts'
 import { useServerDraftAutosave } from './wiki-draft-autosave.ts'
 import { differsFromPublished } from './wiki-draft-lifecycle.ts'
+import { useUnsavedChangesGuard } from './wiki-edit-unsaved-guard.ts'
 import type { DraftStatus, ServerDraft, WikiPageData, WikiSeed } from './wiki-page-model.ts'
-import type { NavigationWindow } from './wiki-page-reading.ts'
 import { useWikiSeed } from './wiki-seed-context.ts'
 
 const LATEST_REVISION_INDEX = 0
@@ -35,41 +34,6 @@ const readPublishedPage = async function readPublishedPage(
   slug: string,
 ): Promise<Extract<Awaited<ReturnType<typeof getWikiPage>>, { ok: true }>['value']> {
   return unwrapResult(await Effect.runPromise(query(getWikiPage)({ workspaceSlug, slug })))
-}
-
-/*
- * PROJ-800: closing or reloading the tab mid-edit asks first when there are unsaved
- * changes — a debounced draft can't be flushed from an unloading page reliably.
- */
-const useUnsavedChangesGuard = function useUnsavedChangesGuard(dirty: boolean): void {
-  useUnsavedUnloadGuard(dirty)
-  useEffect((): (() => void) | undefined => {
-    if (!dirty) {
-      return undefined
-    }
-    const onNavigate = (event: NavigateEvent): void => {
-      const destination = new URL(event.destination.url)
-      if (
-        destination.origin === globalThis.location.origin &&
-        destination.pathname === globalThis.location.pathname &&
-        destination.search === globalThis.location.search
-      ) {
-        return
-      }
-      if (
-        event.cancelable &&
-        // oxlint-disable-next-line no-alert -- Cancel dirty-page navigation synchronously while the navigate event is still cancelable.
-        !globalThis.confirm('Leave this page with unsaved changes? Save your changes first to avoid losing them.')
-      ) {
-        event.preventDefault()
-      }
-    }
-    const browserWindow: NavigationWindow = globalThis
-    browserWindow.navigation?.addEventListener('navigate', onNavigate)
-    return () => {
-      browserWindow.navigation?.removeEventListener('navigate', onNavigate)
-    }
-  }, [dirty])
 }
 
 /*
@@ -237,64 +201,73 @@ const useWikiDraftRecovery = (
   return { draftBanner, draftStatus, setDraftBanner, setDraftStatus, loadDraftForEdit }
 }
 
-export const useWikiEditing = function useWikiEditing(
-  workspaceSlug: string | undefined,
-  page: WikiPageData | null,
-  latestRevisionId: string | null | undefined,
-): WikiEditingState {
-  const seed = useWikiSeed()
+interface WikiEditEditor {
+  workspaceSlug: string | undefined
+  page: WikiPageData | null
+  latestRevisionId: string | null | undefined
+  fields: ReturnType<typeof useWikiEditFields>
+  session: ReturnType<typeof useWikiEditState>
+  recovery: ReturnType<typeof useWikiDraftRecovery>
+  autosave: ReturnType<typeof useServerDraftAutosave>
+}
+
+const useWikiEditState = function useWikiEditState(seed: WikiSeed): {
+  editing: boolean
+  setEditing: React.Dispatch<React.SetStateAction<boolean>>
+  operationRef: React.RefObject<boolean>
+  sessionRef: React.RefObject<number>
+  saving: boolean
+  setSaving: React.Dispatch<React.SetStateAction<boolean>>
+  saveError: string | undefined
+  setSaveError: React.Dispatch<React.SetStateAction<string | undefined>>
+  conflict: boolean
+  setConflict: React.Dispatch<React.SetStateAction<boolean>>
+  startOperation: () => boolean
+  releaseOperation: (session: number) => void
+} {
   const [editing, setEditing] = useState(seed.mode === 'edit')
-  const { editTitle, editContent, baseRevisionId, editVersionRef, setEditTitle, setEditContent, setBaseRevisionId } =
-    useWikiEditFields(seed)
   const { operationRef, sessionRef } = useWikiEditSession()
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string>()
-  // PROJ-797: the last save hit a 409 (someone else saved first).
   const [conflict, setConflict] = useState(false)
-  const { draftBanner, draftStatus, setDraftBanner, setDraftStatus, loadDraftForEdit } = useWikiDraftRecovery(
-    seed,
-    workspaceSlug,
-    sessionRef,
-  )
-  /*
-   * PROJ-507: the revision id of the content the user actually started editing,
-   * frozen at startEdit() time — sent back as baseRevisionId so the server can
-   * detect a concurrent edit landing between load and save (PROJ-484's optimistic
-   * lock). Using the live `latestRevisionId` at save time instead would defeat the
-   * check, since it tracks whatever the page's latest revision is *right now*.
-   * An undefined base is omitted from the Core command payload by saveWikiPage and
-   * uses the transitional last-write-wins path; explicit null instead asserts that the
-   * page has no revisions and can conflict if any exist.
-   * PROJ-495: this same value is what the draft autosave stamps as its own
-   * baseRevisionId, and restoring a draft snaps it back to the draft's own
-   * baseRevisionId — so publishing a restored draft conflict-checks against what the
-   * draft actually started from, not whatever the page's latest revision happens to
-   * be now.
-   */
-
-  const autosave = useServerDraftAutosave({
-    workspaceSlug,
+  const startOperation = (): boolean => {
+    if (operationRef.current) {
+      return false
+    }
+    operationRef.current = true
+    return true
+  }
+  const releaseOperation = (session: number): void => {
+    operationRef.current = false
+    if (sessionRef.current === session) {
+      setSaving(false)
+    }
+  }
+  return {
     editing,
-    editTitle,
-    editContent,
-    page,
-    draftBanner,
-    baseRevisionId,
+    setEditing,
+    operationRef,
+    sessionRef,
     saving,
-    draftStatus,
-  })
-  const {
-    skipLeaveFlushRef,
-    serverHasDraftRef,
-    flushDraftNow,
-    adoptDraftState,
-    discardDraftNow,
-    publishDraft,
-    writeWarning,
-    needsReconciliation,
-  } = autosave
-  useUnsavedChangesGuard(editing && Predicate.isNotNullish(page) && differsFromPublished(page, editTitle, editContent))
+    setSaving,
+    saveError,
+    setSaveError,
+    conflict,
+    setConflict,
+    startOperation,
+    releaseOperation,
+  }
+}
 
+const makeWikiEditStartActions = function makeWikiEditStartActions(editor: WikiEditEditor): {
+  startEdit: () => Promise<void>
+  restoreDraft: () => void
+} {
+  const { page, latestRevisionId, autosave } = editor
+  const { setEditTitle, setEditContent, setBaseRevisionId } = editor.fields
+  const { sessionRef, setSaveError, setEditing } = editor.session
+  const { draftBanner, setDraftBanner, setDraftStatus, loadDraftForEdit } = editor.recovery
+  const { serverHasDraftRef } = autosave
   /*
    * PROJ-495: draft is fetched from the server (not just a local check) so it
    * restores across devices, not only after a same-browser crash. Editing opens
@@ -334,11 +307,23 @@ export const useWikiEditing = function useWikiEditing(
     serverHasDraftRef.current = true
   }
 
+  return { startEdit, restoreDraft }
+}
+
+const makeWikiEditExitActions = function makeWikiEditExitActions(editor: WikiEditEditor): {
+  discardDraft: () => Promise<void>
+  cancelEdit: () => void
+} {
+  const { page } = editor
+  const { editTitle, editContent, editVersionRef, setEditTitle, setEditContent } = editor.fields
+  const { sessionRef, setSaving, setSaveError, setEditing, setConflict, startOperation, releaseOperation } =
+    editor.session
+  const { draftBanner, setDraftBanner, setDraftStatus } = editor.recovery
+  const { skipLeaveFlushRef, discardDraftNow } = editor.autosave
   const discardDraft = async function discardDraft(): Promise<void> {
-    if (!page || operationRef.current) {
+    if (!page || !startOperation()) {
       return
     }
-    operationRef.current = true
     setSaving(true)
     const version = editVersionRef.current
     const session = sessionRef.current
@@ -360,10 +345,7 @@ export const useWikiEditing = function useWikiEditing(
         }
       }
     })().finally(() => {
-      operationRef.current = false
-      if (sessionRef.current === session) {
-        setSaving(false)
-      }
+      releaseOperation(session)
     })
   }
 
@@ -383,11 +365,35 @@ export const useWikiEditing = function useWikiEditing(
     setDraftBanner(undefined)
   }
 
+  return { discardDraft, cancelEdit }
+}
+
+const recordWikiSaveFailure = function recordWikiSaveFailure(
+  editor: WikiEditEditor,
+  session: number,
+  caughtError: unknown,
+): void {
+  if (editor.session.sessionRef.current !== session) {
+    return
+  }
+  editor.session.setSaveError(wikiSaveErrorMessage(caughtError))
+  editor.session.setConflict(isWikiSaveConflict(caughtError))
+  editor.recovery.setDraftStatus('failed')
+}
+
+const makeWikiSaveWithBase = function makeWikiSaveWithBase(
+  editor: WikiEditEditor,
+): (baseOverride?: string | null) => Promise<void> {
+  const { page, workspaceSlug } = editor
+  const { editTitle, editContent, baseRevisionId, editVersionRef, setBaseRevisionId } = editor.fields
+  const { sessionRef, setSaving, setSaveError, setEditing, setConflict, startOperation, releaseOperation } =
+    editor.session
+  const { draftStatus, setDraftStatus, setDraftBanner } = editor.recovery
+  const { skipLeaveFlushRef, adoptDraftState, publishDraft, needsReconciliation } = editor.autosave
   const saveWithBase = async function saveWithBase(baseOverride?: string | null): Promise<void> {
-    if (!page || operationRef.current) {
+    if (!page || !startOperation()) {
       return
     }
-    operationRef.current = true
     const version = editVersionRef.current
     const session = sessionRef.current
     const snapshot = {
@@ -395,14 +401,6 @@ export const useWikiEditing = function useWikiEditing(
       title: editTitle,
       content: editContent,
       base: isWikiRevisionSpecified(baseOverride) ? baseOverride : baseRevisionId,
-    }
-    const recordSaveFailure = (caughtError: unknown): void => {
-      if (sessionRef.current !== session) {
-        return
-      }
-      setSaveError(wikiSaveErrorMessage(caughtError))
-      setConflict(isWikiSaveConflict(caughtError))
-      setDraftStatus('failed')
     }
     const validateSnapshot = (): boolean => {
       if (!Schema.is(EditFields)({ title: snapshot.title, content: snapshot.content, baseRevisionId: snapshot.base })) {
@@ -468,16 +466,26 @@ export const useWikiEditing = function useWikiEditing(
           }
         }
       } catch (caughtError) {
-        recordSaveFailure(caughtError)
+        recordWikiSaveFailure(editor, session, caughtError)
       }
     })().finally(() => {
-      operationRef.current = false
-      if (sessionRef.current === session) {
-        setSaving(false)
-      }
+      releaseOperation(session)
     })
   }
 
+  return saveWithBase
+}
+
+const makeWikiPublishActions = function makeWikiPublishActions(editor: WikiEditEditor): {
+  save: () => void
+  overwriteWithMine: () => Promise<void>
+} {
+  const { page, workspaceSlug } = editor
+  const { setBaseRevisionId } = editor.fields
+  const { setSaveError } = editor.session
+  const { setDraftStatus } = editor.recovery
+  const { adoptDraftState } = editor.autosave
+  const saveWithBase = makeWikiSaveWithBase(editor)
   // Wired straight to onClick, so it must not take the event as an argument.
   const save = function save(): void {
     void saveWithBase()
@@ -510,6 +518,43 @@ export const useWikiEditing = function useWikiEditing(
     }
   }
 
+  return { save, overwriteWithMine }
+}
+
+export const useWikiEditing = function useWikiEditing(
+  workspaceSlug: string | undefined,
+  page: WikiPageData | null,
+  latestRevisionId: string | null | undefined,
+): WikiEditingState {
+  const seed = useWikiSeed()
+  const fields = useWikiEditFields(seed)
+  const session = useWikiEditState(seed)
+  const recovery = useWikiDraftRecovery(seed, workspaceSlug, session.sessionRef)
+  const { editing, saving, saveError, conflict, setEditing } = session
+  const { editTitle, editContent, baseRevisionId, setEditTitle, setEditContent } = fields
+  const { draftBanner, draftStatus } = recovery
+  /*
+   * The revision of the content the user started editing is frozen for optimistic
+   * locking. Undefined keeps the transitional last-write-wins path; explicit null
+   * asserts that no revision exists. A restored draft reinstates its own base.
+   */
+  const autosave = useServerDraftAutosave({
+    workspaceSlug,
+    editing,
+    editTitle,
+    editContent,
+    page,
+    draftBanner,
+    baseRevisionId,
+    saving,
+    draftStatus,
+  })
+  const { flushDraftNow, writeWarning } = autosave
+  useUnsavedChangesGuard(editing && Predicate.isNotNullish(page) && differsFromPublished(page, editTitle, editContent))
+  const editor: WikiEditEditor = { workspaceSlug, page, latestRevisionId, fields, session, recovery, autosave }
+  const { startEdit, restoreDraft } = makeWikiEditStartActions(editor)
+  const { discardDraft, cancelEdit } = makeWikiEditExitActions(editor)
+  const { save, overwriteWithMine } = makeWikiPublishActions(editor)
   return {
     editing,
     setEditing,
