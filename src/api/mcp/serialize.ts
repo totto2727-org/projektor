@@ -391,6 +391,15 @@ const largestResumableCount = function largestResumableCount(
   return Option.getOrElse(Iterable.findFirst(counts, canCutAt), () => MIN_CAPPED_ITEMS)
 }
 
+type CappedPage<P extends { items: unknown[] }> =
+  | P
+  | (Omit<P, 'items' | 'next' | 'truncated' | 'hint'> & {
+      items: P['items'][number][]
+      next?: string
+      truncated: true
+      hint?: string | (P extends { hint?: infer H } ? H : never)
+    })
+
 /**
  * Keeps a `{items, ...}` result under `max` serialized chars by dropping trailing items,
  * so the JSON is never cut mid-document. `truncated:true` marks that it happened.
@@ -402,9 +411,8 @@ const largestResumableCount = function largestResumableCount(
  * @param {P} page The uncapped page, including any tool-specific fields and next cursor.
  * @param {{max?: number, cursorOf?: (index: number) => (string | undefined), canCutAt?: (kept: number) => boolean}} [opts]
  * The size ceiling, cursor lookup for the last kept item and optional safe-cut check.
- * @returns {P | (Omit<P, 'items' | 'next' | 'truncated' | 'hint'> & { items: P['items'][number][], next?: string, truncated: true, hint?: string })} The original page or its truncated wire representation.
+ * @returns {CappedPage<P>} The original page or its truncated wire representation.
  */
-// oxlint-disable-next-line typescript/explicit-module-boundary-types, typescript/explicit-function-return-type -- Inference preserves the generic input metadata and the rebuilt wire shape without asserting an arbitrary P.
 export const capPage = function capPage<P extends { items: unknown[]; next?: string }>(
   page: P,
   opts: {
@@ -413,7 +421,7 @@ export const capPage = function capPage<P extends { items: unknown[]; next?: str
     /** Whether the page may end after `kept` items (e.g. not mid-way through one timestamp). */
     canCutAt?: (kept: number) => boolean
   } = {},
-) {
+): CappedPage<P> {
   const max = opts.max ?? MAX_RESULT_CHARS
   if (Array.isArrayEmpty(page.items) || JSON.stringify(page).length <= max) {
     return page
@@ -446,5 +454,6 @@ export const capPage = function capPage<P extends { items: unknown[]; next?: str
   if (opts.canCutAt && !opts.canCutAt(keptCount)) {
     return page
   }
-  return build(keptCount)
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The spread preserves other metadata, then replaces items and truncated and rebuilds next and hint.
+  return build(keptCount) as CappedPage<P>
 }

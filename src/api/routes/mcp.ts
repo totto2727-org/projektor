@@ -223,6 +223,7 @@ const mcpErrorResponse = function mcpErrorResponse(
   id: unknown,
   error: unknown,
 ): Response {
+  // oxlint-disable-next-line rules/no-raw-crypto -- MCP error data requires one raw UUID occurrence ID per failure.
   const { code, message, data } = toMcpError(error, crypto.randomUUID())
   return httpContext.json(jsonRpcError(id, { code, data, message }))
 }
@@ -381,6 +382,7 @@ const getPromptResponse = async function getPromptResponse(
   body: Record<string, unknown>,
   ctx: ReturnType<typeof ctxFromHono>,
 ): Promise<Response> {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- JSON-RPC params remain unchecked here; getPrompt handles names and consumes argument fields after scope checks.
   const { name, arguments: promptArgs } = (body.params ?? {}) as {
     name: string
     arguments?: Record<string, string>

@@ -22,7 +22,24 @@ import { Array, Iterable, Predicate } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
-type Schema = Record<string, unknown>
+type Schema = object &
+  Partial<
+    Record<
+      | 'type'
+      | 'properties'
+      | 'items'
+      | 'enum'
+      | 'nullable'
+      | 'required'
+      | 'minLength'
+      | 'maxLength'
+      | 'minimum'
+      | 'maximum'
+      | 'minItems'
+      | 'maxItems',
+      unknown
+    >
+  >
 
 export interface ArgIssue {
   path: string
@@ -178,7 +195,7 @@ class ArgumentValidator {
   }
 
   public validateObject(obj: Record<string, unknown>, schema: Schema, path: string): void {
-    const props = Predicate.isObjectOrArray(schema.properties) ? (schema.properties as Record<string, Schema>) : {}
+    const props = Predicate.isObjectOrArray(schema.properties) ? schema.properties : {}
     const prefix = path ? `${path}.` : ''
     if (globalThis.Array.isArray(schema.required)) {
       Iterable.forEach(schema.required, (key) => {
@@ -188,7 +205,7 @@ class ArgumentValidator {
       })
     }
     const required = new Set(globalThis.Array.isArray(schema.required) ? schema.required : [])
-    Iterable.forEach(Object.entries(props), ([key, sub]) => {
+    Iterable.forEach(Object.entries<unknown>(props), ([key, sub]) => {
       const value = obj[key]
       if (!Object.hasOwn(obj, key) || !Predicate.isObjectOrArray(sub)) {
         return

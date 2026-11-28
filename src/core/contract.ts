@@ -43,6 +43,7 @@ export type CoreReply<R, S extends Schema.Top = never> = Effect.Effect<
 export class CorePublicError extends Data.TaggedError('CorePublicError')<CoreProblem> {}
 
 export const newCoreOccurrenceId = function newCoreOccurrenceId(): string {
+  // oxlint-disable-next-line rules/no-raw-crypto -- Core problem occurrence IDs must be fresh UUID URNs.
   return `urn:uuid:${crypto.randomUUID()}`
 }
 

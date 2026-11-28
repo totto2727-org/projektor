@@ -168,6 +168,7 @@ issuesRouter.delete('/:id', async (httpContext) => {
 // Issue leasing for parallel agents (PROJ-184)
 issuesRouter.post('/:id/claim', async (httpContext) => {
   const ctx = ctxFromHono(httpContext)
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- JSON is not validated here; preserve property access and let Core validate agentId.
   const body = (await jsonBody(httpContext).catch(() => ({}))) as { agentId?: string }
   try {
     return httpContext.json(
@@ -181,6 +182,7 @@ issuesRouter.post('/:id/claim', async (httpContext) => {
 
 issuesRouter.post('/:id/release', async (httpContext) => {
   const ctx = ctxFromHono(httpContext)
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- JSON is not validated here; preserve property access and let Core validate agentId.
   const body = (await jsonBody(httpContext).catch(() => ({}))) as { agentId?: string }
   try {
     return httpContext.json(await releaseIssue(ctx, { issueId: httpContext.req.param('id'), agentId: body.agentId }))
