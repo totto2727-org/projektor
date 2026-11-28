@@ -28,6 +28,7 @@ describe('sanitizeFtsQuery (PROJ-518)', () => {
 describe('inChunks for bounded database operations', () => {
   test('returns an empty array without calling op for an empty input', async () => {
     const calls: number[][] = []
+    // oxlint-disable-next-line typescript/require-await -- The mock uses an async boundary so callback failures reject like real database operations.
     const result = await inChunks([], async (chunk: number[]) => {
       calls.push(chunk)
       return []
@@ -39,6 +40,7 @@ describe('inChunks for bounded database operations', () => {
   test('makes a single call when the input is well under the D1 bound-parameter cap', async () => {
     const items = Array.from({ length: 10 }, (_value, index) => index)
     const chunks: number[][] = []
+    // oxlint-disable-next-line typescript/require-await -- Preserve rejection semantics for the asynchronous chunk operation.
     const result = await inChunks(items, async (chunk) => {
       chunks.push(chunk)
       return chunk.map((item) => item * 2)
@@ -51,6 +53,7 @@ describe('inChunks for bounded database operations', () => {
     expect.hasAssertions()
     const items = Array.from({ length: 250 }, (_value, index) => index)
     const chunkSizes: number[] = []
+    // oxlint-disable-next-line typescript/require-await -- Preserve rejection semantics for the asynchronous chunk operation.
     const result = await inChunks(items, async (chunk) => {
       chunkSizes.push(chunk.length)
       return chunk
@@ -69,6 +72,7 @@ describe('inChunks for bounded database operations', () => {
     expect.hasAssertions()
     const items = Array.from({ length: 100 }, (_value, index) => index)
     const chunkSizes: number[] = []
+    // oxlint-disable-next-line typescript/require-await -- Preserve rejection semantics for the asynchronous chunk operation.
     await inChunks(items, async (chunk) => {
       chunkSizes.push(chunk.length)
       return []
@@ -82,6 +86,7 @@ describe('inChunks for bounded database operations', () => {
   test('supports mutation-style callbacks that return no rows', async () => {
     const items = Array.from({ length: 150 }, (_value, index) => index)
     const seen: number[] = []
+    // oxlint-disable-next-line typescript/require-await -- Preserve rejection semantics for the asynchronous chunk operation.
     const result = await inChunks(items, async (chunk) => {
       seen.push(...chunk)
       return []
