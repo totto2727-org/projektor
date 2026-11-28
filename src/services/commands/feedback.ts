@@ -43,6 +43,7 @@ const readAuthorizedProjectFeedback = async function readAuthorizedProjectFeedba
 ): Promise<A> {
   await requireProjectInWorkspace(ctx, projectId)
   await requireProjectAccess(ctx, projectId)
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The Promise read commands must finish both access checks before starting the selected D1 query.
   return Effect.runPromise(makeQuery())
 }
 
@@ -85,6 +86,7 @@ const resolveCorsAllowOrigin = function resolveCorsAllowOrigin(
   requestOrigin: string | null,
 ): string | undefined {
   const origins = source.allowed_origins ?? ''
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Existing stored origin JSON is consulted through includes after the INSERT, including its historical failure behavior.
   const allowed = String.isNonEmpty(origins) ? (JSON.parse(origins) as string[]) : undefined
   return allowed &&
     Predicate.isNotNullish(requestOrigin) &&
@@ -94,20 +96,20 @@ const resolveCorsAllowOrigin = function resolveCorsAllowOrigin(
     : undefined
 }
 
-export const submitFeedback = async function submitFeedback(
+export const submitFeedback = Effect.fn('submitFeedback')(function* (
   db: D1Database,
   { token, body, origin }: { token: string; body: unknown; origin: string | null },
-): Promise<{ id: string; corsAllowOrigin: string | null }> {
-  const tokenHash = await hashFeedbackToken(token)
-  const source = await resolveFeedbackSource(db, tokenHash)
+) {
+  const tokenHash = yield* Effect.promise(async () => hashFeedbackToken(token))
+  const source = yield* Effect.promise(async () => resolveFeedbackSource(db, tokenHash))
   const input = parseSubmitFeedbackBody(body)
-  const id = await insertFeedbackRow(db, source, input)
+  const id = yield* insertFeedbackRow(db, source, input)
   return {
     id,
     // oxlint-disable-next-line unicorn/no-null -- The public Core submission reply requires a nullable CORS origin.
     corsAllowOrigin: resolveCorsAllowOrigin(source, origin) ?? null,
   }
-}
+})
 
 export interface FeedbackView {
   id: string

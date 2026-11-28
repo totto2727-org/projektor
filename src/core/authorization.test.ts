@@ -46,6 +46,7 @@ const fixture = async function fixture(): Promise<
     CF_ACCESS_TEAM_DOMAIN: '',
     CF_ACCESS_AUDIENCE: '',
     invocation: { waitUntil },
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The authorization fixture supplies real D1 and observes waitUntil, while its native KV stub only models misses and discarded writes.
   } as unknown as CoreEnvironment
   const actor: CoreActor = { requestUrl: 'https://api.test/api/issues', method: 'POST', bearer }
   return { ...database, actor, env, waitUntil }

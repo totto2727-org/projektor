@@ -1,4 +1,4 @@
-import { Cause, Predicate, Result } from 'effect'
+import { Cause, MutableRef, Predicate, Result } from 'effect'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -46,7 +46,7 @@ const PRUNE_PROBABILITY = 0.01
 const PRUNE_RETENTION_WINDOWS = 10
 
 const FIRST_WINDOW_COUNT = 1
-let warnedD1Fallback = false
+const warnedD1Fallback = MutableRef.make(false)
 const pruneStaleRateLimitRows = function pruneStaleRateLimitRows(
   db: D1Database,
   windowSecs: number,
@@ -58,8 +58,7 @@ const pruneStaleRateLimitRows = function pruneStaleRateLimitRows(
 const incrementD1Counter = async function incrementD1Counter(
   db: D1Database,
   key: string,
-  slot: number,
-  windowSecs: number,
+  { slot, windowSecs }: { slot: number; windowSecs: number },
 ): Promise<number> {
   /*
    * PROJ-432: one transactional batch, with a SELECT because local D1 may not
@@ -89,8 +88,7 @@ const incrementD1Counter = async function incrementD1Counter(
 const incrementCounter = async function incrementCounter(
   env: RequestRateLimitEnv,
   key: string,
-  windowSecs: number,
-  nowSecs: number,
+  { windowSecs, nowSecs }: { windowSecs: number; nowSecs: number },
 ): Promise<{ count: number; slot: number }> {
   const ns = env.RATE_LIMITER
   if (ns) {
@@ -111,15 +109,14 @@ const incrementCounter = async function incrementCounter(
       clearTimeout(Result.getOrUndefined(timer))
     }
   }
-  if (!warnedD1Fallback) {
-    warnedD1Fallback = true
+  if (MutableRef.compareAndSet(warnedD1Fallback, false, true)) {
     hostDiagnostics.warn(
       'RATE_LIMITER Durable Object binding missing: using the deprecated D1 rate limiter. ' +
         'Declare the existing RateLimiter binding in the Alchemy Worker; the D1 fallback will be removed.',
     )
   }
   const slot = Math.floor(nowSecs / windowSecs) * windowSecs
-  return { count: await incrementD1Counter(env.DB, key, slot, windowSecs), slot }
+  return { count: await incrementD1Counter(env.DB, key, { slot, windowSecs }), slot }
 }
 
 /*
@@ -152,7 +149,7 @@ export const checkRateLimit = async function checkRateLimit(
 
   // PROJ-430: a limiter error or stall is an outage, not a client problem.
   try {
-    const { count, slot } = await incrementCounter(env, key, windowSecs, now)
+    const { count, slot } = await incrementCounter(env, key, { windowSecs, nowSecs: now })
     if (count > limit) {
       const windowRemaining = slot + windowSecs - now
       return { retryAfter: windowRemaining > NO_SECONDS_REMAINING ? windowRemaining : windowSecs }
@@ -178,6 +175,6 @@ export const bumpRateCounter = async function bumpRateCounter(
   key: string,
   windowSecs: number,
 ): Promise<number> {
-  const { count } = await incrementCounter(env, key, windowSecs, currentEpochSeconds())
+  const { count } = await incrementCounter(env, key, { windowSecs, nowSecs: currentEpochSeconds() })
   return count
 }

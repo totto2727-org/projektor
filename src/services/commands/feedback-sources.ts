@@ -1,3 +1,4 @@
+import { BrowserCrypto } from '@effect/platform-browser'
 import { Predicate, Effect, String, Option } from 'effect'
 import { flattenError } from 'zod'
 
@@ -14,6 +15,7 @@ import { currentEpochSeconds } from '#contracts/time.ts'
 import * as feedbackQueries from '#services/feedback.ts'
 
 import { assertProjectAccess, isWorkspaceAdmin, requireProjectInWorkspace } from './access.ts'
+import { commandUuid } from './command-uuid.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 
@@ -37,12 +39,15 @@ export interface FeedbackSourceDetailView extends FeedbackSourceView {
 }
 
 const parseAllowedOrigins = function parseAllowedOrigins(stored: string | null): string[] | undefined {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Source management stores allowedOrigins as JSON and returns historical values without revalidating them.
   return Predicate.isString(stored) && String.isNonEmpty(stored) ? (JSON.parse(stored) as string[]) : undefined
 }
 
-const newRawToken = function newRawToken(): string {
-  return `fbk_${crypto.randomUUID().replaceAll('-', '')}${crypto.randomUUID().replaceAll('-', '')}`
-}
+const newRawToken = Effect.gen(function* () {
+  const first = yield* commandUuid
+  const second = yield* commandUuid
+  return `fbk_${first.replaceAll('-', '')}${second.replaceAll('-', '')}`
+})
 
 interface SourceRow {
   id: string
@@ -102,34 +107,41 @@ export const createFeedbackSource = async function createFeedbackSource(
     throw new ForbiddenError('Insufficient permissions')
   }
 
-  const token = newRawToken()
-  const tokenHash = await sha256Hex(token)
-  const id = crypto.randomUUID()
-  const now = currentEpochSeconds()
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The Promise command returns the credential only after its hash is stored in D1.
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const token = yield* newRawToken
+      const tokenHash = yield* Effect.promise(async () => sha256Hex(token))
+      const id = yield* commandUuid
+      const now = currentEpochSeconds()
 
-  await ctx.db
-    .prepare(
-      `INSERT INTO feedback_sources
+      yield* Effect.promise(async () =>
+        ctx.db
+          .prepare(
+            `INSERT INTO feedback_sources
        (id, token_hash, workspace_id, project_id, name, description, is_active,
         allowed_origins, created_by, created_at, revoked_at)
        VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, NULL)`,
-    )
-    .bind(
-      id,
-      tokenHash,
-      ctx.workspaceId,
-      projectId,
-      name,
-      // oxlint-disable-next-line unicorn/no-null -- The source INSERT requires a D1 binding for its optional configuration.
-      description ?? null,
-      // oxlint-disable-next-line unicorn/no-null -- The source INSERT requires a D1 binding for its optional configuration.
-      allowedOrigins ? JSON.stringify(allowedOrigins) : null,
-      ctx.userId,
-      now,
-    )
-    .run()
+          )
+          .bind(
+            id,
+            tokenHash,
+            ctx.workspaceId,
+            projectId,
+            name,
+            // oxlint-disable-next-line unicorn/no-null -- The source INSERT requires a D1 binding for its optional configuration.
+            description ?? null,
+            // oxlint-disable-next-line unicorn/no-null -- The source INSERT requires a D1 binding for its optional configuration.
+            allowedOrigins ? JSON.stringify(allowedOrigins) : null,
+            ctx.userId,
+            now,
+          )
+          .run(),
+      )
 
-  return { id, token }
+      return { id, token }
+    }).pipe(Effect.provide(BrowserCrypto.layer)),
+  )
 }
 
 export const listFeedbackSources = async function listFeedbackSources(
@@ -264,14 +276,21 @@ export const rotateFeedbackSourceToken = async function rotateFeedbackSourceToke
 
   await requireActiveSourceAdmin(ctx, sourceId, projectId)
 
-  const token = newRawToken()
-  const tokenHash = await sha256Hex(token)
-  await ctx.db
-    .prepare('UPDATE feedback_sources SET token_hash = ? WHERE id = ? AND workspace_id = ?')
-    .bind(tokenHash, sourceId, ctx.workspaceId)
-    .run()
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The Promise command returns the credential only after its hash is stored in D1.
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const token = yield* newRawToken
+      const tokenHash = yield* Effect.promise(async () => sha256Hex(token))
+      yield* Effect.promise(async () =>
+        ctx.db
+          .prepare('UPDATE feedback_sources SET token_hash = ? WHERE id = ? AND workspace_id = ?')
+          .bind(tokenHash, sourceId, ctx.workspaceId)
+          .run(),
+      )
 
-  return { token }
+      return { token }
+    }).pipe(Effect.provide(BrowserCrypto.layer)),
+  )
 }
 
 export const revokeFeedbackSource = async function revokeFeedbackSource(

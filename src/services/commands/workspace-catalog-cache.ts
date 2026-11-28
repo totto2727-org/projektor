@@ -29,6 +29,7 @@ export const createWorkspaceCatalogCache = function createWorkspaceCatalogCache<
         localCache.set(cacheKey, cached)
         return cached
       }
+      // oxlint-disable-next-line rules/no-effect-runtime-run -- The Promise catalog reads D1 only after both caches miss and fills KV before publishing the local result.
       const result = await Effect.runPromise(query(ctx.db, ctx.workspaceId))
       await cache.set(ctx.kv, cacheKey, { value: result, ttlSeconds: WS_META_TTL })
       localCache.set(cacheKey, result)

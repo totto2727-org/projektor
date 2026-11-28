@@ -10,6 +10,7 @@ import { getIssue } from './issues.ts'
 import { EPIC_GOAL_TEMPLATE, PLAYBOOKS } from './playbook-content.ts'
 import type { ServiceCtx } from './types.ts'
 
+const NO_OPEN_CHILDREN = 0
 const DEFAULT_VARIANT = 'bounded'
 const DEFAULT_REVIEW_MODEL = 'opus'
 const DEFAULT_CADENCE = 2
@@ -52,7 +53,7 @@ const fillEpicGoalDirective = function fillEpicGoalDirective(params: {
   ]
 
   const liveData =
-    params.openChildCount > 0
+    params.openChildCount > NO_OPEN_CHILDREN
       ? `**Live data:** ${params.openChildCount} open child ticket(s) on the epic; ` +
         `project agent WIP limit is ${params.wipLimit}.`
       : `**Live data:** the epic has no open child tickets yet — file some before looping; ` +

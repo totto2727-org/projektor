@@ -1,4 +1,5 @@
-import { Effect } from 'effect'
+import { BrowserCrypto } from '@effect/platform-browser'
+import { Cause, Effect } from 'effect'
 
 import { visibleProjectIds } from '#commands/access.ts'
 import { submitFeedback } from '#commands/feedback.ts'
@@ -58,7 +59,12 @@ export const makeApiPublicHandlers = function makeApiPublicHandlers<R>(
       coreReply(
         'apiSubmitFeedback',
         ApiSubmittedFeedback,
-        attempt(async (env) => submitFeedback(env.DB, { token, body, origin })),
+        Effect.flatMap(envSource, (env) =>
+          submitFeedback(env.DB, { token, body, origin }).pipe(
+            Effect.provide(BrowserCrypto.layer),
+            Effect.catchCause((cause) => Effect.fail(publicDomainFailure(Cause.squash(cause)))),
+          ),
+        ),
       ),
     apiGetSharedIssue: (token: string): CoreReply<R> =>
       coreReply(
