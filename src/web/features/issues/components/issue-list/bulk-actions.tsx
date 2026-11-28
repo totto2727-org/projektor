@@ -68,6 +68,13 @@ export const IssueSelectionControl = ({
   issue: Pick<Issue, 'id' | 'number' | 'project_key' | 'title'>
 }): false | JSX.Element => {
   const selection = useContext(Selection)
+  const toggle = selection?.toggle
+  const onSelectionChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>): void => {
+      toggle?.(issue.id, event.currentTarget.checked)
+    },
+    [toggle, issue.id],
+  )
   if (!selection) {
     return false
   }
@@ -76,9 +83,7 @@ export const IssueSelectionControl = ({
       type='checkbox'
       aria-label={`Select ${issue.project_key ?? 'issue'}-${issue.number}`}
       checked={selection.selected.has(issue.id)}
-      onChange={(event) => {
-        selection.toggle(issue.id, event.currentTarget.checked)
-      }}
+      onChange={onSelectionChange}
       className='mr-2 accent-accent'
     />
   )
