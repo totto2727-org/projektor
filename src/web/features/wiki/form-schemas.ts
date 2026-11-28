@@ -28,7 +28,7 @@ export const CreateFields = structInOrder([
   ['title', title],
   ['slug', slug],
   ['content', content],
-  ['parentId', Schema.NullOr(Schema.String)],
+  ['parentId', Schema.UndefinedOr(Schema.String)],
   ['templateSlug', Schema.String.check(Schema.isMaxLength(MAX_SLUG_LENGTH))],
 ])
 export const FilterFields = structInOrder([
@@ -39,7 +39,7 @@ export const FilterFields = structInOrder([
 export const SearchFields = Schema.Struct({ query: Schema.String.check(Schema.isMaxLength(MAX_SEARCH_QUERY_LENGTH)) })
 export const MoveFields = Schema.Struct({ parentId: Schema.String })
 export const AttachmentFields = Schema.Struct({
-  file: Schema.NullOr(UploadFileSchema).check(
+  file: Schema.UndefinedOr(UploadFileSchema).check(
     Schema.makeFilter((file) => Predicate.isNotNullish(file) || 'Choose a file.'),
   ),
 })

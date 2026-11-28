@@ -24,7 +24,7 @@ export interface WikiCreateForm {
   createSlug: string
   createContent: string
   setCreateContent: (value: string) => void
-  createParentId: string | null
+  createParentId: string | undefined
   createError: string | undefined
   createSaving: boolean
   createTemplateSlug: string
@@ -38,7 +38,7 @@ export interface WikiCreateForm {
 
 interface WikiCreateInput {
   values: typeof CreateFields.Type
-  resetInput: (parentId: string | null, clearError: () => void) => void
+  resetInput: (parentId: string | undefined, clearError: () => void) => void
   validate: () => unknown
   isValid: () => boolean
   setContent: (value: string) => void
@@ -53,7 +53,7 @@ const useWikiCreateInput = (seed: WikiSeed): WikiCreateInput => {
       title: seed.createTitle,
       slug: slugify(seed.createTitle),
       content: '',
-      parentId: null as string | null,
+      parentId: undefined as string | undefined,
       templateSlug: '',
     },
     validators: { onChange: Schema.toStandardSchemaV1(CreateFields) },
@@ -79,7 +79,7 @@ const useWikiCreateInput = (seed: WikiSeed): WikiCreateInput => {
     }
   }
 
-  const resetInput = (parentId: string | null, clearError: () => void): void => {
+  const resetInput = (parentId: string | undefined, clearError: () => void): void => {
     createForm.setFieldValue('title', '')
     createForm.setFieldValue('slug', '')
     createForm.setFieldValue('content', '')
@@ -121,9 +121,9 @@ export const useCreatePageForm = function useCreatePageForm(
   const [createError, setCreateError] = useState<string>()
   const [createSaving, setCreateSaving] = useState(false)
 
-  const startCreate = function startCreate(parentId: string | null = null): void {
+  const startCreate = function startCreate(parentId?: string | null): void {
     setCreating(true)
-    input.resetInput(parentId, () => {
+    input.resetInput(parentId ?? undefined, () => {
       setCreateError(undefined)
     })
   }

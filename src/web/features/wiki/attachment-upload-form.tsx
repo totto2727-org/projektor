@@ -15,8 +15,8 @@ import { AttachmentFields } from './form-schemas.ts'
 import { useWikiSeed } from './wiki-seed-context.ts'
 
 const renderWikiAttachmentPicker = (
-  form: { setFieldValue: (name: 'file', value: File | null) => void },
-  uploadFile: File | null,
+  form: { setFieldValue: (name: 'file', value: File | undefined) => void },
+  uploadFile: File | undefined,
 ): JSX.Element => (
   <label className='relative cursor-pointer'>
     <input
@@ -25,7 +25,7 @@ const renderWikiAttachmentPicker = (
       required
       className='sr-only'
       onChange={(event) => {
-        form.setFieldValue('file', event.currentTarget.files?.[0] ?? null)
+        form.setFieldValue('file', event.currentTarget.files?.[0])
       }}
     />
     <Button as='span' variant='outline' size='sm'>
@@ -43,7 +43,7 @@ export const AttachmentUploadForm = ({
 }): undefined | JSX.Element => {
   const seed = useWikiSeed()
   const form = useForm({
-    defaultValues: { file: null as File | null },
+    defaultValues: { file: undefined as File | undefined },
     validators: {
       onMount: Schema.toStandardSchemaV1(AttachmentFields),
       onChange: Schema.toStandardSchemaV1(AttachmentFields),
