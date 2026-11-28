@@ -9,7 +9,16 @@ import { createTestDatabase } from '@/test/database.ts'
 import { handleApiBinaryRequest } from './files.ts'
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
-const fixture = function fixture() {
+interface BinaryFixture {
+  sqlite: ReturnType<typeof createTestDatabase>['sqlite']
+  env: CoreEnvironment
+  bytes: Uint8Array
+  cancel: (reason?: unknown) => void
+  request: (method?: string) => Request<unknown, CfProperties>
+  get: () => Promise<{ body: ReadableStream<Uint8Array>; httpMetadata: { contentType: string } }>
+}
+
+const fixture = function fixture(): BinaryFixture {
   const database = createTestDatabase()
   databases.push(database)
   database.sqlite.exec(`
