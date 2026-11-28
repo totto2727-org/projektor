@@ -13,8 +13,8 @@
  *
  * Deliberately lenient where the services already are: numeric strings pass for
  * number/integer (the Zod schemas use z.coerce), and "true"/"1"/"false"/"0"/"" pass for
- * boolean (BooleanQueryParam). Optional nullish arguments retain the established MCP
- * adapter behavior of being treated as omitted. Required-key presence is checked separately
+ * boolean (BooleanQueryParam). Optional nullish arguments skip this type check. Handlers receive
+ * the supplied fields and can apply explicit clears. Required-key presence is checked separately
  * from its value, so a present null must satisfy the declared type or `nullable: true`.
  */
 
@@ -194,7 +194,7 @@ class ArgumentValidator {
         return
       }
       if (Predicate.isNullish(value) && !required.has(key)) {
-        // Optional nullish arguments remain equivalent to omission for tool handlers.
+        // A handler can use a supplied null to clear a field.
         return
       }
       this.validateValue(value, sub, `${prefix}${key}`)
