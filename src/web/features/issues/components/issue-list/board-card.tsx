@@ -1,4 +1,5 @@
 'use client'
+import { useCallback } from 'react'
 import type { DragEvent, JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -53,6 +54,23 @@ export const BoardCard = ({
   onDragEnd: () => void
   changeStatus: (issueId: string, statusId: string) => void
 }): JSX.Element => {
+  const startDrag = useCallback(
+    (event: DragEvent<HTMLElement>) => {
+      if (window.innerWidth < ISSUE_BOARD_WIDE_MIN_WIDTH) {
+        event.preventDefault()
+        return
+      }
+      writeDraggedIssue(event.dataTransfer, issue.id)
+      onDragStart(issue.id)
+    },
+    [issue.id, onDragStart],
+  )
+  const selectStatus = useCallback(
+    (statusId: string) => {
+      changeStatus(issue.id, statusId)
+    },
+    [changeStatus, issue.id],
+  )
   const pts = getStoryPoints(issue)
   return (
     <div
@@ -68,14 +86,7 @@ export const BoardCard = ({
         href={issueUrl(issue, issue.workspaceSlug)}
         className='block no-underline'
         draggable
-        onDragStart={(event: DragEvent<HTMLElement>) => {
-          if (window.innerWidth < ISSUE_BOARD_WIDE_MIN_WIDTH) {
-            event.preventDefault()
-            return
-          }
-          writeDraggedIssue(event.dataTransfer, issue.id)
-          onDragStart(issue.id)
-        }}
+        onDragStart={startDrag}
         onDragEnd={onDragEnd}
       >
         <div className='font-mono text-[0.72rem] text-text-muted mb-1'>
@@ -92,14 +103,7 @@ export const BoardCard = ({
 			    anchor content (matching the ListSection desktop-table/mobile-card
 			    convention, and avoiding an invalid interactive-in-anchor nesting). */}
       <div className='hidden max-sm:block mt-2'>
-        <StatusSelect
-          issue={issue}
-          statuses={statuses}
-          busy={false}
-          onChange={(statusId) => {
-            changeStatus(issue.id, statusId)
-          }}
-        />
+        <StatusSelect issue={issue} statuses={statuses} busy={false} onChange={selectStatus} />
       </div>
     </div>
   )
