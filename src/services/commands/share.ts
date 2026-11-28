@@ -72,12 +72,12 @@ export const createShareToken = async function createShareToken(
  *
  * @param {D1Database} db Database used for the token, issue and access lookups.
  * @param {string} tokenHash Stored hash of the share token.
- * @returns {Promise<{ issueId: string, workspaceId: string } | undefined>} The issue and workspace IDs for a valid link, or null when access fails.
+ * @returns {Promise<{ issueId: string, workspaceId: string } | undefined>} The issue and workspace IDs for a valid link, or undefined when access fails.
  */
 const resolveLiveShareToken = async function resolveLiveShareToken(
   db: D1Database,
   tokenHash: string,
-): Promise<{ issueId: string; workspaceId: string } | null> {
+): Promise<{ issueId: string; workspaceId: string } | undefined> {
   const now = currentEpochSeconds()
   const row = await db
     .prepare(
