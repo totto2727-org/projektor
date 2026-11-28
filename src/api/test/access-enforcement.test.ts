@@ -108,7 +108,9 @@ describe('covers PROJ-311 group-based project access', () => {
     const result = await listProjects(roles.member.token, slug)
     expect(result.body).toHaveLength(0)
   })
+})
 
+describe('project grant roles and write access', () => {
   test('membership in two groups yields the strongest granted role', async () => {
     const roles = await seedWorkspaceRoles()
     const { slug } = roles.workspace
