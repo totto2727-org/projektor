@@ -67,6 +67,7 @@ const SprintProgress = ({ issues }: { issues: Issue[] }): undefined | JSX.Elemen
         <span>{pct}%</span>
       </div>
       <div className='h-1.5 bg-bg rounded-full overflow-hidden border border-border'>
+        {/* oxlint-disable-next-line react-perf/jsx-no-new-object-as-prop -- The progress bar width follows the current sprint completion percentage. */}
         <div className='h-full rounded-full transition-[width] duration-300 bg-accent' style={{ width: `${pct}%` }} />
       </div>
     </div>
@@ -118,7 +119,9 @@ const renderSprintEditStatus = (
     Status
     <select
       value={sprintEditStatus}
+      // oxlint-disable-next-line react-perf/jsx-no-new-function-as-prop -- The control updates this form field from the current select event.
       onChange={(event) => {
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Preserve the existing select value and validation path, including directly supplied DOM values.
         setSprintEditStatus(event.target.value as 'planned' | 'active' | 'completed')
       }}
       className={`cursor-pointer ${SPRINT_EDIT_INPUT_CLASS}`}
@@ -328,6 +331,7 @@ export const SprintBannerSection = ({
     setSprintEditing(false)
   }, [])
 
+  // oxlint-disable-next-line react-perf/jsx-no-new-function-as-prop -- Editing must capture the current mutable form setters and sprint snapshot.
   const openSprintEdit = function openSprintEdit(): void {
     if (!sprintDetail) {
       return
