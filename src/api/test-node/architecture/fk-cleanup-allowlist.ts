@@ -32,7 +32,10 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
     ],
   },
   'agent_sessions -> issues (SET NULL)': {
-    cleanedBy: ['../services/commands/issues.ts#deleteIssue', '../services/commands/projects.ts#PROJECT_CLEANUP_SQL'],
+    cleanedBy: [
+      '../services/commands/issues.ts#buildIssueDeletionStatements',
+      '../services/commands/projects.ts#PROJECT_CLEANUP_SQL',
+    ],
   },
   'agent_sessions -> workspaces (CASCADE)': {
     cleanedBy: ['../services/commands/workspaces.ts#WORKSPACE_CLEANUP_SQL'],
@@ -66,7 +69,10 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
     ],
   },
   'claim_conflicts -> issues (CASCADE)': {
-    cleanedBy: ['../services/commands/issues.ts#deleteIssue', '../services/commands/projects.ts#PROJECT_CLEANUP_SQL'],
+    cleanedBy: [
+      '../services/commands/issues.ts#buildIssueDeletionStatements',
+      '../services/commands/projects.ts#PROJECT_CLEANUP_SQL',
+    ],
   },
   'claim_conflicts -> workspaces (CASCADE)': {
     cleanedBy: ['../services/commands/workspaces.ts#WORKSPACE_CLEANUP_SQL'],
@@ -82,7 +88,10 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
       'deleteCustomFieldDef refuses while any issue has a value for the field; project/workspace deletes remove values explicitly',
   },
   'custom_field_values -> issues (CASCADE)': {
-    cleanedBy: ['../services/commands/issues.ts#deleteIssue', '../services/commands/projects.ts#PROJECT_CLEANUP_SQL'],
+    cleanedBy: [
+      '../services/commands/issues.ts#buildIssueDeletionStatements',
+      '../services/commands/projects.ts#PROJECT_CLEANUP_SQL',
+    ],
   },
   'enabled_plugins -> workspaces (CASCADE)': {
     cleanedBy: ['../services/commands/workspaces.ts#WORKSPACE_CLEANUP_SQL'],
@@ -94,7 +103,10 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
     ],
   },
   'feedback -> issues (SET NULL)': {
-    cleanedBy: ['../services/commands/issues.ts#deleteIssue', '../services/commands/projects.ts#PROJECT_CLEANUP_SQL'],
+    cleanedBy: [
+      '../services/commands/issues.ts#buildIssueDeletionStatements',
+      '../services/commands/projects.ts#PROJECT_CLEANUP_SQL',
+    ],
   },
   'feedback -> projects (CASCADE)': { cleanedBy: ['../services/commands/projects.ts#PROJECT_CLEANUP_SQL'] },
   'feedback -> workspaces (CASCADE)': {
@@ -116,7 +128,10 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
     ],
   },
   'issue_comments -> issues (CASCADE)': {
-    cleanedBy: ['../services/commands/issues.ts#deleteIssue', '../services/commands/projects.ts#PROJECT_CLEANUP_SQL'],
+    cleanedBy: [
+      '../services/commands/issues.ts#buildIssueDeletionStatements',
+      '../services/commands/projects.ts#PROJECT_CLEANUP_SQL',
+    ],
   },
   'issue_file_claims -> agent_sessions (SET NULL)': {
     cleanedBy: [
@@ -125,13 +140,19 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
     ],
   },
   'issue_file_claims -> issues (CASCADE)': {
-    cleanedBy: ['../services/commands/issues.ts#deleteIssue', '../services/commands/projects.ts#PROJECT_CLEANUP_SQL'],
+    cleanedBy: [
+      '../services/commands/issues.ts#buildIssueDeletionStatements',
+      '../services/commands/projects.ts#PROJECT_CLEANUP_SQL',
+    ],
   },
   'issue_file_claims -> workspaces (CASCADE)': {
     cleanedBy: ['../services/commands/workspaces.ts#WORKSPACE_CLEANUP_SQL'],
   },
   'issue_gate_rejections -> issues (CASCADE)': {
-    cleanedBy: ['../services/commands/issues.ts#deleteIssue', '../services/commands/projects.ts#PROJECT_CLEANUP_SQL'],
+    cleanedBy: [
+      '../services/commands/issues.ts#buildIssueDeletionStatements',
+      '../services/commands/projects.ts#PROJECT_CLEANUP_SQL',
+    ],
   },
   'issue_gate_rejections -> workspaces (CASCADE)': {
     cleanedBy: ['../services/commands/workspaces.ts#WORKSPACE_CLEANUP_SQL'],
@@ -143,13 +164,19 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
     ],
   },
   'issue_leases -> issues (CASCADE)': {
-    cleanedBy: ['../services/commands/issues.ts#deleteIssue', '../services/commands/projects.ts#PROJECT_CLEANUP_SQL'],
+    cleanedBy: [
+      '../services/commands/issues.ts#buildIssueDeletionStatements',
+      '../services/commands/projects.ts#PROJECT_CLEANUP_SQL',
+    ],
   },
   'issue_leases -> workspaces (CASCADE)': {
     cleanedBy: ['../services/commands/workspaces.ts#WORKSPACE_CLEANUP_SQL'],
   },
   'issue_links -> issues (CASCADE)': {
-    cleanedBy: ['../services/commands/issues.ts#deleteIssue', '../services/commands/projects.ts#PROJECT_CLEANUP_SQL'],
+    cleanedBy: [
+      '../services/commands/issues.ts#buildIssueDeletionStatements',
+      '../services/commands/projects.ts#PROJECT_CLEANUP_SQL',
+    ],
   },
   'issue_links -> workspaces (CASCADE)': {
     cleanedBy: ['../services/commands/workspaces.ts#WORKSPACE_CLEANUP_SQL'],
@@ -295,7 +322,10 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
     ],
   },
   'wip_cap_denials -> issues (CASCADE)': {
-    cleanedBy: ['../services/commands/issues.ts#deleteIssue', '../services/commands/projects.ts#PROJECT_CLEANUP_SQL'],
+    cleanedBy: [
+      '../services/commands/issues.ts#buildIssueDeletionStatements',
+      '../services/commands/projects.ts#PROJECT_CLEANUP_SQL',
+    ],
   },
   'wip_cap_denials -> projects (CASCADE)': {
     cleanedBy: ['../services/commands/projects.ts#PROJECT_CLEANUP_SQL'],
