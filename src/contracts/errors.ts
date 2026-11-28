@@ -22,8 +22,9 @@ export abstract class ServiceError extends Error {
 }
 
 export class ValidationError extends ServiceError {
+  // oxlint-disable-next-line rules/no-readonly -- HTTP and MCP validation adapters read the original issues object; keep its binding readonly and enumerable.
   public readonly issues: ZodFlattenOutput
-  public readonly kind = 'validation' as const
+  public kind = 'validation' as const
   // oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
   public constructor(issues: ZodFlattenOutput) {
     super('Validation failed')
@@ -32,8 +33,9 @@ export class ValidationError extends ServiceError {
 }
 
 export class NotFoundError extends ServiceError {
+  // oxlint-disable-next-line rules/no-readonly -- HTTP 404 responses spread these details; keep the error's own enumerable details binding readonly.
   public readonly details?: Record<string, unknown>
-  public readonly kind = 'not_found' as const
+  public kind = 'not_found' as const
   // oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
   public constructor(message = 'Not found', details?: Record<string, unknown>) {
     super(message)
@@ -42,7 +44,7 @@ export class NotFoundError extends ServiceError {
 }
 
 export class ForbiddenError extends ServiceError {
-  public readonly kind = 'forbidden' as const
+  public kind = 'forbidden' as const
   // oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
   public constructor(message = 'Forbidden') {
     super(message)
@@ -50,8 +52,9 @@ export class ForbiddenError extends ServiceError {
 }
 
 export class ConflictError extends ServiceError {
+  // oxlint-disable-next-line rules/no-readonly -- MCP conflict hints read revision details from this error; keep its own enumerable details binding readonly.
   public readonly details?: Record<string, unknown>
-  public readonly kind = 'conflict' as const
+  public kind = 'conflict' as const
   // oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
   public constructor(message = 'Conflict', details?: Record<string, unknown>) {
     super(message)
@@ -60,7 +63,7 @@ export class ConflictError extends ServiceError {
 }
 
 export class PayloadTooLargeError extends ServiceError {
-  public readonly kind = 'payload_too_large' as const
+  public kind = 'payload_too_large' as const
   // oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
   public constructor(message = 'Payload too large') {
     super(message)
@@ -68,7 +71,7 @@ export class PayloadTooLargeError extends ServiceError {
 }
 
 export class UnsupportedMediaTypeError extends ServiceError {
-  public readonly kind = 'unsupported_media_type' as const
+  public kind = 'unsupported_media_type' as const
   // oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
   public constructor(message = 'Unsupported media type') {
     super(message)
