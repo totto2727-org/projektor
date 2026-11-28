@@ -75,6 +75,7 @@ export const RevisionRow = ({
     setDiffError(undefined)
     try {
       const result = unwrapResult(
+        // oxlint-disable-next-line rules/no-effect-runtime-run -- This click handler awaits the query at the browser event boundary.
         await Effect.runPromise(query(getWikiRevisionDiff)({ workspaceSlug, slug: pageSlug, revisionId: revision.id })),
       )
       setDiff(result.diff)
@@ -104,6 +105,7 @@ export const RevisionRow = ({
           variant='outline'
           size='sm'
           onClick={asyncEventHandler(toggleDiff)}
+          // oxlint-disable-next-line react/forbid-component-props -- Button applies compact revision-action styling to its visible control.
           className='text-text-muted py-0 px-2'
         >
           {diffOpen ? 'Hide diff' : 'Diff vs current'}
@@ -114,6 +116,7 @@ export const RevisionRow = ({
           onClick={restoreRevision}
           disabled={restoring || editing}
           title={editing ? RESTORE_DISABLED_WHILE_EDITING_REASON : undefined}
+          // oxlint-disable-next-line react/forbid-component-props -- Button applies compact revision-action styling to its visible control.
           className='text-text-muted py-0 px-2'
         >
           {restoring ? 'Restoring…' : 'Restore'}
