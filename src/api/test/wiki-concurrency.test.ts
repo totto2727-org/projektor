@@ -72,6 +72,23 @@ describe('covers PROJ-809: get_wiki_page returns the revision it read', () => {
     await expect(contentOf(ctx, slug)).resolves.toBe('matched')
   })
 
+  test('rejects stale first edits and moves a revised page with its current revision', async () => {
+    const { ctx } = await setup()
+    const parent = (await createWikiPage(ctx, { title: 'Move parent', content: '' })) as { id: string }
+    const child = (await createWikiPage(ctx, { title: 'Move child', content: 'initial' })) as { slug: string }
+    const initial = (await getWikiPage(ctx, child.slug)) as { revisionId: string | null }
+    expect(initial.revisionId).toBeNull()
+    await updateWikiPage(ctx, child.slug, { content: 'first', baseRevisionId: null })
+    await expect(updateWikiPage(ctx, child.slug, { content: 'stale', baseRevisionId: null })).rejects.toBeInstanceOf(
+      ConflictError,
+    )
+    const revised = (await getWikiPage(ctx, child.slug)) as { revisionId: string }
+    await updateWikiPage(ctx, child.slug, { parentId: parent.id, baseRevisionId: revised.revisionId })
+    const moved = await getWikiPage(ctx, child.slug)
+    expect(moved.parent_id).toBe(parent.id)
+    expect(moved.content).toBe('first')
+  })
+
   test("a stale reader using the GET's revisionId gets a 409, not a silent overwrite", async () => {
     const { ctx, slug } = await setup()
     const readByA = (await getWikiPage(ctx, slug)) as { revisionId: string | null }
