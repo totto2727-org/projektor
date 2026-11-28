@@ -74,125 +74,187 @@ const appendReviewPages = async (
   await appendReviewPages(page, next.nextCursor, seen)
 }
 
-describe('cross-project review filters through actual named Core bindings', () => {
-  beforeEach<ReviewFilterTestContext>(async (context) => {
-    const suffix = await runTestEffect(fixtureUuid)
-    const userId = `filter-user-${suffix}`
-    const email = `filter-${suffix}@example.test`
-    const slug = `filter-${suffix}`
-    const workspaceId = `filter-workspace-${suffix}`
-    const foreignWorkspaceId = `foreign-workspace-${suffix}`
-    const firstProject = `first-${suffix}`
-    const secondProject = `second-${suffix}`
-    const hiddenProject = `hidden-${suffix}`
-    const foreignProject = `foreign-${suffix}`
-    const groupId = `filter-group-${suffix}`
-    await configureCore({ DEV_USER_EMAIL: email, DEFAULT_WORKSPACE_SLUG: slug })
-    await env.DB.batch([
-      env.DB.prepare("INSERT INTO users (id,email,name,created_at) VALUES (?,?,'Reviewer',1)").bind(userId, email),
-      env.DB.prepare("INSERT INTO workspaces (id,name,slug,created_at) VALUES (?,'Review',?,1),(?,'Other',?,1)").bind(
-        workspaceId,
-        slug,
-        foreignWorkspaceId,
-        `other-${suffix}`,
-      ),
-      env.DB.prepare(
-        "INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES (?,?,'member',1)",
-      ).bind(workspaceId, userId),
-      env.DB.prepare(
-        "INSERT INTO projects (id,workspace_id,name,key,created_at,updated_at) VALUES (?,?,'First','ONE',1,1),(?,?,'Second','TWO',1,1),(?,?,'Hidden','HID',1,1),(?,?,'Foreign','OTH',1,1)",
-      ).bind(
-        firstProject,
-        workspaceId,
-        secondProject,
-        workspaceId,
-        hiddenProject,
-        workspaceId,
-        foreignProject,
-        foreignWorkspaceId,
-      ),
-      env.DB.prepare("INSERT INTO user_groups (id,workspace_id,name,created_at) VALUES (?,?,'Visible',1)").bind(
-        groupId,
-        workspaceId,
-      ),
-      env.DB.prepare('INSERT INTO user_group_members (group_id,user_id,added_by,added_at) VALUES (?,?,?,1)').bind(
-        groupId,
-        userId,
-        userId,
-      ),
-      env.DB.prepare(
-        "INSERT INTO group_project_grants (group_id,project_id,role) VALUES (?,?,'member'),(?,?,'member')",
-      ).bind(groupId, firstProject, groupId, secondProject),
-    ])
-    const statements: D1PreparedStatement[] = []
-    const selected: ReviewFilterTestContext['reviewFixture']['selected'] = []
-    const states = ['fixing', 'in_review', 'changes_requested'] as const
-    const fixtureProject = (index: number): string => {
-      if (index === 60) {
-        return hiddenProject
-      }
-      if (index === 61) {
-        return foreignProject
-      }
-      return index % 2 === 0 ? firstProject : secondProject
+interface ReviewWorkspace {
+  suffix: string
+  userId: string
+  workspaceId: string
+  foreignWorkspaceId: string
+  firstProject: string
+  secondProject: string
+  hiddenProject: string
+  foreignProject: string
+  groupId: string
+  slug: string
+}
+
+const seedReviewWorkspace = async (): Promise<ReviewWorkspace> => {
+  const suffix = await runTestEffect(fixtureUuid)
+  const userId = `filter-user-${suffix}`
+  const email = `filter-${suffix}@example.test`
+  const slug = `filter-${suffix}`
+  const workspaceId = `filter-workspace-${suffix}`
+  const foreignWorkspaceId = `foreign-workspace-${suffix}`
+  const firstProject = `first-${suffix}`
+  const secondProject = `second-${suffix}`
+  const hiddenProject = `hidden-${suffix}`
+  const foreignProject = `foreign-${suffix}`
+  const groupId = `filter-group-${suffix}`
+  await configureCore({ DEV_USER_EMAIL: email, DEFAULT_WORKSPACE_SLUG: slug })
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO users (id,email,name,created_at) VALUES (?,?,'Reviewer',1)").bind(userId, email),
+    env.DB.prepare("INSERT INTO workspaces (id,name,slug,created_at) VALUES (?,'Review',?,1),(?,'Other',?,1)").bind(
+      workspaceId,
+      slug,
+      foreignWorkspaceId,
+      `other-${suffix}`,
+    ),
+    env.DB.prepare("INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES (?,?,'member',1)").bind(
+      workspaceId,
+      userId,
+    ),
+    env.DB.prepare(
+      "INSERT INTO projects (id,workspace_id,name,key,created_at,updated_at) VALUES (?,?,'First','ONE',1,1),(?,?,'Second','TWO',1,1),(?,?,'Hidden','HID',1,1),(?,?,'Foreign','OTH',1,1)",
+    ).bind(
+      firstProject,
+      workspaceId,
+      secondProject,
+      workspaceId,
+      hiddenProject,
+      workspaceId,
+      foreignProject,
+      foreignWorkspaceId,
+    ),
+    env.DB.prepare("INSERT INTO user_groups (id,workspace_id,name,created_at) VALUES (?,?,'Visible',1)").bind(
+      groupId,
+      workspaceId,
+    ),
+    env.DB.prepare('INSERT INTO user_group_members (group_id,user_id,added_by,added_at) VALUES (?,?,?,1)').bind(
+      groupId,
+      userId,
+      userId,
+    ),
+    env.DB.prepare(
+      "INSERT INTO group_project_grants (group_id,project_id,role) VALUES (?,?,'member'),(?,?,'member')",
+    ).bind(groupId, firstProject, groupId, secondProject),
+  ])
+  return {
+    suffix,
+    userId,
+    workspaceId,
+    foreignWorkspaceId,
+    firstProject,
+    secondProject,
+    hiddenProject,
+    foreignProject,
+    groupId,
+    slug,
+  }
+}
+
+const seedReviewIssues = async ({
+  suffix,
+  userId,
+  workspaceId,
+  foreignWorkspaceId,
+  firstProject,
+  secondProject,
+  hiddenProject,
+  foreignProject,
+}: ReviewWorkspace): Promise<ReviewFilterTestContext['reviewFixture']['selected']> => {
+  const statements: D1PreparedStatement[] = []
+  const selected: ReviewFilterTestContext['reviewFixture']['selected'] = []
+  const states = ['fixing', 'in_review', 'changes_requested'] as const
+  const fixtureProject = (index: number): string => {
+    if (index === 60) {
+      return hiddenProject
     }
-    const fixtureStatus = (index: number, active: boolean): ReviewStatus | null => {
-      if (active) {
-        return states[index % 3] ?? 'fixing'
-      }
-      if (index >= 60) {
-        return 'in_review'
-      }
-      // oxlint-disable-next-line unicorn/no-null -- A fixture with no selected review status binds SQL NULL.
-      return index % 2 === 0 ? null : 'done'
+    if (index === 61) {
+      return foreignProject
     }
-    Iterable.forEach(Iterable.range(0, 61), (index): void => {
-      const active = index < 35
-      const ownerWorkspace = index === 61 ? foreignWorkspaceId : workspaceId
-      const projectId = fixtureProject(index)
-      const id = `filter-issue-${suffix}-${globalThis.String(index).padStart(2, '0')}`
-      const status = fixtureStatus(index, active)
-      const title = active ? 'Needle review target' : 'Needle'
-      const createdAt = index + 100
-      statements.push(
-        env.DB.prepare(
-          "INSERT INTO issues (id,workspace_id,project_id,number,title,status,priority,created_by_id,created_at,updated_at) VALUES (?,?,?,?,?,'todo','medium',?,?,?)",
-        ).bind(id, ownerWorkspace, projectId, index + 1, title, userId, createdAt, createdAt),
-        env.DB.prepare('INSERT INTO issues_fts (issue_id,workspace_id,title,body) VALUES (?,?,?,?)').bind(
-          id,
-          ownerWorkspace,
-          title,
-          '',
-        ),
-        env.DB.prepare(
-          "INSERT INTO attachments (id,workspace_id,kind,r2_key,filename,content_type,size,url,review_status,entity_type,entity_id,created_by_id,created_at) VALUES (?,?,'url','','Design','',0,'https://example.test',?,'issue',?,?,1)",
-        ).bind(`target-${id}`, ownerWorkspace, status, id, userId),
-      )
-      if (active && status) {
-        selected.push({ id, projectId, status })
-      }
-    })
+    return index % 2 === 0 ? firstProject : secondProject
+  }
+  const fixtureStatus = (index: number, active: boolean): ReviewStatus | null => {
+    if (active) {
+      return states[index % 3] ?? 'fixing'
+    }
+    if (index >= 60) {
+      return 'in_review'
+    }
+    // oxlint-disable-next-line unicorn/no-null -- A fixture with no selected review status binds SQL NULL.
+    return index % 2 === 0 ? null : 'done'
+  }
+  Iterable.forEach(Iterable.range(0, 61), (index): void => {
+    const active = index < 35
+    const ownerWorkspace = index === 61 ? foreignWorkspaceId : workspaceId
+    const projectId = fixtureProject(index)
+    const id = `filter-issue-${suffix}-${globalThis.String(index).padStart(2, '0')}`
+    const status = fixtureStatus(index, active)
+    const title = active ? 'Needle review target' : 'Needle'
+    const createdAt = index + 100
     statements.push(
       env.DB.prepare(
-        "INSERT INTO attachments (id,workspace_id,kind,r2_key,filename,content_type,size,review_status,entity_type,entity_id,created_by_id,created_at) VALUES (?,?,'file','foreign/key','Foreign','text/plain',1,'in_review','issue',?,?,1)",
-      ).bind(`cross-workspace-target-${suffix}`, foreignWorkspaceId, `filter-issue-${suffix}-35`, userId),
-    )
-    await runInOrder(Iterable.chunksOf(statements, 75), async (batch): Promise<void> => {
-      await env.DB.batch(batch)
-    })
-    context.reviewFixture = {
-      ...createReviewQueries(
-        { url: `https://front.test/issues?workspace=${slug}`, method: 'GET', headers: [] },
-        workspaceId,
+        "INSERT INTO issues (id,workspace_id,project_id,number,title,status,priority,created_by_id,created_at,updated_at) VALUES (?,?,?,?,?,'todo','medium',?,?,?)",
+      ).bind(id, ownerWorkspace, projectId, index + 1, title, userId, createdAt, createdAt),
+      env.DB.prepare('INSERT INTO issues_fts (issue_id,workspace_id,title,body) VALUES (?,?,?,?)').bind(
+        id,
+        ownerWorkspace,
+        title,
+        '',
       ),
-      firstProject,
-      foreignWorkspaceId,
-      groupId,
-      hiddenProject,
-      secondProject,
-      selected,
+      env.DB.prepare(
+        "INSERT INTO attachments (id,workspace_id,kind,r2_key,filename,content_type,size,url,review_status,entity_type,entity_id,created_by_id,created_at) VALUES (?,?,'url','','Design','',0,'https://example.test',?,'issue',?,?,1)",
+      ).bind(`target-${id}`, ownerWorkspace, status, id, userId),
+    )
+    if (active && status) {
+      selected.push({ id, projectId, status })
     }
   })
+  statements.push(
+    env.DB.prepare(
+      "INSERT INTO attachments (id,workspace_id,kind,r2_key,filename,content_type,size,review_status,entity_type,entity_id,created_by_id,created_at) VALUES (?,?,'file','foreign/key','Foreign','text/plain',1,'in_review','issue',?,?,1)",
+    ).bind(`cross-workspace-target-${suffix}`, foreignWorkspaceId, `filter-issue-${suffix}-35`, userId),
+  )
+  await runInOrder(Iterable.chunksOf(statements, 75), async (batch): Promise<void> => {
+    await env.DB.batch(batch)
+  })
+  return selected
+}
+
+const prepareReviewFixture = async (context: ReviewFilterTestContext): Promise<void> => {
+  const workspace = await seedReviewWorkspace()
+  const selected = await seedReviewIssues(workspace)
+  const { workspaceId, foreignWorkspaceId, firstProject, secondProject, hiddenProject, groupId, slug } = workspace
+  context.reviewFixture = {
+    ...createReviewQueries(
+      { url: `https://front.test/issues?workspace=${slug}`, method: 'GET', headers: [] },
+      workspaceId,
+    ),
+    firstProject,
+    foreignWorkspaceId,
+    groupId,
+    hiddenProject,
+    secondProject,
+    selected,
+  }
+}
+
+const verifyDeniedReviewQueries = async ({
+  page,
+  search,
+  hiddenProject,
+  foreignWorkspaceId,
+}: Pick<
+  ReviewFilterTestContext['reviewFixture'],
+  'page' | 'search' | 'hiddenProject' | 'foreignWorkspaceId'
+>): Promise<void> => {
+  await expect(page(`review=active&project=${hiddenProject}`)).rejects.toMatchObject({ status: 404 })
+  await expect(search('active', hiddenProject)).rejects.toMatchObject({ status: 404 })
+  await expect(page('review=active', foreignWorkspaceId)).rejects.toMatchObject({ status: 403 })
+  await expect(search('active', undefined, foreignWorkspaceId)).rejects.toMatchObject({ status: 403 })
+}
+
+describe('cross-project review filters through actual named Core bindings', () => {
+  beforeEach<ReviewFilterTestContext>(prepareReviewFixture)
 
   test<ReviewFilterTestContext>('counts all filtered visible issues and pages them without unselected or hidden leaks', async ({
     reviewFixture: { page, selected },
@@ -246,10 +308,7 @@ describe('cross-project review filters through actual named Core bindings', () =
     expect(result.items.map((row) => row.id).toSorted()).toStrictEqual(expected)
     const resolvedValue = await search('active', secondProject)
     expect(resolvedValue.map((row) => row.id).toSorted()).toStrictEqual(expected)
-    await expect(page(`review=active&project=${hiddenProject}`)).rejects.toMatchObject({ status: 404 })
-    await expect(search('active', hiddenProject)).rejects.toMatchObject({ status: 404 })
-    await expect(page('review=active', foreignWorkspaceId)).rejects.toMatchObject({ status: 403 })
-    await expect(search('active', undefined, foreignWorkspaceId)).rejects.toMatchObject({ status: 403 })
+    await verifyDeniedReviewQueries({ page, search, hiddenProject, foreignWorkspaceId })
   })
 
   test<ReviewFilterTestContext>('rechecks revoked project grants in filtered counts and search results on the next invocation', async ({
