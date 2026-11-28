@@ -79,7 +79,9 @@ describe('checkDefinitionOfReady (PROJ-253)', () => {
     ].join('\n')
     expect(checkDefinitionOfReady(body).missing).toContain('acceptance criteria')
   })
+})
 
+describe('checkDefinitionOfReady section label formats', () => {
   test('recognises colon-prefixed labels (PROJ-291)', () => {
     const body = ['Acceptance criteria: does the thing', 'Scope: `src/x.ts`', 'Verification: `pnpm test`'].join('\n')
     expect(checkDefinitionOfReady(body)).toStrictEqual({ missing: [], ready: true })
