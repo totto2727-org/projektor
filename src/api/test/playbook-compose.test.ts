@@ -107,7 +107,9 @@ describe('compose_playbook', () => {
     const reviewFragments = ['every 5 completed tickets', 'adversarial sonnet review']
     expect(reviewFragments.filter((fragment) => !body.directive.includes(fragment))).toStrictEqual([])
   })
+})
 
+describe('compose_playbook checkpoints and epic resolution', () => {
   test('honors a custom checkpointInterval', async () => {
     const testFixture = await seedPlaybookFixture()
     const { epicNumber } = testFixture
