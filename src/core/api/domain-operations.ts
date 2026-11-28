@@ -36,6 +36,7 @@ import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { requireCoreCapability, resolveCorePrincipal, resolveCoreServiceCtx } from '#core/authorization.ts'
 import type { CoreActor } from '#core/authorization.ts'
 import { coreFailure, coreReply } from '#core/contract.ts'
+import type { CoreReply } from '#core/contract.ts'
 import { publicDomainFailure } from '#core/domain-errors.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
 
@@ -45,80 +46,82 @@ const requireInteractive = function requireInteractive(ctx: ServiceCtx): void {
   }
 }
 
-/**
- * Closed, named native methods. No caller-supplied operation or capability is accepted.
- *
- * @param {Effect.Effect<CoreEnvironment, never, R>} envSource An effect that resolves the private Core bindings for each call.
- * @returns {ReturnType<typeof makeApiDomainHandlers>} Named domain handlers that resolve the actor and enforce each capability.
- */
-// oxlint-disable-next-line typescript/explicit-module-boundary-types -- The public RPC shape derives its method signatures and environment from this catalogue.
-export const makeApiDomainHandlers = function makeApiDomainHandlers<R>(
-  envSource: Effect.Effect<CoreEnvironment, never, R>,
-) {
-  const operation = function operation<Args extends unknown[], A>(
+interface DomainFactory<R> {
+  operation: <Args extends unknown[], A>(
     name: keyof typeof ApiResults,
     capability: 'read' | 'write',
     command: (ctx: ServiceCtx, ...args: Args) => A | Promise<A>,
-  ) {
-    return (actor: CoreActor, workspaceId: string, ...args: Args) =>
-      coreReply(
-        name,
-        ApiResults[name],
-        Effect.flatMap(envSource, (env) =>
-          Effect.tryPromise({
-            catch: publicDomainFailure,
-            try: async () => {
-              const ctx = await resolveCoreServiceCtx(actor, workspaceId, capability, env)
-              return command(ctx, ...args)
-            },
-          }),
-        ),
-      )
-  }
-
-  const personalCredential = function personalCredential<Args extends unknown[], A>(
+  ) => (actor: CoreActor, workspaceId: string, ...args: Args) => CoreReply<R>
+  personalCredential: <Args extends unknown[], A>(
     name: 'apiListConnectorGrants' | 'apiRevokeConnectorGrant' | 'apiCreateToken' | 'apiRevokeToken',
     capability: 'read' | 'write',
     command: (env: CoreEnvironment, ctx: ServiceCtx, ...args: Args) => Promise<A>,
-  ) {
-    return (actor: CoreActor, workspaceId: string, ...args: Args) =>
-      coreReply(
-        name,
-        ApiResults[name],
-        Effect.flatMap(envSource, (env) =>
-          Effect.tryPromise({
-            catch: publicDomainFailure,
-            try: async () => {
-              const ctx = await resolveCoreServiceCtx(actor, workspaceId, capability, env)
-              requireInteractive(ctx)
-              return command(env, ctx, ...args)
-            },
-          }),
-        ),
-      )
-  }
-
-  const globalRead = function globalRead<Args extends unknown[], A>(
+  ) => (actor: CoreActor, workspaceId: string, ...args: Args) => CoreReply<R>
+  globalRead: <Args extends unknown[], A>(
     name: 'apiListPlaybooks' | 'apiGetPlaybook' | 'apiGetWorkflow',
     command: (...args: Args) => A | Promise<A>,
-  ) {
-    return (actor: CoreActor, ...args: Args) =>
-      coreReply(
-        name,
-        ApiResults[name],
-        Effect.flatMap(envSource, (env) =>
-          Effect.tryPromise({
-            catch: publicDomainFailure,
-            try: async () => {
-              const principal = await resolveCorePrincipal(actor, env)
-              requireCoreCapability(principal, 'read')
-              return command(...args)
-            },
-          }),
-        ),
-      )
-  }
+  ) => (actor: CoreActor, ...args: Args) => CoreReply<R>
+}
 
+const makeDomainFactory = function makeDomainFactory<R>(
+  envSource: Effect.Effect<CoreEnvironment, never, R>,
+): DomainFactory<R> {
+  return {
+    operation(name, capability, command) {
+      return (actor, workspaceId, ...args) =>
+        coreReply(
+          name,
+          ApiResults[name],
+          Effect.flatMap(envSource, (env) =>
+            Effect.tryPromise({
+              catch: publicDomainFailure,
+              try: async () => {
+                const ctx = await resolveCoreServiceCtx(actor, workspaceId, capability, env)
+                return command(ctx, ...args)
+              },
+            }),
+          ),
+        )
+    },
+    personalCredential(name, capability, command) {
+      return (actor, workspaceId, ...args) =>
+        coreReply(
+          name,
+          ApiResults[name],
+          Effect.flatMap(envSource, (env) =>
+            Effect.tryPromise({
+              catch: publicDomainFailure,
+              try: async () => {
+                const ctx = await resolveCoreServiceCtx(actor, workspaceId, capability, env)
+                requireInteractive(ctx)
+                return command(env, ctx, ...args)
+              },
+            }),
+          ),
+        )
+    },
+    globalRead(name, command) {
+      return (actor, ...args) =>
+        coreReply(
+          name,
+          ApiResults[name],
+          Effect.flatMap(envSource, (env) =>
+            Effect.tryPromise({
+              catch: publicDomainFailure,
+              try: async () => {
+                const principal = await resolveCorePrincipal(actor, env)
+                requireCoreCapability(principal, 'read')
+                return command(...args)
+              },
+            }),
+          ),
+        )
+    },
+  }
+}
+
+const makeCollaborationHandlers = function makeCollaborationHandlers<R>(factory: DomainFactory<R>) {
+  const { operation } = factory
   return fieldsInOrder([
     ['apiRegisterAgent', operation('apiRegisterAgent', 'write', agents.registerAgent)],
     ['apiStartWork', operation('apiStartWork', 'write', agents.startWork)],
@@ -180,6 +183,12 @@ export const makeApiDomainHandlers = function makeApiDomainHandlers<R>(
     ['apiCreateLink', operation('apiCreateLink', 'write', links.createLink)],
     ['apiDeleteLink', operation('apiDeleteLink', 'write', links.deleteLink)],
     ['apiListLinksForIssue', operation('apiListLinksForIssue', 'read', links.listLinksForIssue)],
+  ])
+}
+
+const makeIssuesPlanningHandlers = function makeIssuesPlanningHandlers<R>(factory: DomainFactory<R>) {
+  const { operation, globalRead } = factory
+  return fieldsInOrder([
     ['apiListIssues', operation('apiListIssues', 'read', issues.listIssues)],
     ['apiResolveIssueIdParam', operation('apiResolveIssueIdParam', 'read', issues.resolveIssueIdParam)],
     ['apiGetIssue', operation('apiGetIssue', 'read', issues.getIssue)],
@@ -222,6 +231,12 @@ export const makeApiDomainHandlers = function makeApiDomainHandlers<R>(
     ['apiCreateTaskType', operation('apiCreateTaskType', 'write', types.createTaskType)],
     ['apiUpdateTaskType', operation('apiUpdateTaskType', 'write', types.updateTaskType)],
     ['apiDeleteTaskType', operation('apiDeleteTaskType', 'write', types.deleteTaskType)],
+  ])
+}
+
+const makeWikiHandlers = function makeWikiHandlers<R>(factory: DomainFactory<R>) {
+  const { operation } = factory
+  return fieldsInOrder([
     ['apiListWikiPages', operation('apiListWikiPages', 'read', wiki.listWikiPages)],
     ['apiSearchWiki', operation('apiSearchWiki', 'read', wiki.searchWiki)],
     ['apiGetWikiPage', operation('apiGetWikiPage', 'read', wiki.getWikiPage)],
@@ -254,6 +269,12 @@ export const makeApiDomainHandlers = function makeApiDomainHandlers<R>(
       operation('apiMarkWikiNotificationsRead', 'write', watchers.markWikiNotificationsRead),
     ],
     ['apiListWikiChanges', operation('apiListWikiChanges', 'read', watchers.listWikiChanges)],
+  ])
+}
+
+const makeWorkspaceHandlers = function makeWorkspaceHandlers<R>(factory: DomainFactory<R>) {
+  const { operation, personalCredential } = factory
+  return fieldsInOrder([
     ['apiGetWorkspaceWithMembers', operation('apiGetWorkspaceWithMembers', 'read', workspaces.getWorkspaceWithMembers)],
     ['apiUpdateWorkspace', operation('apiUpdateWorkspace', 'write', workspaces.updateWorkspace)],
     ['apiInviteMember', operation('apiInviteMember', 'write', workspaces.inviteMember)],
@@ -292,4 +313,19 @@ export const makeApiDomainHandlers = function makeApiDomainHandlers<R>(
     ['apiUpdateWorkspaceBrand', operation('apiUpdateWorkspaceBrand', 'write', workspaces.updateWorkspaceBrand)],
     ['apiDeleteWorkspaceLogo', operation('apiDeleteWorkspaceLogo', 'write', workspaces.deleteWorkspaceLogo)],
   ])
+}
+
+export const makeApiDomainHandlers = function makeApiDomainHandlers<R>(
+  envSource: Effect.Effect<CoreEnvironment, never, R>,
+): ReturnType<typeof makeCollaborationHandlers<R>> &
+  ReturnType<typeof makeIssuesPlanningHandlers<R>> &
+  ReturnType<typeof makeWikiHandlers<R>> &
+  ReturnType<typeof makeWorkspaceHandlers<R>> {
+  const factory = makeDomainFactory(envSource)
+  return {
+    ...makeCollaborationHandlers(factory),
+    ...makeIssuesPlanningHandlers(factory),
+    ...makeWikiHandlers(factory),
+    ...makeWorkspaceHandlers(factory),
+  }
 }
