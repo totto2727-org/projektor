@@ -144,18 +144,22 @@ const FeedbackTabBar = ({
   onTabKeyDown: (selectedEvent: React.KeyboardEvent<HTMLAnchorElement>) => void
   hrefForTab: (id: TabId) => string
 }): JSX.Element => {
-  const tabRefCallbacks = useMemo(
-    () => ({
-      items: (element: HTMLAnchorElement | null) => {
-        tabRefs.current.items = element
-      },
-      summary: (element: HTMLAnchorElement | null) => {
-        tabRefs.current.summary = element
-      },
-      settings: (element: HTMLAnchorElement | null) => {
-        tabRefs.current.settings = element
-      },
-    }),
+  const setItemsRef = useCallback(
+    (element: HTMLAnchorElement | null) => {
+      tabRefs.current.items = element
+    },
+    [tabRefs],
+  )
+  const setSummaryRef = useCallback(
+    (element: HTMLAnchorElement | null) => {
+      tabRefs.current.summary = element
+    },
+    [tabRefs],
+  )
+  const setSettingsRef = useCallback(
+    (element: HTMLAnchorElement | null) => {
+      tabRefs.current.settings = element
+    },
     [tabRefs],
   )
 
@@ -164,7 +168,7 @@ const FeedbackTabBar = ({
       {TABS.map((id) => (
         <a
           key={id}
-          ref={tabRefCallbacks[id]}
+          ref={id === 'items' ? setItemsRef : id === 'summary' ? setSummaryRef : setSettingsRef}
           href={hrefForTab(id)}
           role='tab'
           onKeyDown={onTabKeyDown}
