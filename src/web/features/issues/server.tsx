@@ -204,7 +204,7 @@ export const loadIssues = function loadIssues(
   return Effect.gen(function* () {
     const workspace = workspaceSelection(scope)
     if (!workspace) {
-      return undefined
+      return
     }
     yield* checkedPageRead(() => requireDataWorkspace(scope, workspace.id))
     const workspaceSlug = workspace.slug
@@ -311,7 +311,7 @@ export const loadIssue = function loadIssue(
   return Effect.gen(function* () {
     const identifier = yield* checkedPageRead(() => issueIdentifier(url, scope, params))
     if (Predicate.isNullish(identifier) || String.isEmpty(identifier)) {
-      return undefined
+      return
     }
     const hint = url.searchParams.get('workspace')
     const workspace =
@@ -319,7 +319,7 @@ export const loadIssue = function loadIssue(
         ? scope.workspaces.find((entry) => entry.slug === hint)
         : (workspaceSelection(scope) ?? (hasSingleItem(scope.workspaces) ? scope.workspaces[0] : undefined))
     if (!workspace) {
-      return undefined
+      return
     }
     const workspaceSlug = workspace.slug
     const issue = yield* readDataIssue(workspace.id, identifier)
@@ -437,7 +437,7 @@ export const loadEpics = function loadEpics(
     const workspace = workspaceSelection(scope)
     const project = selectedProject(scope)
     if (!workspace || !project) {
-      return undefined
+      return
     }
     yield* checkedPageRead(() => requireDataProject(scope, project.id, workspace.id))
     const workspaceSlug = workspace.slug
