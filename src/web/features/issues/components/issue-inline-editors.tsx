@@ -80,18 +80,18 @@ export const TitleSection = ({
 
   const onTitleInput = useTextInput(setEditTitle)
 
-  const startEditTitle = function startEditTitle(): void {
+  const startEditTitle = useCallback((): void => {
     setEditTitle(issue.title)
     setSaveTitleError(undefined)
     setEditingTitle(true)
-  }
+  }, [issue.title, setEditTitle, setEditingTitle])
 
-  const cancelEditTitle = function cancelEditTitle(): void {
+  const cancelEditTitle = useCallback((): void => {
     setEditingTitle(false)
     setSaveTitleError(undefined)
-  }
+  }, [setEditingTitle])
 
-  const saveTitle = async function saveTitle(): Promise<void> {
+  const saveTitle = useCallback(async (): Promise<void> => {
     if (!(await titleForm.validate())) {
       setSaveTitleError('Enter a title.')
       return
@@ -105,7 +105,19 @@ export const TitleSection = ({
       setSaveTitleError(`Save failed: ${globalThis.String(caughtError)}`)
     }
     setSavingTitle(false)
-  }
+  }, [titleForm, workspaceSlug, issueId, editTitle, setEditingTitle])
+
+  const onTitleKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLInputElement>): void => {
+      if (event.key === 'Enter') {
+        void saveTitle()
+      }
+      if (event.key === 'Escape') {
+        cancelEditTitle()
+      }
+    },
+    [saveTitle, cancelEditTitle],
+  )
 
   if (editingTitle) {
     return (
@@ -119,14 +131,7 @@ export const TitleSection = ({
           type='text'
           value={editTitle}
           onInput={onTitleInput}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              void saveTitle()
-            }
-            if (event.key === 'Escape') {
-              cancelEditTitle()
-            }
-          }}
+          onKeyDown={onTitleKeyDown}
           disabled={savingTitle}
           aria-label='Issue title'
           // oxlint-disable-next-line jsx-a11y/no-autofocus -- Keyboard activation replaces the trigger with this field.
@@ -418,12 +423,12 @@ export const PointsField = ({
 
   const onPointsInput = useTextInput(setPointsValue)
 
-  const startEditPoints = function startEditPoints(): void {
+  const startEditPoints = useCallback((): void => {
     setPointsValue(storyPointsValue)
     setEditingPoints(true)
-  }
+  }, [storyPointsValue, setPointsValue, setEditingPoints])
 
-  const savePoints = async function savePoints(): Promise<void> {
+  const savePoints = useCallback(async (): Promise<void> => {
     if (!(await pointsForm.validate())) {
       return
     }
@@ -447,7 +452,19 @@ export const PointsField = ({
     }
     setSavingPoints(false)
     setEditingPoints(false)
-  }
+  }, [pointsForm, pointsValue, workspaceSlug, issueId, setEditingPoints])
+
+  const onPointsKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLInputElement>): void => {
+      if (event.key === 'Enter') {
+        void savePoints()
+      }
+      if (event.key === 'Escape') {
+        setEditingPoints(false)
+      }
+    },
+    [savePoints, setEditingPoints],
+  )
 
   if (editingPoints) {
     return (
@@ -456,14 +473,7 @@ export const PointsField = ({
           type='number'
           value={pointsValue}
           onInput={onPointsInput}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              void savePoints()
-            }
-            if (event.key === 'Escape') {
-              setEditingPoints(false)
-            }
-          }}
+          onKeyDown={onPointsKeyDown}
           onBlur={asyncEventHandler(savePoints)}
           disabled={savingPoints}
           aria-label='Story points'
