@@ -115,21 +115,6 @@ const useWikiEditFields = function useWikiEditFields(seed: WikiSeed): Pick<
   return { editTitle, editContent, baseRevisionId, editVersionRef, setEditTitle, setEditContent, setBaseRevisionId }
 }
 
-const useWikiEditSession = function useWikiEditSession(): {
-  operationRef: React.RefObject<boolean>
-  sessionRef: React.RefObject<number>
-} {
-  const operationRef = useRef(false)
-  const sessionRef = useRef(INITIAL_EDIT_SESSION)
-  useEffect(
-    () => () => {
-      sessionRef.current += 1
-    },
-    [],
-  )
-  return { operationRef, sessionRef }
-}
-
 const useWikiDraftRecovery = (
   seed: WikiSeed,
   workspaceSlug: string | undefined,
@@ -214,7 +199,6 @@ interface WikiEditEditor {
 const useWikiEditState = function useWikiEditState(seed: WikiSeed): {
   editing: boolean
   setEditing: React.Dispatch<React.SetStateAction<boolean>>
-  operationRef: React.RefObject<boolean>
   sessionRef: React.RefObject<number>
   saving: boolean
   setSaving: React.Dispatch<React.SetStateAction<boolean>>
@@ -226,7 +210,14 @@ const useWikiEditState = function useWikiEditState(seed: WikiSeed): {
   releaseOperation: (session: number) => void
 } {
   const [editing, setEditing] = useState(seed.mode === 'edit')
-  const { operationRef, sessionRef } = useWikiEditSession()
+  const operationRef = useRef(false)
+  const sessionRef = useRef(INITIAL_EDIT_SESSION)
+  useEffect(
+    () => () => {
+      sessionRef.current += 1
+    },
+    [],
+  )
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string>()
   const [conflict, setConflict] = useState(false)
@@ -246,7 +237,6 @@ const useWikiEditState = function useWikiEditState(seed: WikiSeed): {
   return {
     editing,
     setEditing,
-    operationRef,
     sessionRef,
     saving,
     setSaving,
