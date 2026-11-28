@@ -49,6 +49,7 @@ const traceLcsDiffOps = function traceLcsDiffOps(
   dp: Readonly<number[][]>,
 ): DiffOp[] {
   const ops: DiffOp[] = []
+  // oxlint-disable-next-line rules/no-let -- The LCS trace advances one new-line cursor across successive old lines.
   let newIndex = FIRST_LINE_INDEX
   Iterable.forEach(oldLines, (oldLine, oldIndex) => {
     while (
