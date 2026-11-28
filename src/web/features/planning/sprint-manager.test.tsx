@@ -384,6 +384,7 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
     ['', null],
     ['0', '0'],
   ])('patches stored story points from input %j', async (input, expected) => {
+    expect.hasAssertions()
     render(<PointsField issueId='i' workspaceSlug='alpha' storyPointsValue='3' />)
     fireEvent.click(screen.getByTitle('Edit story points'))
     const field = screen.getByLabelText('Story points')
@@ -399,6 +400,7 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
   })
 
   test.each(['Start date', 'End date'])('clears the stored %s and submits the other local date', async (clear) => {
+    expect.hasAssertions()
     const detail = { ...sprint(), startDate: 1700000000, endDate: 1701000000 }
     render(
       <SprintBannerSection
