@@ -4,7 +4,6 @@ import { useActionState, useCallback, useId, useMemo, useState } from 'react'
 import type { Dispatch, JSX, SetStateAction } from 'react'
 
 import { hasMultipleItems } from '#contracts/item-count.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { Button } from '@/components/ui/button.tsx'
 import { Card } from '@/components/ui/card.tsx'
@@ -175,7 +174,7 @@ const useCreateEpicForm = function useCreateEpicForm(
   const [createTitle, setCreateTitle] = createForm.field('createTitle')
   const [createProjectId, setCreateProjectId] = createForm.field('createProjectId')
   const [createPriority, setCreatePriority] = createForm.field('createPriority')
-  const [result, submitCreate, submitting] = useActionState(createIssue, JSON_NULL)
+  const [result, submitCreate, submitting] = useActionState(createIssue, undefined)
   const [openedResult, setOpenedResult] = useState(result)
   const createError =
     result && result !== openedResult && !result.ok ? `Failed to create epic: ${result.message}` : undefined

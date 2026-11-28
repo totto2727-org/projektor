@@ -3,7 +3,6 @@ import type { ReactElement } from 'react'
 
 import { HTTP_BAD_REQUEST, HTTP_BAD_GATEWAY, HTTP_UNPROCESSABLE_CONTENT } from '#contracts/http-status.ts'
 import { hasSingleItem } from '#contracts/item-count.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { ReviewFilterSchema } from '#contracts/review-targets.ts'
 import type { ReviewFilter } from '#contracts/review-targets.ts'
@@ -70,8 +69,8 @@ const workspaceSelection = function workspaceSelection(
     ? scope.selection.workspace
     : undefined
 }
-const selectedProject = function selectedProject(scope: RequestScope): RequestScope['projects'][number] | null {
-  return scope.selection.kind === 'project' ? scope.selection.project : JSON_NULL
+const selectedProject = function selectedProject(scope: RequestScope): RequestScope['projects'][number] | undefined {
+  return scope.selection.kind === 'project' ? scope.selection.project : undefined
 }
 
 export const filteredIssueQuery = function filteredIssueQuery(
@@ -230,10 +229,10 @@ export const loadIssues = function loadIssues(
         sprintDetail:
           Predicate.isNotNullish(sprintId) && String.isNonEmpty(sprintId)
             ? readSprint(workspace.id, sprintId)
-            : Effect.succeed(JSON_NULL),
+            : Effect.void,
         search: searchTerm
           ? searchDataIssues(workspace.id, searchTerm, { projectId: project?.id, review })
-          : Effect.succeed(JSON_NULL),
+          : Effect.void,
       },
       { concurrency: CONCURRENCY },
     )
@@ -245,14 +244,17 @@ export const loadIssues = function loadIssues(
         page: { ...page, items: page.items.map((entry) => withWorkspaceSlug(entry, workspaceSlug)) },
         statuses,
         taskTypes,
-        project,
+        // oxlint-disable-next-line unicorn/no-null -- The workspace-wide Issue list serializes a nullable project key.
+        project: project ?? null,
         projects,
         epics: epics.items,
         sprints: [...sprints],
-        sprintDetail,
+        // oxlint-disable-next-line unicorn/no-null -- Issue list hydration includes sprintDetail when no sprint is selected.
+        sprintDetail: sprintDetail ?? null,
         search: {
           query: searchTerm,
-          results: search ? search.map((entry) => withWorkspaceSlug(entry, workspaceSlug)) : search,
+          // oxlint-disable-next-line unicorn/no-null -- A null search result distinguishes an unrequested search from an empty results list.
+          results: search?.map((entry) => withWorkspaceSlug(entry, workspaceSlug)) ?? null,
         },
       },
     }
@@ -332,9 +334,7 @@ export const loadIssue = function loadIssue(
         attachments: readDataAttachments(workspace.id, issue.id),
         metadata: lookups(scope, workspace.id),
         members: readIssueMembers(workspace.id),
-        parent: isNonEmptyText(issue.parent_id)
-          ? readDataIssue(workspace.id, issue.parent_id)
-          : Effect.succeed(JSON_NULL),
+        parent: isNonEmptyText(issue.parent_id) ? readDataIssue(workspace.id, issue.parent_id) : Effect.void,
         children:
           issue.type_key === 'epic'
             ? allPages(scope, workspace.id, new URLSearchParams({ parentId: issue.id, limit: '100' }))
@@ -374,7 +374,8 @@ export const loadIssue = function loadIssue(
           name: member.name,
           email: member.email,
         })),
-        parent: parent && { ...parent, workspaceSlug },
+        // oxlint-disable-next-line unicorn/no-null -- The Issue detail hydration payload includes parent for parentless issues.
+        parent: parent ? { ...parent, workspaceSlug } : null,
         children: children.items,
         currentUserId: scope.user.id,
         reviewTargetsFocused: url.searchParams.get('tab') === 'review-targets',

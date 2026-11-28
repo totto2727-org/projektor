@@ -2,7 +2,6 @@
 
 import { Effect, Schema } from 'effect'
 
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { EFFRONT } from '@/effront.ts'
 import { actionFailure } from '@/function-result.ts'
 import { RequestServices } from '@/request.ts'
@@ -74,7 +73,8 @@ export const describeGroup = EFFRONT.ServerFn.make({
         yield* checkSameOriginMutation(services.request)
         const context = yield* resolveWorkspaceFunctionContext(input)
         const value = yield* runCommand(context, (ctx) =>
-          groupCommands.updateGroup(ctx, input.groupId, { description: input.description.trim() || JSON_NULL }),
+          // oxlint-disable-next-line unicorn/no-null -- The update command requires explicit null to clear the stored field; omission retains its value.
+          groupCommands.updateGroup(ctx, input.groupId, { description: input.description.trim() || null }),
         )
         return { ok: true as const, value }
       }).pipe(

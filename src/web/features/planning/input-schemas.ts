@@ -1,6 +1,5 @@
 import { Schema, String } from 'effect'
 
-import { JSON_NULL } from '#contracts/json-null.ts'
 import {
   canonicalUtcDayMilliseconds,
   MILLISECONDS_PER_DAY,
@@ -139,6 +138,6 @@ export const calendarOffset = function calendarOffset(value: string): number {
   // oxlint-disable-next-line rules/no-js-date -- Submit the browser’s integer local-midnight offset, including historical offsets and dates at the native range limit.
   return new Date(year, month - CALENDAR_MONTH_INDEX_OFFSET, day).getTimezoneOffset()
 }
-export const calendarTimestamp = function calendarTimestamp(value: string, offset: number): number | null {
-  return value ? utcMidnightMilliseconds(value) / MILLISECONDS_PER_SECOND + offset * SECONDS_PER_MINUTE : JSON_NULL
+export const calendarTimestamp = function calendarTimestamp(value: string, offset: number): number | undefined {
+  return value ? utcMidnightMilliseconds(value) / MILLISECONDS_PER_SECOND + offset * SECONDS_PER_MINUTE : undefined
 }

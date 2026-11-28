@@ -286,7 +286,7 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
     await waitFor(() => {
       expect(screen.queryByLabelText('Name *')).toBeNull()
     })
-    expect(nativeSubmitted).toHaveBeenCalledWith(null, expect.any(FormData))
+    expect(nativeSubmitted).toHaveBeenCalledWith(undefined, expect.any(FormData))
     expect(screen.queryByText('created-id')).toBeNull()
   })
 

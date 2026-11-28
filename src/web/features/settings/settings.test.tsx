@@ -279,7 +279,7 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     fireEvent.click(screen.getByRole('button', { name: 'Grant' }))
     await submitted('setGrant', { projectId: 'p2', role: 'admin' })
     Iterable.forEach(['renameGroup', 'describeGroup', 'addMember', 'createGrant'], (operation) => {
-      expect(nativeSubmitted).toHaveBeenCalledWith(operation, null, expect.any(FormData))
+      expect(nativeSubmitted).toHaveBeenCalledWith(operation, undefined, expect.any(FormData))
     })
   })
 

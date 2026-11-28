@@ -31,7 +31,7 @@ export const useCreateGroupForm = ({
   busy,
 }: {
   workspaceSlug: string
-  createResult: { ok: boolean } | null
+  createResult: { ok: boolean } | undefined
   createAction: (data: FormData) => void
   busy: boolean
 }): JSX.Element => {

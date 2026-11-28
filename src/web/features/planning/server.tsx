@@ -7,7 +7,6 @@ import {
   HTTP_BAD_GATEWAY,
   HTTP_UNPROCESSABLE_CONTENT,
 } from '#contracts/http-status.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { AGGREGATE_PAGE_SIZE, MAX_AGGREGATE_ISSUES } from '#contracts/web-limits.ts'
 import { IssuePageSchema } from '#contracts/web-schemas/planning.ts'
 import type { RequestScope } from '#core/web/scope.ts'
@@ -162,10 +161,10 @@ export const renderMetrics = function renderMetrics(scope: RequestScope, url: UR
       [
         readFlowMetrics(workspace.id, queryRange),
         readCodeHeatmap(workspace.id, queryRange).pipe(
-          Effect.map((data) => ({ data, error: JSON_NULL })),
+          Effect.map((data) => ({ data, error: undefined })),
           Effect.catch(() =>
             Effect.succeed({
-              data: JSON_NULL,
+              data: undefined,
               error: 'Failed to load code heatmap. Try applying the range again.',
             }),
           ),
@@ -188,9 +187,11 @@ export const renderMetrics = function renderMetrics(scope: RequestScope, url: UR
         initialMetrics={metrics}
         initialUrl={canonical.toString()}
         initialRange={range}
-        initialHeatmap={heatmap.data}
+        // oxlint-disable-next-line unicorn/no-null -- Metrics hydration retains the nullable heatmap key when the optional read fails.
+        initialHeatmap={heatmap.data ?? null}
         heatmapMode={mode}
-        heatmapError={heatmap.error}
+        // oxlint-disable-next-line unicorn/no-null -- Metrics hydration serializes the error key on successful reads too.
+        heatmapError={heatmap.error ?? null}
       />
     )
   })

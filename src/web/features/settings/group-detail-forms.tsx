@@ -42,7 +42,7 @@ const descriptionValidator = Schema.toStandardSchemaV1(GroupDescriptionInputSche
 const memberValidator = Schema.toStandardSchemaV1(GroupMemberInputSchema)
 const grantValidator = Schema.toStandardSchemaV1(GroupGrantInputSchema)
 
-type FormResult = { ok: true } | { ok: false; message: string } | null
+type FormResult = { ok: true } | { ok: false; message: string } | undefined
 type FormAction = (data: FormData) => void
 interface Common {
   slug: string

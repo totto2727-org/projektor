@@ -6,7 +6,6 @@ import { useActionState, useEffect, useId, useRef } from 'react'
 import type { ChangeEvent, JSX } from 'react'
 
 import { hasMultipleItems, hasSingleItem } from '#contracts/item-count.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { CreateProjectInputSchema } from '#contracts/web-schemas/projects.ts'
 import type { ProjectSummary } from '#contracts/web-schemas/projects.ts'
 import type { RuntimeContext } from '@/client/runtime-context.ts'
@@ -237,7 +236,7 @@ export const ProjectList = ({ initialProjects, memberships, showArchived = false
   const runtime = useRuntime()
   const url = new URL(runtime.url)
   const disclosure = useRef<HTMLDetailsElement>(null)
-  const [result, formAction, pending] = useActionState(createProject, JSON_NULL)
+  const [result, formAction, pending] = useActionState(createProject, undefined)
   const { accessPending, isPublicViewer, writable } = catalogAccess(runtime.scope, initialProjects, memberships)
   const form = useForm({
     defaultValues: {

@@ -1,6 +1,5 @@
 import { DateTime, Option, Predicate } from 'effect'
 
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { MILLISECONDS_PER_SECOND } from '#contracts/time.ts'
 import { formatTimestampDate, localCalendarParts } from '@/features/timestamp.ts'
 
@@ -25,7 +24,8 @@ const MONTH_AND_DAY_DIGITS = 2
 export const dateInputToUnix = function dateInputToUnix(value: string): number | null {
   const parts = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/u.exec(value.trim())?.groups
   if (!parts) {
-    return JSON_NULL
+    // oxlint-disable-next-line unicorn/no-null -- The sprint edit payload sends null to clear a date the form cannot encode.
+    return null
   }
   const year = Number(parts.year)
   // The date input historically interprets two-digit years as 1900–1999.

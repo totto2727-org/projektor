@@ -6,7 +6,6 @@ import { Schema } from 'effect'
 import { useActionState, useRef, useState } from 'react'
 import type { JSX } from 'react'
 
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { Button } from '@/components/ui/button.tsx'
 import { useFormDefaults } from '@/hooks/use-form-defaults.ts'
 
@@ -65,7 +64,7 @@ export const useTokenCreation = (
   createPanel: JSX.Element | undefined
 } => {
   const [showCreate, setShowCreate] = useState(false)
-  const [createResult, createAction, creating] = useActionState(createToken, JSON_NULL)
+  const [createResult, createAction, creating] = useActionState(createToken, undefined)
   const [dismissedResult, setDismissedResult] = useState<typeof createResult>()
   const visibleResult = createResult === dismissedResult ? undefined : createResult
   const error = visibleResult?.ok === false ? visibleResult.message : undefined

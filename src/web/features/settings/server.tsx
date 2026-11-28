@@ -2,7 +2,6 @@ import { Effect, Schema } from 'effect'
 import type { JSX } from 'react'
 
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN } from '#contracts/http-status.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import {
   ConnectorsSchema,
@@ -100,7 +99,7 @@ export const renderTokens = function renderTokens(scope: RequestScope, _url: URL
             `  --header "X-Workspace-Slug: ${workspace.slug}" \\`,
             `  projektor "${info.mcpUrl}"`,
           ].join('\n')
-        : JSON_NULL)
+        : undefined)
     return (
       <TokenSettings
         key={workspace.slug}
@@ -108,7 +107,8 @@ export const renderTokens = function renderTokens(scope: RequestScope, _url: URL
         initialTokens={data.tokens}
         initialGrants={data.grants}
         mcpUrl={info && info.mcpUrl}
-        mcpCommandTemplate={template}
+        // oxlint-disable-next-line unicorn/no-null -- TokenSettings hydration includes a nullable command template when MCP configuration is unavailable.
+        mcpCommandTemplate={template ?? null}
         tokensDenied={data.tokensDenied}
         connectorsDenied={data.connectorsDenied}
       />
@@ -134,8 +134,12 @@ export const renderConnectAgent = function renderConnectAgent(
     }
     const mcpUrl = yield* runBrowserCommand({ scope, workspaceSlug: workspace.slug }, (client) =>
       coreResult(McpInfoSchema, client.core.webSettingsMcp(client.proof)),
-    ).pipe(Effect.match({ onFailure: () => JSON_NULL, onSuccess: (info) => info.mcpUrl }))
-    return <ConnectAgentGuide key={workspace.slug} workspaceSlug={workspace.slug} mcpUrl={mcpUrl} />
+    ).pipe(
+      Effect.map((info) => info.mcpUrl),
+      Effect.catch(() => Effect.void),
+    )
+    // oxlint-disable-next-line unicorn/no-null -- ConnectAgentGuide hydration includes the nullable MCP URL on lookup failure.
+    return <ConnectAgentGuide key={workspace.slug} workspaceSlug={workspace.slug} mcpUrl={mcpUrl ?? null} />
   })
 }
 export const renderConnectors = function renderConnectors(scope: RequestScope, _url: URL): SettingsView {

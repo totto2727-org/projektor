@@ -6,7 +6,6 @@ import { useActionState, useState } from 'react'
 import type { JSX } from 'react'
 
 import { nativeErrorMessageOr } from '#contracts/error-message.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { UpdateDescriptionInputSchema } from '#contracts/web-schemas/projects.ts'
 import type { FlowMetrics, Project, RecentIssue, RecentWikiPage } from '#contracts/web-schemas/projects.ts'
@@ -72,7 +71,7 @@ interface ProjectDescriptionProps {
   canMutate: boolean
   requestError: string | undefined
   clearError: () => void
-  result: Awaited<ReturnType<typeof updateDescription>> | null
+  result: Awaited<ReturnType<typeof updateDescription>> | undefined
   formAction: (data: FormData) => void
   pending: boolean
 }
@@ -301,7 +300,7 @@ export const ProjectLanding = ({
   canEdit: boolean
 }): JSX.Element => {
   const runtime = useRuntime()
-  const [result, formAction, pending] = useActionState(updateDescription, JSON_NULL)
+  const [result, formAction, pending] = useActionState(updateDescription, undefined)
   const canMutate = canEdit && runtime.scope?.user.email !== 'public-viewer@projektor.local'
   const effectiveSlug =
     runtime.scope?.selection.kind === 'project' ? runtime.scope.selection.workspace.slug : workspaceSlug
