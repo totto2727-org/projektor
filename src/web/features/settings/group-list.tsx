@@ -1,7 +1,8 @@
 'use client'
 
+import { Predicate } from 'effect'
 import { useCallback, useState } from 'react'
-import type { JSX } from 'react'
+import type { MouseEvent, JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { Button } from '@/components/ui/button.tsx'
@@ -33,14 +34,27 @@ export const GroupsList = ({ groups, admin, busy, onSelect, onDelete }: GroupLis
   const cancelDelete = useCallback(() => {
     setDeleteId(undefined)
   }, [])
+  const selectGroup = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      onSelect(event.currentTarget.value)
+    },
+    [onSelect],
+  )
+  const requestDelete = useCallback((event: MouseEvent<HTMLButtonElement>) => {
+    setDeleteId(event.currentTarget.value)
+  }, [])
+  const confirmDelete = useCallback(() => {
+    if (Predicate.isNotNullish(deleteId)) {
+      onDelete(deleteId)
+    }
+  }, [deleteId, onDelete])
   const name = (group: GroupSummary): JSX.Element =>
     admin ? (
       <button
         type='button'
         className='text-accent font-medium bg-transparent border-0 cursor-pointer p-0'
-        onClick={() => {
-          onSelect(group.id)
-        }}
+        value={group.id}
+        onClick={selectGroup}
       >
         {group.name}
       </button>
@@ -51,14 +65,7 @@ export const GroupsList = ({ groups, admin, busy, onSelect, onDelete }: GroupLis
     deleteId === group.id ? (
       <span className='inline-flex gap-2 items-center'>
         <span className='text-xs text-text-muted'>Delete group?</span>
-        <Button
-          variant='danger'
-          size='sm'
-          disabled={busy}
-          onClick={() => {
-            onDelete(group.id)
-          }}
-        >
+        <Button variant='danger' size='sm' disabled={busy} onClick={confirmDelete}>
           Yes
         </Button>
         <Button variant='outline' size='sm' disabled={busy} onClick={cancelDelete}>
@@ -66,14 +73,7 @@ export const GroupsList = ({ groups, admin, busy, onSelect, onDelete }: GroupLis
         </Button>
       </span>
     ) : (
-      <Button
-        variant='danger'
-        size='sm'
-        disabled={busy}
-        onClick={() => {
-          setDeleteId(group.id)
-        }}
-      >
+      <Button variant='danger' size='sm' disabled={busy} value={group.id} onClick={requestDelete}>
         Delete
       </Button>
     )
