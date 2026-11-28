@@ -7,10 +7,13 @@ import nodePath from 'node:path'
 // oxlint-disable-next-line rules/no-node-imports -- execFile’s custom promisifier preserves the exit code, stdout and stderr on rejected builds.
 import { promisify } from 'node:util'
 
+import { Data } from 'effect'
 import type { Types } from 'effect'
 
 import { FixtureInitialization } from '#tests/fixture-initialization.ts'
 import { deployment } from '#worker-graph'
+
+class NativeArtifactError extends Data.TaggedError('NativeArtifactError')<Readonly<{ message: string }>> {}
 
 interface NativeCoreOptions {
   name: string
@@ -36,6 +39,7 @@ interface NativeCoreOptions {
 
 // oxlint-disable-next-line typescript/strict-void-return -- Node uses execFile’s custom promisifier to retain the child process, exit code, stdout and stderr.
 const execute = promisify(execFile)
+const BUILD_OUTPUT_LIMIT_BYTES = 16_777_216
 const buildDirectory = nodePath.join(import.meta.dirname, '.build/ssr/')
 // Native suites share one compiler and its successful artifact.
 const artifactBuild = new FixtureInitialization<void>()
@@ -43,7 +47,7 @@ const artifactBuild = new FixtureInitialization<void>()
 const buildCoreArtifact = async (): Promise<void> => {
   await execute('vp', ['build', '--config', nodePath.join(import.meta.dirname, 'core.vite.config.ts')], {
     cwd: nodePath.join(import.meta.dirname, '../../'),
-    maxBuffer: 16 * 1024 * 1024,
+    maxBuffer: BUILD_OUTPUT_LIMIT_BYTES,
   })
 }
 
@@ -81,7 +85,7 @@ export const nativeCoreWorker = async function nativeCoreWorker(
   runnerName: string,
 ): Promise<Types.Simplify<NativeCoreOptions>> {
   if (!runnerName) {
-    throw new Error('The native API runner must be initialized before its Core service.')
+    throw new NativeArtifactError({ message: 'The native API runner must be initialized before its Core service.' })
   }
   await artifactBuild.run(buildCoreArtifact)
   const entries = await readdir(buildDirectory, { recursive: true, withFileTypes: true })
@@ -93,7 +97,7 @@ export const nativeCoreWorker = async function nativeCoreWorker(
         const extension = nodePath.extname(path)
         const type = nativeCoreModuleType(extension)
         if (!type) {
-          throw new Error(`Unsupported native Core build artifact: ${path}`)
+          throw new NativeArtifactError({ message: `Unsupported native Core build artifact: ${path}` })
         }
         return { type, path, contents: await readFile(path) }
       }),
@@ -102,7 +106,7 @@ export const nativeCoreWorker = async function nativeCoreWorker(
     (left, right) => Number(right.path.endsWith('/core.worker.js')) - Number(left.path.endsWith('/core.worker.js')),
   )
   if (!modules[0]?.path.endsWith('/core.worker.js')) {
-    throw new Error('The official native Core artifact is missing.')
+    throw new NativeArtifactError({ message: 'The official native Core artifact is missing.' })
   }
   return {
     name: 'projektor-native-core',
