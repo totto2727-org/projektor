@@ -3,7 +3,6 @@ import { describe, expect, test } from 'vite-plus/test'
 
 // PROJ-857: issue list pagination + query plans.
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { JSON_NULL } from '#tests/json-null.ts'
 import { runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -64,7 +63,7 @@ describe('covers PROJ-857: issue list cursor', () => {
       pages += 1
     } while (Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) && pages < 10)
 
-    expect(totals).toStrictEqual([35, JSON_NULL, JSON_NULL, JSON_NULL])
+    expect(totals).toStrictEqual([35, null, null, null])
     expect(seen).toHaveLength(35)
     expect(new Set(seen).size).toBe(35)
     expect(pages).toBe(4)

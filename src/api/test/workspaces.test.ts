@@ -3,7 +3,6 @@ import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { JSON_NULL } from '#tests/json-null.ts'
 import { REJECTED_SCRIPT_URL } from '#tests/rejected-script-url.ts'
 
 import { env } from './fixture-api.ts'
@@ -578,12 +577,12 @@ describe('workspace brand (PROJ-761)', () => {
     })
     expect(res.status).toBe(200)
     await expect(res.json()).resolves.toStrictEqual({
-      accent: JSON_NULL,
-      displayName: JSON_NULL,
-      fontFamily: JSON_NULL,
-      fontUrl: JSON_NULL,
-      logoUrl: JSON_NULL,
-      onAccent: JSON_NULL,
+      accent: null,
+      displayName: null,
+      fontFamily: null,
+      fontUrl: null,
+      logoUrl: null,
+      onAccent: null,
     })
   })
 
@@ -632,7 +631,7 @@ describe('workspace brand (PROJ-761)', () => {
     )
     const res = await fetchNativeApi(
       `http://localhost/api/workspaces/${slug}/brand`,
-      requestOptionsWithBody('PATCH', ownerHeaders, JSON.stringify({ accent: JSON_NULL })),
+      requestOptionsWithBody('PATCH', ownerHeaders, JSON.stringify({ accent: null })),
     )
     const body = await readNativeJson(
       res,
@@ -746,10 +745,7 @@ describe('workspace brand (PROJ-761)', () => {
     const brandRes = await fetchNativeApi(`http://localhost/api/workspaces/${slug}/brand`, {
       headers: memberHeaders,
     })
-    await expect(readNativeJson(brandRes, ApiResults.apiGetWorkspaceBrand)).resolves.toHaveProperty(
-      'logoUrl',
-      JSON_NULL,
-    )
+    await expect(readNativeJson(brandRes, ApiResults.apiGetWorkspaceBrand)).resolves.toHaveProperty('logoUrl', null)
   })
 
   test('a member (non admin/owner) gets 403 on logo delete', async () => {
@@ -838,7 +834,7 @@ describe('workspace brand (PROJ-761)', () => {
     })
     await expect(readNativeJson(otherWsBrand, ApiResults.apiGetWorkspaceBrand)).resolves.toHaveProperty(
       'displayName',
-      JSON_NULL,
+      null,
     )
   })
 })

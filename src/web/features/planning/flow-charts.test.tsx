@@ -7,7 +7,6 @@ import type { ComponentProps, ReactNode } from 'react'
 import type * as Recharts from 'recharts'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
-import { JSON_NULL } from '#tests/json-null.ts'
 import { ChartContainer, ChartTooltipContent } from '@/components/generated/chart.tsx'
 
 import {
@@ -71,7 +70,7 @@ const tooltipProps = function tooltipProps() {
 }
 
 const emptyChartConfig = {}
-const missingSeriesData = [{ missing: JSON_NULL, count: 0 }]
+const missingSeriesData = [{ missing: null, count: 0 }]
 const formatSeriesValue = (value: unknown): string => `formatted ${String(value)}`
 const seriesTooltip = <ChartTooltipContent hideLabel formatter={formatSeriesValue} />
 
@@ -151,7 +150,7 @@ describe('flow chart public data and primitive semantics', () => {
     const metrics = {
       bugShare: [
         { bucketStart: '2026-10-01', total: 4, bugCount: 0, bugSharePercent: 0 },
-        { bucketStart: '2026-10-02', total: 0, bugCount: 0, bugSharePercent: JSON_NULL },
+        { bucketStart: '2026-10-02', total: 0, bugCount: 0, bugSharePercent: null },
       ],
     }
     render(<BugShareChart data={metrics.bugShare} bugTypeTracked />)
@@ -165,7 +164,7 @@ describe('flow chart public data and primitive semantics', () => {
     const metrics = {
       reviewLatency: [
         { bucketStart: '2026-10-01', p50: 1800 },
-        { bucketStart: '2026-10-02', p50: JSON_NULL },
+        { bucketStart: '2026-10-02', p50: null },
       ],
     }
     render(<ReviewLatencyChart data={metrics.reviewLatency} />)
@@ -221,7 +220,7 @@ describe('flow chart public data and primitive semantics', () => {
 
   test('omits unavailable aging guides and keeps all-zero ages renderable', () => {
     const metrics = { aging: [{ id: 'i1', status: 'in_progress' as const, ageSeconds: 0 }] }
-    render(<AgingWipScatter data={metrics.aging} p50={JSON_NULL} p90={JSON_NULL} />)
+    render(<AgingWipScatter data={metrics.aging} p50={null} p90={null} />)
     expect(calls.get('ReferenceLine')).toBeUndefined()
     expect(first('YAxis').domain).toStrictEqual([0, 1])
     const props = tooltipProps()
@@ -252,7 +251,7 @@ describe('flow chart public data and primitive semantics', () => {
         <ReviewLatencyChart data={metrics.reviewLatency} />
         <WipChart data={metrics.wip} />
         <ArrivalVsCompletionChart data={metrics.arrivals} />
-        <AgingWipScatter data={metrics.aging} p50={JSON_NULL} p90={JSON_NULL} />
+        <AgingWipScatter data={metrics.aging} p50={null} p90={null} />
       </>,
     )
     Iterable.forEach(

@@ -4,7 +4,6 @@ import { Iterable } from 'effect'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, afterEach, expect, test, vi } from 'vite-plus/test'
 
-import { JSON_NULL } from '#tests/json-null.ts'
 import { REJECTED_SCRIPT_URL } from '#tests/rejected-script-url.ts'
 import type * as Actions from '@/features/issues/actions.ts'
 import { setAttachmentReviewStatus } from '@/features/issues/actions.ts'
@@ -15,7 +14,7 @@ import { ReviewTargetsSection } from './review-targets-section.tsx'
 
 type Attachment = IssueDetailInitialData['attachments'][number]
 
-const EmptySection = (): null => JSON_NULL
+const EmptySection = (): null => null
 
 type ReviewStatus = NonNullable<Attachment['reviewStatus']>
 
@@ -38,7 +37,7 @@ vi.mock(import('./issue-detail-parts.tsx'), () => ({
 
 const attachment = function attachment(
   id: string,
-  status: ReviewStatus | null = JSON_NULL,
+  status: ReviewStatus | null = null,
   kind: Attachment['kind'] = 'file',
 ): Attachment {
   return {
@@ -49,8 +48,8 @@ const attachment = function attachment(
     kind,
     reviewStatus: status,
     size: 10,
-    url: kind === 'url' ? `https://example.com/${id}` : JSON_NULL,
-    wikiPage: JSON_NULL,
+    url: kind === 'url' ? `https://example.com/${id}` : null,
+    wikiPage: null,
   }
 }
 
@@ -75,9 +74,9 @@ describe('covers issue review target controls', () => {
   test.each(['file', 'url'] as const)('selects one %s attachment independently, starting at fixing', async (kind) => {
     const pending = Promise.withResolvers<Awaited<ReturnType<typeof setAttachmentReviewStatus>>>()
     vi.mocked(setAttachmentReviewStatus).mockReturnValue(pending.promise)
-    const first = attachment('first', JSON_NULL, kind)
+    const first = attachment('first', null, kind)
     const second = attachment('second')
-    const wiki = attachment('wiki', JSON_NULL, 'wiki_ref')
+    const wiki = attachment('wiki', null, 'wiki_ref')
     const attachments = [first, second, wiki]
     const { rerender } = render(reviewTargetsView(attachments))
     fireEvent.click(screen.getByRole('checkbox', { name: 'first.pdfをレビュー対象にする' }))
@@ -116,10 +115,10 @@ describe('covers issue review target controls', () => {
       expect(setAttachmentReviewStatus).toHaveBeenCalledExactlyOnceWith({
         attachmentId: 'first',
         issueId: 'issue',
-        status: JSON_NULL,
+        status: null,
         workspaceSlug: 'workspace',
       })
-      rerender(reviewTargetsView([{ ...first, reviewStatus: JSON_NULL }, second]))
+      rerender(reviewTargetsView([{ ...first, reviewStatus: null }, second]))
       expect(screen.getByText('first.pdf')).toBeInstanceOf(Element)
       expect(screen.queryByRole('link', { name: 'first.pdf' })).toBeNull()
       expect(screen.getByRole('checkbox', { name: 'first.pdfをレビュー対象にする' })).toHaveProperty('checked', false)
@@ -161,9 +160,9 @@ describe('covers issue review target controls', () => {
         labels: screen.queryAllByText(label).length,
       }
       const emptyView = {
-        select: JSON_NULL,
-        checkbox: JSON_NULL,
-        file: JSON_NULL,
+        select: null,
+        checkbox: null,
+        file: null,
         emptyHeading: true,
         emptyGuidance: true,
       }
@@ -203,7 +202,7 @@ describe('covers issue review target controls', () => {
       }
       expect({ select: screen.getByRole('combobox'), status: screen.queryByRole('status') }).toMatchObject({
         select: { value: canonicalStatus, disabled: false },
-        status: JSON_NULL,
+        status: null,
       })
       await act(async () => {
         fireEvent.change(screen.getByRole('combobox'), { target: { value: 'in_review' } })
@@ -347,7 +346,7 @@ describe('covers issue review target controls', () => {
   test.each(['file', 'url'] as const)(
     'shows an unselected %s candidate as text with selection controls but no access link',
     (kind) => {
-      render(reviewTargetsView([attachment('candidate', JSON_NULL, kind)]))
+      render(reviewTargetsView([attachment('candidate', null, kind)]))
       const candidates = screen.getByRole('list', { name: '選択できる添付ファイルとURL' })
       expect(within(candidates).getByText('candidate.pdf').tagName).toBe('SPAN')
       expect(within(candidates).queryByRole('link')).toBeNull()
@@ -391,33 +390,33 @@ describe('covers issue review target controls', () => {
       comments: [],
       currentUserId: 'user',
       issue: {
-        assignee_id: JSON_NULL,
-        assignee_name: JSON_NULL,
+        assignee_id: null,
+        assignee_name: null,
         body: 'Full body',
         created_at: 1,
         customFields: [],
         id: 'issue',
         number: 1,
-        parent_id: JSON_NULL,
+        parent_id: null,
         priority: 'medium',
         project_id: 'project',
         project_key: 'PROJ',
         project_name: 'Project',
         reviewTargets: [],
-        sprint_id: JSON_NULL,
-        status_category: JSON_NULL,
-        status_id: JSON_NULL,
-        status_key: JSON_NULL,
-        status_name: JSON_NULL,
+        sprint_id: null,
+        status_category: null,
+        status_id: null,
+        status_key: null,
+        status_name: null,
         title: 'Review this issue',
-        type_id: JSON_NULL,
-        type_key: JSON_NULL,
-        type_name: JSON_NULL,
+        type_id: null,
+        type_key: null,
+        type_name: null,
         updated_at: 1,
       },
       links: [],
       members: [],
-      parent: JSON_NULL,
+      parent: null,
       reviewTargetsFocused: true,
       statuses: [],
       taskTypes: [],

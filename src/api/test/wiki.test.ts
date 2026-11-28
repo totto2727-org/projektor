@@ -8,7 +8,6 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
-import { JSON_NULL } from '#tests/json-null.ts'
 import { runIndexedInOrder, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -3341,7 +3340,7 @@ describe('wiki patch operations (PROJ-490)', () => {
           op: 'append_to_section',
           heading: 'Alpha',
           text: 'Extra alpha line.',
-          baseRevisionId: JSON_NULL,
+          baseRevisionId: null,
         }),
       ),
     )
@@ -3363,7 +3362,7 @@ describe('wiki patch operations (PROJ-490)', () => {
           op: 'replace_section',
           heading: 'Alpha',
           text: 'Replaced alpha body.',
-          baseRevisionId: JSON_NULL,
+          baseRevisionId: null,
         }),
       ),
     )
@@ -3386,7 +3385,7 @@ describe('wiki patch operations (PROJ-490)', () => {
           op: 'insert_after_heading',
           heading: 'Alpha',
           text: 'Inserted line.',
-          baseRevisionId: JSON_NULL,
+          baseRevisionId: null,
         }),
       ),
     )
@@ -3406,7 +3405,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'append_to_page', text: '## Gamma\nGamma body.', baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'append_to_page', text: '## Gamma\nGamma body.', baseRevisionId: null }),
       ),
     )
     expect(res.status).toBe(200)
@@ -3426,7 +3425,7 @@ describe('wiki patch operations (PROJ-490)', () => {
           op: 'append_to_section',
           heading: 'Alpha',
           text: 'More alpha.',
-          baseRevisionId: JSON_NULL,
+          baseRevisionId: null,
           summary: 'added alpha detail',
         }),
       ),
@@ -3456,7 +3455,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'append_to_section', heading: 'Gamma', text: 'x', baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'append_to_section', heading: 'Gamma', text: 'x', baseRevisionId: null }),
       ),
     )
     expect(res.status).toBe(404)
@@ -3482,7 +3481,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'append_to_section', heading: 'Alpha', text: 'From agent A.', baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'append_to_section', heading: 'Alpha', text: 'From agent A.', baseRevisionId: null }),
       ),
     )
     expect(resA.status).toBe(200)
@@ -3497,7 +3496,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'append_to_section', heading: 'Beta', text: 'From agent B.', baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'append_to_section', heading: 'Beta', text: 'From agent B.', baseRevisionId: null }),
       ),
     )
     expect(resB.status).toBe(200)
@@ -3517,7 +3516,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'append_to_section', heading: 'Alpha', text: 'From agent A.', baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'append_to_section', heading: 'Alpha', text: 'From agent A.', baseRevisionId: null }),
       ),
     )
 
@@ -3530,7 +3529,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'append_to_section', heading: 'Alpha', text: 'From agent B.', baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'append_to_section', heading: 'Alpha', text: 'From agent B.', baseRevisionId: null }),
       ),
     )
     expect(res.status).toBe(409)
@@ -3561,7 +3560,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'append_to_section', heading: 'Beta', text: 'x', baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'append_to_section', heading: 'Beta', text: 'x', baseRevisionId: null }),
       ),
     )
     expect(res.status).toBe(404)
@@ -3581,7 +3580,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'append_to_section', heading: 'Alpha', text: 'More.', baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'append_to_section', heading: 'Alpha', text: 'More.', baseRevisionId: null }),
       ),
     )
     expect(res.status).toBe(200)
@@ -3618,7 +3617,7 @@ describe('wiki patch operations (PROJ-490)', () => {
         'PATCH',
         authHeaders(roles.viewer.token, roles.workspace.slug),
         JSON.stringify({
-          baseRevisionId: JSON_NULL,
+          baseRevisionId: null,
           heading: 'Alpha',
           op: 'append_to_section',
           text: 'x',
@@ -3670,7 +3669,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'append_to_section', heading: 'Alpha', text: 'First edit.', baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'append_to_section', heading: 'Alpha', text: 'First edit.', baseRevisionId: null }),
       ),
     )
     expect(firstRes.status).toBe(200)
@@ -3700,7 +3699,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'set_frontmatter', values: { status: 'current' }, baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'set_frontmatter', values: { status: 'current' }, baseRevisionId: null }),
       ),
     )
     expect(res.status).toBe(200)
@@ -3725,7 +3724,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'set_frontmatter', values: { status: 'deprecated' }, baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'set_frontmatter', values: { status: 'deprecated' }, baseRevisionId: null }),
       ),
     )
     expect(res.status).toBe(200)
@@ -3757,7 +3756,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'set_frontmatter', values: { type: JSON_NULL }, baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'set_frontmatter', values: { type: null }, baseRevisionId: null }),
       ),
     )
     expect(res.status).toBe(200)
@@ -3777,7 +3776,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'set_frontmatter', values: { status: 'not-a-real-status' }, baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'set_frontmatter', values: { status: 'not-a-real-status' }, baseRevisionId: null }),
       ),
     )
     expect(res.status).toBe(400)
@@ -3798,7 +3797,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'set_frontmatter', values: {}, baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'set_frontmatter', values: {}, baseRevisionId: null }),
       ),
     )
     expect(res.status).toBe(400)
@@ -3812,7 +3811,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'set_frontmatter', values: { status: 'deprecated' }, baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'set_frontmatter', values: { status: 'deprecated' }, baseRevisionId: null }),
       ),
     )
     await createPage('patch-frontmatter-current', 'Patch Frontmatter Current', 'uniquedemotekeyword')
@@ -3835,7 +3834,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'append_to_section', heading: 'Alpha', text: 'First edit.', baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'append_to_section', heading: 'Alpha', text: 'First edit.', baseRevisionId: null }),
       ),
     )
     const revisionsResponse = await req('http://localhost/api/wiki/patch-frontmatter-stale-base/revisions', {
@@ -3887,7 +3886,7 @@ describe('wiki patch operations (PROJ-490)', () => {
         ['slug', created.slug],
         ['op', 'set_frontmatter'],
         ['values', { status: 'deprecated' }],
-        ['baseRevisionId', JSON_NULL],
+        ['baseRevisionId', null],
       ]),
     )
     expect(isMcpError(ok)).toBe(false)
@@ -3898,7 +3897,7 @@ describe('wiki patch operations (PROJ-490)', () => {
         ['slug', created.slug],
         ['op', 'set_frontmatter'],
         ['values', { status: 'not-a-real-status' }],
-        ['baseRevisionId', JSON_NULL],
+        ['baseRevisionId', null],
       ]),
     )
     expect(isMcpError(invalid)).toBe(false)
@@ -3924,7 +3923,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       op: 'append_to_section',
       heading: 'Alpha',
       text: 'From MCP agent A.',
-      baseRevisionId: JSON_NULL,
+      baseRevisionId: null,
     })
     expect(isMcpError(okA)).toBe(false)
 
@@ -3933,7 +3932,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       op: 'append_to_section',
       heading: 'Beta',
       text: 'From MCP agent B.',
-      baseRevisionId: JSON_NULL,
+      baseRevisionId: null,
     })
     expect(isMcpError(okB)).toBe(false)
 
@@ -3942,7 +3941,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       op: 'append_to_section',
       heading: 'Alpha',
       text: 'From MCP agent C.',
-      baseRevisionId: JSON_NULL,
+      baseRevisionId: null,
     })
     expect(isMcpError(conflict)).toBe(false)
     const conflictErr = toolError(conflict)
@@ -3954,7 +3953,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       op: 'replace_section',
       heading: 'Nope',
       text: 'x',
-      baseRevisionId: JSON_NULL,
+      baseRevisionId: null,
     })
     expect(isMcpError(missingHeading)).toBe(false)
     const missingErr = toolError(missingHeading)
@@ -3988,7 +3987,7 @@ describe('wiki patch operations (PROJ-490)', () => {
         ['op', 'replace_section'],
         ['heading', 'Notes'],
         ['text', 'Replaced.'],
-        ['baseRevisionId', JSON_NULL],
+        ['baseRevisionId', null],
       ]),
     )
     expect(isMcpError(result)).toBe(false)
@@ -4014,7 +4013,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'append_to_section', heading: 'install deps', text: 'x', baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'append_to_section', heading: 'install deps', text: 'x', baseRevisionId: null }),
       ),
     )
     expect(missing.status).toBe(404)
@@ -4029,7 +4028,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'replace_section', heading: 'Setup', text: 'Replaced.', baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'replace_section', heading: 'Setup', text: 'Replaced.', baseRevisionId: null }),
       ),
     )
     expect(res.status).toBe(200)
@@ -4053,7 +4052,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'append_to_section', heading: 'a yaml comment', text: 'x', baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'append_to_section', heading: 'a yaml comment', text: 'x', baseRevisionId: null }),
       ),
     )
     expect(res.status).toBe(404)
@@ -4073,7 +4072,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'replace_section', heading: 'Notes', text: 'Replaced.', baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'replace_section', heading: 'Notes', text: 'Replaced.', baseRevisionId: null }),
       ),
     )
     expect(res.status).toBe(400)
@@ -4109,7 +4108,7 @@ describe('wiki patch operations (PROJ-490)', () => {
             op: 'insert_after_heading',
             heading: 'Alpha',
             text,
-            baseRevisionId: revisions[0]?.id ?? JSON_NULL,
+            baseRevisionId: revisions[0]?.id ?? null,
           }),
         ),
       )
@@ -4129,7 +4128,7 @@ describe('wiki patch operations (PROJ-490)', () => {
       requestOptionsWithBody(
         'PATCH',
         authHeaders(token, slug),
-        JSON.stringify({ op: 'append_to_section', heading: 'Alpha', text: 'More.', baseRevisionId: JSON_NULL }),
+        JSON.stringify({ op: 'append_to_section', heading: 'Alpha', text: 'More.', baseRevisionId: null }),
       ),
     )
     expect(res.status).toBe(200)
@@ -4742,7 +4741,7 @@ describe('computeFreshness (PROJ-489)', () => {
     expect(
       computeFreshness({ verifiedAt: SQL_NULL, verifyInterval: 30, status: SQL_NULL, now: 1_000_000 }),
     ).toStrictEqual({
-      staleSince: JSON_NULL,
+      staleSince: null,
       state: 'unverified',
     })
   })
@@ -4752,7 +4751,7 @@ describe('computeFreshness (PROJ-489)', () => {
     // 10 days ago
     const verifiedAt = now - 10 * 86_400
     expect(computeFreshness({ verifiedAt, verifyInterval: 30, status: SQL_NULL, now })).toStrictEqual({
-      staleSince: JSON_NULL,
+      staleSince: null,
       state: 'fresh',
     })
   })
@@ -4772,7 +4771,7 @@ describe('computeFreshness (PROJ-489)', () => {
     expect(
       computeFreshness({ verifiedAt: SQL_NULL, verifyInterval: SQL_NULL, status: 'stale', now: 1_000_000 }),
     ).toStrictEqual({
-      staleSince: JSON_NULL,
+      staleSince: null,
       state: 'stale',
     })
   })
@@ -4782,7 +4781,7 @@ describe('computeFreshness (PROJ-489)', () => {
     // Verified yesterday
     const verifiedAt = now - 1 * 86_400
     expect(computeFreshness({ verifiedAt, verifyInterval: 365, status: 'deprecated', now })).toStrictEqual({
-      staleSince: JSON_NULL,
+      staleSince: null,
       state: 'stale',
     })
   })
@@ -4790,7 +4789,7 @@ describe('computeFreshness (PROJ-489)', () => {
   test('treats status: current with no verify_interval as fresh', () => {
     expect(
       computeFreshness({ verifiedAt: SQL_NULL, verifyInterval: SQL_NULL, status: 'current', now: 1_000_000 }),
-    ).toStrictEqual({ staleSince: JSON_NULL, state: 'fresh' })
+    ).toStrictEqual({ staleSince: null, state: 'fresh' })
   })
 })
 
@@ -5979,7 +5978,7 @@ describe('wiki watchers + list_wiki_changes (PROJ-493)', () => {
 
     // Non-cascade events (e.g. the earlier "created" events) carry no deletedPageIds.
     const createdEvent = body.changes.find((change) => change.action === 'created' && change.pageId === parent.id)
-    expect(createdEvent?.deletedPageIds ?? JSON_NULL).toBeNull()
+    expect(createdEvent?.deletedPageIds ?? null).toBeNull()
   })
 
   test("list_wiki_changes hides changes to a project-scoped page the caller can't see", async () => {
@@ -6124,7 +6123,7 @@ const stringifyDraftWithoutBaseRevision = function stringifyDraftWithoutBaseRevi
   title: string,
   content: string,
 ): string {
-  return JSON.stringify({ title, content, baseRevisionId: JSON_NULL })
+  return JSON.stringify({ title, content, baseRevisionId: null })
 }
 
 describe('wiki server-side drafts (PROJ-495)', () => {
@@ -6190,7 +6189,7 @@ describe('wiki server-side drafts (PROJ-495)', () => {
       requestOptionsWithBody(
         'PUT',
         authHeaders(token, slug),
-        JSON.stringify({ title: 'Draft Per User', content: 'mine', baseRevisionId: JSON_NULL }),
+        JSON.stringify({ title: 'Draft Per User', content: 'mine', baseRevisionId: null }),
       ),
     )
 
@@ -6212,7 +6211,7 @@ describe('wiki server-side drafts (PROJ-495)', () => {
       headers: authHeaders(token, slug),
     })
     const revisions = await readNativeJson(revRes, IdListResponse)
-    const baseRevisionId = revisions[0]?.id ?? JSON_NULL
+    const baseRevisionId = revisions[0]?.id ?? null
 
     await req(
       `http://localhost/api/wiki/${page.slug}/draft`,
@@ -6330,7 +6329,7 @@ describe('wiki server-side drafts (PROJ-495)', () => {
       requestOptionsWithBody(
         'PUT',
         authHeaders(token, slug),
-        JSON.stringify({ title: 'Draft Delete Parent', content: 'draft', baseRevisionId: JSON_NULL }),
+        JSON.stringify({ title: 'Draft Delete Parent', content: 'draft', baseRevisionId: null }),
       ),
     )
     await req(
@@ -6338,7 +6337,7 @@ describe('wiki server-side drafts (PROJ-495)', () => {
       requestOptionsWithBody(
         'PUT',
         authHeaders(token, slug),
-        JSON.stringify({ title: 'Draft Delete Child', content: 'draft', baseRevisionId: JSON_NULL }),
+        JSON.stringify({ title: 'Draft Delete Child', content: 'draft', baseRevisionId: null }),
       ),
     )
 
@@ -6400,7 +6399,7 @@ describe('wiki server-side drafts (PROJ-495)', () => {
         ['slug', page.slug],
         ['title', 'MCP Draft'],
         ['content', 'mcp draft content'],
-        ['baseRevisionId', JSON_NULL],
+        ['baseRevisionId', null],
       ]),
     )
     expect(isMcpError(saveRes)).toBe(false)
@@ -6734,7 +6733,7 @@ describe('wiki trash (PROJ-496)', () => {
       requestOptionsWithBody(
         'PUT',
         authHeaders(token, slug),
-        JSON.stringify({ title: oldPage.slug, content: 'draft', baseRevisionId: JSON_NULL }),
+        JSON.stringify({ title: oldPage.slug, content: 'draft', baseRevisionId: null }),
       ),
     )
     await req(

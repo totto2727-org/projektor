@@ -17,7 +17,6 @@ import {
 } from '#commands/wiki-drafts.ts'
 import { deleteWorkspace } from '#commands/workspaces.ts'
 import { migratedDb, readMigration } from '#db/test/helpers.ts'
-import { JSON_NULL } from '#tests/json-null.ts'
 
 const databases: ReturnType<typeof migratedDb>[] = []
 const fixture = function fixture() {
@@ -90,7 +89,7 @@ describe('durable Wiki draft lifecycle preconditions', () => {
 
   test('reauthorizes cleanup after publication instead of trusting a reserved page id', async () => {
     const { ctx, sqlite, state } = fixture()
-    const saved = await saveWikiDraft(ctx, 'guide', snapshot('A', JSON_NULL))
+    const saved = await saveWikiDraft(ctx, 'guide', snapshot('A', null))
     const publication = await beginWikiDraftPublish(ctx, 'guide', snapshot('A', saved.revision))
     sqlite.exec(
       "INSERT INTO projects(id,workspace_id,name,key,created_at,updated_at) VALUES ('hidden','w','Hidden','H',1,1); UPDATE wiki_pages SET project_id = 'hidden' WHERE id = 'page'",
@@ -116,7 +115,7 @@ describe('durable Wiki draft lifecycle preconditions', () => {
           .run(projectId, 'w', 'Project', 'P')
         sqlite.prepare('UPDATE wiki_pages SET project_id = ? WHERE id = ?').run(projectId, 'page')
       }
-      await saveWikiDraft(ctx, 'guide', snapshot('A', JSON_NULL))
+      await saveWikiDraft(ctx, 'guide', snapshot('A', null))
       expect(sqlite.prepare('SELECT count(*) AS count FROM wiki_draft_heads').get()?.count).toBe(1)
       if (parent === 'page') {
         await deleteWikiDraftsForPages(ctx, ['page'])
@@ -138,14 +137,14 @@ describe('durable Wiki draft lifecycle preconditions', () => {
       "INSERT INTO wiki_drafts(id,workspace_id,user_id,page_id,title,content,updated_at) VALUES ('legacy','w','u','page','Legacy','Recover me',1)",
     )
     sqlite.exec(await readMigration('0068_wiki_draft_heads.sql'))
-    await expect(state()).resolves.toMatchObject({ draft: { content: 'Recover me' }, revision: JSON_NULL })
-    const saved = await saveWikiDraft(ctx, 'guide', snapshot('New', JSON_NULL))
+    await expect(state()).resolves.toMatchObject({ draft: { content: 'Recover me' }, revision: null })
+    const saved = await saveWikiDraft(ctx, 'guide', snapshot('New', null))
     await expect(state()).resolves.toMatchObject({ draft: { content: 'New' }, revision: saved.revision })
   })
 
   test('rejects late A after B and rejects stale deletes without changing B', async () => {
     const { ctx, state } = fixture()
-    const firstSave = await saveWikiDraft(ctx, 'guide', snapshot('A', JSON_NULL))
+    const firstSave = await saveWikiDraft(ctx, 'guide', snapshot('A', null))
     const secondSave = await saveWikiDraft(ctx, 'guide', snapshot('B', firstSave.revision))
     await expect(saveWikiDraft(ctx, 'guide', snapshot('Late A', firstSave.revision))).rejects.toBeInstanceOf(
       ConflictError,
@@ -158,22 +157,22 @@ describe('durable Wiki draft lifecycle preconditions', () => {
 
   test('retains a tombstone after discard so old requests cannot resurrect the draft', async () => {
     const { ctx, state } = fixture()
-    const saved = await saveWikiDraft(ctx, 'guide', snapshot('A', JSON_NULL))
+    const saved = await saveWikiDraft(ctx, 'guide', snapshot('A', null))
     const discarded = await discardWikiDraft(ctx, 'guide', { expectedDraftRevision: saved.revision })
     await expect(saveWikiDraft(ctx, 'guide', snapshot('Delayed A', saved.revision))).rejects.toBeInstanceOf(
       ConflictError,
     )
-    await expect(saveWikiDraft(ctx, 'guide', snapshot('Old initial request', JSON_NULL))).rejects.toBeInstanceOf(
+    await expect(saveWikiDraft(ctx, 'guide', snapshot('Old initial request', null))).rejects.toBeInstanceOf(
       ConflictError,
     )
-    await expect(state()).resolves.toStrictEqual({ draft: JSON_NULL, revision: discarded.revision })
+    await expect(state()).resolves.toStrictEqual({ draft: null, revision: discarded.revision })
     await saveWikiDraft(ctx, 'guide', snapshot('New intentional edit', discarded.revision))
     await expect(state()).resolves.toMatchObject({ draft: { content: 'New intentional edit' } })
   })
 
   test('invalidates old writers before publication and keeps scratch if publishing fails', async () => {
     const { ctx, state } = fixture()
-    const saved = await saveWikiDraft(ctx, 'guide', snapshot('Recoverable A', JSON_NULL))
+    const saved = await saveWikiDraft(ctx, 'guide', snapshot('Recoverable A', null))
     const publication = await beginWikiDraftPublish(ctx, 'guide', snapshot('A', saved.revision))
     await expect(saveWikiDraft(ctx, 'guide', snapshot('Late autosave', saved.revision))).rejects.toBeInstanceOf(
       ConflictError,
@@ -186,11 +185,11 @@ describe('durable Wiki draft lifecycle preconditions', () => {
 
   test('cleans only the reserved publication generation and preserves newer accepted B', async () => {
     const { ctx, state } = fixture()
-    const saved = await saveWikiDraft(ctx, 'guide', snapshot('A', JSON_NULL))
+    const saved = await saveWikiDraft(ctx, 'guide', snapshot('A', null))
     const publication = await beginWikiDraftPublish(ctx, 'guide', snapshot('A', saved.revision))
     const newerSave = await saveWikiDraft(ctx, 'guide', snapshot('B', publication.revision))
     await expect(finishWikiDraftPublish(ctx, 'page', publication.revision)).resolves.toStrictEqual({
-      draftRevision: JSON_NULL,
+      draftRevision: null,
       ok: true,
     })
     await expect(state()).resolves.toMatchObject({ draft: { content: 'B' }, revision: newerSave.revision })
@@ -198,11 +197,11 @@ describe('durable Wiki draft lifecycle preconditions', () => {
 
   test('retains a new head after successful publish cleanup and rejects pre-publication requests', async () => {
     const { ctx, state } = fixture()
-    const saved = await saveWikiDraft(ctx, 'guide', snapshot('A', JSON_NULL))
+    const saved = await saveWikiDraft(ctx, 'guide', snapshot('A', null))
     const publication = await beginWikiDraftPublish(ctx, 'guide', snapshot('A', saved.revision))
     const completed = await finishWikiDraftPublish(ctx, 'page', publication.revision)
     expect(completed.draftRevision).toStrictEqual(expect.any(String))
-    await expect(state()).resolves.toStrictEqual({ draft: JSON_NULL, revision: completed.draftRevision })
+    await expect(state()).resolves.toStrictEqual({ draft: null, revision: completed.draftRevision })
     await expect(saveWikiDraft(ctx, 'guide', snapshot('Late A', saved.revision))).rejects.toBeInstanceOf(ConflictError)
     const result = await state()
     expect(result.draft).toBeNull()
@@ -210,7 +209,7 @@ describe('durable Wiki draft lifecycle preconditions', () => {
 
   test('rolls back head advancement if storing the scratch snapshot fails', async () => {
     const { sqlite, ctx, state } = fixture()
-    const saved = await saveWikiDraft(ctx, 'guide', snapshot('A', JSON_NULL))
+    const saved = await saveWikiDraft(ctx, 'guide', snapshot('A', null))
     sqlite.exec(
       "CREATE TRIGGER reject_draft_update BEFORE UPDATE ON wiki_drafts BEGIN SELECT RAISE(ABORT, 'storage failed'); END",
     )
@@ -220,8 +219,8 @@ describe('durable Wiki draft lifecycle preconditions', () => {
 
   test('advances heads for legacy writes while keeping user scopes independent', async () => {
     const { ctx, state } = fixture()
-    const saved = await saveWikiDraft(ctx, 'guide', snapshot('A', JSON_NULL))
-    await saveWikiDraft({ ...ctx, userId: 'other' }, 'guide', snapshot('Other user', JSON_NULL))
+    const saved = await saveWikiDraft(ctx, 'guide', snapshot('A', null))
+    await saveWikiDraft({ ...ctx, userId: 'other' }, 'guide', snapshot('Other user', null))
     await expect(state()).resolves.toMatchObject({ draft: { content: 'A' }, revision: saved.revision })
     await saveWikiDraft(ctx, 'guide', { content: 'New legacy snapshot', title: 'Legacy client' })
     await expect(saveWikiDraft(ctx, 'guide', snapshot('Stale browser', saved.revision))).rejects.toBeInstanceOf(

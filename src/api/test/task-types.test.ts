@@ -2,7 +2,6 @@ import { Schema } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { JSON_NULL } from '#tests/json-null.ts'
 
 import {
   authHeaders,
@@ -329,7 +328,7 @@ describe('task Types — issue integration', () => {
     const issue = await seedIssue(workspaceId, projectId, userId, { typeId })
 
     await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
-      body: JSON.stringify({ typeId: JSON_NULL }),
+      body: JSON.stringify({ typeId: null }),
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })

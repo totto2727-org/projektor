@@ -10,7 +10,6 @@ import { makeApiDomainHandlers } from '#core/api/domain-operations.ts'
 import { coreFailure, coreReply } from '#core/contract.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
-import { JSON_NULL } from '#tests/json-null.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
@@ -93,7 +92,7 @@ describe('covers API facade reply boundary', () => {
         ApiResults.apiCreateToken,
         humanHandlers.apiCreateToken(human, 'facade-workspace', { name: 'Human credential', scopes: ['read'] }),
       )
-      expect(created).toMatchObject({ expiresAt: JSON_NULL, name: 'Human credential', scopes: ['read'] })
+      expect(created).toMatchObject({ expiresAt: null, name: 'Human credential', scopes: ['read'] })
       expect(created.token).toMatch(/^pk_[a-f0-9]{64}$/u)
       await expect(
         apiReply(ApiResults.apiRevokeToken, humanHandlers.apiRevokeToken(human, 'facade-workspace', created.id)),
@@ -154,25 +153,25 @@ describe('covers API facade reply boundary', () => {
       body: 'Body',
       status: 'todo',
       priority: 'high',
-      assignee_id: JSON_NULL,
+      assignee_id: null,
       labels: '["public"]',
-      parent_id: JSON_NULL,
-      type_id: JSON_NULL,
-      status_id: JSON_NULL,
-      status_category: JSON_NULL,
-      sprint_id: JSON_NULL,
+      parent_id: null,
+      type_id: null,
+      status_id: null,
+      status_category: null,
+      sprint_id: null,
       created_by_id: 'user',
-      author_kind: JSON_NULL,
+      author_kind: null,
       created_at: 1,
       updated_at: 2,
-      completed_at: JSON_NULL,
+      completed_at: null,
       needs_audit: false,
       project_key: 'PROJ',
       project_name: 'Project',
-      type_key: JSON_NULL,
-      type_name: JSON_NULL,
-      status_key: JSON_NULL,
-      status_name: JSON_NULL,
+      type_key: null,
+      type_name: null,
+      status_key: null,
+      status_name: null,
       rollup: { total: 1, byStatus: { todo: 1 }, done: 0, remaining: 1 },
       links: [
         {
@@ -210,7 +209,7 @@ describe('covers API facade reply boundary', () => {
       {
         id: 'field',
         workspaceId: 'workspace',
-        projectId: JSON_NULL,
+        projectId: null,
         key: 'size',
         label: 'Size',
         type: 'select',
@@ -228,7 +227,7 @@ describe('covers API facade reply boundary', () => {
       id: 'claim',
       workspaceId: 'workspace',
       issueId: 'issue',
-      agentId: JSON_NULL,
+      agentId: null,
       path: 'src/file.ts',
       claimedAt: 1,
       releasedAt: 2,
@@ -271,7 +270,7 @@ describe('covers API facade reply boundary', () => {
         slug: 'root',
         title: 'Root',
         url: '/wiki/root',
-        type: JSON_NULL,
+        type: null,
         children: [{ id: 'child', slug: 'child', title: 'Child', url: '/wiki/child', type: 'guide', children: [] }],
       },
     ]
@@ -290,7 +289,7 @@ describe('covers API facade reply boundary', () => {
           slug: 'root',
           title: 'Root',
           url: '/wiki/root',
-          type: JSON_NULL,
+          type: null,
           children: [{ privateDiagnostic: 'not a page' }],
         },
       ],

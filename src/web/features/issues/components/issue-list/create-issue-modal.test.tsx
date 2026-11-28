@@ -11,7 +11,6 @@ import { Iterable } from 'effect'
 import type { JSX } from 'react'
 import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
-import { JSON_NULL } from '#tests/json-null.ts'
 import type { TaskStatus } from '@/features/issues/components/board-utils.ts'
 
 import { CreateIssueModal } from './create-issue-modal.tsx'
@@ -19,9 +18,7 @@ import { useCreateIssueModal } from './use-create-issue-modal.ts'
 
 const { installIssueMatchMedia } = await vi.hoisted(async () => import('@/features/issues/test/browser.ts'))
 
-const PROJECTS = [
-  { id: 'p1', key: 'PROJ', name: 'Projektor', description: JSON_NULL, workspace_slug: 'test-workspace' },
-]
+const PROJECTS = [{ id: 'p1', key: 'PROJ', name: 'Projektor', description: null, workspace_slug: 'test-workspace' }]
 
 const Harness = (): JSX.Element => {
   const modal = useCreateIssueModal({
@@ -51,10 +48,10 @@ describe('covers CreateIssueModal — Description caption (PROJ-566)', () => {
 
 const TWO_PROJECTS = [
   ...PROJECTS,
-  { id: 'p2', key: 'OTHER', name: 'Other', description: JSON_NULL, workspace_slug: 'test-workspace' },
+  { id: 'p2', key: 'OTHER', name: 'Other', description: null, workspace_slug: 'test-workspace' },
 ]
 const TASK_TYPES = [{ id: 't1', key: 'BUG', name: 'Bug' }]
-const STATUSES: TaskStatus[] = [{ id: 's1', key: 'todo', name: 'To do', category: 'todo', color: JSON_NULL }]
+const STATUSES: TaskStatus[] = [{ id: 's1', key: 'todo', name: 'To do', category: 'todo', color: null }]
 
 const FieldsHarness = (): JSX.Element => {
   const modal = useCreateIssueModal({

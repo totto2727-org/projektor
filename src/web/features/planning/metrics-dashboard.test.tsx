@@ -5,8 +5,6 @@ import { Function, Iterable } from 'effect'
 import type { JSX } from 'react'
 import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
-import { JSON_NULL } from '#tests/json-null.ts'
-
 import { CodeHeatmap } from './code-heatmap.tsx'
 import { MetricsDashboard } from './metrics-dashboard.tsx'
 import type { FlowMetrics } from './types.ts'
@@ -39,7 +37,7 @@ const metrics = (): FlowMetrics => ({
   autonomyRatio: { avg: 0.75, count: 2, p50: 0.5, p90: 0.9 },
   bugShareOverTime: [
     { bucketStart: '2026-10-01', bugCount: 1, bugSharePercent: 0.25, total: 4 },
-    { bucketStart: '2026-10-02', bugCount: 0, bugSharePercent: JSON_NULL, total: 0 },
+    { bucketStart: '2026-10-02', bugCount: 0, bugSharePercent: null, total: 0 },
   ],
   bugTypeTracked: true,
   cfdOverTime: [

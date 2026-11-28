@@ -3,7 +3,6 @@ import { assert, describe, expect, test } from 'vite-plus/test'
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
-import { JSON_NULL } from '#tests/json-null.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedProjectFixture } from './helpers.ts'
@@ -112,13 +111,13 @@ describe('handles GET /api/projects/:id/feedback/summary', () => {
     expect(summary[0].versions[0]).toMatchObject({
       appVersion: 'v1.1.0',
       avgFiveStar: 4.5,
-      thumbsUpPct: JSON_NULL,
+      thumbsUpPct: null,
       withCommentCount: 0,
     })
 
     expect(summary[0].versions[1]).toMatchObject({
       appVersion: 'v1.0.0',
-      avgFiveStar: JSON_NULL,
+      avgFiveStar: null,
       thumbsUpPct: 67,
       withCommentCount: 1,
     })

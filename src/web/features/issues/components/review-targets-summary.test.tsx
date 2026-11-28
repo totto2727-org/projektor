@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { assert, afterEach, describe, expect, test } from 'vite-plus/test'
 
 import type { ReviewTarget } from '#contracts/review-targets.ts'
-import { JSON_NULL } from '#tests/json-null.ts'
 import { issue } from '@/features/issues/test/fixtures.ts'
 
 import { ReviewTargetsSummary } from './review-targets-summary.tsx'
@@ -81,7 +80,7 @@ describe('issue review target summary', () => {
   })
 
   test('preserves fallback issue and workspace identity when opening the focused page', () => {
-    render(summaryView({ ...issue(), id: 'id /?', project_key: JSON_NULL, workspaceSlug: 'other' }))
+    render(summaryView({ ...issue(), id: 'id /?', project_key: null, workspaceSlug: 'other' }))
     const linkHref = screen.getByRole('link').getAttribute('href')
     assert.exists(linkHref, 'Expected a link destination')
     const url = new URL(linkHref, 'https://front.test')

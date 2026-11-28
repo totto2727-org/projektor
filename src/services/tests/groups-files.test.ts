@@ -10,7 +10,6 @@ import type { MigratedDatabase } from '#db/test/helpers.ts'
 import { DataQueryError } from '#services/errors.ts'
 import { findAttachment, listAttachments } from '#services/files.ts'
 import { findGroup, listGroupGrants, listGroupMembers, listGroups, listMemberGroups } from '#services/groups.ts'
-import { JSON_NULL } from '#tests/json-null.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 /**
@@ -139,7 +138,7 @@ describe('groups and attachment pure retrieval', () => {
       reviewStatus: SQL_NULL,
       size: 123,
       url: SQL_NULL,
-      wikiPage: JSON_NULL,
+      wikiPage: null,
     })
     await expect(
       runTestEffect(listAttachments(db, 'wa', { entityType: 'issue', entityId: 'missing' })),

@@ -9,7 +9,6 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
  */
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
-import { JSON_NULL } from '#tests/json-null.ts'
 import { runIndexedInOrder, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -114,7 +113,7 @@ describe('covers PROJ-891: serializer (unit)', () => {
   test('verbose returns the raw row; fields picks (incl. derived ref) with null for absent values', () => {
     expect(shapeIssue(raw, { verbose: true })).toBe(raw)
     expect(shapeIssue(raw, { fields: ['ref', 'assignee_id', 'updated'] })).toStrictEqual({
-      assignee_id: JSON_NULL,
+      assignee_id: null,
       ref: 'PROJ-7',
       updated: 2,
     })

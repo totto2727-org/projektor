@@ -4,8 +4,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { Iterable } from 'effect'
 import { assert, afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
-import { JSON_NULL } from '#tests/json-null.ts'
-
 import type * as Actions from './actions.ts'
 import { ConnectAgentGuide } from './connect-agent-guide.tsx'
 import { ConnectorManager } from './connector-manager.tsx'
@@ -78,9 +76,9 @@ const groupData = (): GroupData => ({
 })
 const token = (name = 'Agent'): Token => ({
   createdAt: 1,
-  expiresAt: JSON_NULL,
+  expiresAt: null,
   id: 't1',
-  lastUsedAt: JSON_NULL,
+  lastUsedAt: null,
   name,
   scopes: '["read","write"]',
 })
@@ -281,7 +279,7 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     fireEvent.click(screen.getByRole('button', { name: 'Grant' }))
     await submitted('setGrant', { projectId: 'p2', role: 'admin' })
     Iterable.forEach(['renameGroup', 'describeGroup', 'addMember', 'createGrant'], (operation) => {
-      expect(nativeSubmitted).toHaveBeenCalledWith(operation, JSON_NULL, expect.any(FormData))
+      expect(nativeSubmitted).toHaveBeenCalledWith(operation, null, expect.any(FormData))
     })
   })
 
@@ -348,7 +346,7 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     tokenCreation.mockResolvedValueOnce({
       ok: true,
       value: {
-        expiresAt: JSON_NULL,
+        expiresAt: null,
         id: 'new',
         name: 'Unsaved agent',
         scopes: ['read'],
@@ -403,7 +401,7 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     tokenCreation.mockResolvedValueOnce({
       ok: true,
       value: {
-        expiresAt: JSON_NULL,
+        expiresAt: null,
         id: 'retry',
         name: 'Retry token',
         scopes: ['read', 'write'],
@@ -441,7 +439,7 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     })
     expect(screen.getByRole('alert').textContent).toContain('Group name is required')
     view.unmount()
-    render(<TokenManager workspaceSlug='alpha' mcpUrl={JSON_NULL} initialTokens={[]} />)
+    render(<TokenManager workspaceSlug='alpha' mcpUrl={null} initialTokens={[]} />)
     fireEvent.click(screen.getByRole('button', { name: '+ New token' }))
     fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Agent' } })
     fireEvent.change(screen.getByLabelText('Expires in (days, optional)'), {
@@ -457,7 +455,7 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
   test('keeps revoke controls independent while token creation is pending', async () => {
     const pending = Promise.withResolvers<Awaited<ReturnType<typeof Actions.createToken>>>()
     tokenCreation.mockReturnValueOnce(pending.promise)
-    render(<TokenManager workspaceSlug='alpha' mcpUrl={JSON_NULL} initialTokens={[token()]} />)
+    render(<TokenManager workspaceSlug='alpha' mcpUrl={null} initialTokens={[token()]} />)
     fireEvent.click(screen.getByRole('button', { name: '+ New token' }))
     fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Pending token' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create token' }))
@@ -477,7 +475,7 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
 
   test('requires token revoke confirmation and retains expected failure/retry controls', async () => {
     expect.hasAssertions()
-    render(<TokenManager workspaceSlug='alpha' mcpUrl={JSON_NULL} initialTokens={[token()]} />)
+    render(<TokenManager workspaceSlug='alpha' mcpUrl={null} initialTokens={[token()]} />)
     fireEvent.click(screen.getAllByRole('button', { name: 'Revoke' })[0])
     expect(request).not.toHaveBeenCalled()
     mutation.mockResolvedValueOnce({ message: 'Denied', ok: false, status: 403 })

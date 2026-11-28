@@ -5,8 +5,6 @@ import { Iterable } from 'effect'
 import type { JSX } from 'react'
 import { assert, afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
-import { JSON_NULL } from '#tests/json-null.ts'
-
 import type * as Actions from './actions.ts'
 import { dateInputToUnix, getStoryPoints, unixToDateInput } from './helpers.ts'
 import type { SprintListMode } from './input-schemas.ts'
@@ -53,12 +51,12 @@ vi.mock(import('./actions.ts'), () => ({
 }))
 const sprint = (id = 'sprint-a', status: Sprint['status'] = 'active', name = 'Sprint A'): Sprint => ({
   createdAt: 1,
-  endDate: JSON_NULL,
+  endDate: null,
   goal: 'Ship safely',
   id,
   name,
   projectId: 'project-a',
-  startDate: JSON_NULL,
+  startDate: null,
   status,
 })
 const issue = (id: string, category: string, points: string): SprintIssue => ({

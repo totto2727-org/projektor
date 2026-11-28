@@ -5,7 +5,6 @@ import { configureCore, env } from '#api/test/fixture-api.ts'
 import { CommandOkSchema } from '#core/web/command-contract.ts'
 import type { BrowserCommand } from '#core/web/command-contract.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
-import { JSON_NULL } from '#tests/json-null.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
 interface ReviewTargetTestContext {
@@ -102,7 +101,7 @@ describe('native named review target browser command', () => {
   }) => {
     expect.hasAssertions()
     await expect(persistedStatus()).resolves.toStrictEqual({ review_status: SQL_NULL })
-    await runInOrder(['fixing', 'in_review', 'changes_requested', 'done', JSON_NULL], async (status): Promise<void> => {
+    await runInOrder(['fixing', 'in_review', 'changes_requested', 'done', null], async (status): Promise<void> => {
       await expect(update(status)).resolves.toStrictEqual({ ok: true })
       await expect(persistedStatus()).resolves.toStrictEqual({ review_status: status })
     })

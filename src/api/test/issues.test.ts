@@ -6,7 +6,6 @@ import { ApiResults } from '#contracts/api-results.ts'
 import { ListIssuesSchema } from '#contracts/inputs/issues.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { SQL_NULL } from '#db/sql-null.ts'
-import { JSON_NULL } from '#tests/json-null.ts'
 import { runIndexedInOrder, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -978,7 +977,7 @@ describe('issues API', () => {
     const { id: childId } = await readNativeJson(childRes, IdResponse)
 
     await fetchNativeApi(`http://localhost/api/issues/${childId}`, {
-      body: JSON.stringify({ parentId: JSON_NULL }),
+      body: JSON.stringify({ parentId: null }),
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
@@ -1659,7 +1658,7 @@ describe('issues MCP — typeId', () => {
     })
     const { id } = parseNativeMcpText(readNativeMcpResultText(createResp.result), IdResponse)
 
-    await mcpCall({ arguments: { id, typeId: JSON_NULL }, name: 'update_issue' })
+    await mcpCall({ arguments: { id, typeId: null }, name: 'update_issue' })
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
@@ -2773,7 +2772,7 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
     const { id } = await readNativeJson(createRes, IdResponse)
 
     const patchRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
-      body: JSON.stringify({ assigneeId: JSON_NULL }),
+      body: JSON.stringify({ assigneeId: null }),
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
@@ -2838,7 +2837,7 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
     const { id } = parseNativeMcpText(readNativeMcpResultText(createResp.result), IdResponse)
 
     const res = await mcpCall({
-      arguments: { assigneeId: JSON_NULL, id },
+      arguments: { assigneeId: null, id },
       name: 'update_issue',
     })
     expect(res.error).toBeUndefined()
@@ -2881,9 +2880,9 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     // REST keeps the full shape: empty/null fields are still present.
     expect(issue.links).toStrictEqual([])
     expect(issue.customFields).toStrictEqual([])
-    expect(issue).toHaveProperty('sprint_id', JSON_NULL)
-    expect(issue).toHaveProperty('assignee_id', JSON_NULL)
-    expect(issue).toHaveProperty('parent_id', JSON_NULL)
+    expect(issue).toHaveProperty('sprint_id', null)
+    expect(issue).toHaveProperty('assignee_id', null)
+    expect(issue).toHaveProperty('parent_id', null)
   })
 
   test('get_issue omits empty links/rollup/customFields and null sprint/assignee/parent/labels by default', async () => {
@@ -2916,9 +2915,9 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     expect(issue).toMatchObject({
       links: [],
       customFields: [],
-      sprint_id: JSON_NULL,
-      assignee_id: JSON_NULL,
-      parent_id: JSON_NULL,
+      sprint_id: null,
+      assignee_id: null,
+      parent_id: null,
     })
     expect(issue).toHaveProperty('rollup')
   })
@@ -3035,7 +3034,7 @@ describe('covers PROJ-931 — compact MCP responses', () => {
     const issue = parseNativeMcpText(readNativeMcpResultText(res.result), JsonRecordResponse)
     // Requested fields retain their values and unrequested fields stay absent.
     expect(Object.keys(issue).toSorted()).toStrictEqual(['assignee_id', 'id', 'links', 'rollup', 'sprint_id'])
-    expect(issue).toMatchObject({ id, assignee_id: JSON_NULL, sprint_id: JSON_NULL, links: [], rollup: { total: 0 } })
+    expect(issue).toMatchObject({ id, assignee_id: null, sprint_id: null, links: [], rollup: { total: 0 } })
   })
 
   test('get_issues rejects more than 50 combined ids', async () => {

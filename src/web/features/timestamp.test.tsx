@@ -4,7 +4,6 @@ import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
-import { JSON_NULL } from '#tests/json-null.ts'
 // @vitest-environment jsdom
 import type * as AttachmentActions from '@/attachment-actions.ts'
 import { appendToDocumentBody } from '@/client/dom.ts'
@@ -37,7 +36,7 @@ const seed = function seed(): WikiSeed {
     filterStatus: '',
     filterTags: '',
     searchQuery: '',
-    draft: JSON_NULL,
+    draft: null,
     draftStatus: 'ready',
     tree: [],
     revisions: [],
@@ -52,18 +51,18 @@ const seed = function seed(): WikiSeed {
       slug: 'guide',
       title: 'Guide',
       content: 'Published',
-      project_id: JSON_NULL,
-      parent_id: JSON_NULL,
+      project_id: null,
+      parent_id: null,
       revisionId: 'rev',
       updated_at: timestamp,
-      type: JSON_NULL,
-      status: JSON_NULL,
+      type: null,
+      status: null,
       tags: [],
       owners: [],
       verified_at: timestamp,
       verified_by: 'Alice',
-      verify_interval: JSON_NULL,
-      freshness: JSON_NULL,
+      verify_interval: null,
+      freshness: null,
     },
   }
 }

@@ -10,7 +10,6 @@ import type { MigratedDatabase } from '#db/test/helpers.ts'
 import { getCodeHeatmap } from '#services/code-heatmap.ts'
 import { DataQueryError } from '#services/errors.ts'
 import { getFlowMetrics } from '#services/flow-metrics.ts'
-import { JSON_NULL } from '#tests/json-null.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 const DAY = 86_400
@@ -122,7 +121,7 @@ describe('shared metrics migrated SQLite reads', () => {
       autonomyRatio: distribution(0.5),
       bugShareOverTime: [
         { bucketStart: '1970-01-02', bugCount: 1, bugSharePercent: 1, total: 1 },
-        { bucketStart: '1970-01-03', bugCount: 0, bugSharePercent: JSON_NULL, total: 0 },
+        { bucketStart: '1970-01-03', bugCount: 0, bugSharePercent: null, total: 0 },
       ],
       bugTypeTracked: true,
       cfdOverTime: [
@@ -138,7 +137,7 @@ describe('shared metrics migrated SQLite reads', () => {
       reviewLatency: distribution(20),
       reviewLatencyOverTime: [
         { bucketStart: '1970-01-02', p50: 20 },
-        { bucketStart: '1970-01-03', p50: JSON_NULL },
+        { bucketStart: '1970-01-03', p50: null },
       ],
       throughputOverTime: [
         { bucketStart: '1970-01-02', count: 1 },
@@ -177,7 +176,7 @@ describe('shared metrics migrated SQLite reads', () => {
     const foreign = await runTestEffect(
       getFlowMetrics(db, 'wa', { granularity: 'day', projectId: 'pb', since: DAY, until: now }, now),
     )
-    expect(foreign.leadTime).toStrictEqual({ avg: JSON_NULL, count: 0, p50: JSON_NULL, p90: JSON_NULL })
+    expect(foreign.leadTime).toStrictEqual({ avg: null, count: 0, p50: null, p90: null })
     expect(foreign.agingWip).toStrictEqual([])
     expect(foreign.factoryHealth).toStrictEqual({
       abandonedClaims: 0,

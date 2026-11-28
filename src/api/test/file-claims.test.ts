@@ -2,7 +2,6 @@ import { Schema, Predicate } from 'effect'
 import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 
 import { configureCore, env } from './fixture-api.ts'
@@ -267,7 +266,7 @@ describe('file Claims API', () => {
     const forceRes = await claimFiles({ issueId: issue2.id, paths: ['src/steal.ts'], force: true }, { slug, token })
     expect(forceRes.status).toBe(201)
     const forceBody = await readNativeJson(forceRes, ApiResults.apiClaimFiles)
-    expect(forceBody.created).toMatchObject([{ issueId: issue2.id, releasedAt: JSON_NULL }])
+    expect(forceBody.created).toMatchObject([{ issueId: issue2.id, releasedAt: null }])
     expect(forceBody.overridden).toMatchObject([{ issueId }])
     expect(forceBody.overridden[0].releasedAt).toBeGreaterThan(0)
 
@@ -587,7 +586,7 @@ describe('file Claims API', () => {
       const issue2 = await seedIssue(workspaceId, projectId, userId, { title: 'Blocked' })
       const resolvedValue = await claimFiles({ issueId: issue2.id, paths: ['src/held.ts'] }, { slug, token })
       expect(resolvedValue.status).toBe(409)
-      await expect(claimRow(workspaceId, 'src/held.ts')).resolves.toMatchObject({ released_at: JSON_NULL })
+      await expect(claimRow(workspaceId, 'src/held.ts')).resolves.toMatchObject({ released_at: null })
     })
 
     test<FileClaimTestContext>('an agentless claim within its TTL is not auto-reclaimed', async ({
@@ -668,7 +667,7 @@ describe('file Claims API', () => {
       expect(res.status).toBe(409)
 
       // The live path is untouched.
-      await expect(claimRow(workspaceId, 'src/live-path.ts')).resolves.toMatchObject({ released_at: JSON_NULL })
+      await expect(claimRow(workspaceId, 'src/live-path.ts')).resolves.toMatchObject({ released_at: null })
       /*
        * The dead one was released on the way through. Documenting the actual behaviour
        * rather than asserting the tidier alternative: reclaim happens before conflict

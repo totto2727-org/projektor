@@ -6,7 +6,6 @@ import { renderToString } from 'react-dom/server'
 import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import type { RequestScope } from '#core/web/scope.ts'
-import { JSON_NULL } from '#tests/json-null.ts'
 
 import { ProjectNav } from './project-nav.tsx'
 
@@ -16,13 +15,13 @@ const project = {
   name: 'Project',
   key: 'PROJ',
   slug: 'project',
-  description: JSON_NULL,
+  description: null,
   workspace_id: workspace.id,
   workspace_name: workspace.name,
   workspace_slug: workspace.slug,
   open_issue_count: 0,
   backlog_issue_count: 0,
-  archived_at: JSON_NULL,
+  archived_at: null,
   created_at: 1,
   updated_at: 1,
 }

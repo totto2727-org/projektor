@@ -2,7 +2,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { Fragment, createElement } from 'react'
 import { describe, afterEach, expect, test, vi } from 'vite-plus/test'
 
-import { JSON_NULL } from '#tests/json-null.ts'
 // @vitest-environment jsdom
 import type * as Actions from '@/features/issues/actions.ts'
 import { addComment, editComment, updateIssue } from '@/features/issues/actions.ts'
@@ -46,18 +45,18 @@ const issue: IssueData = {
   title: 'Issue',
   body: 'Original body',
   priority: 'medium',
-  assignee_id: JSON_NULL,
-  assignee_name: JSON_NULL,
-  parent_id: JSON_NULL,
+  assignee_id: null,
+  assignee_name: null,
+  parent_id: null,
   project_key: 'PROJ',
   project_name: 'Project',
-  type_id: JSON_NULL,
-  type_key: JSON_NULL,
-  type_name: JSON_NULL,
-  status_id: JSON_NULL,
-  status_key: JSON_NULL,
-  status_name: JSON_NULL,
-  status_category: JSON_NULL,
+  type_id: null,
+  type_key: null,
+  type_name: null,
+  status_id: null,
+  status_key: null,
+  status_name: null,
+  status_category: null,
   created_at: 1,
   updated_at: 1,
   customFields: [],

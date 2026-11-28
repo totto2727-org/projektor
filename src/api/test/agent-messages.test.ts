@@ -1,7 +1,6 @@
 import { Predicate, Schema } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 
@@ -177,7 +176,7 @@ describe('agent Messages API', () => {
       status: page2Res.status,
       messages: page2.items.map((item) => item.body),
       nextCursor: page2.nextCursor,
-    }).toStrictEqual({ status: 200, messages: ['message three'], nextCursor: JSON_NULL })
+    }).toStrictEqual({ status: 200, messages: ['message three'], nextCursor: null })
 
     // Verify via MCP
     const token4 = await seedToken(workspaceId, userId)

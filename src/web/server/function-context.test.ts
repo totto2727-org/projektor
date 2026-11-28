@@ -3,7 +3,6 @@ import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import type { AuthSession, ProjectSummary } from '#core/web/scope.ts'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
-import { JSON_NULL } from '#tests/json-null.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
 import { createTestDatabase } from '@/test/database.ts'
@@ -24,13 +23,13 @@ const project: ProjectSummary = {
   name: 'Project A',
   key: 'ALPHA',
   slug: 'alpha-project',
-  description: JSON_NULL,
+  description: null,
   workspace_id: 'workspace-a',
   workspace_name: 'Alpha',
   workspace_slug: 'alpha',
   open_issue_count: 0,
   backlog_issue_count: 0,
-  archived_at: JSON_NULL,
+  archived_at: null,
   created_at: 1,
   updated_at: 2,
 }

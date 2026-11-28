@@ -5,7 +5,6 @@ import type { JSX } from 'react'
 import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import type { FlowMetrics, Project, RecentIssue, RecentWikiPage } from '#contracts/web-schemas/projects.ts'
-import { JSON_NULL } from '#tests/json-null.ts'
 import { RuntimeProvider } from '@/client/runtime.tsx'
 
 import type * as Actions from './actions.ts'
@@ -38,7 +37,7 @@ const catalogProject = (name: string) => ({
   workspace_slug: 'workspace',
   open_issue_count: 1,
   backlog_issue_count: 0,
-  archived_at: JSON_NULL,
+  archived_at: null,
   created_at: 1,
   updated_at: 1,
 })
@@ -49,7 +48,7 @@ const project = (description: string): Project => ({
   key: 'PROJ',
   slug: 'project',
   description,
-  archivedAt: JSON_NULL,
+  archivedAt: null,
   workspaceId: 'workspace-1',
   createdAt: 1,
   updatedAt: 1,

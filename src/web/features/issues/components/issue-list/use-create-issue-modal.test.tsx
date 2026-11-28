@@ -7,7 +7,6 @@ import type { JSX } from 'react'
 import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { asciiCaseInsensitivePattern } from '#contracts/ascii-case.ts'
-import { JSON_NULL } from '#tests/json-null.ts'
 import { createIssue } from '@/features/issues/actions.ts'
 
 import { CreateIssueModal } from './create-issue-modal.tsx'
@@ -15,9 +14,7 @@ import { useCreateIssueModal } from './use-create-issue-modal.ts'
 
 const { installIssueMatchMedia } = await vi.hoisted(async () => import('@/features/issues/test/browser.ts'))
 
-const PROJECTS = [
-  { id: 'p1', key: 'PROJ', name: 'Projektor', description: JSON_NULL, workspace_slug: 'test-workspace' },
-]
+const PROJECTS = [{ id: 'p1', key: 'PROJ', name: 'Projektor', description: null, workspace_slug: 'test-workspace' }]
 
 const Harness = (): JSX.Element => {
   const modal = useCreateIssueModal({

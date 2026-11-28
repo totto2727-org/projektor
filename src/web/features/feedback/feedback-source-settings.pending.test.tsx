@@ -1,8 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { describe, afterEach, expect, test, vi } from 'vite-plus/test'
 
-import { JSON_NULL } from '#tests/json-null.ts'
-
 // @vitest-environment jsdom
 import type * as Actions from './actions.ts'
 import { rotateFeedbackSourceToken } from './actions.ts'
@@ -17,12 +15,12 @@ vi.mock(import('./actions.ts'), () => ({
 const activeSource = Object.freeze({
   id: 'source',
   name: 'Source',
-  description: JSON_NULL,
+  description: null,
   isActive: true,
-  allowedOrigins: JSON_NULL,
+  allowedOrigins: null,
   tokenPreview: 'old…',
   createdAt: 1,
-  revokedAt: JSON_NULL,
+  revokedAt: null,
 })
 
 // The transport is deferred so repeated confirmation arrives before completion.

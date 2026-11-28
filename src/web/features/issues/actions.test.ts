@@ -1,7 +1,6 @@
 import { String, Predicate, Iterable, Effect, Function, Schema } from 'effect'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
-import { JSON_NULL } from '#tests/json-null.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 import { registeredDefinition } from '#tests/server-function-registration.ts'
 import { sqliteRowFields } from '#tests/sqlite-records.ts'
@@ -34,7 +33,7 @@ import { issueIdentity, project, scope, workspace } from './test/fixtures.ts'
 const stringIdentifier: unknown = expect.any(globalThis.String)
 const visibleWikiPages: unknown = expect.arrayContaining([
   { id: 'wiki-a', title: 'Visible guide', slug: 'guide', project_id: project.id },
-  { id: 'wiki-global', title: 'Workspace guide', slug: 'workspace-guide', project_id: JSON_NULL },
+  { id: 'wiki-global', title: 'Workspace guide', slug: 'workspace-guide', project_id: null },
 ])
 
 const databases: ReturnType<typeof issueDataFixture>[] = []
@@ -101,14 +100,14 @@ describe('individual issue ServerFn authorization and contracts', () => {
       ok: false,
       status: 404,
     })
-    await expect(invoke(setAttachmentReviewStatus, { ...input, status: JSON_NULL })).resolves.toStrictEqual({
+    await expect(invoke(setAttachmentReviewStatus, { ...input, status: null })).resolves.toStrictEqual({
       ok: true,
       value: { ok: true },
     })
     expect(
       sqliteRowFields(database.sqlite.prepare("SELECT review_status FROM attachments WHERE id='review-file'").get()),
     ).toStrictEqual({
-      review_status: JSON_NULL,
+      review_status: null,
     })
     expect(invalidated).toHaveBeenCalledTimes(3)
   })
@@ -135,8 +134,8 @@ describe('individual issue ServerFn authorization and contracts', () => {
       name: 'Updated',
       goal: 'Direct command',
       status: 'active',
-      startDate: JSON_NULL,
-      endDate: JSON_NULL,
+      startDate: null,
+      endDate: null,
     }
     await runInOrder(['sprint-hidden', 'sprint-other'], async (sprintId): Promise<void> => {
       await expect(invoke(updateSprint, { workspaceSlug: workspace.slug, sprintId, patch })).resolves.toMatchObject({
@@ -498,7 +497,7 @@ describe('individual issue ServerFn authorization and contracts', () => {
     data.set('workspaceSlug', workspace.slug)
     data.set('projectId', project.id)
     data.set('title', 'Created')
-    await expect(invoke(createIssue, [JSON_NULL, data])).resolves.toMatchObject({ ok: false, status: 403 })
+    await expect(invoke(createIssue, [null, data])).resolves.toMatchObject({ ok: false, status: 403 })
     expect(sqliteRowFields(database.sqlite.prepare('SELECT COUNT(*) AS count FROM issues').get())).toStrictEqual({
       count: 4,
     })
@@ -514,7 +513,7 @@ describe('individual issue ServerFn authorization and contracts', () => {
     formData.set('priority', 'medium')
     formData.set('method', 'DELETE')
     formData.set('path', '/api/workspaces/other')
-    await expect(native.invoke(createIssue, [JSON_NULL, formData])).resolves.toMatchObject({ ok: true })
+    await expect(native.invoke(createIssue, [null, formData])).resolves.toMatchObject({ ok: true })
     expect(
       sqliteRowFields(
         native.database.sqlite

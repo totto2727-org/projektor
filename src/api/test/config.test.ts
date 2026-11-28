@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vite-plus/test'
 
 import { deriveBrandMark } from '#api/routes/config.ts'
-import { JSON_NULL } from '#tests/json-null.ts'
 
 import { fetchNativeApi } from './native-fetch.ts'
 
@@ -11,10 +10,10 @@ describe('handles GET /api/config/brand', () => {
     expect(res.status).toBe(200)
     await expect(res.json()).resolves.toStrictEqual({
       accent: '#123456',
-      logoUrl: JSON_NULL,
+      logoUrl: null,
       mark: 'T',
       name: 'Test Brand',
-      onAccent: JSON_NULL,
+      onAccent: null,
     })
   })
 })

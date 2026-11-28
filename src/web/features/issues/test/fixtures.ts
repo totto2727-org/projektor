@@ -1,7 +1,6 @@
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import type { Issue } from '#contracts/web-schemas/issues.ts'
 import type { RequestScope } from '#core/web/scope.ts'
-import { JSON_NULL } from '#tests/json-null.ts'
 
 export const workspace = {
   id: 'workspace-a',
@@ -20,7 +19,7 @@ export const project = {
   workspace_slug: workspace.slug,
   open_issue_count: 1,
   backlog_issue_count: 0,
-  archived_at: JSON_NULL,
+  archived_at: null,
   created_at: 1,
   updated_at: 1,
 }
@@ -45,13 +44,13 @@ export const issue = function issue(overrides: Partial<Issue> = {}): Issue {
     status_key: 'todo',
     status_name: 'Todo',
     status_category: 'todo',
-    type_id: JSON_NULL,
-    type_key: JSON_NULL,
-    type_name: JSON_NULL,
-    parent_id: JSON_NULL,
-    assignee_id: JSON_NULL,
-    assignee_name: JSON_NULL,
-    sprint_id: JSON_NULL,
+    type_id: null,
+    type_key: null,
+    type_name: null,
+    parent_id: null,
+    assignee_id: null,
+    assignee_name: null,
+    sprint_id: null,
     created_at: 1,
     updated_at: 1,
     reviewTargets: [],
@@ -61,8 +60,8 @@ export const issue = function issue(overrides: Partial<Issue> = {}): Issue {
   }
 }
 export const statuses = [
-  { id: 'todo', key: 'todo', name: 'Todo', category: 'todo', color: JSON_NULL },
-  { id: 'done', key: 'done', name: 'Done', category: 'done', color: JSON_NULL },
+  { id: 'todo', key: 'todo', name: 'Todo', category: 'todo', color: null },
+  { id: 'done', key: 'done', name: 'Done', category: 'done', color: null },
 ]
 export const taskTypes = [{ id: 'epic-type', key: 'epic', name: 'Epic' }]
 export const comment = {

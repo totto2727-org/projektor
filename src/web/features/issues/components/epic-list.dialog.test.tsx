@@ -1,7 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, afterEach, expect, test, vi } from 'vite-plus/test'
 
-import { JSON_NULL } from '#tests/json-null.ts'
 // @vitest-environment jsdom
 import type * as Actions from '@/features/issues/actions.ts'
 
@@ -14,13 +13,13 @@ const project = {
   key: 'PROJ',
   name: 'Project',
   slug: 'project',
-  description: JSON_NULL,
+  description: null,
   workspace_id: 'workspace',
   workspace_name: 'Workspace',
   workspace_slug: 'workspace',
   open_issue_count: 0,
   backlog_issue_count: 0,
-  archived_at: JSON_NULL,
+  archived_at: null,
   created_at: 1,
   updated_at: 1,
 }

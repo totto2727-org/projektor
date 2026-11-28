@@ -1,7 +1,6 @@
 'use client'
 import { describe, expect, test } from 'vite-plus/test'
 
-import { JSON_NULL } from '#tests/json-null.ts'
 import type { Issue, TaskStatus } from '@/features/issues/components/board-utils.ts'
 
 import { deriveProjectDescription, deriveProjectOptions, deriveStatusOptions, deriveTypeOptions } from './derive.ts'
@@ -26,18 +25,18 @@ const makeIssue = function makeIssue(overrides: Partial<Issue> = {}): Issue {
     number: 1,
     title: 'Test issue',
     priority: 'medium',
-    assignee_id: JSON_NULL,
-    assignee_name: JSON_NULL,
-    parent_id: JSON_NULL,
+    assignee_id: null,
+    assignee_name: null,
+    parent_id: null,
     project_key: 'PROJ',
     project_name: 'Project',
-    type_key: JSON_NULL,
-    type_name: JSON_NULL,
+    type_key: null,
+    type_name: null,
     status_id: 'status-1',
     status_key: 'todo',
     status_name: 'To Do',
     status_category: 'todo',
-    sprint_id: JSON_NULL,
+    sprint_id: null,
     updated_at: 1000,
     created_at: 1000,
     reviewTargets: [],
@@ -65,7 +64,7 @@ describe('deriveProjectDescription for the selected project filter', () => {
 
 describe('deriveStatusOptions from workflow statuses and issue data', () => {
   test('prefers the statuses endpoint result when non-empty', () => {
-    const statuses: TaskStatus[] = [{ id: 's1', key: 'todo', name: 'To Do', category: 'todo', color: JSON_NULL }]
+    const statuses: TaskStatus[] = [{ id: 's1', key: 'todo', name: 'To Do', category: 'todo', color: null }]
     expect(deriveStatusOptions([makeIssue()], statuses)).toBe(statuses)
   })
 
@@ -81,13 +80,13 @@ describe('deriveStatusOptions from workflow statuses and issue data', () => {
       }),
     ]
     expect(deriveStatusOptions(issues, [])).toStrictEqual([
-      { category: 'todo', color: JSON_NULL, id: 's1', key: 'todo', name: 'To Do' },
-      { category: 'done', color: JSON_NULL, id: 's2', key: 'done', name: 'Done' },
+      { category: 'todo', color: null, id: 's1', key: 'todo', name: 'To Do' },
+      { category: 'done', color: null, id: 's2', key: 'done', name: 'Done' },
     ])
   })
 
   test('skips issues with no status_id', () => {
-    const issues = [makeIssue({ status_id: JSON_NULL })]
+    const issues = [makeIssue({ status_id: null })]
     expect(deriveStatusOptions(issues, [])).toStrictEqual([])
   })
 })
@@ -108,13 +107,13 @@ describe('deriveProjectOptions from available issues', () => {
   })
 
   test('falls back to the key as the name when project_name is missing', () => {
-    expect(deriveProjectOptions([makeIssue({ project_key: 'A', project_name: JSON_NULL })])).toStrictEqual([
+    expect(deriveProjectOptions([makeIssue({ project_key: 'A', project_name: null })])).toStrictEqual([
       { key: 'A', name: 'A' },
     ])
   })
 
   test('skips issues with no project_key', () => {
-    expect(deriveProjectOptions([makeIssue({ project_key: JSON_NULL })])).toStrictEqual([])
+    expect(deriveProjectOptions([makeIssue({ project_key: null })])).toStrictEqual([])
   })
 })
 
@@ -134,10 +133,10 @@ describe('deriveTypeOptions from issue types', () => {
   })
 
   test('falls back to the key as the name when type_name is missing', () => {
-    expect(deriveTypeOptions([makeIssue({ type_key: 'bug', type_name: JSON_NULL })])).toStrictEqual([['bug', 'bug']])
+    expect(deriveTypeOptions([makeIssue({ type_key: 'bug', type_name: null })])).toStrictEqual([['bug', 'bug']])
   })
 
   test('skips issues with no type_key', () => {
-    expect(deriveTypeOptions([makeIssue({ type_key: JSON_NULL })])).toStrictEqual([])
+    expect(deriveTypeOptions([makeIssue({ type_key: null })])).toStrictEqual([])
   })
 })

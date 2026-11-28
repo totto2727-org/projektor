@@ -2,7 +2,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import type { ReactElement } from 'react'
 import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
-import { JSON_NULL } from '#tests/json-null.ts'
 import { navigateFeature } from '@/features/wiki/navigation.ts'
 
 // @vitest-environment jsdom
@@ -35,7 +34,7 @@ vi.mock(import('./actions.ts'), () => ({
 const row: Feedback = {
   id: 'row',
   sourceId: 'source',
-  sourceName: JSON_NULL,
+  sourceName: null,
   rating: 5,
   ratingScale: 'five_star',
   body: 'Useful feedback',
@@ -43,18 +42,18 @@ const row: Feedback = {
   sourceUrl: 'https://example.test/page?screen=home',
   appVersion: 'v1',
   status: 'new',
-  linkedIssueId: JSON_NULL,
+  linkedIssueId: null,
   createdAt: 1,
 }
 const source: FeedbackSource = {
   id: 'source',
   name: 'Customer feedback',
-  description: JSON_NULL,
+  description: null,
   isActive: true,
-  allowedOrigins: JSON_NULL,
+  allowedOrigins: null,
   tokenPreview: 'pk_...',
   createdAt: 1,
-  revokedAt: JSON_NULL,
+  revokedAt: null,
 }
 const feedbackList = (initialRows: Feedback[] = [row], initialStatus?: string): ReactElement => (
   <FeedbackList
@@ -74,7 +73,7 @@ const feedbackSourceDetail = (initialTab?: 'summary'): ReactElement => {
       initialSource={source}
       initialSources={fixture.sources}
       initialRows={fixture.rows}
-      initialSummary={JSON_NULL}
+      initialSummary={null}
       initialTab={initialTab}
     />
   )
