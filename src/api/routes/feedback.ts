@@ -48,6 +48,7 @@ feedbackPublicRouter.options('/submit', (httpContext) => {
   if (Predicate.isNotNullish(origin) && String.isNonEmpty(origin)) {
     headers['Access-Control-Allow-Origin'] = origin
   }
+  // oxlint-disable-next-line unicorn/no-null -- Hono requires a null body for a bodyless 204 response.
   return httpContext.body(null, HTTP_NO_CONTENT, headers)
 })
 

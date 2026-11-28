@@ -132,7 +132,7 @@ workspacesRouter.delete('/:slug/tokens/:tokenId', async (httpContext) => {
  * (routes/oauth.ts), which makes the list provably empty today — but that is an
  * invariant enforced two files away, and this endpoint should not depend on it.
  */
-const connectorsDenied = function connectorsDenied(httpContext: Context<HonoEnv>): Response | null {
+const connectorsDenied = function connectorsDenied(httpContext: Context<HonoEnv>): Response | undefined {
   return requireInteractiveHuman(
     httpContext,
     'Connectors are personal credentials and need a signed-in browser session, not an API token or connected app',

@@ -236,7 +236,7 @@ const authorizationFailure = function authorizationFailure(
 }
 
 /**
- * The human who may consent, or null.
+ * The human who may consent, or undefined.
  *
  * Fails closed on the two identities that are not a human agreeing to anything:
  * an API token (`authKind === "agent"`) — letting a `pk_` token mint an OAuth grant
@@ -247,9 +247,9 @@ const authorizationFailure = function authorizationFailure(
  * rather than silently issuing a grant as the public viewer.
  *
  * @param {Context<OAuthHonoEnv>} httpContext Request context containing the authenticated identity.
- * @returns {AuthUser | null} The Access or development user who can consent, or null for other identities.
+ * @returns {AuthUser | undefined} The Access or development user who can consent, or undefined for other identities.
  */
-const consentingUser = function consentingUser(httpContext: Context<OAuthHonoEnv>): AuthUser | null {
+const consentingUser = function consentingUser(httpContext: Context<OAuthHonoEnv>): AuthUser | undefined {
   if (httpContext.get('authKind') === 'human') {
     const auth = httpContext.get('auth')
     if (Predicate.hasProperty(auth, 'method') && (auth.method === 'access' || auth.method === 'dev')) {
@@ -259,7 +259,7 @@ const consentingUser = function consentingUser(httpContext: Context<OAuthHonoEnv
       }
     }
   }
-  return null
+  return undefined
 }
 
 const consentWorkspace = async function consentWorkspace(

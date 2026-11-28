@@ -25,12 +25,12 @@ export const isPublicViewer = function isPublicViewer(user: Readonly<{ email: st
 export const requireInteractiveHuman = function requireInteractiveHuman(
   httpContext: Context<HonoEnv>,
   message: string,
-): Response | null {
+): Response | undefined {
   const auth = httpContext.get('auth')
   if (!isInteractiveBrowserSession(auth)) {
     return httpContext.json({ error: message }, HTTP_FORBIDDEN)
   }
-  return null
+  return undefined
 }
 
 const ACCESS_COOKIE_PREFIX = 'CF_Authorization='

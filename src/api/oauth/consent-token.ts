@@ -63,21 +63,21 @@ export const signConsentToken = async function signConsentToken(
 }
 
 /**
- * Returns the payload, or null for anything that is not a live, intact, own-session token.
+ * Returns the payload, or undefined for anything that is not a live, intact, own-session token.
  *
  * @param {string} token The signed consent field received from the form.
  * @param {string} userId The authenticated user who submitted the form.
  * @param {string} secret The server secret used to verify the signature.
- * @returns {Promise<ConsentPayload | null>} The verified consent payload, or null if any check fails.
+ * @returns {Promise<ConsentPayload | undefined>} The verified consent payload, or undefined if any check fails.
  */
 export const verifyConsentToken = async function verifyConsentToken(
   token: string,
   userId: string,
   secret: string,
-): Promise<ConsentPayload | null> {
+): Promise<ConsentPayload | undefined> {
   const [body, sig] = token.split('.')
   if (!body || !sig) {
-    return null
+    return undefined
   }
 
   try {
@@ -88,10 +88,10 @@ export const verifyConsentToken = async function verifyConsentToken(
       new TextEncoder().encode(body),
     )
     if (!valid) {
-      return null
+      return undefined
     }
   } catch {
-    return null
+    return undefined
   }
 
   const decoded = Result.try(() => {
@@ -99,13 +99,13 @@ export const verifyConsentToken = async function verifyConsentToken(
     return payload
   })
   if (Result.isFailure(decoded)) {
-    return null
+    return undefined
   }
   const payload = decoded.success
   // The signature proves the payload is ours; this proves it is *this* session's.
   // Without it a token phished from one user could be replayed by another.
   if (payload.exp < currentEpochSeconds() || payload.userId !== userId) {
-    return null
+    return undefined
   }
   return payload
 }

@@ -27,6 +27,7 @@ filesRouter.get('/', async (httpContext) => {
 filesRouter.post('/links', async (httpContext) => {
   try {
     return httpContext.json(
+      // oxlint-disable-next-line unicorn/no-null -- Invalid JSON must reach link validation as null to preserve its response.
       await filesService.createLinkAttachment(ctxFromHono(httpContext), await jsonBody(httpContext).catch(() => null)),
       HTTP_CREATED,
     )

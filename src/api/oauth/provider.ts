@@ -71,16 +71,16 @@ export const createOAuthProvider = function createOAuthProvider(app: ExportedHan
  *
  * @param {Request} request The OAuth request received by the Worker.
  * @param {ApiEnv} env The API bindings and settings for the request counter.
- * @returns {Promise<Response | null>} The rate-limit or counter-unavailable response, or null when processing can continue.
+ * @returns {Promise<Response | undefined>} The rate-limit or counter-unavailable response, or undefined when processing can continue.
  */
 export const oauthProviderRateLimited = async function oauthProviderRateLimited(
   request: Request,
   env: ApiEnv,
-): Promise<Response | null> {
+): Promise<Response | undefined> {
   const { pathname } = new URL(request.url)
   const isRegistration = pathname === REGISTRATION_ENDPOINT && request.method === 'POST'
   if (pathname !== TOKEN_ENDPOINT && !isRegistration) {
-    return null
+    return undefined
   }
 
   const ip = request.headers.get('CF-Connecting-IP') ?? '127.0.0.1'
@@ -93,7 +93,7 @@ export const oauthProviderRateLimited = async function oauthProviderRateLimited(
     // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
     const count = await bumpRateCounter(env, `${endpoint}:${ip}`, windowSecs)
     if (count <= limit) {
-      return null
+      return undefined
     }
   } catch (error) {
     // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
@@ -102,7 +102,7 @@ export const oauthProviderRateLimited = async function oauthProviderRateLimited(
     if (isRegistration) {
       return Response.json({ error: 'temporarily_unavailable' }, { status: 503 })
     }
-    return null
+    return undefined
   }
 
   return Response.json(

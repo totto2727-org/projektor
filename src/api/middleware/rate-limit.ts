@@ -31,9 +31,9 @@ export const bumpRateCounter = function bumpRateCounter(env: ApiEnv, key: string
 
 const checkRateLimit = async function checkRateLimit(
   httpContext: Context<HonoEnv>,
-): Promise<typeof RateLimitResult.Type> {
+): Promise<NonNullable<typeof RateLimitResult.Type> | undefined> {
   try {
-    return await apiReply(
+    const result = await apiReply(
       RateLimitResult,
       makeCoreClient(httpContext.env.CORE).apiCheckRateLimit({
         authorization: httpContext.req.header('Authorization'),
@@ -41,10 +41,11 @@ const checkRateLimit = async function checkRateLimit(
         testPolicy: rateLimitTestPolicy(httpContext.env),
       }),
     )
+    return result ?? undefined
   } catch {
     // Preserve fail-open outage policy without logging credentials or remote diagnostics.
     hostDiagnostics.error('Core rate-limit service unavailable, failing open')
-    return null
+    return undefined
   }
 }
 

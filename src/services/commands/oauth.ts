@@ -40,6 +40,7 @@ export const lookupConsentWorkspace = async function lookupConsentWorkspace(
     .bind(userId, workspaceId)
     .first<{ id: string; name: string; slug: string; role: string | null }>()
   if (!isNonEmptyText(row?.role)) {
+    // oxlint-disable-next-line unicorn/no-null -- Core consent replies encode missing membership as JSON null.
     return null
   }
   return fieldsInOrder([
