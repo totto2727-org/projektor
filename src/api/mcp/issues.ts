@@ -284,7 +284,8 @@ export const issuesTools: MCPTool[] = [
       "approval gate) — but if the completionReport.verification isn't externally checkable (no " +
       'CI run/PR/commit link), the issue is flagged needsAudit:true for after-the-fact human review.',
     async handler(input, ctx) {
-      const { id, ...fields } = input as { id?: string; [k: string]: unknown }
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- MCP validates the object schema; direct calls still destructure and enumerate fields before the id check.
+      const { id, ...fields } = input as Record<string, unknown>
       if (!Predicate.isString(id) || String.isEmpty(id)) {
         throw new ValidationError(validationIssues(['id is required'], {}))
       }
@@ -337,7 +338,8 @@ export const issuesTools: MCPTool[] = [
     annotations: DESTRUCTIVE,
     description: 'Delete an issue by ID or ref (e.g. PROJ-42)',
     async handler(input, ctx) {
-      const { id } = input as { id?: string }
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- MCP validates the object schema; the following string check validates id for direct calls.
+      const { id } = input as Record<string, unknown>
       if (!Predicate.isString(id) || String.isEmpty(id)) {
         throw new ValidationError(validationIssues(['id is required'], {}))
       }
