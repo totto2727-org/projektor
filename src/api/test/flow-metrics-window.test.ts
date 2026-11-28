@@ -17,7 +17,6 @@ import { getFlowMetrics } from '#commands/flow-metrics.ts'
  */
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { SQL_NULL } from '#db/sql-null.ts'
 
 import { env } from './fixture-api.ts'
 import { createFixtureServiceContext, authHeaders, seedProjectFixture } from './helpers.ts'
@@ -156,10 +155,10 @@ describe('covers PROJ-866: bucket-rewrite fidelity (snapshot on a representative
           userId,
           stamps.createdAt,
           stamps.createdAt,
-          stamps.readyAt ?? SQL_NULL,
-          stamps.claimedAt ?? SQL_NULL,
-          stamps.inReviewAt ?? SQL_NULL,
-          stamps.doneAt ?? SQL_NULL,
+          stamps.readyAt ?? null,
+          stamps.claimedAt ?? null,
+          stamps.inReviewAt ?? null,
+          stamps.doneAt ?? null,
           projectId,
         )
         .run()

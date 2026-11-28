@@ -7,7 +7,6 @@ import { ApiResults } from '#contracts/api-results.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { SQL_NULL } from '#db/sql-null.ts'
 import { runIndexedInOrder, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -880,7 +879,7 @@ describe('wiki API', () => {
     await seedWikiPageRow({
       pageSlug: 'shared-page',
       pageWorkspaceId: ws.id,
-      projectId: SQL_NULL,
+      projectId: null,
       title: 'Shared Page',
     })
     await seedWikiPageRow({
@@ -923,7 +922,7 @@ describe('wiki API', () => {
     await seedWikiPageRow({
       pageSlug: 'ungranted-shared-page',
       pageWorkspaceId: ws.id,
-      projectId: SQL_NULL,
+      projectId: null,
       title: 'Shared Page',
     })
     await seedWikiPageRow({
@@ -997,7 +996,7 @@ describe('wiki API', () => {
   test('handles POST /api/wiki rejects when max nesting depth (5) is exceeded', async () => {
     expect.hasAssertions()
     const { slug, token } = await seedWikiApiFixture()
-    let parentId: string | null = SQL_NULL
+    let parentId: string | null = null
     // Create 5 levels deep (root → L1 → L2 → L3 → L4 → L5)
     await runIndexedInOrder(5, async (index): Promise<void> => {
       const body: Record<string, unknown> = { title: `Level ${index}`, content: '' }
@@ -1035,7 +1034,7 @@ describe('wiki API', () => {
     // Build a 4-level chain: L0 -> L1 -> L2 -> L3 (L3 sits at depth 3).
     expect.hasAssertions()
     const { slug, token } = await seedWikiApiFixture()
-    let chainParentId: string | null = SQL_NULL
+    let chainParentId: string | null = null
     let l3Id = ''
     await runIndexedInOrder(4, async (index): Promise<void> => {
       const body: Record<string, unknown> = { title: `Chain ${index}`, content: '' }
@@ -4734,13 +4733,11 @@ describe('wiki write atomicity (PROJ-511)', () => {
 // PROJ-489 (R7): verification stamps + computed staleness surfacing.
 describe('computeFreshness (PROJ-489)', () => {
   test('returns null when the page has neither verify_interval nor status', () => {
-    expect(computeFreshness({ verifiedAt: SQL_NULL, verifyInterval: SQL_NULL, status: SQL_NULL })).toBeNull()
+    expect(computeFreshness({ verifiedAt: null, verifyInterval: null, status: null })).toBeNull()
   })
 
   test("returns 'unverified' when verify_interval is set but verified_at is null", () => {
-    expect(
-      computeFreshness({ verifiedAt: SQL_NULL, verifyInterval: 30, status: SQL_NULL, now: 1_000_000 }),
-    ).toStrictEqual({
+    expect(computeFreshness({ verifiedAt: null, verifyInterval: 30, status: null, now: 1_000_000 })).toStrictEqual({
       staleSince: null,
       state: 'unverified',
     })
@@ -4750,7 +4747,7 @@ describe('computeFreshness (PROJ-489)', () => {
     const now = 1_000_000
     // 10 days ago
     const verifiedAt = now - 10 * 86_400
-    expect(computeFreshness({ verifiedAt, verifyInterval: 30, status: SQL_NULL, now })).toStrictEqual({
+    expect(computeFreshness({ verifiedAt, verifyInterval: 30, status: null, now })).toStrictEqual({
       staleSince: null,
       state: 'fresh',
     })
@@ -4761,19 +4758,19 @@ describe('computeFreshness (PROJ-489)', () => {
     // 40 days ago
     const verifiedAt = now - 40 * 86_400
     const dueAt = verifiedAt + 30 * 86_400
-    expect(computeFreshness({ verifiedAt, verifyInterval: 30, status: SQL_NULL, now })).toStrictEqual({
+    expect(computeFreshness({ verifiedAt, verifyInterval: 30, status: null, now })).toStrictEqual({
       staleSince: dueAt,
       state: 'stale',
     })
   })
 
   test('treats an explicit status: stale as stale regardless of verify_interval', () => {
-    expect(
-      computeFreshness({ verifiedAt: SQL_NULL, verifyInterval: SQL_NULL, status: 'stale', now: 1_000_000 }),
-    ).toStrictEqual({
-      staleSince: null,
-      state: 'stale',
-    })
+    expect(computeFreshness({ verifiedAt: null, verifyInterval: null, status: 'stale', now: 1_000_000 })).toStrictEqual(
+      {
+        staleSince: null,
+        state: 'stale',
+      },
+    )
   })
 
   test("treats an explicit status: deprecated as stale even when verify_interval hasn't elapsed yet", () => {
@@ -4788,7 +4785,7 @@ describe('computeFreshness (PROJ-489)', () => {
 
   test('treats status: current with no verify_interval as fresh', () => {
     expect(
-      computeFreshness({ verifiedAt: SQL_NULL, verifyInterval: SQL_NULL, status: 'current', now: 1_000_000 }),
+      computeFreshness({ verifiedAt: null, verifyInterval: null, status: 'current', now: 1_000_000 }),
     ).toStrictEqual({ staleSince: null, state: 'fresh' })
   })
 })

@@ -5,7 +5,6 @@ import { ForbiddenError, NotFoundError, ValidationError } from '#commands/errors
 import { setAttachmentReviewStatus } from '#commands/files.ts'
 import { updateIssue } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
-import { SQL_NULL } from '#db/sql-null.ts'
 import { findAttachment, listIssueReviewTargets } from '#services/files.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 import { sqliteRowFields } from '#tests/sqlite-records.ts'
@@ -65,7 +64,7 @@ describe('issue attachment review target storage and authorization', () => {
     expect.hasAssertions()
     const testFixture = fixture()
     await expect(runTestEffect(findAttachment(testFixture.db, 'w', 'a'))).resolves.toMatchObject({
-      reviewStatus: SQL_NULL,
+      reviewStatus: null,
     })
     await runInOrder(['fixing', 'in_review', 'changes_requested', 'done', null], async (status): Promise<void> => {
       await expect(testFixture.set('a', status)).resolves.toStrictEqual({ ok: true })
@@ -88,7 +87,7 @@ describe('issue attachment review target storage and authorization', () => {
           'i',
           [
             { id: 'b', kind: 'url', filename: 'Design', url: 'https://example.test', status: 'in_review' },
-            { id: 'a', kind: 'file', filename: 'a.pdf', url: SQL_NULL, status: 'fixing' },
+            { id: 'a', kind: 'file', filename: 'a.pdf', url: null, status: 'fixing' },
           ],
         ],
       ]),
@@ -123,7 +122,7 @@ describe('issue attachment review target storage and authorization', () => {
     testFixture.sqlite.exec("UPDATE projects SET archived_at=2 WHERE id='p'")
     await expect(testFixture.set('a', 'fixing')).rejects.toBeInstanceOf(NotFoundError)
     await expect(runTestEffect(findAttachment(testFixture.db, 'w', 'a'))).resolves.toMatchObject({
-      reviewStatus: SQL_NULL,
+      reviewStatus: null,
     })
   })
 
@@ -163,7 +162,7 @@ describe('issue attachment review target storage and authorization', () => {
     `)
       const attachmentCount = testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM attachments').get()
       await updateIssue(testFixture.ctx, 'i', { status })
-      const expected = status === 'done' ? 'done' : SQL_NULL
+      const expected = status === 'done' ? 'done' : null
       await expect(runTestEffect(findAttachment(testFixture.db, 'w', 'a'))).resolves.toMatchObject({
         reviewStatus: expected,
       })
@@ -171,7 +170,7 @@ describe('issue attachment review target storage and authorization', () => {
         reviewStatus: expected,
       })
       await expect(runTestEffect(findAttachment(testFixture.db, 'w', 'wiki'))).resolves.toMatchObject({
-        reviewStatus: SQL_NULL,
+        reviewStatus: null,
       })
       await expect(runTestEffect(findAttachment(testFixture.db, 'w', 'sibling-target'))).resolves.toMatchObject({
         reviewStatus: 'fixing',

@@ -3,7 +3,6 @@ import { Option, Predicate } from 'effect'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { SQL_NULL } from '#db/sql-null.ts'
 import { SQLITE_FALSE, SQLITE_TRUE } from '#db/sqlite-boolean.ts'
 
 import { env } from './fixture-api.ts'
@@ -88,7 +87,7 @@ export const seedToken = async function seedToken(
       'test-token',
       hash,
       JSON.stringify(opts?.scopes ?? ['*']),
-      opts?.expiresAt ?? SQL_NULL,
+      opts?.expiresAt ?? null,
       now,
     )
     .run()
@@ -115,12 +114,12 @@ export const seedUserToken = async function seedUserToken(
   )
     .bind(
       crypto.randomUUID(),
-      SQL_NULL,
+      null,
       userId,
       'test-user-token',
       hash,
       JSON.stringify(opts?.scopes ?? ['*']),
-      opts?.expiresAt ?? SQL_NULL,
+      opts?.expiresAt ?? null,
       now,
     )
     .run()
@@ -204,7 +203,7 @@ export const seedComment = async function seedComment(
     'INSERT INTO issue_comments (id, issue_id, author_id, body, created_at, updated_at, ' +
       'author_kind) VALUES (?, ?, ?, ?, ?, ?, ?)',
   )
-    .bind(id, issueId, authorId, body, now, now, authorKind ?? SQL_NULL)
+    .bind(id, issueId, authorId, body, now, now, authorKind ?? null)
     .run()
   return { id, body }
 }
@@ -297,11 +296,11 @@ export const seedIssue = async function seedIssue(
       projectId,
       opts?.title ?? 'Seeded issue',
       opts?.status ?? 'backlog',
-      opts?.statusId ?? SQL_NULL,
+      opts?.statusId ?? null,
       opts?.priority ?? 'none',
-      opts?.assigneeId ?? SQL_NULL,
-      opts?.parentId ?? SQL_NULL,
-      opts?.typeId ?? SQL_NULL,
+      opts?.assigneeId ?? null,
+      opts?.parentId ?? null,
+      opts?.typeId ?? null,
       createdById,
       now,
       now,
@@ -311,7 +310,7 @@ export const seedIssue = async function seedIssue(
   await env.DB.prepare(
     `UPDATE issues SET status_category = COALESCE((SELECT category FROM task_statuses WHERE id = ?), '') WHERE id = ?`,
   )
-    .bind(opts?.statusId ?? SQL_NULL, id)
+    .bind(opts?.statusId ?? null, id)
     .run()
   const row = await env.DB.prepare('SELECT number FROM issues WHERE id = ?').bind(id).first<{ number: number }>()
   return { id, number: Option.getOrThrow(Option.fromNullishOr(row)).number, createdAt: now }
@@ -336,11 +335,11 @@ export const seedCustomFieldDef = async function seedCustomFieldDef(
     .bind(
       id,
       workspaceId,
-      opts.projectId ?? SQL_NULL,
+      opts.projectId ?? null,
       opts.key,
       opts.label ?? opts.key,
       opts.type ?? 'text',
-      opts.options ? JSON.stringify(opts.options) : SQL_NULL,
+      opts.options ? JSON.stringify(opts.options) : null,
       now,
     )
     .run()
@@ -393,7 +392,7 @@ export const seedAgentLease = async function seedAgentLease(
       live ? 'active' : 'ended',
       now,
       live ? now : now - ENDED_AGENT_HEARTBEAT_OFFSET_SECONDS,
-      live ? SQL_NULL : now,
+      live ? null : now,
     )
     .run()
   const leaseId = crypto.randomUUID()
@@ -401,7 +400,7 @@ export const seedAgentLease = async function seedAgentLease(
     `INSERT INTO issue_leases (id, workspace_id, issue_id, agent_session_id, claimed_at, released_at, release_reason)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(leaseId, workspaceId, issueId, agentSessionId, now, live ? SQL_NULL : now, live ? SQL_NULL : 'agent_ended')
+    .bind(leaseId, workspaceId, issueId, agentSessionId, now, live ? null : now, live ? null : 'agent_ended')
     .run()
   return { agentSessionId, leaseId }
 }

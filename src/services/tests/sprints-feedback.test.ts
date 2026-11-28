@@ -4,7 +4,6 @@ import type { SQLInputValue } from 'node:sqlite'
 import { Effect } from 'effect'
 import { onTestFinished, describe, expect, test } from 'vite-plus/test'
 
-import { SQL_NULL } from '#db/sql-null.ts'
 import { migratedDb } from '#db/test/helpers.ts'
 import type { MigratedDatabase } from '#db/test/helpers.ts'
 import { DataQueryError } from '#services/errors.ts'
@@ -70,12 +69,12 @@ describe('sprint and feedback database read models', () => {
     expect(rows.map((row) => row.id)).toStrictEqual(['s1', 's2'])
     expect(rows[0]).toStrictEqual({
       createdAt: 10,
-      endDate: SQL_NULL,
-      goal: SQL_NULL,
+      endDate: null,
+      goal: null,
       id: 's1',
       name: 'Earlier',
       projectId: 'pa',
-      startDate: SQL_NULL,
+      startDate: null,
       status: 'planned',
       updatedAt: 11,
       workspaceId: 'wa',
@@ -95,14 +94,14 @@ describe('sprint and feedback database read models', () => {
       body: 'Comment',
       created_at: 10,
       id: 'f1',
-      linked_issue_id: SQL_NULL,
+      linked_issue_id: null,
       rating: 1,
       rating_scale: 'thumbs',
       source_id: 'sa',
       source_name: 'A source',
-      source_url: SQL_NULL,
+      source_url: null,
       status: 'new',
-      submitter_label: SQL_NULL,
+      submitter_label: null,
     })
     const result = await runTestEffect(listFeedback(db, 'wa', { projectId: 'pa', sourceId: 'sa', status: 'new' }))
     expect(result.map((row) => row.id)).toStrictEqual(['f4', 'f1'])
@@ -127,8 +126,8 @@ describe('sprint and feedback database read models', () => {
         with_comment_count: 1,
       },
       {
-        app_version: SQL_NULL,
-        five_star_avg: SQL_NULL,
+        app_version: null,
+        five_star_avg: null,
         five_star_total: 0,
         last_seen_at: 40,
         source_id: 'sa',
@@ -159,9 +158,9 @@ describe('sprint and feedback database read models', () => {
     const rows = await runTestEffect(listFeedbackSources(db, 'wa', { projectId: 'pa' }))
     expect(rows.map((row) => row.id)).toStrictEqual(['sa2', 'sa'])
     expect({ ...rows[0] }).toStrictEqual({
-      allowed_origins: SQL_NULL,
+      allowed_origins: null,
       created_at: 20,
-      description: SQL_NULL,
+      description: null,
       id: 'sa2',
       is_active: 1,
       name: 'Second source',

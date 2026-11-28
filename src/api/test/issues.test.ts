@@ -5,7 +5,6 @@ import { issuesTools } from '#api/mcp/issues.ts'
 import { ApiResults } from '#contracts/api-results.ts'
 import { ListIssuesSchema } from '#contracts/inputs/issues.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { SQL_NULL } from '#db/sql-null.ts'
 import { runIndexedInOrder, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -119,7 +118,7 @@ const completedAtOf = async function completedAtOf(id: string): Promise<number |
   const row = await env.DB.prepare('SELECT completed_at FROM issues WHERE id = ?')
     .bind(id)
     .first<{ completed_at: number | null }>()
-  return row?.completed_at ?? SQL_NULL
+  return row?.completed_at ?? null
 }
 
 const flowTimestampsOf = async function flowTimestampsOf(
@@ -128,7 +127,7 @@ const flowTimestampsOf = async function flowTimestampsOf(
   const row = await env.DB.prepare('SELECT ready_at, claimed_at, done_at FROM issues WHERE id = ?')
     .bind(id)
     .first<{ ready_at: number | null; claimed_at: number | null; done_at: number | null }>()
-  return row ?? { ready_at: SQL_NULL, claimed_at: SQL_NULL, done_at: SQL_NULL }
+  return row ?? { ready_at: null, claimed_at: null, done_at: null }
 }
 
 const reviewFieldsOf = async function reviewFieldsOf(
@@ -137,7 +136,7 @@ const reviewFieldsOf = async function reviewFieldsOf(
   const row = await env.DB.prepare('SELECT in_review_at, review_bounce_count FROM issues WHERE id = ?')
     .bind(id)
     .first<{ in_review_at: number | null; review_bounce_count: number }>()
-  return row ?? { in_review_at: SQL_NULL, review_bounce_count: 0 }
+  return row ?? { in_review_at: null, review_bounce_count: 0 }
 }
 
 const gateRejectionCountOf = async function gateRejectionCountOf(id: string): Promise<number> {
@@ -1277,9 +1276,9 @@ describe('issues API', () => {
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Flows through' })
     const { id } = issue
     await expect(flowTimestampsOf(id)).resolves.toStrictEqual({
-      claimed_at: SQL_NULL,
-      done_at: SQL_NULL,
-      ready_at: SQL_NULL,
+      claimed_at: null,
+      done_at: null,
+      ready_at: null,
     })
 
     await patch(id, { status: 'todo' })
@@ -1288,7 +1287,7 @@ describe('issues API', () => {
       hasReadyTime: Predicate.isNumber(afterReady.ready_at),
       claimed_at: afterReady.claimed_at,
       done_at: afterReady.done_at,
-    }).toStrictEqual({ hasReadyTime: true, claimed_at: SQL_NULL, done_at: SQL_NULL })
+    }).toStrictEqual({ hasReadyTime: true, claimed_at: null, done_at: null })
 
     await patch(id, { status: 'in_progress' })
     const afterClaimed = await flowTimestampsOf(id)
@@ -1296,7 +1295,7 @@ describe('issues API', () => {
       hasClaimTime: Predicate.isNumber(afterClaimed.claimed_at),
       ready_at: afterClaimed.ready_at,
       done_at: afterClaimed.done_at,
-    }).toStrictEqual({ ready_at: afterReady.ready_at, hasClaimTime: true, done_at: SQL_NULL })
+    }).toStrictEqual({ ready_at: afterReady.ready_at, hasClaimTime: true, done_at: null })
 
     await patch(id, {
       status: 'done',
@@ -1333,7 +1332,7 @@ describe('issues API', () => {
     const { id } = issue
 
     await patch(id, { status: 'in_progress' })
-    await expect(reviewFieldsOf(id)).resolves.toStrictEqual({ in_review_at: SQL_NULL, review_bounce_count: 0 })
+    await expect(reviewFieldsOf(id)).resolves.toStrictEqual({ in_review_at: null, review_bounce_count: 0 })
 
     await patch(id, { status: 'in_review' })
     const afterReview = await reviewFieldsOf(id)

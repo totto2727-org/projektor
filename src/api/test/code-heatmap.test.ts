@@ -2,7 +2,6 @@ import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { SQL_NULL } from '#db/sql-null.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssue, seedProjectFixture } from './helpers.ts'
@@ -57,7 +56,7 @@ const seedHeatmapFixture = async function seedHeatmapFixture(): Promise<HeatmapF
       'INSERT INTO issue_file_claims (id, workspace_id, issue_id, agent_id, path, claimed_at, ' +
         'released_at) VALUES (?, ?, ?, NULL, ?, ?, ?)',
     )
-      .bind(crypto.randomUUID(), workspaceId, issueId, path, claimedAt, releasedAt ?? SQL_NULL)
+      .bind(crypto.randomUUID(), workspaceId, issueId, path, claimedAt, releasedAt ?? null)
       .run()
   }
 

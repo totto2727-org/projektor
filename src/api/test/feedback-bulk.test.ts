@@ -1,8 +1,6 @@
 import { Schema, Iterable } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
-import { SQL_NULL } from '#db/sql-null.ts'
-
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssue, seedProjectFixture } from './helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
@@ -42,12 +40,12 @@ const seedFeedbackRow = async function seedFeedbackRow(
       sourceId,
       workspaceId,
       projectId,
-      opts.rating ?? SQL_NULL,
-      opts.ratingScale ?? SQL_NULL,
-      opts.body ?? SQL_NULL,
-      opts.submitterLabel ?? SQL_NULL,
+      opts.rating ?? null,
+      opts.ratingScale ?? null,
+      opts.body ?? null,
+      opts.submitterLabel ?? null,
       opts.status ?? 'new',
-      opts.linkedIssueId ?? SQL_NULL,
+      opts.linkedIssueId ?? null,
       100,
     )
     .run()

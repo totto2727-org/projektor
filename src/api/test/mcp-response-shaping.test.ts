@@ -8,7 +8,6 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
  * one `{items, next}` pagination shape, and a hard per-result size cap.
  */
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { SQL_NULL } from '#db/sql-null.ts'
 import { runIndexedInOrder, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -37,9 +36,9 @@ describe('covers PROJ-891: serializer (unit)', () => {
     status: 'todo',
     priority: 'high',
     labels: '["a","b"]',
-    parent_id: SQL_NULL,
-    assignee_id: SQL_NULL,
-    assignee_name: SQL_NULL,
+    parent_id: null,
+    assignee_id: null,
+    assignee_name: null,
     type_id: 't',
     type_key: 'bug',
     type_name: 'Bug',
@@ -48,10 +47,10 @@ describe('covers PROJ-891: serializer (unit)', () => {
     status_name: 'Todo',
     status_category: 'todo',
     created_by_id: 'u',
-    author_kind: SQL_NULL,
+    author_kind: null,
     needs_audit: false,
-    completed_at: SQL_NULL,
-    sprint_id: SQL_NULL,
+    completed_at: null,
+    sprint_id: null,
     created_at: 1,
     updated_at: 2,
     project_key: 'PROJ',

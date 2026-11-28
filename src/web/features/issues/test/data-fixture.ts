@@ -4,7 +4,6 @@ import type { Mock } from 'vite-plus/test'
 import { vi } from 'vite-plus/test'
 
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
-import { SQL_NULL } from '#db/sql-null.ts'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
@@ -90,13 +89,13 @@ export const issueDataFixture = function issueDataFixture(): Types.Simplify<Issu
         title,
         body,
         values.priority ?? 'medium',
-        values.assigneeId ?? SQL_NULL,
-        values.parentId ?? SQL_NULL,
-        values.typeId ?? SQL_NULL,
-        workspaceId === workspace.id ? (values.statusId ?? 'todo') : SQL_NULL,
+        values.assigneeId ?? null,
+        values.parentId ?? null,
+        values.typeId ?? null,
+        workspaceId === workspace.id ? (values.statusId ?? 'todo') : null,
         values.createdAt ?? 1,
         values.updatedAt ?? 1,
-        values.completedAt ?? SQL_NULL,
+        values.completedAt ?? null,
       )
     sqlite
       .prepare('INSERT INTO issues_fts (issue_id,workspace_id,title,body) VALUES (?,?,?,?)')

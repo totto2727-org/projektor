@@ -4,7 +4,6 @@ import { assert, describe, expect, test } from 'vite-plus/test'
 import { ApiResults } from '#contracts/api-results.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { SQL_NULL } from '#db/sql-null.ts'
 import { runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -1160,7 +1159,7 @@ describe('attachment project visibility', () => {
         .bind(
           id,
           workspaceId,
-          name === 'scoped' ? hiddenProject?.id : SQL_NULL,
+          name === 'scoped' ? hiddenProject?.id : null,
           `page-${name}-${id.slice(0, 8)}`,
           name,
           memberId,

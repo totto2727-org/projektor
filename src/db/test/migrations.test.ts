@@ -9,7 +9,6 @@ import { String, Iterable } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
-import { SQL_NULL } from '#db/sql-null.ts'
 
 import { loadMigrations, migratedDb } from './helpers.ts'
 
@@ -48,9 +47,7 @@ describe('schema constraints', () => {
   test('rejects a NULL in a NOT NULL column', () => {
     const db = migratedDb()
     expect(() =>
-      db
-        .prepare('INSERT INTO workspaces (id, name, slug, created_at) VALUES (?, ?, ?, ?)')
-        .run('w1', SQL_NULL, 'acme', 0),
+      db.prepare('INSERT INTO workspaces (id, name, slug, created_at) VALUES (?, ?, ?, ?)').run('w1', null, 'acme', 0),
     ).toThrow('NOT NULL constraint failed: workspaces.name')
   })
 

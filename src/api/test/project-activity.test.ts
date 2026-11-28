@@ -3,7 +3,6 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { SQL_NULL } from '#db/sql-null.ts'
 import { runIndexedInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -52,8 +51,8 @@ const seedSprint = async function seedSprint(
       projectId,
       opts.name ?? 'Sprint 1',
       opts.status ?? 'planned',
-      opts.startDate ?? SQL_NULL,
-      opts.endDate ?? SQL_NULL,
+      opts.startDate ?? null,
+      opts.endDate ?? null,
       now,
       now,
     )
@@ -86,7 +85,7 @@ const seedWikiPage = async function seedWikiPage(
       authorId,
       now,
       updatedAt,
-      opts.deletedAt ?? SQL_NULL,
+      opts.deletedAt ?? null,
     )
     .run()
   return { id, slug }

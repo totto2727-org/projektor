@@ -6,7 +6,6 @@ import { Effect, Function } from 'effect'
 import { onTestFinished, describe, expect, test } from 'vite-plus/test'
 
 import { schema } from '#db'
-import { SQL_NULL } from '#db/sql-null.ts'
 import { migratedDb } from '#db/test/helpers.ts'
 import type { MigratedDatabase } from '#db/test/helpers.ts'
 import {
@@ -75,10 +74,10 @@ describe('project/workspace pure queries', () => {
     const projects = await runTestEffect(listProjects(db, 'wa'))
     expect(projects.map((project) => project.id)).toStrictEqual(['p3', 'p1'])
     expect(projects[1]).toStrictEqual({
-      agentWipLimit: SQL_NULL,
-      archivedAt: SQL_NULL,
+      agentWipLimit: null,
+      archivedAt: null,
       createdAt: 100,
-      description: SQL_NULL,
+      description: null,
       id: 'p1',
       key: 'SAME',
       name: 'Zeta',
@@ -128,10 +127,10 @@ describe('project/workspace pure queries', () => {
     )
     expect(rows.map((row) => Object.fromEntries(Object.entries(row)))).toStrictEqual([
       {
-        archived_at: SQL_NULL,
+        archived_at: null,
         backlog_issue_count: 1,
         created_at: 100,
-        description: SQL_NULL,
+        description: null,
         id: 'p1',
         key: 'SAME',
         name: 'Zeta',
@@ -194,17 +193,17 @@ describe('project/workspace pure queries', () => {
     await expect(runTestEffect(listWorkspaceTokenMetadata(db, 'wa'))).resolves.toStrictEqual([
       {
         createdAt: 20,
-        expiresAt: SQL_NULL,
+        expiresAt: null,
         id: 't2',
-        lastUsedAt: SQL_NULL,
+        lastUsedAt: null,
         name: 'Second',
         scopes: ['write'],
       },
       {
         createdAt: 10,
-        expiresAt: SQL_NULL,
+        expiresAt: null,
         id: 't1',
-        lastUsedAt: SQL_NULL,
+        lastUsedAt: null,
         name: 'First',
         scopes: ['read'],
       },

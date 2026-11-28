@@ -7,7 +7,6 @@ import { ApiResults } from '#contracts/api-results.ts'
  */
 import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { SQL_NULL } from '#db/sql-null.ts'
 import { runIndexedInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -46,7 +45,7 @@ const insertPage = async function insertPage(
       userId,
       now,
       fields.updatedAt ?? now,
-      fields.deletedAt ?? SQL_NULL,
+      fields.deletedAt ?? null,
     )
     .run()
   return id

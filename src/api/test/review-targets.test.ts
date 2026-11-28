@@ -1,6 +1,5 @@
 import { assert, describe, expect, test } from 'vite-plus/test'
 
-import { SQL_NULL } from '#db/sql-null.ts'
 import { runInOrder } from '#tests/run-effect.ts'
 
 import { configureCore, env } from './fixture-api.ts'
@@ -107,7 +106,7 @@ describe('attachment review targets through the real API and Core Workers', () =
       expect(toolError(await mcpUpdate(scenario, 'fixing'))?.code).toBe('not_found')
       await expect(
         env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(scenario.attachmentId).first(),
-      ).resolves.toStrictEqual({ review_status: SQL_NULL })
+      ).resolves.toStrictEqual({ review_status: null })
     })
   })
 
@@ -194,7 +193,7 @@ describe('attachment review targets through the real API and Core Workers', () =
       expect(response.status).toBe(404)
       await expect(
         env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(foreignAttachmentId).first(),
-      ).resolves.toStrictEqual({ review_status: SQL_NULL })
+      ).resolves.toStrictEqual({ review_status: null })
     })
   })
 
@@ -211,7 +210,7 @@ describe('attachment review targets through the real API and Core Workers', () =
       expect(apiResponse.status).toBe(404)
       await expect(
         env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(scenario.attachmentId).first(),
-      ).resolves.toStrictEqual({ review_status: SQL_NULL })
+      ).resolves.toStrictEqual({ review_status: null })
     })
 
     test('rejects read-only credentials without writing', async () => {
@@ -233,7 +232,7 @@ describe('attachment review targets through the real API and Core Workers', () =
       expect(response.status).toBe(403)
       await expect(
         env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(scenario.attachmentId).first(),
-      ).resolves.toStrictEqual({ review_status: SQL_NULL })
+      ).resolves.toStrictEqual({ review_status: null })
     })
   })
 

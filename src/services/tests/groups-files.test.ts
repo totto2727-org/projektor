@@ -4,7 +4,6 @@ import type { SQLInputValue } from 'node:sqlite'
 import { Predicate, Effect } from 'effect'
 import { onTestFinished, describe, expect, test } from 'vite-plus/test'
 
-import { SQL_NULL } from '#db/sql-null.ts'
 import { migratedDb } from '#db/test/helpers.ts'
 import type { MigratedDatabase } from '#db/test/helpers.ts'
 import { DataQueryError } from '#services/errors.ts'
@@ -75,7 +74,7 @@ describe('groups and attachment pure retrieval', () => {
         memberCount: 0,
         name: 'Alpha',
       },
-      { createdAt: 3, description: SQL_NULL, grantCount: 1, id: 'g1', memberCount: 2, name: 'Zeta' },
+      { createdAt: 3, description: null, grantCount: 1, id: 'g1', memberCount: 2, name: 'Zeta' },
     ])
     const result = await runTestEffect(listGroups(db, 'wa', { memberUserId: 'u1' }))
     expect(result.map((group) => group.id)).toStrictEqual(['g1'])
@@ -86,7 +85,7 @@ describe('groups and attachment pure retrieval', () => {
     const { db } = seedDatabase()
     await expect(runTestEffect(findGroup(db, 'wa', 'g1'))).resolves.toStrictEqual({
       createdAt: 3,
-      description: SQL_NULL,
+      description: null,
       id: 'g1',
       name: 'Zeta',
       workspaceId: 'wa',
@@ -122,9 +121,9 @@ describe('groups and attachment pure retrieval', () => {
       filename: '',
       id: 'a2',
       kind: 'wiki_ref',
-      reviewStatus: SQL_NULL,
+      reviewStatus: null,
       size: 0,
-      url: SQL_NULL,
+      url: null,
       wikiPage: { id: 'w1', projectId: 'p1', slug: 'hello world', title: 'Hello' },
     })
     expect(rows[1].wikiPage).toBeNull()
@@ -135,9 +134,9 @@ describe('groups and attachment pure retrieval', () => {
       filename: 'photo.png',
       id: 'a1',
       kind: 'file',
-      reviewStatus: SQL_NULL,
+      reviewStatus: null,
       size: 123,
-      url: SQL_NULL,
+      url: null,
       wikiPage: null,
     })
     await expect(
