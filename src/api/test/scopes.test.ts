@@ -9,6 +9,8 @@ import {
   parseScopes,
   tokenAllows,
 } from '#contracts/auth-scopes.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 /**
  * PROJ-17 — API-token scope enforcement.
  *
@@ -35,8 +37,10 @@ const seedScopeFixture = async function seedScopeFixture(): Promise<{
   userId: FixtureId
   projectId: FixtureId
 }> {
-  const ws = await seedWorkspace(`ws-${crypto.randomUUID().slice(0, 8)}`)
-  const user = await seedUser(`u-${crypto.randomUUID().slice(0, 8)}@example.com`)
+  const wsUuid = await runTestEffect(fixtureUuid)
+  const ws = await seedWorkspace(`ws-${wsUuid.slice(0, 8)}`)
+  const userUuid = await runTestEffect(fixtureUuid)
+  const user = await seedUser(`u-${userUuid.slice(0, 8)}@example.com`)
   await seedMember(ws.id, user.id, 'owner')
   const project = await seedProject(ws.id)
   return { slug: ws.slug, workspaceId: ws.id, userId: user.id, projectId: project.id }
@@ -81,6 +85,9 @@ describe('covers PROJ-17: scope helpers', () => {
     expect(capabilityForMcpTool('get_prioritized_issues')).toBe('read')
     expect(capabilityForMcpTool('search_wiki')).toBe('read')
     expect(capabilityForMcpTool('wiki_tree')).toBe('read')
+  })
+
+  test('mutating MCP tools require write capability', () => {
     expect(capabilityForMcpTool('create_issue')).toBe('write')
     expect(capabilityForMcpTool('add_comment')).toBe('write')
     expect(capabilityForMcpTool('delete_wiki_page')).toBe('write')
@@ -88,6 +95,7 @@ describe('covers PROJ-17: scope helpers', () => {
 
   test('parseScopes: parses JSON arrays, fails closed on garbage', () => {
     expect(parseScopes('["read","write"]')).toStrictEqual(['read', 'write'])
+    // oxlint-disable-next-line unicorn/no-null -- A legacy token row can contain SQL NULL in its scopes column.
     expect(parseScopes(null)).toStrictEqual([])
     expect(parseScopes('not json')).toStrictEqual([])
     expect(parseScopes('{"a":1}')).toStrictEqual([])
@@ -153,7 +161,7 @@ describe('covers PROJ-17: REST scope enforcement', () => {
   test('read token is blocked from DELETE', async () => {
     const { slug, userId, workspaceId } = await seedScopeFixture()
     const token = await seedToken(workspaceId, userId, { scopes: ['read'] })
-    const res = await fetchNativeApi(`http://localhost/api/issues/${crypto.randomUUID()}`, {
+    const res = await fetchNativeApi(`http://localhost/api/issues/${await runTestEffect(fixtureUuid)}`, {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
@@ -167,11 +175,10 @@ describe('covers PROJ-17: REST scope enforcement', () => {
 
 const mcpCall = async function mcpCall(
   workspaceId: string,
-  name: string,
-  args: unknown,
+  tool: Parameters<typeof fetchNativeMcpTool>[1],
   headers: Record<string, string>,
 ): Promise<JsonRpcResult | JsonRpcError> {
-  const res = await fetchNativeMcpTool(workspaceId, { arguments: args, name }, headers)
+  const res = await fetchNativeMcpTool(workspaceId, tool, headers)
   return res.json()
 }
 
@@ -185,10 +192,14 @@ describe('covers PROJ-17: MCP scope enforcement', () => {
     const token = await seedToken(workspaceId, userId, { scopes: ['read'] })
     const headers = authHeaders(token, slug)
 
-    const listed = await mcpCall(workspaceId, 'list_issues', {}, headers)
+    const listed = await mcpCall(workspaceId, { name: 'list_issues', arguments: {} }, headers)
     expect(isMcpError(listed)).toBe(false)
 
-    const created = await mcpCall(workspaceId, 'create_issue', { projectId, title: 'blocked' }, headers)
+    const created = await mcpCall(
+      workspaceId,
+      { name: 'create_issue', arguments: { projectId, title: 'blocked' } },
+      headers,
+    )
     expect(isMcpError(created)).toBe(true)
     assert('error' in created, 'Expected a JSON-RPC error')
     expect(created.error.code).toBe(-32_003)
@@ -200,8 +211,7 @@ describe('covers PROJ-17: MCP scope enforcement', () => {
     const token = await seedToken(workspaceId, userId, { scopes: ['write'] })
     const created = await mcpCall(
       workspaceId,
-      'create_issue',
-      { projectId, title: 'made via mcp' },
+      { name: 'create_issue', arguments: { projectId, title: 'made via mcp' } },
       authHeaders(token, slug),
     )
     expect(isMcpError(created)).toBe(false)
@@ -220,10 +230,12 @@ interface MintTokenTestContext {
 describe('covers PROJ-17: POST /auth/tokens', () => {
   // PROJ-903: minting requires a human session — the dev bypass here.
   beforeEach<MintTokenTestContext>(async (context) => {
-    const workspace = await seedWorkspace(`ws-${crypto.randomUUID().slice(0, 8)}`)
+    const workspaceUuid = await runTestEffect(fixtureUuid)
+    const workspace = await seedWorkspace(`ws-${workspaceUuid.slice(0, 8)}`)
     const workspaceId = workspace.id
     context.workspaceId = workspaceId
-    const email = `u-${crypto.randomUUID().slice(0, 8)}@example.com`
+    const emailUuid = await runTestEffect(fixtureUuid)
+    const email = `u-${emailUuid.slice(0, 8)}@example.com`
     const user = await seedUser(email)
     const userId = user.id
     await seedMember(workspaceId, userId, 'owner')
@@ -249,7 +261,8 @@ describe('covers PROJ-17: POST /auth/tokens', () => {
   })
 
   test("minting a token for a workspace you don't belong to is forbidden", async () => {
-    const other = await seedWorkspace(`ws-${crypto.randomUUID().slice(0, 8)}`)
+    const otherUuid = await runTestEffect(fixtureUuid)
+    const other = await seedWorkspace(`ws-${otherUuid.slice(0, 8)}`)
     const res = await fetchNativeApi('http://localhost/auth/tokens', {
       body: JSON.stringify({ name: 'sneaky', workspaceId: other.id, scopes: ['*'] }),
       headers: { 'Content-Type': 'application/json' },
