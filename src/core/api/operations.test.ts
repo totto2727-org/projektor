@@ -1,9 +1,10 @@
 import { Iterable, Effect, Schema } from 'effect'
-import { afterEach, describe, expect, test } from 'vite-plus/test'
+import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { ApiUserBootstrap } from '#contracts/api-auth.ts'
 import { ApiConsentWorkspace, ApiRealtimeSnapshot } from '#contracts/api-public.ts'
 import { ApiResults } from '#contracts/api-results.ts'
+import { sha256Hex } from '#contracts/sha256.ts'
 import type { CoreActor } from '#core/authorization.ts'
 import { decodeCoreReply } from '#core/client.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
@@ -16,7 +17,13 @@ import { makeApiPublicHandlers } from './public-operations.ts'
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
 
-const fixture = async function fixture() {
+const fixture = async function fixture(): Promise<
+  ReturnType<typeof createTestDatabase> & {
+    actor: CoreActor
+    env: CoreEnvironment
+    handlers: ReturnType<typeof makeApiIdentityHandlers<never>> & ReturnType<typeof makeApiPublicHandlers<never>>
+  }
+> {
   const database = createTestDatabase()
   databases.push(database)
   database.sqlite.exec(`
@@ -25,9 +32,7 @@ const fixture = async function fixture() {
     INSERT INTO workspace_members(workspace_id,user_id,role,joined_at) VALUES('w','u','owner',1),('other','u','owner',1);
   `)
   const bearer = 'pk_api-boundary-regression'
-  const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(bearer)))]
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('')
+  const hash = await sha256Hex(bearer)
   database.sqlite
     .prepare(`INSERT INTO api_tokens(id,user_id,workspace_id,token_hash,name,scopes,created_at)
     VALUES('token','u','w',?,'Test','["write"]',1)`)
@@ -35,7 +40,8 @@ const fixture = async function fixture() {
   const env = {
     DB: database.db,
     KV: {
-      get: async () => null,
+      // oxlint-disable-next-line unicorn/no-null -- A native KV cache miss resolves to null on every read in this fixture.
+      get: vi.fn<() => Promise<null>>().mockResolvedValue(null),
       put: async (): Promise<void> => {
         // This fixture models a missing KV entry and discards writes.
       },
@@ -50,10 +56,10 @@ const fixture = async function fixture() {
   const handlers = { ...makeApiIdentityHandlers(source), ...makeApiPublicHandlers(source) }
   return { ...database, actor, env, handlers }
 }
-const reply = function reply<S extends Schema.Top & Readonly<{ DecodingServices: never }>>(
+const reply = async function reply<S extends Schema.Top & Readonly<{ DecodingServices: never }>>(
   schema: S,
   invocation: Effect.Effect<string>,
-) {
+): Promise<S['Type']> {
   return runTestEffect(decodeCoreReply(schema, invocation))
 }
 
