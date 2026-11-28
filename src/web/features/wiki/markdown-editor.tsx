@@ -29,13 +29,11 @@ export interface Props {
   onChange: (value: string) => void
   minHeight?: string
   /*
-   * PROJ-494: paste/drag-drop an image into the editor. Returning the URL to embed
-   * inserts `![filename](url)` at the cursor/drop position; returning null (upload
-   * failed, or the caller has no entity to attach to yet, e.g. the create-page form)
-   * leaves the editor untouched. Undefined disables image interception entirely —
-   * paste/drop of non-image content is never affected either way.
+   * Pasting or dropping an image inserts its returned URL at the tracked position.
+   * Returning null or undefined leaves the document untouched. Omitting the callback
+   * lets the editor handle paste and drop normally.
    */
-  onImageFile?: (file: File) => Promise<string | null>
+  onImageFile?: (file: File) => Promise<string | null | undefined>
   /** ID of the visible caption for the editable surface. */
   ariaLabelledBy?: string
   ariaLabel?: string

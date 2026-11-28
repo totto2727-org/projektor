@@ -36,7 +36,7 @@ export const imageUploads = ViewPlugin.fromClass<ImageUploadPlugin>(ImageUploads
 
 const uploadedImageUrl = async function uploadedImageUrl(
   file: File,
-  upload: (file: File) => Promise<string | null>,
+  upload: (file: File) => Promise<string | null | undefined>,
 ): Promise<string | null | undefined> {
   try {
     return await upload(file)
@@ -49,7 +49,7 @@ export const insertUploadedImages = async function insertUploadedImages(
   view: EditorView,
   files: Readonly<File[]>,
   position: number,
-  upload: (file: File) => Promise<string | null>,
+  upload: (file: File) => Promise<string | null | undefined>,
 ): Promise<void> {
   const uploads = view.plugin(imageUploads)
   if (!uploads) {

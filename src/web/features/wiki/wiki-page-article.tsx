@@ -276,7 +276,7 @@ export interface WikiArticle {
   handleToggleUploadForm: (open: boolean) => void
   handleCancelUpload: () => void
   handleDeleteAttachment: (attachmentId: string) => void
-  handleUploadInlineImage: (file: File) => Promise<string | null>
+  handleUploadInlineImage: (file: File) => Promise<string | undefined>
 }
 
 const renderOverwriteActions = (onOverwriteWithMine: () => void): JSX.Element => (

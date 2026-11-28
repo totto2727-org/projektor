@@ -40,7 +40,7 @@ export interface WikiAttachmentState {
   uploadError: string | undefined
   cancelUpload: () => void
   deleteAttachment: (attachmentId: string) => Promise<void>
-  uploadInlineImage: (file: File) => Promise<string | null>
+  uploadInlineImage: (file: File) => Promise<string | undefined>
 }
 
 export const useWikiAttachments = function useWikiAttachments(
@@ -72,9 +72,9 @@ export const useWikiAttachments = function useWikiAttachments(
       setUploadError(`Couldn't delete attachment: ${globalThis.String(error)}`)
     }
   }
-  const uploadInlineImage = async function uploadInlineImage(file: File): Promise<string | null> {
+  const uploadInlineImage = async function uploadInlineImage(file: File): Promise<string | undefined> {
     if (!page || Predicate.isNullish(workspaceSlug) || String.isEmpty(workspaceSlug)) {
-      return null
+      return undefined
     }
     try {
       // A named ServerFn preserves the draft/cursor while retaining Effront's request-body limit.
@@ -90,7 +90,7 @@ export const useWikiAttachments = function useWikiAttachments(
       return `/api/files/${encodeURIComponent(uploaded.id)}?workspace=${encodeURIComponent(workspaceSlug)}`
     } catch (error) {
       setUploadError(globalThis.String(error))
-      return null
+      return undefined
     }
   }
   return {
