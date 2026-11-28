@@ -52,9 +52,7 @@ const credentialIdOf = async function credentialIdOf(bearer: string): Promise<st
   const row = await env.DB.prepare('SELECT id FROM api_tokens WHERE token_hash = ?')
     .bind(await hashToken(bearer))
     .first<{ id: string }>()
-  if (!row) {
-    throw new Error('token row missing')
-  }
+  assert.isNotNull(row, 'token row missing')
   return row.id
 }
 
@@ -66,20 +64,23 @@ const register = async function register(workspaceId: string, bearer: string, na
   return id
 }
 
+// These tests make more calls per token than vite.config.ts's RATE_LIMIT_API_MAX.
+const prevApiMax = env.RATE_LIMIT_API_MAX
+const raiseApiLimit = (): void => {
+  env.RATE_LIMIT_API_MAX = '1000'
+}
+const restoreApiLimit = (): void => {
+  env.RATE_LIMIT_API_MAX = prevApiMax
+}
+const seedAgentIdentity = async (context: AgentIdentityTestContext): Promise<void> => {
+  context.projectFixture = await seedProjectFixture()
+}
+
 describe('covers PROJ-894: stateless agent identity', () => {
-  // These tests make more calls per token than vite.config.ts's RATE_LIMIT_API_MAX.
-  const prevApiMax = env.RATE_LIMIT_API_MAX
-  beforeAll(() => {
-    env.RATE_LIMIT_API_MAX = '1000'
-  })
+  beforeAll(raiseApiLimit)
+  beforeEach<AgentIdentityTestContext>(seedAgentIdentity)
 
-  beforeEach<AgentIdentityTestContext>(async (context) => {
-    context.projectFixture = await seedProjectFixture()
-  })
-
-  afterAll(() => {
-    env.RATE_LIMIT_API_MAX = prevApiMax
-  })
+  afterAll(restoreApiLimit)
 
   test<AgentIdentityTestContext>('register_agent records the credential and auth method on the session', async ({
     projectFixture: { token, workspaceId },
@@ -112,8 +113,7 @@ describe('covers PROJ-894: stateless agent identity', () => {
     expect(beat.value.id).toBe(sessionId)
 
     const end = await call({ bearer: token, workspaceId }, 'end_agent', {})
-    expect(end.ok).toBe(true)
-    expect(end.value.status).toBe('ended')
+    expect(end).toMatchObject({ ok: true, value: { status: 'ended' } })
   })
 
   test<AgentIdentityTestContext>('two sessions on a shared token: an omitted id is rejected with a hint, an explicit id works', async ({
@@ -157,6 +157,13 @@ describe('covers PROJ-894: stateless agent identity', () => {
     const beat = await call({ bearer: other, workspaceId }, 'heartbeat_agent', {})
     expect(beat.ok).toBe(false)
   })
+})
+
+describe('agent identity after session lifecycle changes', () => {
+  beforeAll(raiseApiLimit)
+  beforeEach<AgentIdentityTestContext>(seedAgentIdentity)
+
+  afterAll(restoreApiLimit)
 
   test<AgentIdentityTestContext>('an ended session no longer counts, so a fresh register_agent becomes the single session again', async ({
     projectFixture: { token, workspaceId },
