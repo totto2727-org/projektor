@@ -181,6 +181,17 @@ const resolveLinkTarget = async function resolveLinkTarget(
   }
 }
 
+const groupIssueLinks = (
+  links: Readonly<IssueLink[]>,
+): { type: IssueLink['type']; label: string; items: IssueLink[] }[] =>
+  (['blocked_by', 'blocks', 'relates_to', 'duplicates'] as const)
+    .map((type) => ({
+      type,
+      label: LINK_TYPE_LABELS[type],
+      items: links.filter((link) => link.type === type),
+    }))
+    .filter((linkGroup) => Array.isArrayNonEmpty(linkGroup.items))
+
 export const RelationsSection = ({
   issueId,
   workspaceSlug,
@@ -203,13 +214,7 @@ export const RelationsSection = ({
   const [addingLink, setAddingLink] = useState(false)
   const [linkFormError, setLinkFormError] = useState<string>()
 
-  const linksByType = (['blocked_by', 'blocks', 'relates_to', 'duplicates'] as const)
-    .map((type) => ({
-      type,
-      label: LINK_TYPE_LABELS[type],
-      items: links.filter((link) => link.type === type),
-    }))
-    .filter((linkGroup) => Array.isArrayNonEmpty(linkGroup.items))
+  const linksByType = groupIssueLinks(links)
 
   const addLink = async function addLink(): Promise<void> {
     const ref = normalizeIssueRef(linkFormRef)
