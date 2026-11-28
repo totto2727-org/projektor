@@ -17,7 +17,7 @@ const draft = {
   startOffset: -540,
   endOffset: 0,
 }
-const fixture = function fixture(origin = 'https://front.example') {
+const fixture = function fixture(origin = 'https://front.example'): ReturnType<typeof actionFixture> {
   const testFixture = actionFixture(undefined, origin)
   testFixture.sqlite.exec(`
     INSERT INTO projects (id,workspace_id,name,key,slug,created_at,updated_at) VALUES ('${planningIds.project}','w1','Planning','PLAN','planning',1,1);
@@ -51,11 +51,13 @@ describe('planning ServerFns with real D1 authentication and shared commands', (
     const testFixture = fixture()
     const missingScope = formData(draft)
     missingScope.delete('workspaceSlug')
+    // oxlint-disable-next-line unicorn/no-null -- Native action state or cleared SQL fields are explicitly null at this boundary.
     await expect(testFixture.invoke(actions.createSprint, null, missingScope)).rejects.toHaveProperty(
       '_tag',
       'SchemaError',
     )
     await expect(
+      // oxlint-disable-next-line unicorn/no-null -- Native action state or cleared SQL fields are explicitly null at this boundary.
       testFixture.invoke(actions.createSprint, null, formData({ ...draft, startOffset: 900 })),
     ).rejects.toHaveProperty('_tag', 'SchemaError')
     expect(testFixture.sqlite.prepare('SELECT count(*) AS count FROM sprints').get()?.count).toBe(5)
@@ -64,6 +66,7 @@ describe('planning ServerFns with real D1 authentication and shared commands', (
 
   test('creates via the shared command with browser calendar offsets and normalized fields', async () => {
     const testFixture = fixture()
+    // oxlint-disable-next-line unicorn/no-null -- Native action state or cleared SQL fields are explicitly null at this boundary.
     const result = await testFixture.invoke(actions.createSprint, null, formData(draft))
     const row = testFixture.sqlite
       .prepare(
@@ -75,6 +78,7 @@ describe('planning ServerFns with real D1 authentication and shared commands', (
       name: 'Sprint',
       goal: 'Goal',
       start_date: calendarTimestamp(draft.start, -540),
+      // oxlint-disable-next-line unicorn/no-null -- Native action state or cleared SQL fields are explicitly null at this boundary.
       end_date: null,
       project_id: scope.projectId,
     })
@@ -87,6 +91,7 @@ describe('planning ServerFns with real D1 authentication and shared commands', (
     await expect(
       testFixture.invoke(
         actions.editSprint,
+        // oxlint-disable-next-line unicorn/no-null -- Native action state or cleared SQL fields are explicitly null at this boundary.
         null,
         formData({ ...draft, sprintId: planningIds.source, goal: '', start: '' }),
       ),
@@ -95,6 +100,7 @@ describe('planning ServerFns with real D1 authentication and shared commands', (
       testFixture.sqlite
         .prepare('SELECT name,goal,start_date,end_date FROM sprints WHERE id=?')
         .get(planningIds.source),
+      // oxlint-disable-next-line unicorn/no-null -- Native action state or cleared SQL fields are explicitly null at this boundary.
     ).toMatchObject({ end_date: null, goal: null, name: 'Sprint', start_date: null })
     expect(testFixture.transport).not.toHaveBeenCalled()
   })
@@ -127,11 +133,14 @@ describe('planning ServerFns with real D1 authentication and shared commands', (
     expect(testFixture.sqlite.prepare('SELECT sprint_id FROM issues WHERE id=?').get(id)?.sprint_id).toBeNull()
     expect(testFixture.transport).not.toHaveBeenCalled()
   })
+})
 
+describe('planning selector and move validation', () => {
   test('rejects foreign selectors, workspace rows, project rows, missing rows and cross-origin callers without mutation', async () => {
     expect.hasAssertions()
     const selector = fixture()
     await expect(
+      // oxlint-disable-next-line unicorn/no-null -- Native action state or cleared SQL fields are explicitly null at this boundary.
       selector.invoke(actions.createSprint, null, formData({ ...draft, workspaceSlug: 'beta' })),
     ).resolves.toMatchObject({ ok: false, status: 403 })
     await runInOrder(['foreign-sprint', 'missing', 's1'], async (sprintId): Promise<void> => {
@@ -144,6 +153,7 @@ describe('planning ServerFns with real D1 authentication and shared commands', (
       expect(testFixture.transport).not.toHaveBeenCalled()
     })
     const origin = fixture('https://foreign.example')
+    // oxlint-disable-next-line unicorn/no-null -- Native action state or cleared SQL fields are explicitly null at this boundary.
     await expect(origin.invoke(actions.createSprint, null, formData(draft))).resolves.toMatchObject({
       ok: false,
       status: 403,
@@ -207,7 +217,9 @@ describe('planning ServerFns with real D1 authentication and shared commands', (
       expect(testFixture.transport).not.toHaveBeenCalled()
     },
   )
+})
 
+describe('planning authorization and errors', () => {
   test('maps database read failure safely and still invalidates', async () => {
     const testFixture = fixture()
     testFixture.sqlite.exec('DROP TABLE sprints')
@@ -240,11 +252,13 @@ describe('planning ServerFns with real D1 authentication and shared commands', (
   test('validates whitespace-only names and reversed dates before execution', async () => {
     const testFixture = fixture()
     await expect(
+      // oxlint-disable-next-line unicorn/no-null -- Native action state or cleared SQL fields are explicitly null at this boundary.
       testFixture.invoke(actions.createSprint, null, formData({ ...draft, name: '  ' })),
     ).rejects.toHaveProperty('_tag', 'SchemaError')
     await expect(
       testFixture.invoke(
         actions.editSprint,
+        // oxlint-disable-next-line unicorn/no-null -- Native action state or cleared SQL fields are explicitly null at this boundary.
         null,
         formData({ ...draft, sprintId: planningIds.source, end: '2026-10-01' }),
       ),
