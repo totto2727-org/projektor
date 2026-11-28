@@ -41,7 +41,7 @@ export const TokenTable = ({ tokens, state }: { tokens: Token[]; state: RevokeSt
   const renderTokenRows = (): JSX.Element[] =>
     tokens.map((token) => {
       const renderTokenRevokeCell = (): JSX.Element => (
-        <TableCell className='whitespace-nowrap'>
+        <TableCell>
           <TokenRevokeControl token={token} state={state} />
         </TableCell>
       )
