@@ -19,6 +19,7 @@ import { currentEpochSeconds } from '#contracts/time.ts'
  * confidentiality — so the payload is plain base64url, not encrypted.
  */
 
+const DECODED_BYTE_INDEX = 0
 const BASE64_QUANTUM_WIDTH = 4
 const CONSENT_TTL_SECS = 600
 
@@ -39,7 +40,7 @@ const b64urlEncode = function b64urlEncode(bytes: Uint8Array): string {
 const b64urlDecode = function b64urlDecode(value: string): Uint8Array<ArrayBuffer> {
   const paddingLength = (BASE64_QUANTUM_WIDTH - (value.length % BASE64_QUANTUM_WIDTH)) % BASE64_QUANTUM_WIDTH
   const padded = value.replaceAll('-', '+').replaceAll('_', '/') + String.takeLeft('==', paddingLength)
-  return Uint8Array.from(atob(padded), (ch) => ch.codePointAt(0) ?? Number.NaN)
+  return Uint8Array.from(atob(padded), (ch) => ch.codePointAt(DECODED_BYTE_INDEX) ?? Number.NaN)
 }
 
 const hmacKey = async function hmacKey(secret: string): Promise<CryptoKey> {
