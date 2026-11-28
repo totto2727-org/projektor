@@ -123,7 +123,14 @@ export const NewSourceModal = ({ projectId, workspaceSlug, onClose, onCreated }:
 
       {isNonEmptyText(newToken) ? (
         <FeedbackTokenReveal token={newToken}>
-          <Button type='button' variant='primary' size='sm' className='mt-3' onClick={onClose}>
+          <Button
+            type='button'
+            variant='primary'
+            size='sm'
+            // oxlint-disable-next-line react/forbid-component-props -- Separate the Done action from the newly revealed token.
+            className='mt-3'
+            onClick={onClose}
+          >
             Done
           </Button>
         </FeedbackTokenReveal>
