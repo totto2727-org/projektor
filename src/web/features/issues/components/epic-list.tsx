@@ -1,7 +1,7 @@
 'use client'
 import { String, Array, Iterable, Predicate, Schema } from 'effect'
 import { useActionState, useCallback, useId, useMemo, useState } from 'react'
-import type { Dispatch, JSX, SetStateAction } from 'react'
+import type { InputEvent, Dispatch, JSX, SetStateAction } from 'react'
 
 import { hasMultipleItems } from '#contracts/item-count.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -214,24 +214,19 @@ interface EpicsTableProps {
   filteredEpics: EpicItem[]
   sortBy: SortKey
   sortDir: 'asc' | 'desc'
-  toggleSort: (key: SortKey) => void
+  togglePrioritySort: () => void
 }
 
 const renderEpicTableHead = (
   sortBy: SortKey,
   sortDir: EpicsTableProps['sortDir'],
-  toggleSort: EpicsTableProps['toggleSort'],
+  togglePrioritySort: EpicsTableProps['togglePrioritySort'],
 ): JSX.Element => (
   <thead>
     <tr>
       <th className={TH_CLASS}>Title</th>
       <th className={TH_CLASS}>Status</th>
-      <th
-        className={`${TH_CLASS} cursor-pointer select-none hover:text-text-base`}
-        onClick={() => {
-          toggleSort('priority')
-        }}
-      >
+      <th className={`${TH_CLASS} cursor-pointer select-none hover:text-text-base`} onClick={togglePrioritySort}>
         Priority{sortIndicator('priority', sortBy, sortDir)}
       </th>
       <th className={TH_CLASS}>Children</th>
@@ -300,7 +295,7 @@ const EpicMobileCard = ({ ep, rollup }: EpicRowProps): JSX.Element => {
   )
 }
 
-const EpicsTable = ({ epics, filteredEpics, sortBy, sortDir, toggleSort }: EpicsTableProps): JSX.Element => {
+const EpicsTable = ({ epics, filteredEpics, sortBy, sortDir, togglePrioritySort }: EpicsTableProps): JSX.Element => {
   if (Array.isArrayEmpty(epics)) {
     return <EmptyState title='No epics found. Use the button above to create one.' />
   }
@@ -315,7 +310,7 @@ const EpicsTable = ({ epics, filteredEpics, sortBy, sortDir, toggleSort }: Epics
     <>
       <div className='overflow-x-auto max-sm:hidden'>
         <table className='w-full border-collapse text-sm' aria-label='Epics'>
-          {renderEpicTableHead(sortBy, sortDir, toggleSort)}
+          {renderEpicTableHead(sortBy, sortDir, togglePrioritySort)}
           {renderEpicTableBody(sorted)}
         </table>
       </div>
@@ -346,11 +341,21 @@ interface CreateEpicModalProps {
   submitCreate: (formData: FormData) => void
 }
 
-const renderEpicTitleField = function renderEpicTitleField(
-  formId: string,
-  createTitle: string,
-  setCreateTitle: (title: string) => void,
-): JSX.Element {
+const EpicTitleField = ({
+  formId,
+  createTitle,
+  setCreateTitle,
+}: {
+  formId: string
+  createTitle: string
+  setCreateTitle: (value: string) => void
+}): JSX.Element => {
+  const changeTitle = useCallback(
+    (event: InputEvent<HTMLInputElement>): void => {
+      setCreateTitle(event.currentTarget.value)
+    },
+    [setCreateTitle],
+  )
   return (
     <div className='mb-[0.875rem]'>
       <label
@@ -365,9 +370,7 @@ const renderEpicTitleField = function renderEpicTitleField(
         maxLength={500}
         type='text'
         value={createTitle}
-        onInput={(event) => {
-          setCreateTitle(event.currentTarget.value)
-        }}
+        onInput={changeTitle}
         placeholder='Epic title'
         required
       />
@@ -461,7 +464,7 @@ const CreateEpicModal = ({
         <input type='hidden' name='projectId' value={createProjectId} />
         <input type='hidden' name='priority' value={createPriority} />
         {isNonEmptyText(epicTypeId) && <input type='hidden' name='typeId' value={epicTypeId} />}
-        {renderEpicTitleField(formId, createTitle, setCreateTitle)}
+        <EpicTitleField formId={formId} createTitle={createTitle} setCreateTitle={setCreateTitle} />
 
         <div className='flex gap-3 mb-5 flex-wrap items-end'>
           {hasMultipleItems(projects) && renderEpicProjectField()}
@@ -478,21 +481,21 @@ const CreateEpicModal = ({
 const useEpicSort = function useEpicSort(): {
   sortBy: SortKey
   sortDir: 'asc' | 'desc'
-  toggleSort: (key: SortKey) => void
+  togglePrioritySort: () => void
 } {
   const [sortBy, setSortBy] = useState<SortKey>('created_at')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
 
-  const toggleSort = function toggleSort(key: SortKey): void {
-    if (sortBy === key) {
+  const togglePrioritySort = useCallback((): void => {
+    if (sortBy === 'priority') {
       setSortDir((direction) => (direction === 'asc' ? 'desc' : 'asc'))
     } else {
-      setSortBy(key)
+      setSortBy('priority')
       setSortDir('asc')
     }
-  }
+  }, [sortBy])
 
-  return { sortBy, sortDir, toggleSort }
+  return { sortBy, sortDir, togglePrioritySort }
 }
 
 export const EpicList = ({
@@ -519,7 +522,7 @@ export const EpicList = ({
   const { projects } = initialData
   const epicTypeId = initialData.taskTypes.find((entry) => entry.key === 'epic')?.id
 
-  const { sortBy, sortDir, toggleSort } = useEpicSort()
+  const { sortBy, sortDir, togglePrioritySort } = useEpicSort()
 
   const epics: EpicItem[] = initialData.page.items
 
@@ -565,7 +568,7 @@ export const EpicList = ({
         filteredEpics={filteredEpics}
         sortBy={sortBy}
         sortDir={sortDir}
-        toggleSort={toggleSort}
+        togglePrioritySort={togglePrioritySort}
       />
 
       <CreateEpicModal
