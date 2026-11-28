@@ -30,16 +30,16 @@ export const draftKey = function draftKey(workspaceSlug: string | undefined, sco
 }
 
 /**
- * Returns the stored draft, or null if absent, expired or unreadable.
+ * Returns the stored draft, or undefined if absent, expired or unreadable.
  *
  * @param {string} key The session storage key for the draft.
- * @returns {string | null} The saved text, or null when storage has no usable draft.
+ * @returns {string | undefined} The saved text, or undefined when storage has no usable draft.
  */
-export const loadDraft = function loadDraft(key: string): string | null {
+export const loadDraft = function loadDraft(key: string): string | undefined {
   try {
     const raw = sessionStorage.getItem(key)
     if (Predicate.isNullish(raw)) {
-      return raw
+      return undefined
     }
     const parsed: unknown = JSON.parse(raw)
     if (!isStoredDraft(parsed) || currentEpochMilliseconds() - parsed.at > TTL_MS) {
@@ -50,7 +50,7 @@ export const loadDraft = function loadDraft(key: string): string | null {
   } catch {
     // Unreadable, blocked (private mode) or malformed — behave as if there's no draft.
   }
-  return null
+  return undefined
 }
 
 /**
