@@ -15,10 +15,9 @@ import {
   verifyJwtPayload,
 } from '#services/authentication.ts'
 import type { BrowserAuthEnvironment } from '#services/authentication.ts'
-import { parseStoredJson } from '#tests/kv-json.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
-import type { ApiEnv, HonoEnv } from '#types'
-import { createTestResources } from '@/server/test/resources.ts'
+import type { HonoEnv } from '#types'
+import { createTestResources, inMemoryKV } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
 const issuer = 'https://team.example.test'
@@ -43,7 +42,7 @@ const callApi = function callApi(
   const CORE = {
     apiAuthenticate: Function.flow(handlers.apiAuthenticate, runTestEffect),
   }
-  const apiEnv = { CORE } as unknown as ApiEnv
+  const apiEnv = { CORE }
   expect(apiEnv).not.toHaveProperty('DB')
   expect(apiEnv).not.toHaveProperty('KV')
   const application = new Hono<HonoEnv>()
@@ -66,7 +65,7 @@ interface SigningKeys {
 interface AuthFixture extends SigningKeys {
   database: ReturnType<typeof createTestDatabase>
   env: BrowserAuthEnvironment
-  cache: Map<string, string>
+  cache: KVNamespace
   externalFetch: ReturnType<typeof vi.fn<typeof fetch>>
   api: (
     request: Request,
@@ -80,9 +79,13 @@ const generateSigningKeys = async function generateSigningKeys(): Promise<Signin
     publicExponent: new Uint8Array([1, 0, 1]),
     hash: 'SHA-256',
   }
+  // oxlint-disable-next-line rules/no-raw-crypto -- Generate a native non-mocked RSA signing key for the Access JWT fixture.
   const pair = await crypto.subtle.generateKey(keyAlgorithm, true, ['sign', 'verify'])
+  // oxlint-disable-next-line rules/no-raw-crypto -- Key rotation needs an independently generated native RSA key pair.
   const otherPair = await crypto.subtle.generateKey(keyAlgorithm, true, ['sign', 'verify'])
+  // oxlint-disable-next-line rules/no-raw-crypto -- The test JWKS publishes the original public key in the standard JWK format.
   const key = await crypto.subtle.exportKey('jwk', pair.publicKey)
+  // oxlint-disable-next-line rules/no-raw-crypto -- The rotated JWKS publishes the replacement public key in JWK format.
   const otherKey = await crypto.subtle.exportKey('jwk', otherPair.publicKey)
   const token = async function token(
     overrides: Record<string, unknown> = {},
@@ -99,6 +102,7 @@ const generateSigningKeys = async function generateSigningKeys(): Promise<Signin
         ...overrides,
       }),
     )
+    // oxlint-disable-next-line rules/no-raw-crypto -- Sign the JWT header and payload with RSA PKCS1 v1.5 for the real verifier.
     const signature = await crypto.subtle.sign(
       'RSASSA-PKCS1-v1_5',
       signingPair.privateKey,
@@ -123,7 +127,7 @@ const simulateJwksFailure = function simulateJwksFailure(
   }
 }
 
-const createAuthFixture = function createAuthFixture(signingKeys: SigningKeys): AuthFixture {
+const createAuthFixture = async function createAuthFixture(signingKeys: SigningKeys): Promise<AuthFixture> {
   resetAuthCachesForTests()
   resetProvisioningCacheForTests()
   const database = createTestDatabase()
@@ -132,25 +136,11 @@ const createAuthFixture = function createAuthFixture(signingKeys: SigningKeys): 
     database.close()
   })
   database.sqlite.exec("INSERT INTO workspaces(id,name,slug,created_at) VALUES ('workspace-a','Alpha','alpha',1)")
-  const cache = new Map([['cf-access-certs', JSON.stringify([signingKeys.key])]])
+  const cache = inMemoryKV()
+  await cache.put('cf-access-certs', JSON.stringify([signingKeys.key]))
   const env: BrowserAuthEnvironment = {
     DB: database.db,
-    KV: {
-      get: async (name: string, type?: string) => {
-        const value = cache.get(name)
-        if (Predicate.isNullish(value)) {
-          // oxlint-disable-next-line unicorn/no-null -- Workers KV returns null when the JWKS cache entry is missing.
-          return null
-        }
-        if (type === 'json') {
-          return parseStoredJson(value)
-        }
-        return value
-      },
-      put: async (name: string, value: string) => {
-        cache.set(name, value)
-      },
-    } as unknown as KVNamespace,
+    KV: cache,
     ENVIRONMENT: 'production',
     CF_ACCESS_TEAM_DOMAIN: 'team.example.test',
     CF_ACCESS_AUDIENCE: audience,
@@ -176,7 +166,7 @@ describe('shared browser authentication and provisioning', () => {
   test.each([false, true])(
     'verifies a real signed Access %s credential and provisions its current identity',
     async (cookie) => {
-      const { database, env, externalFetch, token } = createAuthFixture(await keys.promise)
+      const { database, env, externalFetch, token } = await createAuthFixture(await keys.promise)
       const principal = await authenticateBrowser(browser(await token(), cookie), env)
       expect(principal).toMatchObject({
         auth: { kind: 'human', method: 'access' },
@@ -194,7 +184,7 @@ describe('shared browser authentication and provisioning', () => {
   )
 
   test('verifies signed claims directly through the shared verifier', async () => {
-    const { token, key, otherPair } = createAuthFixture(await keys.promise)
+    const { token, key, otherPair } = await createAuthFixture(await keys.promise)
     await expect(verifyJwtPayload(await token(), [key], audience, issuer)).resolves.toStrictEqual({
       email: 'person@example.test',
     })
@@ -207,7 +197,7 @@ describe('shared browser authentication and provisioning', () => {
 
 describe('authentication API transport', () => {
   test('preserves exact API Access success and invalid-token response contracts', async () => {
-    const { api, token } = createAuthFixture(await keys.promise)
+    const { api, token } = await createAuthFixture(await keys.promise)
     const allowed = await api(browser(await token(), true))
     expect(allowed.status).toBe(200)
     await expect(allowed.json()).resolves.toMatchObject({
@@ -221,8 +211,8 @@ describe('authentication API transport', () => {
   })
 
   test('preserves API 503 when Access JWKS is unavailable instead of a login verdict', async () => {
-    const { cache, externalFetch, api, token } = createAuthFixture(await keys.promise)
-    cache.delete('cf-access-certs')
+    const { cache, externalFetch, api, token } = await createAuthFixture(await keys.promise)
+    await cache.delete('cf-access-certs')
     simulateJwksFailure(externalFetch, 'network')
     const denied = await api(browser(await token()))
     expect(denied.status).toBe(503)
@@ -230,7 +220,7 @@ describe('authentication API transport', () => {
   })
 
   test('keeps the API dev bypass disabled for MCP while preserving its browser strategy', async () => {
-    const { env, api } = createAuthFixture(await keys.promise)
+    const { env, api } = await createAuthFixture(await keys.promise)
     env.ENVIRONMENT = 'development'
     env.DEV_USER_EMAIL = 'dev@example.test'
     const result = await api(new Request('https://api.example.test/auth/me'))
@@ -241,7 +231,7 @@ describe('authentication API transport', () => {
   })
 
   test('preserves the API-only opt-in public viewer fallback and invalid-credential precedence', async () => {
-    const { env, api } = createAuthFixture(await keys.promise)
+    const { env, api } = await createAuthFixture(await keys.promise)
     const settings = { ...env, PUBLIC_READ_ONLY: 'true' }
     const allowed = await api(new Request('https://api.example.test/auth/me'), settings)
     expect(allowed.status).toBe(200)
@@ -266,7 +256,7 @@ describe('signed claim validation and signing key refresh', () => {
     { email: undefined },
     { email: '' },
   ])('rejects invalid or expired signed claims %j without DB or JWKS IO', async (claims) => {
-    const { database, env, externalFetch, token } = createAuthFixture(await keys.promise)
+    const { database, env, externalFetch, token } = await createAuthFixture(await keys.promise)
     const prepare = vi.spyOn(database.db, 'prepare')
     const jwt = await token(claims)
     await expect(authenticateBrowser(browser(jwt), env)).rejects.toMatchObject({
@@ -278,7 +268,7 @@ describe('signed claim validation and signing key refresh', () => {
   })
 
   test('rejects an unsupported signing algorithm before JWKS IO', async () => {
-    const { env, externalFetch, token, pair } = createAuthFixture(await keys.promise)
+    const { env, externalFetch, token, pair } = await createAuthFixture(await keys.promise)
     const jwt = await token({}, pair, 'HS256')
     await expect(authenticateBrowser(browser(jwt), env)).rejects.toMatchObject({
       status: 401,
@@ -287,7 +277,7 @@ describe('signed claim validation and signing key refresh', () => {
   })
 
   test('rejects malformed and incorrectly signed credentials without provisioning', async () => {
-    const { database, env, token, otherPair } = createAuthFixture(await keys.promise)
+    const { database, env, token, otherPair } = await createAuthFixture(await keys.promise)
     const prepare = vi.spyOn(database.db, 'prepare')
     await expect(authenticateBrowser(browser('not-a-jwt'), env)).rejects.toMatchObject({ status: 401 })
     const jwt = await token({}, otherPair)
@@ -299,7 +289,7 @@ describe('signed claim validation and signing key refresh', () => {
   })
 
   test('gives a header precedence over a cookie and never falls back to dev after invalid Access', async () => {
-    const { database, env, token } = createAuthFixture(await keys.promise)
+    const { database, env, token } = await createAuthFixture(await keys.promise)
     env.ENVIRONMENT = 'development'
     env.DEV_USER_EMAIL = 'dev@example.test'
     const cookieToken = await token()
@@ -322,8 +312,8 @@ describe('key refresh and browser fallback', () => {
   test.each(['network', 'status', 'schema'])(
     'distinguishes JWKS %s unavailability from an invalid credential',
     async (failure) => {
-      const { database, env, cache, externalFetch, token } = createAuthFixture(await keys.promise)
-      cache.delete('cf-access-certs')
+      const { database, env, cache, externalFetch, token } = await createAuthFixture(await keys.promise)
+      await cache.delete('cf-access-certs')
       const prepare = vi.spyOn(database.db, 'prepare')
       simulateJwksFailure(externalFetch, failure)
       const jwt = await token()
@@ -339,7 +329,7 @@ describe('key refresh and browser fallback', () => {
   )
 
   test('refreshes a rotated signing key once and verifies against the real replacement', async () => {
-    const { env, cache, externalFetch, token, otherPair, otherKey } = createAuthFixture(await keys.promise)
+    const { env, cache, externalFetch, token, otherPair, otherKey } = await createAuthFixture(await keys.promise)
     vi.spyOn(Date, 'now').mockReturnValue(currentEpochMilliseconds() + 120_000)
     externalFetch.mockResolvedValue(Response.json({ keys: [otherKey] }))
     const jwt = await token({}, otherPair)
@@ -347,13 +337,13 @@ describe('key refresh and browser fallback', () => {
       auth: { kind: 'human', method: 'access' },
     })
     expect(externalFetch).toHaveBeenCalledOnce()
-    const cached = cache.get('cf-access-certs')
+    const cached = await cache.get('cf-access-certs')
     assert.ok(Predicate.isString(cached))
     expect(JSON.parse(cached)).toMatchObject([otherKey])
   })
 
   test('uses the dev identity only in explicit development and never in production', async () => {
-    const { database, env, externalFetch } = createAuthFixture(await keys.promise)
+    const { database, env, externalFetch } = await createAuthFixture(await keys.promise)
     env.DEV_USER_EMAIL = 'dev@example.test'
     const request = new Request('https://front.example.test/')
     await expect(authenticateBrowser(request, env)).rejects.toStrictEqual(
