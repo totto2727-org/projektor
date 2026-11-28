@@ -1,4 +1,5 @@
 import { and, eq, or } from 'drizzle-orm'
+import type { Crypto } from 'effect'
 import { Effect, Iterable } from 'effect'
 import { z } from 'zod'
 
@@ -10,10 +11,10 @@ import { drizzle, schema } from '#db'
 import * as issueQueries from '#services/issues.ts'
 
 import { effectiveProjectRole, isWorkspaceAdmin, visibleProjectPredicate } from './access.ts'
-import { recordActivity } from './activity.ts'
+import { insertActivity } from './activity.ts'
 import * as cache from './cache.ts'
 import { ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
-import { resolveIssueIdParam } from './issue-lookup.ts'
+import { resolveIssueReference } from './issue-lookup.ts'
 import { withIssueUrl } from './issue-read.ts'
 import type { BatchIssuesPage } from './issue-read.ts'
 import { issueInWorkspace } from './issue-write-context.ts'
@@ -55,17 +56,19 @@ const issueChildrenInWorkspace = function issueChildrenInWorkspace(
   return and(eq(schema.issues.parentId, id), eq(schema.issues.workspaceId, ctx.workspaceId))
 }
 
-const finishIssueDeletion = async function finishIssueDeletion(
+const finishIssueDeletion = Effect.fn('finishIssueDeletion')(function* (
   ctx: ServiceCtx,
   { id, affected, parentId }: { id: string; affected: { id: string }[]; parentId: string | null },
-): Promise<void> {
-  await recordActivity(ctx, { action: 'deleted', entityId: id, entityType: 'issue' })
+): Effect.fn.Return<void, unknown, Crypto.Crypto> {
+  yield* insertActivity(ctx, { action: 'deleted', entityId: id, entityType: 'issue' })
   const toInvalidate = new Set([id, ...affected.map((result) => result.id)])
   if (isNonEmptyText(parentId)) {
     toInvalidate.add(parentId)
   }
-  await Promise.all([...toInvalidate].map((iid) => cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${iid}`)))
-}
+  yield* Effect.promise(async () =>
+    Promise.all([...toInvalidate].map(async (iid) => cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${iid}`))),
+  )
+})
 
 const authorizeIssueDeletion = async function authorizeIssueDeletion(
   ctx: ServiceCtx,
@@ -88,21 +91,23 @@ interface IssueDeletionTarget {
   existing: { parentId: string | null; projectId: string }
 }
 
-const readIssueForDeletion = async function readIssueForDeletion(
+const readIssueForDeletion = Effect.fn('readIssueForDeletion')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   rawId: string,
-): Promise<IssueDeletionTarget> {
-  const id = await resolveIssueIdParam(ctx, rawId)
+): Effect.fn.Return<IssueDeletionTarget, unknown> {
+  const id = yield* resolveIssueReference(ctx, rawId, 'Issue not found')
   const idCheck = IdSchema.safeParse(id)
   if (!idCheck.success) {
     throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors, {}))
   }
-  const existing = await orm
-    .select({ parentId: schema.issues.parentId, projectId: schema.issues.projectId })
-    .from(schema.issues)
-    .where(issueInWorkspace(ctx, id))
-    .get()
+  const existing = yield* Effect.promise(async () =>
+    orm
+      .select({ parentId: schema.issues.parentId, projectId: schema.issues.projectId })
+      .from(schema.issues)
+      .where(issueInWorkspace(ctx, id))
+      .get(),
+  )
   /*
    * PROJ-922: every dependent-row statement in deleteIssue keys on this id, several without a
    * workspace filter of their own — so the id MUST be proven to be in this workspace first, or
@@ -113,7 +118,7 @@ const readIssueForDeletion = async function readIssueForDeletion(
     throw new NotFoundError('Issue not found')
   }
   return { id, existing }
-}
+})
 
 const readIssueFileAttachmentKeys = async function readIssueFileAttachmentKeys(
   ctx: ServiceCtx,
@@ -134,40 +139,12 @@ const readIssueFileAttachmentKeys = async function readIssueFileAttachmentKeys(
   return attachments.map((attachment) => attachment.r2Key).filter(Boolean)
 }
 
-export const deleteIssue = async function deleteIssue(ctx: ServiceCtx, rawId: string): Promise<{ ok: boolean }> {
-  const orm = drizzle(ctx.db, { schema })
-  const { id, existing } = await readIssueForDeletion(ctx, orm, rawId)
-
-  await authorizeIssueDeletion(ctx, existing.projectId)
-
-  /*
-   * PROJ-922: D1 does not reliably enforce the FK ON DELETE CASCADE/SET NULL declared in
-   * the schema (PROJ-407), so every row that references this issue must be cleaned up
-   * explicitly here, in the same batch as the issue row itself — final list from
-   * grepping root migrations/ for `REFERENCES issues`, plus two references that
-   * exist without a physical FK constraint (issues.parent_id, attachments' polymorphic
-   * entity_type/entity_id) but the same dangling-reference risk.
-   *
-   * R2 objects for "file"-kind attachments hanging directly off this issue
-   * (entity_type='issue') are looked up before the batch (their D1 rows are deleted in
-   * it) and removed only after the batch commits, so a failed batch never leaves
-   * attachment metadata pointing at bytes we already destroyed.
-   */
-  const r2Keys = await readIssueFileAttachmentKeys(ctx, orm, id)
-  /*
-   * Issues whose cached payload mentions this one (link targets/sources, children) —
-   * invalidated after the batch so they stop showing a deleted issue.
-   */
-  const affected = await ctx.db
-    .prepare(
-      `SELECT target_issue_id AS id FROM issue_links WHERE source_issue_id = ?1
-			 UNION SELECT source_issue_id FROM issue_links WHERE target_issue_id = ?1
-			 UNION SELECT id FROM issues WHERE parent_id = ?1 AND workspace_id = ?2`,
-    )
-    .bind(id, ctx.workspaceId)
-    .all<{ id: string }>()
-
-  const deleteStatements: D1PreparedStatement[] = [
+const buildIssueDeletionStatements = function buildIssueDeletionStatements(
+  ctx: ServiceCtx,
+  orm: ReturnType<typeof drizzle>,
+  id: string,
+): D1PreparedStatement[] {
+  return [
     prepareQuery(ctx.db, orm.delete(schema.issues).where(issueInWorkspace(ctx, id)).toSQL()),
     ctx.db.prepare('DELETE FROM issues_fts WHERE issue_id = ? AND workspace_id = ?').bind(id, ctx.workspaceId),
     /* Table share_tokens has no FK at all (0017), so nothing ever removed a deleted issue's
@@ -205,31 +182,75 @@ export const deleteIssue = async function deleteIssue(ctx: ServiceCtx, rawId: st
       orm.update(schema.issues).set({ parentId: null }).where(issueChildrenInWorkspace(ctx, id)).toSQL(),
     ),
   ]
+}
 
-  await ctx.db.batch(deleteStatements)
+export const deleteIssue = Effect.fn('deleteIssue')(function* (
+  ctx: ServiceCtx,
+  rawId: string,
+): Effect.fn.Return<{ ok: boolean }, unknown, Crypto.Crypto> {
+  const orm = drizzle(ctx.db, { schema })
+  const { id, existing } = yield* readIssueForDeletion(ctx, orm, rawId)
+
+  yield* Effect.promise(async () => authorizeIssueDeletion(ctx, existing.projectId))
+
+  /*
+   * PROJ-922: D1 does not reliably enforce the FK ON DELETE CASCADE/SET NULL declared in
+   * the schema (PROJ-407), so every row that references this issue must be cleaned up
+   * explicitly here, in the same batch as the issue row itself — final list from
+   * grepping root migrations/ for `REFERENCES issues`, plus two references that
+   * exist without a physical FK constraint (issues.parent_id, attachments' polymorphic
+   * entity_type/entity_id) but the same dangling-reference risk.
+   *
+   * R2 objects for "file"-kind attachments hanging directly off this issue
+   * (entity_type='issue') are looked up before the batch (their D1 rows are deleted in
+   * it) and removed only after the batch commits, so a failed batch never leaves
+   * attachment metadata pointing at bytes we already destroyed.
+   */
+  const r2Keys = yield* Effect.promise(async () => readIssueFileAttachmentKeys(ctx, orm, id))
+  /*
+   * Issues whose cached payload mentions this one (link targets/sources, children) —
+   * invalidated after the batch so they stop showing a deleted issue.
+   */
+  const affected = yield* Effect.promise(async () =>
+    ctx.db
+      .prepare(
+        `SELECT target_issue_id AS id FROM issue_links WHERE source_issue_id = ?1
+			 UNION SELECT source_issue_id FROM issue_links WHERE target_issue_id = ?1
+			 UNION SELECT id FROM issues WHERE parent_id = ?1 AND workspace_id = ?2`,
+      )
+      .bind(id, ctx.workspaceId)
+      .all<{ id: string }>(),
+  )
+
+  const deleteStatements = buildIssueDeletionStatements(ctx, orm, id)
+  yield* Effect.promise(async () => ctx.db.batch(deleteStatements))
 
   /*
    * The issue is gone once the batch commits. Bound each storage request, and
    * continue other chunks if one fails so a large issue does not strand every object.
    */
-  await deleteR2Keys(ctx.r2, r2Keys, (error, batch) => {
-    hostDiagnostics.error('deleteIssue: R2 cleanup failed', {
-      id,
-      r2Keys: batch,
-      err: globalThis.String(error),
-    })
-  })
+  yield* Effect.promise(async () =>
+    deleteR2Keys(ctx.r2, r2Keys, (error, batch) => {
+      hostDiagnostics.error('deleteIssue: R2 cleanup failed', {
+        id,
+        r2Keys: batch,
+        err: globalThis.String(error),
+      })
+    }),
+  )
 
-  await finishIssueDeletion(ctx, { id, affected: affected.results, parentId: existing.parentId })
+  yield* finishIssueDeletion(ctx, { id, affected: affected.results, parentId: existing.parentId })
 
-  await broadcastWorkspaceEvent(ctx, { type: 'issue.deleted', projectId: existing.projectId, data: { id } })
+  yield* Effect.promise(async () =>
+    broadcastWorkspaceEvent(ctx, { type: 'issue.deleted', projectId: existing.projectId, data: { id } }),
+  )
 
   return { ok: true }
-}
+}, Effect.uninterruptible)
 export const { ISSUE_REF_PATTERN } = issueQueries
 export { createIssue, createIssueFromFeedback } from './issue-creation.ts'
 export { resolveIssueIdParam } from './issue-lookup.ts'
-export { getIssue, getPrioritizedIssues, listIssues, searchIssues } from './issue-read.ts'
+export { getIssueAsPromise as getIssue, getPrioritizedIssues, listIssues, searchIssues } from './issue-read.ts'
 export { updateIssue } from './issue-update.ts'
 
 /*
@@ -242,7 +263,10 @@ export { updateIssue } from './issue-update.ts'
  * items (customFields, no rollup/links) rather than getIssue's full shape, since loading
  * rollup/links per issue here would be an N+1 the batch is meant to avoid.
  */
-export const getIssuesBatch = async function getIssuesBatch(ctx: ServiceCtx, raw: unknown): Promise<BatchIssuesPage> {
+export const getIssuesBatch = Effect.fn('getIssuesBatch')(function* (
+  ctx: ServiceCtx,
+  raw: unknown,
+): Effect.fn.Return<BatchIssuesPage, unknown> {
   const result = GetIssuesBatchSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))
@@ -252,11 +276,9 @@ export const getIssuesBatch = async function getIssuesBatch(ctx: ServiceCtx, raw
       throw new ValidationError(validationIssues([`Invalid ref: ${ref} (expected KEY-NUMBER)`], {}))
     }
   })
-  const page = await Effect.runPromise(
-    issueQueries.getIssuesBatch(ctx.db, ctx.workspaceId, {
-      ...result.data,
-      visibility: visibleProjectPredicate(ctx, schema.issues.projectId),
-    }),
-  )
+  const page = yield* issueQueries.getIssuesBatch(ctx.db, ctx.workspaceId, {
+    ...result.data,
+    visibility: visibleProjectPredicate(ctx, schema.issues.projectId),
+  })
   return { ...page, items: page.items.map((item) => withIssueUrl(item)) }
-}
+})

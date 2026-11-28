@@ -8,6 +8,7 @@ import { updateTaskStatus } from '#commands/task-statuses.ts'
 import { updateTaskType } from '#commands/task-types.ts'
 import { markWikiNotificationsRead } from '#commands/wiki-watchers.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runTestEffect, runIndexedInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -70,7 +71,7 @@ describe('native D1 domain invariants', () => {
     const deleteSpy = vi.spyOn(bucket, 'delete').mockImplementation(remove)
     const log = vi.spyOn(console, 'error').mockReturnValue()
     try {
-      await deleteIssue(testFixture.ctx, testFixture.issue.id)
+      await runTestCrypto(deleteIssue(testFixture.ctx, testFixture.issue.id))
       expect(
         remove.mock.calls.map(([keys]) => {
           assert(Array.isArray(keys))
@@ -94,7 +95,9 @@ describe('native D1 domain invariants', () => {
     const testFixture = await fixture()
     await seedGroupGrant(testFixture.workspace.id, testFixture.user.id, testFixture.project.id, 'member')
     testFixture.ctx.role = 'viewer'
-    const comment = await addComment(testFixture.ctx, { issueId: testFixture.issue.id, body: 'Original' })
+    const comment = await runTestCrypto(
+      addComment(testFixture.ctx, { issueId: testFixture.issue.id, body: 'Original' }),
+    )
     await env.DB.prepare('UPDATE group_project_grants SET role = ? WHERE project_id = ?')
       .bind('viewer', testFixture.project.id)
       .run()
@@ -127,9 +130,13 @@ describe('native D1 domain invariants', () => {
         testFixture.user.id,
       )
       .run()
-    await expect(listLinksForIssue(testFixture.ctx, { issueId: testFixture.issue.id })).resolves.toHaveLength(1)
+    await expect(
+      runTestEffect(listLinksForIssue(testFixture.ctx, { issueId: testFixture.issue.id })),
+    ).resolves.toHaveLength(1)
     await env.DB.prepare('DELETE FROM group_project_grants WHERE project_id = ?').bind(hidden.id).run()
-    await expect(listLinksForIssue(testFixture.ctx, { issueId: testFixture.issue.id })).resolves.toStrictEqual([])
+    await expect(
+      runTestEffect(listLinksForIssue(testFixture.ctx, { issueId: testFixture.issue.id })),
+    ).resolves.toStrictEqual([])
   })
 })
 

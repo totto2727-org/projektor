@@ -1,5 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm'
-import { Array, Iterable, Option, Predicate } from 'effect'
+import type { Crypto } from 'effect'
+import { Effect, Array, Option, Predicate } from 'effect'
 import { z } from 'zod'
 
 import { AddCommentSchema } from '#contracts/inputs/comments.ts'
@@ -11,6 +12,7 @@ import { SQLITE_TRUE, drizzle, schema } from '#db'
 import { requireWorkspaceMember } from './access.ts'
 import { assertAgentSessionAccess } from './agent-identity.ts'
 import * as cache from './cache.ts'
+import { commandUuid } from './command-uuid.ts'
 import { buildAddCommentInsertStatement } from './comments.ts'
 import { buildCustomFieldUpsertStatements, validateCustomFields } from './custom-fields.ts'
 import { NotFoundError, ValidationError, validationIssues } from './errors.ts'
@@ -24,12 +26,13 @@ import {
   issueEverHadAgentLease,
   issueHasLiveAgentLease,
 } from './issue-leases.ts'
-import { resolveIssueIdParam } from './issue-lookup.ts'
+import { resolveIssueReference } from './issue-lookup.ts'
 import type { CompletionReport, ExistingIssue, SetValues, UpdateIssueData } from './issue-write-context.ts'
 import {
   NO_CHILD_ISSUES,
   assertCompletionReportPresent,
   buildActivityInsertStatement,
+  buildIssueActivityDiff,
   buildCompletedAtTransition,
   buildFlowTimestampTransitions,
   buildReviewTransitions,
@@ -112,21 +115,25 @@ const computeNeedsAudit = async function computeNeedsAudit(ctx: ServiceCtx, data
   return !isExternallyVerifiableEvidence(data.completionReport.verification)
 }
 
-const applyStatusFields = async function applyStatusFields(
+const applyStatusFields = Effect.fn('applyStatusFields')(function* (
   ctx: ServiceCtx,
   data: UpdateIssueData,
   existing: ExistingIssue,
-): Promise<{
-  setValues: SetValues
-  reviewOrDoneTransition: boolean
-  gateRejectionStatement: D1PreparedStatement | undefined
-  /*
-   * PROJ-928: resolved to done/cancelled by category OR legacy key — a workspace with
-   * no custom task_statuses row backing this key has no category (see
-   * resolveStatus), so status_category alone would miss the legacy-key case.
-   */
-  closing: boolean
-}> {
+): Effect.fn.Return<
+  {
+    setValues: SetValues
+    reviewOrDoneTransition: boolean
+    gateRejectionStatement: D1PreparedStatement | undefined
+    /*
+     * PROJ-928: resolved to done/cancelled by category OR legacy key — a workspace with
+     * no custom task_statuses row backing this key has no category (see
+     * resolveStatus), so status_category alone would miss the legacy-key case.
+     */
+    closing: boolean
+  },
+  unknown,
+  Crypto.Crypto
+> {
   if (Predicate.isNullish(data.status) && !('statusId' in data)) {
     return fieldsInOrder([
       ['setValues', {}],
@@ -141,13 +148,15 @@ const applyStatusFields = async function applyStatusFields(
    * the status id/key, replacing the separate fetchStatusCategory re-query of that id and
    * the COALESCE((SELECT category ...)) subquery that used to sit in the UPDATE.
    */
-  const resolved = await resolveStatus(ctx, 'statusId' in data ? data.statusId : undefined, data.status)
+  const resolved = yield* Effect.promise(async () =>
+    resolveStatus(ctx, 'statusId' in data ? data.statusId : undefined, data.status),
+  )
   const { id: resolvedStatusId, key: resolvedStatusKey } = resolved
   const newStatusCategory = resolved.category
 
   const newIsReviewStep = resolved.isReviewStep
   const transition = classifyStatusTransition(existing, resolved)
-  await assertReviewGate(ctx, { data, existing }, transition)
+  yield* Effect.promise(async () => assertReviewGate(ctx, { data, existing }, transition))
 
   const setValues: SetValues = {
     // Workspace status keys can extend the legacy enum on the issues column.
@@ -156,7 +165,7 @@ const applyStatusFields = async function applyStatusFields(
     statusCategory: resolved.category ?? '',
   }
   if (transition.enteringDone) {
-    setValues.needsAudit = await computeNeedsAudit(ctx, data)
+    setValues.needsAudit = yield* Effect.promise(async () => computeNeedsAudit(ctx, data))
   }
 
   Object.assign(setValues, buildCompletedAtTransition(existing, resolvedStatusKey, newStatusCategory))
@@ -181,7 +190,7 @@ const applyStatusFields = async function applyStatusFields(
   const gateRejectionStatement = isGateRejection
     ? ctx.db
         .prepare('INSERT INTO issue_gate_rejections (id, workspace_id, issue_id, occurred_at) VALUES (?, ?, ?, ?)')
-        .bind(crypto.randomUUID(), ctx.workspaceId, existing.id, now())
+        .bind(yield* commandUuid, ctx.workspaceId, existing.id, now())
     : undefined
 
   return fieldsInOrder([
@@ -193,7 +202,7 @@ const applyStatusFields = async function applyStatusFields(
       isDoneState(newStatusCategory, resolvedStatusKey) || isCancelledState(newStatusCategory, resolvedStatusKey),
     ],
   ])
-}
+})
 
 const formatCompletionReportComment = function formatCompletionReportComment(report: CompletionReport): string {
   const lines = [
@@ -265,23 +274,29 @@ const assertNotDemotingEpicWithChildren = async function assertNotDemotingEpicWi
   }
 }
 
-const buildUpdateSetValues = async function buildUpdateSetValues(
+const buildUpdateSetValues = Effect.fn('buildUpdateSetValues')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   { data, existing }: IssueChange,
-): Promise<{
-  setValues: SetValues
-  recordCompletionReport: boolean
-  gateRejectionStatement: D1PreparedStatement | undefined
-  closing: boolean
-}> {
+): Effect.fn.Return<
+  {
+    setValues: SetValues
+    recordCompletionReport: boolean
+    gateRejectionStatement: D1PreparedStatement | undefined
+    closing: boolean
+  },
+  unknown,
+  Crypto.Crypto
+> {
   const setValues: SetValues = { updatedAt: now(), ...buildSimpleFields(data) }
-  const statusFields = await applyStatusFields(ctx, data, existing)
+  const statusFields = yield* applyStatusFields(ctx, data, existing)
   Object.assign(setValues, statusFields.setValues)
   const { reviewOrDoneTransition } = statusFields
   if ('typeId' in data) {
-    const resolvedTypeId = await resolveTypeId(ctx, data.typeId)
-    await assertNotDemotingEpicWithChildren(ctx, orm, { existing, newTypeId: resolvedTypeId })
+    const resolvedTypeId = yield* Effect.promise(async () => resolveTypeId(ctx, data.typeId))
+    yield* Effect.promise(async () =>
+      assertNotDemotingEpicWithChildren(ctx, orm, { existing, newTypeId: resolvedTypeId }),
+    )
     // oxlint-disable-next-line unicorn/no-null -- Clearing the issue type must remove the stored type reference.
     setValues.typeId = resolvedTypeId ?? null
   }
@@ -300,7 +315,7 @@ const buildUpdateSetValues = async function buildUpdateSetValues(
     ['gateRejectionStatement', statusFields.gateRejectionStatement],
     ['closing', statusFields.closing],
   ])
-}
+})
 
 /*
  * PROJ-870: build (without executing) the FTS delete+insert pair using title/body already
@@ -321,47 +336,6 @@ const buildFtsReindexStatements = function buildFtsReindexStatements(
   ]
 }
 
-/*
- * PROJ-869: body can be arbitrarily large and is already persisted on the issue row
- * itself and re-indexed into issues_fts on every update — storing it again in `diff`
- * (kept for the activity retention window) is the dominant source of the `activity`
- * table's growth. Record just that body changed, not the text itself; every other field
- * here is a small scalar, so those keep recording the actual (new) value.
- */
-const buildUpdateDiffCore = function buildUpdateDiffCore(data: UpdateIssueData): Record<string, unknown> {
-  const diff: Record<string, unknown> = {}
-  if (Predicate.isNotNullish(data.title)) {
-    diff.title = data.title
-  }
-  if (Predicate.isNotNullish(data.body)) {
-    diff.bodyChanged = true
-  }
-  if (Predicate.isNotNullish(data.status)) {
-    diff.status = data.status
-  }
-  if (Predicate.isNotNullish(data.priority)) {
-    diff.priority = data.priority
-  }
-  if (Predicate.isNotNullish(data.labels)) {
-    diff.labels = data.labels
-  }
-  return diff
-}
-
-const buildUpdateDiffRefs = function buildUpdateDiffRefs(data: UpdateIssueData): Record<string, unknown> {
-  const diff: Record<string, unknown> = {}
-  Iterable.forEach(['statusId', 'assigneeId', 'parentId', 'typeId'] as const, (key) => {
-    if (key in data) {
-      // oxlint-disable-next-line unicorn/no-null -- The stored activity diff distinguishes cleared references from omitted fields.
-      diff[key] = data[key] ?? null
-    }
-  })
-  if (Predicate.isNotNullish(data.customFields)) {
-    diff.customFields = data.customFields
-  }
-  return diff
-}
-
 const invalidateUpdateCaches = async function invalidateUpdateCaches(
   ctx: ServiceCtx,
   data: UpdateIssueData,
@@ -379,25 +353,26 @@ const invalidateUpdateCaches = async function invalidateUpdateCaches(
   }
 }
 
-const parseIssueUpdate = async function parseIssueUpdate(
+const parseIssueUpdate = Effect.fn('parseIssueUpdate')(function* (
   ctx: ServiceCtx,
   id: string,
   raw: unknown,
-): Promise<UpdateIssueData> {
+): Effect.fn.Return<UpdateIssueData, unknown> {
   const result = UpdateIssueSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))
   }
   const data =
     'parentId' in result.data && isNonEmptyText(result.data.parentId)
-      ? { ...result.data, parentId: await resolveIssueIdParam(ctx, result.data.parentId) }
+      ? { ...result.data, parentId: yield* resolveIssueReference(ctx, result.data.parentId, 'Issue not found') }
       : result.data
 
-  if ('parentId' in data && isNonEmptyText(data.parentId)) {
-    await validateParent(ctx, data.parentId, id)
+  const { parentId } = data
+  if (isNonEmptyText(parentId)) {
+    yield* Effect.promise(async () => validateParent(ctx, parentId, id))
   }
   return data
-}
+})
 
 const loadIssueForUpdate = async function loadIssueForUpdate(
   ctx: ServiceCtx,
@@ -465,12 +440,16 @@ const authorizeIssueUpdate = async function authorizeIssueUpdate(
   }
 }
 
-const buildIssueUpdateStatements = async function buildIssueUpdateStatements(
+const buildIssueUpdateStatements = Effect.fn('buildIssueUpdateStatements')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   { id, data, existing }: { id: string; data: UpdateIssueData; existing: ExistingIssue },
-): Promise<{ statements: D1PreparedStatement[]; commentId: string; recordCompletionReport: boolean }> {
-  const { setValues, recordCompletionReport, gateRejectionStatement, closing } = await buildUpdateSetValues(ctx, orm, {
+): Effect.fn.Return<
+  { statements: D1PreparedStatement[]; commentId: string; recordCompletionReport: boolean },
+  unknown,
+  Crypto.Crypto
+> {
+  const { setValues, recordCompletionReport, gateRejectionStatement, closing } = yield* buildUpdateSetValues(ctx, orm, {
     data,
     existing,
   })
@@ -480,12 +459,12 @@ const buildIssueUpdateStatements = async function buildIssueUpdateStatements(
    */
   const cfWrites =
     data.customFields && Array.isArrayNonEmpty(Object.keys(data.customFields))
-      ? await validateCustomFields(ctx.db, ctx.workspaceId, data.customFields)
+      ? yield* Effect.promise(validateCustomFields.bind(undefined, ctx.db, ctx.workspaceId, data.customFields))
       : []
 
-  const commentId = crypto.randomUUID()
+  const commentId = yield* commandUuid
   const commentNow = now()
-  const diff = { ...buildUpdateDiffCore(data), ...buildUpdateDiffRefs(data) }
+  const diff = buildIssueActivityDiff(data)
 
   const updateStatement = prepareQuery(
     ctx.db,
@@ -516,7 +495,7 @@ const buildIssueUpdateStatements = async function buildIssueUpdateStatements(
   }
 
   statements.push(
-    buildActivityInsertStatement(ctx, orm, {
+    yield* buildActivityInsertStatement(ctx, orm, {
       action: 'updated',
       diff,
       entityId: id,
@@ -547,49 +526,56 @@ const buildIssueUpdateStatements = async function buildIssueUpdateStatements(
    * own WHERE guard (status='active' AND heartbeat > cutoff) makes it a no-op if the
    * session went stale between this check and the batch executing.
    */
-  if (isNonEmptyText(data.agentSessionId) && (await isLiveAgentSessionId(ctx, data.agentSessionId))) {
+  if (
+    isNonEmptyText(data.agentSessionId) &&
+    (yield* Effect.promise(isLiveAgentSessionId.bind(undefined, ctx, data.agentSessionId)))
+  ) {
     statements.push(buildTouchAgentHeartbeatIfLiveStatement(ctx, data.agentSessionId))
   }
 
   return { statements, commentId, recordCompletionReport }
-}
+})
 
-export const updateIssue = async function updateIssue(
+export const updateIssue = Effect.fn('updateIssue')(function* (
   ctx: ServiceCtx,
   rawId: string,
   raw: unknown,
-): Promise<{ ok: boolean }> {
-  const id = await resolveIssueIdParam(ctx, rawId)
-  const data = await parseIssueUpdate(ctx, id, raw)
+): Effect.fn.Return<{ ok: boolean }, unknown, Crypto.Crypto> {
+  const id = yield* resolveIssueReference(ctx, rawId, 'Issue not found')
+  const data = yield* parseIssueUpdate(ctx, id, raw)
   const orm = drizzle(ctx.db, { schema })
 
-  const existing = await loadIssueForUpdate(ctx, orm, id)
-  await authorizeIssueUpdate(ctx, existing.projectId, data)
+  const existing = yield* Effect.promise(async () => loadIssueForUpdate(ctx, orm, id))
+  yield* Effect.promise(async () => authorizeIssueUpdate(ctx, existing.projectId, data))
 
-  const { statements, commentId, recordCompletionReport } = await buildIssueUpdateStatements(ctx, orm, {
+  const { statements, commentId, recordCompletionReport } = yield* buildIssueUpdateStatements(ctx, orm, {
     id,
     data,
     existing,
   })
 
-  await ctx.db.batch(statements)
+  yield* Effect.promise(async () => ctx.db.batch(statements))
 
   if (recordCompletionReport && data.completionReport) {
-    await broadcastWorkspaceEvent(ctx, {
-      type: 'comment.created',
-      projectId: existing.projectId,
-      data: { id: commentId, issueId: id, authorId: ctx.userId },
-    })
+    yield* Effect.promise(async () =>
+      broadcastWorkspaceEvent(ctx, {
+        type: 'comment.created',
+        projectId: existing.projectId,
+        data: { id: commentId, issueId: id, authorId: ctx.userId },
+      }),
+    )
   }
 
-  await invalidateUpdateCaches(ctx, data, existing)
+  yield* Effect.promise(async () => invalidateUpdateCaches(ctx, data, existing))
 
   const isStatusChange = Predicate.isNotNullish(data.status) || Option.isSome(Option.fromUndefinedOr(data.statusId))
-  await broadcastWorkspaceEvent(ctx, {
-    type: isStatusChange ? 'issue.status_changed' : 'issue.updated',
-    projectId: existing.projectId,
-    data: { id, updates: data },
-  })
+  yield* Effect.promise(async () =>
+    broadcastWorkspaceEvent(ctx, {
+      type: isStatusChange ? 'issue.status_changed' : 'issue.updated',
+      projectId: existing.projectId,
+      data: { id, updates: data },
+    }),
+  )
 
   return { ok: true }
-}
+}, Effect.uninterruptible)

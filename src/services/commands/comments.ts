@@ -1,4 +1,6 @@
 import { and, eq } from 'drizzle-orm'
+import type { Crypto } from 'effect'
+import { Effect } from 'effect'
 import { flattenError } from 'zod'
 
 import { AddCommentSchema, DeleteCommentSchema, UpdateCommentSchema } from '#contracts/inputs/comments.ts'
@@ -7,6 +9,7 @@ import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 
 import { assertIssueAccess } from './access.ts'
+import { commandUuid } from './command-uuid.ts'
 import { ForbiddenError, NotFoundError, ValidationError } from './errors.ts'
 import { broadcastWorkspaceEvent } from './realtime.ts'
 import type { ServiceCtx } from './types.ts'
@@ -44,29 +47,34 @@ export const buildAddCommentInsertStatement = function buildAddCommentInsertStat
   return ctx.db.prepare(query.sql).bind(...query.params)
 }
 
-export const addComment = async function addComment(ctx: ServiceCtx, input: unknown): Promise<{ id: string }> {
+export const addComment = Effect.fn('addComment')(function* (
+  ctx: ServiceCtx,
+  input: unknown,
+): Effect.fn.Return<{ id: string }, unknown, Crypto.Crypto> {
   const parsed = AddCommentSchema.safeParse(input)
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
   }
   const { issueId, body } = parsed.data
 
-  const projectId = await assertIssueAccess(ctx, issueId, 'edit')
+  const projectId = yield* Effect.promise(async () => assertIssueAccess(ctx, issueId, 'edit'))
 
-  const id = crypto.randomUUID()
+  const id = yield* commandUuid
   const now = currentEpochSeconds()
   const orm = drizzle(ctx.db, { schema })
 
-  await buildAddCommentInsertStatement(ctx, orm, { body, id, issueId, now }).run()
+  yield* Effect.promise(async () => buildAddCommentInsertStatement(ctx, orm, { body, id, issueId, now }).run())
 
-  await broadcastWorkspaceEvent(ctx, {
-    type: 'comment.created',
-    projectId,
-    data: { id, issueId, authorId: ctx.userId },
-  })
+  yield* Effect.promise(async () =>
+    broadcastWorkspaceEvent(ctx, {
+      type: 'comment.created',
+      projectId,
+      data: { id, issueId, authorId: ctx.userId },
+    }),
+  )
 
   return { id }
-}
+}, Effect.uninterruptible)
 
 export const updateComment = async function updateComment(ctx: ServiceCtx, input: unknown): Promise<{ ok: true }> {
   const parsed = UpdateCommentSchema.safeParse(input)

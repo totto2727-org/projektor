@@ -10,6 +10,7 @@ import { updateTaskStatus } from '#commands/task-statuses.ts'
 import { updateTaskType } from '#commands/task-types.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { markWikiNotificationsRead } from '#commands/wiki-watchers.ts'
+import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
@@ -102,9 +103,9 @@ describe('current effective grants at shared command boundaries', () => {
 
   test('rejects every comment write after downgrade, including the existing author', async () => {
     const testFixture = fixture()
-    const { id } = await addComment(testFixture.ctx, { issueId: 'i', body: 'Original' })
+    const { id } = await runTestCrypto(addComment(testFixture.ctx, { issueId: 'i', body: 'Original' }))
     testFixture.sqlite.exec("UPDATE group_project_grants SET role = 'viewer'")
-    await expect(addComment(testFixture.ctx, { issueId: 'i', body: 'New' })).rejects.toMatchObject({
+    await expect(runTestCrypto(addComment(testFixture.ctx, { issueId: 'i', body: 'New' }))).rejects.toMatchObject({
       kind: 'forbidden',
     })
     await expect(
@@ -124,7 +125,7 @@ describe('current effective grants at shared command boundaries', () => {
   test('permits a workspace viewer with a project member grant, but never the public identity', async () => {
     const testFixture = fixture()
     testFixture.ctx.role = 'viewer'
-    const { id } = await addComment(testFixture.ctx, { issueId: 'i', body: 'Allowed' })
+    const { id } = await runTestCrypto(addComment(testFixture.ctx, { issueId: 'i', body: 'Allowed' }))
     await updateComment(testFixture.ctx, { issueId: 'i', commentId: id, body: 'Updated' })
     testFixture.ctx.auth = { kind: 'human', method: 'public' }
     await expect(deleteComment(testFixture.ctx, { issueId: 'i', commentId: id })).rejects.toMatchObject({
@@ -142,15 +143,17 @@ describe('current effective grants at shared command boundaries', () => {
       INSERT INTO issue_links (id,workspace_id,source_issue_id,target_issue_id,type,created_by_id,created_at)
         VALUES ('link','w','i','secret','blocks','u',1);
     `)
-    await expect(listLinksForIssue(testFixture.ctx, { issueId: 'i' })).resolves.toMatchObject([
+    await expect(runTestEffect(listLinksForIssue(testFixture.ctx, { issueId: 'i' }))).resolves.toMatchObject([
       { linkedIssueTitle: 'Secret title' },
     ])
     testFixture.sqlite.exec("DELETE FROM group_project_grants WHERE project_id = 'hidden'")
-    await expect(listLinksForIssue(testFixture.ctx, { issueId: 'i' })).resolves.toStrictEqual([])
+    await expect(runTestEffect(listLinksForIssue(testFixture.ctx, { issueId: 'i' }))).resolves.toStrictEqual([])
     await expect(getIssue(testFixture.ctx, { id: 'i' })).resolves.toMatchObject({ links: [] })
-    await expect(listLinksForIssue(testFixture.ctx, { issueId: 'secret' })).rejects.toMatchObject({ kind: 'not_found' })
+    await expect(runTestEffect(listLinksForIssue(testFixture.ctx, { issueId: 'secret' }))).rejects.toMatchObject({
+      kind: 'not_found',
+    })
     testFixture.ctx.role = 'admin'
-    await expect(listLinksForIssue(testFixture.ctx, { issueId: 'i' })).resolves.toHaveLength(1)
+    await expect(runTestEffect(listLinksForIssue(testFixture.ctx, { issueId: 'i' }))).resolves.toHaveLength(1)
   })
 
   test('does not expose known feedback-source details to hidden-project or non-admin callers', async () => {

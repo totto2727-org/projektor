@@ -13,12 +13,13 @@
  * review transition with completion report 7 -> 4, and the parent walk no longer grows
  * with depth (a 4-ancestor parent cost 3 more round trips than a 1-ancestor one; now equal).
  */
-import { Predicate } from 'effect'
+import { Function, Predicate } from 'effect'
 import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { createIssue, updateIssue } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { ValidationError } from '#contracts/errors.ts'
+import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runIndexedInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -32,6 +33,9 @@ import {
   seedTaskType,
 } from './helpers.ts'
 import { stringifyOrderedFields, fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+
+const create = Function.flow(createIssue, runTestCrypto)
+const update = Function.flow(updateIssue, runTestCrypto)
 
 const trackD1RoundTrips = function trackD1RoundTrips(): { count: () => number } {
   const recordStatement = vi.fn<() => void>()
@@ -125,7 +129,7 @@ describe('covers PROJ-870: issue write batching', () => {
     await seedCustomFieldDef(fixture.workspaceId, { key: 'team' })
 
     const tracker = trackD1RoundTrips()
-    const created = await createIssue(ctx, {
+    const created = await create(ctx, {
       projectId: fixture.projectId,
       title: 'Batched create',
       body: 'hello body',
@@ -181,7 +185,7 @@ describe('covers PROJ-870: issue write batching', () => {
     await seedCustomFieldDef(fixture.workspaceId, { key: 'points', type: 'number' })
 
     const tracker = trackD1RoundTrips()
-    await updateIssue(ctx, issue.id, {
+    await update(ctx, issue.id, {
       title: 'After',
       body: 'new body',
       statusId: done.id,
@@ -215,8 +219,8 @@ describe('covers PROJ-870: issue write batching', () => {
   test<IssueWriteTestContext>('title-only update reindexes FTS with the untouched body (no re-SELECT needed)', async ({
     ownerFixture: { ctx, fixture },
   }) => {
-    const created = await createIssue(ctx, { projectId: fixture.projectId, title: 'Original', body: 'kept body' })
-    await updateIssue(ctx, created.id, { title: 'Renamed' })
+    const created = await create(ctx, { projectId: fixture.projectId, title: 'Original', body: 'kept body' })
+    await update(ctx, created.id, { title: 'Renamed' })
     const fts = await env.DB.prepare('SELECT title, body FROM issues_fts WHERE issue_id = ?').bind(created.id).all()
     expect(fts.results).toStrictEqual([{ body: 'kept body', title: 'Renamed' }])
   })
@@ -231,7 +235,7 @@ describe('covers PROJ-870: issue write batching', () => {
     await seedAgentLease(fixture.workspaceId, issue.id)
 
     const tracker = trackD1RoundTrips()
-    await updateIssue(ctx, issue.id, {
+    await update(ctx, issue.id, {
       status: 'in_review',
       completionReport: { summary: 'Did it', verification: 'pnpm test' },
     })
@@ -247,7 +251,7 @@ describe('covers PROJ-870: issue write batching', () => {
     expect(comments.results).toHaveLength(1)
     expect(comments.results[0].body).toContain('**Summary:** Did it')
 
-    await updateIssue(ctx, issue.id, { status: 'in_progress' })
+    await update(ctx, issue.id, { status: 'in_progress' })
     const rejections = await env.DB.prepare('SELECT COUNT(*) AS n FROM issue_gate_rejections WHERE issue_id = ?')
       .bind(issue.id)
       .first<{ n: number }>()
@@ -302,12 +306,12 @@ describe('covers PROJ-870: recursive-CTE ancestor walk', () => {
     const deep = await seedChain(fixture, 5)
 
     const shallowTracker = trackD1RoundTrips()
-    await createIssue(ctx, { projectId: fixture.projectId, title: 'shallow', parentId: shallow[1] })
+    await create(ctx, { projectId: fixture.projectId, title: 'shallow', parentId: shallow[1] })
     const shallowTrips = shallowTracker.count()
     vi.restoreAllMocks()
 
     const deepTracker = trackD1RoundTrips()
-    await createIssue(ctx, { projectId: fixture.projectId, title: 'deep', parentId: deep[4] })
+    await create(ctx, { projectId: fixture.projectId, title: 'deep', parentId: deep[4] })
     const deepTrips = deepTracker.count()
     vi.restoreAllMocks()
 
@@ -320,10 +324,10 @@ describe('covers PROJ-870: recursive-CTE ancestor walk', () => {
   }) => {
     const chain = await seedChain(fixture, 6)
     await expect(
-      formErrorOf(createIssue(ctx, { projectId: fixture.projectId, title: 'too deep', parentId: chain[5] })),
+      formErrorOf(create(ctx, { projectId: fixture.projectId, title: 'too deep', parentId: chain[5] })),
     ).resolves.toStrictEqual(['Maximum nesting depth (5) exceeded'])
     await expect(
-      createIssue(ctx, { projectId: fixture.projectId, title: 'ok', parentId: chain[4] }),
+      create(ctx, { projectId: fixture.projectId, title: 'ok', parentId: chain[4] }),
     ).resolves.toHaveProperty('number', expect.any(Number))
   })
 
@@ -333,7 +337,7 @@ describe('covers PROJ-870: recursive-CTE ancestor walk', () => {
     /* The chain[0] entry is the 5th ancestor of chain[5] — the same step at which the cap fires.
      * The original loop checked the cycle before the cap on each step; so must the CTE. */
     const chain = await seedChain(fixture, 6)
-    await expect(formErrorOf(updateIssue(ctx, chain[0], { parentId: chain[5] }))).resolves.toStrictEqual([
+    await expect(formErrorOf(update(ctx, chain[0], { parentId: chain[5] }))).resolves.toStrictEqual([
       'Setting this parent would create a cycle',
     ])
   })
@@ -342,10 +346,10 @@ describe('covers PROJ-870: recursive-CTE ancestor walk', () => {
     ownerFixture: { ctx, fixture },
   }) => {
     const chain = await seedChain(fixture, 3)
-    await expect(formErrorOf(updateIssue(ctx, chain[0], { parentId: chain[2] }))).resolves.toStrictEqual([
+    await expect(formErrorOf(update(ctx, chain[0], { parentId: chain[2] }))).resolves.toStrictEqual([
       'Setting this parent would create a cycle',
     ])
-    await expect(formErrorOf(updateIssue(ctx, chain[0], { parentId: chain[0] }))).resolves.toStrictEqual([
+    await expect(formErrorOf(update(ctx, chain[0], { parentId: chain[0] }))).resolves.toStrictEqual([
       'An issue cannot be its own parent',
     ])
   })
@@ -355,7 +359,7 @@ describe('covers PROJ-870: recursive-CTE ancestor walk', () => {
   }) => {
     const other = await seedProjectFixture({ role: 'owner' })
     const foreign = await seedIssue(other.workspaceId, other.projectId, other.userId)
-    await expect(createIssue(ctx, { projectId: fixture.projectId, title: 'x', parentId: foreign.id })).rejects.toThrow(
+    await expect(create(ctx, { projectId: fixture.projectId, title: 'x', parentId: foreign.id })).rejects.toThrow(
       'Parent issue not found',
     )
   })
@@ -375,7 +379,7 @@ describe('covers PROJ-870: recursive-CTE ancestor walk', () => {
     await env.DB.prepare('UPDATE issues SET parent_id = ? WHERE id = ?').bind(foreignChain[5], issue.id).run()
 
     await expect(
-      createIssue(ctx, { projectId: fixture.projectId, title: 'child of P', parentId: issue.id }),
+      create(ctx, { projectId: fixture.projectId, title: 'child of P', parentId: issue.id }),
     ).resolves.toHaveProperty('number', expect.any(Number))
   })
 })

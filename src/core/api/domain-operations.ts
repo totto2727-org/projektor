@@ -1,3 +1,5 @@
+import { BrowserCrypto } from '@effect/platform-browser'
+import type { Crypto } from 'effect'
 import { Effect } from 'effect'
 
 import * as messages from '#commands/agent-messages.ts'
@@ -13,6 +15,7 @@ import * as metrics from '#commands/flow-metrics.ts'
 import * as groups from '#commands/groups.ts'
 import * as leases from '#commands/issue-leases.ts'
 import * as links from '#commands/issue-links.ts'
+import { getIssue } from '#commands/issue-read.ts'
 import * as issues from '#commands/issues.ts'
 import * as oauth from '#commands/oauth.ts'
 import * as compose from '#commands/playbook-compose.ts'
@@ -58,6 +61,11 @@ interface DomainFactory<R> {
     capability: 'read' | 'write',
     command: (ctx: ServiceCtx, ...args: Args) => Effect.Effect<A, unknown>,
   ) => (actor: CoreActor, workspaceId: string, ...args: Args) => CoreReply<R>
+  cryptoOperation: <Args extends unknown[], A>(
+    name: keyof typeof ApiResults,
+    capability: 'read' | 'write',
+    command: (ctx: ServiceCtx, ...args: Args) => Effect.Effect<A, unknown, Crypto.Crypto>,
+  ) => (actor: CoreActor, workspaceId: string, ...args: Args) => CoreReply<R>
   personalCredential: <Args extends unknown[], A>(
     name: 'apiListConnectorGrants' | 'apiRevokeConnectorGrant' | 'apiCreateToken' | 'apiRevokeToken',
     capability: 'read' | 'write',
@@ -82,7 +90,7 @@ const makeDomainFactory = function makeDomainFactory<R>(
             Effect.tryPromise({
               catch: publicDomainFailure,
               try: async () => {
-                const ctx = await resolveCoreServiceCtx(actor, workspaceId, capability, env)
+                const ctx = await resolveCoreServiceCtx(actor, { workspaceId, requiredCapability: capability }, env)
                 return command(ctx, ...args)
               },
             }),
@@ -96,10 +104,17 @@ const makeDomainFactory = function makeDomainFactory<R>(
           ApiResults[name],
           Effect.gen(function* () {
             const env = yield* envSource
-            const ctx = yield* Effect.promise(async () => resolveCoreServiceCtx(actor, workspaceId, capability, env))
+            const ctx = yield* Effect.promise(async () =>
+              resolveCoreServiceCtx(actor, { workspaceId, requiredCapability: capability }, env),
+            )
             return yield* command(ctx, ...args)
           }).pipe(Effect.catchDefect(Effect.fail), Effect.mapError(publicDomainFailure)),
         )
+    },
+    cryptoOperation(name, capability, command) {
+      return this.effectOperation(name, capability, (ctx, ...args) =>
+        command(ctx, ...args).pipe(Effect.provide(BrowserCrypto.layer)),
+      )
     },
     personalCredential(name, capability, command) {
       return (actor, workspaceId, ...args) =>
@@ -108,7 +123,9 @@ const makeDomainFactory = function makeDomainFactory<R>(
           ApiResults[name],
           Effect.gen(function* () {
             const env = yield* envSource
-            const ctx = yield* Effect.promise(async () => resolveCoreServiceCtx(actor, workspaceId, capability, env))
+            const ctx = yield* Effect.promise(async () =>
+              resolveCoreServiceCtx(actor, { workspaceId, requiredCapability: capability }, env),
+            )
             requireInteractive(ctx)
             const result = command(env, ctx, ...args)
             return Effect.isEffect(result) ? yield* result : yield* Effect.promise(async () => result)
@@ -143,13 +160,13 @@ const makeCollaborationHandlers = function makeCollaborationHandlers<R>(factory:
     ['apiStartWork', factory.effectOperation('apiStartWork', 'write', agents.startWork)],
     ['apiHeartbeatAgent', operation('apiHeartbeatAgent', 'write', agents.heartbeatAgent)],
     ['apiEndAgent', operation('apiEndAgent', 'write', agents.endAgent)],
-    ['apiFinishWork', operation('apiFinishWork', 'write', agents.finishWork)],
+    ['apiFinishWork', factory.cryptoOperation('apiFinishWork', 'write', agents.finishWork)],
     ['apiListActiveAgents', factory.effectOperation('apiListActiveAgents', 'read', agents.listActiveAgents)],
     ['apiPostMessage', factory.effectOperation('apiPostMessage', 'write', messages.postMessage)],
     ['apiListMessages', operation('apiListMessages', 'read', messages.listMessages)],
     ['apiGetCodeHeatmap', operation('apiGetCodeHeatmap', 'read', heatmap.getCodeHeatmap)],
     ['apiListComments', operation('apiListComments', 'read', comments.listComments)],
-    ['apiAddComment', operation('apiAddComment', 'write', comments.addComment)],
+    ['apiAddComment', factory.cryptoOperation('apiAddComment', 'write', comments.addComment)],
     ['apiUpdateComment', operation('apiUpdateComment', 'write', comments.updateComment)],
     ['apiDeleteComment', operation('apiDeleteComment', 'write', comments.deleteComment)],
     ['apiListCustomFieldDefs', operation('apiListCustomFieldDefs', 'read', fields.listCustomFieldDefs)],
@@ -174,9 +191,12 @@ const makeCollaborationHandlers = function makeCollaborationHandlers<R>(factory:
     ['apiClaimFiles', factory.effectOperation('apiClaimFiles', 'write', claims.claimFiles)],
     ['apiReleaseFiles', operation('apiReleaseFiles', 'write', claims.releaseFiles)],
     ['apiListFileClaims', factory.effectOperation('apiListFileClaims', 'read', claims.listFileClaims)],
-    ['apiListAttachments', operation('apiListAttachments', 'read', files.listAttachments)],
-    ['apiCreateLinkAttachment', operation('apiCreateLinkAttachment', 'write', files.createLinkAttachment)],
-    ['apiGetAttachment', operation('apiGetAttachment', 'read', files.getAttachment)],
+    ['apiListAttachments', factory.effectOperation('apiListAttachments', 'read', files.listAttachments)],
+    [
+      'apiCreateLinkAttachment',
+      factory.cryptoOperation('apiCreateLinkAttachment', 'write', files.createLinkAttachment),
+    ],
+    ['apiGetAttachment', factory.effectOperation('apiGetAttachment', 'read', files.getAttachment)],
     ['apiDeleteAttachment', operation('apiDeleteAttachment', 'write', files.deleteAttachment)],
     [
       'apiSetAttachmentReviewStatus',
@@ -196,9 +216,9 @@ const makeCollaborationHandlers = function makeCollaborationHandlers<R>(factory:
     ['apiClaimIssue', factory.effectOperation('apiClaimIssue', 'write', leases.claimIssue)],
     ['apiReleaseIssue', operation('apiReleaseIssue', 'write', leases.releaseIssue)],
     ['apiListIssueLeases', operation('apiListIssueLeases', 'read', leases.listIssueLeases)],
-    ['apiCreateLink', operation('apiCreateLink', 'write', links.createLink)],
+    ['apiCreateLink', factory.cryptoOperation('apiCreateLink', 'write', links.createLink)],
     ['apiDeleteLink', operation('apiDeleteLink', 'write', links.deleteLink)],
-    ['apiListLinksForIssue', operation('apiListLinksForIssue', 'read', links.listLinksForIssue)],
+    ['apiListLinksForIssue', factory.effectOperation('apiListLinksForIssue', 'read', links.listLinksForIssue)],
   ])
 }
 
@@ -206,15 +226,18 @@ const makeCollaborationHandlers = function makeCollaborationHandlers<R>(factory:
 const makeIssuesPlanningHandlers = function makeIssuesPlanningHandlers<R>(factory: DomainFactory<R>) {
   const { operation, globalRead } = factory
   return fieldsInOrder([
-    ['apiListIssues', operation('apiListIssues', 'read', issues.listIssues)],
+    ['apiListIssues', factory.effectOperation('apiListIssues', 'read', issues.listIssues)],
     ['apiResolveIssueIdParam', operation('apiResolveIssueIdParam', 'read', issues.resolveIssueIdParam)],
-    ['apiGetIssue', operation('apiGetIssue', 'read', issues.getIssue)],
-    ['apiGetIssuesBatch', operation('apiGetIssuesBatch', 'read', issues.getIssuesBatch)],
-    ['apiCreateIssue', operation('apiCreateIssue', 'write', issues.createIssue)],
-    ['apiUpdateIssue', operation('apiUpdateIssue', 'write', issues.updateIssue)],
-    ['apiDeleteIssue', operation('apiDeleteIssue', 'write', issues.deleteIssue)],
-    ['apiGetPrioritizedIssues', operation('apiGetPrioritizedIssues', 'read', issues.getPrioritizedIssues)],
-    ['apiSearchIssues', operation('apiSearchIssues', 'read', issues.searchIssues)],
+    ['apiGetIssue', factory.effectOperation('apiGetIssue', 'read', getIssue)],
+    ['apiGetIssuesBatch', factory.effectOperation('apiGetIssuesBatch', 'read', issues.getIssuesBatch)],
+    ['apiCreateIssue', factory.cryptoOperation('apiCreateIssue', 'write', issues.createIssue)],
+    ['apiUpdateIssue', factory.cryptoOperation('apiUpdateIssue', 'write', issues.updateIssue)],
+    ['apiDeleteIssue', factory.cryptoOperation('apiDeleteIssue', 'write', issues.deleteIssue)],
+    [
+      'apiGetPrioritizedIssues',
+      factory.effectOperation('apiGetPrioritizedIssues', 'read', issues.getPrioritizedIssues),
+    ],
+    ['apiSearchIssues', factory.effectOperation('apiSearchIssues', 'read', issues.searchIssues)],
     ['apiComposePlaybook', operation('apiComposePlaybook', 'read', compose.composePlaybook)],
     ['apiListPlaybooks', globalRead('apiListPlaybooks', playbooks.listPlaybooks)],
     ['apiGetPlaybook', globalRead('apiGetPlaybook', playbooks.getPlaybook)],

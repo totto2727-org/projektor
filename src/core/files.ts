@@ -1,4 +1,5 @@
-import { Predicate, Result } from 'effect'
+import { BrowserCrypto } from '@effect/platform-browser'
+import { Effect, Predicate, Result } from 'effect'
 
 import { getAttachmentForDownload, storageQuotaBytes, uploadStoredAttachment } from '#commands/files.ts'
 import type { ServiceCtx } from '#commands/types.ts'
@@ -77,7 +78,13 @@ const uploadAttachmentResponse = async function uploadAttachmentResponse(
   if (!Predicate.isString(entityId) || !entityId) {
     throw coreFailure(HTTP_BAD_REQUEST, 'entityId is required')
   }
-  return Response.json(await uploadStoredAttachment(ctx, { entityId, entityType, file }, storageQuotaBytes(env)), {
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The native multipart fetch waits for R2 storage and the conditional metadata write before returning 201.
+  const uploaded = await Effect.runPromise(
+    uploadStoredAttachment(ctx, { entityId, entityType, file }, storageQuotaBytes(env)).pipe(
+      Effect.provide(BrowserCrypto.layer),
+    ),
+  )
+  return Response.json(uploaded, {
     status: 201,
   })
 }
@@ -147,7 +154,11 @@ export const handleCoreFileRequest = async function handleCoreFileRequest(
     if (Result.isFailure(actor)) {
       throw coreFailure(HTTP_BAD_REQUEST, 'Invalid file request')
     }
-    const ctx = await resolveCoreServiceCtx(actor.success, fileWorkspaceId(url), upload ? 'write' : 'read', env)
+    const ctx = await resolveCoreServiceCtx(
+      actor.success,
+      { workspaceId: fileWorkspaceId(url), requiredCapability: upload ? 'write' : 'read' },
+      env,
+    )
     if (!download) {
       return await uploadAttachmentResponse(ctx, request, env)
     }

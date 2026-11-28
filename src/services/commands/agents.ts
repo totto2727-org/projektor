@@ -273,17 +273,20 @@ export const heartbeatAgent = async function heartbeatAgent(
  * @param {unknown} raw The session and issue IDs, optional status and completion report.
  * @returns {ReturnType<typeof endAgent>} The ended session after the issue update, if requested.
  */
-export const finishWork = async function finishWork(ctx: ServiceCtx, raw: unknown): Promise<AgentSession | undefined> {
+export const finishWork = Effect.fn('finishWork')(function* (
+  ctx: ServiceCtx,
+  raw: unknown,
+): Effect.fn.Return<AgentSession | undefined, unknown, Crypto.Crypto> {
   const result = FinishWorkSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(flattenError(result.error))
   }
   const { sessionId, issue: issueId, completionReport, status } = result.data
-  await assertIssueAccess(ctx, issueId, 'edit')
-  await assertAgentSessionAccess(ctx, sessionId)
+  yield* Effect.promise(async () => assertIssueAccess(ctx, issueId, 'edit'))
+  yield* Effect.promise(async () => assertAgentSessionAccess(ctx, sessionId))
 
   if (Predicate.isNotNullish(status) || Predicate.isNotNullish(completionReport)) {
-    await updateIssue(ctx, issueId, {
+    yield* updateIssue(ctx, issueId, {
       ...(Predicate.isNotNullish(status) ? { status } : {}),
       ...(Predicate.isNotNullish(completionReport) ? { completionReport } : {}),
       /*
@@ -295,8 +298,8 @@ export const finishWork = async function finishWork(ctx: ServiceCtx, raw: unknow
     })
   }
 
-  return endAgent(ctx, { id: sessionId })
-}
+  return yield* Effect.promise(async () => endAgent(ctx, { id: sessionId }))
+}, Effect.uninterruptible)
 
 /**
  * PROJ-932: defaults to live entries only (status='active' AND heartbeat inside the

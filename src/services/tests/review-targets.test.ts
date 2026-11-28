@@ -6,6 +6,7 @@ import { updateIssue } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { findAttachment, listIssueReviewTargets } from '#services/files.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 import { sqliteRowFields } from '#tests/sqlite-records.ts'
 import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
@@ -157,7 +158,7 @@ describe('issue lifecycle and review synchronization', () => {
     UPDATE attachments SET review_status='fixing' WHERE id='other';
   `)
     const attachmentCount = testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM attachments').get()
-    await updateIssue(testFixture.ctx, 'i', { status })
+    await runTestCrypto(updateIssue(testFixture.ctx, 'i', { status }))
     const selected = await Promise.all(
       ['a', 'b'].map(async (id) => runTestEffect(findAttachment(testFixture.db, 'w', { id }))),
     )
@@ -170,7 +171,7 @@ describe('issue lifecycle and review synchronization', () => {
     ])
     expect(unrelated).toMatchObject([{ reviewStatus: 'fixing' }, { reviewStatus: 'fixing' }])
     expect(testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM attachments').get()).toStrictEqual(attachmentCount)
-    await updateIssue(testFixture.ctx, 'i', { status: 'todo' })
+    await runTestCrypto(updateIssue(testFixture.ctx, 'i', { status: 'todo' }))
     await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
       reviewStatus: expected,
     })
@@ -185,11 +186,11 @@ describe('issue lifecycle and review synchronization', () => {
       )
       .run(statusId)
     await testFixture.set('a', 'in_review')
-    await updateIssue(testFixture.ctx, 'i', { status: 'in_progress' })
+    await runTestCrypto(updateIssue(testFixture.ctx, 'i', { status: 'in_progress' }))
     await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
       reviewStatus: 'in_review',
     })
-    await updateIssue(testFixture.ctx, 'i', { statusId })
+    await runTestCrypto(updateIssue(testFixture.ctx, 'i', { statusId }))
     await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
       reviewStatus: 'done',
     })

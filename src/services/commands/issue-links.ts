@@ -1,4 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm'
+import type { Crypto } from 'effect'
 import { Predicate, Effect } from 'effect'
 import { z } from 'zod'
 
@@ -8,10 +9,10 @@ import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 import { listLinksForIssue as queryLinks } from '#services/issue-links.ts'
-import type { IssueLinkRow } from '#services/issue-links.ts'
 
 import { canWriteProject, effectiveProjectRole, isWorkspaceAdmin, visibleProjectPredicate } from './access.ts'
 import * as cache from './cache.ts'
+import { commandUuid } from './command-uuid.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import { resolveIssueReference } from './issue-lookup.ts'
 import type { ServiceCtx } from './types.ts'
@@ -88,10 +89,10 @@ const requireWritableLinkEndpoints = async function requireWritableLinkEndpoints
   await requireIssueProjectWrite(ctx, tgt.projectId, 'Target issue not found')
 }
 
-export const createLink = async function createLink(
+export const createLink = Effect.fn('createLink')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Promise<{ id: ReturnType<typeof crypto.randomUUID> }> {
+): Effect.fn.Return<{ id: string }, unknown, Crypto.Crypto> {
   if (ctx.role === 'viewer') {
     throw new ForbiddenError('Insufficient permissions')
   }
@@ -99,57 +100,55 @@ export const createLink = async function createLink(
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))
   }
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- Link creation resolves both endpoints before authorizing and persisting the link.
-  const [sourceIssueId, targetIssueId] = await Effect.runPromise(
-    Effect.gen(function* () {
-      const source = yield* resolveIssueReference(ctx, result.data.sourceIssueId, 'Source issue not found')
-      const target = yield* resolveIssueReference(ctx, result.data.targetIssueId, 'Target issue not found')
-      return [source, target] as const
-    }),
-  )
+  const sourceIssueId = yield* resolveIssueReference(ctx, result.data.sourceIssueId, 'Source issue not found')
+  const targetIssueId = yield* resolveIssueReference(ctx, result.data.targetIssueId, 'Target issue not found')
 
   const canon = canonicalize(sourceIssueId, targetIssueId, result.data.type)
   const orm = drizzle(ctx.db, { schema })
 
-  await requireWritableLinkEndpoints(ctx, orm, canon)
+  yield* Effect.promise(async () => requireWritableLinkEndpoints(ctx, orm, canon))
 
   // Reject duplicate pairs (same source+target+type in canonical form)
-  const existing = await orm
-    .select({ id: schema.issueLinks.id })
-    .from(schema.issueLinks)
-    .where(
-      and(
-        eq(schema.issueLinks.workspaceId, ctx.workspaceId),
-        eq(schema.issueLinks.sourceIssueId, canon.source),
-        eq(schema.issueLinks.targetIssueId, canon.target),
-        eq(schema.issueLinks.type, canon.type),
-      ),
-    )
-    .get()
+  const existing = yield* Effect.promise(async () =>
+    orm
+      .select({ id: schema.issueLinks.id })
+      .from(schema.issueLinks)
+      .where(
+        and(
+          eq(schema.issueLinks.workspaceId, ctx.workspaceId),
+          eq(schema.issueLinks.sourceIssueId, canon.source),
+          eq(schema.issueLinks.targetIssueId, canon.target),
+          eq(schema.issueLinks.type, canon.type),
+        ),
+      )
+      .get(),
+  )
   if (existing) {
     throw new ConflictError('This link already exists')
   }
 
-  const id = crypto.randomUUID()
+  const id = yield* commandUuid
   const now = currentEpochSeconds()
 
-  await orm.insert(schema.issueLinks).values(
-    fieldsInOrder([
-      ['id', id],
-      ['workspaceId', ctx.workspaceId],
-      ['sourceIssueId', canon.source],
-      ['targetIssueId', canon.target],
-      ['type', canon.type],
-      ['createdById', ctx.userId],
-      ['createdAt', now],
-    ]),
+  yield* Effect.promise(async () =>
+    orm.insert(schema.issueLinks).values(
+      fieldsInOrder([
+        ['id', id],
+        ['workspaceId', ctx.workspaceId],
+        ['sourceIssueId', canon.source],
+        ['targetIssueId', canon.target],
+        ['type', canon.type],
+        ['createdById', ctx.userId],
+        ['createdAt', now],
+      ]),
+    ),
   )
 
-  await cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${canon.source}`)
-  await cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${canon.target}`)
+  yield* Effect.promise(async () => cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${canon.source}`))
+  yield* Effect.promise(async () => cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${canon.target}`))
 
   return { id }
-}
+}, Effect.uninterruptible)
 
 export const deleteLink = async function deleteLink(ctx: ServiceCtx, raw: unknown): Promise<{ ok: boolean }> {
   if (ctx.role === 'viewer') {
@@ -202,7 +201,7 @@ export const deleteLink = async function deleteLink(ctx: ServiceCtx, raw: unknow
   return { ok: true }
 }
 
-export const readIssueLinks = Effect.fn('readIssueLinks')(function* (ctx: ServiceCtx, raw: unknown) {
+export const listLinksForIssue = Effect.fn('listLinksForIssue')(function* (ctx: ServiceCtx, raw: unknown) {
   const result = ListIssueLinksSchema.safeParse(raw)
   if (!result.success) {
     return yield* Effect.fail(new ValidationError(z.flattenError(result.error)))
@@ -227,10 +226,3 @@ export const readIssueLinks = Effect.fn('readIssueLinks')(function* (ctx: Servic
 
   return yield* queryLinks(ctx, issueId, visibleProjectPredicate(ctx, schema.projects.id))
 })
-export const listLinksForIssue = async function listLinksForIssue(
-  ctx: ServiceCtx,
-  raw: unknown,
-): Promise<IssueLinkRow[]> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The links command returns the result of reference resolution, authorization and the linked-row query as one Promise.
-  return Effect.runPromise(readIssueLinks(ctx, raw))
-}

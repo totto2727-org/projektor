@@ -1,3 +1,4 @@
+import type { Crypto } from 'effect'
 import { Effect } from 'effect'
 import { flattenError } from 'zod'
 
@@ -19,6 +20,7 @@ import { wikiPagePath } from '#contracts/urls.ts'
 import * as attachmentData from '#services/files.ts'
 
 import { assertIssueAccess, canWriteProject, requireProjectAccess, visibleProjectSqlFragment } from './access.ts'
+import { commandUuid } from './command-uuid.ts'
 import {
   ForbiddenError,
   NotFoundError,
@@ -27,7 +29,7 @@ import {
   ValidationError,
 } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
-import * as wikiService from './wiki.ts'
+import { readWikiPage } from './wiki-page-read.ts'
 
 /*
  * PROJ-425: attachments never checked ctx.role at all — a viewer could create/delete
@@ -172,10 +174,10 @@ const toDto = function toDto(row: attachmentData.AttachmentMetadata): Attachment
   ])
 }
 
-export const listAttachments = async function listAttachments(
+export const listAttachments = Effect.fn('listAttachments')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<AttachmentDto[]> {
+): Effect.fn.Return<AttachmentDto[], unknown> {
   const parsed = ListAttachmentsSchema.safeParse(input)
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
@@ -190,16 +192,13 @@ export const listAttachments = async function listAttachments(
    * the restricted page's title.
    */
   const visibility = attachmentVisibility(ctx)
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The attachment list command maps visible database rows to its Promise DTO response.
-  const rows = await Effect.runPromise(
-    attachmentData.listAttachments(ctx.db, ctx.workspaceId, {
-      entityType,
-      entityId,
-      ...visibility,
-    }),
-  )
+  const rows = yield* attachmentData.listAttachments(ctx.db, ctx.workspaceId, {
+    entityType,
+    entityId,
+    ...visibility,
+  })
   return rows.map((row) => toDto(row))
-}
+})
 
 /**
  * Review selection requires a real writable issue in an active project, unlike legacy free-floating attachments.
@@ -235,54 +234,56 @@ export const setAttachmentReviewStatus = async function setAttachmentReviewStatu
   return { ok: true }
 }
 
-export const createLinkAttachment = async function createLinkAttachment(
+export const createLinkAttachment = Effect.fn('createLinkAttachment')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<{ id: string; kind: 'wiki_ref' | 'url' }> {
+): Effect.fn.Return<{ id: string; kind: 'wiki_ref' | 'url' }, unknown, Crypto.Crypto> {
   const parsed = CreateLinkAttachmentSchema.safeParse(input)
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
   }
   const { data } = parsed
 
-  await assertEntityWritable(ctx, data.entityType, data.entityId)
+  yield* Effect.promise(async () => assertEntityWritable(ctx, data.entityType, data.entityId))
 
   if (data.kind === 'wiki_ref') {
     /*
-     * PROJ-311: getWikiPage enforces project-grant visibility, not just existence —
+     * PROJ-311: readWikiPage enforces project-grant visibility, not just existence —
      * a page in a project the caller can't see 404s the same as a nonexistent one.
      */
-    await wikiService.getWikiPage(ctx, data.wikiPageId)
+    yield* readWikiPage(ctx, data.wikiPageId)
   }
 
-  const id = crypto.randomUUID()
+  const id = yield* commandUuid
   const now = currentEpochSeconds()
 
-  await ctx.db
-    .prepare(
-      `INSERT INTO attachments
+  yield* Effect.promise(async () =>
+    ctx.db
+      .prepare(
+        `INSERT INTO attachments
 	       (id, workspace_id, kind, r2_key, filename, content_type, size, url, linked_wiki_page_id,
 	        entity_type, entity_id, created_by_id, created_at)
 	     VALUES (?, ?, ?, '', ?, '', 0, ?, ?, ?, ?, ?, ?)`,
-    )
-    .bind(
-      id,
-      ctx.workspaceId,
-      data.kind,
-      data.kind === 'url' ? (data.label ?? '') : '',
-      // oxlint-disable-next-line unicorn/no-null -- The attachment INSERT binds SQL NULL for columns belonging to a different attachment kind.
-      data.kind === 'url' ? data.url : null,
-      // oxlint-disable-next-line unicorn/no-null -- The attachment INSERT binds SQL NULL for columns belonging to a different attachment kind.
-      data.kind === 'wiki_ref' ? data.wikiPageId : null,
-      data.entityType,
-      data.entityId,
-      ctx.userId,
-      now,
-    )
-    .run()
+      )
+      .bind(
+        id,
+        ctx.workspaceId,
+        data.kind,
+        data.kind === 'url' ? (data.label ?? '') : '',
+        // oxlint-disable-next-line unicorn/no-null -- The attachment INSERT binds SQL NULL for columns belonging to a different attachment kind.
+        data.kind === 'url' ? data.url : null,
+        // oxlint-disable-next-line unicorn/no-null -- The attachment INSERT binds SQL NULL for columns belonging to a different attachment kind.
+        data.kind === 'wiki_ref' ? data.wikiPageId : null,
+        data.entityType,
+        data.entityId,
+        ctx.userId,
+        now,
+      )
+      .run(),
+  )
 
   return { id, kind: data.kind }
-}
+}, Effect.uninterruptible)
 
 /*
  * Resolve the per-workspace storage quota from env (STORAGE_QUOTA_BYTES), falling
@@ -341,48 +342,50 @@ export const assertUploadAllowed = async function assertUploadAllowed(
  * @param {number} [quotaBytes] The quota to enforce on the final database write.
  * @returns {Promise<{id: string}>} The recorded attachment ID.
  */
-export const recordUpload = async function recordUpload(
+export const recordUpload = Effect.fn('recordUpload')(function* (
   ctx: ServiceCtx,
   input: unknown,
   quotaBytes = DEFAULT_STORAGE_QUOTA_BYTES,
-): Promise<{ id: string }> {
+): Effect.fn.Return<{ id: string }, unknown, Crypto.Crypto> {
   const parsed = RecordFileUploadSchema.safeParse(input)
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
   }
   const { entityType, entityId, filename, contentType, size, r2Key } = parsed.data
 
-  await assertEntityWritable(ctx, entityType, entityId)
+  yield* Effect.promise(async () => assertEntityWritable(ctx, entityType, entityId))
 
-  const id = crypto.randomUUID()
+  const id = yield* commandUuid
   const now = currentEpochSeconds()
 
   // This final write, not the advisory preflight, serializes concurrent quota decisions.
   // A losing upload is compensated by uploadStoredAttachment before its error escapes.
-  const recorded = await ctx.db
-    .prepare(
-      `INSERT INTO attachments
+  const recorded = yield* Effect.promise(async () =>
+    ctx.db
+      .prepare(
+        `INSERT INTO attachments
 	       (id, workspace_id, r2_key, filename, content_type, size, entity_type, entity_id, created_by_id, created_at)
 	     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
          WHERE (SELECT COALESCE(SUM(size), 0) FROM attachments WHERE workspace_id = ?) + ? <= ?
          RETURNING id`,
-    )
-    .bind(
-      id,
-      ctx.workspaceId,
-      r2Key,
-      filename,
-      contentType,
-      size,
-      entityType,
-      entityId,
-      ctx.userId,
-      now,
-      ctx.workspaceId,
-      size,
-      quotaBytes,
-    )
-    .first<{ id: string }>()
+      )
+      .bind(
+        id,
+        ctx.workspaceId,
+        r2Key,
+        filename,
+        contentType,
+        size,
+        entityType,
+        entityId,
+        ctx.userId,
+        now,
+        ctx.workspaceId,
+        size,
+        quotaBytes,
+      )
+      .first<{ id: string }>(),
+  )
   if (!recorded) {
     throw new PayloadTooLargeError(
       `Workspace storage quota exceeded (${Math.round(quotaBytes / BYTES_PER_MEBIBYTE)} MB)`,
@@ -390,7 +393,7 @@ export const recordUpload = async function recordUpload(
   }
 
   return { id }
-}
+})
 
 /**
  * The shared command owns R2 bytes and compensates if metadata recording fails.
@@ -400,19 +403,19 @@ export const recordUpload = async function recordUpload(
  * @param {number} [quotaBytes] The workspace's configured storage quota in bytes.
  * @returns {Promise<{id: string, filename: string, contentType: string, size: number}>} The saved file's public metadata.
  */
-export const uploadStoredAttachment = async function uploadStoredAttachment(
+export const uploadStoredAttachment = Effect.fn('uploadStoredAttachment')(function* (
   ctx: ServiceCtx,
   input: Readonly<{ file: File; entityType: 'issue' | 'wiki_page'; entityId: string }>,
   quotaBytes?: number,
-): Promise<{ id: string; filename: string; contentType: string; size: number }> {
+): Effect.fn.Return<{ id: string; filename: string; contentType: string; size: number }, unknown, Crypto.Crypto> {
   const { file, entityType, entityId } = input
-  await assertEntityWritable(ctx, entityType, entityId)
-  await assertUploadAllowed(ctx, { size: file.size, contentType: file.type, quotaBytes })
+  yield* Effect.promise(async () => assertEntityWritable(ctx, entityType, entityId))
+  yield* Effect.promise(async () => assertUploadAllowed(ctx, { size: file.size, contentType: file.type, quotaBytes }))
   const contentType = file.type || 'application/octet-stream'
-  const r2Key = `${ctx.workspaceId}/${crypto.randomUUID()}`
-  await ctx.r2.put(r2Key, file.stream(), { httpMetadata: { contentType } })
-  try {
-    const { id } = await recordUpload(
+  const r2Key = `${ctx.workspaceId}/${yield* commandUuid}`
+  yield* Effect.promise(async () => ctx.r2.put(r2Key, file.stream(), { httpMetadata: { contentType } }))
+  return yield* Effect.gen(function* () {
+    const { id } = yield* recordUpload(
       ctx,
       {
         entityType,
@@ -430,15 +433,18 @@ export const uploadStoredAttachment = async function uploadStoredAttachment(
       ['contentType', contentType],
       ['size', file.size],
     ])
-  } catch (error) {
-    try {
-      await ctx.r2.delete(r2Key)
-    } catch (cleanupError) {
-      hostDiagnostics.error('uploadStoredAttachment: compensation failed', { r2Key, cleanupError })
-    }
-    throw error
-  }
-}
+  }).pipe(
+    Effect.onError(() =>
+      Effect.promise(async () => {
+        try {
+          await ctx.r2.delete(r2Key)
+        } catch (cleanupError) {
+          hostDiagnostics.error('uploadStoredAttachment: compensation failed', { r2Key, cleanupError })
+        }
+      }),
+    ),
+  )
+}, Effect.uninterruptible)
 
 /**
  * Authorized metadata used by the shared R2 download command.
@@ -556,20 +562,20 @@ export const deleteStoredAttachment = async function deleteStoredAttachment(
  * @param {unknown} input The request containing the attachment ID.
  * @returns {Promise<AttachmentDto>} The visible attachment's metadata.
  */
-export const getAttachment = async function getAttachment(ctx: ServiceCtx, input: unknown): Promise<AttachmentDto> {
+export const getAttachment = Effect.fn('getAttachment')(function* (
+  ctx: ServiceCtx,
+  input: unknown,
+): Effect.fn.Return<AttachmentDto, unknown> {
   const parsed = GetAttachmentSchema.safeParse(input)
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
   }
 
   const visibility = attachmentVisibility(ctx)
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The attachment lookup command maps a missing visible row to its protocol-level not-found error.
-  const row = await Effect.runPromise(
-    attachmentData.findAttachment(ctx.db, ctx.workspaceId, { id: parsed.data.id, ...visibility }),
-  )
+  const row = yield* attachmentData.findAttachment(ctx.db, ctx.workspaceId, { id: parsed.data.id, ...visibility })
 
   if (!row) {
     throw new NotFoundError('Not found')
   }
   return toDto(row)
-}
+})

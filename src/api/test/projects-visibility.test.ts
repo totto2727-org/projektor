@@ -1,5 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
+
+import { updateIssue } from '#commands/issues.ts'
 /*
  * PROJ-581: project visibility is default-deny (PROJ-311) for every non-admin member,
  * including a bare `viewer` and the anonymous PUBLIC_READ_ONLY viewer — the
@@ -7,12 +9,11 @@ import { describe, expect, test } from 'vite-plus/test'
  * agree. The public viewer is placed in a "Public viewers" group, so publishing a
  * project to anonymous visitors is one explicit grant to that group.
  */
-
-import { updateIssue } from '#commands/issues.ts'
 import { listProjects, listProjectsAcrossWorkspaces } from '#commands/projects.ts'
 import { PUBLIC_VIEWERS_GROUP_NAME, provisionPublicViewer } from '#commands/provisioning.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import type { Env } from '#types'
 
@@ -83,12 +84,17 @@ describe('covers PROJ-581: viewers see projects only through grants, consistentl
       ...viewerCtx(ws.id, pub.id),
       auth: { kind: 'human', method: 'public' },
     }
-    await expect(updateIssue(ctx, issue.id, { title: 'defaced' })).rejects.toThrow(/Insufficient permissions/u)
+    await expect(runTestCrypto(updateIssue(ctx, issue.id, { title: 'defaced' }))).rejects.toThrow(
+      /Insufficient permissions/u,
+    )
     // A signed-in viewer with a member grant can still write (PROJ-311's documented model).
+    const grantedViewer = viewerCtx(ws.id, pub.id)
     await expect(
-      updateIssue({ ...viewerCtx(ws.id, pub.id), auth: { kind: 'human', method: 'access' } }, issue.id, {
-        title: 'edited by a granted viewer',
-      }),
+      runTestCrypto(
+        updateIssue({ ...grantedViewer, auth: { kind: 'human', method: 'access' } }, issue.id, {
+          title: 'edited by a granted viewer',
+        }),
+      ),
     ).resolves.toStrictEqual({ ok: true })
   })
 

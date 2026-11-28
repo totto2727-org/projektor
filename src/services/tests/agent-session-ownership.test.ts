@@ -1,6 +1,6 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { Crypto, Effect, Iterable } from 'effect'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { afterEach, describe, expect, test } from 'vite-plus/test'
 
 import { assertAgentSessionAccess } from '#commands/agent-identity.ts'
 import { postMessage } from '#commands/agent-messages.ts'
@@ -10,7 +10,9 @@ import { claimIssue, releaseIssue } from '#commands/issue-leases.ts'
 import { updateIssue } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
+import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
@@ -43,13 +45,8 @@ const fixture = async function fixture(): Promise<
     .run(issueId)
   const ctx: ServiceCtx = {
     db: database.db,
-    kv: {
-      // oxlint-disable-next-line unicorn/no-null -- Native KV resolves a missing entry to null.
-      get: vi.fn<() => Promise<null>>().mockResolvedValue(null),
-      put: vi.fn<KVNamespace['put']>(),
-      delete: vi.fn<KVNamespace['delete']>(),
-    } as unknown as KVNamespace,
-    r2: {} as R2Bucket,
+    kv: inMemoryKV(),
+    r2: inMemoryR2(),
     workspaceId: 'w',
     userId: 'u',
     role: 'member',
@@ -74,13 +71,15 @@ const verifyForeignCommands = async (other: ServiceCtx, sessionId: string, issue
   )
   await expectForbidden(releaseIssue(other, { issueId }))
   await expectForbidden(releaseFiles(other, { paths: ['src/a.ts'] }))
-  await expectForbidden(updateIssue(other, issueId, { agentSessionId: sessionId, title: 'Spoofed' }))
+  await expectForbidden(runTestCrypto(updateIssue(other, issueId, { agentSessionId: sessionId, title: 'Spoofed' })))
   await expectForbidden(
-    finishWork(other, {
-      completionReport: { summary: 'Spoofed', verification: 'Not performed' },
-      issue: issueId,
-      sessionId,
-    }),
+    runTestCrypto(
+      finishWork(other, {
+        completionReport: { summary: 'Spoofed', verification: 'Not performed' },
+        issue: issueId,
+        sessionId,
+      }),
+    ),
   )
 }
 
@@ -123,8 +122,12 @@ describe('agent session ownership at shared command boundaries', () => {
         }),
       ),
     )
-    await expectForbidden(updateIssue(admin, testFixture.issueId, { agentSessionId: session.id, title: 'Spoofed' }))
-    await expectForbidden(finishWork(admin, { issue: testFixture.issueId, sessionId: session.id, status: 'done' }))
+    await expectForbidden(
+      runTestCrypto(updateIssue(admin, testFixture.issueId, { agentSessionId: session.id, title: 'Spoofed' })),
+    )
+    await expectForbidden(
+      runTestCrypto(finishWork(admin, { issue: testFixture.issueId, sessionId: session.id, status: 'done' })),
+    )
     await releaseIssue(admin, { issueId: testFixture.issueId })
     await expect(releaseFiles(admin, { paths: ['src/admin.ts'] })).resolves.toMatchObject({ count: 1 })
     await expect(endAgent(admin, { id: session.id })).resolves.toMatchObject({ status: 'ended' })

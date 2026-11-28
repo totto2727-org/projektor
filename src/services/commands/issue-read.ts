@@ -15,9 +15,9 @@ import { effectiveProjectRole, isWorkspaceAdmin, visibleProjectPredicate, visibl
 import * as cache from './cache.ts'
 import { dorColumns } from './definition-of-ready.ts'
 import { NotFoundError, ValidationError, validationIssues } from './errors.ts'
-import { readIssueLinks } from './issue-links.ts'
+import { listLinksForIssue } from './issue-links.ts'
 import { resolveIssueReference } from './issue-lookup.ts'
-import { resolveVisibleProject, resolveVisibleProjectIdParam } from './projects.ts'
+import { resolveVisibleProject } from './projects.ts'
 import type { ServiceCtx } from './types.ts'
 
 const EMPTY_PAGE_SIZE = 0
@@ -44,41 +44,37 @@ type ListedIssuesPage = IssuePageWithUrls<Effect.Success<ReturnType<typeof issue
 
 export type BatchIssuesPage = IssuePageWithUrls<Effect.Success<ReturnType<typeof issueQueries.getIssuesBatch>>>
 
-export const listIssues = async function listIssues(ctx: ServiceCtx, raw: unknown): Promise<ListedIssuesPage> {
+export const listIssues = Effect.fn('listIssues')(function* (
+  ctx: ServiceCtx,
+  raw: unknown,
+): Effect.fn.Return<ListedIssuesPage, unknown> {
   const result = ListIssuesSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))
   }
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The issue list command runs reference resolution, optional field lookup and the scoped page read in order.
-  const page = await Effect.runPromise(
-    Effect.gen(function* () {
-      const filters = {
-        ...result.data,
-        projectId: isNonEmptyText(result.data.projectId)
-          ? yield* resolveVisibleProject(ctx, result.data.projectId)
-          : result.data.projectId,
-        parentId: isNonEmptyText(result.data.parentId)
-          ? yield* resolveIssueReference(ctx, result.data.parentId, 'Issue not found')
-          : result.data.parentId,
-        assignee: result.data.assignee === 'me' ? ctx.userId : result.data.assignee,
-      }
-      const field = isNonEmptyText(filters.cfKey)
-        ? yield* issueQueries.findIssueCustomField(ctx.db, ctx.workspaceId, filters.cfKey)
-        : undefined
-      if (isNonEmptyText(filters.cfKey) && !field) {
-        return yield* Effect.fail(
-          new ValidationError(validationIssues([`Unknown custom field key: ${filters.cfKey}`], {})),
-        )
-      }
-      return yield* issueQueries.listIssues(ctx.db, ctx.workspaceId, {
-        ...filters,
-        customField: field ? { id: field.id, op: filters.cfOp, value: filters.cfValue } : undefined,
-        visibility: visibleProjectPredicate(ctx, schema.issues.projectId),
-      })
-    }),
-  )
+  const filters = {
+    ...result.data,
+    projectId: isNonEmptyText(result.data.projectId)
+      ? yield* resolveVisibleProject(ctx, result.data.projectId)
+      : result.data.projectId,
+    parentId: isNonEmptyText(result.data.parentId)
+      ? yield* resolveIssueReference(ctx, result.data.parentId, 'Issue not found')
+      : result.data.parentId,
+    assignee: result.data.assignee === 'me' ? ctx.userId : result.data.assignee,
+  }
+  const field = isNonEmptyText(filters.cfKey)
+    ? yield* issueQueries.findIssueCustomField(ctx.db, ctx.workspaceId, filters.cfKey)
+    : undefined
+  if (isNonEmptyText(filters.cfKey) && !field) {
+    return yield* Effect.fail(new ValidationError(validationIssues([`Unknown custom field key: ${filters.cfKey}`], {})))
+  }
+  const page = yield* issueQueries.listIssues(ctx.db, ctx.workspaceId, {
+    ...filters,
+    customField: field ? { id: field.id, op: filters.cfOp, value: filters.cfValue } : undefined,
+    visibility: visibleProjectPredicate(ctx, schema.issues.projectId),
+  })
   return { ...page, items: page.items.map((item) => withIssueUrl(item)) }
-}
+})
 
 const { computeChildRollup } = issueQueries
 
@@ -124,17 +120,20 @@ const loadIssueExtras = Effect.fn('loadIssueExtras')(function* (ctx: ServiceCtx,
   }
 
   const extras: CachedIssueExtras = yield* issueQueries.getIssueExtras(ctx.db, ctx.workspaceId, issueId)
-  yield* Effect.promise(async () => cache.set(ctx.kv, key, extras, ISSUE_TTL))
+  yield* Effect.promise(async () => cache.set(ctx.kv, key, { value: extras, ttlSeconds: ISSUE_TTL }))
   return extras
 })
 
 type IssueDetail = issueQueries.IssueRow &
   CachedIssueExtras & {
-    links: Effect.Success<ReturnType<typeof readIssueLinks>>
+    links: Effect.Success<ReturnType<typeof listLinksForIssue>>
     url: ReturnType<typeof buildIssueUrl>
   }
 
-export const getIssue = async function getIssue(ctx: ServiceCtx, raw: unknown): Promise<IssueDetail> {
+export const getIssue = Effect.fn('getIssue')(function* (
+  ctx: ServiceCtx,
+  raw: unknown,
+): Effect.fn.Return<IssueDetail, unknown> {
   const result = GetIssueSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))
@@ -149,29 +148,29 @@ export const getIssue = async function getIssue(ctx: ServiceCtx, raw: unknown): 
   ) {
     throw new ValidationError(validationIssues(['ref must be in format KEY-NUMBER'], {}))
   }
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The issue detail command owns the authorized row, cached extras and linked-issue reads.
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const issue = yield* issueQueries.getIssue(ctx.db, ctx.workspaceId, { id, ref })
-      if (!issue) {
-        return yield* Effect.fail(new NotFoundError('Issue not found'))
-      }
+  const issue = yield* issueQueries.getIssue(ctx.db, ctx.workspaceId, { id, ref })
+  if (!issue) {
+    return yield* Effect.fail(new NotFoundError('Issue not found'))
+  }
 
-      yield* Effect.promise(async () => assertIssueProjectVisible(ctx, issue.project_id))
-      const issueId = issue.id
+  yield* Effect.promise(async () => assertIssueProjectVisible(ctx, issue.project_id))
+  const issueId = issue.id
 
-      const { rollup, customFields } = yield* loadIssueExtras(ctx, issueId)
-      const links = yield* readIssueLinks(ctx, { issueId })
+  const { rollup, customFields } = yield* loadIssueExtras(ctx, issueId)
+  const links = yield* listLinksForIssue(ctx, { issueId })
 
-      return {
-        ...issue,
-        rollup,
-        links,
-        customFields,
-        url: buildIssueUrl(issue),
-      }
-    }),
-  )
+  return {
+    ...issue,
+    rollup,
+    links,
+    customFields,
+    url: buildIssueUrl(issue),
+  }
+})
+
+export const getIssueAsPromise = async function getIssueAsPromise(ctx: ServiceCtx, raw: unknown): Promise<IssueDetail> {
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- Promise-based playbook composition awaits the authorized issue, its links and cached extras.
+  return Effect.runPromise(getIssue(ctx, raw))
 }
 
 interface PrioritizedFilters {
@@ -187,14 +186,16 @@ const prioritizedFlag = function prioritizedFlag(value: unknown, fallback: boole
   return parsed.success ? parsed.data : fallback
 }
 
+const prioritizedInputSchema = z.object({
+  limit: z.unknown().optional(),
+  includeBacklog: z.unknown().optional(),
+  excludeClaimed: z.unknown().optional(),
+  includeNotReady: z.unknown().optional(),
+  projectId: z.unknown().optional(),
+})
+
 const parsePrioritizedFilters = function parsePrioritizedFilters(raw: unknown): PrioritizedFilters {
-  const input = raw as {
-    limit?: unknown
-    includeBacklog?: unknown
-    excludeClaimed?: unknown
-    includeNotReady?: unknown
-    projectId?: unknown
-  }
+  const input = prioritizedInputSchema.parse(Predicate.isObject(raw) || Predicate.isNullish(raw) ? raw : {})
   /*
    * PROJ-920: MCP clients may send "5" / "false" (the arg validator allows what the
    * services coerce), so parse like BooleanQueryParam / z.coerce rather than comparing
@@ -370,6 +371,8 @@ interface ScoredIssue extends PrioritizedIssueFields {
   _score_breakdown: { centrality: number; priority: number; story_points: number }
 }
 
+const missingCriteriaSchema = z.array(z.string())
+
 const toPrioritizedIssue = function toPrioritizedIssue(row: PrioritizedRow): ScoredIssue {
   const issue = {
     id: row.id,
@@ -394,7 +397,7 @@ const toPrioritizedIssue = function toPrioritizedIssue(row: PrioritizedRow): Sco
     ...issue,
     ...fieldsInOrder([
       ['needsGrooming', true as const],
-      ['missingCriteria', JSON.parse(row.dor_missing ?? '[]') as string[]],
+      ['missingCriteria', missingCriteriaSchema.parse(JSON.parse(row.dor_missing ?? '[]'))],
     ]),
   }
 }
@@ -409,28 +412,28 @@ type PrioritizedIssues =
  * claims one is set up to guess. includeNotReady surfaces them anyway, annotated
  * with what's missing, for grooming.
  */
-export const getPrioritizedIssues = async function getPrioritizedIssues(
+export const getPrioritizedIssues = Effect.fn('getPrioritizedIssues')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Promise<PrioritizedIssues> {
+): Effect.fn.Return<PrioritizedIssues, unknown> {
   const parsed = parsePrioritizedFilters(raw)
   const { limit, includeBacklog, excludeClaimed, includeNotReady } = parsed
   const projectId = isNonEmptyText(parsed.projectId)
-    ? await resolveVisibleProjectIdParam(ctx, parsed.projectId)
+    ? yield* resolveVisibleProject(ctx, parsed.projectId)
     : parsed.projectId
 
-  await healDefinitionOfReady(ctx)
+  yield* Effect.promise(async () => healDefinitionOfReady(ctx))
   const base = { limit, includeBacklog, excludeClaimed, projectId }
 
   if (includeNotReady) {
-    const rows = await queryPrioritized(ctx, { ...base, readyOnly: false })
+    const rows = yield* Effect.promise(async () => queryPrioritized(ctx, { ...base, readyOnly: false }))
     if (Array.isArrayEmpty(rows)) {
       return { issues: [] }
     }
     return { issues: rows.map((issue) => toPrioritizedIssue(issue)), droppedNotReady: 0 }
   }
 
-  const ready = await queryPrioritized(ctx, { ...base, readyOnly: true })
+  const ready = yield* Effect.promise(async () => queryPrioritized(ctx, { ...base, readyOnly: true }))
   /*
    * PROJ-291: don't SILENTLY drop not-ready issues — surface the count so a caller
    * seeing few results knows to groom (or re-query with includeNotReady).
@@ -446,7 +449,7 @@ export const getPrioritizedIssues = async function getPrioritizedIssues(
    * Nothing ready: return the ranked not-ready list, flagged, rather than an empty
    * array that reads as "no open work".
    */
-  const all = await queryPrioritized(ctx, { ...base, readyOnly: false })
+  const all = yield* Effect.promise(async () => queryPrioritized(ctx, { ...base, readyOnly: false }))
   if (Array.isArrayEmpty(all)) {
     return { issues: [] }
   }
@@ -455,30 +458,25 @@ export const getPrioritizedIssues = async function getPrioritizedIssues(
     ['droppedNotReady', all[0].not_ready_count],
     ['degraded', true],
   ])
-}
+})
 
-export const searchIssues = async function searchIssues(
+export const searchIssues = Effect.fn('searchIssues')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Promise<issueQueries.IssueSearchRow[]> {
+): Effect.fn.Return<issueQueries.IssueSearchRow[], unknown> {
   const result = SearchIssuesInputSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))
   }
   const { query, limit } = result.data
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The issue search command resolves the optional project filter before running its scoped full-text query.
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const projectId = isNonEmptyText(result.data.projectId)
-        ? yield* resolveVisibleProject(ctx, result.data.projectId)
-        : result.data.projectId
+  const projectId = isNonEmptyText(result.data.projectId)
+    ? yield* resolveVisibleProject(ctx, result.data.projectId)
+    : result.data.projectId
 
-      return yield* issueQueries.searchIssues(ctx.db, ctx.workspaceId, {
-        query,
-        limit,
-        projectId,
-        visibility: visibleProjectSqlFragment(ctx, 'i.project_id'),
-      })
-    }),
-  )
-}
+  return yield* issueQueries.searchIssues(ctx.db, ctx.workspaceId, {
+    query,
+    limit,
+    projectId,
+    visibility: visibleProjectSqlFragment(ctx, 'i.project_id'),
+  })
+})

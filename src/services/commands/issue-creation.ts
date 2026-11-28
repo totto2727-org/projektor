@@ -1,5 +1,7 @@
+import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq } from 'drizzle-orm'
-import { Array, Iterable, Number, Option, Predicate, String } from 'effect'
+import type { Crypto } from 'effect'
+import { Effect, Array, Iterable, Number, Option, Predicate, String } from 'effect'
 import { z } from 'zod'
 
 import { MAX_BULK_FEEDBACK_COUNT } from '#contracts/feedback-limits.ts'
@@ -10,17 +12,18 @@ import { drizzle, schema, SQLITE_TRUE } from '#db'
 
 import { effectiveProjectRole, isWorkspaceAdmin, requireProjectInWorkspace, requireWorkspaceMember } from './access.ts'
 import * as cache from './cache.ts'
+import { commandUuid } from './command-uuid.ts'
 import { buildCustomFieldUpsertStatements, validateCustomFields } from './custom-fields.ts'
 import { dorColumns } from './definition-of-ready.ts'
 import { ConflictError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
-import { resolveIssueIdParam } from './issue-lookup.ts'
+import { resolveIssueReference } from './issue-lookup.ts'
 import {
   buildActivityInsertStatement,
   isOpenPastBacklog,
   now,
   requireIssueProjectWrite,
 } from './issue-write-context.ts'
-import { resolveProjectIdParam } from './projects.ts'
+import { resolveProjectKey } from './projects.ts'
 import { broadcastWorkspaceEvent } from './realtime.ts'
 import { resolveStatus } from './task-statuses.ts'
 import type { ServiceCtx } from './types.ts'
@@ -87,7 +90,7 @@ export const validateParent = async function validateParent(
 }
 
 interface CreatedIssue {
-  id: ReturnType<typeof crypto.randomUUID>
+  id: string
   number: number | undefined
 }
 
@@ -262,18 +265,21 @@ const resolveCreateIssueDeps = async function resolveCreateIssueDeps(
   ])
 }
 
-const parseIssueCreation = async function parseIssueCreation(ctx: ServiceCtx, raw: unknown): Promise<CreateIssueData> {
+const parseIssueCreation = Effect.fn('parseIssueCreation')(function* (
+  ctx: ServiceCtx,
+  raw: unknown,
+): Effect.fn.Return<CreateIssueData, unknown> {
   const result = CreateIssueSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))
   }
-  const projectId = await resolveProjectIdParam(ctx, result.data.projectId)
+  const projectId = yield* resolveProjectKey(ctx, result.data.projectId)
   const parentId = isNonEmptyText(result.data.parentId)
-    ? await resolveIssueIdParam(ctx, result.data.parentId)
+    ? yield* resolveIssueReference(ctx, result.data.parentId, 'Issue not found')
     : result.data.parentId
   const data = { ...result.data, projectId, parentId }
   return data
-}
+})
 
 const authorizeIssueCreation = async function authorizeIssueCreation(
   ctx: ServiceCtx,
@@ -296,20 +302,20 @@ const authorizeIssueCreation = async function authorizeIssueCreation(
   }
 }
 
-const buildIssueCreationStatements = function buildIssueCreationStatements(
+const buildIssueCreationStatements = Effect.fn('buildIssueCreationStatements')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   {
     issueValues,
     cfWrites,
   }: { issueValues: IssueInsertValues; cfWrites: Awaited<ReturnType<typeof validateCustomFields>> },
-): D1PreparedStatement[] {
+): Effect.fn.Return<D1PreparedStatement[], unknown, Crypto.Crypto> {
   const { id, projectId, feedbackIds } = issueValues
   const statements: D1PreparedStatement[] = [
     buildInsertIssueStatement(ctx, issueValues),
     buildFtsInsertStatement(ctx, issueValues),
     ...buildCustomFieldUpsertStatements(ctx.db, id, cfWrites),
-    buildActivityInsertStatement(ctx, orm, {
+    yield* buildActivityInsertStatement(ctx, orm, {
       entityType: 'issue',
       entityId: id,
       action: 'created',
@@ -330,23 +336,23 @@ const buildIssueCreationStatements = function buildIssueCreationStatements(
   }
 
   return statements
-}
+})
 
-const createIssueInternal = async function createIssueInternal(
+const createIssueInternal = Effect.fn('createIssueInternal')(function* (
   ctx: ServiceCtx,
   raw: unknown,
   feedbackIds?: Readonly<string[]>,
-): Promise<CreatedIssue> {
-  const data = await parseIssueCreation(ctx, raw)
+): Effect.fn.Return<CreatedIssue, unknown, Crypto.Crypto> {
+  const data = yield* parseIssueCreation(ctx, raw)
   const { projectId, parentId } = data
   const { title, body, priority, assigneeId, labels } = data
 
-  await authorizeIssueCreation(ctx, data)
+  yield* Effect.promise(async () => authorizeIssueCreation(ctx, data))
 
   const { resolvedTypeId, resolvedStatusId, resolvedStatusKey, resolvedStatusCategory, cfWrites } =
-    await resolveCreateIssueDeps(ctx, data)
+    yield* Effect.promise(async () => resolveCreateIssueDeps(ctx, data))
 
-  const id = crypto.randomUUID()
+  const id = yield* commandUuid
   const nowTs = now()
   const resolvedBody = body ?? ''
 
@@ -376,31 +382,30 @@ const createIssueInternal = async function createIssueInternal(
     now: nowTs,
     feedbackIds,
   }
-  const statements = buildIssueCreationStatements(ctx, orm, { issueValues, cfWrites })
+  const statements = yield* buildIssueCreationStatements(ctx, orm, { issueValues, cfWrites })
 
-  const results = await ctx.db.batch<{ number?: number }>(statements)
+  const results = yield* Effect.promise(async () => ctx.db.batch<{ number?: number }>(statements))
   const number = results[0]?.results?.[0]?.number
   if (feedbackIds && Predicate.isNullish(number)) {
     throw new ConflictError('Feedback already converted or no longer available')
   }
 
   if (Predicate.isNotNullish(parentId) && String.isNonEmpty(parentId)) {
-    await cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${parentId}`)
+    yield* Effect.promise(async () => cache.invalidate(ctx.kv, `issue:${ctx.workspaceId}:${parentId}`))
   }
 
-  await broadcastWorkspaceEvent(ctx, {
-    type: 'issue.created',
-    projectId: data.projectId,
-    data: { id, number, title: data.title, status: resolvedStatusKey },
-  })
+  yield* Effect.promise(async () =>
+    broadcastWorkspaceEvent(ctx, {
+      type: 'issue.created',
+      projectId: data.projectId,
+      data: { id, number, title: data.title, status: resolvedStatusKey },
+    }),
+  )
 
   return { id, number }
-}
+}, Effect.uninterruptible)
 
-export const createIssue = async function createIssue(
-  ctx: ServiceCtx,
-  raw: unknown,
-): ReturnType<typeof createIssueInternal> {
+export const createIssue = function createIssue(ctx: ServiceCtx, raw: unknown): ReturnType<typeof createIssueInternal> {
   return createIssueInternal(ctx, raw)
 }
 
@@ -416,7 +421,7 @@ export const createIssueFromFeedback = async function createIssueFromFeedback(
   ctx: ServiceCtx,
   input: Readonly<{ projectId: string; title: string; body: string; priority: 'medium' }>,
   feedbackIds: Readonly<string[]>,
-): ReturnType<typeof createIssueInternal> {
+): Promise<CreatedIssue> {
   if (
     !feedbackIds.length ||
     feedbackIds.length > MAX_BULK_FEEDBACK_COUNT ||
@@ -425,5 +430,10 @@ export const createIssueFromFeedback = async function createIssueFromFeedback(
     throw new ValidationError(validationIssues(['Invalid feedback selection'], {}))
   }
   const { projectId, title, body, priority } = input
-  return createIssueInternal(ctx, { projectId, title, body, priority }, feedbackIds)
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The feedback conversion service awaits the guarded issue and feedback transaction before assembling its result.
+  return Effect.runPromise(
+    createIssueInternal(ctx, { projectId, title, body, priority }, feedbackIds).pipe(
+      Effect.provide(BrowserCrypto.layer),
+    ),
+  )
 }

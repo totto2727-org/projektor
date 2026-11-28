@@ -51,8 +51,7 @@ export const handleApiBinaryRequest = async function handleApiBinaryRequest(
     const actor = readFileActor(request)
     const ctx = await resolveCoreServiceCtx(
       actor,
-      fileWorkspaceId(url),
-      request.method === 'POST' ? 'write' : 'read',
+      { workspaceId: fileWorkspaceId(url), requiredCapability: request.method === 'POST' ? 'write' : 'read' },
       env,
     )
     if (url.pathname === '/wiki-export') {

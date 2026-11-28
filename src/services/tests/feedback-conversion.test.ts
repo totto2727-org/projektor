@@ -4,6 +4,8 @@ import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 import { bulkConvertToIssue, convertFeedbackToIssue } from '#commands/feedback.ts'
 import { createIssue } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
+import { runTestCrypto } from '#tests/run-crypto.ts'
+import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
@@ -88,16 +90,11 @@ const fixture = function fixture(concurrentBatches = 1): ReturnType<typeof creat
     INSERT INTO feedback_sources (id,token_hash,workspace_id,project_id,name,created_by,created_at)
       VALUES ('s','hash','w','p','Source','u',1);`)
   const { db, binds } = serialFeedbackDatabase(database, concurrentBatches)
-  const fetch = vi.fn<() => Promise<Response>>(async () => new Response())
+  const fetch = vi.fn<() => Promise<Response>>().mockResolvedValue(new Response())
   const ctx: ServiceCtx = {
     db,
-    kv: {
-      // oxlint-disable-next-line unicorn/no-null -- Native KV resolves a missing entry to null.
-      get: vi.fn<() => Promise<null>>().mockResolvedValue(null),
-      put: vi.fn<KVNamespace['put']>(),
-      delete: vi.fn<KVNamespace['delete']>(),
-    } as unknown as KVNamespace,
-    r2: {} as R2Bucket,
+    kv: inMemoryKV(),
+    r2: inMemoryR2(),
     workspaceId: 'w',
     userId: 'u',
     role: 'owner',
@@ -212,10 +209,14 @@ describe('feedback conversion transaction', () => {
 
   test('preserves ordinary issue creation and sequential number allocation', async () => {
     const testFixture = fixture()
-    await expect(createIssue(testFixture.ctx, { projectId: 'p', title: 'Normal' })).resolves.toMatchObject({
+    await expect(
+      runTestCrypto(createIssue(testFixture.ctx, { projectId: 'p', title: 'Normal' })),
+    ).resolves.toMatchObject({
       number: 1,
     })
-    await expect(createIssue(testFixture.ctx, { projectId: 'p', title: 'Normal two' })).resolves.toMatchObject({
+    await expect(
+      runTestCrypto(createIssue(testFixture.ctx, { projectId: 'p', title: 'Normal two' })),
+    ).resolves.toMatchObject({
       number: 2,
     })
     expect(testFixture.count('issues_fts')).toBe(2)

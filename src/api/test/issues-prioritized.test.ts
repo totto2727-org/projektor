@@ -11,6 +11,7 @@ import { getPrioritizedIssues } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -170,7 +171,7 @@ describe('covers PROJ-859: prioritization parity with the in-memory algorithm', 
     const expected = await reference(ctx, opts.includeBacklog)
     const limit = 25
 
-    const got = prioritizedResult.parse(await getPrioritizedIssues(ctx, { limit, ...opts }))
+    const got = prioritizedResult.parse(await runTestEffect(getPrioritizedIssues(ctx, { limit, ...opts })))
 
     const wanted = expected.filter(({ ready }) => allowedReadiness.has(ready))
     expect(got.issues.map((issue) => issue.id)).toStrictEqual(
@@ -190,7 +191,7 @@ describe('covers PROJ-859: bounded query count', () => {
   test('limit=10 over 1,000 open issues takes <= 10 D1 queries once rows are healed', async () => {
     const { ctx } = await seedWorkspaceWithIssues(1000)
     // The first call heals dor_* in batches
-    await getPrioritizedIssues(ctx, { limit: 10 })
+    await runTestEffect(getPrioritizedIssues(ctx, { limit: 10 }))
 
     const stored = await env.DB.prepare('SELECT COUNT(*) AS n FROM issues WHERE workspace_id = ? AND dor_ready IS NULL')
       .bind(ctx.workspaceId)
@@ -198,20 +199,20 @@ describe('covers PROJ-859: bounded query count', () => {
     expect(stored?.n).toBe(0)
 
     const prepares = vi.spyOn(env.DB, 'prepare')
-    const res = (await getPrioritizedIssues(ctx, { limit: 10 })) as { issues: unknown[] }
+    const res = (await runTestEffect(getPrioritizedIssues(ctx, { limit: 10 }))) as { issues: unknown[] }
     expect(res.issues).toHaveLength(10)
     expect(prepares.mock.calls.length).toBeLessThanOrEqual(10)
   })
 
   test('an issue body update keeps dor_ready current', async () => {
     const { ctx } = await seedWorkspaceWithIssues(6)
-    await getPrioritizedIssues(ctx, { limit: 10 })
+    await runTestEffect(getPrioritizedIssues(ctx, { limit: 10 }))
     const row = await env.DB.prepare('SELECT id FROM issues WHERE workspace_id = ? AND dor_ready = 0 LIMIT 1')
       .bind(ctx.workspaceId)
       .first<{ id: string }>()
     assert.isNotNull(row)
     const { updateIssue } = await import('#commands/issues.ts')
-    await updateIssue(ctx, row.id, { body: READY_BODY })
+    await runTestCrypto(updateIssue(ctx, row.id, { body: READY_BODY }))
     const after = await env.DB.prepare('SELECT dor_ready, dor_missing FROM issues WHERE id = ?')
       .bind(row.id)
       .first<{ dor_ready: number; dor_missing: string }>()
@@ -227,16 +228,20 @@ describe('covers PROJ-859: bounded query count', () => {
 describe('covers PROJ-920: string flags and limit are coerced like BooleanQueryParam / z.coerce', () => {
   test('includeBacklog: "false" and limit: "3" behave like false and 3', async () => {
     const { ctx } = await seedWorkspaceWithIssues(40)
-    const asBool = (await getPrioritizedIssues(ctx, {
-      limit: 3,
-      includeBacklog: false,
-      includeNotReady: true,
-    })) as { issues: { id: string }[] }
-    const asString = (await getPrioritizedIssues(ctx, {
-      limit: '3',
-      includeBacklog: 'false',
-      includeNotReady: '1',
-    })) as { issues: { id: string }[] }
+    const asBool = (await runTestEffect(
+      getPrioritizedIssues(ctx, {
+        limit: 3,
+        includeBacklog: false,
+        includeNotReady: true,
+      }),
+    )) as { issues: { id: string }[] }
+    const asString = (await runTestEffect(
+      getPrioritizedIssues(ctx, {
+        limit: '3',
+        includeBacklog: 'false',
+        includeNotReady: '1',
+      }),
+    )) as { issues: { id: string }[] }
     expect(asString.issues.map((issue) => issue.id)).toStrictEqual(asBool.issues.map((issue) => issue.id))
     expect(asString.issues).toHaveLength(3)
   })

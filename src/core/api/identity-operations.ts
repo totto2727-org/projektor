@@ -82,7 +82,7 @@ const resolveWorkspace = async function resolveWorkspace(
   if (!row) {
     throw coreFailure(HTTP_NOT_FOUND, 'Workspace not found')
   }
-  const ctx = await resolveCoreServiceCtx(actor, row.id, 'read', env)
+  const ctx = await resolveCoreServiceCtx(actor, { workspaceId: row.id, requiredCapability: 'read' }, env)
   return { ...row, role: ctx.role ?? 'viewer' }
 }
 

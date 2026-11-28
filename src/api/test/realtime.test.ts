@@ -11,6 +11,7 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import type { CoreActor } from '#core/authorization.ts'
 import { CORE_ACTOR_HEADER } from '#core/contract.ts'
+import { runTestCrypto } from '#tests/run-crypto.ts'
 import type { ApiEnv, HonoEnv, RealtimeEvent } from '#types'
 
 import { env } from './fixture-api.ts'
@@ -416,7 +417,9 @@ describe('realtime WebSockets (Opt-In)', () => {
       }),
       workspaceHub: namespace as unknown as DurableObjectNamespace,
     }
-    const created = await createIssue(ctx, { projectId: scenario.projectId, title: 'Realtime test issue' })
+    const created = await runTestCrypto(
+      createIssue(ctx, { projectId: scenario.projectId, title: 'Realtime test issue' }),
+    )
     expect(isNonEmptyText(created.id)).toBe(true)
     expect(fetchMock.mock.calls.some(isIssueCreatedBroadcast)).toBe(true)
   })

@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
-import { Predicate } from 'effect'
+import type { Crypto } from 'effect'
+import { Effect, Iterable, Predicate } from 'effect'
 import type { z } from 'zod'
 
 import type { UpdateIssueSchema } from '#contracts/inputs/issues.ts'
@@ -10,6 +11,7 @@ import { schema } from '#db'
 import type { drizzle } from '#db'
 
 import { canWriteProject, effectiveProjectRole, isWorkspaceAdmin } from './access.ts'
+import { commandUuid } from './command-uuid.ts'
 import { dorColumns } from './definition-of-ready.ts'
 import { ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import type { resolveStatus } from './task-statuses.ts'
@@ -32,7 +34,7 @@ export const now = function now(): number {
  * being a separate awaited round trip. recordActivity itself is left unchanged for its
  * other (non-batched) callers (wiki_page, project, group).
  */
-export const buildActivityInsertStatement = function buildActivityInsertStatement(
+export const buildActivityInsertStatement = Effect.fn('buildActivityInsertStatement')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   opts: Readonly<{
@@ -42,13 +44,13 @@ export const buildActivityInsertStatement = function buildActivityInsertStatemen
     diff?: Record<string, unknown>
     requireExistingIssue?: boolean
   }>,
-): D1PreparedStatement {
+): Effect.fn.Return<D1PreparedStatement, unknown, Crypto.Crypto> {
   if (opts.requireExistingIssue === true) {
     return ctx.db
       .prepare(`INSERT INTO activity (id,workspace_id,entity_type,entity_id,actor_id,action,diff,created_at)
       SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM issues WHERE id=? AND workspace_id=?)`)
       .bind(
-        crypto.randomUUID(),
+        yield* commandUuid,
         ctx.workspaceId,
         opts.entityType,
         opts.entityId,
@@ -65,7 +67,7 @@ export const buildActivityInsertStatement = function buildActivityInsertStatemen
     .insert(schema.activity)
     .values(
       fieldsInOrder([
-        ['id', crypto.randomUUID()],
+        ['id', yield* commandUuid],
         ['workspaceId', ctx.workspaceId],
         ['entityType', opts.entityType],
         ['entityId', opts.entityId],
@@ -77,7 +79,7 @@ export const buildActivityInsertStatement = function buildActivityInsertStatemen
     )
     .toSQL()
   return ctx.db.prepare(query.sql).bind(...query.params)
-}
+})
 
 export const requireIssueProjectWrite = async function requireIssueProjectWrite(
   ctx: ServiceCtx,
@@ -322,4 +324,40 @@ export const classifyStatusTransition = function classifyStatusTransition(
     ['enteringInReview', enteringInReview],
     ['enteringDone', enteringDone],
   ])
+}
+
+/*
+ * PROJ-869: body can be arbitrarily large and is already persisted on the issue row
+ * itself and re-indexed into issues_fts on every update — storing it again in `diff`
+ * (kept for the activity retention window) is the dominant source of the `activity`
+ * table's growth. Record just that body changed, not the text itself; every other field
+ * here is a small scalar, so those keep recording the actual (new) value.
+ */
+export const buildIssueActivityDiff = function buildIssueActivityDiff(data: UpdateIssueData): Record<string, unknown> {
+  const diff: Record<string, unknown> = {}
+  if (Predicate.isNotNullish(data.title)) {
+    diff.title = data.title
+  }
+  if (Predicate.isNotNullish(data.body)) {
+    diff.bodyChanged = true
+  }
+  if (Predicate.isNotNullish(data.status)) {
+    diff.status = data.status
+  }
+  if (Predicate.isNotNullish(data.priority)) {
+    diff.priority = data.priority
+  }
+  if (Predicate.isNotNullish(data.labels)) {
+    diff.labels = data.labels
+  }
+  Iterable.forEach(['statusId', 'assigneeId', 'parentId', 'typeId'] as const, (key) => {
+    if (key in data) {
+      // oxlint-disable-next-line unicorn/no-null -- The stored activity diff distinguishes cleared references from omitted fields.
+      diff[key] = data[key] ?? null
+    }
+  })
+  if (Predicate.isNotNullish(data.customFields)) {
+    diff.customFields = data.customFields
+  }
+  return diff
 }
