@@ -9,6 +9,7 @@ import { Button } from '@/components/generated/button'
 // Generated shadcn 4.21.1 base-nova behavior and styling are otherwise unchanged.
 import { cn } from '@/lib/utils'
 
+// oxlint-disable-next-line react/forbid-component-props -- Button forwards positioning classes to the dialog close control.
 const closeIconButton = <Button variant='ghost' className='absolute top-2 right-2' size='icon-sm' />
 const footerCloseButton = <Button variant='outline' />
 
