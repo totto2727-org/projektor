@@ -1,7 +1,7 @@
 'use client'
 
 import { query as serverQuery } from '@effront/core/query'
-import { Array, Effect, Schema } from 'effect'
+import { Array, Effect, Predicate, Schema } from 'effect'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ChangeEvent, KeyboardEvent, InputEvent, JSX } from 'react'
 
@@ -156,7 +156,7 @@ export const WikiPageLinkForm = ({
   const selectWikiPage = useCallback(
     (event: React.MouseEvent<HTMLButtonElement>): void => {
       const id = event.currentTarget.dataset.pageId
-      if (id !== undefined) {
+      if (Predicate.isNotNullish(id)) {
         onLink(id)
       }
     },
