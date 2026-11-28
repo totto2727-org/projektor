@@ -1,4 +1,5 @@
 'use client'
+import { useCallback } from 'react'
 import type { JSX } from 'react'
 
 import { navigateIssues } from '@/features/issues/utils/navigation.ts'
@@ -26,12 +27,15 @@ export const IssueList = ({ workspaceSlug, initialData, route }: Props): JSX.Ele
    * cannot change the initial tree or replace primary data after hydration.
    */
   const { view } = initialData
-  const setView = (next: ViewMode): void => {
-    const params = new URLSearchParams(route.search)
-    params.set('view', next)
-    params.delete('cursor')
-    navigateIssues(`${route.pathname}?${params}`)
-  }
+  const setView = useCallback(
+    (next: ViewMode): void => {
+      const params = new URLSearchParams(route.search)
+      params.set('view', next)
+      params.delete('cursor')
+      navigateIssues(`${route.pathname}?${params}`)
+    },
+    [route.pathname, route.search],
+  )
 
   const filters = useIssueFilters(route.search, initialData.project?.key ?? '', initialData.projects)
   const search = useIssueSearch(initialData.search, route)
