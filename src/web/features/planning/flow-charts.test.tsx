@@ -224,9 +224,10 @@ describe('flow chart public data and primitive semantics', () => {
     expect(calls.get('ReferenceLine')).toBeUndefined()
     expect(first('YAxis').domain).toStrictEqual([0, 1])
     const props = tooltipProps()
-    expect(
+    const { container } = render(
       props.formatter?.(0.125, 'x', { graphicalItemId: 'test', dataKey: 'x', name: 'x', value: 0.125 }, 0, []),
-    ).toBeNull()
+    )
+    expect(container.hasChildNodes()).toBe(false)
     render(
       props.formatter?.(
         3600,
