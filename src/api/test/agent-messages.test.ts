@@ -19,6 +19,7 @@ import {
 import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 import { resetRateLimits } from './rate-limit-reset.ts'
 import {
+  JsonRecordResponse,
   MessageBodiesResponse,
   IdResponse,
   parseNativeMcpText,
@@ -29,13 +30,7 @@ import {
 type AgentMessagesFixture = Awaited<ReturnType<typeof seedIssueFixture>> &
   Readonly<{
     listMessages: (params?: Record<string, string>, bearerToken?: string, workspaceSlug?: string) => Promise<Response>
-    mcpCall: (
-      method: string,
-      args: Record<string, unknown>,
-      bearerToken?: string,
-      workspaceSlug?: string,
-      wsId?: string,
-    ) => Promise<Response>
+    mcpCall: (method: string, args: Record<string, unknown>, bearerToken?: string) => Promise<Response>
     ownSession: (id: string) => Promise<void>
     postMessage: (body: Record<string, unknown>, bearerToken?: string, workspaceSlug?: string) => Promise<Response>
   }>
@@ -87,16 +82,14 @@ const seedAgentMessagesFixture = async function seedAgentMessagesFixture(): Prom
     method: string,
     args: Record<string, unknown>,
     bearerToken = token,
-    workspaceSlug = slug,
-    wsId: string = workspaceId,
   ): Promise<Response> {
     return fetchNativeApi(
-      `http://localhost/mcp/${wsId}`,
+      `http://localhost/mcp/${workspaceId}`,
       requestOptionsWithBody(
         'POST',
         {
           Authorization: `Bearer ${bearerToken}`,
-          'X-Workspace-Slug': workspaceSlug,
+          'X-Workspace-Slug': slug,
           'Content-Type': 'application/json',
         },
         JSON.stringify({
@@ -119,31 +112,167 @@ const seedAgentMessagesFixture = async function seedAgentMessagesFixture(): Prom
   return { ...fixture, listMessages, mcpCall, ownSession, postMessage }
 }
 
+const heartbeatOf = async function heartbeatOf(id: string): Promise<number> {
+  const row = await env.DB.prepare('SELECT last_heartbeat_at FROM agent_sessions WHERE id = ?')
+    .bind(id)
+    .first<{ last_heartbeat_at: number }>()
+  assert.exists(row)
+  return row.last_heartbeat_at
+}
+
+const postThreeMessages = async function postThreeMessages(
+  { postMessage }: AgentMessagesFixture,
+  scope: string,
+): Promise<void> {
+  // Post 3 messages so we can page with limit=2
+  const r1 = await postMessage({ scope, body: 'message one' })
+  expect(r1.status).toBe(201)
+  const r2 = await postMessage({ scope, body: 'message two' })
+  expect(r2.status).toBe(201)
+  const res3 = await postMessage({ scope, body: 'message three' })
+  const msg3 = await readNativeJson(
+    res3,
+    Schema.Struct({ body: Schema.String, id: Schema.String, scope: Schema.String }),
+  )
+  expect({ status: res3.status, body: msg3.body, scope: msg3.scope }).toStrictEqual({
+    status: 201,
+    body: 'message three',
+    scope,
+  })
+}
+const verifyMcpPagination = async function verifyMcpPagination(
+  { mcpCall, workspaceId, userId }: AgentMessagesFixture,
+  scope: string,
+): Promise<void> {
+  // Verify via MCP
+  const token4 = await seedToken(workspaceId, userId)
+  const mcpRes = await mcpCall('list_messages', { scope }, token4)
+  const mcpBody = await readNativeJson(mcpRes, RpcTextResponse)
+  const mcpData = parseNativeMcpText(mcpBody.result.content[0].text, MessageBodiesResponse)
+  expect({ status: mcpRes.status, count: mcpData.items.length }).toStrictEqual({ status: 200, count: 3 })
+
+  /*
+   * PROJ-920: MCP paging round-trip — page 1's nextCursor (a "createdAt:id" string)
+   * must be accepted back by the argument validator.
+   */
+  const token5 = await seedToken(workspaceId, userId)
+  const p1Res = await mcpCall('list_messages', { scope, limit: 2 }, token5)
+  const p1Body = await readNativeJson(p1Res, RpcTextResponse)
+  const p1 = parseNativeMcpText(
+    p1Body.result.content[0].text,
+    Schema.Struct({ nextCursor: Schema.Union([Schema.String, Schema.Null]) }),
+  )
+  expect(p1.nextCursor).toSatisfy(Predicate.isString)
+  const p2Res = await mcpCall('list_messages', { scope, limit: 2, cursor: p1.nextCursor }, token5)
+  const p2Body = await readNativeJson(p2Res, OptionalMessageResult)
+  const p2 = readOptionalMessageResult(p2Body)
+  expect({ rpcError: p2Body.error, messages: p2.items.map((item) => item.body) }).toStrictEqual({
+    rpcError: undefined,
+    messages: ['message three'],
+  })
+}
+const startContendedClaim = async function startContendedClaim(
+  { mcpCall }: AgentMessagesFixture,
+  issueId: string,
+  scope: string,
+): Promise<{ agent1: { id: string }; agent2: { id: string } }> {
+  // Phase 1 (token): register agents, claim, conflict, post message
+  const agent1Res = await mcpCall('register_agent', { name: 'agent-one' })
+  expect(agent1Res.status).toBe(200)
+  const a1Body = await readNativeJson(agent1Res, RpcTextResponse)
+  const agent1 = parseNativeMcpText(a1Body.result.content[0].text, IdResponse)
+
+  const agent2Res = await mcpCall('register_agent', { name: 'agent-two' })
+  expect(agent2Res.status).toBe(200)
+  const a2Body = await readNativeJson(agent2Res, RpcTextResponse)
+  const agent2 = parseNativeMcpText(a2Body.result.content[0].text, IdResponse)
+
+  // Agent 1 claims path A
+  const claimRes = await mcpCall('claim_files', { issueId, agentId: agent1.id, paths: ['src/coord.ts'] })
+
+  const claimBody = await readNativeJson(claimRes, RpcTextResponse)
+  expect({
+    status: claimRes.status,
+    claim: parseNativeMcpText(claimBody.result.content[0].text, JsonRecordResponse),
+  }).toMatchObject({
+    status: 200,
+    claim: {
+      created: [{ path: 'src/coord.ts' }],
+    },
+  })
+
+  // Agent 2 tries to claim path A without force — expect conflict
+  const conflictRes = await mcpCall('claim_files', {
+    issueId,
+    agentId: agent2.id,
+    paths: ['src/coord.ts'],
+    force: false,
+  })
+  const conflictBody = await readNativeJson(conflictRes, Schema.Struct({ error: Schema.optional(Schema.Unknown) }))
+  expect({
+    status: conflictRes.status,
+    rpcError: conflictBody.error,
+    toolCode: toolError(conflictBody)?.code,
+  }).toStrictEqual({ status: 200, rpcError: undefined, toolCode: 'conflict' })
+
+  // Agent 2 posts a message to the issue channel
+  const postMsgRes = await mcpCall('post_message', {
+    scope,
+    agentId: agent2.id,
+    body: 'agent2 needs src/coord.ts — can you release?',
+  })
+  expect(postMsgRes.status).toBe(200)
+
+  return { agent1, agent2 }
+}
+const verifyForcedClaim = async function verifyForcedClaim(
+  { mcpCall, token, userId, projectId, workspaceId }: AgentMessagesFixture,
+  agent2: { id: string },
+): Promise<void> {
+  // Phase 3 (token3): agent2 force-claims path B; assert override notice in list_messages
+  await resetRateLimits()
+  const token3 = token
+  const issue3 = await seedIssue(workspaceId, projectId, userId, { title: 'Force Issue' })
+
+  const forceRes = await mcpCall(
+    'claim_files',
+    { issueId: issue3.id, agentId: agent2.id, paths: ['src/forced.ts'], force: true },
+    token3,
+  )
+  const forceBody = await readNativeJson(forceRes, RpcTextResponse)
+  const forceData = parseNativeMcpText(
+    forceBody.result.content[0].text,
+    Schema.Struct({ overridden: Schema.Array(Schema.Unknown).pipe(Schema.mutable) }),
+  )
+  expect({ status: forceRes.status, overridden: forceData.overridden.length }).toStrictEqual({
+    status: 200,
+    overridden: 1,
+  })
+
+  // The force-override notice should appear in the issue3 scope channel (Epic B wiring)
+  const noticeScope = `issue:${issue3.id}`
+  const noticeRes = await mcpCall('list_messages', { scope: noticeScope }, token3)
+  expect(noticeRes.status).toBe(200)
+  const noticeBody = await readNativeJson(noticeRes, RpcTextResponse)
+  const noticeData = parseNativeMcpText(noticeBody.result.content[0].text, MessageBodiesResponse)
+  expect(
+    noticeData.items.some((item) => item.body.includes('force-claimed') && item.body.includes('src/forced.ts')),
+  ).toBe(true)
+}
+
+const CreatedClaim = Schema.Struct({ issueId: Schema.String })
+const CreatedClaimsResponse = Schema.Struct({ created: Schema.Array(CreatedClaim) })
 describe('agent Messages API', () => {
   /*
    * C1: post_message to issue scope; list_messages returns it; cursor pagination stable
    * token: POST×3 (3/5); token2: GET all (1/5) + GET page2 (2/5); token3: GET page1 (1/5); token4: MCP (1/5)
    */
   test('c1: post_message({scope:issue}) and list_messages with cursor pagination (no dupes/gaps)', async () => {
-    const { issueId, listMessages, mcpCall, postMessage, slug, userId, workspaceId } = await seedAgentMessagesFixture()
+    const fixture = await seedAgentMessagesFixture()
+    const { issueId, listMessages, slug, userId, workspaceId } = fixture
     const scope = `issue:${issueId}`
 
-    // Post 3 messages so we can page with limit=2
-    const r1 = await postMessage({ scope, body: 'message one' })
-    expect(r1.status).toBe(201)
-    const r2 = await postMessage({ scope, body: 'message two' })
-    expect(r2.status).toBe(201)
-    const res3 = await postMessage({ scope, body: 'message three' })
-    const msg3 = await readNativeJson(
-      res3,
-      Schema.Struct({ body: Schema.String, id: Schema.String, scope: Schema.String }),
-    )
-    expect({ status: res3.status, body: msg3.body, scope: msg3.scope }).toStrictEqual({
-      status: 201,
-      body: 'message three',
-      scope,
-    })
-
+    await postThreeMessages(fixture, scope)
     // Use token2 for list operations — verify all 3 are visible, then grab page 2
     const token2 = await seedToken(workspaceId, userId)
 
@@ -175,37 +304,13 @@ describe('agent Messages API', () => {
     expect({
       status: page2Res.status,
       messages: page2.items.map((item) => item.body),
-      nextCursor: page2.nextCursor,
-    }).toStrictEqual({ status: 200, messages: ['message three'], nextCursor: null })
+    }).toStrictEqual({ status: 200, messages: ['message three'] })
+    expect(page2.nextCursor).toBeNull()
 
-    // Verify via MCP
-    const token4 = await seedToken(workspaceId, userId)
-    const mcpRes = await mcpCall('list_messages', { scope }, token4, slug)
-    const mcpBody = await readNativeJson(mcpRes, RpcTextResponse)
-    const mcpData = parseNativeMcpText(mcpBody.result.content[0].text, MessageBodiesResponse)
-    expect({ status: mcpRes.status, count: mcpData.items.length }).toStrictEqual({ status: 200, count: 3 })
-
-    /*
-     * PROJ-920: MCP paging round-trip — page 1's nextCursor (a "createdAt:id" string)
-     * must be accepted back by the argument validator.
-     */
-    const token5 = await seedToken(workspaceId, userId)
-    const p1Res = await mcpCall('list_messages', { scope, limit: 2 }, token5, slug)
-    const p1Body = await readNativeJson(p1Res, RpcTextResponse)
-    const p1 = parseNativeMcpText(
-      p1Body.result.content[0].text,
-      Schema.Struct({ nextCursor: Schema.Union([Schema.String, Schema.Null]) }),
-    )
-    expect(p1.nextCursor).toSatisfy(Predicate.isString)
-    const p2Res = await mcpCall('list_messages', { scope, limit: 2, cursor: p1.nextCursor }, token5, slug)
-    const p2Body = await readNativeJson(p2Res, OptionalMessageResult)
-    const p2 = readOptionalMessageResult(p2Body)
-    expect({ rpcError: p2Body.error, messages: p2.items.map((item) => item.body) }).toStrictEqual({
-      rpcError: undefined,
-      messages: ['message three'],
-    })
+    await verifyMcpPagination(fixture, scope)
   })
-
+})
+describe('message visibility', () => {
   // C2: workspace scope; messages visible via workspace scope; not returned under issue scope
   // 3 requests (post, list workspace scope, list issue scope) — within RATE_LIMIT_API_MAX=5
   test('c2: workspace-scoped post_message visible under workspace scope; not under issue scope', async () => {
@@ -244,59 +349,22 @@ describe('agent Messages API', () => {
 
   // C3: CAPSTONE — spans agents + file-claims + agent-messages
   // Uses multiple tokens to stay within rate limit (5 per token)
+})
+describe('coordinated file claims', () => {
   // PROJ-248: many sequential MCP round-trips; full-suite contention pushes this past the 5s default
   test('c3: capstone — two agents coordinate via messages; force-claim posts override notice', async () => {
-    const { mcpCall, projectId, slug, token, userId, workspaceId } = await seedAgentMessagesFixture()
+    const fixture = await seedAgentMessagesFixture()
+    const { mcpCall, projectId, token, userId, workspaceId } = fixture
     const issue2 = await seedIssue(workspaceId, projectId, userId, { title: 'Agent Issue' })
     const scope = `issue:${issue2.id}`
 
-    // Phase 1 (token): register agents, claim, conflict, post message
-    const agent1Res = await mcpCall('register_agent', { name: 'agent-one' })
-    expect(agent1Res.status).toBe(200)
-    const a1Body = await readNativeJson(agent1Res, RpcTextResponse)
-    const agent1 = parseNativeMcpText(a1Body.result.content[0].text, IdResponse)
-
-    const agent2Res = await mcpCall('register_agent', { name: 'agent-two' })
-    expect(agent2Res.status).toBe(200)
-    const a2Body = await readNativeJson(agent2Res, RpcTextResponse)
-    const agent2 = parseNativeMcpText(a2Body.result.content[0].text, IdResponse)
-
-    // Agent 1 claims path A
-    const claimRes = await mcpCall('claim_files', { issueId: issue2.id, agentId: agent1.id, paths: ['src/coord.ts'] })
-    expect(claimRes.status).toBe(200)
-    const claimBody = await readNativeJson(claimRes, RpcTextResponse)
-    expect(JSON.parse(claimBody.result.content[0].text)).toMatchObject({
-      created: [{ path: 'src/coord.ts' }],
-    })
-
-    // Agent 2 tries to claim path A without force — expect conflict
-    const conflictRes = await mcpCall('claim_files', {
-      issueId: issue2.id,
-      agentId: agent2.id,
-      paths: ['src/coord.ts'],
-      force: false,
-    })
-    const conflictBody = await readNativeJson(conflictRes, Schema.Struct({ error: Schema.optional(Schema.Unknown) }))
-    expect({
-      status: conflictRes.status,
-      rpcError: conflictBody.error,
-      toolCode: toolError(conflictBody)?.code,
-    }).toStrictEqual({ status: 200, rpcError: undefined, toolCode: 'conflict' })
-
-    // Agent 2 posts a message to the issue channel
-    const postMsgRes = await mcpCall('post_message', {
-      scope,
-      agentId: agent2.id,
-      body: 'agent2 needs src/coord.ts — can you release?',
-    })
-    expect(postMsgRes.status).toBe(200)
-
+    const { agent1, agent2 } = await startContendedClaim(fixture, issue2.id, scope)
     // A fleet session belongs to its credential, not every token owned by this user.
     // Reset the fixture budget between phases without impersonating the fleet from a new token.
     await resetRateLimits()
     const token2 = token
 
-    const readRes = await mcpCall('list_messages', { scope }, token2, slug)
+    const readRes = await mcpCall('list_messages', { scope }, token2)
     const readBody = await readNativeJson(readRes, RpcTextResponse)
     const readData = parseNativeMcpText(readBody.result.content[0].text, MessageBodiesResponse)
     expect({
@@ -305,7 +373,7 @@ describe('agent Messages API', () => {
     }).toStrictEqual({ status: 200, hasReleaseRequest: true })
 
     // Agent 1 releases path A
-    const releaseRes = await mcpCall('release_files', { paths: ['src/coord.ts'], issueId: issue2.id }, token2, slug)
+    const releaseRes = await mcpCall('release_files', { paths: ['src/coord.ts'], issueId: issue2.id }, token2)
     expect(releaseRes.status).toBe(200)
 
     // Agent 2 re-claims path A successfully
@@ -313,13 +381,9 @@ describe('agent Messages API', () => {
       'claim_files',
       { issueId: issue2.id, agentId: agent2.id, paths: ['src/coord.ts'] },
       token2,
-      slug,
     )
     const reclaimBody = await readNativeJson(reclaimRes, RpcTextResponse)
-    const reclaimData = parseNativeMcpText(
-      reclaimBody.result.content[0].text,
-      Schema.Struct({ created: Schema.Array(Schema.Struct({ issueId: Schema.String })).pipe(Schema.mutable) }),
-    )
+    const reclaimData = parseNativeMcpText(reclaimBody.result.content[0].text, CreatedClaimsResponse)
     expect({ status: reclaimRes.status, issueId: reclaimData.created[0].issueId }).toStrictEqual({
       status: 200,
       issueId: issue2.id,
@@ -330,42 +394,13 @@ describe('agent Messages API', () => {
       'claim_files',
       { issueId: issue2.id, agentId: agent1.id, paths: ['src/forced.ts'] },
       token2,
-      slug,
     )
     expect(claimBRes.status).toBe(200)
 
-    // Phase 3 (token3): agent2 force-claims path B; assert override notice in list_messages
-    await resetRateLimits()
-    const token3 = token
-    const issue3 = await seedIssue(workspaceId, projectId, userId, { title: 'Force Issue' })
-
-    const forceRes = await mcpCall(
-      'claim_files',
-      { issueId: issue3.id, agentId: agent2.id, paths: ['src/forced.ts'], force: true },
-      token3,
-      slug,
-    )
-    const forceBody = await readNativeJson(forceRes, RpcTextResponse)
-    const forceData = parseNativeMcpText(
-      forceBody.result.content[0].text,
-      Schema.Struct({ overridden: Schema.Array(Schema.Unknown).pipe(Schema.mutable) }),
-    )
-    expect({ status: forceRes.status, overridden: forceData.overridden.length }).toStrictEqual({
-      status: 200,
-      overridden: 1,
-    })
-
-    // The force-override notice should appear in the issue3 scope channel (Epic B wiring)
-    const noticeScope = `issue:${issue3.id}`
-    const noticeRes = await mcpCall('list_messages', { scope: noticeScope }, token3, slug)
-    expect(noticeRes.status).toBe(200)
-    const noticeBody = await readNativeJson(noticeRes, RpcTextResponse)
-    const noticeData = parseNativeMcpText(noticeBody.result.content[0].text, MessageBodiesResponse)
-    expect(
-      noticeData.items.some((item) => item.body.includes('force-claimed') && item.body.includes('src/forced.ts')),
-    ).toBe(true)
+    await verifyForcedClaim(fixture, agent2)
   }, 15_000)
-
+})
+describe('workspace isolation', () => {
   // C4: workspace isolation; issue-scope isolation; cursor stability
   // 4 requests (post, list from other ws, post other-issue, list-ws scope) within limit
   test('c4: workspace isolation and issue-scope isolation', async () => {
@@ -418,14 +453,6 @@ describe('agent Messages API', () => {
   })
 
   // --- Heartbeat refresh on a live agentId (PROJ-929) ---
-
-  const heartbeatOf = async function heartbeatOf(id: string): Promise<number> {
-    const row = await env.DB.prepare('SELECT last_heartbeat_at FROM agent_sessions WHERE id = ?')
-      .bind(id)
-      .first<{ last_heartbeat_at: number }>()
-    assert.exists(row)
-    return row.last_heartbeat_at
-  }
 
   test("post_message refreshes a live agentId's heartbeat, but never revives a stale one", async () => {
     const { issueId, ownSession, postMessage, workspaceId } = await seedAgentMessagesFixture()
