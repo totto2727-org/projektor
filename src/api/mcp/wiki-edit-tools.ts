@@ -174,7 +174,8 @@ export const wikiEditTools: MCPTool[] = [
       'Delete a wiki page by slug (not allowed for viewers). By default any child pages are ' +
       "promoted to the deleted page's parent; pass cascade=true to delete the whole subtree instead.",
     async handler(input, ctx) {
-      const { slug, cascade } = input as { slug: string; cascade?: boolean }
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires slug; cascade remains unknown for the downstream delete-options schema.
+      const { slug, cascade } = input as { slug: string; cascade?: unknown }
       return wikiService.deleteWikiPage(ctx, slug, { cascade })
     },
     inputSchema: requiredObjectInputSchema(['slug'], {
