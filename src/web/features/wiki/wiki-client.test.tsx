@@ -372,6 +372,36 @@ describe('wiki page client', () => {
       )
     })
 
+    test('drops queued typing when publication cannot acknowledge the draft head', async () => {
+      timers()
+      const publication = Promise.withResolvers<Awaited<ReturnType<typeof saveWikiPage>>>()
+      vi.mocked(saveWikiPage).mockReturnValueOnce(publication.promise)
+      const initial = seed()
+      vi.mocked(getWikiPage).mockResolvedValue({
+        ok: true,
+        value: {
+          ...initial.page,
+          project_id: initial.page.project_id ?? JSON_NULL,
+          content: 'A',
+          revisionId: 'published-page',
+        },
+      })
+      render(<WikiPageClient initial={initial} />)
+      fireEvent.change(screen.getByLabelText('Markdown'), { target: { value: 'A' } })
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      })
+      expect(saveWikiPage).toHaveBeenCalledOnce()
+      fireEvent.change(screen.getByLabelText('Markdown'), { target: { value: 'B' } })
+      await debounce()
+      expect(saveWikiDraft).not.toHaveBeenCalled()
+      await act(async () => {
+        publication.resolve({ ok: true, value: { draftRevision: null, ok: true } })
+      })
+      expect(screen.getByLabelText<HTMLTextAreaElement>('Markdown').value).toBe('B')
+      expect(saveWikiDraft).not.toHaveBeenCalled()
+    })
+
     test('flushes newer typing on unmount after pending publication without resurrecting the submitted snapshot', async () => {
       const publication = Promise.withResolvers<Awaited<ReturnType<typeof saveWikiPage>>>()
       vi.mocked(saveWikiPage).mockReturnValueOnce(publication.promise)
@@ -392,6 +422,7 @@ describe('wiki page client', () => {
     })
 
     test('keeps text and the restore choice when a delayed discard fails', async () => {
+      timers()
       const deletion = Promise.withResolvers<Awaited<ReturnType<typeof discardWikiDraft>>>()
       vi.mocked(discardWikiDraft).mockReturnValueOnce(deletion.promise)
       render(<WikiPageClient initial={seedRecoverableDraft()} />)
@@ -400,12 +431,15 @@ describe('wiki page client', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
       })
       fireEvent.change(screen.getByLabelText('Markdown'), { target: { value: 'Local B' } })
+      await debounce()
+      expect(saveWikiDraft).not.toHaveBeenCalled()
       await act(async () => {
         deletion.resolve({ message: 'Unavailable', ok: false, status: 503 })
       })
       expect(screen.getByLabelText<HTMLTextAreaElement>('Markdown').value).toBe('Local B')
       expect(screen.getByRole('button', { name: 'Restore' })).toBeInstanceOf(Element)
       expect(screen.getByText(/Save failed/u)).toBeInstanceOf(Element)
+      expect(saveWikiDraft).not.toHaveBeenCalled()
     })
 
     test('preserves newer local typing when discard succeeds, then autosaves it under the new head', async () => {
