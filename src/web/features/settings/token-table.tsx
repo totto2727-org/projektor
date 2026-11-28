@@ -32,6 +32,7 @@ export const TokenTable = ({ tokens, state }: { tokens: Token[]; state: RevokeSt
   if (!tokens.length) {
     return (
       <EmptyState
+        // oxlint-disable-next-line react/forbid-component-props -- EmptyState forwards these surface and border classes to its root.
         className='bg-surface rounded-lg border border-border'
         title='No API tokens yet.'
         description='Create a token to allow agents and scripts to authenticate.'
@@ -47,10 +48,12 @@ export const TokenTable = ({ tokens, state }: { tokens: Token[]; state: RevokeSt
       )
       return (
         <TableRow key={token.id}>
+          {/* oxlint-disable-next-line react/forbid-component-props -- TableCell applies the name emphasis to its cell. */}
           <TableCell className='text-text-base font-medium'>{token.name}</TableCell>
           <TableCell muted>{formatTokenScopes(token.scopes)}</TableCell>
           <TableCell muted>{formatDate(token.createdAt)}</TableCell>
           <TableCell
+            // oxlint-disable-next-line react/forbid-component-props -- TableCell applies the expiry state color and font to its cell.
             className={`font-mono text-[0.8rem] ${Predicate.isNotNullish(token.expiresAt) && token.expiresAt < currentEpochMilliseconds() / MILLISECONDS_PER_SECOND ? 'text-danger-text' : 'text-text-muted'}`}
           >
             {Predicate.isNullish(token.expiresAt) ? 'No expiry' : formatDate(token.expiresAt)}
