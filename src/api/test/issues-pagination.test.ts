@@ -3,7 +3,8 @@ import { describe, expect, test } from 'vite-plus/test'
 
 // PROJ-857: issue list pagination + query plans.
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { runInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssueFixture } from './helpers.ts'
@@ -21,7 +22,7 @@ describe('covers PROJ-857: issue list cursor', () => {
 				 VALUES (?, ?, ?, ?, ?, 'todo', 'none', '[]', ?, ?, ?)`,
       )
         .bind(
-          crypto.randomUUID(),
+          await runTestEffect(fixtureUuid),
           testFixture.workspaceId,
           testFixture.projectId,
           issueNumber,
@@ -37,14 +38,9 @@ describe('covers PROJ-857: issue list cursor', () => {
       .run()
 
     const seen: string[] = []
-    let cursor: string | null = null
-    let pages = 0
     const totals: (number | null)[] = []
+    const qs = new URLSearchParams({ projectId: testFixture.projectId, limit: '10' })
     do {
-      const qs = new URLSearchParams({ projectId: testFixture.projectId, limit: '10' })
-      if (Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor)) {
-        qs.set('cursor', cursor)
-      }
       // oxlint-disable-next-line eslint/no-await-in-loop -- Each request uses the nextCursor validated from the preceding response.
       const res = await fetchNativeApi(`http://localhost/api/issues?${qs}`, {
         headers: authHeaders(testFixture.token, testFixture.slug),
@@ -59,14 +55,17 @@ describe('covers PROJ-857: issue list cursor', () => {
       const body = await readNativeJson(res, bodyShape)
       totals.push(body.total)
       seen.push(...body.items.map((item) => item.id))
-      cursor = body.nextCursor
-      pages += 1
-    } while (Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) && pages < 10)
+      if (Predicate.isNullish(body.nextCursor) || !String.isNonEmpty(body.nextCursor)) {
+        break
+      }
+      qs.set('cursor', body.nextCursor)
+    } while (totals.length < 10)
 
+    // oxlint-disable-next-line unicorn/no-null -- Cursor pages explicitly return JSON null for the total after the first page.
     expect(totals).toStrictEqual([35, null, null, null])
     expect(seen).toHaveLength(35)
     expect(new Set(seen).size).toBe(35)
-    expect(pages).toBe(4)
+    expect(totals).toHaveLength(4)
   })
 
   test('still accepts a legacy numeric cursor', async () => {
@@ -81,14 +80,14 @@ describe('covers PROJ-857: issue list cursor', () => {
   })
 })
 
-describe('covers PROJ-857: hot queries use an index (no table scan, no temp sort)', () => {
-  const plan = async function plan(query: string, ...binds: unknown[]): Promise<string> {
-    const rows = await env.DB.prepare(`EXPLAIN QUERY PLAN ${query}`)
-      .bind(...binds)
-      .all<{ detail: string }>()
-    return rows.results.map((result) => result.detail).join(' | ')
-  }
+const plan = async function plan(query: string, ...binds: unknown[]): Promise<string> {
+  const rows = await env.DB.prepare(`EXPLAIN QUERY PLAN ${query}`)
+    .bind(...binds)
+    .all<{ detail: string }>()
+  return rows.results.map((result) => result.detail).join(' | ')
+}
 
+describe('covers PROJ-857: hot queries use an index (no table scan, no temp sort)', () => {
   test.each([
     [
       'project list',
