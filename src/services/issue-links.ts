@@ -58,13 +58,12 @@ export const listLinksForIssue = function listLinksForIssue(
   visibility?: SQL,
 ): Effect.Effect<IssueLinkRow[], DataQueryError> {
   return queryEffect('listLinksForIssue', async (): Promise<IssueLinkRow[]> => {
-    const { db, workspaceId } = scope
-    const orm = drizzle(db, { schema })
+    const orm = drizzle(scope.db, { schema })
     const touchesIssue = or(eq(schema.issueLinks.sourceIssueId, issueId), eq(schema.issueLinks.targetIssueId, issueId))
     const rows = await orm
       .select()
       .from(schema.issueLinks)
-      .where(and(eq(schema.issueLinks.workspaceId, workspaceId), touchesIssue))
+      .where(and(eq(schema.issueLinks.workspaceId, scope.workspaceId), touchesIssue))
       .orderBy(asc(schema.issueLinks.createdAt))
     const enriched = rows.map((row) => relativeLink(row, issueId))
     if (Array.isArrayEmpty(enriched)) {
@@ -78,7 +77,7 @@ export const listLinksForIssue = function listLinksForIssue(
       .where(
         and(
           sql`${schema.issues.id} IN (SELECT value FROM json_each(${JSON.stringify(linkedIds)}))`,
-          eq(schema.issues.workspaceId, workspaceId),
+          eq(schema.issues.workspaceId, scope.workspaceId),
           visibility,
         ),
       )
