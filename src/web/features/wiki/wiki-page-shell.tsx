@@ -205,6 +205,9 @@ export const WikiPageShell = (
 ): JSX.Element => {
   const { close, open, setOpen, triggerRef, sidebarRef } = useWikiSidebarDrawer()
   const { onNavigate, onCreate } = props
+  const toggleDrawer = useCallback((): void => {
+    setOpen((currentlyOpen) => !currentlyOpen)
+  }, [setOpen])
   const isMobile = useIsMobileViewport()
   /*
    * PROJ-664: picking a page or starting a create must close the drawer, or
@@ -232,9 +235,7 @@ export const WikiPageShell = (
           className='wiki-drawer-trigger'
           aria-expanded={open}
           aria-controls='wiki-page-tree'
-          onClick={() => {
-            setOpen((currentlyOpen) => !currentlyOpen)
-          }}
+          onClick={toggleDrawer}
         >
           {renderPageTreeIcon()}
           Pages
