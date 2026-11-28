@@ -1,5 +1,7 @@
+import { BrowserCrypto } from '@effect/platform-browser'
+import { Crypto, Effect } from 'effect'
 import { Hono } from 'hono'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { authMiddleware } from '#api/middleware/auth.ts'
 /*
@@ -8,12 +10,15 @@ import { authMiddleware } from '#api/middleware/auth.ts'
  */
 import { ApiAuthInfo } from '#contracts/api-auth.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 import type { HonoEnv } from '#types'
 
 import { env, getCoreObservations, resetCoreObservations } from './fixture-api.ts'
 import { hashToken, seedFixture, seedIssueFixture, seedUserToken } from './helpers.ts'
 import { fetchNativeMcpTool } from './native-fetch.ts'
 import { McpRpcResponse, readNativeJson } from './response-json.ts'
+
+const fixtureUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
 
 describe('covers PROJ-889: MCP mutations broadcast like REST', () => {
   test('add_comment over MCP posts a realtime event to the workspace hub', async () => {
@@ -28,8 +33,8 @@ describe('covers PROJ-889: MCP mutations broadcast like REST', () => {
     expect(res.status).toBe(200)
     const rpc = await readNativeJson(res, McpRpcResponse)
     expect(rpc.error).toBeUndefined()
-    expect(rpc.result).toBeDefined()
-    expect(rpc.result?.isError).not.toBe(true)
+    assert.isDefined(rpc.result)
+    expect(rpc.result.isError).not.toBe(true)
 
     await expect
       .poll(async () => {
@@ -38,9 +43,10 @@ describe('covers PROJ-889: MCP mutations broadcast like REST', () => {
       })
       .toBeGreaterThan(0)
     const { broadcasts } = await getCoreObservations()
-    expect(broadcasts.length).toBeGreaterThan(0)
-    expect(broadcasts[0].url).toMatch(/\/broadcast$/u)
-    expect(JSON.parse(broadcasts[0].body)).toMatchObject({
+    const [broadcast] = broadcasts
+    assert.isDefined(broadcast, 'expected a recorded workspace broadcast')
+    expect(broadcast.url).toMatch(/\/broadcast$/u)
+    expect(JSON.parse(broadcast.body)).toMatchObject({
       workspaceId: testFixture.workspaceId,
       projectId: testFixture.projectId,
       type: 'comment.created',
@@ -70,8 +76,9 @@ describe('covers PROJ-889: auth middleware records method + credential', () => {
 
   test('a pk_ workspace token → method pk, with its api_tokens id and scopes', async () => {
     const { workspace, user } = await seedFixture()
-    const raw = `pk_${crypto.randomUUID().replaceAll('-', '')}`
-    const id = crypto.randomUUID()
+    const tokenUuid = await runTestEffect(fixtureUuid)
+    const raw = `pk_${tokenUuid.replaceAll('-', '')}`
+    const id = await runTestEffect(fixtureUuid)
     await env.DB.prepare(
       `INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash, scopes, created_at)
 			 VALUES (?, ?, ?, 'pk', ?, '["read"]', ?)`,
