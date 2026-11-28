@@ -69,7 +69,9 @@ export const Button = (props: ButtonProps): JSX.Element => {
       type={props.type ?? 'button'}
       variant={buttonVariant(variant)}
       size={size}
+      // oxlint-disable-next-line react/forbid-component-props -- The generated button merges the adapter classes with its size and variant classes.
       className={classes}
+      // oxlint-disable-next-line react/forbid-component-props -- Forward caller styling to the interactive button just as anchor and span modes do.
       style={style}
     >
       {children}
