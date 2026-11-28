@@ -39,6 +39,7 @@ export const projectsTools: MCPTool[] = [
     annotations: READ,
     description: 'Get a project by ID',
     async handler(input, ctx) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string project id; direct calls still forward their supplied id.
       const { id } = input as { id: string }
       return getProject(ctx, id)
     },
@@ -50,6 +51,7 @@ export const projectsTools: MCPTool[] = [
     description:
       'Update a project name, description, or archived state (owner/admin only). Set archived: true to hide it from the default project list, false to restore it.',
     async handler(input, ctx) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string project id; remaining update fields reach service validation.
       const { id, ...fields } = input as { id: string; [k: string]: unknown }
       return updateProject(ctx, id, fields)
     },
@@ -68,6 +70,7 @@ export const projectsTools: MCPTool[] = [
     annotations: DESTRUCTIVE,
     description: 'Delete a project and all its issues (owner only)',
     async handler(input, ctx) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string project id; direct calls still forward their supplied id.
       const { id } = input as { id: string }
       return deleteProject(ctx, id)
     },
