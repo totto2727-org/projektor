@@ -195,6 +195,7 @@ describe('review gating: completion reports (PROJ-254/287/289/292/293/375)', () 
 
 describe('review gating: agent and human completion', () => {
   beforeEach<ReviewGatingTestContext>(setupReviewFixture)
+
   test<ReviewGatingTestContext>('lets an agent (live lease) transition an issue directly to done', async ({
     projectFixture: { projectId, slug, token, userId, workspaceId },
   }) => {
@@ -281,6 +282,7 @@ describe('review gating: agent and human completion', () => {
 
 describe('review gating: previous work and custom status', () => {
   beforeEach<ReviewGatingTestContext>(setupReviewFixture)
+
   test<ReviewGatingTestContext>('lets a human close a never-agent-leased issue with no report', async ({
     projectFixture: { projectId, slug, token, userId, workspaceId },
   }) => {
@@ -357,6 +359,7 @@ describe('review gating: previous work and custom status', () => {
 
 describe('review gating: audit filtering and heartbeat', () => {
   beforeEach<ReviewGatingTestContext>(setupReviewFixture)
+
   test<ReviewGatingTestContext>('list_issues({ needsAudit: true }) surfaces flagged closures only', async ({
     projectFixture: { projectId, slug, token, userId, workspaceId },
   }) => {
