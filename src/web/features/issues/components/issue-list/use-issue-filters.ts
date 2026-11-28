@@ -22,16 +22,19 @@ interface InitialIssueFilters {
   statuses: string[]
 }
 
-type IssueFilters = Parameters<typeof useFilterUrlNavigation>[0] & {
-  applyFilters: (filters: SavedViewFilters) => void
-  filtersBundle: SavedViewFilters
-  handleHeaderClick: (key: SortKey) => void
-  setFilterType: Dispatch<SetStateAction<string>>
-  setSortBy: Dispatch<SetStateAction<SortKey>>
-  setSortDir: Dispatch<SetStateAction<'asc' | 'desc'>>
-  sortBy: SortKey
-  sortDir: 'asc' | 'desc'
-}
+type IssueFilters =
+  Parameters<typeof useFilterUrlNavigation> extends [infer State, ...unknown[]]
+    ? State & {
+        applyFilters: (filters: SavedViewFilters) => void
+        filtersBundle: SavedViewFilters
+        handleHeaderClick: (key: SortKey) => void
+        setFilterType: Dispatch<SetStateAction<string>>
+        setSortBy: Dispatch<SetStateAction<SortKey>>
+        setSortDir: Dispatch<SetStateAction<'asc' | 'desc'>>
+        sortBy: SortKey
+        sortDir: 'asc' | 'desc'
+      }
+    : never
 
 const readInitialFilters = function readInitialFilters(search: string, projectKey: string): InitialIssueFilters {
   const params = new URLSearchParams(search)
