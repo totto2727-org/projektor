@@ -1,8 +1,10 @@
+import { Context } from 'hono'
 import { describe, expect, test } from 'vite-plus/test'
 
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { toMcpError } from '#api/mcp/error-adapter.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ServiceError, ValidationError } from '#commands/errors.ts'
+import type { HonoEnv } from '#types'
 
 describe('covers ValidationError', () => {
   test('carries the zod-flattened issues and a fixed message', () => {
@@ -60,47 +62,35 @@ describe('covers ConflictError', () => {
  * wrong HTTP/JSON-RPC status. Cover both surfaces directly here.
  */
 describe('http/error-adapter: serviceErrToResponse', () => {
-  const fakeCtx = { json: (body: unknown, status: number) => ({ body, status }) } as never
+  const httpContext = new Context<HonoEnv>(new Request('http://localhost/'))
 
   test('maps ValidationError to 400 with the issues payload', async () => {
     const issues = { formErrors: [], fieldErrors: { name: ['required'] } }
-    const res = serviceErrToResponse(fakeCtx, new ValidationError(issues)) as unknown as {
-      body: unknown
-      status: number
-    }
+    const res = serviceErrToResponse(httpContext, new ValidationError(issues))
     expect(res.status).toBe(400)
-    expect(res.body).toStrictEqual({ error: issues })
+    await expect(res.json()).resolves.toStrictEqual({ error: issues })
   })
 
-  test('maps NotFoundError to 404 with the message', () => {
-    const res = serviceErrToResponse(fakeCtx, new NotFoundError('Issue not found')) as unknown as {
-      body: unknown
-      status: number
-    }
+  test('maps NotFoundError to 404 with the message', async () => {
+    const res = serviceErrToResponse(httpContext, new NotFoundError('Issue not found'))
     expect(res.status).toBe(404)
-    expect(res.body).toStrictEqual({ error: 'Issue not found' })
+    await expect(res.json()).resolves.toStrictEqual({ error: 'Issue not found' })
   })
 
-  test('maps ForbiddenError to 403 with the message', () => {
-    const res = serviceErrToResponse(fakeCtx, new ForbiddenError('nope')) as unknown as {
-      body: unknown
-      status: number
-    }
+  test('maps ForbiddenError to 403 with the message', async () => {
+    const res = serviceErrToResponse(httpContext, new ForbiddenError('nope'))
     expect(res.status).toBe(403)
-    expect(res.body).toStrictEqual({ error: 'nope' })
+    await expect(res.json()).resolves.toStrictEqual({ error: 'nope' })
   })
 
-  test('maps ConflictError to 409 with the message', () => {
-    const res = serviceErrToResponse(fakeCtx, new ConflictError('taken')) as unknown as {
-      body: unknown
-      status: number
-    }
+  test('maps ConflictError to 409 with the message', async () => {
+    const res = serviceErrToResponse(httpContext, new ConflictError('taken'))
     expect(res.status).toBe(409)
-    expect(res.body).toStrictEqual({ error: 'taken' })
+    await expect(res.json()).resolves.toStrictEqual({ error: 'taken' })
   })
 
   test("rethrows anything that isn't a ServiceError", () => {
-    expect(() => serviceErrToResponse(fakeCtx, new Error('boom'))).toThrow('boom')
+    expect(() => serviceErrToResponse(httpContext, new Error('boom'))).toThrow('boom')
   })
 })
 
