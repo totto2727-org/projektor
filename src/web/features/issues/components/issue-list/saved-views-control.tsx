@@ -1,7 +1,7 @@
 'use client'
 import { Array } from 'effect'
 import { useCallback, useRef } from 'react'
-import type { JSX } from 'react'
+import type { InputEvent, JSX } from 'react'
 
 import { asyncEventHandler } from '@/async-event-handler.ts'
 import { Button } from '@/components/generated/button.tsx'
@@ -77,15 +77,22 @@ const SaveViewControl = ({ saved }: { saved: Saved }): JSX.Element => {
       }
     }
   }, [])
+  const openSaveInput = useCallback((): void => {
+    restoreFocus.current = true
+    setShowSaveInput(true)
+  }, [setShowSaveInput])
+  const changeViewName = useCallback(
+    (event: InputEvent<HTMLInputElement>): void => {
+      setSaveViewName(event.currentTarget.value)
+    },
+    [setSaveViewName],
+  )
   if (!showSaveInput) {
     return (
       <button
         type='button'
         ref={restoreTrigger}
-        onClick={() => {
-          restoreFocus.current = true
-          setShowSaveInput(true)
-        }}
+        onClick={openSaveInput}
         className='py-1 px-[0.625rem] rounded-full border border-border bg-bg text-text-muted cursor-pointer text-[0.8rem]'
       >
         Save view
@@ -98,9 +105,7 @@ const SaveViewControl = ({ saved }: { saved: Saved }): JSX.Element => {
       <input
         type='text'
         value={saveViewName}
-        onInput={(event) => {
-          setSaveViewName(event.currentTarget.value)
-        }}
+        onInput={changeViewName}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
             void doSaveView()
