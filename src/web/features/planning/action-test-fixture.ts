@@ -2,7 +2,7 @@ import type { Types } from 'effect'
 import { Iterable, Effect, Function, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import type { Mock } from 'vite-plus/test'
-import { afterEach, vi } from 'vite-plus/test'
+import { afterEach, assert, vi } from 'vite-plus/test'
 
 import { runTestEffect } from '#tests/run-effect.ts'
 import { registeredDefinition } from '#tests/server-function-registration.ts'
@@ -30,11 +30,13 @@ interface ActionFixture {
 type InputSchema = Schema.Constraint & Schema.Decoder<unknown>
 const decodeActionInput = Function.memoize(Schema.decodeUnknownEffect<InputSchema>)
 const actionTuple = Function.memoize(Schema.Tuple<Readonly<InputSchema[]>>)
+const decodeTuple = Function.memoize(Schema.decodeUnknownEffect<ReturnType<typeof actionTuple>>)
 const databases: ReturnType<typeof createTestDatabase>[] = []
 afterEach(() => {
-  Iterable.forEach(databases.splice(0), (database) => {
+  Iterable.forEach(databases, (database) => {
     database.close()
   })
+  databases.length = 0
 })
 
 /**
@@ -69,7 +71,7 @@ export const planningIds = {
 
 export const actionFixture = function actionFixture(
   resolve: (url: URL, options?: RequestInit) => unknown = () => {
-    throw new Error('Web actions must not use an API transport.')
+    assert.fail('Web actions must not use an API transport.')
   },
   origin = 'https://front.example',
   overrides: Partial<TestEnvironment> = {},
@@ -93,7 +95,7 @@ export const actionFixture = function actionFixture(
     const value = await resolve(url, options)
     return value instanceof Response ? value : Response.json(value)
   })
-  const invoke = function invoke<Input extends unknown[], Output>(
+  const invoke = async function invoke<Input extends unknown[], Output>(
     operation: (...input: Input) => Promise<Output>,
     ...input: Input
   ): Promise<unknown> {
@@ -107,13 +109,14 @@ export const actionFixture = function actionFixture(
           }),
           env,
         )
-        const spread = Array.isArray(definition.input)
-        const schema = spread ? actionTuple(definition.input as InputSchema[]) : (definition.input as InputSchema)
-        const value = yield* decodeActionInput(schema)(spread ? input : input[0])
-        return yield* (spread ? definition.handler(...(value as unknown[])) : definition.handler(value)).pipe(
+        const args = Schema.isSchema(definition.input)
+          ? [yield* decodeActionInput(definition.input)(input[0])]
+          : yield* decodeTuple(actionTuple(definition.input))(input)
+        const invalidate = services.invalidate.pipe(Effect.tap(() => Effect.sync(invalidated)))
+        return yield* definition.handler(...args).pipe(
           Effect.provideService(RequestServices, {
             ...services,
-            invalidate: services.invalidate.pipe(Effect.tap(() => Effect.sync(invalidated))),
+            invalidate,
           }),
         )
       }).pipe(Effect.provide(FetchHttpClient.layer), Effect.provideService(FetchHttpClient.Fetch, transport)),
