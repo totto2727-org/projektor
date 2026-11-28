@@ -2,8 +2,8 @@
 
 import { useForm } from '@tanstack/react-form'
 import { Array, Schema } from 'effect'
-import { useState } from 'react'
-import type { JSX } from 'react'
+import { useCallback, useState } from 'react'
+import type { ChangeEvent, JSX, SubmitEvent } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { unwrapResult } from '@/client/functions.ts'
@@ -27,24 +27,32 @@ const selectMoveFormStatus = <Errors,>(
 
 const selectMoveIssueCount = ({ values }: { values: { issueIds: string[] } }): number => values.issueIds.length
 
-const renderMoveIssueRows = function renderMoveIssueRows(
-  issues: SprintIssue[],
-  field: MoveIssueField<string[]>,
-  { workspaceSlug, busy }: { workspaceSlug: string; busy: boolean },
-): JSX.Element[] {
+const MoveIssueRows = ({
+  issues,
+  field,
+  workspaceSlug,
+  busy,
+}: {
+  issues: SprintIssue[]
+  field: MoveIssueField<string[]>
+  workspaceSlug: string
+  busy: boolean
+}): JSX.Element[] => {
+  const changeSelection = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const { checked, value } = event.currentTarget
+      field.handleChange(checked ? [...field.state.value, value] : field.state.value.filter((id) => id !== value))
+    },
+    [field],
+  )
   return issues.map((issue) => (
     <label key={issue.id} className='text-sm flex gap-2 items-center'>
       <input
         type='checkbox'
         checked={field.state.value.includes(issue.id)}
         onBlur={field.handleBlur}
-        onChange={(event) => {
-          field.handleChange(
-            event.currentTarget.checked
-              ? [...field.state.value, issue.id]
-              : field.state.value.filter((id) => id !== issue.id),
-          )
-        }}
+        value={issue.id}
+        onChange={changeSelection}
         disabled={busy}
       />
       <a className='text-accent' href={issueHref(issue, workspaceSlug)}>
@@ -54,19 +62,31 @@ const renderMoveIssueRows = function renderMoveIssueRows(
   ))
 }
 
-const renderMoveDestination = function renderMoveDestination(
-  field: MoveIssueField<string>,
-  { sprint, sprints, busy }: { sprint: Sprint; sprints: Readonly<Sprint[]>; busy: boolean },
-): JSX.Element {
+const MoveDestination = ({
+  field,
+  sprint,
+  sprints,
+  busy,
+}: {
+  field: MoveIssueField<string>
+  sprint: Sprint
+  sprints: Readonly<Sprint[]>
+  busy: boolean
+}): JSX.Element => {
+  const { handleChange } = field
+  const changeDestination = useCallback(
+    (event: ChangeEvent<HTMLSelectElement>) => {
+      handleChange(event.currentTarget.value)
+    },
+    [handleChange],
+  )
   return (
     <select
       id={`move-target-${sprint.id}`}
       className='px-3 py-2 border border-border rounded bg-bg text-text-base'
       value={field.state.value}
       onBlur={field.handleBlur}
-      onChange={(event) => {
-        field.handleChange(event.currentTarget.value)
-      }}
+      onChange={changeDestination}
       disabled={busy}
     >
       <option value=''>Select sprint…</option>
@@ -120,10 +140,17 @@ export const MoveIssuesForm = ({
       }
     },
   })
+  const submitMove = useCallback(
+    (event: SubmitEvent<HTMLFormElement>) => {
+      event.preventDefault()
+      void form.handleSubmit()
+    },
+    [form],
+  )
   type MoveFormStatus = SprintFormStatus<typeof form.state.errors> & { busy: boolean }
   const renderMoveFields = ({ busy, canSubmit, errors, showErrors }: MoveFormStatus): JSX.Element => {
     const renderIssueSelection = (field: MoveIssueField<string[]>): JSX.Element => (
-      <>{renderMoveIssueRows(issues, field, { workspaceSlug, busy })}</>
+      <MoveIssueRows issues={issues} field={field} workspaceSlug={workspaceSlug} busy={busy} />
     )
     const renderIssueList = (): JSX.Element => (
       <div className='flex flex-col gap-1 mb-3'>
@@ -134,7 +161,9 @@ export const MoveIssuesForm = ({
     const renderDestinationField = (): JSX.Element => (
       <label className='text-sm' htmlFor={`move-target-${sprint.id}`}>
         {MOVE_DESTINATION_LABEL}{' '}
-        <form.Field name='targetId'>{(field) => renderMoveDestination(field, { sprint, sprints, busy })}</form.Field>
+        <form.Field name='targetId'>
+          {(field) => <MoveDestination field={field} sprint={sprint} sprints={sprints} busy={busy} />}
+        </form.Field>
       </label>
     )
     const renderMoveSubmit = (): JSX.Element => (
@@ -165,14 +194,7 @@ export const MoveIssuesForm = ({
     )
   }
   return (
-    <form
-      className='mt-4'
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault()
-        void form.handleSubmit()
-      }}
-    >
+    <form className='mt-4' noValidate onSubmit={submitMove}>
       <form.Subscribe<MoveFormStatus> selector={selectMoveFormStatus}>{renderMoveFields}</form.Subscribe>
     </form>
   )
