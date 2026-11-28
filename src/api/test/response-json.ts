@@ -12,14 +12,13 @@ export const RpcTextResponse = Schema.Struct({
     content: RpcTextEntries,
   }),
 })
+const RpcToolResult = Schema.Struct({
+  content: Schema.optional(RpcTextEntries),
+  isError: Schema.optional(Schema.Boolean),
+})
 export const McpRpcResponse = Schema.Struct({
   error: Schema.optional(Schema.Struct({ code: Schema.Number, message: Schema.String })),
-  result: Schema.optional(
-    Schema.Struct({
-      content: Schema.optional(RpcTextEntries),
-      isError: Schema.optional(Schema.Boolean),
-    }),
-  ),
+  result: Schema.optional(RpcToolResult),
 })
 export const SlugResponse = Schema.Struct({ slug: Schema.String })
 export const SlugListResponse = Schema.Array(SlugResponse).pipe(Schema.mutable)
