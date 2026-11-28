@@ -92,11 +92,11 @@ const backlinks = async function backlinks(
 const hasBacklinkFrom = (entries: Awaited<ReturnType<typeof backlinks>>, source: { id: string }): boolean =>
   entries.some((entry) => entry.pageId === source.id)
 
-const targetOf = async function targetOf(sourceId: string): Promise<string | null> {
+const targetOf = async function targetOf(sourceId: string): Promise<string | null | undefined> {
   const row = await env.DB.prepare('SELECT target_page_id AS t FROM wiki_links WHERE source_page_id = ?')
     .bind(sourceId)
     .first<{ t: string | null }>()
-  return row?.t ?? null
+  return row?.t
 }
 
 const targetsOf = async function targetsOf(sourceId: string): Promise<(string | null)[]> {
@@ -214,6 +214,7 @@ describe('covers PROJ-814: trash and purge link resolution', () => {
       .bind(linker.id)
       .all<{ t: string; id: string | null }>()
     const byTitle = Object.fromEntries(rows.results.map((result) => [result.t, result.id]))
+    // oxlint-disable-next-line unicorn/no-null -- A purged target is stored as SQL null in the unresolved link row.
     expect(byTitle).toStrictEqual({ Twin: second.id, Lonely: null })
   })
 
