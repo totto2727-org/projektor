@@ -4,7 +4,6 @@ import { Predicate } from 'effect'
 import { useCallback, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { unwrapResult } from '@/client/functions.ts'
 
@@ -43,7 +42,7 @@ const persistPendingDrafts = async function persistPendingDrafts(
   while (state.pendingRef.current !== EMPTY_DRAFT_QUEUE && !state.suspendedRef.current && !state.blockedRef.current) {
     const { page: draftPage, title, content, base } = state.pendingRef.current
     state.pendingRef.current = EMPTY_DRAFT_QUEUE
-    const fingerprint = JSON.stringify([draftPage.id, title, content, base ?? JSON_NULL])
+    const fingerprint = JSON.stringify([draftPage.id, title, content, base])
     if (state.lastPersistedRef.current !== fingerprint) {
       try {
         if (differsFromPublished(draftPage, title, content)) {
@@ -55,7 +54,8 @@ const persistPendingDrafts = async function persistPendingDrafts(
                 ['slug', draftPage.slug],
                 ['title', title],
                 ['content', content],
-                ['baseRevisionId', base ?? JSON_NULL],
+                // oxlint-disable-next-line unicorn/no-null -- Draft RPC requires an explicit null when no base revision exists.
+                ['baseRevisionId', base ?? null],
                 ['expectedDraftRevision', state.revisionRef.current],
               ]),
             ),
@@ -99,7 +99,8 @@ export const useWikiDraftAutosaveQueue = function useWikiDraftAutosaveQueue(
    * text may delete. This state and its acknowledged revision belong to this chain.
    */
   const serverHasDraftRef = useRef(initiallyHasDraft)
-  const revisionRef = useRef<string | null>(initialRevision ?? JSON_NULL)
+  // oxlint-disable-next-line unicorn/no-null -- Draft preconditions require an explicit null for a missing revision.
+  const revisionRef = useRef<string | null>(initialRevision ?? null)
   const lastPersistedRef = useRef('')
   // One page-local chain orders autosave, explicit discard and publication.
   const tailRef = useRef<Promise<unknown>>(Promise.resolve())

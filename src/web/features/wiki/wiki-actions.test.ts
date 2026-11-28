@@ -1,8 +1,6 @@
 import { Iterable, Effect, Function, Predicate, Schema } from 'effect'
 import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
-import { SQL_NULL } from '#db/sql-null.ts'
-import { JSON_NULL } from '#tests/json-null.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 import { registeredDefinition } from '#tests/server-function-registration.ts'
 import { sqliteRowFields, sqliteRowsFields } from '#tests/sqlite-records.ts'
@@ -72,12 +70,12 @@ describe('wiki semantic ServerFn contracts', () => {
     })
     await expect(run(getWikiDraftState, wikiPageInput('team', 'guide'))).resolves.toStrictEqual({
       ok: true,
-      value: { draft: JSON_NULL, revision: JSON_NULL },
+      value: { draft: null, revision: null },
     })
     await run(saveWikiDraft, {
       ...wikiPageInput('team', 'guide'),
       content: 'Keep B',
-      expectedDraftRevision: JSON_NULL,
+      expectedDraftRevision: null,
       title: 'Newer',
     })
     const head = sqlite.prepare('SELECT revision FROM wiki_draft_heads').get()?.revision
@@ -87,7 +85,7 @@ describe('wiki semantic ServerFn contracts', () => {
           ...wikiPageInput('team', 'guide'),
           baseRevisionId: 'revision',
           content: 'Late A',
-          expectedDraftRevision: JSON_NULL,
+          expectedDraftRevision: null,
           title: 'Stale',
         }),
       ).resolves.toMatchObject({ ok: false, status: 409 })
@@ -121,7 +119,7 @@ describe('wiki semantic ServerFn contracts', () => {
       ).resolves.toMatchObject({ ok: true, value: { diff: stringValue } })
       await expect(testFixture.run(getWikiDraft, wikiPageInput('team', 'guide'))).resolves.toStrictEqual({
         ok: true,
-        value: JSON_NULL,
+        value: null,
       })
       expect(
         sqliteRowFields(testFixture.sqlite.prepare('SELECT COUNT(*) AS count FROM wiki_pages').get()),
@@ -148,7 +146,7 @@ describe('wiki semantic ServerFn contracts', () => {
       testFixture.run(saveWikiPage, {
         baseRevisionId: 'revision',
         content: 'Body',
-        expectedDraftRevision: JSON_NULL,
+        expectedDraftRevision: null,
         slug: 'guide',
         title: 'Draft',
         workspaceSlug: 'team',
@@ -172,7 +170,7 @@ describe('wiki semantic ServerFn contracts', () => {
     await expect(
       testFixture.run(saveWikiPage, {
         content: 'Body',
-        expectedDraftRevision: JSON_NULL,
+        expectedDraftRevision: null,
         slug: 'guide',
         title: 'Draft',
         workspaceSlug: 'other',
@@ -201,7 +199,7 @@ describe('wiki semantic ServerFn contracts', () => {
       testFixture.run(saveWikiPage, {
         baseRevisionId: 'revision',
         content: 'Mine',
-        expectedDraftRevision: JSON_NULL,
+        expectedDraftRevision: null,
         slug: 'guide',
         title: 'My title',
         workspaceSlug: 'team',
@@ -225,7 +223,7 @@ describe('wiki semantic ServerFn contracts', () => {
     const testFixture = await fixture()
     await expect(testFixture.run(getWikiDraft, wikiPageInput('team', 'guide'))).resolves.toStrictEqual({
       ok: true,
-      value: JSON_NULL,
+      value: null,
     })
     expect(testFixture.invalidate).not.toHaveBeenCalled()
   })
@@ -241,7 +239,7 @@ describe('wiki semantic ServerFn contracts', () => {
     expect(result).toStrictEqual({ ok: true, value: { id, slug } })
     expect(fields).toStrictEqual({
       content: 'Body',
-      parent_id: SQL_NULL,
+      parent_id: null,
       project_id: '00000000-0000-4000-8000-000000000002',
       title: 'Guide (copy)',
     })
@@ -254,7 +252,7 @@ describe('wiki semantic ServerFn contracts', () => {
       ok: true,
       value: {
         content: 'Body',
-        freshness: JSON_NULL,
+        freshness: null,
         id: '00000000-0000-4000-8000-000000000001',
         revisionId: 'revision',
       },
@@ -340,11 +338,11 @@ describe('wiki semantic ServerFn contracts', () => {
     [duplicateWikiPage, { slug: 'guide' }],
     [
       saveWikiPage,
-      { baseRevisionId: 'revision', content: 'New', expectedDraftRevision: JSON_NULL, slug: 'guide', title: 'New' },
+      { baseRevisionId: 'revision', content: 'New', expectedDraftRevision: null, slug: 'guide', title: 'New' },
     ],
-    [saveWikiDraft, { content: 'Draft', expectedDraftRevision: JSON_NULL, slug: 'guide', title: 'Draft' }],
-    [discardWikiDraft, { expectedDraftRevision: JSON_NULL, slug: 'guide' }],
-    [moveWikiPage, { parentId: JSON_NULL, slug: 'guide' }],
+    [saveWikiDraft, { content: 'Draft', expectedDraftRevision: null, slug: 'guide', title: 'Draft' }],
+    [discardWikiDraft, { expectedDraftRevision: null, slug: 'guide' }],
+    [moveWikiPage, { parentId: null, slug: 'guide' }],
     [verifyWikiPage, { slug: 'guide' }],
     [trashWikiPage, { slug: 'guide' }],
     [restoreTrashedWikiPage, { pageId: '00000000-0000-4000-8000-000000000001' }],
@@ -364,7 +362,7 @@ describe('wiki semantic ServerFn contracts', () => {
           )
           .get(),
       ),
-    ).toStrictEqual({ content: 'Body', deleted_at: SQL_NULL, title: 'Guide', version: 0 })
+    ).toStrictEqual({ content: 'Body', deleted_at: null, title: 'Guide', version: 0 })
     expect(testFixture.invalidate).toHaveBeenCalledOnce()
   })
 
@@ -375,7 +373,7 @@ describe('wiki semantic ServerFn contracts', () => {
       await expect(
         testFixture.run(saveWikiPage, {
           content: 'New',
-          expectedDraftRevision: JSON_NULL,
+          expectedDraftRevision: null,
           slug: 'guide',
           title: 'New',
           workspaceSlug: 'team',
@@ -387,7 +385,7 @@ describe('wiki semantic ServerFn contracts', () => {
 
   test.each([
     ['missing', {}, 200],
-    ['null', { baseRevisionId: JSON_NULL }, 409],
+    ['null', { baseRevisionId: null }, 409],
     ['undefined', { baseRevisionId: undefined }, 409],
     ['matching', { baseRevisionId: 'revision' }, 200],
     ['stale', { baseRevisionId: 'stale-revision' }, 400],
@@ -397,7 +395,7 @@ describe('wiki semantic ServerFn contracts', () => {
       ...wikiPageInput('team', 'guide'),
       title: 'Published',
       content: 'Updated body',
-      expectedDraftRevision: JSON_NULL,
+      expectedDraftRevision: null,
       ...condition,
     })
     expect(result).toMatchObject(status === 200 ? { ok: true } : { ok: false, status })
@@ -411,7 +409,7 @@ describe('wiki semantic ServerFn contracts', () => {
       testFixture.run(saveWikiDraft, {
         baseRevisionId: 'revision',
         content: 'Mine',
-        expectedDraftRevision: JSON_NULL,
+        expectedDraftRevision: null,
         slug: 'guide',
         title: 'Draft',
         workspaceSlug: 'team',
@@ -456,7 +454,7 @@ describe('wiki semantic ServerFn contracts', () => {
       }),
     ).resolves.toMatchObject({ ok: true, value: { id: stringValue, slug: 'child' } })
     await expect(
-      testFixture.run(moveWikiPage, { ...wikiPageInput('team', 'child'), parentId: JSON_NULL }),
+      testFixture.run(moveWikiPage, { ...wikiPageInput('team', 'child'), parentId: null }),
     ).resolves.toStrictEqual({
       ok: true,
       value: { ok: true },
@@ -464,7 +462,7 @@ describe('wiki semantic ServerFn contracts', () => {
     expect(
       sqliteRowFields(testFixture.sqlite.prepare("SELECT parent_id FROM wiki_pages WHERE slug = 'child'").get()),
     ).toStrictEqual({
-      parent_id: SQL_NULL,
+      parent_id: null,
     })
     await expect(
       testFixture.run(moveWikiPage, {
@@ -504,7 +502,7 @@ describe('wiki semantic ServerFn contracts', () => {
     await expect(
       hidden.run(saveWikiPage, {
         content: 'Hidden',
-        expectedDraftRevision: JSON_NULL,
+        expectedDraftRevision: null,
         slug: 'guide',
         title: 'Hidden',
         workspaceSlug: 'team',
@@ -522,7 +520,7 @@ describe('wiki semantic ServerFn contracts', () => {
     await expect(
       viewer.run(saveWikiPage, {
         content: 'New',
-        expectedDraftRevision: JSON_NULL,
+        expectedDraftRevision: null,
         slug: 'guide',
         title: 'New',
         workspaceSlug: 'team',

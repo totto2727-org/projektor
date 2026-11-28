@@ -4,7 +4,6 @@ import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 // @vitest-environment jsdom
-import { JSON_NULL } from '#tests/json-null.ts'
 import { asyncEventHandler } from '@/async-event-handler.ts'
 import type * as AttachmentActions from '@/attachment-actions.ts'
 import { uploadInlineImage } from '@/attachment-actions.ts'
@@ -99,7 +98,7 @@ const seed = function seed(mode: WikiSeed['mode'] = 'edit'): WikiSeed & { page: 
     attachments: [],
     brandName: 'Acme',
     createTitle: '',
-    draft: JSON_NULL,
+    draft: null,
     draftStatus: 'ready',
     filterStatus: '',
     filterTags: '',
@@ -108,21 +107,21 @@ const seed = function seed(mode: WikiSeed['mode'] = 'edit'): WikiSeed & { page: 
     mode,
     page: {
       content: 'Published',
-      freshness: JSON_NULL,
+      freshness: null,
       id: 'page',
       owners: [],
-      parent_id: JSON_NULL,
-      project_id: JSON_NULL,
+      parent_id: null,
+      project_id: null,
       revisionId: 'rev',
       slug: 'guide',
-      status: JSON_NULL,
+      status: null,
       tags: [],
       title: 'Guide',
-      type: JSON_NULL,
+      type: null,
       updated_at: 1,
-      verified_at: JSON_NULL,
-      verified_by: JSON_NULL,
-      verify_interval: JSON_NULL,
+      verified_at: null,
+      verified_by: null,
+      verify_interval: null,
     },
     projectId: '',
     projects: [],
@@ -142,15 +141,15 @@ const seedRecoverableDraft = function seedRecoverableDraft(): WikiSeed {
 }
 const searchResult = function searchResult(): WikiSeed['searchResults'][number] {
   return {
-    excerpt: JSON_NULL,
-    freshness: JSON_NULL,
+    excerpt: null,
+    freshness: null,
     id: 'result',
-    project_id: JSON_NULL,
+    project_id: null,
     slug: 'result',
-    status: JSON_NULL,
+    status: null,
     tags: [],
     title: 'Server search result',
-    type: JSON_NULL,
+    type: null,
   }
 }
 
@@ -323,7 +322,7 @@ describe('wiki page client', () => {
       })
       expect(saveWikiDraft).toHaveBeenCalledOnce()
       expect(saveWikiDraft).toHaveBeenLastCalledWith(
-        expect.objectContaining({ content: 'Keep A', expectedDraftRevision: JSON_NULL }),
+        expect.objectContaining({ content: 'Keep A', expectedDraftRevision: null }),
       )
     })
 
@@ -338,7 +337,7 @@ describe('wiki page client', () => {
         ok: true,
         value: {
           ...initial.page,
-          project_id: initial.page.project_id ?? JSON_NULL,
+          project_id: initial.page.project_id ?? null,
           content: 'A',
           revisionId: 'published-page',
         },
@@ -381,7 +380,7 @@ describe('wiki page client', () => {
         ok: true,
         value: {
           ...initial.page,
-          project_id: initial.page.project_id ?? JSON_NULL,
+          project_id: initial.page.project_id ?? null,
           content: 'A',
           revisionId: 'published-page',
         },
@@ -673,7 +672,7 @@ describe('wiki page client', () => {
     test('ignores a stale draft lookup after cancel and reopening the editor', async () => {
       const pending = Promise.withResolvers<Awaited<ReturnType<typeof getWikiDraftState>>>()
       vi.mocked(getWikiDraftState).mockReturnValueOnce(pending.promise)
-      vi.mocked(getWikiDraftState).mockResolvedValueOnce({ ok: true, value: { draft: JSON_NULL, revision: JSON_NULL } })
+      vi.mocked(getWikiDraftState).mockResolvedValueOnce({ ok: true, value: { draft: null, revision: null } })
       render(<WikiPageClient initial={seed('read')} />)
       fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
       await waitFor(() => {
@@ -707,7 +706,7 @@ describe('wiki page client', () => {
       const initial = seed()
       vi.mocked(getWikiPage).mockResolvedValueOnce({
         ok: true,
-        value: { ...initial.page, project_id: initial.page.project_id ?? JSON_NULL, revisionId: 'latest-revision' },
+        value: { ...initial.page, project_id: initial.page.project_id ?? null, revisionId: 'latest-revision' },
       })
       render(<WikiPageClient initial={initial} />)
       fireEvent.change(screen.getByLabelText('Markdown'), { target: { value: 'Retried text' } })
@@ -723,7 +722,7 @@ describe('wiki page client', () => {
 
     test.each([
       ['missing', undefined],
-      ['null', JSON_NULL],
+      ['null', null],
       ['existing', 'rev'],
     ] as const)('preserves the %s revision intent when publishing', async (label, revisionId) => {
       const initial = seed()
@@ -744,11 +743,11 @@ describe('wiki page client', () => {
 
     test.each([
       ['missing', undefined],
-      ['null', JSON_NULL],
+      ['null', null],
     ] as const)('uses an explicit no-revision condition when overwriting a %s revision', async (label, revisionId) => {
       vi.mocked(saveWikiPage).mockResolvedValueOnce({ message: 'Conflict', ok: false, status: 409 })
       const initial = seed()
-      const current = { ...initial.page, project_id: initial.page.project_id ?? JSON_NULL, revisionId }
+      const current = { ...initial.page, project_id: initial.page.project_id ?? null, revisionId }
       if (label === 'missing') delete current.revisionId
       vi.mocked(getWikiPage).mockResolvedValueOnce({ ok: true, value: current })
       render(<WikiPageClient initial={initial} />)
@@ -756,7 +755,7 @@ describe('wiki page client', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Save' }))
       fireEvent.click(await screen.findByRole('button', { name: 'Overwrite with mine' }))
       await waitFor(() => expect(saveWikiPage).toHaveBeenCalledTimes(2))
-      expect(vi.mocked(saveWikiPage).mock.calls[1][0]).toMatchObject({ baseRevisionId: JSON_NULL })
+      expect(vi.mocked(saveWikiPage).mock.calls[1][0]).toMatchObject({ baseRevisionId: null })
     })
 
     test('protects unsaved native navigation while allowing same-URL framework refresh', () => {
@@ -811,7 +810,7 @@ describe('wiki page client', () => {
       expect(saveWikiDraft).toHaveBeenCalledWith({
         baseRevisionId: 'rev',
         content: 'Unsaved body',
-        expectedDraftRevision: JSON_NULL,
+        expectedDraftRevision: null,
         slug: 'guide',
         title: 'Guide',
         workspaceSlug: 'team',

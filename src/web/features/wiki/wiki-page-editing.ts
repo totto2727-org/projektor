@@ -6,7 +6,6 @@ import { Effect, Number, Predicate, Schema } from 'effect'
 import { useEffect, useRef, useState } from 'react'
 
 import { HTTP_CONFLICT } from '#contracts/http-status.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { decodeWikiRevisionPrecondition } from '#contracts/wiki-revision.ts'
 import type { WikiRevisionPrecondition } from '#contracts/wiki-revision.ts'
 import { FunctionError, unwrapResult } from '@/client/functions.ts'
@@ -91,7 +90,7 @@ const useWikiEditFields = function useWikiEditFields(seed: WikiSeed): Pick<
   const defaultValues: typeof EditFields.Type = {
     title: seed.page?.title ?? '',
     content: seed.page?.content ?? '',
-    baseRevisionId: initialCondition.kind === 'matches' ? initialCondition.revisionId : JSON_NULL,
+    baseRevisionId: initialCondition.kind === 'matches' ? initialCondition.revisionId : undefined,
   }
   const editForm = useForm({
     defaultValues,
@@ -114,7 +113,7 @@ const useWikiEditFields = function useWikiEditFields(seed: WikiSeed): Pick<
   }
   const applyBasePrecondition = (value: WikiRevisionPrecondition): void => {
     setBasePrecondition(value)
-    editForm.setFieldValue('baseRevisionId', value.kind === 'matches' ? value.revisionId : JSON_NULL)
+    editForm.setFieldValue('baseRevisionId', value.kind === 'matches' ? value.revisionId : undefined)
   }
   return {
     editTitle,
@@ -174,10 +173,11 @@ const useWikiDraftRecovery = (
        */
       if (draft && (draft.content !== page.content || draft.title !== page.title)) {
         const pageCondition = decodeWikiRevisionPrecondition(page, 'revisionId')
+        const currentRevision = pageCondition.kind === 'matches' ? pageCondition.revisionId : undefined
         const pageChangedSince =
           pageCondition.kind === 'unconditional'
             ? draft.updatedAt <= page.updated_at
-            : draft.baseRevisionId !== (pageCondition.kind === 'matches' ? pageCondition.revisionId : JSON_NULL)
+            : (draft.baseRevisionId ?? undefined) !== currentRevision
         setDraftBanner({ ...draft, pageChangedSince })
       }
       /*
@@ -411,7 +411,7 @@ const makeWikiSaveWithBase = function makeWikiSaveWithBase(
       page,
       title: editTitle,
       content: editContent,
-      base: precondition.kind === 'matches' ? precondition.revisionId : JSON_NULL,
+      base: precondition.kind === 'matches' ? precondition.revisionId : undefined,
       precondition,
     }
     const validateSnapshot = (): boolean => {
@@ -449,7 +449,10 @@ const makeWikiSaveWithBase = function makeWikiSaveWithBase(
             adoptDraftState(state)
             setDraftStatus('ready')
             if (state.draft && differsFromPublished(snapshot, state.draft.title, state.draft.content)) {
-              setDraftBanner({ ...state.draft, pageChangedSince: state.draft.baseRevisionId !== snapshot.base })
+              setDraftBanner({
+                ...state.draft,
+                pageChangedSince: (state.draft.baseRevisionId ?? undefined) !== snapshot.base,
+              })
               setSaveError('Review the saved draft before publishing. Your current text has been kept.')
               return false
             }

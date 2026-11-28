@@ -2,7 +2,6 @@
 
 import { Predicate, Effect, Schema } from 'effect'
 
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import {
   Created,
@@ -232,7 +231,8 @@ export const saveWikiPage = EFFRONT.ServerFn.make({
             expectedDraftRevision: input.expectedDraftRevision,
             ...(precondition.kind === 'unconditional'
               ? {}
-              : { baseRevisionId: precondition.kind === 'matches' ? precondition.revisionId : JSON_NULL }),
+              : // oxlint-disable-next-line unicorn/no-null -- A present null explicitly requires that no revision exists.
+                { baseRevisionId: precondition.kind === 'matches' ? precondition.revisionId : null }),
           }),
         ).pipe(
           Effect.flatMap((commandResult) => decodePublishedWikiPage(commandResult).pipe(Effect.mapError(dataError))),
@@ -266,7 +266,8 @@ export const saveWikiDraft = EFFRONT.ServerFn.make({
           wikiDraftCommands.saveWikiDraft(command, input.slug, {
             title: input.title,
             content: input.content,
-            baseRevisionId: input.baseRevisionId ?? JSON_NULL,
+            // oxlint-disable-next-line unicorn/no-null -- Draft storage requires an explicit missing base revision.
+            baseRevisionId: input.baseRevisionId ?? null,
             expectedDraftRevision: input.expectedDraftRevision,
           }),
         ).pipe(Effect.flatMap((commandResult) => decodeSavedWikiDraft(commandResult).pipe(Effect.mapError(dataError))))
