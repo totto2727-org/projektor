@@ -1,4 +1,5 @@
 'use client'
+import { useCallback } from 'react'
 import type { JSX } from 'react'
 
 import { ReviewTargetsSummary } from '@/features/issues/components/review-targets-summary.tsx'
@@ -35,6 +36,71 @@ const renderDesktopTableHead = (
   </thead>
 )
 
+type IssueRowProps = Pick<IssueListTableProps, 'statuses' | 'changeStatus' | 'changePriority'> & {
+  updatingStatus: boolean
+  updatingPriority: boolean
+  issue: IssueListTableProps['issues'][number]
+}
+
+const DesktopIssueRow = ({
+  issue,
+  statuses,
+  updatingStatus,
+  updatingPriority,
+  changePriority,
+  changeStatus,
+}: IssueRowProps): JSX.Element => {
+  const selectPriority = useCallback(
+    (value: string) => {
+      changePriority(issue.id, value)
+    },
+    [changePriority, issue.id],
+  )
+  const selectStatus = useCallback(
+    (value: string) => {
+      changeStatus(issue.id, value)
+    },
+    [changeStatus, issue.id],
+  )
+  const pts = getStoryPoints(issue)
+  const renderDesktopIssuePriority = (): JSX.Element => (
+    <div className='flex items-center gap-[0.375rem]'>
+      <PrioritySelect issue={issue} busy={updatingPriority} onChange={selectPriority} />
+      {spBadge(pts)}
+    </div>
+  )
+
+  return (
+    <tr className='border-b border-border'>
+      <td className='px-3 py-2 align-middle whitespace-nowrap'>
+        <IssueSelectionControl issue={issue} />
+        <a
+          href={issueUrl(issue, issue.workspaceSlug)}
+          className='text-text-muted font-mono text-[0.8rem] no-underline hover:underline focus:underline'
+        >
+          {formatIssueRef(issue.project_key, issue.number)}
+        </a>
+      </td>
+      <td className='px-3 py-2 align-middle text-text-base'>
+        <a
+          href={issueUrl(issue, issue.workspaceSlug)}
+          className='text-text-base no-underline hover:underline focus:underline'
+        >
+          {issue.title}
+        </a>
+        <ReviewTargetsSummary issue={issue} />
+      </td>
+      <td className='px-3 py-2 align-middle whitespace-nowrap'>{renderDesktopIssuePriority()}</td>
+      <td className='px-3 py-2 align-middle whitespace-nowrap text-text-base'>
+        {issue.assignee_name ?? <span className='text-text-muted'>—</span>}
+      </td>
+      <td className='px-3 py-2 align-middle whitespace-nowrap'>
+        <StatusSelect issue={issue} statuses={statuses} busy={updatingStatus} onChange={selectStatus} />
+      </td>
+    </tr>
+  )
+}
+
 export const DesktopTable = ({
   issues,
   statuses,
@@ -46,67 +112,22 @@ export const DesktopTable = ({
   sortDir,
   onSort,
 }: IssueListTableProps): JSX.Element => {
-  const renderDesktopIssuePriority = (
-    issue: IssueListTableProps['issues'][number],
-    pts: ReturnType<typeof getStoryPoints>,
-  ): JSX.Element => (
-    <div className='flex items-center gap-[0.375rem]'>
-      <PrioritySelect
-        issue={issue}
-        busy={updatingPriorityId === issue.id}
-        onChange={(value) => {
-          changePriority(issue.id, value)
-        }}
-      />
-      {spBadge(pts)}
-    </div>
-  )
-
-  const renderDesktopIssueRow = (issue: IssueListTableProps['issues'][number]): JSX.Element => {
-    const pts = getStoryPoints(issue)
-    return (
-      <tr key={issue.id} className='border-b border-border'>
-        <td className='px-3 py-2 align-middle whitespace-nowrap'>
-          <IssueSelectionControl issue={issue} />
-          <a
-            href={issueUrl(issue, issue.workspaceSlug)}
-            className='text-text-muted font-mono text-[0.8rem] no-underline hover:underline focus:underline'
-          >
-            {formatIssueRef(issue.project_key, issue.number)}
-          </a>
-        </td>
-        <td className='px-3 py-2 align-middle text-text-base'>
-          <a
-            href={issueUrl(issue, issue.workspaceSlug)}
-            className='text-text-base no-underline hover:underline focus:underline'
-          >
-            {issue.title}
-          </a>
-          <ReviewTargetsSummary issue={issue} />
-        </td>
-        <td className='px-3 py-2 align-middle whitespace-nowrap'>{renderDesktopIssuePriority(issue, pts)}</td>
-        <td className='px-3 py-2 align-middle whitespace-nowrap text-text-base'>
-          {issue.assignee_name ?? <span className='text-text-muted'>—</span>}
-        </td>
-        <td className='px-3 py-2 align-middle whitespace-nowrap'>
-          <StatusSelect
-            issue={issue}
-            statuses={statuses}
-            busy={updatingId === issue.id}
-            onChange={(value) => {
-              changeStatus(issue.id, value)
-            }}
-          />
-        </td>
-      </tr>
-    )
-  }
-
+  const rows = issues.map((issue) => (
+    <DesktopIssueRow
+      key={issue.id}
+      issue={issue}
+      statuses={statuses}
+      updatingStatus={updatingId === issue.id}
+      updatingPriority={updatingPriorityId === issue.id}
+      changeStatus={changeStatus}
+      changePriority={changePriority}
+    />
+  ))
   return (
     <div className='overflow-x-auto max-sm:hidden'>
       <table className='w-full border-collapse text-[0.9rem]'>
         {renderDesktopTableHead(sortBy, sortDir, onSort)}
-        <tbody>{issues.map((issue) => renderDesktopIssueRow(issue))}</tbody>
+        <tbody>{rows}</tbody>
       </table>
     </div>
   )
