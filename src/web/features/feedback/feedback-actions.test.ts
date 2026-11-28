@@ -5,6 +5,7 @@ import { runInOrder } from '#tests/run-effect.ts'
 import { actionFixture, formData, planningIds } from '@/features/planning/action-test-fixture.ts'
 
 const actions = await import('./actions.ts')
+const timestamp: unknown = expect.any(Number)
 const feedbackToken: unknown = expect.stringMatching(/^fbk_/u)
 const scope = { workspaceSlug: 'alpha', projectId: planningIds.project }
 const fixture = function fixture(origin = 'https://front.example'): ReturnType<typeof actionFixture> {
@@ -81,12 +82,13 @@ describe('feedback concrete ServerFn shared commands', () => {
         ).rejects.toHaveProperty('_tag', 'SchemaError')
       },
     )
+    const origins = 'x'.repeat(2001)
     await expect(
       testFixture.invoke(
         actions.createFeedbackSource,
         // oxlint-disable-next-line unicorn/no-null -- Native form actions receive null as their initial state.
         null,
-        formData({ ...scope, name: 'Source', description: '', origins: 'x'.repeat(2001) }),
+        formData({ ...scope, name: 'Source', description: '', origins }),
       ),
     ).rejects.toHaveProperty('_tag', 'SchemaError')
     expect(testFixture.transport).not.toHaveBeenCalled()
@@ -97,29 +99,26 @@ describe('feedback source lifecycle and feedback mutations', () => {
   test('updates, rotates and revokes a real scoped feedback source', async () => {
     const testFixture = fixture()
     const reference = { ...scope, sourceId: 'source' }
-    await expect(
-      testFixture.invoke(actions.setFeedbackSourceActive, { ...reference, active: false }),
-    ).resolves.toStrictEqual({
-      ok: true,
-      value: { ok: true },
+    const disabled = await testFixture.invoke(actions.setFeedbackSourceActive, { ...reference, active: false })
+    expect({
+      result: disabled,
+      active: testFixture.sqlite.prepare("SELECT is_active FROM feedback_sources WHERE id='source'").get()?.is_active,
+    }).toStrictEqual({ result: { ok: true, value: { ok: true } }, active: 0 })
+    const rotated = await testFixture.invoke(actions.rotateFeedbackSourceToken, reference)
+    expect({
+      result: rotated,
+      unchanged:
+        testFixture.sqlite.prepare("SELECT token_hash FROM feedback_sources WHERE id='source'").get()?.token_hash ===
+        'initial-hash',
+    }).toMatchObject({ result: { ok: true, value: { token: feedbackToken } }, unchanged: false })
+    const revoked = await testFixture.invoke(actions.revokeFeedbackSource, reference)
+    const revokedAt = testFixture.sqlite
+      .prepare("SELECT revoked_at FROM feedback_sources WHERE id='source'")
+      .get()?.revoked_at
+    expect({ result: revoked, revokedAt }).toStrictEqual({
+      result: { ok: true, value: { ok: true } },
+      revokedAt: timestamp,
     })
-    expect(
-      testFixture.sqlite.prepare("SELECT is_active FROM feedback_sources WHERE id='source'").get()?.is_active,
-    ).toBe(0)
-    await expect(testFixture.invoke(actions.rotateFeedbackSourceToken, reference)).resolves.toMatchObject({
-      ok: true,
-      value: { token: feedbackToken },
-    })
-    expect(
-      testFixture.sqlite.prepare("SELECT token_hash FROM feedback_sources WHERE id='source'").get()?.token_hash,
-    ).not.toBe('initial-hash')
-    await expect(testFixture.invoke(actions.revokeFeedbackSource, reference)).resolves.toStrictEqual({
-      ok: true,
-      value: { ok: true },
-    })
-    expect(
-      testFixture.sqlite.prepare("SELECT revoked_at FROM feedback_sources WHERE id='source'").get()?.revoked_at,
-    ).toBeTypeOf('number')
     await expect(testFixture.invoke(actions.rotateFeedbackSourceToken, reference)).resolves.toMatchObject({
       ok: false,
       status: 409,
