@@ -8,7 +8,10 @@ import { WikiFreshnessBadge } from './wiki-freshness-badge.tsx'
 import { WIKI_PAGE_LIST_ITEM_CLASS } from './wiki-page-list-style.ts'
 import type { StalePageItem } from './wiki-page-model.ts'
 
-const StaleWikiPageButton = ({ result, onSelect }: {
+const StaleWikiPageButton = ({
+  result,
+  onSelect,
+}: {
   result: StalePageItem
   onSelect: (slug: string) => void
 }): JSX.Element => {
