@@ -67,6 +67,7 @@ const CommentItem = ({
           <Button
             onClick={deleteCurrentComment}
             size='sm'
+            // oxlint-disable-next-line react/forbid-component-props -- Distinguish the destructive comment action with its danger border and text.
             className='bg-transparent border border-danger-text text-danger-text'
           >
             Delete
@@ -107,7 +108,12 @@ const CommentItem = ({
           {renderCommentEditActions()}
         </div>
       ) : (
-        <MarkdownPreview content={comment.body} initial={comment.renderedBody} className='break-words' />
+        <MarkdownPreview
+          content={comment.body}
+          initial={comment.renderedBody}
+          // oxlint-disable-next-line react/forbid-component-props -- Break long comment words within their card.
+          className='break-words'
+        />
       )}
     </div>
   )
@@ -360,6 +366,7 @@ export const CommentsSection = ({
           type='submit'
           disabled={postingComment || !newComment.trim()}
           variant='primary'
+          // oxlint-disable-next-line react/forbid-component-props -- Keep comment submission full-width on phones and touch-sized.
           className='max-sm:w-full min-h-[44px]'
         >
           {postingComment ? 'Posting…' : 'Comment'}
