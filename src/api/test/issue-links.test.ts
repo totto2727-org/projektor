@@ -4,6 +4,8 @@ import { describe, expect, test } from 'vite-plus/test'
 import { ApiResults } from '#contracts/api-results.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import {
@@ -73,15 +75,11 @@ describe('issue Links API', () => {
 
     // From A's perspective: A blocks B
     const { links: aLinks } = await listLinks(fixture, issueA.id)
-    expect(aLinks).toHaveLength(1)
-    expect(aLinks[0].type).toBe('blocks')
-    expect(aLinks[0].linkedIssueId).toBe(issueB.id)
+    expect(aLinks).toMatchObject([{ type: 'blocks', linkedIssueId: issueB.id }])
 
     // From B's perspective: B is blocked_by A
     const { links: bLinks } = await listLinks(fixture, issueB.id)
-    expect(bLinks).toHaveLength(1)
-    expect(bLinks[0].type).toBe('blocked_by')
-    expect(bLinks[0].linkedIssueId).toBe(issueA.id)
+    expect(bLinks).toMatchObject([{ type: 'blocked_by', linkedIssueId: issueA.id }])
   })
 
   test('uses the source issue from the JSON body when it overrides the URL', async () => {
@@ -154,7 +152,9 @@ describe('issue Links API', () => {
     const { links: aLinks } = await listLinks(fixture, issueA.id)
     expect(aLinks[0].type).toBe('duplicates')
   })
+})
 
+describe('issue link validation', () => {
   test('rejects self-links', async () => {
     const fixture = await seedIssueLinksFixture()
     const { issueA } = fixture
@@ -210,13 +210,18 @@ describe('issue Links API', () => {
 
   test('returns 404 when deleting nonexistent link', async () => {
     const { issueA, slug, token } = await seedIssueLinksFixture()
-    const res = await fetchNativeApi(`http://localhost/api/issues/${issueA.id}/links/${crypto.randomUUID()}`, {
-      headers: authHeaders(token, slug),
-      method: 'DELETE',
-    })
+    const res = await fetchNativeApi(
+      `http://localhost/api/issues/${issueA.id}/links/${await runTestEffect(fixtureUuid)}`,
+      {
+        headers: authHeaders(token, slug),
+        method: 'DELETE',
+      },
+    )
     expect(res.status).toBe(404)
   })
+})
 
+describe('issue link lifetime and visibility', () => {
   test('links are cascade-deleted when an issue is deleted', async () => {
     const fixture = await seedIssueLinksFixture()
     const { issueA, issueB, slug, token } = fixture
@@ -235,7 +240,7 @@ describe('issue Links API', () => {
 
   test('does not return links from another workspace', async () => {
     const fixture = await seedIssueLinksFixture()
-    const { issueA, issueB } = fixture
+    const { issueA } = fixture
     // Create a second workspace with its own issue
     const fixture2 = await seedFixture()
     const project2 = await seedProject(fixture2.workspace.id)
@@ -249,10 +254,10 @@ describe('issue Links API', () => {
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
-        crypto.randomUUID(),
+        await runTestEffect(fixtureUuid),
         fixture2.workspace.id,
         issueOther.id,
-        issueOther.id === issueA.id ? issueB.id : issueOther.id,
+        issueA.id,
         'relates_to',
         fixture2.user.id,
         now,
@@ -404,7 +409,9 @@ describe('covers PROJ-438 — links accept an issue ref', () => {
     )
     expect(links.map((link) => link.linkedIssueId)).toStrictEqual([currentIssue.id])
   })
+})
 
+describe('issue link references across workspaces', () => {
   test('a ref that exists only in another workspace is 404', async () => {
     const mine = await seedFixture({ role: 'owner' })
     const theirs = await seedFixture({ role: 'owner' })
