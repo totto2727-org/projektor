@@ -13,9 +13,6 @@ import { JSON_RPC_INVALID_PARAMS } from './json-rpc.ts'
 
 const MCP_SERVER_ERROR_CODE = -32_000
 
-// oxlint-disable-next-line unicorn/no-null -- The MCP error adapter's null result signals that the route should return a JSON-RPC error.
-const NO_TOOL_ERROR = null
-
 const ValidationMessages = z.array(z.string())
 
 const validationIssueFields = fieldsInOrder([
@@ -303,10 +300,10 @@ export const toValidationToolError = function toValidationToolError(err: Validat
 const serviceToolError = function serviceToolError(
   err: CorePublicError | ServiceError,
   ctx: ToolErrorContext,
-): ToolErrorResult | null {
+): ToolErrorResult | undefined {
   switch (err.kind) {
     case undefined: {
-      return NO_TOOL_ERROR
+      return undefined
     }
     case 'not_found': {
       const details = err instanceof CorePublicError || err instanceof NotFoundError ? err.details : undefined
@@ -354,9 +351,38 @@ const serviceToolError = function serviceToolError(
       )
     }
     default: {
-      return NO_TOOL_ERROR
+      return undefined
     }
   }
+}
+
+const coreToolError = function coreToolError(err: CorePublicError, ctx: ToolErrorContext): ToolErrorResult | undefined {
+  if (err.status >= HTTP_INTERNAL_SERVER_ERROR) {
+    return undefined
+  }
+  if (err.kind !== 'validation') {
+    return serviceToolError(err, ctx)
+  }
+  const parsed = ValidationIssues.safeParse(err.details)
+  if (!parsed.success) {
+    return undefined
+  }
+  const fields = definedFields(parsed.data.fieldErrors)
+  return toolErrorResult({
+    code: 'validation',
+    message: parsed.data.formErrors.join('; ') || 'Invalid arguments',
+    ...(fields ? { fields, hint: `Fix ${Object.keys(fields).join(', ')} and retry.` } : {}),
+  })
+}
+
+const matchToolError = function matchToolError(err: unknown, ctx: ToolErrorContext): ToolErrorResult | undefined {
+  if (err instanceof CorePublicError) {
+    return coreToolError(err, ctx)
+  }
+  if (err instanceof ValidationError) {
+    return toValidationToolError(err)
+  }
+  return err instanceof ServiceError ? serviceToolError(err, ctx) : undefined
 }
 
 /**
@@ -369,26 +395,6 @@ const serviceToolError = function serviceToolError(
  * @returns {ToolErrorResult | null} The tool error and recovery details, or null for an unexpected failure.
  */
 export const toToolError = function toToolError(err: unknown, ctx: ToolErrorContext = {}): ToolErrorResult | null {
-  if (err instanceof CorePublicError) {
-    if (err.status >= HTTP_INTERNAL_SERVER_ERROR) {
-      return NO_TOOL_ERROR
-    }
-    if (err.kind === 'validation') {
-      const parsed = ValidationIssues.safeParse(err.details)
-      if (!parsed.success) {
-        return NO_TOOL_ERROR
-      }
-      const fields = definedFields(parsed.data.fieldErrors)
-      return toolErrorResult({
-        code: 'validation',
-        message: parsed.data.formErrors.join('; ') || 'Invalid arguments',
-        ...(fields ? { fields, hint: `Fix ${Object.keys(fields).join(', ')} and retry.` } : {}),
-      })
-    }
-    return serviceToolError(err, ctx)
-  }
-  if (err instanceof ValidationError) {
-    return toValidationToolError(err)
-  }
-  return err instanceof ServiceError ? serviceToolError(err, ctx) : NO_TOOL_ERROR
+  // oxlint-disable-next-line unicorn/no-null -- The adapter returns null to request the JSON-RPC error fallback.
+  return matchToolError(err, ctx) ?? null
 }
