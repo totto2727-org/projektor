@@ -26,7 +26,10 @@ export const EmptyState = ({
   class: legacyClass,
   className,
 }: EmptyStateProps): JSX.Element => (
-  <Empty className={['py-12', legacyClass, className].filter(Boolean).join(' ')}>
+  <Empty
+    // oxlint-disable-next-line react/forbid-component-props -- The generated empty-state root owns default vertical spacing and caller spacing overrides.
+    className={['py-12', legacyClass, className].filter(Boolean).join(' ')}
+  >
     <EmptyHeader>
       {Predicate.isTruthy(icon) ? <EmptyMedia>{icon}</EmptyMedia> : icon}
       <EmptyTitle>{title}</EmptyTitle>
