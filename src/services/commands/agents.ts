@@ -1,5 +1,6 @@
+import { BrowserCrypto } from '@effect/platform-browser'
 import { and, desc, eq, gt, isNull, or } from 'drizzle-orm'
-import { String, Array, Predicate } from 'effect'
+import { Effect, Crypto, String, Array, Predicate } from 'effect'
 import { flattenError } from 'zod'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
@@ -23,8 +24,12 @@ import { NotFoundError, ValidationError } from './errors.ts'
 import { claimFiles, releaseClaimsForAgent } from './file-claims.ts'
 import { claimIssue, releaseLeasesForAgent } from './issue-leases.ts'
 import { updateIssue } from './issues.ts'
-import { resolveVisibleProjectIdParam } from './projects.ts'
+import { resolveVisibleProject } from './projects.ts'
 import type { ServiceCtx } from './types.ts'
+
+const coordinationUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(
+  Effect.provide(BrowserCrypto.layer),
+)
 
 /*
  * PROJ-336: agent_sessions.kind is caller-declared at register_agent with no
@@ -33,6 +38,7 @@ import type { ServiceCtx } from './types.ts'
  * behavior, so it's excluded here to stop it reading as a trust/attribution
  * signal in list_active_agents and register/heartbeat/end responses.
  */
+
 const AGENT_SESSION_COLUMNS = {
   id: schema.agentSessions.id,
   workspaceId: schema.agentSessions.workspaceId,
@@ -48,8 +54,8 @@ const AGENT_SESSION_COLUMNS = {
 type AgentSession = Pick<typeof schema.agentSessions.$inferSelect, keyof typeof AGENT_SESSION_COLUMNS>
 type ActiveAgent = AgentSession & { issueRef: string | null; live: boolean }
 interface StartedWork {
-  claimedFiles: Awaited<ReturnType<typeof claimFiles>>['created']
-  lease: Awaited<ReturnType<typeof claimIssue>>
+  claimedFiles: Effect.Success<ReturnType<typeof claimFiles>>['created']
+  lease: Effect.Success<ReturnType<typeof claimIssue>>
   sessionId: string
 }
 
@@ -57,20 +63,23 @@ const isApiTokenMethod = function isApiTokenMethod(method: string): boolean {
   return method === 'pk' || method === 'pat'
 }
 
-export const registerAgent = async function registerAgent(ctx: ServiceCtx, raw: unknown): Promise<AgentSession> {
+export const registerAgent = Effect.fn('registerAgent')(function* (
+  ctx: ServiceCtx,
+  raw: unknown,
+): Effect.fn.Return<AgentSession, unknown> {
   const result = RegisterAgentSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
   }
   const { issueId, name } = result.data
 
   const orm = drizzle(ctx.db, { schema })
 
   if (Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId)) {
-    await assertIssueAccess(ctx, issueId, 'edit')
+    yield* Effect.promise(async () => assertIssueAccess(ctx, issueId, 'edit'))
   }
 
-  const id = crypto.randomUUID()
+  const id = yield* coordinationUuid
   const now = currentEpochSeconds()
 
   /*
@@ -78,29 +87,33 @@ export const registerAgent = async function registerAgent(ctx: ServiceCtx, raw: 
    * for why it's dropped from every response. The DB column keeps its "agent"
    * default so existing rows/queries are unaffected.
    */
-  return orm
-    .insert(schema.agentSessions)
-    .values({
-      id,
-      workspaceId: ctx.workspaceId,
-      issueId,
-      /*
-       * PROJ-894: the credential is recorded so an omitted agentId can later resolve to
-       * this session. token_id keeps its FK meaning (api_tokens.id), so it is only set
-       * for pk/pat credentials; an OAuth grant id lives in credential_id alone.
-       */
-      tokenId:
-        isNonEmptyText(ctx.auth?.credentialId) && isApiTokenMethod(ctx.auth.method) ? ctx.auth.credentialId : undefined,
-      authMethod: ctx.auth?.method,
-      credentialId: agentSessionCredential(ctx),
-      name,
-      status: 'active',
-      startedAt: now,
-      lastHeartbeatAt: now,
-    })
-    .returning(AGENT_SESSION_COLUMNS)
-    .get()
-}
+  return yield* Effect.promise(async () =>
+    orm
+      .insert(schema.agentSessions)
+      .values({
+        id,
+        workspaceId: ctx.workspaceId,
+        issueId,
+        /*
+         * PROJ-894: the credential is recorded so an omitted agentId can later resolve to
+         * this session. token_id keeps its FK meaning (api_tokens.id), so it is only set
+         * for pk/pat credentials; an OAuth grant id lives in credential_id alone.
+         */
+        tokenId:
+          isNonEmptyText(ctx.auth?.credentialId) && isApiTokenMethod(ctx.auth.method)
+            ? ctx.auth.credentialId
+            : undefined,
+        authMethod: ctx.auth?.method,
+        credentialId: agentSessionCredential(ctx),
+        name,
+        status: 'active',
+        startedAt: now,
+        lastHeartbeatAt: now,
+      })
+      .returning(AGENT_SESSION_COLUMNS)
+      .get(),
+  )
+}, Effect.uninterruptible)
 
 export const endAgent = async function endAgent(ctx: ServiceCtx, raw: unknown): Promise<AgentSession | undefined> {
   const result = EndAgentSchema.safeParse(raw)
@@ -158,27 +171,29 @@ export const endAgent = async function endAgent(ctx: ServiceCtx, raw: unknown): 
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
  * @param {unknown} raw The issue ID, agent name and optional file paths.
- * @returns {Promise<{sessionId: string, lease: Awaited<ReturnType<typeof claimIssue>>, claimedFiles: Awaited<ReturnType<typeof claimFiles>>['created']}>}
- * The created session, issue lease, and newly claimed files.
+ * @returns {Effect.Effect<StartedWork, unknown>} The created session, issue lease, and newly claimed files.
  */
-export const startWork = async function startWork(ctx: ServiceCtx, raw: unknown): Promise<StartedWork> {
+export const startWork = Effect.fn('startWork')(function* (
+  ctx: ServiceCtx,
+  raw: unknown,
+): Effect.fn.Return<StartedWork, unknown> {
   const result = StartWorkSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
   }
   const { issue: issueId, paths, name } = result.data
 
-  const session = await registerAgent(ctx, { name, issueId })
+  const session = yield* registerAgent(ctx, { name, issueId })
 
-  try {
-    const lease = await claimIssue(ctx, { issueId, agentId: session.id })
+  return yield* Effect.gen(function* () {
+    const lease = yield* claimIssue(ctx, { issueId, agentId: session.id })
 
     const { created: claimedFiles } =
       paths && Array.isArrayNonEmpty(paths)
-        ? await claimFiles(ctx, { issueId, agentId: session.id, paths })
+        ? yield* claimFiles(ctx, { issueId, agentId: session.id, paths })
         : { created: [] }
 
-    await postMessage(ctx, {
+    yield* postMessage(ctx, {
       scope: `issue:${issueId}`,
       agentId: session.id,
       body: `${name} started work`,
@@ -189,15 +204,18 @@ export const startWork = async function startWork(ctx: ServiceCtx, raw: unknown)
       ['lease', lease],
       ['claimedFiles', claimedFiles],
     ])
-  } catch (error) {
-    try {
-      await endAgent(ctx, { id: session.id })
-    } catch (compensationError) {
-      hostDiagnostics.error('startWork: compensating endAgent failed', compensationError)
-    }
-    throw error
-  }
-}
+  }).pipe(
+    Effect.onError(() =>
+      Effect.promise(async () => {
+        try {
+          await endAgent(ctx, { id: session.id })
+        } catch (compensationError) {
+          hostDiagnostics.error('startWork: compensating endAgent failed', compensationError)
+        }
+      }),
+    ),
+  )
+}, Effect.uninterruptible)
 
 export const heartbeatAgent = async function heartbeatAgent(
   ctx: ServiceCtx,
@@ -292,20 +310,20 @@ export const finishWork = async function finishWork(ctx: ServiceCtx, raw: unknow
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
  * @param {unknown} raw The optional issue and project filters and stale-session policy.
- * @returns {Promise<{items: (Awaited<ReturnType<typeof registerAgent>> & {issueRef: string | null, live: boolean})[]}>}
+ * @returns {Effect.Effect<{ items: ActiveAgent[] }, unknown>} The visible agent sessions.
  * Visible active sessions with current liveness and issue references.
  */
-export const listActiveAgents = async function listActiveAgents(
+export const listActiveAgents = Effect.fn('listActiveAgents')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Promise<{ items: ActiveAgent[] }> {
+): Effect.fn.Return<{ items: ActiveAgent[] }, unknown> {
   const result = ListActiveAgentsSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
   }
   const { issueId, includeStale } = result.data
   const projectId = isNonEmptyText(result.data.projectId)
-    ? await resolveVisibleProjectIdParam(ctx, result.data.projectId)
+    ? yield* resolveVisibleProject(ctx, result.data.projectId)
     : undefined
 
   const orm = drizzle(ctx.db, { schema })
@@ -343,22 +361,24 @@ export const listActiveAgents = async function listActiveAgents(
     conditions.push(or(isNull(schema.agentSessions.issueId), vis) ?? vis)
   }
 
-  const rows = await orm
-    .select({
-      ...AGENT_SESSION_COLUMNS,
-      ...fieldsInOrder([
-        ['projectKey', schema.projects.key],
-        ['issueNumber', schema.issues.number],
-      ]),
-    })
-    .from(schema.agentSessions)
-    .leftJoin(
-      schema.issues,
-      and(eq(schema.agentSessions.issueId, schema.issues.id), eq(schema.issues.workspaceId, ctx.workspaceId)),
-    )
-    .leftJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
-    .where(and(...conditions))
-    .orderBy(desc(schema.agentSessions.startedAt))
+  const rows = yield* Effect.promise(async () =>
+    orm
+      .select({
+        ...AGENT_SESSION_COLUMNS,
+        ...fieldsInOrder([
+          ['projectKey', schema.projects.key],
+          ['issueNumber', schema.issues.number],
+        ]),
+      })
+      .from(schema.agentSessions)
+      .leftJoin(
+        schema.issues,
+        and(eq(schema.agentSessions.issueId, schema.issues.id), eq(schema.issues.workspaceId, ctx.workspaceId)),
+      )
+      .leftJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
+      .where(and(...conditions))
+      .orderBy(desc(schema.agentSessions.startedAt)),
+  )
 
   const items = rows.map(({ projectKey, issueNumber, ...session }) =>
     Object.assign(session, {
@@ -372,4 +392,4 @@ export const listActiveAgents = async function listActiveAgents(
   )
 
   return { items }
-}
+})

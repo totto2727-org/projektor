@@ -194,11 +194,13 @@ describe('covers PROJ-864: claim_files/release_files write batching', () => {
     const { workspaceId, userId, issueId, paths } = await seedClaimBatch('')
     expect(paths).toHaveLength(100)
     const tracker = trackD1RoundTrips()
-    const body = await claimFiles(createFixtureServiceContext({ workspaceId, userId, role: 'member' }), {
-      issueId,
-      paths,
-      force: true,
-    })
+    const body = await runTestEffect(
+      claimFiles(createFixtureServiceContext({ workspaceId, userId, role: 'member' }), {
+        issueId,
+        paths,
+        force: true,
+      }),
+    )
     const roundTrips = tracker.count()
     tracker.restore()
     expect({
@@ -225,9 +227,8 @@ describe('covers PROJ-864: claim_files/release_files write batching', () => {
   test('rejects conflicting paths without claiming fresh paths through shared command', async () => {
     const { workspaceId, userId, issueId, paths } = await seedClaimBatch('r')
     const tracker = trackD1RoundTrips()
-    await expect(
-      claimFiles(createFixtureServiceContext({ workspaceId, userId, role: 'member' }), { issueId, paths }),
-    ).rejects.toMatchObject({ kind: 'conflict' })
+    const ctx = createFixtureServiceContext({ workspaceId, userId, role: 'member' })
+    await expect(runTestEffect(claimFiles(ctx, { issueId, paths }))).rejects.toMatchObject({ kind: 'conflict' })
     const roundTrips = tracker.count()
     tracker.restore()
     expect(roundTrips).toBeGreaterThan(0)

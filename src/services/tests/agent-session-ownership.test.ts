@@ -67,9 +67,11 @@ const expectUnchangedIssueClaims = (sqlite: ReturnType<typeof createTestDatabase
 const verifyForeignCommands = async (other: ServiceCtx, sessionId: string, issueId: string): Promise<void> => {
   await expectForbidden(heartbeatAgent(other, { id: sessionId }))
   await expectForbidden(endAgent(other, { id: sessionId }))
-  await expectForbidden(claimIssue(other, { agentId: sessionId, issueId }))
-  await expectForbidden(claimFiles(other, { agentId: sessionId, issueId, paths: ['src/b.ts'] }))
-  await expectForbidden(postMessage(other, { agentId: sessionId, body: 'spoofed', scope: `issue:${issueId}` }))
+  await expectForbidden(runTestEffect(claimIssue(other, { agentId: sessionId, issueId })))
+  await expectForbidden(runTestEffect(claimFiles(other, { agentId: sessionId, issueId, paths: ['src/b.ts'] })))
+  await expectForbidden(
+    runTestEffect(postMessage(other, { agentId: sessionId, body: 'spoofed', scope: `issue:${issueId}` })),
+  )
   await expectForbidden(releaseIssue(other, { issueId }))
   await expectForbidden(releaseFiles(other, { paths: ['src/a.ts'] }))
   await expectForbidden(updateIssue(other, issueId, { agentSessionId: sessionId, title: 'Spoofed' }))
@@ -94,24 +96,32 @@ describe('agent session ownership at shared command boundaries', () => {
   test('denies foreign admin act-as but permits explicit administrative cleanup', async () => {
     expect.hasAssertions()
     const testFixture = await fixture()
-    const session = await registerAgent(testFixture.ctx, { issueId: testFixture.issueId, name: 'holder' })
-    await claimIssue(testFixture.ctx, { agentId: session.id, issueId: testFixture.issueId })
-    await claimFiles(testFixture.ctx, { agentId: session.id, issueId: testFixture.issueId, paths: ['src/admin.ts'] })
+    const session = await runTestEffect(
+      registerAgent(testFixture.ctx, { issueId: testFixture.issueId, name: 'holder' }),
+    )
+    await runTestEffect(claimIssue(testFixture.ctx, { agentId: session.id, issueId: testFixture.issueId }))
+    await runTestEffect(
+      claimFiles(testFixture.ctx, { agentId: session.id, issueId: testFixture.issueId, paths: ['src/admin.ts'] }),
+    )
     const admin: ServiceCtx = {
       ...testFixture.ctx,
       role: 'admin',
       auth: { kind: 'agent', method: 'oauth', credentialId: 'foreign-admin' },
     }
     await expectForbidden(heartbeatAgent(admin, { allowAdministrativeOverride: true, id: session.id }))
-    await expectForbidden(postMessage(admin, { agentId: session.id, body: 'spoofed', scope: 'workspace' }))
-    await expectForbidden(claimIssue(admin, { agentId: session.id, issueId: testFixture.issueId }))
     await expectForbidden(
-      claimFiles(admin, {
-        agentId: session.id,
-        force: true,
-        issueId: testFixture.issueId,
-        paths: ['src/foreign.ts'],
-      }),
+      runTestEffect(postMessage(admin, { agentId: session.id, body: 'spoofed', scope: 'workspace' })),
+    )
+    await expectForbidden(runTestEffect(claimIssue(admin, { agentId: session.id, issueId: testFixture.issueId })))
+    await expectForbidden(
+      runTestEffect(
+        claimFiles(admin, {
+          agentId: session.id,
+          force: true,
+          issueId: testFixture.issueId,
+          paths: ['src/foreign.ts'],
+        }),
+      ),
     )
     await expectForbidden(updateIssue(admin, testFixture.issueId, { agentSessionId: session.id, title: 'Spoofed' }))
     await expectForbidden(finishWork(admin, { issue: testFixture.issueId, sessionId: session.id, status: 'done' }))
@@ -126,7 +136,7 @@ describe('agent session ownership at shared command boundaries', () => {
     testFixture.sqlite.exec(`INSERT INTO api_tokens (id,workspace_id,user_id,name,token_hash,scopes,created_at)
       VALUES ('token-a','w','u','Token','hash','["*"]',1)`)
     testFixture.ctx.auth = { kind: 'agent', method: 'pat', credentialId: 'token-a' }
-    const session = await registerAgent(testFixture.ctx, { name: 'legacy' })
+    const session = await runTestEffect(registerAgent(testFixture.ctx, { name: 'legacy' }))
     testFixture.sqlite.prepare('UPDATE agent_sessions SET credential_id = NULL WHERE id = ?').run(session.id)
     await expect(heartbeatAgent(testFixture.ctx, {})).resolves.toMatchObject({ id: session.id })
     testFixture.sqlite
@@ -138,9 +148,13 @@ describe('agent session ownership at shared command boundaries', () => {
   test('rejects explicit cross-credential impersonation and release omissions before any mutation', async () => {
     expect.hasAssertions()
     const testFixture = await fixture()
-    const session = await registerAgent(testFixture.ctx, { issueId: testFixture.issueId, name: 'holder' })
-    await claimIssue(testFixture.ctx, { agentId: session.id, issueId: testFixture.issueId })
-    await claimFiles(testFixture.ctx, { agentId: session.id, issueId: testFixture.issueId, paths: ['src/a.ts'] })
+    const session = await runTestEffect(
+      registerAgent(testFixture.ctx, { issueId: testFixture.issueId, name: 'holder' }),
+    )
+    await runTestEffect(claimIssue(testFixture.ctx, { agentId: session.id, issueId: testFixture.issueId }))
+    await runTestEffect(
+      claimFiles(testFixture.ctx, { agentId: session.id, issueId: testFixture.issueId, paths: ['src/a.ts'] }),
+    )
     testFixture.sqlite
       .prepare('UPDATE agent_sessions SET last_heartbeat_at = ? WHERE id = ?')
       .run(currentEpochSeconds() - 10, session.id)
@@ -174,8 +188,8 @@ describe('current grants and legacy session ownership', () => {
   test('preserves shared-credential fleet operations but applies current project grants', async () => {
     const testFixture = await fixture()
     testFixture.ctx.role = 'admin'
-    const first = await registerAgent(testFixture.ctx, { issueId: testFixture.issueId, name: 'one' })
-    const second = await registerAgent(testFixture.ctx, { issueId: testFixture.issueId, name: 'two' })
+    const first = await runTestEffect(registerAgent(testFixture.ctx, { issueId: testFixture.issueId, name: 'one' }))
+    const second = await runTestEffect(registerAgent(testFixture.ctx, { issueId: testFixture.issueId, name: 'two' }))
     await expect(heartbeatAgent(testFixture.ctx, { id: first.id })).resolves.toMatchObject({ id: first.id })
     await expect(heartbeatAgent(testFixture.ctx, { id: second.id })).resolves.toMatchObject({ id: second.id })
     testFixture.ctx.role = 'member'
@@ -187,7 +201,7 @@ describe('current grants and legacy session ownership', () => {
   test('records new human ownership without inferring ownership of legacy null sessions', async () => {
     const testFixture = await fixture()
     testFixture.ctx.auth = { kind: 'human', method: 'access' }
-    const session = await registerAgent(testFixture.ctx, { name: 'browser' })
+    const session = await runTestEffect(registerAgent(testFixture.ctx, { name: 'browser' }))
     expect(
       testFixture.sqlite.prepare('SELECT credential_id,token_id FROM agent_sessions WHERE id = ?').get(session.id),
       // oxlint-disable-next-line unicorn/no-null -- A human-owned session stores its credential with a SQL NULL token ID.

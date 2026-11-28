@@ -41,12 +41,11 @@ export const chunk = function chunk<T>(items: Readonly<T[]>, size: number): T[][
 export const buildReleaseByIdsStatements = function buildReleaseByIdsStatements(
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
-  ids: Readonly<string[]>,
-  now: number,
-  reason: string,
+  release: { ids: Readonly<string[]>; releasedAt: number; releaseReason: string },
 ): D1PreparedStatement[] {
+  const { ids, ...changes } = release
   return chunk(ids, ID_CHUNK_SIZE).map((idChunk) => {
-    const update = orm.update(schema.issueFileClaims).set({ releaseReason: reason, releasedAt: now })
+    const update = orm.update(schema.issueFileClaims).set(changes)
     const activeClaims = and(
       eq(schema.issueFileClaims.workspaceId, ctx.workspaceId),
       inArray(schema.issueFileClaims.id, idChunk),
@@ -186,13 +185,11 @@ export const releaseValidatedFiles = async function releaseValidatedFiles(
 
   await authorizeClaimsToRelease(ctx, toRelease)
 
-  const releaseStatements = buildReleaseByIdsStatements(
-    ctx,
-    orm,
-    toRelease.map((claim) => claim.id),
-    now,
-    'released',
-  )
+  const releaseStatements = buildReleaseByIdsStatements(ctx, orm, {
+    ids: toRelease.map((claim) => claim.id),
+    releasedAt: now,
+    releaseReason: 'released',
+  })
   const releasedIds = releasedIdsFrom(await ctx.db.batch<{ id: string }>(releaseStatements))
 
   /*

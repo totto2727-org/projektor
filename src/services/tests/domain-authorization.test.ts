@@ -1,5 +1,5 @@
 import { Array, Iterable, Predicate } from 'effect'
-import { assert, describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
+import { assert, describe, expect, onTestFinished, test } from 'vite-plus/test'
 
 import { addComment, deleteComment, updateComment } from '#commands/comments.ts'
 import { getFeedbackSource } from '#commands/feedback-sources.ts'
@@ -11,6 +11,7 @@ import { updateTaskType } from '#commands/task-types.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { markWikiNotificationsRead } from '#commands/wiki-watchers.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
+import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
 const fixture = function fixture(): ReturnType<typeof createTestDatabase> & { ctx: ServiceCtx; binds: number[] } {
@@ -75,13 +76,8 @@ const fixture = function fixture(): ReturnType<typeof createTestDatabase> & { ct
   })
   const ctx: ServiceCtx = {
     db,
-    kv: {
-      // oxlint-disable-next-line unicorn/no-null -- Native KV resolves a missing entry to null.
-      get: vi.fn<() => Promise<null>>().mockResolvedValue(null),
-      put: vi.fn<KVNamespace['put']>(),
-      delete: vi.fn<KVNamespace['delete']>(),
-    } as unknown as KVNamespace,
-    r2: {} as R2Bucket,
+    kv: inMemoryKV(),
+    r2: inMemoryR2(),
     workspaceId: 'w',
     userId: 'u',
     role: 'member',

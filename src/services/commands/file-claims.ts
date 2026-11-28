@@ -1,5 +1,6 @@
+import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq, isNull } from 'drizzle-orm'
-import { String, Array, Iterable, Predicate } from 'effect'
+import { Effect, Crypto, String, Array, Iterable, Predicate } from 'effect'
 import { flattenError } from 'zod'
 
 import { MAX_MESSAGE_LENGTH } from '#contracts/inputs/agent-messages.ts'
@@ -15,7 +16,7 @@ import { assertAgentSessionAccess, touchAgentHeartbeatIfLive } from './agent-ide
 import { buildPostMessageStatements } from './agent-messages.ts'
 import { ConflictError, ValidationError } from './errors.ts'
 import { buildReleaseByIdsStatements, chunk, releaseValidatedFiles } from './file-claim-releases.ts'
-import { resolveVisibleProjectIdParam } from './projects.ts'
+import { resolveVisibleProject } from './projects.ts'
 import { broadcastWorkspaceEvent } from './realtime.ts'
 import { prepareQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
@@ -35,14 +36,16 @@ import type { ServiceCtx } from './types.ts'
  */
 export { SECONDS_PER_DAY as DEFAULT_FILE_CLAIM_TTL_SECONDS } from '#contracts/time.ts'
 
+const EXCLUSIVE_MINIMUM_TTL_SECONDS = 0
+
 export const parseFileClaimTtlSeconds = function parseFileClaimTtlSeconds(raw: string | undefined): number {
   const duration = Number(raw)
-  return Number.isFinite(duration) && duration > 0 ? duration : SECONDS_PER_DAY
+  return Number.isFinite(duration) && duration > EXCLUSIVE_MINIMUM_TTL_SECONDS ? duration : SECONDS_PER_DAY
 }
 
 type FileClaimRow = typeof schema.issueFileClaims.$inferSelect
 type CreatedClaim = Omit<FileClaimRow, 'id' | 'releasedAt' | 'releaseReason'> & {
-  id: ReturnType<typeof crypto.randomUUID>
+  id: string
   releasedAt: null
 }
 interface FileClaimResult {
@@ -72,18 +75,22 @@ const CONFLICT_INSERT_CHUNK_SIZE = 8
  */
 const formatPathList = function formatPathList(paths: Readonly<string[]>, overhead: number): string {
   const max = MAX_MESSAGE_LENGTH - overhead
-  let out = ''
-  // oxlint-disable-next-line rules/no-for-loops -- Stop reading paths at the first one that would exceed the notification limit including the omitted count.
-  for (const [index, path] of paths.entries()) {
-    const next = out ? `${out}, "${path}"` : `"${path}"`
-    const remainingIncludingCurrent = paths.length - index
-    const tail = remainingIncludingCurrent > 1 ? `, …and ${remainingIncludingCurrent - 1} more` : ''
-    if (next.length + tail.length > max) {
-      return `${out}${out ? ', ' : ''}…and ${remainingIncludingCurrent} more`
+  const firstPath = 0
+  const nextPath = 1
+  // ClaimFilesSchema bounds this traversal to 100 paths. Stop before reading a later path once the suffix is needed.
+  const append = (index: number, prefix: string): string => {
+    if (index === paths.length) {
+      return prefix
     }
-    out = next
+    const remaining = paths.length - index
+    const separator = prefix ? ', ' : ''
+    const next = `${prefix}${separator}"${paths[index]}"`
+    const tail = remaining > nextPath ? `, …and ${remaining - nextPath} more` : ''
+    return next.length + tail.length > max
+      ? `${prefix}${separator}…and ${remaining} more`
+      : append(index + nextPath, next)
   }
-  return out
+  return append(firstPath, '')
 }
 
 const formatClaimOverrideMessage = function formatClaimOverrideMessage(
@@ -95,7 +102,7 @@ const formatClaimOverrideMessage = function formatClaimOverrideMessage(
   return render(pathList)
 }
 
-const buildConflictInsertStatements = function buildConflictInsertStatements(
+const buildConflictInsertStatements = Effect.fn('buildConflictInsertStatements')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   {
@@ -111,22 +118,27 @@ const buildConflictInsertStatements = function buildConflictInsertStatements(
     now: number
     forced: boolean
   },
-): D1PreparedStatement[] {
-  const rows = contended.map(({ path, existing }) => ({
-    id: crypto.randomUUID(),
-    workspaceId: ctx.workspaceId,
-    path,
-    rejectedIssueId: issueId,
-    rejectedAgentId: agentId,
-    holdingIssueId: existing.issueId,
-    holdingAgentId: existing.agentId,
-    forced: Number(forced),
-    occurredAt: now,
-  }))
+): Effect.fn.Return<D1PreparedStatement[], unknown> {
+  const cryptoService = yield* Crypto.Crypto.pipe(Effect.provide(BrowserCrypto.layer))
+  const rows = yield* Effect.forEach(contended, ({ path, existing }) =>
+    cryptoService.randomUUIDv4().pipe(
+      Effect.map((id) => ({
+        id,
+        workspaceId: ctx.workspaceId,
+        path,
+        rejectedIssueId: issueId,
+        rejectedAgentId: agentId,
+        holdingIssueId: existing.issueId,
+        holdingAgentId: existing.agentId,
+        forced: Number(forced),
+        occurredAt: now,
+      })),
+    ),
+  )
   return chunk(rows, CONFLICT_INSERT_CHUNK_SIZE).map((rowChunk) =>
     prepareQuery(ctx.db, orm.insert(schema.claimConflicts).values(rowChunk).toSQL()),
   )
-}
+})
 
 const buildClaimInsertStatements = function buildClaimInsertStatements(
   ctx: ServiceCtx,
@@ -150,7 +162,7 @@ const authorizeClaimHolders = async function authorizeClaimHolders(
   }
 }
 
-const rejectContendedClaims = async function rejectContendedClaims(
+const rejectContendedClaims = Effect.fn('rejectContendedClaims')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   {
@@ -168,7 +180,7 @@ const rejectContendedClaims = async function rejectContendedClaims(
     agentId: string | undefined
     now: number
   },
-): Promise<void> {
+): Effect.fn.Return<void, unknown> {
   if (force !== true && Array.isArrayNonEmpty(contended)) {
     /*
      * Record every contended path (rejection is all-or-nothing, but each simultaneously
@@ -176,17 +188,19 @@ const rejectContendedClaims = async function rejectContendedClaims(
      * these conflict records must persist even though the claim itself is rejected, so
      * they go out together before throwing.
      */
-    statements.push(...buildConflictInsertStatements(ctx, orm, { contended, issueId, agentId, now, forced: false }))
-    await ctx.db.batch(statements)
+    statements.push(
+      ...(yield* buildConflictInsertStatements(ctx, orm, { contended, issueId, agentId, now, forced: false })),
+    )
+    yield* Effect.promise(async () => ctx.db.batch(statements))
     const [first] = contended
     const holderMessage = `Path "${first.path}" is held by issue ${first.existing.issueId}`
     throw new ConflictError(
       `${holderMessage}${isNonEmptyText(first.existing.agentId) ? ` (agent ${first.existing.agentId})` : ''}`,
     )
   }
-}
+})
 
-const buildOverrides = function buildOverrides(
+const buildOverrides = Effect.fn('buildOverrides')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   {
@@ -204,7 +218,7 @@ const buildOverrides = function buildOverrides(
     agentId: string | undefined
     now: number
   },
-): ActiveClaim[] {
+): Effect.fn.Return<ActiveClaim[], unknown> {
   const overridden: ActiveClaim[] = []
   if (force === true && Array.isArrayNonEmpty(contended)) {
     const displacedPaths = new Map<string, string[]>()
@@ -215,14 +229,12 @@ const buildOverrides = function buildOverrides(
       displacedPaths.set(existing.issueId, list)
     })
     statements.push(
-      ...buildReleaseByIdsStatements(
-        ctx,
-        orm,
-        contended.map(({ existing }) => existing.id),
-        now,
-        'overridden',
-      ),
-      ...buildConflictInsertStatements(ctx, orm, { contended, issueId, agentId, now, forced: true }),
+      ...buildReleaseByIdsStatements(ctx, orm, {
+        ids: contended.map(({ existing }) => existing.id),
+        releasedAt: now,
+        releaseReason: 'overridden',
+      }),
+      ...(yield* buildConflictInsertStatements(ctx, orm, { contended, issueId, agentId, now, forced: true })),
     )
     const messages: { scope: string; agentId?: string; body: string }[] = []
     Iterable.forEach(displacedPaths, ([displacedIssueId, displacedIssuePaths]) => {
@@ -241,11 +253,11 @@ const buildOverrides = function buildOverrides(
         },
       )
     })
-    statements.push(...buildPostMessageStatements(ctx, orm, messages))
+    statements.push(...(yield* buildPostMessageStatements(ctx, orm, messages)))
   }
 
   return overridden
-}
+})
 
 const prepareStaleReleases = function prepareStaleReleases(
   ctx: ServiceCtx,
@@ -267,13 +279,11 @@ const prepareStaleReleases = function prepareStaleReleases(
   })
   const reclaimed = stale.map((claim) => ({ ...claim, releasedAt: now, releaseReason: 'expired' }))
 
-  const statements: D1PreparedStatement[] = buildReleaseByIdsStatements(
-    ctx,
-    orm,
-    stale.map((claim) => claim.id),
-    now,
-    'expired',
-  )
+  const statements: D1PreparedStatement[] = buildReleaseByIdsStatements(ctx, orm, {
+    ids: stale.map((claim) => claim.id),
+    releasedAt: now,
+    releaseReason: 'expired',
+  })
 
   return { reclaimed, statements }
 }
@@ -293,10 +303,36 @@ const authorizeClaimAgent = async function authorizeClaimAgent(
   }
 }
 
-export const claimFiles = async function claimFiles(ctx: ServiceCtx, raw: unknown): Promise<FileClaimResult> {
+const createClaimRows = Effect.fn('createClaimRows')(function* (
+  workspaceId: string,
+  paths: Readonly<string[]>,
+  { issueId, agentId, now }: { issueId: string; agentId: string | undefined; now: number },
+) {
+  const cryptoService = yield* Crypto.Crypto.pipe(Effect.provide(BrowserCrypto.layer))
+  return yield* Effect.forEach(paths, (path) =>
+    cryptoService.randomUUIDv4().pipe(
+      Effect.map((id) => ({
+        id,
+        workspaceId,
+        issueId,
+        // oxlint-disable-next-line unicorn/no-null -- Created claim records include nullable agent and release fields in the response.
+        agentId: agentId ?? null,
+        path,
+        claimedAt: now,
+        // oxlint-disable-next-line unicorn/no-null -- Created claim records include nullable agent and release fields in the response.
+        releasedAt: null,
+      })),
+    ),
+  )
+})
+
+export const claimFiles = Effect.fn('claimFiles')(function* (
+  ctx: ServiceCtx,
+  raw: unknown,
+): Effect.fn.Return<FileClaimResult, unknown> {
   const result = ClaimFilesSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
   }
   const { issueId, agentId, force } = result.data
   /*
@@ -308,14 +344,14 @@ export const claimFiles = async function claimFiles(ctx: ServiceCtx, raw: unknow
 
   const orm = drizzle(ctx.db, { schema })
 
-  const projectId = await assertIssueAccess(ctx, issueId, 'edit')
-  await authorizeClaimAgent(ctx, orm, agentId)
+  const projectId = yield* Effect.promise(async () => assertIssueAccess(ctx, issueId, 'edit'))
+  yield* Effect.promise(async () => authorizeClaimAgent(ctx, orm, agentId))
 
   // Pre-check all paths for active claims — all-or-nothing on conflict.
   const now = currentEpochSeconds()
-  const claimsByPath = await loadActiveClaimsByPath(ctx, paths, now)
+  const claimsByPath = yield* Effect.promise(async () => loadActiveClaimsByPath(ctx, paths, now))
 
-  await authorizeClaimHolders(ctx, claimsByPath, force)
+  yield* Effect.promise(async () => authorizeClaimHolders(ctx, claimsByPath, force))
 
   const { reclaimed, statements } = prepareStaleReleases(ctx, orm, { claimsByPath, now })
 
@@ -325,41 +361,33 @@ export const claimFiles = async function claimFiles(ctx: ServiceCtx, raw: unknow
     return Predicate.isNotNullish(existing) ? [{ path, existing }] : []
   })
 
-  await rejectContendedClaims(ctx, orm, { force, contended, statements, issueId, agentId, now })
+  yield* rejectContendedClaims(ctx, orm, { force, contended, statements, issueId, agentId, now })
 
   /*
    * Force:true — release every contended claim and record the override, in the same batch
    * as everything else (no conflict is possible when force is false and contended is empty).
    */
-  const overridden = buildOverrides(ctx, orm, { force, contended, statements, issueId, agentId, now })
+  const overridden = yield* buildOverrides(ctx, orm, { force, contended, statements, issueId, agentId, now })
 
   /*
    * Every field is caller-supplied or server-generated (id, timestamp), so the inserted
    * rows are built here directly — no RETURNING/re-SELECT needed (PROJ-864).
    */
-  const created = paths.map((path) => ({
-    id: crypto.randomUUID(),
-    workspaceId: ctx.workspaceId,
-    issueId,
-    // oxlint-disable-next-line unicorn/no-null -- Created claim records include nullable agent and release fields in the response.
-    agentId: agentId ?? null,
-    path,
-    claimedAt: now,
-    // oxlint-disable-next-line unicorn/no-null -- Created claim records include nullable agent and release fields in the response.
-    releasedAt: null,
-  }))
+  const created = yield* createClaimRows(ctx.workspaceId, paths, { issueId, agentId, now })
   statements.push(...buildClaimInsertStatements(ctx, orm, created))
 
-  await ctx.db.batch(statements)
+  yield* Effect.promise(async () => ctx.db.batch(statements))
 
-  await broadcastWorkspaceEvent(ctx, {
-    type: 'claims.created',
-    projectId,
-    data: { issueId, agentId, paths, count: created.length },
-  })
+  yield* Effect.promise(async () =>
+    broadcastWorkspaceEvent(ctx, {
+      type: 'claims.created',
+      projectId,
+      data: { issueId, agentId, paths, count: created.length },
+    }),
+  )
 
   return { created, overridden, reclaimed }
-}
+}, Effect.uninterruptible)
 
 /*
  * PROJ-334: "abandoned claim" for the factory-health tile — released because the
@@ -417,20 +445,17 @@ export const buildReleaseClaimsForClosedIssueStatement = function buildReleaseCl
   return prepareQuery(ctx.db, query)
 }
 
-export const listFileClaims = async function listFileClaims(
-  ctx: ServiceCtx,
-  raw: unknown,
-): ReturnType<typeof listFileClaimsQuery> {
+export const listFileClaims = Effect.fn('listFileClaims')(function* (ctx: ServiceCtx, raw: unknown) {
   const result = ListFileClaimsSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
   }
   const { issueId, path, includeStale } = result.data
   const projectId = isNonEmptyText(result.data.projectId)
-    ? await resolveVisibleProjectIdParam(ctx, result.data.projectId)
+    ? yield* resolveVisibleProject(ctx, result.data.projectId)
     : undefined
-  return listFileClaimsQuery(ctx, { issueId, path, includeStale, projectId })
-}
+  return yield* Effect.promise(async () => listFileClaimsQuery(ctx, { issueId, path, includeStale, projectId }))
+})
 
 export const releaseFiles = async function releaseFiles(
   ctx: ServiceCtx,

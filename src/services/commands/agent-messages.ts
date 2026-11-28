@@ -1,5 +1,6 @@
+import { BrowserCrypto } from '@effect/platform-browser'
 import { and, asc, eq, sql } from 'drizzle-orm'
-import { String, Array, Predicate, Number } from 'effect'
+import { Effect, Crypto, String, Array, Predicate, Number } from 'effect'
 import { flattenError } from 'zod'
 
 import { ListMessagesSchema, PostMessageSchema } from '#contracts/inputs/agent-messages.ts'
@@ -10,6 +11,10 @@ import { assertIssueAccess } from './access.ts'
 import { assertAgentSessionAccess, touchAgentHeartbeatIfLive } from './agent-identity.ts'
 import { ForbiddenError, ValidationError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
+
+const coordinationUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(
+  Effect.provide(BrowserCrypto.layer),
+)
 
 const MESSAGE_CURSOR_SEPARATOR = ':'
 const CURSOR_TIMESTAMP_START = 0
@@ -45,23 +50,28 @@ const MESSAGE_INSERT_CHUNK_SIZE = 10
  * the caller already resolved and validated for its own use (the issueId(s) the scopes
  * name), so there's nothing untrusted to check and nothing DB-generated to read back.
  */
-export const buildPostMessageStatements = function buildPostMessageStatements(
+export const buildPostMessageStatements = Effect.fn('buildPostMessageStatements')(function* (
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   messages: Readonly<Readonly<{ scope: string; agentId?: string; body: string }>[]>,
-): D1PreparedStatement[] {
+): Effect.fn.Return<D1PreparedStatement[], unknown> {
   if (Array.isReadonlyArrayEmpty(messages)) {
     return []
   }
   const now = currentEpochMilliseconds()
-  const rows = messages.map((message) => ({
-    id: crypto.randomUUID(),
-    workspaceId: ctx.workspaceId,
-    scope: message.scope,
-    agentId: message.agentId,
-    body: message.body,
-    createdAt: now,
-  }))
+  const cryptoService = yield* Crypto.Crypto.pipe(Effect.provide(BrowserCrypto.layer))
+  const rows = yield* Effect.forEach(messages, (message) =>
+    cryptoService.randomUUIDv4().pipe(
+      Effect.map((id) => ({
+        id,
+        workspaceId: ctx.workspaceId,
+        scope: message.scope,
+        agentId: message.agentId,
+        body: message.body,
+        createdAt: now,
+      })),
+    ),
+  )
   const batchCount = Math.ceil(rows.length / MESSAGE_INSERT_CHUNK_SIZE)
   return Array.makeBy(batchCount, (batchIndex): D1PreparedStatement => {
     const offset = batchIndex * MESSAGE_INSERT_CHUNK_SIZE
@@ -69,7 +79,7 @@ export const buildPostMessageStatements = function buildPostMessageStatements(
     const query = orm.insert(schema.agentMessages).values(chunk).toSQL()
     return toD1Statement(ctx, query)
   })
-}
+})
 
 type AgentMessage = Pick<
   typeof schema.agentMessages.$inferSelect,
@@ -81,52 +91,56 @@ interface MessagePage {
   nextCursor: string | null
 }
 
-export const postMessage = async function postMessage(
+export const postMessage = Effect.fn('postMessage')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Promise<AgentMessage | undefined> {
+): Effect.fn.Return<AgentMessage | undefined, unknown> {
   const result = PostMessageSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
   }
   const { scope, agentId, body } = result.data
 
   const orm = drizzle(ctx.db, { schema })
 
   if (scope.startsWith('issue:')) {
-    await assertIssueAccess(ctx, scope.slice('issue:'.length), 'edit')
+    yield* Effect.promise(async () => assertIssueAccess(ctx, scope.slice('issue:'.length), 'edit'))
   } else if (ctx.role !== 'owner' && ctx.role !== 'admin' && ctx.role !== 'member') {
-    throw new ForbiddenError('Insufficient permissions')
+    return yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
 
   // If agentId given, verify the agent session belongs to this workspace
   if (Predicate.isNotNullish(agentId) && String.isNonEmpty(agentId)) {
-    await assertAgentSessionAccess(ctx, agentId)
+    yield* Effect.promise(async () => assertAgentSessionAccess(ctx, agentId))
 
     // PROJ-929: refresh the poster's heartbeat, live sessions only.
-    await touchAgentHeartbeatIfLive(orm, ctx, agentId)
+    yield* Effect.promise(async () => touchAgentHeartbeatIfLive(orm, ctx, agentId))
   }
 
-  const id = crypto.randomUUID()
+  const id = yield* coordinationUuid
   /*
    * Millisecond precision: ensures unique ordering for messages posted in rapid
    * succession (e.g., multiple SELF.fetch calls in tests within the same second).
    */
   const now = currentEpochMilliseconds()
 
-  await orm.insert(schema.agentMessages).values({
-    id,
-    workspaceId: ctx.workspaceId,
-    scope,
-    agentId,
-    body,
-    createdAt: now,
-  })
+  yield* Effect.promise(async () =>
+    orm.insert(schema.agentMessages).values({
+      id,
+      workspaceId: ctx.workspaceId,
+      scope,
+      agentId,
+      body,
+      createdAt: now,
+    }),
+  )
 
-  const row = await orm.select().from(schema.agentMessages).where(eq(schema.agentMessages.id, id)).get()
+  const row = yield* Effect.promise(async () =>
+    orm.select().from(schema.agentMessages).where(eq(schema.agentMessages.id, id)).get(),
+  )
 
   return row
-}
+}, Effect.uninterruptible)
 
 // Messages sharing a timestamp advance by ID in the same ascending order as the query.
 const afterMessageCursor = function afterMessageCursor(cursor?: string): ReturnType<typeof sql> | undefined {

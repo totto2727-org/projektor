@@ -1,5 +1,6 @@
+import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq, gt, isNull } from 'drizzle-orm'
-import { String, Predicate } from 'effect'
+import { Effect, Crypto, String, Predicate } from 'effect'
 import { flattenError } from 'zod'
 
 import { ClaimIssueSchema, ReleaseIssueSchema } from '#contracts/inputs/issue-leases.ts'
@@ -14,11 +15,17 @@ import { ConflictError, NotFoundError, ValidationError, validationIssues } from 
 import { broadcastWorkspaceEvent } from './realtime.ts'
 import type { ServiceCtx } from './types.ts'
 
+const coordinationUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(
+  Effect.provide(BrowserCrypto.layer),
+)
+
 /*
  * PROJ-253: per-project agent WIP cap, used when a project doesn't set its own
  * projects.agent_wip_limit.
  */
+
 const DEFAULT_AGENT_WIP_LIMIT = 3
+const NO_ROWS_INSERTED = 0
 
 // The project's agent WIP cap (its own agent_wip_limit, else the default).
 export const fetchAgentWipCap = async function fetchAgentWipCap(
@@ -172,6 +179,30 @@ const reclaimStaleLeaseOrThrow = async function reclaimStaleLeaseOrThrow(
     .where(eq(schema.issueLeases.id, existing.id))
 }
 
+const recordWipDenial = Effect.fn('recordWipDenial')(function* (
+  ctx: ServiceCtx,
+  orm: ReturnType<typeof drizzle>,
+  {
+    projectId,
+    issueId,
+    agentId,
+    now,
+    cutoff,
+    cap,
+  }: { projectId: string; issueId: string; agentId: string; now: number; cutoff: number; cap: number },
+) {
+  const denial = ctx.db.prepare(
+    'INSERT INTO wip_cap_denials (id, workspace_id, project_id, issue_id, agent_session_id, ' +
+      'occurred_at) VALUES (?, ?, ?, ?, ?, ?)',
+  )
+  const insert = denial.bind(yield* coordinationUuid, ctx.workspaceId, projectId, issueId, agentId, now)
+  yield* Effect.promise(async () => insert.run())
+  const held = yield* Effect.promise(async () => liveLeaseHoldersForProject(orm, ctx, { projectId, cutoff }))
+  return yield* Effect.fail(
+    new ConflictError(`Project agent WIP limit reached (${cap}); currently held: ${held.join(', ')}`),
+  )
+})
+
 /**
  * Claim an issue for an agent session. Two independent atomicity guards, both
  * enforced inside a single INSERT so concurrent claims can't race (PROJ-290 —
@@ -187,22 +218,25 @@ const reclaimStaleLeaseOrThrow = async function reclaimStaleLeaseOrThrow(
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
  * @param {unknown} raw The input containing the issue ID and optional agent session ID.
- * @returns {Promise<typeof schema.issueLeases.$inferSelect>} The newly claimed lease.
+ * @returns {Effect.Effect<IssueLease | undefined, unknown>} The newly claimed lease.
  */
 type IssueLease = Pick<
   typeof schema.issueLeases.$inferSelect,
   'id' | 'workspaceId' | 'issueId' | 'claimedAt' | 'releasedAt' | 'releaseReason' | 'agentSessionId'
 >
 
-export const claimIssue = async function claimIssue(ctx: ServiceCtx, raw: unknown): Promise<IssueLease | undefined> {
+export const claimIssue = Effect.fn('claimIssue')(function* (
+  ctx: ServiceCtx,
+  raw: unknown,
+): Effect.fn.Return<IssueLease | undefined, unknown> {
   const result = ClaimIssueSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
   }
   const { issueId } = result.data
-  const projectId = await assertIssueAccess(ctx, issueId, 'edit')
+  const projectId = yield* Effect.promise(async () => assertIssueAccess(ctx, issueId, 'edit'))
   // PROJ-894: an omitted agentId resolves to the credential's single live session.
-  const agentId = await resolveAgentSessionId(ctx, result.data.agentId)
+  const agentId = yield* Effect.promise(async () => resolveAgentSessionId(ctx, result.data.agentId))
 
   const orm = drizzle(ctx.db, { schema })
   /*
@@ -211,13 +245,13 @@ export const claimIssue = async function claimIssue(ctx: ServiceCtx, raw: unknow
    * since the agent proved itself live regardless of whether this particular issue was
    * available.
    */
-  const cutoff = await assertLiveAndTouchAgentSession(orm, ctx, agentId)
-  const cap = await fetchAgentWipCap(orm, ctx, projectId)
+  const cutoff = yield* Effect.promise(async () => assertLiveAndTouchAgentSession(orm, ctx, agentId))
+  const cap = yield* Effect.promise(async () => fetchAgentWipCap(orm, ctx, projectId))
 
   const now = currentEpochSeconds()
-  await reclaimStaleLeaseOrThrow(orm, ctx, { issueId, cutoff, now })
+  yield* Effect.promise(async () => reclaimStaleLeaseOrThrow(orm, ctx, { issueId, cutoff, now }))
 
-  const id = crypto.randomUUID()
+  const id = yield* coordinationUuid
   const insertLeaseIfBelowCap = async function insertLeaseIfBelowCap(): Promise<D1Result> {
     try {
       return await ctx.db
@@ -246,35 +280,27 @@ export const claimIssue = async function claimIssue(ctx: ServiceCtx, raw: unknow
     }
   }
 
-  const throwForWipCap = async function throwForWipCap(): Promise<never> {
-    await ctx.db
-      .prepare(
-        'INSERT INTO wip_cap_denials (id, workspace_id, project_id, issue_id, agent_session_id, ' +
-          'occurred_at) VALUES (?, ?, ?, ?, ?, ?)',
-      )
-      .bind(crypto.randomUUID(), ctx.workspaceId, projectId, issueId, agentId, now)
-      .run()
-    const held = await liveLeaseHoldersForProject(orm, ctx, { projectId, cutoff })
-    throw new ConflictError(`Project agent WIP limit reached (${cap}); currently held: ${held.join(', ')}`)
-  }
-
-  const { meta } = await insertLeaseIfBelowCap()
+  const { meta } = yield* Effect.promise(async () => insertLeaseIfBelowCap())
 
   // No row inserted and no UNIQUE violation ⇒ the WIP-cap guard subquery held.
-  if (meta.changes === 0) {
+  if (meta.changes === NO_ROWS_INSERTED) {
     /*
      * PROJ-342: record the denial — issue, project, timestamp, requesting agent —
      * so the factory-health tile has fault data instead of nothing tracked.
      */
-    await throwForWipCap()
+    return yield* recordWipDenial(ctx, orm, { projectId, issueId, agentId, now, cutoff, cap })
   }
 
-  const row = await orm.select().from(schema.issueLeases).where(eq(schema.issueLeases.id, id)).get()
+  const row = yield* Effect.promise(async () =>
+    orm.select().from(schema.issueLeases).where(eq(schema.issueLeases.id, id)).get(),
+  )
 
-  await broadcastWorkspaceEvent(ctx, { type: 'lease.claimed', projectId, data: { issueId, agentId, id } })
+  yield* Effect.promise(async () =>
+    broadcastWorkspaceEvent(ctx, { type: 'lease.claimed', projectId, data: { issueId, agentId, id } }),
+  )
 
   return row
-}
+}, Effect.uninterruptible)
 
 /**
  * Release the active lease on an issue, optionally only if held by `agentId`.

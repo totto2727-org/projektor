@@ -404,17 +404,19 @@ describe('agents API', () => {
       }) => {
         const issue1 = await seedIssue(workspaceId, projectId, userId, { title: 'Holds file' })
         const issue2 = await seedIssue(workspaceId, projectId, userId, { title: 'Wants file' })
-        await startWorkDirect(
-          {
-            db: env.DB,
-            kv: env.KV,
-            r2: env.R2,
-            workspaceId,
-            userId,
-            role: 'owner',
-            auth: { kind: 'human', method: 'dev' },
-          },
-          { issue: issue1.id, paths: ['src/contended.ts'], name: 'holder' },
+        await runTestEffect(
+          startWorkDirect(
+            {
+              db: env.DB,
+              kv: env.KV,
+              r2: env.R2,
+              workspaceId,
+              userId,
+              role: 'owner',
+              auth: { kind: 'human', method: 'dev' },
+            },
+            { issue: issue1.id, paths: ['src/contended.ts'], name: 'holder' },
+          ),
         )
 
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(Function.constVoid)
@@ -449,11 +451,13 @@ describe('agents API', () => {
         }
 
         await expect(
-          startWorkDirect(ctx, {
-            issue: issue2.id,
-            paths: ['src/contended.ts'],
-            name: 'wants-it',
-          }),
+          runTestEffect(
+            startWorkDirect(ctx, {
+              issue: issue2.id,
+              paths: ['src/contended.ts'],
+              name: 'wants-it',
+            }),
+          ),
         ).rejects.toMatchObject({ kind: 'conflict' })
 
         // The compensating-cleanup failure was logged, not thrown or swallowed silently.

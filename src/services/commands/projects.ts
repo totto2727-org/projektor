@@ -1,7 +1,7 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq } from 'drizzle-orm'
 import type { Types } from 'effect'
-import { Crypto, Array, Predicate, Effect, Number, Option } from 'effect'
+import { Crypto, Array, Predicate, Effect, Iterable, Option } from 'effect'
 import { z } from 'zod'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
@@ -175,27 +175,29 @@ const slugify = function slugify(name: string): string {
  * Generates a workspace-unique slug from the project name, appending -2, -3, ...
  * on collision. Bounded query count: at most one SELECT per candidate tried.
  */
-const generateUniqueSlug = async function generateUniqueSlug(
+const generateUniqueSlug = Effect.fn('generateUniqueSlug')(function* (
   orm: ReturnType<typeof drizzle>,
   workspaceId: string,
   name: string,
-): Promise<string> {
+) {
   const base = slugify(name)
   const firstAttempt = 1
-  // oxlint-disable-next-line rules/no-for-loops -- Try the base slug then ascending suffixes, stopping at the first available name.
-  for (let attempt = firstAttempt; ; attempt = Number.increment(attempt)) {
-    const candidate = attempt === firstAttempt ? base : `${base}-${attempt}`
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Issue the next SELECT only if this candidate already exists in the workspace.
-    const existing = await orm
-      .select({ id: schema.projects.id })
-      .from(schema.projects)
-      .where(and(eq(schema.projects.workspaceId, workspaceId), eq(schema.projects.slug, candidate)))
-      .get()
-    if (!existing) {
-      return candidate
-    }
-  }
-}
+  const candidates = Iterable.map(Iterable.range(firstAttempt), (attempt) =>
+    attempt === firstAttempt ? base : `${base}-${attempt}`,
+  )
+  const free = yield* Effect.findFirst(candidates, (candidate) =>
+    Effect.promise(async () => {
+      const existing = await orm
+        .select({ id: schema.projects.id })
+        .from(schema.projects)
+        .where(and(eq(schema.projects.workspaceId, workspaceId), eq(schema.projects.slug, candidate)))
+        .get()
+      return !existing
+    }),
+  )
+  // The unbounded candidate sequence ends only when a query finds a free slug.
+  return Option.getOrThrow(free)
+})
 
 export const createProject = Effect.fn('createProject')(function* (
   ctx: ServiceCtx,
@@ -226,7 +228,7 @@ export const createProject = Effect.fn('createProject')(function* (
 
   const id = yield* projectUuid
   const now = currentEpochSeconds()
-  const slug = yield* Effect.promise(async () => generateUniqueSlug(orm, ctx.workspaceId, name))
+  const slug = yield* generateUniqueSlug(orm, ctx.workspaceId, name)
 
   yield* Effect.promise(async () =>
     orm.insert(schema.projects).values(
