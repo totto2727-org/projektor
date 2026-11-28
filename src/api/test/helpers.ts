@@ -99,6 +99,7 @@ const insertSeedToken = Effect.fn('insertSeedToken')(function* (
     Predicate.isNullish(workspaceId) ? 'test-user-token' : 'test-token',
     hash,
     JSON.stringify(opts?.scopes ?? ['*']),
+    // oxlint-disable-next-line unicorn/no-null -- A token with no expiry binds SQL NULL to expires_at.
     opts?.expiresAt ?? null,
     now,
   )
@@ -125,6 +126,7 @@ export const seedUserToken = async function seedUserToken(
   userId: string,
   opts?: Readonly<SeedTokenOptions>,
 ): Promise<string> {
+  // oxlint-disable-next-line unicorn/no-null -- User tokens have a SQL NULL workspace_id so they work across workspaces.
   return runTestEffect(insertSeedToken(null, userId, opts).pipe(Effect.provide(BrowserCrypto.layer)))
 }
 
@@ -154,6 +156,7 @@ export const seedProject = async function seedProject(
  * @param {string} role - The project role for the group. The default is `member`.
  * @returns {Promise<{ groupId: string }>} The ID of the new group in the `groupId` field.
  */
+// oxlint-disable-next-line max-params -- Authorization and project suites pass the grant role as the fourth positional argument of this shared fixture API.
 export const seedGroupGrant = async function seedGroupGrant(
   workspaceId: string,
   userId: string,
@@ -208,15 +211,16 @@ export const authHeaders = function authHeaders(
 export const seedComment = async function seedComment(
   issueId: string,
   authorId: string,
-  body = 'Test comment',
-  authorKind?: 'human' | 'agent',
+  comment: string | { body: string; authorKind: 'human' | 'agent' } = 'Test comment',
 ): Promise<{ id: FixtureId; body: string }> {
+  const { body, authorKind } = Predicate.isString(comment) ? { body: comment, authorKind: undefined } : comment
   return seedWithId(async (id) => {
     const now = currentEpochSeconds()
     await env.DB.prepare(
       'INSERT INTO issue_comments (id, issue_id, author_id, body, created_at, updated_at, ' +
         'author_kind) VALUES (?, ?, ?, ?, ?, ?, ?)',
     )
+      // oxlint-disable-next-line unicorn/no-null -- A legacy comment without author kind binds SQL NULL to author_kind.
       .bind(id, issueId, authorId, body, now, now, authorKind ?? null)
       .run()
     return { id, body }
@@ -290,6 +294,7 @@ export const seedTaskStatus = async function seedTaskStatus(
   })
 }
 
+// oxlint-disable-next-line max-params -- API and MCP suites pass issue overrides after the workspace, project and creator IDs in this shared fixture API.
 export const seedIssue = async function seedIssue(
   workspaceId: string,
   projectId: string,
@@ -319,10 +324,14 @@ export const seedIssue = async function seedIssue(
         projectId,
         opts?.title ?? 'Seeded issue',
         opts?.status ?? 'backlog',
+        // oxlint-disable-next-line unicorn/no-null -- An issue with no workflow status binds SQL NULL to status_id.
         opts?.statusId ?? null,
         opts?.priority ?? 'none',
+        // oxlint-disable-next-line unicorn/no-null -- An unassigned issue binds SQL NULL to assignee_id.
         opts?.assigneeId ?? null,
+        // oxlint-disable-next-line unicorn/no-null -- A root issue binds SQL NULL to parent_id.
         opts?.parentId ?? null,
+        // oxlint-disable-next-line unicorn/no-null -- An untyped issue binds SQL NULL to type_id.
         opts?.typeId ?? null,
         createdById,
         now,
@@ -333,6 +342,7 @@ export const seedIssue = async function seedIssue(
     await env.DB.prepare(
       `UPDATE issues SET status_category = COALESCE((SELECT category FROM task_statuses WHERE id = ?), '') WHERE id = ?`,
     )
+      // oxlint-disable-next-line unicorn/no-null -- SQL NULL matches no status ID and COALESCE writes the default category.
       .bind(opts?.statusId ?? null, id)
       .run()
     const row = await env.DB.prepare('SELECT number FROM issues WHERE id = ?').bind(id).first<{ number: number }>()
@@ -359,10 +369,12 @@ export const seedCustomFieldDef = async function seedCustomFieldDef(
       .bind(
         id,
         workspaceId,
+        // oxlint-disable-next-line unicorn/no-null -- A workspace-wide field definition binds SQL NULL to project_id.
         opts.projectId ?? null,
         opts.key,
         opts.label ?? opts.key,
         opts.type ?? 'text',
+        // oxlint-disable-next-line unicorn/no-null -- Fields without an options list store SQL NULL in options.
         opts.options ? JSON.stringify(opts.options) : null,
         now,
       )
@@ -421,6 +433,7 @@ export const seedAgentLease = async function seedAgentLease(
             live ? 'active' : 'ended',
             now,
             live ? now : now - ENDED_AGENT_HEARTBEAT_OFFSET_SECONDS,
+            // oxlint-disable-next-line unicorn/no-null -- A running session has a SQL NULL ended_at timestamp.
             live ? null : now,
           )
           .run(),
@@ -431,6 +444,7 @@ export const seedAgentLease = async function seedAgentLease(
           `INSERT INTO issue_leases (id, workspace_id, issue_id, agent_session_id, claimed_at, released_at, release_reason)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
         )
+          // oxlint-disable-next-line unicorn/no-null -- An active lease has SQL NULL for both its release timestamp and reason.
           .bind(leaseId, workspaceId, issueId, agentSessionId, now, live ? null : now, live ? null : 'agent_ended')
           .run(),
       )
