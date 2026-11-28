@@ -66,6 +66,7 @@ const LinkItem = ({
         onClick={removeCurrentLink}
         aria-label={`Remove ${ref} link`}
         size='sm'
+        // oxlint-disable-next-line react/forbid-component-props -- Keep the relation removal control compact and visually secondary.
         className='bg-transparent border-none text-text-muted px-[0.125rem] leading-none'
       >
         ×
@@ -174,6 +175,7 @@ const resolveLinkTarget = async function resolveLinkTarget(
   workspaceSlug?: string,
 ): Promise<string | undefined> {
   try {
+    // oxlint-disable-next-line rules/no-effect-runtime-run -- A user-initiated link submission owns this reference lookup.
     const issue = unwrapResult(await Effect.runPromise(serverQuery(readIssue)({ issueId: ref, workspaceSlug })))
     return issue.id
   } catch {
@@ -234,6 +236,7 @@ export const RelationsSection = ({
         return
       }
 
+      // oxlint-disable-next-line rules/no-effect-runtime-run -- Decode the selected link type at the submission boundary before writing.
       const type = await Effect.runPromise(decodeIssueLinkType(linkFormType))
       unwrapResult(await addIssueLink({ workspaceSlug, issueId, targetIssueId, type }))
       setLinkFormRef('')
