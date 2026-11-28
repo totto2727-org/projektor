@@ -42,6 +42,7 @@ export const listWorkspaces = async function listWorkspaces(
   db: D1Database,
   userId: string,
 ): Promise<data.WorkspaceMembership[]> {
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The workspace list command returns this user's memberships to its Promise caller.
   return Effect.runPromise(data.listWorkspaces(db, userId))
 }
 
@@ -102,6 +103,7 @@ export const getWorkspaceWithMembers = async function getWorkspaceWithMembers(
   ctx: ServiceCtx,
   workspace: Readonly<WorkspaceIdentity>,
 ): Promise<WorkspaceWithMembers> {
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The workspace details command needs the member rows to assemble its response.
   const members = await Effect.runPromise(data.listWorkspaceMembers(ctx.db, ctx.workspaceId))
   return {
     ...workspace,
@@ -279,6 +281,7 @@ export const listTokens = async function listTokens(ctx: ServiceCtx): Promise<da
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     throw new ForbiddenError()
   }
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The token command returns token metadata only after its admin check.
   return Effect.runPromise(data.listWorkspaceTokenMetadata(ctx.db, ctx.workspaceId))
 }
 
@@ -345,6 +348,7 @@ const WORKSPACE_CLEANUP_SQL: Readonly<string[]> = [
 ]
 
 const readBrand = async function readBrand(db: D1Database, workspaceId: string): Promise<WorkspaceBrand> {
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- Promise-based brand and logo operations need the stored workspace brand before their conditional writes or reads.
   return Effect.runPromise(data.readWorkspaceBrand(db, workspaceId))
 }
 
