@@ -76,8 +76,10 @@ const groupData = (): GroupData => ({
 })
 const token = (name = 'Agent'): Token => ({
   createdAt: 1,
+  // oxlint-disable-next-line unicorn/no-null -- A non-expiring token is represented by null in the public DTO.
   expiresAt: null,
   id: 't1',
+  // oxlint-disable-next-line unicorn/no-null -- The public DTO records a token that has never been used as null.
   lastUsedAt: null,
   name,
   scopes: '["read","write"]',
@@ -109,22 +111,32 @@ const tokenManagerView = (initialToken: Token): React.JSX.Element => (
   />
 )
 
-describe('original settings controls with TanStack schemas and semantic ServerFns', () => {
-  beforeEach(() => {
-    request.mockReset()
-    nativeSubmitted.mockReset()
-    writeText.mockClear()
-    mutation.mockReset()
-    tokenCreation.mockReset()
-    creation.mockReset()
-    creation.mockResolvedValue({ ok: true, value: { id: 'created-id' } })
-    mutation.mockResolvedValue({ ok: true, value: { ok: true } })
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText },
-    })
+const resetSettingsMocks = (): void => {
+  request.mockReset()
+  nativeSubmitted.mockReset()
+  writeText.mockClear()
+  mutation.mockReset()
+  tokenCreation.mockReset()
+  creation.mockReset()
+  creation.mockResolvedValue({ ok: true, value: { id: 'created-id' } })
+  mutation.mockResolvedValue({ ok: true, value: { ok: true } })
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText },
   })
+}
 
+const submitted = async (operation: string, fields: object): Promise<void> => {
+  await waitFor(() => {
+    expect(request).toHaveBeenLastCalledWith(operation, { ...groupScope, ...fields })
+  })
+  await waitFor(() => {
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Close' }).disabled).toBe(false)
+  })
+}
+
+describe('delayed removal and group creation', () => {
+  beforeEach(resetSettingsMocks)
   afterEach(cleanup)
 
   test('releases delayed member-removal failures and preserves editor drafts through canonical refresh', async () => {
@@ -141,13 +153,17 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     view.rerender(<GroupManager workspaceSlug='alpha' initialData={next} />)
     await act(async () => {
       pending.reject(new Error('Removal unavailable'))
+      await Promise.resolve()
     })
     expect(screen.getByRole('alert').textContent).toContain('Removal unavailable')
     expect(screen.getByRole('button', { name: 'Close' }).hasAttribute('disabled')).toBe(false)
     expect(screen.getByLabelText('Group name')).toHaveProperty('value', 'Unsaved rename')
     expect(screen.getByLabelText('New group name')).toHaveProperty('value', 'New draft while pending')
     mutation.mockResolvedValueOnce({ ok: true, value: { ok: true } })
-    await act(async () => fireEvent.click(screen.getByLabelText('Remove Alice')))
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText('Remove Alice'))
+      await Promise.resolve()
+    })
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByRole('button', { name: 'Close' }).hasAttribute('disabled')).toBe(false)
   })
@@ -166,6 +182,11 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
       expect(screen.getByLabelText<HTMLInputElement>('New group name').value).toBe('')
     })
   })
+})
+
+describe('drafts across navigation and refresh', () => {
+  beforeEach(resetSettingsMocks)
+  afterEach(cleanup)
 
   test('retains the new group draft when switching tabs', () => {
     const data = groupData()
@@ -200,6 +221,11 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     expect(screen.getByLabelText<HTMLInputElement>('New group name').value).toBe('Unsaved new group')
     expect(request).not.toHaveBeenCalled()
   })
+})
+
+describe('pending rename and editor selection', () => {
+  beforeEach(resetSettingsMocks)
+  afterEach(cleanup)
 
   test('blocks other group edits while rename is pending and preserves the draft for retry', async () => {
     expect.hasAssertions()
@@ -216,6 +242,7 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     })
     await act(async () => {
       pending.resolve({ ok: false, message: 'Rename failed', status: 409 })
+      await Promise.resolve()
     })
     expect(screen.getByRole('alert').textContent).toContain('Rename failed')
     expect(screen.getByLabelText<HTMLInputElement>('Group name').value).toBe('Retry rename')
@@ -243,19 +270,16 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     expect(screen.getByLabelText<HTMLInputElement>('Group name').value).toBe('Team')
     expect(screen.getByLabelText<HTMLTextAreaElement>('Description').value).toBe('Original')
   })
+})
+
+describe('group mutation and deletion', () => {
+  beforeEach(resetSettingsMocks)
+  afterEach(cleanup)
 
   test('submits original rename/description/member/grant controls through typed semantic actions', async () => {
     expect.hasAssertions()
     render(<GroupManager workspaceSlug='alpha' initialData={groupData()} />)
     fireEvent.click(screen.getAllByRole('button', { name: 'Team' })[0])
-    const submitted = async (operation: string, fields: object): Promise<void> => {
-      await waitFor(() => {
-        expect(request).toHaveBeenLastCalledWith(operation, { ...groupScope, ...fields })
-      })
-      await waitFor(() => {
-        expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Close' }).disabled).toBe(false)
-      })
-    }
     fireEvent.change(screen.getByLabelText('Group name'), { target: { value: ' Renamed ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
     await submitted('renameGroup', { name: ' Renamed ' })
@@ -305,6 +329,11 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
       expect(request).toHaveBeenLastCalledWith('deleteGroup', groupScope)
     })
   })
+})
+
+describe('group accessibility and token reveal', () => {
+  beforeEach(resetSettingsMocks)
+  afterEach(cleanup)
 
   test('retains accessible tabs, member chips/pending/admin bypass and read-only groups', () => {
     const data = groupData()
@@ -347,6 +376,7 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     tokenCreation.mockResolvedValueOnce({
       ok: true,
       value: {
+        // oxlint-disable-next-line unicorn/no-null -- A non-expiring token is represented by null in the public DTO.
         expiresAt: null,
         id: 'new',
         name: 'Unsaved agent',
@@ -385,6 +415,11 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
       expect(document.activeElement).toBe(screen.getByLabelText('Name *'))
     })
   })
+})
+
+describe('token retry and input validation', () => {
+  beforeEach(resetSettingsMocks)
+  afterEach(cleanup)
 
   test('retains a failed token draft for retry and clears a later draft after cancel', async () => {
     expect.hasAssertions()
@@ -403,6 +438,7 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     tokenCreation.mockResolvedValueOnce({
       ok: true,
       value: {
+        // oxlint-disable-next-line unicorn/no-null -- A non-expiring token is represented by null in the public DTO.
         expiresAt: null,
         id: 'retry',
         name: 'Retry token',
@@ -441,7 +477,14 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     })
     expect(screen.getByRole('alert').textContent).toContain('Group name is required')
     view.unmount()
-    render(<TokenManager workspaceSlug='alpha' mcpUrl={null} initialTokens={[]} />)
+    render(
+      <TokenManager
+        workspaceSlug='alpha'
+        // oxlint-disable-next-line unicorn/no-null -- No MCP endpoint is configured in this test.
+        mcpUrl={null}
+        initialTokens={[]}
+      />,
+    )
     fireEvent.click(screen.getByRole('button', { name: '+ New token' }))
     fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Agent' } })
     fireEvent.change(screen.getByLabelText('Expires in (days, optional)'), {
@@ -453,12 +496,24 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Create token' }).disabled).toBe(true)
     expect(request).not.toHaveBeenCalled()
   })
+})
+
+describe('token revoke controls', () => {
+  beforeEach(resetSettingsMocks)
+  afterEach(cleanup)
 
   test('keeps revoke controls independent while token creation is pending', async () => {
     expect.hasAssertions()
     const pending = Promise.withResolvers<Awaited<ReturnType<typeof Actions.createToken>>>()
     tokenCreation.mockReturnValueOnce(pending.promise)
-    render(<TokenManager workspaceSlug='alpha' mcpUrl={null} initialTokens={[token()]} />)
+    render(
+      <TokenManager
+        workspaceSlug='alpha'
+        // oxlint-disable-next-line unicorn/no-null -- These cases exercise a token list without an MCP endpoint.
+        mcpUrl={null}
+        initialTokens={[token()]}
+      />,
+    )
     fireEvent.click(screen.getByRole('button', { name: '+ New token' }))
     fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Pending token' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create token' }))
@@ -472,13 +527,21 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
     })
     await act(async () => {
       pending.resolve({ ok: false, message: 'Try again', status: 409 })
+      await Promise.resolve()
     })
     expect(screen.getByLabelText<HTMLInputElement>('Name *').value).toBe('Pending token')
   })
 
   test('requires token revoke confirmation and retains expected failure/retry controls', async () => {
     expect.hasAssertions()
-    render(<TokenManager workspaceSlug='alpha' mcpUrl={null} initialTokens={[token()]} />)
+    render(
+      <TokenManager
+        workspaceSlug='alpha'
+        // oxlint-disable-next-line unicorn/no-null -- These cases exercise a token list without an MCP endpoint.
+        mcpUrl={null}
+        initialTokens={[token()]}
+      />,
+    )
     fireEvent.click(screen.getAllByRole('button', { name: 'Revoke' })[0])
     expect(request).not.toHaveBeenCalled()
     mutation.mockResolvedValueOnce({ message: 'Denied', ok: false, status: 403 })
@@ -494,6 +557,11 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
       })
     })
   })
+})
+
+describe('connector refresh and agent guide', () => {
+  beforeEach(resetSettingsMocks)
+  afterEach(cleanup)
 
   test('refreshes connector rows without state copies and retains disconnect confirmation/failure/retry', async () => {
     expect.hasAssertions()
