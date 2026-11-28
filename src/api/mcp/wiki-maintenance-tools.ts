@@ -31,6 +31,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
       'URL (id-backed, so renames never break a backlink). Each result includes a snippet of ' +
       "the citing text when it can still be located in the source page's current content.",
     async handler(input, ctx) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string slug; direct calls still forward their supplied value.
       const { slug } = input as { slug: string }
       return wikiService.getWikiBacklinks(ctx, slug)
     },
@@ -83,6 +84,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
     annotations: READ,
     description: 'List revision history for a wiki page',
     async handler(input, ctx) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string slug; direct calls still forward their supplied value.
       const { slug } = input as { slug: string }
       return wikiService.listWikiRevisions(ctx, slug)
     },
@@ -93,6 +95,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
     annotations: READ,
     description: 'Get the content of a specific wiki revision by its ID',
     async handler(input, ctx) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires slug and revisionId strings; direct calls still forward both values.
       const { slug, revisionId } = input as { slug: string; revisionId: string }
       return wikiService.getWikiRevision(ctx, slug, revisionId)
     },
@@ -111,6 +114,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
       "update_wiki_page/patch_wiki_page's conflict responses (--- base / +++ current, " +
       '@@ hunk headers).',
     async handler(input, ctx) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires slug and revisionId; direct calls and optional against are forwarded unchanged.
       const { slug, revisionId, against } = input as {
         slug: string
         revisionId: string
@@ -134,6 +138,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
       'other content edit — including its conflict check, so a concurrent edit racing the ' +
       'stamp is rejected rather than reverted. Not allowed for viewers.',
     async handler(input, ctx) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string slug; direct calls still forward their supplied value.
       const { slug } = input as { slug: string }
       return wikiService.verifyWikiPage(ctx, slug)
     },
