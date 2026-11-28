@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -24,14 +24,20 @@ export const NewTokenPanel = ({
 }): JSX.Element => {
   const command = template?.replace('{{TOKEN}}', token.token) ?? ''
   const [copyMessage, setCopyMessage] = useState<string>()
-  const copy = async function copy(value: string): Promise<void> {
+  const copy = useCallback(async (value: string): Promise<void> => {
     try {
       await navigator.clipboard.writeText(value)
       setCopyMessage('Copied to clipboard.')
     } catch {
       setCopyMessage('Clipboard unavailable. Select and copy the text manually.')
     }
-  }
+  }, [])
+  const copyToken = useCallback(() => {
+    void copy(token.token)
+  }, [copy, token.token])
+  const copyCommand = useCallback(() => {
+    void copy(command)
+  }, [command, copy])
   return (
     <div className='bg-surface border border-border rounded-md p-4 mt-4'>
       <p className='m-0 mb-2 font-semibold text-[0.9rem] text-text-base'>
@@ -42,13 +48,7 @@ export const NewTokenPanel = ({
       </p>
       <div className='flex items-center gap-2 my-2'>
         <code className={TOKEN_CODE}>{token.token}</code>
-        <Button
-          variant='outline'
-          size='sm'
-          onClick={() => {
-            void copy(token.token)
-          }}
-        >
+        <Button variant='outline' size='sm' onClick={copyToken}>
           Copy
         </Button>
       </div>
@@ -56,14 +56,7 @@ export const NewTokenPanel = ({
         <div className='mt-4'>
           <p className='m-0 mb-[0.375rem] text-[0.8rem] font-semibold text-text-muted'>Connect to Claude:</p>
           <div className={MCP_COMMAND}>{command}</div>
-          <Button
-            variant='outline'
-            size='sm'
-            className='mt-2'
-            onClick={() => {
-              void copy(command)
-            }}
-          >
+          <Button variant='outline' size='sm' className='mt-2' onClick={copyCommand}>
             Copy command
           </Button>
           <p className='m-0 mt-[0.375rem] text-xs text-text-muted'>
