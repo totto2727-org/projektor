@@ -1,8 +1,8 @@
 'use client'
 
 import { Array, Predicate, Schema, String } from 'effect'
-import { useEffect, useRef, useState } from 'react'
-import type { JSX, SubmitEvent } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { InputEvent, InputEventHandler, JSX, SubmitEvent } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { asyncEventHandler } from '@/async-event-handler.ts'
@@ -29,7 +29,7 @@ const CommentItem = ({
   canModify,
   onStartEdit,
   onCancelEdit,
-  onChangeBody,
+  onEditInput,
   onSave,
   onDelete,
 }: {
@@ -41,7 +41,7 @@ const CommentItem = ({
   canModify: boolean
   onStartEdit: () => void
   onCancelEdit: () => void
-  onChangeBody: (body: string) => void
+  onEditInput: InputEventHandler<HTMLTextAreaElement>
   onSave: () => void
   onDelete: () => void
 }): JSX.Element => {
@@ -87,9 +87,7 @@ const CommentItem = ({
           )}
           <textarea
             value={editBody}
-            onInput={(event) => {
-              onChangeBody(event.currentTarget.value)
-            }}
+            onInput={onEditInput}
             rows={4}
             className='w-full px-3 py-2 border border-border rounded text-sm resize-y box-border mb-2 bg-bg text-text-base'
           />
@@ -107,7 +105,7 @@ const CommentFormSchema = Schema.Struct({ body: CommentText })
 interface CommentEditing {
   editingCommentId: string | undefined
   editCommentBody: string
-  setEditCommentBody: (value: string) => void
+  onEditInput: InputEventHandler<HTMLTextAreaElement>
   savingComment: boolean
   editCommentError: string | undefined
   startEditComment: (comment: Comment) => void
@@ -142,10 +140,13 @@ const useCommentEditing = function useCommentEditing(
     setEditCommentError(undefined)
   }
 
-  const updateEditComment = function updateEditComment(value: string): void {
-    commentRevision.current += 1
-    setEditCommentBody(value)
-  }
+  const onEditInput = useCallback(
+    (event: InputEvent<HTMLTextAreaElement>): void => {
+      commentRevision.current += 1
+      setEditCommentBody(event.currentTarget.value)
+    },
+    [setEditCommentBody],
+  )
 
   const saveEditComment = async function saveEditComment(commentId: string): Promise<void> {
     const revision = commentRevision.current
@@ -182,7 +183,7 @@ const useCommentEditing = function useCommentEditing(
   return {
     editingCommentId,
     editCommentBody,
-    setEditCommentBody: updateEditComment,
+    onEditInput,
     savingComment,
     editCommentError,
     startEditComment,
@@ -194,7 +195,7 @@ const useCommentEditing = function useCommentEditing(
 
 interface NewCommentForm {
   newComment: string
-  setNewComment: (value: string) => void
+  onCommentInput: InputEventHandler<HTMLTextAreaElement>
   postingComment: boolean
   commentError: string | undefined
   submitComment: (event: SubmitEvent<HTMLFormElement>) => Promise<void>
@@ -221,11 +222,15 @@ const useNewCommentForm = function useNewCommentForm(
     setNewComment(loadDraft(key) ?? '')
   }, [key, setNewComment])
 
-  const updateComment = function updateComment(value: string): void {
-    newCommentRevision.current += 1
-    setNewComment(value)
-    saveDraft(key, value)
-  }
+  const onCommentInput = useCallback(
+    (event: InputEvent<HTMLTextAreaElement>): void => {
+      const { value } = event.currentTarget
+      newCommentRevision.current += 1
+      setNewComment(value)
+      saveDraft(key, value)
+    },
+    [key, setNewComment],
+  )
 
   const submitComment = async function submitComment(event: SubmitEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
@@ -249,7 +254,7 @@ const useNewCommentForm = function useNewCommentForm(
     setPostingComment(false)
   }
 
-  return { newComment, setNewComment: updateComment, postingComment, commentError, submitComment }
+  return { newComment, onCommentInput, postingComment, commentError, submitComment }
 }
 
 export const CommentsSection = ({
@@ -266,7 +271,7 @@ export const CommentsSection = ({
   const {
     editingCommentId,
     editCommentBody,
-    setEditCommentBody,
+    onEditInput,
     savingComment,
     editCommentError,
     startEditComment,
@@ -275,7 +280,7 @@ export const CommentsSection = ({
     doDeleteComment,
   } = useCommentEditing(issueId, workspaceSlug)
 
-  const { newComment, setNewComment, postingComment, commentError, submitComment } = useNewCommentForm(
+  const { newComment, onCommentInput, postingComment, commentError, submitComment } = useNewCommentForm(
     issueId,
     workspaceSlug,
     currentUserId,
@@ -305,7 +310,7 @@ export const CommentsSection = ({
                 startEditComment(comment)
               }}
               onCancelEdit={cancelEditComment}
-              onChangeBody={setEditCommentBody}
+              onEditInput={onEditInput}
               onSave={() => {
                 void saveEditComment(comment.id)
               }}
@@ -325,9 +330,7 @@ export const CommentsSection = ({
         )}
         <textarea
           value={newComment}
-          onInput={(event) => {
-            setNewComment(event.currentTarget.value)
-          }}
+          onInput={onCommentInput}
           placeholder='Add a comment…'
           rows={4}
           /* Text-base (16px) on phones: below 16px iOS Safari zooms the viewport
