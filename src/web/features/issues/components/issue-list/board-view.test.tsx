@@ -9,7 +9,7 @@
  * rather than relying on the `max-sm:` CSS classes alone.
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+import { assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import type { Issue, TaskStatus } from '@/features/issues/components/board-utils.ts'
 import { MOBILE_WIDTH, setViewportWidth } from '@/features/issues/test/viewport.ts'
@@ -23,44 +23,60 @@ const TODO_ISSUE: Issue = {
   number: 1,
   title: 'Move me',
   priority: 'high',
+  // oxlint-disable-next-line unicorn/no-null -- Issue DTOs represent an unset assignee_id as null.
   assignee_id: null,
+  // oxlint-disable-next-line unicorn/no-null -- Issue DTOs represent an unset assignee_name as null.
   assignee_name: null,
+  // oxlint-disable-next-line unicorn/no-null -- Issue DTOs represent an unset parent_id as null.
   parent_id: null,
   project_key: 'PROJ',
   project_name: 'Projektor',
+  // oxlint-disable-next-line unicorn/no-null -- Issue DTOs represent an unset type_key as null.
   type_key: null,
+  // oxlint-disable-next-line unicorn/no-null -- Issue DTOs represent an unset type_name as null.
   type_name: null,
   status_id: 'st-todo',
   status_key: 'todo',
   status_name: 'Todo',
   status_category: 'todo',
+  // oxlint-disable-next-line unicorn/no-null -- Issue DTOs represent an unset sprint_id as null.
   sprint_id: null,
   updated_at: 1000,
   created_at: 1000,
   reviewTargets: [],
 }
 
+const BOARD_ISSUES = [TODO_ISSUE]
+
 const STATUSES: TaskStatus[] = [
+  // oxlint-disable-next-line unicorn/no-null -- The status DTO has no configured color.
   { id: 'st-todo', key: 'todo', name: 'Todo', category: 'todo', color: null },
   {
     id: 'st-in-progress',
     key: 'in_progress',
     name: 'In Progress',
     category: 'in_progress',
+    // oxlint-disable-next-line unicorn/no-null -- The status DTO has no configured color.
     color: null,
   },
 ]
 
-const fakeDataTransfer = function fakeDataTransfer() {
+const fakeDataTransfer = function fakeDataTransfer(): {
+  setData: (type: string, value: string) => void
+  getData: (type: string) => string
+} {
   const store = new Map<string, string>()
   return {
-    setData: (type: string, val: string) => store.set(type, val),
+    setData: (type: string, val: string): void => {
+      store.set(type, val)
+    },
     getData: (type: string) => store.get(type) ?? '',
   }
 }
 
-const dragStartCard = function dragStartCard() {
-  const card = screen.getByText('Move me').closest('a') as HTMLElement
+const dragStartCard = function dragStartCard(): ReturnType<typeof fakeDataTransfer> {
+  const card = screen.getByText('Move me').closest('a')
+  assert.exists(card, 'Expected the issue card link')
   const dataTransfer = fakeDataTransfer()
   fireEvent.dragStart(card, { dataTransfer })
   return dataTransfer
@@ -77,7 +93,7 @@ describe('covers BoardView — mobile viewport', () => {
   test('blocks drag-and-drop status changes below 640px', () => {
     const changeStatus = vi.fn<(issueId: string, statusId: string) => void>()
     setViewportWidth(MOBILE_WIDTH)
-    render(<BoardView issues={[TODO_ISSUE]} statuses={STATUSES} changeStatus={changeStatus} />)
+    render(<BoardView issues={BOARD_ISSUES} statuses={STATUSES} changeStatus={changeStatus} />)
 
     const dataTransfer = dragStartCard()
     dropOnInProgress(dataTransfer)
@@ -88,7 +104,7 @@ describe('covers BoardView — mobile viewport', () => {
   test('allows drag-and-drop status changes at desktop widths', () => {
     const changeStatus = vi.fn<(issueId: string, statusId: string) => void>()
     setViewportWidth(1024)
-    render(<BoardView issues={[TODO_ISSUE]} statuses={STATUSES} changeStatus={changeStatus} />)
+    render(<BoardView issues={BOARD_ISSUES} statuses={STATUSES} changeStatus={changeStatus} />)
 
     const dataTransfer = dragStartCard()
     dropOnInProgress(dataTransfer)
@@ -103,7 +119,7 @@ describe('covers BoardView — mobile viewport', () => {
      * to isolate that guard. */
     const changeStatus = vi.fn<(issueId: string, statusId: string) => void>()
     setViewportWidth(1024)
-    render(<BoardView issues={[TODO_ISSUE]} statuses={STATUSES} changeStatus={changeStatus} />)
+    render(<BoardView issues={BOARD_ISSUES} statuses={STATUSES} changeStatus={changeStatus} />)
 
     const dataTransfer = dragStartCard()
 
@@ -119,14 +135,14 @@ describe('covers BoardView — mobile status menu (PROJ-416)', () => {
 
   test('renders a tap-to-open status menu on each card', () => {
     const changeStatus = vi.fn<(issueId: string, statusId: string) => void>()
-    render(<BoardView issues={[TODO_ISSUE]} statuses={STATUSES} changeStatus={changeStatus} />)
+    render(<BoardView issues={BOARD_ISSUES} statuses={STATUSES} changeStatus={changeStatus} />)
     expect(screen.getByRole('combobox', { name: 'Change status for issue PROJ-1' })).toBeInstanceOf(Element)
   })
 
   test('changes status when a different option is chosen from the menu', async () => {
     expect.hasAssertions()
     const changeStatus = vi.fn<(issueId: string, statusId: string) => void>()
-    render(<BoardView issues={[TODO_ISSUE]} statuses={STATUSES} changeStatus={changeStatus} />)
+    render(<BoardView issues={BOARD_ISSUES} statuses={STATUSES} changeStatus={changeStatus} />)
 
     fireEvent.click(screen.getByRole('combobox', { name: 'Change status for issue PROJ-1' }))
     const option = await screen.findByRole('option', { name: 'In Progress' })
@@ -146,9 +162,10 @@ describe('covers BoardView — mobile status menu (PROJ-416)', () => {
      * navigation. The status menu must be a sibling of the <a>, not a child.
      */
     const changeStatus = vi.fn<(issueId: string, statusId: string) => void>()
-    render(<BoardView issues={[TODO_ISSUE]} statuses={STATUSES} changeStatus={changeStatus} />)
+    render(<BoardView issues={BOARD_ISSUES} statuses={STATUSES} changeStatus={changeStatus} />)
 
-    const link = screen.getByText('Move me').closest('a') as HTMLElement
+    const link = screen.getByText('Move me').closest('a')
+    assert.exists(link, 'Expected the issue card link')
     const trigger = screen.getByRole('combobox', { name: 'Change status for issue PROJ-1' })
 
     expect(link.contains(trigger)).toBe(false)
