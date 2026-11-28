@@ -1,44 +1,16 @@
-// oxlint-disable-next-line rules/no-node-imports -- The test adapter binds native SQLite values, including bigint and ArrayBuffer views. This type import is erased.
-import type { SQLInputValue } from 'node:sqlite'
-
 import { Effect } from 'effect'
-import { onTestFinished, describe, expect, test } from 'vite-plus/test'
+import { onTestFinished, describe, expect, test, vi } from 'vite-plus/test'
 
-import { migratedDb } from '#db/test/helpers.ts'
-import type { MigratedDatabase } from '#db/test/helpers.ts'
 import { DataQueryError } from '#services/errors.ts'
 import { findFeedbackSourceById, listFeedback, listFeedbackSources, readFeedbackSummary } from '#services/feedback.ts'
 import { findSprintById, listSprints } from '#services/sprints.ts'
-import { runTestEffect } from '#tests/run-effect.ts'
+import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
+import { createTestDatabase } from '@/test/database.ts'
 
-/**
- * Read-only transport over the real migrated schema.
- *
- * @param {MigratedDatabase} sqlite - The SQLite database with migrations applied.
- * @returns {D1Database} The D1 read methods that use this database.
- */
-const readDatabase = function readDatabase(sqlite: MigratedDatabase): D1Database {
-  const prepare = function prepare(sql: string, bindings: SQLInputValue[] = []) {
-    return {
-      bind: (...values: SQLInputValue[]) => prepare(sql, values),
-      first: async () => sqlite.prepare(sql).get(...bindings) ?? null,
-      all: async () => ({ results: sqlite.prepare(sql).all(...bindings) }),
-      raw: async () =>
-        sqlite
-          .prepare(sql)
-          .all(...bindings)
-          .map((row) => Object.values(row)),
-    }
-  }
-  return { prepare } as unknown as D1Database
-}
-
-const seedDatabase = function seedDatabase(): { sqlite: MigratedDatabase; db: D1Database } {
-  const sqlite = migratedDb()
-  onTestFinished(() => {
-    sqlite.close()
-  })
-  const db = readDatabase(sqlite)
+const seedDatabase = function seedDatabase(): ReturnType<typeof createTestDatabase> {
+  const database = createTestDatabase()
+  onTestFinished(database.close)
+  const { sqlite } = database
   sqlite.exec(`
 			INSERT INTO workspaces (id,name,slug,created_at) VALUES ('wa','A','a',1),('wb','B','b',1);
 			INSERT INTO users (id,email,name,created_at) VALUES ('u','u@example.com','User',1);
@@ -59,32 +31,39 @@ const seedDatabase = function seedDatabase(): { sqlite: MigratedDatabase; db: D1
 			 ('f5','sa2','wa','pa',3,'five_star','Other','2','new',50),
 			 ('fb','sb','wb','pb',1,'thumbs','Tenant B','1','new',60);
 		`)
-  return { sqlite, db }
+  return database
 }
 
 describe('sprint and feedback database read models', () => {
   test('retains sprint model columns, creation ordering and explicit workspace/project scope', async () => {
+    expect.hasAssertions()
     const { db } = seedDatabase()
     const rows = await runTestEffect(listSprints(db, 'wa', { projectId: 'pa' }))
     expect(rows.map((row) => row.id)).toStrictEqual(['s1', 's2'])
     expect(rows[0]).toStrictEqual({
       createdAt: 10,
+      // oxlint-disable-next-line unicorn/no-null -- The planned sprint has no persisted end date.
       endDate: null,
+      // oxlint-disable-next-line unicorn/no-null -- The sprint row includes its unset goal.
       goal: null,
       id: 's1',
       name: 'Earlier',
       projectId: 'pa',
+      // oxlint-disable-next-line unicorn/no-null -- The planned sprint has no persisted start date.
       startDate: null,
       status: 'planned',
       updatedAt: 11,
       workspaceId: 'wa',
     })
     await expect(runTestEffect(listSprints(db, 'wa', { projectId: 'pb' }))).resolves.toStrictEqual([])
-    await expect(runTestEffect(findSprintById(db, 'wa', 'sb'))).resolves.toBeUndefined()
-    await expect(runTestEffect(findSprintById(db, 'wa', 'missing'))).resolves.toBeUndefined()
+    await runInOrder(['sb', 'missing'], async (id): Promise<void> => {
+      await expect(runTestEffect(findSprintById(db, 'wa', id))).resolves.toBeUndefined()
+    })
     await expect(runTestEffect(findSprintById(db, 'wa', 's2'))).resolves.toStrictEqual(rows[1])
   })
+})
 
+describe('feedback database read models', () => {
   test('retains raw feedback list rows, descending order and combined filters', async () => {
     const { db } = seedDatabase()
     const rows = await runTestEffect(listFeedback(db, 'wa', { projectId: 'pa' }))
@@ -94,13 +73,16 @@ describe('sprint and feedback database read models', () => {
       body: 'Comment',
       created_at: 10,
       id: 'f1',
+      // oxlint-disable-next-line unicorn/no-null -- The feedback has not been converted to an issue.
       linked_issue_id: null,
       rating: 1,
       rating_scale: 'thumbs',
       source_id: 'sa',
       source_name: 'A source',
+      // oxlint-disable-next-line unicorn/no-null -- The feedback was submitted without a source URL.
       source_url: null,
       status: 'new',
+      // oxlint-disable-next-line unicorn/no-null -- The anonymous submission has no submitter label.
       submitter_label: null,
     })
     const result = await runTestEffect(listFeedback(db, 'wa', { projectId: 'pa', sourceId: 'sa', status: 'new' }))
@@ -126,7 +108,9 @@ describe('sprint and feedback database read models', () => {
         with_comment_count: 1,
       },
       {
+        // oxlint-disable-next-line unicorn/no-null -- SQL groups feedback without a version under NULL.
         app_version: null,
+        // oxlint-disable-next-line unicorn/no-null -- SQLite AVG returns NULL when a group has no five-star ratings.
         five_star_avg: null,
         five_star_total: 0,
         last_seen_at: 40,
@@ -152,14 +136,19 @@ describe('sprint and feedback database read models', () => {
     ])
     await expect(runTestEffect(readFeedbackSummary(db, 'wa', { projectId: 'pb' }))).resolves.toStrictEqual([])
   })
+})
 
+describe('feedback source metadata and query errors', () => {
   test('retains raw source metadata and revoked rows without producing API previews', async () => {
+    expect.hasAssertions()
     const { db } = seedDatabase()
     const rows = await runTestEffect(listFeedbackSources(db, 'wa', { projectId: 'pa' }))
     expect(rows.map((row) => row.id)).toStrictEqual(['sa2', 'sa'])
     expect({ ...rows[0] }).toStrictEqual({
+      // oxlint-disable-next-line unicorn/no-null -- The raw source row preserves its unset origin list.
       allowed_origins: null,
       created_at: 20,
+      // oxlint-disable-next-line unicorn/no-null -- The raw source row includes its unset description.
       description: null,
       id: 'sa2',
       is_active: 1,
@@ -172,24 +161,25 @@ describe('sprint and feedback database read models', () => {
       ...rows[1],
       project_id: 'pa',
     })
-    await expect(runTestEffect(findFeedbackSourceById(db, 'wa', 'sb'))).resolves.toBeNull()
-    await expect(runTestEffect(findFeedbackSourceById(db, 'wa', 'missing'))).resolves.toBeNull()
+    await runInOrder(['sb', 'missing'], async (id): Promise<void> => {
+      await expect(runTestEffect(findFeedbackSourceById(db, 'wa', id))).resolves.toBeNull()
+    })
     await expect(runTestEffect(listFeedbackSources(db, 'wa', { projectId: 'pb' }))).resolves.toStrictEqual([])
   })
 
   test('defers I/O and reports tagged query errors without app semantics', async () => {
-    let calls = 0
+    const database = createTestDatabase()
+    onTestFinished(database.close)
+    const { db } = database
+    // oxlint-disable-next-line rules/require-tagged-error -- SQLite driver failures can expose untagged errors that DataQueryError must retain as their cause.
     const cause = new Error('database unavailable')
-    const broken = {
-      prepare: () => {
-        calls += 1
-        throw cause
-      },
-    } as unknown as D1Database
-    const effect = listFeedback(broken, 'wa', { projectId: 'pa' })
-    expect(calls).toBe(0)
+    const prepare = vi.spyOn(db, 'prepare').mockImplementation(() => {
+      throw cause
+    })
+    const effect = listFeedback(db, 'wa', { projectId: 'pa' })
+    expect(prepare).not.toHaveBeenCalled()
     const result = await runTestEffect(Effect.flip(effect))
-    expect(calls).toBe(1)
+    expect(prepare).toHaveBeenCalledOnce()
     expect(result).toBeInstanceOf(DataQueryError)
     expect(result).toHaveProperty('_tag', 'DataQueryError')
     expect(result).toMatchObject({ cause, operation: 'listFeedback' })
