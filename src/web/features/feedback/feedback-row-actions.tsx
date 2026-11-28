@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import type { JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -13,33 +14,24 @@ export const FeedbackRowActions = ({
   row: Feedback
   onMarkReviewed: (id: string) => void
   onConvert: (id: string) => void
-}): JSX.Element => (
-  <div className='flex gap-2 flex-wrap'>
-    {row.status === 'new' && (
-      <Button
-        type='button'
-        variant='outline'
-        size='sm'
-        onClick={() => {
-          onMarkReviewed(row.id)
-        }}
-      >
-        Mark reviewed
-      </Button>
-    )}
-    {isNonEmptyText(row.linkedIssueId) ? (
-      <span className='text-[0.8rem] text-text-muted'>Linked</span>
-    ) : (
-      <Button
-        type='button'
-        variant='outline'
-        size='sm'
-        onClick={() => {
-          onConvert(row.id)
-        }}
-      >
-        Convert to issue
-      </Button>
-    )}
-  </div>
-)
+}): JSX.Element => {
+  const markReviewed = useCallback(() => onMarkReviewed(row.id), [onMarkReviewed, row.id])
+  const convert = useCallback(() => onConvert(row.id), [onConvert, row.id])
+
+  return (
+    <div className='flex gap-2 flex-wrap'>
+      {row.status === 'new' && (
+        <Button type='button' variant='outline' size='sm' onClick={markReviewed}>
+          Mark reviewed
+        </Button>
+      )}
+      {isNonEmptyText(row.linkedIssueId) ? (
+        <span className='text-[0.8rem] text-text-muted'>Linked</span>
+      ) : (
+        <Button type='button' variant='outline' size='sm' onClick={convert}>
+          Convert to issue
+        </Button>
+      )}
+    </div>
+  )
+}
