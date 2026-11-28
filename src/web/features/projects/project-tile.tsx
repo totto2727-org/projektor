@@ -42,6 +42,7 @@ export const ProjectTile = ({ project }: { project: ProjectSummary }): JSX.Eleme
     </div>
   )
   return (
+    // oxlint-disable-next-line react/forbid-component-props -- Dim the entire archived card, including its surface, while keeping its project link usable.
     <Card interactive className={`shadow-xs${Predicate.isNotNullish(project.archived_at) ? ' opacity-60' : ''}`}>
       <a
         href={`${path}?${new URLSearchParams({ projectId: project.id, workspace: project.workspace_slug })}`}
