@@ -104,6 +104,7 @@ const FlowChart = ({
     <ChartContainer
       id={`flow-${name}-${id.replaceAll(/[^a-zA-Z0-9_-]/gu, '')}`}
       config={config}
+      // oxlint-disable-next-line react/forbid-component-props -- ResponsiveContainer measures this parent; its fixed height overrides the generated video aspect ratio.
       className='h-[220px] min-h-[220px] w-full aspect-auto'
       data-testid={`flow-chart-${name}`}
     >
