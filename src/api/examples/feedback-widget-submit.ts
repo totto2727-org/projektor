@@ -47,6 +47,7 @@ export const submitFeedback = async function submitFeedback(
     body: JSON.stringify(feedback),
   })
   if (!res.ok) {
+    // oxlint-disable-next-line rules/require-tagged-error -- This copyable browser example reports HTTP rejection without a runtime dependency.
     throw new Error(`Feedback submit failed: ${res.status} ${await res.text()}`)
   }
   return res.json()
