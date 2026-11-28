@@ -13,13 +13,15 @@ import { z } from 'zod'
 const ROOT = nodePath.resolve(import.meta.dirname, '../../../..')
 const SOURCE = nodePath.join(ROOT, 'src')
 const ENTRYPOINTS = ['src/api/worker.ts', 'src/web/worker.ts', 'src/web/entry.effront.tsx']
+const manifestPath = nodePath.join(ROOT, 'package.json')
+const manifestText = await fs.readFile(manifestPath, 'utf8')
 const packageDefinition = z
   .object({
     name: z.string(),
     imports: z.record(z.string(), z.string()),
     exports: z.record(z.string(), z.string()),
   })
-  .parse(JSON.parse(await fs.readFile(nodePath.join(ROOT, 'package.json'), 'utf8')))
+  .parse(JSON.parse(manifestText))
 const packageImports = packageDefinition.imports
 const STORAGE_CAPABILITIES = new Set(['DB', 'KV', 'R2'])
 
@@ -92,15 +94,11 @@ const collectStorageCapabilities = function collectStorageCapabilities(node: ts.
 
 const analyze = function analyze(sources: Readonly<Record<string, string>>): Map<string, ModuleInfo> {
   const configFile = nodePath.join(ROOT, 'tsconfig.core-boundary.json')
-  const api = new API({
-    fs: createVirtualFileSystem({
-      ...sources,
-      [configFile]: JSON.stringify({
-        compilerOptions: { target: 'esnext', noLib: true, noResolve: true, types: [], jsx: 'preserve' },
-        files: Object.keys(sources),
-      }),
-    }),
+  const config = JSON.stringify({
+    compilerOptions: { target: 'esnext', noLib: true, noResolve: true, types: [], jsx: 'preserve' },
+    files: Object.keys(sources),
   })
+  const api = new API({ fs: createVirtualFileSystem({ ...sources, [configFile]: config }) })
   try {
     const project = api.updateSnapshot({ openProjects: [configFile] }).getProject(configFile)
     if (!project) {
@@ -266,6 +264,18 @@ const reverseViolations = function reverseViolations(graph: ReadonlyMap<string, 
   return failures
 }
 
+const fixtureViolations = (text: string): string[] => {
+  const entry = nodePath.join(SOURCE, 'api', 'boundary-fixture.ts')
+  const barrel = nodePath.join(SOURCE, 'core', 'boundary-fixture.ts')
+  const domain = nodePath.join(SOURCE, 'services', 'boundary-fixture.ts')
+  const graph = analyze({
+    [entry]: text,
+    [barrel]: "export { query } from '../services/boundary-fixture'",
+    [domain]: 'export const query = () => undefined',
+  })
+  return violations(graph, [entry])
+}
+
 describe('private Core ownership', () => {
   test('public API and Effront runtime graphs cannot reach storage or domain implementations', async () => {
     const files = await sourceFiles(SOURCE)
@@ -276,33 +286,37 @@ describe('private Core ownership', () => {
     expect([...violations(graph, ENTRYPOINTS), ...reverseViolations(graph)]).toStrictEqual([])
   })
 
-  test('follows value re-exports and dynamic imports but ignores erased type imports', () => {
-    const entry = nodePath.join(SOURCE, 'api', 'boundary-fixture.ts')
-    const barrel = nodePath.join(SOURCE, 'core', 'boundary-fixture.ts')
-    const domain = nodePath.join(SOURCE, 'services', 'boundary-fixture.ts')
-    const source = (text: string): Map<string, ModuleInfo> =>
-      analyze({
-        [entry]: text,
-        [barrel]: "export { query } from '../services/boundary-fixture'",
-        [domain]: 'export const query = () => undefined',
-      })
-    expect(violations(source("import type { query } from '../core/boundary-fixture'"), [entry])).toStrictEqual([])
-    expect(violations(source("import { type query } from '../core/boundary-fixture'"), [entry])).toStrictEqual([])
-    expect(violations(source("import { query } from '../core/boundary-fixture'"), [entry])).toHaveLength(1)
-    expect(violations(source("import * as domain from '../core/boundary-fixture'"), [entry])).toHaveLength(1)
-    expect(violations(source("import domain from '../core/boundary-fixture'"), [entry])).toHaveLength(1)
-    expect(violations(source("import '../core/boundary-fixture'"), [entry])).toHaveLength(1)
-    expect(violations(source("export { query } from '../core/boundary-fixture'"), [entry])).toStrictEqual([
+  test.each([
+    "import type { query } from '../core/boundary-fixture'",
+    "import { type query } from '../core/boundary-fixture'",
+  ])('checks the public boundary for %s', (source) => {
+    expect(fixtureViolations(source)).toStrictEqual([])
+  })
+
+  test.each([
+    "import { query } from '../core/boundary-fixture'",
+    "import * as domain from '../core/boundary-fixture'",
+    "import domain from '../core/boundary-fixture'",
+    "import '../core/boundary-fixture'",
+    "void import('../core/boundary-fixture')",
+    "void env['DB']",
+    'const { DB: database } = env',
+    'const { R2 } = env',
+    'void env.KV.get("key")',
+  ])('checks the public boundary for %s', (source) => {
+    expect(fixtureViolations(source)).toHaveLength(1)
+  })
+
+  test("export { query } from '../core/boundary-fixture'", () => {
+    expect(fixtureViolations("export { query } from '../core/boundary-fixture'")).toStrictEqual([
       'src/api/boundary-fixture.ts -> src/core/boundary-fixture.ts -> src/services/boundary-fixture.ts: Core implementation reached from a public adapter',
     ])
-    expect(violations(source("void import('../core/boundary-fixture')"), [entry])).toHaveLength(1)
-    expect(violations(source('void env.DB.prepare("SELECT 1")'), [entry])).toStrictEqual([
+  })
+
+  test('void env.DB.prepare("SELECT 1")', () => {
+    expect(fixtureViolations('void env.DB.prepare("SELECT 1")')).toStrictEqual([
       'src/api/boundary-fixture.ts: direct .DB capability',
     ])
-    expect(violations(source("void env['DB']"), [entry])).toHaveLength(1)
-    expect(violations(source('const { DB: database } = env'), [entry])).toHaveLength(1)
-    expect(violations(source('const { R2 } = env'), [entry])).toHaveLength(1)
-    expect(violations(source('void env.KV.get("key")'), [entry])).toHaveLength(1)
   })
 
   test('rejects shared runtime dependencies on adapters without rejecting shared type references', () => {
