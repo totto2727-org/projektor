@@ -1,7 +1,7 @@
 'use client'
 import { Array } from 'effect'
 import { useCallback, useRef } from 'react'
-import type { InputEvent, JSX } from 'react'
+import type { InputEvent, JSX, KeyboardEvent } from 'react'
 
 import { asyncEventHandler } from '@/async-event-handler.ts'
 import { Button } from '@/components/generated/button.tsx'
@@ -36,6 +36,7 @@ const ViewsMenu = ({ saved }: { saved: Saved }): undefined | JSX.Element => {
         {savedViews.map((view) => (
           <DropdownMenuItem
             key={view.name}
+            // oxlint-disable-next-line react-perf/jsx-no-new-function-as-prop -- Each menu item applies its own current saved view.
             onClick={() => {
               applyView(view)
             }}
@@ -48,6 +49,7 @@ const ViewsMenu = ({ saved }: { saved: Saved }): undefined | JSX.Element => {
           <DropdownMenuItem
             key={view.name}
             variant='destructive'
+            // oxlint-disable-next-line react-perf/jsx-no-new-function-as-prop -- Each menu item deletes its own current saved view.
             onClick={() => {
               deleteView(view.name)
             }}
@@ -87,6 +89,17 @@ const SaveViewControl = ({ saved }: { saved: Saved }): JSX.Element => {
     },
     [setSaveViewName],
   )
+  const handleSaveKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLInputElement>): void => {
+      if (event.key === 'Enter') {
+        void doSaveView()
+      }
+      if (event.key === 'Escape') {
+        cancelSave()
+      }
+    },
+    [doSaveView, cancelSave],
+  )
   if (!showSaveInput) {
     return (
       <button
@@ -106,14 +119,7 @@ const SaveViewControl = ({ saved }: { saved: Saved }): JSX.Element => {
         type='text'
         value={saveViewName}
         onInput={changeViewName}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            void doSaveView()
-          }
-          if (event.key === 'Escape') {
-            cancelSave()
-          }
-        }}
+        onKeyDown={handleSaveKeyDown}
         placeholder='View name…'
         aria-label='View name'
         // oxlint-disable-next-line jsx-a11y/no-autofocus -- Keyboard activation replaces the trigger with this field.
