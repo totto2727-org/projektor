@@ -41,6 +41,7 @@ describe('native Wiki draft lifecycle preconditions', () => {
       assert(row, 'Missing persisted draft head')
       return row.revision
     }
+    // oxlint-disable-next-line unicorn/no-null -- JSON null requires that this first write finds no draft head.
     const result = await save('A', null)
     expect(result.status).toBe(200)
     const firstRevision = await revision()
@@ -54,6 +55,7 @@ describe('native Wiki draft lifecycle preconditions', () => {
     await expect(apiResponse.json()).resolves.toMatchObject({ content: 'B' })
     await expect(request('/lifecycle/draft', { method: 'DELETE' })).resolves.toHaveProperty('status', 200)
     await expect(save('Delayed B', secondRevision)).resolves.toHaveProperty('status', 409)
+    // oxlint-disable-next-line unicorn/no-null -- Replaying the initial no-head precondition after discard must conflict.
     await expect(save('Delayed initial A', null)).resolves.toHaveProperty('status', 409)
     const unconditional = await request('/lifecycle/draft', {
       method: 'PUT',
