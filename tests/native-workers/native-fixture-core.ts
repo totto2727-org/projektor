@@ -21,6 +21,7 @@ const isFixtureSetting = Schema.is(Schema.NullOr(Schema.String))
 
 const configuration = function configuration(props: unknown): Record<string, string | undefined> {
   if (!Predicate.isObject(props)) {
+    // oxlint-disable-next-line rules/require-tagged-error -- The RPC configuration parser rejects a non-object with TypeError.
     throw new TypeError('Invalid native fixture configuration')
   }
   const result: Record<string, string | undefined> = {}
@@ -151,6 +152,7 @@ const instrumentEnvironment = function instrumentEnvironment(env: CoreEnvironmen
             }
             const get: unknown = Reflect.get(target, 'get')
             if (!Predicate.isFunction(get)) {
+              // oxlint-disable-next-line rules/require-tagged-error -- A malformed native KV proxy must surface a missing method as TypeError.
               throw new TypeError('Missing native KV get')
             }
             return Reflect.apply(get, target, args)
@@ -219,7 +221,8 @@ const fixtureLimiterNamespace = function fixtureLimiterNamespace(
    * Only the native test artifact injects failures. The real Core policy still
    * runs, and this counter observes each actual attempt from that policy.
    */
-  return {
+
+  const namespace = {
     idFromName: (name: string) => name,
     get: () => ({
       increment: async () => {
@@ -229,7 +232,9 @@ const fixtureLimiterNamespace = function fixtureLimiterNamespace(
           : Promise.withResolvers<never>().promise
       },
     }),
-  } as unknown as NonNullable<CoreEnvironment['RATE_LIMITER']>
+  }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The injected limiter double implements the two namespace operations exercised by the real counter policy.
+  return namespace as unknown as NonNullable<CoreEnvironment['RATE_LIMITER']>
 }
 
 const fixtureLimiterOverride = function fixtureLimiterOverride(
@@ -245,7 +250,10 @@ const fixtureLimiterOverride = function fixtureLimiterOverride(
   return {}
 }
 
-const resolveFixtureEnvironment = function resolveFixtureEnvironment(props: unknown, env: object) {
+const resolveFixtureEnvironment = function resolveFixtureEnvironment(
+  props: unknown,
+  env: object,
+): object & ReturnType<typeof fixtureLimiterOverride> {
   const settings = configuration(props ?? {})
   const mode: unknown =
     Predicate.isObjectOrArray(props) && 'FIXTURE_LIMITER_MODE' in props ? props.FIXTURE_LIMITER_MODE : undefined
@@ -288,6 +296,7 @@ const FixtureCoreLive = CoreIdentity.make(
               return method
             }
             return (...args: unknown[]) => {
+              // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Each proxied non-fetch Core handler returns its Effect using the two invocation services supplied below.
               const invocation = Reflect.apply(method, target, args) as Effect.Effect<
                 unknown,
                 unknown,
@@ -311,7 +320,21 @@ const FixtureCore = makeWorkerBridge(WorkerEntrypoint, {
   stack: { name: 'projektor-native', stage: 'test' },
 })
 
-const objectMetadata = function objectMetadata(object: R2Object) {
+const objectMetadata = function objectMetadata(
+  object: R2Object,
+): Pick<
+  R2Object,
+  | 'key'
+  | 'version'
+  | 'size'
+  | 'etag'
+  | 'httpEtag'
+  | 'uploaded'
+  | 'httpMetadata'
+  | 'customMetadata'
+  | 'range'
+  | 'storageClass'
+> & { checksums: Pick<R2Object['checksums'], 'md5' | 'sha1' | 'sha256' | 'sha384' | 'sha512'> } {
   return {
     key: object.key,
     version: object.version,
@@ -390,7 +413,7 @@ export class NativeFixtureCore extends FixtureCore {
     args: unknown[],
   ): Promise<unknown> {
     const kv = this.env[namespace]
-    return Reflect.apply(kv[method], kv, args)
+    return await Reflect.apply(kv[method], kv, args)
   }
 
   public async fixtureR2(method: 'get' | 'head' | 'put' | 'delete' | 'list', args: unknown[]): Promise<unknown> {
@@ -399,9 +422,11 @@ export class NativeFixtureCore extends FixtureCore {
       return Reflect.apply(bucket[method], bucket, args)
     }
     if (method === 'list') {
+      // oxlint-disable-next-line typescript/no-unsafe-assignment -- The selected native R2 list overload returns an R2Objects page before RPC metadata projection.
       const listed: R2Objects = await Reflect.apply(bucket[method], bucket, args)
       return { ...listed, objects: listed.objects.map(objectMetadata) }
     }
+    // oxlint-disable-next-line typescript/no-unsafe-assignment -- The remaining native get, head and put overloads return object metadata, a body, or a missing object.
     const object: R2Object | R2ObjectBody | null = await Reflect.apply(bucket[method], bucket, args)
     if (!object) {
       // oxlint-disable-next-line unicorn/no-null -- Preserve the native R2 missing-object response across fixture RPC.
@@ -420,6 +445,7 @@ export class NativeFixtureCore extends FixtureCore {
    * @returns {Fetcher} The native session binding configured with the supplied settings.
    */
   public fixtureSession(this: Readonly<{ ctx: ExecutionContext }>, settings: FixtureConfiguration): Fetcher {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The native test entrypoint registers Session as a request-local loopback service with fixture props.
     const exports = this.ctx.exports as unknown as {
       Session: (options: { props: FixtureConfiguration }) => Fetcher
     }
