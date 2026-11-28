@@ -1,5 +1,5 @@
-import { Array, Iterable } from 'effect'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { Array, Iterable, Predicate } from 'effect'
+import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { bulkConvertToIssue, convertFeedbackToIssue } from '#commands/feedback.ts'
 import { createIssue } from '#commands/issues.ts'
@@ -8,17 +8,10 @@ import { createTestDatabase } from '@/test/database.ts'
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
 
-const fixture = function fixture(concurrentBatches = 1) {
-  const database = createTestDatabase()
-  databases.push(database)
-  // The migrated node fixture omits FTS5. This mirror verifies row consistency, not FTS matching.
-  database.sqlite.exec(`CREATE TABLE issues_fts (issue_id TEXT,workspace_id TEXT,title TEXT,body TEXT);
-    INSERT INTO users (id,email,name,created_at) VALUES ('u','u@example.test','User',1);
-    INSERT INTO workspaces (id,name,slug,created_at) VALUES ('w','Workspace','workspace',1);
-    INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES ('w','u','owner',1);
-    INSERT INTO projects (id,workspace_id,name,key,created_at,updated_at) VALUES ('p','w','Project','PROJ',1,1);
-    INSERT INTO feedback_sources (id,token_hash,workspace_id,project_id,name,created_by,created_at)
-      VALUES ('s','hash','w','p','Source','u',1);`)
+const serialFeedbackDatabase = (
+  database: ReturnType<typeof createTestDatabase>,
+  concurrentBatches: number,
+): { db: D1Database; binds: number[] } => {
   let arrivals = 0
   const arrivalsAtRelease = Promise.withResolvers<number>()
   let tail: Promise<unknown> = Promise.resolve()
@@ -34,7 +27,7 @@ const fixture = function fixture(concurrentBatches = 1) {
                 return (...values: unknown[]) => {
                   binds.push(values.length)
                   if (values.length > 100) {
-                    throw new Error('D1 bind budget exceeded')
+                    assert.fail('D1 bind budget exceeded')
                   }
                   return prepared.bind(...values)
                 }
@@ -74,11 +67,33 @@ const fixture = function fixture(concurrentBatches = 1) {
       }
     },
   })
+  return { db, binds }
+}
+
+const fixture = function fixture(concurrentBatches = 1): ReturnType<typeof createTestDatabase> & {
+  ctx: ServiceCtx
+  seed: (id: string) => void
+  count: (table: string) => number
+  fetch: () => Promise<Response>
+  binds: number[]
+} {
+  const database = createTestDatabase()
+  databases.push(database)
+  // The migrated node fixture omits FTS5. This mirror verifies row consistency, not FTS matching.
+  database.sqlite.exec(`CREATE TABLE issues_fts (issue_id TEXT,workspace_id TEXT,title TEXT,body TEXT);
+    INSERT INTO users (id,email,name,created_at) VALUES ('u','u@example.test','User',1);
+    INSERT INTO workspaces (id,name,slug,created_at) VALUES ('w','Workspace','workspace',1);
+    INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES ('w','u','owner',1);
+    INSERT INTO projects (id,workspace_id,name,key,created_at,updated_at) VALUES ('p','w','Project','PROJ',1,1);
+    INSERT INTO feedback_sources (id,token_hash,workspace_id,project_id,name,created_by,created_at)
+      VALUES ('s','hash','w','p','Source','u',1);`)
+  const { db, binds } = serialFeedbackDatabase(database, concurrentBatches)
   const fetch = vi.fn<() => Promise<Response>>(async () => new Response())
   const ctx: ServiceCtx = {
     db,
     kv: {
-      get: vi.fn<() => Promise<null>>(async () => null),
+      // oxlint-disable-next-line unicorn/no-null -- Native KV resolves a missing entry to null.
+      get: vi.fn<() => Promise<null>>().mockResolvedValue(null),
       put: vi.fn<KVNamespace['put']>(),
       delete: vi.fn<KVNamespace['delete']>(),
     } as unknown as KVNamespace,
@@ -91,12 +106,17 @@ const fixture = function fixture(concurrentBatches = 1) {
       get: () => ({ fetch }),
     } as unknown as DurableObjectNamespace,
   }
-  const seed = (id: string) =>
+  const seed = (id: string): void => {
     database.sqlite
       .prepare(`INSERT INTO feedback
     (id,source_id,workspace_id,project_id,body,created_at) VALUES (?,'s','w','p','Feedback body',1)`)
       .run(id)
-  const count = (table: string) => database.sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n
+  }
+  const count = (table: string): number => {
+    const total = database.sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n
+    assert.ok(Predicate.isNumber(total))
+    return total
+  }
   return { ...database, ctx, seed, count, fetch, binds }
 }
 
@@ -149,8 +169,10 @@ describe('feedback conversion transaction', () => {
     expect(
       testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM feedback WHERE linked_issue_id IS NOT NULL').get()?.n,
     ).toBe(2)
-    expect(testFixture.count('issues_fts')).toBe(1)
-    expect(testFixture.count('activity')).toBe(1)
+    expect({ indexed: testFixture.count('issues_fts'), activity: testFixture.count('activity') }).toStrictEqual({
+      indexed: 1,
+      activity: 1,
+    })
   })
 
   test('rolls back issue number, FTS and activity when linking fails, then retries cleanly', async () => {
@@ -164,6 +186,7 @@ describe('feedback conversion transaction', () => {
     })
     expect(testFixture.fetch).not.toHaveBeenCalled()
     expect(testFixture.sqlite.prepare('SELECT linked_issue_id,status FROM feedback').get()).toMatchObject({
+      // oxlint-disable-next-line unicorn/no-null -- The rolled-back feedback row must retain its SQL NULL issue link.
       linked_issue_id: null,
       status: 'new',
     })
