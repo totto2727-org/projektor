@@ -414,7 +414,12 @@ describe('task Statuses — issue integration', () => {
     const row = await env.DB.prepare('SELECT status, status_id, status_category, completed_at FROM issues WHERE id = ?')
       .bind(issue.id)
       .first()
-    expect(row).toStrictEqual({ status: 'done', status_id: null, status_category: '', completed_at: expect.any(Number) })
+    expect(row).toStrictEqual({
+      status: 'done',
+      status_id: null,
+      status_category: '',
+      completed_at: expect.any(Number),
+    })
   })
 
   test('handles GET /api/issues?statusId= filters by statusId', async () => {
