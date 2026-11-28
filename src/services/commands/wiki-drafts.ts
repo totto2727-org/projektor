@@ -7,7 +7,6 @@ import {
   VersionedWikiDraftInputSchema,
   WikiDraftRevisionInputSchema,
 } from '#contracts/inputs/wiki.ts'
-import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { decodeWikiRevisionPrecondition } from '#contracts/wiki-revision.ts'
@@ -75,7 +74,8 @@ export const getWikiDraft = async function getWikiDraft(ctx: ServiceCtx, idOrSlu
       ),
     )
     .get()
-  return row ?? JSON_NULL
+  // oxlint-disable-next-line unicorn/no-null -- The public draft response is explicitly null when no draft exists.
+  return row ?? null
 }
 
 interface DraftHeadAdvance {
@@ -233,7 +233,8 @@ export const finishWikiDraftPublish = async function finishWikiDraftPublish(
      * Another editor has advanced the head. Publication succeeded, but this
      * caller must reconcile that draft rather than overwrite it automatically.
      */
-    return { ok: true as const, draftRevision: JSON_NULL }
+    // oxlint-disable-next-line unicorn/no-null -- The published draft response requires an explicit null revision.
+    return { ok: true as const, draftRevision: null }
   }
 }
 
