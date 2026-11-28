@@ -1,5 +1,3 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { Crypto, Effect } from 'effect'
 /*
  * PROJ-923: delete paths for FK parents clean up their children explicitly, since D1
  * Note: `PRAGMA foreign_keys = OFF` is a no-op on D1/Miniflare (verified: it still
@@ -13,12 +11,11 @@ import { assert, describe, expect, test } from 'vite-plus/test'
 import { deleteGroup } from '#commands/groups.ts'
 import { createWikiPage } from '#commands/wiki.ts'
 import { deleteWorkspace, revokeToken } from '#commands/workspaces.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { createFixtureServiceContext, seedFixture, seedGroupGrant, seedProject, seedTaskStatus } from './helpers.ts'
-
-const fixtureUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
 
 const count = async function count(sql: string, ...params: unknown[]): Promise<number> {
   const row = await env.DB.prepare(sql)
@@ -75,7 +72,7 @@ describe('covers PROJ-923: explicit cleanup on delete', () => {
     const project = await seedProject(workspace.id, 'TMP')
     await seedGroupGrant(workspace.id, user.id, project.id)
     await env.DB.prepare('DELETE FROM projects WHERE id = ?').bind(project.id).run()
-    const page = (await createWikiPage(ctx, { title: 'Workspace page', content: 'x' })) as {
+    const page = (await runTestEffect(createWikiPage(ctx, { title: 'Workspace page', content: 'x' }))) as {
       id: string
     }
 
