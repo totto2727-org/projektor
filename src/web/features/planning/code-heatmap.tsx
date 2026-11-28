@@ -122,7 +122,7 @@ const renderHeatmapBreadcrumbs = (initialUrl: string, mode: HeatmapMode, prefix:
 /**
  * Claim/contention and breadcrumb drill-down are shareable server navigations, never mount fetches.
  *
- * @param {{ data: CodeHeatmapResponse | null; mode: HeatmapMode; initialUrl: string; error?: string | null }} props The heatmap response, active count mode, current URL, and optional error.
+ * @param {{ data?: CodeHeatmapResponse | null; mode: HeatmapMode; initialUrl: string; error?: string | null }} props The heatmap response, active count mode, current URL, and optional error.
  * @returns {JSX.Element} The selected code heatmap with path navigation and its empty or error state.
  */
 export const CodeHeatmap = ({
@@ -131,7 +131,7 @@ export const CodeHeatmap = ({
   initialUrl,
   error,
 }: {
-  data: CodeHeatmapResponse | null
+  data?: CodeHeatmapResponse | null
   mode: HeatmapMode
   initialUrl: string
   error?: string | null

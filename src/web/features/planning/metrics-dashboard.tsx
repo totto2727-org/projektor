@@ -458,7 +458,7 @@ export const MetricsDashboard = ({
   initialMetrics: metrics,
   initialUrl,
   initialRange,
-  initialHeatmap = null,
+  initialHeatmap,
   heatmapMode = 'claims',
   heatmapError,
 }: {

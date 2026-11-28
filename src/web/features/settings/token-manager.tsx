@@ -57,7 +57,7 @@ const useTokenRevocation = (workspaceSlug: string): RevokeState => {
 export const TokenManager = ({
   workspaceSlug,
   initialTokens: tokens,
-  mcpCommandTemplate = null,
+  mcpCommandTemplate,
 }: {
   workspaceSlug: string
   initialTokens: Token[]

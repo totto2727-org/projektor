@@ -58,7 +58,7 @@ export const useCreateIssueModal = function useCreateIssueModal({
   const [result, submitCreate, submittingCreate] = useActionState(createIssue, undefined)
   const [openedResult, setOpenedResult] = useState(result)
   const createError =
-    result && result !== openedResult && !result.ok ? `Failed to create issue: ${result.message}` : null
+    result && result !== openedResult && !result.ok ? `Failed to create issue: ${result.message}` : undefined
   const showCreateModal = createRequested && (result === openedResult || result?.ok !== true)
   useUnsavedUnloadGuard(showCreateModal && Boolean(createTitle.trim() || createBody.trim()))
 

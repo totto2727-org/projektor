@@ -106,7 +106,7 @@ describe('feedback hydrated original controls', () => {
     fireEvent.submit(form)
     await expect(screen.findByText('new-token')).resolves.toBeInstanceOf(Element)
     const [[previous, data]] = vi.mocked(createFeedbackSource).mock.calls
-    expect(previous).toBeNull()
+    expect(previous).toBeUndefined()
     expect(data.get('workspaceSlug')).toBe('team')
     expect(data.get('projectId')).toBe('project')
     expect(data.get('name')).toBe('New source')

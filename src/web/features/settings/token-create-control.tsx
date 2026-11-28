@@ -58,7 +58,7 @@ export type TokenForm = ReturnType<
 
 export const useTokenCreation = (
   workspaceSlug: string,
-  mcpCommandTemplate: string | null,
+  mcpCommandTemplate?: string | null,
 ): {
   createButton: JSX.Element | undefined
   createPanel: JSX.Element | undefined

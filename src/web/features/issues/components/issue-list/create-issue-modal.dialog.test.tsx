@@ -35,7 +35,7 @@ const CreateHarness = (): JSX.Element => {
       setCreateTypeId: setType,
       createStatusId: status,
       setCreateStatusId: setStatus,
-      createError: null,
+      createError: undefined,
       submittingCreate: false,
       createValid: true,
       submitCreate: Function.constVoid,

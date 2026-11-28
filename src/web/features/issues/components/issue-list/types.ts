@@ -25,7 +25,7 @@ export interface CreateIssueModalState {
   createTypeId: string
   setCreateTypeId: StateSetter<string>
   submittingCreate: boolean
-  createError: string | null
+  createError: string | undefined
   openCreateModal: () => void
   submitCreate: (payload: FormData) => void
 }

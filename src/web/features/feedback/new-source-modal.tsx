@@ -111,7 +111,7 @@ const NewSourceForm = ({
 )
 
 export const NewSourceModal = ({ projectId, workspaceSlug, onClose, onCreated }: Props): JSX.Element => {
-  const [result, action, creating] = useActionState(createFeedbackSource, null)
+  const [result, action, creating] = useActionState(createFeedbackSource, undefined)
   const fields = useNewSourceFields()
   const newToken = result?.ok === true ? result.value.token : undefined
   const error = result?.ok === false ? result.message : undefined

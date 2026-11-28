@@ -19,7 +19,7 @@ export const NewTokenPanel = ({
   onDone,
 }: {
   token: NewTokenResult
-  template: string | null
+  template?: string | null
   onDone: () => void
 }): JSX.Element => {
   const command = template?.replace('{{TOKEN}}', token.token) ?? ''
