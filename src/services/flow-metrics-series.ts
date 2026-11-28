@@ -29,7 +29,7 @@ interface BucketRange {
 }
 
 export const dateLabel = function dateLabel(timestamp: number): string {
-  return formatUtcDatePrefix(DateTime.toDateUtc(DateTime.fromEpochSeconds(timestamp)))
+  return formatUtcDatePrefix(DateTime.fromEpochSeconds(timestamp))
 }
 
 export const bucketSizeFor = function bucketSizeFor(granularity: 'day' | 'week'): number {
