@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { JSX } from 'react'
 
 import { hasSingleItem } from '#contracts/item-count.ts'
@@ -35,19 +35,18 @@ interface RevokeState {
   confirm: (id: string) => void
 }
 const RevokeControl = ({ id, state }: { id: string; state: RevokeState }): JSX.Element => {
-  const { cancel: handleCancel } = state
+  const { cancel: handleCancel, confirm, select } = state
+  const handleConfirm = useCallback(() => {
+    confirm(id)
+  }, [confirm, id])
+  const handleSelect = useCallback(() => {
+    select(id)
+  }, [select, id])
   if (state.id === id) {
     return (
       <span className='inline-flex gap-[0.375rem] items-center flex-wrap'>
         <span className='text-[0.8rem] text-text-muted'>Disconnect?</span>
-        <Button
-          variant='danger'
-          size='sm'
-          disabled={state.busy}
-          onClick={() => {
-            state.confirm(id)
-          }}
-        >
+        <Button variant='danger' size='sm' disabled={state.busy} onClick={handleConfirm}>
           {state.busy ? '…' : 'Yes'}
         </Button>
         <Button variant='outline' size='sm' disabled={state.busy} onClick={handleCancel}>
@@ -67,9 +66,7 @@ const RevokeControl = ({ id, state }: { id: string; state: RevokeState }): JSX.E
       size='sm'
       className='text-danger-text border-danger-border'
       disabled={state.busy}
-      onClick={() => {
-        state.select(id)
-      }}
+      onClick={handleSelect}
     >
       Disconnect
     </Button>
