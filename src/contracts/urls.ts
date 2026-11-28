@@ -45,6 +45,7 @@ export const safeDecodeURIComponent = function safeDecodeURIComponent(raw: strin
   try {
     return decodeURIComponent(raw)
   } catch {
+    // oxlint-disable-next-line unicorn/no-null -- Invalid percent escapes are part of this exported decoder's documented null result.
     return null
   }
 }
