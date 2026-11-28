@@ -1,3 +1,4 @@
+import { Iterable } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
 import { ValidationError } from '#commands/errors.ts'
@@ -9,15 +10,17 @@ import {
 
 describe('parseWikiFrontmatter (PROJ-488)', () => {
   test('returns empty meta for content with no frontmatter block', () => {
-    expect(parseWikiFrontmatter('# Just a heading\n\nbody text')).toStrictEqual({
+    expect.hasAssertions()
+    const { status, type, verifiedAt, verifiedBy, verifyInterval, ...meta } = parseWikiFrontmatter(
+      '# Just a heading\n\nbody text',
+    )
+    Iterable.forEach([status, type, verifiedAt, verifiedBy, verifyInterval], (field) => {
+      expect(field).toBeNull()
+    })
+    expect(meta).toStrictEqual({
       isTemplate: false,
       owners: [],
-      status: null,
       tags: [],
-      type: null,
-      verifiedAt: null,
-      verifiedBy: null,
-      verifyInterval: null,
     })
   })
 
@@ -28,6 +31,7 @@ describe('parseWikiFrontmatter (PROJ-488)', () => {
   })
 
   test('parses a full frontmatter block into meta', () => {
+    expect.hasAssertions()
     const content = [
       '---',
       'type: runbook',
@@ -40,14 +44,16 @@ describe('parseWikiFrontmatter (PROJ-488)', () => {
       'body',
     ].join('\n')
 
-    expect(parseWikiFrontmatter(content)).toStrictEqual({
+    const { verifiedAt, verifiedBy, ...meta } = parseWikiFrontmatter(content)
+    Iterable.forEach([verifiedAt, verifiedBy], (field) => {
+      expect(field).toBeNull()
+    })
+    expect(meta).toStrictEqual({
       isTemplate: true,
       owners: ['alice'],
       status: 'current',
       tags: ['ops', 'oncall'],
       type: 'runbook',
-      verifiedAt: null,
-      verifiedBy: null,
       verifyInterval: 30,
     })
   })
