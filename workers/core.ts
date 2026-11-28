@@ -16,7 +16,7 @@ const CoreLive = CoreIdentity.make(
       env: { ...environment.coreEnv, RATE_LIMITER: rateLimiterReference() },
     }
   }),
-  Effect.promise(() => import('#core/worker.ts')).pipe(Effect.flatMap(({ makeCoreHandlers }) => makeCoreHandlers)),
+  Effect.promise(async () => import('#core/worker.ts')).pipe(Effect.flatMap(({ makeCoreHandlers }) => makeCoreHandlers)),
 )
 
 export const Core = CoreIdentity.pipe(
