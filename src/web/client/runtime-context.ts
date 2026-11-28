@@ -1,5 +1,6 @@
 'use client'
 
+import { Cause } from 'effect'
 import { createContext, useContext } from 'react'
 
 import type { RequestScope } from '#core/web/scope.ts'
@@ -15,7 +16,7 @@ export const Runtime = createContext<RuntimeContext | undefined>(undefined)
 export const useRuntime = function useRuntime(): RuntimeContext {
   const runtime = useContext(Runtime)
   if (!runtime) {
-    throw new Error('A route RuntimeProvider is required.')
+    throw new Cause.NoSuchElementError('A route RuntimeProvider is required.')
   }
   return runtime
 }
