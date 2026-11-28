@@ -63,12 +63,12 @@ describe('issue attachment review target storage and authorization', () => {
   test('defaults existing metadata to null and persists every review state, then removes selection', async () => {
     expect.hasAssertions()
     const testFixture = fixture()
-    await expect(runTestEffect(findAttachment(testFixture.db, 'w', 'a'))).resolves.toMatchObject({
+    await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
       reviewStatus: null,
     })
     await runInOrder(['fixing', 'in_review', 'changes_requested', 'done', null], async (status): Promise<void> => {
       await expect(testFixture.set('a', status)).resolves.toStrictEqual({ ok: true })
-      await expect(runTestEffect(findAttachment(testFixture.db, 'w', 'a'))).resolves.toMatchObject({
+      await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
         reviewStatus: status,
       })
     })
@@ -121,7 +121,7 @@ describe('issue attachment review target storage and authorization', () => {
     testFixture.ctx.role = 'owner'
     testFixture.sqlite.exec("UPDATE projects SET archived_at=2 WHERE id='p'")
     await expect(testFixture.set('a', 'fixing')).rejects.toBeInstanceOf(NotFoundError)
-    await expect(runTestEffect(findAttachment(testFixture.db, 'w', 'a'))).resolves.toMatchObject({
+    await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
       reviewStatus: null,
     })
   })
@@ -163,24 +163,26 @@ describe('issue attachment review target storage and authorization', () => {
       const attachmentCount = testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM attachments').get()
       await updateIssue(testFixture.ctx, 'i', { status })
       const expected = status === 'done' ? 'done' : null
-      await expect(runTestEffect(findAttachment(testFixture.db, 'w', 'a'))).resolves.toMatchObject({
+      await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
         reviewStatus: expected,
       })
-      await expect(runTestEffect(findAttachment(testFixture.db, 'w', 'b'))).resolves.toMatchObject({
+      await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'b' }))).resolves.toMatchObject({
         reviewStatus: expected,
       })
-      await expect(runTestEffect(findAttachment(testFixture.db, 'w', 'wiki'))).resolves.toMatchObject({
+      await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'wiki' }))).resolves.toMatchObject({
         reviewStatus: null,
       })
-      await expect(runTestEffect(findAttachment(testFixture.db, 'w', 'sibling-target'))).resolves.toMatchObject({
-        reviewStatus: 'fixing',
-      })
-      await expect(runTestEffect(findAttachment(testFixture.db, 'other', 'other'))).resolves.toMatchObject({
+      await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'sibling-target' }))).resolves.toMatchObject(
+        {
+          reviewStatus: 'fixing',
+        },
+      )
+      await expect(runTestEffect(findAttachment(testFixture.db, 'other', { id: 'other' }))).resolves.toMatchObject({
         reviewStatus: 'fixing',
       })
       expect(testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM attachments').get()).toStrictEqual(attachmentCount)
       await updateIssue(testFixture.ctx, 'i', { status: 'todo' })
-      await expect(runTestEffect(findAttachment(testFixture.db, 'w', 'a'))).resolves.toMatchObject({
+      await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
         reviewStatus: expected,
       })
     },
@@ -196,11 +198,11 @@ describe('issue attachment review target storage and authorization', () => {
       .run(statusId)
     await testFixture.set('a', 'in_review')
     await updateIssue(testFixture.ctx, 'i', { status: 'in_progress' })
-    await expect(runTestEffect(findAttachment(testFixture.db, 'w', 'a'))).resolves.toMatchObject({
+    await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
       reviewStatus: 'in_review',
     })
     await updateIssue(testFixture.ctx, 'i', { statusId })
-    await expect(runTestEffect(findAttachment(testFixture.db, 'w', 'a'))).resolves.toMatchObject({
+    await expect(runTestEffect(findAttachment(testFixture.db, 'w', { id: 'a' }))).resolves.toMatchObject({
       reviewStatus: 'done',
     })
   })

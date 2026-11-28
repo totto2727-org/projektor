@@ -159,15 +159,15 @@ describe('groups and attachment pure retrieval', () => {
     expect(rows.map((row) => row.id)).toStrictEqual(['a2', 'a3', 'a6'])
     expect(rows.every((row) => Predicate.isNullish(row.wikiPage))).toBe(true)
     await expect(
-      runTestEffect(findAttachment(db, 'wa', 'a1', { ownerVisibility: { sql: 'a.id != ?', params: ['a1'] } })),
+      runTestEffect(findAttachment(db, 'wa', { id: 'a1', ownerVisibility: { sql: 'a.id != ?', params: ['a1'] } })),
     ).resolves.toBeNull()
   })
 
   test('finds scoped metadata, missing rows remain null and internal storage keys stay absent', async () => {
     const { db } = seedDatabase()
-    await expect(runTestEffect(findAttachment(db, 'wa', 'a5'))).resolves.toBeNull()
-    await expect(runTestEffect(findAttachment(db, 'wa', 'missing'))).resolves.toBeNull()
-    const row = await runTestEffect(findAttachment(db, 'wa', 'a4'))
+    await expect(runTestEffect(findAttachment(db, 'wa', { id: 'a5' }))).resolves.toBeNull()
+    await expect(runTestEffect(findAttachment(db, 'wa', { id: 'missing' }))).resolves.toBeNull()
+    const row = await runTestEffect(findAttachment(db, 'wa', { id: 'a4' }))
     expect(row).toMatchObject({
       id: 'a4',
       kind: 'url',

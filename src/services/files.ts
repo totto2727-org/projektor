@@ -118,14 +118,13 @@ export const listAttachments = function listAttachments(
 export const findAttachment = function findAttachment(
   db: D1Database,
   workspaceId: string,
-  id: string,
-  options: AttachmentQueryOptions = {},
+  options: AttachmentQueryOptions & { id: string },
 ): Effect.Effect<AttachmentMetadata | null, DataQueryError> {
   return queryEffect('findAttachment', async () => {
     const row = await metadataQuery(
       db,
       { ...options, workspaceId },
-      { sql: 'a.id = ?', params: [id] },
+      { sql: 'a.id = ?', params: [options.id] },
     ).first<AttachmentRow>()
     return row && toMetadata(row)
   })

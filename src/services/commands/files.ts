@@ -563,7 +563,7 @@ export const getAttachment = async function getAttachment(ctx: ServiceCtx, input
 
   const visibility = attachmentVisibility(ctx)
   const row = await Effect.runPromise(
-    attachmentData.findAttachment(ctx.db, ctx.workspaceId, parsed.data.id, visibility),
+    attachmentData.findAttachment(ctx.db, ctx.workspaceId, { id: parsed.data.id, ...visibility }),
   )
 
   if (!row) {
