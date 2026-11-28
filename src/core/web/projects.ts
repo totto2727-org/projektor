@@ -135,36 +135,31 @@ export const makeProjectHandlers = <R>(
       coreReply(
         'webProjectOverview',
         ProjectOverviewSchema,
-        webRead(
-          env,
-          request,
-          workspaceId,
-          (scope) =>
-            Effect.gen(function* () {
-              yield* checkedPageRead(() => requireDataProject(scope, projectId, workspaceId))
-              const project = yield* findProjectById(env.DB, workspaceId, projectId)
-              if (!project) {
-                return yield* coreFailure(HTTP_NOT_FOUND, 'Selected project is not accessible.')
-              }
-              const [issues, wiki, flow] = yield* Effect.all(
-                [
-                  listRecentProjectIssues(env.DB, { workspaceId, projectId, scope }),
-                  listRecentProjectWikiPages(env.DB, workspaceId, {
-                    projectId,
-                    visibility: visibleProjectPredicate(scope, workspaceId, sql`wiki_pages.project_id`),
-                  }),
-                  getFlowMetrics(env.DB, workspaceId, { projectId, ...sixWeekRange(), granularity: 'week' }),
-                ],
-                { concurrency: 3 },
-              )
-              return fieldsInOrder([
-                ['project', project],
-                ['issues', issues],
-                ['wiki', wiki],
-                ['flow', flow],
-              ])
-            }),
-          projectId,
+        webRead(env, { request, workspaceId, projectId }, (scope) =>
+          Effect.gen(function* () {
+            yield* checkedPageRead(() => requireDataProject(scope, projectId, workspaceId))
+            const project = yield* findProjectById(env.DB, workspaceId, projectId)
+            if (!project) {
+              return yield* coreFailure(HTTP_NOT_FOUND, 'Selected project is not accessible.')
+            }
+            const [issues, wiki, flow] = yield* Effect.all(
+              [
+                listRecentProjectIssues(env.DB, { workspaceId, projectId, scope }),
+                listRecentProjectWikiPages(env.DB, workspaceId, {
+                  projectId,
+                  visibility: visibleProjectPredicate(scope, workspaceId, sql`wiki_pages.project_id`),
+                }),
+                getFlowMetrics(env.DB, workspaceId, { projectId, ...sixWeekRange(), granularity: 'week' }),
+              ],
+              { concurrency: 3 },
+            )
+            return fieldsInOrder([
+              ['project', project],
+              ['issues', issues],
+              ['wiki', wiki],
+              ['flow', flow],
+            ])
+          }),
         ),
       ),
     ),

@@ -41,8 +41,7 @@ export const makeIssueCommandHandlers = <R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
 ): IssueCommandHandlers<R> => {
   const reply = function reply<S extends Schema.Top, A>(
-    name: string,
-    schema: S,
+    { name, schema }: { name: string; schema: S },
     proof: BrowserCommand,
     operation: (ctx: ServiceCtx) => Promise<A>,
   ): CoreReply<R, S> {
@@ -50,35 +49,51 @@ export const makeIssueCommandHandlers = <R>(
   }
   return {
     webCreateIssue: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      reply('webCreateIssue', CreatedIssueSchema, proof, async (ctx) => issues.createIssue(ctx, input)),
+      reply({ name: 'webCreateIssue', schema: CreatedIssueSchema }, proof, async (ctx) =>
+        issues.createIssue(ctx, input),
+      ),
     webUpdateIssue: (proof: BrowserCommand, id: string, input: unknown): CoreReply<R> =>
-      reply('webUpdateIssue', CommandOkSchema, proof, async (ctx) => issues.updateIssue(ctx, id, input)),
+      reply({ name: 'webUpdateIssue', schema: CommandOkSchema }, proof, async (ctx) =>
+        issues.updateIssue(ctx, id, input),
+      ),
     webAddComment: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      reply('webAddComment', CommandIdSchema, proof, async (ctx) => comments.addComment(ctx, input)),
+      reply({ name: 'webAddComment', schema: CommandIdSchema }, proof, async (ctx) => comments.addComment(ctx, input)),
     webUpdateComment: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      reply('webUpdateComment', CommandOkSchema, proof, async (ctx) => comments.updateComment(ctx, input)),
+      reply({ name: 'webUpdateComment', schema: CommandOkSchema }, proof, async (ctx) =>
+        comments.updateComment(ctx, input),
+      ),
     webDeleteComment: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      reply('webDeleteComment', CommandOkSchema, proof, async (ctx) => comments.deleteComment(ctx, input)),
+      reply({ name: 'webDeleteComment', schema: CommandOkSchema }, proof, async (ctx) =>
+        comments.deleteComment(ctx, input),
+      ),
     webCreateIssueLink: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      reply('webCreateIssueLink', CommandIdSchema, proof, async (ctx) => links.createLink(ctx, input)),
+      reply({ name: 'webCreateIssueLink', schema: CommandIdSchema }, proof, async (ctx) =>
+        links.createLink(ctx, input),
+      ),
     webDeleteIssueLink: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      reply('webDeleteIssueLink', CommandOkSchema, proof, async (ctx) => links.deleteLink(ctx, input)),
+      reply({ name: 'webDeleteIssueLink', schema: CommandOkSchema }, proof, async (ctx) =>
+        links.deleteLink(ctx, input),
+      ),
     webCreateShareToken: (proof: BrowserCommand, issueId: string): CoreReply<R> =>
-      reply('webCreateShareToken', ShareTokenSchema, proof, async (ctx) => createShareToken(ctx, issueId)),
+      reply({ name: 'webCreateShareToken', schema: ShareTokenSchema }, proof, async (ctx) =>
+        createShareToken(ctx, issueId),
+      ),
     webCreateLinkAttachment: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      reply('webCreateLinkAttachment', CreatedLinkAttachmentSchema, proof, async (ctx) =>
+      reply({ name: 'webCreateLinkAttachment', schema: CreatedLinkAttachmentSchema }, proof, async (ctx) =>
         files.createLinkAttachment(ctx, input),
       ),
     webDeleteStoredAttachment: (proof: BrowserCommand, id: string): CoreReply<R> =>
-      reply('webDeleteStoredAttachment', CommandOkSchema, proof, async (ctx) => {
+      reply({ name: 'webDeleteStoredAttachment', schema: CommandOkSchema }, proof, async (ctx) => {
         await files.deleteStoredAttachment(ctx, id)
         return { ok: true }
       }),
     webSetAttachmentReviewStatus: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      reply('webSetAttachmentReviewStatus', CommandOkSchema, proof, async (ctx) =>
+      reply({ name: 'webSetAttachmentReviewStatus', schema: CommandOkSchema }, proof, async (ctx) =>
         files.setAttachmentReviewStatus(ctx, input),
       ),
     webUpdateSprint: (proof: BrowserCommand, id: string, input: unknown): CoreReply<R> =>
-      reply('webUpdateSprint', CommandOkSchema, proof, async (ctx) => sprints.updateSprint(ctx, id, input)),
+      reply({ name: 'webUpdateSprint', schema: CommandOkSchema }, proof, async (ctx) =>
+        sprints.updateSprint(ctx, id, input),
+      ),
   }
 }

@@ -121,7 +121,7 @@ const makeSettingsGroupsHandler = function makeSettingsGroupsHandler<R>(
       coreReply(
         'webSettingsGroups',
         SettingsGroupsSchema,
-        webRead(env, request, workspaceId, (scope) =>
+        webRead(env, { request, workspaceId }, (scope) =>
           Effect.gen(function* () {
             const workspace = yield* checkedPageRead(() => requireDataWorkspace(scope, workspaceId))
             const isAdmin = admin(workspace.role)
@@ -248,8 +248,7 @@ const makeSettingsMutationHandlers = function makeSettingsMutationHandlers<R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
 ): Omit<SettingsHandlers<R>, 'webSettingsGroups' | 'webSettingsTokens' | 'webSettingsConnectors' | 'webSettingsMcp'> {
   const mutation = function mutation<S extends Schema.Top, A>(
-    name: string,
-    codec: S,
+    { name, codec }: { name: string; codec: S },
     proof: BrowserCommand,
     operation: (ctx: ServiceCtx, env: CoreEnvironment) => Promise<A>,
   ): CoreReply<R, S> {
@@ -264,9 +263,7 @@ const makeSettingsMutationHandlers = function makeSettingsMutationHandlers<R>(
   const grant = function grant(
     name: string,
     proof: BrowserCommand,
-    groupId: string,
-    projectId: string,
-    role?: 'viewer' | 'member' | 'admin',
+    { groupId, projectId, role }: { groupId: string; projectId: string; role?: 'viewer' | 'member' | 'admin' },
   ): Effect.Effect<string, never, R> {
     return Effect.flatMap(envSource, (env) =>
       coreReply(
@@ -286,31 +283,44 @@ const makeSettingsMutationHandlers = function makeSettingsMutationHandlers<R>(
   }
   return {
     webCreateGroup: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      mutation('webCreateGroup', CreatedGroupSchema, proof, async (ctx) => groups.createGroup(ctx, input)),
+      mutation({ name: 'webCreateGroup', codec: CreatedGroupSchema }, proof, async (ctx) =>
+        groups.createGroup(ctx, input),
+      ),
     webUpdateGroup: (proof: BrowserCommand, groupId: string, input: unknown): CoreReply<R> =>
-      mutation('webUpdateGroup', SettingsOkSchema, proof, async (ctx) => groups.updateGroup(ctx, groupId, input)),
+      mutation({ name: 'webUpdateGroup', codec: SettingsOkSchema }, proof, async (ctx) =>
+        groups.updateGroup(ctx, groupId, input),
+      ),
     webDeleteGroup: (proof: BrowserCommand, groupId: string): CoreReply<R> =>
-      mutation('webDeleteGroup', SettingsOkSchema, proof, async (ctx) => groups.deleteGroup(ctx, groupId)),
+      mutation({ name: 'webDeleteGroup', codec: SettingsOkSchema }, proof, async (ctx) =>
+        groups.deleteGroup(ctx, groupId),
+      ),
     webAddGroupMember: (proof: BrowserCommand, groupId: string, input: unknown): CoreReply<R> =>
-      mutation('webAddGroupMember', SettingsOkSchema, proof, async (ctx) => groups.addGroupMember(ctx, groupId, input)),
+      mutation({ name: 'webAddGroupMember', codec: SettingsOkSchema }, proof, async (ctx) =>
+        groups.addGroupMember(ctx, groupId, input),
+      ),
     webRemoveGroupMember: (proof: BrowserCommand, groupId: string, userId: string): CoreReply<R> =>
-      mutation('webRemoveGroupMember', SettingsOkSchema, proof, async (ctx) =>
+      mutation({ name: 'webRemoveGroupMember', codec: SettingsOkSchema }, proof, async (ctx) =>
         groups.removeGroupMember(ctx, groupId, userId),
       ),
+    // oxlint-disable-next-line eslint/max-params -- Web sends proof, group, project and role as four positional arguments to this native RPC.
     webSetGroupGrant: (
       proof: BrowserCommand,
       groupId: string,
       projectId: string,
       role: 'viewer' | 'member' | 'admin',
-    ): CoreReply<R> => grant('webSetGroupGrant', proof, groupId, projectId, role),
+    ): CoreReply<R> => grant('webSetGroupGrant', proof, { groupId, projectId, role }),
     webRemoveGroupGrant: (proof: BrowserCommand, groupId: string, projectId: string): CoreReply<R> =>
-      grant('webRemoveGroupGrant', proof, groupId, projectId),
+      grant('webRemoveGroupGrant', proof, { groupId, projectId }),
     webCreateToken: (proof: BrowserCommand, input: unknown): CoreReply<R> =>
-      mutation('webCreateToken', NewTokenSchema, proof, async (ctx) => workspaces.createToken(ctx, input)),
+      mutation({ name: 'webCreateToken', codec: NewTokenSchema }, proof, async (ctx) =>
+        workspaces.createToken(ctx, input),
+      ),
     webRevokeToken: (proof: BrowserCommand, tokenId: string): CoreReply<R> =>
-      mutation('webRevokeToken', SettingsOkSchema, proof, async (ctx) => workspaces.revokeToken(ctx, tokenId)),
+      mutation({ name: 'webRevokeToken', codec: SettingsOkSchema }, proof, async (ctx) =>
+        workspaces.revokeToken(ctx, tokenId),
+      ),
     webDisconnectConnector: (proof: BrowserCommand, connectorId: string): CoreReply<R> =>
-      mutation('webDisconnectConnector', SettingsOkSchema, proof, async (ctx, env) => {
+      mutation({ name: 'webDisconnectConnector', codec: SettingsOkSchema }, proof, async (ctx, env) => {
         const provider = await import('#services/oauth-provider.ts')
         return revokeConnectorGrant(provider.oauthApi(env), ctx, connectorId)
       }),

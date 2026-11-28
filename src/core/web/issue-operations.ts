@@ -37,10 +37,8 @@ type WorkspaceReadScope = RequestScope &
 
 export const webRead = function webRead<A, E>(
   env: CoreEnvironment,
-  request: WebRequest,
-  workspaceId: string,
+  { request, workspaceId, projectId }: { request: WebRequest; workspaceId: string; projectId?: string },
   operation: (scope: WorkspaceReadScope) => Effect.Effect<A, E, CoreReadServices>,
-  projectId?: string,
 ): Effect.Effect<A, unknown> {
   return Effect.gen(function* () {
     const base = yield* loadBrowserScope(env, request, { workspaceHint: '', projectHint: projectId ?? '' })
@@ -94,15 +92,11 @@ const makeRelatedIssueHandler = function makeRelatedIssueHandler<R, S extends Sc
   reply: IssueReply<R>,
   { name, schema, read }: RelatedIssueOptions<S, A, E>,
 ): (...args: IssueReadArguments) => CoreReply<R, S> {
+  // oxlint-disable-next-line eslint/max-params -- Comments, links and attachments share the positional native RPC used in Web issue data.
   return (request, workspaceId, identifier, projectId) =>
     reply(name, schema, (env) =>
-      webRead(
-        env,
-        request,
-        workspaceId,
-        (scope) =>
-          Effect.flatMap(data.readDataIssue(scope, workspaceId, identifier, projectId), (issue) => read(scope, issue)),
-        projectId,
+      webRead(env, { request, workspaceId, projectId }, (scope) =>
+        Effect.flatMap(data.readDataIssue(scope, workspaceId, identifier, projectId), (issue) => read(scope, issue)),
       ),
     )
 }
@@ -110,26 +104,22 @@ const makeRelatedIssueHandler = function makeRelatedIssueHandler<R, S extends Sc
 export const makeIssueReadHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, never, R>): IssueReadHandlers<R> => {
   const reply = makeIssueReply(envSource)
   return {
+    // oxlint-disable-next-line eslint/max-params -- Web issue lookup sends request, workspace, identifier and optional project as positional native RPC arguments.
     webIssue: (request: WebRequest, workspaceId: string, identifier: string, projectId?: string): CoreReply<R> =>
       reply('webIssue', IssueSchema, (env) =>
-        webRead(
-          env,
-          request,
-          workspaceId,
-          (scope) => data.readDataIssue(scope, workspaceId, identifier, projectId),
-          projectId,
+        webRead(env, { request, workspaceId, projectId }, (scope) =>
+          data.readDataIssue(scope, workspaceId, identifier, projectId),
         ),
       ),
     webIssuePage: (request: WebRequest, workspaceId: string, query: string): CoreReply<R> =>
       reply('webIssuePage', IssuePageSchema, (env) =>
         webRead(
           env,
-          request,
-          workspaceId,
+          { request, workspaceId, projectId: new URLSearchParams(query).get('project') ?? undefined },
           (scope) => data.readDataIssuePage(scope, workspaceId, new URLSearchParams(query)),
-          new URLSearchParams(query).get('project') ?? undefined,
         ),
       ),
+    // oxlint-disable-next-line eslint/max-params -- Web issue search sends request, workspace, query, project and review filter as positional native RPC arguments.
     webIssueSearch: (
       request: WebRequest,
       workspaceId: string,
@@ -138,12 +128,8 @@ export const makeIssueReadHandlers = <R>(envSource: Effect.Effect<CoreEnvironmen
       review?: ReviewFilter,
     ): CoreReply<R> =>
       reply('webIssueSearch', SearchResultsSchema, (env) =>
-        webRead(
-          env,
-          request,
-          workspaceId,
-          (scope) => data.searchDataIssues(scope, workspaceId, { query, projectId, review }),
-          projectId,
+        webRead(env, { request, workspaceId, projectId }, (scope) =>
+          data.searchDataIssues(scope, workspaceId, { query, projectId, review }),
         ),
       ),
     webIssueComments: makeRelatedIssueHandler(reply, {
@@ -163,11 +149,11 @@ export const makeIssueReadHandlers = <R>(envSource: Effect.Effect<CoreEnvironmen
     }),
     webWikiAttachmentSearch: (request: WebRequest, workspaceId: string, query: string): CoreReply<R> =>
       reply('webWikiAttachmentSearch', WikiSearchResultsSchema, (env) =>
-        webRead(env, request, workspaceId, (scope) => data.searchDataWikiAttachments(scope, workspaceId, query)),
+        webRead(env, { request, workspaceId }, (scope) => data.searchDataWikiAttachments(scope, workspaceId, query)),
       ),
     webIssueLookups: (request: WebRequest, workspaceId: string): CoreReply<R> =>
       reply('webIssueLookups', Schema.Struct({ statuses: StatusesSchema, taskTypes: TaskTypesSchema }), (env) =>
-        webRead(env, request, workspaceId, () =>
+        webRead(env, { request, workspaceId }, () =>
           Effect.all(
             {
               statuses: listTaskStatuses(env.DB, workspaceId).pipe(Effect.map(normalizeStatuses)),
@@ -179,11 +165,11 @@ export const makeIssueReadHandlers = <R>(envSource: Effect.Effect<CoreEnvironmen
       ),
     webIssueMembers: (request: WebRequest, workspaceId: string): CoreReply<R> =>
       reply('webIssueMembers', Schema.Array(MemberSchema), (env) =>
-        webRead(env, request, workspaceId, () => listWorkspaceMembers(env.DB, workspaceId)),
+        webRead(env, { request, workspaceId }, () => listWorkspaceMembers(env.DB, workspaceId)),
       ),
     webSprints: (request: WebRequest, workspaceId: string, projectId: string): CoreReply<R> =>
       reply('webSprints', Schema.Array(SprintSchema), (env) =>
-        webRead(env, request, workspaceId, (scope) =>
+        webRead(env, { request, workspaceId }, (scope) =>
           Effect.gen(function* () {
             if (!scope.projects.some((project) => project.id === projectId && project.workspace_id === workspaceId)) {
               return yield* new ScopeError(HTTP_NOT_FOUND, 'Selected project is not accessible.')
@@ -194,7 +180,7 @@ export const makeIssueReadHandlers = <R>(envSource: Effect.Effect<CoreEnvironmen
       ),
     webSprint: (request: WebRequest, workspaceId: string, sprintId: string): CoreReply<R> =>
       reply('webSprint', SprintSchema, (env) =>
-        webRead(env, request, workspaceId, (scope) =>
+        webRead(env, { request, workspaceId }, (scope) =>
           Effect.gen(function* () {
             const sprint = yield* findSprintById(env.DB, workspaceId, sprintId)
             return yield* checkedPageRead(() => authorizeDataEntity(scope, workspaceId, sprint))

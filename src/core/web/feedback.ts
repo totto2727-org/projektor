@@ -226,26 +226,21 @@ const makeFeedbackReadHandlers = function makeFeedbackReadHandlers<R>(
         coreReply(
           'webFeedbackIndex',
           FeedbackIndexSchema,
-          webRead(
-            env,
-            request,
-            workspaceId,
-            (scope) =>
-              Effect.gen(function* () {
-                const workspace = yield* checkedPageRead(() => requireDataWorkspace(scope, workspaceId))
-                yield* checkedPageRead(() => {
-                  requireDataProject(scope, projectId, workspaceId)
-                  admin(workspace.role)
-                })
-                return yield* Effect.all(
-                  {
-                    sources: loadSources(env, workspaceId, projectId),
-                    summaries: loadSummaries(env, workspaceId, projectId),
-                  },
-                  { concurrency: 2 },
-                )
-              }),
-            projectId,
+          webRead(env, { request, workspaceId, projectId }, (scope) =>
+            Effect.gen(function* () {
+              const workspace = yield* checkedPageRead(() => requireDataWorkspace(scope, workspaceId))
+              yield* checkedPageRead(() => {
+                requireDataProject(scope, projectId, workspaceId)
+                admin(workspace.role)
+              })
+              return yield* Effect.all(
+                {
+                  sources: loadSources(env, workspaceId, projectId),
+                  summaries: loadSummaries(env, workspaceId, projectId),
+                },
+                { concurrency: 2 },
+              )
+            }),
           ),
         ),
       ),

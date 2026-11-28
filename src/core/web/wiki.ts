@@ -21,25 +21,19 @@ export const makeWikiHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, ne
       coreReply(
         'webWikiSeed',
         WikiSeedDataSchema,
-        webRead(
-          env,
-          request,
-          workspaceId,
-          (scope) => {
-            const project =
-              Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)
-                ? scope.projects.find((item) => item.id === projectId && item.workspace_id === workspaceId)
-                : undefined
-            const { workspace } = scope.selection
-            return loadWikiData(
-              env,
-              project ? { ...scope, selection: { kind: 'project', project, workspace } } : scope,
-              new URL(url),
-              { slug },
-            )
-          },
-          projectId,
-        ),
+        webRead(env, { request, workspaceId, projectId }, (scope) => {
+          const project =
+            Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)
+              ? scope.projects.find((item) => item.id === projectId && item.workspace_id === workspaceId)
+              : undefined
+          const { workspace } = scope.selection
+          return loadWikiData(
+            env,
+            project ? { ...scope, selection: { kind: 'project', project, workspace } } : scope,
+            new URL(url),
+            { slug },
+          )
+        }),
       ),
     ),
 })

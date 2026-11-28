@@ -57,24 +57,19 @@ export const makePlanningHandlers = <R>(
       coreReply(
         'webFlowMetrics',
         MetricsSchema,
-        webRead(
-          env,
-          request,
-          workspaceId,
-          (scope) =>
-            Effect.gen(function* () {
-              const query = yield* decodeMetricsQuery(input).pipe(
-                Effect.mapError(() =>
-                  coreFailure(HTTP_BAD_REQUEST, `Choose a valid metrics range of at most ${MAX_METRICS_DAYS} days.`),
-                ),
-              )
-              yield* Effect.try({
-                catch: publicWebFailure,
-                try: () => requireDataProject(scope, query.projectId, workspaceId),
-              })
-              return yield* getFlowMetrics(env.DB, workspaceId, query)
-            }),
-          input.projectId,
+        webRead(env, { request, workspaceId, projectId: input.projectId }, (scope) =>
+          Effect.gen(function* () {
+            const query = yield* decodeMetricsQuery(input).pipe(
+              Effect.mapError(() =>
+                coreFailure(HTTP_BAD_REQUEST, `Choose a valid metrics range of at most ${MAX_METRICS_DAYS} days.`),
+              ),
+            )
+            yield* Effect.try({
+              catch: publicWebFailure,
+              try: () => requireDataProject(scope, query.projectId, workspaceId),
+            })
+            return yield* getFlowMetrics(env.DB, workspaceId, query)
+          }),
         ),
       ),
     ),
@@ -83,24 +78,19 @@ export const makePlanningHandlers = <R>(
       coreReply(
         'webCodeHeatmap',
         HeatmapSchema,
-        webRead(
-          env,
-          request,
-          workspaceId,
-          (scope) =>
-            Effect.gen(function* () {
-              const query = yield* decodeMetricsQuery(input).pipe(
-                Effect.mapError(() =>
-                  coreFailure(HTTP_BAD_REQUEST, `Choose a valid metrics range of at most ${MAX_METRICS_DAYS} days.`),
-                ),
-              )
-              yield* Effect.try({
-                catch: publicWebFailure,
-                try: () => requireDataProject(scope, query.projectId, workspaceId),
-              })
-              return yield* getCodeHeatmap(env.DB, workspaceId, query)
-            }),
-          input.projectId,
+        webRead(env, { request, workspaceId, projectId: input.projectId }, (scope) =>
+          Effect.gen(function* () {
+            const query = yield* decodeMetricsQuery(input).pipe(
+              Effect.mapError(() =>
+                coreFailure(HTTP_BAD_REQUEST, `Choose a valid metrics range of at most ${MAX_METRICS_DAYS} days.`),
+              ),
+            )
+            yield* Effect.try({
+              catch: publicWebFailure,
+              try: () => requireDataProject(scope, query.projectId, workspaceId),
+            })
+            return yield* getCodeHeatmap(env.DB, workspaceId, query)
+          }),
         ),
       ),
     ),

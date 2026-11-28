@@ -41,8 +41,7 @@ export const fetchAgentWipCap = async function fetchAgentWipCap(
 const liveLeaseHoldersForProject = async function liveLeaseHoldersForProject(
   orm: ReturnType<typeof drizzle>,
   ctx: ServiceCtx,
-  projectId: string,
-  cutoff: number,
+  { projectId, cutoff }: { projectId: string; cutoff: number },
 ): Promise<string[]> {
   const live = await orm
     .select({ issueId: schema.issueLeases.issueId })
@@ -139,9 +138,7 @@ export const buildTouchAgentHeartbeatIfLiveStatement = function buildTouchAgentH
 const reclaimStaleLeaseOrThrow = async function reclaimStaleLeaseOrThrow(
   orm: ReturnType<typeof drizzle>,
   ctx: ServiceCtx,
-  issueId: string,
-  cutoff: number,
-  now: number,
+  { issueId, cutoff, now }: { issueId: string; cutoff: number; now: number },
 ): Promise<void> {
   const existing = await orm
     .select({
@@ -218,7 +215,7 @@ export const claimIssue = async function claimIssue(ctx: ServiceCtx, raw: unknow
   const cap = await fetchAgentWipCap(orm, ctx, projectId)
 
   const now = currentEpochSeconds()
-  await reclaimStaleLeaseOrThrow(orm, ctx, issueId, cutoff, now)
+  await reclaimStaleLeaseOrThrow(orm, ctx, { issueId, cutoff, now })
 
   const id = crypto.randomUUID()
   const insertLeaseIfBelowCap = async function insertLeaseIfBelowCap(): Promise<D1Result> {
@@ -257,7 +254,7 @@ export const claimIssue = async function claimIssue(ctx: ServiceCtx, raw: unknow
       )
       .bind(crypto.randomUUID(), ctx.workspaceId, projectId, issueId, agentId, now)
       .run()
-    const held = await liveLeaseHoldersForProject(orm, ctx, projectId, cutoff)
+    const held = await liveLeaseHoldersForProject(orm, ctx, { projectId, cutoff })
     throw new ConflictError(`Project agent WIP limit reached (${cap}); currently held: ${held.join(', ')}`)
   }
 

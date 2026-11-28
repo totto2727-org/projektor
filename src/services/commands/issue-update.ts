@@ -47,6 +47,11 @@ import { prepareQuery } from './sql.ts'
 import { resolveStatus } from './task-statuses.ts'
 import type { ServiceCtx } from './types.ts'
 
+interface IssueChange {
+  data: UpdateIssueData
+  existing: ExistingIssue
+}
+
 /*
  * PROJ-254/287/289/292, relaxed by PROJ-375: entering review while an agent holds a
  * live lease requires a completion report; the done-report requirement applies only
@@ -57,8 +62,7 @@ import type { ServiceCtx } from './types.ts'
  */
 const assertReviewGate = async function assertReviewGate(
   ctx: ServiceCtx,
-  data: UpdateIssueData,
-  existing: ExistingIssue,
+  { data, existing }: IssueChange,
   transition: Readonly<{ enteringInReview: boolean; enteringDone: boolean }>,
 ): Promise<void> {
   const { enteringInReview, enteringDone } = transition
@@ -143,7 +147,7 @@ const applyStatusFields = async function applyStatusFields(
 
   const newIsReviewStep = resolved.isReviewStep
   const transition = classifyStatusTransition(existing, resolved)
-  await assertReviewGate(ctx, data, existing, transition)
+  await assertReviewGate(ctx, { data, existing }, transition)
 
   const setValues: SetValues = {
     // Workspace status keys can extend the legacy enum on the issues column.
@@ -235,8 +239,7 @@ const completionReportCommentBody = function completionReportCommentBody(report:
 const assertNotDemotingEpicWithChildren = async function assertNotDemotingEpicWithChildren(
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
-  existing: ExistingIssue,
-  newTypeId: string | undefined,
+  { existing, newTypeId }: { existing: ExistingIssue; newTypeId: string | undefined },
 ): Promise<void> {
   if (!isNonEmptyText(existing.typeId) || existing.typeId === newTypeId) {
     return
@@ -265,8 +268,7 @@ const assertNotDemotingEpicWithChildren = async function assertNotDemotingEpicWi
 const buildUpdateSetValues = async function buildUpdateSetValues(
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
-  data: UpdateIssueData,
-  existing: ExistingIssue,
+  { data, existing }: IssueChange,
 ): Promise<{
   setValues: SetValues
   recordCompletionReport: boolean
@@ -279,7 +281,7 @@ const buildUpdateSetValues = async function buildUpdateSetValues(
   const { reviewOrDoneTransition } = statusFields
   if ('typeId' in data) {
     const resolvedTypeId = await resolveTypeId(ctx, data.typeId)
-    await assertNotDemotingEpicWithChildren(ctx, orm, existing, resolvedTypeId)
+    await assertNotDemotingEpicWithChildren(ctx, orm, { existing, newTypeId: resolvedTypeId })
     // oxlint-disable-next-line unicorn/no-null -- Clearing the issue type must remove the stored type reference.
     setValues.typeId = resolvedTypeId ?? null
   }
@@ -468,12 +470,10 @@ const buildIssueUpdateStatements = async function buildIssueUpdateStatements(
   orm: ReturnType<typeof drizzle>,
   { id, data, existing }: { id: string; data: UpdateIssueData; existing: ExistingIssue },
 ): Promise<{ statements: D1PreparedStatement[]; commentId: string; recordCompletionReport: boolean }> {
-  const { setValues, recordCompletionReport, gateRejectionStatement, closing } = await buildUpdateSetValues(
-    ctx,
-    orm,
+  const { setValues, recordCompletionReport, gateRejectionStatement, closing } = await buildUpdateSetValues(ctx, orm, {
     data,
     existing,
-  )
+  })
 
   /*
    * PROJ-870: validate custom fields before assembling their batch statements.

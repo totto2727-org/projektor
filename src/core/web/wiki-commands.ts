@@ -82,6 +82,7 @@ const publishWikiPage = async function publishWikiPage(
   return drafts.finishWikiDraftPublish(ctx, reserved.pageId, reserved.revision).catch(recoverPublishedDraft)
 }
 
+// oxlint-disable-next-line eslint/max-params -- The mutation adapter replaces the RPC proof with its authorized context and forwards the three positional revision arguments from Web.
 const restoreWikiRevision = async function restoreWikiRevision(
   ctx: ServiceCtx,
   slug: string,
