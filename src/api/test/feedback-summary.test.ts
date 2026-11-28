@@ -2,6 +2,8 @@ import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedProjectFixture } from './helpers.ts'
@@ -22,8 +24,7 @@ const mintSource = async function mintSource(
 
 const seedFeedbackRow = async function seedFeedbackRow(
   sourceId: string,
-  workspaceId: string,
-  projectId: string,
+  { workspaceId, projectId }: Readonly<{ workspaceId: string; projectId: string }>,
   opts: Readonly<{
     rating?: number
     ratingScale?: string
@@ -32,7 +33,7 @@ const seedFeedbackRow = async function seedFeedbackRow(
     createdAt?: number
   }> = {},
 ): Promise<string> {
-  const id = crypto.randomUUID()
+  const id = await runTestEffect(fixtureUuid)
   const now = opts.createdAt ?? currentEpochSeconds()
   await env.DB.prepare(
     `INSERT INTO feedback
@@ -44,9 +45,13 @@ const seedFeedbackRow = async function seedFeedbackRow(
       sourceId,
       workspaceId,
       projectId,
+      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent rating as SQL NULL.
       opts.rating ?? null,
+      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent ratingScale as SQL NULL.
       opts.ratingScale ?? null,
+      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent body as SQL NULL.
       opts.body ?? null,
+      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent appVersion as SQL NULL.
       opts.appVersion ?? null,
       now,
     )
@@ -64,33 +69,33 @@ describe('handles GET /api/projects/:id/feedback/summary', () => {
 
     // Version v1.0.0: 2 thumbs up, 1 thumbs down, 1 with a comment
     assert.exists(src)
-    await seedFeedbackRow(src.id, testFixture.workspaceId, testFixture.projectId, {
+    await seedFeedbackRow(src.id, testFixture, {
       appVersion: 'v1.0.0',
       createdAt: 100,
       rating: 1,
       ratingScale: 'thumbs',
     })
-    await seedFeedbackRow(src.id, testFixture.workspaceId, testFixture.projectId, {
+    await seedFeedbackRow(src.id, testFixture, {
       appVersion: 'v1.0.0',
       body: 'Love it',
       createdAt: 101,
       rating: 1,
       ratingScale: 'thumbs',
     })
-    await seedFeedbackRow(src.id, testFixture.workspaceId, testFixture.projectId, {
+    await seedFeedbackRow(src.id, testFixture, {
       appVersion: 'v1.0.0',
       createdAt: 102,
       rating: -1,
       ratingScale: 'thumbs',
     })
     // Version v1.1.0 (more recent): 5-star avg of 4.5
-    await seedFeedbackRow(src.id, testFixture.workspaceId, testFixture.projectId, {
+    await seedFeedbackRow(src.id, testFixture, {
       appVersion: 'v1.1.0',
       createdAt: 200,
       rating: 4,
       ratingScale: 'five_star',
     })
-    await seedFeedbackRow(src.id, testFixture.workspaceId, testFixture.projectId, {
+    await seedFeedbackRow(src.id, testFixture, {
       appVersion: 'v1.1.0',
       createdAt: 201,
       rating: 5,
@@ -110,12 +115,14 @@ describe('handles GET /api/projects/:id/feedback/summary', () => {
     expect(summary[0].versions[0]).toMatchObject({
       appVersion: 'v1.1.0',
       avgFiveStar: 4.5,
+      // oxlint-disable-next-line unicorn/no-null -- The summary JSON returns null when this rating scale has no samples.
       thumbsUpPct: null,
       withCommentCount: 0,
     })
 
     expect(summary[0].versions[1]).toMatchObject({
       appVersion: 'v1.0.0',
+      // oxlint-disable-next-line unicorn/no-null -- The summary JSON returns null when this rating scale has no samples.
       avgFiveStar: null,
       thumbsUpPct: 67,
       withCommentCount: 1,
@@ -129,7 +136,7 @@ describe('handles GET /api/projects/:id/feedback/summary', () => {
       .bind(testFixture.projectId)
       .first<{ id: string }>()
     assert.exists(src)
-    await seedFeedbackRow(src.id, testFixture.workspaceId, testFixture.projectId, { body: 'no version here' })
+    await seedFeedbackRow(src.id, testFixture, { body: 'no version here' })
 
     const res = await fetchNativeApi(`http://localhost/api/projects/${testFixture.projectId}/feedback/summary`, {
       headers: authHeaders(testFixture.token, testFixture.slug),
