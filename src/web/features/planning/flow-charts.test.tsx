@@ -5,7 +5,7 @@ import { Iterable } from 'effect'
 import { isValidElement } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import type * as Recharts from 'recharts'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+import { assert, afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { ChartContainer, ChartTooltipContent } from '@/components/generated/chart.tsx'
 
@@ -23,8 +23,8 @@ import {
 // MetricsDashboard.test.tsx separately renders actual Recharts components.
 type MockPrimitive = (props: Record<string, unknown> & { children?: Awaited<ReactNode> }) => ReactNode
 
-const calls = vi.hoisted(() => new Map<string, Record<string, unknown>[]>())
-vi.mock(import('recharts'), () => {
+const recorder = vi.hoisted(() => {
+  const calls = new Map<string, Record<string, unknown>[]>()
   const primitive = (name: string): MockPrimitive => {
     const Primitive: MockPrimitive = (props) => {
       const entries = calls.get(name) ?? []
@@ -34,7 +34,10 @@ vi.mock(import('recharts'), () => {
     }
     return Primitive
   }
-  return Object.fromEntries(
+  return { calls, primitive }
+})
+vi.mock(import('recharts'), () =>
+  Object.fromEntries(
     [
       'ResponsiveContainer',
       'Area',
@@ -51,34 +54,38 @@ vi.mock(import('recharts'), () => {
       'Tooltip',
       'XAxis',
       'YAxis',
-    ].map((name) => [name, primitive(name)]),
-  )
-})
+    ].map((name) => [name, recorder.primitive(name)]),
+  ),
+)
 const first = (name: string): Record<string, unknown> => {
-  const props = calls.get(name)?.[0]
-  if (!props) {
-    throw new Error(`Missing ${name}`)
-  }
+  const props = recorder.calls.get(name)?.[0]
+  assert.exists(props, `Missing ${name}`)
   return props
 }
 const tooltipProps = function tooltipProps(): ComponentProps<typeof ChartTooltipContent> {
   const { content } = first('Tooltip')
-  if (!isValidElement<ComponentProps<typeof ChartTooltipContent>>(content)) {
-    throw new Error('Missing tooltip content')
-  }
+  assert(isValidElement<ComponentProps<typeof ChartTooltipContent>>(content), 'Missing tooltip content')
   return content.props
 }
 
+const missingCycleTimes = {
+  // oxlint-disable-next-line unicorn/no-null -- The metrics API reports null p50 when there are no cycle-time samples.
+  p50: null,
+  // oxlint-disable-next-line unicorn/no-null -- The metrics API reports null p90 when there are no cycle-time samples.
+  p90: null,
+}
 const emptyChartConfig = {}
 // oxlint-disable-next-line unicorn/no-null -- Recharts must retain explicit missing values alongside zero.
 const missingSeriesData = [{ missing: null, count: 0 }]
 const formatSeriesValue = (value: unknown): string => `formatted ${String(value)}`
 const seriesTooltip = <ChartTooltipContent hideLabel formatter={formatSeriesValue} />
 
+const setUp = (): void => {
+  recorder.calls.clear()
+}
+
 describe('flow chart public data and primitive semantics', () => {
-  beforeEach(() => {
-    calls.clear()
-  })
+  beforeEach(setUp)
 
   afterEach(cleanup)
 
@@ -125,7 +132,7 @@ describe('flow chart public data and primitive semantics', () => {
     const data = Object.freeze([{ bucketStart: '2026-10-01', backlogTodo: 4, inProgress: 3, inReview: 2, done: 1 }])
     render(<CfdChart data={data} />)
     expect(first('AreaChart').data).toBe(data)
-    expect(calls.get('Area')).toMatchObject(
+    expect(recorder.calls.get('Area')).toMatchObject(
       ['done', 'inReview', 'inProgress', 'backlogTodo'].map((dataKey) => ({
         dataKey,
         stackId: 'states',
@@ -146,11 +153,18 @@ describe('flow chart public data and primitive semantics', () => {
     expect(first('Bar').dataKey).toBe('count')
     expect(first('YAxis').allowDecimals).toBe(false)
   })
+})
+
+describe('flow series and gaps', () => {
+  beforeEach(setUp)
+
+  afterEach(cleanup)
 
   test('retains fraction bounds and null gaps, including zero as a real bug-share signal', () => {
     const metrics = {
       bugShare: [
         { bucketStart: '2026-10-01', total: 4, bugCount: 0, bugSharePercent: 0 },
+        // oxlint-disable-next-line unicorn/no-null -- Buckets with no issues report an explicit null share to keep a gap in the line.
         { bucketStart: '2026-10-02', total: 0, bugCount: 0, bugSharePercent: null },
       ],
     }
@@ -165,6 +179,7 @@ describe('flow chart public data and primitive semantics', () => {
     const metrics = {
       reviewLatency: [
         { bucketStart: '2026-10-01', p50: 1800 },
+        // oxlint-disable-next-line unicorn/no-null -- Buckets with no review samples report a null latency to keep a gap in the line.
         { bucketStart: '2026-10-02', p50: null },
       ],
     }
@@ -194,9 +209,15 @@ describe('flow chart public data and primitive semantics', () => {
     const metrics = { arrivals: [{ bucketStart: '2026-10-01', created: 2, completed: 4, net: -2 }] }
     render(<ArrivalVsCompletionChart data={metrics.arrivals} />)
     expect(first('LineChart').data).toBe(metrics.arrivals)
-    expect(calls.get('Line')?.map((line) => line.dataKey)).toStrictEqual(['created', 'completed', 'net'])
-    expect(calls.get('Line')?.[2].strokeDasharray).toBe('4 4')
+    expect(recorder.calls.get('Line')?.map((line) => line.dataKey)).toStrictEqual(['created', 'completed', 'net'])
+    expect(recorder.calls.get('Line')?.[2].strokeDasharray).toBe('4 4')
   })
+})
+
+describe('aging chart semantics', () => {
+  beforeEach(setUp)
+
+  afterEach(cleanup)
 
   test('preserves aging jitter, status groups, zero baseline, headroom and defined p50/p90 guides', () => {
     const metrics = {
@@ -209,7 +230,7 @@ describe('flow chart public data and primitive semantics', () => {
     expect(first('XAxis').domain).toStrictEqual([-0.5, 1.5])
     expect(first('XAxis').ticks).toStrictEqual([0, 1])
     expect(first('YAxis').domain).toStrictEqual([0, 330])
-    expect(calls.get('ReferenceLine')?.map((line) => line.y)).toStrictEqual([0, 300])
+    expect(recorder.calls.get('ReferenceLine')?.map((line) => line.y)).toStrictEqual([0, 300])
     const jitterCoordinate: unknown = expect.any(Number)
     expect(first('ComposedChart').data).toStrictEqual(
       expect.arrayContaining([
@@ -221,8 +242,8 @@ describe('flow chart public data and primitive semantics', () => {
 
   test('omits unavailable aging guides and keeps all-zero ages renderable', () => {
     const metrics = { aging: [{ id: 'i1', status: 'in_progress' as const, ageSeconds: 0 }] }
-    render(<AgingWipScatter data={metrics.aging} p50={null} p90={null} />)
-    expect(calls.get('ReferenceLine')).toBeUndefined()
+    render(<AgingWipScatter data={metrics.aging} p50={missingCycleTimes.p50} p90={missingCycleTimes.p90} />)
+    expect(recorder.calls.get('ReferenceLine')).toBeUndefined()
     expect(first('YAxis').domain).toStrictEqual([0, 1])
     const props = tooltipProps()
     const { container } = render(
@@ -253,7 +274,7 @@ describe('flow chart public data and primitive semantics', () => {
         <ReviewLatencyChart data={metrics.reviewLatency} />
         <WipChart data={metrics.wip} />
         <ArrivalVsCompletionChart data={metrics.arrivals} />
-        <AgingWipScatter data={metrics.aging} p50={null} p90={null} />
+        <AgingWipScatter data={metrics.aging} p50={missingCycleTimes.p50} p90={missingCycleTimes.p90} />
       </>,
     )
     Iterable.forEach(
@@ -270,6 +291,6 @@ describe('flow chart public data and primitive semantics', () => {
         expect(screen.getByText(message)).toBeInstanceOf(Element)
       },
     )
-    expect(calls.size).toBe(0)
+    expect(recorder.calls.size).toBe(0)
   })
 })
