@@ -2,7 +2,7 @@ import { Iterable } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { SQL_NULL, drizzle, schema } from '#db'
+import { drizzle, schema } from '#db'
 
 import { prepareQuery } from './sql.ts'
 import { foldWikiTitle } from './wiki-links.ts'
@@ -107,12 +107,10 @@ export const buildDefaultWikiTemplateStatements = function buildDefaultWikiTempl
     // PROJ-816
     ['searchRowid', newSearchRowid()],
     ['workspaceId', workspaceId],
-    ['projectId', SQL_NULL],
     ['slug', 'page-templates'],
     ['title', 'Templates'],
     ['titleFold', foldWikiTitle('Templates')],
     ['content', ''],
-    ['parentId', SQL_NULL],
     ['createdById', userId],
     ['updatedById', userId],
     ['createdAt', now],
@@ -142,7 +140,6 @@ export const buildDefaultWikiTemplateStatements = function buildDefaultWikiTempl
       // PROJ-816
       ['searchRowid', newSearchRowid()],
       ['workspaceId', workspaceId],
-      ['projectId', SQL_NULL],
       ['slug', template.slug],
       ['title', template.title],
       ['titleFold', foldWikiTitle(template.title)],

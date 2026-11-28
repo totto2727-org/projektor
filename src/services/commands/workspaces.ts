@@ -16,7 +16,7 @@ import {
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
 import type { WorkspaceBrand } from '#db'
-import { SQL_NULL, drizzle, schema } from '#db'
+import { drizzle, schema } from '#db'
 import * as data from '#services'
 import { issueWorkspaceToken } from '#services/workspace-token.ts'
 import { buildMcpAddCommand } from '#types'
@@ -266,7 +266,7 @@ export const createToken = async function createToken(ctx: ServiceCtx, input: un
       ['name', name],
       ['tokenHash', hash],
       ['scopes', scopes],
-      ['expiresAt', expiresAt ?? SQL_NULL],
+      ['expiresAt', expiresAt],
       ['createdAt', now],
     ]),
   )

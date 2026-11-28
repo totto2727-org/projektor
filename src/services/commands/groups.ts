@@ -10,7 +10,7 @@ import {
 } from '#contracts/inputs/groups.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { SQL_NULL, drizzle, schema } from '#db'
+import { drizzle, schema } from '#db'
 import * as groupData from '#services/groups.ts'
 
 import { isWorkspaceAdmin } from './access.ts'
@@ -154,7 +154,7 @@ export const createGroup = async function createGroup(ctx: ServiceCtx, input: un
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
   }
-  const { name, description = SQL_NULL } = parsed.data
+  const { name, description } = parsed.data
 
   const orm = drizzle(ctx.db, { schema })
   const existing = await orm
@@ -187,7 +187,8 @@ export const createGroup = async function createGroup(ctx: ServiceCtx, input: un
   return fieldsInOrder([
     ['id', id],
     ['name', name],
-    ['description', description],
+    // oxlint-disable-next-line unicorn/no-null -- The created group response includes description even when it is absent.
+    ['description', description ?? null],
   ])
 }
 

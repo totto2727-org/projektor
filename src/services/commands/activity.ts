@@ -1,7 +1,6 @@
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
-import { SQL_NULL } from '#db/sql-null.ts'
 
 import type { ServiceCtx } from './types.ts'
 
@@ -23,7 +22,7 @@ export const recordActivity = async function recordActivity(
       ['entityId', opts.entityId],
       ['actorId', ctx.userId],
       ['action', opts.action],
-      ['diff', opts.diff ?? SQL_NULL],
+      ['diff', opts.diff],
       ['createdAt', currentEpochSeconds()],
     ]),
   )

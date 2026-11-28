@@ -3,7 +3,7 @@ import { Option, Predicate } from 'effect'
 
 import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { SQL_NULL, schema } from '#db'
+import { schema } from '#db'
 import type { drizzle } from '#db'
 
 import { ConflictError, ValidationError, validationIssues } from './errors.ts'
@@ -187,7 +187,7 @@ export const staleConflict = function staleConflict(currentRevisionId: string | 
 export const resolveBaseContent = async function resolveBaseContent(
   db: D1Database,
   page: GuardedPage,
-  baseRevisionId: string | null,
+  baseRevisionId?: string | null,
 ): Promise<string> {
   if (Predicate.isNullish(baseRevisionId)) {
     const row = await db
@@ -259,7 +259,7 @@ export const buildWikiRevisionStatement = function buildWikiRevisionStatement(
     ['pageId', page.id],
     ['content', page.content],
     ['title', page.title],
-    ['summary', readSummary() ?? SQL_NULL],
+    ['summary', readSummary()],
     ['authorId', ctx.userId],
     ['createdAt', now],
   ])

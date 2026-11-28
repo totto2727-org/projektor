@@ -5,7 +5,7 @@ import { CreatePageSchema, SlugSchema } from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { wikiPagePath } from '#contracts/urls.ts'
-import { SQL_NULL, drizzle, schema } from '#db'
+import { drizzle, schema } from '#db'
 import { isUniqueConstraintError } from '#services/errors.ts'
 
 import { recordActivity } from './activity.ts'
@@ -92,11 +92,11 @@ const buildCreateWikiPageInsertStatement = function buildCreateWikiPageInsertSta
   orm: ReturnType<typeof drizzle<typeof schema>>,
   fields: Readonly<{
     id: string
-    projectId: string | null
+    projectId: string | undefined
     slug: string
     title: string
     content: string
-    parentId: string | null
+    parentId: string | undefined
     now: number
     meta: ReturnType<typeof parseWikiFrontmatter>
   }>,
@@ -159,7 +159,7 @@ const finalizeWikiPageCreate = async function finalizeWikiPageCreate(
   ctx: ServiceCtx,
   fields: Readonly<{
     id: string
-    parentId: string | null
+    parentId: string | undefined
     slug: string
     title: string
     meta: ReturnType<typeof parseWikiFrontmatter>
@@ -175,20 +175,18 @@ const finalizeWikiPageCreate = async function finalizeWikiPageCreate(
 const prepareWikiPageContent = async function prepareWikiPageContent(
   ctx: ServiceCtx,
   {
-    resolvedProjectId,
     parentId,
     projectId,
     templateSlug,
     content,
   }: {
-    resolvedProjectId: string | null
-    parentId: string | null
+    parentId: string | undefined
     projectId: string | undefined
     templateSlug: string | undefined
     content: string | undefined
   },
 ): Promise<string> {
-  await authorizeWikiPageCreate(ctx, { resolvedProjectId, parentId, projectId })
+  await authorizeWikiPageCreate(ctx, { parentId, projectId })
 
   return Predicate.isNotNullish(templateSlug) && String.isNonEmpty(templateSlug)
     ? resolveTemplateContent(ctx, templateSlug)
@@ -212,8 +210,8 @@ const insertWikiPage = async function insertWikiPage(
     id: string
     meta: WikiFrontmatterMeta
     now: number
-    parentId: string | null
-    projectId: string | null
+    parentId: string | undefined
+    projectId: string | undefined
     slug: string
     title: string
   },
@@ -259,12 +257,9 @@ export const createWikiPage = async function createWikiPage(ctx: ServiceCtx, inp
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
   }
-  const { title, projectId, slug: customSlug, templateSlug } = parsed.data
-  const parentId = parsed.data.parentId ?? SQL_NULL
-  const resolvedProjectId = projectId ?? SQL_NULL
+  const { title, projectId, parentId, slug: customSlug, templateSlug } = parsed.data
 
   const content = await prepareWikiPageContent(ctx, {
-    resolvedProjectId,
     parentId,
     projectId,
     templateSlug,
@@ -285,13 +280,14 @@ export const createWikiPage = async function createWikiPage(ctx: ServiceCtx, inp
    */
   const meta = parseWikiFrontmatter(content)
 
-  await insertWikiPage(ctx, orm, { content, id, meta, now, parentId, projectId: resolvedProjectId, slug, title })
+  await insertWikiPage(ctx, orm, { content, id, meta, now, parentId, projectId, slug, title })
   await finalizeWikiPageCreate(ctx, { id, meta, parentId, slug, title })
   return {
     ...fieldsInOrder([
       ['id', id],
       ['slug', slug],
-      ['projectId', resolvedProjectId],
+      // oxlint-disable-next-line unicorn/no-null -- The created wiki page response includes projectId for workspace-wide pages.
+      ['projectId', projectId ?? null],
       ['url', wikiPagePath(slug)],
     ]),
     ...meta,

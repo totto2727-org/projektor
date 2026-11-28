@@ -6,7 +6,7 @@ import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { IdSchema } from '#contracts/inputs/common.ts'
 import { GetIssuesBatchSchema } from '#contracts/inputs/issues.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { drizzle, schema, SQL_NULL } from '#db'
+import { drizzle, schema } from '#db'
 import * as issueQueries from '#services/issues.ts'
 
 import { effectiveProjectRole, isWorkspaceAdmin, visibleProjectPredicate } from './access.ts'
@@ -189,7 +189,8 @@ export const deleteIssue = async function deleteIssue(ctx: ServiceCtx, rawId: st
     // ON DELETE SET NULL rows — null the referencing column instead.
     prepareQuery(
       ctx.db,
-      orm.update(schema.agentSessions).set({ issueId: SQL_NULL }).where(issueSessionsInWorkspace(ctx, id)).toSQL(),
+      // oxlint-disable-next-line unicorn/no-null -- Deleting the issue must detach its surviving references.
+      orm.update(schema.agentSessions).set({ issueId: null }).where(issueSessionsInWorkspace(ctx, id)).toSQL(),
     ),
     ctx.db
       .prepare('UPDATE feedback SET linked_issue_id = NULL WHERE linked_issue_id = ? AND workspace_id = ?')
@@ -200,7 +201,8 @@ export const deleteIssue = async function deleteIssue(ctx: ServiceCtx, rawId: st
      */
     prepareQuery(
       ctx.db,
-      orm.update(schema.issues).set({ parentId: SQL_NULL }).where(issueChildrenInWorkspace(ctx, id)).toSQL(),
+      // oxlint-disable-next-line unicorn/no-null -- Deleting the issue must detach its surviving references.
+      orm.update(schema.issues).set({ parentId: null }).where(issueChildrenInWorkspace(ctx, id)).toSQL(),
     ),
   ]
 

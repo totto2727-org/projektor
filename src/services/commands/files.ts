@@ -16,7 +16,6 @@ import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import type { ReviewStatus } from '#contracts/review-targets.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { wikiPagePath } from '#contracts/urls.ts'
-import { SQL_NULL } from '#db/sql-null.ts'
 import * as attachmentData from '#services/files.ts'
 
 import { assertIssueAccess, canWriteProject, requireProjectAccess, visibleProjectSqlFragment } from './access.ts'
@@ -270,8 +269,10 @@ export const createLinkAttachment = async function createLinkAttachment(
       ctx.workspaceId,
       data.kind,
       data.kind === 'url' ? (data.label ?? '') : '',
-      data.kind === 'url' ? data.url : SQL_NULL,
-      data.kind === 'wiki_ref' ? data.wikiPageId : SQL_NULL,
+      // oxlint-disable-next-line unicorn/no-null -- The attachment INSERT binds SQL NULL for columns belonging to a different attachment kind.
+      data.kind === 'url' ? data.url : null,
+      // oxlint-disable-next-line unicorn/no-null -- The attachment INSERT binds SQL NULL for columns belonging to a different attachment kind.
+      data.kind === 'wiki_ref' ? data.wikiPageId : null,
       data.entityType,
       data.entityId,
       ctx.userId,

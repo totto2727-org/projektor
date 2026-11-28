@@ -236,7 +236,7 @@ const assertNotDemotingEpicWithChildren = async function assertNotDemotingEpicWi
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   existing: ExistingIssue,
-  newTypeId: string | null,
+  newTypeId: string | undefined,
 ): Promise<void> {
   if (!isNonEmptyText(existing.typeId) || existing.typeId === newTypeId) {
     return
@@ -280,7 +280,8 @@ const buildUpdateSetValues = async function buildUpdateSetValues(
   if ('typeId' in data) {
     const resolvedTypeId = await resolveTypeId(ctx, data.typeId)
     await assertNotDemotingEpicWithChildren(ctx, orm, existing, resolvedTypeId)
-    setValues.typeId = resolvedTypeId
+    // oxlint-disable-next-line unicorn/no-null -- Clearing the issue type must remove the stored type reference.
+    setValues.typeId = resolvedTypeId ?? null
   }
   /*
    * PROJ-293: only stamp/post the report when the issue actually transitions into

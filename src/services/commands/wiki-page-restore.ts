@@ -7,7 +7,7 @@ import { ListWikiTrashInputSchema } from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { wikiPagePath } from '#contracts/urls.ts'
-import { SQL_NULL, drizzle, schema } from '#db'
+import { drizzle, schema } from '#db'
 import * as wikiData from '#services/wiki.ts'
 
 import { hasProjectAccess } from './access.ts'
@@ -244,8 +244,10 @@ export const undeleteWikiPage = async function undeleteWikiPage(
     await orm
       .update(schema.wikiPages)
       .set({
-        deletedAt: SQL_NULL,
-        trashBatchId: SQL_NULL,
+        // oxlint-disable-next-line unicorn/no-null -- Restoring the page clears its stored trash markers.
+        deletedAt: null,
+        // oxlint-disable-next-line unicorn/no-null -- Restoring the page clears its stored trash markers.
+        trashBatchId: null,
         updatedAt: now,
         updatedById: ctx.userId,
         version: sql`${schema.wikiPages.version} + 1`,

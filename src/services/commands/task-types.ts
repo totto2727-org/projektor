@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { IdSchema } from '#contracts/inputs/common.ts'
 import { CreateTaskTypeSchema, UpdateTaskTypeSchema } from '#contracts/inputs/task-types.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { SQL_NULL, SQLITE_FALSE, SQLITE_TRUE, drizzle, schema } from '#db'
+import { SQLITE_FALSE, SQLITE_TRUE, drizzle, schema } from '#db'
 import { listTaskTypes as queryTypes } from '#services/task-types.ts'
 
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
@@ -25,10 +25,12 @@ const buildTaskTypeUpdateSet = function buildTaskTypeUpdateSet(
     setObj.name = data.name
   }
   if ('color' in data) {
-    setObj.color = data.color ?? SQL_NULL
+    // oxlint-disable-next-line unicorn/no-null -- A supplied empty task type attribute clears its stored value.
+    setObj.color = data.color ?? null
   }
   if ('icon' in data) {
-    setObj.icon = data.icon ?? SQL_NULL
+    // oxlint-disable-next-line unicorn/no-null -- A supplied empty task type attribute clears its stored value.
+    setObj.icon = data.icon ?? null
   }
   if (Predicate.isNotNullish(data.position)) {
     setObj.position = data.position
@@ -80,8 +82,8 @@ export const createTaskType = async function createTaskType(ctx: ServiceCtx, raw
       ['workspaceId', ctx.workspaceId],
       ['key', key],
       ['name', name],
-      ['color', color ?? SQL_NULL],
-      ['icon', icon ?? SQL_NULL],
+      ['color', color],
+      ['icon', icon],
       ['position', position ?? INITIAL_TASK_POSITION],
       ['isDefault', isDefault === true ? SQLITE_TRUE : SQLITE_FALSE],
     ]),
@@ -191,8 +193,6 @@ export const buildDefaultTaskTypeStatements = function buildDefaultTaskTypeState
           workspaceId,
           key: taskType.key,
           name: taskType.name,
-          color: SQL_NULL,
-          icon: SQL_NULL,
           position: taskType.position,
           isDefault: taskType.isDefault,
         })

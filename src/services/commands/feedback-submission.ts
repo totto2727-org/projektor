@@ -3,7 +3,6 @@ import type { output } from 'zod'
 
 import { SubmitFeedbackSchema } from '#contracts/inputs/feedback.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { SQL_NULL } from '#db/sql-null.ts'
 
 import { ValidationError } from './errors.ts'
 
@@ -42,12 +41,18 @@ export const insertFeedbackRow = async function insertFeedbackRow(
       source.id,
       source.workspace_id,
       source.project_id,
-      input.rating ?? SQL_NULL,
-      input.ratingScale ?? SQL_NULL,
-      input.body ?? SQL_NULL,
-      input.submitterLabel ?? SQL_NULL,
-      input.sourceUrl ?? SQL_NULL,
-      input.appVersion ?? SQL_NULL,
+      // oxlint-disable-next-line unicorn/no-null -- The feedback INSERT requires a D1 binding for every optional submission field.
+      input.rating ?? null,
+      // oxlint-disable-next-line unicorn/no-null -- The feedback INSERT requires a D1 binding for every optional submission field.
+      input.ratingScale ?? null,
+      // oxlint-disable-next-line unicorn/no-null -- The feedback INSERT requires a D1 binding for every optional submission field.
+      input.body ?? null,
+      // oxlint-disable-next-line unicorn/no-null -- The feedback INSERT requires a D1 binding for every optional submission field.
+      input.submitterLabel ?? null,
+      // oxlint-disable-next-line unicorn/no-null -- The feedback INSERT requires a D1 binding for every optional submission field.
+      input.sourceUrl ?? null,
+      // oxlint-disable-next-line unicorn/no-null -- The feedback INSERT requires a D1 binding for every optional submission field.
+      input.appVersion ?? null,
       now,
     )
     .run()

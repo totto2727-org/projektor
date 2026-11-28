@@ -4,7 +4,7 @@ import { flattenError } from 'zod'
 
 import { ListMessagesSchema, PostMessageSchema } from '#contracts/inputs/agent-messages.ts'
 import { currentEpochMilliseconds } from '#contracts/time.ts'
-import { SQL_NULL, drizzle, schema } from '#db'
+import { drizzle, schema } from '#db'
 
 import { assertIssueAccess } from './access.ts'
 import { assertAgentSessionAccess, touchAgentHeartbeatIfLive } from './agent-identity.ts'
@@ -58,7 +58,7 @@ export const buildPostMessageStatements = function buildPostMessageStatements(
     id: crypto.randomUUID(),
     workspaceId: ctx.workspaceId,
     scope: message.scope,
-    agentId: message.agentId ?? SQL_NULL,
+    agentId: message.agentId,
     body: message.body,
     createdAt: now,
   }))
@@ -118,7 +118,7 @@ export const postMessage = async function postMessage(
     id,
     workspaceId: ctx.workspaceId,
     scope,
-    agentId: agentId ?? SQL_NULL,
+    agentId,
     body,
     createdAt: now,
   })

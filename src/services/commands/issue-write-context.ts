@@ -6,7 +6,7 @@ import type { z } from 'zod'
 import type { UpdateIssueSchema } from '#contracts/inputs/issues.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { schema, SQL_NULL } from '#db'
+import { schema } from '#db'
 import type { drizzle } from '#db'
 
 import { canWriteProject, effectiveProjectRole, isWorkspaceAdmin } from './access.ts'
@@ -54,7 +54,8 @@ export const buildActivityInsertStatement = function buildActivityInsertStatemen
         opts.entityId,
         ctx.userId,
         opts.action,
-        opts.diff ? JSON.stringify(opts.diff) : SQL_NULL,
+        // oxlint-disable-next-line unicorn/no-null -- The conditional activity INSERT requires a D1 binding for its optional diff.
+        opts.diff ? JSON.stringify(opts.diff) : null,
         now(),
         opts.entityId,
         ctx.workspaceId,
@@ -70,7 +71,7 @@ export const buildActivityInsertStatement = function buildActivityInsertStatemen
         ['entityId', opts.entityId],
         ['actorId', ctx.userId],
         ['action', opts.action],
-        ['diff', opts.diff ?? SQL_NULL],
+        ['diff', opts.diff],
         ['createdAt', now()],
       ]),
     )
@@ -157,13 +158,15 @@ export const buildSimpleFields = function buildSimpleFields(data: UpdateIssueDat
     setValues.priority = data.priority
   }
   if ('assigneeId' in data) {
-    setValues.assigneeId = data.assigneeId ?? SQL_NULL
+    // oxlint-disable-next-line unicorn/no-null -- Drizzle needs SQL NULL to clear this issue column during an update.
+    setValues.assigneeId = data.assigneeId ?? null
   }
   if (Predicate.isNotNullish(data.labels)) {
     setValues.labels = data.labels
   }
   if ('parentId' in data) {
-    setValues.parentId = data.parentId ?? SQL_NULL
+    // oxlint-disable-next-line unicorn/no-null -- Drizzle needs SQL NULL to clear this issue column during an update.
+    setValues.parentId = data.parentId ?? null
   }
   return setValues
 }
@@ -186,7 +189,8 @@ export const buildCompletedAtTransition = function buildCompletedAtTransition(
     return { completedAt: now() }
   }
   if (!isDone && wasDone) {
-    return { completedAt: SQL_NULL }
+    // oxlint-disable-next-line unicorn/no-null -- Drizzle needs SQL NULL to clear this issue column during an update.
+    return { completedAt: null }
   }
   return {}
 }

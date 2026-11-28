@@ -3,7 +3,7 @@ import { Array, Iterable, Predicate, Number } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { SQL_NULL, drizzle, schema } from '#db'
+import { drizzle, schema } from '#db'
 import * as wikiData from '#services/wiki.ts'
 
 import { isWorkspaceAdmin } from './access.ts'
@@ -122,14 +122,14 @@ const reparentChildrenOfPurgedPages = async function reparentChildrenOfPurgedPag
 ): Promise<void> {
   const ids = expired.map((page) => page.id)
   const parentById = new Map(expired.map((expiredPage) => [expiredPage.id, expiredPage.parentId]))
-  const resolveReparentTarget = (id: string): string | null => {
+  const resolveReparentTarget = (id: string): string | undefined => {
     let current = parentById.get(id)
     const seen = new Set<string>()
     while (Predicate.isNotNullish(current) && parentById.has(current) && !seen.has(current)) {
       seen.add(current)
       current = parentById.get(current)
     }
-    return current ?? SQL_NULL
+    return current ?? undefined
   }
   /*
    * PROJ-865: one UPDATE per (target, chunk) instead of one per purged page — pages
@@ -137,7 +137,7 @@ const reparentChildrenOfPurgedPages = async function reparentChildrenOfPurgedPag
    * purged batches share few distinct reparent targets) share a single statement, and
    * `inChunks` still caps each statement's bound `parent_id IN (...)` list at D1's limit.
    */
-  const idsByTarget = new Map<string | null, string[]>()
+  const idsByTarget = new Map<string | undefined, string[]>()
   Iterable.forEach(ids, (id) => {
     const target = resolveReparentTarget(id)
     const group = idsByTarget.get(target)
@@ -153,7 +153,8 @@ const reparentChildrenOfPurgedPages = async function reparentChildrenOfPurgedPag
     await inChunks(purgedIds, async (chunk) => {
       await orm
         .update(schema.wikiPages)
-        .set({ parentId: target, version: sql`${schema.wikiPages.version} + 1` })
+        // oxlint-disable-next-line unicorn/no-null -- The purge moves surviving children to the root when no ancestor survives.
+        .set({ parentId: target ?? null, version: sql`${schema.wikiPages.version} + 1` })
         .where(and(inArray(schema.wikiPages.parentId, chunk), isNull(schema.wikiPages.deletedAt)))
       return []
     })

@@ -6,7 +6,7 @@ import { MAX_MESSAGE_LENGTH } from '#contracts/inputs/agent-messages.ts'
 import { ClaimFilesSchema, ListFileClaimsSchema, ReleaseFilesSchema } from '#contracts/inputs/file-claims.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
-import { SQL_NULL, drizzle, schema } from '#db'
+import { drizzle, schema } from '#db'
 import {
   fileClaimAgentlessCutoff,
   listFileClaimsQuery,
@@ -122,7 +122,7 @@ const buildConflictInsertStatements = function buildConflictInsertStatements(
     workspaceId: ctx.workspaceId,
     path,
     rejectedIssueId: issueId,
-    rejectedAgentId: agentId ?? SQL_NULL,
+    rejectedAgentId: agentId,
     holdingIssueId: existing.issueId,
     holdingAgentId: existing.agentId,
     forced: Number(forced),
@@ -352,10 +352,12 @@ export const claimFiles = async function claimFiles(ctx: ServiceCtx, raw: unknow
     id: crypto.randomUUID(),
     workspaceId: ctx.workspaceId,
     issueId,
-    agentId: agentId ?? SQL_NULL,
+    // oxlint-disable-next-line unicorn/no-null -- Created claim records include nullable agent and release fields in the response.
+    agentId: agentId ?? null,
     path,
     claimedAt: now,
-    releasedAt: SQL_NULL,
+    // oxlint-disable-next-line unicorn/no-null -- Created claim records include nullable agent and release fields in the response.
+    releasedAt: null,
   }))
   statements.push(...buildClaimInsertStatements(ctx, orm, created))
 

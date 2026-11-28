@@ -4,7 +4,6 @@ import { flattenError } from 'zod'
 import { CreateUserTokenSchema } from '#contracts/inputs/user-tokens.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { SQL_NULL } from '#db/sql-null.ts'
 
 import { ForbiddenError, ValidationError } from './errors.ts'
 
@@ -63,12 +62,14 @@ export const createUserToken = async function createUserToken(ctx: UserCtx, raw:
     )
     .bind(
       crypto.randomUUID(),
-      workspaceId ?? SQL_NULL,
+      // oxlint-disable-next-line unicorn/no-null -- The token INSERT requires D1 bindings for optional scope and expiration.
+      workspaceId ?? null,
       ctx.userId,
       name,
       hash,
       JSON.stringify(scopes),
-      expiresAt ?? SQL_NULL,
+      // oxlint-disable-next-line unicorn/no-null -- The token INSERT requires D1 bindings for optional scope and expiration.
+      expiresAt ?? null,
       currentEpochSeconds(),
     )
     .run()

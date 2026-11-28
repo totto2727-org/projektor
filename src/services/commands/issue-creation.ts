@@ -6,7 +6,7 @@ import { MAX_BULK_FEEDBACK_COUNT } from '#contracts/feedback-limits.ts'
 import { CreateIssueSchema } from '#contracts/inputs/issues.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { drizzle, schema, SQL_NULL, SQLITE_TRUE } from '#db'
+import { drizzle, schema, SQLITE_TRUE } from '#db'
 
 import { effectiveProjectRole, isWorkspaceAdmin, requireProjectInWorkspace, requireWorkspaceMember } from './access.ts'
 import * as cache from './cache.ts'
@@ -94,9 +94,9 @@ interface CreatedIssue {
 export const resolveTypeId = async function resolveTypeId(
   ctx: ServiceCtx,
   typeId: string | null | undefined,
-): Promise<string | null> {
+): Promise<string | undefined> {
   if (Option.isNone(Option.fromNullOr(typeId))) {
-    return SQL_NULL
+    return undefined
   }
   const orm = drizzle(ctx.db, { schema })
   if (Predicate.isNotNullish(typeId) && String.isNonEmpty(typeId)) {
@@ -115,7 +115,7 @@ export const resolveTypeId = async function resolveTypeId(
     .from(schema.taskTypes)
     .where(and(eq(schema.taskTypes.workspaceId, ctx.workspaceId), eq(schema.taskTypes.isDefault, SQLITE_TRUE)))
     .get()
-  return def?.id ?? SQL_NULL
+  return def?.id
 }
 
 type CreateIssueData = z.infer<typeof CreateIssueSchema>
@@ -129,12 +129,12 @@ type IssueInsertValues = Readonly<{
   resolvedStatusId: string | null
   resolvedStatusCategory: string | null
   priority: CreateIssueData['priority']
-  assigneeId: string | null
+  assigneeId: CreateIssueData['assigneeId']
   labels: string[]
-  parentId: string | null
-  resolvedTypeId: string | null
+  parentId: CreateIssueData['parentId']
+  resolvedTypeId: string | undefined
   // PROJ-921: set when the issue is created straight into a ready status.
-  readyAt: number | null
+  readyAt: number | undefined
   now: number
   feedbackIds?: Readonly<string[]>
 }>
@@ -184,23 +184,28 @@ const buildInsertIssueStatement = function buildInsertIssueStatement(
       params.title,
       params.resolvedBody,
       params.resolvedStatusKey,
-      params.resolvedStatusId ?? SQL_NULL,
+      params.resolvedStatusId,
       params.resolvedStatusCategory ?? '',
       params.priority ?? 'none',
-      params.assigneeId ?? SQL_NULL,
+      // oxlint-disable-next-line unicorn/no-null -- The issue INSERT requires a D1 binding for each optional column.
+      params.assigneeId ?? null,
       JSON.stringify(params.labels),
-      params.parentId ?? SQL_NULL,
-      params.resolvedTypeId,
+      // oxlint-disable-next-line unicorn/no-null -- The issue INSERT requires a D1 binding for each optional column.
+      params.parentId ?? null,
+      // oxlint-disable-next-line unicorn/no-null -- The issue INSERT requires a D1 binding for each optional column.
+      params.resolvedTypeId ?? null,
       ctx.userId,
       /*
        * PROJ-396: stamped from the authenticated principal type, not a caller-supplied
        * field — see ServiceCtx.authKind and the issueComments.authorKind precedent (PROJ-328).
        */
-      ctx.authKind ?? SQL_NULL,
+      // oxlint-disable-next-line unicorn/no-null -- The issue INSERT requires a D1 binding for each optional column.
+      ctx.authKind ?? null,
       params.now,
       params.now,
       ...dorColumns(params.resolvedBody),
-      params.readyAt,
+      // oxlint-disable-next-line unicorn/no-null -- The issue INSERT requires a D1 binding for each optional column.
+      params.readyAt ?? null,
       ...(params.feedbackIds
         ? [ctx.workspaceId, params.projectId, JSON.stringify(params.feedbackIds), params.feedbackIds.length]
         : []),
@@ -225,7 +230,7 @@ const buildFtsInsertStatement = function buildFtsInsertStatement(
 }
 
 interface IssueCreationDependencies {
-  resolvedTypeId: string | null
+  resolvedTypeId: string | undefined
   resolvedStatusId: string | null
   resolvedStatusKey: string
   resolvedStatusCategory: string | null
@@ -363,11 +368,11 @@ const createIssueInternal = async function createIssueInternal(
     resolvedStatusId,
     resolvedStatusCategory,
     priority,
-    assigneeId: assigneeId ?? SQL_NULL,
+    assigneeId,
     labels: labels ?? [],
-    parentId: parentId ?? SQL_NULL,
+    parentId,
     resolvedTypeId,
-    readyAt: isOpenPastBacklog(resolvedStatusKey, resolvedStatusCategory) ? nowTs : SQL_NULL,
+    readyAt: isOpenPastBacklog(resolvedStatusKey, resolvedStatusCategory) ? nowTs : undefined,
     now: nowTs,
     feedbackIds,
   }

@@ -8,7 +8,7 @@ import { BooleanQueryParam, IdSchema } from '#contracts/inputs/common.ts'
 import { CreateProjectSchema, UpdateProjectSchema } from '#contracts/inputs/projects.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { SQL_NULL, drizzle, schema } from '#db'
+import { drizzle, schema } from '#db'
 import * as data from '#services'
 import type { Project, ProjectSummary } from '#services/projects.ts'
 
@@ -238,7 +238,8 @@ const projectChanges = function projectChanges(
     changes.agentWipLimit = agentWipLimit.value
   }
   if (Predicate.isNotNullish(input.archived)) {
-    changes.archivedAt = input.archived ? now : SQL_NULL
+    // oxlint-disable-next-line unicorn/no-null -- Unarchiving clears the stored archive timestamp.
+    changes.archivedAt = input.archived ? now : null
   }
 
   if (Array.isArrayEmpty(Object.keys(changes))) {

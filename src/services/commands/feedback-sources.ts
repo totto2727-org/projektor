@@ -11,7 +11,6 @@ import {
 } from '#contracts/inputs/feedback.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { SQL_NULL } from '#db/sql-null.ts'
 import * as feedbackQueries from '#services/feedback.ts'
 
 import { assertProjectAccess, isWorkspaceAdmin, requireProjectInWorkspace } from './access.ts'
@@ -121,8 +120,10 @@ export const createFeedbackSource = async function createFeedbackSource(
       ctx.workspaceId,
       projectId,
       name,
-      description ?? SQL_NULL,
-      allowedOrigins ? JSON.stringify(allowedOrigins) : SQL_NULL,
+      // oxlint-disable-next-line unicorn/no-null -- The source INSERT requires a D1 binding for its optional configuration.
+      description ?? null,
+      // oxlint-disable-next-line unicorn/no-null -- The source INSERT requires a D1 binding for its optional configuration.
+      allowedOrigins ? JSON.stringify(allowedOrigins) : null,
       ctx.userId,
       now,
     )

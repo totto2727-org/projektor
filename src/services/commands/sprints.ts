@@ -11,7 +11,7 @@ import {
 } from '#contracts/inputs/sprints.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { SQL_NULL, drizzle, schema } from '#db'
+import { drizzle, schema } from '#db'
 import * as sprintQueries from '#services/sprints.ts'
 import type { Sprint } from '#services/sprints.ts'
 
@@ -99,10 +99,10 @@ export const createSprint = async function createSprint(
       ['workspaceId', ctx.workspaceId],
       ['projectId', projectId],
       ['name', name],
-      ['goal', goal ?? SQL_NULL],
+      ['goal', goal],
       ['status', 'planned'],
-      ['startDate', startDate ?? SQL_NULL],
-      ['endDate', endDate ?? SQL_NULL],
+      ['startDate', startDate],
+      ['endDate', endDate],
       ['createdAt', now],
       ['updatedAt', now],
     ]),
@@ -123,16 +123,19 @@ const buildSprintSetData = function buildSprintSetData(data: SprintUpdateData, n
     setData.name = data.name
   }
   if ('goal' in data) {
-    setData.goal = data.goal ?? SQL_NULL
+    // oxlint-disable-next-line unicorn/no-null -- A supplied empty sprint field clears the stored column.
+    setData.goal = data.goal ?? null
   }
   if (Predicate.isNotNullish(data.status)) {
     setData.status = data.status
   }
   if ('startDate' in data) {
-    setData.startDate = data.startDate ?? SQL_NULL
+    // oxlint-disable-next-line unicorn/no-null -- A supplied empty sprint field clears the stored column.
+    setData.startDate = data.startDate ?? null
   }
   if ('endDate' in data) {
-    setData.endDate = data.endDate ?? SQL_NULL
+    // oxlint-disable-next-line unicorn/no-null -- A supplied empty sprint field clears the stored column.
+    setData.endDate = data.endDate ?? null
   }
 
   return setData
@@ -224,7 +227,8 @@ export const deleteSprint = async function deleteSprint(ctx: ServiceCtx, id: str
    */
   await orm
     .update(schema.issues)
-    .set({ sprintId: SQL_NULL })
+    // oxlint-disable-next-line unicorn/no-null -- Deleting the sprint must detach its issues.
+    .set({ sprintId: null })
     .where(and(eq(schema.issues.sprintId, id), eq(schema.issues.workspaceId, ctx.workspaceId)))
   await orm
     .delete(schema.sprints)

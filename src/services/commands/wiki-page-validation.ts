@@ -14,7 +14,7 @@ import { assertNoUpdateConflict } from './wiki-page-revision-check.ts'
 
 export const requireWikiWrite = async function requireWikiWrite(
   ctx: ServiceCtx,
-  projectId: string | null,
+  projectId: string | null | undefined,
 ): Promise<void> {
   if (Predicate.isNullish(projectId)) {
     if (ctx.role === 'viewer') {
@@ -271,13 +271,9 @@ const validateUpdatedPageParent = async function validateUpdatedPageParent(
 
 export const authorizeWikiPageCreate = async function authorizeWikiPageCreate(
   ctx: ServiceCtx,
-  {
-    resolvedProjectId,
-    parentId,
-    projectId,
-  }: { resolvedProjectId: string | null; parentId: string | null; projectId: string | undefined },
+  { parentId, projectId }: { parentId: string | undefined; projectId: string | undefined },
 ): Promise<void> {
-  await requireWikiWrite(ctx, resolvedProjectId)
+  await requireWikiWrite(ctx, projectId)
   if (Predicate.isNotNullish(parentId) && String.isNonEmpty(parentId)) {
     await validateNewPageParent(ctx, parentId, projectId)
   }

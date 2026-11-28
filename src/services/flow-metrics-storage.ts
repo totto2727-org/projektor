@@ -5,7 +5,6 @@ import { Data, Iterable, Predicate } from 'effect'
 import { SECONDS_PER_DAY } from '#contracts/time.ts'
 import { schema } from '#db'
 import type { drizzle } from '#db'
-import { SQL_NULL } from '#db/sql-null.ts'
 
 import { MIN_DURATION_SECONDS } from './flow-metrics-distributions.ts'
 import type { FlowIssueRow } from './flow-metrics-distributions.ts'
@@ -86,7 +85,7 @@ export const fetchLeaseHeldSeconds = async function fetchLeaseHeldSeconds(
     .where(and(eq(schema.issueLeases.workspaceId, workspaceId), issueScope))
   const held = new Map<string, number>()
   Iterable.forEach(rows, (row) => {
-    const end = row.releasedAt ?? row.doneAt ?? SQL_NULL
+    const end = row.releasedAt ?? row.doneAt
     if (Predicate.isNullish(end)) {
       return
     }

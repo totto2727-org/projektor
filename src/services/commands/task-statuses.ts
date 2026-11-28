@@ -6,7 +6,7 @@ import { IdSchema } from '#contracts/inputs/common.ts'
 import { CreateTaskStatusSchema, UpdateTaskStatusSchema } from '#contracts/inputs/task-statuses.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { SQL_NULL, SQLITE_FALSE, SQLITE_TRUE, drizzle, schema } from '#db'
+import { SQLITE_FALSE, SQLITE_TRUE, drizzle, schema } from '#db'
 import { listTaskStatuses as queryStatuses } from '#services/task-statuses.ts'
 
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
@@ -67,7 +67,7 @@ export const createTaskStatus = async function createTaskStatus(
       ['key', key],
       ['name', name],
       ['category', category],
-      ['color', color ?? SQL_NULL],
+      ['color', color],
       ['position', position ?? INITIAL_TASK_POSITION],
       ['isDefault', isDefault === true ? SQLITE_TRUE : SQLITE_FALSE],
       ['isReviewStep', isReviewStep === true ? SQLITE_TRUE : SQLITE_FALSE],
@@ -89,7 +89,8 @@ const buildTaskStatusSetObj = function buildTaskStatusSetObj(data: TaskStatusUpd
     setObj.category = data.category
   }
   if ('color' in data) {
-    setObj.color = data.color ?? SQL_NULL
+    // oxlint-disable-next-line unicorn/no-null -- An explicit color clear must remove the existing status color.
+    setObj.color = data.color ?? null
   }
   if (Predicate.isNotNullish(data.position)) {
     setObj.position = data.position
@@ -267,7 +268,6 @@ export const buildDefaultTaskStatusStatements = function buildDefaultTaskStatusS
           key: selectedStatus.key,
           name: selectedStatus.name,
           category: selectedStatus.category,
-          color: SQL_NULL,
           position: selectedStatus.position,
           isDefault: selectedStatus.isDefault,
           isReviewStep: selectedStatus.isReviewStep,

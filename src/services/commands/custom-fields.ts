@@ -7,7 +7,7 @@ import { CreateCustomFieldDefSchema, UpdateCustomFieldDefSchema } from '#contrac
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds, parseDateMilliseconds } from '#contracts/time.ts'
-import { SQL_NULL, drizzle, schema } from '#db'
+import { drizzle, schema } from '#db'
 import * as fieldQueries from '#services/custom-fields.ts'
 
 import { visibleProjectFilter } from './access.ts'
@@ -105,8 +105,8 @@ interface CreatedCustomField {
   type: ReturnType<typeof CreateCustomFieldDefSchema.parse>['type']
 }
 
-const serializeFieldOptions = function serializeFieldOptions(options: string[] | null | undefined): string | null {
-  return options && Array.isArrayNonEmpty(options) ? JSON.stringify(options) : SQL_NULL
+const serializeFieldOptions = function serializeFieldOptions(options: string[] | null | undefined): string | undefined {
+  return options && Array.isArrayNonEmpty(options) ? JSON.stringify(options) : undefined
 }
 
 export const createCustomFieldDef = async function createCustomFieldDef(
@@ -175,7 +175,8 @@ const buildCustomFieldUpdateSet = function buildCustomFieldUpdateSet(
     setObj.label = data.label
   }
   if ('options' in data) {
-    setObj.options = serializeFieldOptions(data.options)
+    // oxlint-disable-next-line unicorn/no-null -- An empty options update must clear previously stored choices.
+    setObj.options = serializeFieldOptions(data.options) ?? null
   }
 
   if (Array.isArrayEmpty(Object.keys(setObj))) {

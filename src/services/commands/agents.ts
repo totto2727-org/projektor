@@ -14,7 +14,7 @@ import {
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { agentSessionHeartbeatCutoff, currentEpochSeconds } from '#contracts/time.ts'
-import { SQL_NULL, drizzle, schema } from '#db'
+import { drizzle, schema } from '#db'
 
 import { assertIssueAccess, visibleProjectPredicate } from './access.ts'
 import { agentSessionCredential, assertAgentSessionAccess, resolveAgentSessionId } from './agent-identity.ts'
@@ -83,21 +83,20 @@ export const registerAgent = async function registerAgent(ctx: ServiceCtx, raw: 
     .values({
       id,
       workspaceId: ctx.workspaceId,
-      issueId: issueId ?? SQL_NULL,
+      issueId,
       /*
        * PROJ-894: the credential is recorded so an omitted agentId can later resolve to
        * this session. token_id keeps its FK meaning (api_tokens.id), so it is only set
        * for pk/pat credentials; an OAuth grant id lives in credential_id alone.
        */
       tokenId:
-        isNonEmptyText(ctx.auth?.credentialId) && isApiTokenMethod(ctx.auth.method) ? ctx.auth.credentialId : SQL_NULL,
-      authMethod: ctx.auth?.method ?? SQL_NULL,
-      credentialId: agentSessionCredential(ctx) ?? SQL_NULL,
+        isNonEmptyText(ctx.auth?.credentialId) && isApiTokenMethod(ctx.auth.method) ? ctx.auth.credentialId : undefined,
+      authMethod: ctx.auth?.method,
+      credentialId: agentSessionCredential(ctx),
       name,
       status: 'active',
       startedAt: now,
       lastHeartbeatAt: now,
-      endedAt: SQL_NULL,
     })
     .returning(AGENT_SESSION_COLUMNS)
     .get()

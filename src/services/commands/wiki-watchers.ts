@@ -21,7 +21,7 @@ import { wikiPagePath, withWikiPageUrl } from '#contracts/urls.ts'
  * duplicated in miniature here rather than imported, mirroring services/wiki-links.ts's
  * resolveSlugTargets precedent.
  */
-import { SQL_NULL, drizzle, schema } from '#db'
+import { drizzle, schema } from '#db'
 
 import { assertProjectAccess, usersWithProjectReadAccess } from './access.ts'
 import { NotFoundError, ValidationError } from './errors.ts'
@@ -201,7 +201,7 @@ export const listWikiWatches = async function listWikiWatches(ctx: ServiceCtx): 
 
 type WikiPageChange = Readonly<{
   pageId: string
-  parentId: string | null
+  parentId: string | null | undefined
   slug: string
   title: string
   action: 'created' | 'updated' | 'deleted'
@@ -323,11 +323,10 @@ const insertNotifications = async function insertNotifications(
     actorId: ctx.userId,
     summary: `${ACTION_LABEL[delivery.action]}: ${delivery.title}`,
     createdAt: now,
-    readAt: SQL_NULL,
   }))
 
   /*
-   * Each row binds 11 params; 8 rows/insert stays comfortably under D1's 100-param cap
+   * Each row binds 10 parameters, so eight rows fit under D1's 100-parameter cap
    * (services/sql.ts#inChunks is calibrated for single-param-per-item IN-lists, not
    * multi-column inserts — same rationale as wiki-links.ts's LINK_INSERT_CHUNK_SIZE).
    */
