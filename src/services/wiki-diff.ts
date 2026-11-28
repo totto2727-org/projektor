@@ -4,30 +4,18 @@ import { Array, Iterable, Number, Option, Predicate } from 'effect'
 const MAX_DIFF_CELLS = 1_000_000
 const EMPTY_LCS_LENGTH = 0
 const FIRST_LINE_INDEX = 0
+const FIRST_LINE_NUMBER = 1
 const DIFF_CONTEXT_EDGES = 2
 interface DiffOp {
   type: 'equal' | 'add' | 'remove'
   line: string
 }
-interface DiffTraceState {
-  oldLines: Readonly<string[]>
-  newLines: Readonly<string[]>
-  ops: DiffOp[]
-  cursor: {
-    oldIndex: number
-    newIndex: number
-  }
-}
-
-const appendRemainingDiffOps = function appendRemainingDiffOps(state: DiffTraceState): void {
-  while (state.cursor.oldIndex < state.oldLines.length) {
-    state.ops.push({ type: 'remove', line: state.oldLines[state.cursor.oldIndex] })
-    state.cursor.oldIndex = Number.increment(state.cursor.oldIndex)
-  }
-  while (state.cursor.newIndex < state.newLines.length) {
-    state.ops.push({ type: 'add', line: state.newLines[state.cursor.newIndex] })
-    state.cursor.newIndex = Number.increment(state.cursor.newIndex)
-  }
+interface DiffHunk {
+  oldStart: number
+  oldCount: number
+  newStart: number
+  newCount: number
+  lines: string
 }
 
 const diffPrefix = (op: DiffOp): string => {
@@ -60,25 +48,28 @@ const traceLcsDiffOps = function traceLcsDiffOps(
   newLines: Readonly<string[]>,
   dp: Readonly<number[][]>,
 ): DiffOp[] {
-  const oldCount = oldLines.length
-  const newCount = newLines.length
   const ops: DiffOp[] = []
-  let oldIndex = 0
-  let newIndex = 0
-  while (oldIndex < oldCount && newIndex < newCount) {
-    if (oldLines[oldIndex] === newLines[newIndex]) {
-      ops.push({ type: 'equal', line: oldLines[oldIndex] })
-      oldIndex = Number.increment(oldIndex)
-      newIndex = Number.increment(newIndex)
-    } else if (dp[Number.increment(oldIndex)][newIndex] >= dp[oldIndex][Number.increment(newIndex)]) {
-      ops.push({ type: 'remove', line: oldLines[oldIndex] })
-      oldIndex = Number.increment(oldIndex)
-    } else {
+  let newIndex = FIRST_LINE_INDEX
+  Iterable.forEach(oldLines, (oldLine, oldIndex) => {
+    while (
+      newIndex < newLines.length &&
+      oldLine !== newLines[newIndex] &&
+      dp[Number.increment(oldIndex)][newIndex] < dp[oldIndex][Number.increment(newIndex)]
+    ) {
       ops.push({ type: 'add', line: newLines[newIndex] })
       newIndex = Number.increment(newIndex)
     }
+    if (oldLine === newLines[newIndex]) {
+      ops.push({ type: 'equal', line: oldLine })
+      newIndex = Number.increment(newIndex)
+    } else {
+      ops.push({ type: 'remove', line: oldLine })
+    }
+  })
+  while (newIndex < newLines.length) {
+    ops.push({ type: 'add', line: newLines[newIndex] })
+    newIndex = Number.increment(newIndex)
   }
-  appendRemainingDiffOps({ oldLines, newLines, ops, cursor: { oldIndex, newIndex } })
   return ops
 }
 
@@ -113,27 +104,28 @@ export const buildUnifiedDiff = function buildUnifiedDiff(baseContent: string, c
   if (Array.isArrayEmpty(groups)) {
     return ''
   }
-  const hunks: string[] = []
-  let previousStart = FIRST_LINE_INDEX
-  let oldStart = 1
-  let newStart = 1
-  Iterable.forEach(groups, ([gStart, gEnd]) => {
+  const hunks: DiffHunk[] = []
+  Iterable.forEach(groups, ([gStart, gEnd], index) => {
     const sliceStart = Math.max(FIRST_LINE_INDEX, gStart - CONTEXT)
-    const sliceEnd = Math.min(Number.decrement(ops.length), gEnd + CONTEXT)
-    const slice = ops.slice(sliceStart, Number.increment(sliceEnd))
-    Iterable.forEach(ops.slice(previousStart, sliceStart), (op) => {
-      if (op.type !== 'add') {
-        oldStart = Number.increment(oldStart)
-      }
-      if (op.type !== 'remove') {
-        newStart = Number.increment(newStart)
-      }
+    const sliceEnd = Math.min(ops.length, Number.increment(gEnd + CONTEXT))
+    const slice = ops.slice(sliceStart, sliceEnd)
+    const previous = Option.getOrUndefined(Array.last(hunks))
+    // Between disjoint hunks every line is unchanged, so both line numbers advance by the same gap.
+    const previousEnd = Predicate.isNotNullish(previous)
+      ? Number.increment(groups[Number.decrement(index)][1] + CONTEXT)
+      : FIRST_LINE_INDEX
+    const gap = sliceStart - previousEnd
+    hunks.push({
+      oldStart: (Predicate.isNotNullish(previous) ? previous.oldStart + previous.oldCount : FIRST_LINE_NUMBER) + gap,
+      oldCount: slice.filter((op) => op.type !== 'add').length,
+      newStart: (Predicate.isNotNullish(previous) ? previous.newStart + previous.newCount : FIRST_LINE_NUMBER) + gap,
+      newCount: slice.filter((op) => op.type !== 'remove').length,
+      lines: slice.map((op) => `${diffPrefix(op)}${op.line}`).join('\n'),
     })
-    previousStart = sliceStart
-    const oldCount = slice.filter((op) => op.type !== 'add').length
-    const newCount = slice.filter((op) => op.type !== 'remove').length
-    const lines = slice.map((op) => `${diffPrefix(op)}${op.line}`)
-    hunks.push(`@@ -${oldStart},${oldCount} +${newStart},${newCount} @@\n${lines.join('\n')}`)
   })
-  return `--- base\n+++ current\n${hunks.join('\n')}`
+  const formatted = hunks.map(
+    ({ oldStart, oldCount, newStart, newCount, lines }) =>
+      `@@ -${oldStart},${oldCount} +${newStart},${newCount} @@\n${lines}`,
+  )
+  return `--- base\n+++ current\n${formatted.join('\n')}`
 }

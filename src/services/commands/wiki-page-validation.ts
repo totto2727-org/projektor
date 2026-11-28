@@ -96,8 +96,7 @@ export const assertSlugNotIdShaped = function assertSlugNotIdShaped(slug: string
 export const assertSlugAvailable = async function assertSlugAvailable(
   orm: ReturnType<typeof drizzle<typeof schema>>,
   workspaceId: string,
-  slug: string,
-  excludePageId?: string,
+  { slug, excludePageId }: { slug: string; excludePageId?: string },
 ): Promise<void> {
   if (RESERVED_WIKI_SLUGS.has(slug)) {
     throw new ValidationError(validationIssues([`Slug '${slug}' is reserved and cannot be used`], {}))
@@ -170,14 +169,13 @@ const validateParentDepth = async function validateParentDepth(
   if (Predicate.isNotNullish(forbidPageId) && String.isNonEmpty(forbidPageId) && parentId === forbidPageId) {
     throw new ValidationError(validationIssues(['A page cannot be its own parent'], {}))
   }
-  let cur = parentId
   const seen = new Set<string>([parentId])
   // oxlint-disable-next-line rules/no-for-loops -- Follow one parent chain until it ends, repeats, or violates the nesting limit.
-  for (;;) {
+  for (const ancestorId of seen) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- Use this parent ID for the next lookup and stop before querying the subtree if the ancestor check fails.
     const row = await ctx.db
       .prepare('SELECT parent_id FROM wiki_pages WHERE id = ? AND workspace_id = ?')
-      .bind(cur, ctx.workspaceId)
+      .bind(ancestorId, ctx.workspaceId)
       .first<{ parent_id: string | null }>()
     if (!Predicate.isString(row?.parent_id) || String.isEmpty(row.parent_id)) {
       break
@@ -192,7 +190,6 @@ const validateParentDepth = async function validateParentDepth(
         validationIssues(['Setting this parent would create a cycle in the page hierarchy'], {}),
       )
     }
-    cur = pid
     if (seen.size >= WIKI_MAX_NESTING_DEPTH) {
       throw new ValidationError(
         validationIssues([`Maximum wiki nesting depth (${WIKI_MAX_NESTING_DEPTH}) exceeded`], {}),

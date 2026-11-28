@@ -26,6 +26,7 @@ export {
   reindexWikiLinks,
 } from './wiki-link-targets.ts'
 
+const NO_HEAL_ROUNDS_REMAINING = 0
 const MAX_TITLE_HEAL_ROUNDS = 20
 const NO_TITLE_FOLDS_HEALED = 0
 
@@ -92,6 +93,12 @@ const reindexBackfillPages = async function reindexBackfillPages(
   }
 }
 
+const healPendingTitleFolds = async function healPendingTitleFolds(ctx: ServiceCtx, remaining: number): Promise<void> {
+  if (remaining > NO_HEAL_ROUNDS_REMAINING && (await healTitleFolds(ctx)) > NO_TITLE_FOLDS_HEALED) {
+    await healPendingTitleFolds(ctx, Number.decrement(remaining))
+  }
+}
+
 /**
  * Recompute wiki_links for existing pages in the workspace, one page-budget-sized chunk
  * per call. D1 migrations are pure SQL and can't run this parsing logic, so it's exposed
@@ -129,11 +136,7 @@ export const backfillWikiLinks = async function backfillWikiLinks(
   }
   const { cursor, pageBudget, updatedSince } = parsed.data
   // PROJ-818: drain unhealed folds (bounded) so this backfill resolves against them.
-  let healRounds = 0
-  // oxlint-disable-next-line eslint/no-await-in-loop -- Each repair result determines whether another round is needed, up to twenty rounds.
-  while (healRounds < MAX_TITLE_HEAL_ROUNDS && (await healTitleFolds(ctx)) > NO_TITLE_FOLDS_HEALED) {
-    healRounds = Number.increment(healRounds)
-  }
+  await healPendingTitleFolds(ctx, MAX_TITLE_HEAL_ROUNDS)
 
   const orm = drizzle(ctx.db, { schema })
   const conditions = backfillPageConditions(ctx.workspaceId, updatedSince, cursor)

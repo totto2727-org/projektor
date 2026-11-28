@@ -244,7 +244,7 @@ const insertWikiPage = async function insertWikiPage(
     ctx,
     [
       insertStatement,
-      ...buildFtsInsertStatements(ctx, id, title, content, meta.tags),
+      ...buildFtsInsertStatements(ctx, id, { title, content, tags: meta.tags }),
       ...linkStatements,
       incomingLinkStatement,
     ],
@@ -271,7 +271,7 @@ export const createWikiPage = async function createWikiPage(ctx: ServiceCtx, inp
     assertSlugNotIdShaped(customSlug)
   }
   const slug = customSlug ?? deriveSlugFromTitle(title)
-  await assertSlugAvailable(orm, ctx.workspaceId, slug)
+  await assertSlugAvailable(orm, ctx.workspaceId, { slug })
   const id = crypto.randomUUID()
   const now = currentEpochSeconds()
   /*

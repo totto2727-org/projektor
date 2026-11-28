@@ -1,4 +1,4 @@
-import { Predicate, Result } from 'effect'
+import { Cause, Predicate, Result } from 'effect'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -98,7 +98,7 @@ const incrementCounter = async function incrementCounter(
     const timeout = Promise.withResolvers<never>()
     const timer = Result.try(() =>
       setTimeout(() => {
-        timeout.reject(new Error('rate limiter timed out'))
+        timeout.reject(new Cause.TimeoutError('rate limiter timed out'))
       }, LIMITER_TIMEOUT_MS),
     )
     if (Result.isFailure(timer)) {

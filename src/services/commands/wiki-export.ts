@@ -163,18 +163,9 @@ const buildZip = async function buildZip(ctx: ServiceCtx, pages: ExportedPage[])
 
   return new ReadableStream<Uint8Array>({
     async start(controller) {
-      let streamErrored = false
-      const failStream = (err: unknown): void => {
-        if (streamErrored) {
-          return
-        }
-        streamErrored = true
-        controller.error(err)
-      }
-
       const zip = new Zip((err, chunk, final) => {
         if (err) {
-          failStream(err)
+          controller.error(err)
           return
         }
         if (chunk.length > EMPTY_EXPORT_BYTES) {
@@ -219,7 +210,7 @@ const buildZip = async function buildZip(ctx: ServiceCtx, pages: ExportedPage[])
 
         zip.end()
       } catch (error) {
-        failStream(error)
+        controller.error(error)
       }
     },
   })

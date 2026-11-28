@@ -1,6 +1,12 @@
 import type { ServiceCtx } from './types.ts'
 import { newSearchRowid } from './wiki-page-search-rowid.ts'
 
+interface WikiSearchDocument {
+  title: string
+  content: string
+  tags: Readonly<string[]>
+}
+
 /*
  * PROJ-816: wiki_fts rows are keyed by the page's search_rowid, so both the insert and
  * the delete below are rowid lookups instead of a scan over the UNINDEXED page_id column.
@@ -16,9 +22,7 @@ const FTS_ROWID_OF_PAGE = '(SELECT search_rowid FROM wiki_pages WHERE id = ? AND
 export const buildFtsInsertStatements = function buildFtsInsertStatements(
   ctx: ServiceCtx,
   id: string,
-  title: string,
-  content: string,
-  tags: Readonly<string[]>,
+  { title, content, tags }: WikiSearchDocument,
 ): D1PreparedStatement[] {
   /*
    * PROJ-488: tags is space-joined — wiki_fts's default unicode61 tokenizer splits on
@@ -48,12 +52,10 @@ export const buildFtsInsertStatements = function buildFtsInsertStatements(
 export const buildFtsReindexStatements = function buildFtsReindexStatements(
   ctx: ServiceCtx,
   id: string,
-  title: string,
-  content: string,
-  tags: string[],
+  document: WikiSearchDocument,
 ): D1PreparedStatement[] {
   return [
     ctx.db.prepare(`DELETE FROM wiki_fts WHERE rowid = ${FTS_ROWID_OF_PAGE}`).bind(id, ctx.workspaceId),
-    ...buildFtsInsertStatements(ctx, id, title, content, tags),
+    ...buildFtsInsertStatements(ctx, id, document),
   ]
 }

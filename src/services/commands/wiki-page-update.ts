@@ -175,7 +175,7 @@ const buildUpdateWikiPageReindexStatements = async function buildUpdateWikiPageR
     const finalTitle = title ?? page.title
     const finalContent = content ?? page.content
     const tags = Predicate.isNotNullish(meta) ? meta.tags : await currentPageTags(orm, ctx, page.id)
-    statements.push(...buildFtsReindexStatements(ctx, page.id, finalTitle, finalContent, tags))
+    statements.push(...buildFtsReindexStatements(ctx, page.id, { title: finalTitle, content: finalContent, tags }))
   }
   if (Predicate.isNotNullish(content)) {
     statements.push(...(await buildWikiLinksReindexStatements(ctx, orm, page.id, content)))
@@ -314,7 +314,7 @@ export const updateWikiPage = async function updateWikiPage(
   const isRename = Predicate.isNotNullish(slug) && slug !== page.slug
   if (isRename) {
     assertSlugNotIdShaped(slug)
-    await assertSlugAvailable(orm, ctx.workspaceId, slug, page.id)
+    await assertSlugAvailable(orm, ctx.workspaceId, { slug, excludePageId: page.id })
   }
 
   /*

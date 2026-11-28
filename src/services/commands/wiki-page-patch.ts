@@ -90,6 +90,7 @@ const resolvePatchContent = async function resolvePatchContent(
  * now, so when a concurrent write wins the guard they simply re-read and re-apply
  * (bounded). Section edits carry a caller-visible base, so they return the 409.
  */
+const LAST_PATCH_ATTEMPT = 1
 const PATCH_RETRIES = 3
 
 const patchWikiPageOnce = async function patchWikiPageOnce(
@@ -122,7 +123,11 @@ const patchWikiPageOnce = async function patchWikiPageOnce(
     orm.update(schema.wikiPages).set(setData).where(eq(schema.wikiPages.id, page.id)).toSQL(),
   )
 
-  const ftsStatements = buildFtsReindexStatements(ctx, page.id, page.title, newContent, meta.tags)
+  const ftsStatements = buildFtsReindexStatements(ctx, page.id, {
+    title: page.title,
+    content: newContent,
+    tags: meta.tags,
+  })
   const linkStatements = await buildWikiLinksReindexStatements(ctx, orm, page.id, newContent)
 
   await batchGuarded(ctx, page, [revisionStatement, updateStatement, ...ftsStatements, ...linkStatements])
@@ -164,21 +169,19 @@ export const patchWikiPage = async function patchWikiPage(
   const { data } = parsed
   const retryable = data.op === 'append_to_page' || data.op === 'set_frontmatter'
 
-  // oxlint-disable-next-line rules/no-for-loops -- Only append and frontmatter patches retry stale writes, with at most three attempts in total.
-  for (let attempt = 0; ; attempt = Number.increment(attempt)) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Resolve the ID or slug again after a stale write so the next attempt reads the current page.
+  const applyPatch = async function applyPatch(remaining: number): Promise<{ ok: boolean; url: string }> {
     const page = await resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId)
     try {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- Await the guarded write inside this try so a stale rejection reaches the retry check and other failures propagate.
       return await patchWikiPageOnce(ctx, page, data)
     } catch (caughtError) {
       if (!(caughtError instanceof StaleWikiWriteError)) {
         throw caughtError
       }
-      if (!retryable || Number.increment(attempt) >= PATCH_RETRIES) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- Read the current revision after the terminal stale write to construct the structured 409 conflict.
+      if (!retryable || remaining === LAST_PATCH_ATTEMPT) {
         throw staleConflict(await getLatestRevisionId(ctx.db, page.id))
       }
+      return applyPatch(Number.decrement(remaining))
     }
   }
+  return applyPatch(PATCH_RETRIES)
 }
