@@ -2,7 +2,8 @@
 
 import { useForm } from '@tanstack/react-form'
 import { Schema } from 'effect'
-import type { JSX } from 'react'
+import { useCallback } from 'react'
+import type { ChangeEvent, JSX, SubmitEvent } from 'react'
 
 import { unwrapResult } from '@/client/functions.ts'
 import { useFormDefaults } from '@/hooks/use-form-defaults.ts'
@@ -18,6 +19,45 @@ const renderGrantRoleOption = (role: GrantRole): JSX.Element => (
     {role}
   </option>
 )
+
+const GrantRoleSelect = ({
+  role,
+  projectName,
+  busy,
+  onRoleChange,
+  onBlur,
+  onSubmit,
+}: {
+  role: GrantRole
+  projectName: string
+  busy: boolean
+  onRoleChange: (role: GrantRole) => void
+  onBlur: () => void
+  onSubmit: () => void
+}): JSX.Element => {
+  const change = useCallback(
+    (event: ChangeEvent<HTMLSelectElement>) => {
+      const selected = ROLES.find((item) => item === event.currentTarget.value)
+      if (selected) {
+        onRoleChange(selected)
+        onSubmit()
+      }
+    },
+    [onRoleChange, onSubmit],
+  )
+  return (
+    <select
+      className={INPUT}
+      aria-label={`Role for ${projectName}`}
+      value={role}
+      disabled={busy}
+      onBlur={onBlur}
+      onChange={change}
+    >
+      {ROLES.map((role) => renderGrantRoleOption(role))}
+    </select>
+  )
+}
 
 export const GrantRoleForm = ({
   grant,
@@ -57,29 +97,25 @@ export const GrantRoleForm = ({
       onBusy(false)
     },
   })
+  const submit = useCallback(
+    (event?: SubmitEvent<HTMLFormElement>) => {
+      event?.preventDefault()
+      void form.handleSubmit()
+    },
+    [form],
+  )
   return (
-    <form
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault()
-        void form.handleSubmit()
-      }}
-    >
+    <form noValidate onSubmit={submit}>
       <form.Field name='role'>
         {(field) => (
-          <select
-            className={INPUT}
-            aria-label={`Role for ${grant.projectName}`}
-            value={grant.role}
-            disabled={busy}
+          <GrantRoleSelect
+            role={grant.role}
+            projectName={grant.projectName}
+            busy={busy}
+            onRoleChange={field.handleChange}
             onBlur={field.handleBlur}
-            onChange={(event) => {
-              field.handleChange(event.currentTarget.value as GrantRole)
-              void form.handleSubmit()
-            }}
-          >
-            {ROLES.map((role) => renderGrantRoleOption(role))}
-          </select>
+            onSubmit={submit}
+          />
         )}
       </form.Field>
     </form>
