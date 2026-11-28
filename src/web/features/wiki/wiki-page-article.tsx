@@ -66,6 +66,7 @@ const PageBreadcrumbs = ({
       <button
         type='button'
         className={BREADCRUMB_BUTTON_CLASS}
+        // oxlint-disable-next-line react-perf/jsx-no-new-function-as-prop -- The breadcrumb invokes the current navigation callback with the current root slug.
         onClick={() => {
           onNavigate(breadcrumbs[0].slug)
         }}
@@ -85,6 +86,7 @@ const PageBreadcrumbs = ({
           <button
             type='button'
             className={BREADCRUMB_BUTTON_CLASS}
+            // oxlint-disable-next-line react-perf/jsx-no-new-function-as-prop -- Each breadcrumb invokes the current callback with its own slug.
             onClick={() => {
               onNavigate(crumb.slug)
             }}
@@ -164,6 +166,7 @@ const TocList = ({
           key={item.id}
           href={`#${item.id}`}
           className={`${TOC_LINK_BASE_CLASS} ${isTocActive ? TOC_LINK_ACTIVE_CLASS : TOC_LINK_INACTIVE_CLASS}`}
+          // oxlint-disable-next-line react-perf/jsx-no-new-object-as-prop -- Heading level controls this item's indentation.
           style={{
             paddingLeft: `${(item.level - FIRST_HEADING_LEVEL) * TOC_PADDING_PER_LEVEL_REM + TOC_BASE_PADDING_REM}rem`,
           }}
@@ -390,7 +393,7 @@ const PageArticle = ({ page, article }: { page: WikiPageData; article: WikiArtic
       <div
         ref={setContentRef}
         className='markdown-content prose prose-sm max-w-none'
-        // oxlint-disable-next-line react/no-danger -- The wiki seed and local preview carry Comark HTML sanitized after heading and link decoration.
+        // oxlint-disable-next-line react/no-danger, react-perf/jsx-no-new-object-as-prop -- The sanitized HTML is rendered within this memoized article vnode.
         dangerouslySetInnerHTML={{ __html: renderedHtml }}
       />
     ),
