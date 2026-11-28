@@ -1,8 +1,11 @@
+// @vitest-environment jsdom
+
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { Fragment, createElement } from 'react'
+import { Fragment, createElement, useCallback } from 'react'
+import type { ChangeEvent } from 'react'
 import { describe, afterEach, expect, test, vi } from 'vite-plus/test'
 
-// @vitest-environment jsdom
+import { FunctionError } from '@/client/functions.ts'
 import type * as Actions from '@/features/issues/actions.ts'
 import { addComment, editComment, updateIssue } from '@/features/issues/actions.ts'
 import { draftKey, loadDraft } from '@/features/issues/utils/drafts.ts'
@@ -25,15 +28,15 @@ vi.mock(import('@/features/issues/actions.ts'), () => ({
   shareIssue: vi.fn<typeof Actions.shareIssue>(),
 }))
 vi.mock(import('./lazy-markdown-editor.tsx'), () => ({
-  IssueMarkdownEditor: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
-    <textarea
-      aria-label='Markdown draft'
-      value={value}
-      onChange={(event) => {
+  IssueMarkdownEditor: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => {
+    const change = useCallback(
+      (event: ChangeEvent<HTMLTextAreaElement>): void => {
         onChange(event.currentTarget.value)
-      }}
-    />
-  ),
+      },
+      [onChange],
+    )
+    return <textarea aria-label='Markdown draft' value={value} onChange={change} />
+  },
 }))
 vi.mock(import('@/components/markdown/markdown-preview.tsx'), () => ({
   MarkdownPreview: ({ content }: { content: string }) => <p>{content}</p>,
@@ -72,23 +75,45 @@ const issue: IssueData = {
   customFields: [],
 }
 
+const existingComments = [
+  {
+    id: 'comment',
+    body: 'Original comment',
+    author_id: 'user',
+    author_name: 'User',
+    author_email: 'user@example.com',
+    created_at: 1,
+  },
+]
+const noComments: typeof existingComments = []
+const bodyView = (data: IssueData): React.JSX.Element => (
+  <BodySection issue={data} issueId='issue' workspaceSlug='workspace' currentUserId='user' />
+)
+const unloadPrevented = function unloadPrevented(): boolean {
+  const event = new Event('beforeunload', { cancelable: true })
+  globalThis.dispatchEvent(event)
+  return event.defaultPrevented
+}
+
 const deferred = function deferred<T>(): Pick<PromiseWithResolvers<T>, 'promise' | 'resolve'> {
   const { promise, resolve } = Promise.withResolvers<T>()
   return { promise, resolve }
 }
 
+const resetFixture = (): void => {
+  cleanup()
+  localStorage.clear()
+  vi.clearAllMocks()
+}
+
 describe('covers pending issue drafts', () => {
-  afterEach(() => {
-    cleanup()
-    localStorage.clear()
-    vi.clearAllMocks()
-  })
+  afterEach(resetFixture)
 
   test('keeps a description edited while the submitted description is saving', async () => {
     expect.hasAssertions()
     const pending = deferred<Awaited<ReturnType<typeof updateIssue>>>()
     vi.mocked(updateIssue).mockReturnValue(pending.promise)
-    render(<BodySection issue={issue} issueId='issue' workspaceSlug='workspace' currentUserId='user' />)
+    render(bodyView(issue))
     fireEvent.click(screen.getByTitle('Edit description'))
     fireEvent.change(screen.getByLabelText('Markdown draft'), { target: { value: 'Submitted body' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -102,6 +127,7 @@ describe('covers pending issue drafts', () => {
     fireEvent.change(screen.getByLabelText('Markdown draft'), { target: { value: 'Newer body' } })
     await act(async () => {
       pending.resolve({ ok: true, value: { ok: true } })
+      await pending.promise
     })
     expect(screen.getByDisplayValue('Newer body')).toBeInstanceOf(Element)
     expect(loadDraft(draftKey('workspace', 'user:issue', 'body'))).toBe('Newer body')
@@ -112,9 +138,7 @@ describe('covers pending issue drafts', () => {
     const pending = deferred<Awaited<ReturnType<typeof updateIssue>>>()
     vi.mocked(updateIssue).mockReturnValue(pending.promise)
     const emptyIssue = { ...issue, body: '' }
-    const { rerender } = render(
-      <BodySection issue={emptyIssue} issueId='issue' workspaceSlug='workspace' currentUserId='user' />,
-    )
+    const { rerender } = render(bodyView(emptyIssue))
     fireEvent.click(screen.getByTitle('Edit description'))
     fireEvent.change(screen.getByLabelText('Markdown draft'), { target: { value: 'Canonical saved body' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -123,31 +147,25 @@ describe('covers pending issue drafts', () => {
     })
     await act(async () => {
       pending.resolve({ ok: true, value: { ok: true } })
+      await pending.promise
     })
     expect(screen.getByDisplayValue('Canonical saved body')).toBeInstanceOf(Element)
     expect(screen.queryByText('No description.')).toBeNull()
     expect(screen.getByRole('button', { name: 'Saving…' })).toHaveProperty('disabled', true)
     expect(loadDraft(draftKey('workspace', 'user:issue', 'body'))).toBe('Canonical saved body')
-    rerender(
-      <BodySection
-        issue={{ ...emptyIssue, body: 'Canonical saved body' }}
-        issueId='issue'
-        workspaceSlug='workspace'
-        currentUserId='user'
-      />,
-    )
-    expect(screen.queryByLabelText('Markdown draft')).toBeNull()
-    expect(screen.getByText('Canonical saved body')).toBeInstanceOf(Element)
-    expect(loadDraft(draftKey('workspace', 'user:issue', 'body'))).toBeUndefined()
+    rerender(bodyView({ ...emptyIssue, body: 'Canonical saved body' }))
+    expect({
+      editing: Boolean(screen.queryByLabelText('Markdown draft')),
+      canonical: screen.getByText('Canonical saved body') instanceof Element,
+      stored: loadDraft(draftKey('workspace', 'user:issue', 'body')),
+    }).toStrictEqual({ editing: false, canonical: true, stored: undefined })
   })
 
   test('keeps edits made after mutation success while canonical refresh is pending', async () => {
     expect.hasAssertions()
     const pending = deferred<Awaited<ReturnType<typeof updateIssue>>>()
     vi.mocked(updateIssue).mockReturnValue(pending.promise)
-    const { rerender } = render(
-      <BodySection issue={issue} issueId='issue' workspaceSlug='workspace' currentUserId='user' />,
-    )
+    const { rerender } = render(bodyView(issue))
     fireEvent.click(screen.getByTitle('Edit description'))
     fireEvent.change(screen.getByLabelText('Markdown draft'), { target: { value: 'Submitted body' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -156,26 +174,24 @@ describe('covers pending issue drafts', () => {
     })
     await act(async () => {
       pending.resolve({ ok: true, value: { ok: true } })
+      await pending.promise
     })
     fireEvent.change(screen.getByLabelText('Markdown draft'), { target: { value: 'Newer local body' } })
-    rerender(
-      <BodySection
-        issue={{ ...issue, body: 'Submitted body' }}
-        issueId='issue'
-        workspaceSlug='workspace'
-        currentUserId='user'
-      />,
-    )
+    rerender(bodyView({ ...issue, body: 'Submitted body' }))
     expect(screen.getByDisplayValue('Newer local body')).toBeInstanceOf(Element)
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', false)
     expect(loadDraft(draftKey('workspace', 'user:issue', 'body'))).toBe('Newer local body')
   })
+})
+
+describe('comments pending acknowledgement', () => {
+  afterEach(resetFixture)
 
   test('keeps the next comment typed while a previous comment is posting', async () => {
     expect.hasAssertions()
     const pending = deferred<Awaited<ReturnType<typeof addComment>>>()
     vi.mocked(addComment).mockReturnValue(pending.promise)
-    render(<CommentsSection issueId='issue' workspaceSlug='workspace' comments={[]} currentUserId='user' />)
+    render(<CommentsSection issueId='issue' workspaceSlug='workspace' comments={noComments} currentUserId='user' />)
     fireEvent.input(screen.getByPlaceholderText('Add a comment…'), { target: { value: 'Submitted comment' } })
     fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
     await waitFor(() => {
@@ -188,6 +204,7 @@ describe('covers pending issue drafts', () => {
     fireEvent.input(screen.getByPlaceholderText('Add a comment…'), { target: { value: 'Next comment' } })
     await act(async () => {
       pending.resolve({ ok: true, value: { id: 'created-comment' } })
+      await pending.promise
     })
     expect(screen.getByDisplayValue('Next comment')).toBeInstanceOf(Element)
     expect(loadDraft(draftKey('workspace', 'user:issue', 'comment'))).toBe('Next comment')
@@ -198,22 +215,7 @@ describe('covers pending issue drafts', () => {
     expect.hasAssertions()
     const pending = deferred<Awaited<ReturnType<typeof editComment>>>()
     vi.mocked(editComment).mockReturnValue(pending.promise)
-    render(
-      <CommentsSection
-        issueId='issue'
-        comments={[
-          {
-            id: 'comment',
-            body: 'Original comment',
-            author_id: 'user',
-            author_name: 'User',
-            author_email: 'user@example.com',
-            created_at: 1,
-          },
-        ]}
-        currentUserId='user'
-      />,
-    )
+    render(<CommentsSection issueId='issue' comments={existingComments} currentUserId='user' />)
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.input(screen.getAllByRole('textbox')[0], { target: { value: 'Submitted edit' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -228,19 +230,22 @@ describe('covers pending issue drafts', () => {
     fireEvent.input(screen.getAllByRole('textbox')[0], { target: { value: 'Newer edit' } })
     await act(async () => {
       pending.resolve({ ok: true, value: { ok: true } })
+      await pending.promise
     })
     expect(screen.getByDisplayValue('Newer edit')).toBeInstanceOf(Element)
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', false)
   })
+})
+
+describe('retrying failed issue mutations', () => {
+  afterEach(resetFixture)
 
   test('retains a failed description draft and allows retry until canonical acknowledgement', async () => {
     expect.hasAssertions()
     vi.mocked(updateIssue)
-      .mockRejectedValueOnce(new Error('Temporary failure'))
+      .mockRejectedValueOnce(new FunctionError(503, 'Temporary failure'))
       .mockResolvedValueOnce({ ok: true, value: { ok: true } })
-    const { rerender } = render(
-      <BodySection issue={issue} issueId='issue' workspaceSlug='workspace' currentUserId='user' />,
-    )
+    const { rerender } = render(bodyView(issue))
     fireEvent.click(screen.getByTitle('Edit description'))
     fireEvent.change(screen.getByLabelText('Markdown draft'), { target: { value: 'Retry body' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -252,14 +257,7 @@ describe('covers pending issue drafts', () => {
     await waitFor(() => {
       expect(updateIssue).toHaveBeenCalledTimes(2)
     })
-    rerender(
-      <BodySection
-        issue={{ ...issue, body: 'Retry body' }}
-        issueId='issue'
-        workspaceSlug='workspace'
-        currentUserId='user'
-      />,
-    )
+    rerender(bodyView({ ...issue, body: 'Retry body' }))
     await waitFor(() => {
       expect(screen.queryByLabelText('Markdown draft')).toBeNull()
     })
@@ -269,9 +267,9 @@ describe('covers pending issue drafts', () => {
   test('retains a failed comment draft and clears it only after a successful retry', async () => {
     expect.hasAssertions()
     vi.mocked(addComment)
-      .mockRejectedValueOnce(new Error('Temporary failure'))
+      .mockRejectedValueOnce(new FunctionError(503, 'Temporary failure'))
       .mockResolvedValueOnce({ ok: true, value: { id: 'created-comment' } })
-    render(<CommentsSection issueId='issue' workspaceSlug='workspace' comments={[]} currentUserId='user' />)
+    render(<CommentsSection issueId='issue' workspaceSlug='workspace' comments={noComments} currentUserId='user' />)
     fireEvent.input(screen.getByPlaceholderText('Add a comment…'), { target: { value: 'Retry comment' } })
     fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
     await screen.findByRole('alert')
@@ -285,28 +283,17 @@ describe('covers pending issue drafts', () => {
     expect(addComment).toHaveBeenCalledTimes(2)
     expect(loadDraft(draftKey('workspace', 'user:issue', 'comment'))).toBeUndefined()
   })
+})
+
+describe('editing comment drafts', () => {
+  afterEach(resetFixture)
 
   test('retains a failed comment edit and allows it to be retried', async () => {
     expect.hasAssertions()
     vi.mocked(editComment)
-      .mockRejectedValueOnce(new Error('Temporary failure'))
+      .mockRejectedValueOnce(new FunctionError(503, 'Temporary failure'))
       .mockResolvedValueOnce({ ok: true, value: { ok: true } })
-    render(
-      <CommentsSection
-        issueId='issue'
-        comments={[
-          {
-            id: 'comment',
-            body: 'Original comment',
-            author_id: 'user',
-            author_name: 'User',
-            author_email: 'user@example.com',
-            created_at: 1,
-          },
-        ]}
-        currentUserId='user'
-      />,
-    )
+    render(<CommentsSection issueId='issue' comments={existingComments} currentUserId='user' />)
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.input(screen.getAllByRole('textbox')[0], { target: { value: 'Retry edit' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -321,27 +308,7 @@ describe('covers pending issue drafts', () => {
   })
 
   test('protects only comment edits that differ from their original body', () => {
-    render(
-      <CommentsSection
-        issueId='issue'
-        comments={[
-          {
-            id: 'comment',
-            body: 'Original comment',
-            author_id: 'user',
-            author_name: 'User',
-            author_email: 'user@example.com',
-            created_at: 1,
-          },
-        ]}
-        currentUserId='user'
-      />,
-    )
-    const unloadPrevented = function unloadPrevented(): boolean {
-      const event = new Event('beforeunload', { cancelable: true })
-      globalThis.dispatchEvent(event)
-      return event.defaultPrevented
-    }
+    render(<CommentsSection issueId='issue' comments={existingComments} currentUserId='user' />)
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     expect(unloadPrevented()).toBe(false)
     fireEvent.input(screen.getAllByRole('textbox')[0], { target: { value: 'Changed comment' } })
