@@ -76,9 +76,7 @@ describe('public Share SSR', () => {
   test('does not bootstrap a missing token and renders expired/not-found links', async () => {
     const testFixture = await fixture()
     const prepare = vi.spyOn(testFixture.db, 'prepare')
-    const missing = renderToStaticMarkup(
-      await renderShare(testFixture.env, new URL('https://app.test/share/view')),
-    )
+    const missing = renderToStaticMarkup(await renderShare(testFixture.env, new URL('https://app.test/share/view')))
     expect(prepare).not.toHaveBeenCalled()
     expect(missing).toContain('Link not found or expired')
     testFixture.sqlite.exec('UPDATE share_tokens SET expires_at = 1')
