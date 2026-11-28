@@ -12,7 +12,11 @@ import { resetRateLimits } from './rate-limit-reset.ts'
  */
 import { IdAndSlugResponse, readNativeJson } from './response-json.ts'
 
-const call = async function call(url: string, token: string, slug: string, init?: RequestInit): Promise<Response> {
+const call = async function call(
+  url: string,
+  { token, slug }: { token: string; slug: string },
+  init?: RequestInit,
+): Promise<Response> {
   await resetRateLimits()
   return fetchNativeApi(url, { ...init, headers: authHeaders(token, slug) })
 }
@@ -22,10 +26,14 @@ const createPage = async function createPage(
   slug: string,
   body: { title: string; content?: string; projectId?: string },
 ): Promise<{ id: string; slug: string }> {
-  const res = await call('http://localhost/api/wiki', token, slug, {
-    method: 'POST',
-    body: JSON.stringify({ content: '', ...body }),
-  })
+  const res = await call(
+    'http://localhost/api/wiki',
+    { token, slug },
+    {
+      method: 'POST',
+      body: JSON.stringify({ content: '', ...body }),
+    },
+  )
   expect(res.status).toBe(201)
   return readNativeJson(res, IdAndSlugResponse)
 }
@@ -34,7 +42,7 @@ const broken = async function broken(
   token: string,
   slug: string,
 ): Promise<{ sourceSlug: string; targetTitle: string }[]> {
-  const res = await call('http://localhost/api/wiki/broken-links', token, slug)
+  const res = await call('http://localhost/api/wiki/broken-links', { token, slug })
   expect(res.status).toBe(200)
   return readNativeJson(
     res,
