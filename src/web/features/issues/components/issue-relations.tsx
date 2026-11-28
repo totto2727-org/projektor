@@ -2,8 +2,8 @@
 
 import { query as serverQuery } from '@effront/core/query'
 import { Array, Effect, Predicate, Schema } from 'effect'
-import { useState } from 'react'
-import type { JSX } from 'react'
+import { useCallback, useState } from 'react'
+import type { InputEvent, JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { asyncEventHandler } from '@/async-event-handler.ts'
@@ -91,43 +91,49 @@ const LinkForm = ({
   addingLink: boolean
   onAdd: () => void
   onCancel: () => void
-}): JSX.Element => (
-  <div className='flex flex-wrap gap-2 items-start max-sm:flex-col'>
-    <Select ariaLabel='Link type' value={linkFormType} onChange={setLinkFormType} options={LINK_TYPE_OPTIONS} />
-    <input
-      type='text'
-      value={linkFormRef}
-      onInput={(event) => {
-        setLinkFormRef(event.currentTarget.value)
-        setLinkFormError(undefined)
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') {
-          onAdd()
-        }
-        if (event.key === 'Escape') {
-          onCancel()
-        }
-      }}
-      placeholder='PROJ-12'
-      aria-label='Related issue reference'
-      // oxlint-disable-next-line jsx-a11y/no-autofocus -- Keyboard activation replaces the trigger with this field.
-      autoFocus
-      className='px-[0.625rem] py-[0.375rem] border border-border rounded text-sm w-28 max-sm:w-full bg-bg text-text-base'
-    />
-    <Button onClick={onAdd} disabled={addingLink} variant='primary'>
-      {addingLink ? 'Adding…' : 'Add'}
-    </Button>
-    <Button onClick={onCancel} variant='outline'>
-      Cancel
-    </Button>
-    {isNonEmptyText(linkFormError) && (
-      <span role='alert' className='text-[0.8rem] text-danger-text self-center'>
-        {linkFormError}
-      </span>
-    )}
-  </div>
-)
+}): JSX.Element => {
+  const changeReference = useCallback(
+    (event: InputEvent<HTMLInputElement>): void => {
+      setLinkFormRef(event.currentTarget.value)
+      setLinkFormError(undefined)
+    },
+    [setLinkFormRef, setLinkFormError],
+  )
+  return (
+    <div className='flex flex-wrap gap-2 items-start max-sm:flex-col'>
+      <Select ariaLabel='Link type' value={linkFormType} onChange={setLinkFormType} options={LINK_TYPE_OPTIONS} />
+      <input
+        type='text'
+        value={linkFormRef}
+        onInput={changeReference}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            onAdd()
+          }
+          if (event.key === 'Escape') {
+            onCancel()
+          }
+        }}
+        placeholder='PROJ-12'
+        aria-label='Related issue reference'
+        // oxlint-disable-next-line jsx-a11y/no-autofocus -- Keyboard activation replaces the trigger with this field.
+        autoFocus
+        className='px-[0.625rem] py-[0.375rem] border border-border rounded text-sm w-28 max-sm:w-full bg-bg text-text-base'
+      />
+      <Button onClick={onAdd} disabled={addingLink} variant='primary'>
+        {addingLink ? 'Adding…' : 'Add'}
+      </Button>
+      <Button onClick={onCancel} variant='outline'>
+        Cancel
+      </Button>
+      {isNonEmptyText(linkFormError) && (
+        <span role='alert' className='text-[0.8rem] text-danger-text self-center'>
+          {linkFormError}
+        </span>
+      )}
+    </div>
+  )
+}
 
 const IssueLinkTypeSchema = Schema.Literals(['blocks', 'blocked_by', 'relates_to', 'duplicates'])
 const decodeIssueLinkType = Schema.decodeEffect(Schema.String.pipe(Schema.decodeTo(IssueLinkTypeSchema)))
