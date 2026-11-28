@@ -39,12 +39,21 @@ const CommentItem = ({
   editError: string | undefined
   saving: boolean
   canModify: boolean
-  onStartEdit: () => void
+  onStartEdit: (comment: Comment) => void
   onCancelEdit: () => void
   onEditInput: InputEventHandler<HTMLTextAreaElement>
-  onSave: () => void
-  onDelete: () => void
+  onSave: (commentId: string) => Promise<void>
+  onDelete: (commentId: string) => Promise<void>
 }): JSX.Element => {
+  const startEditing = useCallback((): void => {
+    onStartEdit(comment)
+  }, [onStartEdit, comment])
+  const saveComment = useCallback((): void => {
+    void onSave(comment.id)
+  }, [onSave, comment.id])
+  const deleteComment = useCallback((): void => {
+    void onDelete(comment.id)
+  }, [onDelete, comment.id])
   const renderCommentActions = (): JSX.Element => (
     <div className='flex items-center gap-2'>
       <span className='text-xs text-text-muted' title={formatDate(comment.created_at)}>
@@ -52,10 +61,14 @@ const CommentItem = ({
       </span>
       {canModify && !isEditing && (
         <>
-          <Button onClick={onStartEdit} variant='outline' size='sm'>
+          <Button onClick={startEditing} variant='outline' size='sm'>
             Edit
           </Button>
-          <Button onClick={onDelete} size='sm' className='bg-transparent border border-danger-text text-danger-text'>
+          <Button
+            onClick={deleteComment}
+            size='sm'
+            className='bg-transparent border border-danger-text text-danger-text'
+          >
             Delete
           </Button>
         </>
@@ -64,7 +77,7 @@ const CommentItem = ({
   )
   const renderCommentEditActions = (): JSX.Element => (
     <div className='flex gap-2'>
-      <Button onClick={onSave} disabled={saving} variant='primary'>
+      <Button onClick={saveComment} disabled={saving} variant='primary'>
         {saving ? 'Saving…' : 'Save'}
       </Button>
       <Button onClick={onCancelEdit} disabled={saving} variant='outline'>
@@ -127,18 +140,21 @@ const useCommentEditing = function useCommentEditing(
   const [originalCommentBody, setOriginalCommentBody] = useState('')
   useUnsavedUnloadGuard(Predicate.isNotNullish(editingCommentId) && editCommentBody !== originalCommentBody)
 
-  const startEditComment = function startEditComment(comment: Comment): void {
-    commentRevision.current += 1
-    setOriginalCommentBody(comment.body)
-    setEditingCommentId(comment.id)
-    setEditCommentBody(comment.body)
-    setEditCommentError(undefined)
-  }
+  const startEditComment = useCallback(
+    (comment: Comment): void => {
+      commentRevision.current += 1
+      setOriginalCommentBody(comment.body)
+      setEditingCommentId(comment.id)
+      setEditCommentBody(comment.body)
+      setEditCommentError(undefined)
+    },
+    [setEditCommentBody],
+  )
 
-  const cancelEditComment = function cancelEditComment(): void {
+  const cancelEditComment = useCallback((): void => {
     setEditingCommentId(undefined)
     setEditCommentError(undefined)
-  }
+  }, [])
 
   const onEditInput = useCallback(
     (event: InputEvent<HTMLTextAreaElement>): void => {
@@ -148,37 +164,43 @@ const useCommentEditing = function useCommentEditing(
     [setEditCommentBody],
   )
 
-  const saveEditComment = async function saveEditComment(commentId: string): Promise<void> {
-    const revision = commentRevision.current
-    const submittedBody = editCommentBody
-    if (!(await editForm.validate())) {
-      setEditCommentError('Enter a comment.')
-      return
-    }
-    setSavingComment(true)
-    setEditCommentError(undefined)
-    try {
-      unwrapResult(await editComment({ workspaceSlug, issueId, commentId, body: submittedBody }))
-      if (commentRevision.current === revision) {
-        setEditingCommentId(undefined)
+  const saveEditComment = useCallback(
+    async (commentId: string): Promise<void> => {
+      const revision = commentRevision.current
+      const submittedBody = editCommentBody
+      if (!(await editForm.validate())) {
+        setEditCommentError('Enter a comment.')
+        return
       }
-    } catch (caughtError) {
-      setEditCommentError(`Save failed: ${globalThis.String(caughtError)}`)
-    }
-    setSavingComment(false)
-  }
+      setSavingComment(true)
+      setEditCommentError(undefined)
+      try {
+        unwrapResult(await editComment({ workspaceSlug, issueId, commentId, body: submittedBody }))
+        if (commentRevision.current === revision) {
+          setEditingCommentId(undefined)
+        }
+      } catch (caughtError) {
+        setEditCommentError(`Save failed: ${globalThis.String(caughtError)}`)
+      }
+      setSavingComment(false)
+    },
+    [editCommentBody, editForm, workspaceSlug, issueId],
+  )
 
-  const doDeleteComment = async function doDeleteComment(commentId: string): Promise<void> {
-    // oxlint-disable-next-line no-alert -- Let the author cancel before sending the comment deletion request.
-    if (!globalThis.confirm('Delete this comment?')) {
-      return
-    }
-    try {
-      unwrapResult(await deleteComment({ workspaceSlug, issueId, commentId }))
-    } catch {
-      // Non-fatal
-    }
-  }
+  const doDeleteComment = useCallback(
+    async (commentId: string): Promise<void> => {
+      // oxlint-disable-next-line no-alert -- Let the author cancel before sending the comment deletion request.
+      if (!globalThis.confirm('Delete this comment?')) {
+        return
+      }
+      try {
+        unwrapResult(await deleteComment({ workspaceSlug, issueId, commentId }))
+      } catch {
+        // Non-fatal
+      }
+    },
+    [workspaceSlug, issueId],
+  )
 
   return {
     editingCommentId,
@@ -306,17 +328,11 @@ export const CommentsSection = ({
                 !(Predicate.isNullish(currentUserId) || String.isEmpty(currentUserId)) &&
                 comment.author_id === currentUserId
               }
-              onStartEdit={() => {
-                startEditComment(comment)
-              }}
+              onStartEdit={startEditComment}
               onCancelEdit={cancelEditComment}
               onEditInput={onEditInput}
-              onSave={() => {
-                void saveEditComment(comment.id)
-              }}
-              onDelete={() => {
-                void doDeleteComment(comment.id)
-              }}
+              onSave={saveEditComment}
+              onDelete={doDeleteComment}
             />
           ))}
         </div>
