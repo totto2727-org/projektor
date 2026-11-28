@@ -51,11 +51,32 @@ export const BoardView = ({
   }, [])
 
   const leaveColumn = useCallback((event: DragEvent<HTMLElement>): void => {
-    if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+    if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
       setDragOverColumn(undefined)
     }
   }, [])
 
+  const enterColumn = useCallback((event: DragEvent<HTMLElement>) => {
+    event.preventDefault()
+    setDragOverColumn(event.currentTarget.dataset.category)
+  }, [])
+  const dropIssue = useCallback(
+    (event: DragEvent<HTMLElement>) => {
+      event.preventDefault()
+      const { dropStatusId } = event.currentTarget.dataset
+      const issueId = readDraggedIssue(event.dataTransfer)
+      if (
+        issueId &&
+        Predicate.isNotNullish(dropStatusId) &&
+        String.isNonEmpty(dropStatusId) &&
+        window.innerWidth >= ISSUE_BOARD_WIDE_MIN_WIDTH
+      ) {
+        changeStatus(issueId, dropStatusId)
+      }
+      setDragOverColumn(undefined)
+    },
+    [changeStatus],
+  )
   const renderBoardColumnContent = (colIssues: Issue[], isOver: boolean): JSX.Element => (
     <div
       className={[
@@ -93,26 +114,13 @@ export const BoardView = ({
           // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The entire named column, including its header and empty area, is a drop target.
           <section
             key={col.category}
+            data-category={col.category}
+            data-drop-status-id={dropStatusId}
             aria-label={`${col.label} column`}
             className='shrink-0 w-[270px] max-sm:w-full'
-            onDragOver={(event: DragEvent<HTMLElement>) => {
-              event.preventDefault()
-              setDragOverColumn(col.category)
-            }}
+            onDragOver={enterColumn}
             onDragLeave={leaveColumn}
-            onDrop={(event: DragEvent<HTMLElement>) => {
-              event.preventDefault()
-              const issueId = readDraggedIssue(event.dataTransfer)
-              if (
-                issueId &&
-                Predicate.isNotNullish(dropStatusId) &&
-                String.isNonEmpty(dropStatusId) &&
-                window.innerWidth >= ISSUE_BOARD_WIDE_MIN_WIDTH
-              ) {
-                changeStatus(issueId, dropStatusId)
-              }
-              setDragOverColumn(undefined)
-            }}
+            onDrop={dropIssue}
           >
             {renderBoardColumnHeader(col, colIssues)}
 
