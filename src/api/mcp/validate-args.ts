@@ -11,18 +11,16 @@
  * remain the source of truth for business rules (PROJ-895 will generate these schemas
  * from them).
  *
- * Deliberately lenient where the services already are, so this never rejects a call that
- * used to work: numeric strings pass for number/integer (the Zod schemas use z.coerce),
- * "true"/"1"/"false"/"0"/"" pass for boolean (BooleanQueryParam), and null passes for any optional
- * property (Zod's .nullable().optional() "clear this field" idiom). Everything else that
- * doesn't match the declared type is rejected.
+ * Deliberately lenient where the services already are: numeric strings pass for
+ * number/integer (the Zod schemas use z.coerce), and "true"/"1"/"false"/"0"/"" pass for
+ * boolean (BooleanQueryParam). Optional nullish arguments retain the established MCP
+ * adapter behavior of being treated as omitted. Required-key presence is checked separately
+ * from its value, so a present null must satisfy the declared type or `nullable: true`.
  */
 
 import { Array, Iterable, Predicate } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-
-import { isOmittedArgument } from './input-schema.ts'
 
 type Schema = Record<string, unknown>
 
@@ -184,7 +182,7 @@ class ArgumentValidator {
     const prefix = path ? `${path}.` : ''
     if (globalThis.Array.isArray(schema.required)) {
       Iterable.forEach(schema.required, (key) => {
-        if (Predicate.isString(key) && isOmittedArgument(obj[key])) {
+        if (Predicate.isString(key) && !Object.hasOwn(obj, key)) {
           this.issues.push(argumentIssue(`${prefix}${key}`, 'is required'))
         }
       })
@@ -192,11 +190,11 @@ class ArgumentValidator {
     const required = new Set(globalThis.Array.isArray(schema.required) ? schema.required : [])
     Iterable.forEach(Object.entries(props), ([key, sub]) => {
       const value = obj[key]
-      if (isOmittedArgument(value) || !Predicate.isObjectOrArray(sub)) {
+      if (!Object.hasOwn(obj, key) || !Predicate.isObjectOrArray(sub)) {
         return
       }
       if (Predicate.isNullish(value) && !required.has(key)) {
-        // Optional field cleared
+        // Optional nullish arguments remain equivalent to omission for tool handlers.
         return
       }
       this.validateValue(value, sub, `${prefix}${key}`)

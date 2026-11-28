@@ -5,13 +5,7 @@ import { ValidationError, validationIssues } from '#contracts/errors.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
 import { READ } from './annotations.ts'
-import {
-  isOmittedArgument,
-  fieldsInOrder,
-  objectInputSchema,
-  requiredObjectInputSchema,
-  describedInputProperty,
-} from './input-schema.ts'
+import { fieldsInOrder, objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
 import { capPage, toPage } from './serialize.ts'
 import type { MCPTool } from './types.ts'
 import { TYPE_FILTER_DESCRIPTION, INCLUDE_WORKSPACE_PAGES_PROPERTY } from './wiki-tool-fields.ts'
@@ -70,7 +64,7 @@ export const wikiReadTools: MCPTool[] = [
       'See /projektor/agents/response-conventions/.',
     async handler(input, ctx) {
       const { cursor, ...rest } = Predicate.isObject(input) ? input : {}
-      if (!isOmittedArgument(cursor)) {
+      if (Predicate.isNotNullish(cursor)) {
         const offset = Number(cursor)
         if (!Number.isInteger(offset) || offset < DEFAULT_WIKI_SEARCH_OFFSET) {
           throw new ValidationError(validationIssues([], { cursor: ['invalid cursor'] }))

@@ -5,12 +5,7 @@ import { ValidationError, validationIssues } from '#contracts/errors.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 import { PLAIN_WRITE, READ } from './annotations.ts'
-import {
-  isOmittedArgument,
-  objectInputSchema,
-  requiredObjectInputSchema,
-  describedInputProperty,
-} from './input-schema.ts'
+import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
 import { capPage, toPage } from './serialize.ts'
 import type { MCPTool } from './types.ts'
 
@@ -110,7 +105,7 @@ export const wikiWatchTools: MCPTool[] = [
       if (Predicate.isNotNullish(cursor) && !(Predicate.isString(cursor) && String.isEmpty(cursor))) {
         rest.since = Number(cursor)
       }
-      if (isOmittedArgument(rest.since) || Number.isNaN(rest.since)) {
+      if (Predicate.isNullish(rest.since) || Number.isNaN(rest.since)) {
         throw new ValidationError(
           validationIssues([], { since: ['pass since (unix seconds) or cursor from a previous `next`'] }),
         )

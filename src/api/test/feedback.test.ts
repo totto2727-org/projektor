@@ -636,16 +636,27 @@ describe('feedback source MCP tools', () => {
 
     const res = await callMcpTool(
       testFixture.workspaceId,
-      { arguments: { isActive: false, name: 'New', sourceId: id }, name: 'update_feedback_source' },
+      {
+        arguments: { description: 'temporary description', isActive: false, name: 'New', sourceId: id },
+        name: 'update_feedback_source',
+      },
       authHeaders(testFixture.token, testFixture.slug),
     )
     expect(res.result).toBeDefined()
 
-    const row = await env.DB.prepare('SELECT name, is_active FROM feedback_sources WHERE id = ?')
+    const cleared = await callMcpTool(
+      testFixture.workspaceId,
+      { arguments: { description: null, sourceId: id }, name: 'update_feedback_source' },
+      authHeaders(testFixture.token, testFixture.slug),
+    )
+    expect(cleared.result).toBeDefined()
+
+    const row = await env.DB.prepare('SELECT name, is_active, description FROM feedback_sources WHERE id = ?')
       .bind(id)
-      .first<{ name: string; is_active: number }>()
+      .first<{ name: string; is_active: number; description: string | null }>()
     expect(row?.name).toBe('New')
     expect(row?.is_active).toBe(0)
+    expect(row?.description).toBeNull()
   })
 
   test('revoke_feedback_source stamps revoked_at via MCP (owner)', async () => {

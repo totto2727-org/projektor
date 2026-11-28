@@ -15,12 +15,7 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, READ } from './annotations.ts'
-import {
-  isOmittedArgument,
-  objectInputSchema,
-  requiredObjectInputSchema,
-  describedInputProperty,
-} from './input-schema.ts'
+import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
 import { capPage, OMISSION_NOTE, shapeIssue, splitShapeOpts, toPage, VIEW_FIELDS_PROPS } from './serialize.ts'
 import type { MCPTool } from './types.ts'
 import { bodyPreview, ISSUE_BODY_MAX_CHARS, LIST_BODY_MAX_CHARS, windowText } from './windowing.ts'
@@ -62,7 +57,7 @@ const splitBodyChars = function splitBodyChars(rest: Record<string, unknown>): {
   bodyChars: number
 } {
   const { bodyChars, ...others } = rest
-  if (isOmittedArgument(bodyChars)) {
+  if (Predicate.isNullish(bodyChars)) {
     return fieldsInOrder([
       ['rest', others],
       ['bodyChars', NO_BODY_PREVIEW_CHARS],
@@ -268,14 +263,15 @@ export const issuesTools: MCPTool[] = [
       body: { type: 'string' },
       priority: { type: 'string', enum: ['urgent', 'high', 'medium', 'low', 'none'] },
       status: { type: 'string', enum: ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'cancelled'] },
-      statusId: describedInputProperty('string', 'UUID of the task status to assign'),
+      statusId: { type: 'string', nullable: true, description: 'UUID of the task status to assign, or null to omit' },
       assigneeId: describedInputProperty('string', 'UUID of the user to assign'),
       labels: { type: 'array', items: { type: 'string' } },
-      parentId: describedInputProperty(
-        'string',
-        'UUID of the parent issue, or a ref like PROJ-42 (optional; max depth 5)',
-      ),
-      typeId: describedInputProperty('string', 'UUID of the task type to assign'),
+      parentId: {
+        type: 'string',
+        nullable: true,
+        description: 'UUID of the parent issue, or a ref like PROJ-42 (max depth 5; null means no parent)',
+      },
+      typeId: { type: 'string', nullable: true, description: 'UUID of the task type to assign, or null to omit' },
     }),
     name: 'create_issue',
   },

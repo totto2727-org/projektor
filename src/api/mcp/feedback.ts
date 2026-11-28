@@ -87,7 +87,7 @@ export const feedbackTools: MCPTool[] = [
     inputSchema: requiredObjectInputSchema(['sourceId'], {
       sourceId: { type: 'string' },
       name: { type: 'string', minLength: MIN_SOURCE_NAME_LENGTH, maxLength: MAX_SOURCE_NAME_LENGTH },
-      description: { type: 'string', maxLength: MAX_SOURCE_DESCRIPTION_LENGTH },
+      description: { type: 'string', nullable: true, maxLength: MAX_SOURCE_DESCRIPTION_LENGTH },
       isActive: { type: 'boolean' },
     }),
     name: 'update_feedback_source',

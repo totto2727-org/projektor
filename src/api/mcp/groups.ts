@@ -56,7 +56,11 @@ export const groupsTools: MCPTool[] = [
     },
     inputSchema: requiredObjectInputSchema(['name'], {
       name: describedInputProperty('string', 'Group name, unique per workspace (max 100)'),
-      description: describedInputProperty('string', 'Optional description (max 500)'),
+      description: {
+        type: 'string',
+        nullable: true,
+        description: 'Optional description (max 500; null means no description)',
+      },
     }),
     name: 'create_group',
   },
@@ -70,7 +74,7 @@ export const groupsTools: MCPTool[] = [
     inputSchema: requiredObjectInputSchema(['id'], {
       id: describedInputProperty('string', 'Group ID'),
       name: describedInputProperty('string', 'New group name'),
-      description: describedInputProperty('string', 'New description'),
+      description: { type: 'string', nullable: true, description: 'New description; null clears it' },
     }),
     name: 'update_group',
   },

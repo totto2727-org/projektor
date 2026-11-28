@@ -2,10 +2,11 @@ import { String, Array, Iterable, Predicate } from 'effect'
 import { afterAll, beforeAll, describe, expect, test } from 'vite-plus/test'
 
 import { validateToolArgs } from '#api/mcp/validate-args.ts'
+import { pluginRegistry } from '#api/plugins/registry.ts'
 import { runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
-import { authHeaders, seedFixture, toolError } from './helpers.ts'
+import { authHeaders, seedFixture, seedProject, seedGroupGrant, toolError } from './helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 
 /*
@@ -140,6 +141,143 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     expect(err?.fields).toHaveProperty('id.0', expect.stringMatching(/must be string/u))
   })
 
+  test('rejects explicit null for a required nonnullable field at the MCP boundary', async () => {
+    const testFixture = await seedFixture({ role: 'owner' })
+    const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
+    const res = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+      name: 'get_issue',
+      arguments: { id: null },
+    })
+    const err = toolError(res)
+    expect(err?.code).toBe('validation')
+    expect(err?.fields?.id?.[0]).toContain('null')
+  })
+
+  test('passes undeclared explicit null through plugin tools while validating declared nullability', async () => {
+    const testFixture = await seedFixture({ role: 'owner' })
+    const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
+    const pluginId = `null-argument-${crypto.randomUUID()}`
+    const toolName = `${pluginId}-tool`
+    const received: unknown[] = []
+
+    pluginRegistry.register({
+      id: pluginId,
+      name: 'Null argument test',
+      version: '1',
+      mcpTools: [
+        {
+          name: toolName,
+          description: 'Test JSON argument handling',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              nullableValue: { type: 'string', nullable: true },
+              stringValue: { type: 'string' },
+              requiredString: { type: 'string' },
+            },
+            required: ['requiredString'],
+          },
+          async handler(input) {
+            received.push(input)
+            return input
+          },
+        },
+      ],
+    })
+    pluginRegistry.enableForWorkspace(testFixture.workspace.id, pluginId)
+
+    const accepted = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+      name: toolName,
+      arguments: { requiredString: 'set', nullableValue: null, stringValue: null, extra: null },
+    })
+    expect(toolError(accepted)).toBeUndefined()
+    expect(received).toStrictEqual([{ requiredString: 'set', nullableValue: null, stringValue: null, extra: null }])
+
+    const rejected = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+      name: toolName,
+      arguments: { requiredString: null },
+    })
+    expect(toolError(rejected)?.code).toBe('validation')
+    expect(received).toHaveLength(1)
+  })
+
+  test('keeps group and project clear values flowing through MCP', async () => {
+    const testFixture = await seedFixture({ role: 'owner' })
+    const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
+    const project = await seedProject(testFixture.workspace.id)
+    const { groupId } = await seedGroupGrant(testFixture.workspace.id, testFixture.user.id, project.id)
+
+    const setDescription = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+      name: 'update_group',
+      arguments: { description: 'temporary description', id: groupId },
+    })
+    expect(toolError(setDescription)).toBeUndefined()
+    const clearDescription = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+      name: 'update_group',
+      arguments: { description: null, id: groupId },
+    })
+    expect(toolError(clearDescription)).toBeUndefined()
+    const group = await env.DB.prepare('SELECT description FROM user_groups WHERE id = ?')
+      .bind(groupId)
+      .first<{ description: string | null }>()
+    expect(group?.description).toBeNull()
+
+    const projectSet = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+      name: 'update_project',
+      arguments: { agentWipLimit: 5, id: project.id },
+    })
+    expect(toolError(projectSet)).toBeUndefined()
+    const projectClear = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+      name: 'update_project',
+      arguments: { agentWipLimit: null, id: project.id },
+    })
+    expect(toolError(projectClear)).toBeUndefined()
+    const projectRow = await env.DB.prepare('SELECT agent_wip_limit FROM projects WHERE id = ?')
+      .bind(project.id)
+      .first<{ agent_wip_limit: number | null }>()
+    expect(projectRow?.agent_wip_limit).toBeNull()
+  })
+
+  test('accepts nullable create_issue fields declared by the MCP schema', async () => {
+    const testFixture = await seedFixture({ role: 'owner' })
+    const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
+    const project = await seedProject(testFixture.workspace.id)
+    const res = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+      name: 'create_issue',
+      arguments: {
+        projectId: project.id,
+        title: 'Nullable create inputs',
+        statusId: null,
+        parentId: null,
+        typeId: null,
+      },
+    })
+    expect(toolError(res)).toBeUndefined()
+  })
+
+  test('treats optional query nullish values at the MCP tool boundary', async () => {
+    const testFixture = await seedFixture({ role: 'owner' })
+    const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
+
+    const issueList = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+      name: 'list_issues',
+      arguments: { bodyChars: null },
+    })
+    expect(toolError(issueList)).toBeUndefined()
+
+    const wikiSearch = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+      name: 'search_wiki',
+      arguments: { cursor: null, query: 'no matching test page' },
+    })
+    expect(toolError(wikiSearch)).toBeUndefined()
+
+    const wikiChanges = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+      name: 'list_wiki_changes',
+      arguments: { since: null },
+    })
+    expect(toolError(wikiChanges)?.code).toBe('validation')
+  })
+
   test('still reports missing required arguments by name (PROJ-877)', async () => {
     const testFixture = await seedFixture({ role: 'owner' })
     const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
@@ -175,7 +313,7 @@ describe('validateToolArgs against the registered input schema', () => {
         assigneeId: null,
         labels: ['a'],
         limit: 3,
-        extra: 1,
+        extra: null,
       }),
     ).toStrictEqual([])
   })
@@ -191,12 +329,26 @@ describe('validateToolArgs against the registered input schema', () => {
     expect(paths).toStrictEqual(['labels', 'labels[1]', 'limit', 'status', 'title'])
   })
 
-  test('stays as lenient as the services: numeric/boolean strings and null for optional fields', () => {
-    expect(validateToolArgs(schema, { status: 'done', limit: '3', labels: null, title: null })).toStrictEqual([])
+  test('preserves optional nullish values while required fields use property presence and declared type', () => {
+    expect(
+      validateToolArgs(schema, { status: 'done', assigneeId: null, labels: null, title: null, limit: '3' }),
+    ).toStrictEqual([])
     expect(validateToolArgs({ properties: { flag: { type: 'boolean' } } }, { flag: 'true' })).toStrictEqual([])
     expect(validateToolArgs(schema, { status: null }).map((issue) => issue.path)).toStrictEqual(['status'])
+    expect(validateToolArgs(schema, { status: undefined })).toStrictEqual([
+      { path: 'status', message: 'must be string, got undefined' },
+    ])
+    expect(validateToolArgs(schema, { status: 'todo', title: undefined })).toStrictEqual([])
+    const requiredNullable: Schema = {
+      type: 'object',
+      properties: { value: { type: 'string', nullable: true } },
+      required: ['value'],
+    }
+    expect(validateToolArgs(requiredNullable, { value: null })).toStrictEqual([])
+    expect(validateToolArgs(requiredNullable, {})).toStrictEqual([{ path: 'value', message: 'is required' }])
     expect(validateToolArgs(schema, { status: 'todo', limit: 'ten' }).map((issue) => issue.path)).toStrictEqual([
       'limit',
     ])
+    expect(validateToolArgs(schema, { status: 'todo' })).toStrictEqual([])
   })
 })
