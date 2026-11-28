@@ -1,5 +1,3 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { Crypto, Effect } from 'effect'
 /*
  * PROJ-819/918: deleteProject must clean up everything under the project explicitly —
  * Note: `PRAGMA foreign_keys = OFF` is a no-op on D1/Miniflare (verified: it still
@@ -12,6 +10,7 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { createWikiPage, updateWikiPage } from '#commands/wiki.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -27,8 +26,6 @@ import {
   seedProject,
 } from './helpers.ts'
 import { fetchNativeApi } from './native-fetch.ts'
-
-const fixtureUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
 
 const count = async function count(sql: string, ...params: unknown[]): Promise<number> {
   const row = await env.DB.prepare(sql)
@@ -75,17 +72,21 @@ const seedDeletionGraph = async function seedDeletionGraph(): Promise<{
     .bind(await runTestEffect(fixtureUuid), workspace.id, doomed.id)
     .run()
 
-  const page = (await createWikiPage(ctx, {
-    title: 'Doomed Page',
-    content: 'v1',
-    projectId: doomed.id,
-  })) as { id: string; slug: string }
-  await updateWikiPage(ctx, page.slug, { content: 'v2' })
-  const linker = (await createWikiPage(ctx, {
-    title: 'Linker',
-    content: '[[Doomed Page]]',
-    projectId: other.id,
-  })) as { id: string }
+  const page = (await runTestEffect(
+    createWikiPage(ctx, {
+      title: 'Doomed Page',
+      content: 'v1',
+      projectId: doomed.id,
+    }),
+  )) as { id: string; slug: string }
+  await runTestEffect(updateWikiPage(ctx, page.slug, { content: 'v2' }))
+  const linker = (await runTestEffect(
+    createWikiPage(ctx, {
+      title: 'Linker',
+      content: '[[Doomed Page]]',
+      projectId: other.id,
+    }),
+  )) as { id: string }
 
   return { workspace, token, doomed, issue, field, page, child, linker }
 }
