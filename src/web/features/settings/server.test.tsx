@@ -1,5 +1,6 @@
 import { Iterable, Effect, Result, Schema, pipe } from 'effect'
 import { renderToStaticMarkup } from 'react-dom/server'
+import type { MockInstance } from 'vite-plus/test'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
@@ -44,12 +45,13 @@ const project = {
   name: 'Project',
   key: 'PROJ',
   slug: 'project',
-  description: null,
+  description: 'Project description',
   workspace_id: 'w1',
   workspace_name: 'Alpha',
   workspace_slug: 'alpha',
   open_issue_count: 0,
   backlog_issue_count: 0,
+  // oxlint-disable-next-line unicorn/no-null -- Active projects carry an explicit NULL archive timestamp in the project row.
   archived_at: null,
   created_at: 1,
   updated_at: 1,
@@ -72,7 +74,9 @@ const token = {
   id: 't1',
   name: 'Agent token',
   scopes: '["read"]',
+  // oxlint-disable-next-line unicorn/no-null -- The selected token has never been used and its SSR DTO exposes explicit null.
   lastUsedAt: null,
+  // oxlint-disable-next-line unicorn/no-null -- The selected token has no expiry and its SSR DTO exposes explicit null.
   expiresAt: null,
   createdAt: 1,
 }
@@ -86,7 +90,13 @@ const connector = {
 }
 const url = new URL('https://front.example/settings?workspace=alpha')
 const databases: ReturnType<typeof createTestDatabase>[] = []
-const fixture = async function fixture(currentScope = scope) {
+type SettingsFixture = ReturnType<typeof createTestDatabase> & {
+  scope: RequestScope
+  calls: MockInstance<typeof fetch>
+  run: <T, E>(effect: Effect.Effect<T, E, RequestServices>) => Promise<T>
+}
+
+const fixture = async function fixture(currentScope = scope): Promise<SettingsFixture> {
   resetAuthCachesForTests()
   resetProvisioningCacheForTests()
   const database = createTestDatabase()
@@ -104,7 +114,7 @@ const fixture = async function fixture(currentScope = scope) {
   const selectedWorkspace =
     currentScope.selection.kind === 'workspace' || currentScope.selection.kind === 'project'
       ? currentScope.selection.workspace
-      : null
+      : undefined
   if (selectedWorkspace) {
     database.sqlite
       .prepare('UPDATE workspace_members SET role = ? WHERE workspace_id = ? AND user_id = ?')
@@ -142,18 +152,20 @@ const fixture = async function fixture(currentScope = scope) {
   )
   const authenticated = await runTestEffect(services.scope())
   const requestScope: RequestScope = { ...currentScope, user: authenticated.user, auth: authenticated.auth }
-  const run = function run<T, E>(effect: Effect.Effect<T, E, RequestServices>): Promise<T> {
+  const run = async function run<T, E>(effect: Effect.Effect<T, E, RequestServices>): Promise<T> {
     return runTestEffect(effect.pipe(Effect.provideService(RequestServices, services)))
   }
   return { ...database, scope: requestScope, calls, run }
 }
 
-describe('settings authorized direct D1 SSR', () => {
-  afterEach(() => {
-    Iterable.forEach(databases.splice(0), (database) => {
-      database.close()
-    })
+const closeDatabases = (): void => {
+  Iterable.forEach(databases.splice(0), (database) => {
+    database.close()
   })
+}
+
+describe('settings authorized direct D1 SSR', () => {
+  afterEach(closeDatabases)
 
   test.each(['groups', 'members'] as const)('keeps canonical native URL %s view and original DTOs', async (view) => {
     const testFixture = await fixture()
@@ -162,8 +174,18 @@ describe('settings authorized direct D1 SSR', () => {
       new URL(`https://front.example/settings/groups?workspace=alpha&view=${view}`),
     )
     const node = renderedComponent(await testFixture.run(operation), GroupManager)
-    expect(node.props.view).toBe(view)
-    expect(node.props.initialData.groups.map((group) => group.id)).toStrictEqual(['g2', 'g1'])
+    const { initialData, view: selectedView } = node.props
+    expect({
+      view: selectedView,
+      groups: initialData.groups.map(({ id }) => id),
+      projects: initialData.projects.map(({ id }) => id),
+      memberGroups: initialData.memberGroups,
+    }).toStrictEqual({
+      view,
+      groups: ['g2', 'g1'],
+      projects: ['p1'],
+      memberGroups: [{ groups: [{ id: 'g1', name: 'Team' }], userId: 'u1' }],
+    })
     expect(node.props.initialData.details.find((group) => group.id === 'g1')).toMatchObject({
       grantCount: 1,
       grants: [{ projectId: 'p1', projectKey: 'PROJ', projectName: 'Project', role: 'member' }],
@@ -171,8 +193,6 @@ describe('settings authorized direct D1 SSR', () => {
       memberCount: 1,
       members: [{ email: 'owner@example.test', name: 'owner', userId: 'u1' }],
     })
-    expect(node.props.initialData.projects.map((listedProject) => listedProject.id)).toStrictEqual(['p1'])
-    expect(node.props.initialData.memberGroups).toStrictEqual([{ groups: [{ id: 'g1', name: 'Team' }], userId: 'u1' }])
     expect(testFixture.calls).not.toHaveBeenCalled()
     expect(renderToStaticMarkup(node)).toContain(`id="group-tabpanel-${view}"`)
   })
@@ -193,22 +213,32 @@ describe('settings authorized direct D1 SSR', () => {
     const prepare = vi.spyOn(testFixture.db, 'prepare')
     const operation = renderGroups(testFixture.scope, new URL('https://front.example/settings/groups?view=members'))
     const node = renderedComponent(await testFixture.run(operation), GroupManager)
-    expect(node.props.view).toBe('groups')
-    expect(node.props.initialData.groups.map((group) => group.id)).toStrictEqual(['g1'])
-    expect(node.props.initialData.details).toStrictEqual([])
-    expect(node.props.initialData.memberGroups).toStrictEqual([])
+    const { initialData, view } = node.props
+    expect({
+      view,
+      groups: initialData.groups.map(({ id }) => id),
+      details: initialData.details,
+      memberGroups: initialData.memberGroups,
+    }).toStrictEqual({ view: 'groups', groups: ['g1'], details: [], memberGroups: [] })
     expect(prepare.mock.calls.some(([sql]) => sql.toLowerCase().includes('left join "user_group_members"'))).toBe(false)
     expect(prepare.mock.calls.some(([query]) => /"added_by".*inner join "users"/su.test(query))).toBe(false)
     expect(renderToStaticMarkup(node)).toContain('Only owners and admins manage groups.')
   })
+})
+
+describe('settings credential SSR', () => {
+  afterEach(closeDatabases)
 
   test('loads token metadata only from selected workspace and never serializes credential hashes', async () => {
     const testFixture = await fixture()
     const node = renderedComponent(await testFixture.run(renderTokens(testFixture.scope, url)), TokenSettings)
-    expect(node.props.initialTokens).toStrictEqual([token])
-    expect(node.props.initialGrants).toStrictEqual([connector])
-    expect(node.props.mcpCommandTemplate).toContain('--header "Authorization: Bearer {{TOKEN}}"')
-    expect(node.props.mcpCommandTemplate).toContain('--header "X-Workspace-Slug: alpha"')
+    const { initialTokens, initialGrants } = node.props
+    expect({ initialTokens, initialGrants }).toStrictEqual({ initialTokens: [token], initialGrants: [connector] })
+    const command = node.props.mcpCommandTemplate
+    expect({
+      authorization: command?.includes('--header "Authorization: Bearer {{TOKEN}}"'),
+      workspace: command?.includes('--header "X-Workspace-Slug: alpha"'),
+    }).toStrictEqual({ authorization: true, workspace: true })
     expect(JSON.stringify(node.props)).not.toContain('secret-token-hash')
     expect(testFixture.calls).not.toHaveBeenCalled()
     expect(renderToStaticMarkup(node)).toContain('Agent token')
@@ -220,9 +250,12 @@ describe('settings authorized direct D1 SSR', () => {
     const node = renderedComponent(await testFixture.run(renderTokens(testFixture.scope, url)), TokenSettings)
     // Core rechecks live membership, but must not load token metadata for a member.
     expect(prepare.mock.calls.some(([query]) => /\bapi_tokens\b/u.test(query))).toBe(false)
-    expect(node.props.initialTokens).toStrictEqual([])
-    expect(node.props.tokensDenied).toBe(true)
-    expect(node.props.initialGrants).toStrictEqual([connector])
+    const { initialTokens, tokensDenied, initialGrants } = node.props
+    expect({ initialTokens, tokensDenied, initialGrants }).toStrictEqual({
+      initialTokens: [],
+      tokensDenied: true,
+      initialGrants: [connector],
+    })
     const html = renderToStaticMarkup(node)
     expect(html).toContain('Connect Claude Code')
     expect(html).toContain('Disconnect')
@@ -237,14 +270,17 @@ describe('settings authorized direct D1 SSR', () => {
     expect(guide.props.mcpUrl).toBe(`${apiOrigin}/mcp/w1`)
     expect(calls).not.toHaveBeenCalled()
   })
+})
+
+describe('settings SSR errors and schema validation', () => {
+  afterEach(closeDatabases)
 
   test('rejects forged selected workspace membership before DB', async () => {
     const deniedScope: RequestScope = { ...scope, workspaces: [] }
     const testFixture = await fixture(deniedScope)
     const prepare = vi.spyOn(testFixture.db, 'prepare')
-    expect(renderToStaticMarkup(await testFixture.run(renderGroups(testFixture.scope, url)))).toContain(
-      'Only workspace owners and admins',
-    )
+    const content = await testFixture.run(renderGroups(testFixture.scope, url))
+    expect(renderToStaticMarkup(content)).toContain('Only workspace owners and admins')
     expect(prepare).not.toHaveBeenCalled()
   })
 
@@ -254,9 +290,8 @@ describe('settings authorized direct D1 SSR', () => {
     const node = await testFixture.run(renderTokens(unverified, url))
     expect(node.props).not.toHaveProperty('initialTokens')
     expect(renderToStaticMarkup(node)).toContain('Access denied.')
-    expect(renderToStaticMarkup(await testFixture.run(renderConnectors(unverified, url)))).toContain(
-      'Signed-in members only.',
-    )
+    const content = await testFixture.run(renderConnectors(unverified, url))
+    expect(renderToStaticMarkup(content)).toContain('Signed-in members only.')
   })
 
   test('propagates core DB failures with redacted diagnostics', async () => {
@@ -283,7 +318,7 @@ describe('settings authorized direct D1 SSR', () => {
       decodeGroupDetail({
         id: 'g1',
         name: 'Team',
-        description: null,
+        description: 'Team description',
         members: [],
         grants: [{ projectId: 'p1', projectName: 'Project', projectKey: 'PROJ', role: 'owner' }],
       }),
