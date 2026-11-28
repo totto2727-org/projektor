@@ -44,7 +44,8 @@ export const playbooksTools: MCPTool[] = [
     annotations: READ,
     description: "Fetch a shipped playbook's full content by name.",
     async handler(input, ctx) {
-      const { name } = input as { name?: unknown }
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- MCP validates the object schema; the following nonempty-text check validates name for direct calls.
+      const { name } = input as Record<string, unknown>
       if (!isNonEmptyText(name)) {
         throw new ValidationError(validationIssues(['name is required'], {}))
       }
