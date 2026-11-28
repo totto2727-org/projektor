@@ -1,5 +1,6 @@
 'use client'
 import { Predicate } from 'effect'
+import { useCallback, useMemo } from 'react'
 import type { JSX, CSSProperties } from 'react'
 
 import { firstNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -31,7 +32,6 @@ export interface SelectProps<Value extends string = string> {
   className?: string
 }
 
-const DEFAULT_OPTION_STYLE = { textTransform: undefined }
 const CAPITALIZED_OPTION_STYLE: CSSProperties = { textTransform: 'capitalize' }
 
 const renderLegacySelectOptions = (
@@ -44,7 +44,8 @@ const renderLegacySelectOptions = (
         key={option.value}
         value={option.value}
         label={option.label}
-        style={capitalize === true ? CAPITALIZED_OPTION_STYLE : DEFAULT_OPTION_STYLE}
+        // oxlint-disable-next-line react/forbid-component-props -- Capitalization applies to each option in the portaled list.
+        style={capitalize === true ? CAPITALIZED_OPTION_STYLE : undefined}
       >
         {option.label}
       </SelectItem>
@@ -73,14 +74,26 @@ export const Select = <Value extends string = string>({
   className,
 }: SelectProps<Value>): JSX.Element => {
   const label = options.find((option) => option.value === value)?.label ?? firstNonEmptyText(value, placeholder) ?? ''
+  const triggerStyle = useMemo(
+    () => (capitalize === true ? { ...CAPITALIZED_OPTION_STYLE, ...buttonStyle } : buttonStyle),
+    [buttonStyle, capitalize],
+  )
+  const handleValueChange = useCallback(
+    (nextValue: Value | null) => {
+      if (Predicate.isNotNullish(nextValue)) {
+        onChange(nextValue)
+      }
+    },
+    [onChange],
+  )
   const renderLegacySelectTrigger = (): JSX.Element => (
     <SelectTrigger
       id={id}
       aria-label={ariaLabel}
+      // oxlint-disable-next-line react/forbid-component-props -- Caller trigger classes must reach the focusable combobox separately from the wrapper.
       className={buttonClass}
-      style={
-        capitalize === true ? { textTransform: 'capitalize', ...buttonStyle } : (buttonStyle ?? DEFAULT_OPTION_STYLE)
-      }
+      // oxlint-disable-next-line react/forbid-component-props -- The trigger displays the selected value with caller colors and optional capitalization.
+      style={triggerStyle}
     >
       <SelectValue>{label}</SelectValue>
     </SelectTrigger>
@@ -88,16 +101,7 @@ export const Select = <Value extends string = string>({
 
   return (
     <div className={[legacyClass, className].filter(Boolean).join(' ')}>
-      <PrimitiveSelect<Value>
-        value={value}
-        disabled={disabled}
-        items={options}
-        onValueChange={(nextValue) => {
-          if (Predicate.isNotNullish(nextValue)) {
-            onChange(nextValue)
-          }
-        }}
-      >
+      <PrimitiveSelect<Value> value={value} disabled={disabled} items={options} onValueChange={handleValueChange}>
         {renderLegacySelectTrigger()}
         {renderLegacySelectOptions(options, capitalize)}
       </PrimitiveSelect>
