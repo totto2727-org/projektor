@@ -10,7 +10,17 @@ import { handleCoreFileRequest } from './files.ts'
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
 
-const fixture = function fixture() {
+interface BinaryFixture {
+  sqlite: ReturnType<typeof createTestDatabase>['sqlite']
+  env: CoreEnvironment
+  bytes: Uint8Array
+  cancel: (reason?: unknown) => void
+  request: (id?: string, method?: string) => Request<unknown, CfProperties>
+  get: () => Promise<{ body: ReadableStream<Uint8Array> }>
+  head: () => Promise<{ size: number }>
+}
+
+const fixture = function fixture(): BinaryFixture {
   const database = createTestDatabase()
   databases.push(database)
   database.sqlite.exec(`
@@ -38,7 +48,7 @@ const fixture = function fixture() {
       cancel,
     }),
   }))
-  const head = vi.fn<() => Promise<{ size: number }>>(async () => ({ size: bytes.length }))
+  const head = vi.fn<() => Promise<{ size: number }>>().mockResolvedValue({ size: bytes.length })
   const env = { DB: database.db, KV: {}, R2: { get, head }, ENVIRONMENT: 'production' } as unknown as CoreEnvironment
   const actor: CoreActor = {
     requestUrl: 'https://api.test/mcp/w',
