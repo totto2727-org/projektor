@@ -1,6 +1,7 @@
 'use client'
 import { String, Array } from 'effect'
-import type { ComponentProps, JSX, Dispatch, RefObject, SetStateAction } from 'react'
+import { useMemo, useCallback } from 'react'
+import type { ChangeEvent, ComponentProps, JSX, Dispatch, RefObject, SetStateAction } from 'react'
 
 import { Button } from '@/components/ui/button.tsx'
 import { Select } from '@/components/ui/select.tsx'
@@ -39,80 +40,84 @@ const FilterSelects = ({
   sprints,
   uniqueTypes,
   epics,
-}: FilterSelectsProps): JSX.Element => (
-  <>
-    {Array.isReadonlyArrayNonEmpty(uniqueProjects) && (
-      <Select
-        ariaLabel='Filter by project'
-        value={filterProject}
-        onChange={(value) => {
-          setFilterProject(value)
-          setFilterSprintId('')
-        }}
-        options={[
-          { label: 'All projects', value: '' },
-          ...uniqueProjects.map(({ key, name }) => ({ label: name, value: key })),
-        ]}
-      />
-    )}
+}: FilterSelectsProps): JSX.Element => {
+  const projectOptions = useMemo(
+    () => [
+      { label: 'All projects', value: '' },
+      ...uniqueProjects.map(({ key, name }) => ({ label: name, value: key })),
+    ],
+    [uniqueProjects],
+  )
+  const sprintOptions = useMemo(
+    () => [
+      { label: 'All sprints', value: '' },
+      ...sprints.map((sprint) => ({
+        value: sprint.id,
+        label: `${sprint.status === 'active' ? '● ' : ''}${sprint.name}`,
+      })),
+    ],
+    [sprints],
+  )
+  const typeOptions = useMemo(
+    () => [{ label: 'All types', value: '' }, ...uniqueTypes.map(({ key, name }) => ({ value: key, label: name }))],
+    [uniqueTypes],
+  )
+  const epicOptions = useMemo(
+    () => [
+      { label: 'All epics', value: '' },
+      { label: 'No epic', value: 'none' },
+      ...epics.map((epic) => ({
+        value: epic.id,
+        label: `${String.isNonEmpty(epic.project_key ?? '') ? `${epic.project_key}-${epic.number}` : `#${epic.number}`} ${epic.title}`,
+      })),
+    ],
+    [epics],
+  )
+  const changeProject = useCallback(
+    (value: string): void => {
+      setFilterProject(value)
+      setFilterSprintId('')
+    },
+    [setFilterProject, setFilterSprintId],
+  )
+  const changeHideEpics = useCallback(
+    (event: ChangeEvent<HTMLInputElement>): void => {
+      setHideEpics(event.target.checked)
+    },
+    [setHideEpics],
+  )
+  return (
+    <>
+      {Array.isReadonlyArrayNonEmpty(uniqueProjects) && (
+        <Select ariaLabel='Filter by project' value={filterProject} onChange={changeProject} options={projectOptions} />
+      )}
 
-    {Array.isArrayNonEmpty(sprints) && (
-      <Select
-        ariaLabel='Filter by sprint'
-        value={filterSprintId}
-        onChange={setFilterSprintId}
-        options={[
-          { label: 'All sprints', value: '' },
-          ...sprints.map((sprint) => ({
-            value: sprint.id,
-            label: `${sprint.status === 'active' ? '● ' : ''}${sprint.name}`,
-          })),
-        ]}
-      />
-    )}
-
-    {Array.isReadonlyArrayNonEmpty(uniqueTypes) && (
-      <Select
-        ariaLabel='Filter by type'
-        value={filterType}
-        onChange={setFilterType}
-        options={[
-          { label: 'All types', value: '' },
-          ...uniqueTypes.map(({ key, name }) => ({ value: key, label: name })),
-        ]}
-      />
-    )}
-
-    {Array.isArrayNonEmpty(epics) && (
-      <Select
-        ariaLabel='Filter by epic'
-        value={filterEpicId}
-        onChange={setFilterEpicId}
-        options={[
-          { label: 'All epics', value: '' },
-          { label: 'No epic', value: 'none' },
-          ...epics.map((epic) => ({
-            value: epic.id,
-            label: `${String.isNonEmpty(epic.project_key ?? '') ? `${epic.project_key}-${epic.number}` : `#${epic.number}`} ${epic.title}`,
-          })),
-        ]}
-      />
-    )}
-
-    {Array.isArrayNonEmpty(epics) && (
-      <label className='flex items-center gap-1.5 text-[0.8rem] text-text-muted whitespace-nowrap cursor-pointer select-none'>
-        <input
-          type='checkbox'
-          checked={hideEpics}
-          onChange={(event) => {
-            setHideEpics(event.target.checked)
-          }}
+      {Array.isArrayNonEmpty(sprints) && (
+        <Select
+          ariaLabel='Filter by sprint'
+          value={filterSprintId}
+          onChange={setFilterSprintId}
+          options={sprintOptions}
         />
-        Hide epics
-      </label>
-    )}
-  </>
-)
+      )}
+
+      {Array.isReadonlyArrayNonEmpty(uniqueTypes) && (
+        <Select ariaLabel='Filter by type' value={filterType} onChange={setFilterType} options={typeOptions} />
+      )}
+
+      {Array.isArrayNonEmpty(epics) && (
+        <Select ariaLabel='Filter by epic' value={filterEpicId} onChange={setFilterEpicId} options={epicOptions} />
+      )}
+
+      {Array.isArrayNonEmpty(epics) && (
+        <label className='flex items-center gap-1.5 text-[0.8rem] text-text-muted whitespace-nowrap cursor-pointer select-none'>
+          <input type='checkbox' checked={hideEpics} onChange={changeHideEpics} />
+          Hide epics
+        </label>
+      )}
+    </>
+  )
+}
 
 const SORT_OPTIONS = [
   { label: 'Created', value: 'created_at' },
@@ -134,23 +139,26 @@ const SortControls = ({
   setSortBy: (sortKey: SortKey) => void
   sortDir: 'asc' | 'desc'
   setSortDir: Dispatch<SetStateAction<'asc' | 'desc'>>
-}): JSX.Element => (
-  <span className='ml-auto max-sm:ml-0 max-sm:w-full flex gap-2 items-center flex-wrap'>
-    <span className='text-sm text-text-muted'>Sort:</span>
-    <Select ariaLabel='Sort by' value={sortBy} onChange={setSortBy} options={SORT_OPTIONS} />
-    <Button
-      type='button'
-      variant='outline'
-      size='sm'
-      aria-label={sortDir === 'asc' ? 'Sort descending' : 'Sort ascending'}
-      onClick={() => {
-        setSortDir((direction) => (direction === 'asc' ? 'desc' : 'asc'))
-      }}
-    >
-      {sortDir === 'asc' ? '↑' : '↓'}
-    </Button>
-  </span>
-)
+}): JSX.Element => {
+  const reverseSort = useCallback((): void => {
+    setSortDir((direction) => (direction === 'asc' ? 'desc' : 'asc'))
+  }, [setSortDir])
+  return (
+    <span className='ml-auto max-sm:ml-0 max-sm:w-full flex gap-2 items-center flex-wrap'>
+      <span className='text-sm text-text-muted'>Sort:</span>
+      <Select ariaLabel='Sort by' value={sortBy} onChange={setSortBy} options={SORT_OPTIONS} />
+      <Button
+        type='button'
+        variant='outline'
+        size='sm'
+        aria-label={sortDir === 'asc' ? 'Sort descending' : 'Sort ascending'}
+        onClick={reverseSort}
+      >
+        {sortDir === 'asc' ? '↑' : '↓'}
+      </Button>
+    </span>
+  )
+}
 
 interface ToolbarProps extends FilterSelectsProps {
   searchQuery: string
