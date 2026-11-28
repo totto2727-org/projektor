@@ -190,6 +190,7 @@ export const listAttachments = async function listAttachments(
    * the restricted page's title.
    */
   const visibility = attachmentVisibility(ctx)
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The attachment list command maps visible database rows to its Promise DTO response.
   const rows = await Effect.runPromise(
     attachmentData.listAttachments(ctx.db, ctx.workspaceId, {
       entityType,
@@ -562,6 +563,7 @@ export const getAttachment = async function getAttachment(ctx: ServiceCtx, input
   }
 
   const visibility = attachmentVisibility(ctx)
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The attachment lookup command maps a missing visible row to its protocol-level not-found error.
   const row = await Effect.runPromise(
     attachmentData.findAttachment(ctx.db, ctx.workspaceId, { id: parsed.data.id, ...visibility }),
   )
