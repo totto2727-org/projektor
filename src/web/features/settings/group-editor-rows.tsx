@@ -1,7 +1,7 @@
 'use client'
 
 import { Array } from 'effect'
-import type { JSX } from 'react'
+import type { MouseEvent, JSX } from 'react'
 
 import { Button } from '@/components/ui/button.tsx'
 
@@ -10,6 +10,12 @@ import { CHIP } from './group-styles.ts'
 import type { GroupDetail } from './types.ts'
 
 const MEMBER_CHIP_STYLE = { margin: 0 }
+
+const removeRowHandler =
+  (remove: (id: string) => Promise<void>) =>
+  (event: MouseEvent<HTMLButtonElement>): void => {
+    void remove(event.currentTarget.value)
+  }
 
 export const renderGroupMemberRows = function renderGroupMemberRows({
   busy,
@@ -20,6 +26,7 @@ export const renderGroupMemberRows = function renderGroupMemberRows({
   members: GroupDetail['members']
   onRemove: (userId: string) => Promise<void>
 }): JSX.Element {
+  const handleRemove = removeRowHandler(onRemove)
   return (
     <div className='mb-2'>
       {Array.isArrayEmpty(members) && <div className='text-[0.8rem] text-text-muted mb-2'>No members yet.</div>}
@@ -33,9 +40,8 @@ export const renderGroupMemberRows = function renderGroupMemberRows({
             size='sm'
             disabled={busy}
             aria-label={`Remove ${member.name || member.email}`}
-            onClick={() => {
-              void onRemove(member.userId)
-            }}
+            value={member.userId}
+            onClick={handleRemove}
           >
             Remove
           </Button>
@@ -68,6 +74,7 @@ export const renderGroupGrantRows = function renderGroupGrantRows({
   onRemove: (projectId: string) => Promise<void>
   workspaceSlug: string
 }): JSX.Element {
+  const handleRemove = removeRowHandler(onRemove)
   return (
     <div className='mb-2'>
       {Array.isArrayEmpty(grants) && (
@@ -89,9 +96,8 @@ export const renderGroupGrantRows = function renderGroupGrantRows({
             size='sm'
             disabled={busy}
             aria-label={`Remove grant for ${grant.projectName}`}
-            onClick={() => {
-              void onRemove(grant.projectId)
-            }}
+            value={grant.projectId}
+            onClick={handleRemove}
           >
             Remove
           </Button>
