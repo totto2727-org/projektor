@@ -58,13 +58,13 @@ export const makeApiPublicHandlers = function makeApiPublicHandlers<R>(
       coreReply(
         'apiSubmitFeedback',
         ApiSubmittedFeedback,
-        attempt((env) => submitFeedback(env.DB, token, body, origin)),
+        attempt(async (env) => submitFeedback(env.DB, token, body, origin)),
       ),
     apiGetSharedIssue: (token: string): CoreReply<R> =>
       coreReply(
         'apiGetSharedIssue',
         ApiSharedIssue,
-        attempt((env) => getSharedIssue(env.DB, token)),
+        attempt(async (env) => getSharedIssue(env.DB, token)),
       ),
     apiRealtimeSnapshot: (actor: CoreActor, workspaceId: string): CoreReply<R> =>
       coreReply(
