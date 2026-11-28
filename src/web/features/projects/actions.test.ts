@@ -9,6 +9,7 @@ describe('project native forms invoke real shared commands', () => {
     const testFixture = actionFixture()
     const result = await testFixture.invoke(
       createProject,
+      // oxlint-disable-next-line unicorn/no-null -- Native action state starts with an explicit null previous result.
       null,
       formData({ workspaceSlug: 'alpha', name: 'New project', key: 'NEW', description: '' }),
     )
@@ -30,6 +31,7 @@ describe('project native forms invoke real shared commands', () => {
     await expect(
       testFixture.invoke(
         updateDescription,
+        // oxlint-disable-next-line unicorn/no-null -- Native action state starts with an explicit null previous result.
         null,
         formData({ workspaceSlug: 'alpha', projectId: 'p1', description: '' }),
       ),
@@ -37,7 +39,9 @@ describe('project native forms invoke real shared commands', () => {
     expect(testFixture.sqlite.prepare("SELECT description FROM projects WHERE id='p1'").get()?.description).toBe('')
     expect(testFixture.transport).not.toHaveBeenCalled()
   })
+})
 
+describe('project archive and authorization', () => {
   test('archives and restores after resolving the actual D1 project catalog', async () => {
     const testFixture = actionFixture()
     await expect(
@@ -75,13 +79,16 @@ describe('project native forms invoke real shared commands', () => {
     await expect(
       testFixture.invoke(
         createProject,
+        // oxlint-disable-next-line unicorn/no-null -- Native action state starts with an explicit null previous result.
         null,
         formData({ workspaceSlug: 'alpha', name: 'Invalid key', key: '1BAD', description: '' }),
       ),
     ).rejects.toBeDefined()
     expect(testFixture.transport).not.toHaveBeenCalled()
   })
+})
 
+describe('project administration and conflicts', () => {
   test('preserves workspace-admin mutation authority even for a granted project member', async () => {
     const testFixture = actionFixture()
     testFixture.sqlite.exec(
@@ -90,6 +97,7 @@ describe('project native forms invoke real shared commands', () => {
     await expect(
       testFixture.invoke(
         updateDescription,
+        // oxlint-disable-next-line unicorn/no-null -- Native action state starts with an explicit null previous result.
         null,
         formData({ workspaceSlug: 'alpha', projectId: 'p1', description: 'Denied' }),
       ),
@@ -102,6 +110,7 @@ describe('project native forms invoke real shared commands', () => {
     await expect(
       testFixture.invoke(
         createProject,
+        // oxlint-disable-next-line unicorn/no-null -- Native action state starts with an explicit null previous result.
         null,
         formData({ workspaceSlug: 'alpha', name: 'Duplicate', key: 'PROJ', description: '' }),
       ),
