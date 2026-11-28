@@ -1,8 +1,8 @@
 'use client'
 
 import { Function } from 'effect'
-import { useActionState, useEffect } from 'react'
-import type { JSX } from 'react'
+import { useActionState, useCallback, useEffect } from 'react'
+import type { ChangeEvent, JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { FormErrors } from '@/components/form-errors.tsx'
@@ -37,78 +37,65 @@ const NewSourceForm = ({
   projectId: string
   workspaceSlug?: string
   onCancel: () => void
-}): JSX.Element => (
-  <form action={action}>
-    <input type='hidden' name='projectId' value={projectId} />
-    {isNonEmptyText(workspaceSlug) && <input type='hidden' name='workspaceSlug' value={workspaceSlug} />}
-    <FormErrors errors={validationErrors} />
-    {isNonEmptyText(error) && (
-      <p role='alert' className='text-danger-text mb-3 text-sm'>
-        {error}
-      </p>
-    )}
-    <div className='mb-[0.875rem]'>
-      <label
-        className='block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'
-        htmlFor='fs-name'
-      >
-        Name *
-      </label>
-      <Input
-        id='fs-name'
-        name='name'
-        value={name}
-        onChange={(event) => {
-          setFieldValue('name', event.target.value)
-        }}
-        required
-        maxLength={100}
-      />
-    </div>
-    <div className='mb-[0.875rem]'>
-      <label
-        className='block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'
-        htmlFor='fs-desc'
-      >
-        Description
-      </label>
-      <Input
-        id='fs-desc'
-        name='description'
-        value={description}
-        onChange={(event) => {
-          setFieldValue('description', event.target.value)
-        }}
-        maxLength={500}
-      />
-    </div>
-    <div className='mb-[0.875rem]'>
-      <label
-        className='block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'
-        htmlFor='fs-origins'
-      >
-        Allowed origins (one per line, optional)
-      </label>
-      <Textarea
-        id='fs-origins'
-        name='origins'
-        rows={2}
-        value={origins}
-        onChange={(event) => {
-          setFieldValue('origins', event.target.value)
-        }}
-      />
-    </div>
-    <div className='flex gap-2'>
-      <Button type='submit' variant='primary' size='sm' disabled={creating || !valid}>
-        {creating ? 'Creating…' : 'Create source'}
-      </Button>
-      <Button type='button' variant='outline' size='sm' onClick={onCancel} disabled={creating}>
-        Cancel
-      </Button>
-    </div>
-  </form>
-)
+}): JSX.Element => {
+  const onNameChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    setFieldValue('name', event.target.value)
+  }, [setFieldValue])
+  const onDescriptionChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    setFieldValue('description', event.target.value)
+  }, [setFieldValue])
+  const onOriginsChange = useCallback((event: ChangeEvent<HTMLTextAreaElement>) => {
+    setFieldValue('origins', event.target.value)
+  }, [setFieldValue])
+
+  return (
+    <form action={action}>
+      <input type='hidden' name='projectId' value={projectId} />
+      {isNonEmptyText(workspaceSlug) && <input type='hidden' name='workspaceSlug' value={workspaceSlug} />}
+      <FormErrors errors={validationErrors} />
+      {isNonEmptyText(error) && (
+        <p role='alert' className='text-danger-text mb-3 text-sm'>
+          {error}
+        </p>
+      )}
+      <div className='mb-[0.875rem]'>
+        <label
+          className='block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'
+          htmlFor='fs-name'
+        >
+          Name *
+        </label>
+        <Input id='fs-name' name='name' value={name} onChange={onNameChange} required maxLength={100} />
+      </div>
+      <div className='mb-[0.875rem]'>
+        <label
+          className='block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'
+          htmlFor='fs-desc'
+        >
+          Description
+        </label>
+        <Input id='fs-desc' name='description' value={description} onChange={onDescriptionChange} maxLength={500} />
+      </div>
+      <div className='mb-[0.875rem]'>
+        <label
+          className='block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'
+          htmlFor='fs-origins'
+        >
+          Allowed origins (one per line, optional)
+        </label>
+        <Textarea id='fs-origins' name='origins' rows={2} value={origins} onChange={onOriginsChange} />
+      </div>
+      <div className='flex gap-2'>
+        <Button type='submit' variant='primary' size='sm' disabled={creating || !valid}>
+          {creating ? 'Creating…' : 'Create source'}
+        </Button>
+        <Button type='button' variant='outline' size='sm' onClick={onCancel} disabled={creating}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  )
+}
 
 export const NewSourceModal = ({ projectId, workspaceSlug, onClose, onCreated }: Props): JSX.Element => {
   const [result, action, creating] = useActionState(createFeedbackSource, undefined)
