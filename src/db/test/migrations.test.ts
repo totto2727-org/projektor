@@ -17,6 +17,22 @@ const ISSUES_FTS_PATTERN = new RegExp(`\\b${asciiCaseInsensitiveSource('issues_f
 
 const MIGRATIONS_DIR = nodePath.join(import.meta.dirname, '../../../migrations')
 
+const splitStatements = (sql: string): string[] =>
+  sql
+    .replaceAll(/--[^\n]*/gu, '')
+    .split(';')
+    .map((statement) => statement.trim())
+    .filter((statement) => String.isNonEmpty(statement))
+
+const applyPreSlugMigrations = (db: DatabaseSync, preSlugSql: string[]): void => {
+  Iterable.forEach(preSlugSql, (sql): void => {
+    const supported = splitStatements(sql).filter((stmt) => !FTS5_PATTERN.test(stmt) && !ISSUES_FTS_PATTERN.test(stmt))
+    Iterable.forEach(supported, (statement) => {
+      db.exec(statement)
+    })
+  })
+}
+
 describe('migrations', () => {
   test('apply cleanly in order against a fresh database', () => {
     expect(() => migratedDb()).not.toThrow()
@@ -33,9 +49,7 @@ describe('migrations', () => {
 
   test('creates the core tables', () => {
     const db = migratedDb()
-    const rows = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as {
-      name: string
-    }[]
+    const rows = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()
     const tables = rows.map((row) => row.name)
     expect(tables).toStrictEqual(
       expect.arrayContaining(['workspaces', 'users', 'workspace_members', 'projects', 'issues']),
@@ -47,6 +61,7 @@ describe('schema constraints', () => {
   test('rejects a NULL in a NOT NULL column', () => {
     const db = migratedDb()
     expect(() =>
+      // oxlint-disable-next-line unicorn/no-null -- Bind SQL NULL to exercise SQLite’s actual NOT NULL constraint.
       db.prepare('INSERT INTO workspaces (id, name, slug, created_at) VALUES (?, ?, ?, ?)').run('w1', null, 'acme', 0),
     ).toThrow('NOT NULL constraint failed: workspaces.name')
   })
@@ -119,7 +134,9 @@ describe('schema constraints', () => {
         .run('i2', 'w1', 'p1', 1, 'Duplicate number', 'u1', 0, 0),
     ).toThrow('UNIQUE constraint failed: issues.project_id, issues.number')
   })
+})
 
+describe('project slug migration', () => {
   /*
    * PROJ-376: the 0035 backfill must not violate its own unique index when two
    * pre-existing projects in the same workspace slugify to the same value —
@@ -134,23 +151,10 @@ describe('schema constraints', () => {
 
     const db = new DatabaseSync(':memory:')
     db.exec('PRAGMA foreign_keys = ON;')
-    const splitStatements = (sql: string): string[] =>
-      sql
-        .replaceAll(/--[^\n]*/gu, '')
-        .split(';')
-        .map((statement) => statement.trim())
-        .filter((statement) => String.isNonEmpty(statement))
     const preSlugSql = await Promise.all(
       preSlugFiles.map(async (file) => readFile(nodePath.join(MIGRATIONS_DIR, file), 'utf8')),
     )
-    Iterable.forEach(preSlugSql, (sql): void => {
-      Iterable.forEach(splitStatements(sql), (stmt) => {
-        if (FTS5_PATTERN.test(stmt) || ISSUES_FTS_PATTERN.test(stmt)) {
-          return
-        }
-        db.exec(stmt)
-      })
-    })
+    applyPreSlugMigrations(db, preSlugSql)
 
     db.prepare('INSERT INTO workspaces (id, name, slug, created_at) VALUES (?, ?, ?, ?)').run('w1', 'Acme', 'acme', 0)
     // Two projects that slugify to the same base value ("start-line").
@@ -168,10 +172,7 @@ describe('schema constraints', () => {
       })
     }).not.toThrow()
 
-    const rows = db.prepare('SELECT id, slug FROM projects ORDER BY id').all() as {
-      id: string
-      slug: string
-    }[]
+    const rows = db.prepare('SELECT id, slug FROM projects ORDER BY id').all()
     const slugs = rows.map((row) => row.slug)
     expect(new Set(slugs).size).toBe(2)
     expect(slugs).toContain('start-line')
