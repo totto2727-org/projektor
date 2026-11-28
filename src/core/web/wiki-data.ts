@@ -300,9 +300,10 @@ export const loadWikiData = function loadWikiData(
             : Effect.succeed([]),
         searchResults: route.searchQuery
           ? searchWikiPages(
-              wikiData.searchWiki(db, workspaceId, ftsQuery, {
+              wikiData.searchWiki(db, workspaceId, {
                 ...options,
                 ...filters,
+                ftsQuery,
                 now,
                 limit: 10,
                 offset: 0,

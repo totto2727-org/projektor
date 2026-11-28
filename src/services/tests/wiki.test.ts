@@ -135,7 +135,7 @@ describe('pure wiki reads', () => {
     const revisions = await runTestEffect(wiki.listWikiRevisions(db, 'wa', 'root'))
     expect(revisions.map((revision) => revision.id)).toStrictEqual(['r2', 'r1'])
     await expect(runTestEffect(wiki.getLatestWikiRevisionId(db, 'wa', 'root'))).resolves.toBe('r2')
-    await expect(runTestEffect(wiki.getWikiRevision(db, 'wa', 'root', 'r1'))).resolves.toStrictEqual({
+    await expect(runTestEffect(wiki.getWikiRevision(db, 'wa', { pageId: 'root', id: 'r1' }))).resolves.toStrictEqual({
       author_id: 'u',
       content: 'Before',
       created_at: 100,
@@ -144,20 +144,28 @@ describe('pure wiki reads', () => {
       title: 'Old',
     })
     await expect(runTestEffect(wiki.listWikiRevisions(db, 'wa', 'foreign'))).resolves.toStrictEqual([])
-    await expect(runTestEffect(wiki.getWikiRevision(db, 'wa', 'foreign', 'rf'))).resolves.toBeUndefined()
+    await expect(
+      runTestEffect(wiki.getWikiRevision(db, 'wa', { pageId: 'foreign', id: 'rf' })),
+    ).resolves.toBeUndefined()
     await expect(runTestEffect(wiki.getLatestWikiRevisionId(db, 'wa', 'foreign'))).resolves.toBeNull()
   })
 
   test('isolates drafts by workspace, user and page', async () => {
     const { db } = wikiReadFixture()
-    await expect(runTestEffect(wiki.getWikiDraft(db, 'wa', 'root', 'u'))).resolves.toStrictEqual({
+    await expect(
+      runTestEffect(wiki.getWikiDraft(db, { workspaceId: 'wa', pageId: 'root', userId: 'u' })),
+    ).resolves.toStrictEqual({
       baseRevisionId: null,
       content: 'Draft text',
       title: 'Draft',
       updatedAt: 90,
     })
-    await expect(runTestEffect(wiki.getWikiDraft(db, 'wa', 'root', 'v'))).resolves.toBeUndefined()
-    await expect(runTestEffect(wiki.getWikiDraft(db, 'wb', 'root', 'u'))).resolves.toBeUndefined()
+    await expect(
+      runTestEffect(wiki.getWikiDraft(db, { workspaceId: 'wa', pageId: 'root', userId: 'v' })),
+    ).resolves.toBeUndefined()
+    await expect(
+      runTestEffect(wiki.getWikiDraft(db, { workspaceId: 'wb', pageId: 'root', userId: 'u' })),
+    ).resolves.toBeUndefined()
   })
 
   test('keeps FTS weighting, stable paging, JSON mapping, templates/trash exclusion and permission fragments', async () => {
@@ -165,21 +173,21 @@ describe('pure wiki reads', () => {
     sqlite.exec(
       "CREATE VIRTUAL TABLE wiki_fts USING fts5(page_id UNINDEXED, workspace_id UNINDEXED, title, content, tags); INSERT INTO wiki_fts(page_id,workspace_id,title,content,tags) SELECT id,workspace_id,title,'needle',tags FROM wiki_pages;",
     )
-    const opts = { now: 100, limit: 10, offset: 0 }
-    const rows = await runTestEffect(wiki.searchWiki(db, 'wa', 'needle*', opts))
+    const opts = { now: 100, limit: 10, offset: 0, ftsQuery: 'needle*' }
+    const rows = await runTestEffect(wiki.searchWiki(db, 'wa', opts))
     expect(rows.map((row) => row.id).toSorted()).toStrictEqual(['child', 'root'])
     expect(rows.find((row) => row.id === 'root')?.owners).toStrictEqual(['u'])
     const restricted = await runTestEffect(
-      wiki.searchWiki(db, 'wa', 'needle*', {
+      wiki.searchWiki(db, 'wa', {
         ...opts,
         visibilitySql: { sql: 'p.project_id IS NULL', params: [] },
       }),
     )
     expect(restricted.map((page) => page.id)).toStrictEqual(['root'])
-    const noMatch = await runTestEffect(wiki.searchWiki(db, 'wa', 'needle*', { ...opts, tags: ['none'] }))
+    const noMatch = await runTestEffect(wiki.searchWiki(db, 'wa', { ...opts, tags: ['none'] }))
     expect(noMatch).toStrictEqual([])
-    const one = await runTestEffect(wiki.searchWiki(db, 'wa', 'needle*', { ...opts, limit: 1 }))
-    const two = await runTestEffect(wiki.searchWiki(db, 'wa', 'needle*', { ...opts, limit: 1, offset: 1 }))
+    const one = await runTestEffect(wiki.searchWiki(db, 'wa', { ...opts, limit: 1 }))
+    const two = await runTestEffect(wiki.searchWiki(db, 'wa', { ...opts, limit: 1, offset: 1 }))
     expect([one[0].id, two[0].id]).toStrictEqual(rows.map((row) => row.id))
   })
 
@@ -266,7 +274,7 @@ describe('pure wiki reads', () => {
       await runTestEffect(wiki.listWikiRevisions(db, 'wa', 'root')),
     )
     await expect(apiWiki.getWikiRevision(ctx, 'old-root', 'r1')).resolves.toStrictEqual(
-      await runTestEffect(wiki.getWikiRevision(db, 'wa', 'root', 'r1')),
+      await runTestEffect(wiki.getWikiRevision(db, 'wa', { pageId: 'root', id: 'r1' })),
     )
     await expect(apiWiki.getWikiPage(ctx, 'foreign')).rejects.toMatchObject({
       message: 'Wiki page not found',

@@ -29,6 +29,7 @@ export interface WikiPageOptions extends WikiScopeOptions {
   offset: number
 }
 export interface WikiSearchOptions extends Omit<WikiPageOptions, 'visibility'> {
+  ftsQuery: string
   updatedSince?: number
   type?: string
   status?: string
@@ -320,14 +321,13 @@ export const listWikiRevisions = function listWikiRevisions(
 export const getWikiRevision = function getWikiRevision(
   db: D1Database,
   workspaceId: string,
-  pageId: string,
-  revisionId: string,
+  revision: Pick<typeof schema.wikiRevisions.$inferSelect, 'pageId' | 'id'>,
 ): Effect.Effect<WikiRevisionDetail | undefined, DataQueryError> {
   return queryEffect('getWikiRevision', async () =>
     drizzle(db, { schema })
       .select({ ...revisionColumns, content: schema.wikiRevisions.content })
       .from(schema.wikiRevisions)
-      .where(and(revisionScope(workspaceId, pageId), eq(schema.wikiRevisions.id, revisionId)))
+      .where(and(revisionScope(workspaceId, revision.pageId), eq(schema.wikiRevisions.id, revision.id)))
       .get(),
   )
 }
@@ -415,17 +415,16 @@ const appendWikiSearchMetadata = function appendWikiSearchMetadata(
  *
  * @param {D1Database} db Database that stores pages and the search index.
  * @param {string} workspaceId Workspace whose pages to search.
- * @param {string} ftsQuery Search expression after the application validates the syntax.
- * @param {WikiSearchOptions} opts Filters, paging, visibility and the current time.
+ * @param {WikiSearchOptions} opts Validated search expression, filters, paging, visibility and the current time.
  * @returns {Effect.Effect<WikiSearchResult[], DataQueryError>} The requested page of search results.
  */
 export const searchWiki = function searchWiki(
   db: D1Database,
   workspaceId: string,
-  ftsQuery: string,
   opts: WikiSearchOptions,
 ): Effect.Effect<WikiSearchResult[], DataQueryError> {
   return queryEffect('searchWiki', async () => {
+    const { ftsQuery } = opts
     if (!ftsQuery) {
       return []
     }
@@ -452,9 +451,7 @@ export const searchWiki = function searchWiki(
 
 export const getWikiDraft = function getWikiDraft(
   db: D1Database,
-  workspaceId: string,
-  pageId: string,
-  userId: string,
+  { workspaceId, pageId, userId }: Pick<typeof schema.wikiDrafts.$inferSelect, 'workspaceId' | 'pageId' | 'userId'>,
 ): Effect.Effect<
   Pick<typeof schema.wikiDrafts.$inferSelect, 'title' | 'content' | 'baseRevisionId' | 'updatedAt'> | undefined,
   DataQueryError

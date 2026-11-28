@@ -214,10 +214,11 @@ export const searchDataWikiAttachments = function searchDataWikiAttachments(
     const visibilitySql = predicate
       ? new SQLiteSyncDialect().sqlToQuery(sql`p.project_id IS NULL OR ${predicate}`)
       : undefined
-    const rows = yield* searchWiki(db, workspaceId, ftsQuery, {
+    const rows = yield* searchWiki(db, workspaceId, {
       limit: 10,
       offset: 0,
       now: currentEpochSeconds(),
+      ftsQuery,
       visibilitySql,
     }).pipe(Effect.mapError(dataError))
     // Wiki searches expose broad metadata, while this picker deliberately consumes identity only.

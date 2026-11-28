@@ -94,7 +94,7 @@ const restoreWikiRevision = async function restoreWikiRevision(
       if (!page) {
         return { found: false as const }
       }
-      const revision = yield* data.getWikiRevision(ctx.db, ctx.workspaceId, page.id, revisionId)
+      const revision = yield* data.getWikiRevision(ctx.db, ctx.workspaceId, { pageId: page.id, id: revisionId })
       return { found: true as const, revision }
     }),
   )
@@ -174,7 +174,7 @@ const readWikiCommandHandlers = function readWikiCommandHandlers<R>(
     ),
     webWikiDiff: readPage('webWikiDiff', WikiDiffSchema, ({ workspace, page, db }, _scope, revisionId: string) =>
       Effect.gen(function* () {
-        const revision = yield* data.getWikiRevision(db, workspace.id, page.id, revisionId)
+        const revision = yield* data.getWikiRevision(db, workspace.id, { pageId: page.id, id: revisionId })
         if (!revision) {
           return yield* new ApiError('http', HTTP_NOT_FOUND, 'Revision not found.')
         }

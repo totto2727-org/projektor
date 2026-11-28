@@ -134,6 +134,7 @@ export const searchWiki = async function searchWiki(ctx: ServiceCtx, input: unkn
   const { db, workspaceId } = ctx
   const options = {
     ...parsed.data,
+    ftsQuery,
     now,
     visibilitySql: visible
       ? fieldsInOrder([
@@ -142,7 +143,7 @@ export const searchWiki = async function searchWiki(ctx: ServiceCtx, input: unkn
         ])
       : undefined,
   }
-  const rows = await Effect.runPromise(wikiData.searchWiki(db, workspaceId, ftsQuery, options))
+  const rows = await Effect.runPromise(wikiData.searchWiki(db, workspaceId, options))
   return rows.map((row) => withWikiFreshness(row, now))
 }
 
@@ -302,7 +303,9 @@ const readPageRevision = async function readPageRevision(
   pageId: string,
   revisionId: string,
 ): Promise<WikiRevisionRead> {
-  const revision = await Effect.runPromise(wikiData.getWikiRevision(ctx.db, ctx.workspaceId, pageId, revisionId))
+  const revision = await Effect.runPromise(
+    wikiData.getWikiRevision(ctx.db, ctx.workspaceId, { pageId, id: revisionId }),
+  )
   if (!revision) {
     throw new NotFoundError('Revision not found')
   }
