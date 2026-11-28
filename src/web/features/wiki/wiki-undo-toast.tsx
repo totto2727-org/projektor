@@ -1,7 +1,7 @@
 'use client'
 
 import { Predicate, Result, String } from 'effect'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { JSX } from 'react'
 
 import { asyncEventHandler } from '@/async-event-handler.ts'
@@ -59,6 +59,16 @@ const UndoToastBar = ({ toast, onDismiss }: { toast: UndoToast; onDismiss: () =>
     }
   }, [paused, onDismiss])
 
+  const onMouseEnter = useCallback((): void => { setHovered(true) }, [])
+  const onMouseLeave = useCallback((): void => { setHovered(false) }, [])
+  const onFocus = useCallback((): void => { setFocusWithin(true) }, [])
+  const onBlur = useCallback((event: React.FocusEvent<HTMLDivElement>): void => {
+    const next = event.relatedTarget
+    if (!(next instanceof Node) || !event.currentTarget.contains(next)) {
+      setFocusWithin(false)
+    }
+  }, [])
+
   const current = toast
 
   const handleUndo = async function handleUndo(): Promise<void> {
@@ -84,21 +94,10 @@ const UndoToastBar = ({ toast, onDismiss }: { toast: UndoToast; onDismiss: () =>
         'fixed bottom-4 left-1/2 -translate-x-1/2 z-[200] flex items-center gap-3',
         'bg-surface border border-border rounded shadow-lg px-4 py-3 text-sm text-text-base',
       ].join(' ')}
-      onMouseEnter={() => {
-        setHovered(true)
-      }}
-      onMouseLeave={() => {
-        setHovered(false)
-      }}
-      onFocus={() => {
-        setFocusWithin(true)
-      }}
-      onBlur={(event) => {
-        const next = event.relatedTarget
-        if (!(next instanceof Node) || !event.currentTarget.contains(next)) {
-          setFocusWithin(false)
-        }
-      }}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+      onFocus={onFocus}
+      onBlur={onBlur}
     >
       <output>{undoError ?? current.message}</output>
       {(Predicate.isNullish(undoError) || String.isEmpty(undoError)) && (
