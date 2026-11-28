@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 
 import cloudflare from '@alchemy.run/cloudflare-runtime/vite'
 import { readD1Migrations } from '@cloudflare/vitest-plugin'
+import { Data } from 'effect'
 import { defineConfig } from 'vite-plus'
 import type { UserConfig } from 'vite-plus'
 
@@ -55,10 +56,16 @@ export const makeCoreFixtureConfig = async function makeCoreFixtureConfig(
   }
 }
 
+class CorePreviewConfigurationError extends Data.TaggedError('CorePreviewConfigurationError')<
+  Readonly<{ message: string }>
+> {}
+
 // oxlint-disable-next-line import/no-default-export -- Vite loads the Core build configuration from the default export.
 export default defineConfig(async (environment) => {
   if (environment.isPreview === true) {
-    throw new Error('Core runs only inside the single three-Worker acceptance preview.')
+    throw new CorePreviewConfigurationError({
+      message: 'Core runs only inside the single three-Worker acceptance preview.',
+    })
   }
   return makeCoreFixtureConfig('./core.worker.ts', 'core-dist')
 })
