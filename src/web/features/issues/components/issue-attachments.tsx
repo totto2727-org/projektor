@@ -275,8 +275,19 @@ const subscribeHydration = (): (() => void) => Function.constVoid
 
 const renderAttachmentOptions = function renderAttachmentOptions(
   canAddAttachment: boolean,
-  setMode: ReturnType<typeof useAttachmentForms>['setMode'],
-  { wikiTrigger, urlTrigger }: { wikiTrigger: EditorTrigger; urlTrigger: EditorTrigger },
+  {
+    wikiTrigger,
+    urlTrigger,
+    openFile,
+    openWiki,
+    openUrl,
+  }: {
+    wikiTrigger: EditorTrigger
+    urlTrigger: EditorTrigger
+    openFile: () => void
+    openWiki: () => void
+    openUrl: () => void
+  },
 ): JSX.Element {
   return (
     <fieldset
@@ -286,9 +297,7 @@ const renderAttachmentOptions = function renderAttachmentOptions(
     >
       <button
         type='button'
-        onClick={() => {
-          setMode('file')
-        }}
+        onClick={openFile}
         className='text-sm text-text-muted hover:text-text-base transition-colors flex items-center gap-1 max-sm:min-h-[44px]'
       >
         <span className='text-base leading-none'>+</span>
@@ -297,10 +306,7 @@ const renderAttachmentOptions = function renderAttachmentOptions(
       <button
         ref={wikiTrigger.restore}
         type='button'
-        onClick={() => {
-          wikiTrigger.opened()
-          setMode('wiki')
-        }}
+        onClick={openWiki}
         className='text-sm text-text-muted hover:text-text-base transition-colors flex items-center gap-1 max-sm:min-h-[44px]'
       >
         <span className='text-base leading-none'>+</span>
@@ -309,10 +315,7 @@ const renderAttachmentOptions = function renderAttachmentOptions(
       <button
         ref={urlTrigger.restore}
         type='button'
-        onClick={() => {
-          urlTrigger.opened()
-          setMode('url')
-        }}
+        onClick={openUrl}
         className='text-sm text-text-muted hover:text-text-base transition-colors flex items-center gap-1 max-sm:min-h-[44px]'
       >
         <span className='text-base leading-none'>+</span>
@@ -334,6 +337,17 @@ export const AttachmentsSection = ({
   const { mode, setMode, links, resetForms, deleteAttachment, deleteError } = useAttachmentForms(issueId, workspaceSlug)
   const wikiTrigger = useEditorTrigger()
   const urlTrigger = useEditorTrigger()
+  const openFile = useCallback((): void => {
+    setMode('file')
+  }, [setMode])
+  const openWiki = useCallback((): void => {
+    wikiTrigger.opened()
+    setMode('wiki')
+  }, [wikiTrigger.opened, setMode])
+  const openUrl = useCallback((): void => {
+    urlTrigger.opened()
+    setMode('url')
+  }, [urlTrigger.opened, setMode])
   const canAddAttachment = useSyncExternalStore(subscribeHydration, Function.constTrue, Function.constFalse)
 
   return (
@@ -387,7 +401,8 @@ export const AttachmentsSection = ({
         />
       )}
 
-      {mode === 'none' && renderAttachmentOptions(canAddAttachment, setMode, { wikiTrigger, urlTrigger })}
+      {mode === 'none' &&
+        renderAttachmentOptions(canAddAttachment, { wikiTrigger, urlTrigger, openFile, openWiki, openUrl })}
     </section>
   )
 }
