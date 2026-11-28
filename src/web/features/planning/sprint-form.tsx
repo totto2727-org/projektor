@@ -1,8 +1,8 @@
 'use client'
 
 import { String } from 'effect'
-import { useActionState, useEffect, useEffectEvent } from 'react'
-import type { JSX } from 'react'
+import { useCallback, useActionState, useEffect, useEffectEvent } from 'react'
+import type { ChangeEvent, JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { Button } from '@/components/ui/button.tsx'
@@ -24,18 +24,24 @@ import type { Draft, MoveIssueField, SprintFormStatus } from './sprint-form-stat
 import type { Sprint } from './types.ts'
 
 const LABEL = 'block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]'
-const renderSprintInput = function renderSprintInput(
-  field: MoveIssueField<string>,
-  options: {
-    id: string
-    name: keyof Draft
-    type: 'text' | 'date'
-    placeholder?: string
-    required?: boolean
-    maxLength?: number
-    busy: boolean
-  },
-): JSX.Element {
+const SprintInput = (options: {
+  field: MoveIssueField<string>
+  id: string
+  name: keyof Draft
+  type: 'text' | 'date'
+  placeholder?: string
+  required?: boolean
+  maxLength?: number
+  busy: boolean
+}): JSX.Element => {
+  const { field } = options
+  const { handleChange } = field
+  const changeValue = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      handleChange(event.currentTarget.value)
+    },
+    [handleChange],
+  )
   return (
     <Input
       id={options.id}
@@ -44,9 +50,7 @@ const renderSprintInput = function renderSprintInput(
       placeholder={options.placeholder}
       value={field.state.value}
       onBlur={field.handleBlur}
-      onChange={(event) => {
-        field.handleChange(event.currentTarget.value)
-      }}
+      onChange={changeValue}
       required={options.required}
       maxLength={options.maxLength}
       disabled={options.busy}
@@ -65,17 +69,18 @@ const renderSprintFormInputs = function renderSprintFormInputs(
         Name *
       </label>
       <form.Field name='name'>
-        {(field) =>
-          renderSprintInput(field, {
-            id: `${id}-name`,
-            name: 'name',
-            type: 'text',
-            placeholder: 'e.g. Sprint 1',
-            required: true,
-            maxLength: 100,
-            busy,
-          })
-        }
+        {(field) => (
+          <SprintInput
+            field={field}
+            id={`${id}-name`}
+            name='name'
+            type='text'
+            placeholder='e.g. Sprint 1'
+            required
+            maxLength={100}
+            busy={busy}
+          />
+        )}
       </form.Field>
     </div>
   )
@@ -85,16 +90,17 @@ const renderSprintFormInputs = function renderSprintFormInputs(
         Goal (optional)
       </label>
       <form.Field name='goal'>
-        {(field) =>
-          renderSprintInput(field, {
-            id: `${id}-goal`,
-            name: 'goal',
-            type: 'text',
-            placeholder: 'What do you want to achieve this sprint?',
-            maxLength: 280,
-            busy,
-          })
-        }
+        {(field) => (
+          <SprintInput
+            field={field}
+            id={`${id}-goal`}
+            name='goal'
+            type='text'
+            placeholder='What do you want to achieve this sprint?'
+            maxLength={280}
+            busy={busy}
+          />
+        )}
       </form.Field>
     </div>
   )
@@ -104,7 +110,7 @@ const renderSprintFormInputs = function renderSprintFormInputs(
         Start date (optional)
       </label>
       <form.Field name='start'>
-        {(field) => renderSprintInput(field, { id: `${id}-start`, name: 'start', type: 'date', busy })}
+        {(field) => <SprintInput field={field} id={`${id}-start`} name='start' type='date' busy={busy} />}
       </form.Field>
     </div>
   )
@@ -114,7 +120,7 @@ const renderSprintFormInputs = function renderSprintFormInputs(
         End date (optional)
       </label>
       <form.Field name='end'>
-        {(field) => renderSprintInput(field, { id: `${id}-end`, name: 'end', type: 'date', busy })}
+        {(field) => <SprintInput field={field} id={`${id}-end`} name='end' type='date' busy={busy} />}
       </form.Field>
     </div>
   )
