@@ -14,14 +14,14 @@ const hasTypeKey = Schema.is(Schema.Struct({ type_key: Schema.NonEmptyString }))
  *
  * @param {Readonly<ProjectMeta[]>} projects The projects available to the issue list.
  * @param {string} filterProject The currently selected project key.
- * @returns {string | null} The selected project's description, or null without an available description.
+ * @returns {string | undefined} The selected project's description, when available.
  */
 export const deriveProjectDescription = function deriveProjectDescription(
   projects: Readonly<ProjectMeta[]>,
   filterProject: string,
-): string | null {
+): string | undefined {
   const selected = filterProject ? projects.find((project) => project.key === filterProject) : undefined
-  return selected?.description ?? null
+  return selected?.description ?? undefined
 }
 
 /**

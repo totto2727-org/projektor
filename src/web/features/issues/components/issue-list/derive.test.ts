@@ -47,16 +47,16 @@ const makeIssue = function makeIssue(overrides: Partial<Issue> = {}): Issue {
 // ─── deriveProjectDescription ──────────────────────────────────────────────
 
 describe('deriveProjectDescription for the selected project filter', () => {
-  test('returns null when no project filter is active', () => {
-    expect(deriveProjectDescription([makeProject()], '')).toBeNull()
+  test('returns undefined when no project filter is active', () => {
+    expect(deriveProjectDescription([makeProject()], '')).toBeUndefined()
   })
 
   test("returns the matching project's description", () => {
     expect(deriveProjectDescription([makeProject({ key: 'PROJ', description: 'desc' })], 'PROJ')).toBe('desc')
   })
 
-  test('returns null when no project matches the filter key', () => {
-    expect(deriveProjectDescription([makeProject({ key: 'OTHER' })], 'PROJ')).toBeNull()
+  test('returns undefined when no project matches the filter key', () => {
+    expect(deriveProjectDescription([makeProject({ key: 'OTHER' })], 'PROJ')).toBeUndefined()
   })
 })
 

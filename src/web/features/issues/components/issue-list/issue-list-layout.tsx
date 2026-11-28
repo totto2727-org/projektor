@@ -24,7 +24,7 @@ interface IssueListLayoutProps {
   view: ViewMode
   setView: (view: ViewMode) => void
   filtered: Issue[]
-  projectDescription: string | null
+  projectDescription?: string
   filters: ReturnType<typeof useIssueFilters>
   search: ReturnType<typeof useIssueSearch>
   data: ReturnType<typeof useIssueListData>

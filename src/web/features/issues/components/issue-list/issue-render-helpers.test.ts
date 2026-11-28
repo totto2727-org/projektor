@@ -31,15 +31,15 @@ const makeIssue = function makeIssue(overrides: Partial<Issue> = {}): Issue {
 }
 
 describe('getStoryPoints from custom field values', () => {
-  test('returns null when the issue has no custom fields', () => {
-    expect(getStoryPoints(makeIssue())).toBeNull()
+  test('returns undefined when the issue has no custom fields', () => {
+    expect(getStoryPoints(makeIssue())).toBeUndefined()
   })
 
-  test('returns null when no custom field has the story_points key', () => {
+  test('returns undefined when no custom field has the story_points key', () => {
     const issue = makeIssue({
       customFields: [{ key: 'team', label: 'Team', type: 'text', value: 'Core' }],
     })
-    expect(getStoryPoints(issue)).toBeNull()
+    expect(getStoryPoints(issue)).toBeUndefined()
   })
 
   test('returns the story_points field value when present', () => {

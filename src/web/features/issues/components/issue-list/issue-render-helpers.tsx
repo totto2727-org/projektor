@@ -7,12 +7,12 @@ import type { Issue } from '@/features/issues/components/board-utils.ts'
 import { statusDisplayName } from '@/features/issues/lib/status.ts'
 import { issuePriorityStyles } from '@/features/issues/utils/issue-utils.ts'
 
-export const getStoryPoints = function getStoryPoints(issue: Issue): string | null {
-  const field = (issue.customFields ?? []).find((selectedField) => selectedField.key === 'story_points')
-  return field?.value ?? null
+export const getStoryPoints = function getStoryPoints(issue: Issue): string | undefined {
+  const field = issue.customFields?.find((selectedField) => selectedField.key === 'story_points')
+  return field?.value
 }
 
-export const spBadge = function spBadge(pts: string | null): JSX.Element | undefined {
+export const spBadge = function spBadge(pts: string | undefined): JSX.Element | undefined {
   if (!isNonEmptyText(pts)) {
     return undefined
   }
