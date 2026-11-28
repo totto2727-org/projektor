@@ -37,6 +37,7 @@ const metrics = (): FlowMetrics => ({
   autonomyRatio: { avg: 0.75, count: 2, p50: 0.5, p90: 0.9 },
   bugShareOverTime: [
     { bucketStart: '2026-10-01', bugCount: 1, bugSharePercent: 0.25, total: 4 },
+    // oxlint-disable-next-line unicorn/no-null -- No issues means the API reports an undefined share as null.
     { bucketStart: '2026-10-02', bugCount: 0, bugSharePercent: null, total: 0 },
   ],
   bugTypeTracked: true,
