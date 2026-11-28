@@ -4,6 +4,8 @@ import { assert, describe, expect, test } from 'vite-plus/test'
 import { hashFeedbackToken } from '#commands/feedback.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { configureCore, env, getCoreLimiterCalls } from './fixture-api.ts'
 import {
@@ -28,6 +30,42 @@ import {
   readNativeJson,
   readNativeMcpResultText,
 } from './response-json.ts'
+
+const seedTwoProjectsSameWorkspace = async function seedTwoProjectsSameWorkspace(): Promise<{
+  roles: Awaited<ReturnType<typeof seedWorkspaceRoles>>
+  projA: Awaited<ReturnType<typeof seedProject>>
+  projB: Awaited<ReturnType<typeof seedProject>>
+  sourceId: string
+}> {
+  const roles = await seedWorkspaceRoles()
+  const projA = await seedProject(roles.workspace.id, 'PA')
+  const projB = await seedProject(roles.workspace.id, 'PB')
+  const created = await fetchNativeApi(
+    `http://localhost/api/projects/${projA.id}/feedback-sources`,
+    requestOptionsWithBody(
+      'POST',
+      authHeaders(roles.owner.token, roles.workspace.slug),
+      JSON.stringify({ name: "A's source" }),
+    ),
+  )
+  const { id: sourceId } = await readNativeJson(created, IdResponse)
+  return { roles, projA, projB, sourceId }
+}
+
+const seedRevokedSource = async function seedRevokedSource(
+  fixture: Readonly<{ projectId: string; token: string; slug: string }>,
+): Promise<string> {
+  const created = await fetchNativeApi(
+    `http://localhost/api/projects/${fixture.projectId}/feedback-sources`,
+    requestOptionsWithBody('POST', authHeaders(fixture.token, fixture.slug), JSON.stringify({ name: 'Doomed' })),
+  )
+  const { id } = await readNativeJson(created, IdResponse)
+  await fetchNativeApi(`http://localhost/api/projects/${fixture.projectId}/feedback-sources/${id}`, {
+    headers: authHeaders(fixture.token, fixture.slug),
+    method: 'DELETE',
+  })
+  return id
+}
 
 describe('feedback migration', () => {
   test('creates feedback_sources and feedback tables', async () => {
@@ -395,11 +433,10 @@ describe('feedback submit (public)', () => {
 
 const seedFeedbackRow = async function seedFeedbackRow(
   sourceId: string,
-  workspaceId: string,
-  projectId: string,
+  { workspaceId, projectId }: Readonly<{ workspaceId: string; projectId: string }>,
   opts: Readonly<{ body?: string; status?: string }> = {},
 ): Promise<string> {
-  const id = crypto.randomUUID()
+  const id = await runTestEffect(fixtureUuid)
   const now = currentEpochSeconds()
   await env.DB.prepare(
     `INSERT INTO feedback (id, source_id, workspace_id, project_id, body, status, created_at)
@@ -418,8 +455,8 @@ describe('feedback triage read/patch', () => {
       .bind(testFixture.projectId)
       .first<{ id: string }>()
     assert.exists(src)
-    await seedFeedbackRow(src.id, testFixture.workspaceId, testFixture.projectId, { body: 'a', status: 'new' })
-    await seedFeedbackRow(src.id, testFixture.workspaceId, testFixture.projectId, { body: 'b', status: 'reviewed' })
+    await seedFeedbackRow(src.id, testFixture, { body: 'a', status: 'new' })
+    await seedFeedbackRow(src.id, testFixture, { body: 'b', status: 'reviewed' })
 
     const all = await fetchNativeApi(`http://localhost/api/projects/${testFixture.projectId}/feedback`, {
       headers: authHeaders(testFixture.token, testFixture.slug),
@@ -474,7 +511,7 @@ describe('feedback triage read/patch', () => {
       .bind(proj.id)
       .first<{ id: string }>()
     assert.exists(src)
-    const fbId = await seedFeedbackRow(src.id, roles.workspace.id, proj.id)
+    const fbId = await seedFeedbackRow(src.id, { workspaceId: roles.workspace.id, projectId: proj.id })
 
     const viewerRes = await fetchNativeApi(
       `http://localhost/api/projects/${proj.id}/feedback/${fbId}`,
@@ -518,8 +555,8 @@ describe('feedback triage read/patch', () => {
       .bind(testFixture.projectId)
       .all<{ id: string; name: string }>()
     const [srcA, srcB] = sources.results
-    await seedFeedbackRow(srcA.id, testFixture.workspaceId, testFixture.projectId, { body: 'from a' })
-    await seedFeedbackRow(srcB.id, testFixture.workspaceId, testFixture.projectId, { body: 'from b' })
+    await seedFeedbackRow(srcA.id, testFixture, { body: 'from a' })
+    await seedFeedbackRow(srcB.id, testFixture, { body: 'from b' })
 
     const res = await fetchNativeApi(
       `http://localhost/api/projects/${testFixture.projectId}/feedback?sourceId=${srcA.id}`,
@@ -542,7 +579,7 @@ describe('feedback triage read/patch', () => {
       .bind(testFixture.projectId)
       .first<{ id: string }>()
     assert.exists(src)
-    const fbId = await seedFeedbackRow(src.id, testFixture.workspaceId, testFixture.projectId)
+    const fbId = await seedFeedbackRow(src.id, testFixture)
 
     const res = await fetchNativeApi(
       `http://localhost/api/projects/${testFixture.projectId}/feedback/${fbId}`,
@@ -646,6 +683,7 @@ describe('feedback source MCP tools', () => {
 
     const cleared = await callMcpTool(
       testFixture.workspaceId,
+      // oxlint-disable-next-line unicorn/no-null -- The MCP update explicitly clears the stored description.
       { arguments: { description: null, sourceId: id }, name: 'update_feedback_source' },
       authHeaders(testFixture.token, testFixture.slug),
     )
@@ -690,7 +728,7 @@ describe('feedback source MCP tools', () => {
     )
     const { id, token: oldToken } = mcpText(created, FeedbackSourceTokenResponse)
     // Existing feedback under this source
-    const fbId = await seedFeedbackRow(id, testFixture.workspaceId, testFixture.projectId, { body: 'keep me' })
+    const fbId = await seedFeedbackRow(id, testFixture, { body: 'keep me' })
 
     const rotated = await callMcpTool(
       testFixture.workspaceId,
@@ -736,7 +774,7 @@ describe('feedback convert-to-issue', () => {
       .bind(testFixture.projectId)
       .first<{ id: string }>()
     assert.exists(src)
-    const fbId = await seedFeedbackRow(src.id, testFixture.workspaceId, testFixture.projectId, {
+    const fbId = await seedFeedbackRow(src.id, testFixture, {
       body: 'The export button is broken',
     })
 
@@ -775,7 +813,7 @@ describe('feedback convert-to-issue', () => {
       .bind(proj.id)
       .first<{ id: string }>()
     assert.exists(src)
-    const fbId = await seedFeedbackRow(src.id, roles.workspace.id, proj.id)
+    const fbId = await seedFeedbackRow(src.id, { workspaceId: roles.workspace.id, projectId: proj.id })
 
     const res = await fetchNativeApi(`http://localhost/api/projects/${proj.id}/feedback/${fbId}/convert-to-issue`, {
       headers: authHeaders(roles.viewer.token, roles.workspace.slug),
@@ -801,7 +839,11 @@ describe('feedback convert-to-issue', () => {
       .bind(proj.id)
       .first<{ id: string }>()
     assert.exists(src)
-    const fbId = await seedFeedbackRow(src.id, roles.workspace.id, proj.id, { body: 'Fix this' })
+    const fbId = await seedFeedbackRow(
+      src.id,
+      { workspaceId: roles.workspace.id, projectId: proj.id },
+      { body: 'Fix this' },
+    )
 
     const res = await fetchNativeApi(`http://localhost/api/projects/${proj.id}/feedback/${fbId}/convert-to-issue`, {
       headers: authHeaders(roles.member.token, roles.workspace.slug),
@@ -816,7 +858,7 @@ describe('feedback convert-to-issue', () => {
     const src = await env.DB.prepare('SELECT id FROM feedback_sources WHERE project_id = ?')
       .bind(testFixture.projectId)
       .first<{ id: string }>()
-    const id = crypto.randomUUID()
+    const id = await runTestEffect(fixtureUuid)
     const now = currentEpochSeconds()
     assert.exists(src)
     await env.DB.prepare(
@@ -848,7 +890,7 @@ describe('feedback convert-to-issue', () => {
       .bind(testFixture.projectId)
       .first<{ id: string }>()
     assert.exists(src)
-    const fbId = await seedFeedbackRow(src.id, testFixture.workspaceId, testFixture.projectId, { body: 'Repeat me' })
+    const fbId = await seedFeedbackRow(src.id, testFixture, { body: 'Repeat me' })
 
     const first = await fetchNativeApi(
       `http://localhost/api/projects/${testFixture.projectId}/feedback/${fbId}/convert-to-issue`,
@@ -878,7 +920,7 @@ describe('covers PROJ-390: path params win over body-supplied ids', () => {
       .bind(testFixture.projectId)
       .first<{ id: string }>()
     assert.exists(src)
-    const fbId = await seedFeedbackRow(src.id, testFixture.workspaceId, testFixture.projectId)
+    const fbId = await seedFeedbackRow(src.id, testFixture)
 
     const res = await fetchNativeApi(
       `http://localhost/api/projects/${testFixture.projectId}/feedback/${fbId}`,
@@ -945,22 +987,6 @@ describe('covers PROJ-390: path params win over body-supplied ids', () => {
 })
 
 describe('covers PROJ-390: cross-project feedback source mutation is rejected', () => {
-  const seedTwoProjectsSameWorkspace = async function seedTwoProjectsSameWorkspace() {
-    const roles = await seedWorkspaceRoles()
-    const projA = await seedProject(roles.workspace.id, 'PA')
-    const projB = await seedProject(roles.workspace.id, 'PB')
-    const created = await fetchNativeApi(
-      `http://localhost/api/projects/${projA.id}/feedback-sources`,
-      requestOptionsWithBody(
-        'POST',
-        authHeaders(roles.owner.token, roles.workspace.slug),
-        JSON.stringify({ name: "A's source" }),
-      ),
-    )
-    const { id: sourceId } = await readNativeJson(created, IdResponse)
-    return { roles, projA, projB, sourceId }
-  }
-
   test("handles PATCH via project B's path 404s on project A's source", async () => {
     const { roles, projB, sourceId } = await seedTwoProjectsSameWorkspace()
     const res = await fetchNativeApi(
@@ -994,21 +1020,6 @@ describe('covers PROJ-390: cross-project feedback source mutation is rejected', 
 })
 
 describe('covers PROJ-390: mutating a revoked feedback source', () => {
-  const seedRevokedSource = async function seedRevokedSource(
-    fixture: Readonly<{ projectId: string; token: string; slug: string }>,
-  ): Promise<string> {
-    const created = await fetchNativeApi(
-      `http://localhost/api/projects/${fixture.projectId}/feedback-sources`,
-      requestOptionsWithBody('POST', authHeaders(fixture.token, fixture.slug), JSON.stringify({ name: 'Doomed' })),
-    )
-    const { id } = await readNativeJson(created, IdResponse)
-    await fetchNativeApi(`http://localhost/api/projects/${fixture.projectId}/feedback-sources/${id}`, {
-      headers: authHeaders(fixture.token, fixture.slug),
-      method: 'DELETE',
-    })
-    return id
-  }
-
   test('handles PATCH on an already-revoked source 409s', async () => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
     const id = await seedRevokedSource(testFixture)
@@ -1055,8 +1066,8 @@ describe('feedback read/triage MCP tools', () => {
       .bind(testFixture.projectId)
       .first<{ id: string }>()
     assert.exists(src)
-    await seedFeedbackRow(src.id, testFixture.workspaceId, testFixture.projectId, { body: 'new one' })
-    await seedFeedbackRow(src.id, testFixture.workspaceId, testFixture.projectId, {
+    await seedFeedbackRow(src.id, testFixture, { body: 'new one' })
+    await seedFeedbackRow(src.id, testFixture, {
       body: 'reviewed one',
       status: 'reviewed',
     })
@@ -1099,7 +1110,7 @@ describe('feedback read/triage MCP tools', () => {
       ),
     )
     const { id: sourceId } = await readNativeJson(create, IdResponse)
-    await seedFeedbackRow(sourceId, roles.workspace.id, proj.id)
+    await seedFeedbackRow(sourceId, { workspaceId: roles.workspace.id, projectId: proj.id })
 
     const res = await callMcpTool(
       roles.workspace.id,
@@ -1116,7 +1127,7 @@ describe('feedback read/triage MCP tools', () => {
       .bind(testFixture.projectId)
       .first<{ id: string }>()
     assert.exists(src)
-    const fbId = await seedFeedbackRow(src.id, testFixture.workspaceId, testFixture.projectId)
+    const fbId = await seedFeedbackRow(src.id, testFixture)
 
     const res = await callMcpTool(
       testFixture.workspaceId,
@@ -1142,7 +1153,7 @@ describe('feedback read/triage MCP tools', () => {
       ),
     )
     const { id: sourceId } = await readNativeJson(create, IdResponse)
-    const fbId = await seedFeedbackRow(sourceId, roles.workspace.id, proj.id)
+    const fbId = await seedFeedbackRow(sourceId, { workspaceId: roles.workspace.id, projectId: proj.id })
 
     const res = await mcpCall(
       roles.workspace.id,
@@ -1159,7 +1170,7 @@ describe('feedback read/triage MCP tools', () => {
       .bind(testFixture.projectId)
       .first<{ id: string }>()
     assert.exists(src)
-    const fbId = await seedFeedbackRow(src.id, testFixture.workspaceId, testFixture.projectId, {
+    const fbId = await seedFeedbackRow(src.id, testFixture, {
       body: 'The export button is broken',
     })
 
@@ -1185,7 +1196,7 @@ describe('feedback read/triage MCP tools', () => {
       .bind(testFixture.projectId)
       .first<{ id: string }>()
     assert.exists(src)
-    const fbId = await seedFeedbackRow(src.id, testFixture.workspaceId, testFixture.projectId, { body: 'Repeat me' })
+    const fbId = await seedFeedbackRow(src.id, testFixture, { body: 'Repeat me' })
 
     await mcpCall(
       testFixture.workspaceId,
@@ -1213,7 +1224,7 @@ describe('feedback read/triage MCP tools', () => {
       ),
     )
     const { id: sourceId } = await readNativeJson(create, IdResponse)
-    const fbId = await seedFeedbackRow(sourceId, roles.workspace.id, proj.id, { body: 'x' })
+    const fbId = await seedFeedbackRow(sourceId, { workspaceId: roles.workspace.id, projectId: proj.id }, { body: 'x' })
 
     const res = await mcpCall(
       roles.workspace.id,
