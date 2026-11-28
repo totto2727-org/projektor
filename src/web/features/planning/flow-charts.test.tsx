@@ -61,7 +61,7 @@ const first = (name: string): Record<string, unknown> => {
   }
   return props
 }
-const tooltipProps = function tooltipProps() {
+const tooltipProps = function tooltipProps(): ComponentProps<typeof ChartTooltipContent> {
   const { content } = first('Tooltip')
   if (!isValidElement<ComponentProps<typeof ChartTooltipContent>>(content)) {
     throw new Error('Missing tooltip content')
@@ -70,6 +70,7 @@ const tooltipProps = function tooltipProps() {
 }
 
 const emptyChartConfig = {}
+// oxlint-disable-next-line unicorn/no-null -- Recharts must retain explicit missing values alongside zero.
 const missingSeriesData = [{ missing: null, count: 0 }]
 const formatSeriesValue = (value: unknown): string => `formatted ${String(value)}`
 const seriesTooltip = <ChartTooltipContent hideLabel formatter={formatSeriesValue} />
