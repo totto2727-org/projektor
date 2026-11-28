@@ -385,6 +385,25 @@ describe('wiki semantic ServerFn contracts', () => {
     },
   )
 
+  test.each([
+    ['missing', {}, 200],
+    ['null', { baseRevisionId: JSON_NULL }, 409],
+    ['undefined', { baseRevisionId: undefined }, 409],
+    ['matching', { baseRevisionId: 'revision' }, 200],
+    ['stale', { baseRevisionId: 'stale-revision' }, 400],
+  ])('honors %s publication revision precondition through the real command', async (_label, condition, status) => {
+    const testFixture = await fixture()
+    const result = await testFixture.run(saveWikiPage, {
+      ...wikiPageInput('team', 'guide'),
+      title: 'Published',
+      content: 'Updated body',
+      expectedDraftRevision: JSON_NULL,
+      ...condition,
+    })
+    expect(result).toMatchObject(status === 200 ? { ok: true } : { ok: false, status })
+    expect(readGuideContent(testFixture.sqlite)).toStrictEqual({ content: status === 200 ? 'Updated body' : 'Body' })
+  })
+
   test('publishes canonical content through real commands and clears only the current user draft', async () => {
     const testFixture = await fixture()
     const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Wiki must not use HTTP'))

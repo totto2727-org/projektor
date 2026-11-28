@@ -16,7 +16,7 @@ import {
   Verified,
 } from '#contracts/web-schemas/wiki.ts'
 import { MAX_SLUG_LENGTH } from '#contracts/wiki-limits.ts'
-import { isWikiRevisionSpecified } from '#contracts/wiki-revision.ts'
+import { decodeWikiRevisionPrecondition } from '#contracts/wiki-revision.ts'
 import { EFFRONT } from '@/effront.ts'
 import { actionFailure } from '@/function-result.ts'
 import { RequestServices } from '@/request.ts'
@@ -224,12 +224,15 @@ export const saveWikiPage = EFFRONT.ServerFn.make({
       return yield* Effect.gen(function* () {
         yield* checkSameOriginMutation(services.request)
         const ctx = yield* resolveFunctionContext(input, { requireWorkspace: true })
+        const precondition = decodeWikiRevisionPrecondition(input, 'baseRevisionId')
         const value = yield* runCommand(ctx, (command) =>
           wikiCommands.publishWikiPage(command, input.slug, {
             title: input.title,
             content: input.content,
             expectedDraftRevision: input.expectedDraftRevision,
-            ...(isWikiRevisionSpecified(input.baseRevisionId) ? { baseRevisionId: input.baseRevisionId } : {}),
+            ...(precondition.kind === 'unconditional'
+              ? {}
+              : { baseRevisionId: precondition.kind === 'matches' ? precondition.revisionId : JSON_NULL }),
           }),
         ).pipe(
           Effect.flatMap((commandResult) => decodePublishedWikiPage(commandResult).pipe(Effect.mapError(dataError))),

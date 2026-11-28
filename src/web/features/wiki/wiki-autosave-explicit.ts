@@ -1,6 +1,7 @@
 import { Predicate } from 'effect'
 import type { RefObject } from 'react'
 
+import { JSON_NULL } from '#contracts/json-null.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import type { Published } from '#contracts/web-schemas/wiki.ts'
 import { unwrapResult } from '@/client/functions.ts'
@@ -47,7 +48,14 @@ const saveWikiPageEdit = async function saveWikiPageEdit(
         ['slug', snapshot.page.slug],
         ['title', snapshot.title],
         ['content', snapshot.content],
-        ['baseRevisionId', snapshot.base],
+        ...(snapshot.precondition.kind === 'unconditional'
+          ? []
+          : ([
+              [
+                'baseRevisionId',
+                snapshot.precondition.kind === 'matches' ? snapshot.precondition.revisionId : JSON_NULL,
+              ],
+            ] as const)),
         ['expectedDraftRevision', expectedDraftRevision],
       ]),
     ),

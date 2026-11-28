@@ -4,9 +4,19 @@ import { Predicate } from 'effect'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 
-import type { DraftStatus, ServerDraft, WikiPageData } from './wiki-page-model.ts'
+import { decodeWikiRevisionPrecondition } from '#contracts/wiki-revision.ts'
+import type { WikiRevisionPrecondition } from '#contracts/wiki-revision.ts'
+
+import type { DraftStatus, ServerDraft, WikiPageData, WikiSeed } from './wiki-page-model.ts'
 
 const DRAFT_AUTOSAVE_DELAY_MS = 1000
+const LATEST_REVISION_INDEX = 0
+
+export const initialDraftPrecondition = function initialDraftPrecondition(seed: WikiSeed): WikiRevisionPrecondition {
+  const condition = decodeWikiRevisionPrecondition(seed.page ?? {}, 'revisionId')
+  const latest = seed.revisions.at(LATEST_REVISION_INDEX)
+  return condition.kind === 'unconditional' && latest ? { kind: 'matches', revisionId: latest.id } : condition
+}
 
 /*
  * PROJ-495 (R13): server-side per-user draft autosave, replacing the PROJ-227
@@ -29,6 +39,7 @@ export interface DraftAutosaveOptions {
   page: WikiPageData | null
   draftBanner: ServerDraft | null | undefined
   baseRevisionId: string | null | undefined
+  basePrecondition: WikiRevisionPrecondition
   saving: boolean
   draftStatus: DraftStatus
 }
@@ -50,6 +61,7 @@ export interface DraftSnapshot {
   title: string
   content: string
   base: string | null | undefined
+  precondition: WikiRevisionPrecondition
 }
 
 type PersistDraft = (snapshot: DraftSnapshot) => void
@@ -62,19 +74,32 @@ const persistWritableDraft = function persistWritableDraft(
   if (Predicate.isNullish(page)) {
     return
   }
-  persistDraft({ base: options.baseRevisionId, content: options.editContent, page, title: options.editTitle })
+  persistDraft({
+    base: options.baseRevisionId,
+    precondition: options.basePrecondition,
+    content: options.editContent,
+    page,
+    title: options.editTitle,
+  })
 }
 
 const useDebouncedDraftWrite = function useDebouncedDraftWrite(
   options: DraftAutosaveOptions,
   persistDraft: PersistDraft,
 ): void {
-  const { editing, editTitle, editContent, page, draftBanner, baseRevisionId, saving, draftStatus } = options
+  const { editing, editTitle, editContent, page, draftBanner, baseRevisionId, basePrecondition, saving, draftStatus } =
+    options
   useEffect(() => {
     const timer =
       editing && page && !draftBanner && !saving && draftStatus === 'ready'
         ? setTimeout(() => {
-            persistDraft({ base: baseRevisionId, content: editContent, page, title: editTitle })
+            persistDraft({
+              base: baseRevisionId,
+              precondition: basePrecondition,
+              content: editContent,
+              page,
+              title: editTitle,
+            })
           }, DRAFT_AUTOSAVE_DELAY_MS)
         : undefined
     return () => {
@@ -82,7 +107,18 @@ const useDebouncedDraftWrite = function useDebouncedDraftWrite(
         clearTimeout(timer)
       }
     }
-  }, [editing, editTitle, editContent, page, draftBanner, baseRevisionId, saving, draftStatus, persistDraft])
+  }, [
+    editing,
+    editTitle,
+    editContent,
+    page,
+    draftBanner,
+    baseRevisionId,
+    saving,
+    draftStatus,
+    basePrecondition,
+    persistDraft,
+  ])
 }
 
 export const useDraftAutosaveLifecycle = function useDraftAutosaveLifecycle(

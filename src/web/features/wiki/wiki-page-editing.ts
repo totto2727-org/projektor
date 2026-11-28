@@ -7,18 +7,18 @@ import { useEffect, useRef, useState } from 'react'
 
 import { HTTP_CONFLICT } from '#contracts/http-status.ts'
 import { JSON_NULL } from '#contracts/json-null.ts'
-import { isWikiRevisionSpecified } from '#contracts/wiki-revision.ts'
+import { decodeWikiRevisionPrecondition } from '#contracts/wiki-revision.ts'
+import type { WikiRevisionPrecondition } from '#contracts/wiki-revision.ts'
 import { FunctionError, unwrapResult } from '@/client/functions.ts'
 
 import { getWikiDraftState, getWikiPage } from './actions.ts'
 import { EditFields } from './form-schemas.ts'
 import { useServerDraftAutosave } from './wiki-draft-autosave.ts'
-import { differsFromPublished } from './wiki-draft-lifecycle.ts'
+import { differsFromPublished, initialDraftPrecondition } from './wiki-draft-lifecycle.ts'
 import { useUnsavedChangesGuard } from './wiki-edit-unsaved-guard.ts'
 import type { DraftStatus, ServerDraft, WikiPageData, WikiSeed } from './wiki-page-model.ts'
 import { useWikiSeed } from './wiki-seed-context.ts'
 
-const LATEST_REVISION_INDEX = 0
 const INITIAL_EDIT_VERSION = 0
 const INITIAL_EDIT_SESSION = 0
 
@@ -84,12 +84,14 @@ const useWikiEditFields = function useWikiEditFields(seed: WikiSeed): Pick<
 > & {
   baseRevisionId: string | null | undefined
   editVersionRef: React.RefObject<number>
-  setBaseRevisionId: (value: string | null | undefined) => void
+  basePrecondition: WikiRevisionPrecondition
+  applyBasePrecondition: (value: WikiRevisionPrecondition) => void
 } {
+  const initialCondition = initialDraftPrecondition(seed)
   const defaultValues: typeof EditFields.Type = {
     title: seed.page?.title ?? '',
     content: seed.page?.content ?? '',
-    baseRevisionId: seed.page?.revisionId ?? seed.revisions.at(LATEST_REVISION_INDEX)?.id ?? null,
+    baseRevisionId: initialCondition.kind === 'matches' ? initialCondition.revisionId : JSON_NULL,
   }
   const editForm = useForm({
     defaultValues,
@@ -100,6 +102,7 @@ const useWikiEditFields = function useWikiEditFields(seed: WikiSeed): Pick<
     content: editContent,
     baseRevisionId,
   } = useSelector(editForm.store, (state) => state.values)
+  const [basePrecondition, setBasePrecondition] = useState<WikiRevisionPrecondition>(initialCondition)
   const editVersionRef = useRef(INITIAL_EDIT_VERSION)
   const setEditTitle = (value: string): void => {
     editVersionRef.current += 1
@@ -109,10 +112,20 @@ const useWikiEditFields = function useWikiEditFields(seed: WikiSeed): Pick<
     editVersionRef.current += 1
     editForm.setFieldValue('content', value)
   }
-  const setBaseRevisionId = (value: string | null | undefined): void => {
-    editForm.setFieldValue('baseRevisionId', value)
+  const applyBasePrecondition = (value: WikiRevisionPrecondition): void => {
+    setBasePrecondition(value)
+    editForm.setFieldValue('baseRevisionId', value.kind === 'matches' ? value.revisionId : JSON_NULL)
   }
-  return { editTitle, editContent, baseRevisionId, editVersionRef, setEditTitle, setEditContent, setBaseRevisionId }
+  return {
+    editTitle,
+    editContent,
+    baseRevisionId,
+    basePrecondition,
+    editVersionRef,
+    setEditTitle,
+    setEditContent,
+    applyBasePrecondition,
+  }
 }
 
 const useWikiDraftRecovery = (
@@ -160,9 +173,11 @@ const useWikiDraftRecovery = (
        * has changed since the draft was started.
        */
       if (draft && (draft.content !== page.content || draft.title !== page.title)) {
-        const pageChangedSince = isWikiRevisionSpecified(page.revisionId)
-          ? draft.baseRevisionId !== page.revisionId
-          : draft.updatedAt <= page.updated_at
+        const pageCondition = decodeWikiRevisionPrecondition(page, 'revisionId')
+        const pageChangedSince =
+          pageCondition.kind === 'unconditional'
+            ? draft.updatedAt <= page.updated_at
+            : draft.baseRevisionId !== (pageCondition.kind === 'matches' ? pageCondition.revisionId : JSON_NULL)
         setDraftBanner({ ...draft, pageChangedSince })
       }
       /*
@@ -254,7 +269,7 @@ const makeWikiEditStartActions = function makeWikiEditStartActions(editor: WikiE
   restoreDraft: () => void
 } {
   const { page, latestRevisionId, autosave } = editor
-  const { setEditTitle, setEditContent, setBaseRevisionId } = editor.fields
+  const { setEditTitle, setEditContent, applyBasePrecondition } = editor.fields
   const { sessionRef, setSaveError, setEditing } = editor.session
   const { draftBanner, setDraftBanner, setDraftStatus, loadDraftForEdit } = editor.recovery
   const { serverHasDraftRef } = autosave
@@ -279,7 +294,12 @@ const makeWikiEditStartActions = function makeWikiEditStartActions(editor: WikiE
      * PROJ-809: prefer the revision read together with this content; the separately
      * fetched revisions list can already include a save that the content predates.
      */
-    setBaseRevisionId(isWikiRevisionSpecified(page.revisionId) ? page.revisionId : latestRevisionId)
+    const pageCondition = decodeWikiRevisionPrecondition(page, 'revisionId')
+    applyBasePrecondition(
+      pageCondition.kind === 'unconditional'
+        ? decodeWikiRevisionPrecondition({ revisionId: latestRevisionId }, 'revisionId')
+        : pageCondition,
+    )
     setEditTitle(page.title)
     setEditContent(page.content)
     setEditing(true)
@@ -292,7 +312,7 @@ const makeWikiEditStartActions = function makeWikiEditStartActions(editor: WikiE
     }
     setEditTitle(draftBanner.title)
     setEditContent(draftBanner.content)
-    setBaseRevisionId(draftBanner.baseRevisionId)
+    applyBasePrecondition(decodeWikiRevisionPrecondition(draftBanner, 'baseRevisionId'))
     setDraftBanner(undefined)
     serverHasDraftRef.current = true
   }
@@ -373,24 +393,26 @@ const recordWikiSaveFailure = function recordWikiSaveFailure(
 
 const makeWikiSaveWithBase = function makeWikiSaveWithBase(
   editor: WikiEditEditor,
-): (baseOverride?: string | null) => Promise<void> {
+): (baseOverride?: WikiRevisionPrecondition) => Promise<void> {
   const { page, workspaceSlug } = editor
-  const { editTitle, editContent, baseRevisionId, editVersionRef, setBaseRevisionId } = editor.fields
+  const { editTitle, editContent, basePrecondition, editVersionRef, applyBasePrecondition } = editor.fields
   const { sessionRef, setSaving, setSaveError, setEditing, setConflict, startOperation, releaseOperation } =
     editor.session
   const { draftStatus, setDraftStatus, setDraftBanner } = editor.recovery
   const { skipLeaveFlushRef, adoptDraftState, publishDraft, needsReconciliation } = editor.autosave
-  const saveWithBase = async function saveWithBase(baseOverride?: string | null): Promise<void> {
+  const saveWithBase = async function saveWithBase(baseOverride?: WikiRevisionPrecondition): Promise<void> {
     if (!page || !startOperation()) {
       return
     }
     const version = editVersionRef.current
     const session = sessionRef.current
+    const precondition = baseOverride ?? basePrecondition
     const snapshot = {
       page,
       title: editTitle,
       content: editContent,
-      base: isWikiRevisionSpecified(baseOverride) ? baseOverride : baseRevisionId,
+      base: precondition.kind === 'matches' ? precondition.revisionId : JSON_NULL,
+      precondition,
     }
     const validateSnapshot = (): boolean => {
       if (!Schema.is(EditFields)({ title: snapshot.title, content: snapshot.content, baseRevisionId: snapshot.base })) {
@@ -449,7 +471,7 @@ const makeWikiSaveWithBase = function makeWikiSaveWithBase(
               current.title === snapshot.title &&
               current.content === snapshot.content
             ) {
-              setBaseRevisionId(current.revisionId)
+              applyBasePrecondition(decodeWikiRevisionPrecondition(current, 'revisionId'))
             }
           } catch {
             // Keep the prior publication precondition if the refreshed page cannot be read.
@@ -471,7 +493,7 @@ const makeWikiPublishActions = function makeWikiPublishActions(editor: WikiEditE
   overwriteWithMine: () => Promise<void>
 } {
   const { page, workspaceSlug } = editor
-  const { setBaseRevisionId } = editor.fields
+  const { applyBasePrecondition } = editor.fields
   const { setSaveError } = editor.session
   const { setDraftStatus } = editor.recovery
   const { adoptDraftState } = editor.autosave
@@ -496,13 +518,16 @@ const makeWikiPublishActions = function makeWikiPublishActions(editor: WikiEditE
       setDraftStatus('ready')
       const current = await readPublishedPage(workspaceSlug, page.slug)
       const base = current.revisionId
-      setBaseRevisionId(base)
+      const override: WikiRevisionPrecondition = Predicate.isNullish(base)
+        ? { kind: 'no-revision' }
+        : { kind: 'matches', revisionId: base }
+      applyBasePrecondition(override)
       /*
        * A legacy read without revisionId cannot establish an optimistic base. Send an
        * explicit null so overwrite succeeds only if the page truly has no revisions;
        * a string still guards against the exact revision that was just read.
        */
-      await saveWithBase(base ?? JSON_NULL)
+      await saveWithBase(override)
     } catch (caughtError) {
       setSaveError(wikiSaveErrorMessage(caughtError))
     }
@@ -521,7 +546,7 @@ export const useWikiEditing = function useWikiEditing(
   const session = useWikiEditState(seed)
   const recovery = useWikiDraftRecovery(seed, workspaceSlug, session.sessionRef)
   const { editing, saving, saveError, conflict, setEditing } = session
-  const { editTitle, editContent, baseRevisionId, setEditTitle, setEditContent } = fields
+  const { editTitle, editContent, baseRevisionId, basePrecondition, setEditTitle, setEditContent } = fields
   const { draftBanner, draftStatus } = recovery
   /*
    * The revision of the content the user started editing is frozen for optimistic
@@ -536,6 +561,7 @@ export const useWikiEditing = function useWikiEditing(
     page,
     draftBanner,
     baseRevisionId,
+    basePrecondition,
     saving,
     draftStatus,
   })

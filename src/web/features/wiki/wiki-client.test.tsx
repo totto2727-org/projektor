@@ -721,6 +721,44 @@ describe('wiki page client', () => {
       )
     })
 
+    test.each([
+      ['missing', undefined],
+      ['null', JSON_NULL],
+      ['existing', 'rev'],
+    ] as const)('preserves the %s revision intent when publishing', async (label, revisionId) => {
+      const initial = seed()
+      if (label === 'missing') {
+        delete initial.page.revisionId
+        initial.revisions = []
+      } else {
+        initial.page.revisionId = revisionId
+      }
+      render(<WikiPageClient initial={initial} />)
+      fireEvent.change(screen.getByLabelText('Markdown'), { target: { value: 'Edited' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(saveWikiPage).toHaveBeenCalledOnce())
+      const payload = vi.mocked(saveWikiPage).mock.calls[0][0]
+      expect(Object.hasOwn(payload, 'baseRevisionId')).toBe(label !== 'missing')
+      if (label !== 'missing') expect(payload.baseRevisionId).toBe(revisionId)
+    })
+
+    test.each([
+      ['missing', undefined],
+      ['null', JSON_NULL],
+    ] as const)('uses an explicit no-revision condition when overwriting a %s revision', async (label, revisionId) => {
+      vi.mocked(saveWikiPage).mockResolvedValueOnce({ message: 'Conflict', ok: false, status: 409 })
+      const initial = seed()
+      const current = { ...initial.page, project_id: initial.page.project_id ?? JSON_NULL, revisionId }
+      if (label === 'missing') delete current.revisionId
+      vi.mocked(getWikiPage).mockResolvedValueOnce({ ok: true, value: current })
+      render(<WikiPageClient initial={initial} />)
+      fireEvent.change(screen.getByLabelText('Markdown'), { target: { value: 'Retried' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Overwrite with mine' }))
+      await waitFor(() => expect(saveWikiPage).toHaveBeenCalledTimes(2))
+      expect(vi.mocked(saveWikiPage).mock.calls[1][0]).toMatchObject({ baseRevisionId: JSON_NULL })
+    })
+
     test('protects unsaved native navigation while allowing same-URL framework refresh', () => {
       const navigation = new EventTarget()
       vi.stubGlobal('navigation', navigation)
