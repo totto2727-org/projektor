@@ -120,6 +120,7 @@ const makeDomainFactory = function makeDomainFactory<R>(
   }
 }
 
+// oxlint-disable-next-line typescript/explicit-function-return-type -- Literal tuples infer each handler signature and ambient R; MCP parity reads their entries.
 const makeCollaborationHandlers = function makeCollaborationHandlers<R>(factory: DomainFactory<R>) {
   const { operation } = factory
   return fieldsInOrder([
@@ -186,6 +187,7 @@ const makeCollaborationHandlers = function makeCollaborationHandlers<R>(factory:
   ])
 }
 
+// oxlint-disable-next-line typescript/explicit-function-return-type -- Literal tuples infer each handler signature and ambient R; MCP parity reads their entries.
 const makeIssuesPlanningHandlers = function makeIssuesPlanningHandlers<R>(factory: DomainFactory<R>) {
   const { operation, globalRead } = factory
   return fieldsInOrder([
@@ -234,6 +236,7 @@ const makeIssuesPlanningHandlers = function makeIssuesPlanningHandlers<R>(factor
   ])
 }
 
+// oxlint-disable-next-line typescript/explicit-function-return-type -- Literal tuples infer each handler signature and ambient R; MCP parity reads their entries.
 const makeWikiHandlers = function makeWikiHandlers<R>(factory: DomainFactory<R>) {
   const { operation } = factory
   return fieldsInOrder([
@@ -272,6 +275,7 @@ const makeWikiHandlers = function makeWikiHandlers<R>(factory: DomainFactory<R>)
   ])
 }
 
+// oxlint-disable-next-line typescript/explicit-function-return-type -- Literal tuples infer each handler signature and ambient R; MCP parity reads their entries.
 const makeWorkspaceHandlers = function makeWorkspaceHandlers<R>(factory: DomainFactory<R>) {
   const { operation, personalCredential } = factory
   return fieldsInOrder([
