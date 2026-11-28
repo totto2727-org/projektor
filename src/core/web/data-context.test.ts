@@ -1,9 +1,9 @@
-import type { D1Database } from '@cloudflare/workers-types'
-import { Function, Iterable, Result } from 'effect'
+import { Iterable, Result } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { ApiError } from '#contracts/errors.ts'
 import { schema } from '#db'
+import { createTestDatabase } from '@/test/database.ts'
 
 import {
   authorizeDataEntity,
@@ -21,12 +21,14 @@ const project = {
   key: 'ALPHA',
   slug: 'alpha-project',
   name: 'Alpha',
+  // oxlint-disable-next-line unicorn/no-null -- The project row has no stored description.
   description: null,
   workspace_id: 'wa',
   workspace_slug: 'alpha',
   workspace_name: 'Alpha',
   open_issue_count: 0,
   backlog_issue_count: 0,
+  // oxlint-disable-next-line unicorn/no-null -- SQL NULL denotes an active project.
   archived_at: null,
   created_at: 1,
   updated_at: 1,
@@ -67,13 +69,13 @@ describe('frontend application data authorization', () => {
   })
 
   test('authorizes workspace wiki rows with null project and project entities against the visible catalog', () => {
+    // oxlint-disable-next-line unicorn/no-null -- A workspace wiki has a SQL NULL project foreign key.
     const wiki = { projectId: null, title: 'Workspace page' }
     expect(authorizeDataEntity(scope, 'wa', wiki)).toBe(wiki)
     expect(authorizeDataEntity(scope, 'wa', { projectId: 'pa' })).toStrictEqual({ projectId: 'pa' })
     expect(() => authorizeDataEntity(scope, 'wa', { projectId: 'hidden' })).toThrow(
       'Selected project is not accessible.',
     )
-    // oxlint-disable-next-line unicorn/no-useless-undefined -- The required entity argument models a missing row.
     expect(() => authorizeDataEntity(scope, 'wa', undefined)).toThrow('Not found.')
     expect(() => authorizeDataEntity({ ...scope, workspaces: [] }, 'wa', wiki)).toThrow(
       'Selected workspace is not accessible.',
@@ -94,17 +96,21 @@ describe('frontend application data authorization', () => {
   })
 
   test('binds data context to request services and rejects missing bindings', () => {
-    const db = { prepare: Function.constVoid } as unknown as D1Database
-    expect(makeDataContext({ db }, scope, 'wa')).toMatchObject({
-      db,
-      scope,
-      userId: 'u',
-      workspace,
-      workspaceId: 'wa',
-    })
-    expect(() => makeDataContext({ db: undefined as unknown as D1Database }, scope, 'wa')).toThrow(
-      'The application database is not configured.',
-    )
+    const database = createTestDatabase()
+    const { db } = database
+    try {
+      expect(makeDataContext({ db }, scope, 'wa')).toMatchObject({
+        db,
+        scope,
+        userId: 'u',
+        workspace,
+        workspaceId: 'wa',
+      })
+    } finally {
+      database.close()
+    }
+    // @ts-expect-error Simulate a runtime deployment missing the required D1 binding.
+    expect(() => makeDataContext({ db: undefined }, scope, 'wa')).toThrow('The application database is not configured.')
   })
 
   test('does not accept anonymous public membership as authenticated workspace authorization', () => {
@@ -116,6 +122,7 @@ describe('frontend application data authorization', () => {
   })
 
   test('redacts driver causes and preserves existing typed API errors', () => {
+    // oxlint-disable-next-line rules/require-tagged-error -- Exercise redaction of an ordinary untagged driver error.
     const error = dataError(new Error('SQL private credentials'))
     expect(error).toHaveProperty('_tag', 'ApiError')
     expect(error).toMatchObject({ message: 'Unable to load project data.', status: 500 })
