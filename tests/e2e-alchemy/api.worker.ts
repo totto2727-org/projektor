@@ -2,6 +2,7 @@ import type { ExecutionContext } from '@cloudflare/workers-types'
 import api from 'virtual:production-api-entrypoint'
 
 import { FixtureInitialization } from '#tests/fixture-initialization.ts'
+import type { ApiEnv } from '#types'
 
 import type FixtureCore from './core.worker'
 
@@ -10,7 +11,7 @@ export { RateLimiter, WorkspaceHub } from 'virtual:production-api-entrypoint'
 
 const readiness = new FixtureInitialization<{ migrations: number }>()
 
-type FixtureApiEnv = Parameters<typeof api.fetch>[1] & {
+type FixtureApiEnv = ApiEnv & {
   CORE: Pick<FixtureCore, 'initializeFixture' | 'reinitializeFixture'>
 }
 
