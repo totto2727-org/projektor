@@ -353,7 +353,7 @@ export const listIssues = function listIssues(
         .orderBy(desc(schema.issues.createdAt), desc(schema.issues.id))
         .limit(options.limit + NEXT_PAGE_LOOKAHEAD_ROWS)
       const hasMore = rows.length > options.limit
-      const items = hasMore ? rows.slice(0, options.limit) : rows
+      const items = hasMore ? rows.toSpliced(options.limit) : rows
       const last = Array.isReadonlyArrayNonEmpty(items) ? Array.lastNonEmpty(items) : undefined
       // oxlint-disable-next-line unicorn/no-null -- Issue pagination returns nullable total and nextCursor fields.
       return { items, total, nextCursor: hasMore && last ? `${last.created_at}:${last.id}` : null }
