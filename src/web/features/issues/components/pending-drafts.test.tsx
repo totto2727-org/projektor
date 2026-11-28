@@ -128,7 +128,7 @@ describe('covers pending issue drafts', () => {
     )
     expect(screen.queryByLabelText('Markdown draft')).toBeNull()
     expect(screen.getByText('Canonical saved body')).toBeInstanceOf(Element)
-    expect(loadDraft(draftKey('workspace', 'user:issue', 'body'))).toBeNull()
+    expect(loadDraft(draftKey('workspace', 'user:issue', 'body'))).toBeUndefined()
   })
 
   test('keeps edits made after mutation success while canonical refresh is pending', async () => {
@@ -253,7 +253,7 @@ describe('covers pending issue drafts', () => {
     await waitFor(() => {
       expect(screen.queryByLabelText('Markdown draft')).toBeNull()
     })
-    expect(loadDraft(draftKey('workspace', 'user:issue', 'body'))).toBeNull()
+    expect(loadDraft(draftKey('workspace', 'user:issue', 'body'))).toBeUndefined()
   })
 
   test('retains a failed comment draft and clears it only after a successful retry', async () => {
@@ -273,7 +273,7 @@ describe('covers pending issue drafts', () => {
       expect(screen.getByPlaceholderText('Add a comment…')).toHaveProperty('value', '')
     })
     expect(addComment).toHaveBeenCalledTimes(2)
-    expect(loadDraft(draftKey('workspace', 'user:issue', 'comment'))).toBeNull()
+    expect(loadDraft(draftKey('workspace', 'user:issue', 'comment'))).toBeUndefined()
   })
 
   test('retains a failed comment edit and allows it to be retried', async () => {
