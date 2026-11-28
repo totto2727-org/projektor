@@ -1,11 +1,10 @@
-import { DateTime, Option } from 'effect'
+import { DateTime } from 'effect'
 
 import { DAYS_PER_WEEK, SECONDS_PER_DAY, SECONDS_PER_WEEK } from './time.ts'
 
 const FIRST_SHORT_YEAR = 0
 const YEARS_PER_CENTURY = 100
 const SHORT_YEAR_BASE = 1900
-const CALENDAR_MONTH_OFFSET = 1
 const FIRST_MONDAY_EPOCH_DAY = 4
 const DEFAULT_BUCKET_HISTORY_WEEKS = 5
 const DEFAULT_WIP_HISTORY_DAYS = 30
@@ -22,29 +21,26 @@ export const mondayAtOrBefore = function mondayAtOrBefore(timestamp: number): nu
   return (dayIndex - daysSinceMonday) * SECONDS_PER_DAY
 }
 
-export const flowMetricsUtcMidnight = function flowMetricsUtcMidnight(now: Date): Option.Option<DateTime.Utc> {
-  const year = now.getUTCFullYear()
+export const flowMetricsUtcMidnight = function flowMetricsUtcMidnight(now: DateTime.Utc): DateTime.Utc {
+  const { year, month, day } = DateTime.toPartsUtc(now)
   // Preserve the reporting window's historical Date.UTC interpretation of years 0–99.
-  return DateTime.make({
+  return DateTime.makeUnsafe({
     year: year >= FIRST_SHORT_YEAR && year < YEARS_PER_CENTURY ? year + SHORT_YEAR_BASE : year,
-    month: now.getUTCMonth() + CALENDAR_MONTH_OFFSET,
-    day: now.getUTCDate(),
+    month,
+    day,
   })
 }
 
 /**
  * Return the Monday that starts the default reporting window, five weeks before the current Monday.
  *
- * @param {Date} now The reference date.
- * @returns {Date} The start of the reporting window at midnight UTC.
+ * @param {DateTime.Utc} now The reference date.
+ * @returns {DateTime.Utc} The start of the reporting window at midnight UTC.
  */
-export const defaultFlowMetricsStartDate = function defaultFlowMetricsStartDate(now: Date): Date {
+export const defaultFlowMetricsStartDate = function defaultFlowMetricsStartDate(now: DateTime.Utc): DateTime.Utc {
   const midnight = flowMetricsUtcMidnight(now)
-  if (Option.isNone(midnight)) {
-    return structuredClone(now)
-  }
-  const monday = DateTime.startOf(midnight.value, 'week', { weekStartsOn: 1 })
-  return DateTime.toDateUtc(DateTime.subtract(monday, { weeks: DEFAULT_BUCKET_HISTORY_WEEKS }))
+  const monday = DateTime.startOf(midnight, 'week', { weekStartsOn: 1 })
+  return DateTime.subtract(monday, { weeks: DEFAULT_BUCKET_HISTORY_WEEKS })
 }
 
 /**

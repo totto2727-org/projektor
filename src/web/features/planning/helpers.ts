@@ -46,7 +46,7 @@ export const issueHref = function issueHref(issue: SprintIssue, workspaceSlug: s
     .replaceAll(/^-|-$/gu, '')
   return `/projects/${encodeURIComponent(issue.project_key)}/issues/${issue.number}/${slug}?workspace=${encodeURIComponent(workspaceSlug)}`
 }
-export const defaultRange = function defaultRange(now = DateTime.toDateUtc(DateTime.nowUnsafe())): RangeState {
+export const defaultRange = function defaultRange(now = DateTime.nowUnsafe()): RangeState {
   const monday = defaultFlowMetricsStartDate(now)
   return {
     since: formatUtcDatePrefix(monday),
@@ -60,10 +60,7 @@ export const dateEpochStart = function dateEpochStart(date: string): number {
 export const dateEpochEnd = function dateEpochEnd(date: string): number {
   return dateEpochStart(date) + LAST_SECOND_OF_DAY
 }
-export const rangeFromUrl = function rangeFromUrl(
-  url: URL,
-  now = DateTime.toDateUtc(DateTime.nowUnsafe()),
-): RangeState {
+export const rangeFromUrl = function rangeFromUrl(url: URL, now = DateTime.nowUnsafe()): RangeState {
   const fallback = defaultRange(now)
   const date = (key: 'since' | 'until'): string => {
     const value = url.searchParams.get(key)

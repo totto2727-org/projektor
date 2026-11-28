@@ -302,7 +302,7 @@ export const ReviewLatencyChart = ({ data }: { data: FlowMetrics['reviewLatencyO
 const wipConfig = { count: chartSeries('WIP', accent) } satisfies ChartConfig
 const timestampDate = (value: number): string => {
   const seconds = Math.trunc(value) / MILLISECONDS_PER_SECOND
-  return formatUtcDatePrefix(DateTime.toDateUtc(DateTime.fromEpochSeconds(seconds)))
+  return formatUtcDatePrefix(DateTime.fromEpochSeconds(seconds))
 }
 
 const formatWipTick = function formatWipTick(value: number): string {

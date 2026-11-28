@@ -257,8 +257,16 @@ describe('planning SSR named shared queries on real migrated D1', () => {
     expect(invalidDistinctIssueTotal?.message).toContain('["totalDistinctIssues"]')
   })
 
+  test('uses the UTC calendar day and preserves short-year reporting windows', () => {
+    expect(defaultRange(DateTime.makeUnsafe('0098-12-31T23:30:00-01:00'))).toStrictEqual({
+      granularity: 'week',
+      since: '1998-11-23',
+      until: '0099-01-01',
+    })
+  })
+
   test('keeps the six-week weekly default and date normalization', () => {
-    const now = DateTime.toDateUtc(DateTime.makeUnsafe('2026-10-04T12:00:00Z'))
+    const now = DateTime.makeUnsafe('2026-10-04T12:00:00Z')
     expect(defaultRange(now)).toStrictEqual({
       granularity: 'week',
       since: '2026-08-24',

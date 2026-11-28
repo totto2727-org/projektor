@@ -1,12 +1,12 @@
 import { and, desc, eq, sql } from 'drizzle-orm'
 import type { Types } from 'effect'
-import { Array, DateTime, Effect, Option } from 'effect'
+import { Array, DateTime, Effect } from 'effect'
 
 import * as commands from '#commands/projects.ts'
 import { defaultFlowMetricsStartDate, flowMetricsUtcMidnight } from '#contracts/flow-metrics-range.ts'
 import { HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { LAST_SECOND_OF_DAY, MILLISECONDS_PER_SECOND } from '#contracts/time.ts'
+import { LAST_SECOND_OF_DAY } from '#contracts/time.ts'
 import {
   CreatedProjectSchema,
   ProjectMutationResultSchema,
@@ -53,18 +53,15 @@ type RecentProjectIssue = Pick<typeof schema.issues.$inferSelect, 'id' | 'number
   updated_at: typeof schema.issues.$inferSelect.updatedAt
 }
 
-const sixWeekRange = function sixWeekRange(now = DateTime.toDateUtc(DateTime.nowUnsafe())): {
+const sixWeekRange = function sixWeekRange(now = DateTime.nowUnsafe()): {
   since: number
   until: number
 } {
   const monday = defaultFlowMetricsStartDate(now)
   const midnight = flowMetricsUtcMidnight(now)
   return {
-    since: Math.floor(monday.getTime() / MILLISECONDS_PER_SECOND),
-    until:
-      Math.floor(
-        (Option.isSome(midnight) ? DateTime.toEpochMillis(midnight.value) : Number.NaN) / MILLISECONDS_PER_SECOND,
-      ) + LAST_SECOND_OF_DAY,
+    since: DateTime.toEpochSeconds(monday),
+    until: DateTime.toEpochSeconds(midnight) + LAST_SECOND_OF_DAY,
   }
 }
 

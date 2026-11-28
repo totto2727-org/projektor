@@ -17,11 +17,11 @@ const CALENDAR_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/u
 /**
  * Take the calendar prefix of the native ISO timestamp.
  *
- * @param {Date} date The date to format in UTC.
+ * @param {DateTime.Utc} date The date to format in UTC.
  * @returns {string} The first ten characters of the ISO timestamp.
  */
-export const formatUtcDatePrefix = function formatUtcDatePrefix(date: Date): string {
-  return date.toISOString().slice(ISO_DATE_START, ISO_DATE_LENGTH)
+export const formatUtcDatePrefix = function formatUtcDatePrefix(date: DateTime.Utc): string {
+  return DateTime.formatIso(date).slice(ISO_DATE_START, ISO_DATE_LENGTH)
 }
 
 const decodeDateString = Schema.decodeOption(Schema.DateFromString)
