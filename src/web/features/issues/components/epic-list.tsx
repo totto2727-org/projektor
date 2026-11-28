@@ -20,7 +20,8 @@ import { useUnsavedUnloadGuard } from '@/features/issues/utils/use-unsaved-unloa
 import type { EpicsInitialData } from '@/features/issues/views/epics-page.tsx'
 
 import { issueStatusStyles, sortIssues } from './board-utils.ts'
-import type { Issue, ProjectLookup as ProjectMeta, SortKey, TaskStatus } from './board-utils.ts'
+import type { Issue, ProjectLookup as ProjectMeta, SortKey } from './board-utils.ts'
+import type { StatusFilterOption } from './issue-list/derive.ts'
 import type { DateField } from './issue-list/filters-popover.tsx'
 import { FiltersPopover } from './issue-list/filters-popover.tsx'
 import { useIssueFilters } from './issue-list/use-issue-filters.ts'
@@ -73,18 +74,16 @@ const defaultCreateProjectId = function defaultCreateProjectId(
   return selected?.id ?? projects.at(FIRST_PROJECT_INDEX)?.id ?? ''
 }
 
-const computeDerivedStatuses = function computeDerivedStatuses(epics: Readonly<Issue[]>): TaskStatus[] {
-  const derived: TaskStatus[] = []
+const computeDerivedStatuses = function computeDerivedStatuses(epics: Readonly<Issue[]>): StatusFilterOption[] {
+  const derived: StatusFilterOption[] = []
   const seen = new Set<string>()
   Iterable.forEach(epics, (ep) => {
     if (isNonEmptyText(ep.status_id) && !seen.has(ep.status_id)) {
       seen.add(ep.status_id)
       derived.push({
         id: ep.status_id,
-        key: ep.status_key ?? ep.status_id,
         name: ep.status_name ?? ep.status_key ?? ep.status_id,
         category: ep.status_category ?? '',
-        color: null,
       })
     }
   })
@@ -103,7 +102,7 @@ const sortIndicator = function sortIndicator(
 }
 
 interface EpicListHeaderProps {
-  derivedStatuses: TaskStatus[]
+  derivedStatuses: StatusFilterOption[]
   filterStatuses: string[]
   setFilterStatuses: (statuses: string[] | ((prev: string[]) => string[])) => void
   filterPriorities: string[]

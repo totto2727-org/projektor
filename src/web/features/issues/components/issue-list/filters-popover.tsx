@@ -3,8 +3,8 @@ import type { JSX, Dispatch, SetStateAction } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { categoryColor } from '@/features/issues/components/board-utils.ts'
-import type { TaskStatus } from '@/features/issues/components/board-utils.ts'
 
+import type { StatusFilterOption } from './derive.ts'
 import { computeFiltersPopoverPosition } from './filters-popover-position.ts'
 import type { FiltersPopoverPos } from './filters-popover-position.ts'
 import { parseDateField } from './use-filter-url-sync.ts'
@@ -49,7 +49,7 @@ const StatusPills = ({
   filterStatuses,
   setFilterStatuses,
 }: {
-  derivedStatuses: Readonly<TaskStatus[]>
+  derivedStatuses: Readonly<StatusFilterOption[]>
   filterStatuses: string[]
   setFilterStatuses: Dispatch<SetStateAction<string[]>>
 }): JSX.Element => (
@@ -174,7 +174,7 @@ const DateRangeFilter = ({
 }
 
 interface FiltersPopoverProps {
-  derivedStatuses: Readonly<TaskStatus[]>
+  derivedStatuses: Readonly<StatusFilterOption[]>
   filterStatuses: string[]
   setFilterStatuses: Dispatch<SetStateAction<string[]>>
   filterPriorities: string[]

@@ -5,6 +5,8 @@ import type { Issue, TaskStatus } from '@/features/issues/components/board-utils
 
 import type { ProjectMeta } from './types.ts'
 
+export type StatusFilterOption = Pick<TaskStatus, 'id' | 'name' | 'category'>
+
 const hasStatusId = Schema.is(Schema.Struct({ status_id: Schema.NonEmptyString }))
 const hasProjectKey = Schema.is(Schema.Struct({ project_key: Schema.NonEmptyString }))
 const hasTypeKey = Schema.is(Schema.Struct({ type_key: Schema.NonEmptyString }))
@@ -29,12 +31,12 @@ export const deriveProjectDescription = function deriveProjectDescription(
  *
  * @param {Readonly<Issue[]>} issues The loaded issues used to derive a fallback status catalog.
  * @param {Readonly<TaskStatus[]>} statuses The status catalog supplied by the endpoint.
- * @returns {Readonly<TaskStatus[]>} The supplied status catalog, or the distinct statuses found in the loaded issues.
+ * @returns {Readonly<StatusFilterOption[]>} The supplied status catalog, or the distinct statuses found in the loaded issues.
  */
 export const deriveStatusOptions = function deriveStatusOptions(
   issues: Readonly<Issue[]>,
   statuses: Readonly<TaskStatus[]>,
-): Readonly<TaskStatus[]> {
+): Readonly<StatusFilterOption[]> {
   if (Array.isReadonlyArrayNonEmpty(statuses)) {
     return statuses
   }
@@ -46,10 +48,8 @@ export const deriveStatusOptions = function deriveStatusOptions(
           issue.status_id,
           {
             id: issue.status_id,
-            key: issue.status_key ?? '',
             name: issue.status_name ?? issue.status_key ?? '',
             category: issue.status_category ?? '',
-            color: null,
           },
         ]),
     ).values(),

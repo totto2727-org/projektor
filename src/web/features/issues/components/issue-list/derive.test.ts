@@ -80,8 +80,8 @@ describe('deriveStatusOptions from workflow statuses and issue data', () => {
       }),
     ]
     expect(deriveStatusOptions(issues, [])).toStrictEqual([
-      { category: 'todo', color: null, id: 's1', key: 'todo', name: 'To Do' },
-      { category: 'done', color: null, id: 's2', key: 'done', name: 'Done' },
+      { category: 'todo', id: 's1', name: 'To Do' },
+      { category: 'done', id: 's2', name: 'Done' },
     ])
   })
 

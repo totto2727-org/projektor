@@ -5,8 +5,9 @@ import type { ComponentProps, JSX, Dispatch, RefObject, SetStateAction } from 'r
 import { Button } from '@/components/ui/button.tsx'
 import { Select } from '@/components/ui/select.tsx'
 import type { SelectOption } from '@/components/ui/select.tsx'
-import type { Issue, SortKey, TaskStatus } from '@/features/issues/components/board-utils.ts'
+import type { Issue, SortKey } from '@/features/issues/components/board-utils.ts'
 
+import type { StatusFilterOption } from './derive.ts'
 import { FiltersPopover } from './filters-popover.tsx'
 import { SavedViewsControl } from './saved-views-control.tsx'
 import { SearchBox } from './search-box.tsx'
@@ -158,7 +159,7 @@ interface ToolbarProps extends FilterSelectsProps {
   searchInputRef: RefObject<HTMLInputElement | null>
   searchRoute: ComponentProps<typeof SearchBox>['route']
 
-  derivedStatuses: Readonly<TaskStatus[]>
+  derivedStatuses: Readonly<StatusFilterOption[]>
   saved: ReturnType<typeof useSavedViews>
 }
 
