@@ -12,7 +12,7 @@ import { testEnvironment } from './server/test/resources.ts'
 import { createTestDatabase } from './test/database.ts'
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
-const fixture = function fixture() {
+const fixture = function fixture(): ReturnType<typeof createTestDatabase> {
   resetAuthCachesForTests()
   const database = createTestDatabase()
   databases.push(database)
@@ -41,6 +41,7 @@ describe('request-scoped native services', () => {
     expect(
       isWebEnvironment({ CORE: { fetch: async () => new Response() }, ENVIRONMENT: 'production', BRAND_NAME: 42 }),
     ).toBe(false)
+    // oxlint-disable-next-line unicorn/no-null -- Boundary validation must reject a null environment.
     expect(isWebEnvironment(null)).toBe(false)
   })
 
