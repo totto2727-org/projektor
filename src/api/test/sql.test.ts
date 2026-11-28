@@ -27,13 +27,13 @@ describe('sanitizeFtsQuery (PROJ-518)', () => {
 
 describe('inChunks for bounded database operations', () => {
   test('returns an empty array without calling op for an empty input', async () => {
-    let called = false
-    const result = await inChunks([], async () => {
-      called = true
+    const calls: number[][] = []
+    const result = await inChunks([], async (chunk: number[]) => {
+      calls.push(chunk)
       return []
     })
     expect(result).toStrictEqual([])
-    expect(called).toBe(false)
+    expect(calls).toStrictEqual([])
   })
 
   test('makes a single call when the input is well under the D1 bound-parameter cap', async () => {
