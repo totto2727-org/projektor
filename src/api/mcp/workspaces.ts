@@ -122,6 +122,7 @@ export const workspacesTools: MCPTool[] = [
     annotations: DESTRUCTIVE,
     description: 'Remove a member from the workspace. Owner only. Cannot remove yourself.',
     async handler(input, ctx) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string userId; direct calls still forward their supplied value.
       const { userId } = input as { userId: string }
       return removeMember(ctx, userId)
     },
@@ -134,6 +135,7 @@ export const workspacesTools: MCPTool[] = [
     annotations: DESTRUCTIVE,
     description: "Change a workspace member's role. Owner only.",
     async handler(input, ctx) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string userId and a declared role; direct calls still reach service validation.
       const { userId, role } = input as { userId: string; role: string }
       return updateMemberRole(ctx, userId, { role })
     },
