@@ -30,6 +30,7 @@ export interface Prefs {
   sidebar: SidebarPreference
 }
 
+// oxlint-disable-next-line react/forbid-component-props -- Button applies the account trigger's width and spacing to its visible slot.
 const accountButton = <Button variant='ghost' className='max-w-full gap-2' />
 
 const AVATAR_INITIALS_LENGTH = 2
@@ -123,6 +124,7 @@ export const AccountMenu = ({
   }
   const renderAccountTrigger = (): JSX.Element => (
     <DropdownMenuTrigger aria-label={`Account: ${user.name || user.email}`} render={accountButton}>
+      {/* oxlint-disable-next-line react/forbid-component-props -- Avatar applies its size to the rendered account image. */}
       <Avatar className='size-7'>
         <AvatarFallback>{initials(user.name, user.email)}</AvatarFallback>
       </Avatar>
@@ -141,6 +143,7 @@ export const AccountMenu = ({
   )
 
   const renderAccountItems = (): JSX.Element => (
+    // oxlint-disable-next-line react/forbid-component-props -- Menu content forwards the account popup width to its rendered slot.
     <DropdownMenuContent align='end' sideOffset={8} className='w-60'>
       {renderAccountLabel()}
       <DropdownMenuSeparator />
