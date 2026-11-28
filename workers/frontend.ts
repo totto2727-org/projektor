@@ -22,7 +22,7 @@ class FrontendIdentity extends Cloudflare.Worker<FrontendIdentity>()(
       vite: { rootDir: '.', viteEnvironments: { entry: 'rsc', children: ['ssr'] } },
     }
   }),
-  Effect.promise(() => import('@/worker.ts')).pipe(Effect.flatMap(({ makeWebWorker }) => makeWebWorker())),
+  Effect.promise(async () => import('@/worker.ts')).pipe(Effect.flatMap(({ makeWebWorker }) => makeWebWorker())),
 ) {}
 
 export const Frontend = FrontendIdentity.pipe(adopt(true), RemovalPolicy.retain())
