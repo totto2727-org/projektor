@@ -71,7 +71,7 @@ const usePageActionMenu = (): {
     [],
   )
 
-  const openMenu = useCallback(function openMenu(): void {
+  const openMenu = useCallback((): void => {
     const rect = triggerRef.current?.getBoundingClientRect()
     if (rect) {
       setPos({
@@ -297,6 +297,17 @@ const renderDesktopPageActions = ({
   </>
 )
 
+const renderEditingPageActions = (onSave: () => void, onCancelEdit: () => void, saving: boolean): JSX.Element => (
+  <>
+    <Button variant='primary' onClick={onSave} disabled={saving}>
+      {saving ? 'Saving…' : 'Save'}
+    </Button>
+    <Button variant='outline' onClick={onCancelEdit} disabled={saving}>
+      Cancel
+    </Button>
+  </>
+)
+
 export const PageHeader = ({
   editing,
   pageId,
@@ -336,16 +347,6 @@ export const PageHeader = ({
       onEditTitleChange(event.target.value)
     },
     [onEditTitleChange],
-  )
-  const renderEditingPageActions = (): JSX.Element => (
-    <>
-      <Button variant='primary' onClick={onSave} disabled={saving}>
-        {saving ? 'Saving…' : 'Save'}
-      </Button>
-      <Button variant='outline' onClick={onCancelEdit} disabled={saving}>
-        Cancel
-      </Button>
-    </>
   )
 
   const editButton = (
@@ -395,7 +396,7 @@ export const PageHeader = ({
 
       {!isPublicViewer && (
         <div className='flex gap-2 shrink-0 max-sm:shrink'>
-          {editing ? renderEditingPageActions() : renderBrowsingActions()}
+          {editing ? renderEditingPageActions(onSave, onCancelEdit, saving) : renderBrowsingActions()}
         </div>
       )}
     </header>

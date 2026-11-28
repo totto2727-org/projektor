@@ -19,13 +19,7 @@ const renderWikiAttachmentPicker = (
   uploadFile: File | undefined,
 ): JSX.Element => (
   <label className='relative cursor-pointer'>
-    <input
-      type='file'
-      name='file'
-      required
-      className='sr-only'
-      onChange={onFileChange}
-    />
+    <input type='file' name='file' required className='sr-only' onChange={onFileChange} />
     <Button as='span' variant='outline' size='sm'>
       {uploadFile ? uploadFile.name : 'Choose file'}
     </Button>
@@ -51,26 +45,35 @@ export const AttachmentUploadForm = ({
   const valid = useSelector(form.store, (state) => state.isValid)
   const errors = useSelector(form.store, (state): ValidationError[] => state.fieldMeta.file?.errors ?? [])
   const validatedSubmit = useRef(false)
-  const submit = useCallback(async function submit(event: React.SyntheticEvent<HTMLFormElement>): Promise<void> {
-    if (validatedSubmit.current) {
-      validatedSubmit.current = false
-      return
-    }
-    event.preventDefault()
-    const nativeForm = event.currentTarget
-    await form.validate('change')
-    if (!form.state.isValid) {
-      return
-    }
-    validatedSubmit.current = true
-    nativeForm.requestSubmit()
-  }, [form])
-  const onSubmit = useCallback((event: React.SyntheticEvent<HTMLFormElement>): void => {
-    void submit(event)
-  }, [submit])
-  const onFileChange = useCallback((event: React.ChangeEvent<HTMLInputElement>): void => {
-    form.setFieldValue('file', event.currentTarget.files?.[0])
-  }, [form])
+  const submit = useCallback(
+    async (event: React.SyntheticEvent<HTMLFormElement>): Promise<void> => {
+      if (validatedSubmit.current) {
+        validatedSubmit.current = false
+        return
+      }
+      event.preventDefault()
+      const nativeForm = event.currentTarget
+      await form.validate('change')
+      if (!form.state.isValid) {
+        return
+      }
+      validatedSubmit.current = true
+      nativeForm.requestSubmit()
+    },
+    [form],
+  )
+  const onSubmit = useCallback(
+    (event: React.SyntheticEvent<HTMLFormElement>): void => {
+      void submit(event)
+    },
+    [submit],
+  )
+  const onFileChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>): void => {
+      form.setFieldValue('file', event.currentTarget.files?.[0])
+    },
+    [form],
+  )
   if (!seed.page) {
     return undefined
   }

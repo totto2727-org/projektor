@@ -21,6 +21,20 @@ const renderCreatePageTitleLabel = (id: string): JSX.Element => (
   </label>
 )
 
+const renderCreatePageEditor = (formId: string, content: string, onChange: (value: string) => void): JSX.Element => (
+  <>
+    <div id={`${formId}-content-caption`} className='block font-medium text-sm text-text-base mb-1'>
+      Content (Markdown)
+    </div>
+    <MarkdownEditor
+      ariaLabelledBy={`${formId}-content-caption`}
+      value={content}
+      onChange={onChange}
+      minHeight='280px'
+    />
+  </>
+)
+
 export interface WikiPageCreation {
   form: WikiCreateForm
   parentTitle: string | undefined
@@ -37,32 +51,24 @@ export const CreatePageForm = ({ creation }: { creation: WikiPageCreation }): JS
     onCreateTitleChange,
     onCreateSlugChange,
   } = form
-  const onTitleChange = useCallback((event: React.ChangeEvent<HTMLInputElement>): void => {
-    onCreateTitleChange(event.target.value)
-  }, [onCreateTitleChange])
-  const onSlugChange = useCallback((event: React.ChangeEvent<HTMLInputElement>): void => {
-    onCreateSlugChange(event.target.value)
-  }, [onCreateSlugChange])
+  const onTitleChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>): void => {
+      onCreateTitleChange(event.target.value)
+    },
+    [onCreateTitleChange],
+  )
+  const onSlugChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>): void => {
+      onCreateSlugChange(event.target.value)
+    },
+    [onCreateSlugChange],
+  )
   const formId = useId()
   const templateOptions = useMemo<SelectOption[]>(
     () => [BLANK_TEMPLATE_OPTION, ...templates.map(({ slug: value, title: label }) => ({ label, value }))],
     [templates],
   )
   const selectedTemplate = templates.find((template) => template.slug === form.createTemplateSlug)
-
-  const renderCreatePageEditor = (): JSX.Element => (
-    <>
-      <div id={`${formId}-content-caption`} className='block font-medium text-sm text-text-base mb-1'>
-        Content (Markdown)
-      </div>
-      <MarkdownEditor
-        ariaLabelledBy={`${formId}-content-caption`}
-        value={form.createContent}
-        onChange={handleContentChange}
-        minHeight='280px'
-      />
-    </>
-  )
 
   return (
     <div>
@@ -117,7 +123,7 @@ export const CreatePageForm = ({ creation }: { creation: WikiPageCreation }): JS
             Content will be seeded from the &quot;{selectedTemplate.title}&quot; template on create.
           </p>
         ) : (
-          renderCreatePageEditor()
+          renderCreatePageEditor(formId, form.createContent, handleContentChange)
         )}
       </div>
       <div className='flex gap-2'>
