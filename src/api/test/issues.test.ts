@@ -1,11 +1,14 @@
 import { Schema } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+
 import { env } from './fixture-api.ts'
-import { authHeaders } from './helpers.ts'
-import { seedScenarioFixture } from './issues/scenario-fixture.ts'
+import { authHeaders, seedMember, seedUser, seedTaskType } from './helpers.ts'
+import { seedScenarioFixture, seedOwnerMcpFixture } from './issues/scenario-fixture.ts'
+import { seedTestData, mcpCall as callEndpoint, callMcpTool, IssuePageResponse } from './mcp/endpoint-fixture.ts'
 import { fetchNativeApi } from './native-fetch.ts'
-import { IdResponse, readNativeJson } from './response-json.ts'
+import { IdResponse, readNativeJson, parseNativeMcpText, readNativeMcpResultText } from './response-json.ts'
 
 describe('issues API', () => {
   test('handles GET /api/issues returns empty list initially', async () => {
@@ -90,5 +93,180 @@ describe('issues API', () => {
     })
     const fetched = await readNativeJson(getRes, Schema.Struct({ url: Schema.String }))
     expect(fetched.url).toBe(`/projects/PROJ/issues/${created.number}/wiki-full-text-search`)
+  })
+})
+describe('covers MCP endpoint', () => {
+  // --- Issues: REST/MCP parity tests ---
+
+  test('covers MCP create_issue with assigneeId and labels persists them', async () => {
+    const { headers, projectId, workspaceId } = await seedTestData()
+    const assignee = await seedUser('mcp-assignee@example.com')
+    await seedMember(workspaceId, assignee.id)
+
+    const createRes = await callMcpTool(
+      workspaceId,
+      {
+        name: 'create_issue',
+        arguments: {
+          projectId,
+          title: 'With assignee',
+          assigneeId: assignee.id,
+          labels: ['mcp', 'test'],
+        },
+      },
+      headers,
+    )
+    const created = parseNativeMcpText(createRes.result.content[0].text, IdResponse)
+    expect(isNonEmptyText(created.id)).toBe(true)
+
+    const getRes = await fetchNativeApi(`http://localhost/api/issues/${created.id}`, { headers })
+    const issue = await readNativeJson(getRes, Schema.Struct({ assignee_id: Schema.String, labels: Schema.String }))
+    expect(issue.assignee_id).toBe(assignee.id)
+    expect(JSON.parse(issue.labels)).toStrictEqual(['mcp', 'test'])
+  })
+
+  test('covers MCP update_issue with assigneeId and labels updates them', async () => {
+    const { headers, projectId, workspaceId } = await seedTestData()
+    const assignee = await seedUser('mcp-upd-assignee@example.com')
+    await seedMember(workspaceId, assignee.id)
+
+    const createRes = await callMcpTool(
+      workspaceId,
+      { name: 'create_issue', arguments: { projectId, title: 'Before update' } },
+      headers,
+    )
+    const { id } = parseNativeMcpText(createRes.result.content[0].text, IdResponse)
+
+    await callEndpoint(
+      workspaceId,
+      { name: 'update_issue', arguments: { id, assigneeId: assignee.id, labels: ['updated'] } },
+      headers,
+    )
+
+    const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, { headers })
+    const issue = await readNativeJson(getRes, Schema.Struct({ assignee_id: Schema.String, labels: Schema.String }))
+    expect(issue.assignee_id).toBe(assignee.id)
+    expect(JSON.parse(issue.labels)).toStrictEqual(['updated'])
+  })
+
+  test('covers MCP list_issues with assignee filter returns same subset as REST', async () => {
+    const { headers, projectId, workspaceId } = await seedTestData()
+    const assignee = await seedUser('mcp-list-assignee@example.com')
+    await seedMember(workspaceId, assignee.id)
+
+    // Create two issues; only one assigned
+    await callEndpoint(workspaceId, { name: 'create_issue', arguments: { projectId, title: 'Unassigned' } }, headers)
+    await callEndpoint(
+      workspaceId,
+      { name: 'create_issue', arguments: { projectId, title: 'Assigned', assigneeId: assignee.id } },
+      headers,
+    )
+
+    // MCP filter
+    const mcpRes = await callMcpTool(
+      workspaceId,
+      { name: 'list_issues', arguments: { assignee: assignee.id } },
+      headers,
+    )
+    const mcpData = parseNativeMcpText(mcpRes.result.content[0].text, IssuePageResponse)
+    expect(mcpData.items).toHaveLength(1)
+    expect(mcpData.items[0]).toHaveProperty('title', 'Assigned')
+
+    // REST filter — same result
+    const restRes = await fetchNativeApi(`http://localhost/api/issues?assignee=${assignee.id}`, {
+      headers,
+    })
+    const restData = await readNativeJson(restRes, IssuePageResponse)
+    expect(restData.items).toHaveLength(1)
+    expect(restData.items[0]).toHaveProperty('title', 'Assigned')
+  })
+})
+describe('issues MCP — typeId', () => {
+  test('covers MCP create_issue with typeId persists the type', async () => {
+    const { mcpCall, projectId, slug, token, workspaceId } = await seedOwnerMcpFixture()
+    const { id: typeId } = await seedTaskType(workspaceId, { key: 'epic', name: 'Epic' })
+
+    const createResp = await mcpCall({
+      arguments: { projectId, title: 'Epic issue', typeId },
+      name: 'create_issue',
+    })
+    expect(createResp.error).toBeUndefined()
+    const { id } = parseNativeMcpText(readNativeMcpResultText(createResp.result), IdResponse)
+
+    const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
+      headers: authHeaders(token, slug),
+    })
+    const issue = await readNativeJson(getRes, Schema.Struct({ type_id: Schema.String, type_key: Schema.String }))
+    expect(issue.type_id).toBe(typeId)
+    expect(issue.type_key).toBe('epic')
+  })
+
+  /*
+   * Regression for PROJ-69: seeded default task types use 32-char hex hash IDs
+   * (not dashed UUIDs). The typeId schema must accept them, or the seeded Epic
+   * type can never be assigned to an issue.
+   */
+  test('covers MCP create_issue accepts a seeded-style 32-hex (non-UUID) typeId', async () => {
+    const { mcpCall, projectId, slug, token, workspaceId } = await seedOwnerMcpFixture()
+    const hashId = 'ea3df70345804c3d26ebf139816cae8f'
+    const { id: typeId } = await seedTaskType(workspaceId, {
+      id: hashId,
+      key: 'epic',
+      name: 'Epic',
+    })
+    expect(typeId).toBe(hashId)
+
+    const createResp = await mcpCall({
+      arguments: { projectId, title: 'Epic via hash id', typeId },
+      name: 'create_issue',
+    })
+    expect(createResp.error).toBeUndefined()
+    const { id } = parseNativeMcpText(readNativeMcpResultText(createResp.result), IdResponse)
+
+    const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
+      headers: authHeaders(token, slug),
+    })
+    const issue = await readNativeJson(getRes, Schema.Struct({ type_id: Schema.String }))
+    expect(issue.type_id).toBe(hashId)
+  })
+
+  test('covers MCP update_issue sets typeId on an existing issue', async () => {
+    const { mcpCall, projectId, slug, token, workspaceId } = await seedOwnerMcpFixture()
+    const { id: typeId } = await seedTaskType(workspaceId, { key: 'story', name: 'Story' })
+
+    const createResp = await mcpCall({
+      arguments: { projectId, title: 'No type yet' },
+      name: 'create_issue',
+    })
+    const { id } = parseNativeMcpText(readNativeMcpResultText(createResp.result), IdResponse)
+
+    const updateResp = await mcpCall({ arguments: { id, typeId }, name: 'update_issue' })
+    expect(updateResp.error).toBeUndefined()
+
+    const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
+      headers: authHeaders(token, slug),
+    })
+    const issue = await readNativeJson(getRes, Schema.Struct({ type_id: Schema.String }))
+    expect(issue.type_id).toBe(typeId)
+  })
+
+  test('covers MCP update_issue clears typeId with null', async () => {
+    const { mcpCall, projectId, slug, token, workspaceId } = await seedOwnerMcpFixture()
+    const { id: typeId } = await seedTaskType(workspaceId, { key: 'bug', name: 'Bug' })
+
+    const createResp = await mcpCall({
+      arguments: { projectId, title: 'Typed issue', typeId },
+      name: 'create_issue',
+    })
+    const { id } = parseNativeMcpText(readNativeMcpResultText(createResp.result), IdResponse)
+
+    // oxlint-disable-next-line unicorn/no-null -- The tool must clear the persisted type when its argument is explicitly null.
+    await mcpCall({ arguments: { id, typeId: null }, name: 'update_issue' })
+
+    const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
+      headers: authHeaders(token, slug),
+    })
+    const issue = await readNativeJson(getRes, Schema.Struct({ type_id: Schema.Union([Schema.String, Schema.Null]) }))
+    expect(issue.type_id).toBeNull()
   })
 })
