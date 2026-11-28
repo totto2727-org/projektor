@@ -1,25 +1,36 @@
 import { OAuthProvider } from '@cloudflare/workers-oauth-provider'
-import { Iterable, Predicate } from 'effect'
+import { Data, Iterable, Predicate } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { providerOptions } from '#contracts/oauth-provider.ts'
 import { OAUTH_PURGE_STATE_KEY, purgeOAuthPage } from '#core/api/oauth-purge.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { parseStoredJson } from '#tests/kv-json.ts'
-import { runIndexedInOrder, runInOrder } from '#tests/run-effect.ts'
+import { runTestEffect, runIndexedInOrder, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 
-const memoryNamespace = function memoryNamespace() {
+class KvFault extends Data.TaggedError('KvFault')<{ message: string }> {}
+interface MemoryNamespace {
+  values: Map<string, string>
+  scans: { prefix: string; cursor?: string }[]
+  namespace: KVNamespace
+  failGet: (key?: string) => void
+  failPut: (value: boolean) => void
+}
+const memoryNamespace = function memoryNamespace(): MemoryNamespace {
   const values = new Map<string, string>()
   const scans: { prefix: string; cursor?: string }[] = []
   const faults: { readKey?: string; put: boolean } = { put: false }
   const namespace = {
     async get(key: string, options?: string | { type?: string }) {
       if (key === faults.readKey) {
-        throw new Error('Injected KV read failure')
+        throw new KvFault({ message: 'Injected KV read failure' })
       }
       const value = values.get(key)
       if (Predicate.isNullish(value)) {
+        // oxlint-disable-next-line unicorn/no-null -- KVNamespace.get resolves to null for a missing key.
         return null
       }
       const type = Predicate.isString(options) ? options : options?.type
@@ -27,7 +38,7 @@ const memoryNamespace = function memoryNamespace() {
     },
     async put(key: string, value: string) {
       if (faults.put) {
-        throw new Error('Injected KV checkpoint failure')
+        throw new KvFault({ message: 'Injected KV checkpoint failure' })
       }
       values.set(key, value)
     },
@@ -37,8 +48,9 @@ const memoryNamespace = function memoryNamespace() {
     async list(options?: KVNamespaceListOptions) {
       const prefix = options?.prefix ?? ''
       scans.push({ prefix, cursor: options?.cursor ?? undefined })
+      const cursor = options?.cursor ?? ''
       const names = [...values.keys()]
-        .filter((key) => key.startsWith(prefix) && (!options?.cursor || key > options.cursor))
+        .filter((key) => key.startsWith(prefix) && (!isNonEmptyText(cursor) || key > cursor))
         .toSorted()
       const selected = names.slice(0, options?.limit ?? 1000)
       const complete = selected.length === names.length
@@ -46,6 +58,7 @@ const memoryNamespace = function memoryNamespace() {
         keys: selected.map((name) => ({ name })),
         list_complete: complete,
         cursor: complete ? '' : selected.at(-1),
+        // oxlint-disable-next-line unicorn/no-null -- KV listing has no cache status for this in-memory namespace.
         cacheStatus: null,
       }
     },
@@ -74,7 +87,8 @@ const fixture = function fixture() {
   put('client:client', { clientId: 'client' })
   const grant = (id: string, userId = 'u', extra: Record<string, unknown> = {}): Map<string, string> =>
     put(`grant:${userId}:${id}`, { id, userId, clientId: 'client', ...extra })
-  const state = () => parseStoredJson(checkpoints.values.get(OAUTH_PURGE_STATE_KEY) ?? 'null')
+  const state = (): ReturnType<typeof parseStoredJson> =>
+    parseStoredJson(checkpoints.values.get(OAUTH_PURGE_STATE_KEY) ?? 'null')
   return {
     storage,
     checkpoints,
@@ -89,8 +103,8 @@ const fixture = function fixture() {
 
 describe('official OAuth cleanup durable pagination', () => {
   test('resumes an opaque native KV cursor and reaches a late expired grant', async () => {
-    const clientId = `purge-${crypto.randomUUID()}`
-    const userId = `purge-${crypto.randomUUID()}`
+    const clientId = `purge-${await runTestEffect(fixtureUuid)}`
+    const userId = `purge-${await runTestEffect(fixtureUuid)}`
     const keys = [`client:${clientId}`]
     const provider = new OAuthProvider(
       providerOptions<{ OAUTH_KV: KVNamespace }>({ fetch: () => new Response('Not found', { status: 404 }) }),
