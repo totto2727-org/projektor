@@ -19,7 +19,8 @@ import { WikiMetadataCard } from './wiki-metadata-card.tsx'
 import { PageHeader } from './wiki-page-action-menu.tsx'
 import { CreatePageForm } from './wiki-page-creation.tsx'
 import type { WikiPageCreation } from './wiki-page-creation.tsx'
-import type { ServerDraft, WikiPageData, WikiSeed } from './wiki-page-model.ts'
+import type { WikiPageLoadState } from './wiki-page-data.ts'
+import type { ServerDraft, WikiPageData } from './wiki-page-model.ts'
 import { usePublicViewer } from './wiki-seed-context.ts'
 
 const FIRST_INNER_BREADCRUMB = 1
@@ -460,7 +461,7 @@ export const WikiMainContent = (
   props: Readonly<{
     creation: WikiPageCreation
     slug: string
-    pageData: Pick<WikiSeed, 'page'> & { loading: boolean; error: string | undefined }
+    pageData: Pick<WikiPageLoadState, 'page' | 'loading' | 'error'>
     article: WikiArticle
   }>,
 ): undefined | JSX.Element => {
