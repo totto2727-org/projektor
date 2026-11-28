@@ -25,6 +25,21 @@ const renderMobileFeedbackSummary = (selector: JSX.Element, details: JSX.Element
   </div>
 )
 
+const renderMobileFeedbackDetails = (row: Feedback, expanded: boolean, onToggle: () => void): JSX.Element => (
+  <div className='flex-1'>
+    <div className='flex justify-between items-center gap-2 mb-1'>
+      <span className='text-[0.9rem]'>{ratingDisplay(row.rating, row.ratingScale)}</span>
+      <span className='text-[0.75rem] text-text-muted'>{formatDate(row.createdAt)}</span>
+    </div>
+    <div className='text-[0.875rem] text-text-base'>{row.body ?? '—'}</div>
+    {isNonEmptyText(row.submitterLabel) && (
+      <div className='text-[0.75rem] text-text-muted mt-1'>{row.submitterLabel}</div>
+    )}
+    <FeedbackContext row={row} expanded={expanded} onToggle={onToggle} />
+    <div className='text-[0.75rem] text-text-muted mt-1'>{row.status}</div>
+  </div>
+)
+
 const FeedbackMobileCard = ({
   row,
   selected,
@@ -42,8 +57,12 @@ const FeedbackMobileCard = ({
   onMarkReviewed: (id: string) => void
   onConvert: (id: string) => void
 }): JSX.Element => {
-  const toggleRow = useCallback(() => onToggleRow(row.id), [onToggleRow, row.id])
-  const toggleExpanded = useCallback(() => onToggleExpanded(row.id), [onToggleExpanded, row.id])
+  const toggleRow = useCallback(() => {
+    onToggleRow(row.id)
+  }, [onToggleRow, row.id])
+  const toggleExpanded = useCallback(() => {
+    onToggleExpanded(row.id)
+  }, [onToggleExpanded, row.id])
 
   const selector = (
     <input
@@ -54,20 +73,7 @@ const FeedbackMobileCard = ({
       className='mt-1'
     />
   )
-  const details = (
-    <div className='flex-1'>
-      <div className='flex justify-between items-center gap-2 mb-1'>
-        <span className='text-[0.9rem]'>{ratingDisplay(row.rating, row.ratingScale)}</span>
-        <span className='text-[0.75rem] text-text-muted'>{formatDate(row.createdAt)}</span>
-      </div>
-      <div className='text-[0.875rem] text-text-base'>{row.body ?? '—'}</div>
-      {isNonEmptyText(row.submitterLabel) && (
-        <div className='text-[0.75rem] text-text-muted mt-1'>{row.submitterLabel}</div>
-      )}
-      <FeedbackContext row={row} expanded={expanded.has(row.id)} onToggle={toggleExpanded} />
-      <div className='text-[0.75rem] text-text-muted mt-1'>{row.status}</div>
-    </div>
-  )
+  const details = renderMobileFeedbackDetails(row, expanded.has(row.id), toggleExpanded)
 
   return (
     <div className='py-3 px-4 border border-border rounded-md bg-surface'>
