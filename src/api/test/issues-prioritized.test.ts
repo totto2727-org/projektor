@@ -1,20 +1,26 @@
+import { Effect, Iterable } from 'effect'
+import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 /*
  * PROJ-859: get_prioritized_issues ranks in SQL. Parity with the previous in-memory
  * algorithm (reimplemented below as the reference) and a bounded query count.
  */
-
-import { Iterable } from 'effect'
-import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
+import { z } from 'zod'
 
 import { checkDefinitionOfReady } from '#commands/definition-of-ready.ts'
 import { getPrioritizedIssues } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { runInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { seedFixture, seedProject } from './helpers.ts'
 
+const rankedIssue = z.object({ id: z.string(), _score: z.number(), needsGrooming: z.literal(true).optional() })
+const prioritizedResult = z.object({
+  issues: z.array(rankedIssue),
+  droppedNotReady: z.number(),
+})
 const READY_BODY = 'Do the thing.\n\n## Acceptance criteria\n- [ ] it works\n\n## Scope\n`apps/api/src/x.ts`'
 const NOT_READY_BODY = 'Something is off, look into it.'
 const PRIORITIES = ['urgent', 'high', 'medium', 'low', 'none'] as const
@@ -32,11 +38,10 @@ const seedWorkspaceWithIssues = async function seedWorkspaceWithIssues(
   const { workspace, user } = await seedFixture({ role: 'owner' })
   const project = await seedProject(workspace.id)
   const now = currentEpochSeconds()
-  const ids: string[] = []
+  const ids = await runTestEffect(Effect.replicateEffect(fixtureUuid, issueCount))
   const stmts: D1PreparedStatement[] = []
   Iterable.forEach(Iterable.take(Iterable.range(0), issueCount), (index): void => {
-    const id = crypto.randomUUID()
-    ids.push(id)
+    const id = ids[index]
     // A deterministic spread: every 7th closed, every 5th in backlog, ~60% ready.
     const status = seedStatus(index)
     stmts.push(
@@ -60,16 +65,17 @@ const seedWorkspaceWithIssues = async function seedWorkspaceWithIssues(
     )
   })
   // Links: issue j points at issue (j*7 mod n) for the first third — uneven in-degrees.
+  const linkIds = await runTestEffect(Effect.replicateEffect(fixtureUuid, Math.floor(issueCount / 3)))
   Iterable.forEach(ids.slice(0, Math.floor(issueCount / 3)), (id, index): void => {
     stmts.push(
       env.DB.prepare(
         `INSERT INTO issue_links (id, workspace_id, source_issue_id, target_issue_id, type, created_by_id, created_at)
 				 VALUES (?, ?, ?, ?, 'blocks', ?, ?)`,
-      ).bind(crypto.randomUUID(), workspace.id, id, ids[(index * 7) % issueCount], user.id, now),
+      ).bind(linkIds[index], workspace.id, id, ids[(index * 7) % issueCount], user.id, now),
     )
   })
   // Story points on every 4th issue.
-  const fieldId = crypto.randomUUID()
+  const fieldId = await runTestEffect(fixtureUuid)
   stmts.push(
     env.DB.prepare(
       `INSERT INTO custom_field_definitions (id, workspace_id, project_id, key, label, type, created_at)
@@ -155,21 +161,18 @@ const reference = async function reference(
 
 describe('covers PROJ-859: prioritization parity with the in-memory algorithm', () => {
   test.each([
-    { includeNotReady: false, includeBacklog: true },
-    { includeNotReady: true, includeBacklog: true },
-    { includeNotReady: false, includeBacklog: false },
-  ])('matches for 220 issues (%o)', async (opts) => {
+    { includeNotReady: false, includeBacklog: true, allowedReadiness: new Set([true]) },
+    { includeNotReady: true, includeBacklog: true, allowedReadiness: new Set([true, false]) },
+    { includeNotReady: false, includeBacklog: false, allowedReadiness: new Set([true]) },
+  ])('matches for 220 issues (%o)', async ({ allowedReadiness, ...opts }) => {
     expect.hasAssertions()
     const { ctx } = await seedWorkspaceWithIssues(220)
     const expected = await reference(ctx, opts.includeBacklog)
     const limit = 25
 
-    const got = (await getPrioritizedIssues(ctx, { limit, ...opts })) as {
-      issues: { id: string; _score: number; needsGrooming?: true }[]
-      droppedNotReady: number
-    }
+    const got = prioritizedResult.parse(await getPrioritizedIssues(ctx, { limit, ...opts }))
 
-    const wanted = opts.includeNotReady ? expected : expected.filter((entry) => entry.ready)
+    const wanted = expected.filter(({ ready }) => allowedReadiness.has(ready))
     expect(got.issues.map((issue) => issue.id)).toStrictEqual(
       wanted.slice(0, limit).map((expectedIssue) => expectedIssue.id),
     )
@@ -177,7 +180,7 @@ describe('covers PROJ-859: prioritization parity with the in-memory algorithm', 
       expect(score).toBeCloseTo(wanted[index].score, 10)
       expect(needsGrooming === true).toBe(!wanted[index].ready)
     })
-    expect(got.droppedNotReady).toBe(opts.includeNotReady ? 0 : expected.filter((entry) => !entry.ready).length)
+    expect(got.droppedNotReady).toBe(expected.length - wanted.length)
   })
 })
 
@@ -194,15 +197,10 @@ describe('covers PROJ-859: bounded query count', () => {
       .first<{ n: number }>()
     expect(stored?.n).toBe(0)
 
-    let prepares = 0
-    const orig = env.DB.prepare.bind(env.DB)
-    vi.spyOn(env.DB, 'prepare').mockImplementation((sql: string) => {
-      prepares += 1
-      return orig(sql)
-    })
+    const prepares = vi.spyOn(env.DB, 'prepare')
     const res = (await getPrioritizedIssues(ctx, { limit: 10 })) as { issues: unknown[] }
     expect(res.issues).toHaveLength(10)
-    expect(prepares).toBeLessThanOrEqual(10)
+    expect(prepares.mock.calls.length).toBeLessThanOrEqual(10)
   })
 
   test('an issue body update keeps dor_ready current', async () => {
