@@ -1,10 +1,12 @@
+// @vitest-environment jsdom
+
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { Data, Function } from 'effect'
 import type { ReactElement } from 'react'
 import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { navigateFeature } from '@/features/wiki/navigation.ts'
 
-// @vitest-environment jsdom
 import type * as Actions from './actions.ts'
 import {
   createFeedbackSource,
@@ -18,6 +20,8 @@ import { FeedbackSourceDetail } from './feedback-source-detail.tsx'
 import { FeedbackSourceSettings } from './feedback-source-settings.tsx'
 import type { FeedbackSource } from './feedback-source-settings.tsx'
 import { NewSourceModal } from './new-source-modal.tsx'
+
+class FeedbackTransportError extends Data.TaggedError('FeedbackTransportError')<{ message: string }> {}
 
 vi.mock(import('@/features/wiki/navigation.ts'), () => ({ navigateFeature: vi.fn<typeof navigateFeature>() }))
 
@@ -92,12 +96,14 @@ const selectFeedbackStatus = async (name: string): Promise<void> => {
   fireEvent.click(option)
 }
 
+const tearDown = (): void => {
+  cleanup()
+  vi.clearAllMocks()
+  vi.unstubAllGlobals()
+}
+
 describe('feedback hydrated original controls', () => {
-  afterEach(() => {
-    cleanup()
-    vi.clearAllMocks()
-    vi.unstubAllGlobals()
-  })
+  afterEach(tearDown)
 
   test('creates a source through native action-state FormData and retains its one-time token across refresh', async () => {
     vi.mocked(createFeedbackSource).mockResolvedValue({
@@ -113,10 +119,12 @@ describe('feedback hydrated original controls', () => {
     await expect(screen.findByText('new-token')).resolves.toBeInstanceOf(Element)
     const [[previous, data]] = vi.mocked(createFeedbackSource).mock.calls
     expect(previous).toBeUndefined()
-    expect(data.get('workspaceSlug')).toBe('team')
-    expect(data.get('projectId')).toBe('project')
-    expect(data.get('name')).toBe('New source')
-    expect(data.get('description')).toBe('Notes')
+    expect({
+      workspace: data.get('workspaceSlug'),
+      project: data.get('projectId'),
+      name: data.get('name'),
+      description: data.get('description'),
+    }).toStrictEqual({ workspace: 'team', project: 'project', name: 'New source', description: 'Notes' })
     view.rerender(<NewSourceModal workspaceSlug='team' projectId='project' onClose={vi.fn<() => void>()} />)
     expect(screen.getByText('new-token')).toBeInstanceOf(Element)
   })
@@ -153,6 +161,10 @@ describe('feedback hydrated original controls', () => {
     expect(createFeedbackSource).not.toHaveBeenCalled()
     expect(screen.getByLabelText<HTMLInputElement>('Name *').value).toBe('New source')
   })
+})
+
+describe('feedback tab navigation and mutations', () => {
+  afterEach(tearDown)
 
   test('preserves original Arrow/Home/End roving tab keyboard behavior', () => {
     const view = render(feedbackSourceDetail())
@@ -160,15 +172,24 @@ describe('feedback hydrated original controls', () => {
     items.focus()
     fireEvent.keyDown(items, { key: 'ArrowRight' })
     expect(navigateFeature).toHaveBeenLastCalledWith('/feedback/source?projectId=project&workspace=team&tab=summary')
-    expect(screen.getByRole('tab', { name: 'Items' }).getAttribute('aria-selected')).toBe('true')
-    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Summary' }))
+    expect({
+      selected: items.getAttribute('aria-selected'),
+      summaryFocused: document.activeElement === screen.getByRole('tab', { name: 'Summary' }),
+    }).toStrictEqual({ selected: 'true', summaryFocused: true })
     view.rerender(feedbackSourceDetail('summary'))
     expect(screen.getByRole('tab', { name: 'Summary' }).getAttribute('aria-selected')).toBe('true')
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Summary' }), { key: 'End' })
-    expect(navigateFeature).toHaveBeenLastCalledWith('/feedback/source?projectId=project&workspace=team&tab=settings')
-    expect(screen.getByRole('tab', { name: 'Settings' }).getAttribute('href')).toContain('tab=settings')
-    expect(revokeFeedbackSource).not.toHaveBeenCalled()
-    expect(rotateFeedbackSourceToken).not.toHaveBeenCalled()
+    expect({
+      destination: vi.mocked(navigateFeature).mock.lastCall,
+      settingsLink: screen.getByRole('tab', { name: 'Settings' }).getAttribute('href')?.includes('tab=settings'),
+    }).toStrictEqual({
+      destination: ['/feedback/source?projectId=project&workspace=team&tab=settings'],
+      settingsLink: true,
+    })
+    expect({
+      revokes: vi.mocked(revokeFeedbackSource).mock.calls.length,
+      rotations: vi.mocked(rotateFeedbackSourceToken).mock.calls.length,
+    }).toStrictEqual({ revokes: 0, rotations: 0 })
   })
 
   test('does not revoke a source when its danger confirmation is cancelled', () => {
@@ -183,19 +204,25 @@ describe('feedback hydrated original controls', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Revoke source' }))
     expect(confirm.mock.calls.length).toBeGreaterThan(0)
-    expect(revokeFeedbackSource).not.toHaveBeenCalled()
-    expect(rotateFeedbackSourceToken).not.toHaveBeenCalled()
+    expect({
+      revokes: vi.mocked(revokeFeedbackSource).mock.calls.length,
+      rotations: vi.mocked(rotateFeedbackSourceToken).mock.calls.length,
+    }).toStrictEqual({ revokes: 0, rotations: 0 })
     fireEvent.click(screen.getByRole('button', { name: 'Rotate token' }))
     expect(screen.getByText('Rotate? Old token dies.')).toBeInstanceOf(Element)
     fireEvent.click(screen.getByRole('button', { name: 'No' }))
-    expect(revokeFeedbackSource).not.toHaveBeenCalled()
-    expect(rotateFeedbackSourceToken).not.toHaveBeenCalled()
+    expect({
+      revokes: vi.mocked(revokeFeedbackSource).mock.calls.length,
+      rotations: vi.mocked(rotateFeedbackSourceToken).mock.calls.length,
+    }).toStrictEqual({ revokes: 0, rotations: 0 })
   })
 
   test('renders initial rows without client bootstrap and expands original URL context in both responsive trees', () => {
     render(feedbackList())
-    expect(revokeFeedbackSource).not.toHaveBeenCalled()
-    expect(rotateFeedbackSourceToken).not.toHaveBeenCalled()
+    expect({
+      revokes: vi.mocked(revokeFeedbackSource).mock.calls.length,
+      rotations: vi.mocked(rotateFeedbackSourceToken).mock.calls.length,
+    }).toStrictEqual({ revokes: 0, rotations: 0 })
     fireEvent.click(screen.getAllByText('Context (1)')[0])
     expect(screen.getAllByText('screen: home')).toHaveLength(2)
     assert.exists(row.sourceUrl, 'Expected the feedback source URL')
@@ -210,7 +237,8 @@ describe('feedback hydrated original controls', () => {
     expect(markFeedbackReviewed).toHaveBeenCalledOnce()
     expect(screen.getAllByText('reviewed').length).toBeGreaterThan(0)
     await act(async () => {
-      mutation.reject(new Error('Denied'))
+      mutation.reject(new FeedbackTransportError({ message: 'Denied' }))
+      await mutation.promise.catch(Function.constVoid)
     })
     expect(screen.getAllByText('new').length).toBeGreaterThan(0)
     expect(screen.getByRole('alert').textContent).toContain('Denied')
@@ -220,7 +248,9 @@ describe('feedback hydrated original controls', () => {
     const view = render(feedbackList())
     view.rerender(feedbackList([{ ...row, body: 'Refreshed feedback' }]))
     expect(screen.getAllByText('Refreshed feedback').length).toBeGreaterThan(0)
-    expect(revokeFeedbackSource).not.toHaveBeenCalled()
-    expect(rotateFeedbackSourceToken).not.toHaveBeenCalled()
+    expect({
+      revokes: vi.mocked(revokeFeedbackSource).mock.calls.length,
+      rotations: vi.mocked(rotateFeedbackSourceToken).mock.calls.length,
+    }).toStrictEqual({ revokes: 0, rotations: 0 })
   })
 })
