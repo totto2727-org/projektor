@@ -203,6 +203,7 @@ export const CreateIssueModal = ({ modal, projects, taskTypes, statuses }: Creat
       open
       onClose={closeModal}
       ariaLabel='Create new issue'
+      // oxlint-disable-next-line react/forbid-component-props -- Preserve the issue dialog scrolling and mobile viewport sizing.
       className='flex flex-col gap-0 p-0 sm:max-w-[660px] overflow-hidden max-sm:h-[90dvh]'
     >
       <h2 className='shrink-0 px-6 pt-6 pb-4 text-lg font-bold text-text-base'>New issue</h2>
