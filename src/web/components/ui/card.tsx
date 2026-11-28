@@ -53,7 +53,12 @@ export const Card = (props: CardProps): JSX.Element => {
         className={classes}
         style={style}
       >
-        <PrimitiveCard className='p-4'>{children}</PrimitiveCard>
+        <PrimitiveCard
+          // oxlint-disable-next-line react/forbid-component-props -- The card inside a link owns its content padding separately from the clickable anchor.
+          className='p-4'
+        >
+          {children}
+        </PrimitiveCard>
       </a>
     )
   }
@@ -61,7 +66,9 @@ export const Card = (props: CardProps): JSX.Element => {
     <PrimitiveCard
       // oxlint-disable-next-line react/jsx-props-no-spreading -- Forward caller attributes and events to the selected card element before applying its presentation.
       {...Struct.omit(props, adapterKeys)}
+      // oxlint-disable-next-line react/forbid-component-props -- Card padding, hover feedback and caller classes belong to the generated card surface.
       className={classes}
+      // oxlint-disable-next-line react/forbid-component-props -- The div-mode card surface receives the same caller style as the link-mode anchor.
       style={style}
     >
       {children}
