@@ -11,17 +11,25 @@ import { CoreReadServices } from './read-services.ts'
 
 const databases: ReturnType<typeof issueDataFixture>[] = []
 
-const fixture = function fixture() {
+type ReviewPage = Effect.Success<ReturnType<typeof readDataIssuePage>>
+type SearchResults = Effect.Success<ReturnType<typeof searchDataIssues>>
+interface ReviewFixture {
+  selected: { id: string; projectId: string; status: ReviewStatus }[]
+  page: (query: string) => Promise<ReviewPage>
+  search: (review?: ReviewFilter, projectId?: string) => Promise<SearchResults>
+}
+const fixture = function fixture(): ReturnType<typeof issueDataFixture> & ReviewFixture {
   const database = issueDataFixture()
   databases.push(database)
   const selected: { id: string; projectId: string; status: ReviewStatus }[] = []
   const states = ['fixing', 'in_review', 'changes_requested'] as const
-  const attach = (id: string, status: ReviewStatus | null, workspaceId = workspace.id) =>
+  const attach = (id: string, status: ReviewStatus | null, workspaceId = workspace.id): void => {
     database.sqlite
       .prepare(`INSERT INTO attachments
     (id,workspace_id,kind,r2_key,filename,content_type,size,url,review_status,entity_type,entity_id,created_by_id,created_at)
     VALUES (?,?,'url','','Design','',0,'https://example.test',?,'issue',?,'user-a',1)`)
       .run(`attachment-${id}`, workspaceId, status, id)
+  }
   Iterable.forEach(Iterable.range(0, 35 - 1), (index): void => {
     const id = `active-${globalThis.String(index).padStart(2, '0')}`
     const projectId = index % 2 === 0 ? 'project-a' : 'project-b'
@@ -33,6 +41,7 @@ const fixture = function fixture() {
   Iterable.forEach(Iterable.range(0, 25 - 1), (index): void => {
     const id = `unselected-${index}`
     database.insertIssue({ id, number: 200 + index, title: 'Needle', createdAt: 1000 + index })
+    // oxlint-disable-next-line unicorn/no-null -- Unselected review attachments bind SQL NULL to review_status.
     attach(id, index % 2 === 0 ? null : 'done')
   })
   database.insertIssue({
@@ -53,13 +62,29 @@ const fixture = function fixture() {
   })
   attach('selected-other', 'in_review', 'workspace-b')
   attach('issue-a', 'in_review', 'workspace-b')
-  const run = function run<A, E>(operation: Effect.Effect<A, E, CoreReadServices>): Promise<A> {
+  const run = async function run<A, E>(operation: Effect.Effect<A, E, CoreReadServices>): Promise<A> {
     return runTestEffect(operation.pipe(Effect.provideService(CoreReadServices, { db: database.db })))
   }
-  const page = (params: string) => run(readDataIssuePage(scope, workspace.id, new URLSearchParams(params)))
-  const search = (review?: ReviewFilter, projectId?: string) =>
+  const page = async (params: string): Promise<ReviewPage> =>
+    run(readDataIssuePage(scope, workspace.id, new URLSearchParams(params)))
+  const search = async (review?: ReviewFilter, projectId?: string): Promise<SearchResults> =>
     run(searchDataIssues(scope, workspace.id, { query: 'Needle', projectId, review }))
-  return { ...database, selected, page, search, run }
+  return { ...database, selected, page, search }
+}
+
+const appendActivePages = async (
+  read: ReviewFixture['page'],
+  cursor: ReviewPage['nextCursor'],
+  seen: string[],
+): Promise<void> => {
+  if (!Predicate.isString(cursor) || String.isEmpty(cursor)) {
+    return
+  }
+  const page = await read(new URLSearchParams({ review: 'active', limit: '7', cursor }).toString())
+  expect(page.total).toBeNull()
+  expect(page.items).toHaveLength(7)
+  seen.push(...page.items.map((row) => row.id))
+  await appendActivePages(read, page.nextCursor, seen)
 }
 
 describe('cross-project review filters at the Core data boundary', () => {
@@ -71,20 +96,11 @@ describe('cross-project review filters at the Core data boundary', () => {
 
   test('filters before counts and cursor pagination across more than one page without leaking hidden or foreign issues', async () => {
     const testFixture = fixture()
-    const seen: string[] = []
-    let cursor = ''
-    do {
-      const params = new URLSearchParams({ review: 'active', limit: '7' })
-      if (String.isNonEmpty(cursor)) {
-        params.set('cursor', cursor)
-      }
-      // oxlint-disable-next-line eslint/no-await-in-loop -- Each request uses the previous response’s nextCursor and stops when that cursor is empty.
-      const page = await testFixture.page(params.toString())
-      expect(page.total).toBe(String.isNonEmpty(cursor) ? null : 35)
-      expect(page.items).toHaveLength(7)
-      seen.push(...page.items.map((row) => row.id))
-      cursor = Predicate.isString(page.nextCursor) ? page.nextCursor : ''
-    } while (String.isNonEmpty(cursor))
+    const first = await testFixture.page('review=active&limit=7')
+    expect(first.total).toBe(35)
+    expect(first.items).toHaveLength(7)
+    const seen = first.items.map((row) => row.id)
+    await appendActivePages(testFixture.page, first.nextCursor, seen)
     expect(seen).toStrictEqual(testFixture.selected.map((entry) => entry.id).toReversed())
     expect(new Set(seen).size).toBe(35)
   })
