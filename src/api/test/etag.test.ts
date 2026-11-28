@@ -1,6 +1,9 @@
 import { String, Predicate } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
+
 import {
   authHeaders,
   seedComment,
@@ -203,7 +206,7 @@ describe('covers PROJ-439 — ETag authorization', () => {
 
   test('does not tag a non-200, so an error body can never become a 304', async () => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
-    const missing = await get(`/api/issues/${crypto.randomUUID()}`, testFixture.token, testFixture.slug)
+    const missing = await get(`/api/issues/${await runTestEffect(fixtureUuid)}`, testFixture.token, testFixture.slug)
     expect(missing.status).toBe(404)
     expect(missing.headers.get('ETag')).toBeNull()
     expect(missing.headers.get('Cache-Control')).toBeNull()
