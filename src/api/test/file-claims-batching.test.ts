@@ -169,7 +169,26 @@ const seedClaimBatch = async function seedClaimBatch(
   return { ...fixture, paths }
 }
 
-describe('covers PROJ-864: claim_files/release_files write batching', () => {
+const simulateConcurrentRelease = function simulateConcurrentRelease(path: string): void {
+  const prepare = env.DB.prepare.bind(env.DB)
+  const batch = env.DB.batch.bind(env.DB)
+  const batchSpy = vi.spyOn(env.DB, 'batch')
+  vi.spyOn(env.DB, 'prepare').mockImplementation((sql) => {
+    if (UPDATE_CLAIMS_PATTERN.test(sql)) {
+      // Only the first batch after the release UPDATE is prepared races the command.
+      batchSpy.mockImplementation(async (statements) => {
+        batchSpy.mockImplementation(batch)
+        await prepare("UPDATE issue_file_claims SET released_at = 1, release_reason = 'expired' WHERE path = ?")
+          .bind(path)
+          .run()
+        return batch(statements)
+      })
+    }
+    return prepare(sql)
+  })
+}
+
+describe('claim_files write batching', () => {
   afterEach(() => vi.restoreAllMocks())
 
   test('overrides contended and reclaims stale paths through native REST', async () => {
@@ -236,6 +255,10 @@ describe('covers PROJ-864: claim_files/release_files write batching', () => {
 
     await expect(rejectedClaimState(issueId)).resolves.toStrictEqual({ fresh: 0, stale: 'expired', conflicts: 10 })
   })
+})
+
+describe('release_files write batching', () => {
+  afterEach(() => vi.restoreAllMocks())
   /*
    * Native REST preserves observable behavior. The paired command case measures
    * actual D1 calls because public-isolate spies cannot observe private Core execution.
@@ -284,32 +307,7 @@ describe('covers PROJ-864: claim_files/release_files write batching', () => {
     })
     expect(claimRes.status).toBe(201)
 
-    /*
-     * Native REST creation above remains an observable integration check. Inject this
-     * deterministic race at the shared command boundary: public-isolate spies cannot
-     * modify the private Core Worker's DB methods across the service binding.
-     * Simulate another request releasing one claim between releaseFiles' read and its
-     * write batch. Armed when the release UPDATE is prepared (i.e. after the read), so
-     * the auth middleware's own batch() calls earlier in the request don't trigger it.
-     */
-    const origPrepare = env.DB.prepare.bind(env.DB)
-    const origBatch = env.DB.batch.bind(env.DB)
-    let armed = false
-    vi.spyOn(env.DB, 'prepare').mockImplementation((sql: string) => {
-      if (UPDATE_CLAIMS_PATTERN.test(sql)) {
-        armed = true
-      }
-      return origPrepare(sql)
-    })
-    vi.spyOn(env.DB, 'batch').mockImplementation(async (stmts: D1PreparedStatement[]) => {
-      if (armed) {
-        armed = false
-        await origPrepare("UPDATE issue_file_claims SET released_at = 1, release_reason = 'expired' WHERE path = ?")
-          .bind('src/race-0.ts')
-          .run()
-      }
-      return origBatch(stmts)
-    })
+    simulateConcurrentRelease('src/race-0.ts')
     const ctx = createFixtureServiceContext({
       workspaceId,
       userId,
@@ -318,8 +316,13 @@ describe('covers PROJ-864: claim_files/release_files write batching', () => {
     const body = await releaseFiles(ctx, { issueId, paths })
     vi.restoreAllMocks()
 
-    expect(body.count).toBe(4)
-    expect(body.released.map((claim) => claim.path)).not.toContain('src/race-0.ts')
+    expect({
+      count: body.count,
+      includesRacedPath: body.released.some((claim) => claim.path === 'src/race-0.ts'),
+    }).toStrictEqual({
+      count: 4,
+      includesRacedPath: false,
+    })
     const raced = await env.DB.prepare('SELECT released_at, release_reason FROM issue_file_claims WHERE path = ?')
       .bind('src/race-0.ts')
       .first()
@@ -334,7 +337,9 @@ describe('covers PROJ-864: claim_files/release_files write batching', () => {
     const listed = await readNativeJson(observed, listedShape)
     expect(listed.items.filter((claim) => paths.includes(claim.path))).toHaveLength(0)
   })
+})
 
+describe('claim ordering and override notifications', () => {
   test('claiming the same path twice in one request claims it once', async () => {
     const { token, slug, issueId } = await seedIssueFixture()
     const res = await fetchNativeApi('http://localhost/api/file-claims', {
