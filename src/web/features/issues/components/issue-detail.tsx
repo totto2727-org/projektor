@@ -3,6 +3,7 @@ import { Predicate, String, Array } from 'effect'
 import { useState } from 'react'
 import type { JSX } from 'react'
 
+import { hasMultipleItems } from '#contracts/item-count.ts'
 import { functionErrorMessageOr, unwrapResult } from '@/client/functions.ts'
 import { updateIssue } from '@/features/issues/actions.ts'
 import { formatIssueRef } from '@/features/issues/lib/issue-ref.ts'
@@ -208,7 +209,7 @@ const IssueDetailView = (props: IssueDetailViewProps): JSX.Element => {
           <span>⚠</span>
           <span>
             Blocked by {blockedByLinks.length} issue
-            {blockedByLinks.length > 1 ? 's' : ''}
+            {hasMultipleItems(blockedByLinks) ? 's' : ''}
           </span>
         </div>
       )}
