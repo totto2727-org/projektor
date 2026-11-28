@@ -100,23 +100,13 @@ export const ChartContainer = ({
 
 export const ChartTooltip = RechartsPrimitive.Tooltip
 
-// oxlint-disable-next-line rules/prefer-is-nullish -- JavaScript typeof object includes null and excludes undefined.
-const hasObjectType = Predicate.or(Predicate.isObjectOrArray, Predicate.isNull)
-
-const readMatchedLabel = function readMatchedLabel(payload: object, key: string): string {
-  const label: unknown = Reflect.get(payload, key)
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Preserve the registry's second property read after the string guard, including accessor behavior.
-  return label as string
-}
-
-const selectConfigLabel = function selectConfigLabel(payload: object, nested: object | undefined, key: string): string {
-  if (key in payload && Predicate.isString(Reflect.get(payload, key))) {
-    return readMatchedLabel(payload, key)
+const selectConfigLabel = function selectConfigLabel(payload: object, nested: unknown, key: string): string {
+  const label: unknown = key in payload ? Reflect.get(payload, key) : undefined
+  if (Predicate.isString(label)) {
+    return label
   }
-  if (nested && key in nested && Predicate.isString(Reflect.get(nested, key))) {
-    return readMatchedLabel(nested, key)
-  }
-  return key
+  const nestedLabel: unknown = Predicate.isObjectOrArray(nested) && key in nested ? Reflect.get(nested, key) : undefined
+  return Predicate.isString(nestedLabel) ? nestedLabel : key
 }
 
 const getPayloadConfigFromPayload = function getPayloadConfigFromPayload(
@@ -128,13 +118,7 @@ const getPayloadConfigFromPayload = function getPayloadConfigFromPayload(
     return undefined
   }
 
-  const payloadPayload =
-    // oxlint-disable-next-line rules/prefer-is-nullish -- Keep the second accessor read's null check separate from the first read's type check.
-    'payload' in payload && hasObjectType(payload.payload) && Predicate.isNotNull(payload.payload)
-      ? payload.payload
-      : undefined
-
-  const configLabelKey = selectConfigLabel(payload, payloadPayload, key)
+  const configLabelKey = selectConfigLabel(payload, 'payload' in payload ? payload.payload : undefined, key)
   return configLabelKey in config ? config[configLabelKey] : config[key]
 }
 
@@ -250,8 +234,8 @@ export const ChartTooltipContent = ({
           indicator === 'dot' && 'items-center',
         )}
       >
-        {/* oxlint-disable-next-line rules/prefer-is-nullish -- Pass explicit null data through to the registered formatter. */}
-        {formatter && Predicate.isNotUndefined(item.value) && item.name ? (
+        {/* Match Recharts' default nullish filtering when formatting a custom row. */}
+        {formatter && Predicate.isNotNullish(item.value) && item.name ? (
           // oxlint-disable-next-line typescript/no-unsafe-argument -- Forward the original Recharts row by identity, although its formatter declares the fifth parameter as a payload array.
           formatter(item.value, item.name, item, index, item.payload)
         ) : (

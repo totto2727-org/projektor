@@ -4,10 +4,11 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { Iterable } from 'effect'
 import { isValidElement } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
+import type * as Recharts from 'recharts'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { JSON_NULL } from '#tests/json-null.ts'
-import type { ChartTooltipContent } from '@/components/generated/chart.tsx'
+import { ChartContainer, ChartTooltipContent } from '@/components/generated/chart.tsx'
 
 import {
   AgingWipScatter,
@@ -69,12 +70,35 @@ const tooltipProps = function tooltipProps() {
   return content.props
 }
 
+const emptyChartConfig = {}
+const missingSeriesData = [{ missing: JSON_NULL, count: 0 }]
+const formatSeriesValue = (value: unknown): string => `formatted ${String(value)}`
+const seriesTooltip = <ChartTooltipContent hideLabel formatter={formatSeriesValue} />
+
 describe('flow chart public data and primitive semantics', () => {
   beforeEach(() => {
     calls.clear()
   })
 
   afterEach(cleanup)
+
+  test('formats zero but leaves missing series values unformatted when Recharts includes them', async () => {
+    const { BarChart, Bar, Tooltip } = await vi.importActual<typeof Recharts>('recharts')
+    render(
+      <ChartContainer config={emptyChartConfig}>
+        <BarChart width={320} height={200} data={missingSeriesData}>
+          <Bar dataKey='missing' isAnimationActive={false} />
+          <Bar dataKey='absent' isAnimationActive={false} />
+          <Bar dataKey='count' isAnimationActive={false} />
+          <Tooltip active defaultIndex={0} filterNull={false} isAnimationActive={false} content={seriesTooltip} />
+        </BarChart>
+      </ChartContainer>,
+    )
+    await expect(screen.findByText('formatted 0')).resolves.toBeInstanceOf(Element)
+    expect(screen.getByText('missing')).toBeInstanceOf(Element)
+    expect(screen.getByText('absent')).toBeInstanceOf(Element)
+    expect(screen.queryAllByText(/^formatted /u)).toHaveLength(1)
+  })
 
   test('formats throughput tooltip dates and count labels with the original contract', () => {
     const metrics = { throughput: [{ bucketStart: '2026-10-01', count: 4 }] }
