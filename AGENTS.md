@@ -53,6 +53,9 @@ Define each operation separately with `ServerFn.make`, with concrete Effect sche
 Keep SSR data canonical and client state limited to drafts, selections and transient feedback.
 Use TanStack Form with Effect standard schemas for client-managed forms.
 Resolve native request dependencies only at execution boundaries.
+Treat `null` and `undefined` as the same missing value in application logic.
+When a protocol assigns different meanings to an omitted field and an explicit `null`, decode that distinction into named states at the boundary.
+Reserve local `rules/prefer-is-nullish` exceptions for a documented external contract that requires the distinction.
 Entity retrieval, authorization and mutations execute in Core through concrete, typed domain operations.
 Each browser ServerFn calls its named Core operation, not a public HTTP endpoint, generic dispatcher or remote SQL interface.
 Core verifies credentials and resolves current membership, credential confinement and effective project permissions.
