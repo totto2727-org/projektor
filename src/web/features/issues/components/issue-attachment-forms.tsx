@@ -153,6 +153,23 @@ export const WikiPageLinkForm = ({
     },
     [setQuery, clearResults, setLinkError],
   )
+  const selectWikiPage = useCallback(
+    (event: React.MouseEvent<HTMLButtonElement>): void => {
+      const id = event.currentTarget.dataset.pageId
+      if (id !== undefined) {
+        onLink(id)
+      }
+    },
+    [onLink],
+  )
+  const handleSearchKey = useCallback(
+    (event: KeyboardEvent<HTMLInputElement>): void => {
+      if (event.key === 'Escape') {
+        onCancel()
+      }
+    },
+    [onCancel],
+  )
   const renderWikiSearchResults = (): JSX.Element => (
     <ul className='list-none m-0 p-0 flex flex-col gap-1 max-h-56 overflow-y-auto'>
       {results.map((result) => (
@@ -160,9 +177,8 @@ export const WikiPageLinkForm = ({
           <button
             type='button'
             disabled={linking}
-            onClick={() => {
-              onLink(result.id)
-            }}
+            data-page-id={result.id}
+            onClick={selectWikiPage}
             className='w-full text-left px-[0.625rem] py-2 border border-border rounded text-sm
 									bg-surface hover:bg-bg transition-colors min-h-[44px]'
           >
@@ -178,11 +194,7 @@ export const WikiPageLinkForm = ({
         type='text'
         value={query}
         onInput={changeQuery}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            onCancel()
-          }
-        }}
+        onKeyDown={handleSearchKey}
         placeholder='Search wiki pages…'
         aria-label='Search wiki pages'
         // oxlint-disable-next-line jsx-a11y/no-autofocus -- Keyboard activation replaces the trigger with this field.
