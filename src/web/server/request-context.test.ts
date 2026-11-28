@@ -30,12 +30,14 @@ const project: ProjectSummary = {
   key: 'ALPHA',
   slug: 'alpha-project',
   name: 'Project A',
+  // oxlint-disable-next-line unicorn/no-null -- The project DTO explicitly lacks a description.
   description: null,
   workspace_id: 'workspace-a',
   workspace_slug: 'alpha',
   workspace_name: 'Alpha',
   open_issue_count: 3,
   backlog_issue_count: 1,
+  // oxlint-disable-next-line unicorn/no-null -- A non-archived project has a null archive time.
   archived_at: null,
   created_at: 1,
   updated_at: 2,
