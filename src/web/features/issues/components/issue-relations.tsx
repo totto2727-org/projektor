@@ -27,10 +27,13 @@ const LinkItem = ({
   workspaceSlug,
 }: {
   link: IssueLink
-  onRemove: () => void
+  onRemove: (id: string) => Promise<void>
   workspaceSlug?: string
 }): JSX.Element => {
   const ref = formatIssueRef(link.linkedIssueProjectKey, link.linkedIssueNumber)
+  const removeCurrentLink = useCallback((): void => {
+    void onRemove(link.id)
+  }, [onRemove, link.id])
   return (
     <span
       className='inline-flex items-center gap-[0.375rem] px-2 py-1 border border-border
@@ -60,7 +63,7 @@ const LinkItem = ({
         )}
       </a>
       <Button
-        onClick={onRemove}
+        onClick={removeCurrentLink}
         aria-label={`Remove ${ref} link`}
         size='sm'
         className='bg-transparent border-none text-text-muted px-[0.125rem] leading-none'
@@ -154,14 +157,7 @@ const renderLinkGroups = function renderLinkGroups(
       </p>
       <div className='flex flex-wrap gap-2'>
         {group.items.map((link) => (
-          <LinkItem
-            key={link.id}
-            link={link}
-            workspaceSlug={workspaceSlug}
-            onRemove={() => {
-              void removeLink(link.id)
-            }}
-          />
+          <LinkItem key={link.id} link={link} workspaceSlug={workspaceSlug} onRemove={removeLink} />
         ))}
       </div>
     </div>
@@ -243,13 +239,16 @@ export const RelationsSection = ({
     setAddingLink(false)
   }
 
-  const removeLink = async function removeLink(linkId: string): Promise<void> {
-    try {
-      unwrapResult(await deleteIssueLink({ workspaceSlug, issueId, linkId }))
-    } catch {
-      // Non-fatal
-    }
-  }
+  const removeLink = useCallback(
+    async (linkId: string): Promise<void> => {
+      try {
+        unwrapResult(await deleteIssueLink({ workspaceSlug, issueId, linkId }))
+      } catch {
+        // Non-fatal
+      }
+    },
+    [workspaceSlug, issueId],
+  )
 
   return (
     <section className='mb-8'>
