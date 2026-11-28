@@ -15,6 +15,7 @@ const frontendConfig = fileURLToPath(new URL('vite.config.ts', import.meta.url))
  */
 // oxlint-disable-next-line node/no-process-env -- Playwright forks workers after config load and inherits this run ID.
 const e2eEnvironment = process.env
+// oxlint-disable-next-line rules/no-raw-crypto -- Playwright assigns the run directory synchronously before it forks workers.
 e2eEnvironment.PROJEKTOR_E2E_RUN_ID ??= crypto.randomUUID()
 const runId = e2eEnvironment.PROJEKTOR_E2E_RUN_ID
 const runDirectory = new URL(`.runtime/${runId}/`, import.meta.url)
