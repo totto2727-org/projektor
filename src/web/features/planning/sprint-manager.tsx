@@ -297,31 +297,24 @@ const renderEmptySprintList = function renderEmptySprintList(mode: SprintListMod
   )
 }
 
-/**
- * Data stays prop-owned. A same-URL server refresh changes the list, not an open draft.
- *
- * @param {{ projectId: string; workspaceSlug: string; initialSprints: Readonly<Sprint[]>; initialIssues?: SprintIssue[]; allSprints?: Readonly<Sprint[]>; mode?: SprintListMode; project?: ProjectIdentity }} props The project scope and server-supplied sprint list, canonical sprints, and issues.
- * @returns {JSX.Element} The sprint list and its creation, editing, and issue controls.
- */
-export const SprintManager = ({
-  projectId,
-  workspaceSlug,
-  initialSprints: sprints,
-  initialIssues: issues = EMPTY_SPRINT_ISSUES,
-  allSprints = sprints,
-  mode = 'all',
-  project,
-}: SprintManagerProps): JSX.Element => {
-  const [showCreate, setShowCreate] = useState(false)
+const useSprintCompletion = (
+  issues: SprintIssue[],
+  projectId: string,
+  workspaceSlug: string,
+): {
+  completeId: string | undefined
+  completing: boolean
+  completeError: string | undefined
+  summary: { sprint: Sprint; issues: SprintIssue[] } | undefined
+  confirmCompletion: (sprint: Sprint) => void
+  startCompletion: (id: string) => void
+  cancelCompletion: () => void
+  closeSummary: () => void
+} => {
   const [completeId, setCompleteId] = useState<string>()
   const [completing, setCompleting] = useState(false)
   const [completeError, setCompleteError] = useState<string>()
   const [summary, setSummary] = useState<{ sprint: Sprint; issues: SprintIssue[] }>()
-  const active = allSprints.filter((sprint) => sprint.status === 'active')
-  const completed = useMemo(
-    () => allSprints.filter((sprint) => sprint.status === 'completed').slice(VELOCITY_HISTORY_START),
-    [allSprints],
-  )
   const complete = useCallback(
     async (sprint: Sprint): Promise<void> => {
       if (completing) {
@@ -365,6 +358,49 @@ export const SprintManager = ({
   const closeSummary = useCallback(() => {
     setSummary(undefined)
   }, [])
+  return {
+    completeId,
+    completing,
+    completeError,
+    summary,
+    confirmCompletion,
+    startCompletion,
+    cancelCompletion,
+    closeSummary,
+  }
+}
+
+/**
+ * Data stays prop-owned. A same-URL server refresh changes the list, not an open draft.
+ *
+ * @param {{ projectId: string; workspaceSlug: string; initialSprints: Readonly<Sprint[]>; initialIssues?: SprintIssue[]; allSprints?: Readonly<Sprint[]>; mode?: SprintListMode; project?: ProjectIdentity }} props The project scope and server-supplied sprint list, canonical sprints, and issues.
+ * @returns {JSX.Element} The sprint list and its creation, editing, and issue controls.
+ */
+export const SprintManager = ({
+  projectId,
+  workspaceSlug,
+  initialSprints: sprints,
+  initialIssues: issues = EMPTY_SPRINT_ISSUES,
+  allSprints = sprints,
+  mode = 'all',
+  project,
+}: SprintManagerProps): JSX.Element => {
+  const [showCreate, setShowCreate] = useState(false)
+  const active = allSprints.filter((sprint) => sprint.status === 'active')
+  const completed = useMemo(
+    () => allSprints.filter((sprint) => sprint.status === 'completed').slice(VELOCITY_HISTORY_START),
+    [allSprints],
+  )
+  const {
+    completeId,
+    completing,
+    completeError,
+    summary,
+    confirmCompletion,
+    startCompletion,
+    cancelCompletion,
+    closeSummary,
+  } = useSprintCompletion(issues, projectId, workspaceSlug)
   const scopeQuery = new URLSearchParams({ projectId, workspace: workspaceSlug })
   return (
     <div>
