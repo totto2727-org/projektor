@@ -47,20 +47,20 @@ const insertPage = async function insertPage(
   return id
 }
 
+type TestData = Readonly<{
+  userId: string
+  workspaceId: string
+}>
+
+const seedTestData = async function seedTestData(): Promise<TestData> {
+  const ws = await seedWorkspace()
+  const user = await seedUser(`u-${crypto.randomUUID().slice(0, 8)}@example.com`)
+  const workspaceId = ws.id
+  const userId = user.id
+  return { userId, workspaceId }
+}
+
 describe('0050 wiki slug slash backfill', () => {
-  type TestData = Readonly<{
-    userId: string
-    workspaceId: string
-  }>
-
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const ws = await seedWorkspace()
-    const user = await seedUser(`u-${crypto.randomUUID().slice(0, 8)}@example.com`)
-    const workspaceId = ws.id
-    const userId = user.id
-    return { userId, workspaceId }
-  }
-
   test('rewrites a simple slashy slug with no collision and leaves a redirect', async () => {
     const { userId, workspaceId } = await seedTestData()
     const now = currentEpochSeconds()
