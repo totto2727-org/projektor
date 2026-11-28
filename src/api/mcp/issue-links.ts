@@ -30,7 +30,8 @@ export const issueLinksTools: MCPTool[] = [
     annotations: DESTRUCTIVE,
     description: 'Delete an issue link by ID',
     async handler(input, ctx) {
-      const { id } = input as { id?: string }
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- MCP validates the object schema; the following string check validates id for direct calls.
+      const { id } = input as Record<string, unknown>
       if (!Predicate.isString(id) || String.isEmpty(id)) {
         throw new ValidationError(validationIssues(['id is required'], {}))
       }
