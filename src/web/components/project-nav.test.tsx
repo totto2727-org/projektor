@@ -15,12 +15,14 @@ const project = {
   name: 'Project',
   key: 'PROJ',
   slug: 'project',
+  // oxlint-disable-next-line unicorn/no-null -- Project DTOs use null when description is absent.
   description: null,
   workspace_id: workspace.id,
   workspace_name: workspace.name,
   workspace_slug: workspace.slug,
   open_issue_count: 0,
   backlog_issue_count: 0,
+  // oxlint-disable-next-line unicorn/no-null -- A null archive timestamp identifies an active project.
   archived_at: null,
   created_at: 1,
   updated_at: 1,
