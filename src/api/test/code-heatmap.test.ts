@@ -1,12 +1,17 @@
+import { BrowserCrypto } from '@effect/platform-browser'
+import { Crypto, Effect } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssue, seedProjectFixture } from './helpers.ts'
 import { fetchNativeApi, fetchNativeMcpTool } from './native-fetch.ts'
 import { RpcTextResponse, parseNativeMcpText, readNativeJson } from './response-json.ts'
+
+const fixtureUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
 
 const [ClaimsHeatmapResponse, ContentionHeatmapResponse] = ApiResults.apiGetCodeHeatmap.members
 
@@ -24,13 +29,12 @@ const expectAppsGroup = function expectAppsGroup<E extends { path: string; isLea
   return apps
 }
 
-type ClaimTimestamps = Readonly<{ claimedAt: number; releasedAt?: number }>
 type ConflictDetails = Readonly<{ occurredAt: number; path: string; forced?: number }>
 
 type HeatmapFixture = Readonly<{
   getHeatmap: (params?: Record<string, string>) => Promise<Response>
   projectId: string
-  seedClaim: (issueId: string, path: string, timestamps: ClaimTimestamps) => Promise<void>
+  seedClaim: (issueId: string, path: string, claimedAt: number) => Promise<string>
   seedConflict: (rejectedIssueId: string, holdingIssueId: string, details: ConflictDetails) => Promise<void>
   slug: string
   token: string
@@ -47,17 +51,15 @@ const seedHeatmapFixture = async function seedHeatmapFixture(): Promise<HeatmapF
    * scoped to workspace+path, not directory) is never at risk since each seeded path is
    * distinct.
    */
-  const seedClaim = async function seedClaim(
-    issueId: string,
-    path: string,
-    { claimedAt, releasedAt }: ClaimTimestamps,
-  ): Promise<void> {
+  const seedClaim = async function seedClaim(issueId: string, path: string, claimedAt: number): Promise<string> {
+    const claimId = await runTestEffect(fixtureUuid)
     await env.DB.prepare(
       'INSERT INTO issue_file_claims (id, workspace_id, issue_id, agent_id, path, claimed_at, ' +
-        'released_at) VALUES (?, ?, ?, NULL, ?, ?, ?)',
+        'released_at) VALUES (?, ?, ?, NULL, ?, ?, NULL)',
     )
-      .bind(crypto.randomUUID(), workspaceId, issueId, path, claimedAt, releasedAt ?? null)
+      .bind(claimId, workspaceId, issueId, path, claimedAt)
       .run()
+    return claimId
   }
 
   const seedConflict = async function seedConflict(
@@ -69,7 +71,7 @@ const seedHeatmapFixture = async function seedHeatmapFixture(): Promise<HeatmapF
       'INSERT INTO claim_conflicts (id, workspace_id, path, rejected_issue_id, rejected_agent_id, ' +
         'holding_issue_id, holding_agent_id, forced, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, NULL, ?, ?)',
     )
-      .bind(crypto.randomUUID(), workspaceId, path, rejectedIssueId, holdingIssueId, forced, occurredAt)
+      .bind(await runTestEffect(fixtureUuid), workspaceId, path, rejectedIssueId, holdingIssueId, forced, occurredAt)
       .run()
   }
 
@@ -92,12 +94,12 @@ describe('code heatmap (PROJ-332)', () => {
     const webIssue = await seedIssue(workspaceId, projectId, userId, { title: 'Web work' })
     const oldIssue = await seedIssue(workspaceId, projectId, userId, { title: 'Old work' })
 
-    await seedClaim(apiIssue.id, 'apps/api/src/services/flow-metrics.ts', { claimedAt: now - 1000 })
-    await seedClaim(apiIssue.id, 'apps/api/src/services/code-heatmap.ts', { claimedAt: now - 900 })
-    await seedClaim(apiIssue2.id, 'apps/api/src/routes/code-heatmap.ts', { claimedAt: now - 800 })
-    await seedClaim(webIssue.id, 'apps/web/src/islands/MetricsDashboard.tsx', { claimedAt: now - 700 })
+    await seedClaim(apiIssue.id, 'apps/api/src/services/flow-metrics.ts', now - 1000)
+    await seedClaim(apiIssue.id, 'apps/api/src/services/code-heatmap.ts', now - 900)
+    await seedClaim(apiIssue2.id, 'apps/api/src/routes/code-heatmap.ts', now - 800)
+    await seedClaim(webIssue.id, 'apps/web/src/islands/MetricsDashboard.tsx', now - 700)
     // Outside the requested window — must not count.
-    await seedClaim(oldIssue.id, 'apps/api/src/routes/old.ts', { claimedAt: now - 10 * 86_400 })
+    await seedClaim(oldIssue.id, 'apps/api/src/routes/old.ts', now - 10 * 86_400)
 
     const res = await getHeatmap({ since: String(now - 3600), until: String(now) })
     const body = await expectHeatmapOk(res)
@@ -116,9 +118,9 @@ describe('code heatmap (PROJ-332)', () => {
     const issueA = await seedIssue(workspaceId, projectId, userId, { title: 'A' })
     const issueB = await seedIssue(workspaceId, projectId, userId, { title: 'B' })
 
-    await seedClaim(issueA.id, 'apps/api/src/services/flow-metrics.ts', { claimedAt: now - 100 })
-    await seedClaim(issueB.id, 'apps/api/src/services/code-heatmap.ts', { claimedAt: now - 90 })
-    await seedClaim(issueA.id, 'apps/web/src/islands/MetricsDashboard.tsx', { claimedAt: now - 80 })
+    await seedClaim(issueA.id, 'apps/api/src/services/flow-metrics.ts', now - 100)
+    await seedClaim(issueB.id, 'apps/api/src/services/code-heatmap.ts', now - 90)
+    await seedClaim(issueA.id, 'apps/web/src/islands/MetricsDashboard.tsx', now - 80)
 
     const apiRes = await getHeatmap({
       since: String(now - 3600),
@@ -137,7 +139,10 @@ describe('code heatmap (PROJ-332)', () => {
     const { getHeatmap, projectId, seedClaim, userId, workspaceId } = await seedHeatmapFixture()
     const now = currentEpochSeconds()
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Released work' })
-    await seedClaim(issue.id, 'apps/api/src/routes/code-heatmap.ts', { claimedAt: now - 500, releasedAt: now - 100 })
+    const claimId = await seedClaim(issue.id, 'apps/api/src/routes/code-heatmap.ts', now - 500)
+    await env.DB.prepare('UPDATE issue_file_claims SET released_at = ? WHERE id = ?')
+      .bind(now - 100, claimId)
+      .run()
 
     const res = await getHeatmap({ since: String(now - 3600), until: String(now) })
     const body = await readNativeJson(res, ClaimsHeatmapResponse)
@@ -150,8 +155,8 @@ describe('code heatmap (PROJ-332)', () => {
     const fileIssue = await seedIssue(workspaceId, projectId, userId, { title: 'File claim' })
     const dirIssue = await seedIssue(workspaceId, projectId, userId, { title: 'Dir claim' })
     // File claim seeded first so its isLeaf=true must not freeze the group as a leaf.
-    await seedClaim(fileIssue.id, 'docs', { claimedAt: now - 200 })
-    await seedClaim(dirIssue.id, 'docs/guide.md', { claimedAt: now - 100 })
+    await seedClaim(fileIssue.id, 'docs', now - 200)
+    await seedClaim(dirIssue.id, 'docs/guide.md', now - 100)
 
     const res = await getHeatmap({ since: String(now - 3600), until: String(now) })
     const body = await readNativeJson(res, ClaimsHeatmapResponse)
@@ -170,12 +175,14 @@ describe('code heatmap (PROJ-332)', () => {
     expect(body.entries).toStrictEqual([])
     expect(body.totalDistinctIssues).toBe(0)
   })
+})
 
+describe('code heatmap transport parity', () => {
   test('covers MCP get_code_heatmap matches REST', async () => {
     const { getHeatmap, projectId, seedClaim, slug, token, userId, workspaceId } = await seedHeatmapFixture()
     const now = currentEpochSeconds()
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Parity check' })
-    await seedClaim(issue.id, 'apps/api/src/services/code-heatmap.ts', { claimedAt: now - 100 })
+    await seedClaim(issue.id, 'apps/api/src/services/code-heatmap.ts', now - 100)
 
     const restRes = await getHeatmap({ since: String(now - 3600), until: String(now) })
     const restBody = await readNativeJson(restRes, ClaimsHeatmapResponse)
@@ -190,104 +197,104 @@ describe('code heatmap (PROJ-332)', () => {
 
     expect(mcpBody).toStrictEqual(restBody)
   })
+})
 
-  describe('contention mode (PROJ-338)', () => {
-    test('aggregates distinct rejected issues per top-level directory within the window', async () => {
-      const { getHeatmap, projectId, seedConflict, userId, workspaceId } = await seedHeatmapFixture()
-      const now = currentEpochSeconds()
-      const holdingIssue = await seedIssue(workspaceId, projectId, userId, { title: 'Holder' })
-      const apiIssue = await seedIssue(workspaceId, projectId, userId, { title: 'API rejected' })
-      const apiIssue2 = await seedIssue(workspaceId, projectId, userId, {
-        title: 'More API rejected',
-      })
-      const webIssue = await seedIssue(workspaceId, projectId, userId, { title: 'Web rejected' })
-      const oldIssue = await seedIssue(workspaceId, projectId, userId, { title: 'Old rejected' })
+describe('contention mode (PROJ-338)', () => {
+  test('aggregates distinct rejected issues per top-level directory within the window', async () => {
+    const { getHeatmap, projectId, seedConflict, userId, workspaceId } = await seedHeatmapFixture()
+    const now = currentEpochSeconds()
+    const holdingIssue = await seedIssue(workspaceId, projectId, userId, { title: 'Holder' })
+    const apiIssue = await seedIssue(workspaceId, projectId, userId, { title: 'API rejected' })
+    const apiIssue2 = await seedIssue(workspaceId, projectId, userId, {
+      title: 'More API rejected',
+    })
+    const webIssue = await seedIssue(workspaceId, projectId, userId, { title: 'Web rejected' })
+    const oldIssue = await seedIssue(workspaceId, projectId, userId, { title: 'Old rejected' })
 
-      await seedConflict(apiIssue.id, holdingIssue.id, {
-        occurredAt: now - 1000,
-        path: 'apps/api/src/services/flow-metrics.ts',
-      })
-      await seedConflict(apiIssue.id, holdingIssue.id, {
-        occurredAt: now - 900,
-        path: 'apps/api/src/services/code-heatmap.ts',
-      })
-      await seedConflict(apiIssue2.id, holdingIssue.id, {
-        occurredAt: now - 800,
-        path: 'apps/api/src/routes/code-heatmap.ts',
-      })
-      await seedConflict(webIssue.id, holdingIssue.id, {
-        occurredAt: now - 700,
-        path: 'apps/web/src/islands/MetricsDashboard.tsx',
-      })
-      // Outside the requested window — must not count.
-      await seedConflict(oldIssue.id, holdingIssue.id, {
-        occurredAt: now - 10 * 86_400,
-        path: 'apps/api/src/routes/old.ts',
-      })
-
-      const res = await getHeatmap({
-        since: String(now - 3600),
-        until: String(now),
-        mode: 'contention',
-      })
-      expect(res.status).toBe(200)
-      const body = await readNativeJson(res, ContentionHeatmapResponse)
-
-      expect(body.prefix).toBe('')
-      expect(body.totalDistinctIssues).toBe(3)
-
-      const apps = expectAppsGroup(body.entries)
-      expect(apps.distinctRejectedIssueCount).toBe(3)
-      expect(apps.conflictCount).toBe(4)
+    await seedConflict(apiIssue.id, holdingIssue.id, {
+      occurredAt: now - 1000,
+      path: 'apps/api/src/services/flow-metrics.ts',
+    })
+    await seedConflict(apiIssue.id, holdingIssue.id, {
+      occurredAt: now - 900,
+      path: 'apps/api/src/services/code-heatmap.ts',
+    })
+    await seedConflict(apiIssue2.id, holdingIssue.id, {
+      occurredAt: now - 800,
+      path: 'apps/api/src/routes/code-heatmap.ts',
+    })
+    await seedConflict(webIssue.id, holdingIssue.id, {
+      occurredAt: now - 700,
+      path: 'apps/web/src/islands/MetricsDashboard.tsx',
+    })
+    // Outside the requested window — must not count.
+    await seedConflict(oldIssue.id, holdingIssue.id, {
+      occurredAt: now - 10 * 86_400,
+      path: 'apps/api/src/routes/old.ts',
     })
 
-    test('drills down via prefix, one segment at a time', async () => {
-      const { getHeatmap, projectId, seedConflict, userId, workspaceId } = await seedHeatmapFixture()
-      const now = currentEpochSeconds()
-      const holdingIssue = await seedIssue(workspaceId, projectId, userId, { title: 'Holder' })
-      const issueA = await seedIssue(workspaceId, projectId, userId, { title: 'A' })
-      const issueB = await seedIssue(workspaceId, projectId, userId, { title: 'B' })
+    const res = await getHeatmap({
+      since: String(now - 3600),
+      until: String(now),
+      mode: 'contention',
+    })
+    expect(res.status).toBe(200)
+    const body = await readNativeJson(res, ContentionHeatmapResponse)
 
-      await seedConflict(issueA.id, holdingIssue.id, {
-        occurredAt: now - 100,
-        path: 'apps/api/src/services/flow-metrics.ts',
-      })
-      await seedConflict(issueB.id, holdingIssue.id, {
-        occurredAt: now - 90,
-        path: 'apps/api/src/services/code-heatmap.ts',
-      })
-      await seedConflict(issueA.id, holdingIssue.id, {
-        occurredAt: now - 80,
-        path: 'apps/web/src/islands/MetricsDashboard.tsx',
-      })
+    expect(body.prefix).toBe('')
+    expect(body.totalDistinctIssues).toBe(3)
 
-      const apiRes = await getHeatmap({
-        since: String(now - 3600),
-        until: String(now),
-        prefix: 'apps/api/src/services',
-        mode: 'contention',
-      })
-      expect(apiRes.status).toBe(200)
-      const apiBody = await readNativeJson(apiRes, ContentionHeatmapResponse)
-      expect(apiBody.prefix).toBe('apps/api/src/services')
-      const paths = apiBody.entries.map((entry) => entry.path).toSorted()
-      expect(paths).toStrictEqual(['apps/api/src/services/code-heatmap.ts', 'apps/api/src/services/flow-metrics.ts'])
-      expect(apiBody.entries.every((entry) => entry.isLeaf)).toBe(true)
-      expect(apiBody.entries.every((entry) => entry.distinctRejectedIssueCount === 1)).toBe(true)
+    const apps = expectAppsGroup(body.entries)
+    expect(apps.distinctRejectedIssueCount).toBe(3)
+    expect(apps.conflictCount).toBe(4)
+  })
+
+  test('drills down via prefix, one segment at a time', async () => {
+    const { getHeatmap, projectId, seedConflict, userId, workspaceId } = await seedHeatmapFixture()
+    const now = currentEpochSeconds()
+    const holdingIssue = await seedIssue(workspaceId, projectId, userId, { title: 'Holder' })
+    const issueA = await seedIssue(workspaceId, projectId, userId, { title: 'A' })
+    const issueB = await seedIssue(workspaceId, projectId, userId, { title: 'B' })
+
+    await seedConflict(issueA.id, holdingIssue.id, {
+      occurredAt: now - 100,
+      path: 'apps/api/src/services/flow-metrics.ts',
+    })
+    await seedConflict(issueB.id, holdingIssue.id, {
+      occurredAt: now - 90,
+      path: 'apps/api/src/services/code-heatmap.ts',
+    })
+    await seedConflict(issueA.id, holdingIssue.id, {
+      occurredAt: now - 80,
+      path: 'apps/web/src/islands/MetricsDashboard.tsx',
     })
 
-    test('returns an empty entries array when no conflicts exist in the workspace', async () => {
-      const { getHeatmap } = await seedHeatmapFixture()
-      const now = currentEpochSeconds()
-      const res = await getHeatmap({
-        since: String(now - 3600),
-        until: String(now),
-        mode: 'contention',
-      })
-      expect(res.status).toBe(200)
-      const body = await readNativeJson(res, ContentionHeatmapResponse)
-      expect(body.entries).toStrictEqual([])
-      expect(body.totalDistinctIssues).toBe(0)
+    const apiRes = await getHeatmap({
+      since: String(now - 3600),
+      until: String(now),
+      prefix: 'apps/api/src/services',
+      mode: 'contention',
     })
+    expect(apiRes.status).toBe(200)
+    const apiBody = await readNativeJson(apiRes, ContentionHeatmapResponse)
+    expect(apiBody.prefix).toBe('apps/api/src/services')
+    const paths = apiBody.entries.map((entry) => entry.path).toSorted()
+    expect(paths).toStrictEqual(['apps/api/src/services/code-heatmap.ts', 'apps/api/src/services/flow-metrics.ts'])
+    expect(apiBody.entries.every((entry) => entry.isLeaf)).toBe(true)
+    expect(apiBody.entries.every((entry) => entry.distinctRejectedIssueCount === 1)).toBe(true)
+  })
+
+  test('returns an empty entries array when no conflicts exist in the workspace', async () => {
+    const { getHeatmap } = await seedHeatmapFixture()
+    const now = currentEpochSeconds()
+    const res = await getHeatmap({
+      since: String(now - 3600),
+      until: String(now),
+      mode: 'contention',
+    })
+    expect(res.status).toBe(200)
+    const body = await readNativeJson(res, ContentionHeatmapResponse)
+    expect(body.entries).toStrictEqual([])
+    expect(body.totalDistinctIssues).toBe(0)
   })
 })
