@@ -71,7 +71,7 @@ describe('core failures at public protocol boundaries', () => {
 
   test('keeps unexpected Core failures out of actionable tool errors', () => {
     const error = coreFailure(500, 'An unexpected error occurred.')
-    expect(toToolError(error)).toBeNull()
+    expect(toToolError(error)).toBeUndefined()
     expect(toMcpError(error, 'request-3')).toMatchObject({ code: -32_000, data: { requestId: 'request-3' } })
   })
 })

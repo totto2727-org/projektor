@@ -375,7 +375,14 @@ const coreToolError = function coreToolError(err: CorePublicError, ctx: ToolErro
   })
 }
 
-const matchToolError = function matchToolError(err: unknown, ctx: ToolErrorContext): ToolErrorResult | undefined {
+/**
+ * Convert an actionable tool failure to an MCP tool result.
+ *
+ * @param {unknown} err The failure reported by the tool or Core.
+ * @param {ToolErrorContext} ctx The tool context used to select a recovery hint.
+ * @returns {ToolErrorResult | undefined} The tool result, or undefined when the route should send a JSON-RPC error.
+ */
+export const toToolError = function toToolError(err: unknown, ctx: ToolErrorContext = {}): ToolErrorResult | undefined {
   if (err instanceof CorePublicError) {
     return coreToolError(err, ctx)
   }
@@ -383,18 +390,4 @@ const matchToolError = function matchToolError(err: unknown, ctx: ToolErrorConte
     return toValidationToolError(err)
   }
   return err instanceof ServiceError ? serviceToolError(err, ctx) : undefined
-}
-
-/**
- * The tool-result form of a failed tools/call, or null when the failure is not one the
- * model can act on (an unexpected internal error — the caller keeps the JSON-RPC
- * "Internal error (request: …)" for those, which never leaks internals).
- *
- * @param {unknown} err The failure reported by the tool or Core.
- * @param {ToolErrorContext} ctx The tool context used to select a recovery hint.
- * @returns {ToolErrorResult | null} The tool error and recovery details, or null for an unexpected failure.
- */
-export const toToolError = function toToolError(err: unknown, ctx: ToolErrorContext = {}): ToolErrorResult | null {
-  // oxlint-disable-next-line unicorn/no-null -- The adapter returns null to request the JSON-RPC error fallback.
-  return matchToolError(err, ctx) ?? null
 }
