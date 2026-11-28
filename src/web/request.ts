@@ -1,6 +1,6 @@
 import { Request as WorkerRequest, WorkerEnvironment } from 'alchemy/Cloudflare/Workers'
 import type { Types } from 'effect'
-import { Predicate, Cache, Context, Data, Duration, Effect, Exit, Layer, Option, Schema } from 'effect'
+import { Predicate, Cache, Cause, Context, Data, Duration, Effect, Exit, Layer, Option, Schema } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { makeCoreClient } from 'projektor/core-client'
 import type { ReactNode } from 'react'
@@ -145,7 +145,7 @@ export const RequestServicesLive = Layer.effect(
     const request = yield* WorkerRequest
     const env = yield* WorkerEnvironment
     if (!isWebEnvironment(env)) {
-      return yield* Effect.die(new Error('Invalid Web Worker bindings'))
+      return yield* Effect.die(new Cause.IllegalArgumentError('Invalid Web Worker bindings'))
     }
     return yield* makeRequestServices(request, env)
   }),

@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import type { Column, SQL } from 'drizzle-orm'
-import { Array, Order, Predicate } from 'effect'
+import { Cause, Array, Order, Predicate } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { drizzle, schema } from '#db'
@@ -342,7 +342,7 @@ export const visibleProjectSqlFragment = function visibleProjectSqlFragment(
   projectColExpr: string,
 ): { sql: string; params: unknown[] } | undefined {
   if (!COLUMN_EXPR.test(projectColExpr)) {
-    throw new Error(
+    throw new Cause.IllegalArgumentError(
       `visibleProjectSqlFragment: projectColExpr must be a column identifier, got ${JSON.stringify(projectColExpr)}`,
     )
   }

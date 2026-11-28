@@ -16,7 +16,7 @@ export const validationIssues = function validationIssues(
   return { formErrors, fieldErrors }
 }
 
-// oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
+// oxlint-disable-next-line rules/require-tagged-error, unicorn/custom-error-definition -- HTTP and MCP dispatch on this superclass and its subclasses; native Error keeps the inherited name and non-enumerable message.
 export abstract class ServiceError extends Error {
   public abstract get kind(): string
 }

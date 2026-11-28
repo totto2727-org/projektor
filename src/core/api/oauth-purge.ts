@@ -1,9 +1,11 @@
 import type { OAuthProvider } from '@cloudflare/workers-oauth-provider'
 import type { Types } from 'effect'
-import { String, Predicate, Number, Schema } from 'effect'
+import { Data, String, Predicate, Number, Schema } from 'effect'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+
+class OAuthPurgeError extends Data.TaggedError('OAuthPurgeError')<{ message: string }> {}
 
 interface PurgePageResult {
   grantsChecked: number
@@ -44,7 +46,7 @@ const continuation = function continuation(value: unknown): Continuation {
       return Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) ? { phase, cursor } : { phase }
     }
   }
-  throw new Error('Invalid OAuth purge continuation')
+  throw new OAuthPurgeError({ message: 'Invalid OAuth purge continuation' })
 }
 
 /**
@@ -66,7 +68,7 @@ export const purgeOAuthPage = async function purgeOAuthPage(
   const spend = (): void => {
     scan.calls = Number.increment(scan.calls)
     if (scan.calls > KV_CALL_BUDGET) {
-      throw new Error('OAuth purge KV call budget exhausted')
+      throw new OAuthPurgeError({ message: 'OAuth purge KV call budget exhausted' })
     }
   }
   const list = async <Metadata = unknown>(
@@ -77,7 +79,7 @@ export const purgeOAuthPage = async function purgeOAuthPage(
       return env.OAUTH_KV.list<Metadata>(options)
     }
     if (scan.page) {
-      throw new Error('OAuth purge attempted more than one scan page')
+      throw new OAuthPurgeError({ message: 'OAuth purge attempted more than one scan page' })
     }
     const page = await env.OAUTH_KV.list<Metadata>({
       ...options,
@@ -118,10 +120,10 @@ export const purgeOAuthPage = async function purgeOAuthPage(
   )
   const scanned = scan.page
   if (!scanned) {
-    throw new Error('OAuth purge did not scan its selected page')
+    throw new OAuthPurgeError({ message: 'OAuth purge did not scan its selected page' })
   }
   if (!scanned.complete && !isNonEmptyText(scanned.cursor)) {
-    throw new Error('OAuth purge returned no continuation cursor')
+    throw new OAuthPurgeError({ message: 'OAuth purge returned no continuation cursor' })
   }
   const next: Continuation = scanned.complete
     ? { phase: previous.phase === 'grants' ? 'tokens' : 'grants' }
