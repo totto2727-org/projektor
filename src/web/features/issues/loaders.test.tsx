@@ -53,7 +53,7 @@ vi.mock(import('./actions.ts'), () => ({
   updateSprint: vi.fn<typeof Actions.updateSprint>(),
 }))
 const databases: ReturnType<typeof issueDataFixture>[] = []
-const fixture = function fixture() {
+const fixture = function fixture(): ReturnType<typeof issueDataFixture> {
   const data = issueDataFixture()
   databases.push(data)
   return data
@@ -85,11 +85,15 @@ describe('complete direct D1 issues SSR loaders', () => {
       filename: 'review.pdf',
       contentType: 'application/pdf',
       size: 1,
+      // oxlint-disable-next-line unicorn/no-null -- A file attachment has no external URL.
       url: null,
       createdAt: 1,
+      // oxlint-disable-next-line unicorn/no-null -- The API requires an explicit nullable review status.
       reviewStatus: null,
+      // oxlint-disable-next-line unicorn/no-null -- A non-Wiki attachment has no Wiki page.
       wikiPage: null,
     }
+    // oxlint-disable-next-line unicorn/no-null -- Null is a valid unset review status in both API schemas.
     Iterable.forEach([null, 'fixing', 'in_review', 'changes_requested', 'done'], (reviewStatus) => {
       const value = { ...attachment, reviewStatus }
       expect(Schema.is(AttachmentSchema)(value)).toBe(true)
@@ -110,6 +114,7 @@ describe('complete direct D1 issues SSR loaders', () => {
     const result = { ...value, status: 'todo' }
     expect(Schema.is(IssueSchema)(value)).toBe(true)
     expect(Schema.is(SearchResultsSchema)([result])).toBe(true)
+    // oxlint-disable-next-line unicorn/no-null -- Both null and undefined must be rejected as review target arrays.
     Iterable.forEach([undefined, null], (reviewTargets) => {
       expect(Schema.is(IssueSchema)({ ...value, reviewTargets })).toBe(false)
       expect(Schema.is(SearchResultsSchema)([{ ...result, reviewTargets }])).toBe(false)
