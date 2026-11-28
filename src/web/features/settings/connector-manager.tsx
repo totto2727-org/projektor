@@ -64,6 +64,7 @@ const RevokeControl = ({ id, state }: { id: string; state: RevokeState }): JSX.E
     <Button
       variant='outline'
       size='sm'
+      // oxlint-disable-next-line react/forbid-component-props -- Mark connector disconnection as a destructive action.
       className='text-danger-text border-danger-border'
       disabled={state.busy}
       onClick={handleSelect}
