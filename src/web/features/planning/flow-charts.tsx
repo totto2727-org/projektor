@@ -205,6 +205,7 @@ export const CfdChart = ({ data }: { data: Readonly<FlowMetrics['cfdOverTime'][n
             Object.keys(cfdConfig).indexOf(String(left.dataKey)) -
             Object.keys(cfdConfig).indexOf(String(right.dataKey)),
         )}
+        // oxlint-disable-next-line react/forbid-component-props -- Recharts legend content forwards these classes to its visible layout.
         className='flex-wrap gap-x-3 gap-y-1 text-[10px]'
       />
     ),
@@ -365,6 +366,7 @@ const arrivalConfig = fieldsInOrder([
   ['completed', chartSeries('Completed', accent)],
   ['net', chartSeries('Net (created − completed)', muted)],
 ]) satisfies ChartConfig
+// oxlint-disable-next-line react/forbid-component-props -- Recharts legend content forwards these classes to its visible layout.
 const arrivalLegend = <ChartLegendContent className='flex-wrap gap-x-3 gap-y-1 text-[10px]' />
 
 export const ArrivalVsCompletionChart = ({
@@ -495,6 +497,7 @@ export const AgingWipScatter = ({
     [hasP50, hasP90],
   )
   const renderLegend = useCallback(
+    // oxlint-disable-next-line react/forbid-component-props -- Recharts legend content forwards these classes to the legend layout.
     (): JSX.Element => <ChartLegendContent className='flex-wrap gap-x-3 gap-y-1 text-[10px]' payload={legendPayload} />,
     [legendPayload],
   )
