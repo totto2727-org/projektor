@@ -40,7 +40,7 @@ describe('handles GET /api/feedback-sources/:sourceId (PROJ-724)', () => {
 
   test('404s for an unknown sourceId', async () => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
-    const res = await fetchNativeApi(`http://localhost/api/feedback-sources/${crypto.randomUUID()}`, {
+    const res = await fetchNativeApi('http://localhost/api/feedback-sources/00000000-0000-4000-8000-000000000001', {
       headers: authHeaders(testFixture.token, testFixture.slug),
     })
     expect(res.status).toBe(404)
