@@ -39,11 +39,12 @@ interface EpicRollup {
 type EpicItem = Issue & { rollup?: EpicRollup }
 
 const FIRST_PROJECT_INDEX = 0
+const EMPTY_ROLLUP_TOTAL = 0
 
 type EpicRollupDisplay = { kind: 'empty'; label: '—' } | { kind: 'summary'; label: string }
 
 const epicRollupDisplay = (rollup: EpicRollup | null | undefined): EpicRollupDisplay => {
-  if (Predicate.isNullish(rollup) || rollup.total === 0) {
+  if (Predicate.isNullish(rollup) || rollup.total === EMPTY_ROLLUP_TOTAL) {
     return { kind: 'empty', label: '—' }
   }
   return { kind: 'summary', label: `${rollup.done} done · ${rollup.remaining} remaining` }
@@ -378,6 +379,17 @@ const EpicTitleField = ({
   )
 }
 
+const renderEpicFormActions = (submitting: boolean, createValid: boolean, closeCreate: () => void): JSX.Element => (
+  <div className='flex gap-2'>
+    <Button type='submit' variant='primary' disabled={submitting || !createValid}>
+      {submitting ? 'Creating…' : 'Create Epic'}
+    </Button>
+    <Button variant='outline' onClick={closeCreate}>
+      Cancel
+    </Button>
+  </div>
+)
+
 const CreateEpicModal = ({
   showCreate,
   closeCreate,
@@ -438,19 +450,14 @@ const CreateEpicModal = ({
     </div>
   )
 
-  const renderEpicFormActions = (): JSX.Element => (
-    <div className='flex gap-2'>
-      <Button type='submit' variant='primary' disabled={submitting || !createValid}>
-        {submitting ? 'Creating…' : 'Create Epic'}
-      </Button>
-      <Button variant='outline' onClick={closeCreate}>
-        Cancel
-      </Button>
-    </div>
-  )
-
   return (
-    <Dialog open={showCreate} onClose={closeCreate} ariaLabel='Create new epic' className={MODAL_CLASS}>
+    <Dialog
+      open={showCreate}
+      onClose={closeCreate}
+      ariaLabel='Create new epic'
+      // oxlint-disable-next-line react/forbid-component-props -- Preserve the epic creation dialog layout and responsive dimensions.
+      className={MODAL_CLASS}
+    >
       <h2 className='mb-5 text-lg font-bold text-text-base'>New Epic</h2>
 
       {isNonEmptyText(createError) && (
@@ -472,7 +479,7 @@ const CreateEpicModal = ({
           {renderEpicPriorityField()}
         </div>
 
-        {renderEpicFormActions()}
+        {renderEpicFormActions(submitting, createValid, closeCreate)}
       </form>
     </Dialog>
   )
