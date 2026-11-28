@@ -26,7 +26,8 @@ export const wikiWatchTools: MCPTool[] = [
       'Template pages (frontmatter template: true) never generate notifications even if ' +
       'watched directly or via a subtree.',
     async handler(input, ctx) {
-      const { slug, ...rest } = input as { slug: string; subtree?: boolean }
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires slug; remaining watch options stay unknown for downstream validation.
+      const { slug, ...rest } = input as { slug: string; [key: string]: unknown }
       return wikiWatchersService.watchWikiPage(ctx, slug, rest)
     },
     inputSchema: requiredObjectInputSchema(['slug'], {
@@ -43,6 +44,7 @@ export const wikiWatchTools: MCPTool[] = [
     annotations: PLAIN_WRITE,
     description: 'Stop watching a wiki page by id or slug (a no-op if not currently watched).',
     async handler(input, ctx) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string slug; direct calls still forward their supplied value.
       const { slug } = input as { slug: string }
       return wikiWatchersService.unwatchWikiPage(ctx, slug)
     },
