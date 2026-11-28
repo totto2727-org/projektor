@@ -73,6 +73,7 @@ const selectedProject = function selectedProject(scope: RequestScope): RequestSc
   return scope.selection.kind === 'project' ? scope.selection.project : undefined
 }
 
+// oxlint-disable-next-line eslint/max-params -- URL filters, available projects, type catalog and selected project are distinct query inputs.
 export const filteredIssueQuery = function filteredIssueQuery(
   url: URL,
   projects: RequestScope['projects'],
@@ -152,6 +153,7 @@ const allPages = function allPages(
     query.set('limit', globalThis.String(AGGREGATE_PAGE_SIZE))
     const page = yield* readDataIssuePage(workspaceId, query)
     const items = [...page.items]
+    // oxlint-disable-next-line rules/no-let -- The cursor advances only after each fetched page and repeat check.
     let cursor = page.nextCursor
     const seen = new Set<string>()
     while (Predicate.isNotNullish(cursor)) {
@@ -269,6 +271,7 @@ export const renderIssues = function renderIssues(
     return (
       <IssuesPage
         scope={scope}
+        // oxlint-disable-next-line react-perf/jsx-no-new-object-as-prop -- The route reflects this request's pathname and search.
         route={{ pathname: url.pathname, search: url.search }}
         workspaceSlug={data?.workspaceSlug ?? ''}
         // oxlint-disable-next-line unicorn/no-null -- The client page receives an explicit null initialData when the loader has no page.
