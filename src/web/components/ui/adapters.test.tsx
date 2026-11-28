@@ -17,6 +17,13 @@ import { Popover, Portal } from './popover.tsx'
 import { Select } from './select.tsx'
 import { Table, TableHead, TableBody, TableRow, TableHeaderCell, TableCell } from './table.tsx'
 
+const options = [
+  { value: '', label: 'None' },
+  { value: 'todo', label: 'To do' },
+  { value: 'done', label: 'Done' },
+]
+const position = { top: 30, left: 20, width: 160 }
+const badgeStyle = { color: 'red' }
 const emptyStateIcon = <span>Icon</span>
 const emptyStateAction = <Button>Create</Button>
 const portalContent = <span>Portaled content</span>
@@ -42,6 +49,7 @@ describe('generated UI compatibility adapters', () => {
 
   test('uses a native default button and merges both class props', () => {
     render(
+      // oxlint-disable-next-line react/forbid-component-props -- Button merges the legacy class prop and the React className prop on its native button.
       <Button class='old' className='new'>
         Default
       </Button>,
@@ -87,6 +95,7 @@ describe('generated UI compatibility adapters', () => {
     const inputRef = createRef<HTMLInputElement>()
     render(
       <Field label='Name' htmlFor='name' required help='Helpful' hint='Fallback'>
+        {/* oxlint-disable-next-line react/forbid-component-props -- Input merges both class props on the native input. */}
         <Input id='name' name='name' inputRef={inputRef} class='old' className='new' defaultValue='Initial' />
       </Field>,
     )
@@ -109,12 +118,15 @@ describe('generated UI compatibility adapters', () => {
     expect(screen.getByRole('alert').textContent).toBe('Required')
     expect(screen.queryByText('Hidden')).toBeNull()
   })
+})
+
+describe('badge, card and table compatibility', () => {
+  afterEach(cleanup)
 
   test('forwards badge slot and color', () => {
     render(
-      <Badge style={{ color: 'red' }} class='old' className='new'>
-        Priority
-      </Badge>,
+      // oxlint-disable-next-line react/forbid-component-props -- Badge forwards the caller’s inline color style to its badge slot.
+      <Badge style={badgeStyle}>Priority</Badge>,
     )
     expect(screen.getByText('Priority').dataset.slot).toBe('badge')
     expect(screen.getByText('Priority').style.color).toBe('red')
@@ -138,6 +150,7 @@ describe('generated UI compatibility adapters', () => {
 
   test('retains the legacy table header alias and merged classes', () => {
     render(
+      // oxlint-disable-next-line react/forbid-component-props -- Table merges legacy class and React className on the native table.
       <Table class='old' className='new'>
         {renderTableAdapterHead()}
         {renderTableAdapterBody()}
@@ -148,6 +161,10 @@ describe('generated UI compatibility adapters', () => {
     expect(screen.getByRole('table').classList.contains('old')).toBe(true)
     expect(screen.getByRole('table').classList.contains('new')).toBe(true)
   })
+})
+
+describe('dialog, select and portal compatibility', () => {
+  afterEach(cleanup)
 
   test('delegates controlled dialog close requests to Base UI', async () => {
     expect.hasAssertions()
@@ -159,6 +176,7 @@ describe('generated UI compatibility adapters', () => {
     )
     expect(screen.queryByRole('dialog')).toBeNull()
     rerender(
+      // oxlint-disable-next-line react/forbid-component-props -- The controlled Dialog forwards both class props to its portal dialog.
       <Dialog open onClose={onClose} title='Edit issue' class='old' className='new'>
         <Input aria-label='Issue title' />
       </Dialog>,
@@ -178,11 +196,6 @@ describe('generated UI compatibility adapters', () => {
   test('maps old Select options to controlled string callbacks', async () => {
     expect.hasAssertions()
     const onChange = vi.fn<(value: string) => void>()
-    const options = [
-      { value: '', label: 'None' },
-      { value: 'todo', label: 'To do' },
-      { value: 'done', label: 'Done' },
-    ]
     const { rerender } = render(<Select options={options} value='todo' onChange={onChange} ariaLabel='Status' />)
     const trigger = screen.getByRole('combobox', { name: 'Status' })
     expect(trigger.textContent).toContain('To do')
@@ -203,11 +216,12 @@ describe('generated UI compatibility adapters', () => {
     const { container } = render(
       <Popover
         strategy='portal-fixed'
-        position={{ top: 30, left: 20, width: 160 }}
+        position={position}
         role='menu'
         ariaLabel='Actions'
         elementRef={ref}
         class='old'
+        // oxlint-disable-next-line react/forbid-component-props -- Popover merges React className with legacy class on the portaled menu.
         className='new'
       >
         <button type='button' role='menuitem'>

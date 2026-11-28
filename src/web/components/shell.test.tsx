@@ -43,6 +43,12 @@ const renderShellMarkup = (shell: Parameters<typeof renderToString>[0]): HTMLDiv
   return element
 }
 
+const associatedForm = (control: HTMLElement): HTMLFormElement => {
+  assert.instanceOf(control, HTMLButtonElement)
+  const { form } = control
+  assert.isNotNull(form)
+  return form
+}
 const clickWithoutNavigation = (link: HTMLElement): void => {
   // Jsdom cannot navigate. The Shell's real close-on-navigation handler must still receive the click.
   link.addEventListener('click', (event) => {
@@ -51,29 +57,32 @@ const clickWithoutNavigation = (link: HTMLElement): void => {
   fireEvent.click(link)
 }
 
-describe('generated Base UI Shell', () => {
-  beforeEach(() => {
-    localStorage.clear()
-    viewport(1440)
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        public observe = Function.constVoid
-        public unobserve = Function.constVoid
-        public disconnect = Function.constVoid
-      },
-    )
-  })
+const setUp = (): void => {
+  localStorage.clear()
+  viewport(1440)
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      public observe = Function.constVoid
+      public unobserve = Function.constVoid
+      public disconnect = Function.constVoid
+    },
+  )
+}
+const tearDown = (): void => {
+  cleanup()
+  localStorage.clear()
+  delete document.documentElement.dataset.theme
+  delete document.documentElement.dataset.density
+  delete document.documentElement.dataset.sidebar
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+}
 
-  afterEach(() => {
-    cleanup()
-    localStorage.clear()
-    delete document.documentElement.dataset.theme
-    delete document.documentElement.dataset.density
-    delete document.documentElement.dataset.sidebar
-    vi.restoreAllMocks()
-    vi.unstubAllGlobals()
-  })
+describe('generated Base UI Shell', () => {
+  beforeEach(setUp)
+
+  afterEach(tearDown)
 
   test('reads the preserved application version from the single private root package', () => {
     expect(pkg.private).toBe(true)
@@ -87,9 +96,11 @@ describe('generated Base UI Shell', () => {
         <h1>Groups</h1>
       </Shell>,
     )
-    expect(element.querySelector('[data-slot="sidebar-wrapper"]')).not.toBeNull()
-    expect(element.querySelector('main[data-slot="sidebar-inset"]')?.id).toBe('main-content')
-    expect(element.querySelector('.app-main, .drawer-overlay, .sidebar')).toBeNull()
+    expect({
+      wrapper: Boolean(element.querySelector('[data-slot="sidebar-wrapper"]')),
+      main: element.querySelector('main[data-slot="sidebar-inset"]')?.id,
+      legacy: Boolean(element.querySelector('.app-main, .drawer-overlay, .sidebar')),
+    }).toStrictEqual({ wrapper: true, main: 'main-content', legacy: false })
     const links = element.querySelectorAll('[data-slot="sidebar-menu-button"]')
     expect(links).toHaveLength(5)
     Iterable.forEach(links, (link) => {
@@ -134,10 +145,25 @@ describe('generated Base UI Shell', () => {
     expect(link?.getAttribute('href')).toBe('/issues?workspace=team')
     expect(link?.getAttribute('aria-current')).toBe('page')
   })
+})
 
-  test.each([1440, 390])(
+describe('covers workspace-wide navigation at different viewport widths', () => {
+  beforeEach(setUp)
+  afterEach(tearDown)
+
+  test.each([
+    [1440, Function.constVoid, Function.constVoid],
+    [
+      390,
+      async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Toggle Sidebar' }))
+        await screen.findByRole('dialog', { name: 'Sidebar' })
+      },
+      clickWithoutNavigation,
+    ],
+  ] as const)(
     'offers native workspace-wide Issues navigation without project or assignee leakage at %spx',
-    async (width) => {
+    async (width, open, follow) => {
       expect.hasAssertions()
       viewport(width)
       render(
@@ -149,24 +175,25 @@ describe('generated Base UI Shell', () => {
           <h1>Scoped issues</h1>
         </Shell>,
       )
-      if (width < 768) {
-        fireEvent.click(screen.getByRole('button', { name: 'Toggle Sidebar' }))
-        await screen.findByRole('dialog', { name: 'Sidebar' })
-      }
+      await open()
       const link = screen.getByRole('link', { name: 'Issues' })
       expect(link.getAttribute('href')).toBe('/issues?workspace=team')
       expect(link.getAttribute('aria-current')).toBe('page')
       expect(link.tagName).toBe('A')
       link.focus()
       expect(document.activeElement).toBe(link)
-      if (width < 768) {
-        clickWithoutNavigation(link)
-      }
+      follow(link)
       await waitFor(() => {
         expect(screen.queryByRole('dialog', { name: 'Sidebar' })).toBeNull()
       })
     },
   )
+})
+
+describe('shell interactions and preferences', () => {
+  beforeEach(setUp)
+
+  afterEach(tearDown)
 
   test('uses the generated portal menu while auth controls stay associated with persistent native forms', async () => {
     expect.hasAssertions()
@@ -180,16 +207,14 @@ describe('generated Base UI Shell', () => {
       name: 'Refresh session',
     })
     const logout = screen.getByRole('menuitem', { name: 'Log out' })
-    assert.instanceOf(refresh, HTMLButtonElement)
-    assert.instanceOf(logout, HTMLButtonElement)
-    const refreshForm = refresh.form
-    const logoutForm = logout.form
-    assert.isNotNull(refreshForm)
-    assert.isNotNull(logoutForm)
-    expect(refreshForm.closest('[data-slot="dropdown-menu-content"]')).toBeNull()
-    expect(logoutForm.getAttribute('method')).toBe('post')
-    expect(new FormData(refreshForm).get('redirect_url')).toBe('/settings/groups?workspace=team')
-    expect(new FormData(logoutForm).get('action')).toBe('logout')
+    const refreshForm = associatedForm(refresh)
+    const logoutForm = associatedForm(logout)
+    expect({
+      inMenu: Boolean(refreshForm.closest('[data-slot="dropdown-menu-content"]')),
+      method: logoutForm.getAttribute('method'),
+      returnUrl: new FormData(refreshForm).get('redirect_url'),
+      action: new FormData(logoutForm).get('action'),
+    }).toStrictEqual({ inMenu: false, method: 'post', returnUrl: '/settings/groups?workspace=team', action: 'logout' })
     const submit = vi.fn<(event: Event) => void>((event: Event) => {
       event.preventDefault()
     })

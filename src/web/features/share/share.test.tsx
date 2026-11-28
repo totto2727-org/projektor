@@ -1,7 +1,8 @@
-import { Iterable } from 'effect'
+import { Data, Iterable } from 'effect'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
+import { sha256Hex } from '#contracts/sha256.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { testEnvironment } from '@/server/test/resources.ts'
@@ -10,7 +11,9 @@ import { createTestDatabase } from '@/test/database.ts'
 import { DEFAULT_BRAND, layerBrand } from './brand.ts'
 import { renderShare as renderShareEffect } from './server.tsx'
 
-const renderShare = (...args: Parameters<typeof renderShareEffect>) => runTestEffect(renderShareEffect(...args))
+class PublicShareTestError extends Data.TaggedError('PublicShareTestError')<{ message: string }> {}
+const renderShare = async (...args: Parameters<typeof renderShareEffect>): Promise<React.ReactElement> =>
+  runTestEffect(renderShareEffect(...args))
 const workspaceBrand = {
   displayName: 'Acme',
   accent: '#123456',
@@ -22,7 +25,9 @@ const workspaceBrand = {
 }
 const body = '## Details\n\nComplete **SSR body**.\n\n<script>evil()</script>\n\n```mermaid\ngraph TD; A-->B\n```'
 const databases: ReturnType<typeof createTestDatabase>[] = []
-const fixture = async function fixture() {
+const fixture = async function fixture(): Promise<
+  ReturnType<typeof createTestDatabase> & { token: string; env: ReturnType<typeof testEnvironment> }
+> {
   const database = createTestDatabase()
   databases.push(database)
   database.sqlite.exec(`
@@ -38,9 +43,7 @@ const fixture = async function fixture() {
   database.sqlite.prepare("UPDATE issues SET body = ? WHERE id = 'issue'").run(body)
   database.sqlite.prepare("UPDATE workspaces SET brand = ? WHERE id = 'workspace'").run(JSON.stringify(workspaceBrand))
   const token = 'public-token'
-  const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))]
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('')
+  const hash = await sha256Hex(token)
   database.sqlite
     .prepare(
       'INSERT INTO share_tokens (id,issue_id,workspace_id,created_by,expires_at,created_at) VALUES (?,?,?,?,?,?)',
@@ -48,30 +51,38 @@ const fixture = async function fixture() {
     .run(hash, 'issue', 'workspace', 'user', currentEpochSeconds() + 86_400, 1)
   return { ...database, token, env: testEnvironment(database.db) }
 }
-describe('public Share SSR', () => {
-  afterEach(() => {
-    Iterable.forEach(databases.splice(0), (database) => {
-      database.close()
-    })
+const tearDown = (): void => {
+  Iterable.forEach(databases.splice(0), (database) => {
+    database.close()
   })
+}
+
+describe('public Share SSR', () => {
+  afterEach(tearDown)
 
   test('reads the public token without browser credentials and renders the exact sanitized DTO and workspace branding', async () => {
     const testFixture = await fixture()
-    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Public share must not use HTTP'))
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new PublicShareTestError({ message: 'Public share must not use HTTP' }))
     const html = renderToStaticMarkup(
       await renderShare(testFixture.env, new URL('https://app.test/share/view?token=public-token')),
     )
     expect(fetch).not.toHaveBeenCalled()
-    expect(html).toContain('Complete <strong>SSR body</strong>.')
-    expect(html).toContain('Environment')
-    expect(html).toContain('Production')
-    expect(html).toContain('Shared Issue - Acme')
-    expect(html).toContain('--accent:#123456')
-    expect(html).toContain('fonts.css')
-    expect(html).toContain('class="mermaid"')
-    expect(html).not.toContain('evil()')
-    expect(html).not.toContain('Private value')
-    expect(html).not.toContain('Internal secret')
+    expect(
+      [
+        'Complete <strong>SSR body</strong>.',
+        'Environment',
+        'Production',
+        'Shared Issue - Acme',
+        '--accent:#123456',
+        'fonts.css',
+        'class="mermaid"',
+      ].filter((fragment) => !html.includes(fragment)),
+    ).toStrictEqual([])
+    expect(['evil()', 'Private value', 'Internal secret'].filter((fragment) => html.includes(fragment))).toStrictEqual(
+      [],
+    )
   })
 
   test('does not bootstrap a missing token and renders expired/not-found links', async () => {
@@ -110,11 +121,15 @@ describe('public Share SSR', () => {
     expect(html).toContain('Link not found or expired')
     expect(html).not.toContain('Public issue')
   })
+})
+
+describe('share errors and branding', () => {
+  afterEach(tearDown)
 
   test('preserves typed database failures for the root error boundary without leaking diagnostics', async () => {
     const testFixture = await fixture()
     vi.spyOn(testFixture.db, 'prepare').mockImplementationOnce(() => {
-      throw new Error('Sensitive driver details')
+      throw new PublicShareTestError({ message: 'Sensitive driver details' })
     })
     await expect(
       renderShare(testFixture.env, new URL('https://app.test/share/token?token=ignored'), {

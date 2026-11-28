@@ -1,10 +1,11 @@
+// @vitest-environment jsdom
+
 import { act } from '@testing-library/react'
 import { Fragment, createElement } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
-// @vitest-environment jsdom
 import type * as AttachmentActions from '@/attachment-actions.ts'
 import { appendToDocumentBody } from '@/client/dom.ts'
 
@@ -80,6 +81,7 @@ const localeString = Date.prototype.toLocaleString
 const localeDateString = Date.prototype.toLocaleDateString
 const environment = function environment(locale: string, timeZone: string): void {
   vi.spyOn(Date.prototype, 'toLocaleString').mockImplementation(function formatInEnvironment(
+    // oxlint-disable-next-line typescript/no-restricted-types -- The native Date locale method requires its original Date receiver.
     this: Date,
     locales,
     options,
@@ -87,6 +89,7 @@ const environment = function environment(locale: string, timeZone: string): void
     return localeString.call(this, locales ?? locale, { timeZone, ...options })
   })
   vi.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(function formatDateInEnvironment(
+    // oxlint-disable-next-line typescript/no-restricted-types -- The native Date locale method requires its original Date receiver.
     this: Date,
     locales,
     options,
@@ -136,11 +139,12 @@ describe('covers SSR timestamp hydration', () => {
           errors.push(error)
         },
       })
-      cleanup.defer(async () => {
-        await act(async () => {
+      cleanup.defer(() => {
+        act(() => {
           root.unmount()
         })
       })
+      await Promise.resolve()
     })
     expect(errors).toStrictEqual([])
     expect(container.textContent).toBe(serverText)

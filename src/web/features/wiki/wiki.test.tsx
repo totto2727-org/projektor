@@ -16,7 +16,7 @@ vi.mock(import('@/attachment-actions.ts'), () => ({
 }))
 vi.mock(import('@effront/core/query'), () => ({
   query: () => {
-    throw new Error('No client bootstrap during SSR')
+    assert.fail('No client bootstrap during SSR')
   },
 }))
 
@@ -94,14 +94,18 @@ describe('original Wiki React SSR', () => {
       projectId: '',
     })
     const html = renderToStaticMarkup(<WikiPageClient initial={seed} />)
-    expect(html).toContain('Useful <strong>server rendered</strong> text.')
-    expect(html).toContain('id="overview"')
-    expect(html).toContain('guide.pdf')
-    expect(html).toContain('Duplicate')
-    expect(html).toContain('Move')
-    expect(html).toContain('Edit')
-    expect(html).toContain('Guide - Acme Wiki')
-    expect(html).toContain('workspace=team')
+    expect(
+      [
+        'Useful <strong>server rendered</strong> text.',
+        'id="overview"',
+        'guide.pdf',
+        'Duplicate',
+        'Move',
+        'Edit',
+        'Guide - Acme Wiki',
+        'workspace=team',
+      ].filter((fragment) => !html.includes(fragment)),
+    ).toStrictEqual([])
     expect(html).not.toContain('evil()')
   })
 

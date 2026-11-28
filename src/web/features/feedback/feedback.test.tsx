@@ -1,5 +1,6 @@
 import { Iterable, Effect } from 'effect'
 import { renderToStaticMarkup } from 'react-dom/server'
+import type { MockInstance } from 'vite-plus/test'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
@@ -47,7 +48,12 @@ const scope: RequestScope = {
   selection: { kind: 'workspace', workspace },
 }
 const databases: ReturnType<typeof createTestDatabase>[] = []
-const fixture = async function fixture(currentScope = scope) {
+const fixture = async function fixture(currentScope = scope): Promise<
+  ReturnType<typeof createTestDatabase> & {
+    execute: MockInstance<typeof fetch>
+    run: <T, E>(effect: Effect.Effect<T, E, RequestServices>) => Promise<T>
+  }
+> {
   resetAuthCachesForTests()
   resetProvisioningCacheForTests()
   const database = createTestDatabase()
@@ -70,25 +76,26 @@ const fixture = async function fixture(currentScope = scope) {
   const services = await runTestEffect(makeRequestServices(request, testEnvironment(database.db, 'alice@example.test')))
   const authenticated = await runTestEffect(services.scope({ workspaceHint: 'team' }))
   expect(authenticated.user.id).toBe(currentScope.user.id)
-  const run = function run<T, E>(effect: Effect.Effect<T, E, RequestServices>): Promise<T> {
+  const run = async function run<T, E>(effect: Effect.Effect<T, E, RequestServices>): Promise<T> {
     return runTestEffect(effect.pipe(Effect.provideService(RequestServices, services)))
   }
   return { ...database, execute, run }
 }
 
-describe('feedback request-local database SSR', () => {
-  afterEach(() => {
-    Iterable.forEach(databases.splice(0), (database) => {
-      database.close()
-    })
+const tearDown = (): void => {
+  Iterable.forEach(databases.splice(0), (database) => {
+    database.close()
   })
+}
+
+describe('feedback request-local database SSR', () => {
+  afterEach(tearDown)
 
   test('requires a project for grid without reading API or DB', async () => {
     const testFixture = await fixture()
     const prepare = vi.spyOn(testFixture.db, 'prepare')
-    expect(
-      renderToStaticMarkup(await testFixture.run(renderFeedback(scope, new URL('https://app.test/feedback')))),
-    ).toContain('Choose a project')
+    const page = await testFixture.run(renderFeedback(scope, new URL('https://app.test/feedback')))
+    expect(renderToStaticMarkup(page)).toContain('Choose a project')
     expect(prepare).not.toHaveBeenCalled()
     expect(testFixture.execute).not.toHaveBeenCalled()
   })
@@ -102,19 +109,21 @@ describe('feedback request-local database SSR', () => {
     const node = renderedComponent(await testFixture.run(detail), FeedbackDetailClient)
     expect(node.props).toMatchObject({ projectId: 'actual', initialStatus: 'new', initialTab: 'summary' })
     expect(node.props.initialRows.map((row) => row.id)).toStrictEqual(['row'])
-    expect(node.props.initialSource).toMatchObject({
-      isActive: true,
-      allowedOrigins: ['https://example.test'],
-      tokenPreview: '0123456789ab…',
-    })
-    expect(node.props.initialSummary).toMatchObject({
-      totalCount: 2,
-      versions: [
-        // oxlint-disable-next-line unicorn/no-null -- Thumb ratings do not have a five-star average.
-        { appVersion: 'v2', avgFiveStar: null, thumbsUpPct: 100 },
-        // oxlint-disable-next-line unicorn/no-null -- Five-star ratings do not have a thumbs-up percentage.
-        { appVersion: 'v1', avgFiveStar: 5, thumbsUpPct: null },
-      ],
+    expect(node.props).toMatchObject({
+      initialSource: {
+        isActive: true,
+        allowedOrigins: ['https://example.test'],
+        tokenPreview: '0123456789ab…',
+      },
+      initialSummary: {
+        totalCount: 2,
+        versions: [
+          // oxlint-disable-next-line unicorn/no-null -- Thumb ratings do not have a five-star average.
+          { appVersion: 'v2', avgFiveStar: null, thumbsUpPct: 100 },
+          // oxlint-disable-next-line unicorn/no-null -- Five-star ratings do not have a thumbs-up percentage.
+          { appVersion: 'v1', avgFiveStar: 5, thumbsUpPct: null },
+        ],
+      },
     })
     expect(JSON.stringify(node.props)).not.toContain('abcdef-secret')
     expect(testFixture.execute).not.toHaveBeenCalled()
@@ -135,12 +144,15 @@ describe('feedback request-local database SSR', () => {
 
   test("does not resolve another workspace's source", async () => {
     const testFixture = await fixture()
-    expect(
-      renderToStaticMarkup(
-        await testFixture.run(renderFeedbackDetail(scope, new URL('https://app.test/feedback?id=foreign-source'))),
-      ),
-    ).toContain('Feedback source not found')
+    const page = await testFixture.run(
+      renderFeedbackDetail(scope, new URL('https://app.test/feedback?id=foreign-source')),
+    )
+    expect(renderToStaticMarkup(page)).toContain('Feedback source not found')
   })
+})
+
+describe('feedback grid scope and validation', () => {
+  afterEach(tearDown)
 
   test('retains source-management admin policy before grid reads', async () => {
     const member = { ...workspace, role: 'member' as const }

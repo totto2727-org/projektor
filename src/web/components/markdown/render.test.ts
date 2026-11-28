@@ -11,15 +11,19 @@ describe('untrusted runtime Comark', () => {
     const { html } = await renderMarkdownDocument(
       '## Standard\n\nText[^note] and $x^2$.\n\n[^note]: A footnote\n\n```ts\nconst answer = 42\n```\n\n```mermaid\ngraph TD\n A --> B\n```',
     )
-    expect(html).toContain('id="standard"')
-    expect(html).toContain('footnote')
-    expect(html).toContain('katex')
-    expect(html).toContain('shiki')
-    expect(html).toContain('github-light')
-    expect(html).toContain('--shiki-dark:')
-    expect(html).toContain('<svg')
-    expect(html).toContain('viewBox')
-    expect(html).toContain('--bg:#FFFFFF')
+    expect(
+      [
+        'id="standard"',
+        'footnote',
+        'katex',
+        'shiki',
+        'github-light',
+        '--shiki-dark:',
+        '<svg',
+        'viewBox',
+        '--bg:#FFFFFF',
+      ].filter((fragment) => !html.includes(fragment)),
+    ).toStrictEqual([])
     expect(html).not.toContain('<style')
     expect(html).not.toContain('fonts.googleapis.com')
   })
@@ -44,9 +48,11 @@ describe('untrusted runtime Comark', () => {
       },
     )
     expect(html).toContain('/wiki/caf%C3%A9?workspace=team&amp;projectId=project')
-    expect(html).toContain('safe *label*')
-    expect(html).toContain('wiki-link-broken')
-    expect(html).toContain('createTitle=Missing&amp;workspace=team&amp;projectId=project')
+    expect(
+      ['safe *label*', 'wiki-link-broken', 'createTitle=Missing&amp;workspace=team&amp;projectId=project'].filter(
+        (fragment) => !html.includes(fragment),
+      ),
+    ).toStrictEqual([])
     expect(html).toContain('<code>[[Café]]</code>')
     expect(html.match(/href="\/wiki\/caf/gu)).toHaveLength(1)
   })
