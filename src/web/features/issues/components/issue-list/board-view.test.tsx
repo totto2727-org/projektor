@@ -12,39 +12,25 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import type { Issue, TaskStatus } from '@/features/issues/components/board-utils.ts'
+import { issue } from '@/features/issues/test/fixtures.ts'
 import { MOBILE_WIDTH, setViewportWidth } from '@/features/issues/test/viewport.ts'
 
 import { BoardView } from './board-view.tsx'
 
 const { installIssueMatchMedia } = await vi.hoisted(async () => import('@/features/issues/test/browser.ts'))
 
-const TODO_ISSUE: Issue = {
+const TODO_ISSUE: Issue = issue({
   id: 'i1',
   number: 1,
   title: 'Move me',
   priority: 'high',
-  // oxlint-disable-next-line unicorn/no-null -- Issue DTOs represent an unset assignee_id as null.
-  assignee_id: null,
-  // oxlint-disable-next-line unicorn/no-null -- Issue DTOs represent an unset assignee_name as null.
-  assignee_name: null,
-  // oxlint-disable-next-line unicorn/no-null -- Issue DTOs represent an unset parent_id as null.
-  parent_id: null,
   project_key: 'PROJ',
   project_name: 'Projektor',
-  // oxlint-disable-next-line unicorn/no-null -- Issue DTOs represent an unset type_key as null.
-  type_key: null,
-  // oxlint-disable-next-line unicorn/no-null -- Issue DTOs represent an unset type_name as null.
-  type_name: null,
   status_id: 'st-todo',
-  status_key: 'todo',
-  status_name: 'Todo',
-  status_category: 'todo',
-  // oxlint-disable-next-line unicorn/no-null -- Issue DTOs represent an unset sprint_id as null.
-  sprint_id: null,
   updated_at: 1000,
   created_at: 1000,
-  reviewTargets: [],
-}
+  customFields: undefined,
+})
 
 const BOARD_ISSUES = [TODO_ISSUE]
 
