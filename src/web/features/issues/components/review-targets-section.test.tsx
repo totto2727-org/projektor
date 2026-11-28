@@ -14,7 +14,7 @@ import { ReviewTargetsSection } from './review-targets-section.tsx'
 
 type Attachment = IssueDetailInitialData['attachments'][number]
 
-const EmptySection = (): null => null
+const EmptySection = (): false => false
 
 type ReviewStatus = NonNullable<Attachment['reviewStatus']>
 
@@ -37,6 +37,7 @@ vi.mock(import('./issue-detail-parts.tsx'), () => ({
 
 const attachment = function attachment(
   id: string,
+  // oxlint-disable-next-line unicorn/no-null -- A missing review status is explicitly null in the attachment DTO.
   status: ReviewStatus | null = null,
   kind: Attachment['kind'] = 'file',
 ): Attachment {
@@ -48,7 +49,9 @@ const attachment = function attachment(
     kind,
     reviewStatus: status,
     size: 10,
+    // oxlint-disable-next-line unicorn/no-null -- Non-URL attachments have no external URL in the DTO.
     url: kind === 'url' ? `https://example.com/${id}` : null,
+    // oxlint-disable-next-line unicorn/no-null -- Non-Wiki attachments have no Wiki page in the DTO.
     wikiPage: null,
   }
 }
@@ -74,8 +77,10 @@ describe('covers issue review target controls', () => {
   test.each(['file', 'url'] as const)('selects one %s attachment independently, starting at fixing', async (kind) => {
     const pending = Promise.withResolvers<Awaited<ReturnType<typeof setAttachmentReviewStatus>>>()
     vi.mocked(setAttachmentReviewStatus).mockReturnValue(pending.promise)
+    // oxlint-disable-next-line unicorn/no-null -- Null marks an attachment that is not selected for review.
     const first = attachment('first', null, kind)
     const second = attachment('second')
+    // oxlint-disable-next-line unicorn/no-null -- Null marks an attachment that is not selected for review.
     const wiki = attachment('wiki', null, 'wiki_ref')
     const attachments = [first, second, wiki]
     const { rerender } = render(reviewTargetsView(attachments))
@@ -115,9 +120,11 @@ describe('covers issue review target controls', () => {
       expect(setAttachmentReviewStatus).toHaveBeenCalledExactlyOnceWith({
         attachmentId: 'first',
         issueId: 'issue',
+        // oxlint-disable-next-line unicorn/no-null -- An explicit null clears the review selection.
         status: null,
         workspaceSlug: 'workspace',
       })
+      // oxlint-disable-next-line unicorn/no-null -- An explicit null clears the review selection.
       rerender(reviewTargetsView([{ ...first, reviewStatus: null }, second]))
       expect(screen.getByText('first.pdf')).toBeInstanceOf(Element)
       expect(screen.queryByRole('link', { name: 'first.pdf' })).toBeNull()
@@ -160,8 +167,11 @@ describe('covers issue review target controls', () => {
         labels: screen.queryAllByText(label).length,
       }
       const emptyView = {
+        // oxlint-disable-next-line unicorn/no-null -- DOM queries return null for missing elements.
         select: null,
+        // oxlint-disable-next-line unicorn/no-null -- DOM queries return null for missing elements.
         checkbox: null,
+        // oxlint-disable-next-line unicorn/no-null -- DOM queries return null for missing elements.
         file: null,
         emptyHeading: true,
         emptyGuidance: true,
@@ -202,6 +212,7 @@ describe('covers issue review target controls', () => {
       }
       expect({ select: screen.getByRole('combobox'), status: screen.queryByRole('status') }).toMatchObject({
         select: { value: canonicalStatus, disabled: false },
+        // oxlint-disable-next-line unicorn/no-null -- An explicit null clears the review selection.
         status: null,
       })
       await act(async () => {
@@ -346,6 +357,7 @@ describe('covers issue review target controls', () => {
   test.each(['file', 'url'] as const)(
     'shows an unselected %s candidate as text with selection controls but no access link',
     (kind) => {
+      // oxlint-disable-next-line unicorn/no-null -- Null marks an attachment that is not selected for review.
       render(reviewTargetsView([attachment('candidate', null, kind)]))
       const candidates = screen.getByRole('list', { name: '選択できる添付ファイルとURL' })
       expect(within(candidates).getByText('candidate.pdf').tagName).toBe('SPAN')
@@ -390,32 +402,44 @@ describe('covers issue review target controls', () => {
       comments: [],
       currentUserId: 'user',
       issue: {
+        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
         assignee_id: null,
+        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
         assignee_name: null,
         body: 'Full body',
         created_at: 1,
         customFields: [],
         id: 'issue',
         number: 1,
+        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
         parent_id: null,
         priority: 'medium',
         project_id: 'project',
         project_key: 'PROJ',
         project_name: 'Project',
         reviewTargets: [],
+        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
         sprint_id: null,
+        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
         status_category: null,
+        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
         status_id: null,
+        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
         status_key: null,
+        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
         status_name: null,
         title: 'Review this issue',
+        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
         type_id: null,
+        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
         type_key: null,
+        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
         type_name: null,
         updated_at: 1,
       },
       links: [],
       members: [],
+      // oxlint-disable-next-line unicorn/no-null -- The issue detail DTO has no parent.
       parent: null,
       reviewTargetsFocused: true,
       statuses: [],
