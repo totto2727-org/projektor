@@ -563,7 +563,7 @@ describe('wiki trash (PROJ-496)', () => {
       undeleteRes,
       Schema.Struct({ error: Schema.optional(Schema.String), message: Schema.optional(Schema.String) }),
     )
-    const message = [body.error, body.message].find(Predicate.isString)
+    const message = [body.error, body.message].find((value) => Predicate.isString(value))
     assert.isDefined(message)
     expect(message).toContain(child.slug)
 
