@@ -69,6 +69,7 @@ const useIssueMutations = function useIssueMutations(issueId: string, workspaceS
     setUpdatingType(true)
     setTypeChangeError(undefined)
     try {
+      // oxlint-disable-next-line unicorn/no-null -- An empty type selection explicitly clears the issue type.
       unwrapResult(await updateIssue({ workspaceSlug, issueId, patch: { typeId: typeId || null } }))
     } catch (error) {
       setTypeChangeError(functionErrorMessageOr(error, globalThis.String))
@@ -79,6 +80,7 @@ const useIssueMutations = function useIssueMutations(issueId: string, workspaceS
     setUpdatingAssignee(true)
     setMutationError(undefined)
     try {
+      // oxlint-disable-next-line unicorn/no-null -- An empty assignee selection explicitly clears the issue assignee.
       unwrapResult(await updateIssue({ workspaceSlug, issueId, patch: { assigneeId: assigneeId || null } }))
     } catch (error) {
       setMutationError(`Assignee update failed: ${globalThis.String(error)}`)
