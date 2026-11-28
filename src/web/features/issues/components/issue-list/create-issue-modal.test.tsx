@@ -13,13 +13,14 @@ import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import type { TaskStatus } from '@/features/issues/components/board-utils.ts'
 
+import { project } from '@/features/issues/test/fixtures.ts'
+
 import { CreateIssueModal } from './create-issue-modal.tsx'
 import { useCreateIssueModal } from './use-create-issue-modal.ts'
 
 const { installIssueMatchMedia } = await vi.hoisted(async () => import('@/features/issues/test/browser.ts'))
 
-// oxlint-disable-next-line unicorn/no-null -- The project DTO has an explicit missing description.
-const PROJECTS = [{ id: 'p1', key: 'PROJ', name: 'Projektor', description: null, workspace_slug: 'test-workspace' }]
+const PROJECTS = [{ ...project, id: 'p1', key: 'PROJ', name: 'Projektor', workspace_slug: 'test-workspace' }]
 const NO_TASK_TYPES: Parameters<typeof CreateIssueModal>[0]['taskTypes'] = []
 const NO_STATUSES: TaskStatus[] = []
 
@@ -51,8 +52,7 @@ describe('covers CreateIssueModal — Description caption (PROJ-566)', () => {
 
 const TWO_PROJECTS = [
   ...PROJECTS,
-  // oxlint-disable-next-line unicorn/no-null -- The second project also has no description in the DTO.
-  { id: 'p2', key: 'OTHER', name: 'Other', description: null, workspace_slug: 'test-workspace' },
+  { ...project, id: 'p2', key: 'OTHER', name: 'Other', workspace_slug: 'test-workspace' },
 ]
 const TASK_TYPES = [{ id: 't1', key: 'BUG', name: 'Bug' }]
 // oxlint-disable-next-line unicorn/no-null -- An unset status color is represented as null by the API.

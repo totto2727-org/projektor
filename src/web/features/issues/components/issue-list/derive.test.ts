@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'vite-plus/test'
 
 import type { Issue, TaskStatus } from '@/features/issues/components/board-utils.ts'
+import { issue } from '@/features/issues/test/fixtures.ts'
 
 import { deriveProjectDescription, deriveProjectOptions, deriveStatusOptions, deriveTypeOptions } from './derive.ts'
 import type { ProjectMeta } from './types.ts'
@@ -20,34 +21,18 @@ const makeProject = function makeProject(overrides: Partial<ProjectMeta> = {}): 
 }
 
 const makeIssue = function makeIssue(overrides: Partial<Issue> = {}): Issue {
-  return {
+  return issue({
     id: 'issue-1',
     number: 1,
     title: 'Test issue',
-    priority: 'medium',
-    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for an unset assignee_id.
-    assignee_id: null,
-    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for an unset assignee_name.
-    assignee_name: null,
-    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for an unset parent_id.
-    parent_id: null,
     project_key: 'PROJ',
     project_name: 'Project',
-    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for an unset type_key.
-    type_key: null,
-    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for an unset type_name.
-    type_name: null,
     status_id: 'status-1',
-    status_key: 'todo',
     status_name: 'To Do',
-    status_category: 'todo',
-    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for an unset sprint_id.
-    sprint_id: null,
     updated_at: 1000,
     created_at: 1000,
-    reviewTargets: [],
     ...overrides,
-  }
+  })
 }
 
 // ─── deriveProjectDescription ──────────────────────────────────────────────

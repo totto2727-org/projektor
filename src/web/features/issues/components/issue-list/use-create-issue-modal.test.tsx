@@ -9,13 +9,14 @@ import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 import { asciiCaseInsensitivePattern } from '#contracts/ascii-case.ts'
 import { createIssue } from '@/features/issues/actions.ts'
 
+import { project } from '@/features/issues/test/fixtures.ts'
+
 import { CreateIssueModal } from './create-issue-modal.tsx'
 import { useCreateIssueModal } from './use-create-issue-modal.ts'
 
 const { installIssueMatchMedia } = await vi.hoisted(async () => import('@/features/issues/test/browser.ts'))
 
-// oxlint-disable-next-line unicorn/no-null -- Project DTOs use null when no description was supplied.
-const PROJECTS = [{ id: 'p1', key: 'PROJ', name: 'Projektor', description: null, workspace_slug: 'test-workspace' }]
+const PROJECTS = [{ ...project, id: 'p1', key: 'PROJ', name: 'Projektor', workspace_slug: 'test-workspace' }]
 const NO_TASK_TYPES: Parameters<typeof CreateIssueModal>[0]['taskTypes'] = []
 const NO_STATUSES: Parameters<typeof CreateIssueModal>[0]['statuses'] = []
 
