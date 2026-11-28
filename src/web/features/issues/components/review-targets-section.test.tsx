@@ -148,11 +148,9 @@ describe('covers issue review target controls', () => {
   test.each(['file', 'url'] as const)('selects one %s attachment independently, starting at fixing', async (kind) => {
     const pending = Promise.withResolvers<Awaited<ReturnType<typeof setAttachmentReviewStatus>>>()
     vi.mocked(setAttachmentReviewStatus).mockReturnValue(pending.promise)
-    // oxlint-disable-next-line unicorn/no-null -- Null marks an attachment that is not selected for review.
-    const first = attachment('first', null, kind)
+    const first = attachment('first', undefined, kind)
     const second = attachment('second')
-    // oxlint-disable-next-line unicorn/no-null -- Null marks an attachment that is not selected for review.
-    const wiki = attachment('wiki', null, 'wiki_ref')
+    const wiki = attachment('wiki', undefined, 'wiki_ref')
     const attachments = [first, second, wiki]
     const { rerender } = render(reviewTargetsView(attachments))
     fireEvent.click(screen.getByRole('checkbox', { name: 'first.pdfをレビュー対象にする' }))
@@ -454,8 +452,7 @@ describe('review links and focused view', () => {
   test.each(['file', 'url'] as const)(
     'shows an unselected %s candidate as text with selection controls but no access link',
     (kind) => {
-      // oxlint-disable-next-line unicorn/no-null -- Null marks an attachment that is not selected for review.
-      render(reviewTargetsView([attachment('candidate', null, kind)]))
+      render(reviewTargetsView([attachment('candidate', undefined, kind)]))
       const candidates = screen.getByRole('list', { name: '選択できる添付ファイルとURL' })
       expect(within(candidates).getByText('candidate.pdf').tagName).toBe('SPAN')
       expect(within(candidates).queryByRole('link')).toBeNull()
