@@ -38,20 +38,22 @@ describe('issue review target summary', () => {
     expect(renderToStaticMarkup(summaryView(value))).toContain('対象なし')
   })
 
-  test.each([undefined, 'team space', 'team & space?#'])(
-    'opens the focused page within workspace %s',
-    (workspaceSlug) => {
-      render(summaryView({ ...issue(), workspaceSlug }))
-      const href = screen.getByRole('link', { name: 'Review targets: 対象なし' }).getAttribute('href')
-      assert.exists(href, 'Expected a link destination')
-      expect(href).toMatch(/^\//u)
-      const url = new URL(href, 'https://front.test')
-      expect(url.origin).toBe('https://front.test')
-      expect(url.pathname).toMatch(/^\/projects\//u)
-      expect(url.searchParams.get('workspace')).toBe(workspaceSlug ?? null)
-      expect(url.searchParams.getAll('tab')).toStrictEqual(['review-targets'])
-    },
-  )
+  test.each([
+    // oxlint-disable-next-line unicorn/no-null -- URLSearchParams.get returns null when workspace is omitted.
+    [undefined, null],
+    ['team space', 'team space'],
+    ['team & space?#', 'team & space?#'],
+  ])('opens the focused page within workspace %s', (workspaceSlug, expectedWorkspace) => {
+    render(summaryView({ ...issue(), workspaceSlug }))
+    const href = screen.getByRole('link', { name: 'Review targets: 対象なし' }).getAttribute('href')
+    assert.exists(href, 'Expected a link destination')
+    expect(href).toMatch(/^\//u)
+    const url = new URL(href, 'https://front.test')
+    expect(url.origin).toBe('https://front.test')
+    expect(url.pathname).toMatch(/^\/projects\//u)
+    expect(url.searchParams.get('workspace')).toBe(expectedWorkspace)
+    expect(url.searchParams.getAll('tab')).toStrictEqual(['review-targets'])
+  })
 
   test('prioritizes a reviewing target over earlier attachments and shows the remaining count', () => {
     const targets = Object.freeze([
@@ -80,6 +82,7 @@ describe('issue review target summary', () => {
   })
 
   test('preserves fallback issue and workspace identity when opening the focused page', () => {
+    // oxlint-disable-next-line unicorn/no-null -- A missing project key exercises the fallback issue URL.
     render(summaryView({ ...issue(), id: 'id /?', project_key: null, workspaceSlug: 'other' }))
     const linkHref = screen.getByRole('link').getAttribute('href')
     assert.exists(linkHref, 'Expected a link destination')
