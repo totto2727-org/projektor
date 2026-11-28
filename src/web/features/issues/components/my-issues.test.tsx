@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react'
+import { useMemo } from 'react'
 import { assert, afterEach, describe, expect, test } from 'vite-plus/test'
 
 import { issue, workspace } from '@/features/issues/test/fixtures.ts'
@@ -11,8 +12,13 @@ const scoped = function scoped(overrides: Partial<ScopedIssue> = {}): ScopedIssu
   return { ...issue(), workspaceSlug: workspace.slug, ...overrides }
 }
 
+const MyIssuesFixture = ({ issues }: { issues: Readonly<ScopedIssue[]> }): React.JSX.Element => {
+  const initialData = useMemo(() => ({ issues, memberships: [workspace] }), [issues])
+  return <MyIssues initialData={initialData} />
+}
+
 const show = function show(issues: Readonly<ScopedIssue[]>): ReturnType<typeof render> {
-  return render(<MyIssues initialData={{ issues, memberships: [workspace] }} />)
+  return render(<MyIssuesFixture issues={issues} />)
 }
 
 const titles = function titles(): string[] {
@@ -25,7 +31,7 @@ const titles = function titles(): string[] {
 describe('my Issues focus order', () => {
   afterEach(cleanup)
 
-  test('uses one four-column table across projects and workspaces with scoped issue references', () => {
+  test('uses one four-column table without project headings', () => {
     show([
       scoped({ id: 'a', title: 'First issue', project_name: 'First project' }),
       scoped({ id: 'b', title: 'Second issue', project_name: 'Second project', workspaceSlug: 'other' }),
@@ -40,6 +46,13 @@ describe('my Issues focus order', () => {
     expect(screen.queryByRole('heading')).toBeNull()
     expect(screen.queryByText('First project')).toBeNull()
     expect(screen.queryByText('Second project')).toBeNull()
+  })
+
+  test('preserves each issue workspace in its scoped references', () => {
+    show([
+      scoped({ id: 'a', title: 'First issue', project_name: 'First project' }),
+      scoped({ id: 'b', title: 'Second issue', project_name: 'Second project', workspaceSlug: 'other' }),
+    ])
     const table = within(screen.getByRole('table'))
     expect(table.getAllByRole('link', { name: 'A-1' })).toHaveLength(2)
     expect(table.getByRole('link', { name: 'First issue' }).getAttribute('href')).toContain('workspace=workspace')
@@ -118,6 +131,10 @@ describe('my Issues completion and mobile states', () => {
     expect(screen.queryByText('Cancelled')).toBeNull()
     expect(screen.queryByRole('checkbox')).toBeNull()
     expect(screen.queryByText('Include done')).toBeNull()
+  })
+
+  test('counts only open issues', () => {
+    show([scoped({ title: 'Open' }), scoped({ id: 'done', status_category: 'done' })])
     expect(screen.getByText('1 issue')).toBeDefined()
   })
 
