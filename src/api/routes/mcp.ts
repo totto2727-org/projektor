@@ -41,6 +41,7 @@ import type { MCPTool } from '#api/mcp/types.ts'
 import type { ArgIssue } from '#api/mcp/validate-args.ts'
 import { validateToolArgs } from '#api/mcp/validate-args.ts'
 import { wikiTools } from '#api/mcp/wiki.ts'
+// oxlint-disable-next-line import/max-dependencies -- This route registers the core tool groups in catalog order and appends workspace plugins for JSON-RPC dispatch.
 import { workflowTools } from '#api/mcp/workflow.ts'
 import { workspacesTools } from '#api/mcp/workspaces.ts'
 import { pluginRegistry } from '#api/plugins/registry.ts'
