@@ -112,7 +112,9 @@ describe('native Core authenticated Web file delivery', () => {
     const response = await testFixture.execute('/api/files/a1?workspace=alpha&projectId=foreign')
     expect(response.status).toBe(200)
   })
+})
 
+describe('file download authorization', () => {
   test('rejects foreign workspace, ambiguous hint and malformed identifier before R2', async () => {
     expect.assertions(5)
     const testFixture = fixture()
@@ -163,7 +165,9 @@ describe('native Core authenticated Web file delivery', () => {
     expect(apiResponse.status).toBe(401)
     expect(testFixture.get).not.toHaveBeenCalled()
   })
+})
 
+describe('file download failure responses', () => {
   test('returns private safe failures and suppresses failed HEAD bodies', async () => {
     const testFixture = fixture()
     testFixture.get.mockRejectedValueOnce(new Error('private R2 diagnostic'))
@@ -180,6 +184,7 @@ describe('native Core authenticated Web file delivery', () => {
 
   test('maps a missing R2 object to 404 and refuses mutation verbs on the read route', async () => {
     const testFixture = fixture()
+    // oxlint-disable-next-line unicorn/no-null -- R2 get returns null for a missing object.
     testFixture.get.mockResolvedValueOnce(null)
     const apiResponse = await testFixture.execute()
     expect(apiResponse.status).toBe(404)
