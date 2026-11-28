@@ -113,11 +113,12 @@ const heartbeatOf = async function heartbeatOf(id: string): Promise<number> {
  * stamped on a real transition. PROJ-375 removed the old block on an agent (live lease)
  * transitioning to done — agents can close freely now; see the needsAudit tests below.
  */
-beforeEach<ReviewGatingTestContext>(async (context) => {
+const setupReviewFixture = async function setupReviewFixture(context: ReviewGatingTestContext): Promise<void> {
   context.projectFixture = await seedProjectFixture({ role: 'owner' })
-})
+}
 
 describe('review gating: completion reports (PROJ-254/287/289/292/293/375)', () => {
+  beforeEach<ReviewGatingTestContext>(setupReviewFixture)
   // --- Agent path (live agent lease present) ---
 
   test<ReviewGatingTestContext>('rejects an agent (live lease) entering in_review without a completion report', async ({
@@ -193,6 +194,7 @@ describe('review gating: completion reports (PROJ-254/287/289/292/293/375)', () 
 })
 
 describe('review gating: agent and human completion', () => {
+  beforeEach<ReviewGatingTestContext>(setupReviewFixture)
   test<ReviewGatingTestContext>('lets an agent (live lease) transition an issue directly to done', async ({
     projectFixture: { projectId, slug, token, userId, workspaceId },
   }) => {
@@ -278,6 +280,7 @@ describe('review gating: agent and human completion', () => {
 })
 
 describe('review gating: previous work and custom status', () => {
+  beforeEach<ReviewGatingTestContext>(setupReviewFixture)
   test<ReviewGatingTestContext>('lets a human close a never-agent-leased issue with no report', async ({
     projectFixture: { projectId, slug, token, userId, workspaceId },
   }) => {
@@ -353,6 +356,7 @@ describe('review gating: previous work and custom status', () => {
 })
 
 describe('review gating: audit filtering and heartbeat', () => {
+  beforeEach<ReviewGatingTestContext>(setupReviewFixture)
   test<ReviewGatingTestContext>('list_issues({ needsAudit: true }) surfaces flagged closures only', async ({
     projectFixture: { projectId, slug, token, userId, workspaceId },
   }) => {
