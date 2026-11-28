@@ -88,6 +88,7 @@ const issueColumns = {
   status_key: sql<string | null>`${schema.taskStatuses.key}`.as('status_key'),
   status_name: sql<string | null>`${schema.taskStatuses.name}`.as('status_name'),
 }
+// oxlint-disable-next-line typescript/explicit-function-return-type -- IssueRow derives its column types and left-join nullability from this Drizzle select.
 const issueSelect = function issueSelect(db: D1Database) {
   return drizzle(db, { schema })
     .select(issueColumns)
