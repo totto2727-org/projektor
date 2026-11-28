@@ -191,9 +191,11 @@ export const SprintForm = ({
       )}
       {showErrors && <FormErrors errors={errors} />}
       <div className='flex gap-2 max-sm:flex-col'>
+        {/* oxlint-disable-next-line react/forbid-component-props -- Button forwards responsive width to its visible submit control. */}
         <Button type='submit' variant='primary' size='sm' className='max-sm:w-full' disabled={busy || !canSubmit}>
           {busy ? 'Saving…' : submitLabel}
         </Button>
+        {/* oxlint-disable-next-line react/forbid-component-props -- Button forwards responsive width to its visible cancel control. */}
         <Button variant='outline' size='sm' className='max-sm:w-full' onClick={onClose} disabled={busy}>
           Cancel
         </Button>
