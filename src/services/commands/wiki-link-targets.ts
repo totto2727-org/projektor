@@ -358,6 +358,7 @@ export const buildLinkWriteStatements = function buildLinkWriteStatements(
 ): D1PreparedStatement[] {
   const now = currentEpochSeconds()
   const rows = resolved.map((link) => ({
+    // oxlint-disable-next-line rules/no-raw-crypto -- Allocate link IDs synchronously in resolved order before preparing the D1 batch.
     id: crypto.randomUUID(),
     workspaceId: ctx.workspaceId,
     sourcePageId,
@@ -414,6 +415,7 @@ export const buildLinkWriteStatements = function buildLinkWriteStatements(
  * @param {string} content The source page's Markdown content.
  * @returns {Promise<D1PreparedStatement[]>} The bound delete and insertion statements in execution order.
  */
+// oxlint-disable-next-line eslint/max-params -- Callers supply the existing transaction context, ORM, source identity, and current content.
 export const buildWikiLinksReindexStatements = async function buildWikiLinksReindexStatements(
   ctx: ServiceCtx,
   orm: Orm,
@@ -443,6 +445,7 @@ export const buildWikiLinksReindexStatements = async function buildWikiLinksRein
  * @param {string} sourcePageId The ID of the page whose links are being indexed.
  * @param {string} content The source page's Markdown content.
  */
+// oxlint-disable-next-line eslint/max-params -- This public batch operation preserves its context, ORM, source identity, and content contract.
 export const reindexWikiLinks = async function reindexWikiLinks(
   ctx: ServiceCtx,
   orm: Orm,
