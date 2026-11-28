@@ -54,7 +54,7 @@ const GrantRoleSelect = ({
       onBlur={onBlur}
       onChange={change}
     >
-      {ROLES.map((role) => renderGrantRoleOption(role))}
+      {ROLES.map((option) => renderGrantRoleOption(option))}
     </select>
   )
 }
