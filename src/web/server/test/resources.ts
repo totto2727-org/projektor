@@ -1,4 +1,4 @@
-import { DateTime, Iterable, Option, Predicate, Effect } from 'effect'
+import { Data, DateTime, Iterable, Option, Predicate, Effect } from 'effect'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { handleApiBinaryRequest } from '#core/api/files.ts'
@@ -20,6 +20,34 @@ export type TestEnvironment = CoreEnvironment &
     } & { [K in keyof WebCoreRpcShape]: (...args: Parameters<WebCoreRpcShape[K]>) => Promise<string> }
   }
 
+class UnsupportedFixtureOperation extends Data.TaggedError('UnsupportedFixtureOperation')<{ message: string }> {}
+
+// oxlint-disable-next-line eslint/no-magic-numbers -- The fixture needs a stable, minimal upload timestamp.
+const TEST_EPOCH = DateTime.makeUnsafe(0)
+
+const makeR2Object = function makeR2Object(
+  key: string,
+  value: { bytes: Uint8Array<ArrayBuffer>; httpMetadata: R2HTTPMetadata },
+): R2Object {
+  return {
+    key,
+    size: value.bytes.byteLength,
+    version: 'test',
+    etag: 'test',
+    httpEtag: '"test"',
+    uploaded: DateTime.toDateUtc(TEST_EPOCH),
+    checksums: { toJSON: () => ({}) },
+    httpMetadata: value.httpMetadata,
+    customMetadata: {},
+    storageClass: 'Standard',
+    writeHttpMetadata: (headers: Headers) => {
+      if (isNonEmptyText(value.httpMetadata.contentType)) {
+        headers.set('content-type', value.httpMetadata.contentType)
+      }
+    },
+  }
+}
+
 /**
  * Unit-test storage doubles only. Worker acceptance uses actual native KV/R2 bindings.
  *
@@ -28,6 +56,7 @@ export type TestEnvironment = CoreEnvironment &
 export const inMemoryKV = function inMemoryKV(): KVNamespace {
   const values = new Map<string, string>()
   return {
+    // oxlint-disable-next-line typescript/require-await -- KVNamespace.get is natively Promise-based; this in-memory adapter resolves synchronously before the async boundary.
     get: async (key: string, options?: string | { type?: string }) => {
       const value = values.get(key)
       const type = Predicate.isString(options) ? options : options?.type
@@ -46,49 +75,39 @@ export const inMemoryKV = function inMemoryKV(): KVNamespace {
       }
       return value
     },
-    // oxlint-disable-next-line unicorn/no-null -- Missing KV values and metadata use the native nullable result contract.
+    // oxlint-disable-next-line unicorn/no-null, typescript/require-await -- KV metadata is nullable by contract; this adapter resolves its Map lookup synchronously.
     getWithMetadata: async (key: string) => ({ value: values.get(key) ?? null, metadata: null, cacheStatus: null }),
     put: async (key: string, value: string | ArrayBuffer | ArrayBufferView | ReadableStream) => {
-      const text = Predicate.isString(value) ? value : await new Response(value as BodyInit).text()
+      const body = ArrayBuffer.isView(value)
+        ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength).slice()
+        : value
+      const text = Predicate.isString(body) ? body : await new Response(body).text()
       values.set(key, text)
     },
+    // oxlint-disable-next-line typescript/require-await -- KVNamespace.delete is Promise-based while this in-memory removal completes synchronously.
     delete: async (key: string) => {
       values.delete(key)
     },
+    // oxlint-disable-next-line typescript/require-await -- KVNamespace.list is Promise-based while this in-memory listing completes synchronously.
     list: async (options?: { prefix?: string }) => ({
       keys: [...values.keys()].filter((name) => name.startsWith(options?.prefix ?? '')).map((name) => ({ name })),
       list_complete: true,
       // oxlint-disable-next-line unicorn/no-null -- The KV listing has no cache status.
       cacheStatus: null,
     }),
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The unit adapter intentionally implements only the KVNamespace methods exercised by these service tests.
   } as KVNamespace
 }
 
 export const inMemoryR2 = function inMemoryR2(): R2Bucket {
   const values = new Map<string, { bytes: Uint8Array<ArrayBuffer>; httpMetadata: R2HTTPMetadata }>()
-  const object = (key: string, value: { bytes: Uint8Array<ArrayBuffer>; httpMetadata: R2HTTPMetadata }) => ({
-    key,
-    size: value.bytes.byteLength,
-    version: 'test',
-    etag: 'test',
-    httpEtag: '"test"',
-    uploaded: DateTime.toDateUtc(DateTime.makeUnsafe(0)),
-    checksums: { toJSON: () => ({}) },
-    httpMetadata: value.httpMetadata,
-    customMetadata: {},
-    storageClass: 'Standard' as const,
-    writeHttpMetadata: (headers: Headers) => {
-      if (isNonEmptyText(value.httpMetadata.contentType)) {
-        headers.set('content-type', value.httpMetadata.contentType)
-      }
-    },
-  })
   return {
+    // oxlint-disable-next-line typescript/require-await -- R2 multipart upload is Promise-based; the test double rejects the unsupported method immediately.
     createMultipartUpload: async () => {
-      throw new Error('Multipart R2 uploads are not exercised by this unit fixture.')
+      throw new UnsupportedFixtureOperation({ message: 'Multipart R2 uploads are not exercised by this unit fixture.' })
     },
     resumeMultipartUpload: () => {
-      throw new Error('Multipart R2 uploads are not exercised by this unit fixture.')
+      throw new UnsupportedFixtureOperation({ message: 'Multipart R2 uploads are not exercised by this unit fixture.' })
     },
     put: async (key: string, body: BodyInit | null, options?: { httpMetadata?: R2HTTPMetadata }) => {
       const value = {
@@ -96,8 +115,9 @@ export const inMemoryR2 = function inMemoryR2(): R2Bucket {
         httpMetadata: options?.httpMetadata ?? {},
       }
       values.set(key, value)
-      return object(key, value)
+      return makeR2Object(key, value)
     },
+    // oxlint-disable-next-line typescript/require-await -- R2Bucket.get is Promise-based while this in-memory lookup completes synchronously.
     get: async (key: string) => {
       const value = values.get(key)
       if (!value) {
@@ -105,34 +125,37 @@ export const inMemoryR2 = function inMemoryR2(): R2Bucket {
         return null
       }
       const response = new Response(value.bytes)
-      return {
-        ...object(key, value),
+      return Object.assign(makeR2Object(key, value), {
         body: Option.getOrThrow(Option.fromNullishOr(response.body)),
         bodyUsed: false,
-        arrayBuffer: () => response.arrayBuffer(),
-        text: () => response.text(),
-        json: () => response.json(),
-        blob: () => response.blob(),
+        arrayBuffer: response.arrayBuffer.bind(response),
+        text: response.text.bind(response),
+        json: response.json.bind(response),
+        blob: response.blob.bind(response),
         bytes: async () => new Uint8Array(await response.arrayBuffer()),
-      }
+      })
     },
+    // oxlint-disable-next-line typescript/require-await -- R2Bucket.head is Promise-based while this in-memory lookup completes synchronously.
     head: async (key: string) => {
       const value = values.get(key)
       // oxlint-disable-next-line unicorn/no-null -- R2 head returns null for an absent object.
-      return value ? object(key, value) : null
+      return value ? makeR2Object(key, value) : null
     },
+    // oxlint-disable-next-line typescript/require-await -- R2Bucket.delete is Promise-based while this in-memory removal completes synchronously.
     delete: async (keys: string | string[]) => {
       Iterable.forEach(Predicate.isString(keys) ? [keys] : keys, (key) => {
         values.delete(key)
       })
     },
+    // oxlint-disable-next-line typescript/require-await -- R2Bucket.list is Promise-based while this in-memory listing completes synchronously.
     list: async (options?: { prefix?: string }) => ({
       objects: [...values.entries()]
         .filter(([key]) => key.startsWith(options?.prefix ?? ''))
-        .map(([key, value]) => object(key, value)),
+        .map(([key, value]) => makeR2Object(key, value)),
       truncated: false,
       delimitedPrefixes: [],
     }),
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The unit adapter intentionally implements only the R2Bucket methods used by these service tests.
   } as R2Bucket
 }
 
