@@ -47,6 +47,45 @@ export const issueActionResources = (
   return { environment: () => testEnvironment(db, 'user@example.test', { KV: kv, R2: r2 }), r2 }
 }
 
+const DEFAULT_ISSUE_NUMBER = 1
+const DEFAULT_ISSUE_TIMESTAMP = 1
+
+const createIssueSeeder =
+  (sqlite: IssueDataFixture['sqlite']): IssueDataFixture['insertIssue'] =>
+  (values: Types.Simplify<IssueSeed>): void => {
+    const workspaceId = values.workspaceId ?? workspace.id
+    const title = values.title ?? 'Original issue'
+    const body = values.body ?? '**Original description**'
+    sqlite
+      .prepare(
+        `INSERT INTO issues (id,workspace_id,project_id,number,title,body,status,priority,assignee_id,parent_id,type_id,status_id,status_category,created_by_id,created_at,updated_at,completed_at,labels) VALUES (?,?,?,?,?,?,'todo',?,?,?,?,?,'todo','user-a',?,?,?,'[]')`,
+      )
+      .run(
+        values.id,
+        workspaceId,
+        values.projectId ?? project.id,
+        values.number ?? DEFAULT_ISSUE_NUMBER,
+        title,
+        body,
+        values.priority ?? 'medium',
+        // oxlint-disable-next-line unicorn/no-null -- SQL NULL means an unassigned issue.
+        values.assigneeId ?? null,
+        // oxlint-disable-next-line unicorn/no-null -- SQL NULL means a root issue.
+        values.parentId ?? null,
+        // oxlint-disable-next-line unicorn/no-null -- SQL NULL means no issue type.
+        values.typeId ?? null,
+        // oxlint-disable-next-line unicorn/no-null -- The other workspace has no matching status row.
+        workspaceId === workspace.id ? (values.statusId ?? 'todo') : null,
+        values.createdAt ?? DEFAULT_ISSUE_TIMESTAMP,
+        values.updatedAt ?? DEFAULT_ISSUE_TIMESTAMP,
+        // oxlint-disable-next-line unicorn/no-null -- SQL NULL means the issue is not completed.
+        values.completedAt ?? null,
+      )
+    sqlite
+      .prepare('INSERT INTO issues_fts (issue_id,workspace_id,title,body) VALUES (?,?,?,?)')
+      .run(values.id, workspaceId, title, body)
+  }
+
 /**
  * Actual migrated relational database and native SQLite FTS5, never a HTTP-shaped read fake.
  *
@@ -73,39 +112,7 @@ export const issueDataFixture = function issueDataFixture(): Types.Simplify<Issu
 		CREATE VIRTUAL TABLE issues_fts USING fts5(issue_id UNINDEXED, workspace_id UNINDEXED, title, body);
 		CREATE VIRTUAL TABLE wiki_fts USING fts5(page_id UNINDEXED, workspace_id UNINDEXED, title, content, tags);
 	`)
-  const insertIssue = function insertIssue(values: Types.Simplify<IssueSeed>): void {
-    const workspaceId = values.workspaceId ?? workspace.id
-    const title = values.title ?? 'Original issue'
-    const body = values.body ?? '**Original description**'
-    sqlite
-      .prepare(
-        `INSERT INTO issues (id,workspace_id,project_id,number,title,body,status,priority,assignee_id,parent_id,type_id,status_id,status_category,created_by_id,created_at,updated_at,completed_at,labels) VALUES (?,?,?,?,?,?,'todo',?,?,?,?,?,'todo','user-a',?,?,?,'[]')`,
-      )
-      .run(
-        values.id,
-        workspaceId,
-        values.projectId ?? project.id,
-        values.number ?? 1,
-        title,
-        body,
-        values.priority ?? 'medium',
-        // oxlint-disable-next-line unicorn/no-null -- SQL NULL means an unassigned issue.
-        values.assigneeId ?? null,
-        // oxlint-disable-next-line unicorn/no-null -- SQL NULL means a root issue.
-        values.parentId ?? null,
-        // oxlint-disable-next-line unicorn/no-null -- SQL NULL means no issue type.
-        values.typeId ?? null,
-        // oxlint-disable-next-line unicorn/no-null -- The other workspace has no matching status row.
-        workspaceId === workspace.id ? (values.statusId ?? 'todo') : null,
-        values.createdAt ?? 1,
-        values.updatedAt ?? 1,
-        // oxlint-disable-next-line unicorn/no-null -- SQL NULL means the issue is not completed.
-        values.completedAt ?? null,
-      )
-    sqlite
-      .prepare('INSERT INTO issues_fts (issue_id,workspace_id,title,body) VALUES (?,?,?,?)')
-      .run(values.id, workspaceId, title, body)
-  }
+  const insertIssue = createIssueSeeder(sqlite)
   insertIssue({ assigneeId: scope.user.id, id: 'issue-a' })
   insertIssue({
     createdAt: 2,
@@ -148,7 +155,7 @@ export const issueDataFixture = function issueDataFixture(): Types.Simplify<Issu
       })),
     )
   }
-  const run = function run<A, E>(operation: Effect.Effect<A, E, RequestServices>): Promise<A> {
+  const run = async function run<A, E>(operation: Effect.Effect<A, E, RequestServices>): Promise<A> {
     return runTestEffect(
       Effect.gen(function* () {
         const native = yield* services()
