@@ -1,6 +1,7 @@
 import { Iterable } from 'effect'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
+import { sha256Hex } from '#contracts/sha256.ts'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
@@ -10,7 +11,13 @@ import type { CoreEnvironment } from './environment.ts'
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
 
-const fixture = async function fixture() {
+const fixture = async function fixture(): Promise<
+  ReturnType<typeof createTestDatabase> & {
+    actor: CoreActor
+    env: CoreEnvironment
+    waitUntil: ReturnType<typeof vi.fn<(promise: Promise<unknown>) => void>>
+  }
+> {
   const database = createTestDatabase()
   databases.push(database)
   database.sqlite.exec(`
@@ -19,9 +26,7 @@ const fixture = async function fixture() {
     INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES ('w','u','member',1),('other','u','owner',1);
   `)
   const bearer = 'pk_core-regression'
-  const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(bearer)))]
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('')
+  const hash = await sha256Hex(bearer)
   database.sqlite
     .prepare(`INSERT INTO api_tokens (id, user_id, workspace_id, token_hash, name, scopes, created_at)
     VALUES ('t', 'u', 'w', ?, 'Core test', '["write"]', 1)`)
@@ -30,7 +35,8 @@ const fixture = async function fixture() {
   const env = {
     DB: database.db,
     KV: {
-      get: vi.fn<() => Promise<null>>(async () => null),
+      // oxlint-disable-next-line unicorn/no-null -- A native KV cache miss resolves to null on every read in this fixture.
+      get: vi.fn<() => Promise<null>>().mockResolvedValue(null),
       put: vi.fn<() => Promise<void>>(async () => {
         // Record writes without persisting KV data in this fixture.
       }),
@@ -45,13 +51,15 @@ const fixture = async function fixture() {
   return { ...database, actor, env, waitUntil }
 }
 
-describe('core persistent authorization', () => {
-  afterEach(() => {
-    Iterable.forEach(databases.splice(0), (database) => {
-      database.close()
-    })
-    resetAuthCachesForTests()
+const closeFixtureDatabases = (): void => {
+  Iterable.forEach(databases.splice(0), (database) => {
+    database.close()
   })
+  resetAuthCachesForTests()
+}
+
+describe('core persistent authorization', () => {
+  afterEach(closeFixtureDatabases)
 
   test('rechecks membership and role for each named domain operation', async () => {
     const testFixture = await fixture()
@@ -99,6 +107,10 @@ describe('core persistent authorization', () => {
       status: 401,
     })
   })
+})
+
+describe('core identity proof and lifecycle', () => {
+  afterEach(closeFixtureDatabases)
 
   test('preserves provider OAuth workspace, scope, grant and agent confinement', async () => {
     const testFixture = await fixture()
