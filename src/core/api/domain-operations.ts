@@ -30,6 +30,7 @@ import type { ServiceCtx } from '#commands/types.ts'
 import * as drafts from '#commands/wiki-drafts.ts'
 import * as wikiLinks from '#commands/wiki-links.ts'
 import { readWikiPage } from '#commands/wiki-page-read.ts'
+// oxlint-disable-next-line import/max-dependencies -- Core registers named RPC methods with their domain commands, capability checks, and public result schemas here.
 import * as watchers from '#commands/wiki-watchers.ts'
 import * as wiki from '#commands/wiki.ts'
 import * as workflow from '#commands/workflow.ts'
