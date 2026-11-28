@@ -18,7 +18,7 @@ import type { WikiRevisionPrecondition } from '#contracts/wiki-revision.ts'
  * Page resolution lives in wiki-draft-target.ts. Wiki deletion uses the cleanup
  * command in this module, so the draft lookup stays independent of Wiki commands.
  */
-import { SQL_NULL, drizzle, schema } from '#db'
+import { drizzle, schema } from '#db'
 
 import { ConflictError, ValidationError, validationIssues } from './errors.ts'
 import { inChunks } from './sql.ts'
@@ -143,7 +143,8 @@ export const saveWikiDraft = async function saveWikiDraft(
         page.id,
         parsed.data.title,
         parsed.data.content,
-        parsed.data.baseRevisionId ?? SQL_NULL,
+        // oxlint-disable-next-line unicorn/no-null -- An omitted draft base is stored as SQL NULL.
+        parsed.data.baseRevisionId ?? null,
         now,
         ctx.workspaceId,
         ctx.userId,
