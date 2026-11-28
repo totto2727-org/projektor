@@ -1,7 +1,7 @@
 'use client'
 import { String, Array, Predicate } from 'effect'
-import { useRef, useState } from 'react'
-import type { JSX } from 'react'
+import { useCallback, useRef, useState } from 'react'
+import type { ChangeEvent, JSX } from 'react'
 
 import { firstNonEmptyText, isNonEmptyText } from '#contracts/non-empty-text.ts'
 import type { ReviewStatus } from '#contracts/review-targets.ts'
@@ -76,54 +76,86 @@ const renderReviewTargetFeedback = (
   </>
 )
 
-const ReviewTargetRow = ({
-  attachment,
-  workspaceSlug,
-  issueId,
-}: {
+interface ReviewTargetRowProps {
   attachment: Attachment
   workspaceSlug: string
   issueId: string
-}): JSX.Element => {
+}
+
+const useReviewStatus = ({
+  attachment,
+  workspaceSlug,
+  issueId,
+}: ReviewTargetRowProps): {
+  pending: { attachment: Attachment; saved: boolean } | undefined
+  error: string | undefined
+  changeStatus: (nextStatus: ReviewStatus | null) => Promise<void>
+} => {
   const [pending, setPending] = useState<{ attachment: Attachment; saved: boolean }>()
   const [error, setError] = useState<string>()
   const busy = useRef(false)
-  const display = getReviewTargetDisplay(attachment, workspaceSlug)
-  const { name, option, status } = display
-
   if (pending?.saved === true && pending.attachment !== attachment) {
     setPending(undefined)
   }
 
-  const changeStatus = async function changeStatus(nextStatus: ReviewStatus | null): Promise<void> {
-    if (busy.current || pending) {
-      return
-    }
-    busy.current = true
-    setPending({ attachment, saved: false })
-    setError(undefined)
-    try {
-      unwrapResult(
-        await setAttachmentReviewStatus({ workspaceSlug, issueId, attachmentId: attachment.id, status: nextStatus }),
-      )
-      /*
-       * A refreshed attachment acknowledges invalidation, even if another writer
-       * has already superseded this status or reverted it to the original value.
-       * Never unlock during the write, or copy the submitted status into the UI.
-       */
-      setPending({ attachment, saved: true })
-    } catch (currentError) {
-      setError(
-        functionErrorMessageOr(
-          currentError,
-          () => 'レビューステータスを更新できませんでした。もう一度お試しください。',
-        ),
-      )
-      setPending(undefined)
-    }
-    busy.current = false
-  }
+  const isPending = Predicate.isNotNullish(pending)
+  const changeStatus = useCallback(
+    async (nextStatus: ReviewStatus | null): Promise<void> => {
+      if (busy.current || isPending) {
+        return
+      }
+      busy.current = true
+      setPending({ attachment, saved: false })
+      setError(undefined)
+      try {
+        unwrapResult(
+          await setAttachmentReviewStatus({ workspaceSlug, issueId, attachmentId: attachment.id, status: nextStatus }),
+        )
+        /*
+         * A refreshed attachment acknowledges invalidation, even if another writer
+         * has already superseded this status or reverted it to the original value.
+         * Never unlock during the write, or copy the submitted status into the UI.
+         */
+        setPending({ attachment, saved: true })
+      } catch (currentError) {
+        setError(
+          functionErrorMessageOr(
+            currentError,
+            () => 'レビューステータスを更新できませんでした。もう一度お試しください。',
+          ),
+        )
+        setPending(undefined)
+      }
+      busy.current = false
+    },
+    [isPending, attachment, workspaceSlug, issueId],
+  )
 
+  return { pending, error, changeStatus }
+}
+
+const ReviewTargetRow = (props: ReviewTargetRowProps): JSX.Element => {
+  const { attachment, workspaceSlug } = props
+  const { pending, error, changeStatus } = useReviewStatus(props)
+  const display = getReviewTargetDisplay(attachment, workspaceSlug)
+  const { name, option, status } = display
+
+  const toggleReview = useCallback(
+    (event: ChangeEvent<HTMLInputElement>): void => {
+      // oxlint-disable-next-line unicorn/no-null -- Unchecking clears the attachment review status in the command payload.
+      void changeStatus(event.currentTarget.checked ? 'fixing' : null)
+    },
+    [changeStatus],
+  )
+  const selectStatus = useCallback(
+    (event: ChangeEvent<HTMLSelectElement>): void => {
+      const selected = STATUS_OPTIONS.find((entry) => entry.value === event.currentTarget.value)
+      if (selected) {
+        void changeStatus(selected.value)
+      }
+    },
+    [changeStatus],
+  )
   const renderReviewTargetToggle = (): JSX.Element => (
     <label className='flex items-center gap-2 min-h-[44px]'>
       <input
@@ -131,10 +163,7 @@ const ReviewTargetRow = ({
         checked={Predicate.isNotNullish(status)}
         disabled={Predicate.isNotNullish(pending)}
         aria-label={`${name}をレビュー対象にする`}
-        onChange={(event) => {
-          // oxlint-disable-next-line unicorn/no-null -- Unchecking clears the attachment review status in the command payload.
-          void changeStatus(event.currentTarget.checked ? 'fixing' : null)
-        }}
+        onChange={toggleReview}
         className='size-4 accent-accent'
       />
       <span className='text-sm'>対象</span>
@@ -148,12 +177,7 @@ const ReviewTargetRow = ({
         aria-label={`${name}のレビューステータス`}
         value={status ?? ''}
         disabled={Predicate.isNotNullish(pending)}
-        onChange={(event) => {
-          const selected = STATUS_OPTIONS.find((entry) => entry.value === event.currentTarget.value)
-          if (selected) {
-            void changeStatus(selected.value)
-          }
-        }}
+        onChange={selectStatus}
         className='min-h-[44px] max-w-full rounded border border-border bg-bg px-2 text-sm text-text-base'
       >
         {STATUS_OPTION_ELEMENTS}
