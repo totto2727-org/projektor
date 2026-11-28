@@ -65,17 +65,21 @@ const setupFacade = (): FacadeFixture => {
         VALUES ('facade-token','facade-user','facade-workspace',?,'Test','["write"]',1)`)
     .run(hash)
   // SQLite and these partial binding substitutes are a local harness, not native Worker acceptance.
-  const env = {
+  const bindingFixture = {
     DB: database.db,
     KV: {
+      // oxlint-disable-next-line unicorn/no-null -- Workers KV resolves a missing key to null on this authorization lookup.
       get: vi.fn<() => Promise<null>>().mockResolvedValue(null),
       put: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
     },
-    R2: {},
     ENVIRONMENT: 'production',
     CF_ACCESS_TEAM_DOMAIN: '',
     CF_ACCESS_AUDIENCE: '',
-  } as unknown as CoreEnvironment
+  } satisfies Pick<CoreEnvironment, 'DB' | 'ENVIRONMENT' | 'CF_ACCESS_TEAM_DOMAIN' | 'CF_ACCESS_AUDIENCE'> & {
+    KV: { get: () => Promise<null>; put: () => Promise<void> }
+  }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The handler factory accepts the full Worker environment. These cases use SQLite D1 and KV get/put only. Omitted R2 and OAuth KV must fail if accessed.
+  const env = bindingFixture as unknown as CoreEnvironment
   const handlers = makeApiDomainHandlers(Effect.succeed(env))
   const actor = { requestUrl: 'https://api.test/api/workspaces/facade', method: 'POST', bearer }
   return { database, env, handlers, actor }
@@ -182,24 +186,36 @@ describe('issue facade dispatch', () => {
       body: 'Body',
       status: 'todo',
       priority: 'high',
+      // oxlint-disable-next-line unicorn/no-null -- An unassigned issue must round-trip with the assignee_id key present.
       assignee_id: null,
       labels: '["public"]',
+      // oxlint-disable-next-line unicorn/no-null -- A top-level issue has an explicit null parent_id in the Core response.
       parent_id: null,
+      // oxlint-disable-next-line unicorn/no-null -- The detail codec requires type_id even for an issue without a task type.
       type_id: null,
+      // oxlint-disable-next-line unicorn/no-null -- The legacy issue status is present while its workflow status ID is unset.
       status_id: null,
+      // oxlint-disable-next-line unicorn/no-null -- The status category is null when the issue has no joined workflow status.
       status_category: null,
+      // oxlint-disable-next-line unicorn/no-null -- Issues outside a sprint retain the nullable sprint_id key.
       sprint_id: null,
       created_by_id: 'user',
+      // oxlint-disable-next-line unicorn/no-null -- Older issues can omit author attribution in storage and return null author_kind over RPC.
       author_kind: null,
       created_at: 1,
       updated_at: 2,
+      // oxlint-disable-next-line unicorn/no-null -- An unfinished issue returns a nullable completion timestamp.
       completed_at: null,
       needs_audit: false,
       project_key: 'PROJ',
       project_name: 'Project',
+      // oxlint-disable-next-line unicorn/no-null -- The task type join returns a null key for an untyped issue.
       type_key: null,
+      // oxlint-disable-next-line unicorn/no-null -- The task type join returns a null name for an untyped issue.
       type_name: null,
+      // oxlint-disable-next-line unicorn/no-null -- The workflow status join returns a null key for this legacy issue.
       status_key: null,
+      // oxlint-disable-next-line unicorn/no-null -- The workflow status join returns a null display name for this legacy issue.
       status_name: null,
       rollup: { total: 1, byStatus: { todo: 1 }, done: 0, remaining: 1 },
       links: [
@@ -240,6 +256,7 @@ describe('domain result projection', () => {
       {
         id: 'field',
         workspaceId: 'workspace',
+        // oxlint-disable-next-line unicorn/no-null -- A workspace-wide custom-field definition carries a null projectId in the result.
         projectId: null,
         key: 'size',
         label: 'Size',
@@ -258,6 +275,7 @@ describe('domain result projection', () => {
       id: 'claim',
       workspaceId: 'workspace',
       issueId: 'issue',
+      // oxlint-disable-next-line unicorn/no-null -- A claim without an agent retains the explicit agentId field in the reclaimed and overridden snapshots.
       agentId: null,
       path: 'src/file.ts',
       claimedAt: 1,
@@ -291,14 +309,19 @@ describe('domain result projection', () => {
 })
 
 describe('wiki tree validation', () => {
+  const rootPage = {
+    id: 'root',
+    slug: 'root',
+    title: 'Root',
+    url: '/wiki/root',
+    // oxlint-disable-next-line unicorn/no-null -- Both tree cases require a valid untyped Wiki root so validation can reach the supplied children.
+    type: null,
+  } satisfies Omit<(typeof ApiResults.apiGetWikiTree.Type)[number], 'children'>
+
   test('preserves the complete recursive Wiki tree', async () => {
     const tree = [
       {
-        id: 'root',
-        slug: 'root',
-        title: 'Root',
-        url: '/wiki/root',
-        type: null,
+        ...rootPage,
         children: [{ id: 'child', slug: 'child', title: 'Child', url: '/wiki/child', type: 'guide', children: [] }],
       },
     ]
@@ -312,11 +335,7 @@ describe('wiki tree validation', () => {
       _tag: 'Success',
       success: [
         {
-          id: 'root',
-          slug: 'root',
-          title: 'Root',
-          url: '/wiki/root',
-          type: null,
+          ...rootPage,
           children: [{ privateDiagnostic: 'not a page' }],
         },
       ],
