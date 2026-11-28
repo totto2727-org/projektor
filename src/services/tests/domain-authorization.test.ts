@@ -1,5 +1,5 @@
 import { Array, Iterable, Predicate } from 'effect'
-import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
+import { assert, describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 
 import { addComment, deleteComment, updateComment } from '#commands/comments.ts'
 import { getFeedbackSource } from '#commands/feedback-sources.ts'
@@ -12,7 +12,7 @@ import type { ServiceCtx } from '#commands/types.ts'
 import { markWikiNotificationsRead } from '#commands/wiki-watchers.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
-const fixture = function fixture() {
+const fixture = function fixture(): ReturnType<typeof createTestDatabase> & { ctx: ServiceCtx; binds: number[] } {
   const database = createTestDatabase()
   onTestFinished(() => {
     database.close()
@@ -42,7 +42,7 @@ const fixture = function fixture() {
                 return (...values: unknown[]) => {
                   binds.push(values.length)
                   if (values.length > 100) {
-                    throw new Error('D1 bind budget exceeded')
+                    assert.fail('D1 bind budget exceeded')
                   }
                   return prepared.bind(...values)
                 }
@@ -75,7 +75,8 @@ const fixture = function fixture() {
   const ctx: ServiceCtx = {
     db,
     kv: {
-      get: vi.fn<() => Promise<null>>(async () => null),
+      // oxlint-disable-next-line unicorn/no-null -- Native KV resolves a missing entry to null.
+      get: vi.fn<() => Promise<null>>().mockResolvedValue(null),
       put: vi.fn<KVNamespace['put']>(),
       delete: vi.fn<KVNamespace['delete']>(),
     } as unknown as KVNamespace,
@@ -98,6 +99,7 @@ describe('current effective grants at shared command boundaries', () => {
     await expect(listProjects(testFixture.ctx, { includeArchived: 'garbage' })).rejects.toMatchObject({
       kind: 'validation',
     })
+    // oxlint-disable-next-line unicorn/no-null -- Reject an explicit JSON null in place of the MCP query object.
     await expect(listProjects(testFixture.ctx, null)).rejects.toMatchObject({ kind: 'validation' })
   })
 
@@ -204,18 +206,17 @@ describe('bounded and atomic shared mutations', () => {
     })
   })
 
-  test.each(['type', 'status'] as const)(
-    'keeps the old default %s for a missing target and rolls back a failed transition',
-    async (kind) => {
+  test.each([
+    { table: 'task_types', categoryColumn: '', categoryValue: '', update: updateTaskType },
+    { table: 'task_statuses', categoryColumn: ',category', categoryValue: ",'todo'", update: updateTaskStatus },
+  ])(
+    'keeps the old default in $table for a missing target and rolls back a failed transition',
+    async ({ table, categoryColumn, categoryValue, update }) => {
       const testFixture = fixture()
       testFixture.ctx.role = 'owner'
-      const table = kind === 'type' ? 'task_types' : 'task_statuses'
-      const categoryColumn = kind === 'status' ? ',category' : ''
-      const categoryValue = kind === 'status' ? ",'todo'" : ''
       testFixture.sqlite.exec(`INSERT INTO ${table} (id,workspace_id,key,name,is_default${categoryColumn})
       VALUES ('old','w','old','Old',1${categoryValue}),('target','w','target','Target',0${categoryValue})`)
       const defaultIds = testFixture.sqlite.prepare(`SELECT id FROM ${table} WHERE is_default = 1`)
-      const update = kind === 'type' ? updateTaskType : updateTaskStatus
       await expect(update(testFixture.ctx, 'missing', { isDefault: true })).rejects.toMatchObject({ kind: 'not_found' })
       expect(defaultIds.all()).toMatchObject([{ id: 'old' }])
       testFixture.sqlite.exec(`CREATE TRIGGER fail_default BEFORE UPDATE ON ${table} WHEN NEW.id = 'target'
