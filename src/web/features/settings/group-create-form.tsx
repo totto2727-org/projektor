@@ -2,8 +2,8 @@
 
 import { useForm } from '@tanstack/react-form'
 import { Schema } from 'effect'
-import { useEffect } from 'react'
-import type { JSX } from 'react'
+import { useCallback, useEffect } from 'react'
+import type { ChangeEvent, JSX } from 'react'
 
 import { Button } from '@/components/ui/button.tsx'
 import { Input } from '@/components/ui/input.tsx'
@@ -46,6 +46,12 @@ export const useCreateGroupForm = ({
       form.reset()
     }
   }, [createResult, form])
+  const changeName = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      form.setFieldValue('name', event.currentTarget.value)
+    },
+    [form],
+  )
   const renderNewGroupNameField = (): JSX.Element => (
     <form.Field name='name'>
       {(field) => (
@@ -57,9 +63,7 @@ export const useCreateGroupForm = ({
           maxLength={100}
           disabled={busy}
           onBlur={field.handleBlur}
-          onChange={(event) => {
-            field.handleChange(event.currentTarget.value)
-          }}
+          onChange={changeName}
         />
       )}
     </form.Field>
