@@ -127,7 +127,7 @@ type IssueInsertValues = Readonly<{
   resolvedBody: string
   resolvedStatusKey: string
   resolvedStatusId: string | null
-  resolvedStatusCategory: string | null
+  resolvedStatusCategory: string | undefined
   priority: CreateIssueData['priority']
   assigneeId: CreateIssueData['assigneeId']
   labels: string[]
@@ -233,7 +233,7 @@ interface IssueCreationDependencies {
   resolvedTypeId: string | undefined
   resolvedStatusId: string | null
   resolvedStatusKey: string
-  resolvedStatusCategory: string | null
+  resolvedStatusCategory: string | undefined
   cfWrites: Awaited<ReturnType<typeof validateCustomFields>>
 }
 

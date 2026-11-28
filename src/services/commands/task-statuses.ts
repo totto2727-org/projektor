@@ -289,13 +289,14 @@ export const seedDefaultTaskStatuses = async function seedDefaultTaskStatuses(
 const statusFromLegacyKey = function statusFromLegacyKey(key: string): {
   id: null
   key: string
-  category: null
+  category: undefined
   isReviewStep: boolean
 } {
   return {
+    // oxlint-disable-next-line unicorn/no-null -- Legacy statuses have no task-status id; INSERT binds it and PATCH must clear status_id.
     id: null,
     key,
-    category: null,
+    category: undefined,
     isReviewStep: key === 'in_review',
   }
 }
@@ -303,7 +304,7 @@ const statusFromLegacyKey = function statusFromLegacyKey(key: string): {
 /*
  * PROJ-870: also returns the resolved status's category, read from the same row lookup —
  * the issue write paths previously re-queried task_statuses by id just to get it.
- * category is null when no task_statuses row backs the result (legacy key / fallback).
+ * category is undefined when no task_statuses row backs the result (legacy key / fallback).
  * PROJ-749: isReviewStep is the status's explicit review-step flag (only the built-in
  * "in_review" key counts when there is no backing row).
  */
@@ -311,7 +312,7 @@ export const resolveStatus = async function resolveStatus(
   ctx: ServiceCtx,
   statusId: string | null | undefined,
   legacyStatus?: string,
-): Promise<{ id: string | null; key: string; category: string | null; isReviewStep: boolean }> {
+): Promise<{ id: string | null; key: string; category: string | undefined; isReviewStep: boolean }> {
   const orm = drizzle(ctx.db, { schema })
   const cols = {
     id: schema.taskStatuses.id,
@@ -325,8 +326,9 @@ export const resolveStatus = async function resolveStatus(
     category: string | null
     isReviewStep: number
   }
-  const fromRow = (row: Row): { isReviewStep: boolean; id: string; key: string; category: string | null } => ({
+  const fromRow = (row: Row): { isReviewStep: boolean; id: string; key: string; category: string | undefined } => ({
     ...row,
+    category: row.category ?? undefined,
     isReviewStep: row.isReviewStep === SQLITE_TRUE,
   })
   const selection = Option.fromNullOr(statusId)
