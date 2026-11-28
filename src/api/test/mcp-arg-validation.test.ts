@@ -1,13 +1,17 @@
-import { String, Array, Iterable, Predicate } from 'effect'
+import { Schema, Array, Iterable, Predicate } from 'effect'
 import { afterAll, beforeAll, describe, expect, test } from 'vite-plus/test'
 
 import { validateToolArgs } from '#api/mcp/validate-args.ts'
 import { pluginRegistry } from '#api/plugins/registry.ts'
-import { runInOrder } from '#tests/run-effect.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedFixture, seedProject, seedGroupGrant, toolError } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import type { McpToolRequest } from './native-fetch.ts'
+import { fetchNativeMcpTool, fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { readNativeJson } from './response-json.ts'
 
 /*
  * PROJ-920: MCP arguments are validated against each tool's inputSchema (types, enums,
@@ -15,13 +19,14 @@ import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
  * tool error naming the field — never a handler crash surfacing as an internal error.
  */
 
-type Schema = Record<string, unknown>
+type ArgumentSchema = Record<string, unknown>
 
-const schemaType = function schemaType(schema: Schema): string | undefined {
-  return globalThis.Array.isArray(schema.type) ? (schema.type[0] as string) : (schema.type as string | undefined)
+const schemaType = function schemaType(schema: ArgumentSchema): string | undefined {
+  const type: unknown = globalThis.Array.isArray(schema.type) ? schema.type[0] : schema.type
+  return Predicate.isString(type) ? type : undefined
 }
 
-const validValue = function validValue(schema: Schema): unknown {
+const validValue = function validValue(schema: ArgumentSchema): unknown {
   if (globalThis.Array.isArray(schema.enum) && Array.isArrayNonEmpty(schema.enum)) {
     return schema.enum[0]
   }
@@ -48,7 +53,7 @@ const validValue = function validValue(schema: Schema): unknown {
   }
 }
 
-const wrongValue = function wrongValue(schema: Schema): unknown {
+const wrongValue = function wrongValue(schema: ArgumentSchema): unknown {
   switch (schemaType(schema) ?? 'unknown') {
     case 'string': {
       return 42
@@ -70,19 +75,37 @@ const wrongValue = function wrongValue(schema: Schema): unknown {
   }
 }
 
+const propertySchema = Schema.Record(Schema.String, Schema.Unknown)
+const inputSchema = Schema.Struct({
+  properties: Schema.optional(Schema.Record(Schema.String, propertySchema)),
+  required: Schema.optional(Schema.Array(Schema.String)),
+})
+const catalogTool = Schema.Struct({ name: Schema.String, inputSchema })
+const catalog = Schema.Struct({ result: Schema.Struct({ tools: Schema.Array(catalogTool) }) })
+const invalidArgumentCase = function invalidArgumentCase(
+  tool: typeof catalogTool.Type,
+): { name: string; target: string; args: Record<string, unknown> }[] {
+  const props = tool.inputSchema.properties ?? {}
+  const required = (tool.inputSchema.required ?? []).filter((key) => Object.hasOwn(props, key))
+  const target = required.find((key) => Predicate.isNotNullish(wrongValue(props[key])))
+  if (!isNonEmptyText(target)) {
+    return []
+  }
+  const args: Record<string, unknown> = {}
+  Iterable.forEach(required, (key) => {
+    args[key] = validValue(props[key])
+  })
+  args[target] = wrongValue(props[target])
+  return [{ name: tool.name, target, args }]
+}
 const rpc = async function rpc(
   workspaceId: string,
   headers: Record<string, string>,
-  method: string,
-  params: unknown,
-): Promise<{ result?: { tools: { name: string; inputSchema: Schema }[] } }> {
-  const res = await fetchNativeApi(
-    `http://localhost/mcp/${workspaceId}`,
-    requestOptionsWithBody('POST', headers, JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })),
-  )
-  return res.json()
+  params: McpToolRequest,
+): Promise<unknown> {
+  const response = await fetchNativeMcpTool(workspaceId, params, headers)
+  return response.json()
 }
-
 describe('covers PROJ-920: MCP tool arguments are type-checked before the handler runs', () => {
   const prevMax = env.RATE_LIMIT_API_MAX
   beforeAll(() => {
@@ -97,42 +120,35 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
   test('every tool rejects a wrongly-typed required argument with a validation tool error naming it', async () => {
     const testFixture = await seedFixture({ role: 'owner' })
     const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
-    const list = await rpc(testFixture.workspace.id, headers, 'tools/list', {})
-    const tools = list.result?.tools ?? []
+    const response = await fetchNativeApi(
+      `http://localhost/mcp/${testFixture.workspace.id}`,
+      requestOptionsWithBody(
+        'POST',
+        headers,
+        JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+      ),
+    )
+    const {
+      result: { tools },
+    } = await readNativeJson(response, catalog)
     expect(tools.length).toBeGreaterThan(50)
-
+    const cases = tools.flatMap((tool) => invalidArgumentCase(tool))
     const failures: string[] = []
-    let checked = 0
-    await runInOrder(tools, async (tool): Promise<void> => {
-      const props = (tool.inputSchema.properties ?? {}) as Record<string, Schema>
-      const required = ((tool.inputSchema.required ?? []) as string[]).filter((key) => Object.hasOwn(props, key))
-      const target = required.find((key) => Predicate.isNotNullish(wrongValue(props[key])))
-      if (Predicate.isNotNullish(target) && String.isNonEmpty(target)) {
-        const args: Record<string, unknown> = {}
-        Iterable.forEach(required, (key) => {
-          args[key] = validValue(props[key])
-        })
-        args[target] = wrongValue(props[target])
-
-        const res = await rpc(testFixture.workspace.id, headers, 'tools/call', {
-          name: tool.name,
-          arguments: args,
-        })
-        checked += 1
-        const err = toolError(res)
-        if (err?.code !== 'validation' || !err.fields || !(target in err.fields)) {
-          failures.push(`${tool.name}.${target}: ${err?.code ?? 'ok'} ${err?.message ?? ''}`)
-        }
+    await runInOrder(cases, async ({ name, target, args }): Promise<void> => {
+      const res = await rpc(testFixture.workspace.id, headers, { name, arguments: args })
+      const err = toolError(res)
+      if (err?.code !== 'validation' || !err.fields || !(target in err.fields)) {
+        failures.push(`${name}.${target}: ${err?.code ?? 'ok'} ${err?.message ?? ''}`)
       }
     })
-    expect(checked).toBeGreaterThan(50)
+    expect(cases.length).toBeGreaterThan(50)
     expect(failures).toStrictEqual([])
   })
 
   test('puts the failing field in fields like a service ValidationError', async () => {
     const testFixture = await seedFixture({ role: 'owner' })
     const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
-    const res = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+    const res = await rpc(testFixture.workspace.id, headers, {
       name: 'get_issue',
       arguments: { id: 42 },
     })
@@ -144,19 +160,19 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
   test('rejects explicit null for a required nonnullable field at the MCP boundary', async () => {
     const testFixture = await seedFixture({ role: 'owner' })
     const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
-    const res = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+    const res = await rpc(testFixture.workspace.id, headers, {
       name: 'get_issue',
       arguments: { id: null },
     })
     const err = toolError(res)
     expect(err?.code).toBe('validation')
-    expect(err?.fields?.id?.[0]).toContain('null')
+    expect(err?.fields).toHaveProperty('id.0', expect.stringContaining('null'))
   })
 
   test('passes undeclared explicit null through plugin tools while validating declared nullability', async () => {
     const testFixture = await seedFixture({ role: 'owner' })
     const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
-    const pluginId = `null-argument-${crypto.randomUUID()}`
+    const pluginId = `null-argument-${await runTestEffect(fixtureUuid)}`
     const toolName = `${pluginId}-tool`
     const received: unknown[] = []
 
@@ -186,14 +202,15 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     })
     pluginRegistry.enableForWorkspace(testFixture.workspace.id, pluginId)
 
-    const accepted = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+    const explicitValues = { requiredString: 'set', nullableValue: null, stringValue: null, extra: null }
+    const accepted = await rpc(testFixture.workspace.id, headers, {
       name: toolName,
-      arguments: { requiredString: 'set', nullableValue: null, stringValue: null, extra: null },
+      arguments: explicitValues,
     })
     expect(toolError(accepted)).toBeUndefined()
-    expect(received).toStrictEqual([{ requiredString: 'set', nullableValue: null, stringValue: null, extra: null }])
+    expect(received).toStrictEqual([explicitValues])
 
-    const rejected = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+    const rejected = await rpc(testFixture.workspace.id, headers, {
       name: toolName,
       arguments: { requiredString: null },
     })
@@ -207,12 +224,12 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     const project = await seedProject(testFixture.workspace.id)
     const { groupId } = await seedGroupGrant(testFixture.workspace.id, testFixture.user.id, project.id)
 
-    const setDescription = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+    const setDescription = await rpc(testFixture.workspace.id, headers, {
       name: 'update_group',
       arguments: { description: 'temporary description', id: groupId },
     })
     expect(toolError(setDescription)).toBeUndefined()
-    const clearDescription = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+    const clearDescription = await rpc(testFixture.workspace.id, headers, {
       name: 'update_group',
       arguments: { description: null, id: groupId },
     })
@@ -222,12 +239,12 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
       .first<{ description: string | null }>()
     expect(group?.description).toBeNull()
 
-    const projectSet = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+    const projectSet = await rpc(testFixture.workspace.id, headers, {
       name: 'update_project',
       arguments: { agentWipLimit: 5, id: project.id },
     })
     expect(toolError(projectSet)).toBeUndefined()
-    const projectClear = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+    const projectClear = await rpc(testFixture.workspace.id, headers, {
       name: 'update_project',
       arguments: { agentWipLimit: null, id: project.id },
     })
@@ -242,7 +259,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     const testFixture = await seedFixture({ role: 'owner' })
     const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
     const project = await seedProject(testFixture.workspace.id)
-    const res = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+    const res = await rpc(testFixture.workspace.id, headers, {
       name: 'create_issue',
       arguments: {
         projectId: project.id,
@@ -259,19 +276,19 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     const testFixture = await seedFixture({ role: 'owner' })
     const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
 
-    const issueList = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+    const issueList = await rpc(testFixture.workspace.id, headers, {
       name: 'list_issues',
       arguments: { bodyChars: null },
     })
     expect(toolError(issueList)).toBeUndefined()
 
-    const wikiSearch = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+    const wikiSearch = await rpc(testFixture.workspace.id, headers, {
       name: 'search_wiki',
       arguments: { cursor: null, query: 'no matching test page' },
     })
     expect(toolError(wikiSearch)).toBeUndefined()
 
-    const wikiChanges = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+    const wikiChanges = await rpc(testFixture.workspace.id, headers, {
       name: 'list_wiki_changes',
       arguments: { since: null },
     })
@@ -281,7 +298,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
   test('still reports missing required arguments by name (PROJ-877)', async () => {
     const testFixture = await seedFixture({ role: 'owner' })
     const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
-    const res = await rpc(testFixture.workspace.id, headers, 'tools/call', {
+    const res = await rpc(testFixture.workspace.id, headers, {
       name: 'create_issue',
       arguments: {},
     })
@@ -294,7 +311,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
 })
 
 describe('validateToolArgs against the registered input schema', () => {
-  const schema: Schema = {
+  const schema: ArgumentSchema = {
     type: 'object',
     properties: {
       status: { type: 'string', enum: ['todo', 'done'] },
@@ -339,13 +356,19 @@ describe('validateToolArgs against the registered input schema', () => {
       { path: 'status', message: 'must be string, got undefined' },
     ])
     expect(validateToolArgs(schema, { status: 'todo', title: undefined })).toStrictEqual([])
-    const requiredNullable: Schema = {
+  })
+
+  test('distinguishes a present nullable field from an omitted required key', () => {
+    const requiredNullable: ArgumentSchema = {
       type: 'object',
       properties: { value: { type: 'string', nullable: true } },
       required: ['value'],
     }
     expect(validateToolArgs(requiredNullable, { value: null })).toStrictEqual([])
     expect(validateToolArgs(requiredNullable, {})).toStrictEqual([{ path: 'value', message: 'is required' }])
+  })
+
+  test('validates optional numeric limits only when supplied', () => {
     expect(validateToolArgs(schema, { status: 'todo', limit: 'ten' }).map((issue) => issue.path)).toStrictEqual([
       'limit',
     ])
