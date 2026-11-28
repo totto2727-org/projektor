@@ -37,12 +37,10 @@ export const listCustomFieldDefs = async function listCustomFieldDefs(
   projectId?: string | null,
 ): Promise<Effect.Success<ReturnType<typeof fieldQueries.listCustomFieldDefs>>> {
   return Effect.runPromise(
-    fieldQueries.listCustomFieldDefs(
-      ctx.db,
-      ctx.workspaceId,
+    fieldQueries.listCustomFieldDefs(ctx.db, ctx.workspaceId, {
       projectId,
-      visibleProjectFilter(ctx, schema.customFieldDefinitions.projectId) ?? undefined,
-    ),
+      visibility: visibleProjectFilter(ctx, schema.customFieldDefinitions.projectId),
+    }),
   )
 }
 

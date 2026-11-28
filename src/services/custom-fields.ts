@@ -35,8 +35,7 @@ export { inChunks } from './commands/sql.ts'
 export const listCustomFieldDefs = function listCustomFieldDefs(
   db: D1Database,
   workspaceId: string,
-  projectId?: string | null,
-  visibility?: SQL,
+  { projectId, visibility }: { projectId?: string | null; visibility?: SQL } = {},
 ): Effect.Effect<CustomFieldDefinition[], DataQueryError> {
   return queryEffect('listCustomFieldDefs', async () => {
     const orm = drizzle(db, { schema })
