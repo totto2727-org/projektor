@@ -28,23 +28,23 @@ const runMigration0030 = async function runMigration0030(): Promise<void> {
   })
 }
 
+type TestData = Readonly<{
+  projectId: string
+  userId: string
+  workspaceId: string
+}>
+
+const seedTestData = async function seedTestData(): Promise<TestData> {
+  const ws = await seedWorkspace()
+  const user = await seedUser(`u-${ws.id}@example.com`)
+  const project = await seedProject(ws.id)
+  const workspaceId = ws.id
+  const projectId = project.id
+  const userId = user.id
+  return { projectId, userId, workspaceId }
+}
+
 describe('0030 backfill in_review_at', () => {
-  type TestData = Readonly<{
-    projectId: string
-    userId: string
-    workspaceId: string
-  }>
-
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const ws = await seedWorkspace()
-    const user = await seedUser(`u-${crypto.randomUUID().slice(0, 8)}@example.com`)
-    const project = await seedProject(ws.id)
-    const workspaceId = ws.id
-    const projectId = project.id
-    const userId = user.id
-    return { projectId, userId, workspaceId }
-  }
-
   test('backfills in_review_at from claimed_at for an issue currently in a review status', async () => {
     const { projectId, userId, workspaceId } = await seedTestData()
     const now = currentEpochSeconds()
