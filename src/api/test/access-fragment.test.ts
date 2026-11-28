@@ -14,15 +14,14 @@ const memberCtx = { role: 'member', userId: 'u1' } as unknown as ServiceCtx
 const ownerCtx = { role: 'owner', userId: 'u1' } as unknown as ServiceCtx
 
 describe('visibleProjectSqlFragment column-expression guard', () => {
-  test('accepts a bare or table-qualified column identifier', () => {
-    expect(visibleProjectSqlFragment(memberCtx, 'project_id')).not.toBeNull()
-    const frag = visibleProjectSqlFragment(memberCtx, 'i.project_id')
+  test.each(['project_id', 'i.project_id'])('filters %s by the project grants for the member', (column) => {
+    const frag = visibleProjectSqlFragment(memberCtx, column)
     expect(frag?.params).toStrictEqual(['u1'])
-    expect(frag?.sql).toContain('gpg.project_id = i.project_id')
+    expect(frag?.sql).toContain(`ugm.user_id = ? AND gpg.project_id = ${column})`)
   })
 
-  test('returns null for owner/admin (no filter) but still validates the expression', () => {
-    expect(visibleProjectSqlFragment(ownerCtx, 'i.project_id')).toBeNull()
+  test('omits the owner filter and still validates the expression', () => {
+    expect(visibleProjectSqlFragment(ownerCtx, 'i.project_id')).toBeUndefined()
     expect(() => visibleProjectSqlFragment(ownerCtx, 'i.project_id; DROP TABLE issues')).toThrow(
       'projectColExpr must be a column identifier',
     )
