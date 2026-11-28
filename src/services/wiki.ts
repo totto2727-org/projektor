@@ -424,8 +424,7 @@ export const searchWiki = function searchWiki(
   opts: WikiSearchOptions,
 ): Effect.Effect<WikiSearchResult[], DataQueryError> {
   return queryEffect('searchWiki', async () => {
-    const { ftsQuery } = opts
-    if (!ftsQuery) {
+    if (!opts.ftsQuery) {
       return []
     }
     const clauses = [
@@ -434,7 +433,7 @@ export const searchWiki = function searchWiki(
 		 FROM wiki_fts JOIN wiki_pages p ON p.id = wiki_fts.page_id
 		 WHERE wiki_fts MATCH ? AND wiki_fts.workspace_id = ? AND p.workspace_id = ? AND p.is_template = 0 AND p.deleted_at IS NULL`,
     ]
-    const params: unknown[] = [ftsQuery, workspaceId, workspaceId]
+    const params: unknown[] = [opts.ftsQuery, workspaceId, workspaceId]
     appendWikiSearchScope(clauses, params, opts)
     appendWikiSearchMetadata(clauses, params, opts)
     clauses.push(
