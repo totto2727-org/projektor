@@ -114,15 +114,17 @@ const trash = async function trash(
   expect(res.status).toBeLessThan(300)
 }
 
-describe('wiki export (PROJ-497)', () => {
-  beforeEach<WikiExportTestContext>(async (context) => {
-    const seeded = await seedFixture({ role: 'admin' })
-    const { token } = seeded
-    const { slug } = seeded.workspace
-    const workspaceId = seeded.workspace.id
-    const userId = seeded.user.id
-    context.identity = { slug, token, userId, workspaceId }
-  })
+const seedExportIdentity = async function seedExportIdentity(context: WikiExportTestContext): Promise<void> {
+  const seeded = await seedFixture({ role: 'admin' })
+  const { token } = seeded
+  const { slug } = seeded.workspace
+  const workspaceId = seeded.workspace.id
+  const userId = seeded.user.id
+  context.identity = { slug, token, userId, workspaceId }
+}
+
+describe('wiki export (PROJ-497) / archive contents', () => {
+  beforeEach<WikiExportTestContext>(seedExportIdentity)
 
   test<WikiExportTestContext>('exports workspace-level pages with frontmatter when scope=space and no projectId', async ({
     identity: { slug, token },
@@ -136,8 +138,7 @@ describe('wiki export (PROJ-497)', () => {
     const names = Object.keys(entries).toSorted()
     expect(names).toStrictEqual(['pages/note-two.md', 'pages/runbook-one.md'])
 
-    expect(entryText(entries, 'pages/runbook-one.md')).toContain('type: runbook')
-    expect(entryText(entries, 'pages/runbook-one.md')).toContain('Body one')
+    expect(entryText(entries, 'pages/runbook-one.md')).toMatch(/type: runbook[\s\S]*Body one/u)
 
     // Page with no frontmatter block gets a minimal one synthesized (title only).
     const noteText = entryText(entries, 'pages/note-two.md')
@@ -185,6 +186,10 @@ describe('wiki export (PROJ-497)', () => {
     ])
     expect(entryText(entries, 'attachments/with-attachment/notes.txt')).toBe('attachment bytes')
   })
+})
+
+describe('wiki export (PROJ-497) / workspace and project access', () => {
+  beforeEach<WikiExportTestContext>(seedExportIdentity)
 
   test<WikiExportTestContext>("never leaks another workspace's pages into a space export", async ({
     identity: { slug, token },
@@ -235,6 +240,10 @@ describe('wiki export (PROJ-497)', () => {
     assert(entries, 'Expected ZIP entries')
     expect(Object.keys(entries)).toStrictEqual(['pages/granted.md'])
   })
+})
+
+describe('wiki export (PROJ-497) / scope and attachment selection', () => {
+  beforeEach<WikiExportTestContext>(seedExportIdentity)
 
   test<WikiExportTestContext>('400s when scope is missing or invalid', async ({ identity: { slug, token } }) => {
     const res = await fetchNativeApi('http://localhost/api/wiki/export?scope=bogus', {
@@ -304,6 +313,10 @@ describe('wiki export (PROJ-497)', () => {
     const names = Object.keys(entries)
     expect(names).toStrictEqual(['pages/root.md'])
   })
+})
+
+describe('wiki export (PROJ-497) / page count limits', () => {
+  beforeEach<WikiExportTestContext>(seedExportIdentity)
 
   /*
    * Follow-up: these two tests only assert the 400 status, not that the cap check ran
@@ -342,65 +355,71 @@ describe('wiki export (PROJ-497)', () => {
     const { status } = await exportZip(token, slug, `scope=subtree&pageId=${root.slug}`)
     expect(status).toBe(400)
   })
-  // PROJ-813: trashed pages must never leave the workspace via export.
-  describe('trashed pages (PROJ-813)', () => {
-    // Each test here makes more than RATE_LIMIT_API_MAX (5) calls on one token.
-    beforeAll(() => {
-      const originalMax = env.RATE_LIMIT_API_MAX
-      env.RATE_LIMIT_API_MAX = '1000'
-      return () => {
-        env.RATE_LIMIT_API_MAX = originalMax
-      }
-    })
+})
 
-    test<WikiExportTestContext>('omits a trashed page from a space export', async ({ identity: { slug, token } }) => {
-      await createPage(token, slug, { title: 'Kept', content: 'kept body' })
-      const leaked = await createPage(token, slug, { title: 'Leaked Secret', content: 'hunter2' })
-      await trash({ slug, token }, leaked.id)
+describe('wiki export (PROJ-497) / trashed pages (PROJ-813)', () => {
+  // Each test here makes more than RATE_LIMIT_API_MAX (5) calls on one token.
+  beforeAll(() => {
+    const originalMax = env.RATE_LIMIT_API_MAX
+    env.RATE_LIMIT_API_MAX = '1000'
+    return () => {
+      env.RATE_LIMIT_API_MAX = originalMax
+    }
+  })
 
-      const { entries } = await exportZip(token, slug, 'scope=space')
-      assert(entries, 'Expected ZIP entries')
-      expect(Object.keys(entries)).toStrictEqual(['pages/kept.md'])
-    })
+  beforeEach<WikiExportTestContext>(seedExportIdentity)
 
-    test<WikiExportTestContext>('with a reused slug, exports only the live page and resolves the subtree root to it', async ({
-      identity: { slug, token },
-    }) => {
-      const old = await createPage(token, slug, { title: 'Notes', content: 'old secret' })
-      await trash({ slug, token }, old.id)
-      const live = await createPage(token, slug, { title: 'Notes', content: 'live body' })
-      expect(live.slug).toBe(old.slug)
-      await createPage(token, slug, { title: 'Live Child', content: 'c', parentId: live.id })
+  test<WikiExportTestContext>('omits a trashed page from a space export', async ({ identity: { slug, token } }) => {
+    await createPage(token, slug, { title: 'Kept', content: 'kept body' })
+    const leaked = await createPage(token, slug, { title: 'Leaked Secret', content: 'hunter2' })
+    await trash({ slug, token }, leaked.id)
 
-      const space = await exportZip(token, slug, 'scope=space')
-      assert(space.entries, 'Expected ZIP entries')
-      const spaceNames = Object.keys(space.entries).toSorted()
-      expect(spaceNames).toStrictEqual(['pages/live-child.md', `pages/${live.slug}.md`])
-      expect(entryText(space.entries, `pages/${live.slug}.md`)).toContain('live body')
-      expect(entryText(space.entries, `pages/${live.slug}.md`)).not.toContain('old secret')
+    const { entries } = await exportZip(token, slug, 'scope=space')
+    assert(entries, 'Expected ZIP entries')
+    expect(Object.keys(entries)).toStrictEqual(['pages/kept.md'])
+  })
 
-      const sub = await exportZip(token, slug, `scope=subtree&pageId=${live.slug}`)
-      expect(sub.status).toBe(200)
-      assert(sub.entries, 'Expected ZIP entries')
-      expect(Object.keys(sub.entries).toSorted()).toStrictEqual(['pages/live-child.md', `pages/${live.slug}.md`])
-      expect(entryText(sub.entries, `pages/${live.slug}.md`)).toContain('live body')
-    })
+  test<WikiExportTestContext>('with a reused slug, exports only the live page and resolves the subtree root to it', async ({
+    identity: { slug, token },
+  }) => {
+    const old = await createPage(token, slug, { title: 'Notes', content: 'old secret' })
+    await trash({ slug, token }, old.id)
+    const live = await createPage(token, slug, { title: 'Notes', content: 'live body' })
+    expect(live.slug).toBe(old.slug)
+    await createPage(token, slug, { title: 'Live Child', content: 'c', parentId: live.id })
 
-    test<WikiExportTestContext>('excludes a trashed descendant from a subtree export and 404s a trashed root', async ({
-      identity: { slug, token },
-    }) => {
-      const root = await createPage(token, slug, { title: 'Tree Root', content: 'r' })
-      const gone = await createPage(token, slug, { title: 'Gone Child', content: 'g', parentId: root.id })
-      await createPage(token, slug, { title: 'Kept Child', content: 'k', parentId: root.id })
-      await trash({ slug, token }, gone.id)
+    const space = await exportZip(token, slug, 'scope=space')
+    assert(space.entries, 'Expected ZIP entries')
+    const livePath = `pages/${live.slug}.md`
+    const expectedNames = ['pages/live-child.md', livePath]
+    expect(Object.keys(space.entries).toSorted()).toStrictEqual(expectedNames)
+    const liveBody = entryText(space.entries, livePath)
+    expect(liveBody).toContain('live body')
+    expect(liveBody).not.toContain('old secret')
 
-      const { entries } = await exportZip(token, slug, `scope=subtree&pageId=${root.id}`)
-      assert(entries, 'Expected ZIP entries')
-      expect(Object.keys(entries).toSorted()).toStrictEqual(['pages/kept-child.md', 'pages/tree-root.md'])
+    const sub = await exportZip(token, slug, `scope=subtree&pageId=${live.slug}`)
+    assert(sub.entries, 'Expected ZIP entries')
+    expect({
+      status: sub.status,
+      names: Object.keys(sub.entries).toSorted(),
+      hasLiveBody: entryText(sub.entries, livePath).includes('live body'),
+    }).toStrictEqual({ status: 200, names: expectedNames, hasLiveBody: true })
+  })
 
-      await trash({ slug, token }, root.id)
-      const after = await exportZip(token, slug, `scope=subtree&pageId=${root.id}`)
-      expect(after.status).toBe(404)
-    })
+  test<WikiExportTestContext>('excludes a trashed descendant from a subtree export and 404s a trashed root', async ({
+    identity: { slug, token },
+  }) => {
+    const root = await createPage(token, slug, { title: 'Tree Root', content: 'r' })
+    const gone = await createPage(token, slug, { title: 'Gone Child', content: 'g', parentId: root.id })
+    await createPage(token, slug, { title: 'Kept Child', content: 'k', parentId: root.id })
+    await trash({ slug, token }, gone.id)
+
+    const { entries } = await exportZip(token, slug, `scope=subtree&pageId=${root.id}`)
+    assert(entries, 'Expected ZIP entries')
+    expect(Object.keys(entries).toSorted()).toStrictEqual(['pages/kept-child.md', 'pages/tree-root.md'])
+
+    await trash({ slug, token }, root.id)
+    const after = await exportZip(token, slug, `scope=subtree&pageId=${root.id}`)
+    expect(after.status).toBe(404)
   })
 })

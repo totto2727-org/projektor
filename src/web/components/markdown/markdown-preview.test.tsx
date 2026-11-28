@@ -58,6 +58,7 @@ describe('local Comark preview', () => {
     vi.useFakeTimers({
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     })
+    // oxlint-disable-next-line rules/require-tagged-error -- The renderer can reject with a native Error containing private diagnostics that must stay out of the DOM.
     renderDocument.mockRejectedValue(new Error('private diagnostic'))
     const view = render(<MarkdownPreview content='old' initial={document('Old entity')} />)
     view.rerender(<MarkdownPreview content='next' />)

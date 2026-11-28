@@ -57,6 +57,7 @@ describe('deferred image uploads', () => {
     const view = editor('')
     const uploadFile = vi
       .fn<() => Promise<string>>()
+      // oxlint-disable-next-line rules/require-tagged-error -- A rejected browser upload can carry a native Error; later files must still be inserted.
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValue('/image')
     await insertUploadedImages(

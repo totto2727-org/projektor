@@ -35,8 +35,10 @@ describe('covers Lazy Markdown editor', () => {
     expect(screen.queryByRole('textbox', { name: 'Loaded editor' })).toBeNull()
     expect(screen.getByRole('textbox', { name: 'Markdown editor' })).toBe(fallback)
     fireEvent.blur(fallback)
-    expect(screen.queryByRole('textbox', { name: 'Loaded editor' })).toBeNull()
-    expect(screen.getByRole('textbox', { name: 'Markdown editor' })).toBe(fallback)
+    expect({
+      loaded: Boolean(screen.queryByRole('textbox', { name: 'Loaded editor' })),
+      sameFallback: screen.getByRole('textbox', { name: 'Markdown editor' }) === fallback,
+    }).toStrictEqual({ loaded: false, sameFallback: true })
     expect(fallback).toHaveProperty('value', 'Early native draft')
   })
 })

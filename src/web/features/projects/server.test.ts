@@ -105,8 +105,10 @@ describe('project overview shared queries', () => {
       updatedAt: 1,
       workspaceId: 'w1',
     })
-    expect(node.props.initialIssues.map((issue) => issue.id)).toStrictEqual(['i2', 'i1'])
-    expect(node.props.initialWiki.map((page) => page.id)).toStrictEqual(['page2', 'page1'])
+    expect({
+      issues: node.props.initialIssues.map((issue) => issue.id),
+      pages: node.props.initialWiki.map((page) => page.id),
+    }).toStrictEqual({ issues: ['i2', 'i1'], pages: ['page2', 'page1'] })
     expect(node.props.initialFlow?.throughputOverTime).toHaveLength(6)
     expect(node.props.workspaceSlug).toBe('alpha')
     expect(run.transport).toHaveBeenCalledTimes(0)
