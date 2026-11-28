@@ -1,7 +1,7 @@
 'use client'
 
 import type { JSX, ComponentType } from 'react'
-import { createElement, useEffect, useState } from 'react'
+import { createElement, useCallback, useEffect, useState } from 'react'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 
@@ -23,7 +23,11 @@ const EditorFallback = ({
   ariaLabelledBy,
   ariaLabel = 'Markdown editor',
   onFocus,
-}: MarkdownEditorModule.Props & { onFocus: () => void }): JSX.Element => (
+}: MarkdownEditorModule.Props & { onFocus: () => void }): JSX.Element => {
+  const handleInput = useCallback((event: React.FormEvent<HTMLTextAreaElement>): void => {
+    onChange(event.currentTarget.value)
+  }, [onChange])
+  return (
   <div className='flex flex-col border border-border rounded overflow-hidden bg-bg normal-case font-normal'>
     <div
       className={
@@ -35,9 +39,7 @@ const EditorFallback = ({
     </div>
     <textarea
       value={value}
-      onInput={(event) => {
-        onChange(event.currentTarget.value)
-      }}
+      onInput={handleInput}
       onFocus={onFocus}
       aria-labelledby={ariaLabelledBy}
       aria-label={ariaLabel}
@@ -46,7 +48,8 @@ const EditorFallback = ({
 					text-base sm:text-sm leading-[1.6] focus:outline-hidden'
     />
   </div>
-)
+  )
+}
 
 const useMarkdownEditor = (): ComponentType<MarkdownEditorModule.Props> | undefined => {
   const [editor, setEditor] = useState<ComponentType<MarkdownEditorModule.Props>>()
@@ -85,6 +88,9 @@ const useMarkdownEditor = (): ComponentType<MarkdownEditorModule.Props> | undefi
 export const LazyMarkdownEditor = (props: MarkdownEditorModule.Props): JSX.Element => {
   const editor = useMarkdownEditor()
   const [fallbackInteracted, setFallbackInteracted] = useState(false)
+  const retainFallback = useCallback((): void => {
+    setFallbackInteracted(true)
+  }, [])
   // Retain the native control after interaction, including blur before a Save click.
   return editor && !fallbackInteracted ? (
     createElement(editor, props)
@@ -95,9 +101,7 @@ export const LazyMarkdownEditor = (props: MarkdownEditorModule.Props): JSX.Eleme
       ariaLabelledBy={props.ariaLabelledBy}
       ariaLabel={props.ariaLabel}
       minHeight={props.minHeight}
-      onFocus={() => {
-        setFallbackInteracted(true)
-      }}
+      onFocus={retainFallback}
     />
   )
 }
