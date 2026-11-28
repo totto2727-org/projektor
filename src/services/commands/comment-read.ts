@@ -19,5 +19,6 @@ export const listComments = async function listComments(
   const { issueId } = parsed.data
 
   await assertIssueAccess(ctx, issueId, 'read')
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The comments command returns the query after verifying read access to the issue.
   return Effect.runPromise(queryComments(ctx.db, ctx.workspaceId, issueId))
 }
