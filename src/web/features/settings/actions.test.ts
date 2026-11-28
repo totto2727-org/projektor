@@ -151,7 +151,7 @@ const cases: {
   },
 ]
 const grantCases = cases.filter((operation) => operation.label.includes('grant'))
-const settingsFixture = function settingsFixture(origin = 'https://front.example') {
+const settingsFixture = function settingsFixture(origin = 'https://front.example'): Fixture {
   const testFixture = actionFixture(undefined, origin)
   testFixture.sqlite.exec(`
     INSERT INTO users (id,email,name,created_at) VALUES ('u2','member@example.test','Member',1);
@@ -162,7 +162,7 @@ const settingsFixture = function settingsFixture(origin = 'https://front.example
   `)
   return testFixture
 }
-const memberFixture = function memberFixture() {
+const memberFixture = function memberFixture(): Fixture {
   const testFixture = settingsFixture()
   testFixture.sqlite.exec("UPDATE workspace_members SET role='member' WHERE user_id='u1'")
   return testFixture
