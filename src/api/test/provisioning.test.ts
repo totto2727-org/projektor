@@ -28,6 +28,12 @@ const memberRole = async function memberRole(workspaceId: string, userId: string
   return row?.role ?? null
 }
 
+const dropMembership = async function dropMembership(workspaceId: string, userId: string): Promise<void> {
+  await env.DB.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
+    .bind(workspaceId, userId)
+    .run()
+}
+
 // Simulates a prior removeMember call without going through the HTTP route.
 const tombstoneRemoval = async function tombstoneRemoval(workspaceId: string, userId: string): Promise<void> {
   await env.DB.prepare('INSERT INTO provisioning_removals (workspace_id, user_id, removed_at) VALUES (?, ?, ?)')
@@ -293,12 +299,6 @@ describe('user provisioning', () => {
    * again, and see whether it comes back.
    */
   describe('covers PROJ-433: provisioning runs once per user, not per request', () => {
-    const dropMembership = async function dropMembership(workspaceId: string, userId: string): Promise<void> {
-      await env.DB.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
-        .bind(workspaceId, userId)
-        .run()
-    }
-
     test('does not re-run for a user it has already provisioned', async () => {
       const slug = 'prov-cache-hit'
       const ws = await seedWorkspace(slug)
