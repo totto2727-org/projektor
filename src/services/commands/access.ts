@@ -170,15 +170,13 @@ export type AccessMode = 'read' | 'edit'
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
  * @param {string} projectId The project ID in the caller's workspace.
- * @param {AccessMode} mode The required permission within the project.
- * @param {AssertProjectAccessOptions} [opts] The 404 message and any prior workspace check.
+ * @param {AssertProjectAccessOptions} opts The required permission, 404 message, and any prior workspace check.
  * @returns {Promise<Role>} The effective role after the access check.
  */
 export const assertProjectAccess = async function assertProjectAccess(
   ctx: ServiceCtx,
   projectId: string,
-  mode: AccessMode,
-  opts: AssertProjectAccessOptions = {},
+  opts: AssertProjectAccessOptions,
 ): Promise<Role> {
   const notFound = opts.notFoundMessage ?? 'Not found'
   if (opts.projectLoadedFromWorkspaceRow !== true) {
@@ -192,7 +190,7 @@ export const assertProjectAccess = async function assertProjectAccess(
   if (Predicate.isNullish(role)) {
     throw new NotFoundError(notFound)
   }
-  if (mode === 'edit' && !canWriteProject(role)) {
+  if (opts.mode === 'edit' && !canWriteProject(role)) {
     throw new ForbiddenError('Insufficient permissions')
   }
   return role
@@ -211,7 +209,8 @@ export const assertIssueAccess = async function assertIssueAccess(
   if (!issue) {
     throw new NotFoundError('Issue not found')
   }
-  await assertProjectAccess(ctx, issue.projectId, mode, {
+  await assertProjectAccess(ctx, issue.projectId, {
+    mode,
     notFoundMessage: 'Issue not found',
     projectLoadedFromWorkspaceRow: true,
   })
@@ -219,6 +218,7 @@ export const assertIssueAccess = async function assertIssueAccess(
 }
 
 export interface AssertProjectAccessOptions {
+  mode: AccessMode
   /** Message for the 404. Default "Not found" — name the resource the caller asked for. */
   notFoundMessage?: string
   /**

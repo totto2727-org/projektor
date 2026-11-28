@@ -23,7 +23,8 @@ export const assertWikiPageVisible = async function assertWikiPageVisible(
     return
   }
   // The projectId value comes from a wiki_pages row already loaded under ctx.workspaceId.
-  await assertProjectAccess(ctx, projectId, 'read', {
+  await assertProjectAccess(ctx, projectId, {
+    mode: 'read',
     notFoundMessage: 'Wiki page not found',
     projectLoadedFromWorkspaceRow: true,
   })

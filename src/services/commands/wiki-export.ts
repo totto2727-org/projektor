@@ -60,7 +60,7 @@ const requireSpaceVisible = async function requireSpaceVisible(
   if (Predicate.isNullish(projectId)) {
     return
   }
-  await assertProjectAccess(ctx, projectId, 'read', { notFoundMessage: 'Project not found' })
+  await assertProjectAccess(ctx, projectId, { mode: 'read', notFoundMessage: 'Project not found' })
 }
 
 /*

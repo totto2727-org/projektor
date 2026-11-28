@@ -100,7 +100,7 @@ const authorizeClaimsToRelease = async function authorizeClaimsToRelease(
   // oxlint-disable-next-line rules/no-for-loops -- Check projects in first-seen order before checking sessions or releasing claims.
   for (const projectId of new Set(toRelease.map((claim) => claim.projectId))) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- A denied project must stop later project and session checks and release writes.
-    await assertProjectAccess(ctx, projectId, 'edit', { projectLoadedFromWorkspaceRow: true })
+    await assertProjectAccess(ctx, projectId, { mode: 'edit', projectLoadedFromWorkspaceRow: true })
   }
 
   // oxlint-disable-next-line rules/no-for-loops -- Check each distinct nonempty agent in first-seen order before releasing claims.

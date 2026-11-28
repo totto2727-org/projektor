@@ -28,7 +28,8 @@ const assertIssueShareable = async function assertIssueShareable(ctx: ServiceCtx
   if (!issue) {
     throw new NotFoundError('Issue not found')
   }
-  await assertProjectAccess(ctx, issue.project_id, 'edit', {
+  await assertProjectAccess(ctx, issue.project_id, {
+    mode: 'edit',
     notFoundMessage: 'Issue not found',
     projectLoadedFromWorkspaceRow: true,
   })

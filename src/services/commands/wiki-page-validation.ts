@@ -26,7 +26,7 @@ export const requireWikiWrite = async function requireWikiWrite(
    * PROJ-389/837: the guard confirms projectId belongs to this workspace BEFORE the
    * admin bypass, so an owner/admin can't write into another workspace's project.
    */
-  await assertProjectAccess(ctx, projectId, 'edit', { notFoundMessage: 'Wiki page not found' })
+  await assertProjectAccess(ctx, projectId, { mode: 'edit', notFoundMessage: 'Wiki page not found' })
 }
 
 export const slugify = function slugify(title: string): string {

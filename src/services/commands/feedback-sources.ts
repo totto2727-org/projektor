@@ -179,7 +179,8 @@ export const getFeedbackSource = async function getFeedbackSource(
   if (!row) {
     throw new NotFoundError('Feedback source not found')
   }
-  await assertProjectAccess(ctx, row.project_id, 'read', {
+  await assertProjectAccess(ctx, row.project_id, {
+    mode: 'read',
     notFoundMessage: 'Feedback source not found',
     projectLoadedFromWorkspaceRow: true,
   })

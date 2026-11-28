@@ -108,7 +108,8 @@ const resolveWatchTarget = async function resolveWatchTarget(
   }
 
   if (Predicate.isNotNullish(page.projectId)) {
-    await assertProjectAccess(ctx, page.projectId, 'read', {
+    await assertProjectAccess(ctx, page.projectId, {
+      mode: 'read',
       notFoundMessage: 'Wiki page not found',
       projectLoadedFromWorkspaceRow: true,
     })
