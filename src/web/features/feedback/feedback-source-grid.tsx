@@ -99,8 +99,12 @@ export const FeedbackSourceGrid = ({
   const sources = initialSources
   const summaries = initialSummaries
   const [showCreate, setShowCreate] = useState(false)
-  const openCreate = useCallback(() => setShowCreate(true), [])
-  const closeCreate = useCallback(() => setShowCreate(false), [])
+  const openCreate = useCallback(() => {
+    setShowCreate(true)
+  }, [])
+  const closeCreate = useCallback(() => {
+    setShowCreate(false)
+  }, [])
 
   const summaryBySource = new Map(summaries.map((summary) => [summary.sourceId, summary]))
 
@@ -119,13 +123,7 @@ export const FeedbackSourceGrid = ({
         ))}
         <NewSourceCard onClick={openCreate} />
       </div>
-      {showCreate && (
-        <NewSourceModal
-          projectId={projectId}
-          workspaceSlug={workspaceSlug}
-          onClose={closeCreate}
-        />
-      )}
+      {showCreate && <NewSourceModal projectId={projectId} workspaceSlug={workspaceSlug} onClose={closeCreate} />}
     </section>
   )
 }
