@@ -117,6 +117,7 @@ export const MetricHelp = ({ id }: { id: MetricId }): JSX.Element => {
         <Popover
           id={popoverId}
           strategy='portal-fixed'
+          // oxlint-disable-next-line react/forbid-component-props -- Position and size the metric definition popover at its trigger.
           className='popover-metric-help'
           ariaModal={false}
           ariaLabel={`${definition.label} definition`}
