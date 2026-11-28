@@ -1,6 +1,7 @@
 'use client'
 
 import { Predicate, String } from 'effect'
+import { useCallback } from 'react'
 import type { JSX } from 'react'
 
 import { Button } from '@/components/ui/button.tsx'
@@ -35,6 +36,9 @@ export const AttachmentEntry = ({
   onDelete: (attachmentId: string) => void
   isPublicViewer: boolean
 }): JSX.Element => {
+  const deleteAttachment = useCallback((): void => {
+    onDelete(attachment.id)
+  }, [attachment.id, onDelete])
   const qs =
     Predicate.isNotNullish(workspaceSlug) && String.isNonEmpty(workspaceSlug) ? `?workspace=${workspaceSlug}` : ''
   return (
@@ -54,9 +58,7 @@ export const AttachmentEntry = ({
       {!isPublicViewer && (
         <Button
           size='sm'
-          onClick={() => {
-            onDelete(attachment.id)
-          }}
+          onClick={deleteAttachment}
           aria-label={`Delete ${attachment.filename}`}
           className='bg-transparent border-none text-text-muted px-[0.125rem] leading-none'
         >
