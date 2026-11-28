@@ -202,6 +202,7 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
   })
 
   test('blocks other group edits while rename is pending and preserves the draft for retry', async () => {
+    expect.hasAssertions()
     const pending = Promise.withResolvers<Awaited<ReturnType<typeof Actions.disconnectConnector>>>()
     mutation.mockReturnValueOnce(pending.promise)
     render(<GroupManager workspaceSlug='alpha' initialData={groupData()} />)
@@ -386,6 +387,7 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
   })
 
   test('retains a failed token draft for retry and clears a later draft after cancel', async () => {
+    expect.hasAssertions()
     tokenCreation.mockResolvedValueOnce({ ok: false, message: 'Token limit', status: 409 })
     render(tokenManagerView(token()))
     fireEvent.click(screen.getByRole('button', { name: '+ New token' }))
@@ -453,6 +455,7 @@ describe('original settings controls with TanStack schemas and semantic ServerFn
   })
 
   test('keeps revoke controls independent while token creation is pending', async () => {
+    expect.hasAssertions()
     const pending = Promise.withResolvers<Awaited<ReturnType<typeof Actions.createToken>>>()
     tokenCreation.mockReturnValueOnce(pending.promise)
     render(<TokenManager workspaceSlug='alpha' mcpUrl={null} initialTokens={[token()]} />)
