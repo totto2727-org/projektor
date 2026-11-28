@@ -8,13 +8,10 @@ describe('handles GET /api/config/brand', () => {
   test('reflects configured BRAND_* vars, deriving the mark and defaulting unset fields (open, no auth)', async () => {
     const res = await fetchNativeApi('http://localhost/api/config/brand')
     expect(res.status).toBe(200)
-    await expect(res.json()).resolves.toStrictEqual({
-      accent: '#123456',
-      logoUrl: null,
-      mark: 'T',
-      name: 'Test Brand',
-      onAccent: null,
-    })
+    const { logoUrl, onAccent, ...brand } = await res.json<Record<string, unknown>>()
+    expect(logoUrl).toBeNull()
+    expect(onAccent).toBeNull()
+    expect(brand).toStrictEqual({ accent: '#123456', mark: 'T', name: 'Test Brand' })
   })
 })
 
