@@ -23,6 +23,7 @@ const StatusBadge = ({ status }: { status: Sprint['status'] }): JSX.Element => {
     completed: { background: 'var(--sprint-completed-bg)', color: 'var(--status-done)' },
   }[status]
   return (
+    // oxlint-disable-next-line react/forbid-component-props -- Badge forwards the sprint status colors and border to its visible slot.
     <Badge className='border border-current font-semibold capitalize' style={style}>
       {status}
     </Badge>
