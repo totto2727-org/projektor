@@ -1,7 +1,7 @@
 'use client'
 
 import { String } from 'effect'
-import { useId, useMemo } from 'react'
+import { useCallback, useId, useMemo } from 'react'
 import type { JSX } from 'react'
 
 import type { RequestScope } from '#core/web/scope.ts'
@@ -41,25 +41,27 @@ const initials = function initials(name: string, email: string): string {
 
 const Preferences = ({ prefs, update }: { prefs: Prefs; update: (patch: Partial<Prefs>) => void }): JSX.Element => {
   const { open, setOpen } = useSidebar()
+  const changeDensity = useCallback(
+    (value: unknown) => {
+      update({ density: value === 'compact' ? 'compact' : 'comfortable' })
+    },
+    [update],
+  )
+  const changeSidebar = useCallback(
+    (value: unknown) => {
+      setOpen(value !== 'collapsed')
+    },
+    [setOpen],
+  )
   const renderDensityPreference = (): JSX.Element => (
-    <DropdownMenuRadioGroup
-      value={prefs.density}
-      onValueChange={(value) => {
-        update({ density: value === 'compact' ? 'compact' : 'comfortable' })
-      }}
-    >
+    <DropdownMenuRadioGroup value={prefs.density} onValueChange={changeDensity}>
       <DropdownMenuRadioItem value='comfortable'>Comfortable</DropdownMenuRadioItem>
       <DropdownMenuRadioItem value='compact'>Compact</DropdownMenuRadioItem>
     </DropdownMenuRadioGroup>
   )
 
   const renderSidebarPreference = (): JSX.Element => (
-    <DropdownMenuRadioGroup
-      value={open ? 'expanded' : 'collapsed'}
-      onValueChange={(value) => {
-        setOpen(value !== 'collapsed')
-      }}
-    >
+    <DropdownMenuRadioGroup value={open ? 'expanded' : 'collapsed'} onValueChange={changeSidebar}>
       <DropdownMenuRadioItem value='expanded'>Expanded</DropdownMenuRadioItem>
       <DropdownMenuRadioItem value='collapsed'>Collapsed</DropdownMenuRadioItem>
     </DropdownMenuRadioGroup>
