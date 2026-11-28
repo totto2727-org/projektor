@@ -17,6 +17,8 @@ import { assert, describe, expect, test } from 'vite-plus/test'
  */
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import {
@@ -36,7 +38,8 @@ import {
   toolError,
 } from './helpers.ts'
 import type { JsonRpcError, JsonRpcResult } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import type { McpToolRequest } from './native-fetch.ts'
+import { fetchNativeMcpTool, fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 import { IdResponse, readNativeJson } from './response-json.ts'
 
 // ---------------------------------------------------------------------------
@@ -45,23 +48,10 @@ import { IdResponse, readNativeJson } from './response-json.ts'
 
 const mcpCall = async function mcpCall(
   workspaceId: string,
-  name: string,
-  args: unknown,
+  tool: McpToolRequest,
   headers: Record<string, string>,
 ): Promise<JsonRpcResult | JsonRpcError> {
-  const res = await fetchNativeApi(
-    `http://localhost/mcp/${workspaceId}`,
-    requestOptionsWithBody(
-      'POST',
-      headers,
-      JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: { arguments: args, name },
-      }),
-    ),
-  )
+  const res = await fetchNativeMcpTool(workspaceId, tool, headers)
   return res.json()
 }
 
@@ -73,27 +63,27 @@ const isMcpError = function isMcpError(rpc: JsonRpcResult | JsonRpcError): boole
 // PROJ-78a: Permission matrix – same-workspace viewer gets 403
 // ---------------------------------------------------------------------------
 
+type TestData = Readonly<{
+  ownerHeaders: Record<string, string>
+  ownerId: string
+  slug: string
+  viewerHeaders: Record<string, string>
+  viewerId: string
+  workspaceId: string
+}>
+
+const seedTestData = async function seedTestData(): Promise<TestData> {
+  const roles = await seedWorkspaceRoles()
+  const { slug } = roles.workspace
+  const workspaceId = roles.workspace.id
+  const ownerHeaders = authHeaders(roles.owner.token, slug)
+  const viewerHeaders = authHeaders(roles.viewer.token, slug)
+  const ownerId = roles.owner.user.id
+  const viewerId = roles.viewer.user.id
+  return { ownerHeaders, ownerId, slug, viewerHeaders, viewerId, workspaceId }
+}
+
 describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes', () => {
-  type TestData = Readonly<{
-    ownerHeaders: Record<string, string>
-    ownerId: string
-    slug: string
-    viewerHeaders: Record<string, string>
-    viewerId: string
-    workspaceId: string
-  }>
-
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const roles = await seedWorkspaceRoles()
-    const { slug } = roles.workspace
-    const workspaceId = roles.workspace.id
-    const ownerHeaders = authHeaders(roles.owner.token, slug)
-    const viewerHeaders = authHeaders(roles.viewer.token, slug)
-    const ownerId = roles.owner.user.id
-    const viewerId = roles.viewer.user.id
-    return { ownerHeaders, ownerId, slug, viewerHeaders, viewerId, workspaceId }
-  }
-
   // -- Projects --
 
   test('viewer cannot POST /api/projects', async () => {
@@ -349,43 +339,43 @@ describe('covers PROJ-78: same-workspace viewer role → 403 on mutating routes'
 // ---------------------------------------------------------------------------
 
 describe('covers PROJ-78: MCP tools – viewer role → error', () => {
-  type TestData = Readonly<{
-    ownerHeaders: Record<string, string>
-    slug: string
-    viewerHeaders: Record<string, string>
-    workspaceId: string
-  }>
-
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const roles = await seedWorkspaceRoles()
-    const workspaceId = roles.workspace.id
-    const { slug } = roles.workspace
-    const ownerHeaders = authHeaders(roles.owner.token, slug)
-    const viewerHeaders = authHeaders(roles.viewer.token, slug)
-    return { ownerHeaders, slug, viewerHeaders, workspaceId }
-  }
-
   test('viewer cannot call create_project via MCP (gets a forbidden tool error)', async () => {
     const { viewerHeaders, workspaceId } = await seedTestData()
-    const res = await mcpCall(workspaceId, 'create_project', { key: 'BLK', name: 'Blocked' }, viewerHeaders)
+    const res = await mcpCall(
+      workspaceId,
+      { name: 'create_project', arguments: { key: 'BLK', name: 'Blocked' } },
+      viewerHeaders,
+    )
     expect(toolError(res)?.code).toBe('forbidden')
   })
 
   test('owner CAN call create_project via MCP', async () => {
     const { ownerHeaders, workspaceId } = await seedTestData()
-    const res = await mcpCall(workspaceId, 'create_project', { key: 'OWN', name: 'Owner Made' }, ownerHeaders)
+    const res = await mcpCall(
+      workspaceId,
+      { name: 'create_project', arguments: { key: 'OWN', name: 'Owner Made' } },
+      ownerHeaders,
+    )
     expect(isMcpError(res)).toBe(false)
   })
 
   test('viewer cannot call create_task_type via MCP (gets a forbidden tool error)', async () => {
     const { viewerHeaders, workspaceId } = await seedTestData()
-    const res = await mcpCall(workspaceId, 'create_task_type', { key: 'epic', name: 'Epic' }, viewerHeaders)
+    const res = await mcpCall(
+      workspaceId,
+      { name: 'create_task_type', arguments: { key: 'epic', name: 'Epic' } },
+      viewerHeaders,
+    )
     expect(toolError(res)?.code).toBe('forbidden')
   })
 
   test('owner CAN call create_task_type via MCP', async () => {
     const { ownerHeaders, workspaceId } = await seedTestData()
-    const res = await mcpCall(workspaceId, 'create_task_type', { key: 'epic', name: 'Epic' }, ownerHeaders)
+    const res = await mcpCall(
+      workspaceId,
+      { name: 'create_task_type', arguments: { key: 'epic', name: 'Epic' } },
+      ownerHeaders,
+    )
     expect(isMcpError(res)).toBe(false)
   })
 
@@ -393,8 +383,7 @@ describe('covers PROJ-78: MCP tools – viewer role → error', () => {
     const { viewerHeaders, workspaceId } = await seedTestData()
     const res = await mcpCall(
       workspaceId,
-      'create_task_status',
-      { category: 'todo', key: 'triage', name: 'Triage' },
+      { name: 'create_task_status', arguments: { category: 'todo', key: 'triage', name: 'Triage' } },
       viewerHeaders,
     )
     expect(toolError(res)?.code).toBe('forbidden')
@@ -404,8 +393,7 @@ describe('covers PROJ-78: MCP tools – viewer role → error', () => {
     const { viewerHeaders, workspaceId } = await seedTestData()
     const res = await mcpCall(
       workspaceId,
-      'create_custom_field',
-      { key: 'cf1', label: 'CF 1', type: 'text' },
+      { name: 'create_custom_field', arguments: { key: 'cf1', label: 'CF 1', type: 'text' } },
       viewerHeaders,
     )
     expect(isMcpError(res)).toBe(true)
@@ -453,20 +441,20 @@ const humanHeaders = (slug: string): { 'X-Workspace-Slug': string; 'Content-Type
   'Content-Type': 'application/json',
 })
 
-const mintWorkspaceToken = (
+const mintWorkspaceToken = async (
   slug: string,
   email: string,
   { name, scopes }: Readonly<{ name: string; scopes: string[] }>,
 ): Promise<Response> =>
-  asHuman(email, () =>
+  asHuman(email, async () =>
     fetchNativeApi(
       `http://localhost/api/workspaces/${slug}/tokens`,
       requestOptionsWithBody('POST', humanHeaders(slug), JSON.stringify({ name, scopes })),
     ),
   )
 
-const revokeWorkspaceToken = (slug: string, email: string, id: string): Promise<Response> =>
-  asHuman(email, () =>
+const revokeWorkspaceToken = async (slug: string, email: string, id: string): Promise<Response> =>
+  asHuman(email, async () =>
     fetchNativeApi(`http://localhost/api/workspaces/${slug}/tokens/${id}`, {
       headers: humanHeaders(slug),
       method: 'DELETE',
@@ -676,8 +664,10 @@ describe('covers PROJ-78: seedToken scopes parameter', () => {
   })
 
   test('seedToken persists explicit scopes for future scope-enforcement tests', async () => {
-    const ws = await seedWorkspace(`ws-scopes-${crypto.randomUUID().slice(0, 8)}`)
-    const user = await seedUser(`scope-user-${crypto.randomUUID().slice(0, 8)}@example.com`)
+    const wsUuid = await runTestEffect(fixtureUuid)
+    const ws = await seedWorkspace(`ws-scopes-${wsUuid.slice(0, 8)}`)
+    const userUuid = await runTestEffect(fixtureUuid)
+    const user = await seedUser(`scope-user-${userUuid.slice(0, 8)}@example.com`)
     await seedMember(ws.id, user.id, 'member')
 
     // Seed a read-only token (scopes enforcement is not yet wired, but the value is stored)
@@ -691,8 +681,10 @@ describe('covers PROJ-78: seedToken scopes parameter', () => {
   })
 
   test('seedToken persists expiresAt when provided', async () => {
-    const ws = await seedWorkspace(`ws-exp-${crypto.randomUUID().slice(0, 8)}`)
-    const user = await seedUser(`exp-user-${crypto.randomUUID().slice(0, 8)}@example.com`)
+    const wsUuid = await runTestEffect(fixtureUuid)
+    const ws = await seedWorkspace(`ws-exp-${wsUuid.slice(0, 8)}`)
+    const userUuid = await runTestEffect(fixtureUuid)
+    const user = await seedUser(`exp-user-${userUuid.slice(0, 8)}@example.com`)
     await seedMember(ws.id, user.id, 'member')
 
     const expiresAt = currentEpochSeconds() + 3600
