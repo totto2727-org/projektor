@@ -1,6 +1,8 @@
 'use client'
 
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover'
+import { Data } from 'effect'
+import { useMemo } from 'react'
 import type { JSX, CSSProperties, ReactNode, Ref } from 'react'
 
 import { Popover as PrimitivePopover } from '@/components/generated/popover.tsx'
@@ -29,6 +31,10 @@ export interface PopoverProps {
   children: ReactNode
 }
 
+class MissingPopoverPosition extends Data.TaggedError('MissingPopoverPosition')<Readonly<{ message: string }>> {}
+
+const anchoredStyle: CSSProperties = { position: 'static', transform: 'none', visibility: 'visible' }
+
 const renderFixedPopover = (popup: JSX.Element): JSX.Element => (
   <PopoverPrimitive.Portal>{popup}</PopoverPrimitive.Portal>
 )
@@ -54,26 +60,28 @@ export const Popover = ({
   position,
   children,
 }: PopoverProps): JSX.Element => {
-  if (strategy === 'portal-fixed' && !position) {
-    throw new Error("Popover: `position` is required when strategy is 'portal-fixed'")
-  }
-  const style: CSSProperties | undefined =
-    strategy === 'portal-fixed' && position
-      ? {
-          position: 'fixed',
-          top: position.top,
-          left: position.left,
-          right: position.right,
-          minWidth: position.width,
-        }
-      : undefined
+  const positionerStyle = useMemo((): CSSProperties => {
+    if (strategy === 'anchored') {
+      return anchoredStyle
+    }
+    if (!position) {
+      throw new MissingPopoverPosition({ message: "Popover: `position` is required when strategy is 'portal-fixed'" })
+    }
+    return {
+      position: 'fixed',
+      top: position.top,
+      left: position.left,
+      right: position.right,
+      minWidth: position.width,
+      transform: 'none',
+      visibility: 'visible',
+      zIndex: 50,
+    }
+  }, [position, strategy])
   const popup = (
     <PopoverPrimitive.Positioner
-      style={
-        strategy === 'portal-fixed'
-          ? { ...style, transform: 'none', visibility: 'visible', zIndex: 50 }
-          : { position: 'static', transform: 'none', visibility: 'visible' }
-      }
+      // oxlint-disable-next-line react/forbid-component-props -- Base UI positions the portal through its positioner, which needs the supplied viewport coordinates.
+      style={positionerStyle}
     >
       <PopoverPrimitive.Popup
         id={id}
@@ -83,6 +91,7 @@ export const Popover = ({
         aria-modal={role === 'dialog' ? ariaModal : undefined}
         initialFocus={false}
         finalFocus={false}
+        // oxlint-disable-next-line react/forbid-component-props -- The Base UI popup owns the surface background, ring and caller classes inside the positioner.
         className={[
           'popover rounded-lg bg-popover p-2.5 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10',
           legacyClass,
