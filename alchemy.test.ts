@@ -3,10 +3,9 @@ import { NodeServices } from '@effect/platform-node'
 import { Stack } from 'alchemy'
 import { AdoptPolicy } from 'alchemy/AdoptPolicy'
 import { CloudflareEnvironment, Providers } from 'alchemy/Cloudflare'
-import type { WorkerBindingProps } from 'alchemy/Cloudflare/Workers'
 import { dedupeBindings, diffBindings } from 'alchemy/Diff'
 import * as Output from 'alchemy/Output'
-import { Iterable, Predicate, ConfigProvider, Effect, Function, Redacted, Array } from 'effect'
+import { Data, Iterable, Predicate, ConfigProvider, Effect, Function, Redacted, Array } from 'effect'
 import { HttpClient } from 'effect/http'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
@@ -20,6 +19,8 @@ import { deployment } from './worker-graph.ts'
 import CoreEntrypoint from './workers/core.ts'
 import FrontendWorker from './workers/frontend.ts'
 
+const DeploymentIsolationError = Data.TaggedError('DeploymentIsolationError')<Readonly<{ message: string }>>
+
 const configured = function configured<A, E, R>(
   effect: Effect.Effect<A, E, R>,
   values: Record<string, string>,
@@ -27,12 +28,25 @@ const configured = function configured<A, E, R>(
   return effect.pipe(Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown(values)))
 }
 
+const forbiddenCredentials = Effect.die(
+  new DeploymentIsolationError({ message: 'Registration resolved Cloudflare credentials' }),
+)
+const offlineClient = HttpClient.make(() =>
+  Effect.die(new DeploymentIsolationError({ message: 'Registration called a cloud API' })),
+)
 const register = async function register(
   local: boolean,
-  productionSecret: string | null = 'test-existing-production-value',
-  environmentLayer?: EnvironmentLayer,
-  extraConfig: Record<string, string> = {},
-  accountId = deployment.accountId,
+  {
+    includeSecret = true,
+    environmentLayer,
+    extraConfig = {},
+    accountId = deployment.accountId,
+  }: {
+    includeSecret?: boolean
+    environmentLayer?: EnvironmentLayer
+    extraConfig?: Record<string, string>
+    accountId?: string
+  } = {},
 ) {
   const stack: Stack['Service'] = {
     name: 'projektor',
@@ -41,18 +55,16 @@ const register = async function register(
     bindings: {},
     actions: {},
   }
+  const registration = configured(environmentLayer ? WorkerResources.pipe(Effect.provide(environmentLayer)) : workers, {
+    ALCHEMY_DEV: local ? 'true' : 'false',
+    ...(includeSecret ? { JWT_SECRET: 'test-existing-production-value' } : {}),
+    ...extraConfig,
+  })
   const resources = await runTestEffect(
-    configured(environmentLayer ? WorkerResources.pipe(Effect.provide(environmentLayer)) : workers, {
-      ALCHEMY_DEV: local ? 'true' : 'false',
-      ...(Predicate.isNullish(productionSecret) ? {} : { JWT_SECRET: productionSecret }),
-      ...extraConfig,
-    }).pipe(
+    registration.pipe(
       Effect.provide(NodeServices.layer),
-      Effect.provideService(Credentials, Effect.die(new Error('Registration resolved Cloudflare credentials'))),
-      Effect.provideService(
-        HttpClient.HttpClient,
-        HttpClient.make(() => Effect.die(new Error('Registration called a cloud API'))),
-      ),
+      Effect.provideService(Credentials, forbiddenCredentials),
+      Effect.provideService(HttpClient.HttpClient, offlineClient),
       Effect.provideService(Stack, stack),
       Effect.provideService(AdoptPolicy, true),
       Effect.provideService(
@@ -84,7 +96,7 @@ const concreteWorkerBindings = function concreteWorkerBindings(data: unknown): R
   return concrete
 }
 
-const bindings = function bindings(stack: Stack['Service'], id: string) {
+const bindings = function bindings(stack: Stack['Service'], id: string): Record<PropertyKey, unknown>[] {
   return dedupeBindings(stack.bindings[id] ?? []).flatMap((entry) => concreteWorkerBindings(entry.data))
 }
 
@@ -145,24 +157,24 @@ const captureRuntime = async function captureRuntime<E>(
     if (key === 'ALCHEMY_DEV') {
       return Effect.succeed(ConfigProvider.makeValue(String(local)))
     }
-    return Effect.die(new Error(`Runtime read deployment input ${key}`))
+    return Effect.die(new DeploymentIsolationError({ message: `Runtime read deployment input ${key}` }))
   })
   await runTestEffect(
     entrypoint.pipe(
       Effect.provide(NodeServices.layer),
-      Effect.provideService(Credentials, Effect.die(new Error('Registration resolved Cloudflare credentials'))),
-      Effect.provideService(
-        HttpClient.HttpClient,
-        HttpClient.make(() => Effect.die(new Error('Registration called a cloud API'))),
-      ),
+      Effect.provideService(Credentials, forbiddenCredentials),
+      Effect.provideService(HttpClient.HttpClient, offlineClient),
       Effect.provideService(Stack, stack),
       Effect.provideService(ConfigProvider.ConfigProvider, provider),
-      Effect.provideService(CloudflareEnvironment, Effect.die(new Error('Runtime resolved deployment profile'))),
+      Effect.provideService(
+        CloudflareEnvironment,
+        Effect.die(new DeploymentIsolationError({ message: 'Runtime resolved deployment profile' })),
+      ),
       Effect.provideService(Providers, {
         kind: 'ProviderCollection',
         providers: {},
         get: () => {
-          throw new Error('Runtime resolved lifecycle provider')
+          throw new DeploymentIsolationError({ message: 'Runtime resolved lifecycle provider' })
         },
       }),
     ),
@@ -291,12 +303,12 @@ describe('private Core deployment topology', () => {
         ['R2', 'Files'],
       ],
       ([name, id]) => {
-        expect((core.Props.env as WorkerBindingProps)[name]).toBe(stack.resources[id])
+        expect(workerEnvironment(core)[name]).toBe(stack.resources[id])
         expect(stack.resources[id].Adopt).toBe(true)
         expect(stack.resources[id].RemovalPolicy).toBe('retain')
       },
     )
-    expect((api.Props.env as WorkerBindingProps).OAUTH_KV).toBe(stack.resources.OAuth)
+    expect(workerEnvironment(api).OAUTH_KV).toBe(stack.resources.OAuth)
     expect(stack.resources.Cache.Props).toStrictEqual({ title: 'projektor' })
     expect(stack.resources.OAuth.Props).toStrictEqual({ title: 'projektor-oauth' })
     expect(stack.resources.Files.Props).toStrictEqual({
@@ -335,13 +347,13 @@ describe('private Core deployment topology', () => {
         ['R2', 'LocalFiles'],
       ],
       ([name, id]) => {
-        expect((core.Props.env as WorkerBindingProps)[name]).toBe(stack.resources[id])
+        expect(workerEnvironment(core)[name]).toBe(stack.resources[id])
         expect(stack.resources[id].Adopt).toBe(false)
         expect(stack.resources[id].RemovalPolicy).toBe('retain')
         expect(frontend.Props.env).not.toHaveProperty(name)
       },
     )
-    expect((api.Props.env as WorkerBindingProps).OAUTH_KV).toBe(stack.resources.LocalOAuth)
+    expect(workerEnvironment(api).OAUTH_KV).toBe(stack.resources.LocalOAuth)
     Iterable.forEach(['DB', 'KV', 'R2'], (name) => {
       expect(api.Props.env).not.toHaveProperty(name)
     })
@@ -401,7 +413,7 @@ describe('private Core deployment topology', () => {
 describe('deployment signing secret for the API', () => {
   test('inherits the existing API signing secret without granting it to Core or Web', async () => {
     expect.hasAssertions()
-    const { api, core, frontend, stack } = await register(false, null)
+    const { api, core, frontend, stack } = await register(false, { includeSecret: false })
     Iterable.forEach([api, core, frontend], (resource) => {
       expect(resource.Props.env).not.toHaveProperty('JWT_SECRET')
     })
@@ -415,14 +427,12 @@ describe('deployment signing secret for the API', () => {
 
   test('accepts explicit initial API secret configuration then transitions to stable inheritance', async () => {
     const initial = await register(false)
-    const secret = (initial.api.Props.env as WorkerBindingProps).JWT_SECRET
-    if (!Redacted.isRedacted(secret)) {
-      throw new Error('Expected configured redacted secret')
-    }
+    const secret = workerEnvironment(initial.api).JWT_SECRET
+    assert.ok(Redacted.isRedacted(secret), 'Expected configured redacted secret')
     expect(Redacted.value(secret)).toBe('test-existing-production-value')
     expect(JSON.stringify(secret)).not.toContain('test-existing-production-value')
-    const inherited = await register(false, null)
-    const repeated = await register(false, null)
+    const inherited = await register(false, { includeSecret: false })
+    const repeated = await register(false, { includeSecret: false })
     const changes = diffBindings(initial.stack.bindings.Api, inherited.stack.bindings.Api)
     expect(
       changes
@@ -442,7 +452,7 @@ describe('deployment signing secret for the API', () => {
 describe('local development credentials', () => {
   test('uses development bypass/secret only in the local aggregate Layer', async () => {
     expect.hasAssertions()
-    const local = await register(true, null, undefined, { DEV_USER_EMAIL: 'local@example.com' })
+    const local = await register(true, { includeSecret: false, extraConfig: { DEV_USER_EMAIL: 'local@example.com' } })
     Iterable.forEach([local.api, local.core, local.frontend], (resource) => {
       expect(resource.Props.env).toMatchObject({
         ADMIN_EMAILS: 'local@example.com',
@@ -450,12 +460,13 @@ describe('local development credentials', () => {
         ENVIRONMENT: 'development',
       })
     })
-    const secret = (local.api.Props.env as WorkerBindingProps).JWT_SECRET
-    if (!Redacted.isRedacted(secret)) {
-      throw new Error('Expected local redacted secret')
-    }
+    const secret = workerEnvironment(local.api).JWT_SECRET
+    assert.ok(Redacted.isRedacted(secret), 'Expected local redacted secret')
     expect(Redacted.value(secret)).toBe(localDevelopment.jwtSecret)
-    const production = await register(false, null, undefined, { DEV_USER_EMAIL: 'untrusted@example.com' })
+    const production = await register(false, {
+      includeSecret: false,
+      extraConfig: { DEV_USER_EMAIL: 'untrusted@example.com' },
+    })
     Iterable.forEach([production.api, production.core, production.frontend], (resource) => {
       expect(resource.Props.env).toMatchObject({
         ENVIRONMENT: productionEnvironmentExpression,
@@ -475,13 +486,13 @@ describe('local development credentials', () => {
 
 describe('deployment environment selection', () => {
   test('selects explicit aggregate Layers without leaf-level environment branching', async () => {
-    const local = await register(false, null, LocalLayer)
-    expect((local.core.Props.env as WorkerBindingProps).DB).toBe(local.stack.resources.LocalDatabase)
+    const local = await register(false, { includeSecret: false, environmentLayer: LocalLayer })
+    expect(workerEnvironment(local.core).DB).toBe(local.stack.resources.LocalDatabase)
     expect(local.api.Props.env).toMatchObject({
       ENVIRONMENT: 'development',
       DEV_USER_EMAIL: localDevelopment.userEmail,
     })
-    const production = await register(true, null, ProductionLayer)
+    const production = await register(true, { includeSecret: false, environmentLayer: ProductionLayer })
     expect(Object.keys(production.stack.resources).toSorted()).toStrictEqual([
       'Api',
       'Cache',
@@ -495,13 +506,13 @@ describe('deployment environment selection', () => {
     expect(production.core.Props.env).toMatchObject({
       ENVIRONMENT: productionEnvironmentExpression,
     })
-    expect((production.core.Props.env as WorkerBindingProps).DB).toBe(production.stack.resources.Database)
+    expect(workerEnvironment(production.core).DB).toBe(production.stack.resources.Database)
     expectNoStorage(production.stack, 'Api')
     expectNoStorage(production.stack, 'Frontend')
   })
 
   test('does not add custom account-selection gates', async () => {
-    const { stack } = await register(false, null, undefined, {}, 'different-account')
+    const { stack } = await register(false, { includeSecret: false, accountId: 'different-account' })
     expect(Object.keys(stack.resources).toSorted()).toStrictEqual([
       'Api',
       'Cache',
