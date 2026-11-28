@@ -63,7 +63,11 @@ describe('core persistent authorization', () => {
 
   test('rechecks membership and role for each named domain operation', async () => {
     const testFixture = await fixture()
-    const first = await resolveCoreServiceCtx(testFixture.actor, 'w', 'write', testFixture.env)
+    const first = await resolveCoreServiceCtx(
+      testFixture.actor,
+      { workspaceId: 'w', requiredCapability: 'write' },
+      testFixture.env,
+    )
     expect(first).toMatchObject({
       auth: { kind: 'agent', method: 'pk' },
       role: 'member',
@@ -71,30 +75,42 @@ describe('core persistent authorization', () => {
       workspaceId: 'w',
     })
     testFixture.sqlite.exec("UPDATE workspace_members SET role = 'viewer' WHERE workspace_id = 'w'")
-    const result = await resolveCoreServiceCtx(testFixture.actor, 'w', 'read', testFixture.env)
+    const result = await resolveCoreServiceCtx(
+      testFixture.actor,
+      { workspaceId: 'w', requiredCapability: 'read' },
+      testFixture.env,
+    )
     expect(result.role).toBe('viewer')
     testFixture.sqlite.exec("DELETE FROM workspace_members WHERE workspace_id = 'w'")
-    await expect(resolveCoreServiceCtx(testFixture.actor, 'w', 'read', testFixture.env)).rejects.toMatchObject({
+    await expect(
+      resolveCoreServiceCtx(testFixture.actor, { workspaceId: 'w', requiredCapability: 'read' }, testFixture.env),
+    ).rejects.toMatchObject({
       status: 403,
     })
   })
 
   test('rechecks token revocation and current scope rather than trusting a prior principal', async () => {
     const testFixture = await fixture()
-    await resolveCoreServiceCtx(testFixture.actor, 'w', 'write', testFixture.env)
+    await resolveCoreServiceCtx(testFixture.actor, { workspaceId: 'w', requiredCapability: 'write' }, testFixture.env)
     testFixture.sqlite.exec(`UPDATE api_tokens SET scopes = '["read"]' WHERE id = 't'`)
-    await expect(resolveCoreServiceCtx(testFixture.actor, 'w', 'write', testFixture.env)).rejects.toMatchObject({
+    await expect(
+      resolveCoreServiceCtx(testFixture.actor, { workspaceId: 'w', requiredCapability: 'write' }, testFixture.env),
+    ).rejects.toMatchObject({
       status: 403,
     })
     testFixture.sqlite.exec("DELETE FROM api_tokens WHERE id = 't'")
-    await expect(resolveCoreServiceCtx(testFixture.actor, 'w', 'read', testFixture.env)).rejects.toMatchObject({
+    await expect(
+      resolveCoreServiceCtx(testFixture.actor, { workspaceId: 'w', requiredCapability: 'read' }, testFixture.env),
+    ).rejects.toMatchObject({
       status: 401,
     })
   })
 
   test('confines a workspace token even when the user owns another workspace', async () => {
     const testFixture = await fixture()
-    await expect(resolveCoreServiceCtx(testFixture.actor, 'other', 'read', testFixture.env)).rejects.toMatchObject({
+    await expect(
+      resolveCoreServiceCtx(testFixture.actor, { workspaceId: 'other', requiredCapability: 'read' }, testFixture.env),
+    ).rejects.toMatchObject({
       status: 403,
     })
   })
@@ -133,10 +149,16 @@ describe('core identity proof and lifecycle', () => {
       tokenScopes: ['read'],
       tokenWorkspaceId: 'w',
     })
-    await expect(resolveCoreServiceCtx(actor, 'w', 'write', testFixture.env)).rejects.toMatchObject({ status: 403 })
-    await expect(resolveCoreServiceCtx(actor, 'other', 'read', testFixture.env)).rejects.toMatchObject({ status: 403 })
+    await expect(
+      resolveCoreServiceCtx(actor, { workspaceId: 'w', requiredCapability: 'write' }, testFixture.env),
+    ).rejects.toMatchObject({ status: 403 })
+    await expect(
+      resolveCoreServiceCtx(actor, { workspaceId: 'other', requiredCapability: 'read' }, testFixture.env),
+    ).rejects.toMatchObject({ status: 403 })
     testFixture.sqlite.exec("DELETE FROM workspace_members WHERE workspace_id = 'w'")
-    await expect(resolveCoreServiceCtx(actor, 'w', 'read', testFixture.env)).rejects.toMatchObject({ status: 403 })
+    await expect(
+      resolveCoreServiceCtx(actor, { workspaceId: 'w', requiredCapability: 'read' }, testFixture.env),
+    ).rejects.toMatchObject({ status: 403 })
   })
 
   test('never falls back to development identity for a present invalid Access proof', async () => {

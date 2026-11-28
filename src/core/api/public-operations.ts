@@ -58,7 +58,7 @@ export const makeApiPublicHandlers = function makeApiPublicHandlers<R>(
       coreReply(
         'apiSubmitFeedback',
         ApiSubmittedFeedback,
-        attempt(async (env) => submitFeedback(env.DB, token, body, origin)),
+        attempt(async (env) => submitFeedback(env.DB, { token, body, origin })),
       ),
     apiGetSharedIssue: (token: string): CoreReply<R> =>
       coreReply(
@@ -71,7 +71,7 @@ export const makeApiPublicHandlers = function makeApiPublicHandlers<R>(
         'apiRealtimeSnapshot',
         ApiRealtimeSnapshot,
         attempt(async (env) => {
-          const ctx = await resolveCoreServiceCtx(actor, workspaceId, 'read', env)
+          const ctx = await resolveCoreServiceCtx(actor, { workspaceId, requiredCapability: 'read' }, env)
           return fieldsInOrder([
             ['userId', ctx.userId],
             ['workspaceId', ctx.workspaceId],

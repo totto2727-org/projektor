@@ -30,7 +30,7 @@ export const createWorkspaceCatalogCache = function createWorkspaceCatalogCache<
         return cached
       }
       const result = await Effect.runPromise(query(ctx.db, ctx.workspaceId))
-      await cache.set(ctx.kv, cacheKey, result, WS_META_TTL)
+      await cache.set(ctx.kv, cacheKey, { value: result, ttlSeconds: WS_META_TTL })
       localCache.set(cacheKey, result)
       return result
     },

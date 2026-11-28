@@ -238,17 +238,16 @@ export const resolveCorePrincipal = async function resolveCorePrincipal(
  * Build local capabilities only after current credential confinement and membership checks.
  *
  * @param {CoreActor} actor Request identity and credentials for the operation.
- * @param {string} workspaceId Workspace the operation will access.
- * @param {Capability} requiredCapability Permission required by the operation.
+ * @param {{ workspaceId: string; requiredCapability: Capability }} access Workspace and capability required by the operation.
  * @param {CoreEnvironment} env Core configuration and local service bindings.
  * @returns {Promise<ServiceCtx>} The service context for the authorized workspace and current principal.
  */
 export const resolveCoreServiceCtx = async function resolveCoreServiceCtx(
   actor: CoreActor,
-  workspaceId: string,
-  requiredCapability: Capability,
+  access: { workspaceId: string; requiredCapability: Capability },
   env: CoreEnvironment,
 ): Promise<ServiceCtx> {
+  const { workspaceId, requiredCapability } = access
   const principal = await resolveCorePrincipal(actor, env)
   if (Predicate.isNotNullish(principal.tokenWorkspaceId) && principal.tokenWorkspaceId !== workspaceId) {
     throw coreFailure(HTTP_FORBIDDEN, 'Forbidden')

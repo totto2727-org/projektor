@@ -96,18 +96,16 @@ const resolveCorsAllowOrigin = function resolveCorsAllowOrigin(
 
 export const submitFeedback = async function submitFeedback(
   db: D1Database,
-  token: string,
-  rawBody: unknown,
-  requestOrigin: string | null,
+  { token, body, origin }: { token: string; body: unknown; origin: string | null },
 ): Promise<{ id: string; corsAllowOrigin: string | null }> {
   const tokenHash = await hashFeedbackToken(token)
   const source = await resolveFeedbackSource(db, tokenHash)
-  const input = parseSubmitFeedbackBody(rawBody)
+  const input = parseSubmitFeedbackBody(body)
   const id = await insertFeedbackRow(db, source, input)
   return {
     id,
     // oxlint-disable-next-line unicorn/no-null -- The public Core submission reply requires a nullable CORS origin.
-    corsAllowOrigin: resolveCorsAllowOrigin(source, requestOrigin) ?? null,
+    corsAllowOrigin: resolveCorsAllowOrigin(source, origin) ?? null,
   }
 }
 

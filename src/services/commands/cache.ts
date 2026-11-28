@@ -10,7 +10,11 @@ export const get = async function get<T>(kv: KVNamespace, key: string): Promise<
   }
 }
 
-export const set = async function set(kv: KVNamespace, key: string, value: unknown, ttlSeconds: number): Promise<void> {
+export const set = async function set(
+  kv: KVNamespace,
+  key: string,
+  { value, ttlSeconds }: { value: unknown; ttlSeconds: number },
+): Promise<void> {
   try {
     await kv.put(key, JSON.stringify(value), { expirationTtl: ttlSeconds })
   } catch (error) {

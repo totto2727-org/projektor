@@ -296,7 +296,7 @@ describe('covers KV operation failures (PROJ-730)', () => {
     const kv = throwingKv(
       new DOMException('10048: your account has reached the free usage limit', 'QuotaExceededError'),
     )
-    await expect(cache.set(kv, 'any-key', { a: 1 }, 60)).resolves.toBeUndefined()
+    await expect(cache.set(kv, 'any-key', { value: { a: 1 }, ttlSeconds: 60 })).resolves.toBeUndefined()
   })
 
   test('invalidate() resolves instead of throwing', async () => {
