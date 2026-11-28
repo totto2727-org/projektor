@@ -4,13 +4,15 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { makeWorkerBridge } from 'alchemy/Cloudflare/Bridge'
 import { WorkerEnvironment, WorkerExecutionContext } from 'alchemy/Cloudflare/Workers'
 import { WorkerEntrypoint } from 'cloudflare:workers'
-import { Iterable, Predicate, Effect, Exit, Schema } from 'effect'
+import { Data, Iterable, Predicate, Effect, Exit, Schema } from 'effect'
 
 import { isCoreEnvironment } from '#core/environment.ts'
 import type { CoreEnvironment, CoreEnvironmentSource } from '#core/environment.ts'
 import { makeCoreHandlersWithEnvironment } from '#core/worker.ts'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
 import { Core as CoreIdentity } from '#worker-identities'
+
+const NativeFixtureError = Data.TaggedError('NativeFixtureError')<Readonly<{ message: string }>>
 
 const fixtureRequest = new AsyncLocalStorage<unknown>()
 const nativeFetch = globalThis.fetch
@@ -24,7 +26,7 @@ const configuration = function configuration(props: unknown): Record<string, str
   const result: Record<string, string | undefined> = {}
   Iterable.forEach(Object.entries(props), ([key, value]) => {
     if (!isFixtureSetting(value)) {
-      throw new Error(`Invalid fixture configuration: ${key}`)
+      throw new NativeFixtureError({ message: `Invalid fixture configuration: ${key}` })
     }
     if (key === 'FIXTURE_LIMITER_MODE') {
       return
@@ -55,18 +57,19 @@ export interface FixtureObservations {
 const observations = new Map<string, FixtureObservations>()
 const observationFor = function observationFor(props: unknown): FixtureObservations {
   const epoch = configuration(props ?? {}).RATE_LIMIT_TEST_EPOCH ?? ''
-  let observation = observations.get(epoch)
-  if (!observation) {
-    observation = {
-      authenticateCalls: 0,
-      jwksFetches: [],
-      authCacheGets: [],
-      authCachePuts: [],
-      cacheDeletes: [],
-      broadcasts: [],
-    }
-    observations.set(epoch, observation)
+  const existing = observations.get(epoch)
+  if (existing) {
+    return existing
   }
+  const observation: FixtureObservations = {
+    authenticateCalls: 0,
+    jwksFetches: [],
+    authCacheGets: [],
+    authCachePuts: [],
+    cacheDeletes: [],
+    broadcasts: [],
+  }
+  observations.set(epoch, observation)
   return observation
 }
 
@@ -84,7 +87,7 @@ globalThis.fetch = async (input, init) => {
   ) {
     observationFor(props).jwksFetches.push(url)
     if (settings.FIXTURE_JWKS_MODE === 'reject') {
-      throw new Error('Fixture JWKS transport unavailable')
+      throw new NativeFixtureError({ message: 'Fixture JWKS transport unavailable' })
     }
     return new Response(settings.FIXTURE_JWKS_BODY, { headers: { 'Content-Type': 'application/json' } })
   }
@@ -97,8 +100,9 @@ const withFixtureRequest = function withFixtureRequest<A, E>(
   return Effect.gen(function* () {
     const env = yield* WorkerEnvironment
     const context = yield* WorkerExecutionContext
-    const exit = yield* Effect.promise((signal) =>
-      fixtureRequest.run(context.raw.props, () =>
+    const exit = yield* Effect.promise(async (signal) =>
+      fixtureRequest.run(context.raw.props, async () =>
+        // oxlint-disable-next-line rules/no-effect-runtime-run -- Run the invocation under its native AsyncLocalStorage context and forward its cancellation signal.
         Effect.runPromiseExit(
           effect.pipe(
             Effect.provideService(WorkerEnvironment, env),
@@ -125,12 +129,13 @@ export type FixtureConfiguration = Readonly<Record<string, string | null>>
 
 export type FixtureLimiterMode = 'native' | 'absent' | 'reject' | 'hang'
 
+const matches = (name: string, prefix: string | undefined): boolean =>
+  Predicate.isNotNullish(prefix) && (name === prefix || name.startsWith(`${prefix}:`))
+
 const instrumentEnvironment = function instrumentEnvironment(env: CoreEnvironment, props: unknown): CoreEnvironment {
   const observation = observationFor(props)
   const settings = configuration(props ?? {})
   const rejectDelete = settings.FIXTURE_CACHE_DELETE_MODE === 'reject'
-  const matches = (name: string, prefix: string | undefined): boolean =>
-    Predicate.isNotNullish(prefix) && (name === prefix || name.startsWith(`${prefix}:`))
   return {
     ...env,
     KV: new Proxy(env.KV, {
@@ -141,7 +146,7 @@ const instrumentEnvironment = function instrumentEnvironment(env: CoreEnvironmen
             if (Predicate.isString(name)) {
               observation.authCacheGets.push(name)
               if (matches(name, settings.FIXTURE_AUTH_KV_GET_FAILURE)) {
-                return Promise.reject(new Error('Fixture auth KV read unavailable'))
+                return Promise.reject(new NativeFixtureError({ message: 'Fixture auth KV read unavailable' }))
               }
             }
             const get: unknown = Reflect.get(target, 'get')
@@ -152,10 +157,10 @@ const instrumentEnvironment = function instrumentEnvironment(env: CoreEnvironmen
           }
         }
         if (key === 'put') {
-          return (...args: Parameters<typeof target.put>) => {
+          return async (...args: Parameters<typeof target.put>) => {
             observation.authCachePuts.push(args[0])
             if (matches(args[0], settings.FIXTURE_AUTH_KV_PUT_FAILURE)) {
-              return Promise.reject(new Error('Fixture auth KV write unavailable'))
+              throw new NativeFixtureError({ message: 'Fixture auth KV write unavailable' })
             }
             return target.put(...args)
           }
@@ -164,7 +169,7 @@ const instrumentEnvironment = function instrumentEnvironment(env: CoreEnvironmen
           return async (name: string) => {
             observation.cacheDeletes.push(name)
             if (rejectDelete) {
-              throw new Error('10048: your account has reached the free usage limit')
+              throw new NativeFixtureError({ message: '10048: your account has reached the free usage limit' })
             }
             return target.delete(name)
           }
@@ -202,6 +207,8 @@ const instrumentEnvironment = function instrumentEnvironment(env: CoreEnvironmen
   }
 }
 
+const INITIAL_LIMITER_CALLS = 0
+const CALL_INCREMENT = 1
 const fixtureLimiterCalls = new Map<string, number>()
 
 const fixtureLimiterNamespace = function fixtureLimiterNamespace(
@@ -215,10 +222,10 @@ const fixtureLimiterNamespace = function fixtureLimiterNamespace(
   return {
     idFromName: (name: string) => name,
     get: () => ({
-      increment: () => {
-        fixtureLimiterCalls.set(epoch, (fixtureLimiterCalls.get(epoch) ?? 0) + 1)
+      increment: async () => {
+        fixtureLimiterCalls.set(epoch, (fixtureLimiterCalls.get(epoch) ?? INITIAL_LIMITER_CALLS) + CALL_INCREMENT)
         return mode === 'reject'
-          ? Promise.reject(new Error('Fixture rate limiter unavailable'))
+          ? Promise.reject(new NativeFixtureError({ message: 'Fixture rate limiter unavailable' }))
           : Promise.withResolvers<never>().promise
       },
     }),
@@ -243,7 +250,7 @@ const resolveFixtureEnvironment = function resolveFixtureEnvironment(props: unkn
   const mode: unknown =
     Predicate.isObjectOrArray(props) && 'FIXTURE_LIMITER_MODE' in props ? props.FIXTURE_LIMITER_MODE : undefined
   if (Predicate.isNotNullish(mode) && mode !== 'native' && mode !== 'absent' && mode !== 'reject' && mode !== 'hang') {
-    throw new Error('Invalid native fixture limiter mode')
+    throw new NativeFixtureError({ message: 'Invalid native fixture limiter mode' })
   }
   const epoch = settings.RATE_LIMIT_TEST_EPOCH ?? ''
   return { ...env, ...settings, ...fixtureLimiterOverride(mode, epoch) }
@@ -264,7 +271,7 @@ const fixtureEnvironmentSource: CoreEnvironmentSource = Effect.gen(function* () 
     },
   }
   if (!isCoreEnvironment(environment)) {
-    return yield* Effect.die(new Error('Invalid native fixture bindings'))
+    return yield* Effect.die(new NativeFixtureError({ message: 'Invalid native fixture bindings' }))
   }
   return instrumentEnvironment(environment, context.raw.props)
 })
@@ -328,6 +335,7 @@ const objectMetadata = function objectMetadata(object: R2Object) {
 
 /** Only this native-test artifact exports fixture storage operations, never production Core. */
 export class NativeFixtureCore extends FixtureCore {
+  // oxlint-disable-next-line rules/no-readonly -- Workerd installs the inherited environment binding as read-only.
   declare public readonly env: CoreEnvironment
   public fixtureEnvironment(): {
     database: boolean
@@ -340,7 +348,9 @@ export class NativeFixtureCore extends FixtureCore {
       database: Predicate.isFunction(Reflect.get(this.env.DB, 'prepare')),
       cache: Predicate.isFunction(Reflect.get(this.env.KV, 'get')),
       files: Predicate.isFunction(Reflect.get(this.env.R2, 'get')),
+      // oxlint-disable-next-line unicorn/no-null -- The session inspection RPC includes devEmail even when unset.
       devEmail: this.env.DEV_USER_EMAIL ?? null,
+      // oxlint-disable-next-line unicorn/no-null -- The session inspection RPC includes brandName even when unset.
       brandName: this.env.BRAND_NAME ?? null,
     }
   }
@@ -394,6 +404,7 @@ export class NativeFixtureCore extends FixtureCore {
     }
     const object: R2Object | R2ObjectBody | null = await Reflect.apply(bucket[method], bucket, args)
     if (!object) {
+      // oxlint-disable-next-line unicorn/no-null -- Preserve the native R2 missing-object response across fixture RPC.
       return null
     }
     return {
@@ -441,14 +452,14 @@ export class NativeFixtureCore extends FixtureCore {
 
   // oxlint-disable-next-line class-methods-use-this -- Native service bindings dispatch this fixture RPC through the WorkerEntrypoint prototype.
   public fixtureLimiterCalls(epoch: string): number {
-    return fixtureLimiterCalls.get(epoch) ?? 0
+    return fixtureLimiterCalls.get(epoch) ?? INITIAL_LIMITER_CALLS
   }
 }
 
 export const sessionEnvironment = function sessionEnvironment(props: unknown, env: CoreEnvironment): CoreEnvironment {
   const resolved = resolveFixtureEnvironment(props, env)
   if (!isCoreEnvironment(resolved)) {
-    throw new Error('Invalid native fixture bindings')
+    throw new NativeFixtureError({ message: 'Invalid native fixture bindings' })
   }
   return resolved
 }
