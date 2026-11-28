@@ -3,10 +3,10 @@ import { NodeServices } from '@effect/platform-node'
 import { Stack, Stage } from 'alchemy'
 import { CloudflareEnvironment, D1, KV, R2 } from 'alchemy/Cloudflare'
 import { noopSession } from 'alchemy/Report'
-import { Effect, Redacted } from 'effect'
+import { Data, Effect, Redacted } from 'effect'
 import type { FileSystem, Path } from 'effect'
 import { HttpClient, HttpClientResponse } from 'effect/http'
-import { describe, expect, test } from 'vite-plus/test'
+import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { runTestEffect } from '#tests/run-effect.ts'
 
@@ -17,25 +17,37 @@ const apiToken = Redacted.make('test-only-token')
 const identity = { id: 'Storage', fqn: 'Storage', instanceId: 'test' }
 const session = { ...noopSession, note: () => Effect.void }
 
-const fakeCloudflare = function fakeCloudflare(responses: Readonly<Record<string, unknown>>) {
+const UnexpectedRequest = Data.TaggedError('UnexpectedRequest')<{ call: string }>
+type AdoptionEffect<A, E> = Effect.Effect<
+  A,
+  E,
+  CloudflareEnvironment | Credentials | HttpClient.HttpClient | FileSystem.FileSystem | Path.Path | Stack | Stage
+>
+interface CloudflareFixture {
+  calls: string[]
+  run: <A, E>(effect: AdoptionEffect<A, E>) => Promise<A>
+}
+
+const fakeCloudflare = function fakeCloudflare(responses: Readonly<Record<string, unknown>>): CloudflareFixture {
   const calls: string[] = []
   const client = HttpClient.make((request, url) => {
     const call = `${request.method} ${url.pathname.replace(`/accounts/${accountId}/`, '')}`
     calls.push(call)
     if (url.origin !== 'https://cloudflare.test' || !Object.hasOwn(responses, call)) {
-      return Effect.die(new Error(`Unexpected Cloudflare request: ${call}`))
+      return Effect.die(new UnexpectedRequest({ call }))
     }
     return Effect.succeed(
       HttpClientResponse.fromWeb(request, Response.json({ success: true, result: responses[call] })),
     )
   })
-  const run = <A, E>(
-    effect: Effect.Effect<
-      A,
-      E,
-      CloudflareEnvironment | Credentials | HttpClient.HttpClient | FileSystem.FileSystem | Path.Path | Stack | Stage
-    >,
-  ): Promise<A> =>
+  const credentials = Effect.succeed({ type: 'apiToken' as const, apiToken, apiBaseUrl: 'https://cloudflare.test' })
+  const environment = Effect.succeed({
+    type: 'apiToken' as const,
+    apiToken,
+    accountId,
+    source: { type: 'env' as const },
+  })
+  const run = async <A, E>(effect: AdoptionEffect<A, E>): Promise<A> =>
     runTestEffect(
       effect.pipe(
         Effect.provide(NodeServices.layer),
@@ -48,14 +60,8 @@ const fakeCloudflare = function fakeCloudflare(responses: Readonly<Record<string
           actions: {},
         }),
         Effect.provideService(HttpClient.HttpClient, client),
-        Effect.provideService(
-          Credentials,
-          Effect.succeed({ type: 'apiToken', apiToken, apiBaseUrl: 'https://cloudflare.test' }),
-        ),
-        Effect.provideService(
-          CloudflareEnvironment,
-          Effect.succeed({ type: 'apiToken', apiToken, accountId, source: { type: 'env' } }),
-        ),
+        Effect.provideService(Credentials, credentials),
+        Effect.provideService(CloudflareEnvironment, environment),
       ),
     )
   return { run, calls }
@@ -71,16 +77,18 @@ describe('covers Cloudflare storage adoption', () => {
       [`GET d1/database/${id}`]: database,
     })
     const props = { name }
+    const layer = D1.ProviderLive()
     await run(
       Effect.gen(function* () {
         const provider = yield* D1.Database.Provider
-        if (!provider.read || !provider.diff) {
-          throw new Error('D1 provider lacks read or diff')
-        }
-        const output = yield* provider.read({ ...identity, olds: props, output: undefined })
+        const read = provider.read?.bind(provider)
+        assert.ok(read)
+        const diff = provider.diff?.bind(provider)
+        assert.ok(diff)
+        const output = yield* read({ ...identity, olds: props, output: undefined })
         expect(output?.databaseId).toBe(id)
         expect(
-          yield* provider.diff({ ...identity, olds: props, news: props, output, oldBindings: [], newBindings: [] }),
+          yield* diff({ ...identity, olds: props, news: props, output, oldBindings: [], newBindings: [] }),
         ).toBeUndefined()
         expect(calls).toStrictEqual(['GET d1/database'])
         const reconciled = yield* provider.reconcile({
@@ -92,11 +100,13 @@ describe('covers Cloudflare storage adoption', () => {
           bindings: [],
         })
         expect(reconciled.databaseId).toBe(id)
-      }).pipe(Effect.provide(D1.ProviderLive())),
+      }).pipe(Effect.provide(layer)),
     )
     expect(calls).toStrictEqual(['GET d1/database', `GET d1/database/${id}`])
   })
+})
 
+describe('existing Cloudflare namespace and bucket adoption', () => {
   test.each([storage.cache, storage.oauth])('adopts KV namespace $title by exact title', async ({ id, title }) => {
     expect.hasAssertions()
     const path = 'storage/kv/namespaces'
@@ -106,13 +116,13 @@ describe('covers Cloudflare storage adoption', () => {
       [`GET ${path}/${id}`]: { id, title },
     })
     const props = { title }
+    const layer = KV.ProviderLive()
     await run(
       Effect.gen(function* () {
         const provider = yield* KV.Namespace.Provider
-        if (!provider.read) {
-          throw new Error('KV provider lacks read')
-        }
-        const output = yield* provider.read({ ...identity, olds: props, output: undefined })
+        const read = provider.read?.bind(provider)
+        assert.ok(read)
+        const output = yield* read({ ...identity, olds: props, output: undefined })
         expect(output?.namespaceId).toBe(id)
         const reconciled = yield* provider.reconcile({
           ...identity,
@@ -123,7 +133,7 @@ describe('covers Cloudflare storage adoption', () => {
           bindings: [],
         })
         expect(reconciled.namespaceId).toBe(id)
-      }).pipe(Effect.provide(KV.ProviderLive())),
+      }).pipe(Effect.provide(layer)),
     )
     expect(calls).toStrictEqual([`GET ${path}`, `GET ${path}/${id}`])
   })
@@ -144,13 +154,13 @@ describe('covers Cloudflare storage adoption', () => {
       [`GET ${path}/lifecycle`]: { rules: [{ ...rule, enabled: true, conditions: {} }] },
     })
     const props = { name, publicAccess: false, lifecycleRules: [rule] }
+    const layer = R2.ProviderLive()
     await run(
       Effect.gen(function* () {
         const provider = yield* R2.Bucket.Provider
-        if (!provider.read) {
-          throw new Error('R2 provider lacks read')
-        }
-        const output = yield* provider.read({ ...identity, olds: props, output: undefined })
+        const read = provider.read?.bind(provider)
+        assert.ok(read)
+        const output = yield* read({ ...identity, olds: props, output: undefined })
         expect(output?.bucketName).toBe(name)
         const reconciled = yield* provider.reconcile({
           ...identity,
@@ -167,7 +177,7 @@ describe('covers Cloudflare storage adoption', () => {
           storageClass: 'Standard',
         })
         expect(reconciled.publicDomain).toBeUndefined()
-      }).pipe(Effect.provide(R2.ProviderLive())),
+      }).pipe(Effect.provide(layer)),
     )
     expect(calls.filter((call) => call === `GET ${path}`)).toHaveLength(2)
     expect(calls.every((call) => call.startsWith('GET '))).toBe(true)
