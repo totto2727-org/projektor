@@ -18,6 +18,7 @@ import {
   saveWikiDraft,
   saveWikiPage,
 } from './actions.ts'
+import type { Props as MarkdownEditorProps } from './markdown-editor.tsx'
 import { navigateFeature } from './navigation.ts'
 import { WikiPageClient } from './wiki-page-client.tsx'
 import type { WikiSeed } from './wiki-page-client.tsx'
@@ -62,15 +63,7 @@ vi.mock(import('@effront/core/query'), () => ({
       Effect.promise(() => operation(...args)),
 }))
 vi.mock(import('./lazy-markdown-editor.tsx'), () => ({
-  LazyMarkdownEditor: ({
-    value,
-    onChange,
-    onImageFile,
-  }: {
-    value: string
-    onChange: (value: string) => void
-    onImageFile?: (file: File) => Promise<string | null>
-  }) => (
+  LazyMarkdownEditor: ({ value, onChange, onImageFile }: MarkdownEditorProps) => (
     <>
       <textarea
         aria-label='Markdown'
