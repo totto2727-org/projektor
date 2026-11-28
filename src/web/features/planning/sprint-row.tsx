@@ -231,33 +231,18 @@ const renderSprintArchiveControl = function renderSprintArchiveControl({
   )
 }
 
-export const SprintRow = ({
-  sprint,
-  sprints,
-  issues,
-  workspaceSlug,
-  projectId,
-  completeId,
-  completing,
-  completeError,
-  onStartComplete,
-  onConfirmComplete,
-  onCancelComplete,
-}: RowProps): JSX.Element => {
+const useSprintRowPanels = (
+  clearError: () => void,
+): {
+  editing: boolean
+  moving: boolean
+  openEditor: () => void
+  closeEditor: () => void
+  toggleMoving: () => void
+  closeMoving: () => void
+} => {
   const [editing, setEditing] = useState(false)
-  const {
-    busy,
-    error,
-    archive,
-    clearError,
-    openArchive,
-    cancelArchive,
-    startSprint,
-    returnToPlanned,
-    archiveConfirmed,
-  } = useSprintRowMutations(sprint, workspaceSlug, projectId)
   const [moving, setMoving] = useState(false)
-  const sprintIssues = useMemo(() => issues.filter((issue) => issue.sprint_id === sprint.id), [issues, sprint.id])
   const closeEditor = useCallback(() => {
     setEditing(false)
   }, [])
@@ -271,6 +256,35 @@ export const SprintRow = ({
   const closeMoving = useCallback(() => {
     setMoving(false)
   }, [])
+  return { editing, moving, openEditor, closeEditor, toggleMoving, closeMoving }
+}
+
+export const SprintRow = ({
+  sprint,
+  sprints,
+  issues,
+  workspaceSlug,
+  projectId,
+  completeId,
+  completing,
+  completeError,
+  onStartComplete,
+  onConfirmComplete,
+  onCancelComplete,
+}: RowProps): JSX.Element => {
+  const {
+    busy,
+    error,
+    archive,
+    clearError,
+    openArchive,
+    cancelArchive,
+    startSprint,
+    returnToPlanned,
+    archiveConfirmed,
+  } = useSprintRowMutations(sprint, workspaceSlug, projectId)
+  const { editing, moving, openEditor, closeEditor, closeMoving, toggleMoving } = useSprintRowPanels(clearError)
+  const sprintIssues = useMemo(() => issues.filter((issue) => issue.sprint_id === sprint.id), [issues, sprint.id])
   const startCompletion = useCallback(() => {
     onStartComplete(sprint.id)
   }, [onStartComplete, sprint.id])
