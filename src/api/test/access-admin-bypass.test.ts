@@ -31,11 +31,10 @@ const search = async function search(
 const createIssue = async function createIssue(
   token: string,
   slug: string,
-  projectId: string,
-  title: string,
+  issue: Readonly<{ projectId: string; title: string }>,
 ): Promise<void> {
   const res = await fetchNativeApi('http://localhost/api/issues', {
-    body: JSON.stringify({ projectId, title }),
+    body: JSON.stringify(issue),
     headers: authHeaders(token, slug),
     method: 'POST',
   })
@@ -48,8 +47,8 @@ describe('covers PROJ-319 admin bypass pinning', () => {
     const { slug } = roles.workspace
     const p1 = await seedProject(roles.workspace.id, 'P1')
     const p2 = await seedProject(roles.workspace.id, 'P2')
-    await createIssue(roles.owner.token, slug, p1.id, 'sentinel-bypass-token')
-    await createIssue(roles.owner.token, slug, p2.id, 'sentinel-bypass-token')
+    await createIssue(roles.owner.token, slug, { projectId: p1.id, title: 'sentinel-bypass-token' })
+    await createIssue(roles.owner.token, slug, { projectId: p2.id, title: 'sentinel-bypass-token' })
 
     const result = await search(roles.owner.token, slug, 'sentinel-bypass-token')
     expect(result.status).toBe(200)
@@ -79,8 +78,8 @@ describe('covers PROJ-319 admin bypass pinning', () => {
     const { slug } = roles.workspace
     const p1 = await seedProject(roles.workspace.id, 'MP1')
     const p2 = await seedProject(roles.workspace.id, 'MP2')
-    await createIssue(roles.owner.token, slug, p1.id, 'sentinel-scoped-token')
-    await createIssue(roles.owner.token, slug, p2.id, 'sentinel-scoped-token')
+    await createIssue(roles.owner.token, slug, { projectId: p1.id, title: 'sentinel-scoped-token' })
+    await createIssue(roles.owner.token, slug, { projectId: p2.id, title: 'sentinel-scoped-token' })
     await seedGroupGrant(roles.workspace.id, roles.member.user.id, p1.id, 'member')
 
     const result = await search(roles.member.token, slug, 'sentinel-scoped-token')
