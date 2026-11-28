@@ -15,11 +15,14 @@ vi.mock(import('./actions.ts'), () => ({
 const activeSource = Object.freeze({
   id: 'source',
   name: 'Source',
+  // oxlint-disable-next-line unicorn/no-null -- No description is represented as null in the source DTO.
   description: null,
   isActive: true,
+  // oxlint-disable-next-line unicorn/no-null -- Null means the source has no origin restrictions.
   allowedOrigins: null,
   tokenPreview: 'old…',
   createdAt: 1,
+  // oxlint-disable-next-line unicorn/no-null -- An active source has no revocation timestamp.
   revokedAt: null,
 })
 
