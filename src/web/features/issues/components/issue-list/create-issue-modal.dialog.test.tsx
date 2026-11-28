@@ -2,7 +2,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Function } from 'effect'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { JSX } from 'react'
 import { describe, afterEach, expect, test, vi } from 'vite-plus/test'
 
@@ -12,8 +12,15 @@ vi.mock(import('@/features/issues/components/lazy-markdown-editor.tsx'), () => (
   IssueMarkdownEditor: () => <textarea aria-label='Description' />,
 }))
 
+const EMPTY_PROJECTS: Parameters<typeof CreateIssueModal>[0]['projects'] = []
+const EMPTY_TYPES: Parameters<typeof CreateIssueModal>[0]['taskTypes'] = []
+const EMPTY_STATUSES: Parameters<typeof CreateIssueModal>[0]['statuses'] = []
+
 const CreateHarness = (): JSX.Element => {
   const [open, setOpen] = useState(false)
+  const openDialog = useCallback((): void => {
+    setOpen(true)
+  }, [])
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const [priority, setPriority] = useState('medium')
@@ -45,15 +52,12 @@ const CreateHarness = (): JSX.Element => {
   )
   return (
     <>
-      <button
-        type='button'
-        onClick={() => {
-          setOpen(true)
-        }}
-      >
+      <button type='button' onClick={openDialog}>
         New issue
       </button>
-      {open && <CreateIssueModal modal={modal} projects={[]} taskTypes={[]} statuses={[]} />}
+      {open && (
+        <CreateIssueModal modal={modal} projects={EMPTY_PROJECTS} taskTypes={EMPTY_TYPES} statuses={EMPTY_STATUSES} />
+      )}
     </>
   )
 }
