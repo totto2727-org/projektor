@@ -73,6 +73,7 @@ export const loadSprintIssues = function loadSprintIssues(
     yield* selectedProject(scope, projectId, workspace.id)
     const issues: SprintIssue[] = []
     const cursors = new Set<string>()
+    // oxlint-disable-next-line rules/no-let -- The sprint-page cursor advances after each fetched page and repeat check.
     let cursor = ''
     do {
       const page = yield* readSprintIssuePage(workspace.id, projectId, cursor)
@@ -121,6 +122,7 @@ export const renderSprints = function renderSprints(scope: RequestScope, url: UR
         project={project}
         projectId={project.id}
         workspaceSlug={workspace.slug}
+        // oxlint-disable-next-line react-perf/jsx-no-new-array-as-prop -- The selected sprint status filters this request's server data.
         initialSprints={mode === 'all' ? sprints : sprints.filter((sprint) => sprint.status === mode)}
         allSprints={sprints}
         mode={mode}
@@ -146,6 +148,7 @@ export const renderMetrics = function renderMetrics(scope: RequestScope, url: UR
       heatmapMode: url.searchParams.get('heatmapMode') ?? 'claims',
       prefix: url.searchParams.get('prefix') ?? '',
     }).pipe(Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Invalid metrics date range or chart options.')))
+    // oxlint-disable-next-line react-perf/jsx-no-new-object-as-prop -- The effective date range belongs to this SSR request.
     const range = { since: window.since, until: window.until, granularity: window.granularity }
     const mode = window.heatmapMode
     const { prefix } = window
