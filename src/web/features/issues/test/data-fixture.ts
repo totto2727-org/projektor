@@ -89,12 +89,17 @@ export const issueDataFixture = function issueDataFixture(): Types.Simplify<Issu
         title,
         body,
         values.priority ?? 'medium',
+        // oxlint-disable-next-line unicorn/no-null -- SQL NULL means an unassigned issue.
         values.assigneeId ?? null,
+        // oxlint-disable-next-line unicorn/no-null -- SQL NULL means a root issue.
         values.parentId ?? null,
+        // oxlint-disable-next-line unicorn/no-null -- SQL NULL means no issue type.
         values.typeId ?? null,
+        // oxlint-disable-next-line unicorn/no-null -- The other workspace has no matching status row.
         workspaceId === workspace.id ? (values.statusId ?? 'todo') : null,
         values.createdAt ?? 1,
         values.updatedAt ?? 1,
+        // oxlint-disable-next-line unicorn/no-null -- SQL NULL means the issue is not completed.
         values.completedAt ?? null,
       )
     sqlite
@@ -135,7 +140,7 @@ export const issueDataFixture = function issueDataFixture(): Types.Simplify<Issu
   const request = new Request('https://front.test/issues?workspace=workspace')
   const invalidated = vi.fn()
   const env = testEnvironment(db, 'user@example.test')
-  const services = function services() {
+  const services = function services(): ReturnType<IssueDataFixture['services']> {
     return makeRequestServices(request, env).pipe(
       Effect.map((native) => ({
         ...native,
