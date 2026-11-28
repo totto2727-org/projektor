@@ -65,7 +65,7 @@ const CommentItem = ({
             Edit
           </Button>
           <Button
-            onClick={deleteComment}
+            onClick={deleteCurrentComment}
             size='sm'
             className='bg-transparent border border-danger-text text-danger-text'
           >
