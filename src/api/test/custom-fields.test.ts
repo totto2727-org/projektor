@@ -4,7 +4,8 @@ import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 import { batchLoadCustomFields } from '#commands/custom-fields.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { runIndexedInOrder, runInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runIndexedInOrder, runInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import {
@@ -33,29 +34,26 @@ import {
 
 // ─── Definition CRUD ──────────────────────────────────────────────────────────
 
-const IssueListCustomFieldsSchema = Schema.Struct({
-  items: Schema.Array(
-    Schema.Struct({
-      customFields: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.String })).pipe(Schema.mutable),
-    }),
-  ).pipe(Schema.mutable),
-})
+const customField = Schema.Struct({ key: Schema.String, value: Schema.String })
+const issueCustomFields = Schema.Struct({ customFields: Schema.mutable(Schema.Array(customField)) })
+const IssueListCustomFieldsSchema = Schema.Struct({ items: Schema.mutable(Schema.Array(issueCustomFields)) })
+const toolList = Schema.Struct({ tools: Schema.Array(Schema.Struct({ name: Schema.String })) })
+
+type TestData = Readonly<{
+  slug: string
+  token: string
+  workspaceId: string
+}>
+
+const seedTestData = async function seedTestData(): Promise<TestData> {
+  const fixture = await seedFixture({ role: 'owner' })
+  const { token } = fixture
+  const { slug } = fixture.workspace
+  const workspaceId = fixture.workspace.id
+  return { slug, token, workspaceId }
+}
 
 describe('custom Field Definitions API', () => {
-  type TestData = Readonly<{
-    slug: string
-    token: string
-    workspaceId: string
-  }>
-
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const fixture = await seedFixture({ role: 'owner' })
-    const { token } = fixture
-    const { slug } = fixture.workspace
-    const workspaceId = fixture.workspace.id
-    return { slug, token, workspaceId }
-  }
-
   test('handles GET /api/custom-fields returns empty list initially', async () => {
     const { slug, token } = await seedTestData()
     const res = await fetchNativeApi('http://localhost/api/custom-fields', {
@@ -183,7 +181,7 @@ describe('custom Field Definitions API', () => {
 
   test('handles PATCH /api/custom-fields/:id returns 404 for unknown id', async () => {
     const { slug, token } = await seedTestData()
-    const res = await fetchNativeApi(`http://localhost/api/custom-fields/${crypto.randomUUID()}`, {
+    const res = await fetchNativeApi(`http://localhost/api/custom-fields/${await runTestEffect(fixtureUuid)}`, {
       body: JSON.stringify({ label: 'Ghost' }),
       headers: authHeaders(token, slug),
       method: 'PATCH',
@@ -493,7 +491,7 @@ describe('custom Fields — list_issues filter', () => {
 describe('custom Fields — story_points seed', () => {
   test('seedDefaultCustomFields creates story_points for new workspace', async () => {
     const { seedDefaultCustomFields } = await import('#commands/custom-fields.ts')
-    const ws = crypto.randomUUID()
+    const ws = await runTestEffect(fixtureUuid)
     const now = currentEpochSeconds()
     await env.DB.prepare('INSERT INTO workspaces (id, name, slug, created_at) VALUES (?, ?, ?, ?)')
       .bind(ws, 'Test WS', `seed-test-${ws.slice(0, 8)}`, now)
@@ -514,7 +512,7 @@ describe('custom Fields — story_points seed', () => {
 
   test('seedDefaultCustomFields is idempotent', async () => {
     const { seedDefaultCustomFields } = await import('#commands/custom-fields.ts')
-    const ws = crypto.randomUUID()
+    const ws = await runTestEffect(fixtureUuid)
     const now = currentEpochSeconds()
     await env.DB.prepare('INSERT INTO workspaces (id, name, slug, created_at) VALUES (?, ?, ?, ?)')
       .bind(ws, 'Test WS 2', `seed-idempotent-${ws.slice(0, 8)}`, now)
@@ -607,7 +605,9 @@ describe('custom Fields — MCP parity', () => {
 
   test<McpParityTestContext>('list_custom_field_defs appears in tools/list', async ({ requestAuth }) => {
     const resp = await mcpCall(requestAuth, 'tools/list', {})
-    const { tools } = resp.result as unknown as { tools: { name: string }[] }
+    const result: unknown = resp.result
+    assert(Schema.is(toolList)(result))
+    const { tools } = result
     const names = tools.map((tool) => tool.name)
     expect(names).toContain('list_custom_field_defs')
     expect(names).toContain('create_custom_field_def')
