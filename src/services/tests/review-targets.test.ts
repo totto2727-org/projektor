@@ -5,6 +5,7 @@ import { setAttachmentReviewStatus } from '#commands/files.ts'
 import { updateIssue } from '#commands/issues.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { findAttachment, listIssueReviewTargets } from '#services/files.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 import { sqliteRowFields } from '#tests/sqlite-records.ts'
 import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
@@ -177,7 +178,7 @@ describe('issue lifecycle and review synchronization', () => {
 
   test('closes review targets for custom done categories but leaves open status updates alone', async () => {
     const testFixture = fixture()
-    const statusId = '00000000-0000-4000-8000-000000000001'
+    const statusId = await runTestEffect(fixtureUuid)
     testFixture.sqlite
       .prepare(
         "INSERT INTO task_statuses (id,workspace_id,key,name,category,position,is_default) VALUES (?,'w','shipped','Shipped','done',0,0)",
