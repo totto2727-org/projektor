@@ -5,7 +5,8 @@ import { LIMITER_TIMEOUT_MS } from '#api/middleware/rate-limit.ts'
 import { parseRateLimitSetting } from '#contracts/request-rate-limit.ts'
 import { currentEpochMilliseconds } from '#contracts/time.ts'
 import { bumpRateCounter } from '#services/request-rate-limit.ts'
-import { runIndexedInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runIndexedInOrder, runTestEffect } from '#tests/run-effect.ts'
 import type { Env } from '#types'
 
 import { configureCore, env, getCoreLimiterCalls } from './fixture-api.ts'
@@ -21,6 +22,7 @@ const WINDOW_SECS = 60
 
 // SHA-256 prefix — mirrors the middleware so we can pre-seed the correct key.
 const sha256Prefix = async function sha256Prefix(input: string): Promise<string> {
+  // oxlint-disable-next-line rules/no-raw-crypto -- Independently derive the middleware's SHA-256 bucket key with native Web Crypto.
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input))
   return [...new Uint8Array(buf).slice(0, 8)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
@@ -187,7 +189,8 @@ describe('covers PROJ-432: the D1 fallback counter costs one round trip', () => 
     // No prune
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5)
     try {
-      await bumpRateCounter(d1Only(proxy), `ip:batch-${crypto.randomUUID().slice(0, 8)}`, WINDOW_SECS)
+      const fixtureId = await runTestEffect(fixtureUuid)
+      await bumpRateCounter(d1Only(proxy), `ip:batch-${fixtureId.slice(0, 8)}`, WINDOW_SECS)
     } finally {
       randomSpy.mockRestore()
     }
@@ -196,7 +199,8 @@ describe('covers PROJ-432: the D1 fallback counter costs one round trip', () => 
   })
 
   test('still counts correctly through the batch', async () => {
-    const key = `ip:batch-count-${crypto.randomUUID().slice(0, 8)}`
+    const fixtureId = await runTestEffect(fixtureUuid)
+    const key = `ip:batch-count-${fixtureId.slice(0, 8)}`
     await expect(bumpRateCounter(d1Only(env.DB), key, WINDOW_SECS)).resolves.toBe(1)
     await expect(bumpRateCounter(d1Only(env.DB), key, WINDOW_SECS)).resolves.toBe(2)
     await expect(bumpRateCounter(d1Only(env.DB), key, WINDOW_SECS)).resolves.toBe(3)
