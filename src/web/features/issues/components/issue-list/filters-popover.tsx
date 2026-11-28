@@ -61,6 +61,7 @@ const StatusPills = ({
           type='button'
           key={selectedStatus.id}
           aria-pressed={active}
+          // oxlint-disable-next-line react-perf/jsx-no-new-function-as-prop -- Each status toggle uses its current id and selected state.
           onClick={() => {
             setFilterStatuses((prev) =>
               active ? prev.filter((id) => id !== selectedStatus.id) : [...prev, selectedStatus.id],
@@ -91,6 +92,7 @@ const PriorityPills = ({
           type='button'
           key={priority}
           aria-pressed={active}
+          // oxlint-disable-next-line react-perf/jsx-no-new-function-as-prop -- Each priority toggle uses its current value and selected state.
           onClick={() => {
             setFilterPriorities((prev) =>
               active ? prev.filter((selectedPriority) => selectedPriority !== priority) : [...prev, priority],
@@ -249,8 +251,18 @@ const FiltersPopoverContent = (
     setFilterStatuses,
     filterPriorities,
     setFilterPriorities,
+    setFilterDateField,
+    setFilterDateFrom,
+    setFilterDateTo,
     activeFilterCount,
   } = props
+  const clearAll = useCallback((): void => {
+    setFilterStatuses([])
+    setFilterPriorities([])
+    setFilterDateField('')
+    setFilterDateFrom('')
+    setFilterDateTo('')
+  }, [setFilterStatuses, setFilterPriorities, setFilterDateField, setFilterDateFrom, setFilterDateTo])
   return (
     <>
       <div className='text-[0.7rem] font-semibold text-text-muted uppercase tracking-[0.04em] mb-2'>Status</div>
@@ -273,13 +285,7 @@ const FiltersPopoverContent = (
         <div className='border-t border-border pt-2 mt-3'>
           <button
             type='button'
-            onClick={() => {
-              setFilterStatuses([])
-              setFilterPriorities([])
-              props.setFilterDateField('')
-              props.setFilterDateFrom('')
-              props.setFilterDateTo('')
-            }}
+            onClick={clearAll}
             className='bg-transparent border-none text-text-muted cursor-pointer text-[0.8rem] p-0'
           >
             ✕ Clear all
