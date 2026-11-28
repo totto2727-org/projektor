@@ -3,7 +3,8 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { runIndexedInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runIndexedInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedComment, seedIssue, seedProject, seedProjectFixture, toolError } from './helpers.ts'
@@ -38,8 +39,8 @@ const seedSprint = async function seedSprint(
   workspaceId: string,
   projectId: string,
   opts: Readonly<{ name?: string; status?: string; startDate?: number; endDate?: number }> = {},
-): Promise<{ id: ReturnType<typeof crypto.randomUUID>; name: string }> {
-  const id = crypto.randomUUID()
+): Promise<{ id: string; name: string }> {
+  const id = await runTestEffect(fixtureUuid)
   const now = currentEpochSeconds()
   await env.DB.prepare(
     `INSERT INTO sprints (id, workspace_id, project_id, name, status, start_date, end_date, created_at, updated_at)
@@ -51,7 +52,9 @@ const seedSprint = async function seedSprint(
       projectId,
       opts.name ?? 'Sprint 1',
       opts.status ?? 'planned',
+      // oxlint-disable-next-line unicorn/no-null -- D1 stores an absent startDate timestamp as SQL NULL.
       opts.startDate ?? null,
+      // oxlint-disable-next-line unicorn/no-null -- D1 stores an absent endDate timestamp as SQL NULL.
       opts.endDate ?? null,
       now,
       now,
@@ -61,12 +64,10 @@ const seedSprint = async function seedSprint(
 }
 
 const seedWikiPage = async function seedWikiPage(
-  workspaceId: string,
-  projectId: string,
-  authorId: string,
+  { workspaceId, projectId, userId: authorId }: Readonly<{ workspaceId: string; projectId: string; userId: string }>,
   opts: Readonly<{ title?: string; slug?: string; updatedAt?: number; deletedAt?: number }> = {},
-): Promise<{ id: ReturnType<typeof crypto.randomUUID>; slug: string }> {
-  const id = crypto.randomUUID()
+): Promise<{ id: string; slug: string }> {
+  const id = await runTestEffect(fixtureUuid)
   const now = currentEpochSeconds()
   const slug = opts.slug ?? (opts.title ?? 'test-page').toLowerCase().replaceAll(/\s+/gu, '-')
   const updatedAt = opts.updatedAt ?? now
@@ -85,28 +86,29 @@ const seedWikiPage = async function seedWikiPage(
       authorId,
       now,
       updatedAt,
+      // oxlint-disable-next-line unicorn/no-null -- D1 stores an absent deletedAt timestamp as SQL NULL.
       opts.deletedAt ?? null,
     )
     .run()
   return { id, slug }
 }
 
+type TestData = Readonly<{
+  headers: Record<string, string>
+  projectId: string
+  slug: string
+  token: string
+  userId: string
+  workspaceId: string
+}>
+
+const seedTestData = async function seedTestData(): Promise<TestData> {
+  const { token, slug, workspaceId, userId, projectId } = await seedProjectFixture()
+  const headers = authHeaders(token, slug)
+  return { headers, projectId, slug, token, userId, workspaceId }
+}
+
 describe('list_project_activity MCP tool', () => {
-  type TestData = Readonly<{
-    headers: Record<string, string>
-    projectId: string
-    slug: string
-    token: string
-    userId: string
-    workspaceId: string
-  }>
-
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const { token, slug, workspaceId, userId, projectId } = await seedProjectFixture()
-    const headers = authHeaders(token, slug)
-    return { headers, projectId, slug, token, userId, workspaceId }
-  }
-
   test('returns empty array when project has no activity', async () => {
     const { headers, projectId, workspaceId } = await seedTestData()
     const res = await callProjectActivity(workspaceId, { projectId }, headers)
@@ -145,7 +147,7 @@ describe('list_project_activity MCP tool', () => {
 
   test('returns wiki_page_created events', async () => {
     const { headers, projectId, userId, workspaceId } = await seedTestData()
-    await seedWikiPage(workspaceId, projectId, userId, { title: 'Design Doc' })
+    await seedWikiPage({ workspaceId, projectId, userId }, { title: 'Design Doc' })
 
     const res = await callProjectActivity(workspaceId, { projectId }, headers)
     const events = parseEvents(res)
@@ -159,10 +161,13 @@ describe('list_project_activity MCP tool', () => {
 
   test('returns wiki_page_edited events when updated_at differs from created_at', async () => {
     const { headers, projectId, userId, workspaceId } = await seedTestData()
-    await seedWikiPage(workspaceId, projectId, userId, {
-      title: 'Edited Doc',
-      updatedAt: currentEpochSeconds() + 10,
-    })
+    await seedWikiPage(
+      { workspaceId, projectId, userId },
+      {
+        title: 'Edited Doc',
+        updatedAt: currentEpochSeconds() + 10,
+      },
+    )
 
     const res = await callProjectActivity(workspaceId, { projectId }, headers)
     const events = parseEvents(res)
@@ -173,7 +178,7 @@ describe('list_project_activity MCP tool', () => {
 
   test('does not return wiki_page_edited when page was never updated', async () => {
     const { headers, projectId, userId, workspaceId } = await seedTestData()
-    await seedWikiPage(workspaceId, projectId, userId, { title: 'Untouched' })
+    await seedWikiPage({ workspaceId, projectId, userId }, { title: 'Untouched' })
 
     const res = await callProjectActivity(workspaceId, { projectId }, headers)
     const events = parseEvents(res)
@@ -184,11 +189,14 @@ describe('list_project_activity MCP tool', () => {
 
   test('excludes trashed wiki pages from wiki_page_created/wiki_page_edited events', async () => {
     const { headers, projectId, userId, workspaceId } = await seedTestData()
-    await seedWikiPage(workspaceId, projectId, userId, {
-      title: 'Trashed Doc',
-      deletedAt: currentEpochSeconds(),
-      updatedAt: currentEpochSeconds() + 10,
-    })
+    await seedWikiPage(
+      { workspaceId, projectId, userId },
+      {
+        title: 'Trashed Doc',
+        deletedAt: currentEpochSeconds(),
+        updatedAt: currentEpochSeconds() + 10,
+      },
+    )
 
     const res = await callProjectActivity(workspaceId, { projectId }, headers)
     const events = parseEvents(res)
@@ -291,7 +299,7 @@ describe('list_project_activity MCP tool', () => {
 
   test('returns error for unknown project', async () => {
     const { headers, workspaceId } = await seedTestData()
-    const res = await callProjectActivity(workspaceId, { projectId: crypto.randomUUID() }, headers)
+    const res = await callProjectActivity(workspaceId, { projectId: await runTestEffect(fixtureUuid) }, headers)
     const err = toolError(res)
     expect(err?.code).toBe('not_found')
     expect(err?.message).toMatch(/not found/iu)
@@ -320,21 +328,6 @@ describe('list_project_activity MCP tool', () => {
 })
 
 describe('handles GET /api/projects/:id/activity (PROJ-245)', () => {
-  type TestData = Readonly<{
-    headers: Record<string, string>
-    projectId: string
-    slug: string
-    token: string
-    userId: string
-    workspaceId: string
-  }>
-
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const { token, slug, workspaceId, userId, projectId } = await seedProjectFixture()
-    const headers = authHeaders(token, slug)
-    return { headers, projectId, slug, token, userId, workspaceId }
-  }
-
   test('returns empty array when project has no activity', async () => {
     const { headers, projectId } = await seedTestData()
     const res = await fetchNativeApi(`http://localhost/api/projects/${projectId}/activity`, {
@@ -374,7 +367,7 @@ describe('handles GET /api/projects/:id/activity (PROJ-245)', () => {
 
   test('returns 404 for an unknown project', async () => {
     const { headers } = await seedTestData()
-    const res = await fetchNativeApi(`http://localhost/api/projects/${crypto.randomUUID()}/activity`, {
+    const res = await fetchNativeApi(`http://localhost/api/projects/${await runTestEffect(fixtureUuid)}/activity`, {
       headers,
     })
     expect(res.status).toBe(404)
