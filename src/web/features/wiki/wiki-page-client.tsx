@@ -117,6 +117,7 @@ const flattenTree = function flattenTree(nodes: Readonly<TreeNode[]>, parentId?:
 
 const getBreadcrumbs = function getBreadcrumbs(pageId: string, map: Record<string, FlatEntry>): FlatEntry[] {
   const crumbs: FlatEntry[] = []
+  // oxlint-disable-next-line rules/no-let -- The traversal advances through parents while checking for cycles.
   let cur: FlatEntry | undefined = map[pageId]
   const seen = new Set<string>()
   while (cur && !seen.has(cur.id)) {

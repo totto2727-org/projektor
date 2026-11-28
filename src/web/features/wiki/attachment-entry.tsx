@@ -60,6 +60,7 @@ export const AttachmentEntry = ({
           size='sm'
           onClick={deleteAttachment}
           aria-label={`Delete ${attachment.filename}`}
+          // oxlint-disable-next-line react/forbid-component-props -- Button forwards attachment-delete styling to the visible action.
           className='bg-transparent border-none text-text-muted px-[0.125rem] leading-none'
         >
           ×

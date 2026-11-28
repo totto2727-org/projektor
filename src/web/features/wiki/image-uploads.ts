@@ -45,6 +45,7 @@ const uploadedImageUrl = async function uploadedImageUrl(
   }
 }
 
+// oxlint-disable-next-line eslint/max-params -- The editor view, files, insertion position and upload operation are distinct inputs.
 export const insertUploadedImages = async function insertUploadedImages(
   view: EditorView,
   files: Readonly<File[]>,

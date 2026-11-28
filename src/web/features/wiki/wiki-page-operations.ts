@@ -336,6 +336,7 @@ export const createWikiActions = function createWikiActions(
       setSlug('')
 
       showUndoToast({
+        // oxlint-disable-next-line rules/no-raw-crypto -- Undo toasts require a fresh UUID to distinguish concurrent operations.
         id: crypto.randomUUID(),
         message: `"${deletedPage.title}" moved to trash.`,
         undo: async () => {

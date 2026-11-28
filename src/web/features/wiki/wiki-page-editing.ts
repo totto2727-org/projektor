@@ -26,6 +26,7 @@ const readServerDraftState = async function readServerDraftState(
   workspaceSlug: string | undefined,
   slug: string,
 ): Promise<Extract<Awaited<ReturnType<typeof getWikiDraftState>>, { ok: true }>['value']> {
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The browser editing flow awaits this draft query at its event boundary.
   return unwrapResult(await Effect.runPromise(query(getWikiDraftState)({ workspaceSlug, slug })))
 }
 
@@ -33,6 +34,7 @@ const readPublishedPage = async function readPublishedPage(
   workspaceSlug: string | undefined,
   slug: string,
 ): Promise<Extract<Awaited<ReturnType<typeof getWikiPage>>, { ok: true }>['value']> {
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The browser editing flow awaits this published-page query at its event boundary.
   return unwrapResult(await Effect.runPromise(query(getWikiPage)({ workspaceSlug, slug })))
 }
 

@@ -169,6 +169,7 @@ const GlossaryHelp = ({ term }: { term: keyof typeof glossary }): JSX.Element =>
       <PopoverTrigger aria-label={`About ${info.label}`} render={glossaryAction}>
         <span aria-hidden='true'>ⓘ</span>
       </PopoverTrigger>
+      {/* oxlint-disable-next-line react/forbid-component-props -- PopoverContent forwards the glossary panel width to its rendered slot. */}
       <PopoverContent side='right' align='start' sideOffset={8} className='w-64'>
         <PopoverTitle>{info.label}</PopoverTitle>
         <PopoverDescription>{info.definition}</PopoverDescription>

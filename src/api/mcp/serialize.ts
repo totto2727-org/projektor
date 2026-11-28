@@ -391,8 +391,6 @@ const largestResumableCount = function largestResumableCount(
   return Option.getOrElse(Iterable.findFirst(counts, canCutAt), () => MIN_CAPPED_ITEMS)
 }
 
-type TruncatedPage<P> = P & { truncated: true; hint?: string }
-
 /**
  * Keeps a `{items, ...}` result under `max` serialized chars by dropping trailing items,
  * so the JSON is never cut mid-document. `truncated:true` marks that it happened.
@@ -404,8 +402,9 @@ type TruncatedPage<P> = P & { truncated: true; hint?: string }
  * @param {P} page The uncapped page, including any tool-specific fields and next cursor.
  * @param {{max?: number, cursorOf?: (index: number) => (string | undefined), canCutAt?: (kept: number) => boolean}} [opts]
  * The size ceiling, cursor lookup for the last kept item and optional safe-cut check.
- * @returns {P & {truncated?: true, hint?: string}} The original or truncated page with a resume cursor or hint as available.
+ * @returns {P | (Omit<P, 'items' | 'next' | 'truncated' | 'hint'> & { items: P['items'][number][], next?: string, truncated: true, hint?: string })} The original page or its truncated wire representation.
  */
+// oxlint-disable-next-line typescript/explicit-module-boundary-types, typescript/explicit-function-return-type -- Inference preserves the generic input metadata and the rebuilt wire shape without asserting an arbitrary P.
 export const capPage = function capPage<P extends { items: unknown[]; next?: string }>(
   page: P,
   opts: {
@@ -414,22 +413,23 @@ export const capPage = function capPage<P extends { items: unknown[]; next?: str
     /** Whether the page may end after `kept` items (e.g. not mid-way through one timestamp). */
     canCutAt?: (kept: number) => boolean
   } = {},
-): P & { truncated?: true; hint?: string } {
+) {
   const max = opts.max ?? MAX_RESULT_CHARS
   if (Array.isArrayEmpty(page.items) || JSON.stringify(page).length <= max) {
     return page
   }
 
-  const build = (keptCount: number): TruncatedPage<P> => {
+  // oxlint-disable-next-line typescript/explicit-function-return-type -- Infer the spread metadata and rebuilt cursor from the input page.
+  const build = (keptCount: number) => {
     const { next: _drop, ...rest } = page
     const cursor = opts.cursorOf?.(Number.decrement(keptCount))
     return {
       ...rest,
-      items: Array.take(page.items, keptCount),
+      items: Array.take<P['items'][number]>(page.items, keptCount),
       truncated: true as const,
       ...(Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) ? { next: cursor } : {}),
       ...(opts.cursorOf ? {} : { hint: `Result capped at ${max} chars; lower limit or narrow the filters.` }),
-    } as TruncatedPage<P>
+    }
   }
 
   // Largest k (≥1) whose serialized form fits; one oversized item is still returned whole.

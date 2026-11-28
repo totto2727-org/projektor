@@ -192,6 +192,7 @@ export const duplicateWikiPage = EFFRONT.ServerFn.make({
         const value = yield* runCommand(ctx, (command) =>
           wikiCommands.createWikiPage(command, {
             title: `${page.title} (copy)`,
+            // oxlint-disable-next-line rules/no-raw-crypto -- The copy slug uses the existing UUID prefix to avoid collisions.
             slug: `${page.slug}-copy-${crypto.randomUUID().split('-')[0]}`,
             content: page.content,
             ...(isNonEmptyText(page.parent_id) ? { parentId: page.parent_id } : {}),

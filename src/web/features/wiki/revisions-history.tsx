@@ -34,6 +34,7 @@ export const RevisionsHistory = ({
   }
   return (
     <div className='mt-8'>
+      {/* oxlint-disable-next-line react/forbid-component-props -- Button forwards the history action's muted text color to its visible control. */}
       <Button variant='outline' size='sm' onClick={onToggle} className='text-text-muted'>
         {showHistory ? '▲ Hide history' : '▼ History'} ({revisions.length})
       </Button>

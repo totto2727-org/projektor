@@ -34,6 +34,7 @@ export const useMarkdownPreview = function useMarkdownPreview(
     if (initial || (result.content === content && result.key === key && result.document !== empty)) {
       return undefined
     }
+    // oxlint-disable-next-line rules/no-let -- Cleanup must prevent an earlier asynchronous render from updating the current preview.
     let active = true
     const applyPreview = (document: RenderedMarkdown): void => {
       if (active) {

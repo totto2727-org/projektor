@@ -244,7 +244,7 @@ const PreviewPane = ({ preview, mobilePreview }: { preview: string; mobilePrevie
     {preview ? (
       <div
         className='markdown-content flex-1 overflow-auto px-4 py-3 text-sm leading-[1.7] text-text-base prose prose-sm max-w-none'
-        // oxlint-disable-next-line react/no-danger -- The editor preview displays sanitized Comark output from useMarkdownPreview.
+        // oxlint-disable-next-line react/no-danger, react-perf/jsx-no-new-object-as-prop -- The preview displays current sanitized Comark output.
         dangerouslySetInnerHTML={{ __html: preview }}
       />
     ) : (
@@ -525,6 +525,7 @@ export const MarkdownEditor = (props: Props): JSX.Element => {
         </button>
       </div>
 
+      {/* oxlint-disable-next-line react-perf/jsx-no-new-object-as-prop -- The editor height follows its current minHeight prop. */}
       <div className='flex flex-1' style={{ minHeight }}>
         <div className={`flex-1 min-w-0 flex flex-col${mobilePreview ? ' max-sm:hidden' : ''}`} ref={containerRef} />
         <PreviewPane preview={preview} mobilePreview={mobilePreview} />

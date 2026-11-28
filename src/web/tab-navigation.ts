@@ -1,4 +1,4 @@
-import { Array } from 'effect'
+import { Array, Number } from 'effect'
 
 export const nextTabIdForKey = function nextTabIdForKey<TabId extends string>(
   tabs: Array.NonEmptyReadonlyArray<TabId>,
@@ -7,10 +7,10 @@ export const nextTabIdForKey = function nextTabIdForKey<TabId extends string>(
 ): TabId | undefined {
   const index = tabs.indexOf(active)
   if (key === 'ArrowRight') {
-    return tabs[(index + 1) % tabs.length]
+    return tabs[Number.increment(index) % tabs.length]
   }
   if (key === 'ArrowLeft') {
-    return tabs[(index - 1 + tabs.length) % tabs.length]
+    return tabs[(Number.decrement(index) + tabs.length) % tabs.length]
   }
   if (key === 'Home') {
     return tabs[0]

@@ -1,6 +1,6 @@
 'use client'
 
-import { Array, String } from 'effect'
+import { Array, Predicate, String } from 'effect'
 import { useCallback } from 'react'
 import type { JSX } from 'react'
 
@@ -45,8 +45,8 @@ export const FilteredPagesList = ({
 }): JSX.Element => {
   const selectPage = useCallback(
     (event: React.MouseEvent<HTMLButtonElement>): void => {
-      const slug = event.currentTarget.dataset.slug
-      if (slug !== undefined) {
+      const { slug } = event.currentTarget.dataset
+      if (Predicate.isNotNullish(slug)) {
         onSelect(slug)
       }
     },
