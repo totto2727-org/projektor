@@ -1,5 +1,6 @@
 'use client'
 
+import { useCallback } from 'react'
 import type { JSX, ReactNode } from 'react'
 
 import { Dialog as PrimitiveDialog, DialogContent, DialogTitle } from '@/components/generated/dialog.tsx'
@@ -28,21 +29,30 @@ export const Dialog = ({
   class: legacyClass,
   className,
   children,
-}: DialogProps): JSX.Element => (
-  <PrimitiveDialog
-    open={open}
-    onOpenChange={(nextOpen) => {
+}: DialogProps): JSX.Element => {
+  const handleOpenChange = useCallback(
+    (nextOpen: boolean) => {
       if (!nextOpen) {
         onClose()
       }
-    }}
-  >
-    <DialogContent
-      aria-label={ariaLabel}
-      className={['max-h-[80dvh] overflow-y-auto sm:max-w-[480px]', legacyClass, className].filter(Boolean).join(' ')}
-    >
-      <DialogTitle className='sr-only'>{title ?? ariaLabel ?? 'Dialog'}</DialogTitle>
-      {children}
-    </DialogContent>
-  </PrimitiveDialog>
-)
+    },
+    [onClose],
+  )
+  return (
+    <PrimitiveDialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent
+        aria-label={ariaLabel}
+        // oxlint-disable-next-line react/forbid-component-props -- Keep viewport height, scrolling and caller width overrides on the portaled dialog content.
+        className={['max-h-[80dvh] overflow-y-auto sm:max-w-[480px]', legacyClass, className].filter(Boolean).join(' ')}
+      >
+        <DialogTitle
+          // oxlint-disable-next-line react/forbid-component-props -- Keep the accessible dialog title available to screen readers without adding a visible heading.
+          className='sr-only'
+        >
+          {title ?? ariaLabel ?? 'Dialog'}
+        </DialogTitle>
+        {children}
+      </DialogContent>
+    </PrimitiveDialog>
+  )
+}
