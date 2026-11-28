@@ -79,6 +79,21 @@ const expectedRows = (
       : row,
   )
 
+const expectIndependentReviewPreserved = async function expectIndependentReviewPreserved(
+  testFixture: StatusFixture,
+  category: string,
+): Promise<void> {
+  // Later independent review selections survive a no-op category save and reopening.
+  await env.DB.prepare("UPDATE attachments SET review_status='fixing' WHERE id=?").bind(testFixture.selected).run()
+  const resolvedValue = await testFixture.patch({ category })
+  expect(resolvedValue.status).toBe(200)
+  const apiResponse = await testFixture.patch({ category: 'todo' })
+  expect(apiResponse.status).toBe(200)
+  await expect(
+    env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(testFixture.selected).first(),
+  ).resolves.toStrictEqual({ review_status: 'fixing' })
+}
+
 describe('native custom status category review-target resync', () => {
   test.each([
     ['done', false, 'done'],
@@ -101,15 +116,7 @@ describe('native custom status category review-target resync', () => {
       })
       const result = await testFixture.attachments()
       expect(result.results).toStrictEqual(expectedRows(before.results, testFixture, expectedReview))
-      // Later independent review selections survive a no-op category save and reopening.
-      await env.DB.prepare("UPDATE attachments SET review_status='fixing' WHERE id=?").bind(testFixture.selected).run()
-      const resolvedValue = await testFixture.patch({ category })
-      expect(resolvedValue.status).toBe(200)
-      const apiResponse = await testFixture.patch({ category: 'todo' })
-      expect(apiResponse.status).toBe(200)
-      await expect(
-        env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(testFixture.selected).first(),
-      ).resolves.toStrictEqual({ review_status: 'fixing' })
+      await expectIndependentReviewPreserved(testFixture, category)
     },
   )
 
@@ -135,6 +142,7 @@ describe('native custom status category review-target resync', () => {
       ).resolves.toStrictEqual({
         status_category: 'in_progress',
       })
+
       const queryResult = await testFixture.attachments()
       expect(queryResult.results).toStrictEqual(before.results)
     } finally {
