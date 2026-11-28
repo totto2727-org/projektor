@@ -24,7 +24,7 @@ import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 describe('listProjectsAcrossWorkspaces: open vs backlog counts (PROJ-849)', () => {
   test('counts open issues correctly and reports backlog separately, within open', async () => {
     const ws = await seedWorkspace()
-    const user = await seedUser(`u-${crypto.randomUUID().slice(0, 8)}@example.com`)
+    const user = await seedUser(`u-${ws.id}@example.com`)
     await seedMember(ws.id, user.id, 'owner')
     const project = await seedProject(ws.id, 'TILE')
 
@@ -51,7 +51,7 @@ describe('listProjectsAcrossWorkspaces: open vs backlog counts (PROJ-849)', () =
 describe('update_task_status re-syncs issues.status_category (PROJ-849)', () => {
   test("changing a status's category updates every issue currently on that status", async () => {
     const ws = await seedWorkspace()
-    const user = await seedUser(`u-${crypto.randomUUID().slice(0, 8)}@example.com`)
+    const user = await seedUser(`u-${ws.id}@example.com`)
     await seedMember(ws.id, user.id, 'owner')
     const project = await seedProject(ws.id, 'SYNC')
     const token = await seedToken(ws.id, user.id)
@@ -93,7 +93,7 @@ describe('migration 0066: repairs drifted status_category (PROJ-849)', () => {
   test("re-derives status_category from the issue's task status wherever they differ, workspace-scoped", async () => {
     const ws = await seedWorkspace()
     const otherWs = await seedWorkspace()
-    const user = await seedUser(`u-${crypto.randomUUID().slice(0, 8)}@example.com`)
+    const user = await seedUser(`u-${ws.id}@example.com`)
     await seedMember(ws.id, user.id, 'owner')
     const project = await seedProject(ws.id, 'REPAIR')
 
