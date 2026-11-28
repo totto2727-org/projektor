@@ -1,6 +1,7 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 // @vitest-environment jsdom
-import { Iterable } from 'effect'
+
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { Data, Function, Iterable } from 'effect'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, afterEach, expect, test, vi } from 'vite-plus/test'
 
@@ -14,6 +15,7 @@ import { ReviewTargetsSection } from './review-targets-section.tsx'
 
 type Attachment = IssueDetailInitialData['attachments'][number]
 
+class ReviewTransportError extends Data.TaggedError('ReviewTransportError')<{ message: string }> {}
 const EmptySection = (): false => false
 
 type ReviewStatus = NonNullable<Attachment['reviewStatus']>
@@ -56,6 +58,63 @@ const attachment = function attachment(
   }
 }
 
+const deliver = (refresh: () => void): void => {
+  refresh()
+}
+const timing = {
+  before: { before: deliver, after: Function.constVoid },
+  after: { before: Function.constVoid, after: deliver },
+}
+const initialData: IssueDetailInitialData = {
+  attachments: [attachment('spec', 'in_review')],
+  children: [],
+  comments: [],
+  currentUserId: 'user',
+  issue: {
+    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
+    assignee_id: null,
+    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
+    assignee_name: null,
+    body: 'Full body',
+    created_at: 1,
+    customFields: [],
+    id: 'issue',
+    number: 1,
+    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
+    parent_id: null,
+    priority: 'medium',
+    project_id: 'project',
+    project_key: 'PROJ',
+    project_name: 'Project',
+    reviewTargets: [],
+    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
+    sprint_id: null,
+    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
+    status_category: null,
+    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
+    status_id: null,
+    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
+    status_key: null,
+    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
+    status_name: null,
+    title: 'Review this issue',
+    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
+    type_id: null,
+    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
+    type_key: null,
+    // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
+    type_name: null,
+    updated_at: 1,
+  },
+  links: [],
+  members: [],
+  // oxlint-disable-next-line unicorn/no-null -- The issue detail DTO has no parent.
+  parent: null,
+  reviewTargetsFocused: true,
+  statuses: [],
+  taskTypes: [],
+}
+
 const issueHref = '/issues/PROJ-1?workspace=workspace'
 const reviewTargetsView = (attachments: Readonly<Attachment[]>, focused = false): React.JSX.Element => (
   <ReviewTargetsSection
@@ -66,13 +125,25 @@ const reviewTargetsView = (attachments: Readonly<Attachment[]>, focused = false)
     focused={focused}
   />
 )
+const emptyView = {
+  // oxlint-disable-next-line unicorn/no-null -- DOM queries return null for missing elements.
+  select: null,
+  // oxlint-disable-next-line unicorn/no-null -- DOM queries return null for missing elements.
+  checkbox: null,
+  // oxlint-disable-next-line unicorn/no-null -- DOM queries return null for missing elements.
+  file: null,
+  emptyHeading: true,
+  emptyGuidance: true,
+}
 const success = { ok: true, value: { ok: true } } satisfies Awaited<ReturnType<typeof setAttachmentReviewStatus>>
 
+const resetFixture = (): void => {
+  cleanup()
+  vi.resetAllMocks()
+}
+
 describe('covers issue review target controls', () => {
-  afterEach(() => {
-    cleanup()
-    vi.resetAllMocks()
-  })
+  afterEach(resetFixture)
 
   test.each(['file', 'url'] as const)('selects one %s attachment independently, starting at fixing', async (kind) => {
     const pending = Promise.withResolvers<Awaited<ReturnType<typeof setAttachmentReviewStatus>>>()
@@ -91,18 +162,22 @@ describe('covers issue review target controls', () => {
       status: 'fixing',
       workspaceSlug: 'workspace',
     })
-    expect(screen.getByRole('checkbox', { name: 'first.pdfをレビュー対象にする' })).toHaveProperty('checked', false)
-    expect(screen.getByRole('checkbox', { name: 'first.pdfをレビュー対象にする' })).toHaveProperty('disabled', true)
-    expect(screen.getByRole('checkbox', { name: 'second.pdfをレビュー対象にする' })).toHaveProperty('disabled', false)
-    expect(screen.queryByRole('checkbox', { name: 'wiki.pdfをレビュー対象にする' })).toBeNull()
+    expect({
+      first: screen.getByRole('checkbox', { name: 'first.pdfをレビュー対象にする' }),
+      second: screen.getByRole('checkbox', { name: 'second.pdfをレビュー対象にする' }),
+      wikiVisible: Boolean(screen.queryByRole('checkbox', { name: 'wiki.pdfをレビュー対象にする' })),
+    }).toMatchObject({ first: { checked: false, disabled: true }, second: { disabled: false }, wikiVisible: false })
     await act(async () => {
       pending.resolve(success)
+      await pending.promise
     })
     expect(screen.getByRole('checkbox', { name: 'first.pdfをレビュー対象にする' })).toHaveProperty('disabled', true)
     rerender(reviewTargetsView([{ ...first, reviewStatus: 'fixing' }, second, wiki]))
-    expect(screen.getByRole('checkbox', { name: 'first.pdfをレビュー対象にする' })).toHaveProperty('checked', true)
-    expect(screen.getByRole('combobox', { name: 'first.pdfのレビューステータス' })).toHaveProperty('value', 'fixing')
-    expect(screen.getByRole('checkbox', { name: 'second.pdfをレビュー対象にする' })).toHaveProperty('checked', false)
+    expect({
+      first: screen.getByRole('checkbox', { name: 'first.pdfをレビュー対象にする' }),
+      status: screen.getByRole('combobox', { name: 'first.pdfのレビューステータス' }),
+      second: screen.getByRole('checkbox', { name: 'second.pdfをレビュー対象にする' }),
+    }).toMatchObject({ first: { checked: true }, status: { value: 'fixing' }, second: { checked: false } })
   })
 
   test.each(['file', 'url'] as const)(
@@ -132,15 +207,27 @@ describe('covers issue review target controls', () => {
       expect(screen.getByRole('checkbox', { name: 'second.pdfをレビュー対象にする' })).toHaveProperty('checked', true)
     },
   )
+})
+
+describe('review transitions', () => {
+  afterEach(resetFixture)
 
   test.each([
-    ['fixing', 'in_review', 'レビュー中'],
-    ['in_review', 'changes_requested', '要修正'],
-    ['changes_requested', 'done', '完了'],
-    ['in_review', 'fixing', '修正中'],
-  ] satisfies [ReviewStatus, ReviewStatus, string][])(
+    [
+      'fixing',
+      'in_review',
+      { label: 'レビュー中', expected: { select: { value: 'in_review', disabled: false }, labels: 2 } },
+    ],
+    [
+      'in_review',
+      'changes_requested',
+      { label: '要修正', expected: { select: { value: 'changes_requested', disabled: false }, labels: 2 } },
+    ],
+    ['changes_requested', 'done', { label: '完了', expected: emptyView }],
+    ['in_review', 'fixing', { label: '修正中', expected: { select: { value: 'fixing', disabled: false }, labels: 2 } }],
+  ] satisfies [ReviewStatus, ReviewStatus, { label: string; expected: object }][])(
     'changes %s to %s only after canonical props acknowledge it',
-    async (from, to, label) => {
+    async (from, to, { label, expected }) => {
       const saved = Promise.resolve(success)
       vi.mocked(setAttachmentReviewStatus).mockReturnValue(saved)
       const first = attachment('first', from)
@@ -166,19 +253,13 @@ describe('covers issue review target controls', () => {
         emptyGuidance: screen.queryByText('表示するレビュー対象はありません。') instanceof Element,
         labels: screen.queryAllByText(label).length,
       }
-      const emptyView = {
-        // oxlint-disable-next-line unicorn/no-null -- DOM queries return null for missing elements.
-        select: null,
-        // oxlint-disable-next-line unicorn/no-null -- DOM queries return null for missing elements.
-        checkbox: null,
-        // oxlint-disable-next-line unicorn/no-null -- DOM queries return null for missing elements.
-        file: null,
-        emptyHeading: true,
-        emptyGuidance: true,
-      }
-      expect(view).toMatchObject(to === 'done' ? emptyView : { select: { value: to, disabled: false }, labels: 2 })
+      expect(view).toMatchObject(expected)
     },
   )
+})
+
+describe('concurrent review updates', () => {
+  afterEach(resetFixture)
 
   test.each([
     ['changes_requested', 'before', 'changes_requested'],
@@ -197,19 +278,16 @@ describe('covers issue review target controls', () => {
       const refresh = (): void => {
         rerender(reviewTargetsView([{ ...first, reviewStatus: canonicalStatus }]))
       }
-      if (refreshTiming === 'before') {
-        refresh()
-      }
+      timing[refreshTiming].before(refresh)
       expect(screen.getByRole('combobox')).toMatchObject({ value: pendingStatus, disabled: true })
       fireEvent.change(screen.getByRole('combobox'), { target: { value: 'done' } })
       expect(setAttachmentReviewStatus).toHaveBeenCalledOnce()
       await act(async () => {
         pending.resolve(success)
+        await pending.promise
       })
       expect(screen.getByRole('combobox')).toHaveProperty('disabled', refreshTiming === 'after')
-      if (refreshTiming === 'after') {
-        refresh()
-      }
+      timing[refreshTiming].after(refresh)
       expect({ select: screen.getByRole('combobox'), status: screen.queryByRole('status') }).toMatchObject({
         select: { value: canonicalStatus, disabled: false },
         // oxlint-disable-next-line unicorn/no-null -- An explicit null clears the review selection.
@@ -243,6 +321,7 @@ describe('covers issue review target controls', () => {
     rerender(reviewTargetsView([first, { ...second, reviewStatus: 'in_review' }]))
     await act(async () => {
       pending.resolve({ message: 'Target changed. Refresh and try again.', ok: false, status: 409 })
+      await pending.promise
     })
     expect(screen.getByRole('alert').textContent).toBe('Target changed. Refresh and try again.')
     expect(screen.getByRole('combobox', { name: 'first.pdfのレビューステータス' })).toHaveProperty('value', 'in_review')
@@ -255,7 +334,9 @@ describe('covers issue review target controls', () => {
   })
 
   test('handles a transport failure without exposing diagnostics or changing canonical selection', async () => {
-    vi.mocked(setAttachmentReviewStatus).mockRejectedValue(new Error('Private database diagnostics'))
+    vi.mocked(setAttachmentReviewStatus).mockRejectedValue(
+      new ReviewTransportError({ message: 'Private database diagnostics' }),
+    )
     render(reviewTargetsView([attachment('first')]))
     fireEvent.click(screen.getByRole('checkbox'))
     const alert = await screen.findByRole('alert')
@@ -263,6 +344,10 @@ describe('covers issue review target controls', () => {
     expect(screen.getByRole('checkbox')).toHaveProperty('checked', false)
     expect(screen.getByRole('checkbox')).toHaveProperty('disabled', false)
   })
+})
+
+describe('review target presentation', () => {
+  afterEach(resetFixture)
 
   test('puts in-review targets first with deterministic ties and gives access links in the focused view', () => {
     render(
@@ -282,9 +367,11 @@ describe('covers issue review target controls', () => {
         .getAllByRole('link')
         .map((link) => link.textContent),
     ).toStrictEqual(['a.pdf', 'b.pdf', 'z.pdf'])
-    expect(screen.getByRole('link', { name: 'a.pdf' }).getAttribute('href')).toBe('/api/files/a?workspace=workspace')
-    expect(screen.getByRole('link', { name: 'b.pdf' }).getAttribute('href')).toBe('https://example.com/b')
-    expect(screen.getByRole('link', { name: '課題全体に戻る' }).getAttribute('href')).toBe(issueHref)
+    expect({
+      file: screen.getByRole('link', { name: 'a.pdf' }).getAttribute('href'),
+      url: screen.getByRole('link', { name: 'b.pdf' }).getAttribute('href'),
+      back: screen.getByRole('link', { name: '課題全体に戻る' }).getAttribute('href'),
+    }).toStrictEqual({ file: '/api/files/a?workspace=workspace', url: 'https://example.com/b', back: issueHref })
     expect(screen.getByText('レビュー待ち: 2件')).toBeInstanceOf(Element)
     expect(screen.getByText('レビュー対象を選択 (1)').closest('details')).toHaveProperty('open', false)
   })
@@ -327,14 +414,24 @@ describe('covers issue review target controls', () => {
         ),
       )
       expect(screen.getByRole('heading', { name: 'レビュー対象 (1)' })).toBeInstanceOf(Element)
-      expect(screen.queryByText('finished-file.pdf')).toBeNull()
-      expect(screen.queryByText('finished-url.pdf')).toBeNull()
-      expect(screen.queryByRole('checkbox', { name: 'finished-file.pdfをレビュー対象にする' })).toBeNull()
-      expect(screen.queryByRole('checkbox', { name: 'finished-url.pdfをレビュー対象にする' })).toBeNull()
+      expect(
+        ['finished-file.pdf', 'finished-url.pdf'].map((name) => ({
+          name,
+          listed: Boolean(screen.queryByText(name)),
+          selectable: Boolean(screen.queryByRole('checkbox', { name: `${name}をレビュー対象にする` })),
+        })),
+      ).toStrictEqual([
+        { name: 'finished-file.pdf', listed: false, selectable: false },
+        { name: 'finished-url.pdf', listed: false, selectable: false },
+      ])
       expect(screen.getByText('レビュー対象を選択 (1)')).toBeInstanceOf(Element)
       expect(screen.queryAllByRole('checkbox', { hidden: true })).toHaveLength(2)
     },
   )
+})
+
+describe('review links and focused view', () => {
+  afterEach(resetFixture)
 
   test('retains React standard protection for executable URLs in browser and server rendering', () => {
     const target = { ...attachment('unsafe', 'in_review', 'url'), url: REJECTED_SCRIPT_URL }
@@ -396,65 +493,26 @@ describe('covers issue review target controls', () => {
   })
 
   test('renders focused issue context, status, access links, and back navigation on the server without full issue sections', () => {
-    const initialData: IssueDetailInitialData = {
-      attachments: [attachment('spec', 'in_review')],
-      children: [],
-      comments: [],
-      currentUserId: 'user',
-      issue: {
-        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
-        assignee_id: null,
-        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
-        assignee_name: null,
-        body: 'Full body',
-        created_at: 1,
-        customFields: [],
-        id: 'issue',
-        number: 1,
-        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
-        parent_id: null,
-        priority: 'medium',
-        project_id: 'project',
-        project_key: 'PROJ',
-        project_name: 'Project',
-        reviewTargets: [],
-        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
-        sprint_id: null,
-        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
-        status_category: null,
-        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
-        status_id: null,
-        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
-        status_key: null,
-        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
-        status_name: null,
-        title: 'Review this issue',
-        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
-        type_id: null,
-        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
-        type_key: null,
-        // oxlint-disable-next-line unicorn/no-null -- The issue DTO uses null for this unset field.
-        type_name: null,
-        updated_at: 1,
-      },
-      links: [],
-      members: [],
-      // oxlint-disable-next-line unicorn/no-null -- The issue detail DTO has no parent.
-      parent: null,
-      reviewTargetsFocused: true,
-      statuses: [],
-      taskTypes: [],
-    }
     const html = renderToStaticMarkup(<IssueDetail workspaceSlug='workspace' initialData={initialData} />)
     const parsed = new DOMParser().parseFromString(html, 'text/html')
-    expect(parsed.querySelector('h1')?.textContent).toBe('Review this issue')
-    expect(parsed.querySelector('select')?.textContent).toBe('修正中レビュー中要修正完了')
-    expect(parsed.querySelector('option[selected]')?.getAttribute('value')).toBe('in_review')
-    expect(parsed.querySelector('a[href="/api/files/spec?workspace=workspace"]')?.textContent).toBe('spec.pdf')
-    expect(parsed.body.textContent).toContain('課題全体に戻る')
-    expect(parsed.body.textContent).not.toContain('Full description')
-    expect(parsed.body.textContent).not.toContain('Full comments')
-    expect(parsed.body.textContent).not.toContain('Full sidebar')
-    expect(parsed.querySelector('noscript')?.textContent).toContain('JavaScript')
+    expect({
+      heading: parsed.querySelector('h1')?.textContent,
+      options: parsed.querySelector('select')?.textContent,
+      selected: parsed.querySelector('option[selected]')?.getAttribute('value'),
+      file: parsed.querySelector('a[href="/api/files/spec?workspace=workspace"]')?.textContent,
+      back: parsed.body.textContent.includes('課題全体に戻る'),
+      fullSections: ['Full description', 'Full comments', 'Full sidebar'].filter((name) =>
+        parsed.body.textContent.includes(name),
+      ),
+      noScript: parsed.querySelector('noscript')?.textContent.includes('JavaScript'),
+    }).toStrictEqual({
+      heading: 'Review this issue',
+      options: '修正中レビュー中要修正完了',
+      selected: 'in_review',
+      file: 'spec.pdf',
+      back: true,
+      fullSections: [],
+      noScript: true,
+    })
   })
 })
