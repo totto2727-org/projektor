@@ -50,6 +50,13 @@ export const MetricHelp = ({ id }: { id: MetricId }): JSX.Element => {
       setPosition(computeMetricHelpPosition(rect))
     }
   }, [])
+  const closeHelp = useCallback(() => {
+    setOpen(false)
+  }, [])
+  const openHelp = useCallback(() => {
+    reposition()
+    setOpen(true)
+  }, [reposition])
   useEffect((): (() => void) | undefined => {
     if (!open) {
       return undefined
@@ -71,12 +78,11 @@ export const MetricHelp = ({ id }: { id: MetricId }): JSX.Element => {
         setOpen(false)
       }
     }
-    let width = window.innerWidth
+    const width = window.innerWidth
     const resize = (): void => {
       if (window.innerWidth === width) {
         reposition()
       } else {
-        width = window.innerWidth
         setOpen(false)
       }
     }
@@ -103,14 +109,7 @@ export const MetricHelp = ({ id }: { id: MetricId }): JSX.Element => {
         aria-label={`About ${definition.label}`}
         aria-expanded={open}
         aria-describedby={open ? popoverId : undefined}
-        onClick={() => {
-          if (open) {
-            setOpen(false)
-          } else {
-            reposition()
-            setOpen(true)
-          }
-        }}
+        onClick={open ? closeHelp : openHelp}
       >
         <span aria-hidden='true'>ⓘ</span>
       </button>
