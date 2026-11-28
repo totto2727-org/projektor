@@ -113,14 +113,14 @@ describe('issue and related pure data queries', () => {
   test('preserves pagination tie-break, cursor total null, body omission and optional rollups', async () => {
     const { db } = await seedDatabase()
     const visibility = eq(schema.issues.projectId, 'pa')
-    const page = await runTestEffect(issues.listIssues(db, 'wa', { limit: 1, includeRollups: true }, visibility))
+    const page = await runTestEffect(issues.listIssues(db, 'wa', { limit: 1, includeRollups: true, visibility }))
     expect(page.total).toBe(2)
     expect(page.items[0].id).toBe('i2')
     expect(page.items[0]).not.toHaveProperty('body')
     expect(page.items[0]).toHaveProperty('assignee_name', null)
     expect(page.items[0].rollup).toStrictEqual({ byStatus: {}, done: 0, remaining: 0, total: 0 })
     const next = await runTestEffect(
-      issues.listIssues(db, 'wa', { limit: 1, cursor: { createdAt: 100, id: 'i2' }, includeBody: true }, visibility),
+      issues.listIssues(db, 'wa', { limit: 1, cursor: { createdAt: 100, id: 'i2' }, includeBody: true, visibility }),
     )
     expect(next.total).toBeNull()
     expect(next.nextCursor).toBeNull()
@@ -163,12 +163,11 @@ describe('issue and related pure data queries', () => {
   test('preserves batch ordering, canonical padded refs, dedup and missing literals', async () => {
     const { db } = await seedDatabase()
     const page = await runTestEffect(
-      issues.getIssuesBatch(
-        db,
-        'wa',
-        { refs: ['A-02', 'A-999', 'H-1'], ids: ['i1', 'i2', 'other'] },
-        eq(schema.issues.projectId, 'pa'),
-      ),
+      issues.getIssuesBatch(db, 'wa', {
+        refs: ['A-02', 'A-999', 'H-1'],
+        ids: ['i1', 'i2', 'other'],
+        visibility: eq(schema.issues.projectId, 'pa'),
+      }),
     )
     expect(page.items.map((item) => item.id)).toStrictEqual(['i2', 'i1'])
     expect(page.missing).toStrictEqual(['A-999', 'H-1', 'other'])
@@ -209,7 +208,11 @@ describe('issue and related pure data queries', () => {
   test('returns the existing search keys and sanitizes FTS operators literally', async () => {
     const { db } = await seedDatabase()
     const rows = await runTestEffect(
-      issues.searchIssues(db, 'wa', { query: 'needle', limit: 20 }, { sql: 'i.project_id = ?', params: ['pa'] }),
+      issues.searchIssues(db, 'wa', {
+        query: 'needle',
+        limit: 20,
+        visibility: { sql: 'i.project_id = ?', params: ['pa'] },
+      }),
     )
     const columnValues = rows.map((row) => Object.fromEntries(Object.entries(row)))
     expect(columnValues).toStrictEqual([

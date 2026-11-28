@@ -253,12 +253,10 @@ export const getIssuesBatch = async function getIssuesBatch(ctx: ServiceCtx, raw
     }
   })
   const page = await Effect.runPromise(
-    issueQueries.getIssuesBatch(
-      ctx.db,
-      ctx.workspaceId,
-      result.data,
-      visibleProjectPredicate(ctx, schema.issues.projectId) ?? undefined,
-    ),
+    issueQueries.getIssuesBatch(ctx.db, ctx.workspaceId, {
+      ...result.data,
+      visibility: visibleProjectPredicate(ctx, schema.issues.projectId),
+    }),
   )
   return { ...page, items: page.items.map((item) => withIssueUrl(item)) }
 }

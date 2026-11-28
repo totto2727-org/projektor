@@ -15,6 +15,7 @@ import type { DataQueryError } from './errors.ts'
 
 export { ISSUE_REF_PATTERN } from '#contracts/issue-ref.ts'
 export interface IssueListOptions {
+  visibility?: SQL
   review?: ReviewFilter
   status?: typeof schema.issues.$inferSelect.status
   statusId?: string
@@ -248,14 +249,10 @@ const issueDateRange = function issueDateRange(
   ]
 }
 
-const listConditions = function listConditions(
-  workspaceId: string,
-  options: IssueListOptions,
-  visibility?: SQL,
-): (SQL | undefined)[] {
+const listConditions = function listConditions(workspaceId: string, options: IssueListOptions): (SQL | undefined)[] {
   const conditions: (SQL | undefined)[] = [eq(schema.issues.workspaceId, workspaceId)]
-  if (visibility) {
-    conditions.push(visibility)
+  if (options.visibility) {
+    conditions.push(options.visibility)
   }
   conditions.push(
     ...issueWorkflowConditions(options),
@@ -326,12 +323,11 @@ export const listIssues = function listIssues(
   db: D1Database,
   workspaceId: string,
   options: IssueListOptions,
-  visibility?: SQL,
 ): Effect.Effect<IssuePage, DataQueryError> {
   return Effect.gen(function* () {
     const page = yield* queryEffect('listIssues', async () => {
       const orm = drizzle(db, { schema })
-      const conditions = listConditions(workspaceId, options, visibility)
+      const conditions = listConditions(workspaceId, options)
       const { cursor } = options
       const pageConditions = cursor
         ? [
@@ -372,6 +368,7 @@ export const listIssues = function listIssues(
   })
 }
 export interface IssueBatchOptions {
+  visibility?: SQL
   refs?: Readonly<string[]>
   ids?: Readonly<string[]>
   includeBody?: boolean
@@ -397,7 +394,6 @@ export const getIssuesBatch = function getIssuesBatch(
   db: D1Database,
   workspaceId: string,
   options: IssueBatchOptions,
-  visibility?: SQL,
 ): Effect.Effect<IssueBatch, DataQueryError> {
   return Effect.gen(function* () {
     const selection = yield* queryEffect('getIssuesBatch', async () => {
@@ -431,7 +427,7 @@ export const getIssuesBatch = function getIssuesBatch(
       const ids = [...new Set(order.flatMap(({ id }) => (Predicate.isNullish(id) || String.isEmpty(id) ? [] : [id])))]
       const rows = await selectInChunks(orm, ids, (chunk) =>
         issueSelect(db).where(
-          and(eq(schema.issues.workspaceId, workspaceId), inArray(schema.issues.id, chunk), visibility),
+          and(eq(schema.issues.workspaceId, workspaceId), inArray(schema.issues.id, chunk), options.visibility),
         ),
       )
       return { order, rows }
@@ -469,6 +465,7 @@ export const getIssuesBatch = function getIssuesBatch(
 }
 
 export interface IssueSearchOptions {
+  visibility?: IssueSearchVisibility
   review?: ReviewFilter
   query: string
   limit: number
@@ -492,7 +489,6 @@ export const searchIssues = function searchIssues(
   db: D1Database,
   workspaceId: string,
   options: IssueSearchOptions,
-  visibility?: IssueSearchVisibility,
 ): Effect.Effect<IssueSearchRow[], DataQueryError> {
   return queryEffect('searchIssues', async (): Promise<IssueSearchRow[]> => {
     const query = options.query
@@ -512,6 +508,7 @@ export const searchIssues = function searchIssues(
       clauses.push('AND i.project_id = ?')
       params.push(options.projectId)
     }
+    const { visibility } = options
     if (visibility) {
       clauses.push(`AND ${visibility.sql}`)
       params.push(...visibility.params)

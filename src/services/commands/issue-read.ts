@@ -69,15 +69,11 @@ export const listIssues = async function listIssues(ctx: ServiceCtx, raw: unknow
           new ValidationError(validationIssues([`Unknown custom field key: ${filters.cfKey}`], {})),
         )
       }
-      return yield* issueQueries.listIssues(
-        ctx.db,
-        ctx.workspaceId,
-        {
-          ...filters,
-          customField: field ? { id: field.id, op: filters.cfOp, value: filters.cfValue } : undefined,
-        },
-        visibleProjectPredicate(ctx, schema.issues.projectId) ?? undefined,
-      )
+      return yield* issueQueries.listIssues(ctx.db, ctx.workspaceId, {
+        ...filters,
+        customField: field ? { id: field.id, op: filters.cfOp, value: filters.cfValue } : undefined,
+        visibility: visibleProjectPredicate(ctx, schema.issues.projectId),
+      })
     }),
   )
   return { ...page, items: page.items.map((item) => withIssueUrl(item)) }
@@ -471,11 +467,11 @@ export const searchIssues = async function searchIssues(
     : result.data.projectId
 
   return Effect.runPromise(
-    issueQueries.searchIssues(
-      ctx.db,
-      ctx.workspaceId,
-      { query, limit, projectId },
-      visibleProjectSqlFragment(ctx, 'i.project_id') ?? undefined,
-    ),
+    issueQueries.searchIssues(ctx.db, ctx.workspaceId, {
+      query,
+      limit,
+      projectId,
+      visibility: visibleProjectSqlFragment(ctx, 'i.project_id'),
+    }),
   )
 }

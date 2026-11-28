@@ -106,7 +106,9 @@ export const readDataIssuePage = function readDataIssuePage(
     const visibility = yield* checkedPageRead(() =>
       visibleProjectPredicate(scope, workspaceId, schema.issues.projectId),
     )
-    const page = yield* issueQueries.listIssues(db, workspaceId, options, visibility).pipe(Effect.mapError(dataError))
+    const page = yield* issueQueries
+      .listIssues(db, workspaceId, { ...options, visibility })
+      .pipe(Effect.mapError(dataError))
     const targets = yield* listIssueReviewTargets(
       db,
       workspaceId,
