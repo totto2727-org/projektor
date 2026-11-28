@@ -84,6 +84,7 @@ const useWikiSearchSelection = function useWikiSearchSelection(
   return onSelectSearchResult
 }
 
+// oxlint-disable-next-line eslint/max-lines-per-function -- One sidebar owns drawer accessibility, the URL form, search selection and verification controls.
 export const WikiSidebar = ({
   workspaceSlug,
   projectId,
@@ -140,6 +141,7 @@ export const WikiSidebar = ({
     >
       <ScopeControl projectId={projectId} />
       {!isPublicViewer && (
+        // oxlint-disable-next-line react/forbid-component-props -- Button applies full width and mobile target size to the create control.
         <Button variant='primary' onClick={onCreate} className='w-full mb-4 max-sm:min-h-[44px]'>
           + New page
         </Button>
@@ -170,6 +172,7 @@ export const WikiSidebar = ({
           filterTags={filterTags}
           onFilterTagsChange={onFilterTagsChange}
         />
+        {/* oxlint-disable-next-line react/forbid-component-props -- Button applies the filter form's full-width layout to its submit control. */}
         <Button type='submit' variant='outline' size='sm' className='w-full mb-3'>
           Search / apply filters
         </Button>
