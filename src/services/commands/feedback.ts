@@ -86,14 +86,15 @@ const resolveCorsAllowOrigin = function resolveCorsAllowOrigin(
   requestOrigin: string | null,
 ): string | undefined {
   const origins = source.allowed_origins ?? ''
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Existing stored origin JSON is consulted through includes after the INSERT, including its historical failure behavior.
-  const allowed = String.isNonEmpty(origins) ? (JSON.parse(origins) as string[]) : undefined
-  return allowed &&
-    Predicate.isNotNullish(requestOrigin) &&
-    String.isNonEmpty(requestOrigin) &&
-    allowed.includes(requestOrigin)
-    ? requestOrigin
-    : undefined
+  const allowed: unknown = String.isNonEmpty(origins) ? JSON.parse(origins) : undefined
+  if (!Predicate.isTruthy(allowed) || Predicate.isNullish(requestOrigin) || !String.isNonEmpty(requestOrigin)) {
+    return undefined
+  }
+  if (!Predicate.isString(allowed) && !globalThis.Array.isArray(allowed)) {
+    // oxlint-disable-next-line rules/require-tagged-error -- A truthy stored JSON value without includes raises this native TypeError after the feedback row is written.
+    throw new TypeError('allowed.includes is not a function')
+  }
+  return allowed.includes(requestOrigin) ? requestOrigin : undefined
 }
 
 export const submitFeedback = Effect.fn('submitFeedback')(function* (

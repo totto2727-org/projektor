@@ -28,7 +28,7 @@ export interface FeedbackSourceView {
   name: string
   description: string | null
   isActive: boolean
-  allowedOrigins: string[] | null
+  allowedOrigins: unknown
   tokenPreview: string
   createdAt: number
   revokedAt: number | null
@@ -38,9 +38,8 @@ export interface FeedbackSourceDetailView extends FeedbackSourceView {
   projectId: string
 }
 
-const parseAllowedOrigins = function parseAllowedOrigins(stored: string | null): string[] | undefined {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Source management stores allowedOrigins as JSON and returns historical values without revalidating them.
-  return Predicate.isString(stored) && String.isNonEmpty(stored) ? (JSON.parse(stored) as string[]) : undefined
+const parseAllowedOrigins = function parseAllowedOrigins(stored: string | null): unknown {
+  return Predicate.isString(stored) && String.isNonEmpty(stored) ? JSON.parse(stored) : undefined
 }
 
 const newRawToken = Effect.gen(function* () {

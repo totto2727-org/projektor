@@ -114,15 +114,15 @@ export const wikiReadTools: MCPTool[] = [
       'update_wiki_page (that would overwrite the page with the fragment) — use patch_wiki_page. ' +
       'See /projektor/agents/response-conventions/.',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires slug; the handler separately checks maxChars and preserves optional cursor and section.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP route validates the required string slug and non-null cursor/section strings; direct calls retain their original destructuring behavior.
       const { slug, maxChars, cursor, section } = input as {
         slug: string
-        maxChars?: number
-        cursor?: string
-        section?: string
+        maxChars?: unknown
+        cursor?: string | null
+        section?: string | null
       }
       const max = maxChars ?? WIKI_DEFAULT_MAX_CHARS
-      if (!Number.isInteger(max) || max < MIN_WIKI_WINDOW_CHARS || max > WIKI_MAX_CHARS) {
+      if (!Predicate.isNumber(max) || !Number.isInteger(max) || max < MIN_WIKI_WINDOW_CHARS || max > WIKI_MAX_CHARS) {
         throw new ValidationError(
           validationIssues([], { maxChars: [`must be an integer from ${MIN_WIKI_WINDOW_CHARS} to ${WIKI_MAX_CHARS}`] }),
         )
@@ -136,7 +136,7 @@ export const wikiReadTools: MCPTool[] = [
         if (Predicate.isNullish(body)) {
           return { ...rest, outline, section, sectionFound: false }
         }
-        const sectionWindow = windowText(body, { cursor, max })
+        const sectionWindow = windowText(body, { cursor: cursor ?? undefined, max })
         return {
           ...rest,
           ...fieldsInOrder([
@@ -149,7 +149,7 @@ export const wikiReadTools: MCPTool[] = [
           ...(isNonEmptyText(sectionWindow.next) ? { next: sectionWindow.next } : {}),
         }
       }
-      const contentWindow = windowText(full, { cursor, max })
+      const contentWindow = windowText(full, { cursor: cursor ?? undefined, max })
       return {
         ...rest,
         ...fieldsInOrder([
