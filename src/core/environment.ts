@@ -1,5 +1,5 @@
 import { WorkerEnvironment, WorkerExecutionContext } from 'alchemy/Cloudflare/Workers'
-import { Predicate, Effect, Schema } from 'effect'
+import { Cause, Predicate, Effect, Schema } from 'effect'
 
 import type { CoreEnv } from '#types/env.ts'
 
@@ -107,7 +107,7 @@ export const coreEnvironment: CoreEnvironmentSource = Effect.gen(function* () {
     },
   }
   if (!isCoreEnvironment(resolved)) {
-    return yield* Effect.die(new Error('Invalid Core Worker bindings'))
+    return yield* Effect.die(new Cause.IllegalArgumentError('Invalid Core Worker bindings'))
   }
   return resolved
 })
