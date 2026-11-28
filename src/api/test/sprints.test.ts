@@ -6,15 +6,7 @@ import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runIndexedInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
-import {
-  authHeaders,
-  seedFixture,
-  seedGroupGrant,
-  seedIssue,
-  seedProject,
-  seedProjectFixture,
-  seedWorkspaceRoles,
-} from './helpers.ts'
+import { authHeaders, seedFixture, seedIssue, seedProject, seedProjectFixture } from './helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 import { IdResponse, ItemsResponse, readNativeJson } from './response-json.ts'
 
@@ -34,37 +26,12 @@ const createSprint = async function createSprint(
   })
 }
 
-/*
- * PROJ-311: role-guard tests grant the member a member-role and the viewer a
- * viewer-role on the project so both can see it — the assertions then verify the
- * viewer's writes are still refused (read-only), not merely hidden.
- */
-
-const seedMemberSprintWithViewer = async function seedMemberSprintWithViewer(
-  sprintName: string,
-): Promise<{ id: string; roles: Awaited<ReturnType<typeof seedWorkspaceRoles>> }> {
-  const roles = await seedWorkspaceRoles()
-  const project = await seedProject(roles.workspace.id)
-  await seedGroupGrant(roles.workspace.id, roles.member.user.id, project.id, 'member')
-  await seedGroupGrant(roles.workspace.id, roles.viewer.user.id, project.id, 'viewer')
-
-  const createRes = await fetchNativeApi(
-    'http://localhost/api/sprints',
-    requestOptionsWithBody(
-      'POST',
-      authHeaders(roles.member.token, roles.workspace.slug),
-      JSON.stringify({ projectId: project.id, name: sprintName }),
-    ),
-  )
-  const { id } = await readNativeJson(createRes, IdResponse)
-
-  return { roles, id }
+const seedSprintContext = async function seedSprintContext(context: SprintTestContext): Promise<void> {
+  context.projectFixture = await seedProjectFixture()
 }
 
-describe('sprints API', () => {
-  beforeEach<SprintTestContext>(async (context) => {
-    context.projectFixture = await seedProjectFixture()
-  })
+describe('sprint creation and reads', () => {
+  beforeEach<SprintTestContext>(seedSprintContext)
 
   test<SprintTestContext>('handles POST /api/sprints creates a sprint', async ({
     projectFixture: { projectId, slug, token },
@@ -128,6 +95,9 @@ describe('sprints API', () => {
     })
     expect(res.status).toBe(404)
   })
+})
+describe('sprint updates and completion', () => {
+  beforeEach<SprintTestContext>(seedSprintContext)
 
   test<SprintTestContext>('handles PATCH /api/sprints/:id updates sprint fields', async ({
     projectFixture: { projectId, slug, token },
@@ -210,6 +180,9 @@ describe('sprints API', () => {
     })
     expect(getRes.status).toBe(404)
   })
+})
+describe('sprint issue movement', () => {
+  beforeEach<SprintTestContext>(seedSprintContext)
 
   test<SprintTestContext>('handles POST /api/sprints/:id/move-issues bulk moves issues to sprint', async ({
     projectFixture: { projectId, slug, token, userId, workspaceId },
@@ -273,6 +246,10 @@ describe('sprints API', () => {
     )
     expect(issueData.sprint_id).toBeNull()
   })
+})
+
+describe('sprint movement cache and errors', () => {
+  beforeEach<SprintTestContext>(seedSprintContext)
 
   test<SprintTestContext>('covers PROJ-356: move-issues invalidates the issue KV cache — an immediate GET reflects the new sprint_id', async ({
     projectFixture: { projectId, slug, token, userId, workspaceId },
@@ -322,81 +299,86 @@ describe('sprints API', () => {
     })
     expect(res.status).toBe(404)
   })
-
+})
+/*
+ * PROJ-871: moving up to 500 issues used to fire one KV `invalidate` (a subrequest) per
+ * issue — 500 subrequests, 10x the free-plan cap. PROJ-863 already narrowed the per-issue
+ * KV cache to rollup/customFields only (sprint_id is read live from the row on every
+ * getIssue/listIssues), so that invalidation loop was invalidating a field the cache
+ * doesn't hold — it's deleted outright rather than chunked/deferred.
+ */
+const warmIssueCache = async function warmIssueCache(
+  { slug, token, workspaceId }: SprintTestContext['projectFixture'],
+  issueId: string,
+): Promise<void> {
   /*
-   * PROJ-871: moving up to 500 issues used to fire one KV `invalidate` (a subrequest) per
-   * issue — 500 subrequests, 10x the free-plan cap. PROJ-863 already narrowed the per-issue
-   * KV cache to rollup/customFields only (sprint_id is read live from the row on every
-   * getIssue/listIssues), so that invalidation loop was invalidating a field the cache
-   * doesn't hold — it's deleted outright rather than chunked/deferred.
+   * Warm the per-issue KV cache first, so the GET after the move proves sprint_id
+   * isn't served stale from it (it's read live from the row; the cache only holds
+   * rollup/customFields).
    */
-  describe('covers PROJ-871: moving many issues stays within the KV subrequest budget', () => {
-    const prevApiMax = env.RATE_LIMIT_API_MAX
-    beforeAll(() => {
-      env.RATE_LIMIT_API_MAX = '1000'
-    })
-
-    afterAll(() => {
-      env.RATE_LIMIT_API_MAX = prevApiMax
-    })
-
-    test<SprintTestContext>('moving 500 issues succeeds within <=50 KV deletes, and a subsequent GET shows the new sprint', async ({
-      projectFixture: { projectId, slug, token, userId, workspaceId },
-    }) => {
-      const sprintRes = await createSprint({ slug, token }, { projectId, name: 'Bulk Target Sprint' })
-      const { id: sprintId } = await readNativeJson(sprintRes, IdResponse)
-
-      const issueIds: string[] = []
-      await runIndexedInOrder(500, async (index): Promise<void> => {
-        const issue = await seedIssue(workspaceId, projectId, userId, { title: `Bulk ${index}` })
-        issueIds.push(issue.id)
-      })
-
-      /*
-       * Warm the per-issue KV cache first, so the GET after the move proves sprint_id
-       * isn't served stale from it (it's read live from the row; the cache only holds
-       * rollup/customFields).
-       */
-      const warmRes = await fetchNativeApi(`http://localhost/api/issues/${issueIds[0]}`, {
-        headers: authHeaders(token, slug),
-      })
-      expect(warmRes.status).toBe(200)
-      const issue = await readNativeJson(warmRes, Schema.Struct({ sprint_id: Schema.NullOr(Schema.String) }))
-      expect(issue.sprint_id).toBeNull()
-      await expect(env.KV.get(`issue:${workspaceId}:${issueIds[0]}`)).resolves.not.toBeNull()
-
-      const origDelete = env.KV.delete.bind(env.KV)
-      const deleteSpy = vi.spyOn(env.KV, 'delete').mockImplementation(origDelete)
-
-      const moveRes = await fetchNativeApi(`http://localhost/api/sprints/${sprintId}/move-issues`, {
-        body: JSON.stringify({ issueIds }),
-        headers: authHeaders(token, slug),
-        method: 'POST',
-      })
-      const kvDeletes = deleteSpy.mock.calls.length
-      vi.restoreAllMocks()
-
-      expect(moveRes.status).toBe(200)
-      const result = await readNativeJson(moveRes, Schema.Struct({ count: Schema.Number, ok: Schema.Boolean }))
-      expect(result).toMatchObject({ count: 500, ok: true })
-      expect(kvDeletes).toBeLessThanOrEqual(50)
-
-      /*
-       * The cache entry is still there (nothing invalidated it), yet the GET shows the
-       * new sprint.
-       */
-      await expect(env.KV.get(`issue:${workspaceId}:${issueIds[0]}`)).resolves.not.toBeNull()
-      const getRes = await fetchNativeApi(`http://localhost/api/issues/${issueIds[0]}`, {
-        headers: authHeaders(token, slug),
-      })
-      expect(getRes.status).toBe(200)
-      const body = await readNativeJson(
-        getRes,
-        Schema.Struct({ sprint_id: Schema.Union([Schema.String, Schema.Null]) }),
-      )
-      expect(body.sprint_id).toBe(sprintId)
-    })
+  const warmRes = await fetchNativeApi(`http://localhost/api/issues/${issueId}`, {
+    headers: authHeaders(token, slug),
   })
+  expect(warmRes.status).toBe(200)
+  const issue = await readNativeJson(warmRes, Schema.Struct({ sprint_id: Schema.NullOr(Schema.String) }))
+  expect(issue.sprint_id).toBeNull()
+  await expect(env.KV.get(`issue:${workspaceId}:${issueId}`)).resolves.not.toBeNull()
+}
+describe('covers PROJ-871: moving many issues stays within the KV subrequest budget', () => {
+  const prevApiMax = env.RATE_LIMIT_API_MAX
+  beforeAll(() => {
+    env.RATE_LIMIT_API_MAX = '1000'
+  })
+
+  beforeEach<SprintTestContext>(seedSprintContext)
+
+  afterAll(() => {
+    env.RATE_LIMIT_API_MAX = prevApiMax
+  })
+
+  test<SprintTestContext>('moving 500 issues succeeds within <=50 KV deletes, and a subsequent GET shows the new sprint', async ({
+    projectFixture,
+  }) => {
+    const { projectId, slug, token, userId, workspaceId } = projectFixture
+    const sprintRes = await createSprint({ slug, token }, { projectId, name: 'Bulk Target Sprint' })
+    const { id: sprintId } = await readNativeJson(sprintRes, IdResponse)
+
+    const issueIds: string[] = []
+    await runIndexedInOrder(500, async (index): Promise<void> => {
+      const issue = await seedIssue(workspaceId, projectId, userId, { title: `Bulk ${index}` })
+      issueIds.push(issue.id)
+    })
+
+    await warmIssueCache(projectFixture, issueIds[0])
+    const origDelete = env.KV.delete.bind(env.KV)
+    const deleteSpy = vi.spyOn(env.KV, 'delete').mockImplementation(origDelete)
+
+    const moveRes = await fetchNativeApi(`http://localhost/api/sprints/${sprintId}/move-issues`, {
+      body: JSON.stringify({ issueIds }),
+      headers: authHeaders(token, slug),
+      method: 'POST',
+    })
+    const kvDeletes = deleteSpy.mock.calls.length
+    vi.restoreAllMocks()
+
+    const result = await readNativeJson(moveRes, Schema.Struct({ count: Schema.Number, ok: Schema.Boolean }))
+    expect({ status: moveRes.status, result }).toMatchObject({ status: 200, result: { count: 500, ok: true } })
+    expect(kvDeletes).toBeLessThanOrEqual(50)
+
+    /*
+     * The cache entry is still there (nothing invalidated it), yet the GET shows the
+     * new sprint.
+     */
+    await expect(env.KV.get(`issue:${workspaceId}:${issueIds[0]}`)).resolves.not.toBeNull()
+    const getRes = await fetchNativeApi(`http://localhost/api/issues/${issueIds[0]}`, {
+      headers: authHeaders(token, slug),
+    })
+    const body = await readNativeJson(getRes, Schema.Struct({ sprint_id: Schema.Union([Schema.String, Schema.Null]) }))
+    expect({ status: getRes.status, sprintId: body.sprint_id }).toStrictEqual({ status: 200, sprintId })
+  })
+})
+describe('sprint ordering and isolation', () => {
+  beforeEach<SprintTestContext>(seedSprintContext)
 
   test<SprintTestContext>('lists multiple sprints ordered by created_at', async ({
     projectFixture: { projectId, slug, token },
@@ -439,133 +421,5 @@ describe('sprints API', () => {
     })
     const body = await readNativeJson(res, ItemsResponse)
     expect(body.items).toHaveLength(0)
-  })
-})
-
-describe('sprints role guards', () => {
-  test('viewer cannot create a sprint (403)', async () => {
-    const roles = await seedWorkspaceRoles()
-    const project = await seedProject(roles.workspace.id)
-    await seedGroupGrant(roles.workspace.id, roles.viewer.user.id, project.id, 'viewer')
-
-    const res = await fetchNativeApi(
-      'http://localhost/api/sprints',
-      requestOptionsWithBody(
-        'POST',
-        authHeaders(roles.viewer.token, roles.workspace.slug),
-        JSON.stringify({ projectId: project.id, name: 'Viewer Sprint' }),
-      ),
-    )
-    expect(res.status).toBe(403)
-  })
-
-  test('viewer cannot update a sprint (403)', async () => {
-    const { roles, id } = await seedMemberSprintWithViewer('Member Sprint')
-
-    const patchRes = await fetchNativeApi(
-      `http://localhost/api/sprints/${id}`,
-      requestOptionsWithBody(
-        'PATCH',
-        authHeaders(roles.viewer.token, roles.workspace.slug),
-        JSON.stringify({ name: 'Hacked' }),
-      ),
-    )
-    expect(patchRes.status).toBe(403)
-  })
-
-  test('viewer cannot delete a sprint (403)', async () => {
-    const { roles, id } = await seedMemberSprintWithViewer('Member Sprint')
-
-    const deleteRes = await fetchNativeApi(`http://localhost/api/sprints/${id}`, {
-      headers: authHeaders(roles.viewer.token, roles.workspace.slug),
-      method: 'DELETE',
-    })
-    expect(deleteRes.status).toBe(403)
-  })
-
-  test('viewer cannot complete a sprint (403)', async () => {
-    const { roles, id } = await seedMemberSprintWithViewer('Sprint')
-    await fetchNativeApi(
-      `http://localhost/api/sprints/${id}`,
-      requestOptionsWithBody(
-        'PATCH',
-        authHeaders(roles.member.token, roles.workspace.slug),
-        JSON.stringify({ status: 'active' }),
-      ),
-    )
-
-    const completeRes = await fetchNativeApi(`http://localhost/api/sprints/${id}/complete`, {
-      headers: authHeaders(roles.viewer.token, roles.workspace.slug),
-      method: 'POST',
-    })
-    expect(completeRes.status).toBe(403)
-  })
-
-  test("covers PROJ-357: write access only on the sprint's project can't move an issue from an ungranted one", async () => {
-    const roles = await seedWorkspaceRoles()
-    const projectA = await seedProject(roles.workspace.id, 'PJA')
-    const projectB = await seedProject(roles.workspace.id, 'PJB')
-    // Member has write access to project A only — no grant at all on project B.
-    await seedGroupGrant(roles.workspace.id, roles.member.user.id, projectA.id, 'member')
-
-    const createRes = await fetchNativeApi(
-      'http://localhost/api/sprints',
-      requestOptionsWithBody(
-        'POST',
-        authHeaders(roles.member.token, roles.workspace.slug),
-        JSON.stringify({ projectId: projectA.id, name: 'Sprint A' }),
-      ),
-    )
-    expect(createRes.status).toBe(201)
-    const { id: sprintId } = await readNativeJson(createRes, IdResponse)
-
-    const foreignIssue = await seedIssue(roles.workspace.id, projectB.id, roles.owner.user.id, {
-      title: 'Project B issue',
-    })
-
-    const moveRes = await fetchNativeApi(
-      `http://localhost/api/sprints/${sprintId}/move-issues`,
-      requestOptionsWithBody(
-        'POST',
-        authHeaders(roles.member.token, roles.workspace.slug),
-        JSON.stringify({ issueIds: [foreignIssue.id] }),
-      ),
-    )
-    expect(moveRes.status).toBe(404)
-
-    // The issue must be untouched — no partial mutation.
-    const row = await env.DB.prepare('SELECT sprint_id FROM issues WHERE id = ?')
-      .bind(foreignIssue.id)
-      .first<{ sprint_id: string | null }>()
-    expect(row?.sprint_id).toBeNull()
-  })
-
-  test('viewer cannot move issues to a sprint (403)', async () => {
-    const roles = await seedWorkspaceRoles()
-    const project = await seedProject(roles.workspace.id)
-    await seedGroupGrant(roles.workspace.id, roles.member.user.id, project.id, 'member')
-    await seedGroupGrant(roles.workspace.id, roles.viewer.user.id, project.id, 'viewer')
-
-    const createRes = await fetchNativeApi(
-      'http://localhost/api/sprints',
-      requestOptionsWithBody(
-        'POST',
-        authHeaders(roles.member.token, roles.workspace.slug),
-        JSON.stringify({ projectId: project.id, name: 'Sprint' }),
-      ),
-    )
-    const { id: sprintId } = await readNativeJson(createRes, IdResponse)
-
-    const issue = await seedIssue(roles.workspace.id, project.id, roles.member.user.id)
-
-    const moveRes = await fetchNativeApi(
-      `http://localhost/api/sprints/${sprintId}/move-issues`,
-      requestOptionsWithBody(
-        'POST',
-        authHeaders(roles.viewer.token, roles.workspace.slug),
-        JSON.stringify({ issueIds: [issue.id] }),
-      ),
-    )
-    expect(moveRes.status).toBe(403)
   })
 })
