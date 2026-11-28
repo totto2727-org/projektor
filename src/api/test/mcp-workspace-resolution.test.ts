@@ -1,9 +1,14 @@
-import { Schema } from 'effect'
+import { BrowserCrypto } from '@effect/platform-browser'
+import { Crypto, Effect, Schema } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
+
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { seedFixture, seedMember, seedToken } from './helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 import { ErrorMessageResponse, JsonListResponse, readNativeJson } from './response-json.ts'
+
+const fixtureUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
 
 /*
  * PROJ-348: the MCP endpoint (POST /mcp/<workspaceId>) must resolve its workspace
@@ -11,26 +16,26 @@ import { ErrorMessageResponse, JsonListResponse, readNativeJson } from './respon
  * Connectors UI can't send custom headers. The token-workspace-scope check stays the
  * security boundary: a token minted for another workspace is still rejected.
  */
-describe('covers MCP workspace resolution without X-Workspace-Slug (PROJ-348)', () => {
-  const mcpRequest = function mcpRequest(
-    workspaceId: string,
-    token: string,
-    extraHeaders?: Record<string, string>,
-  ): Promise<Response> {
-    return fetchNativeApi(
-      `http://localhost/mcp/${workspaceId}`,
-      requestOptionsWithBody(
-        'POST',
-        {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-          ...extraHeaders,
-        },
-        JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list', params: {} }),
-      ),
-    )
-  }
+const mcpRequest = async function mcpRequest(
+  workspaceId: string,
+  token: string,
+  extraHeaders?: Record<string, string>,
+): Promise<Response> {
+  return fetchNativeApi(
+    `http://localhost/mcp/${workspaceId}`,
+    requestOptionsWithBody(
+      'POST',
+      {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        ...extraHeaders,
+      },
+      JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list', params: {} }),
+    ),
+  )
+}
 
+describe('covers MCP workspace resolution without X-Workspace-Slug (PROJ-348)', () => {
   test('succeeds with only Authorization when the token matches the path workspace', async () => {
     const fixture = await seedFixture()
     const res = await mcpRequest(fixture.workspace.id, fixture.token)
@@ -53,7 +58,7 @@ describe('covers MCP workspace resolution without X-Workspace-Slug (PROJ-348)', 
 
   test('returns 404 for an unknown workspace UUID in the path', async () => {
     const fixture = await seedFixture()
-    const res = await mcpRequest(crypto.randomUUID(), fixture.token)
+    const res = await mcpRequest(await runTestEffect(fixtureUuid), fixture.token)
     expect(res.status).toBe(404)
   })
 
