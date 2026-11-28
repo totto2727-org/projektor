@@ -2,7 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm'
 import { String, Predicate, Number } from 'effect'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
-import type { WikiRevisionPrecondition } from '#contracts/wiki-revision.ts'
+import { decodeWikiRevisionPrecondition } from '#contracts/wiki-revision.ts'
 import { drizzle, schema } from '#db'
 
 import { assertProjectAccess } from './access.ts'
@@ -286,12 +286,13 @@ export const authorizeWikiPageCreate = async function authorizeWikiPageCreate(
 export const authorizeWikiPageUpdate = async function authorizeWikiPageUpdate(
   ctx: ServiceCtx,
   page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
-  { precondition, parentId }: { precondition: WikiRevisionPrecondition; parentId: string | null | undefined },
+  input: { baseRevisionId?: string | null | undefined; parentId?: string | null | undefined },
 ): Promise<{ now: number; orm: ReturnType<typeof drizzle<typeof schema>> }> {
   await requireWikiWrite(ctx, page.projectId)
   const now = currentEpochSeconds()
   const orm = drizzle(ctx.db, { schema })
-  await assertNoUpdateConflict(ctx.db, page, precondition)
+  await assertNoUpdateConflict(ctx.db, page, decodeWikiRevisionPrecondition(input, 'baseRevisionId'))
+  const { parentId } = input
   if (Predicate.isNotNullish(parentId)) {
     await validateUpdatedPageParent(ctx, parentId, page)
   }

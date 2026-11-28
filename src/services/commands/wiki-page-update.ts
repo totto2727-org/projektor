@@ -6,7 +6,6 @@ import { UpdatePageSchema } from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { wikiPagePath } from '#contracts/urls.ts'
-import { decodeWikiRevisionPrecondition } from '#contracts/wiki-revision.ts'
 import { drizzle, schema } from '#db'
 import { isUniqueConstraintError } from '#services/errors.ts'
 
@@ -298,10 +297,7 @@ export const updateWikiPage = async function updateWikiPage(
   }
   const { title, content, parentId, slug, summary } = parsed.data
   const page = await resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId)
-  const { now, orm } = await authorizeWikiPageUpdate(ctx, page, {
-    precondition: decodeWikiRevisionPrecondition(parsed.data, 'baseRevisionId'),
-    parentId,
-  })
+  const { now, orm } = await authorizeWikiPageUpdate(ctx, page, parsed.data)
 
   /*
    * PROJ-488 (R6): parse+validate frontmatter up front (before any write) when content
