@@ -58,6 +58,7 @@ describe('deployment and workspace brand styles', () => {
         BRAND_ON_ACCENT: ' ',
         BRAND_LOGO_URL: ' /logo.svg ',
       }),
+      // oxlint-disable-next-line unicorn/no-null -- The deployment DTO exposes an explicit missing on-accent value.
     ).toStrictEqual({ accent: '#123456', logoUrl: '/logo.svg', mark: '🐳', name: '🐳 Team', onAccent: null })
     expect(deploymentBrand({ BRAND_NAME: 'Deploy', BRAND_MARK: '  xyz ' }).mark).toBe('x')
   })
@@ -87,6 +88,7 @@ describe('workspace brand lookup', () => {
   test('does not look up a tenant on global or public pages', async () => {
     const { env, database } = fixture()
     database.sqlite.exec('DROP TABLE workspaces')
+    // oxlint-disable-next-line unicorn/no-null -- A missing SSR scope is represented by null at this boundary.
     await expect(runTestEffect(loadBrand(env, null))).resolves.toStrictEqual(deploymentBrand(env))
     await expect(runTestEffect(loadBrand(env, { ...scope, selection: { kind: 'global' } }))).resolves.toStrictEqual(
       deploymentBrand(env),
