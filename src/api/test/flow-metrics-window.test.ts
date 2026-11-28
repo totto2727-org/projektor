@@ -133,9 +133,13 @@ const seedIssueWithStamps = async function seedIssueWithStamps(
       userId,
       stamps.createdAt,
       stamps.createdAt,
+      // oxlint-disable-next-line unicorn/no-null -- An issue that has not entered this stage has SQL NULL for readyAt.
       stamps.readyAt ?? null,
+      // oxlint-disable-next-line unicorn/no-null -- An issue that has not entered this stage has SQL NULL for claimedAt.
       stamps.claimedAt ?? null,
+      // oxlint-disable-next-line unicorn/no-null -- An issue that has not entered this stage has SQL NULL for inReviewAt.
       stamps.inReviewAt ?? null,
+      // oxlint-disable-next-line unicorn/no-null -- An issue that has not entered this stage has SQL NULL for doneAt.
       stamps.doneAt ?? null,
       projectId,
     )
@@ -226,6 +230,79 @@ describe('covers PROJ-866: bucket-rewrite fidelity (snapshot on a representative
   })
 })
 
+const IN_WINDOW = 2000
+const seedQueryBoundIssues = async function seedQueryBoundIssues(
+  {
+    workspaceId,
+    projectId,
+    userId,
+  }: Pick<Awaited<ReturnType<typeof seedProjectFixture>>, 'workspaceId' | 'projectId' | 'userId'>,
+  since: number,
+  week: number,
+): Promise<void> {
+  /*
+   * Bulk-insert directly (one env.DB.batch, outside the counted section). All 2,000
+   * in-window issues are done inside the window, so every one of them is in the set
+   * the per-issue comment/lease lookups serve — the case that used to bind 2,000-id
+   * IN-lists in 90-id chunks (23 statements per lookup). The 1,000 long-closed issues
+   * finished before `since` and must stay out of the SQL result entirely.
+   */
+  const agentSessionId = await runTestEffect(fixtureUuid)
+  const statements: D1PreparedStatement[] = [
+    env.DB.prepare(
+      `INSERT INTO agent_sessions (id, workspace_id, issue_id, token_id, name, kind, status,
+					started_at, last_heartbeat_at, ended_at)
+				VALUES (?, ?, NULL, NULL, 'bulk', 'agent', 'ended', ?, ?, ?)`,
+    ).bind(agentSessionId, workspaceId, since, since, since),
+  ]
+  const issueIds = await runTestEffect(Effect.replicateEffect(fixtureUuid, 1000 + IN_WINDOW))
+  const commentIds = await runTestEffect(Effect.replicateEffect(fixtureUuid, Math.ceil(IN_WINDOW / 10)))
+  const leaseIds = await runTestEffect(Effect.replicateEffect(fixtureUuid, Math.ceil(IN_WINDOW / 4)))
+  const insertIssue = (
+    number: number,
+    { createdAt, claimedAt, doneAt }: Readonly<{ createdAt: number; claimedAt: number; doneAt: number }>,
+  ): string => {
+    const id = issueIds[number - 1]
+    statements.push(
+      env.DB.prepare(
+        `INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, priority,
+						labels, created_by_id, created_at, updated_at, claimed_at, done_at)
+					VALUES (?, ?, ?, ?, ?, '', 'done', 'none', '[]', ?, ?, ?, ?, ?)`,
+      ).bind(id, workspaceId, projectId, number, `Bulk ${number}`, userId, createdAt, createdAt, claimedAt, doneAt),
+    )
+    return id
+  }
+  const longAgo = since - 20 * week
+  Iterable.forEach(Iterable.range(0, 1000 - 1), (index): void => {
+    insertIssue(index + 1, { createdAt: longAgo, claimedAt: longAgo + 100, doneAt: longAgo + 200 })
+  })
+  Iterable.forEach(Iterable.range(0, IN_WINDOW - 1), (index): void => {
+    const claimedAt = since + 60 * index
+    const id = insertIssue(1001 + index, { createdAt: since - 86_400, claimedAt, doneAt: claimedAt + 1000 })
+    /*
+     * A human comment on every 10th issue, and a lease covering half the cycle time
+     * on every 4th — so the joined lookups are exercised, not just counted.
+     */
+    if (index % 10 === 0) {
+      statements.push(
+        env.DB.prepare(
+          `INSERT INTO issue_comments (id, issue_id, author_id, body, created_at, updated_at, author_kind)
+						VALUES (?, ?, ?, 'c', ?, ?, 'human')`,
+        ).bind(commentIds[index / 10], id, userId, claimedAt, claimedAt),
+      )
+    }
+    if (index % 4 === 0) {
+      statements.push(
+        env.DB.prepare(
+          `INSERT INTO issue_leases (id, workspace_id, issue_id, agent_session_id, claimed_at, released_at, release_reason)
+						VALUES (?, ?, ?, ?, ?, ?, 'released')`,
+        ).bind(leaseIds[index / 4], workspaceId, id, agentSessionId, claimedAt, claimedAt + 500),
+      )
+    }
+  })
+  await env.DB.batch(statements)
+}
+
 describe('covers PROJ-866: D1 query bound at scale', () => {
   test('2,000 in-window issues (plus 1,000 long-closed): <=10 D1 queries, same numbers', async () => {
     const { workspaceId, projectId, userId } = await seedProjectFixture({ role: 'owner' })
@@ -234,69 +311,7 @@ describe('covers PROJ-866: D1 query bound at scale', () => {
     const since = now - 12 * WEEK
     const until = now
 
-    /*
-     * Bulk-insert directly (one env.DB.batch, outside the counted section). All 2,000
-     * in-window issues are done inside the window, so every one of them is in the set
-     * the per-issue comment/lease lookups serve — the case that used to bind 2,000-id
-     * IN-lists in 90-id chunks (23 statements per lookup). The 1,000 long-closed issues
-     * finished before `since` and must stay out of the SQL result entirely.
-     */
-    const IN_WINDOW = 2000
-    const agentSessionId = await runTestEffect(fixtureUuid)
-    const statements: D1PreparedStatement[] = [
-      env.DB.prepare(
-        `INSERT INTO agent_sessions (id, workspace_id, issue_id, token_id, name, kind, status,
-					started_at, last_heartbeat_at, ended_at)
-				VALUES (?, ?, NULL, NULL, 'bulk', 'agent', 'ended', ?, ?, ?)`,
-      ).bind(agentSessionId, workspaceId, since, since, since),
-    ]
-    const issueIds = await runTestEffect(Effect.replicateEffect(fixtureUuid, 1000 + IN_WINDOW))
-    const commentIds = await runTestEffect(Effect.replicateEffect(fixtureUuid, Math.ceil(IN_WINDOW / 10)))
-    const leaseIds = await runTestEffect(Effect.replicateEffect(fixtureUuid, Math.ceil(IN_WINDOW / 4)))
-    const insertIssue = (
-      number: number,
-      { createdAt, claimedAt, doneAt }: Readonly<{ createdAt: number; claimedAt: number; doneAt: number }>,
-    ): string => {
-      const id = issueIds[number - 1]
-      statements.push(
-        env.DB.prepare(
-          `INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, priority,
-						labels, created_by_id, created_at, updated_at, claimed_at, done_at)
-					VALUES (?, ?, ?, ?, ?, '', 'done', 'none', '[]', ?, ?, ?, ?, ?)`,
-        ).bind(id, workspaceId, projectId, number, `Bulk ${number}`, userId, createdAt, createdAt, claimedAt, doneAt),
-      )
-      return id
-    }
-    const longAgo = since - 20 * WEEK
-    Iterable.forEach(Iterable.range(0, 1000 - 1), (index): void => {
-      insertIssue(index + 1, { createdAt: longAgo, claimedAt: longAgo + 100, doneAt: longAgo + 200 })
-    })
-    Iterable.forEach(Iterable.range(0, IN_WINDOW - 1), (index): void => {
-      const claimedAt = since + 60 * index
-      const id = insertIssue(1001 + index, { createdAt: since - 86_400, claimedAt, doneAt: claimedAt + 1000 })
-      /*
-       * A human comment on every 10th issue, and a lease covering half the cycle time
-       * on every 4th — so the joined lookups are exercised, not just counted.
-       */
-      if (index % 10 === 0) {
-        statements.push(
-          env.DB.prepare(
-            `INSERT INTO issue_comments (id, issue_id, author_id, body, created_at, updated_at, author_kind)
-						VALUES (?, ?, ?, 'c', ?, ?, 'human')`,
-          ).bind(commentIds[index / 10], id, userId, claimedAt, claimedAt),
-        )
-      }
-      if (index % 4 === 0) {
-        statements.push(
-          env.DB.prepare(
-            `INSERT INTO issue_leases (id, workspace_id, issue_id, agent_session_id, claimed_at, released_at, release_reason)
-						VALUES (?, ?, ?, ?, ?, ?, 'released')`,
-          ).bind(leaseIds[index / 4], workspaceId, id, agentSessionId, claimedAt, claimedAt + 500),
-        )
-      }
-    })
-    await env.DB.batch(statements)
-
+    await seedQueryBoundIssues({ workspaceId, projectId, userId }, since, WEEK)
     const ctx = createFixtureServiceContext({
       workspaceId,
       userId,
@@ -319,10 +334,12 @@ describe('covers PROJ-866: D1 query bound at scale', () => {
     vi.restoreAllMocks()
 
     expect(queryCount).toBeLessThanOrEqual(10)
-    expect(metrics.cycleTime.count).toBe(IN_WINDOW)
-    expect(metrics.humanInterventions.count).toBe(IN_WINDOW)
+    expect(metrics).toMatchObject({
+      cycleTime: { count: IN_WINDOW },
+      humanInterventions: { count: IN_WINDOW },
+      autonomyRatio: { count: IN_WINDOW },
+    })
     expect(metrics.humanInterventions.avg).toBeCloseTo(0.1)
-    expect(metrics.autonomyRatio.count).toBe(IN_WINDOW)
     expect(metrics.autonomyRatio.avg).toBeCloseTo(0.125)
   })
 })
@@ -385,6 +402,7 @@ describe('covers PROJ-866 review: window defaults and aging WIP', () => {
     const newer = await insert('Created after until', {
       claimedAt: now - 9 * DAY,
       createdAt: now - 10 * DAY,
+      // oxlint-disable-next-line unicorn/no-null -- This open issue has no completion timestamp in D1.
       doneAt: null,
     })
     // Reopened: its write-once done_at predates `since`, but it's in progress now.

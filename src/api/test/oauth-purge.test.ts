@@ -24,6 +24,7 @@ const memoryNamespace = function memoryNamespace(): MemoryNamespace {
   const scans: { prefix: string; cursor?: string }[] = []
   const faults: { readKey?: string; put: boolean } = { put: false }
   const namespace = {
+    // oxlint-disable-next-line typescript/require-await -- read faults must reject the KV promise.
     async get(key: string, options?: string | { type?: string }) {
       if (key === faults.readKey) {
         throw new KvFault({ message: 'Injected KV read failure' })
@@ -36,15 +37,18 @@ const memoryNamespace = function memoryNamespace(): MemoryNamespace {
       const type = Predicate.isString(options) ? options : options?.type
       return type === 'json' ? parseStoredJson(value) : value
     },
+    // oxlint-disable-next-line typescript/require-await -- checkpoint faults must reject the KV promise.
     async put(key: string, value: string) {
       if (faults.put) {
         throw new KvFault({ message: 'Injected KV checkpoint failure' })
       }
       values.set(key, value)
     },
+    // oxlint-disable-next-line typescript/require-await -- native KV returns a promise after deleting the key.
     async delete(key: string) {
       values.delete(key)
     },
+    // oxlint-disable-next-line typescript/require-await -- the SDK consumes a promised KV cursor page.
     async list(options?: KVNamespaceListOptions) {
       const prefix = options?.prefix ?? ''
       scans.push({ prefix, cursor: options?.cursor ?? undefined })
@@ -62,11 +66,13 @@ const memoryNamespace = function memoryNamespace(): MemoryNamespace {
         cacheStatus: null,
       }
     },
-  } as unknown as KVNamespace
+  }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The provider requires KVNamespace including streams and bulk reads; purge uses only these four text/JSON operations.
+  const providerNamespace = namespace as unknown as KVNamespace
   return {
     values,
     scans,
-    namespace,
+    namespace: providerNamespace,
     failGet(key?: string) {
       faults.readKey = key
     },
@@ -76,7 +82,15 @@ const memoryNamespace = function memoryNamespace(): MemoryNamespace {
   }
 }
 
-const fixture = function fixture() {
+interface PurgeFixture {
+  storage: MemoryNamespace
+  checkpoints: MemoryNamespace
+  put: (key: string, value: unknown) => Map<string, string>
+  grant: (id: string, userId?: string, extra?: Record<string, unknown>) => Map<string, string>
+  state: () => ReturnType<typeof parseStoredJson>
+  run: () => ReturnType<typeof purgeOAuthPage>
+}
+const fixture = function fixture(): PurgeFixture {
   const storage = memoryNamespace()
   const checkpoints = memoryNamespace()
   const provider = new OAuthProvider(
@@ -92,8 +106,6 @@ const fixture = function fixture() {
   return {
     storage,
     checkpoints,
-    env: purgeEnv,
-    provider,
     put,
     grant,
     state,
@@ -101,7 +113,48 @@ const fixture = function fixture() {
   }
 }
 
-describe('official OAuth cleanup durable pagination', () => {
+const seedPaginatedTokens = function seedPaginatedTokens(testFixture: PurgeFixture): void {
+  Iterable.forEach(Iterable.range(0, 405 - 1), (index): void => {
+    const id = String(index).padStart(3, '0')
+    testFixture.grant(id)
+    testFixture.put(`token:u:000:${id}`, { userId: 'u', grantId: '000' })
+  })
+  testFixture.grant('expired', 'z', { expiresAt: 1 })
+  testFixture.grant('orphan', 'z', { clientId: 'deleted-client' })
+  testFixture.put('token:z:expired:access', { userId: 'z', grantId: 'expired' })
+  testFixture.put('token:z:missing:access', { userId: 'z', grantId: 'missing' })
+}
+
+const drainGrantPages = async function drainGrantPages(testFixture: PurgeFixture): Promise<void> {
+  const first = await testFixture.run()
+  expect(first).toMatchObject({ done: false, grantsChecked: 200, phase: 'grants' })
+  expect(testFixture.state()).toStrictEqual({ cursor: 'grant:u:199', phase: 'grants' })
+  const result = await testFixture.run()
+  expect(result.grantsChecked).toBe(200)
+  await expect(testFixture.run()).resolves.toMatchObject({ grantsPurged: 2, nextPhase: 'tokens', phase: 'grants' })
+  const obsoleteKeys = ['grant:z:expired', 'grant:z:orphan', 'token:z:expired:access']
+  expect(obsoleteKeys.filter((key) => testFixture.storage.values.has(key))).toStrictEqual([])
+}
+
+const seedNativeGrantPages = async function seedNativeGrantPages(
+  clientId: string,
+  userId: string,
+  keys: string[],
+): Promise<void> {
+  await runIndexedInOrder(202, async (index): Promise<void> => {
+    const id = String(index).padStart(3, '0')
+    const key = `grant:${userId}:${id}`
+    keys.push(key)
+    await env.OAUTH_KV.put(key, JSON.stringify({ id, userId, clientId, ...(index === 201 ? { expiresAt: 1 } : {}) }))
+  })
+}
+
+const seedRetryGrantPage = function seedRetryGrantPage(testFixture: PurgeFixture): void {
+  Iterable.forEach(Iterable.range(0, 204), (index) => {
+    testFixture.grant(String(index).padStart(3, '0'), 'u', index === 201 ? { expiresAt: 1 } : {})
+  })
+}
+describe('official OAuth cleanup durable pagination — native cursors and phase progression', () => {
   test('resumes an opaque native KV cursor and reaches a late expired grant', async () => {
     const clientId = `purge-${await runTestEffect(fixtureUuid)}`
     const userId = `purge-${await runTestEffect(fixtureUuid)}`
@@ -112,22 +165,17 @@ describe('official OAuth cleanup durable pagination', () => {
     try {
       await env.KV.delete(OAUTH_PURGE_STATE_KEY)
       await env.OAUTH_KV.put(keys[0], JSON.stringify({ clientId }))
-      await runIndexedInOrder(202, async (index): Promise<void> => {
-        const id = String(index).padStart(3, '0')
-        const key = `grant:${userId}:${id}`
-        keys.push(key)
-        await env.OAUTH_KV.put(
-          key,
-          JSON.stringify({ id, userId, clientId, ...(index === 201 ? { expiresAt: 1 } : {}) }),
-        )
-      })
+      await seedNativeGrantPages(clientId, userId, keys)
       await expect(purgeOAuthPage(env, provider)).resolves.toMatchObject({ grantsChecked: 200, phase: 'grants' })
       const checkpoint = await env.KV.get(OAUTH_PURGE_STATE_KEY, 'json')
       const opaqueCursor: unknown = expect.any(String)
       expect(checkpoint).toMatchObject({ cursor: opaqueCursor, phase: 'grants' })
       await expect(purgeOAuthPage(env, provider)).resolves.toMatchObject({ grantsPurged: 1, nextPhase: 'tokens' })
-      await expect(env.OAUTH_KV.get(`grant:${userId}:201`)).resolves.toBeNull()
-      await expect(env.OAUTH_KV.get(`grant:${userId}:000`)).resolves.not.toBeNull()
+      const expired = await env.OAUTH_KV.get(`grant:${userId}:201`)
+      const live = await env.OAUTH_KV.get(`grant:${userId}:000`)
+      const storedGrant: unknown = expect.any(String)
+      // oxlint-disable-next-line unicorn/no-null -- Native KV must return null for the revoked grant and retain the live grant JSON string.
+      expect({ expired, live }).toStrictEqual({ expired: null, live: storedGrant })
       await expect(purgeOAuthPage(env, provider)).resolves.toMatchObject({ done: true, phase: 'tokens' })
     } finally {
       await runInOrder(keys, async (key): Promise<void> => {
@@ -139,49 +187,35 @@ describe('official OAuth cleanup durable pagination', () => {
 
   test('passes more than 200 live grants and tokens without starving either phase', async () => {
     const testFixture = fixture()
-    Iterable.forEach(Iterable.range(0, 405 - 1), (index): void => {
-      const id = String(index).padStart(3, '0')
-      testFixture.grant(id)
-      testFixture.put(`token:u:000:${id}`, { userId: 'u', grantId: '000' })
-    })
-    testFixture.grant('expired', 'z', { expiresAt: 1 })
-    testFixture.grant('orphan', 'z', { clientId: 'deleted-client' })
-    testFixture.put('token:z:expired:access', { userId: 'z', grantId: 'expired' })
-    testFixture.put('token:z:missing:access', { userId: 'z', grantId: 'missing' })
-
-    const first = await testFixture.run()
-    expect(first).toMatchObject({ done: false, grantsChecked: 200, phase: 'grants' })
-    expect(testFixture.state()).toStrictEqual({ cursor: 'grant:u:199', phase: 'grants' })
-    const result = await testFixture.run()
-    expect(result.grantsChecked).toBe(200)
-    await expect(testFixture.run()).resolves.toMatchObject({ grantsPurged: 2, nextPhase: 'tokens', phase: 'grants' })
-    expect(testFixture.storage.values.has('grant:z:expired')).toBe(false)
-    expect(testFixture.storage.values.has('grant:z:orphan')).toBe(false)
-    expect(testFixture.storage.values.has('token:z:expired:access')).toBe(false)
-
+    seedPaginatedTokens(testFixture)
+    await drainGrantPages(testFixture)
     const grantScans = testFixture.storage.scans.filter((scan) => scan.prefix === 'grant:').length
     await expect(testFixture.run()).resolves.toMatchObject({ done: false, phase: 'tokens', tokensChecked: 200 })
     await expect(testFixture.run()).resolves.toMatchObject({ done: false, phase: 'tokens', tokensChecked: 200 })
     await expect(testFixture.run()).resolves.toMatchObject({ done: true, phase: 'tokens', tokensPurged: 1 })
     expect(testFixture.storage.scans.filter((scan) => scan.prefix === 'grant:')).toHaveLength(grantScans)
-    expect(testFixture.storage.values.has('token:z:missing:access')).toBe(false)
-    expect(testFixture.storage.values.has('token:u:000:404')).toBe(true)
-    expect(testFixture.state()).toStrictEqual({ phase: 'grants' })
+    expect({
+      orphan: testFixture.storage.values.has('token:z:missing:access'),
+      live: testFixture.storage.values.has('token:u:000:404'),
+      checkpoint: testFixture.state(),
+    }).toStrictEqual({ orphan: false, live: true, checkpoint: { phase: 'grants' } })
   })
+})
 
+describe('official OAuth cleanup durable pagination — fault recovery and revocation budget', () => {
   test('does not advance a saved cursor when an item in the next page fails', async () => {
     const testFixture = fixture()
-    Iterable.forEach(Iterable.range(0, 205 - 1), (index): void => {
-      testFixture.grant(String(index).padStart(3, '0'), 'u', index === 201 ? { expiresAt: 1 } : {})
-    })
+    seedRetryGrantPage(testFixture)
     testFixture.grant('expired', 'z', { expiresAt: 1 })
     await testFixture.run()
     const before = testFixture.state()
     testFixture.storage.failGet('grant:u:202')
     await expect(testFixture.run()).rejects.toThrow('Injected KV read failure')
     expect(testFixture.state()).toStrictEqual(before)
-    expect(testFixture.storage.values.has('grant:u:201')).toBe(false)
-    expect(testFixture.storage.values.has('grant:z:expired')).toBe(true)
+    expect({
+      revoked: testFixture.storage.values.has('grant:u:201'),
+      pending: testFixture.storage.values.has('grant:z:expired'),
+    }).toStrictEqual({ revoked: false, pending: true })
     testFixture.storage.failGet()
     await expect(testFixture.run()).resolves.toMatchObject({ grantsPurged: 1, nextPhase: 'tokens' })
     expect(testFixture.storage.values.has('grant:z:expired')).toBe(false)

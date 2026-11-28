@@ -11,6 +11,36 @@ import { authHeaders, seedIssueFixture } from './helpers.ts'
 import { fetchNativeApi } from './native-fetch.ts'
 import { ItemsResponse, readNativeJson } from './response-json.ts'
 
+const readIssuePages = async function readIssuePages(
+  testFixture: Awaited<ReturnType<typeof seedIssueFixture>>,
+): Promise<{ seen: string[]; totals: (number | null)[] }> {
+  const seen: string[] = []
+  const totals: (number | null)[] = []
+  const qs = new URLSearchParams({ projectId: testFixture.projectId, limit: '10' })
+  do {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Each request uses the nextCursor validated from the preceding response.
+    const res = await fetchNativeApi(`http://localhost/api/issues?${qs}`, {
+      headers: authHeaders(testFixture.token, testFixture.slug),
+    })
+    expect(res.status).toBe(200)
+    const bodyShape = Schema.Struct({
+      items: Schema.Array(Schema.Struct({ id: Schema.String })).pipe(Schema.mutable),
+      nextCursor: Schema.Union([Schema.String, Schema.Null]),
+      total: Schema.Union([Schema.Number, Schema.Null]),
+    })
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Validate this page before choosing the next URL or stopping at the end.
+    const body = await readNativeJson(res, bodyShape)
+    totals.push(body.total)
+    seen.push(...body.items.map((item) => item.id))
+    if (Predicate.isNullish(body.nextCursor) || !String.isNonEmpty(body.nextCursor)) {
+      break
+    }
+    qs.set('cursor', body.nextCursor)
+  } while (totals.length < 10)
+
+  return { seen, totals }
+}
+
 describe('covers PROJ-857: issue list cursor', () => {
   test('pages through 35 issues created in the same second with no gaps or duplicates', async () => {
     const testFixture = await seedIssueFixture()
@@ -37,30 +67,7 @@ describe('covers PROJ-857: issue list cursor', () => {
       .bind(createdAt, testFixture.workspaceId)
       .run()
 
-    const seen: string[] = []
-    const totals: (number | null)[] = []
-    const qs = new URLSearchParams({ projectId: testFixture.projectId, limit: '10' })
-    do {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- Each request uses the nextCursor validated from the preceding response.
-      const res = await fetchNativeApi(`http://localhost/api/issues?${qs}`, {
-        headers: authHeaders(testFixture.token, testFixture.slug),
-      })
-      expect(res.status).toBe(200)
-      const bodyShape = Schema.Struct({
-        items: Schema.Array(Schema.Struct({ id: Schema.String })).pipe(Schema.mutable),
-        nextCursor: Schema.Union([Schema.String, Schema.Null]),
-        total: Schema.Union([Schema.Number, Schema.Null]),
-      })
-      // oxlint-disable-next-line eslint/no-await-in-loop -- Validate this page before choosing the next URL or stopping at the end.
-      const body = await readNativeJson(res, bodyShape)
-      totals.push(body.total)
-      seen.push(...body.items.map((item) => item.id))
-      if (Predicate.isNullish(body.nextCursor) || !String.isNonEmpty(body.nextCursor)) {
-        break
-      }
-      qs.set('cursor', body.nextCursor)
-    } while (totals.length < 10)
-
+    const { totals, seen } = await readIssuePages(testFixture)
     // oxlint-disable-next-line unicorn/no-null -- Cursor pages explicitly return JSON null for the total after the first page.
     expect(totals).toStrictEqual([35, null, null, null])
     expect(seen).toHaveLength(35)

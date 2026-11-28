@@ -117,6 +117,7 @@ describe('review target MCP tool through the real API and Core Workers', () => {
     expect(toolError(await mcpUpdate(scenario, 'fixing'))?.code).toBe('not_found')
     await expect(
       env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(scenario.attachmentId).first(),
+      // oxlint-disable-next-line unicorn/no-null -- The denied write must leave the selected attachment row present with SQL NULL review_status.
     ).resolves.toStrictEqual({ review_status: null })
   })
 })
@@ -128,6 +129,7 @@ describe('review target selection over REST', () => {
     await expect(readMetadata(scenario)).resolves.toMatchObject({
       id: scenario.attachmentId,
       kind: 'url',
+      // oxlint-disable-next-line unicorn/no-null -- Initial attachment metadata must include an explicit JSON null reviewStatus.
       reviewStatus: null,
     })
     // oxlint-disable-next-line unicorn/no-null -- The final request clears the selected review status using explicit JSON null.
@@ -209,6 +211,7 @@ describe('issue and attachment identity over REST', () => {
     expect(response.status).toBe(404)
     await expect(
       env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(foreignAttachmentId).first(),
+      // oxlint-disable-next-line unicorn/no-null -- The denied write must leave the selected attachment row present with SQL NULL review_status.
     ).resolves.toStrictEqual({ review_status: null })
   })
 })
@@ -226,6 +229,7 @@ describe('review target authorization over REST', () => {
     expect(apiResponse.status).toBe(404)
     await expect(
       env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(scenario.attachmentId).first(),
+      // oxlint-disable-next-line unicorn/no-null -- The denied write must leave the selected attachment row present with SQL NULL review_status.
     ).resolves.toStrictEqual({ review_status: null })
   })
 
@@ -249,6 +253,7 @@ describe('review target authorization over REST', () => {
     expect(response.status).toBe(403)
     await expect(
       env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(scenario.attachmentId).first(),
+      // oxlint-disable-next-line unicorn/no-null -- The denied write must leave the selected attachment row present with SQL NULL review_status.
     ).resolves.toStrictEqual({ review_status: null })
   })
 })
