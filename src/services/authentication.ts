@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { createLocalCache } from '#commands/cache.ts'
 import { ensureUserProvisioned } from '#commands/provisioning.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
-import { HTTP_MULTIPLE_CHOICES, HTTP_OK, HTTP_SERVICE_UNAVAILABLE, HTTP_UNAUTHORIZED } from '#contracts/http-status.ts'
+import { HTTP_SERVICE_UNAVAILABLE, HTTP_UNAUTHORIZED } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import {
   MILLISECONDS_PER_SECOND,
@@ -49,7 +49,7 @@ export interface BrowserPrincipal {
 export class BrowserAuthenticationError extends Error {
   public readonly status: typeof HTTP_UNAUTHORIZED | typeof HTTP_SERVICE_UNAVAILABLE
   // oxlint-disable-next-line rules/require-tagged-data -- Keep the enumerable authentication tag and name while Error.message stays non-enumerable during serialization.
-  public readonly _tag = 'BrowserAuthenticationError'
+  public _tag = 'BrowserAuthenticationError' as const
   public constructor(status: typeof HTTP_UNAUTHORIZED | typeof HTTP_SERVICE_UNAVAILABLE, message: string) {
     super(message)
     this.status = status
@@ -185,10 +185,10 @@ const inMemoryCertsCache = createLocalCache<JsonWebKey[]>(CERTS_LOCAL_TTL_MS)
 let lastForcedRefreshAt = 0
 
 const FORCE_REFRESH_COOLDOWN_MS = SECONDS_PER_MINUTE * MILLISECONDS_PER_SECOND
-const readCachedAuthValue = async function readCachedAuthValue(
-  read: () => Promise<unknown>,
+const readCachedAuthValue = async function readCachedAuthValue<T>(
+  read: () => Promise<T>,
   failureMessage: string,
-): Promise<unknown> {
+): Promise<T | undefined> {
   try {
     return await read()
   } catch (error) {
@@ -203,11 +203,8 @@ const fetchAndCacheCfAccessKeys = async function fetchAndCacheCfAccessKeys(
   const request = HttpClientRequest.get(`https://${env.CF_ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs`)
   const body = await Effect.runPromise(
     HttpClient.execute(request).pipe(
-      Effect.flatMap((response) =>
-        response.status >= HTTP_OK && response.status < HTTP_MULTIPLE_CHOICES
-          ? decodeJwksResponse(response)
-          : Effect.fail(new Error('Failed to fetch CF Access certs')),
-      ),
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap(decodeJwksResponse),
       Effect.scoped,
       Effect.provide(FetchHttpClient.layer),
       Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
@@ -236,12 +233,11 @@ const getCfAccessKeys = async function getCfAccessKeys(
   if (localKeys) {
     return localKeys
   }
-  const cached = await readCachedAuthValue(
-    async () => env.KV.get(CERTS_CACHE_KEY, 'json'),
+  const keys = await readCachedAuthValue(
+    async () => env.KV.get<JsonWebKey[]>(CERTS_CACHE_KEY, 'json'),
     '[auth] failed to read cf-access-certs from KV, fetching fresh:',
   )
-  if (Predicate.isTruthy(cached)) {
-    const keys = cached as JsonWebKey[]
+  if (keys) {
     inMemoryCertsCache.set(CERTS_CACHE_KEY, keys)
     return keys
   }
@@ -277,12 +273,11 @@ export const upsertUserByEmail = async function upsertUserByEmail(
     return local.user
   }
   if (kv) {
-    const cached = await readCachedAuthValue(
-      async () => kv.get(`user-by-email:${email}`, 'json'),
+    const user = await readCachedAuthValue(
+      async () => kv.get<AuthUser>(`user-by-email:${email}`, 'json'),
       `[auth] failed to read user-by-email:${email} from KV, continuing:`,
     )
-    if (Predicate.isTruthy(cached)) {
-      const user = cached as AuthUser
+    if (user) {
       inMemoryUserCache.set(email, { user, expiresAt: currentEpochMilliseconds() + USER_LOCAL_TTL_MS })
       return user
     }
