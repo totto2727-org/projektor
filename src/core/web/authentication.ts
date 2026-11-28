@@ -118,7 +118,7 @@ export const loadBrowserScope = function loadBrowserScope(
     const { principal, session } = yield* readBrowserIdentity(env, request)
     const visibility = projectSummaryVisibility(session.user.id)
     const catalog = (archived = false): Effect.Effect<ProjectSummary[], CatalogError> =>
-      listProjectSummaries(env.DB, session.user.id, visibility, archived).pipe(
+      listProjectSummaries(env.DB, session.user.id, { visibility, includeArchived: archived }).pipe(
         Effect.map((rows) =>
           decodeProjectCatalog(rows).filter((project) =>
             session.workspaces.some(

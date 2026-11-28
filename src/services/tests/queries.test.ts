@@ -121,8 +121,7 @@ describe('project/workspace pure queries', () => {
     insert.run('i4', 4, 'cancelled', '')
     const rows = await runTestEffect(
       listProjectSummaries(db, 'u1', {
-        sql: 'p.id = ?',
-        bindings: ['p1'],
+        visibility: { sql: 'p.id = ?', bindings: ['p1'] },
       }),
     )
     expect(rows.map((row) => Object.fromEntries(Object.entries(row)))).toStrictEqual([
@@ -143,12 +142,16 @@ describe('project/workspace pure queries', () => {
       },
     ])
     // Even a permissive caller predicate never drops the membership relation.
-    const projectSummaries = await runTestEffect(listProjectSummaries(db, 'u1', { sql: '1 = 1', bindings: [] }))
+    const projectSummaries = await runTestEffect(
+      listProjectSummaries(db, 'u1', { visibility: { sql: '1 = 1', bindings: [] } }),
+    )
     expect(projectSummaries.map((project) => project.id)).toStrictEqual(['p3', 'p1'])
-    const archivedSummaries = await runTestEffect(listProjectSummaries(db, 'u1', { sql: '1 = 1', bindings: [] }, true))
+    const archivedSummaries = await runTestEffect(
+      listProjectSummaries(db, 'u1', { visibility: { sql: '1 = 1', bindings: [] }, includeArchived: true }),
+    )
     expect(archivedSummaries.map((project) => project.id)).toStrictEqual(['p2', 'p3', 'p1'])
     await expect(
-      runTestEffect(listProjectSummaries(db, 'unknown', { sql: '1 = 1', bindings: [] })),
+      runTestEffect(listProjectSummaries(db, 'unknown', { visibility: { sql: '1 = 1', bindings: [] } })),
     ).resolves.toStrictEqual([])
   })
 

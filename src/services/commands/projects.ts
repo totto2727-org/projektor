@@ -62,7 +62,7 @@ export const listProjectsAcrossWorkspaces = async function listProjectsAcrossWor
    * still evaluates it within the user's workspace memberships.
    */
   const visibility = data.projectSummaryVisibility(userId)
-  return Effect.runPromise(data.listProjectSummaries(db, userId, visibility, includeArchived))
+  return Effect.runPromise(data.listProjectSummaries(db, userId, { visibility, includeArchived }))
 }
 
 const PROJECT_KEY_PATTERN = /^[A-Z][A-Z0-9]*$/u

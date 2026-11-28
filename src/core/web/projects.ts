@@ -123,12 +123,10 @@ export const makeProjectHandlers = <R>(
         ProjectSummariesSchema,
         Effect.gen(function* () {
           const scope = yield* loadBrowserScope(env, request, { workspaceHint: '', projectHint: '' })
-          return yield* listProjectSummaries(
-            env.DB,
-            scope.user.id,
-            projectSummaryVisibility(scope.user.id),
+          return yield* listProjectSummaries(env.DB, scope.user.id, {
+            visibility: projectSummaryVisibility(scope.user.id),
             includeArchived,
-          )
+          })
         }),
       ),
     ),

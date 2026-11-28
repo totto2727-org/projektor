@@ -97,8 +97,10 @@ export const findProjectIdByKey = function findProjectIdByKey(
 export const listProjectSummaries = function listProjectSummaries(
   db: D1Database,
   userId: string,
-  visibility: ProjectSummaryVisibility,
-  includeArchived = false,
+  {
+    visibility,
+    includeArchived = false,
+  }: Pick<ProjectListOptions, 'includeArchived'> & { visibility: ProjectSummaryVisibility },
 ): Effect.Effect<ProjectSummary[], DataQueryError> {
   return queryEffect('listProjectSummaries', async () => {
     const rows = await db
