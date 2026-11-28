@@ -30,8 +30,8 @@ const humanHeaders = function humanHeaders(slug: string): { 'X-Workspace-Slug': 
   return { 'X-Workspace-Slug': slug, 'Content-Type': 'application/json' }
 }
 
-const mintAsHuman = function mintAsHuman(email: string, slug: string, body: string): Promise<Response> {
-  return asHuman(email, () =>
+const mintAsHuman = async function mintAsHuman(email: string, slug: string, body: string): Promise<Response> {
+  return asHuman(email, async () =>
     fetchNativeApi(`http://localhost/api/workspaces/${slug}/tokens`, {
       body,
       headers: humanHeaders(slug),
@@ -97,7 +97,7 @@ describe('covers PROJ-917: workspace tokens require a human session', () => {
     expect(byToken.status).toBe(403)
     await expect(tokenRow('human-minted')).resolves.not.toBeNull()
 
-    const byHuman = await asHuman(testFixture.user.email, () =>
+    const byHuman = await asHuman(testFixture.user.email, async () =>
       fetchNativeApi(`http://localhost/api/workspaces/${slug}/tokens/${id}`, {
         headers: humanHeaders(slug),
         method: 'DELETE',
