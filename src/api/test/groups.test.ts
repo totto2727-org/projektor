@@ -2,6 +2,8 @@ import { Predicate, Schema } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { authHeaders, seedProject, seedUser, seedWorkspaceRoles, toolError } from './helpers.ts'
 import { fetchNativeApi, fetchNativeMcpTool } from './native-fetch.ts'
@@ -139,7 +141,8 @@ describe('groups REST membership and grants', () => {
     expect(add.status).toBe(201)
 
     // A user who is not a workspace member cannot be added
-    const outsider = await seedUser(`outsider-${crypto.randomUUID().slice(0, 8)}@example.com`)
+    const outsiderId = await runTestEffect(fixtureUuid)
+    const outsider = await seedUser(`outsider-${outsiderId.slice(0, 8)}@example.com`)
     const bad = await fetchNativeApi(`http://localhost/api/workspaces/${slug}/groups/${gid}/members`, {
       body: JSON.stringify({ userId: outsider.id }),
       headers: ownerHeaders,
@@ -196,7 +199,7 @@ describe('groups REST membership and grants', () => {
     const { createGroup, ownerHeaders, slug } = await seedGroupFixture()
     const gid = await createGroup('BadGrant')
     const res = await fetchNativeApi(`http://localhost/api/workspaces/${slug}/groups/${gid}/grants`, {
-      body: JSON.stringify({ projectId: crypto.randomUUID(), role: 'member' }),
+      body: JSON.stringify({ projectId: await runTestEffect(fixtureUuid), role: 'member' }),
       headers: ownerHeaders,
       method: 'PUT',
     })
