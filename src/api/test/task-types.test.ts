@@ -90,7 +90,6 @@ describe('task Types API', () => {
     })
     expect(res.status).toBe(400)
   })
-
 })
 
 describe('task Types API default and permissions', () => {
@@ -355,7 +354,9 @@ describe('task Types — issue updates', () => {
     expect(updated.type_id).toBeNull()
     expect(updated.type_key).toBeNull()
   })
+})
 
+describe('task Types — issue display and filtering', () => {
   test('handles GET /api/issues?typeId= filters by type', async () => {
     const { projectId, slug, token, userId, workspaceId } = await seedProjectFixture({ role: 'owner' })
     const { id: bugTypeId } = await seedTaskType(workspaceId, { key: 'bug', name: 'Bug' })
