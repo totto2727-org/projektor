@@ -55,6 +55,7 @@ export const renderGroups = function renderGroups(scope: RequestScope, url: URL)
         key={workspace.slug}
         workspaceSlug={workspace.slug}
         view={data.role === 'owner' || data.role === 'admin' ? view : 'groups'}
+        // oxlint-disable-next-line react-perf/jsx-no-new-object-as-prop -- The seed projects this request's group members and grants into the client DTO.
         initialData={{
           ...data,
           details: data.details.map(({ id, name, description, members, grants }) => ({
