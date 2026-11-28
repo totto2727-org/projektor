@@ -26,13 +26,16 @@ const project = {
   id: 'actual',
   key: 'ACT',
   name: 'Actual',
+  // oxlint-disable-next-line unicorn/no-null -- The project has no slug in the legacy DTO.
   slug: null,
+  // oxlint-disable-next-line unicorn/no-null -- The project has no description in the DTO.
   description: null,
   workspace_id: 'workspace',
   workspace_name: 'Team',
   workspace_slug: 'team',
   open_issue_count: 0,
   backlog_issue_count: 0,
+  // oxlint-disable-next-line unicorn/no-null -- The project is not archived.
   archived_at: null,
   created_at: 1,
   updated_at: 1,
@@ -107,7 +110,9 @@ describe('feedback request-local database SSR', () => {
     expect(node.props.initialSummary).toMatchObject({
       totalCount: 2,
       versions: [
+        // oxlint-disable-next-line unicorn/no-null -- Thumb ratings do not have a five-star average.
         { appVersion: 'v2', avgFiveStar: null, thumbsUpPct: 100 },
+        // oxlint-disable-next-line unicorn/no-null -- Five-star ratings do not have a thumbs-up percentage.
         { appVersion: 'v1', avgFiveStar: 5, thumbsUpPct: null },
       ],
     })
