@@ -1,7 +1,10 @@
+import { Effect } from 'effect'
 import { unzipSync } from 'fflate'
 import { assert, beforeAll, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedFixture, seedProject, seedProjectFixture } from './helpers.ts'
@@ -22,31 +25,16 @@ const MAX_EXPORT_PAGES = 500
  * @param {string} workspaceId The workspace that owns the seeded pages.
  * @param {string} userId The user recorded as the pages' author and updater.
  * @param {number} count The number of empty pages to insert.
- * @param {string | null} projectId The project that owns the seeded pages, or null for workspace pages.
  */
-const seedManyPages = async function seedManyPages(
-  workspaceId: string,
-  userId: string,
-  count: number,
-  projectId: string | null = null,
-): Promise<void> {
+const seedManyPages = async function seedManyPages(workspaceId: string, userId: string, count: number): Promise<void> {
   const now = currentEpochSeconds()
-  const statements = Array.from({ length: count }, (_value, index) =>
+  const ids = await runTestEffect(Effect.replicateEffect(fixtureUuid, count))
+  const statements = ids.map((id, index) =>
     env.DB.prepare(
       `INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content,
 			 parent_id, created_by_id, updated_by_id, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, '', NULL, ?, ?, ?, ?)`,
-    ).bind(
-      crypto.randomUUID(),
-      workspaceId,
-      projectId,
-      `bulk-page-${index}`,
-      `Bulk Page ${index}`,
-      userId,
-      userId,
-      now,
-      now,
-    ),
+			 VALUES (?, ?, NULL, ?, ?, '', NULL, ?, ?, ?, ?)`,
+    ).bind(id, workspaceId, `bulk-page-${index}`, `Bulk Page ${index}`, userId, userId, now, now),
   )
   await env.DB.batch(statements)
 }
@@ -66,11 +54,9 @@ const createPage = async function createPage(
 }
 
 const uploadAttachment = async function uploadAttachment(
-  token: string,
-  slug: string,
+  { token, slug }: Readonly<{ token: string; slug: string }>,
   pageId: string,
-  filename: string,
-  content: string,
+  { filename, content }: Readonly<{ filename: string; content: string }>,
 ): Promise<void> {
   const form = new FormData()
   form.append('file', new File([content], filename, { type: 'text/plain' }))
@@ -189,7 +175,7 @@ describe('wiki export (PROJ-497)', () => {
     identity: { slug, token },
   }) => {
     const page = await createPage(token, slug, { title: 'With Attachment', content: 'see file' })
-    await uploadAttachment(token, slug, page.id, 'notes.txt', 'attachment bytes')
+    await uploadAttachment({ token, slug }, page.id, { filename: 'notes.txt', content: 'attachment bytes' })
 
     const { entries } = await exportZip(token, slug, 'scope=space')
     assert(entries, 'Expected ZIP entries')
@@ -265,9 +251,9 @@ describe('wiki export (PROJ-497)', () => {
      * The second "notes.txt" renames to "1-notes.txt", which must not clobber the
      * real "1-notes.txt" uploaded after it.
      */
-    await uploadAttachment(token, slug, page.id, 'notes.txt', 'first')
-    await uploadAttachment(token, slug, page.id, 'notes.txt', 'second')
-    await uploadAttachment(token, slug, page.id, '1-notes.txt', 'third')
+    await uploadAttachment({ token, slug }, page.id, { filename: 'notes.txt', content: 'first' })
+    await uploadAttachment({ token, slug }, page.id, { filename: 'notes.txt', content: 'second' })
+    await uploadAttachment({ token, slug }, page.id, { filename: '1-notes.txt', content: 'third' })
 
     const { status, entries } = await exportZip(token, slug, 'scope=space')
     expect(status).toBe(200)
@@ -286,7 +272,7 @@ describe('wiki export (PROJ-497)', () => {
     const project = await seedProject(workspaceId)
     const root = await createPage(token, slug, { title: 'Root', content: 'root body', projectId: project.id })
     const now = currentEpochSeconds()
-    const mismatchedId = crypto.randomUUID()
+    const mismatchedId = await runTestEffect(fixtureUuid)
     /*
      * Bypasses validateNewPageParent (services/wiki.ts), which normally forbids a
      * child's projectId from diverging from its parent's — writing directly via SQL
@@ -343,22 +329,13 @@ describe('wiki export (PROJ-497)', () => {
      * content for MAX_EXPORT_PAGES+1 rows.
      */
     const now = currentEpochSeconds()
-    const statements = Array.from({ length: MAX_EXPORT_PAGES + 1 }, (_value, index) =>
+    const ids = await runTestEffect(Effect.replicateEffect(fixtureUuid, MAX_EXPORT_PAGES + 1))
+    const statements = ids.map((id, index) =>
       env.DB.prepare(
         `INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content,
 				 parent_id, created_by_id, updated_by_id, created_at, updated_at)
 				 VALUES (?, ?, NULL, ?, ?, '', ?, ?, ?, ?, ?)`,
-      ).bind(
-        crypto.randomUUID(),
-        workspaceId,
-        `bulk-child-${index}`,
-        `Bulk Child ${index}`,
-        root.id,
-        userId,
-        userId,
-        now,
-        now,
-      ),
+      ).bind(id, workspaceId, `bulk-child-${index}`, `Bulk Child ${index}`, root.id, userId, userId, now, now),
     )
     await env.DB.batch(statements)
 
