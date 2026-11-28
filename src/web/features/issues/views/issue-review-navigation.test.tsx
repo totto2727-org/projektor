@@ -31,6 +31,14 @@ const route = {
     '?workspace=workspace&projectId=project-a&project=A&q=release+%26+review&cursor=older&view=board&assignee=someone&epic=epic-a&sprintId=sprint-a&review=active',
 }
 
+const VIEW_ROUTES = (['backlog', 'board', 'list'] as const).map((view) => ({
+  view,
+  route: { pathname: '/issues', search: `?workspace=workspace&view=${view}&cursor=old` },
+}))
+const WORKSPACE_ROUTE = { pathname: '/issues', search: '?workspace=workspace' }
+const OLD_WORKSPACE_ROUTE = { pathname: '/issues', search: '?workspace=old&projectId=project-a' }
+const CROSS_PROJECT_ROUTE = { pathname: '/issues', search: '?workspace=workspace&review=in_review' }
+
 describe('review filter links', () => {
   test.each([
     // oxlint-disable-next-line unicorn/no-null -- A missing review query is returned by URLSearchParams as null.
@@ -53,21 +61,33 @@ describe('review filter links', () => {
       expect(next.searchParams.get('review')).toBe(review)
       expect(next.searchParams.has('cursor')).toBe(false)
       expect(next.searchParams.get('view')).toBe(expectedView)
-      Iterable.forEach(['workspace', 'projectId', 'project', 'q', 'assignee', 'epic', 'sprintId'], (key) => {
-        expect(next.searchParams.get(key)).toBe(new URLSearchParams(route.search).get(key))
-      })
-      link.focus()
-      expect(document.activeElement).toBe(link)
     },
   )
 
-  test.each(['backlog', 'board', 'list'])(
-    'enters every review filter in paginated list view from %s without retaining a stale cursor',
-    (view) => {
+  test.each(['All issues', 'レビュー中', '修正中', '要修正', '未完了の対象'])(
+    'preserves authorized scope while navigating through %s',
+    (label) => {
+      expect.hasAssertions()
+      renderView(<IssueReviewNavigation route={route} workspaceSlug={workspace.slug} project={project} />)
+      const link = screen.getByRole('link', { name: label })
+      link.focus()
+      expect(document.activeElement).toBe(link)
+      const href = link.getAttribute('href')
+      assert.exists(href, 'Expected a link destination')
+      const next = new URL(href, 'https://frontend.test')
+      Iterable.forEach(['workspace', 'projectId', 'project', 'q', 'assignee', 'epic', 'sprintId'], (key) => {
+        expect(next.searchParams.get(key)).toBe(new URLSearchParams(route.search).get(key))
+      })
+    },
+  )
+
+  test.each(VIEW_ROUTES)(
+    'enters every review filter in paginated list view from $view without retaining a stale cursor',
+    ({ view, route: selectedRoute }) => {
       expect.hasAssertions()
       renderView(
         <IssueReviewNavigation
-          route={{ pathname: '/issues', search: `?workspace=workspace&view=${view}&cursor=old` }}
+          route={selectedRoute}
           workspaceSlug={workspace.slug}
           // oxlint-disable-next-line unicorn/no-null -- Workspace-wide navigation has no project selection.
           project={null}
@@ -77,44 +97,58 @@ describe('review filter links', () => {
         const linkHref = link.getAttribute('href')
         assert.exists(linkHref, 'Expected a link destination')
         const url = new URL(linkHref, 'https://frontend.test')
-        expect(url.searchParams.get('view')).toBe(link.textContent === 'All issues' ? view : 'list')
+        const expectedViews = new Map([
+          ['All issues', view],
+          ['レビュー中', 'list'],
+          ['修正中', 'list'],
+          ['要修正', 'list'],
+          ['未完了の対象', 'list'],
+        ])
+        expect(url.searchParams.get('view')).toBe(expectedViews.get(link.textContent))
         expect(url.searchParams.has('cursor')).toBe(false)
       })
     },
   )
 })
 
+const reviewCases = [
+  ['', 'All issues'],
+  ['in_review', 'レビュー中'],
+  ['fixing', '修正中'],
+  ['changes_requested', '要修正'],
+  ['active', '未完了の対象'],
+  ['done', 'All issues'],
+  ['unrecognized', 'All issues'],
+].map(([review, label]) => ({
+  review,
+  label,
+  route: {
+    pathname: '/issues',
+    search: `?${new URLSearchParams({ workspace: workspace.slug, ...(review ? { review } : {}) })}`,
+  },
+}))
+
 describe('current review filter', () => {
-  test.each([
-    // oxlint-disable-next-line unicorn/no-null -- Null represents an absent review filter.
-    [null, 'All issues'],
-    ['in_review', 'レビュー中'],
-    ['fixing', '修正中'],
-    ['changes_requested', '要修正'],
-    ['active', '未完了の対象'],
-    ['done', 'All issues'],
-    ['unrecognized', 'All issues'],
-  ] as const)('marks only the URL-owned %s filter as the current page', (review, label) => {
-    const search = new URLSearchParams({ workspace: workspace.slug })
-    if (review) {
-      search.set('review', review)
-    }
-    renderView(
-      <IssueReviewNavigation
-        route={{ pathname: '/issues', search: `?${search}` }}
-        workspaceSlug={workspace.slug}
-        // oxlint-disable-next-line unicorn/no-null -- Workspace-wide navigation has no project selection.
-        project={null}
-      />,
-    )
-    const navigation = screen.getByRole('navigation', { name: 'レビューステータスで課題を絞り込む' })
-    expect(
-      within(navigation)
-        .getAllByRole('link')
-        .filter((link) => link.getAttribute('aria-current') === 'page')
-        .map((link) => link.textContent),
-    ).toStrictEqual([label])
-  })
+  test.each(reviewCases)(
+    'marks only the URL-owned $review filter as the current page',
+    ({ route: selectedRoute, label }) => {
+      renderView(
+        <IssueReviewNavigation
+          route={selectedRoute}
+          workspaceSlug={workspace.slug}
+          // oxlint-disable-next-line unicorn/no-null -- Workspace-wide navigation has no project selection.
+          project={null}
+        />,
+      )
+      const navigation = screen.getByRole('navigation', { name: 'レビューステータスで課題を絞り込む' })
+      expect(
+        within(navigation)
+          .getAllByRole('link')
+          .filter((link) => link.getAttribute('aria-current') === 'page')
+          .map((link) => link.textContent),
+      ).toStrictEqual([label])
+    },
+  )
 })
 
 describe('cross-project review scope', () => {
@@ -138,7 +172,7 @@ describe('cross-project review scope', () => {
     expect.hasAssertions()
     renderView(
       <IssueReviewNavigation
-        route={{ pathname: '/issues', search: '?workspace=workspace' }}
+        route={WORKSPACE_ROUTE}
         workspaceSlug={workspace.slug}
         // oxlint-disable-next-line unicorn/no-null -- Workspace-wide navigation has no project selection.
         project={null}
@@ -165,13 +199,7 @@ describe('cross-project review scope', () => {
 describe('canonical workspace navigation', () => {
   test('uses the canonical workspace when the incoming route contains an obsolete workspace selector', () => {
     expect.hasAssertions()
-    renderView(
-      <IssueReviewNavigation
-        route={{ pathname: '/issues', search: '?workspace=old&projectId=project-a' }}
-        workspaceSlug='current'
-        project={project}
-      />,
-    )
+    renderView(<IssueReviewNavigation route={OLD_WORKSPACE_ROUTE} workspaceSlug='current' project={project} />)
     Iterable.forEach(screen.getAllByRole('link'), (link) => {
       const linkHref = link.getAttribute('href')
       assert.exists(linkHref, 'Expected a link destination')
@@ -195,35 +223,36 @@ describe('canonical workspace navigation', () => {
   })
 })
 
+const CROSS_PROJECT_INITIAL_DATA: IssuesInitialData = {
+  currentUserId: scope.user.id,
+  view: 'list',
+  page: {
+    items: [
+      issue({ title: 'Project A result' }),
+      issue({ id: 'issue-b', title: 'Project B result', project_id: secondProject.id }),
+    ],
+  },
+  statuses: [],
+  taskTypes: [],
+  // oxlint-disable-next-line unicorn/no-null -- SSR has no selected project in workspace-wide mode.
+  project: null,
+  projects: [project, secondProject],
+  epics: [],
+  sprints: [],
+  // oxlint-disable-next-line unicorn/no-null -- No sprint is selected in the SSR seed.
+  sprintDetail: null,
+  // oxlint-disable-next-line unicorn/no-null -- Search has not been performed in this seed.
+  search: { query: '', results: null },
+}
+
 describe('cross-project issue results', () => {
   test('integrates scope and review navigation above canonical cross-project issue results without filtering them in React', () => {
-    const initialData: IssuesInitialData = {
-      currentUserId: scope.user.id,
-      view: 'list',
-      page: {
-        items: [
-          issue({ title: 'Project A result' }),
-          issue({ id: 'issue-b', title: 'Project B result', project_id: secondProject.id }),
-        ],
-      },
-      statuses: [],
-      taskTypes: [],
-      // oxlint-disable-next-line unicorn/no-null -- SSR has no selected project in workspace-wide mode.
-      project: null,
-      projects: [project, secondProject],
-      epics: [],
-      sprints: [],
-      // oxlint-disable-next-line unicorn/no-null -- No sprint is selected in the SSR seed.
-      sprintDetail: null,
-      // oxlint-disable-next-line unicorn/no-null -- Search has not been performed in this seed.
-      search: { query: '', results: null },
-    }
     renderView(
       <IssuesPage
         scope={scope}
-        route={{ pathname: '/issues', search: '?workspace=workspace&review=in_review' }}
+        route={CROSS_PROJECT_ROUTE}
         workspaceSlug={workspace.slug}
-        initialData={initialData}
+        initialData={CROSS_PROJECT_INITIAL_DATA}
       />,
     )
     expect(screen.getByRole('heading', { name: 'Issues' })).toBeInstanceOf(Element)
