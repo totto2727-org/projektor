@@ -165,7 +165,9 @@ describe("covers PROJ-814: lifecycle events re-resolve other pages' wiki links",
     expect(afterRestore.some((brokenLink) => brokenLink.sourcePageId === linker.id)).toBe(false)
     expect(hasBacklinkFrom(await backlinks(token, workspace.slug, target.slug), linker)).toBe(true)
   })
+})
 
+describe('covers PROJ-814: trash and purge link resolution', () => {
   test('trash: the link is reported broken but keeps its target, so restore brings it back', async () => {
     const { workspace, token } = await seedFixture({ role: 'owner' })
     const target = await createPage(token, workspace.slug, 'Doomed')
