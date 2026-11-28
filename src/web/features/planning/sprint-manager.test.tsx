@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { Iterable } from 'effect'
+import { Data, DateTime, Function, Iterable } from 'effect'
 import type { JSX } from 'react'
 import { assert, afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
@@ -16,6 +16,8 @@ import type { SprintListMode } from './input-schemas.ts'
 import { calendarOffset, calendarTimestamp } from './input-schemas.ts'
 import { SprintManager } from './sprint-manager.tsx'
 import type { Sprint, SprintIssue } from './types.ts'
+
+class SprintTransportError extends Data.TaggedError('SprintTransportError')<{ message: string }> {}
 
 vi.mock(import('@/features/issues/actions.ts'), () => ({
   updateIssue: vi.fn<typeof updateIssue>().mockResolvedValue({ ok: true, value: { ok: true } }),
@@ -32,20 +34,12 @@ vi.mock(import('./actions.ts'), () => ({
   }),
   createSprint: vi.fn<typeof Actions.createSprint>().mockImplementation(async (previous, data) => {
     nativeSubmitted(previous, data)
-    request('create', {
-      ...Object.fromEntries(data),
-      startOffset: Number(data.get('startOffset')),
-      endOffset: Number(data.get('endOffset')),
-    })
+    request('create', Object.fromEntries(data))
     return creation()
   }),
   editSprint: vi.fn<typeof Actions.editSprint>().mockImplementation(async (previous, data) => {
     nativeSubmitted(previous, data)
-    request('edit', {
-      ...Object.fromEntries(data),
-      startOffset: Number(data.get('startOffset')),
-      endOffset: Number(data.get('endOffset')),
-    })
+    request('edit', Object.fromEntries(data))
     return mutation()
   }),
   moveSprintIssues: vi.fn<typeof Actions.moveSprintIssues>().mockImplementation(async (input) => {
@@ -60,11 +54,13 @@ vi.mock(import('./actions.ts'), () => ({
 }))
 const sprint = (id = 'sprint-a', status: Sprint['status'] = 'active', name = 'Sprint A'): Sprint => ({
   createdAt: 1,
+  // oxlint-disable-next-line unicorn/no-null -- The sprint DTO encodes an unscheduled endDate as explicit null.
   endDate: null,
   goal: 'Ship safely',
   id,
   name,
   projectId: 'project-a',
+  // oxlint-disable-next-line unicorn/no-null -- The sprint DTO encodes an unscheduled startDate as explicit null.
   startDate: null,
   status,
 })
@@ -78,6 +74,11 @@ const issue = (id: string, category: string, points: string): SprintIssue => ({
   title: `Issue ${id}`,
 })
 const rows = [issue('done', 'done', '5'), issue('open', 'in_progress', '3')]
+const localMidnight = DateTime.toEpochSeconds(
+  DateTime.makeZonedUnsafe('2026-10-04T00:00:00Z', { timeZone: DateTime.zoneMakeLocal(), adjustForTimeZone: true }),
+)
+const detail = { ...sprint(), startDate: 1_700_000_000, endDate: 1_701_000_000 }
+const emptyIssues: never[] = []
 const scope = { projectId: 'project-a', workspaceSlug: 'alpha' }
 
 const sprintManagerView = (
@@ -101,15 +102,17 @@ const openSprintCreation = function openSprintCreation(): void {
   fireEvent.click(screen.getByRole('button', { name: '+ New sprint' }))
 }
 
+const setUp = (): void => {
+  request.mockReset()
+  nativeSubmitted.mockReset()
+  mutation.mockReset()
+  creation.mockReset()
+  creation.mockResolvedValue({ ok: true, value: { id: 'created-id' } })
+  mutation.mockResolvedValue({ ok: true, value: { ok: true } })
+}
+
 describe('original SprintManager with TanStack schemas and semantic Effront calls', () => {
-  beforeEach(() => {
-    request.mockReset()
-    nativeSubmitted.mockReset()
-    mutation.mockReset()
-    creation.mockReset()
-    creation.mockResolvedValue({ ok: true, value: { id: 'created-id' } })
-    mutation.mockResolvedValue({ ok: true, value: { ok: true } })
-  })
+  beforeEach(setUp)
 
   afterEach(cleanup)
 
@@ -132,6 +135,7 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
     expect(screen.getAllByText('Canonical refresh')).toHaveLength(2)
     await act(async () => {
       pending.resolve({ ok: true, value: { ok: true } })
+      await pending.promise
     })
     await waitFor(() => {
       expect(screen.queryByLabelText('Name *')).toBeNull()
@@ -142,7 +146,7 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
 
   test('releases pending status and archive controls after rejected requests for a safe retry', async () => {
     expect.hasAssertions()
-    mutation.mockRejectedValueOnce(new Error('Status transport failure'))
+    mutation.mockRejectedValueOnce(new SprintTransportError({ message: 'Status transport failure' }))
     const plannedSprints = [sprint('sprint-a', 'planned')]
     render(sprintManagerView(plannedSprints))
     fireEvent.click(screen.getByRole('button', { name: 'Start sprint' }))
@@ -150,7 +154,7 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
       expect(screen.getByRole('alert').textContent).toContain('Status transport failure')
     })
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start sprint' }).disabled).toBe(false)
-    mutation.mockRejectedValueOnce(new Error('Archive transport failure'))
+    mutation.mockRejectedValueOnce(new SprintTransportError({ message: 'Archive transport failure' }))
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
     fireEvent.click(screen.getByRole('button', { name: 'Yes, archive' }))
     await waitFor(() => {
@@ -179,6 +183,12 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
     })
     expect(nativeSubmitted.mock.calls[1][0]).toMatchObject({ ok: false, status: 409 })
   })
+})
+
+describe('sprint navigation and SSR rows', () => {
+  beforeEach(setUp)
+
+  afterEach(cleanup)
 
   test('uses native scoped status links and canonical selected rows without wiping a same-URL draft', () => {
     expect.hasAssertions()
@@ -214,8 +224,10 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
     const refreshedPlannedSprints = [{ ...planned, name: 'Refreshed planned row' }]
     const refreshedAllSprints = [active, { ...planned, name: 'Refreshed planned row' }, history]
     view.rerender(sprintManagerView(refreshedPlannedSprints, refreshedAllSprints, 'planned'))
-    expect(screen.getByText('Refreshed planned row')).toBeInstanceOf(Element)
-    expect(screen.getByLabelText<HTMLInputElement>('Name *').value).toBe('Draft retained')
+    expect({
+      canonical: screen.getByText('Refreshed planned row') instanceof Element,
+      draft: screen.getByLabelText<HTMLInputElement>('Name *').value,
+    }).toStrictEqual({ canonical: true, draft: 'Draft retained' })
     expect(request).not.toHaveBeenCalled()
   })
 
@@ -245,6 +257,12 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
     expect(screen.getByLabelText<HTMLInputElement>('Name *').value).toBe('Unsaved iteration')
     expect(screen.getByLabelText<HTMLInputElement>('Goal (optional)').value).toBe('Unsaved goal')
   })
+})
+
+describe('sprint form submissions', () => {
+  beforeEach(setUp)
+
+  afterEach(cleanup)
 
   test('preserves edit drafts and sends semantic calendar values plus their original local offsets', async () => {
     expect.hasAssertions()
@@ -266,8 +284,8 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
         goal: 'Ship safely',
         start: '2026-10-01',
         end: '',
-        startOffset: calendarOffset('2026-10-01'),
-        endOffset: 0,
+        startOffset: String(calendarOffset('2026-10-01')),
+        endOffset: '0',
       })
     })
   })
@@ -288,8 +306,8 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
         goal: '',
         start: '2026-10-04',
         end: '',
-        startOffset: calendarOffset('2026-10-04'),
-        endOffset: 0,
+        startOffset: String(calendarOffset('2026-10-04')),
+        endOffset: '0',
       })
     })
     await waitFor(() => {
@@ -319,6 +337,12 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
     })
     expect(request).not.toHaveBeenCalled()
   })
+})
+
+describe('sprint status and archive transitions', () => {
+  beforeEach(setUp)
+
+  afterEach(cleanup)
 
   test('retains failed completion confirmation and original completed issues/story-point summary', async () => {
     expect.hasAssertions()
@@ -379,8 +403,15 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
       expect(request).toHaveBeenLastCalledWith('archive', { ...scope, sprintId: 'sprint-a' })
     })
   })
+})
+
+describe('issue fields and sprint dates', () => {
+  beforeEach(setUp)
+
+  afterEach(cleanup)
 
   test.each([
+    // oxlint-disable-next-line unicorn/no-null -- Clearing the stored story points sends an explicit null in the issue patch.
     ['', null],
     ['0', '0'],
   ])('patches stored story points from input %j', async (input, expected) => {
@@ -390,34 +421,36 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
     const field = screen.getByLabelText('Story points')
     fireEvent.input(field, { target: { value: input } })
     fireEvent.keyDown(field, { key: 'Enter' })
-    await waitFor(() =>
+    await waitFor(() => {
       expect(updateIssue).toHaveBeenCalledWith({
         workspaceSlug: 'alpha',
         issueId: 'i',
         patch: { customFields: { story_points: expected } },
-      }),
-    )
+      })
+    })
   })
 
-  test.each(['Start date', 'End date'])('clears the stored %s and submits the other local date', async (clear) => {
+  test.each([
+    // oxlint-disable-next-line unicorn/no-null -- Clearing the start date must leave the end timestamp intact.
+    ['Start date', 'End date', { startDate: null, endDate: localMidnight }],
+    // oxlint-disable-next-line unicorn/no-null -- Clearing the end date must leave the start timestamp intact.
+    ['End date', 'Start date', { startDate: localMidnight, endDate: null }],
+  ] as const)('clears the stored %s and submits the other local date', async (clear, other, dates) => {
     expect.hasAssertions()
-    const detail = { ...sprint(), startDate: 1700000000, endDate: 1701000000 }
     render(
       <SprintBannerSection
         filterSprintId={detail.id}
         sprintDetail={detail}
-        issues={[]}
+        issues={emptyIssues}
         workspaceSlug='alpha'
-        setFilterSprintId={vi.fn()}
+        setFilterSprintId={Function.constVoid}
       />,
     )
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.input(screen.getByLabelText(clear), { target: { value: '' } })
-    const other = clear === 'Start date' ? 'End date' : 'Start date'
     fireEvent.input(screen.getByLabelText(other), { target: { value: '2026-10-04' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    const midnight = new Date(2026, 9, 4).getTime() / 1000
-    await waitFor(() =>
+    await waitFor(() => {
       expect(updateSprint).toHaveBeenCalledWith({
         sprintId: detail.id,
         workspaceSlug: 'alpha',
@@ -425,24 +458,26 @@ describe('original SprintManager with TanStack schemas and semantic Effront call
           name: detail.name,
           status: detail.status,
           goal: detail.goal,
-          startDate: clear === 'Start date' ? null : midnight,
-          endDate: clear === 'End date' ? null : midnight,
+          ...dates,
         },
-      }),
-    )
+      })
+    })
   })
 
   test('preserves timezone-safe timestamps and original story-point parsing', () => {
     const timestamp = dateInputToUnix('2026-10-04')
-    expect(timestamp).toBe(new Date(2026, 9, 4).getTime() / 1000)
-    expect(dateInputToUnix('')).toBeUndefined()
-    expect(dateInputToUnix('invalid')).toBeUndefined()
-    expect(parseStoryPoints('')).toBeUndefined()
-    expect(parseStoryPoints('invalid')).toBeUndefined()
-    expect(parseStoryPoints('3.5 pts')).toBe(3.5)
-    expect(parseStoryPoints('0')).toBe(0)
-    expect(unixToDateInput(timestamp)).toBe('2026-10-04')
-    expect(calendarTimestamp('2026-10-04', calendarOffset('2026-10-04'))).toBe(timestamp)
+    expect(timestamp).toBe(localMidnight)
+    expect(['', 'invalid'].map((value) => dateInputToUnix(value))).toStrictEqual([undefined, undefined])
+    expect(['', 'invalid', '3.5 pts', '0'].map((value) => parseStoryPoints(value))).toStrictEqual([
+      undefined,
+      undefined,
+      3.5,
+      0,
+    ])
+    expect({
+      date: unixToDateInput(timestamp),
+      seconds: calendarTimestamp('2026-10-04', calendarOffset('2026-10-04')),
+    }).toStrictEqual({ date: '2026-10-04', seconds: timestamp })
     expect(getStoryPoints(issue('x', 'done', 'no-points'))).toBe(0)
   })
 })
