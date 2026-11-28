@@ -28,7 +28,7 @@ const MENU_PREVIOUS_ITEM_OFFSET = -1
 const useDuplicateWikiPage = function useDuplicateWikiPage(): { duplicate: () => void; duplicating: boolean } {
   const seed = useWikiSeed()
   const [duplicating, setDuplicating] = useState(false)
-  const duplicate = async function duplicate(): Promise<void> {
+  const duplicatePage = useCallback(async (): Promise<void> => {
     if (!seed.page || duplicating) {
       return
     }
@@ -41,13 +41,11 @@ const useDuplicateWikiPage = function useDuplicateWikiPage(): { duplicate: () =>
       globalThis.alert(`Could not duplicate page: ${globalThis.String(error)}`)
     }
     setDuplicating(false)
-  }
-  return {
-    duplicate: () => {
-      void duplicate()
-    },
-    duplicating,
-  }
+  }, [seed, duplicating])
+  const duplicate = useCallback((): void => {
+    void duplicatePage()
+  }, [duplicatePage])
+  return { duplicate, duplicating }
 }
 
 const usePageActionMenu = (): {
@@ -73,7 +71,7 @@ const usePageActionMenu = (): {
     [],
   )
 
-  const openMenu = function openMenu(): void {
+  const openMenu = useCallback(function openMenu(): void {
     const rect = triggerRef.current?.getBoundingClientRect()
     if (rect) {
       setPos({
@@ -82,7 +80,7 @@ const usePageActionMenu = (): {
       })
     }
     setOpen(true)
-  }
+  }, [])
 
   const menuItems = useCallback(
     (): HTMLElement[] =>
@@ -143,52 +141,30 @@ const usePageActionMenu = (): {
     }
   }, [open, menuItems, isInside, closeToTrigger])
 
-  const closeMenu = (): void => {
+  const closeMenu = useCallback((): void => {
     setOpen(false)
-  }
+  }, [])
   return { open, pos, rootRef, triggerRef, popoverRef, menuId, openMenu, closeMenu, closeToTrigger }
 }
 
 const renderPageActionItems = ({
-  pageId,
-  onStartCreateChild,
-  onStartMove,
+  onChild,
+  onMove,
+  onDuplicate,
   onDelete,
-  duplicate,
   duplicating,
-  runAndClose,
 }: {
-  pageId: string
-  onStartCreateChild: (pageId: string) => void
-  onStartMove: () => void
+  onChild: () => void
+  onMove: () => void
+  onDuplicate: () => void
   onDelete: () => void
-  duplicate: () => void
   duplicating: boolean
-  runAndClose: (action: () => void) => void
 }): JSX.Element => (
   <>
-    <button
-      type='button'
-      role='menuitem'
-      tabIndex={-1}
-      className='page-action-menu-item'
-      onClick={() => {
-        runAndClose(() => {
-          onStartCreateChild(pageId)
-        })
-      }}
-    >
+    <button type='button' role='menuitem' tabIndex={-1} className='page-action-menu-item' onClick={onChild}>
       + Child page
     </button>
-    <button
-      type='button'
-      role='menuitem'
-      tabIndex={-1}
-      className='page-action-menu-item'
-      onClick={() => {
-        runAndClose(onStartMove)
-      }}
-    >
+    <button type='button' role='menuitem' tabIndex={-1} className='page-action-menu-item' onClick={onMove}>
       Move
     </button>
     <button
@@ -197,9 +173,7 @@ const renderPageActionItems = ({
       tabIndex={-1}
       className='page-action-menu-item'
       disabled={duplicating}
-      onClick={() => {
-        runAndClose(duplicate)
-      }}
+      onClick={onDuplicate}
     >
       Duplicate
     </button>
@@ -208,9 +182,7 @@ const renderPageActionItems = ({
       role='menuitem'
       tabIndex={-1}
       className='page-action-menu-item page-action-menu-item-danger'
-      onClick={() => {
-        runAndClose(onDelete)
-      }}
+      onClick={onDelete}
     >
       Delete
     </button>
@@ -232,15 +204,30 @@ const PageActionOverflowMenu = ({
   const { open, pos, rootRef, triggerRef, popoverRef, menuId, openMenu, closeMenu, closeToTrigger } =
     usePageActionMenu()
 
-  /*
-   * Refocus the trigger *before* running the action: the menu (and the focused item)
-   * is about to unmount, which would otherwise drop focus to <body>. An action that
-   * moves focus somewhere deliberately still gets the last word.
-   */
-  const runAndClose = function runAndClose(fn: () => void): void {
+  // Refocus before the selected action can move focus to its next destination.
+  const onChild = useCallback(() => {
     closeToTrigger()
-    fn()
-  }
+    onStartCreateChild(pageId)
+  }, [closeToTrigger, onStartCreateChild, pageId])
+  const onMove = useCallback(() => {
+    closeToTrigger()
+    onStartMove()
+  }, [closeToTrigger, onStartMove])
+  const onDuplicate = useCallback(() => {
+    closeToTrigger()
+    duplicate()
+  }, [closeToTrigger, duplicate])
+  const onDeleteAndClose = useCallback(() => {
+    closeToTrigger()
+    onDelete()
+  }, [closeToTrigger, onDelete])
+  const toggleMenu = useCallback(() => {
+    if (open) {
+      closeMenu()
+    } else {
+      openMenu()
+    }
+  }, [open, closeMenu, openMenu])
 
   return (
     <div className='relative' ref={rootRef}>
@@ -252,13 +239,7 @@ const PageActionOverflowMenu = ({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-label='More page actions'
-        onClick={() => {
-          if (open) {
-            closeMenu()
-          } else {
-            openMenu()
-          }
-        }}
+        onClick={toggleMenu}
       >
         ⋯
       </button>
@@ -272,13 +253,11 @@ const PageActionOverflowMenu = ({
           position={pos}
         >
           {renderPageActionItems({
-            pageId,
-            onStartCreateChild,
-            onStartMove,
-            onDelete,
-            duplicate,
+            onChild,
+            onMove,
+            onDuplicate,
+            onDelete: onDeleteAndClose,
             duplicating,
-            runAndClose,
           })}
         </Popover>
       )}
@@ -288,29 +267,21 @@ const PageActionOverflowMenu = ({
 
 const renderDesktopPageActions = ({
   editButton,
-  pageId,
-  onStartCreateChild,
+  onCreateChild,
   onStartMove,
   onDelete,
   duplicate,
   duplicating,
 }: {
   editButton: JSX.Element
-  pageId: string
-  onStartCreateChild: (pageId: string) => void
+  onCreateChild: () => void
   onStartMove: () => void
   onDelete: () => void
   duplicate: () => void
   duplicating: boolean
 }): JSX.Element => (
   <>
-    <Button
-      variant='outline'
-      size='sm'
-      onClick={() => {
-        onStartCreateChild(pageId)
-      }}
-    >
+    <Button variant='outline' size='sm' onClick={onCreateChild}>
       + Child page
     </Button>
     <Button variant='outline' size='sm' onClick={onStartMove}>
@@ -357,6 +328,15 @@ export const PageHeader = ({
 }): JSX.Element => {
   const isMobile = useIsMobileViewport()
   const { duplicate, duplicating } = useDuplicateWikiPage()
+  const onCreateChild = useCallback((): void => {
+    onStartCreateChild(pageId)
+  }, [onStartCreateChild, pageId])
+  const onTitleChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>): void => {
+      onEditTitleChange(event.target.value)
+    },
+    [onEditTitleChange],
+  )
   const renderEditingPageActions = (): JSX.Element => (
     <>
       <Button variant='primary' onClick={onSave} disabled={saving}>
@@ -391,8 +371,7 @@ export const PageHeader = ({
     : () =>
         renderDesktopPageActions({
           editButton,
-          pageId,
-          onStartCreateChild,
+          onCreateChild,
           onStartMove,
           onDelete,
           duplicate,
@@ -406,9 +385,7 @@ export const PageHeader = ({
           id='wiki-title'
           type='text'
           value={editTitle}
-          onChange={(event) => {
-            onEditTitleChange(event.target.value)
-          }}
+          onChange={onTitleChange}
           aria-label='Page title'
           className='flex-1 px-3 py-2 border border-border rounded text-sm bg-bg text-text-base box-border text-2xl font-bold'
         />
