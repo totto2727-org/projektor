@@ -46,7 +46,7 @@ const grantOrder = Order.mapInput(
  * The effective role a user has *inside* a given project.
  * - owner/admin → their workspace role (full access everywhere).
  * - otherwise   → the strongest grant across the user's groups for that project,
- *                 or `null` when no group grants access (default-deny).
+ *                 or `undefined` when no group grants access (default-deny).
  *
  * The caller is expected to have already confirmed the project belongs to the
  * workspace (grants only ever reference in-workspace projects, so a project id
@@ -54,14 +54,14 @@ const grantOrder = Order.mapInput(
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
  * @param {string} projectId The project ID in the caller's workspace.
- * @returns {Promise<Role | null>} The effective role, or null when no group grants access.
+ * @returns {Promise<Role | undefined>} The effective role, or undefined when no group grants access.
  */
 export const effectiveProjectRole = async function effectiveProjectRole(
   ctx: ServiceCtx,
   projectId: string,
-): Promise<Role | null> {
+): Promise<Role | undefined> {
   if (isWorkspaceAdmin(ctx.role)) {
-    return ctx.role ?? null
+    return ctx.role
   }
 
   const orm = drizzle(ctx.db, { schema })
@@ -72,7 +72,7 @@ export const effectiveProjectRole = async function effectiveProjectRole(
     .where(and(eq(schema.userGroupMembers.userId, ctx.userId), eq(schema.groupProjectGrants.projectId, projectId)))
 
   if (!Array.isArrayNonEmpty(rows)) {
-    return null
+    return undefined
   }
   /*
    * PROJ-581: the anonymous PUBLIC_READ_ONLY viewer is read-only everywhere, whatever
@@ -328,7 +328,7 @@ export const visibleProjectFilter = function visibleProjectFilter(
 /**
  * The raw-SQL twin of `visibleProjectPredicate`, for services that hand-write SQL
  * (FTS search, flow metrics, cross-table aggregates). Returns a SQL fragment plus
- * its bind params, or `null` for owner/admin (no filter needed).
+ * its bind params, or `undefined` for owner/admin (no filter needed).
  *
  * `projectColExpr` is inlined verbatim, so it MUST be a trusted column reference
  * (e.g. `"i.project_id"`), never user input. It is validated as a bare or
@@ -340,14 +340,14 @@ const COLUMN_EXPR = /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?$/u
 export const visibleProjectSqlFragment = function visibleProjectSqlFragment(
   ctx: ServiceCtx,
   projectColExpr: string,
-): { sql: string; params: unknown[] } | null {
+): { sql: string; params: unknown[] } | undefined {
   if (!COLUMN_EXPR.test(projectColExpr)) {
     throw new Error(
       `visibleProjectSqlFragment: projectColExpr must be a column identifier, got ${JSON.stringify(projectColExpr)}`,
     )
   }
   if (isWorkspaceAdmin(ctx.role)) {
-    return null
+    return undefined
   }
   return fieldsInOrder([
     [
