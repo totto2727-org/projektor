@@ -1,7 +1,7 @@
 'use client'
 
 import { Array, Predicate, String } from 'effect'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -34,13 +34,13 @@ const observeClipboardWrite = async (write: Promise<void>): Promise<void> => {
 export const RefChip = ({ issueRef, copyUrl }: { issueRef: string; copyUrl: string }): JSX.Element => {
   const [copiedRef, setCopiedRef] = useState(false)
 
-  const copyLink = function copyLink(): void {
+  const copyLink = useCallback((): void => {
     void observeClipboardWrite(navigator.clipboard.writeText(new URL(copyUrl, globalThis.location.origin).href))
     setCopiedRef(true)
     setTimeout(() => {
       setCopiedRef(false)
     }, COPY_CONFIRMATION_MS)
-  }
+  }, [copyUrl])
 
   return (
     <button
@@ -106,7 +106,7 @@ export const ShareButton = ({ issueId, workspaceSlug }: { issueId: string; works
     setSharingLoading(false)
   }
 
-  const copyShareUrl = function copyShareUrl(): void {
+  const copyShareUrl = useCallback((): void => {
     if (Predicate.isNullish(shareUrl) || String.isEmpty(shareUrl)) {
       return
     }
@@ -115,7 +115,7 @@ export const ShareButton = ({ issueId, workspaceSlug }: { issueId: string; works
     setTimeout(() => {
       setCopiedShare(false)
     }, COPY_CONFIRMATION_MS)
-  }
+  }, [shareUrl])
 
   const renderShareLinkControls = (): JSX.Element => (
     <div className='flex items-center gap-1'>
