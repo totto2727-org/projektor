@@ -14,7 +14,8 @@ import { claimFiles, releaseFiles } from '#commands/file-claims.ts'
 import { ApiResults } from '#contracts/api-results.ts'
 import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { runInOrder } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { createFixtureServiceContext, authHeaders, seedIssue, seedIssueFixture } from './helpers.ts'
@@ -31,8 +32,8 @@ const UPDATE_CLAIMS_PATTERN = new RegExp(`^${asciiCaseInsensitiveSource('update 
  *
  * @returns {ReturnType<typeof trackD1RoundTrips>} Functions to inspect the number of round trips and restore the original database methods.
  */
-const trackD1RoundTrips = function trackD1RoundTrips() {
-  let statementCalls = 0
+const trackD1RoundTrips = function trackD1RoundTrips(): { count: () => number; restore: () => void } {
+  const recordStatement = vi.fn<() => void>()
   const origPrepare = env.DB.prepare.bind(env.DB)
   const EXEC_METHODS = new Set(['run', 'all', 'get', 'first', 'raw'])
 
@@ -44,13 +45,13 @@ const trackD1RoundTrips = function trackD1RoundTrips() {
           return value
         }
         if (prop === 'bind') {
-          return (...args: unknown[]) =>
-            wrapStmt((value as (...parameters: unknown[]) => D1PreparedStatement).apply(target, args))
+          return (...args: unknown[]) => wrapStmt(target.bind(...args))
         }
         if (Predicate.isString(prop) && EXEC_METHODS.has(prop)) {
           return (...args: unknown[]) => {
-            statementCalls += 1
-            return (value as (...parameters: unknown[]) => unknown).apply(target, args)
+            recordStatement()
+            const result: unknown = Reflect.apply(value, target, args)
+            return result
           }
         }
         return value.bind(target)
@@ -61,8 +62,10 @@ const trackD1RoundTrips = function trackD1RoundTrips() {
   const batch = vi.spyOn(env.DB, 'batch')
 
   return {
-    count: () => statementCalls + batch.mock.calls.length,
-    restore: () => vi.restoreAllMocks(),
+    count: () => recordStatement.mock.calls.length + batch.mock.calls.length,
+    restore: () => {
+      vi.restoreAllMocks()
+    },
   }
 }
 
@@ -108,70 +111,66 @@ const seedReleaseBatch = async function seedReleaseBatch(): Promise<
   return { ...fixture, paths, claimRes }
 }
 
-describe('covers PROJ-864: claim_files/release_files write batching', () => {
-  afterEach(() => vi.restoreAllMocks())
-
-  const seedStaleClaim = async function seedStaleClaim(
-    workspaceId: string,
-    issueId: string,
-    path: string,
-  ): Promise<void> {
-    const agentId = crypto.randomUUID()
-    const now = currentEpochSeconds()
-    // 200s > 120s TTL — stale, but status stays 'active'
-    await env.DB.prepare(
-      `INSERT INTO agent_sessions
+const seedStaleClaim = async function seedStaleClaim(
+  workspaceId: string,
+  issueId: string,
+  path: string,
+): Promise<void> {
+  const agentId = await runTestEffect(fixtureUuid)
+  const now = currentEpochSeconds()
+  // 200s > 120s TTL — stale, but status stays 'active'
+  await env.DB.prepare(
+    `INSERT INTO agent_sessions
 				(id, workspace_id, issue_id, token_id, name, kind, status, started_at, last_heartbeat_at, ended_at)
 			 VALUES (?, ?, NULL, NULL, 'stale-holder', 'agent', 'active', ?, ?, NULL)`,
-    )
-      .bind(agentId, workspaceId, now, now - 200)
-      .run()
-    await env.DB.prepare(
-      `INSERT INTO issue_file_claims
+  )
+    .bind(agentId, workspaceId, now, now - 200)
+    .run()
+  await env.DB.prepare(
+    `INSERT INTO issue_file_claims
 				(id, workspace_id, issue_id, agent_id, path, claimed_at, released_at, release_reason)
 			 VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)`,
-    )
-      .bind(crypto.randomUUID(), workspaceId, issueId, agentId, path, now)
-      .run()
-  }
+  )
+    .bind(await runTestEffect(fixtureUuid), workspaceId, issueId, agentId, path, now)
+    .run()
+}
 
-  const seedLiveClaim = async function seedLiveClaim(
-    workspaceId: string,
-    issueId: string,
-    path: string,
-  ): Promise<void> {
-    const now = currentEpochSeconds()
-    // A NULL agentId: an agentless claim is live until its claim TTL expires.
-    await env.DB.prepare(
-      `INSERT INTO issue_file_claims
+const seedLiveClaim = async function seedLiveClaim(workspaceId: string, issueId: string, path: string): Promise<void> {
+  const now = currentEpochSeconds()
+  // A NULL agentId: an agentless claim is live until its claim TTL expires.
+  await env.DB.prepare(
+    `INSERT INTO issue_file_claims
 				(id, workspace_id, issue_id, agent_id, path, claimed_at, released_at, release_reason)
 			 VALUES (?, ?, ?, NULL, ?, ?, NULL, NULL)`,
-    )
-      .bind(crypto.randomUUID(), workspaceId, issueId, path, now)
-      .run()
-  }
+  )
+    .bind(await runTestEffect(fixtureUuid), workspaceId, issueId, path, now)
+    .run()
+}
 
-  const seedClaimBatch = async function seedClaimBatch(
-    prefix: string,
-  ): Promise<Awaited<ReturnType<typeof seedIssueFixture>> & { paths: string[] }> {
-    const fixture = await seedIssueFixture()
-    const { workspaceId, projectId, userId } = fixture
-    const holder = await seedIssue(workspaceId, projectId, userId, { title: 'Holder' })
+const seedClaimBatch = async function seedClaimBatch(
+  prefix: string,
+): Promise<Awaited<ReturnType<typeof seedIssueFixture>> & { paths: string[] }> {
+  const fixture = await seedIssueFixture()
+  const { workspaceId, projectId, userId } = fixture
+  const holder = await seedIssue(workspaceId, projectId, userId, { title: 'Holder' })
 
-    const conflictPaths = Array.from({ length: 10 }, (_value, index) => `src/${prefix}conflict-${index}.ts`)
-    const stalePaths = Array.from({ length: 5 }, (_value, index) => `src/${prefix}stale-${index}.ts`)
-    const freshPaths = Array.from({ length: 85 }, (_value, index) => `src/${prefix}fresh-${index}.ts`)
-    const paths = [...conflictPaths, ...stalePaths, ...freshPaths]
+  const conflictPaths = Array.from({ length: 10 }, (_value, index) => `src/${prefix}conflict-${index}.ts`)
+  const stalePaths = Array.from({ length: 5 }, (_value, index) => `src/${prefix}stale-${index}.ts`)
+  const freshPaths = Array.from({ length: 85 }, (_value, index) => `src/${prefix}fresh-${index}.ts`)
+  const paths = [...conflictPaths, ...stalePaths, ...freshPaths]
 
-    await runInOrder(conflictPaths, async (path): Promise<void> => {
-      await seedLiveClaim(workspaceId, holder.id, path)
-    })
-    await runInOrder(stalePaths, async (path): Promise<void> => {
-      await seedStaleClaim(workspaceId, holder.id, path)
-    })
+  await runInOrder(conflictPaths, async (path): Promise<void> => {
+    await seedLiveClaim(workspaceId, holder.id, path)
+  })
+  await runInOrder(stalePaths, async (path): Promise<void> => {
+    await seedStaleClaim(workspaceId, holder.id, path)
+  })
 
-    return { ...fixture, paths }
-  }
+  return { ...fixture, paths }
+}
+
+describe('covers PROJ-864: claim_files/release_files write batching', () => {
+  afterEach(() => vi.restoreAllMocks())
 
   test('overrides contended and reclaims stale paths through native REST', async () => {
     const { token, slug, issueId, paths } = await seedClaimBatch('')
