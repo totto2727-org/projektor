@@ -2,8 +2,8 @@
 
 import { query as serverQuery } from '@effront/core/query'
 import { Array, Effect, Schema } from 'effect'
-import { useEffect, useMemo, useState } from 'react'
-import type { JSX } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { ChangeEvent, KeyboardEvent, InputEvent, JSX } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { asyncEventHandler } from '@/async-event-handler.ts'
@@ -28,19 +28,16 @@ export const AttachmentUploadForm = ({
 }): JSX.Element => {
   const selectionForm = useIssueForm({ filename: '' }, FileSelectionSchema)
   const [filename, setFilename] = selectionForm.field('filename')
+  const selectFile = useCallback(
+    (event: ChangeEvent<HTMLInputElement>): void => {
+      setFilename(event.currentTarget.files?.[0]?.name ?? '')
+    },
+    [setFilename],
+  )
   const renderUploadControls = (): JSX.Element => (
     <div className='flex flex-wrap gap-2 items-center max-sm:flex-col max-sm:items-stretch'>
       <label className='relative cursor-pointer max-sm:w-full'>
-        <input
-          type='file'
-          name='file'
-          required
-          aria-label='Choose file'
-          className='sr-only'
-          onChange={(event) => {
-            setFilename(event.currentTarget.files?.[0]?.name ?? '')
-          }}
-        />
+        <input type='file' name='file' required aria-label='Choose file' className='sr-only' onChange={selectFile} />
         <Button
           as='span'
           variant='outline'
@@ -89,38 +86,40 @@ const useWikiAttachmentSearch = function useWikiAttachmentSearch(
     if (!request.query.trim()) {
       return undefined
     }
-    let cancelled = false
+    const controller = new AbortController()
     const search = async (): Promise<void> => {
       try {
         const response = await Effect.runPromise(
           serverQuery(searchWikiAttachments)({ query: request.query.trim(), workspaceSlug: request.workspaceSlug }),
+          { signal: controller.signal },
         )
         const data = unwrapResult(response)
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setResults(globalThis.Array.isArray(data) ? data : [])
         }
       } catch {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setResults([])
         }
       }
-      if (!cancelled) {
+      if (!controller.signal.aborted) {
         setCompleted(request)
       }
     }
     const timer = setTimeout(asyncEventHandler(search), WIKI_ATTACHMENT_SEARCH_DELAY_MS)
     return () => {
-      cancelled = true
+      controller.abort()
       clearTimeout(timer)
     }
   }, [request])
 
+  const clearResults = useCallback(() => {
+    setResults([])
+  }, [])
   return {
     results,
     searching,
-    clearResults: () => {
-      setResults([])
-    },
+    clearResults,
   }
 }
 
@@ -143,6 +142,17 @@ export const WikiPageLinkForm = ({
   const [query, setQuery] = wikiSearchForm.field('query')
   const { results, searching, clearResults } = useWikiAttachmentSearch(query, workspaceSlug)
 
+  const changeQuery = useCallback(
+    (event: InputEvent<HTMLInputElement>): void => {
+      const { value } = event.currentTarget
+      setQuery(value)
+      if (!value.trim()) {
+        clearResults()
+      }
+      setLinkError(undefined)
+    },
+    [setQuery, clearResults, setLinkError],
+  )
   const renderWikiSearchResults = (): JSX.Element => (
     <ul className='list-none m-0 p-0 flex flex-col gap-1 max-h-56 overflow-y-auto'>
       {results.map((result) => (
@@ -167,14 +177,7 @@ export const WikiPageLinkForm = ({
       <input
         type='text'
         value={query}
-        onInput={(event) => {
-          const { value } = event.currentTarget
-          setQuery(value)
-          if (!value.trim()) {
-            clearResults()
-          }
-          setLinkError(undefined)
-        }}
+        onInput={changeQuery}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             onCancel()
@@ -229,67 +232,74 @@ export const UrlLinkForm = ({
   linking: boolean
   onAdd: () => void
   onCancel: () => void
-}): JSX.Element => (
-  <div className='flex flex-wrap gap-2 items-start max-sm:flex-col'>
-    <input
-      type='url'
-      value={urlValue}
-      onInput={(event) => {
-        setUrlValue(event.currentTarget.value)
-        setLinkError(undefined)
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') {
-          onAdd()
-        }
-        if (event.key === 'Escape') {
-          onCancel()
-        }
-      }}
-      placeholder='https://example.com/…'
-      aria-label='Attachment URL'
-      // oxlint-disable-next-line jsx-a11y/no-autofocus -- Keyboard activation replaces the trigger with this field.
-      autoFocus
-      disabled={linking}
-      className='px-[0.625rem] py-[0.375rem] border border-border rounded text-sm flex-1 min-w-[10rem]
+}): JSX.Element => {
+  const changeUrl = useCallback(
+    (event: InputEvent<HTMLInputElement>): void => {
+      setUrlValue(event.currentTarget.value)
+      setLinkError(undefined)
+    },
+    [setUrlValue, setLinkError],
+  )
+  const changeLabel = useCallback(
+    (event: InputEvent<HTMLInputElement>): void => {
+      setLabelValue(event.currentTarget.value)
+    },
+    [setLabelValue],
+  )
+  const handleKey = useCallback(
+    (event: KeyboardEvent<HTMLInputElement>): void => {
+      if (event.key === 'Enter') {
+        onAdd()
+      }
+      if (event.key === 'Escape') {
+        onCancel()
+      }
+    },
+    [onAdd, onCancel],
+  )
+  return (
+    <div className='flex flex-wrap gap-2 items-start max-sm:flex-col'>
+      <input
+        type='url'
+        value={urlValue}
+        onInput={changeUrl}
+        onKeyDown={handleKey}
+        placeholder='https://example.com/…'
+        aria-label='Attachment URL'
+        // oxlint-disable-next-line jsx-a11y/no-autofocus -- Keyboard activation replaces the trigger with this field.
+        autoFocus
+        disabled={linking}
+        className='px-[0.625rem] py-[0.375rem] border border-border rounded text-sm flex-1 min-w-[10rem]
 					max-sm:w-full bg-bg text-text-base min-h-[44px]'
-    />
-    <input
-      type='text'
-      value={labelValue}
-      onInput={(event) => {
-        setLabelValue(event.currentTarget.value)
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') {
-          onAdd()
-        }
-        if (event.key === 'Escape') {
-          onCancel()
-        }
-      }}
-      placeholder='Label (optional)'
-      disabled={linking}
-      className='px-[0.625rem] py-[0.375rem] border border-border rounded text-sm w-40
+      />
+      <input
+        type='text'
+        value={labelValue}
+        onInput={changeLabel}
+        onKeyDown={handleKey}
+        placeholder='Label (optional)'
+        disabled={linking}
+        className='px-[0.625rem] py-[0.375rem] border border-border rounded text-sm w-40
 					max-sm:w-full bg-bg text-text-base min-h-[44px]'
-    />
-    <div className='flex gap-2 max-sm:w-full'>
-      <Button
-        onClick={onAdd}
-        disabled={linking || !urlValue.trim()}
-        variant='primary'
-        className='max-sm:flex-1 max-sm:min-h-[44px]'
-      >
-        {linking ? 'Adding…' : 'Add'}
-      </Button>
-      <Button onClick={onCancel} disabled={linking} variant='outline' className='max-sm:flex-1 max-sm:min-h-[44px]'>
-        Cancel
-      </Button>
+      />
+      <div className='flex gap-2 max-sm:w-full'>
+        <Button
+          onClick={onAdd}
+          disabled={linking || !urlValue.trim()}
+          variant='primary'
+          className='max-sm:flex-1 max-sm:min-h-[44px]'
+        >
+          {linking ? 'Adding…' : 'Add'}
+        </Button>
+        <Button onClick={onCancel} disabled={linking} variant='outline' className='max-sm:flex-1 max-sm:min-h-[44px]'>
+          Cancel
+        </Button>
+      </div>
+      {isNonEmptyText(linkError) && (
+        <span role='alert' className='text-[0.8rem] text-danger-text self-center'>
+          {linkError}
+        </span>
+      )}
     </div>
-    {isNonEmptyText(linkError) && (
-      <span role='alert' className='text-[0.8rem] text-danger-text self-center'>
-        {linkError}
-      </span>
-    )}
-  </div>
-)
+  )
+}
