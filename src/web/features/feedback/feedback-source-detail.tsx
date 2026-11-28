@@ -135,55 +135,34 @@ const FeedbackTabPanels = ({
 
 const FeedbackTabBar = ({
   tab,
-  tabRefs,
+  tabRefCallbacks,
   onTabKeyDown,
   hrefForTab,
 }: {
   tab: TabId
-  tabRefs: { current: Partial<Record<TabId, HTMLAnchorElement | null>> }
+  tabRefCallbacks: Record<TabId, (element: HTMLAnchorElement | null) => void>
   onTabKeyDown: (selectedEvent: React.KeyboardEvent<HTMLAnchorElement>) => void
   hrefForTab: (id: TabId) => string
-}): JSX.Element => {
-  const setItemsRef = useCallback(
-    (element: HTMLAnchorElement | null) => {
-      tabRefs.current.items = element
-    },
-    [tabRefs],
-  )
-  const setSummaryRef = useCallback(
-    (element: HTMLAnchorElement | null) => {
-      tabRefs.current.summary = element
-    },
-    [tabRefs],
-  )
-  const setSettingsRef = useCallback(
-    (element: HTMLAnchorElement | null) => {
-      tabRefs.current.settings = element
-    },
-    [tabRefs],
-  )
-
-  return (
-    <div role='tablist' aria-label='Feedback source' className={TAB_LIST}>
-      {TABS.map((id) => (
-        <a
-          key={id}
-          ref={id === 'items' ? setItemsRef : id === 'summary' ? setSummaryRef : setSettingsRef}
-          href={hrefForTab(id)}
-          role='tab'
-          onKeyDown={onTabKeyDown}
-          id={`feedback-tab-${id}`}
-          aria-selected={tab === id}
-          aria-controls={`feedback-tabpanel-${id}`}
-          tabIndex={tab === id ? TAB_IN_SEQUENCE : TAB_OUTSIDE_SEQUENCE}
-          className={tabBtnClass(tab === id)}
-        >
-          {TAB_LABELS[id]}
-        </a>
-      ))}
-    </div>
-  )
-}
+}): JSX.Element => (
+  <div role='tablist' aria-label='Feedback source' className={TAB_LIST}>
+    {TABS.map((id) => (
+      <a
+        key={id}
+        ref={tabRefCallbacks[id]}
+        href={hrefForTab(id)}
+        role='tab'
+        onKeyDown={onTabKeyDown}
+        id={`feedback-tab-${id}`}
+        aria-selected={tab === id}
+        aria-controls={`feedback-tabpanel-${id}`}
+        tabIndex={tab === id ? TAB_IN_SEQUENCE : TAB_OUTSIDE_SEQUENCE}
+        className={tabBtnClass(tab === id)}
+      >
+        {TAB_LABELS[id]}
+      </a>
+    ))}
+  </div>
+)
 
 export const FeedbackSourceDetail = ({
   workspaceSlug,
@@ -199,6 +178,19 @@ export const FeedbackSourceDetail = ({
   const sources = initialSources
   const tab = initialTab
   const tabRefs = useRef<Partial<Record<TabId, HTMLAnchorElement | null>>>({})
+  const setItemsRef = useCallback((element: HTMLAnchorElement | null) => {
+    tabRefs.current.items = element
+  }, [])
+  const setSummaryRef = useCallback((element: HTMLAnchorElement | null) => {
+    tabRefs.current.summary = element
+  }, [])
+  const setSettingsRef = useCallback((element: HTMLAnchorElement | null) => {
+    tabRefs.current.settings = element
+  }, [])
+  const tabRefCallbacks = useMemo(
+    () => ({ items: setItemsRef, summary: setSummaryRef, settings: setSettingsRef }),
+    [setItemsRef, setSettingsRef, setSummaryRef],
+  )
   const hrefForTab = useCallback(
     (id: TabId): string => {
       const params = new URLSearchParams({ projectId, workspace: workspaceSlug, tab: id })
@@ -239,7 +231,7 @@ export const FeedbackSourceDetail = ({
     <div>
       <FeedbackSourceHeader source={source} sources={sources} projectId={projectId} workspaceSlug={workspaceSlug} />
 
-      <FeedbackTabBar tab={tab} tabRefs={tabRefs} onTabKeyDown={onTabKeyDown} hrefForTab={hrefForTab} />
+      <FeedbackTabBar tab={tab} tabRefCallbacks={tabRefCallbacks} onTabKeyDown={onTabKeyDown} hrefForTab={hrefForTab} />
 
       <FeedbackTabPanels
         tab={tab}
