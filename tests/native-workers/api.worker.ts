@@ -1,18 +1,20 @@
-import { Iterable, Predicate, Schema } from 'effect'
+import { Data, Iterable, Predicate, Schema } from 'effect'
 
 import api, { scheduled } from '#api/worker.ts'
+import type { ApiEnv } from '#types'
 
 import type NativeFixtureCore from './core.worker'
 import type { FixtureConfiguration } from './core.worker'
 
 export { RateLimiter, WorkspaceHub } from '#api/worker.ts'
 
-type ApiEnvironment = Parameters<typeof api.fetch>[1]
+class FixturePolicyError extends Data.TaggedError('FixturePolicyError')<Readonly<{ message: string }>> {}
+
 type SessionFactory = NativeFixtureCore['fixtureSession']
-type FixtureEnvironment = ApiEnvironment &
+type FixtureEnvironment = ApiEnv &
   Readonly<{
     CORE_FIXTURE_CONFIGURATION?: string
-    CORE: ApiEnvironment['CORE'] & {
+    CORE: ApiEnv['CORE'] & {
       fixtureSession: (...args: Parameters<SessionFactory>) => Promise<ReturnType<SessionFactory>>
     }
   }>
@@ -22,12 +24,12 @@ const isFixtureSetting = Schema.is(Schema.NullOr(Schema.String))
 const configuration = function configuration(value: string | undefined): FixtureConfiguration {
   const parsed: unknown = Predicate.isNullish(value) ? {} : JSON.parse(value)
   if (!Predicate.isObject(parsed)) {
-    throw new TypeError('Invalid native API fixture policy')
+    throw new FixturePolicyError({ message: 'Invalid native API fixture policy' })
   }
   const settings: Record<string, string | null> = {}
   Iterable.forEach(Object.entries(parsed), ([key, item]) => {
     if (!isFixtureSetting(item)) {
-      throw new Error(`Invalid fixture policy: ${key}`)
+      throw new FixturePolicyError({ message: `Invalid fixture policy: ${key}` })
     }
     settings[key] = item
   })
@@ -40,9 +42,9 @@ const configuration = function configuration(value: string | undefined): Fixture
  * earlier setup context. This wrapper has no storage or production export.
  *
  * @param {FixtureEnvironment} env The fixture bindings for the current native API request.
- * @returns {Promise<ApiEnvironment>} The API environment configured with the request-local Core session.
+ * @returns {Promise<ApiEnv>} The API environment configured with the request-local Core session.
  */
-const requestEnvironment = async function requestEnvironment(env: FixtureEnvironment): Promise<ApiEnvironment> {
+const requestEnvironment = async function requestEnvironment(env: FixtureEnvironment): Promise<ApiEnv> {
   const core = await env.CORE.fixtureSession(configuration(env.CORE_FIXTURE_CONFIGURATION))
   return { ...env, CORE: core }
 }
