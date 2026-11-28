@@ -1,5 +1,5 @@
 import { Predicate, Effect } from 'effect'
-import { onTestFinished, expect, test } from 'vite-plus/test'
+import { onTestFinished, describe, expect, test } from 'vite-plus/test'
 
 import type { MigratedDatabase } from '#db/test/helpers.ts'
 import { DataQueryError } from '#services/errors.ts'
@@ -34,144 +34,155 @@ const seedDatabase = function seedDatabase(): { sqlite: MigratedDatabase; db: D1
   return { sqlite, db }
 }
 
-test('lists exact group summaries/counts and app-selected membership subset', async () => {
-  const { db } = seedDatabase()
-  await expect(runTestEffect(listGroups(db, 'wa'))).resolves.toStrictEqual([
-    {
-      createdAt: 4,
-      description: 'Description',
-      grantCount: 0,
-      id: 'g2',
-      memberCount: 0,
-      name: 'Alpha',
-    },
-    { createdAt: 3, description: null, grantCount: 1, id: 'g1', memberCount: 2, name: 'Zeta' },
-  ])
-  const result = await runTestEffect(listGroups(db, 'wa', { memberUserId: 'u1' }))
-  expect(result.map((group) => group.id)).toStrictEqual(['g1'])
-  await expect(runTestEffect(listGroups(db, 'wa', { memberUserId: 'missing' }))).resolves.toStrictEqual([])
-})
-
-test('retrieves domain group/member/grant rows with explicit tenant boundaries', async () => {
-  const { db } = seedDatabase()
-  await expect(runTestEffect(findGroup(db, 'wa', 'g1'))).resolves.toStrictEqual({
-    createdAt: 3,
-    description: null,
-    id: 'g1',
-    name: 'Zeta',
-    workspaceId: 'wa',
+describe('groups and attachment pure retrieval', () => {
+  test('lists exact group summaries/counts and app-selected membership subset', async () => {
+    const { db } = seedDatabase()
+    await expect(runTestEffect(listGroups(db, 'wa'))).resolves.toStrictEqual([
+      {
+        createdAt: 4,
+        description: 'Description',
+        grantCount: 0,
+        id: 'g2',
+        memberCount: 0,
+        name: 'Alpha',
+      },
+      // oxlint-disable-next-line unicorn/no-null -- The fixture has no description and its nullable column is part of the projection.
+      { createdAt: 3, description: null, grantCount: 1, id: 'g1', memberCount: 2, name: 'Zeta' },
+    ])
+    const result = await runTestEffect(listGroups(db, 'wa', { memberUserId: 'u1' }))
+    expect(result.map((group) => group.id)).toStrictEqual(['g1'])
+    await expect(runTestEffect(listGroups(db, 'wa', { memberUserId: 'missing' }))).resolves.toStrictEqual([])
   })
-  await expect(runTestEffect(findGroup(db, 'wa', 'g3'))).resolves.toBeUndefined()
-})
 
-test('scopes member and grant lists to the requested workspace', async () => {
-  const { db } = seedDatabase()
-  await expect(runTestEffect(listGroupMembers(db, 'wa', 'g1'))).resolves.toStrictEqual([
-    { addedAt: 10, addedBy: 'u1', email: 'two@example.com', name: 'Two', userId: 'u2' },
-    { addedAt: 20, addedBy: 'u2', email: 'one@example.com', name: 'One', userId: 'u1' },
-  ])
-  await expect(runTestEffect(listGroupGrants(db, 'wa', 'g1'))).resolves.toStrictEqual([
-    { projectId: 'p1', projectKey: 'ONE', projectName: 'Project', role: 'member' },
-  ])
-  await expect(runTestEffect(listGroupMembers(db, 'wa', 'g3'))).resolves.toStrictEqual([])
-  await expect(runTestEffect(listGroupGrants(db, 'wa', 'g3'))).resolves.toStrictEqual([])
-})
-
-test('includes zero-group workspace members without leaking memberships from another tenant', async () => {
-  const { sqlite, db } = seedDatabase()
-  sqlite.exec("DELETE FROM user_group_members WHERE group_id = 'g1' AND user_id = 'u2'")
-  await expect(runTestEffect(listMemberGroups(db, 'wa'))).resolves.toStrictEqual([
-    { groups: [{ id: 'g1', name: 'Zeta' }], userId: 'u1' },
-    { groups: [], userId: 'u2' },
-  ])
-})
-
-test('maps file/link/wiki metadata, orders by creation and filters entity type/id/workspace', async () => {
-  const { db } = seedDatabase()
-  const rows = await runTestEffect(listAttachments(db, 'wa', { entityType: 'issue', entityId: 'same' }))
-  expect(rows.map((row) => row.id)).toStrictEqual(['a2', 'a3', 'a6', 'a1'])
-  expect(rows[0]).toStrictEqual({
-    contentType: '',
-    createdAt: 10,
-    filename: '',
-    id: 'a2',
-    kind: 'wiki_ref',
-    reviewStatus: null,
-    size: 0,
-    url: null,
-    wikiPage: { id: 'w1', projectId: 'p1', slug: 'hello world', title: 'Hello' },
+  test('retrieves domain group/member/grant rows with explicit tenant boundaries', async () => {
+    const { db } = seedDatabase()
+    await expect(runTestEffect(findGroup(db, 'wa', 'g1'))).resolves.toStrictEqual({
+      createdAt: 3,
+      // oxlint-disable-next-line unicorn/no-null -- The fixture has no description and its nullable column is part of the projection.
+      description: null,
+      id: 'g1',
+      name: 'Zeta',
+      workspaceId: 'wa',
+    })
+    await expect(runTestEffect(findGroup(db, 'wa', 'g3'))).resolves.toBeUndefined()
   })
-  expect(rows[1].wikiPage).toBeNull()
-  expect(rows[2].wikiPage).toBeNull()
-  expect(rows[3]).toStrictEqual({
-    contentType: 'image/png',
-    createdAt: 30,
-    filename: 'photo.png',
-    id: 'a1',
-    kind: 'file',
-    reviewStatus: null,
-    size: 123,
-    url: null,
-    wikiPage: null,
+
+  test('scopes member and grant lists to the requested workspace', async () => {
+    const { db } = seedDatabase()
+    await expect(runTestEffect(listGroupMembers(db, 'wa', 'g1'))).resolves.toStrictEqual([
+      { addedAt: 10, addedBy: 'u1', email: 'two@example.com', name: 'Two', userId: 'u2' },
+      { addedAt: 20, addedBy: 'u2', email: 'one@example.com', name: 'One', userId: 'u1' },
+    ])
+    await expect(runTestEffect(listGroupGrants(db, 'wa', 'g1'))).resolves.toStrictEqual([
+      { projectId: 'p1', projectKey: 'ONE', projectName: 'Project', role: 'member' },
+    ])
+    await expect(runTestEffect(listGroupMembers(db, 'wa', 'g3'))).resolves.toStrictEqual([])
+    await expect(runTestEffect(listGroupGrants(db, 'wa', 'g3'))).resolves.toStrictEqual([])
+  })
+
+  test('includes zero-group workspace members without leaking memberships from another tenant', async () => {
+    const { sqlite, db } = seedDatabase()
+    sqlite.exec("DELETE FROM user_group_members WHERE group_id = 'g1' AND user_id = 'u2'")
+    await expect(runTestEffect(listMemberGroups(db, 'wa'))).resolves.toStrictEqual([
+      { groups: [{ id: 'g1', name: 'Zeta' }], userId: 'u1' },
+      { groups: [], userId: 'u2' },
+    ])
   })
 })
 
-test('filters attachment lists by both entity type and ID', async () => {
-  const { db } = seedDatabase()
-  await expect(
-    runTestEffect(listAttachments(db, 'wa', { entityType: 'issue', entityId: 'missing' })),
-  ).resolves.toStrictEqual([])
-  const result = await runTestEffect(listAttachments(db, 'wa', { entityType: 'wiki_page', entityId: 'same' }))
-  expect(result.map((attachment) => attachment.id)).toStrictEqual(['a4'])
-})
-
-test('applies app-owned owner and linked-page predicates without losing unavailable refs', async () => {
-  const { db } = seedDatabase()
-  const rows = await runTestEffect(
-    listAttachments(db, 'wa', {
-      entityType: 'issue',
-      entityId: 'same',
-      ownerVisibility: { sql: 'a.id != ?', params: ['a1'] },
-      linkedWikiVisibility: { sql: 'w.project_id = ?', params: ['hidden'] },
-    }),
-  )
-  expect(rows.map((row) => row.id)).toStrictEqual(['a2', 'a3', 'a6'])
-  expect(rows.every((row) => Predicate.isNullish(row.wikiPage))).toBe(true)
-  await expect(
-    runTestEffect(findAttachment(db, 'wa', { id: 'a1', ownerVisibility: { sql: 'a.id != ?', params: ['a1'] } })),
-  ).resolves.toBeNull()
-})
-
-test('finds scoped metadata, missing rows remain null and internal storage keys stay absent', async () => {
-  const { db } = seedDatabase()
-  await expect(runTestEffect(findAttachment(db, 'wa', { id: 'a5' }))).resolves.toBeNull()
-  await expect(runTestEffect(findAttachment(db, 'wa', { id: 'missing' }))).resolves.toBeNull()
-  const row = await runTestEffect(findAttachment(db, 'wa', { id: 'a4' }))
-  expect(row).toMatchObject({
-    id: 'a4',
-    kind: 'url',
-    filename: 'Site',
-    url: 'https://example.com',
+describe('attachment retrieval', () => {
+  test('maps file/link/wiki metadata, orders by creation and filters entity type/id/workspace', async () => {
+    const { db } = seedDatabase()
+    const rows = await runTestEffect(listAttachments(db, 'wa', { entityType: 'issue', entityId: 'same' }))
+    expect(rows.map((row) => row.id)).toStrictEqual(['a2', 'a3', 'a6', 'a1'])
+    expect(rows[0]).toStrictEqual({
+      contentType: '',
+      createdAt: 10,
+      filename: '',
+      id: 'a2',
+      kind: 'wiki_ref',
+      // oxlint-disable-next-line unicorn/no-null -- The attachment has no review selection.
+      reviewStatus: null,
+      size: 0,
+      // oxlint-disable-next-line unicorn/no-null -- This attachment does not reference an external URL.
+      url: null,
+      wikiPage: { id: 'w1', projectId: 'p1', slug: 'hello world', title: 'Hello' },
+    })
+    expect(rows[1].wikiPage).toBeNull()
+    expect(rows[2].wikiPage).toBeNull()
+    expect(rows[3]).toStrictEqual({
+      contentType: 'image/png',
+      createdAt: 30,
+      filename: 'photo.png',
+      id: 'a1',
+      kind: 'file',
+      // oxlint-disable-next-line unicorn/no-null -- The attachment has no review selection.
+      reviewStatus: null,
+      size: 123,
+      // oxlint-disable-next-line unicorn/no-null -- This attachment does not reference an external URL.
+      url: null,
+      // oxlint-disable-next-line unicorn/no-null -- The attachment has no linked wiki page.
+      wikiPage: null,
+    })
   })
-  expect(row).not.toHaveProperty('r2Key')
-})
 
-test('defers actual DB access until Effect execution and tags SQL failures', async () => {
-  const { sqlite, db } = seedDatabase()
-  const query = listGroups(db, 'wa')
-  sqlite.exec('DROP TABLE group_project_grants')
-  const error = await runTestEffect(Effect.flip(query))
-  expect(error).toBeInstanceOf(DataQueryError)
-  expect(error.operation).toBe('listGroups')
-  const operation = runTestEffect(
-    Effect.flip(
+  test('filters attachment lists by both entity type and ID', async () => {
+    const { db } = seedDatabase()
+    await expect(
+      runTestEffect(listAttachments(db, 'wa', { entityType: 'issue', entityId: 'missing' })),
+    ).resolves.toStrictEqual([])
+    const result = await runTestEffect(listAttachments(db, 'wa', { entityType: 'wiki_page', entityId: 'same' }))
+    expect(result.map((attachment) => attachment.id)).toStrictEqual(['a4'])
+  })
+
+  test('applies app-owned owner and linked-page predicates without losing unavailable refs', async () => {
+    const { db } = seedDatabase()
+    const rows = await runTestEffect(
       listAttachments(db, 'wa', {
         entityType: 'issue',
         entityId: 'same',
-        ownerVisibility: { sql: 'invalid_column = ?', params: [1] },
+        ownerVisibility: { sql: 'a.id != ?', params: ['a1'] },
+        linkedWikiVisibility: { sql: 'w.project_id = ?', params: ['hidden'] },
       }),
-    ),
-  )
-  await expect(operation).resolves.toHaveProperty('_tag', 'DataQueryError')
-  await expect(operation).resolves.toMatchObject({ operation: 'listAttachments' })
+    )
+    expect(rows.map((row) => row.id)).toStrictEqual(['a2', 'a3', 'a6'])
+    expect(rows.every((row) => Predicate.isNullish(row.wikiPage))).toBe(true)
+    await expect(
+      runTestEffect(findAttachment(db, 'wa', { id: 'a1', ownerVisibility: { sql: 'a.id != ?', params: ['a1'] } })),
+    ).resolves.toBeNull()
+  })
+
+  test('finds scoped metadata, missing rows remain null and internal storage keys stay absent', async () => {
+    const { db } = seedDatabase()
+    await expect(runTestEffect(findAttachment(db, 'wa', { id: 'a5' }))).resolves.toBeNull()
+    await expect(runTestEffect(findAttachment(db, 'wa', { id: 'missing' }))).resolves.toBeNull()
+    const row = await runTestEffect(findAttachment(db, 'wa', { id: 'a4' }))
+    expect(row).toMatchObject({
+      id: 'a4',
+      kind: 'url',
+      filename: 'Site',
+      url: 'https://example.com',
+    })
+    expect(row).not.toHaveProperty('r2Key')
+  })
+
+  test('defers actual DB access until Effect execution and tags SQL failures', async () => {
+    const { sqlite, db } = seedDatabase()
+    const query = listGroups(db, 'wa')
+    sqlite.exec('DROP TABLE group_project_grants')
+    const error = await runTestEffect(Effect.flip(query))
+    expect(error).toBeInstanceOf(DataQueryError)
+    expect(error.operation).toBe('listGroups')
+    const operation = runTestEffect(
+      Effect.flip(
+        listAttachments(db, 'wa', {
+          entityType: 'issue',
+          entityId: 'same',
+          ownerVisibility: { sql: 'invalid_column = ?', params: [1] },
+        }),
+      ),
+    )
+    await expect(operation).resolves.toHaveProperty('_tag', 'DataQueryError')
+    await expect(operation).resolves.toMatchObject({ operation: 'listAttachments' })
+  })
 })
