@@ -1,6 +1,7 @@
 import { rateLimiterObjectName } from '#api/middleware/rate-limit.ts'
 import { currentEpochMilliseconds, currentEpochSeconds, MILLISECONDS_PER_SECOND } from '#contracts/time.ts'
-import { runIndexedInOrder, waitMilliseconds } from '#tests/run-effect.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runIndexedInOrder, waitMilliseconds, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 
@@ -14,8 +15,7 @@ import { env } from './fixture-api.ts'
  * deprecated no-binding fallback path (PROJ-924).
  */
 export const resetRateLimits = async function resetRateLimits(): Promise<void> {
-  // oxlint-disable-next-line rules/no-raw-crypto -- Each native fixture needs a fresh identifier to isolate its Durable Object counters.
-  env.RATE_LIMIT_TEST_EPOCH = crypto.randomUUID()
+  env.RATE_LIMIT_TEST_EPOCH = await runTestEffect(fixtureUuid)
   await env.DB.prepare('DELETE FROM rate_limit').run()
 }
 
