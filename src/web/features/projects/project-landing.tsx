@@ -145,6 +145,30 @@ const ProjectDescriptionTextarea = ({
   )
 }
 
+const renderDescriptionErrors = (
+  errors: unknown,
+  result: ProjectDescriptionProps['result'],
+  requestError: string | undefined,
+): JSX.Element => (
+  <>
+    <FormErrors
+      errors={errors}
+      // oxlint-disable-next-line react/forbid-component-props -- Space project description validation messages within the edit form.
+      className='my-1'
+    />
+    {result && !result.ok && (
+      <p role='alert' className='text-danger-text text-[0.8rem] my-1'>
+        {result.message}
+      </p>
+    )}
+    {isNonEmptyText(requestError) && (
+      <p role='alert' className='text-danger-text text-[0.8rem] my-1'>
+        {requestError}
+      </p>
+    )}
+  </>
+)
+
 const ProjectDescription = function ProjectDescription({
   project,
   effectiveSlug,
@@ -202,17 +226,7 @@ const ProjectDescription = function ProjectDescription({
       <input type='hidden' name='workspaceSlug' value={effectiveSlug} />
       <input type='hidden' name='projectId' value={project.id} />
       {renderProjectDescriptionInput()}
-      <FormErrors errors={form.state.errors} className='my-1' />
-      {result && !result.ok && (
-        <p role='alert' className='text-danger-text text-[0.8rem] my-1'>
-          {result.message}
-        </p>
-      )}
-      {isNonEmptyText(requestError) && (
-        <p role='alert' className='text-danger-text text-[0.8rem] my-1'>
-          {requestError}
-        </p>
-      )}
+      {renderDescriptionErrors(form.state.errors, result, requestError)}
       <form.Subscribe<boolean> selector={selectCanSubmit}>
         {(canSubmit) => renderProjectDescriptionActions(canSubmit, pending, cancelEditing)}
       </form.Subscribe>
