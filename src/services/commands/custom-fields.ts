@@ -36,6 +36,7 @@ export const listCustomFieldDefs = async function listCustomFieldDefs(
   ctx: ServiceCtx,
   projectId?: string | null,
 ): Promise<Effect.Success<ReturnType<typeof fieldQueries.listCustomFieldDefs>>> {
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The custom-field command returns the project-filtered definitions to its Promise caller.
   return Effect.runPromise(
     fieldQueries.listCustomFieldDefs(ctx.db, ctx.workspaceId, {
       projectId,
@@ -377,5 +378,6 @@ export const batchLoadCustomFields = async function batchLoadCustomFields(
   workspaceId: string,
   issueIds: string[],
 ): Promise<Record<string, CustomFieldValue[]>> {
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The Promise batch API exposes workspace-scoped field values for the supplied issue IDs.
   return Effect.runPromise(fieldQueries.batchLoadCustomFields(db, workspaceId, issueIds))
 }
