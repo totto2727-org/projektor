@@ -1,3 +1,5 @@
+import { BrowserCrypto } from '@effect/platform-browser'
+import { Crypto, Effect } from 'effect'
 /*
  * PROJ-923: delete paths for FK parents clean up their children explicitly, since D1
  * Note: `PRAGMA foreign_keys = OFF` is a no-op on D1/Miniflare (verified: it still
@@ -6,16 +8,17 @@
  * can't do: FTS mirrors, share tokens, R2 objects and references without an FK.
  * fk-cleanup.node.test.ts is the guard that the app-level cleanup exists.
  */
-
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { deleteGroup } from '#commands/groups.ts'
 import { createWikiPage } from '#commands/wiki.ts'
 import { deleteWorkspace, revokeToken } from '#commands/workspaces.ts'
-import { runInOrder } from '#tests/run-effect.ts'
+import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { createFixtureServiceContext, seedFixture, seedGroupGrant, seedProject, seedTaskStatus } from './helpers.ts'
+
+const fixtureUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
 
 const count = async function count(sql: string, ...params: unknown[]): Promise<number> {
   const row = await env.DB.prepare(sql)
@@ -24,7 +27,9 @@ const count = async function count(sql: string, ...params: unknown[]): Promise<n
   return row?.n ?? 0
 }
 
-const ownerCtx = async function ownerCtx() {
+const ownerCtx = async function ownerCtx(): Promise<
+  Awaited<ReturnType<typeof seedFixture>> & { ctx: ReturnType<typeof createFixtureServiceContext> }
+> {
   const testFixture = await seedFixture({ role: 'owner' })
   const ctx = createFixtureServiceContext({
     workspaceId: testFixture.workspace.id,
@@ -50,7 +55,7 @@ describe('covers PROJ-923: explicit cleanup on delete', () => {
       .bind(workspace.id)
       .first<{ id: string }>()
     assert.isNotNull(tokenRow)
-    const sessionId = crypto.randomUUID()
+    const sessionId = await runTestEffect(fixtureUuid)
     await env.DB.prepare(
       "INSERT INTO agent_sessions (id, workspace_id, token_id, name, status, started_at, last_heartbeat_at) VALUES (?, ?, ?, 'a', 'active', 0, 0)",
     )
