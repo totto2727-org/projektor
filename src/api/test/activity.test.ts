@@ -15,14 +15,14 @@ interface ActivityRow {
   workspace_id: string
 }
 
-describe('activity audit log', () => {
-  const activityForEntity = async function activityForEntity(entityId: string): Promise<ActivityRow[]> {
-    const { results } = await env.DB.prepare('SELECT * FROM activity WHERE entity_id = ? ORDER BY created_at ASC')
-      .bind(entityId)
-      .all<ActivityRow>()
-    return results
-  }
+const activityForEntity = async function activityForEntity(entityId: string): Promise<ActivityRow[]> {
+  const { results } = await env.DB.prepare('SELECT * FROM activity WHERE entity_id = ? ORDER BY created_at ASC')
+    .bind(entityId)
+    .all<ActivityRow>()
+  return results
+}
 
+describe('activity audit log', () => {
   test('records a created row when an issue is created', async () => {
     const { projectId, slug, token, workspaceId } = await seedProjectFixture()
     const res = await fetchNativeApi('http://localhost/api/issues', {
