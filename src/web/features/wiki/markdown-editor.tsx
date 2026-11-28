@@ -350,9 +350,9 @@ const useMarkdownEditorCallbacks = function useMarkdownEditorCallbacks(
 const useMarkdownEditorView = function useMarkdownEditorView(
   { value, onChange, onImageFile, ariaLabelledBy, ariaLabel = 'Markdown editor' }: Props,
   minHeight: string,
-): { containerRef: React.RefObject<HTMLDivElement | null>; viewRef: React.RefObject<EditorView | null> } {
+): { containerRef: React.RefObject<HTMLDivElement | null>; viewRef: React.RefObject<EditorView | undefined> } {
   const containerRef = useRef<HTMLDivElement>(null)
-  const viewRef = useRef<EditorView | null>(null)
+  const viewRef = useRef<EditorView>(undefined)
   const { onChangeRef, onImageFileRef } = useMarkdownEditorCallbacks(onChange, onImageFile)
   /*
    * The last doc content WE emitted via onChange. The "sync externally-driven value"
@@ -406,7 +406,7 @@ const useMarkdownEditorView = function useMarkdownEditorView(
 
     return () => {
       view.destroy()
-      viewRef.current = null
+      viewRef.current = undefined
     }
   }, [onChangeRef, onImageFileRef])
 
@@ -445,7 +445,7 @@ const useMarkdownEditorView = function useMarkdownEditorView(
 }
 
 const useMarkdownCommands = function useMarkdownCommands(
-  viewRef: Readonly<{ current: EditorView | null }>,
+  viewRef: Readonly<{ current: EditorView | undefined }>,
 ): MarkdownCommands {
   const bold = function bold(): void {
     if (viewRef.current) {
