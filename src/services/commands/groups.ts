@@ -85,6 +85,7 @@ const requireAdminGroup = async function requireAdminGroup(
 export const listGroups = async function listGroups(
   ctx: ServiceCtx,
 ): Promise<Effect.Success<ReturnType<typeof groupData.listGroups>>> {
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The group list command returns the membership-filtered query as a Promise.
   return Effect.runPromise(
     groupData.listGroups(ctx.db, ctx.workspaceId, isWorkspaceAdmin(ctx.role) ? {} : { memberUserId: ctx.userId }),
   )
@@ -113,6 +114,7 @@ export const getGroup = async function getGroup(ctx: ServiceCtx, groupId: string
     }
   }
 
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The group detail command runs the authorized group, member and grant reads in order.
   return Effect.runPromise(
     Effect.gen(function* () {
       const group = yield* groupData.findGroup(ctx.db, ctx.workspaceId, groupId)
@@ -145,6 +147,7 @@ export const listMemberGroups = async function listMemberGroups(
   ctx: ServiceCtx,
 ): Promise<{ userId: string; groups: { id: string; name: string }[] }[]> {
   requireAdmin(ctx)
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The member-groups command returns directory rows after the admin check.
   return Effect.runPromise(groupData.listMemberGroups(ctx.db, ctx.workspaceId))
 }
 
