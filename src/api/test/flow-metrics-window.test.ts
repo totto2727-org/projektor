@@ -1,4 +1,4 @@
-import { Iterable, Schema } from 'effect'
+import { Effect, Iterable, Schema } from 'effect'
 import { describe, expect, test, vi } from 'vite-plus/test'
 
 import { getFlowMetrics } from '#commands/flow-metrics.ts'
@@ -16,7 +16,10 @@ import { getFlowMetrics } from '#commands/flow-metrics.ts'
  *   the window instead of the whole project.
  */
 import { ApiResults } from '#contracts/api-results.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { createFixtureServiceContext, authHeaders, seedProjectFixture } from './helpers.ts'
@@ -99,6 +102,54 @@ describe('covers PROJ-866: flow-metrics window validation', () => {
   })
 })
 
+const seedIssueWithStamps = async function seedIssueWithStamps(
+  {
+    workspaceId,
+    projectId,
+    userId,
+  }: Pick<Awaited<ReturnType<typeof seedProjectFixture>>, 'workspaceId' | 'projectId' | 'userId'>,
+  title: string,
+  stamps: Readonly<{
+    createdAt: number
+    readyAt?: number
+    claimedAt?: number
+    inReviewAt?: number
+    doneAt?: number
+    typeKey?: string
+  }>,
+): Promise<string> {
+  const id = await runTestEffect(fixtureUuid)
+  await env.DB.prepare(
+    `INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, priority,
+					labels, created_by_id, created_at, updated_at, ready_at, claimed_at, in_review_at, done_at)
+				SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', 'backlog', 'none', '[]', ?, ?, ?, ?, ?, ?, ?
+				FROM issues WHERE project_id = ?`,
+  )
+    .bind(
+      id,
+      workspaceId,
+      projectId,
+      title,
+      userId,
+      stamps.createdAt,
+      stamps.createdAt,
+      stamps.readyAt ?? null,
+      stamps.claimedAt ?? null,
+      stamps.inReviewAt ?? null,
+      stamps.doneAt ?? null,
+      projectId,
+    )
+    .run()
+  if (isNonEmptyText(stamps.typeKey)) {
+    const typeId = await runTestEffect(fixtureUuid)
+    await env.DB.prepare(`INSERT INTO task_types (id, workspace_id, key, name, position) VALUES (?, ?, ?, ?, 0)`)
+      .bind(typeId, workspaceId, stamps.typeKey, stamps.typeKey)
+      .run()
+    await env.DB.prepare('UPDATE issues SET type_id = ? WHERE id = ?').bind(typeId, id).run()
+  }
+  return id
+}
+
 describe('covers PROJ-866: bucket-rewrite fidelity (snapshot on a representative fixture)', () => {
   /*
    * A fixture exercising every bucketed series (WIP, throughput, bug share, review
@@ -108,9 +159,8 @@ describe('covers PROJ-866: bucket-rewrite fidelity (snapshot on a representative
    * change to the bucket algorithms must keep producing this exact shape.
    */
   test('produces the pinned output for a representative multi-stage fixture', async () => {
-    const { token, slug, workspaceId, projectId, userId } = await seedProjectFixture({
-      role: 'owner',
-    })
+    const fixture = await seedProjectFixture({ role: 'owner' })
+    const { token, slug, projectId } = fixture
     const DAY = 86_400
     const WEEK = 7 * DAY
     /*
@@ -129,55 +179,12 @@ describe('covers PROJ-866: bucket-rewrite fidelity (snapshot on a representative
     const since = windowEnd - 3 * WEEK + 3600
     const until = windowEnd
 
-    const seedIssueWithStamps = async function seedIssueWithStamps(
-      title: string,
-      stamps: Readonly<{
-        createdAt: number
-        readyAt?: number
-        claimedAt?: number
-        inReviewAt?: number
-        doneAt?: number
-        typeKey?: string
-      }>,
-    ): Promise<string> {
-      const id = crypto.randomUUID()
-      await env.DB.prepare(
-        `INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, priority,
-					labels, created_by_id, created_at, updated_at, ready_at, claimed_at, in_review_at, done_at)
-				SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', 'backlog', 'none', '[]', ?, ?, ?, ?, ?, ?, ?
-				FROM issues WHERE project_id = ?`,
-      )
-        .bind(
-          id,
-          workspaceId,
-          projectId,
-          title,
-          userId,
-          stamps.createdAt,
-          stamps.createdAt,
-          stamps.readyAt ?? null,
-          stamps.claimedAt ?? null,
-          stamps.inReviewAt ?? null,
-          stamps.doneAt ?? null,
-          projectId,
-        )
-        .run()
-      if (stamps.typeKey) {
-        const typeId = crypto.randomUUID()
-        await env.DB.prepare(`INSERT INTO task_types (id, workspace_id, key, name, position) VALUES (?, ?, ?, ?, 0)`)
-          .bind(typeId, workspaceId, stamps.typeKey, stamps.typeKey)
-          .run()
-        await env.DB.prepare('UPDATE issues SET type_id = ? WHERE id = ?').bind(typeId, id).run()
-      }
-      return id
-    }
-
     // Still in backlog for the whole window.
-    await seedIssueWithStamps('Backlog', { createdAt: since - DAY })
+    await seedIssueWithStamps(fixture, 'Backlog', { createdAt: since - DAY })
     // In progress by the end of the window.
-    await seedIssueWithStamps('In progress', { claimedAt: since + WEEK, createdAt: since - DAY })
+    await seedIssueWithStamps(fixture, 'In progress', { claimedAt: since + WEEK, createdAt: since - DAY })
     // A bug completed inside the window, having gone through review.
-    await seedIssueWithStamps('Bug done', {
+    await seedIssueWithStamps(fixture, 'Bug done', {
       claimedAt: since + 10,
       createdAt: since - DAY,
       doneAt: since + WEEK + 100,
@@ -186,7 +193,7 @@ describe('covers PROJ-866: bucket-rewrite fidelity (snapshot on a representative
       typeKey: 'bug',
     })
     // A non-bug completed just before the window's end.
-    await seedIssueWithStamps('Feature done', {
+    await seedIssueWithStamps(fixture, 'Feature done', {
       claimedAt: since + 20,
       createdAt: since + 5,
       doneAt: until - 10,
@@ -194,15 +201,15 @@ describe('covers PROJ-866: bucket-rewrite fidelity (snapshot on a representative
       typeKey: 'feature',
     })
     // Created inside the window, not yet done — an arrival with no completion.
-    await seedIssueWithStamps('New arrival', { createdAt: until - 100 })
+    await seedIssueWithStamps(fixture, 'New arrival', { createdAt: until - 100 })
     // Done well before the window: in the CFD done band at every sample.
-    await seedIssueWithStamps('Done long ago', {
+    await seedIssueWithStamps(fixture, 'Done long ago', {
       claimedAt: since - 3 * WEEK,
       createdAt: since - 4 * WEEK,
       doneAt: since - 2 * WEEK,
     })
     // Done after the first WIP sample (the day start) but before `since`: WIP there.
-    await seedIssueWithStamps('Done just before since', {
+    await seedIssueWithStamps(fixture, 'Done just before since', {
       claimedAt: since - DAY,
       createdAt: since - WEEK,
       doneAt: since - 60,
@@ -235,7 +242,7 @@ describe('covers PROJ-866: D1 query bound at scale', () => {
      * finished before `since` and must stay out of the SQL result entirely.
      */
     const IN_WINDOW = 2000
-    const agentSessionId = crypto.randomUUID()
+    const agentSessionId = await runTestEffect(fixtureUuid)
     const statements: D1PreparedStatement[] = [
       env.DB.prepare(
         `INSERT INTO agent_sessions (id, workspace_id, issue_id, token_id, name, kind, status,
@@ -243,13 +250,14 @@ describe('covers PROJ-866: D1 query bound at scale', () => {
 				VALUES (?, ?, NULL, NULL, 'bulk', 'agent', 'ended', ?, ?, ?)`,
       ).bind(agentSessionId, workspaceId, since, since, since),
     ]
+    const issueIds = await runTestEffect(Effect.replicateEffect(fixtureUuid, 1000 + IN_WINDOW))
+    const commentIds = await runTestEffect(Effect.replicateEffect(fixtureUuid, Math.ceil(IN_WINDOW / 10)))
+    const leaseIds = await runTestEffect(Effect.replicateEffect(fixtureUuid, Math.ceil(IN_WINDOW / 4)))
     const insertIssue = (
       number: number,
-      createdAt: number,
-      claimedAt: number,
-      doneAt: number,
-    ): ReturnType<typeof crypto.randomUUID> => {
-      const id = crypto.randomUUID()
+      { createdAt, claimedAt, doneAt }: Readonly<{ createdAt: number; claimedAt: number; doneAt: number }>,
+    ): string => {
+      const id = issueIds[number - 1]
       statements.push(
         env.DB.prepare(
           `INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, priority,
@@ -261,11 +269,11 @@ describe('covers PROJ-866: D1 query bound at scale', () => {
     }
     const longAgo = since - 20 * WEEK
     Iterable.forEach(Iterable.range(0, 1000 - 1), (index): void => {
-      insertIssue(index + 1, longAgo, longAgo + 100, longAgo + 200)
+      insertIssue(index + 1, { createdAt: longAgo, claimedAt: longAgo + 100, doneAt: longAgo + 200 })
     })
     Iterable.forEach(Iterable.range(0, IN_WINDOW - 1), (index): void => {
       const claimedAt = since + 60 * index
-      const id = insertIssue(1001 + index, since - 86_400, claimedAt, claimedAt + 1000)
+      const id = insertIssue(1001 + index, { createdAt: since - 86_400, claimedAt, doneAt: claimedAt + 1000 })
       /*
        * A human comment on every 10th issue, and a lease covering half the cycle time
        * on every 4th — so the joined lookups are exercised, not just counted.
@@ -275,7 +283,7 @@ describe('covers PROJ-866: D1 query bound at scale', () => {
           env.DB.prepare(
             `INSERT INTO issue_comments (id, issue_id, author_id, body, created_at, updated_at, author_kind)
 						VALUES (?, ?, ?, 'c', ?, ?, 'human')`,
-          ).bind(crypto.randomUUID(), id, userId, claimedAt, claimedAt),
+          ).bind(commentIds[index / 10], id, userId, claimedAt, claimedAt),
         )
       }
       if (index % 4 === 0) {
@@ -283,7 +291,7 @@ describe('covers PROJ-866: D1 query bound at scale', () => {
           env.DB.prepare(
             `INSERT INTO issue_leases (id, workspace_id, issue_id, agent_session_id, claimed_at, released_at, release_reason)
 						VALUES (?, ?, ?, ?, ?, ?, 'released')`,
-          ).bind(crypto.randomUUID(), workspaceId, id, agentSessionId, claimedAt, claimedAt + 500),
+          ).bind(leaseIds[index / 4], workspaceId, id, agentSessionId, claimedAt, claimedAt + 500),
         )
       }
     })
@@ -295,12 +303,7 @@ describe('covers PROJ-866: D1 query bound at scale', () => {
       role: 'owner',
     })
 
-    let queries = 0
-    const orig = env.DB.prepare.bind(env.DB)
-    vi.spyOn(env.DB, 'prepare').mockImplementation((sql: string) => {
-      queries += 1
-      return orig(sql)
-    })
+    const prepares = vi.spyOn(env.DB, 'prepare')
 
     const metrics = (await getFlowMetrics(ctx, {
       projectId,
@@ -312,9 +315,10 @@ describe('covers PROJ-866: D1 query bound at scale', () => {
       humanInterventions: { count: number; avg: number | null }
       autonomyRatio: { count: number; avg: number | null }
     }
+    const queryCount = prepares.mock.calls.length
     vi.restoreAllMocks()
 
-    expect(queries).toBeLessThanOrEqual(10)
+    expect(queryCount).toBeLessThanOrEqual(10)
     expect(metrics.cycleTime.count).toBe(IN_WINDOW)
     expect(metrics.humanInterventions.count).toBe(IN_WINDOW)
     expect(metrics.humanInterventions.avg).toBeCloseTo(0.1)
@@ -354,8 +358,8 @@ describe('covers PROJ-866 review: window defaults and aging WIP', () => {
     const insert = async (
       title: string,
       stamps: Readonly<{ createdAt: number; claimedAt: number; doneAt: number | null }>,
-    ): Promise<ReturnType<typeof crypto.randomUUID>> => {
-      const id = crypto.randomUUID()
+    ): Promise<string> => {
+      const id = await runTestEffect(fixtureUuid)
       await env.DB.prepare(
         `INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, priority,
 					labels, created_by_id, created_at, updated_at, claimed_at, done_at)
