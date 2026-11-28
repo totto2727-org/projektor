@@ -1,3 +1,5 @@
+import { BrowserCrypto } from '@effect/platform-browser'
+import { Crypto, Effect } from 'effect'
 /*
  * PROJ-819/918: deleteProject must clean up everything under the project explicitly —
  * Note: `PRAGMA foreign_keys = OFF` is a no-op on D1/Miniflare (verified: it still
@@ -10,7 +12,7 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { createWikiPage, updateWikiPage } from '#commands/wiki.ts'
-import { runInOrder } from '#tests/run-effect.ts'
+import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import {
@@ -26,6 +28,8 @@ import {
 } from './helpers.ts'
 import { fetchNativeApi } from './native-fetch.ts'
 
+const fixtureUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
+
 const count = async function count(sql: string, ...params: unknown[]): Promise<number> {
   const row = await env.DB.prepare(sql)
     .bind(...params)
@@ -33,49 +37,63 @@ const count = async function count(sql: string, ...params: unknown[]): Promise<n
   return row?.n ?? 0
 }
 
+const seedDeletionGraph = async function seedDeletionGraph(): Promise<{
+  workspace: { slug: string }
+  token: string
+  doomed: { id: string }
+  issue: { id: string }
+  field: { id: string }
+  page: { id: string }
+  child: { id: string }
+  linker: { id: string }
+}> {
+  const { workspace, user, token } = await seedFixture({ role: 'owner' })
+  const ctx: ServiceCtx = {
+    db: env.DB,
+    kv: env.KV,
+    r2: env.R2,
+    workspaceId: workspace.id,
+    userId: user.id,
+    role: 'owner',
+  }
+  const doomed = await seedProject(workspace.id, 'DOOM')
+  const other = await seedProject(workspace.id, 'KEEP')
+
+  const issue = await seedIssue(workspace.id, doomed.id, user.id, { title: 'Doomed issue' })
+  await seedComment(issue.id, user.id)
+  await seedAgentLease(workspace.id, issue.id)
+  const field = await seedCustomFieldDef(workspace.id, { key: 'risk', projectId: doomed.id })
+  await seedCustomFieldValue(issue.id, field.id, 'v')
+  const child = await seedIssue(workspace.id, other.id, user.id, {
+    title: 'Child elsewhere',
+    parentId: issue.id,
+  })
+  await seedGroupGrant(workspace.id, user.id, doomed.id)
+  await env.DB.prepare(
+    "INSERT INTO sprints (id, workspace_id, project_id, name, status, created_at, updated_at) VALUES (?, ?, ?, 'S1', 'planned', 0, 0)",
+  )
+    .bind(await runTestEffect(fixtureUuid), workspace.id, doomed.id)
+    .run()
+
+  const page = (await createWikiPage(ctx, {
+    title: 'Doomed Page',
+    content: 'v1',
+    projectId: doomed.id,
+  })) as { id: string; slug: string }
+  await updateWikiPage(ctx, page.slug, { content: 'v2' })
+  const linker = (await createWikiPage(ctx, {
+    title: 'Linker',
+    content: '[[Doomed Page]]',
+    projectId: other.id,
+  })) as { id: string }
+
+  return { workspace, token, doomed, issue, field, page, child, linker }
+}
+
 describe('covers PROJ-819: deleteProject cleans up explicitly', () => {
   test("removes the project's issues, wiki pages and their dependents; detaches outside references", async () => {
     expect.hasAssertions()
-    const { workspace, user, token } = await seedFixture({ role: 'owner' })
-    const ctx: ServiceCtx = {
-      db: env.DB,
-      kv: env.KV,
-      r2: env.R2,
-      workspaceId: workspace.id,
-      userId: user.id,
-      role: 'owner',
-    }
-    const doomed = await seedProject(workspace.id, 'DOOM')
-    const other = await seedProject(workspace.id, 'KEEP')
-
-    const issue = await seedIssue(workspace.id, doomed.id, user.id, { title: 'Doomed issue' })
-    await seedComment(issue.id, user.id)
-    await seedAgentLease(workspace.id, issue.id)
-    const field = await seedCustomFieldDef(workspace.id, { key: 'risk', projectId: doomed.id })
-    await seedCustomFieldValue(issue.id, field.id, 'v')
-    const child = await seedIssue(workspace.id, other.id, user.id, {
-      title: 'Child elsewhere',
-      parentId: issue.id,
-    })
-    await seedGroupGrant(workspace.id, user.id, doomed.id)
-    await env.DB.prepare(
-      "INSERT INTO sprints (id, workspace_id, project_id, name, status, created_at, updated_at) VALUES (?, ?, ?, 'S1', 'planned', 0, 0)",
-    )
-      .bind(crypto.randomUUID(), workspace.id, doomed.id)
-      .run()
-
-    const page = (await createWikiPage(ctx, {
-      title: 'Doomed Page',
-      content: 'v1',
-      projectId: doomed.id,
-    })) as { id: string; slug: string }
-    await updateWikiPage(ctx, page.slug, { content: 'v2' })
-    const linker = (await createWikiPage(ctx, {
-      title: 'Linker',
-      content: '[[Doomed Page]]',
-      projectId: other.id,
-    })) as { id: string }
-
+    const { workspace, token, doomed, issue, field, page, child, linker } = await seedDeletionGraph()
     const res = await fetchNativeApi(`http://localhost/api/projects/${doomed.id}`, {
       headers: authHeaders(token, workspace.slug),
       method: 'DELETE',
