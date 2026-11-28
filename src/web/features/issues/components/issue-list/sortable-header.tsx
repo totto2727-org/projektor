@@ -1,4 +1,5 @@
 'use client'
+import { useCallback } from 'react'
 import type { JSX } from 'react'
 
 import type { SortKey } from '@/features/issues/components/board-utils.ts'
@@ -18,6 +19,9 @@ export const SortableHeader = ({
   onSort: (key: SortKey) => void
   extraClass?: string
 }): JSX.Element => {
+  const sort = useCallback(() => {
+    onSort(sortKey)
+  }, [onSort, sortKey])
   const active = sortBy === sortKey
   return (
     <th
@@ -30,9 +34,7 @@ export const SortableHeader = ({
     >
       <button
         type='button'
-        onClick={() => {
-          onSort(sortKey)
-        }}
+        onClick={sort}
         className={[
           'inline-flex items-center gap-0.5 cursor-pointer bg-transparent border-none p-0 font-semibold',
           'text-text-base text-[0.9rem] hover:text-accent',
