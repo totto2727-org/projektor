@@ -1,6 +1,6 @@
 'use client'
 import { String, Array, Predicate, Schema } from 'effect'
-import type { SubmitEvent, JSX, Dispatch, SetStateAction } from 'react'
+import type { InputEvent, InputEventHandler, SubmitEvent, JSX, Dispatch, SetStateAction } from 'react'
 import { useCallback, useState } from 'react'
 
 import { asyncEventHandler } from '@/async-event-handler.ts'
@@ -88,18 +88,21 @@ const SPRINT_EDIT_INPUT_CLASS = [
   'font-normal normal-case tracking-normal mt-[0.2rem]',
 ].join(' ')
 
-const renderSprintEditName = (
-  sprintEditName: string,
-  setSprintEditName: Dispatch<SetStateAction<string>>,
-): JSX.Element => (
+const useSprintTextInput = (setValue: Dispatch<SetStateAction<string>>): InputEventHandler<HTMLInputElement> =>
+  useCallback(
+    (event: InputEvent<HTMLInputElement>): void => {
+      setValue(event.currentTarget.value)
+    },
+    [setValue],
+  )
+
+const renderSprintEditName = (sprintEditName: string, onInput: InputEventHandler<HTMLInputElement>): JSX.Element => (
   <label className='block text-[0.72rem] font-semibold text-text-muted uppercase tracking-[0.04em]'>
     Name *
     <input
       type='text'
       value={sprintEditName}
-      onInput={(event) => {
-        setSprintEditName(event.currentTarget.value)
-      }}
+      onInput={onInput}
       required
       maxLength={MAX_SPRINT_NAME_LENGTH}
       className={`w-full ${SPRINT_EDIT_INPUT_CLASS}`}
@@ -127,62 +130,45 @@ const renderSprintEditStatus = (
   </label>
 )
 
-const renderSprintEditStart = (
-  sprintEditStart: string,
-  setSprintEditStart: Dispatch<SetStateAction<string>>,
-): JSX.Element => (
+const renderSprintEditStart = (sprintEditStart: string, onInput: InputEventHandler<HTMLInputElement>): JSX.Element => (
   <label className='block text-[0.72rem] font-semibold text-text-muted uppercase tracking-[0.04em]'>
     Start date
-    <input
-      type='date'
-      value={sprintEditStart}
-      onInput={(event) => {
-        setSprintEditStart(event.currentTarget.value)
-      }}
-      className={SPRINT_EDIT_INPUT_CLASS}
-    />
+    <input type='date' value={sprintEditStart} onInput={onInput} className={SPRINT_EDIT_INPUT_CLASS} />
   </label>
 )
 
-const renderSprintEditEnd = (
-  sprintEditEnd: string,
-  setSprintEditEnd: Dispatch<SetStateAction<string>>,
-): JSX.Element => (
+const renderSprintEditEnd = (sprintEditEnd: string, onInput: InputEventHandler<HTMLInputElement>): JSX.Element => (
   <label className='block text-[0.72rem] font-semibold text-text-muted uppercase tracking-[0.04em]'>
     End date
-    <input
-      type='date'
-      value={sprintEditEnd}
-      onInput={(event) => {
-        setSprintEditEnd(event.currentTarget.value)
-      }}
-      className={SPRINT_EDIT_INPUT_CLASS}
-    />
+    <input type='date' value={sprintEditEnd} onInput={onInput} className={SPRINT_EDIT_INPUT_CLASS} />
   </label>
 )
 
-const SprintEditFields = ({ form }: { form: SprintForm }): JSX.Element => (
-  <div className='flex gap-3 flex-wrap items-end'>
-    <div className='flex-1 min-w-[160px]'>{renderSprintEditName(...form.field('name'))}</div>
-    <div>{renderSprintEditStatus(...form.field('status'))}</div>
-    <div>{renderSprintEditStart(...form.field('start'))}</div>
-    <div>{renderSprintEditEnd(...form.field('end'))}</div>
-  </div>
-)
+const SprintEditFields = ({ form }: { form: SprintForm }): JSX.Element => {
+  const [name, setName] = form.field('name')
+  const changeName = useSprintTextInput(setName)
+  const [start, setStart] = form.field('start')
+  const changeStart = useSprintTextInput(setStart)
+  const [end, setEnd] = form.field('end')
+  const changeEnd = useSprintTextInput(setEnd)
+  return (
+    <div className='flex gap-3 flex-wrap items-end'>
+      <div className='flex-1 min-w-[160px]'>{renderSprintEditName(name, changeName)}</div>
+      <div>{renderSprintEditStatus(...form.field('status'))}</div>
+      <div>{renderSprintEditStart(start, changeStart)}</div>
+      <div>{renderSprintEditEnd(end, changeEnd)}</div>
+    </div>
+  )
+}
 
-const renderSprintEditGoal = (
-  sprintEditGoal: string,
-  setSprintEditGoal: Dispatch<SetStateAction<string>>,
-): JSX.Element => (
+const renderSprintEditGoal = (sprintEditGoal: string, onInput: InputEventHandler<HTMLInputElement>): JSX.Element => (
   <div>
     <label className='block text-[0.72rem] font-semibold text-text-muted uppercase tracking-[0.04em]'>
       Goal
       <input
         type='text'
         value={sprintEditGoal}
-        onInput={(event) => {
-          setSprintEditGoal(event.currentTarget.value)
-        }}
+        onInput={onInput}
         maxLength={MAX_SPRINT_GOAL_LENGTH}
         placeholder='What do you want to achieve this sprint?'
         className={`w-full ${SPRINT_EDIT_INPUT_CLASS}`}
@@ -218,20 +204,24 @@ const SprintEditForm = ({
   sprintEditError: string | undefined
   saveSprintEdit: (event: SubmitEvent<HTMLFormElement>) => void
   closeSprintEdit: () => void
-}): JSX.Element => (
-  <form onSubmit={saveSprintEdit}>
-    {String.isNonEmpty(sprintEditError ?? '') && (
-      <p role='alert' className='text-danger-text text-sm mb-2'>
-        {sprintEditError}
-      </p>
-    )}
-    <div className='flex flex-col gap-3'>
-      <SprintEditFields form={form} />
-      {renderSprintEditGoal(...form.field('goal'))}
-      {renderSprintEditActions(sprintEditSaving, form.values.name, closeSprintEdit)}
-    </div>
-  </form>
-)
+}): JSX.Element => {
+  const [goal, setGoal] = form.field('goal')
+  const changeGoal = useSprintTextInput(setGoal)
+  return (
+    <form onSubmit={saveSprintEdit}>
+      {String.isNonEmpty(sprintEditError ?? '') && (
+        <p role='alert' className='text-danger-text text-sm mb-2'>
+          {sprintEditError}
+        </p>
+      )}
+      <div className='flex flex-col gap-3'>
+        <SprintEditFields form={form} />
+        {renderSprintEditGoal(goal, changeGoal)}
+        {renderSprintEditActions(sprintEditSaving, form.values.name, closeSprintEdit)}
+      </div>
+    </form>
+  )
+}
 
 interface SprintBannerViewProps {
   sprintDetail: SprintDetail
@@ -245,51 +235,54 @@ const SprintBannerView = ({
   openSprintEdit,
   setFilterSprintId,
   issues,
-}: SprintBannerViewProps): JSX.Element => (
-  <>
-    <div className='flex items-center gap-2 flex-wrap'>
-      <span className='font-semibold text-text-base'>{sprintDetail.name}</span>
-      <span
-        className='text-[0.72rem] font-semibold px-2 py-0.5 rounded-full capitalize border'
-        style={sprintStatusStyle(sprintDetail.status)}
-      >
-        {sprintDetail.status}
-      </span>
-      {Predicate.isTruthy(sprintDetail.startDate) ? (
-        <span className='text-sm text-text-muted'>
-          {formatUnixDate(sprintDetail.startDate)}
-          {' – '}
-          {Predicate.isTruthy(sprintDetail.endDate) ? formatUnixDate(sprintDetail.endDate) : 'ongoing'}
+}: SprintBannerViewProps): JSX.Element => {
+  const clearSprint = useCallback((): void => {
+    setFilterSprintId('')
+  }, [setFilterSprintId])
+  return (
+    <>
+      <div className='flex items-center gap-2 flex-wrap'>
+        <span className='font-semibold text-text-base'>{sprintDetail.name}</span>
+        <span
+          className='text-[0.72rem] font-semibold px-2 py-0.5 rounded-full capitalize border'
+          style={sprintStatusStyle(sprintDetail.status)}
+        >
+          {sprintDetail.status}
         </span>
-      ) : (
-        sprintDetail.startDate
+        {Predicate.isTruthy(sprintDetail.startDate) ? (
+          <span className='text-sm text-text-muted'>
+            {formatUnixDate(sprintDetail.startDate)}
+            {' – '}
+            {Predicate.isTruthy(sprintDetail.endDate) ? formatUnixDate(sprintDetail.endDate) : 'ongoing'}
+          </span>
+        ) : (
+          sprintDetail.startDate
+        )}
+        <button
+          type='button'
+          onClick={openSprintEdit}
+          className={[
+            'py-[0.2rem] px-2 rounded border border-border bg-bg text-text-muted cursor-pointer',
+            'text-[0.78rem] hover:text-text-base',
+          ].join(' ')}
+        >
+          Edit
+        </button>
+        <button
+          type='button'
+          onClick={clearSprint}
+          className='ml-auto py-[0.2rem] px-2 rounded border border-border bg-bg text-text-muted cursor-pointer text-[0.78rem]'
+        >
+          ✕ Clear sprint
+        </button>
+      </div>
+      {String.isNonEmpty(sprintDetail.goal ?? '') && (
+        <p className='mt-1 text-sm text-text-muted m-0'>{sprintDetail.goal}</p>
       )}
-      <button
-        type='button'
-        onClick={openSprintEdit}
-        className={[
-          'py-[0.2rem] px-2 rounded border border-border bg-bg text-text-muted cursor-pointer',
-          'text-[0.78rem] hover:text-text-base',
-        ].join(' ')}
-      >
-        Edit
-      </button>
-      <button
-        type='button'
-        onClick={() => {
-          setFilterSprintId('')
-        }}
-        className='ml-auto py-[0.2rem] px-2 rounded border border-border bg-bg text-text-muted cursor-pointer text-[0.78rem]'
-      >
-        ✕ Clear sprint
-      </button>
-    </div>
-    {String.isNonEmpty(sprintDetail.goal ?? '') && (
-      <p className='mt-1 text-sm text-text-muted m-0'>{sprintDetail.goal}</p>
-    )}
-    <SprintProgress issues={issues} />
-  </>
-)
+      <SprintProgress issues={issues} />
+    </>
+  )
+}
 
 interface SprintBannerSectionProps {
   filterSprintId: string
