@@ -2,8 +2,8 @@
 
 import { useForm } from '@tanstack/react-form'
 import { Schema } from 'effect'
-import { useRef } from 'react'
-import type { ChangeEventHandler, JSX, ReactNode } from 'react'
+import { useCallback, useRef } from 'react'
+import type { ChangeEventHandler, JSX, ReactNode, SubmitEvent } from 'react'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { Button } from '@/components/ui/button.tsx'
@@ -45,12 +45,13 @@ const METRICS_WINDOW_VALIDATORS = {
 const FLAGGED_TILE_STYLE = { borderColor: 'var(--priority-high-text)', background: 'var(--priority-high-bg)' }
 
 const FLAGGED_VALUE_STYLE = { color: 'var(--priority-high-text)' }
+const NO_FLAGGED_ITEMS = 0
 const NO_SUBMISSION_ATTEMPTS = 0
 
 type TileProps = { label: string; value: string } | { metricId: MetricId; value: number }
 
 const StatTile = (props: TileProps): JSX.Element => {
-  const flagged = 'metricId' in props && props.value > 0
+  const flagged = 'metricId' in props && props.value > NO_FLAGGED_ITEMS
   return (
     <div
       className={`px-4 py-3 bg-surface border rounded-lg min-w-0 ${flagged ? '' : 'border-border'}`}
@@ -380,6 +381,13 @@ const useMetricsRangeForm = ({
     validators: METRICS_WINDOW_VALIDATORS,
     onSubmit: () => element.current?.submit(),
   })
+  const submitRange = useCallback(
+    (event: SubmitEvent<HTMLFormElement>) => {
+      event.preventDefault()
+      void form.handleSubmit()
+    },
+    [form],
+  )
   const renderRangeControls = ({
     range,
     canSubmit,
@@ -433,10 +441,7 @@ const useMetricsRangeForm = ({
       method='get'
       action={new URL(initialUrl).pathname}
       noValidate
-      onSubmit={(event) => {
-        event.preventDefault()
-        void form.handleSubmit()
-      }}
+      onSubmit={submitRange}
       className='flex flex-wrap items-end gap-4 mb-6'
     >
       <form.Subscribe<RangeControlState<typeof form.state.errors>> selector={selectRangeControls}>
