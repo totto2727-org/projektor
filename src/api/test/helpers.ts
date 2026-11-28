@@ -1,9 +1,12 @@
-import type { Types } from 'effect'
-import { Option, Predicate } from 'effect'
+import { BrowserCrypto } from '@effect/platform-browser'
+import type { PlatformError, Types } from 'effect'
+import { Crypto, Effect, Option, Predicate } from 'effect'
 
 import type { ServiceCtx } from '#commands/types.ts'
+import { encodeHexBytes } from '#contracts/hex.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { SQLITE_FALSE, SQLITE_TRUE } from '#db/sqlite-boolean.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 
@@ -14,8 +17,6 @@ interface SeededPrincipal {
 
 export type FixtureId = ReturnType<typeof crypto.randomUUID>
 
-const HEX_RADIX = 16
-const HEX_DIGITS_PER_BYTE = 2
 const UUID_PREFIX_START = 0
 const UUID_PREFIX_LENGTH = 8
 const INITIAL_TASK_POSITION = 0
@@ -32,9 +33,13 @@ export interface JsonRpcError {
   error: { code: number; message: string; data?: unknown }
 }
 
+const tokenDigest = (token: string): Effect.Effect<string, PlatformError.PlatformError, Crypto.Crypto> =>
+  Crypto.Crypto.use((service) => service.digest('SHA-256', new TextEncoder().encode(token))).pipe(
+    Effect.map(encodeHexBytes),
+  )
+
 export const hashToken = async function hashToken(token: string): Promise<string> {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
-  return [...new Uint8Array(buf)].map((byte) => byte.toString(HEX_RADIX).padStart(HEX_DIGITS_PER_BYTE, '0')).join('')
+  return runTestEffect(tokenDigest(token).pipe(Effect.provide(BrowserCrypto.layer)))
 }
 
 export const seedWorkspace = async function seedWorkspace(
@@ -68,30 +73,43 @@ export const seedMember = async function seedMember(
     .run()
 }
 
+interface SeedTokenOptions {
+  scopes?: string[]
+  expiresAt?: number
+}
+
+const insertSeedToken = Effect.fn('insertSeedToken')(function* (
+  workspaceId: string | null,
+  userId: string,
+  opts?: Readonly<SeedTokenOptions>,
+) {
+  const service = yield* Crypto.Crypto
+  const raw = `tok_${(yield* service.randomUUIDv4()).replaceAll('-', '')}`
+  const hash = yield* tokenDigest(raw)
+  const now = currentEpochSeconds()
+  const statement = env.DB.prepare(
+    `INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash, scopes, expires_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(
+    yield* service.randomUUIDv4(),
+    workspaceId,
+    userId,
+    Predicate.isNullish(workspaceId) ? 'test-user-token' : 'test-token',
+    hash,
+    JSON.stringify(opts?.scopes ?? ['*']),
+    opts?.expiresAt ?? null,
+    now,
+  )
+  yield* Effect.promise(async () => statement.run())
+  return raw
+})
+
 export const seedToken = async function seedToken(
   workspaceId: string,
   userId: string,
-  opts?: Readonly<{ scopes?: string[]; expiresAt?: number }>,
+  opts?: Readonly<SeedTokenOptions>,
 ): Promise<string> {
-  const raw = `tok_${crypto.randomUUID().replaceAll('-', '')}`
-  const hash = await hashToken(raw)
-  const now = currentEpochSeconds()
-  await env.DB.prepare(
-    `INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash, scopes, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(
-      crypto.randomUUID(),
-      workspaceId,
-      userId,
-      'test-token',
-      hash,
-      JSON.stringify(opts?.scopes ?? ['*']),
-      opts?.expiresAt ?? null,
-      now,
-    )
-    .run()
-  return raw
+  return runTestEffect(insertSeedToken(workspaceId, userId, opts).pipe(Effect.provide(BrowserCrypto.layer)))
 }
 
 /**
@@ -103,27 +121,9 @@ export const seedToken = async function seedToken(
  */
 export const seedUserToken = async function seedUserToken(
   userId: string,
-  opts?: Readonly<{ scopes?: string[]; expiresAt?: number }>,
+  opts?: Readonly<SeedTokenOptions>,
 ): Promise<string> {
-  const raw = `tok_${crypto.randomUUID().replaceAll('-', '')}`
-  const hash = await hashToken(raw)
-  const now = currentEpochSeconds()
-  await env.DB.prepare(
-    `INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash, scopes, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(
-      crypto.randomUUID(),
-      null,
-      userId,
-      'test-user-token',
-      hash,
-      JSON.stringify(opts?.scopes ?? ['*']),
-      opts?.expiresAt ?? null,
-      now,
-    )
-    .run()
-  return raw
+  return runTestEffect(insertSeedToken(null, userId, opts).pipe(Effect.provide(BrowserCrypto.layer)))
 }
 
 export const seedProject = async function seedProject(
@@ -157,20 +157,31 @@ export const seedGroupGrant = async function seedGroupGrant(
   projectId: string,
   role = 'member',
 ): Promise<{ groupId: string }> {
-  const now = currentEpochSeconds()
-  const groupId = crypto.randomUUID()
-  await env.DB.prepare(
-    'INSERT INTO user_groups (id, workspace_id, name, description, created_at) VALUES (?, ?, ?, NULL, ?)',
+  return runTestEffect(
+    Effect.gen(function* () {
+      const service = yield* Crypto.Crypto
+      const now = currentEpochSeconds()
+      const groupId = yield* service.randomUUIDv4()
+      yield* Effect.promise(async () =>
+        env.DB.prepare(
+          'INSERT INTO user_groups (id, workspace_id, name, description, created_at) VALUES (?, ?, ?, NULL, ?)',
+        )
+          .bind(groupId, workspaceId, `grp-${groupId.slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`, now)
+          .run(),
+      )
+      yield* Effect.promise(async () =>
+        env.DB.prepare('INSERT INTO user_group_members (group_id, user_id, added_by, added_at) VALUES (?, ?, ?, ?)')
+          .bind(groupId, userId, userId, now)
+          .run(),
+      )
+      yield* Effect.promise(async () =>
+        env.DB.prepare('INSERT INTO group_project_grants (group_id, project_id, role) VALUES (?, ?, ?)')
+          .bind(groupId, projectId, role)
+          .run(),
+      )
+      return { groupId }
+    }).pipe(Effect.provide(BrowserCrypto.layer)),
   )
-    .bind(groupId, workspaceId, `grp-${groupId.slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`, now)
-    .run()
-  await env.DB.prepare('INSERT INTO user_group_members (group_id, user_id, added_by, added_at) VALUES (?, ?, ?, ?)')
-    .bind(groupId, userId, userId, now)
-    .run()
-  await env.DB.prepare('INSERT INTO group_project_grants (group_id, project_id, role) VALUES (?, ?, ?)')
-    .bind(groupId, projectId, role)
-    .run()
-  return { groupId }
 }
 
 /**
@@ -218,22 +229,29 @@ export const seedTaskType = async function seedTaskType(
     position?: number
   }>,
 ): Promise<{ id: string; key: string; name: string }> {
-  const id = opts?.id ?? crypto.randomUUID()
-  const key = opts?.key ?? `type-${id.slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`
-  await env.DB.prepare(
-    `INSERT INTO task_types (id, workspace_id, key, name, color, icon, position, is_default)
+  return runTestEffect(
+    Effect.gen(function* () {
+      const service = yield* Crypto.Crypto
+      const id = opts?.id ?? (yield* service.randomUUIDv4())
+      const key = opts?.key ?? `type-${id.slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`
+      yield* Effect.promise(async () =>
+        env.DB.prepare(
+          `INSERT INTO task_types (id, workspace_id, key, name, color, icon, position, is_default)
      VALUES (?, ?, ?, ?, NULL, NULL, ?, ?)`,
+        )
+          .bind(
+            id,
+            workspaceId,
+            key,
+            opts?.name ?? key,
+            opts?.position ?? INITIAL_TASK_POSITION,
+            opts?.isDefault === true ? SQLITE_TRUE : SQLITE_FALSE,
+          )
+          .run(),
+      )
+      return { id, key, name: opts?.name ?? key }
+    }).pipe(Effect.provide(BrowserCrypto.layer)),
   )
-    .bind(
-      id,
-      workspaceId,
-      key,
-      opts?.name ?? key,
-      opts?.position ?? INITIAL_TASK_POSITION,
-      opts?.isDefault === true ? SQLITE_TRUE : SQLITE_FALSE,
-    )
-    .run()
-  return { id, key, name: opts?.name ?? key }
 }
 
 export const seedTaskStatus = async function seedTaskStatus(
@@ -375,34 +393,43 @@ export const seedAgentLease = async function seedAgentLease(
   issueId: string,
   opts?: Readonly<{ kind?: 'agent' | 'human'; live?: boolean; name?: string }>,
 ): Promise<{ agentSessionId: string; leaseId: string }> {
-  const now = currentEpochSeconds()
-  const live = opts?.live ?? true
-  const agentSessionId = crypto.randomUUID()
-  await env.DB.prepare(
-    `INSERT INTO agent_sessions
+  return runTestEffect(
+    Effect.gen(function* () {
+      const service = yield* Crypto.Crypto
+      const now = currentEpochSeconds()
+      const live = opts?.live ?? true
+      const agentSessionId = yield* service.randomUUIDv4()
+      yield* Effect.promise(async () =>
+        env.DB.prepare(
+          `INSERT INTO agent_sessions
        (id, workspace_id, issue_id, token_id, name, kind, status, started_at, last_heartbeat_at, ended_at)
      VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(
-      agentSessionId,
-      workspaceId,
-      issueId,
-      opts?.name ?? 'seed-agent',
-      opts?.kind ?? 'agent',
-      live ? 'active' : 'ended',
-      now,
-      live ? now : now - ENDED_AGENT_HEARTBEAT_OFFSET_SECONDS,
-      live ? null : now,
-    )
-    .run()
-  const leaseId = crypto.randomUUID()
-  await env.DB.prepare(
-    `INSERT INTO issue_leases (id, workspace_id, issue_id, agent_session_id, claimed_at, released_at, release_reason)
+        )
+          .bind(
+            agentSessionId,
+            workspaceId,
+            issueId,
+            opts?.name ?? 'seed-agent',
+            opts?.kind ?? 'agent',
+            live ? 'active' : 'ended',
+            now,
+            live ? now : now - ENDED_AGENT_HEARTBEAT_OFFSET_SECONDS,
+            live ? null : now,
+          )
+          .run(),
+      )
+      const leaseId = yield* service.randomUUIDv4()
+      yield* Effect.promise(async () =>
+        env.DB.prepare(
+          `INSERT INTO issue_leases (id, workspace_id, issue_id, agent_session_id, claimed_at, released_at, release_reason)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+          .bind(leaseId, workspaceId, issueId, agentSessionId, now, live ? null : now, live ? null : 'agent_ended')
+          .run(),
+      )
+      return { agentSessionId, leaseId }
+    }).pipe(Effect.provide(BrowserCrypto.layer)),
   )
-    .bind(leaseId, workspaceId, issueId, agentSessionId, now, live ? null : now, live ? null : 'agent_ended')
-    .run()
-  return { agentSessionId, leaseId }
 }
 
 /**
@@ -418,15 +445,19 @@ export const seedFixture = async function seedFixture(
   user: Awaited<ReturnType<typeof seedUser>>
   token: string
 }> {
-  const workspace = await seedWorkspace(
-    opts?.slug ?? `ws-${crypto.randomUUID().slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`,
+  return runTestEffect(
+    Effect.gen(function* () {
+      const service = yield* Crypto.Crypto
+      const slug = opts?.slug ?? `ws-${(yield* service.randomUUIDv4()).slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`
+      const workspace = yield* Effect.promise(async () => seedWorkspace(slug))
+      const email =
+        opts?.email ?? `u-${(yield* service.randomUUIDv4()).slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}@example.com`
+      const user = yield* Effect.promise(async () => seedUser(email))
+      yield* Effect.promise(async () => seedMember(workspace.id, user.id, opts?.role ?? 'member'))
+      const token = yield* insertSeedToken(workspace.id, user.id)
+      return { workspace, user, token }
+    }).pipe(Effect.provide(BrowserCrypto.layer)),
   )
-  const user = await seedUser(
-    opts?.email ?? `u-${crypto.randomUUID().slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}@example.com`,
-  )
-  await seedMember(workspace.id, user.id, opts?.role ?? 'member')
-  const token = await seedToken(workspace.id, user.id)
-  return { workspace, user, token }
 }
 
 export const createFixtureServiceContext = (
@@ -505,32 +536,26 @@ export const seedWorkspaceRoles = async function seedWorkspaceRoles(): Promise<{
   member: Types.Simplify<SeededPrincipal>
   viewer: Types.Simplify<SeededPrincipal>
 }> {
-  const workspace = await seedWorkspace(`ws-${crypto.randomUUID().slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`)
-
-  const ownerUser = await seedUser(
-    `owner-${crypto.randomUUID().slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}@example.com`,
+  return runTestEffect(
+    Effect.gen(function* () {
+      const service = yield* Crypto.Crypto
+      const slug = `ws-${(yield* service.randomUUIDv4()).slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`
+      const workspace = yield* Effect.promise(async () => seedWorkspace(slug))
+      const seedPrincipal = Effect.fn('seedPrincipal')(function* (role: 'owner' | 'member' | 'viewer') {
+        const email = `${role}-${(yield* service.randomUUIDv4()).slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}@example.com`
+        const user = yield* Effect.promise(async () => seedUser(email))
+        yield* Effect.promise(async () => seedMember(workspace.id, user.id, role))
+        const token = yield* insertSeedToken(workspace.id, user.id)
+        return { user, token }
+      })
+      return {
+        workspace,
+        owner: yield* seedPrincipal('owner'),
+        member: yield* seedPrincipal('member'),
+        viewer: yield* seedPrincipal('viewer'),
+      }
+    }).pipe(Effect.provide(BrowserCrypto.layer)),
   )
-  await seedMember(workspace.id, ownerUser.id, 'owner')
-  const ownerToken = await seedToken(workspace.id, ownerUser.id)
-
-  const memberUser = await seedUser(
-    `member-${crypto.randomUUID().slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}@example.com`,
-  )
-  await seedMember(workspace.id, memberUser.id, 'member')
-  const memberToken = await seedToken(workspace.id, memberUser.id)
-
-  const viewerUser = await seedUser(
-    `viewer-${crypto.randomUUID().slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}@example.com`,
-  )
-  await seedMember(workspace.id, viewerUser.id, 'viewer')
-  const viewerToken = await seedToken(workspace.id, viewerUser.id)
-
-  return {
-    workspace,
-    owner: { user: ownerUser, token: ownerToken },
-    member: { user: memberUser, token: memberToken },
-    viewer: { user: viewerUser, token: viewerToken },
-  }
 }
 
 /*

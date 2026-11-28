@@ -190,11 +190,14 @@ const r2Object = function r2Object(value: unknown): unknown {
         contentLanguage: 'content-language',
         contentType: 'content-type',
       }
-      Iterable.forEach(Object.entries(metadata ?? {}), ([key, entry]: [string, string | Date | undefined]): void => {
-        if (!isMissingMetadata(entry)) {
-          headers.set(names[key] ?? key, entry instanceof Date ? entry.toUTCString() : entry)
-        }
-      })
+      Iterable.forEach(
+        Object.entries(metadata ?? {}),
+        ([key, entry]: [string, R2HTTPMetadata[keyof R2HTTPMetadata]]): void => {
+          if (!isMissingMetadata(entry)) {
+            headers.set(names[key] ?? key, entry instanceof Date ? entry.toUTCString() : entry)
+          }
+        },
+      )
     },
   }
   const body: unknown = Reflect.get(value, 'body')
