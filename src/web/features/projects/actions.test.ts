@@ -9,8 +9,7 @@ describe('project native forms invoke real shared commands', () => {
     const testFixture = actionFixture()
     const result = await testFixture.invoke(
       createProject,
-      // oxlint-disable-next-line unicorn/no-null -- Native action state starts with an explicit null previous result.
-      null,
+      undefined,
       formData({ workspaceSlug: 'alpha', name: 'New project', key: 'NEW', description: '' }),
     )
     const project = testFixture.sqlite
@@ -31,8 +30,7 @@ describe('project native forms invoke real shared commands', () => {
     await expect(
       testFixture.invoke(
         updateDescription,
-        // oxlint-disable-next-line unicorn/no-null -- Native action state starts with an explicit null previous result.
-        null,
+        undefined,
         formData({ workspaceSlug: 'alpha', projectId: 'p1', description: '' }),
       ),
     ).resolves.toStrictEqual({ ok: true, value: { ok: true } })
@@ -79,8 +77,7 @@ describe('project archive and authorization', () => {
     await expect(
       testFixture.invoke(
         createProject,
-        // oxlint-disable-next-line unicorn/no-null -- Native action state starts with an explicit null previous result.
-        null,
+        undefined,
         formData({ workspaceSlug: 'alpha', name: 'Invalid key', key: '1BAD', description: '' }),
       ),
     ).rejects.toBeDefined()
@@ -97,8 +94,7 @@ describe('project administration and conflicts', () => {
     await expect(
       testFixture.invoke(
         updateDescription,
-        // oxlint-disable-next-line unicorn/no-null -- Native action state starts with an explicit null previous result.
-        null,
+        undefined,
         formData({ workspaceSlug: 'alpha', projectId: 'p1', description: 'Denied' }),
       ),
     ).resolves.toMatchObject({ ok: false, status: 403 })
@@ -110,8 +106,7 @@ describe('project administration and conflicts', () => {
     await expect(
       testFixture.invoke(
         createProject,
-        // oxlint-disable-next-line unicorn/no-null -- Native action state starts with an explicit null previous result.
-        null,
+        undefined,
         formData({ workspaceSlug: 'alpha', name: 'Duplicate', key: 'PROJ', description: '' }),
       ),
     ).resolves.toMatchObject({ ok: false, status: 409 })

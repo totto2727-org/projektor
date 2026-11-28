@@ -25,8 +25,7 @@ describe('feedback concrete ServerFn shared commands', () => {
     const testFixture = fixture()
     const result = await testFixture.invoke(
       actions.createFeedbackSource,
-      // oxlint-disable-next-line unicorn/no-null -- Native form actions receive null as their initial state.
-      null,
+      undefined,
       formData({
         ...scope,
         name: ' Customers ',
@@ -86,8 +85,7 @@ describe('feedback concrete ServerFn shared commands', () => {
     await expect(
       testFixture.invoke(
         actions.createFeedbackSource,
-        // oxlint-disable-next-line unicorn/no-null -- Native form actions receive null as their initial state.
-        null,
+        undefined,
         formData({ ...scope, name: 'Source', description: '', origins }),
       ),
     ).rejects.toHaveProperty('_tag', 'SchemaError')

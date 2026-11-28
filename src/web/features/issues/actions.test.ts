@@ -476,8 +476,7 @@ describe('issue schema and origin checks', () => {
     data.set('workspaceSlug', workspace.slug)
     data.set('projectId', project.id)
     data.set('title', 'Created')
-    // oxlint-disable-next-line unicorn/no-null -- Native action state starts as null.
-    await expect(invoke(createIssue, [null, data])).resolves.toMatchObject({ ok: false, status: 403 })
+    await expect(invoke(createIssue, [undefined, data])).resolves.toMatchObject({ ok: false, status: 403 })
     expect(sqliteRowFields(database.sqlite.prepare('SELECT COUNT(*) AS count FROM issues').get())).toStrictEqual({
       count: 4,
     })
@@ -493,8 +492,7 @@ describe('issue schema and origin checks', () => {
     formData.set('priority', 'medium')
     formData.set('method', 'DELETE')
     formData.set('path', '/api/workspaces/other')
-    // oxlint-disable-next-line unicorn/no-null -- Native action state starts as null.
-    await expect(native.invoke(createIssue, [null, formData])).resolves.toMatchObject({ ok: true })
+    await expect(native.invoke(createIssue, [undefined, formData])).resolves.toMatchObject({ ok: true })
     expect({
       created: sqliteRowFields(
         native.database.sqlite
