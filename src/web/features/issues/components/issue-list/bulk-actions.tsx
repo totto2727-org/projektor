@@ -34,28 +34,31 @@ const useBulkIssueUpdates = (
 ): BulkIssueUpdates => {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  const change = async function change(changes: { statusId: string } | { priority: string }): Promise<void> {
-    const ids = [...selected]
-    setBusy(true)
-    setError(undefined)
-    try {
-      const updates = Effect.forEach(
-        ids,
-        (id) =>
-          Effect.tryPromise({
-            try: async () => unwrapResult(await updateIssue({ workspaceSlug, issueId: id, patch: changes })),
-            catch: identity,
-          }),
-        { discard: true },
-      )
-      // oxlint-disable-next-line rules/no-effect-runtime-run -- Run the selected updates once per toolbar action so its first failure reaches the alert and leaves the selection intact.
-      await Effect.runPromise(updates)
-      clearSelection()
-    } catch (currentError) {
-      setError(`Bulk update failed: ${nativeErrorMessageOr(currentError, String)}`)
-    }
-    setBusy(false)
-  }
+  const change = useCallback(
+    async (changes: { statusId: string } | { priority: string }): Promise<void> => {
+      const ids = [...selected]
+      setBusy(true)
+      setError(undefined)
+      try {
+        const updates = Effect.forEach(
+          ids,
+          (id) =>
+            Effect.tryPromise({
+              try: async () => unwrapResult(await updateIssue({ workspaceSlug, issueId: id, patch: changes })),
+              catch: identity,
+            }),
+          { discard: true },
+        )
+        // oxlint-disable-next-line rules/no-effect-runtime-run -- Run the selected updates once per toolbar action so its first failure reaches the alert and leaves the selection intact.
+        await Effect.runPromise(updates)
+        clearSelection()
+      } catch (currentError) {
+        setError(`Bulk update failed: ${nativeErrorMessageOr(currentError, String)}`)
+      }
+      setBusy(false)
+    },
+    [selected, workspaceSlug, clearSelection],
+  )
   return { busy, error, change }
 }
 
@@ -112,28 +115,33 @@ export const IssueBulkProvider = ({
   )
   const selection = useMemo(() => ({ selected, toggle }), [selected, toggle])
   const { busy, error, change } = useBulkIssueUpdates(selected, workspaceSlug, clearSelection)
+  const selectAllLoaded = useCallback((): void => {
+    setSelected(new Set(issues.map((issue) => issue.id)))
+  }, [issues])
+  const applyStatus = useCallback(
+    (value: string): void => {
+      if (value) {
+        void change({ statusId: value })
+      }
+    },
+    [change],
+  )
+  const applyPriority = useCallback(
+    (value: string): void => {
+      if (value) {
+        void change({ priority: value })
+      }
+    },
+    [change],
+  )
   const renderBulkSelectionActions = (): JSX.Element => (
     <>
       <span>{selected.size} selected</span>
-      <Select
-        value=''
-        options={statusOptions}
-        onChange={(value) => {
-          if (value) {
-            void change({ statusId: value })
-          }
-        }}
-        disabled={busy}
-        ariaLabel='Bulk status'
-      />
+      <Select value='' options={statusOptions} onChange={applyStatus} disabled={busy} ariaLabel='Bulk status' />
       <Select
         value=''
         options={BULK_PRIORITY_OPTIONS}
-        onChange={(value) => {
-          if (value) {
-            void change({ priority: value })
-          }
-        }}
+        onChange={applyPriority}
         disabled={busy}
         ariaLabel='Bulk priority'
       />
@@ -149,9 +157,7 @@ export const IssueBulkProvider = ({
         <Button
           variant='outline'
           size='sm'
-          onClick={() => {
-            setSelected(new Set(issues.map((issue) => issue.id)))
-          }}
+          onClick={selectAllLoaded}
           disabled={busy || Array.isReadonlyArrayEmpty(issues)}
         >
           Select all loaded
