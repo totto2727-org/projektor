@@ -16,11 +16,8 @@ import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 
 describe('covers MCP tool annotations (PROJ-887)', () => {
   test('every core tool declares readOnlyHint and openWorldHint', () => {
-    const missing = coreMCPTools.filter(
-      (tool) =>
-        Predicate.isNullish(tool.annotations?.readOnlyHint) || Predicate.isNullish(tool.annotations.openWorldHint),
-    )
-    expect(missing.map((tool) => tool.name)).toStrictEqual([])
+    expect(coreMCPTools.filter((tool) => Predicate.isNullish(tool.annotations?.readOnlyHint))).toStrictEqual([])
+    expect(coreMCPTools.filter((tool) => Predicate.isNullish(tool.annotations?.openWorldHint))).toStrictEqual([])
   })
 
   test('openWorldHint is false on every core tool', () => {
@@ -29,16 +26,16 @@ describe('covers MCP tool annotations (PROJ-887)', () => {
   })
 
   test('every read-capability tool is annotated readOnlyHint: true', () => {
-    const wrong = coreMCPTools.filter(
-      (tool) => capabilityForMcpTool(tool.name) === 'read' && tool.annotations?.readOnlyHint !== true,
-    )
+    const wrong = coreMCPTools
+      .filter((tool) => capabilityForMcpTool(tool.name) === 'read')
+      .filter((tool) => tool.annotations?.readOnlyHint !== true)
     expect(wrong.map((tool) => tool.name)).toStrictEqual([])
   })
 
   test('readOnlyHint: true only on read-capability tools (never auto-approve a write)', () => {
-    const wrong = coreMCPTools.filter(
-      (tool) => tool.annotations?.readOnlyHint === true && capabilityForMcpTool(tool.name) !== 'read',
-    )
+    const wrong = coreMCPTools
+      .filter((tool) => tool.annotations?.readOnlyHint === true)
+      .filter((tool) => capabilityForMcpTool(tool.name) !== 'read')
     expect(wrong.map((tool) => tool.name)).toStrictEqual([])
   })
 
@@ -48,9 +45,9 @@ describe('covers MCP tool annotations (PROJ-887)', () => {
   })
 
   test('every non-read (write-capability) tool declares destructiveHint', () => {
-    const missing = coreMCPTools.filter(
-      (tool) => capabilityForMcpTool(tool.name) === 'write' && Predicate.isNullish(tool.annotations?.destructiveHint),
-    )
+    const missing = coreMCPTools
+      .filter((tool) => capabilityForMcpTool(tool.name) === 'write')
+      .filter((tool) => Predicate.isNullish(tool.annotations?.destructiveHint))
     expect(missing.map((tool) => tool.name)).toStrictEqual([])
   })
 
