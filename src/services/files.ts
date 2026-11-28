@@ -77,13 +77,11 @@ const toMetadata = function toMetadata(row: AttachmentRow): AttachmentMetadata {
 }
 const metadataQuery = function metadataQuery(
   db: D1Database,
-  workspaceId: string,
-  filter: string,
-  values: unknown[],
-  options: AttachmentQueryOptions,
+  scope: AttachmentQueryOptions & { workspaceId: string },
+  filter: AttachmentVisibility,
 ): D1PreparedStatement {
-  const linked = options.linkedWikiVisibility
-  const owner = options.ownerVisibility
+  const linked = scope.linkedWikiVisibility
+  const owner = scope.ownerVisibility
   return db
     .prepare(`SELECT a.id, a.kind, a.filename, a.content_type, a.size, a.url, a.created_at, a.review_status,
 		w.id AS wiki_page_id, w.slug AS wiki_page_slug, w.title AS wiki_page_title,
@@ -91,9 +89,9 @@ const metadataQuery = function metadataQuery(
 		FROM attachments a LEFT JOIN wiki_pages w
 		ON w.id = a.linked_wiki_page_id AND w.workspace_id = a.workspace_id AND w.deleted_at IS NULL
 		${linked ? `AND (w.project_id IS NULL OR ${linked.sql})` : ''}
-		WHERE a.workspace_id = ? AND ${filter} ${owner ? `AND (${owner.sql})` : ''}
+		WHERE a.workspace_id = ? AND ${filter.sql} ${owner ? `AND (${owner.sql})` : ''}
 		ORDER BY a.created_at ASC`)
-    .bind(...(linked?.params ?? []), workspaceId, ...values, ...(owner?.params ?? []))
+    .bind(...(linked?.params ?? []), scope.workspaceId, ...filter.params, ...(owner?.params ?? []))
 }
 /**
  * The caller supplies policy predicates. The query always retains tenant and entity scope.
@@ -111,10 +109,8 @@ export const listAttachments = function listAttachments(
   return queryEffect('listAttachments', async () => {
     const rows = await metadataQuery(
       db,
-      workspaceId,
-      'a.entity_type = ? AND a.entity_id = ?',
-      [options.entityType, options.entityId],
-      options,
+      { ...options, workspaceId },
+      { sql: 'a.entity_type = ? AND a.entity_id = ?', params: [options.entityType, options.entityId] },
     ).all<AttachmentRow>()
     return rows.results.map((row) => toMetadata(row))
   })
@@ -126,7 +122,11 @@ export const findAttachment = function findAttachment(
   options: AttachmentQueryOptions = {},
 ): Effect.Effect<AttachmentMetadata | null, DataQueryError> {
   return queryEffect('findAttachment', async () => {
-    const row = await metadataQuery(db, workspaceId, 'a.id = ?', [id], options).first<AttachmentRow>()
+    const row = await metadataQuery(
+      db,
+      { ...options, workspaceId },
+      { sql: 'a.id = ?', params: [id] },
+    ).first<AttachmentRow>()
     return row && toMetadata(row)
   })
 }
