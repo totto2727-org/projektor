@@ -24,30 +24,33 @@ const EditorFallback = ({
   ariaLabel = 'Markdown editor',
   onFocus,
 }: MarkdownEditorModule.Props & { onFocus: () => void }): JSX.Element => {
-  const handleInput = useCallback((event: React.FormEvent<HTMLTextAreaElement>): void => {
-    onChange(event.currentTarget.value)
-  }, [onChange])
+  const handleInput = useCallback(
+    (event: React.FormEvent<HTMLTextAreaElement>): void => {
+      onChange(event.currentTarget.value)
+    },
+    [onChange],
+  )
   return (
-  <div className='flex flex-col border border-border rounded overflow-hidden bg-bg normal-case font-normal'>
-    <div
-      className={
-        'px-2 py-[2px] text-[0.7rem] text-text-muted bg-surface border-b border-border ' +
-        'shrink-0 uppercase tracking-[0.06em]'
-      }
-    >
-      Markdown editor
-    </div>
-    <textarea
-      value={value}
-      onInput={handleInput}
-      onFocus={onFocus}
-      aria-labelledby={ariaLabelledBy}
-      aria-label={ariaLabel}
-      style={{ minHeight }}
-      className='w-full px-3 py-2 border-0 resize-y box-border bg-bg text-text-base font-mono
+    <div className='flex flex-col border border-border rounded overflow-hidden bg-bg normal-case font-normal'>
+      <div
+        className={
+          'px-2 py-[2px] text-[0.7rem] text-text-muted bg-surface border-b border-border ' +
+          'shrink-0 uppercase tracking-[0.06em]'
+        }
+      >
+        Markdown editor
+      </div>
+      <textarea
+        value={value}
+        onInput={handleInput}
+        onFocus={onFocus}
+        aria-labelledby={ariaLabelledBy}
+        aria-label={ariaLabel}
+        style={{ minHeight }}
+        className='w-full px-3 py-2 border-0 resize-y box-border bg-bg text-text-base font-mono
 					text-base sm:text-sm leading-[1.6] focus:outline-hidden'
-    />
-  </div>
+      />
+    </div>
   )
 }
 
