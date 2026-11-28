@@ -90,6 +90,7 @@ describe('http/error-adapter: serviceErrToResponse', () => {
   })
 
   test("rethrows anything that isn't a ServiceError", () => {
+    // oxlint-disable-next-line rules/require-tagged-error -- Exercise the HTTP adapter's rethrow path for a plain upstream Error.
     expect(() => serviceErrToResponse(httpContext, new Error('boom'))).toThrow('boom')
   })
 })
@@ -153,7 +154,9 @@ describe('mcp/error-adapter: toMcpError', () => {
       message: 'Not allowed',
     })
   })
+})
 
+describe('conflicts and internal MCP errors', () => {
   test('maps ConflictError to -32000 with its client-facing message', () => {
     expect(toMcpError(new ConflictError('Slug taken'), 'req-1')).toStrictEqual({
       code: -32_000,
@@ -203,6 +206,7 @@ describe('mcp/error-adapter: toMcpError', () => {
   })
 
   test('maps a non-ServiceError to a generic internal error carrying the request id, not the raw message', () => {
+    // oxlint-disable-next-line rules/require-tagged-error -- The MCP adapter must redact a plain upstream Error's private message.
     const result = toMcpError(new Error('stack trace with secrets'), 'req-42')
     expect(result.code).toBe(-32_000)
     expect(result.message).toBe('Internal error (request: req-42)')

@@ -104,7 +104,9 @@ describe('covers PROJ-858: batched slug link resolution on save', () => {
      * Every read of wiki_pages / wiki_redirects during the save — slug checks, parent
      * lookups and link resolution together. Per-link resolution made this ~300.
      */
-    const wikiReads = sqls.filter((sql) => SELECT_PATTERN.test(sql.trim()) && WIKI_LOOKUP_PATTERN.test(sql))
+    const wikiReads = sqls
+      .filter((sql) => SELECT_PATTERN.test(sql.trim()))
+      .filter((sql) => WIKI_LOOKUP_PATTERN.test(sql))
     expect(wikiReads.length).toBeLessThanOrEqual(12)
 
     const { id: hubId } = await readNativeJson(res, IdResponse)

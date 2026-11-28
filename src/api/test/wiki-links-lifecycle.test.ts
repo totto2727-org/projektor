@@ -21,8 +21,7 @@ const fetchFresh = async function fetchFresh(url: string, opts?: RequestInit): P
 }
 
 const createPage = async function createPage(
-  token: string,
-  slug: string,
+  { token, slug }: { token: string; slug: string },
   title: string,
   content = '',
 ): Promise<{ id: string; slug: string }> {
@@ -36,8 +35,7 @@ const createPage = async function createPage(
 }
 
 const updatePage = async function updatePage(
-  token: string,
-  wsSlug: string,
+  { token, slug: wsSlug }: { token: string; slug: string },
   pageSlug: string,
   body: Record<string, unknown>,
 ): Promise<unknown> {
@@ -111,12 +109,12 @@ const targetsOf = async function targetsOf(sourceId: string): Promise<(string | 
 describe("covers PROJ-814: lifecycle events re-resolve other pages' wiki links", () => {
   test('create: an unresolved link resolves once the matching page is created', async () => {
     const { workspace, token } = await seedFixture({ role: 'owner' })
-    const linker = await createPage(token, workspace.slug, 'Linker', 'See [[Onboarding]].')
+    const linker = await createPage({ token, slug: workspace.slug }, 'Linker', 'See [[Onboarding]].')
 
     const beforeCreate = await brokenLinks(token, workspace.slug)
     expect(beforeCreate).toContainEqual(expect.objectContaining({ sourcePageId: linker.id, targetTitle: 'Onboarding' }))
 
-    const target = await createPage(token, workspace.slug, 'Onboarding')
+    const target = await createPage({ token, slug: workspace.slug }, 'Onboarding')
 
     const afterCreate = await brokenLinks(token, workspace.slug)
     expect(afterCreate.some((brokenLink) => brokenLink.sourcePageId === linker.id)).toBe(false)
@@ -126,14 +124,14 @@ describe("covers PROJ-814: lifecycle events re-resolve other pages' wiki links",
 
   test('rename: a link to the old title/slug unresolves, and a rename onto the raw text resolves it', async () => {
     const { workspace, token } = await seedFixture({ role: 'owner' })
-    const target = await createPage(token, workspace.slug, 'Foo')
-    const linker = await createPage(token, workspace.slug, 'Linker2', 'See [[Foo]].')
+    const target = await createPage({ token, slug: workspace.slug }, 'Foo')
+    const linker = await createPage({ token, slug: workspace.slug }, 'Linker2', 'See [[Foo]].')
 
     // Sanity: resolved at creation time (existing per-page resolution).
     expect(hasBacklinkFrom(await backlinks(token, workspace.slug, target.slug), linker)).toBe(true)
 
     // Rename the target away from "Foo" — the link's raw text no longer matches it.
-    await updatePage(token, workspace.slug, target.slug, { title: 'Bar' })
+    await updatePage({ token, slug: workspace.slug }, target.slug, { title: 'Bar' })
 
     const afterRename = await brokenLinks(token, workspace.slug)
     expect(afterRename).toContainEqual(expect.objectContaining({ sourcePageId: linker.id, targetTitle: 'Foo' }))
@@ -141,8 +139,8 @@ describe("covers PROJ-814: lifecycle events re-resolve other pages' wiki links",
     expect(hasBacklinkFrom(await backlinks(token, workspace.slug, target.slug), linker)).toBe(false)
 
     // Rename a THIRD, unrelated page onto "Foo" — it should claim the now-broken link.
-    const claimant = await createPage(token, workspace.slug, 'Unrelated')
-    await updatePage(token, workspace.slug, claimant.slug, { title: 'Foo' })
+    const claimant = await createPage({ token, slug: workspace.slug }, 'Unrelated')
+    await updatePage({ token, slug: workspace.slug }, claimant.slug, { title: 'Foo' })
 
     const afterClaim = await brokenLinks(token, workspace.slug)
     expect(afterClaim.some((brokenLink) => brokenLink.sourcePageId === linker.id)).toBe(false)
@@ -151,11 +149,11 @@ describe("covers PROJ-814: lifecycle events re-resolve other pages' wiki links",
 
   test("restore: a link waiting on a trashed page resolves once it's restored", async () => {
     const { workspace, token } = await seedFixture({ role: 'owner' })
-    const target = await createPage(token, workspace.slug, 'Vault')
+    const target = await createPage({ token, slug: workspace.slug }, 'Vault')
     await deletePage(token, workspace.slug, target.slug)
 
     // Written while "Vault" is trashed (treated as gone) — the link is unresolved.
-    const linker = await createPage(token, workspace.slug, 'Linker3', 'See [[Vault]].')
+    const linker = await createPage({ token, slug: workspace.slug }, 'Linker3', 'See [[Vault]].')
     const beforeRestore = await brokenLinks(token, workspace.slug)
     expect(beforeRestore).toContainEqual(expect.objectContaining({ sourcePageId: linker.id, targetTitle: 'Vault' }))
 
@@ -170,8 +168,8 @@ describe("covers PROJ-814: lifecycle events re-resolve other pages' wiki links",
 describe('covers PROJ-814: trash and purge link resolution', () => {
   test('trash: the link is reported broken but keeps its target, so restore brings it back', async () => {
     const { workspace, token } = await seedFixture({ role: 'owner' })
-    const target = await createPage(token, workspace.slug, 'Doomed')
-    const linker = await createPage(token, workspace.slug, 'Linker4', 'See [[Doomed]].')
+    const target = await createPage({ token, slug: workspace.slug }, 'Doomed')
+    const linker = await createPage({ token, slug: workspace.slug }, 'Linker4', 'See [[Doomed]].')
 
     await deletePage(token, workspace.slug, target.slug)
     const broken = await brokenLinks(token, workspace.slug)
@@ -184,14 +182,14 @@ describe('covers PROJ-814: trash and purge link resolution', () => {
 
   test('purge: links re-point to another live page with the same title, else unresolve', async () => {
     const { workspace, token, user } = await seedFixture({ role: 'owner' })
-    const first = await createPage(token, workspace.slug, 'Twin')
+    const first = await createPage({ token, slug: workspace.slug }, 'Twin')
     // Titles aren't unique (slugs are): make a second "Twin" by renaming.
-    const second = await createPage(token, workspace.slug, 'Twin two')
-    await updatePage(token, workspace.slug, second.slug, { title: 'Twin' })
+    const second = await createPage({ token, slug: workspace.slug }, 'Twin two')
+    await updatePage({ token, slug: workspace.slug }, second.slug, { title: 'Twin' })
     // Same-second creates would tie; make "first" unambiguously the oldest.
     await env.DB.prepare('UPDATE wiki_pages SET created_at = 1 WHERE id = ?').bind(first.id).run()
-    const lone = await createPage(token, workspace.slug, 'Lonely')
-    const linker = await createPage(token, workspace.slug, 'Linker5', '[[Twin]] [[Lonely]]')
+    const lone = await createPage({ token, slug: workspace.slug }, 'Lonely')
+    const linker = await createPage({ token, slug: workspace.slug }, 'Linker5', '[[Twin]] [[Lonely]]')
     // Oldest page wins a duplicate title.
     await expect(targetsOf(linker.id)).resolves.toStrictEqual([first.id, lone.id].toSorted())
 
@@ -220,10 +218,10 @@ describe('covers PROJ-814: trash and purge link resolution', () => {
 
   test('rename: a URL/slug link keeps its target when the title changes', async () => {
     const { workspace, token } = await seedFixture({ role: 'owner' })
-    const target = await createPage(token, workspace.slug, 'Foo')
-    const byUrl = await createPage(token, workspace.slug, 'ByUrl', `[x](/wiki/${target.slug})`)
-    const byTitle = await createPage(token, workspace.slug, 'ByTitle', '[[Foo]]')
-    await updatePage(token, workspace.slug, target.slug, { title: 'Bar' })
+    const target = await createPage({ token, slug: workspace.slug }, 'Foo')
+    const byUrl = await createPage({ token, slug: workspace.slug }, 'ByUrl', `[x](/wiki/${target.slug})`)
+    const byTitle = await createPage({ token, slug: workspace.slug }, 'ByTitle', '[[Foo]]')
+    await updatePage({ token, slug: workspace.slug }, target.slug, { title: 'Bar' })
     // The URL link still points at the page; the [[Foo]] title link no longer matches.
     await expect(targetOf(byUrl.id)).resolves.toBe(target.id)
     await expect(targetOf(byTitle.id)).resolves.toBeNull()

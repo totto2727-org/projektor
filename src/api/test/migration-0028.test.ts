@@ -32,7 +32,13 @@ const runMigration0028 = async function runMigration0028(): Promise<void> {
  * Recreate the post-0027 backfill state for a fresh workspace: an 'all-projects'
  * group granting `member` on every project, enrolling both members and viewers.
  */
-const seed0027Backfill = async function seed0027Backfill() {
+const seed0027Backfill = async function seed0027Backfill(): Promise<{
+  ws: Awaited<ReturnType<typeof seedWorkspace>>
+  memberGroupId: string
+  viewersGroupId: string
+  viewer: Awaited<ReturnType<typeof seedUser>>
+  member: Awaited<ReturnType<typeof seedUser>>
+}> {
   const ws = await seedWorkspace()
   const memberGroupId = `grp-allproj-${ws.id}`
   const pX = await seedProject(ws.id, 'X')

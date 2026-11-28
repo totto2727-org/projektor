@@ -21,6 +21,7 @@ import {
 import type { RequestRateLimitEnv } from '#services/request-rate-limit.ts'
 import { runIndexedInOrder, runTestEffect } from '#tests/run-effect.ts'
 import type { ApiEnv, HonoEnv } from '#types'
+import { inMemoryKV } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
@@ -42,31 +43,34 @@ const fixture = function fixture(): ReturnType<typeof createTestDatabase> & Rate
     const previous = counters.get(key)
     const counter = { count: previous?.slot === slot ? previous.count + 1 : 1, slot }
     counters.set(key, counter)
-    return counter
+    return runTestEffect(Effect.succeed(counter))
   })
   // Bounded native namespace double, exposing only the RPC used by the kernel.
   const idFromName = vi.fn<(key: string) => string>((key: string) => key)
   const namespace = {
     idFromName,
     get: (key: string) => ({ increment: increment.bind(undefined, key) }),
-  } as unknown as NonNullable<RequestRateLimitEnv['RATE_LIMITER']>
+  }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- workerd owns branded DO IDs and stubs; this namespace double tracks ID selection and serves increment RPCs against the test counter.
+  const limiter = namespace as unknown as NonNullable<RequestRateLimitEnv['RATE_LIMITER']>
   const env: RequestRateLimitEnv = {
     DB: database.db,
     ENVIRONMENT: 'development',
-    RATE_LIMITER: namespace,
+    RATE_LIMITER: limiter,
     RATE_LIMIT_TEST_NOW_MS: '125000',
   }
   // An SDK-compatible binding substitute executes the real Core handlers against this SQLite fixture.
   const handlers = makeApiRateLimitHandlers(Effect.sync(() => env))
   const binding = {
-    fetch: async () => new Response(undefined, { status: 404 }),
+    fetch: vi.fn<Fetcher['fetch']>().mockResolvedValue(new Response(undefined, { status: 404 })),
+    connect: vi.fn<Fetcher['connect']>(),
     apiCheckRateLimit: Function.flow(handlers.apiCheckRateLimit, runTestEffect),
     apiBumpRateCounter: Function.flow(handlers.apiBumpRateCounter, runTestEffect),
-  } as unknown as Fetcher
+  }
   const apiEnv: ApiEnv = {
     ...env,
     CORE: binding,
-    OAUTH_KV: {} as KVNamespace,
+    OAUTH_KV: inMemoryKV(),
     JWT_SECRET: 'unused-by-rate-limit',
     CF_ACCESS_TEAM_DOMAIN: '',
     CF_ACCESS_AUDIENCE: '',
@@ -90,6 +94,36 @@ const resetRateLimitFixture = (): void => {
   })
 }
 
+const expectIpBudgets = async function expectIpBudgets(env: RequestRateLimitEnv): Promise<void> {
+  await expect(
+    checkRateLimit(request({ Authorization: 'bearer token', 'CF-Connecting-IP': '1.2.3.4' }), env),
+  ).resolves.toBeUndefined()
+  await expect(checkRateLimit(request({ 'CF-Connecting-IP': '1.2.3.4' }), env)).resolves.toStrictEqual({
+    retryAfter: 55,
+  })
+  await expect(checkRateLimit(request({ 'CF-Connecting-IP': '2.3.4.5' }), env)).resolves.toBeUndefined()
+}
+const expectSharedAdapterCounter = async function expectSharedAdapterCounter(
+  testFixture: RateLimitFixture,
+): Promise<void> {
+  await expect(
+    apiBumpRateCounter({ ...testFixture.apiEnv, ENVIRONMENT: 'production' }, 'authfail:ip:test', 60),
+  ).resolves.toBe(1)
+  expect({ timeout: apiTimeout, objectName: apiObjectName }).toStrictEqual({
+    timeout: LIMITER_TIMEOUT_MS,
+    objectName: rateLimiterObjectName,
+  })
+  await expect(bumpRateCounter(testFixture.env, 'authfail:ip:test', 60)).resolves.toBe(2)
+  expect(testFixture.increment).toHaveBeenCalledWith('authfail:ip:test', 60, 185)
+}
+const expectBatchFailureOpen = async function expectBatchFailureOpen(
+  testFixture: ReturnType<typeof fixture>,
+): Promise<void> {
+  // oxlint-disable-next-line rules/require-tagged-error -- The fallback exercises a D1 driver rejection during its atomic batch.
+  vi.spyOn(testFixture.db, 'batch').mockRejectedValueOnce(new Error('D1 unavailable'))
+  vi.spyOn(console, 'error').mockImplementation(Function.constVoid)
+  await expect(checkRateLimit(request(), testFixture.env)).resolves.toBeUndefined()
+}
 describe('shared request rate-limit policy', () => {
   afterEach(resetRateLimitFixture)
 
@@ -121,13 +155,7 @@ describe('shared request rate-limit policy', () => {
     await expect(
       checkRateLimit(request({ Authorization: 'Bearer user:other:first' }), testFixture.env),
     ).resolves.toBeUndefined()
-    await expect(
-      checkRateLimit(request({ Authorization: 'bearer token', 'CF-Connecting-IP': '1.2.3.4' }), testFixture.env),
-    ).resolves.toBeUndefined()
-    await expect(checkRateLimit(request({ 'CF-Connecting-IP': '1.2.3.4' }), testFixture.env)).resolves.toStrictEqual({
-      retryAfter: 55,
-    })
-    await expect(checkRateLimit(request({ 'CF-Connecting-IP': '2.3.4.5' }), testFixture.env)).resolves.toBeUndefined()
+    await expectIpBudgets(testFixture.env)
   })
 
   test('retains configurable windows, rollover, and the retry fallback for an expired returned slot', async () => {
@@ -150,15 +178,7 @@ describe('shared request rate-limit policy', () => {
     testFixture.env.ENVIRONMENT = 'production'
     await checkRateLimit(request(), testFixture.env)
     expect(testFixture.increment).toHaveBeenCalledWith('ip:127.0.0.1', 60, 185)
-    await expect(
-      apiBumpRateCounter({ ...testFixture.apiEnv, ENVIRONMENT: 'production' }, 'authfail:ip:test', 60),
-    ).resolves.toBe(1)
-    expect({ timeout: apiTimeout, objectName: apiObjectName }).toStrictEqual({
-      timeout: LIMITER_TIMEOUT_MS,
-      objectName: rateLimiterObjectName,
-    })
-    await expect(bumpRateCounter(testFixture.env, 'authfail:ip:test', 60)).resolves.toBe(2)
-    expect(testFixture.increment).toHaveBeenCalledWith('authfail:ip:test', 60, 185)
+    await expectSharedAdapterCounter(testFixture)
   })
 })
 
@@ -196,10 +216,7 @@ describe('rate limit storage failures and pruning', () => {
     testFixture.env.RATE_LIMIT_TEST_NOW_MS = '180000'
     await expect(checkRateLimit(request(), testFixture.env)).resolves.toBeUndefined()
     expect(testFixture.sqlite.prepare('SELECT count FROM rate_limit').get()?.count).toBe(1)
-    // oxlint-disable-next-line rules/require-tagged-error -- The fallback exercises a D1 driver rejection during its atomic batch.
-    vi.spyOn(testFixture.db, 'batch').mockRejectedValueOnce(new Error('D1 unavailable'))
-    vi.spyOn(console, 'error').mockImplementation(Function.constVoid)
-    await expect(checkRateLimit(request(), testFixture.env)).resolves.toBeUndefined()
+    await expectBatchFailureOpen(testFixture)
   })
 
   test.each([
@@ -280,9 +297,10 @@ describe('rate limits through the API binding', () => {
     const env = {
       ...testFixture.apiEnv,
       CORE: {
+        ...testFixture.apiEnv.CORE,
         // oxlint-disable-next-line rules/require-tagged-error -- Model a native transport rejection with a private driver diagnostic.
         apiCheckRateLimit: vi.fn<() => Promise<string>>().mockRejectedValue(new Error('private-driver-detail')),
-      } as unknown as Fetcher,
+      },
     }
     const app = new Hono<HonoEnv>()
     app.use('*', rateLimitMiddleware)

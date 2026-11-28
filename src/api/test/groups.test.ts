@@ -153,8 +153,8 @@ describe('groups REST membership and grants', () => {
     const detailResponse = await fetchNativeApi(`http://localhost/api/workspaces/${slug}/groups/${gid}`, {
       headers: ownerHeaders,
     })
-    const detail = await detailResponse.json()
-    expect((detail as { members: unknown[] }).members).toHaveLength(1)
+    const detail = await readNativeJson(detailResponse, Schema.Struct({ members: Schema.Array(Schema.Unknown) }))
+    expect(detail.members).toHaveLength(1)
 
     const rm = await fetchNativeApi(
       `http://localhost/api/workspaces/${slug}/groups/${gid}/members/${roles.member.user.id}`,
@@ -243,9 +243,10 @@ describe('groups REST visibility and deletion', () => {
       headers: ownerHeaders,
     })
     expect(res.status).toBe(200)
+    const memberGroup = Schema.Struct({ name: Schema.String })
     const rowsShape = Schema.Array(
       Schema.Struct({
-        groups: Schema.Array(Schema.Struct({ name: Schema.String })).pipe(Schema.mutable),
+        groups: Schema.Array(memberGroup).pipe(Schema.mutable),
         userId: Schema.String,
       }),
     ).pipe(Schema.mutable)

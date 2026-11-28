@@ -110,25 +110,27 @@ describe('handles GET /api/projects/:id/feedback/summary', () => {
 
     expect(summary).toHaveLength(1)
     expect(summary[0]).toMatchObject({ sourceName: 'Widget A', totalCount: 5 })
-    expect(summary[0].versions).toHaveLength(2)
 
-    expect(summary[0].versions[0]).toMatchObject({
-      appVersion: 'v1.1.0',
-      avgFiveStar: 4.5,
-      // oxlint-disable-next-line unicorn/no-null -- The summary JSON returns null when this rating scale has no samples.
-      thumbsUpPct: null,
-      withCommentCount: 0,
-    })
-
-    expect(summary[0].versions[1]).toMatchObject({
-      appVersion: 'v1.0.0',
-      // oxlint-disable-next-line unicorn/no-null -- The summary JSON returns null when this rating scale has no samples.
-      avgFiveStar: null,
-      thumbsUpPct: 67,
-      withCommentCount: 1,
-    })
+    expect(summary[0].versions).toMatchObject([
+      {
+        appVersion: 'v1.1.0',
+        avgFiveStar: 4.5,
+        // oxlint-disable-next-line unicorn/no-null -- The summary JSON returns null when this rating scale has no samples.
+        thumbsUpPct: null,
+        withCommentCount: 0,
+      },
+      {
+        appVersion: 'v1.0.0',
+        // oxlint-disable-next-line unicorn/no-null -- The summary JSON returns null when this rating scale has no samples.
+        avgFiveStar: null,
+        thumbsUpPct: 67,
+        withCommentCount: 1,
+      },
+    ])
   })
+})
 
+describe('feedback summary grouping and access', () => {
   test('groups rows with a null app_version under a null bucket', async () => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
     await mintSource(testFixture)

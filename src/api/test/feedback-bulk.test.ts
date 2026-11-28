@@ -173,10 +173,13 @@ describe('handles POST /api/projects/:id/feedback/bulk-convert-to-issue', () => 
       .first<{ title: string; body: string }>()
     assert.exists(issue)
     expect(issue.title).toBe('2 feedback items')
-    expect(issue.body).toContain('Love it')
-    expect(issue.body).toContain('a@b.com')
+    Iterable.forEach(['Love it', 'a@b.com'], (part) => {
+      expect(issue.body).toContain(part)
+    })
   })
+})
 
+describe('bulk conversion rejection', () => {
   test('rejects the whole batch (creates no issue, mutates nothing) if any row is already converted', async () => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
     await mintSource(testFixture)

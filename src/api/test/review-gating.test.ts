@@ -38,7 +38,7 @@ const seedAgentLease = async function seedAgentLease(
   return seeded
 }
 
-const patch = function patch(
+const patch = async function patch(
   { slug, token }: ReviewRequestAuth,
   id: string,
   body: Record<string, unknown>,
@@ -80,7 +80,10 @@ const seedFlaggedAndCleanDoneIssues = async function seedFlaggedAndCleanDoneIssu
   token,
   userId,
   workspaceId,
-}: ReviewFixture) {
+}: ReviewFixture): Promise<{
+  flagged: Awaited<ReturnType<typeof seedIssue>>
+  clean: Awaited<ReturnType<typeof seedIssue>>
+}> {
   const flagged = await seedIssue(workspaceId, projectId, userId, { title: 'Flagged' })
   const clean = await seedIssue(workspaceId, projectId, userId, { title: 'Clean' })
   const { agentSessionId: flaggedAgent } = await seedAgentLease({ token, workspaceId }, flagged.id)

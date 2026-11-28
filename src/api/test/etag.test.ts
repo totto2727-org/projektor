@@ -24,8 +24,7 @@ import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 
 const get = async function get(
   path: string,
-  token: string,
-  slug: string,
+  { token, slug }: { token: string; slug: string },
   ifNoneMatch?: string | null,
 ): Promise<Response> {
   return fetchNativeApi(`http://localhost${path}`, {
@@ -42,7 +41,7 @@ describe('covers PROJ-439 — ETag / conditional GET', () => {
   test('tags a 200 and answers a matching If-None-Match with an empty 304', async () => {
     const testFixture = await seedIssueFixture({ role: 'owner' })
 
-    const first = await get(`/api/issues/${testFixture.issueId}`, testFixture.token, testFixture.slug)
+    const first = await get(`/api/issues/${testFixture.issueId}`, testFixture)
     const etag = first.headers.get('ETag')
     expect(etag).toMatch(/^"[0-9a-f]{32}"$/u)
     expect({ status: first.status, cache: first.headers.get('Cache-Control') }).toStrictEqual({
@@ -50,7 +49,7 @@ describe('covers PROJ-439 — ETag / conditional GET', () => {
       cache: 'private, no-cache',
     })
 
-    const second = await get(`/api/issues/${testFixture.issueId}`, testFixture.token, testFixture.slug, etag)
+    const second = await get(`/api/issues/${testFixture.issueId}`, testFixture, etag)
     // A 304 retains the cache policy and validator for future revalidation.
     expect({
       status: second.status,
@@ -62,24 +61,19 @@ describe('covers PROJ-439 — ETag / conditional GET', () => {
 
   test('accepts a weak validator and a comma-separated If-None-Match list', async () => {
     const testFixture = await seedIssueFixture({ role: 'owner' })
-    const etagResponse = await get(`/api/issues/${testFixture.issueId}`, testFixture.token, testFixture.slug)
+    const etagResponse = await get(`/api/issues/${testFixture.issueId}`, testFixture)
     const etag = etagResponse.headers.get('ETag')
 
-    const weak = await get(`/api/issues/${testFixture.issueId}`, testFixture.token, testFixture.slug, `W/${etag}`)
+    const weak = await get(`/api/issues/${testFixture.issueId}`, testFixture, `W/${etag}`)
     expect(weak.status).toBe(304)
 
-    const list = await get(
-      `/api/issues/${testFixture.issueId}`,
-      testFixture.token,
-      testFixture.slug,
-      `"other", ${etag}`,
-    )
+    const list = await get(`/api/issues/${testFixture.issueId}`, testFixture, `"other", ${etag}`)
     expect(list.status).toBe(304)
   })
 
   test('does not 304 a stale validator', async () => {
     const testFixture = await seedIssueFixture({ role: 'owner' })
-    const res = await get(`/api/issues/${testFixture.issueId}`, testFixture.token, testFixture.slug, '"deadbeef"')
+    const res = await get(`/api/issues/${testFixture.issueId}`, testFixture, '"deadbeef"')
     expect(res.status).toBe(200)
   })
 })
@@ -89,7 +83,7 @@ describe('covers PROJ-439 — ETag invalidation after mutations', () => {
 
   test('handles PATCH to an issue makes the next conditional GET a 200 with the new content', async () => {
     const testFixture = await seedIssueFixture({ issueTitle: 'Before', role: 'owner' })
-    const etagResponse = await get(`/api/issues/${testFixture.issueId}`, testFixture.token, testFixture.slug)
+    const etagResponse = await get(`/api/issues/${testFixture.issueId}`, testFixture)
     const etag = etagResponse.headers.get('ETag')
 
     const patch = await fetchNativeApi(
@@ -102,7 +96,7 @@ describe('covers PROJ-439 — ETag invalidation after mutations', () => {
     )
     expect(patch.status).toBe(200)
 
-    const after = await get(`/api/issues/${testFixture.issueId}`, testFixture.token, testFixture.slug, etag)
+    const after = await get(`/api/issues/${testFixture.issueId}`, testFixture, etag)
     expect(after.status).toBe(200)
     const body = await after.json<{ title: string }>()
     expect(body.title).toBe('After')
@@ -112,7 +106,7 @@ describe('covers PROJ-439 — ETag invalidation after mutations', () => {
   test('a new comment makes the next conditional GET of the comment list a 200', async () => {
     const testFixture = await seedIssueFixture({ role: 'owner' })
     const path = `/api/issues/${testFixture.issueId}/comments`
-    const etagResponse = await get(path, testFixture.token, testFixture.slug)
+    const etagResponse = await get(path, testFixture)
     const etag = etagResponse.headers.get('ETag')
 
     const post = await fetchNativeApi(
@@ -125,14 +119,14 @@ describe('covers PROJ-439 — ETag invalidation after mutations', () => {
     )
     expect(post.status).toBe(201)
 
-    const after = await get(path, testFixture.token, testFixture.slug, etag)
+    const after = await get(path, testFixture, etag)
     expect(after.status).toBe(200)
     await expect(after.json<unknown[]>()).resolves.toHaveLength(1)
   })
 
   test('creating a task status makes the next conditional GET of the list a 200', async () => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
-    const etagResponse = await get('/api/task-statuses', testFixture.token, testFixture.slug)
+    const etagResponse = await get('/api/task-statuses', testFixture)
     const etag = etagResponse.headers.get('ETag')
 
     const post = await fetchNativeApi(
@@ -145,7 +139,7 @@ describe('covers PROJ-439 — ETag invalidation after mutations', () => {
     )
     expect(post.status).toBe(201)
 
-    const after = await get('/api/task-statuses', testFixture.token, testFixture.slug, etag)
+    const after = await get('/api/task-statuses', testFixture, etag)
     expect(after.status).toBe(200)
   })
 })
@@ -162,20 +156,20 @@ describe('covers PROJ-439 — ETag authorization', () => {
 
   test('a non-member replaying a valid ETag gets 403, not 304', async () => {
     const owner = await seedIssueFixture({ role: 'owner' })
-    const etagResponse = await get(`/api/issues/${owner.issueId}`, owner.token, owner.slug)
+    const etagResponse = await get(`/api/issues/${owner.issueId}`, owner)
     const etag = etagResponse.headers.get('ETag')
 
     // A user with a token of their own, but no membership of the owner's workspace.
     const outsider = await seedFixture({ role: 'owner' })
 
-    const res = await get(`/api/issues/${owner.issueId}`, outsider.token, owner.slug, etag)
+    const res = await get(`/api/issues/${owner.issueId}`, { token: outsider.token, slug: owner.slug }, etag)
     expect(res.status).toBe(403)
     expect(res.headers.get('ETag')).toBeNull()
   })
 
   test('a cross-workspace token replaying a valid ETag gets 403, not 304', async () => {
     const owner = await seedIssueFixture({ role: 'owner' })
-    const etagResponse = await get(`/api/issues/${owner.issueId}`, owner.token, owner.slug)
+    const etagResponse = await get(`/api/issues/${owner.issueId}`, owner)
     const etag = etagResponse.headers.get('ETag')
 
     /*
@@ -185,7 +179,7 @@ describe('covers PROJ-439 — ETag authorization', () => {
      */
     const other = await seedFixture({ role: 'owner' })
 
-    const res = await get(`/api/issues/${owner.issueId}`, other.token, owner.slug, etag)
+    const res = await get(`/api/issues/${owner.issueId}`, { token: other.token, slug: owner.slug }, etag)
     expect(res.status).toBe(403)
   })
 
@@ -199,14 +193,14 @@ describe('covers PROJ-439 — ETag authorization', () => {
     const issue = await seedIssue(testFixture.workspaceId, ungranted.id, testFixture.userId, { title: 'Invisible' })
     await seedComment(issue.id, testFixture.userId, 'secret')
 
-    const denied = await get(`/api/issues/${issue.id}/comments`, testFixture.token, testFixture.slug, '"anything"')
+    const denied = await get(`/api/issues/${issue.id}/comments`, testFixture, '"anything"')
     expect(denied.status).toBe(404)
     expect(denied.headers.get('ETag')).toBeNull()
   })
 
   test('does not tag a non-200, so an error body can never become a 304', async () => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
-    const missing = await get(`/api/issues/${await runTestEffect(fixtureUuid)}`, testFixture.token, testFixture.slug)
+    const missing = await get(`/api/issues/${await runTestEffect(fixtureUuid)}`, testFixture)
     expect(missing.status).toBe(404)
     expect(missing.headers.get('ETag')).toBeNull()
     expect(missing.headers.get('Cache-Control')).toBeNull()

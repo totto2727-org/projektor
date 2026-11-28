@@ -1,11 +1,12 @@
 import { eq } from 'drizzle-orm'
 import { Predicate } from 'effect'
-import type { Schema } from 'effect'
+import type { Effect, Schema } from 'effect'
 import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { schema } from '#db'
 import * as queries from '#services'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runIndexedInOrder, runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -27,22 +28,39 @@ interface IssueQueryFixture {
   fixture: Awaited<ReturnType<typeof seedProjectFixture>>
 }
 
-describe('shared issue queries over the API D1 pool', () => {
-  beforeEach<IssueQueryFixture>(async (scenario) => {
-    const fixture = await seedProjectFixture({ role: 'owner' })
-    scenario.fixture = fixture
+const setupIssueQuery = async function setupIssueQuery(scenario: IssueQueryFixture): Promise<void> {
+  scenario.fixture = await seedProjectFixture({ role: 'owner' })
+}
+
+const api = async function api<S extends Schema.Constraint>(
+  scenario: IssueQueryFixture,
+  path: string,
+  resultSchema: S,
+): Promise<S['Type']> {
+  const response = await fetchNativeApi(`http://localhost/api/${path}`, {
+    headers: authHeaders(scenario.fixture.token, scenario.fixture.slug),
   })
-  const api = async function api<S extends Schema.Constraint>(
-    scenario: IssueQueryFixture,
-    path: string,
-    resultSchema: S,
-  ): Promise<S['Type']> {
-    const response = await fetchNativeApi(`http://localhost/api/${path}`, {
-      headers: authHeaders(scenario.fixture.token, scenario.fixture.slug),
-    })
-    expect(response.status).toBe(200)
-    return readNativeJson(response, resultSchema)
-  }
+  expect(response.status).toBe(200)
+  return readNativeJson(response, resultSchema)
+}
+
+const expectIssueResponse = function expectIssueResponse(
+  result: typeof ApiResults.apiGetIssue.Type,
+  expected: unknown,
+): void {
+  const { url, links, ...actual } = result
+  expect(url).toSatisfy(Predicate.isString)
+  expect(links).toStrictEqual([])
+  expect(actual).toStrictEqual(expected)
+}
+const expectFirstPage = function expectFirstPage(page: Effect.Success<ReturnType<typeof queries.listIssues>>): void {
+  expect(page.total).toBe(3)
+  expect(page.items[0]).not.toHaveProperty('body')
+  expect(page.items[0].assignee_name).toBe('Test User')
+  expect(page.items[0].rollup).toStrictEqual({ byStatus: {}, done: 0, remaining: 0, total: 0 })
+}
+describe('shared issue queries over the API D1 pool', () => {
+  beforeEach<IssueQueryFixture>(setupIssueQuery)
 
   test<IssueQueryFixture>('preserves single row keys, JSON labels, joined nulls and extras without adding assignee_name', async (scenario) => {
     const issue = await seedIssue(scenario.fixture.workspaceId, scenario.fixture.projectId, scenario.fixture.userId, {
@@ -72,10 +90,7 @@ describe('shared issue queries over the API D1 pool', () => {
       total: 2,
     })
     const result = await api(scenario, `issues/${issue.id}`, ApiResults.apiGetIssue)
-    const { url, links, ...actual } = result
-    expect(url).toSatisfy(Predicate.isString)
-    expect(links).toStrictEqual([])
-    expect(actual).toStrictEqual({ ...row, ...extras })
+    expectIssueResponse(result, { ...row, ...extras })
   })
 
   test<IssueQueryFixture>('keeps cursor tie-breaking, first-page totals, optional body/rollups and assignee metadata', async (scenario) => {
@@ -88,10 +103,7 @@ describe('shared issue queries over the API D1 pool', () => {
     const page = await runTestEffect(
       queries.listIssues(env.DB, scenario.fixture.workspaceId, { limit: 2, includeRollups: true }),
     )
-    expect(page.total).toBe(3)
-    expect(page.items[0]).not.toHaveProperty('body')
-    expect(page.items[0].assignee_name).toBe('Test User')
-    expect(page.items[0].rollup).toStrictEqual({ byStatus: {}, done: 0, remaining: 0, total: 0 })
+    expectFirstPage(page)
     const { nextCursor } = page
     assert.isNotNull(nextCursor)
     const [createdAt, id] = nextCursor.split(':')
@@ -102,8 +114,8 @@ describe('shared issue queries over the API D1 pool', () => {
         includeBody: true,
       }),
     )
-    expect(next.total).toBeNull()
-    expect(next.items).toHaveLength(1)
+    // oxlint-disable-next-line unicorn/no-null -- Cursor pages return an explicit null total in the issue query result.
+    expect([next.total, next.items.length]).toStrictEqual([null, 1])
     expect(next.items[0]).toHaveProperty('body', '')
     expect(new Set([...page.items, ...next.items].map((issue) => issue.id)).size).toBe(3)
     const actual = await api(scenario, 'issues?limit=2&includeRollups=1', ApiResults.apiListIssues)
@@ -133,6 +145,10 @@ describe('shared issue queries over the API D1 pool', () => {
       runTestEffect(queries.findIssueCustomField(env.DB, scenario.fixture.workspaceId, 'missing')),
     ).resolves.toBeUndefined()
   })
+})
+
+describe('batched issue queries', () => {
+  beforeEach<IssueQueryFixture>(setupIssueQuery)
 
   test<IssueQueryFixture>('preserves batch order, padded refs, deduplication and caller identifiers for missing rows', async (scenario) => {
     const first = await seedIssue(scenario.fixture.workspaceId, scenario.fixture.projectId, scenario.fixture.userId)
@@ -197,6 +213,10 @@ describe('shared issue queries over the API D1 pool', () => {
     const actual = await api(scenario, `issues/${issue.id}/comments`, ApiResults.apiListComments)
     expect(actual).toStrictEqual(rows)
   })
+})
+
+describe('issue links and taxonomy', () => {
+  beforeEach<IssueQueryFixture>(setupIssueQuery)
 
   test<IssueQueryFixture>('preserves directional links and taxonomy/definition data conversion', async (scenario) => {
     const source = await seedIssue(scenario.fixture.workspaceId, scenario.fixture.projectId, scenario.fixture.userId)
@@ -205,7 +225,7 @@ describe('shared issue queries over the API D1 pool', () => {
       'INSERT INTO issue_links (id,workspace_id,source_issue_id,target_issue_id,type,created_by_id,created_at) VALUES (?,?,?,?,?,?,?)',
     )
       .bind(
-        crypto.randomUUID(),
+        await runTestEffect(fixtureUuid),
         scenario.fixture.workspaceId,
         source.id,
         target.id,

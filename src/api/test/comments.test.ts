@@ -115,7 +115,9 @@ describe('comments REST API', () => {
     expect(data).toHaveLength(1)
     expect(data[0].body).toBe('First comment')
   })
+})
 
+describe('comment request validation and visibility', () => {
   test('handles POST rejects body that exceeds 10000 chars', async () => {
     const { issueId, slug, token } = await seedTestData()
     const res = await fetchNativeApi(`http://localhost/api/issues/${issueId}/comments`, {
@@ -176,7 +178,9 @@ describe('comments REST API', () => {
     })
     expect(res.status).toBe(404)
   })
+})
 
+describe('comment editing and deletion', () => {
   test('handles PATCH updates own comment', async () => {
     const { issueId, slug, token, userId } = await seedTestData()
     const comment = await seedComment(issueId, userId)

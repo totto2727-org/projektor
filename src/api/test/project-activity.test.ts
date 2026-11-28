@@ -204,7 +204,9 @@ describe('list_project_activity MCP tool', () => {
     expect(events.some((selectedEvent) => selectedEvent.type === 'wiki_page_created')).toBe(false)
     expect(events.some((selectedEvent) => selectedEvent.type === 'wiki_page_edited')).toBe(false)
   })
+})
 
+describe('sprint activity events', () => {
   test('returns sprint_started events for active sprints with a start_date', async () => {
     const { headers, projectId, workspaceId } = await seedTestData()
     const now = currentEpochSeconds()
@@ -243,7 +245,9 @@ describe('list_project_activity MCP tool', () => {
     const started = events.filter((selectedEvent) => selectedEvent.type === 'sprint_started')
     expect(started).toHaveLength(1)
   })
+})
 
+describe('project activity pagination and access', () => {
   test('respects the limit parameter', async () => {
     const { headers, projectId, userId, workspaceId } = await seedTestData()
     await runIndexedInOrder(5, async (index): Promise<void> => {

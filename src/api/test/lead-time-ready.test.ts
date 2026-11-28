@@ -131,7 +131,7 @@ describe('covers PROJ-921: migration 0062 clears zero lead times', () => {
     await env.DB.prepare(repair).run()
 
     const after = await Promise.all(
-      rows.map((row) =>
+      rows.map(async (row) =>
         env.DB.prepare('SELECT number, ready_at FROM issues WHERE id = ?')
           .bind(row.id)
           .first<{ number: number; ready_at: number | null }>(),

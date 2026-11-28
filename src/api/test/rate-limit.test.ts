@@ -43,6 +43,9 @@ const seedD1Counter = async function seedD1Counter(key: string, count: number): 
     .run()
 }
 
+const retryAfterSeconds = (response: Response): number =>
+  parseRateLimitSetting(response.headers.get('Retry-After') ?? '0')
+
 describe('covers PROJ-19: rate limiting', () => {
   const ENDPOINT = 'http://localhost/api/workspaces'
 
@@ -61,7 +64,7 @@ describe('covers PROJ-19: rate limiting', () => {
       // No CF-Connecting-IP → key = ip:127.0.0.1
       const res = await fetchNativeApi(ENDPOINT)
       expect(res.status).toBe(429)
-      const retryAfter = parseRateLimitSetting(res.headers.get('Retry-After') ?? '0')
+      const retryAfter = retryAfterSeconds(res)
       expect(retryAfter).toBeGreaterThan(0)
       expect(retryAfter).toBeLessThanOrEqual(WINDOW_SECS)
     })
@@ -97,7 +100,7 @@ describe('covers PROJ-19: rate limiting', () => {
         headers: authHeaders(fixture.token, fixture.workspace.slug),
       })
       expect(res.status).toBe(429)
-      const retryAfter = parseRateLimitSetting(res.headers.get('Retry-After') ?? '0')
+      const retryAfter = retryAfterSeconds(res)
       expect(retryAfter).toBeGreaterThan(0)
       expect(retryAfter).toBeLessThanOrEqual(WINDOW_SECS)
     })

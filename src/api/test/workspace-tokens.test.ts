@@ -46,6 +46,21 @@ const tokenRow = async function tokenRow(name: string): Promise<{ id: string } |
   }>()
 }
 
+const expectHumanRevocation = async function expectHumanRevocation(
+  email: string,
+  slug: string,
+  id: string,
+): Promise<void> {
+  const byHuman = await asHuman(email, async () =>
+    fetchNativeApi(`http://localhost/api/workspaces/${slug}/tokens/${id}`, {
+      headers: humanHeaders(slug),
+      method: 'DELETE',
+    }),
+  )
+  expect(byHuman.status).toBe(200)
+  await expect(tokenRow('human-minted')).resolves.toBeNull()
+}
+
 describe('covers PROJ-917: workspace tokens require a human session', () => {
   test("an owner's pk_ token cannot mint a workspace token", async () => {
     const testFixture = await seedFixture({ role: 'owner' })
@@ -97,14 +112,7 @@ describe('covers PROJ-917: workspace tokens require a human session', () => {
     expect(byToken.status).toBe(403)
     await expect(tokenRow('human-minted')).resolves.not.toBeNull()
 
-    const byHuman = await asHuman(testFixture.user.email, async () =>
-      fetchNativeApi(`http://localhost/api/workspaces/${slug}/tokens/${id}`, {
-        headers: humanHeaders(slug),
-        method: 'DELETE',
-      }),
-    )
-    expect(byHuman.status).toBe(200)
-    await expect(tokenRow('human-minted')).resolves.toBeNull()
+    await expectHumanRevocation(testFixture.user.email, slug, id)
   })
 
   test('a human session still gets role checks: a member is refused', async () => {
