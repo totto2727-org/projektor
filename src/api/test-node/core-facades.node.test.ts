@@ -1,7 +1,7 @@
 import { makeRpcStub } from 'alchemy/Cloudflare/Workers'
 import { Effect, Result, Schema, pipe } from 'effect'
 import { makeCoreClient } from 'projektor/core-client'
-import { describe, expect, test, vi } from 'vite-plus/test'
+import { assert, describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 
 import { getIssue } from '#api/services/issues.ts'
 import { apiReply } from '#api/services/reply.ts'
@@ -15,7 +15,7 @@ import { createTestDatabase } from '@/test/database.ts'
 
 vi.mock(import('#contracts/oauth-provider.ts'), () => ({
   oauthApi: () => {
-    throw new Error('OAuth provider must not resolve before interactive authorization')
+    assert.fail('OAuth provider must not resolve before interactive authorization')
   },
 }))
 
@@ -29,101 +29,128 @@ const PublicIssue = Schema.Struct({
 })
 
 // These substitute bindings test adapter execution, not workerd/native binding acceptance.
-const clientFor = function clientFor(wire: () => Promise<string>) {
-  return makeRpcStub<{ load: () => Effect.Effect<string> }>({ load: wire })
+interface IssueRpc {
+  load: () => Effect.Effect<string>
+}
+
+const clientFor = function clientFor(wire: () => Promise<string>): IssueRpc {
+  return makeRpcStub<IssueRpc>({ load: wire })
 }
 
 const issue = { id: 'issue', title: 'Public issue', links: [{ id: 'linked', title: 'Linked issue' }] }
 
-describe('covers API facade reply boundary', () => {
-  test('runs actual named Core handlers with fresh credential checks and human-only token controls', async () => {
-    const database = createTestDatabase()
-    try {
-      database.sqlite.exec(`
+interface FacadeFixture {
+  database: ReturnType<typeof createTestDatabase>
+  env: CoreEnvironment
+  handlers: ReturnType<typeof makeApiDomainHandlers<never>>
+  actor: { requestUrl: string; method: string; bearer: string }
+}
+const setupFacade = (): FacadeFixture => {
+  const database = createTestDatabase()
+  onTestFinished(() => {
+    database.close()
+    resetAuthCachesForTests()
+  })
+
+  database.sqlite.exec(`
         INSERT INTO users (id,email,name,created_at) VALUES ('facade-user','facade@example.test','Facade',1);
         INSERT INTO workspaces (id,name,slug,created_at) VALUES ('facade-workspace','Workspace','facade',1);
         INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES ('facade-workspace','facade-user','owner',1);
       `)
-      const bearer = 'pk_facade-core'
-      const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(bearer)))]
-        .map((byte) => byte.toString(16).padStart(2, '0'))
-        .join('')
-      database.sqlite
-        .prepare(`INSERT INTO api_tokens (id,user_id,workspace_id,token_hash,name,scopes,created_at)
+  const bearer = 'pk_facade-core'
+  // SHA-256 test vector for pk_facade-core, computed independently of the production credential code.
+  const hash = 'ad69996fbd87a15500eba389b937f519f0ade3f05e2d2d80df11e0e684970127'
+  database.sqlite
+    .prepare(`INSERT INTO api_tokens (id,user_id,workspace_id,token_hash,name,scopes,created_at)
         VALUES ('facade-token','facade-user','facade-workspace',?,'Test','["write"]',1)`)
-        .run(hash)
-      // SQLite and these partial binding substitutes are a local harness, not native Worker acceptance.
-      const env = {
-        DB: database.db,
-        KV: {
-          get: async () => null,
-          put: async (): Promise<void> => {
-            // This fixture models a missing KV entry and discards writes.
-          },
-        },
-        R2: {},
-        ENVIRONMENT: 'production',
-        CF_ACCESS_TEAM_DOMAIN: '',
-        CF_ACCESS_AUDIENCE: '',
-      } as unknown as CoreEnvironment
-      const handlers = makeApiDomainHandlers(Effect.succeed(env))
-      const actor = { requestUrl: 'https://api.test/api/workspaces/facade', method: 'POST', bearer }
-      await expect(
-        apiReply(ApiResults.apiCreateToken, handlers.apiCreateToken(actor, 'facade-workspace', { name: 'Forbidden' })),
-      ).rejects.toMatchObject({ status: 403 })
-      await expect(
-        apiReply(ApiResults.apiRevokeToken, handlers.apiRevokeToken(actor, 'facade-workspace', 'facade-token')),
-      ).rejects.toMatchObject({ status: 403 })
-      await expect(
-        apiReply(ApiResults.apiListConnectorGrants, handlers.apiListConnectorGrants(actor, 'facade-workspace')),
-      ).rejects.toMatchObject({ status: 403 })
-      await expect(
-        apiReply(
-          ApiResults.apiRevokeConnectorGrant,
-          handlers.apiRevokeConnectorGrant(actor, 'facade-workspace', 'grant'),
-        ),
-      ).rejects.toMatchObject({ status: 403 })
-      expect(database.sqlite.prepare('SELECT count(*) AS count FROM api_tokens').get()?.count).toBe(1)
-      const humanHandlers = makeApiDomainHandlers(
-        Effect.succeed({ ...env, ENVIRONMENT: 'development' as const, DEV_USER_EMAIL: 'facade@example.test' }),
-      )
-      const human = { requestUrl: actor.requestUrl, method: 'POST' }
-      const created = await apiReply(
-        ApiResults.apiCreateToken,
-        humanHandlers.apiCreateToken(human, 'facade-workspace', { name: 'Human credential', scopes: ['read'] }),
-      )
-      expect(created).toMatchObject({ expiresAt: null, name: 'Human credential', scopes: ['read'] })
-      expect(created.token).toMatch(/^pk_[a-f0-9]{64}$/u)
-      await expect(
-        apiReply(ApiResults.apiRevokeToken, humanHandlers.apiRevokeToken(human, 'facade-workspace', created.id)),
-      ).resolves.toStrictEqual({ ok: true })
-      expect(database.sqlite.prepare('SELECT count(*) AS count FROM api_tokens').get()?.count).toBe(1)
-      const playbooks = await apiReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))
-      expect(playbooks.length).toBeGreaterThan(0)
-      const workflow = await apiReply(ApiResults.apiGetWorkflow, handlers.apiGetWorkflow(actor, {}))
-      expect(workflow).toHaveProperty('version')
-      await expect(
-        apiReply(ApiResults.apiListTokens, handlers.apiListTokens(actor, 'another-workspace')),
-      ).rejects.toMatchObject({ status: 403 })
-      database.sqlite.exec("UPDATE api_tokens SET scopes = '[]' WHERE id = 'facade-token'")
-      await expect(apiReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))).rejects.toMatchObject({
-        status: 403,
-      })
-      database.sqlite.exec(
-        "UPDATE api_tokens SET scopes = '[\"write\"]' WHERE id = 'facade-token'; DELETE FROM workspace_members WHERE workspace_id = 'facade-workspace'",
-      )
-      await expect(
-        apiReply(ApiResults.apiListTokens, handlers.apiListTokens(actor, 'facade-workspace')),
-      ).rejects.toMatchObject({ status: 403 })
-      await expect(apiReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))).resolves.toStrictEqual(
-        playbooks,
-      )
-    } finally {
-      database.close()
-      resetAuthCachesForTests()
-    }
+    .run(hash)
+  // SQLite and these partial binding substitutes are a local harness, not native Worker acceptance.
+  const env = {
+    DB: database.db,
+    KV: {
+      get: vi.fn<() => Promise<null>>().mockResolvedValue(null),
+      put: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+    },
+    R2: {},
+    ENVIRONMENT: 'production',
+    CF_ACCESS_TEAM_DOMAIN: '',
+    CF_ACCESS_AUDIENCE: '',
+  } as unknown as CoreEnvironment
+  const handlers = makeApiDomainHandlers(Effect.succeed(env))
+  const actor = { requestUrl: 'https://api.test/api/workspaces/facade', method: 'POST', bearer }
+  return { database, env, handlers, actor }
+}
+
+describe('named Core authorization', () => {
+  test('rejects bearer credentials for interactive token and connector controls', async () => {
+    const { database, handlers, actor } = setupFacade()
+    await expect(
+      apiReply(ApiResults.apiCreateToken, handlers.apiCreateToken(actor, 'facade-workspace', { name: 'Forbidden' })),
+    ).rejects.toMatchObject({ status: 403 })
+    await expect(
+      apiReply(ApiResults.apiRevokeToken, handlers.apiRevokeToken(actor, 'facade-workspace', 'facade-token')),
+    ).rejects.toMatchObject({ status: 403 })
+    await expect(
+      apiReply(ApiResults.apiListConnectorGrants, handlers.apiListConnectorGrants(actor, 'facade-workspace')),
+    ).rejects.toMatchObject({ status: 403 })
+    await expect(
+      apiReply(
+        ApiResults.apiRevokeConnectorGrant,
+        handlers.apiRevokeConnectorGrant(actor, 'facade-workspace', 'grant'),
+      ),
+    ).rejects.toMatchObject({ status: 403 })
+    expect(database.sqlite.prepare('SELECT count(*) AS count FROM api_tokens').get()?.count).toBe(1)
   })
 
+  test('lets an interactive human create and revoke a scoped token', async () => {
+    const { database, env, actor } = setupFacade()
+    const humanHandlers = makeApiDomainHandlers(
+      Effect.succeed({ ...env, ENVIRONMENT: 'development' as const, DEV_USER_EMAIL: 'facade@example.test' }),
+    )
+    const human = { requestUrl: actor.requestUrl, method: 'POST' }
+    const created = await apiReply(
+      ApiResults.apiCreateToken,
+      humanHandlers.apiCreateToken(human, 'facade-workspace', { name: 'Human credential', scopes: ['read'] }),
+    )
+    expect(created.expiresAt).toBeNull()
+    expect(created).toMatchObject({ name: 'Human credential', scopes: ['read'] })
+    expect(created.token).toMatch(/^pk_[a-f0-9]{64}$/u)
+    await expect(
+      apiReply(ApiResults.apiRevokeToken, humanHandlers.apiRevokeToken(human, 'facade-workspace', created.id)),
+    ).resolves.toStrictEqual({ ok: true })
+    expect(database.sqlite.prepare('SELECT count(*) AS count FROM api_tokens').get()?.count).toBe(1)
+  })
+
+  test('reads workflows and confines token listings to the credential workspace', async () => {
+    const { handlers, actor } = setupFacade()
+    const workflow = await apiReply(ApiResults.apiGetWorkflow, handlers.apiGetWorkflow(actor, {}))
+    expect(workflow).toHaveProperty('version')
+    await expect(
+      apiReply(ApiResults.apiListTokens, handlers.apiListTokens(actor, 'another-workspace')),
+    ).rejects.toMatchObject({ status: 403 })
+  })
+
+  test('rechecks workspace membership and bearer scope on each call', async () => {
+    const { database, handlers, actor } = setupFacade()
+    const playbooks = await apiReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))
+    expect(playbooks.length).toBeGreaterThan(0)
+    database.sqlite.exec("UPDATE api_tokens SET scopes = '[]' WHERE id = 'facade-token'")
+    await expect(apiReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))).rejects.toMatchObject({
+      status: 403,
+    })
+    database.sqlite.exec(
+      "UPDATE api_tokens SET scopes = '[\"write\"]' WHERE id = 'facade-token'; DELETE FROM workspace_members WHERE workspace_id = 'facade-workspace'",
+    )
+    await expect(
+      apiReply(ApiResults.apiListTokens, handlers.apiListTokens(actor, 'facade-workspace')),
+    ).rejects.toMatchObject({ status: 403 })
+    await expect(apiReply(ApiResults.apiListPlaybooks, handlers.apiListPlaybooks(actor))).resolves.toStrictEqual(
+      playbooks,
+    )
+  })
+})
+
+describe('workflow and maintenance wire schemas', () => {
   test('preserves maintenance cursor compatibility and conditional workflow variants', () => {
     const backfill = { processed: 2, pagesProcessed: 2, nextCursor: { updatedAt: 9, id: 'page' } }
     expect(decodeBackfill(backfill)).toStrictEqual(Result.succeed(backfill))
@@ -140,7 +167,9 @@ describe('covers API facade reply boundary', () => {
     )
     expect(incompleteBackfillCursor?.message).toContain('["nextCursor"]["updatedAt"]')
   })
+})
 
+describe('issue facade dispatch', () => {
   test('dispatches a concrete issue operation with the current actor and workspace only', async () => {
     expect.hasAssertions()
     const actor = { requestUrl: 'https://example.test/api/workspaces/team/issues/issue', method: 'GET' }
@@ -203,7 +232,9 @@ describe('covers API facade reply boundary', () => {
       getIssue({ core, actor, workspaceId: 'workspace', userId: 'presentation-user' }, { id: 'issue' }),
     ).resolves.toStrictEqual(publicIssue)
   })
+})
 
+describe('domain result projection', () => {
   test('preserves custom-field casing, options and internal metadata', async () => {
     const fields = [
       {
@@ -239,19 +270,14 @@ describe('covers API facade reply boundary', () => {
       overridden: [snapshot],
       reclaimed: [{ ...snapshot, releaseReason: 'expired', live: false }],
     }
-    await expect(
-      apiReply(ApiResults.apiClaimFiles, coreReply('claimFiles', ApiResults.apiClaimFiles, Effect.succeed(result))),
-    ).resolves.toStrictEqual(result)
+    const wire = coreReply('claimFiles', ApiResults.apiClaimFiles, Effect.succeed(result))
+    await expect(apiReply(ApiResults.apiClaimFiles, wire)).resolves.toStrictEqual(result)
   })
 
   test('retains membership creation timestamps in the workspace catalog', async () => {
     const workspaces = [{ id: 'workspace', name: 'Workspace', slug: 'team', role: 'member', createdAt: 1 }]
-    await expect(
-      apiReply(
-        ApiResults.apiListWorkspaces,
-        coreReply('listWorkspaces', ApiResults.apiListWorkspaces, Effect.succeed(workspaces)),
-      ),
-    ).resolves.toStrictEqual(workspaces)
+    const wire = coreReply('listWorkspaces', ApiResults.apiListWorkspaces, Effect.succeed(workspaces))
+    await expect(apiReply(ApiResults.apiListWorkspaces, wire)).resolves.toStrictEqual(workspaces)
   })
 
   test('round trips a command that deliberately returns no data', async () => {
@@ -262,7 +288,9 @@ describe('covers API facade reply boundary', () => {
       ),
     ).resolves.toBeUndefined()
   })
+})
 
+describe('wiki tree validation', () => {
   test('preserves the complete recursive Wiki tree', async () => {
     const tree = [
       {
@@ -274,9 +302,8 @@ describe('covers API facade reply boundary', () => {
         children: [{ id: 'child', slug: 'child', title: 'Child', url: '/wiki/child', type: 'guide', children: [] }],
       },
     ]
-    await expect(
-      apiReply(ApiResults.apiGetWikiTree, coreReply('tree', ApiResults.apiGetWikiTree, Effect.succeed(tree))),
-    ).resolves.toStrictEqual(tree)
+    const wire = coreReply('tree', ApiResults.apiGetWikiTree, Effect.succeed(tree))
+    await expect(apiReply(ApiResults.apiGetWikiTree, wire)).resolves.toStrictEqual(tree)
   })
 
   test('validates nested Wiki children instead of trusting the outer array', async () => {
@@ -301,20 +328,24 @@ describe('covers API facade reply boundary', () => {
       status: 502,
     })
   })
+})
 
+describe('rPC transport and public errors', () => {
   test('does not turn cancellation into an application or transport error', async () => {
     await expect(apiReply(PublicIssue, Effect.interrupt)).rejects.not.toHaveProperty('_tag', 'CorePublicError')
   })
 
   test('preserves the declared public success fields', async () => {
-    const client = clientFor(() => runTestEffect(coreReply('load', PublicIssue, Effect.succeed(issue))))
+    const client = clientFor(async () => runTestEffect(coreReply('load', PublicIssue, Effect.succeed(issue))))
     await expect(apiReply(PublicIssue, client.load())).resolves.toStrictEqual(issue)
   })
 
   test('rejects a success value that violates the operation output codec', async () => {
-    const client = clientFor(async () =>
-      // oxlint-disable-next-line rules/require-tagged-data -- Supply a wire success containing invalid issue links independently of the issue codec.
-      JSON.stringify({ _tag: 'Success', success: { ...issue, links: 'private SQL' } }),
+    const client = clientFor(
+      vi.fn().mockResolvedValue(
+        // oxlint-disable-next-line rules/require-tagged-data -- Supply a wire success containing invalid issue links independently of the issue codec.
+        JSON.stringify({ _tag: 'Success', success: { ...issue, links: 'private SQL' } }),
+      ),
     )
     const operation = apiReply(PublicIssue, client.load())
     await expect(operation).rejects.toHaveProperty('_tag', 'CorePublicError')
@@ -330,7 +361,7 @@ describe('covers API facade reply boundary', () => {
       details: { currentRevisionId: 'revision', diff: 'public diff' },
       retryAfter: 4,
     })
-    const client = clientFor(() => runTestEffect(coreReply('update', PublicIssue, Effect.fail(failure))))
+    const client = clientFor(async () => runTestEffect(coreReply('update', PublicIssue, Effect.fail(failure))))
     const operation = apiReply(PublicIssue, client.load())
     await expect(operation).rejects.toHaveProperty('_tag', 'CorePublicError')
     await expect(operation).rejects.toMatchObject({
@@ -345,9 +376,7 @@ describe('covers API facade reply boundary', () => {
   })
 
   test('sanitizes a transport failure instead of exposing native diagnostics', async () => {
-    const client = clientFor(async () => {
-      throw new Error('private storage diagnostic')
-    })
+    const client = clientFor(vi.fn().mockRejectedValue(new DOMException('private storage diagnostic', 'NetworkError')))
     const operation = apiReply(PublicIssue, client.load())
     await expect(operation).rejects.toHaveProperty('_tag', 'CorePublicError')
     await expect(operation).rejects.toMatchObject({
@@ -358,15 +387,14 @@ describe('covers API facade reply boundary', () => {
   })
 
   test('keeps concurrent contexts bound to their respective services', async () => {
-    const first = clientFor(() =>
+    const first = clientFor(async () =>
       runTestEffect(coreReply('load', PublicIssue, Effect.succeed({ ...issue, id: 'first' }))),
     )
-    const second = clientFor(() =>
+    const second = clientFor(async () =>
       runTestEffect(coreReply('load', PublicIssue, Effect.succeed({ ...issue, id: 'second' }))),
     )
-    await expect(
-      Promise.all([apiReply(PublicIssue, first.load()), apiReply(PublicIssue, second.load())]),
-    ).resolves.toStrictEqual([
+    const concurrent = Promise.all([apiReply(PublicIssue, first.load()), apiReply(PublicIssue, second.load())])
+    await expect(concurrent).resolves.toStrictEqual([
       { ...issue, id: 'first' },
       { ...issue, id: 'second' },
     ])
