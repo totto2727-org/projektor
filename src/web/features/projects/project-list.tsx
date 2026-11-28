@@ -286,6 +286,24 @@ const renderCatalogControls = (
   </div>
 )
 
+const renderCreationErrors = (
+  errors: unknown,
+  result: Awaited<ReturnType<typeof createProject>> | undefined,
+): JSX.Element => (
+  <>
+    <FormErrors
+      errors={errors}
+      // oxlint-disable-next-line react/forbid-component-props -- Align project creation validation with the adjacent failure message.
+      className='m-0 text-red-600'
+    />
+    {result && !result.ok && (
+      <p role='alert' className='m-0 text-xs text-red-600'>
+        {result.message}
+      </p>
+    )}
+  </>
+)
+
 export const ProjectList = ({ initialProjects, memberships, showArchived = false }: ProjectListProps): JSX.Element => {
   const formId = useId()
   const runtime = useRuntime()
@@ -354,12 +372,7 @@ export const ProjectList = ({ initialProjects, memberships, showArchived = false
     >
       {renderWorkspaceField()}
       {renderProjectFields()}
-      <FormErrors errors={form.state.errors} className='m-0 text-red-600' />
-      {result && !result.ok && (
-        <p role='alert' className='m-0 text-xs text-red-600'>
-          {result.message}
-        </p>
-      )}
+      {renderCreationErrors(form.state.errors, result)}
       <form.Subscribe<boolean> selector={selectCanSubmit}>
         {(canSubmit) =>
           renderCreateProjectActions(canSubmit, pending, () => {
