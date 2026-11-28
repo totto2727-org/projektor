@@ -108,9 +108,12 @@ describe('workspace subdomain routing (WORKSPACE_SUBDOMAIN_ROUTING)', () => {
     })
     expect(res.status).toBe(400)
   })
+})
 
+describe('workspace subdomain routing diagnostics', () => {
   test('flag off + no header + a resolvable subdomain warns before the 400', async () => {
     expect.hasAssertions()
+    env.WORKSPACE_SUBDOMAIN_ROUTING = undefined
     const fixture = await seedFixture()
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(Function.constVoid)
     try {
