@@ -3,6 +3,8 @@ import { describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import {
@@ -22,39 +24,38 @@ import { IdResponse, JsonListResponse, readNativeJson } from './response-json.ts
 
 const mcpCall = async function mcpCall<T>(
   workspaceId: string,
-  method: string,
   params: unknown,
   headers: Record<string, string>,
 ): Promise<JsonRpcResult<T> | JsonRpcError> {
   const res = await fetchNativeApi(
     `http://localhost/mcp/${workspaceId}`,
-    requestOptionsWithBody('POST', headers, JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })),
+    requestOptionsWithBody('POST', headers, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params })),
   )
   return res.json()
 }
 
+type TestData = Readonly<{
+  issueId: string
+  slug: string
+  token: string
+  userId: string
+}>
+
+const seedTestData = async function seedTestData(): Promise<TestData> {
+  const fixture = await seedProjectFixture()
+  const { token, slug, userId } = fixture
+
+  const res = await fetchNativeApi('http://localhost/api/issues', {
+    body: JSON.stringify({ projectId: fixture.projectId, title: 'Issue with comments' }),
+    headers: authHeaders(token, slug),
+    method: 'POST',
+  })
+  const body = await readNativeJson(res, IdResponse)
+  const issueId = body.id
+  return { issueId, slug, token, userId }
+}
+
 describe('comments REST API', () => {
-  type TestData = Readonly<{
-    issueId: string
-    slug: string
-    token: string
-    userId: string
-  }>
-
-  const seedTestData = async function seedTestData(): Promise<TestData> {
-    const fixture = await seedProjectFixture()
-    const { token, slug, userId } = fixture
-
-    const res = await fetchNativeApi('http://localhost/api/issues', {
-      body: JSON.stringify({ projectId: fixture.projectId, title: 'Issue with comments' }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
-    const body = await readNativeJson(res, IdResponse)
-    const issueId = body.id
-    return { issueId, slug, token, userId }
-  }
-
   test('handles GET /:issueId/comments returns empty list', async () => {
     const { issueId, slug, token } = await seedTestData()
     const res = await fetchNativeApi(`http://localhost/api/issues/${issueId}/comments`, {
@@ -231,8 +232,10 @@ describe('comments REST API', () => {
 
 describe('comments MCP cross-workspace security', () => {
   test('covers MCP add_comment rejects issueId belonging to another workspace', async () => {
-    const wsA = await seedFixture({ slug: `ws-a-${crypto.randomUUID().slice(0, 6)}` })
-    const wsB = await seedFixture({ slug: `ws-b-${crypto.randomUUID().slice(0, 6)}` })
+    const wsAUuid = await runTestEffect(fixtureUuid)
+    const wsA = await seedFixture({ slug: `ws-a-${wsAUuid.slice(0, 6)}` })
+    const wsBUuid = await runTestEffect(fixtureUuid)
+    const wsB = await seedFixture({ slug: `ws-b-${wsBUuid.slice(0, 6)}` })
     const projB = await seedProject(wsB.workspace.id, 'VIC')
     await seedGroupGrant(wsB.workspace.id, wsB.user.id, projB.id)
 
@@ -246,20 +249,21 @@ describe('comments MCP cross-workspace security', () => {
     )
     const { id: victimIssueId } = await readNativeJson(issueRes, IdResponse)
 
-    const res = (await mcpCall<{ content: { text: string }[] }>(
+    const res = await mcpCall<{ content: { text: string }[] }>(
       wsA.workspace.id,
-      'tools/call',
       { arguments: { issueId: victimIssueId, body: 'Injected comment' }, name: 'add_comment' },
       authHeaders(wsA.token, wsA.workspace.slug),
-    )) as JsonRpcError
+    )
 
-    expect(res.error).toBeUndefined()
+    expect(res).not.toHaveProperty('error')
     expect(toolError(res)?.code).toBe('not_found')
   })
 
   test('covers MCP list_comments rejects issueId belonging to another workspace', async () => {
-    const wsA = await seedFixture({ slug: `ws-c-${crypto.randomUUID().slice(0, 6)}` })
-    const wsB = await seedFixture({ slug: `ws-d-${crypto.randomUUID().slice(0, 6)}` })
+    const wsAUuid = await runTestEffect(fixtureUuid)
+    const wsA = await seedFixture({ slug: `ws-c-${wsAUuid.slice(0, 6)}` })
+    const wsBUuid = await runTestEffect(fixtureUuid)
+    const wsB = await seedFixture({ slug: `ws-d-${wsBUuid.slice(0, 6)}` })
     const projB = await seedProject(wsB.workspace.id, 'SEC')
     await seedGroupGrant(wsB.workspace.id, wsB.user.id, projB.id)
 
@@ -283,14 +287,13 @@ describe('comments MCP cross-workspace security', () => {
       ),
     )
 
-    const res = (await mcpCall<{ content: { text: string }[] }>(
+    const res = await mcpCall<{ content: { text: string }[] }>(
       wsA.workspace.id,
-      'tools/call',
       { arguments: { issueId: victimIssueId }, name: 'list_comments' },
       authHeaders(wsA.token, wsA.workspace.slug),
-    )) as JsonRpcError
+    )
 
-    expect(res.error).toBeUndefined()
+    expect(res).not.toHaveProperty('error')
     expect(toolError(res)?.code).toBe('not_found')
   })
 })
