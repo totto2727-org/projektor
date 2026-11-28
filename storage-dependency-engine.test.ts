@@ -6,7 +6,7 @@ import * as Output from 'alchemy/Output'
 import * as Provider from 'alchemy/Provider'
 import { evalStack } from 'alchemy/Stack'
 import { run } from 'alchemy/Test/Core'
-import { Effect, Layer } from 'effect'
+import { Data, Effect, Layer } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
 const Database =
@@ -23,6 +23,46 @@ const Worker =
   )
 const workers = ['Api', 'Core', 'Frontend']
 
+const MigrationFailure = Data.TaggedError('MigrationFailure')<{ message: string }>
+const fixtureProviders = (
+  events: string[],
+  scenario: string,
+): Layer.Layer<typeof Database.Provider | typeof Worker.Provider> =>
+  Layer.merge(
+    Provider.succeed(Database, {
+      stables: ['databaseId'],
+      reconcile: ({ news }) =>
+        Effect.gen(function* () {
+          events.push('database:start')
+          yield* Effect.sleep('10 millis')
+          if (news.migration === 2 && scenario === 'migration fails') {
+            return yield* Effect.fail(new MigrationFailure({ message: 'Fixture migration failed' }))
+          }
+          events.push('database:complete')
+          return { databaseId: 'existing-database', migrationsHashes: { fixture: String(news.migration) } }
+        }),
+      delete: () => Effect.void,
+    }),
+    Provider.succeed(Worker, {
+      reconcile: ({ id, news, olds, output }) =>
+        Effect.sync(() => {
+          expect(news.env.ENVIRONMENT).toBe('production')
+          if (output && olds?.version === news.version && olds.env.ENVIRONMENT === news.env.ENVIRONMENT) {
+            return output
+          }
+          events.push(id)
+          return { name: id }
+        }),
+      delete: () => Effect.void,
+    }),
+  )
+
+const workerVersion = (id: string, scenario: string, version: number): number =>
+  id === 'Core' && scenario === 'Core is unchanged' ? 1 : version
+
+const rejectionReason = (result: PromiseSettledResult<void>): unknown =>
+  result.status === 'rejected' ? result.reason : undefined
+
 describe('covers Cloudflare storage dependency propagation', () => {
   test.each(['all Workers update', 'Core is unchanged', 'migration fails'] as const)(
     'gates Worker updates on database reconciliation when %s',
@@ -30,35 +70,8 @@ describe('covers Cloudflare storage dependency propagation', () => {
       expect.hasAssertions()
       const events: string[] = []
       const state = inMemoryState()
-      const providers = Layer.merge(
-        Provider.succeed(Database, {
-          stables: ['databaseId'],
-          reconcile: ({ news }) =>
-            Effect.gen(function* () {
-              events.push('database:start')
-              yield* Effect.sleep('10 millis')
-              if (news.migration === 2 && scenario === 'migration fails') {
-                return yield* Effect.fail(new Error('Fixture migration failed'))
-              }
-              events.push('database:complete')
-              return { databaseId: 'existing-database', migrationsHashes: { fixture: String(news.migration) } }
-            }),
-          delete: () => Effect.void,
-        }),
-        Provider.succeed(Worker, {
-          reconcile: ({ id, news, olds, output }) =>
-            Effect.sync(() => {
-              expect(news.env.ENVIRONMENT).toBe('production')
-              if (output && olds?.version === news.version && olds.env.ENVIRONMENT === news.env.ENVIRONMENT) {
-                return output
-              }
-              events.push(id)
-              return { name: id }
-            }),
-          delete: () => Effect.void,
-        }),
-      )
-      const deploy = (version: number): Promise<void> => {
+      const providers = fixtureProviders(events, scenario)
+      const deploy = async (version: number): Promise<void> => {
         const stack = Stack(
           'storage-dependency-test',
           { providers, state },
@@ -67,33 +80,30 @@ describe('covers Cloudflare storage dependency propagation', () => {
             // Alchemy can resolve the stable databaseId before reconciliation ends.
             // The nonstable migrationsHashes output waits for the migration result.
             const env = { ENVIRONMENT: Output.map(() => 'production')(database.migrationsHashes) }
-            yield* Effect.forEach(
-              workers,
-              (id) => Worker(id, { version: id === 'Core' && scenario === 'Core is unchanged' ? 1 : version, env }),
-              { discard: true },
-            )
+            yield* Effect.forEach(workers, (id) => Worker(id, { version: workerVersion(id, scenario, version), env }), {
+              discard: true,
+            })
             return {}
           }),
         )
-        return run(
-          evalStack(
-            stack,
-            (compiled) =>
-              Effect.gen(function* () {
-                const plan = yield* Plan.make(compiled)
-                expect(events).toStrictEqual([])
-                yield* apply(plan)
-              }),
-            { stage: 'fixture' },
-          ).pipe(
-            Effect.provideService(AlchemyContext, { dotAlchemy: '.alchemy', dev: false, adopt: false }),
-            provideFreshArtifactStore,
-            Effect.provide(state),
-            Effect.provide(layerNonInteractive()),
-            Effect.provide(NodeServices.layer),
-          ),
-          { providers, state, dev: false },
+        const planned = evalStack(
+          stack,
+          (compiled) =>
+            Effect.gen(function* () {
+              const plan = yield* Plan.make(compiled)
+              expect(events).toStrictEqual([])
+              yield* apply(plan)
+            }),
+          { stage: 'fixture' },
         )
+        const deployment = planned.pipe(
+          Effect.provideService(AlchemyContext, { dotAlchemy: '.alchemy', dev: false, adopt: false }),
+          provideFreshArtifactStore,
+          Effect.provide(state),
+          Effect.provide(layerNonInteractive()),
+          Effect.provide(NodeServices.layer),
+        )
+        return run(deployment, { providers, state, dev: false })
       }
 
       await deploy(1)
@@ -102,17 +112,28 @@ describe('covers Cloudflare storage dependency propagation', () => {
       events.length = 0
 
       const [result] = await Promise.allSettled([deploy(2)])
-      const expected = {
-        'migration fails': { settlement: 'rejected', events: ['database:start'], workers: [] },
+      const { reason: expectedReason, ...expected } = {
+        'migration fails': {
+          reason: /Fixture migration failed/u,
+          settlement: 'rejected',
+          events: ['database:start'],
+          workers: [],
+        },
         'Core is unchanged': {
+          reason: /^undefined$/u,
           settlement: 'fulfilled',
           events: ['database:start', 'database:complete'],
           workers: ['Api', 'Frontend'],
         },
-        'all Workers update': { settlement: 'fulfilled', events: ['database:start', 'database:complete'], workers },
+        'all Workers update': {
+          reason: /^undefined$/u,
+          settlement: 'fulfilled',
+          events: ['database:start', 'database:complete'],
+          workers,
+        },
       }[scenario]
-      const reason: unknown = result.status === 'rejected' ? result.reason : undefined
-      expect(String(reason)).toMatch(scenario === 'migration fails' ? /Fixture migration failed/u : /^undefined$/u)
+      const reason: unknown = rejectionReason(result)
+      expect(String(reason)).toMatch(expectedReason)
       expect({
         settlement: result.status,
         events: events.slice(0, 2),
