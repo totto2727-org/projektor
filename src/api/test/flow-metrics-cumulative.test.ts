@@ -258,7 +258,7 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       const taskType = await seedTaskType(workspaceId, { key: 'task', name: 'Task' })
 
       const completeIssue = async (title: string, doneAt: number, typeId?: string): Promise<void> => {
-        const issue = await seedIssue(workspaceId, projectId, userId, { title, typeId })
+        const issue = await seedIssue(workspaceId, projectId, userId, { createdAt: doneAt, title, typeId })
         await stampFlowTimestamps(issue.id, { doneAt })
       }
       await completeIssue('Bug 1', now - 10 * DAY, bugType.id)
