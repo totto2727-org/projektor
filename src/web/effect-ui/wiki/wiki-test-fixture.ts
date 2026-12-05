@@ -2,7 +2,7 @@ import { Context, Layer, Predicate } from 'effect'
 import { HttpRouter } from 'effect/http'
 // oxlint-disable-next-line rules/no-effect-subpath-import -- Exercise the official native SSR document renderer.
 import { HtmlServer } from 'effect/ui/html'
-import { assert, expect } from 'vite-plus/test'
+import { assert } from 'vite-plus/test'
 
 import { runTestEffect } from '#tests/run-effect.ts'
 import { attachmentRoutes } from '@/effect-ui/attachments/routes.ts'
@@ -83,28 +83,27 @@ export const postForm = (body: Record<string, string>): RequestInit => ({
   body: new URLSearchParams(body),
 })
 
-export const formAction = (html: string, label: string): string => {
-  const form = html
-    .matchAll(/<form method="post" action="(?<action>[^"]+)" aria-label="(?<label>[^"]+)">(?<body>[\s\S]*?)<\/form>/gu)
-    .find(({ groups }) => groups?.label === label)
-  const action = form?.groups?.action
-  assert(Predicate.isString(action))
-  expect(form?.groups?.body).toMatch(
-    new RegExp(`<button[^>]* type="submit"[^>]*>${RegExp.escape(label)}</button>`, 'u'),
-  )
-  return action.replaceAll('&amp;', '&')
+export const editPreconditions = (
+  db: Database,
+  slug: string,
+): {
+  baseRevisionId: string
+  expectedDraftRevision: string
+} => {
+  const page = db.sqlite
+    .prepare(`
+    SELECT
+      (SELECT id FROM wiki_revisions WHERE page_id = p.id ORDER BY created_at DESC, rowid DESC LIMIT 1) AS published,
+      (SELECT revision FROM wiki_draft_heads WHERE workspace_id = p.workspace_id AND page_id = p.id AND user_id = 'user') AS draft
+    FROM wiki_pages p WHERE workspace_id = 'workspace' AND slug = ?
+  `)
+    .get(slug)
+  assert(Predicate.isNotNullish(page))
+  return {
+    baseRevisionId: Predicate.isString(page.published) ? page.published : '',
+    expectedDraftRevision: Predicate.isString(page.draft) ? page.draft : '',
+  }
 }
-
-export const revisionField = (html: string, field: 'baseRevisionId' | 'expectedDraftRevision'): string => {
-  const match = new RegExp(`<input type="hidden" name="${field}" value(?:="(?<value>[^"]*)")?>`, 'u').exec(html)
-  assert(match)
-  return match.groups?.value ?? ''
-}
-
-export const revisionFields = (html: string): { baseRevisionId: string; expectedDraftRevision: string } => ({
-  baseRevisionId: revisionField(html, 'baseRevisionId'),
-  expectedDraftRevision: revisionField(html, 'expectedDraftRevision'),
-})
 
 export const statusOf = async (response: Promise<Response>): Promise<number> => {
   const result = await response

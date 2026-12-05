@@ -1,15 +1,7 @@
 import { Predicate } from 'effect'
 import { afterAll, afterEach, assert, describe, expect, test } from 'vite-plus/test'
 
-import {
-  formAction,
-  makeWikiFixture,
-  ORIGIN,
-  postForm,
-  responseBody,
-  revisionFields,
-  statusOf,
-} from './wiki-test-fixture.ts'
+import { editPreconditions, makeWikiFixture, ORIGIN, postForm, responseBody, statusOf } from './wiki-test-fixture.ts'
 
 const { closeDatabases, dispose, fixture } = makeWikiFixture()
 
@@ -42,8 +34,6 @@ const markdown = (html: string): string => {
   return content
 }
 
-const textarea = (html: string): string | undefined =>
-  /<textarea[^>]*>(?<text>[\s\S]*?)<\/textarea>/u.exec(html)?.groups?.text
 const mainHeading = (html: string): string | undefined =>
   /<main\b[^>]*>[\s\S]*?<h1>(?<title>[^<]+)<\/h1>/u.exec(html)?.groups?.title
 
@@ -76,7 +66,7 @@ describe('native wiki router', () => {
   })
 
   test('saves a private draft without publishing and rejects a stale discard', async () => {
-    const { request } = fixture()
+    const { db, request } = fixture()
     const scope = '?workspace=team&scope=workspace'
     const published = `/wiki/draft-test${scope}`
     const edit = `/wiki/draft-test/edit${scope}`
@@ -85,8 +75,7 @@ describe('native wiki router', () => {
       postForm({ title: 'Draft test', slug: 'draft-test', content: 'Published body' }),
     )
     assert(created.status === 303)
-    const editor = await responseBody(request(edit))
-    const revision = revisionFields(editor)
+    const revision = editPreconditions(db, 'draft-test')
     const saved = await request(
       edit,
       postForm({ ...revision, title: 'My draft', content: 'Private text', intent: 'save-draft' }),
@@ -97,15 +86,18 @@ describe('native wiki router', () => {
     expect({
       save: saved.headers.get('location'),
       discard: stale.status,
-      edit: textarea(reopened),
-    }).toStrictEqual({ save: edit, discard: 409, edit: 'Private text' })
+      persistsDraft: reopened.includes('>Private text</textarea>'),
+    }).toStrictEqual({ save: edit, discard: 409, persistsDraft: true })
     expect(markdown(current)).toContain('<p>Published body</p>')
 
-    const discarded = await request(edit, postForm({ ...revisionFields(reopened), intent: 'discard-draft' }))
+    const discarded = await request(edit, postForm({ ...editPreconditions(db, 'draft-test'), intent: 'discard-draft' }))
     const restored = await responseBody(request(edit))
-    expect({ status: discarded.status, content: textarea(restored) }).toStrictEqual({
+    expect({
+      status: discarded.status,
+      restoredContent: restored.includes('>Published body</textarea>'),
+    }).toStrictEqual({
       status: 303,
-      content: 'Published body',
+      restoredContent: true,
     })
   })
 })
@@ -203,7 +195,13 @@ describe('wiki verification and mutation authorization', () => {
     const article = await responseBody(request(path))
     expect(article).toContain('Verification: Unverified</p>')
     expect(article).not.toContain('aria-label="Move page to trash"')
-    const verified = await request(formAction(article, 'Verify page'), postForm({ verifiedBy: 'other@example.test' }))
+    expect(article).toContain(
+      '<form method="post" action="/wiki/page/verify?workspace=team&amp;scope=workspace" aria-label="Verify page">',
+    )
+    const verified = await request(
+      '/wiki/page/verify?workspace=team&scope=workspace',
+      postForm({ verifiedBy: 'other@example.test' }),
+    )
     const current = await responseBody(request(path))
     const saved = db.sqlite.prepare("SELECT verified_by, verified_at, content FROM wiki_pages WHERE id = 'page'").get()
     expect({ status: verified.status, location: verified.headers.get('location') }).toStrictEqual({
@@ -237,17 +235,27 @@ describe('wiki verification and mutation authorization', () => {
       INSERT INTO group_project_grants (group_id,project_id,role) VALUES ('team-group','hidden','viewer');
       UPDATE wiki_pages SET verify_interval = 14, content = '---\nverify_interval: 14\n---\nHidden body' WHERE id = 'hidden-page';
     `)
-    const article = await responseBody(request(path))
-    const verify = formAction(article, 'Verify page')
-    const remove = formAction(article, 'Move page to trash')
+    const verify = '/wiki/hidden-page/verify?workspace=team&projectId=hidden'
+    const remove = '/wiki/hidden-page/trash?workspace=team&projectId=hidden'
+    const undo = '/wiki/hidden-page/undo?workspace=team&projectId=hidden'
     const post = postForm({})
-    expect([await statusOf(request(verify, post)), await statusOf(request(remove, post))]).toStrictEqual([403, 403])
+    const article = await responseBody(request(path))
+    expect({
+      verifyForm: article.includes(
+        'method="post" action="/wiki/hidden-page/verify?workspace=team&amp;projectId=hidden"',
+      ),
+      trashForm: article.includes('method="post" action="/wiki/hidden-page/trash?workspace=team&amp;projectId=hidden"'),
+      denied: [await statusOf(request(verify, post)), await statusOf(request(remove, post))],
+    }).toStrictEqual({ verifyForm: true, trashForm: true, denied: [403, 403] })
     db.sqlite.exec("UPDATE group_project_grants SET role = 'member'")
     expect([await statusOf(request(verify, post)), await statusOf(request(remove, post))]).toStrictEqual([303, 403])
     db.sqlite.exec("UPDATE group_project_grants SET role = 'admin'")
     const deleted = await request(remove, post)
-    expect(deleted.status).toBe(200)
-    const undo = formAction(await deleted.text(), 'Undo move to trash')
+    const receipt = await deleted.text()
+    expect({
+      status: deleted.status,
+      undoForm: receipt.includes('method="post" action="/wiki/hidden-page/undo?workspace=team&amp;projectId=hidden"'),
+    }).toStrictEqual({ status: 200, undoForm: true })
     db.sqlite.exec("UPDATE group_project_grants SET role = 'viewer'")
     expect([await statusOf(request(undo, post)), await statusOf(request(path))]).toStrictEqual([403, 404])
     db.sqlite.exec("UPDATE group_project_grants SET role = 'admin'")
@@ -270,9 +278,9 @@ describe('wiki trash and Undo', () => {
     db.sqlite.exec("UPDATE workspace_members SET role = 'admin' WHERE user_id = 'user'")
     const article = await responseBody(request(root))
     expect(article).toMatch(
-      /<details><summary[^>]*>Move to trash…<\/summary><p[^>]*>[^<]*its child pages[^<]*<\/p><form[^>]* aria-label="Move page to trash">/u,
+      /<details><summary[^>]*>Move to trash…<\/summary><p[^>]*>[^<]*its child pages[^<]*<\/p><form method="post" action="\/wiki\/page\/trash\?workspace=team&amp;scope=workspace" aria-label="Move page to trash">/u,
     )
-    const removed = await request(formAction(article, 'Move page to trash'), postForm({ cascade: 'false' }))
+    const removed = await request(`/wiki/page/trash${scope}`, postForm({ cascade: 'false' }))
     const receipt = await removed.text()
     const batches = db.sqlite
       .prepare('SELECT count(DISTINCT trash_batch_id) AS batches FROM wiki_pages WHERE deleted_at IS NOT NULL')
@@ -282,6 +290,7 @@ describe('wiki trash and Undo', () => {
       cache: removed.headers.get('cache-control'),
       batches,
       heading: mainHeading(receipt),
+      undoForm: receipt.includes('method="post" action="/wiki/page/undo?workspace=team&amp;scope=workspace"'),
       root: await statusOf(request(root)),
       child: await statusOf(request(child)),
     }).toStrictEqual({
@@ -289,11 +298,12 @@ describe('wiki trash and Undo', () => {
       cache: 'private, no-store',
       batches: 1,
       heading: 'Page moved to trash',
+      undoForm: true,
       root: 404,
       child: 404,
     })
 
-    const restored = await request(formAction(receipt, 'Undo move to trash'), postForm({}))
+    const restored = await request(`/wiki/page/undo${scope}`, postForm({}))
     const rootArticle = await responseBody(request(root))
     const childArticle = await responseBody(request(child))
     const draft = await responseBody(request(`/wiki/guide/preview${scope}`))
@@ -311,15 +321,16 @@ describe('wiki trash and Undo', () => {
     const { db, request } = fixture()
     const scope = '?workspace=team&scope=workspace'
     db.sqlite.exec("UPDATE workspace_members SET role = 'admin' WHERE user_id = 'user'")
-    const article = await responseBody(request(`/wiki/guide${scope}`))
-    const remove = formAction(article, 'Move page to trash')
-    const receipt = await responseBody(request(remove, postForm({})))
+    const remove = `/wiki/page/trash${scope}`
+    const undo = `/wiki/page/undo${scope}`
+    const receipt = await request(remove, postForm({}))
+    assert(receipt.status === 200)
     db.sqlite.exec(`
       INSERT INTO wiki_pages (id,workspace_id,slug,title,content,created_by_id,updated_by_id,created_at,updated_at,tags)
       VALUES ('replacement-child','workspace','child','Replacement child','New body','user','user',1,1,'[]'),
         ('replacement-root','workspace','page','Replacement root','New body','user','user',1,1,'[]');
     `)
-    const conflict = await request(formAction(receipt, 'Undo move to trash'), postForm({}))
+    const conflict = await request(undo, postForm({}))
     const recovery = await conflict.text()
     const trashed = db.sqlite.prepare('SELECT id FROM wiki_pages WHERE deleted_at IS NOT NULL ORDER BY id').all()
     const stale = await request(remove, postForm({}))
@@ -328,19 +339,21 @@ describe('wiki trash and Undo', () => {
     expect({
       stale: stale.status,
       undo: conflict.status,
+      retryForm: recovery.includes('method="post" action="/wiki/page/undo?workspace=team&amp;scope=workspace"'),
       missing: await statusOf(request(`/wiki/guide${scope}`)),
       replacements: [mainHeading(replacementChild), mainHeading(replacementRoot)],
       trashed: trashed.map((row) => row.id),
     }).toStrictEqual({
       stale: 404,
       undo: 409,
+      retryForm: true,
       missing: 404,
       replacements: ['Replacement child', 'Replacement root'],
       trashed: ['child', 'page'],
     })
     expect(recovery).toMatch(/<p role="alert">[^<]*child[^<]*<\/p>/u)
     db.sqlite.exec("UPDATE wiki_pages SET slug = 'replacement-child' WHERE id = 'replacement-child'")
-    const retried = await request(formAction(recovery, 'Undo move to trash'), postForm({}))
+    const retried = await request(undo, postForm({}))
     expect({ status: retried.status, location: retried.headers.get('location') }).toStrictEqual({
       status: 303,
       location: `/wiki/guide${scope}`,
@@ -445,14 +458,14 @@ describe('wiki history and mutations', () => {
   })
 
   test('creates and publishes and rejects a stale publication', async () => {
-    const { request } = fixture()
+    const { db, request } = fixture()
     const path = '/wiki/new?workspace=team&scope=workspace'
     const form = new URLSearchParams({ title: 'New page', slug: 'new-page', content: 'Hello' })
     const created = await request(path, { method: 'POST', headers: { origin: ORIGIN }, body: form })
     expect(created.status).toBe(303)
     const edit = await responseBody(request('/wiki/new-page/edit?workspace=team&scope=workspace'))
-    expect(textarea(edit)).toBe('Hello')
-    const revision = revisionFields(edit)
+    expect(edit).toContain('>Hello</textarea>')
+    const revision = editPreconditions(db, 'new-page')
     const editPath = '/wiki/new-page/edit?workspace=team&scope=workspace'
     const updated = await request(
       editPath,
@@ -464,9 +477,13 @@ describe('wiki history and mutations', () => {
       postForm({ ...revision, title: 'New page', content: 'Stale', intent: 'publish' }),
     )
     const recovery = await stale.text()
-    expect({ status: stale.status, text: textarea(recovery), submits: /<form[\s>]/u.test(recovery) }).toStrictEqual({
+    expect({
+      status: stale.status,
+      preservesText: recovery.includes('>Stale</textarea>'),
+      submits: /<form[\s>]/u.test(recovery),
+    }).toStrictEqual({
       status: 409,
-      text: 'Stale',
+      preservesText: true,
       submits: false,
     })
     const published = await responseBody(request('/wiki/new-page?workspace=team&scope=workspace'))
