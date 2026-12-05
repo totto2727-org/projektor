@@ -8,7 +8,7 @@ import { formatTokenScopes } from '@/features/settings/token-scope-label.ts'
 import { formatTimestampDate } from '@/features/timestamp.ts'
 
 import { ConnectedApps } from './connectors.ts'
-import { CREATE_TOKEN_PATH, REVOKE_TOKEN_PATH, TOKENS_PATH, settingsUrl } from './contract.ts'
+import { CREATE_TOKEN_PATH, REVOKE_TOKEN_PATH, settingsUrl, workspaceUrl } from './contract.ts'
 
 const controls = 'rounded-md border border-border bg-surface px-3 py-2'
 const submit = 'rounded-md border border-border px-3 py-2 font-medium hover:bg-surface'
@@ -22,8 +22,8 @@ const SelectedProps = Schema.Struct({
   tokens: TokensSchema,
   tokensDenied: Schema.Boolean,
 })
-const SelectionProps = Schema.Struct({ workspaces: Schema.Array(Workspace) })
-const MessageProps = Schema.Struct({ message: Schema.String, title: Schema.String })
+const SelectionProps = Schema.Struct({ path: Schema.String, title: Schema.String, workspaces: Schema.Array(Workspace) })
+const MessageProps = Schema.Struct({ back: Schema.String, message: Schema.String, title: Schema.String })
 const RevealProps = Schema.Struct({ workspaceSlug: Schema.String, secret: Schema.String })
 
 const createHeading = 'create-token'
@@ -227,19 +227,21 @@ export const PickWorkspace = Html.component({
 }).make({
   init: () => ({}),
   update: ({ model }) => model,
-  head: () => [Head.title(`${title} · Projektor`), HtmlHead.lang('en')],
+  head: ({ props }) => [Head.title(`${props.title} · Projektor`), HtmlHead.lang('en')],
   view: (html) => {
-    const { workspaces } = html.props
-    const links = workspaces.map(({ name, slug }) =>
-      html.li.key(slug).children(html.a.class('underline').attr('href', settingsUrl(slug)).children(name)),
-    )
+    const { path, title: heading, workspaces } = html.props
+    const links = workspaces.map(({ name, slug }) => {
+      const href = workspaceUrl(path, slug)
+      const link = html.a.class('underline').attr('href', href).children(name)
+      return html.li.key(slug).children(link)
+    })
     return html.main
       .class(pageLayout)
       .children(
-        html.h1.class('text-2xl font-bold').children(title),
+        html.h1.class('text-2xl font-bold').children(heading),
         Array.isReadonlyArrayEmpty(workspaces)
           ? html.p.children('No accessible workspace.')
-          : html.p.children('Select a workspace to manage API tokens.'),
+          : html.p.children('Select a workspace to manage its settings.'),
         html.ul.class('list-disc pl-5').children(links),
       )
   },
@@ -260,7 +262,7 @@ export const TokenMessage = Html.component({
       .children(
         html.h1.class('text-2xl font-bold').children(html.props.title),
         html.p.children(html.props.message),
-        html.a.class('underline').attr('href', TOKENS_PATH).children('Return to API tokens'),
+        html.a.class('underline').attr('href', html.props.back).children('Return to settings'),
       ),
 })
 

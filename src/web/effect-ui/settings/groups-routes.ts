@@ -1,0 +1,84 @@
+import { Effect, Option, String } from 'effect'
+import { HttpServerRequest } from 'effect/http'
+import { HtmlServer } from 'effect/ui/html'
+
+import { HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
+import { SettingsGroupsSchema } from '#contracts/web-schemas/settings.ts'
+import { browserRequest, coreResult } from '@/core.ts'
+import { groupCommands } from '@/features/settings/data.ts'
+import {
+  CreateGroupInputSchema,
+  GroupDescriptionInputSchema,
+  RenameGroupInputSchema,
+} from '@/features/settings/input-schemas.ts'
+import { RequestServices } from '@/request.ts'
+import type { PageFailure } from '@/request.ts'
+import { runBrowserCommand } from '@/server/browser-command.ts'
+import type { BrowserCommandClient } from '@/server/browser-command.ts'
+import { ScopeError } from '@/server/errors.ts'
+import { resolveWorkspaceFunctionContext } from '@/server/function-context.ts'
+
+import { mutationRequest } from './form-request.ts'
+import { DeleteGroupForm, GROUPS_PATH, groupsUrl } from './groups-contract.ts'
+import { GroupsPage } from './groups-page.ts'
+import { PickWorkspace } from './page.ts'
+import type { Document, SettingsEffect } from './response.ts'
+import { afterMutation, renderOptions, renderPage } from './response.ts'
+
+export const listGroups = (document: Document): SettingsEffect<RequestServices> =>
+  Effect.gen(function* () {
+    const services = yield* RequestServices
+    const scope = yield* services.scope({ requireWorkspace: true, projectHint: '' })
+    const { selection } = scope
+    if (selection.kind !== 'workspace') {
+      const page = yield* HtmlServer.renderToHtml(
+        PickWorkspace,
+        {
+          path: GROUPS_PATH,
+          title: 'Groups',
+          workspaces: scope.workspaces,
+        },
+        renderOptions,
+      )
+      return renderPage(document, page)
+    }
+    const { workspace } = selection
+    const proof = browserRequest(services.request)
+    const data = yield* coreResult(SettingsGroupsSchema, services.core.webSettingsGroups(proof, workspace.id))
+    const page = yield* HtmlServer.renderToHtml(GroupsPage, { data, workspace }, renderOptions)
+    return renderPage(document, page)
+  })
+
+const createForm = HttpServerRequest.schemaBodyUrlParams(CreateGroupInputSchema)
+const renameForm = HttpServerRequest.schemaBodyUrlParams(RenameGroupInputSchema)
+const descriptionForm = HttpServerRequest.schemaBodyUrlParams(GroupDescriptionInputSchema)
+const deleteForm = HttpServerRequest.schemaBodyUrlParams(DeleteGroupForm)
+
+const groupMutation = <Input extends { workspaceSlug: string }, A>(
+  readForm: Effect.Effect<Input, unknown, HttpServerRequest.HttpServerRequest>,
+  operation: (client: BrowserCommandClient, input: Input) => Effect.Effect<A, PageFailure>,
+): SettingsEffect<RequestServices | HttpServerRequest.HttpServerRequest> =>
+  Effect.gen(function* () {
+    yield* mutationRequest
+    const input = yield* readForm.pipe(
+      Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Check the group form fields and try again.')),
+    )
+    const context = yield* resolveWorkspaceFunctionContext(input)
+    yield* runBrowserCommand(context, (client) => operation(client, input))
+    return afterMutation(groupsUrl(context.workspaceSlug))
+  })
+
+export const createGroup = groupMutation(createForm, (client, { name }) =>
+  groupCommands.createGroup(client, { name: name.trim() }),
+)
+export const renameGroup = groupMutation(renameForm, (client, { groupId, name }) =>
+  groupCommands.updateGroup(client, groupId, { name: name.trim() }),
+)
+const nonEmpty = Option.liftPredicate(String.isNonEmpty)
+export const describeGroup = groupMutation(descriptionForm, (client, { groupId, description }) => {
+  const summary = nonEmpty(description.trim())
+  return groupCommands.updateGroup(client, groupId, { description: Option.getOrNull(summary) })
+})
+export const deleteGroup = groupMutation(deleteForm, (client, { groupId }) =>
+  groupCommands.deleteGroup(client, groupId),
+)

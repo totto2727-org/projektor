@@ -7,6 +7,8 @@ import {
   TokenIdentitySchema,
 } from '@/features/settings/input-schemas.ts'
 
+import { groupApi } from './groups-contract.ts'
+
 export const HTTP_SEE_OTHER = 303
 export const TOKENS_PATH = '/settings/tokens'
 export const CREATE_TOKEN_PATH = '/settings/tokens/create'
@@ -30,7 +32,8 @@ const revokePayload = form(RevokeTokenForm)
 const disconnectPayload = form(DisconnectConnectorForm)
 const seeOther = HttpApiSchema.Empty(HTTP_SEE_OTHER)
 
-export const settingsApi = HttpApi.make('ProjektorTokenSettings').add(
+export const settingsApi = HttpApi.make('ProjektorSettings').add(
+  groupApi,
   HttpApiGroup.make('tokens').add(
     HttpApiEndpoint.get('list', TOKENS_PATH, { success: html }),
     HttpApiEndpoint.post('create', CREATE_TOKEN_PATH, { payload: createPayload, success: createdHtml }),
@@ -45,5 +48,7 @@ export const settingsApi = HttpApi.make('ProjektorTokenSettings').add(
   ),
 )
 
-export const settingsUrl = (workspaceSlug: string): string =>
-  `${TOKENS_PATH}?${new URLSearchParams({ workspace: workspaceSlug })}`
+export const workspaceUrl = (path: string, workspaceSlug: string): string =>
+  `${path}?${new URLSearchParams({ workspace: workspaceSlug })}`
+
+export const settingsUrl = (workspaceSlug: string): string => workspaceUrl(TOKENS_PATH, workspaceSlug)

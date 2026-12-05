@@ -1,72 +1,26 @@
-/// <reference types="effect/ui/html/HtmlServerViteDocument" />
-
-import { Array, Effect, Layer, String } from 'effect'
+import { Effect, Layer, String } from 'effect'
 import type { HttpRouter } from 'effect/http'
-import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { HttpServer, HttpServerRequest } from 'effect/http'
 import { HttpApiBuilder } from 'effect/http-api'
 import { HtmlServer } from 'effect/ui/html'
-import type { document as viteDocument } from 'virtual:effect/ui/document'
 
-import {
-  HTTP_BAD_REQUEST,
-  HTTP_CREATED,
-  HTTP_FORBIDDEN,
-  HTTP_INTERNAL_SERVER_ERROR,
-  HTTP_OK,
-  HTTP_UNAUTHORIZED,
-} from '#contracts/http-status.ts'
+import { HTTP_BAD_REQUEST, HTTP_CREATED } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { NewTokenSchema, SettingsOkSchema, SettingsTokensSchema } from '#contracts/web-schemas/settings.ts'
 import { coreResult } from '@/core.ts'
 import { CreateTokenInputSchema } from '@/features/settings/input-schemas.ts'
 import { RequestServices } from '@/request.ts'
-import type { PageFailure } from '@/request.ts'
 import { runBrowserCommand } from '@/server/browser-command.ts'
 import { ScopeError } from '@/server/errors.ts'
 import { resolveWorkspaceFunctionContext } from '@/server/function-context.ts'
-import { checkSameOriginMutation } from '@/server/mutation.ts'
 
-import { DisconnectConnectorForm, HTTP_SEE_OTHER, RevokeTokenForm, settingsApi, settingsUrl } from './contract.ts'
-import { NewToken, PickWorkspace, TokenMessage, TokenSettings } from './page.ts'
-
-type Document = typeof viteDocument
-type SettingsEffect<R> = Effect.Effect<HttpServerResponse.HttpServerResponse, PageFailure, R>
-
-const privateHeaders = { 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer' }
-const renderOptions = { includeProps: false }
-
-const renderPage = (
-  document: Document,
-  page: HtmlServer.Rendered<unknown>,
-  status: number = HTTP_OK,
-): HttpServerResponse.HttpServerResponse => {
-  if (Array.isReadonlyArrayNonEmpty(page.failures)) {
-    return HttpServerResponse.text('Unable to render API token settings.', {
-      status: HTTP_INTERNAL_SERVER_ERROR,
-      headers: privateHeaders,
-    })
-  }
-  return HttpServerResponse.text(document(page), { status, contentType: 'text/html', headers: privateHeaders })
-}
-
-const failureMessage = ({ status, message }: PageFailure): string => {
-  if (status === HTTP_UNAUTHORIZED) {
-    return 'Log in with an interactive browser session to change these settings.'
-  }
-  if (status === HTTP_FORBIDDEN) {
-    return 'This request is not permitted for your session or workspace role.'
-  }
-  return status < HTTP_INTERNAL_SERVER_ERROR ? message : 'Unable to complete the settings request.'
-}
-
-const report = (document: Document, error: PageFailure): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
-  const message = failureMessage(error)
-  return HtmlServer.renderToHtml(
-    TokenMessage,
-    { title: 'Settings request not completed', message },
-    renderOptions,
-  ).pipe(Effect.map((page) => renderPage(document, page, error.status)))
-}
+import { DisconnectConnectorForm, RevokeTokenForm, TOKENS_PATH, settingsApi, settingsUrl } from './contract.ts'
+import { mutationRequest } from './form-request.ts'
+import { GROUPS_PATH } from './groups-contract.ts'
+import { createGroup, deleteGroup, describeGroup, listGroups, renameGroup } from './groups-routes.ts'
+import { NewToken, PickWorkspace, TokenSettings } from './page.ts'
+import type { Document, SettingsEffect } from './response.ts'
+import { afterMutation, renderOptions, renderPage, respond } from './response.ts'
 
 const listTokens = (document: Document): SettingsEffect<RequestServices> =>
   Effect.gen(function* () {
@@ -74,7 +28,15 @@ const listTokens = (document: Document): SettingsEffect<RequestServices> =>
     const scope = yield* services.scope({ requireWorkspace: true, projectHint: '' })
     const { selection } = scope
     if (selection.kind !== 'workspace') {
-      const page = yield* HtmlServer.renderToHtml(PickWorkspace, { workspaces: scope.workspaces }, renderOptions)
+      const page = yield* HtmlServer.renderToHtml(
+        PickWorkspace,
+        {
+          path: TOKENS_PATH,
+          title: 'API tokens',
+          workspaces: scope.workspaces,
+        },
+        renderOptions,
+      )
       return renderPage(document, page)
     }
     const { workspace } = selection
@@ -97,26 +59,15 @@ const listTokens = (document: Document): SettingsEffect<RequestServices> =>
     return renderPage(document, page)
   })
 
-const mutationRequest = Effect.gen(function* () {
-  const { request } = yield* RequestServices
-  yield* checkSameOriginMutation(request)
-  const [mediaType = ''] = request.headers.get('content-type')?.split(';') ?? []
-  return yield* mediaType.trim().toLowerCase() === 'application/x-www-form-urlencoded'
-    ? Effect.void
-    : new ScopeError(HTTP_BAD_REQUEST, 'Submit the API token form from this page.')
-})
-
 const createForm = HttpServerRequest.schemaBodyUrlParams(CreateTokenInputSchema).pipe(
   Effect.mapError(
     () =>
       new ScopeError(HTTP_BAD_REQUEST, 'Enter a name and permissions, and leave expiry blank or enter 1 to 365 days.'),
   ),
 )
-
 const revokeForm = HttpServerRequest.schemaBodyUrlParams(RevokeTokenForm).pipe(
   Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Select a token and confirm its revocation.')),
 )
-
 const disconnectForm = HttpServerRequest.schemaBodyUrlParams(DisconnectConnectorForm).pipe(
   Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Select an application and confirm disconnection.')),
 )
@@ -151,10 +102,7 @@ const revokeToken = Effect.gen(function* () {
   yield* runBrowserCommand(context, ({ core, proof }) =>
     coreResult(SettingsOkSchema, core.webRevokeToken(proof, tokenId)),
   )
-  return HttpServerResponse.redirect(settingsUrl(context.workspaceSlug), {
-    status: HTTP_SEE_OTHER,
-    headers: privateHeaders,
-  })
+  return afterMutation(settingsUrl(context.workspaceSlug))
 })
 
 const disconnectConnector = Effect.gen(function* () {
@@ -164,20 +112,11 @@ const disconnectConnector = Effect.gen(function* () {
   yield* runBrowserCommand(context, ({ core, proof }) =>
     coreResult(SettingsOkSchema, core.webDisconnectConnector(proof, connectorId)),
   )
-  return HttpServerResponse.redirect(settingsUrl(context.workspaceSlug), {
-    status: HTTP_SEE_OTHER,
-    headers: privateHeaders,
-  })
+  return afterMutation(settingsUrl(context.workspaceSlug))
 })
 
-const respond = <R>(
-  document: Document,
-  effect: SettingsEffect<R>,
-): Effect.Effect<HttpServerResponse.HttpServerResponse, never, R> =>
-  Effect.matchEffect(effect, { onFailure: (error) => report(document, error), onSuccess: Effect.succeed })
-
 /**
- * Register the native token settings routes.
+ * Register the native settings routes.
  *
  * @param {Document} document The host's Effect UI document renderer.
  * @returns {Layer.Layer} The router registration, with RequestServices supplied per request by the host.
@@ -185,12 +124,20 @@ const respond = <R>(
 export const settingsRoutes = (
   document: Document,
 ): Layer.Layer<never, never, HttpRouter.HttpRouter | HttpRouter.Request<'Requires', RequestServices>> => {
-  const handlers = HttpApiBuilder.group(settingsApi, 'tokens', (group) =>
+  const tokens = HttpApiBuilder.group(settingsApi, 'tokens', (group) =>
     group
-      .handle('list', () => respond(document, listTokens(document)))
-      .handleRaw('create', () => respond(document, createToken(document)))
-      .handleRaw('revoke', () => respond(document, revokeToken))
-      .handleRaw('disconnect', () => respond(document, disconnectConnector)),
+      .handle('list', () => respond(document, TOKENS_PATH, listTokens(document)))
+      .handleRaw('create', () => respond(document, TOKENS_PATH, createToken(document)))
+      .handleRaw('revoke', () => respond(document, TOKENS_PATH, revokeToken))
+      .handleRaw('disconnect', () => respond(document, TOKENS_PATH, disconnectConnector)),
   )
-  return HttpApiBuilder.layer(settingsApi).pipe(Layer.provide([handlers, HttpServer.layerServices]))
+  const groups = HttpApiBuilder.group(settingsApi, 'groups', (group) =>
+    group
+      .handle('listGroups', () => respond(document, GROUPS_PATH, listGroups(document)))
+      .handleRaw('createGroup', () => respond(document, GROUPS_PATH, createGroup))
+      .handleRaw('renameGroup', () => respond(document, GROUPS_PATH, renameGroup))
+      .handleRaw('describeGroup', () => respond(document, GROUPS_PATH, describeGroup))
+      .handleRaw('deleteGroup', () => respond(document, GROUPS_PATH, deleteGroup)),
+  )
+  return HttpApiBuilder.layer(settingsApi).pipe(Layer.provide([tokens, groups, HttpServer.layerServices]))
 }
