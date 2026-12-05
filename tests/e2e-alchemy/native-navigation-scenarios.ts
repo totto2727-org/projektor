@@ -62,24 +62,27 @@ const createProjectFromList = async ({
   await assertShell(page)
   await checkpoint(page, testInfo, 'initial-shell')
   // Native <details> remains operable without depending on CSS/component internals.
-  await page.getByText('+ New project', { exact: true }).click()
+  await page.getByText('New project', { exact: true }).click()
   await page.getByRole('textbox', { exact: true, name: 'Name' }).fill(projectName)
-  await page.getByRole('textbox', { exact: true, name: 'Key' }).fill(projectKey)
+  await page.getByRole('textbox', { name: /^Key/u }).fill(projectKey)
   await checkpoint(page, testInfo, 'native-project-form')
   await page.getByRole('button', { exact: true, name: 'Create project' }).click()
+  await expect(page.getByRole('heading', { exact: true, level: 1, name: projectName })).toBeVisible()
+  await expect(page).toHaveURL((url) => url.pathname.startsWith('/projects/view/'))
+  const createdUrl = page.url()
+  await checkpoint(page, testInfo, 'project-created-detail')
+  await page.goto('/?workspace=projektor')
   const projectLink = page.getByRole('link').filter({ hasText: projectName })
   await expect(projectLink).toHaveCount(SINGLE_MATCH)
   await checkpoint(page, testInfo, 'project-created-canonical-list')
   await projectLink.click()
-  await expect(page.getByRole('heading', { exact: true, level: 1, name: projectName })).toBeVisible()
-  await checkpoint(page, testInfo, 'project-created-detail')
-  await expect(page).toHaveURL((url) => url.pathname.startsWith('/projects/view/'))
+  await expect(page).toHaveURL(createdUrl)
   const projectUrl = page.url()
   return projectUrl
 }
 
 const openNewIssueFromProject = async (page: Page, testInfo: TestInfo): Promise<string> => {
-  const sections = page.getByRole('navigation', { name: 'Project sections' })
+  const sections = page.getByRole('navigation', { name: 'Project' })
   await sections.getByRole('link', { exact: true, name: 'Issues' }).click()
   await expect(page).toHaveURL((url) => url.pathname === '/issues')
   const issuesUrl = page.url()
@@ -240,10 +243,7 @@ const verifyIssueHistory = async ({
 const openProjectWikiEditor = async (page: Page, projectUrl: string, testInfo: TestInfo): Promise<void> => {
   await page.goto(projectUrl)
   await checkpoint(page, testInfo, 'project')
-  await page
-    .getByRole('navigation', { name: 'Project sections' })
-    .getByRole('link', { exact: true, name: 'Wiki' })
-    .click()
+  await page.getByRole('navigation', { name: 'Project' }).getByRole('link', { exact: true, name: 'Wiki' }).click()
   await expect(page).toHaveURL((url) => url.pathname === '/wiki')
   const wikiScope = new URL(page.url())
   expect(wikiScope.searchParams.get('workspace')).toBe('projektor')
