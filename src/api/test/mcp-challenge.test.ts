@@ -77,6 +77,25 @@ describe('covers MCP 401 carries an RFC 9728 challenge', () => {
     expect(challenge.resource_metadata).toBe(`${other}/.well-known/oauth-protected-resource/mcp/${workspaceId}`)
   })
 
+  test('challenges GET transport probes before falling back for authenticated clients', async () => {
+    const {
+      workspace: { id: workspaceId },
+      token,
+    } = await seedFixture()
+    const url = mcpUrl(workspaceId)
+    const headers = { Accept: 'text/event-stream' }
+    const res = await fetchNativeApi(url, { headers })
+
+    expect(res.status).toBe(401)
+    expect(parseChallenge(res.headers.get('WWW-Authenticate')).resource_metadata).toBe(
+      `${HOST}/.well-known/oauth-protected-resource/mcp/${workspaceId}`,
+    )
+
+    const authenticated = await fetchNativeApi(url, { headers: { ...headers, Authorization: `Bearer ${token}` } })
+    expect(authenticated.status).toBe(404)
+    expect(authenticated.headers.get('WWW-Authenticate')).toBeNull()
+  })
+
   test('challenges an invalid bearer token too, not just a missing one', async () => {
     const {
       workspace: { id: workspaceId },
