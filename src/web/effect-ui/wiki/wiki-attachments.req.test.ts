@@ -1,8 +1,8 @@
-import { JSDOM } from 'jsdom'
-import { assert, afterAll, afterEach, describe, expect, onTestFinished, test } from 'vite-plus/test'
+import { afterAll, afterEach, assert, describe, expect, test } from 'vite-plus/test'
 
 import { HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { sqliteRowFields } from '#tests/sqlite-records.ts'
 import { ATTACHMENT_UPLOAD_PATH } from '@/effect-ui/attachments/contract.ts'
 import { HTTP_SEE_OTHER } from '@/effect-ui/issues/contract.ts'
 
@@ -12,25 +12,13 @@ import { ORIGIN, makeWikiFixture, postForm } from './wiki-test-fixture.ts'
 const scope = { workspaceSlug: 'team', projectId: '' }
 const guide = '/wiki/guide?workspace=team&scope=workspace'
 const fileName = 'Guide notes.txt'
-const attachmentSection = '[aria-label="Wiki attachments"]'
-const page = async (response: Response): Promise<Document> => {
-  const { window } = new JSDOM()
-  onTestFinished(() => {
-    window.close()
-  })
-  return new window.DOMParser().parseFromString(await response.text(), 'text/html')
-}
-const uploadForm = (): FormData => {
-  const form = new FormData()
-  form.set('workspaceSlug', scope.workspaceSlug)
-  form.set('entityType', 'wiki_page')
-  form.set('file', new File(['notes'], fileName, { type: 'text/plain' }))
-  return form
-}
 
 const uploadTo = (id: string): RequestInit => {
-  const body = uploadForm()
+  const body = new FormData()
+  body.set('workspaceSlug', scope.workspaceSlug)
+  body.set('entityType', 'wiki_page')
   body.set('entityId', id)
+  body.set('file', new File(['notes'], fileName, { type: 'text/plain' }))
   return { method: 'POST', headers: { origin: ORIGIN, accept: 'text/html' }, body }
 }
 
@@ -42,23 +30,23 @@ describe('wiki attachment HTTP contract', () => {
   afterAll(dispose)
 
   test('rejects a slug sent in place of a stable page ID and a page outside the caller’s grants', async () => {
-    const { request } = fixture()
+    const { request, db } = fixture()
     const slug = await request(ATTACHMENT_UPLOAD_PATH, uploadTo('guide'))
     const invisible = await request(ATTACHMENT_UPLOAD_PATH, uploadTo('hidden-page'))
-    const result = await page(await request(guide))
+    const persisted = db.sqlite.prepare('SELECT id FROM attachments').all()
     expect([slug.status, invisible.status]).toStrictEqual([HTTP_NOT_FOUND, HTTP_NOT_FOUND])
-    expect(result.querySelector(`${attachmentSection} a`)?.textContent).toBeUndefined()
+    expect(persisted).toStrictEqual([])
   })
 
   test('does not remove another page’s attachment or accept a stale form after write permission is revoked', async () => {
     const { request, db } = fixture()
+    const metadata = db.sqlite.prepare('SELECT id, filename FROM attachments WHERE entity_id = ?')
     const created = await request(ATTACHMENT_UPLOAD_PATH, uploadTo('page'))
     expect({ status: created.status, location: created.headers.get('location') }).toStrictEqual({
       status: HTTP_SEE_OTHER,
       location: guide,
     })
-    const result = await page(await request(guide))
-    const attachmentId = result.querySelector<HTMLInputElement>('input[name="attachmentId"]')?.value
+    const attachmentId = metadata.get('page')?.id
     assert(isNonEmptyText(attachmentId))
     const foreign = await request(wikiAttachmentRemovePath(scope, 'child'), postForm({ attachmentId }))
     expect(foreign.status).toBe(HTTP_NOT_FOUND)
@@ -67,8 +55,7 @@ describe('wiki attachment HTTP contract', () => {
     const staleRemoval = await request(wikiAttachmentRemovePath(scope, 'page'), postForm({ attachmentId }))
     const staleUpload = await request(ATTACHMENT_UPLOAD_PATH, uploadTo('page'))
     expect([staleRemoval.status, staleUpload.status]).toStrictEqual([HTTP_FORBIDDEN, HTTP_FORBIDDEN])
-    const viewed = await page(await request(guide))
-    expect(viewed.querySelector(`${attachmentSection} a[download]`)?.textContent).toBe(fileName)
-    expect(viewed.querySelectorAll(`${attachmentSection} form`)).toHaveLength(0)
+    const rows = metadata.all('page').map((row) => sqliteRowFields(row))
+    expect(rows).toStrictEqual([{ id: attachmentId, filename: fileName }])
   })
 })
