@@ -1,20 +1,12 @@
 // @vitest-environment jsdom
 
-import { Context, Predicate } from 'effect'
-import { HttpRouter } from 'effect/http'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- Exercise the official native SSR document renderer.
-import { HtmlServer } from 'effect/ui/html'
+import { Predicate } from 'effect'
 import { afterAll, afterEach, assert, describe, expect, test } from 'vite-plus/test'
 
-import { runTestEffect } from '#tests/run-effect.ts'
-import { makeRequestServices, RequestServices } from '@/request.ts'
-import { testEnvironment } from '@/server/test/resources.ts'
-import { createTestDatabase } from '@/test/database.ts'
+import { formAction, makeWikiFixture, ORIGIN, page, postForm, revisionFields, statusOf } from './wiki-test-fixture.ts'
 
-import { wikiRoutes } from './wiki-routes.ts'
+const { closeDatabases, dispose, fixture } = makeWikiFixture()
 
-const ORIGIN = 'https://app.test'
-const TEMPLATE = '<!doctype html><html><head></head><body><!--app-html--></body></html>'
 const WIKI_MARKDOWN = [
   '---',
   'metadata: omit from reading view',
@@ -37,83 +29,6 @@ const WIKI_MARKDOWN = [
   '',
   '<script>alert(1)</script><img src="/image" onerror="alert(1)">',
 ].join('\n')
-const { dispose, handler } = HttpRouter.toWebHandler(
-  wikiRoutes((page) => HtmlServer.document(TEMPLATE, page)),
-  { disableLogger: true },
-)
-const databases: ReturnType<typeof createTestDatabase>[] = []
-const fixture = (
-  email = 'alice@example.test',
-): {
-  db: ReturnType<typeof createTestDatabase>
-  request: (path: string, init?: RequestInit) => Promise<Response>
-} => {
-  const db = createTestDatabase()
-  databases.push(db)
-  db.sqlite.exec(`
-    INSERT INTO workspaces (id,name,slug,created_at) VALUES ('workspace','Team','team',1);
-    INSERT INTO users (id,email,name,created_at) VALUES ('user','alice@example.test','Alice',1);
-    INSERT INTO users (id,email,name,created_at) VALUES ('other-user','other@example.test','Other',1);
-    INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES ('workspace','user','member',1);
-    INSERT INTO projects (id,workspace_id,name,key,slug,created_at,updated_at) VALUES
-      ('hidden','workspace','Hidden','HIDE','hidden',1,1);
-    INSERT INTO wiki_pages (id,workspace_id,slug,title,content,created_by_id,updated_by_id,created_at,updated_at,tags) VALUES
-      ('page','workspace','guide','Guide','## Hello\n\n**Server** <script>alert(1)</script>','user','user',1,1,'[]');
-    INSERT INTO wiki_pages (id,workspace_id,slug,title,content,parent_id,created_by_id,updated_by_id,created_at,updated_at,tags) VALUES
-      ('child','workspace','child','Child','Child body','page','user','user',1,1,'[]');
-    INSERT INTO wiki_pages (id,workspace_id,slug,title,content,project_id,created_by_id,updated_by_id,created_at,updated_at,tags) VALUES
-      ('hidden-page','workspace','hidden-guide','Hidden','Sensitive','hidden','user','user',1,1,'[]');
-    INSERT INTO wiki_revisions (id,page_id,content,author_id,created_at) VALUES ('rev','page','Initial','user',1);
-    INSERT INTO wiki_revisions (id,page_id,content,author_id,created_at) VALUES ('child-rev','child','Private child revision','user',1);
-    INSERT INTO wiki_revisions (id,page_id,content,author_id,created_at) VALUES ('hidden-rev','hidden-page','Hidden revision','user',1);
-    INSERT INTO wiki_drafts (id,workspace_id,user_id,page_id,title,content,base_revision_id,updated_at) VALUES
-      ('draft','workspace','user','page','My draft','Draft **content**','rev',2),
-      ('other-draft','workspace','other-user','page','Private','Secret other draft','rev',2);
-    CREATE VIRTUAL TABLE wiki_fts USING fts5(page_id UNINDEXED,workspace_id UNINDEXED,title,content,tags);
-    INSERT INTO wiki_fts (page_id,workspace_id,title,content,tags) SELECT id,workspace_id,title,content,tags FROM wiki_pages;
-  `)
-  const env = testEnvironment(db.db, email)
-  const request = async (path: string, init?: RequestInit): Promise<Response> => {
-    const incoming = new Request(`${ORIGIN}${path}`, init)
-    const services = await runTestEffect(makeRequestServices(incoming, env))
-    return handler(incoming, Context.make(RequestServices, services))
-  }
-  return { db, request }
-}
-
-const page = async (response: Response): Promise<Document> =>
-  new DOMParser().parseFromString(await response.text(), 'text/html')
-
-const postForm = (body: Record<string, string>): RequestInit => ({
-  method: 'POST',
-  headers: { origin: ORIGIN },
-  body: new URLSearchParams(body),
-})
-
-const formAction = (document: Document, label: string): string => {
-  const button = [...document.querySelectorAll<HTMLButtonElement>('main button[type="submit"]')].find(
-    (candidate) => candidate.textContent === label,
-  )
-  const action = button?.form?.getAttribute('action')
-  assert(Predicate.isString(action))
-  expect(button?.form?.method).toBe('post')
-  return action
-}
-
-const revisionFields = (document: Document): { baseRevisionId: string; expectedDraftRevision: string } => {
-  const base = document.querySelector<HTMLInputElement>('input[name="baseRevisionId"]')
-  const draft = document.querySelector<HTMLInputElement>('input[name="expectedDraftRevision"]')
-  assert(base)
-  assert(draft)
-  return { baseRevisionId: base.value, expectedDraftRevision: draft.value }
-}
-
-const closeDatabases = (): void => {
-  databases.splice(0).forEach((database) => {
-    database.close()
-  })
-}
-
 describe('native wiki router', () => {
   afterEach(closeDatabases)
 
@@ -171,7 +86,7 @@ describe('native wiki router', () => {
       save: saved.headers.get('location'),
       discard: stale.status,
       edit: reopened.querySelector('textarea')?.value,
-      published: current.querySelector('main p')?.textContent,
+      published: current.querySelector('main .markdown-content p')?.textContent,
     }).toStrictEqual({ save: edit, discard: 409, edit: 'Private text', published: 'Published body' })
 
     const discarded = await request(edit, postForm({ ...revisionFields(reopened), intent: 'discard-draft' }))
@@ -271,11 +186,6 @@ describe('wiki Markdown SSR', () => {
   })
 })
 
-const statusOf = async (response: Promise<Response>): Promise<number> => {
-  const result = await response
-  return result.status
-}
-
 const mainHeading = async (response: Promise<Response>): Promise<string | null | undefined> => {
   const article = await page(await response)
   return article.querySelector('main h1')?.textContent
@@ -292,7 +202,7 @@ describe('wiki verification and mutation authorization', () => {
     )
     const article = await page(await request(path))
     expect(article.querySelector('main')?.textContent).toContain('Verification: Unverified')
-    expect(article.querySelector('main summary')?.textContent).not.toBe('Move to trash…')
+    expect(article.querySelector('main form[aria-label="Move page to trash"]')).toBeNull()
     const verified = await request(formAction(article, 'Verify page'), postForm({ verifiedBy: 'other@example.test' }))
     const current = await page(await request(path))
     const saved = db.sqlite.prepare("SELECT verified_by, verified_at, content FROM wiki_pages WHERE id = 'page'").get()
@@ -357,7 +267,9 @@ describe('wiki trash and Undo', () => {
     const child = `/wiki/child${scope}`
     db.sqlite.exec("UPDATE workspace_members SET role = 'admin' WHERE user_id = 'user'")
     const article = await page(await request(root))
-    const confirmation = article.querySelector<HTMLDetailsElement>('main details')
+    const confirmation = article.querySelector<HTMLDetailsElement>(
+      'main details:has(form[aria-label="Move page to trash"])',
+    )
     expect({
       open: confirmation?.open,
       mentionsChildren: confirmation?.textContent.includes('its child pages'),

@@ -1,6 +1,6 @@
 /// <reference types="effect/ui/html/HtmlServerViteDocument" />
 
-import { Array, Effect, Predicate, Schema } from 'effect'
+import { Array, Effect, Predicate, Schema, String } from 'effect'
 import type { Layer } from 'effect'
 import { HttpRouter, HttpServerResponse } from 'effect/http'
 // oxlint-disable-next-line rules/no-effect-subpath-import -- The official Effect UI server renderer is published at this entry point.
@@ -14,6 +14,7 @@ import {
   Deleted,
   DraftRevision,
   DraftState,
+  Ok,
   Page,
   Published,
   Restored,
@@ -29,6 +30,7 @@ import type { RenderedMarkdown } from '@/components/markdown/render.ts'
 import { browserRequest, coreResult } from '@/core.ts'
 import { RequestServices } from '@/request.ts'
 import { runBrowserCommand } from '@/server/browser-command.ts'
+import type { BrowserCommandClient } from '@/server/browser-command.ts'
 import { ApiError, ScopeError } from '@/server/errors.ts'
 import { resolveFunctionContext, resolveWorkspaceFunctionContext } from '@/server/function-context.ts'
 import { checkSameOriginMutation } from '@/server/mutation.ts'
@@ -59,15 +61,24 @@ const FormRevision = Schema.Struct({
   expectedDraftRevision: Schema.String,
   intent: Schema.Literals(['publish', 'save-draft', 'discard-draft']),
 })
+const MoveForm = Schema.Struct({ parentId: Schema.String })
+const RestoreRevision = Schema.Struct({ revisionId: Schema.NonEmptyString, baseRevisionId: Schema.NonEmptyString })
 
 const decodeCreate = Schema.decodeEffect(Create)
 const decodeEditor = Schema.decodeEffect(EditorFields)
 const isFormRevision = Schema.is(FormRevision)
+const isMoveForm = Schema.is(MoveForm)
+const isRestoreRevision = Schema.is(RestoreRevision)
 const isPageId = Schema.is(Schema.NonEmptyString)
 const formText = (form: FormData, name: string): string => {
   const value = form.get(name)
   return Predicate.isString(value) ? value : ''
 }
+const readMutationForm = (request: Request): Effect.Effect<FormData, ScopeError> =>
+  Effect.tryPromise({
+    try: async () => request.formData(),
+    catch: () => new ScopeError(HTTP_BAD_REQUEST, 'Invalid form.'),
+  })
 
 const errorResponse = (status: number, message: string): HttpServerResponse.HttpServerResponse =>
   HttpServerResponse.text(message, { status, headers: HEADERS })
@@ -142,15 +153,15 @@ const loadSeed = (
     return { seed, scope }
   })
 
-const managementControls = (seed: Seed, scope: RequestScope): { canVerify: boolean; canTrash: boolean } => {
+const managementControls = (seed: Seed, scope: RequestScope): { canWrite: boolean; canTrash: boolean } => {
   const { selection } = scope
   if (!isInteractiveBrowserSession(scope.auth) || (selection.kind !== 'workspace' && selection.kind !== 'project')) {
-    return { canVerify: false, canTrash: false }
+    return { canWrite: false, canTrash: false }
   }
   // The visible project catalog does not disclose grant roles. Core authorizes each project write.
   const projectPage = Predicate.isNotNullish(seed.page?.project_id)
   const { role } = selection.workspace
-  return { canVerify: projectPage || role !== 'viewer', canTrash: projectPage || role === 'owner' || role === 'admin' }
+  return { canWrite: projectPage || role !== 'viewer', canTrash: projectPage || role === 'owner' || role === 'admin' }
 }
 
 const readPage = (
@@ -179,7 +190,7 @@ const supplementalPage = (
   view: { kind: 'revision'; revisionId: string } | { kind: 'draft' },
 ): Effect.Effect<HttpServerResponse.HttpServerResponse, never, RequestServices> =>
   Effect.gen(function* () {
-    const { seed } = yield* loadSeed(slugValue)
+    const { seed, scope } = yield* loadSeed(slugValue)
     const context = yield* resolveFunctionContext(
       {
         workspaceSlug: seed.workspaceSlug,
@@ -193,7 +204,7 @@ const supplementalPage = (
       )
       const rendered = yield* HtmlServer.renderToHtml(
         WikiRevision,
-        { seed, diff, revisionId: view.revisionId },
+        { seed, diff, revisionId: view.revisionId, canWrite: managementControls(seed, scope).canWrite },
         STATIC_SSR,
       )
       return yield* wikiResponse(document, rendered)
@@ -289,10 +300,7 @@ const submit = (
   Effect.gen(function* () {
     const services = yield* RequestServices
     yield* checkSameOriginMutation(services.request)
-    const form = yield* Effect.tryPromise({
-      try: async () => services.request.formData(),
-      catch: () => new ScopeError(HTTP_BAD_REQUEST, 'Invalid form.'),
-    })
+    const form = yield* readMutationForm(services.request)
     const values = {
       title: formText(form, 'title'),
       content: formText(form, 'content'),
@@ -341,14 +349,54 @@ const submit = (
     }),
   )
 
+const readManagementPage = Effect.fn('Web.wiki.readManagementPage')(function* (
+  { core, proof }: BrowserCommandClient,
+  id: string,
+) {
+  const current = yield* coreResult(Page, core.webWikiPage(proof, id))
+  // The read also accepts slugs, but an ID from a stale form must not match a replacement page's slug.
+  if (current.id !== id) {
+    return yield* new ScopeError(HTTP_NOT_FOUND, 'Wiki page not found.')
+  }
+  return current
+})
+
+const movePage = Effect.fn('Web.wiki.movePage')(function* (client: BrowserCommandClient, id: string, form: FormData) {
+  const input: unknown = { parentId: form.get('parentId') }
+  if (!isMoveForm(input)) {
+    return yield* new ScopeError(HTTP_BAD_REQUEST, 'Choose a parent page or the root.')
+  }
+  const { parentId } = input
+  if (String.isNonEmpty(parentId)) {
+    yield* readManagementPage(client, parentId)
+  }
+  const { core, proof } = client
+  return yield* coreResult(
+    Ok,
+    // oxlint-disable-next-line unicorn/no-null -- The Core update contract requires null to move a page to the root.
+    core.webUpdateWikiPage(proof, id, { parentId: String.isEmpty(parentId) ? null : parentId }),
+  )
+})
+
+const restoreRevision = Effect.fn('Web.wiki.restoreRevision')(function* (
+  { core, proof }: BrowserCommandClient,
+  id: string,
+  input: unknown,
+) {
+  if (!isRestoreRevision(input)) {
+    return yield* new ScopeError(HTTP_BAD_REQUEST, 'A revision and the current page’s base revision are required.')
+  }
+  return yield* coreResult(Ok, core.webRestoreWikiRevision(proof, id, input.revisionId, input.baseRevisionId))
+})
+
 const submitManagement = (
   document: typeof viteDocument,
-  action: WikiManagementAction,
+  action: WikiManagementAction | 'restore-revision',
 ): Effect.Effect<HttpServerResponse.HttpServerResponse, never, RequestServices | HttpRouter.RouteContext> =>
   Effect.gen(function* () {
     const { request, url } = yield* RequestServices
     yield* checkSameOriginMutation(request)
-    const { id } = yield* HttpRouter.params
+    const { id, revisionId } = yield* HttpRouter.params
     if (!isPageId(id)) {
       return yield* new ScopeError(HTTP_BAD_REQUEST, 'A wiki page ID is required.')
     }
@@ -375,8 +423,9 @@ const submitManagement = (
           }),
         ),
       )
-    return yield* runBrowserCommand(context, ({ core, proof }) =>
+    return yield* runBrowserCommand(context, (client) =>
       Effect.gen(function* () {
+        const { core, proof } = client
         if (action === 'undo') {
           return yield* coreResult(Restored, core.webUndeleteWikiPage(proof, id)).pipe(
             Effect.map((restored) => redirect(restored.slug)),
@@ -387,13 +436,18 @@ const submitManagement = (
             ),
           )
         }
-        const current = yield* coreResult(Page, core.webWikiPage(proof, id))
-        // The Core read also accepts slugs. A stale form must not delete a page that merely uses this ID as its slug.
-        if (current.id !== id) {
-          return yield* new ScopeError(HTTP_NOT_FOUND, 'Wiki page not found.')
-        }
+        const current = yield* readManagementPage(client, id)
         if (action === 'verify') {
           yield* coreResult(Verified, core.webVerifyWikiPage(proof, current.id))
+          return redirect(current.slug)
+        }
+        if (action === 'move') {
+          yield* movePage(client, current.id, yield* readMutationForm(request))
+          return redirect(current.slug)
+        }
+        if (action === 'restore-revision') {
+          const form = yield* readMutationForm(request)
+          yield* restoreRevision(client, current.id, { revisionId, baseRevisionId: form.get('baseRevisionId') })
           return redirect(current.slug)
         }
         yield* coreResult(Deleted, core.webDeleteWikiPage(proof, current.id, { cascade: true }))
@@ -451,4 +505,6 @@ export const wikiRoutes = (
     HttpRouter.route('POST', '/wiki/:id/verify', submitManagement(document, 'verify')),
     HttpRouter.route('POST', '/wiki/:id/trash', submitManagement(document, 'trash')),
     HttpRouter.route('POST', '/wiki/:id/undo', submitManagement(document, 'undo')),
+    HttpRouter.route('POST', '/wiki/:id/move', submitManagement(document, 'move')),
+    HttpRouter.route('POST', '/wiki/:id/revisions/:revisionId/restore', submitManagement(document, 'restore-revision')),
   ])

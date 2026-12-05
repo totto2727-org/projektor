@@ -4,11 +4,12 @@ import type { View } from 'effect/ui'
 // oxlint-disable-next-line rules/no-effect-subpath-import -- Native HTML and document metadata are published through Effect's HTML entry point.
 import { Html, HtmlHead } from 'effect/ui/html'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
 import type { RenderedMarkdown } from '@/components/markdown/render.ts'
 import { formatTimestamp } from '@/features/timestamp.ts'
 
-import { wikiHref } from './wiki-paths.ts'
+import { wikiHref, wikiRevisionRestorePath } from './wiki-paths.ts'
 
 export const WIKI_MARKDOWN_ID = 'projektor-wiki-markdown'
 export const WikiToc = Schema.Array(Schema.Struct({ id: Schema.String, level: Schema.Number, text: Schema.String }))
@@ -73,7 +74,12 @@ export const WikiHistory = Html.component({
   },
 })
 
-const DiffProps = Schema.Struct({ seed: WikiSeedDataSchema, diff: Schema.String, revisionId: Schema.String })
+const DiffProps = Schema.Struct({
+  seed: WikiSeedDataSchema,
+  diff: Schema.String,
+  revisionId: Schema.String,
+  canWrite: Schema.Boolean,
+})
 export const WikiRevision = Html.component({
   name: 'WikiRevision',
   props: DiffProps,
@@ -84,9 +90,12 @@ export const WikiRevision = Html.component({
   update: (page) => page.model,
   head: () => [Head.title('Wiki revision · Projektor'), HtmlHead.lang('en')],
   view: (html) => {
-    const { seed, diff, revisionId } = html.props
+    const { seed, diff, revisionId, canWrite } = html.props
+    const { page } = seed
     const revision = seed.revisions.find((item) => item.id === revisionId)
-    const back = wikiHref(seed, pagePath(seed.slug))
+    const baseRevisionId = page?.revisionId
+    const back = wikiHref(seed, pagePath(page?.slug ?? seed.slug))
+    const restore = page && wikiHref(seed, wikiRevisionRestorePath(page.id, revisionId))
     const metadata = revision
       ? `${revision.author_name ?? 'Unknown'} · ${formatTimestamp(revision.created_at)}`
       : 'Unknown revision'
@@ -96,6 +105,17 @@ export const WikiRevision = Html.component({
       html.p.children(metadata),
       html.p.children('Changes from this revision to the current page:'),
       html.pre.children(diff || 'No changes.'),
+      canWrite && isNonEmptyText(restore) && revision && isNonEmptyText(baseRevisionId)
+        ? html.form
+            .attr('method', 'post')
+            .attr('action', restore)
+            .attr('aria-label', 'Restore this revision')
+            .children(
+              html.p.children('This replaces the published content and keeps its current version in history.'),
+              html.input.attr('type', 'hidden').attr('name', 'baseRevisionId').attr('value', baseRevisionId),
+              html.button.class('btn btn-outline').attr('type', 'submit').children('Restore this revision'),
+            )
+        : undefined,
     )
   },
 })

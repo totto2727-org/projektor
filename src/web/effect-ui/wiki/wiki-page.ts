@@ -1,17 +1,17 @@
-import { Schema, String } from 'effect'
+import { Predicate, Schema, String } from 'effect'
 import { Head } from 'effect/ui'
 // oxlint-disable-next-line rules/no-effect-subpath-import -- Effect publishes native HTML and metadata at this entry point.
 import { Html, HtmlHead } from 'effect/ui/html'
 
-import { Page, WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
+import { Page, Tree, WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
 
 import { WikiHistory, WikiToc, wikiMarkdown } from './wiki-history.ts'
 import { wikiNavigation, wikiPagePath } from './wiki-navigation.ts'
 import { wikiHref, wikiManagementPath } from './wiki-paths.ts'
 
 const Props = Schema.Struct({ seed: WikiSeedDataSchema })
-const managementFlags = { canVerify: Schema.Boolean, canTrash: Schema.Boolean }
 type Seed = typeof WikiSeedDataSchema.Type
+const managementFlags = { canWrite: Schema.Boolean, canTrash: Schema.Boolean }
 
 const createSlug = (title: string): string =>
   title
@@ -160,19 +160,66 @@ export const WikiTrashReceipt = Html.component({
   },
 })
 
-const WikiManagement = Html.component({
-  name: 'WikiManagement',
-  props: Schema.Struct({ page: Page, workspaceSlug: Schema.String, projectId: Schema.String, ...managementFlags }),
+const MoveProps = Schema.Struct({
+  page: Page,
+  workspaceSlug: Schema.String,
+  projectId: Schema.String,
+  tree: Tree,
+})
+
+const moveParents = (tree: Seed['tree'], pageId: string): Seed['tree'] =>
+  tree.flatMap((node) => (node.id === pageId ? [] : [node, ...moveParents(node.children, pageId)]))
+
+const MoveForm = Html.component({
+  name: 'WikiMoveForm',
+  props: MoveProps,
   model: Schema.Struct({}),
   message: Schema.Never,
 }).make({
   init: () => ({}),
   update: (page) => page.model,
   view: (html) => {
-    const { page, canVerify, canTrash, ...scope } = html.props
+    const { page, tree, ...scope } = html.props
+    const options = moveParents(tree, page.id).map((parent) => {
+      const option = html.option.key(parent.id).attr('value', parent.id)
+      return (parent.id === page.parent_id ? option.attr('selected', '') : option).children(parent.title)
+    })
+    const select = html.select
+      .attr('id', 'wiki-parent')
+      .attr('name', 'parentId')
+      .attr('aria-describedby', 'wiki-parent-description')
+      .children(html.option.attr('value', '').children('No parent (root)'), options)
+    const hint = Predicate.isNotNullish(page.project_id)
+      ? 'Choose a page in the same project.'
+      : 'Choose a workspace-level page.'
+    const action = wikiHref(scope, wikiManagementPath(page.id, 'move'))
+    const form = html.form
+      .attr('method', 'post')
+      .attr('action', action)
+      .attr('aria-label', 'Move page')
+      .children(
+        html.label.attr('for', 'wiki-parent').children('New parent page'),
+        html.p.attr('id', 'wiki-parent-description').children(hint),
+        select,
+        html.button.class('btn btn-outline').attr('type', 'submit').children('Move page'),
+      )
+    return html.details.children(html.summary.class('cursor-pointer').children('Move page…'), form)
+  },
+})
+
+const WikiManagement = Html.component({
+  name: 'WikiManagement',
+  props: Schema.Struct({ ...MoveProps.fields, ...managementFlags }),
+  model: Schema.Struct({}),
+  message: Schema.Never,
+}).make({
+  init: () => ({}),
+  update: (page) => page.model,
+  view: (html) => {
+    const { page, canWrite, canTrash, ...scope } = html.props
     const trashPath = wikiHref(scope, wikiManagementPath(page.id, 'trash'))
     const verify =
-      canVerify && page.freshness
+      canWrite && page.freshness
         ? html.form
             .attr('method', 'post')
             .attr('action', wikiHref(scope, wikiManagementPath(page.id, 'verify')))
@@ -203,6 +250,7 @@ const WikiManagement = Html.component({
       .children(
         page.freshness ? html.p.children(`Verification: ${String.capitalize(page.freshness.state)}`) : undefined,
         verify,
+        canWrite ? MoveForm(html, { props: { ...scope, page } }) : undefined,
         trash,
       )
   },
@@ -218,7 +266,7 @@ export const WikiPage = Html.component({
   update: (page) => page.model,
   head: ({ props: { seed } }) => [Head.title(`${seed.page?.title ?? 'Wiki'} · Projektor`), HtmlHead.lang('en')],
   view: (html) => {
-    const { seed, toc, canVerify, canTrash } = html.props
+    const { seed, toc, canWrite, canTrash } = html.props
     const { page } = seed
     const editing = seed.mode !== 'read'
     const readingPage = editing ? undefined : page
@@ -229,13 +277,14 @@ export const WikiPage = Html.component({
       html.h1.children(heading(seed)),
       readingPage && !seed.publicViewer ? html.a.attr('href', editPath).children('Edit page') : undefined,
       canEdit ? Editor(html, { props: { seed } }) : undefined,
-      readingPage && (readingPage.freshness || canTrash)
+      readingPage && (readingPage.freshness || canWrite || canTrash)
         ? WikiManagement(html, {
             props: {
               page: readingPage,
               workspaceSlug: seed.workspaceSlug,
               projectId: seed.projectId,
-              canVerify,
+              tree: seed.tree,
+              canWrite,
               canTrash,
             },
           })
