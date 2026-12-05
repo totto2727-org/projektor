@@ -53,10 +53,13 @@ const ReviewTarget = Html.component({
       html.input.attrs({ type: 'hidden', name: 'issueId', value: issueId }),
       html.input.attrs({ type: 'hidden', name: 'attachmentId', value: id }),
     ]
-    const statusOptions = REVIEW_STATUSES.map((status) => {
-      const option = html.option.key(status).attr('value', status).children(statusLabels[status])
-      return status === reviewStatus ? option.attr('selected', '') : option
-    })
+    const statusOptions = REVIEW_STATUSES.map((status) =>
+      html.option
+        .key(status)
+        .attr('value', status)
+        .selected(status === reviewStatus)
+        .children(statusLabels[status]),
+    )
     const select = html.select.class(issueControl).attr('name', 'status').children(statusOptions)
     const statusField = html.label.class('grid gap-1').children(`${name}のレビューステータス`, select)
     const save = Button(html, { props: { type: 'submit' } })
@@ -156,11 +159,20 @@ export const ReviewTargets = Html.component({
     const summary = html.summary.class('cursor-pointer').children(`レビュー対象を選択 (${available.length})`)
     const picker = html.details.class('space-y-2').children(summary, rows(available, '選択できる添付ファイルとURL'))
     const pickerState = focused ? picker : picker.attr('open', '')
-    const availableTargets = canEdit && Array.isArrayNonEmpty(available) ? pickerState : undefined
+    const selectionHelp = html.p
+      .class('text-sm text-text-muted')
+      .children('添付ファイルとURLから必要な対象だけを選択してください。選択すると「修正中」から始まります。')
+    const availableTargets = canEdit && Array.isArrayNonEmpty(available) ? [selectionHelp, pickerState] : undefined
     const note = canEdit ? ReviewNote(html, { props: identity }) : undefined
     return html.section
       .class('grid gap-3')
       .attrs({ id: REVIEW_FOCUS, 'aria-label': 'レビュー対象' })
-      .children(title, focus, status, targets, availableTargets, note)
+      .children(
+        html.header.class('flex flex-wrap items-center justify-between gap-2').children(title, focus),
+        status,
+        targets,
+        availableTargets,
+        note,
+      )
   },
 })
