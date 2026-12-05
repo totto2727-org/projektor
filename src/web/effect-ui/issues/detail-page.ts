@@ -182,7 +182,9 @@ export const IssueDetailPage = Html.component({
       ? html.ol.class('grid gap-3').children(entries)
       : html.p.children('No comments yet.')
     const discussion = html.section.class('space-y-3').children(commentHeading, conversation)
-    const attachments = IssueAttachments(html, { props: html.props })
+    const attachments = IssueAttachments(html, {
+      props: { attachments: html.props.attachments, workspaceSlug, issueId: issue.id, canEdit },
+    })
     const commands = canEdit ? IssueCommands(html, { props: html.props }) : undefined
     return html.main
       .class('page-container max-w-4xl space-y-6')

@@ -4,8 +4,14 @@ import { Html } from 'effect/ui/html'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { AttachmentsSchema } from '#contracts/web-schemas/issues.ts'
+import { AttachmentUploadForm } from '@/effect-ui/attachments/upload-page.ts'
 
-const Props = Schema.Struct({ workspaceSlug: Schema.String, attachments: AttachmentsSchema })
+const Props = Schema.Struct({
+  workspaceSlug: Schema.String,
+  issueId: Schema.String,
+  attachments: AttachmentsSchema,
+  canEdit: Schema.Boolean,
+})
 const Model = Schema.Struct({})
 type Attachment = (typeof AttachmentsSchema.Type)[number]
 const wikiAttachmentPath = /^\/wiki\/[^/?#]+$/u
@@ -45,7 +51,7 @@ export const IssueAttachments = Html.component({
   init: () => ({}),
   update: ({ model }) => model,
   view: (html) => {
-    const { workspaceSlug, attachments } = html.props
+    const { workspaceSlug, issueId, attachments, canEdit } = html.props
     const heading = html.h2.class('text-lg font-semibold').children('Attachments')
     const entries = attachments.map((attachment) => {
       const { label, href, download } = attachmentDisplay(attachment, workspaceSlug)
@@ -57,6 +63,9 @@ export const IssueAttachments = Html.component({
     const list = Array.isReadonlyArrayNonEmpty(entries)
       ? html.ul.class('list-disc space-y-1 pl-5').children(entries)
       : html.p.children('No attachments.')
-    return html.section.class('space-y-2').attr('aria-label', 'Issue attachments').children(heading, list)
+    const upload = canEdit
+      ? AttachmentUploadForm(html, { props: { workspaceSlug, entityType: 'issue', entityId: issueId } })
+      : undefined
+    return html.section.class('space-y-2').attr('aria-label', 'Issue attachments').children(heading, list, upload)
   },
 })

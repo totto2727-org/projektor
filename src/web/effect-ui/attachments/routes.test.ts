@@ -17,7 +17,8 @@ import { featureDatabase, formData } from '@/features/planning/action-test-fixtu
 import { makeRequestServices, RequestServices } from '@/request.ts'
 import { inMemoryR2, testEnvironment } from '@/server/test/resources.ts'
 
-import { ATTACHMENT_UPLOAD_PATH, attachmentRoutes } from './routes.ts'
+import { ATTACHMENT_UPLOAD_PATH } from './contract.ts'
+import { attachmentRoutes } from './routes.ts'
 
 const endpoint = new URL(ATTACHMENT_UPLOAD_PATH, 'https://front.example')
 const { dispose, handler } = HttpRouter.toWebHandler(attachmentRoutes(), { disableLogger: true })
@@ -87,7 +88,9 @@ describe('native Web attachment upload', () => {
 
   test('writes exact multipart bytes to R2 and metadata to SQLite through the private Core URL', async () => {
     const { submit, storedBytes, binaryUrl, sqlite } = fixture()
-    const response = await submit(attachment())
+    const request = attachment()
+    request.headers.set('accept', 'text/html, application/json')
+    const response = await submit(request)
     const row = sqlite.prepare('SELECT workspace_id, entity_type, entity_id, size FROM attachments').get()
     expect(response.status).toBe(HTTP_CREATED)
     expect(response.headers.get('cache-control')).toBe('private, no-store')

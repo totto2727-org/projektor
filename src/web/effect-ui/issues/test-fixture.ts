@@ -1,9 +1,10 @@
-import { Context, Iterable, Predicate } from 'effect'
+import { Context, Iterable, Layer, Predicate } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
 import { assert, expect, onTestFinished } from 'vite-plus/test'
 
 import { runTestEffect } from '#tests/run-effect.ts'
+import { attachmentRoutes } from '@/effect-ui/attachments/routes.ts'
 import { issueDataFixture } from '@/features/issues/test/data-fixture.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
 
@@ -19,7 +20,10 @@ export const fixture = (): Fixture => {
   const database = issueDataFixture()
   onTestFinished(database.close)
   const { dispose, handler } = HttpRouter.toWebHandler(
-    issueRoutes((page) => HtmlServer.document(template, page)),
+    Layer.merge(
+      issueRoutes((page) => HtmlServer.document(template, page)),
+      attachmentRoutes(),
+    ),
     {
       disableLogger: true,
     },
