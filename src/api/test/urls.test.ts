@@ -12,19 +12,19 @@ describe('safeDecodeURIComponent with valid and malformed escapes', () => {
   })
 
   test("returns null for a bare '%' with no following hex digits", () => {
-    expect(safeDecodeURIComponent('100%')).toBeNull()
+    expect(safeDecodeURIComponent('100%')).toBeUndefined()
   })
 
   test("returns null for a truncated escape ('%2' missing its second hex digit)", () => {
-    expect(safeDecodeURIComponent('a%2')).toBeNull()
+    expect(safeDecodeURIComponent('a%2')).toBeUndefined()
   })
 
   test("returns null for a non-hex escape ('%zz')", () => {
-    expect(safeDecodeURIComponent('a%zz')).toBeNull()
+    expect(safeDecodeURIComponent('a%zz')).toBeUndefined()
   })
 
   test("returns null for a truncated multibyte sequence ('%E0%A4%A')", () => {
-    expect(safeDecodeURIComponent('%E0%A4%A')).toBeNull()
+    expect(safeDecodeURIComponent('%E0%A4%A')).toBeUndefined()
   })
 
   test('passes through a string with no percent-escapes unchanged', () => {

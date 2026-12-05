@@ -33,8 +33,7 @@ export const filesRoutes = [
   }),
   workspaceRoute('POST', '/api/files/links', async (httpContext) => {
     try {
-      // oxlint-disable-next-line unicorn/no-null -- Invalid JSON must reach link validation as null to preserve its response.
-      const input = await jsonBody(httpContext.request).catch(() => null)
+      const input = await jsonBody(httpContext.request)
       return jsonResponse(await filesService.createLinkAttachment(serviceContext(httpContext), input), HTTP_CREATED)
     } catch (error) {
       return serviceErrToResponse(error)

@@ -17,7 +17,7 @@ export const subdomainRoutingEnabled = function subdomainRoutingEnabled(value: s
 
 export const mcpWorkspaceIdFromPath = function mcpWorkspaceIdFromPath(path: string): string | undefined {
   const encoded = /^\/mcp\/(?<workspaceId>[^/]+)$/u.exec(path)?.groups?.workspaceId
-  return Predicate.isNullish(encoded) ? undefined : (safeDecodeURIComponent(encoded) ?? undefined)
+  return Predicate.isNullish(encoded) ? undefined : safeDecodeURIComponent(encoded)
 }
 
 type WorkspaceTarget = Readonly<{ kind: 'slug' | 'id'; value: string }>

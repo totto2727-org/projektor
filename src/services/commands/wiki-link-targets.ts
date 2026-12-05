@@ -35,7 +35,7 @@ const MD_LINK_RE = /\[[^\]]*\]\((?<url>[^)\s]+)\)/gu
 
 type ParsedLinkTarget = { kind: 'title'; title: string } | { kind: 'slug'; slug: string }
 
-const extractWikiSlugFromUrl = function extractWikiSlugFromUrl(url: string): string | null | undefined {
+const extractWikiSlugFromUrl = function extractWikiSlugFromUrl(url: string): string | undefined {
   /*
    * Only relative, path-rooted URLs are treated as same-workspace links. An absolute
    * URL (http://, https://, //host/...) is never resolved here — we have no reliable

@@ -121,7 +121,7 @@ const validJwtPayload = function validJwtPayload(
  * @param {JsonWebKey[]} keys Candidate public signing keys.
  * @param {string} audience Expected Access application audience.
  * @param {string} issuer Expected Access team issuer URL.
- * @returns {Promise<{ email: string } | null>} The verified email, or null if claims or signature verification fail.
+ * @returns {Promise<{ email: string } | undefined>} The verified email, or undefined if claims or signature verification fail.
  */
 // oxlint-disable-next-line eslint/max-params -- The injected-key verifier takes the JWT, rotating key set, expected audience and expected issuer as positional arguments at its existing callers.
 export const verifyJwtPayload = async function verifyJwtPayload(
@@ -129,19 +129,17 @@ export const verifyJwtPayload = async function verifyJwtPayload(
   keys: JsonWebKey[],
   audience: string,
   issuer: string,
-): Promise<{ email: string } | null> {
+): Promise<{ email: string } | undefined> {
   const parts = jwt.split('.')
   const payload = validJwtPayload(parts, audience, issuer)
   if (!payload) {
-    // oxlint-disable-next-line unicorn/no-null -- The exported JWT verifier reports an invalid credential as null.
-    return null
+    return undefined
   }
   const signature = Result.try(() =>
     Uint8Array.from(base64urlDecode(parts[2]), (character) => character.codePointAt(DECODED_BYTE_INDEX) ?? Number.NaN),
   )
   if (Result.isFailure(signature)) {
-    // oxlint-disable-next-line unicorn/no-null -- The exported JWT verifier reports an invalid credential as null.
-    return null
+    return undefined
   }
   const input = new TextEncoder().encode(`${parts[0]}.${parts[1]}`)
   const candidates = keys.values()
@@ -165,8 +163,7 @@ export const verifyJwtPayload = async function verifyJwtPayload(
     }
     return verifyNextKey()
   }
-  // oxlint-disable-next-line unicorn/no-null -- The exported JWT verifier reports an invalid credential as null.
-  return (await verifyNextKey()) ? { email: payload.email } : null
+  return (await verifyNextKey()) ? { email: payload.email } : undefined
 }
 type JwtHeader = z.infer<typeof JwtHeaderSchema>
 type JwtPayload = z.infer<typeof JwtPayloadSchema>

@@ -197,7 +197,7 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
     ])
 
     const result = await verifyJwtPayload(jwt, [publicJwk], TEST_AUDIENCE, TEST_ISSUER)
-    expect(result).not.toBeNull()
+    expect(result).toBeDefined()
     expect(result?.email).toBe(TEST_EMAIL)
   })
 
@@ -213,7 +213,7 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
     ])
 
     const result = await verifyJwtPayload(jwt, [publicJwk], TEST_AUDIENCE, TEST_ISSUER)
-    expect(result).toBeNull()
+    expect(result).toBeUndefined()
   })
 
   test('covers JWT with wrong audience is rejected', async () => {
@@ -227,51 +227,51 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
     ])
 
     const result = await verifyJwtPayload(jwt, [publicJwk], TEST_AUDIENCE, TEST_ISSUER)
-    expect(result).toBeNull()
+    expect(result).toBeUndefined()
   })
 
   test('covers JWT with wrong issuer is rejected', async () => {
-    await expect(verifyWrongIssuer()).resolves.toBeNull()
+    await expect(verifyWrongIssuer()).resolves.toBeUndefined()
   })
 
   test('covers JWT with wrong signature (corrupt last segment) is rejected', async () => {
-    await expect(verifyCorruptSignature()).resolves.toBeNull()
+    await expect(verifyCorruptSignature()).resolves.toBeUndefined()
   })
 
   test('covers JWT with no matching key in the keyset is rejected', async () => {
-    await expect(verifyMissingVerificationKey()).resolves.toBeNull()
+    await expect(verifyMissingVerificationKey()).resolves.toBeUndefined()
   })
 
   test('malformed JWT (wrong number of segments) is rejected', async () => {
     const { publicJwk } = await keys.promise
     const result = await verifyJwtPayload('only.two', [publicJwk], TEST_AUDIENCE, TEST_ISSUER)
-    expect(result).toBeNull()
+    expect(result).toBeUndefined()
   })
 
   test('covers JWT with non-RS256 algorithm header is rejected', async () => {
-    await expect(verifyMislabeledAlgorithm()).resolves.toBeNull()
+    await expect(verifyMislabeledAlgorithm()).resolves.toBeUndefined()
   })
 
   // PROJ-879: the payload is schema-validated, not cast.
   describe('covers PROJ-879: payload validation', () => {
     test('missing exp is rejected (previously never expired)', async () => {
-      await expect(verifyMissingExpiration()).resolves.toBeNull()
+      await expect(verifyMissingExpiration()).resolves.toBeUndefined()
     })
 
     test('missing email (Access service-token JWT) is rejected, not a crash', async () => {
-      await expect(verifyMissingEmail()).resolves.toBeNull()
+      await expect(verifyMissingEmail()).resolves.toBeUndefined()
     })
 
     test('expired is rejected', async () => {
-      await expect(verifyExpiredClaims()).resolves.toBeNull()
+      await expect(verifyExpiredClaims()).resolves.toBeUndefined()
     })
 
     test('wrong aud is rejected', async () => {
-      await expect(verifyForeignAudience()).resolves.toBeNull()
+      await expect(verifyForeignAudience()).resolves.toBeUndefined()
     })
 
     test('exp of the wrong type is rejected', async () => {
-      await expect(verifyNonNumericExpiration()).resolves.toBeNull()
+      await expect(verifyNonNumericExpiration()).resolves.toBeUndefined()
     })
   })
 })

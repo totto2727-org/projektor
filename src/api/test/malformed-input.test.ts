@@ -21,6 +21,8 @@ describe('covers REST: invalid JSON bodies → 400', () => {
   test.each([
     ['POST', '/api/issues'],
     ['PATCH', '/api/issues/:issueId'],
+    ['POST', '/api/issues/:issueId/claim'],
+    ['POST', '/api/issues/:issueId/release'],
     ['POST', '/api/issues/:issueId/comments'],
     ['POST', '/api/projects'],
     ['POST', '/api/wiki'],
@@ -30,6 +32,7 @@ describe('covers REST: invalid JSON bodies → 400', () => {
     ['POST', '/api/custom-fields'],
     ['POST', '/api/issues/:issueId/links'],
     ['POST', '/api/agents'],
+    ['POST', '/api/files/links'],
     ['POST', '/api/file-claims'],
     ['POST', '/api/agent-messages'],
     /*

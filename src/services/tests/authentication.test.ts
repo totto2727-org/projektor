@@ -196,10 +196,10 @@ describe('shared browser authentication and provisioning', () => {
     await expect(verifyJwtPayload(await token(), [key], audience, issuer)).resolves.toStrictEqual({
       email: 'person@example.test',
     })
-    await expect(verifyJwtPayload(await token({}, otherPair), [key], audience, issuer)).resolves.toBeNull()
+    await expect(verifyJwtPayload(await token({}, otherPair), [key], audience, issuer)).resolves.toBeUndefined()
     await expect(
       verifyJwtPayload(await token({ aud: ['wrong-audience'] }), [key], audience, issuer),
-    ).resolves.toBeNull()
+    ).resolves.toBeUndefined()
   })
 })
 

@@ -304,7 +304,7 @@ describe('covers OAuth wire scope names (PROJ-655)', () => {
      * client that guesses them gets nothing rather than accidental read access.
      */
     Iterable.forEach(['read', 'write', '*', 'offline_access', 'projektor:admin', ''], (scope) => {
-      expect(capabilityForOAuthScope(scope)).toBeNull()
+      expect(capabilityForOAuthScope(scope)).toBeUndefined()
     })
   })
 })

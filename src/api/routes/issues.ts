@@ -15,8 +15,20 @@ import {
   updateIssue,
 } from '#api/services/issues.ts'
 import { serviceContext } from '#api/services/types.ts'
+import { ValidationError, validationIssues } from '#contracts/errors.ts'
 import { HTTP_CREATED } from '#contracts/http-status.ts'
 import { ISSUE_REF_PATTERN } from '#contracts/issue-ref.ts'
+
+const readLeaseAgentId = async function readLeaseAgentId(request: Request): Promise<unknown> {
+  if (Predicate.isNullish(request.body)) {
+    return undefined
+  }
+  const body = await jsonBody(request)
+  if (!Predicate.isObject(body) || Array.isArray(body)) {
+    throw new ValidationError(validationIssues(['Request body must be an object'], {}))
+  }
+  return 'agentId' in body ? body.agentId : undefined
+}
 
 // PROJ-931: batch fetch for triage (MCP: get_issues). Registered before "/:id" so
 // "batch" is never captured as an issue id/ref.
@@ -167,23 +179,18 @@ export const issuesRoutes = [
   }),
   workspaceRoute('POST', '/api/issues/:id/claim', async (httpContext) => {
     const ctx = serviceContext(httpContext)
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- JSON is not validated here; preserve property access and let Core validate agentId.
-    const body = (await jsonBody(httpContext.request).catch(() => ({}))) as { agentId?: string }
     try {
-      return jsonResponse(
-        await claimIssue(ctx, { issueId: pathParam(httpContext, 'id'), agentId: body.agentId }),
-        HTTP_CREATED,
-      )
+      const agentId = await readLeaseAgentId(httpContext.request)
+      return jsonResponse(await claimIssue(ctx, { issueId: pathParam(httpContext, 'id'), agentId }), HTTP_CREATED)
     } catch (caughtError) {
       return serviceErrToResponse(caughtError)
     }
   }),
   workspaceRoute('POST', '/api/issues/:id/release', async (httpContext) => {
     const ctx = serviceContext(httpContext)
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- JSON is not validated here; preserve property access and let Core validate agentId.
-    const body = (await jsonBody(httpContext.request).catch(() => ({}))) as { agentId?: string }
     try {
-      return jsonResponse(await releaseIssue(ctx, { issueId: pathParam(httpContext, 'id'), agentId: body.agentId }))
+      const agentId = await readLeaseAgentId(httpContext.request)
+      return jsonResponse(await releaseIssue(ctx, { issueId: pathParam(httpContext, 'id'), agentId }))
     } catch (caughtError) {
       return serviceErrToResponse(caughtError)
     }
