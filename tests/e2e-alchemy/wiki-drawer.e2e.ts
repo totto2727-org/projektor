@@ -13,6 +13,7 @@ const api = 'http://127.0.0.1:4392/api'
 const workspace = 'projektor'
 const headers = { 'X-Workspace-Slug': workspace }
 const childCount = 16
+const widerViewport = { width: 960, height: 600 }
 const parentTitle = 'Wiki drawer parent'
 const childTitle = 'Wiki drawer child'
 const CreatedWiki = ApiResults.apiCreateWikiPage
@@ -106,6 +107,22 @@ const verifyTouch = async (page: Page): Promise<void> => {
   await expect(page).toHaveURL('/')
 }
 
+const verifyResize = async (page: Page): Promise<void> => {
+  const original = page.viewportSize()
+  expect(original).toBeTruthy()
+  if (original) {
+    await pagesButton(page).tap()
+    await page.setViewportSize(widerViewport)
+    await expectDrawerWithinViewport(page)
+    const dismiss = page.getByRole('button', { name: 'Close Wiki pages' })
+    await dismiss.tap()
+    await expect(dismiss).toBeHidden()
+    await expect(wikiPages(page)).toBeVisible()
+    await page.setViewportSize(original)
+    await expect(wikiPages(page)).toBeHidden()
+  }
+}
+
 test.describe('Wiki page navigation without JavaScript', () => {
   test.use({ javaScriptEnabled: false })
 
@@ -129,6 +146,7 @@ test.describe('Wiki page navigation without JavaScript', () => {
     test.skip(info.project.name !== 'mobile', 'Mobile has a Pages disclosure')
     await openWiki(page, request)
     await verifyKeyboard(page, info)
+    await verifyResize(page)
     await verifyTouch(page)
   })
 })

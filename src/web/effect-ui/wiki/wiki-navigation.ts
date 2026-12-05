@@ -185,7 +185,7 @@ const navigationContents = (html: HtmlBuilder, seed: Seed): Node => {
     : html.a.attr('href', wikiHref(seed, '/wiki/new')).children('Create page')
   return html.nav
     .class(
-      'grid min-w-0 content-start gap-3 p-4 wrap-anywhere max-md:group-open:w-[min(22rem,calc(100%_-_3rem))] max-md:group-open:overflow-y-auto max-md:group-open:overscroll-contain max-md:group-open:border-e max-md:group-open:border-border max-md:group-open:bg-background',
+      'grid min-w-0 content-start gap-3 p-4 wrap-anywhere group-open/wiki-pages:w-[min(22rem,calc(100%_-_3rem))] group-open/wiki-pages:overflow-y-auto group-open/wiki-pages:overscroll-contain group-open/wiki-pages:border-e group-open/wiki-pages:border-border group-open/wiki-pages:bg-background',
     )
     .attr('aria-label', 'Wiki pages')
     .children(html.h2.class('font-semibold').children('Pages'), filterForm(html, seed, path), list, clear, create)
@@ -201,7 +201,7 @@ export const wikiNavigation = (html: HtmlBuilder, seed: Seed): Node => {
   // A native hide button restores focus to Pages, unlike a light-dismiss tap on noninteractive content.
   const dismiss = html.button
     .class(
-      'hidden flex-1 cursor-pointer bg-black/35 p-2 text-white focus-visible:outline-2 focus-visible:-outline-offset-4 max-md:group-open:flex max-md:group-open:justify-end',
+      'hidden flex-1 cursor-pointer bg-black/35 p-2 text-white group-open/wiki-pages:flex group-open/wiki-pages:justify-end focus-visible:outline-2 focus-visible:-outline-offset-4',
     )
     .attrs({
       type: 'button',
@@ -218,7 +218,7 @@ export const wikiNavigation = (html: HtmlBuilder, seed: Seed): Node => {
   const panel = html.div
     .attrs({ id: pagesPanelId, popover: 'auto' })
     .class(
-      'group relative m-0 h-auto w-full border-0 bg-transparent p-0 text-inherit md:block max-md:open:fixed max-md:open:inset-x-0 max-md:open:top-1/2 max-md:open:bottom-0 max-md:open:flex max-md:open:overflow-hidden max-md:open:[position-anchor:auto] max-md:open:supports-[top:anchor(bottom)]:top-[min(anchor(bottom,50dvh),75dvh)]',
+      'group/wiki-pages relative m-0 h-auto w-full border-0 bg-transparent p-0 text-inherit open:fixed open:inset-x-0 open:top-1/2 open:bottom-0 open:flex open:overflow-hidden open:[position-anchor:auto] open:supports-[top:anchor(bottom)]:top-[min(anchor(bottom,50dvh),75dvh)] md:block',
     )
     .children(navigationContents(html, seed), dismiss)
   return html.div.class('min-w-0').children(html.div.class('mx-4 mt-2 md:hidden').children(trigger), panel)
