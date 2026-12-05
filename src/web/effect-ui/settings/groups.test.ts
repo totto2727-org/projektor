@@ -168,8 +168,6 @@ describe('native workspace group settings', () => {
 })
 
 describe('native group access settings', () => {
-  afterAll(restore)
-
   test('lists available workspace members, adds one and removes them again', async () => {
     const { request, sqlite } = fixture()
     const response = await request(listPath)
@@ -217,5 +215,40 @@ describe('native group access settings', () => {
     expect(removeForm?.querySelector('input[name="projectId"]')?.getAttribute('value')).toBe('p1')
     expect(before.map(({ project_id, role }) => [project_id, role])).toStrictEqual([['p1', 'member']])
     expect(after).toStrictEqual([])
+  })
+})
+
+describe('native workspace members overview', () => {
+  afterAll(restore)
+
+  test('shows workspace roles and group access with ordinary links for an admin', async () => {
+    const { request } = fixture()
+    const directory = await request(listPath)
+    const fromGroups = await pageFrom(directory)
+    const membersUrl = groupsUrl('alpha', 'members')
+    const link = fromGroups.querySelector<HTMLAnchorElement>(`nav a[href="${membersUrl}"]`)
+    const response = await request(membersUrl)
+    const page = await pageFrom(response)
+    const rows = [...page.querySelectorAll('main li')].map(({ textContent }) => textContent)
+    expect(link?.textContent).toBe('Members')
+    expect(response.status).toBe(HTTP_OK)
+    expect(page.querySelector('nav a[aria-current="page"]')?.getAttribute('href')).toBe(membersUrl)
+    expect(rows).toStrictEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/member@example.test.*Groups: Operations/u),
+        expect.stringMatching(/owner@example.test.*All projects/u),
+      ]),
+    )
+  })
+
+  test('does not disclose the roster to members and rejects invalid view names', async () => {
+    const { request } = fixture('member@example.test')
+    const response = await request(groupsUrl('alpha', 'members'))
+    const page = await pageFrom(response)
+    const invalid = await request(`${listPath}&view=invalid`)
+    expect(response.status).toBe(HTTP_OK)
+    expect(page.querySelector('main h1')?.textContent).toBe('Groups')
+    expect(page.body.textContent).not.toContain('owner@example.test')
+    expect(invalid.status).toBe(HTTP_BAD_REQUEST)
   })
 })

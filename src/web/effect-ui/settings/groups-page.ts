@@ -7,6 +7,7 @@ import { GroupDetailSchema, SettingsGroupsSchema } from '#contracts/web-schemas/
 
 import { GroupGrants, GroupMembers } from './groups-access.ts'
 import { CREATE_GROUP_PATH, DELETE_GROUP_PATH, DESCRIBE_GROUP_PATH, RENAME_GROUP_PATH } from './groups-contract.ts'
+import { GroupViews, canManageGroups } from './groups-members.ts'
 
 const directoryTitle = 'Groups'
 const fieldStyle = 'rounded-md border border-border bg-surface px-3 py-2'
@@ -125,7 +126,7 @@ export const GroupsPage = Html.component({
   head: () => [Head.title(`${directoryTitle} · Projektor`), HtmlHead.lang('en')],
   view: (html) => {
     const { data, workspace } = html.props
-    const admin = data.role === 'owner' || data.role === 'admin'
+    const admin = canManageGroups(data.role)
     const title = html.h1.class('text-2xl font-bold').children(directoryTitle)
     const scope = html.p.children(`Workspace: ${workspace.name}`)
     const guidance = html.p.children(
@@ -156,6 +157,9 @@ export const GroupsPage = Html.component({
       : html.ul.class('grid gap-3').children(cards)
     const directory = html.section.class('grid gap-3').children(subtitle, list)
     const create = admin ? GroupCreate(html, { props: { workspaceSlug: workspace.slug } }) : undefined
-    return html.main.class('page-container max-w-3xl space-y-6').children(title, scope, guidance, create, directory)
+    const views = admin ? GroupViews(html, { props: { workspaceSlug: workspace.slug, active: 'groups' } }) : undefined
+    return html.main
+      .class('page-container max-w-3xl space-y-6')
+      .children(title, scope, views, guidance, create, directory)
   },
 })

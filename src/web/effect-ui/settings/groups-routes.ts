@@ -1,4 +1,4 @@
-import { Effect, Option, String } from 'effect'
+import { Effect, Option, Schema, String } from 'effect'
 import { HttpServerRequest } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
 
@@ -12,6 +12,7 @@ import {
   GroupGrantInputSchema,
   GroupMemberInputSchema,
   GroupProjectIdentitySchema,
+  GroupViewSchema,
   RenameGroupInputSchema,
 } from '@/features/settings/input-schemas.ts'
 import { RequestServices } from '@/request.ts'
@@ -23,10 +24,13 @@ import { resolveWorkspaceFunctionContext } from '@/server/function-context.ts'
 
 import { mutationRequest } from './form-request.ts'
 import { DeleteGroupForm, GROUPS_PATH, groupsUrl } from './groups-contract.ts'
+import { MembersPage, canManageGroups } from './groups-members.ts'
 import { GroupsPage } from './groups-page.ts'
 import { PickWorkspace } from './page.ts'
 import type { Document, SettingsEffect } from './response.ts'
 import { afterMutation, renderOptions, renderPage } from './response.ts'
+
+const isGroupView = Schema.is(GroupViewSchema)
 
 export const listGroups = (document: Document): SettingsEffect<RequestServices> =>
   Effect.gen(function* () {
@@ -46,9 +50,17 @@ export const listGroups = (document: Document): SettingsEffect<RequestServices> 
       return renderPage(document, page)
     }
     const { workspace } = selection
+    const view = services.url.searchParams.get('view') ?? 'groups'
+    if (!isGroupView(view)) {
+      return yield* new ScopeError(HTTP_BAD_REQUEST, 'Invalid groups view.')
+    }
     const proof = browserRequest(services.request)
     const data = yield* coreResult(SettingsGroupsSchema, services.core.webSettingsGroups(proof, workspace.id))
-    const page = yield* HtmlServer.renderToHtml(GroupsPage, { data, workspace }, renderOptions)
+    const render =
+      view === 'members' && canManageGroups(data.role)
+        ? HtmlServer.renderToHtml(MembersPage, { data, workspace }, renderOptions)
+        : HtmlServer.renderToHtml(GroupsPage, { data, workspace }, renderOptions)
+    const page = yield* render
     return renderPage(document, page)
   })
 

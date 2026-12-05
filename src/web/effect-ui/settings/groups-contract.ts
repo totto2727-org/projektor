@@ -10,6 +10,7 @@ import {
   GroupProjectIdentitySchema,
   RenameGroupInputSchema,
 } from '@/features/settings/input-schemas.ts'
+import type { GroupView } from '@/features/settings/input-schemas.ts'
 
 export const GROUPS_PATH = '/settings/groups'
 export const CREATE_GROUP_PATH = `${GROUPS_PATH}/create`
@@ -20,8 +21,10 @@ export const ADD_MEMBER_PATH = `${GROUPS_PATH}/member/add`
 export const REMOVE_MEMBER_PATH = `${GROUPS_PATH}/member/remove`
 export const SET_GRANT_PATH = `${GROUPS_PATH}/grant/set`
 export const REMOVE_GRANT_PATH = `${GROUPS_PATH}/grant/remove`
-export const groupsUrl = (workspaceSlug: string): string =>
-  `${GROUPS_PATH}?${new URLSearchParams({ workspace: workspaceSlug })}`
+export const groupsUrl = (workspaceSlug: string, view: GroupView = 'groups'): string => {
+  const query = new URLSearchParams({ workspace: workspaceSlug, ...(view === 'members' ? { view } : {}) })
+  return `${GROUPS_PATH}?${query}`
+}
 
 export const DeleteGroupForm = GroupIdentitySchema.mapFields((fields) => ({
   ...fields,
