@@ -1,4 +1,4 @@
-import { Array, Schema } from 'effect'
+import { Schema } from 'effect'
 import { Head } from 'effect/ui'
 // oxlint-disable-next-line rules/no-effect-subpath-import -- Effect publishes its native HTML and Markdown APIs at this entry point.
 import { Html, HtmlHead, Markdown, MarkdownParser } from 'effect/ui/html'
@@ -6,69 +6,11 @@ import { Html, HtmlHead, Markdown, MarkdownParser } from 'effect/ui/html'
 import { WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
 
 import { WikiHistory } from './wiki-history.ts'
+import { wikiNavigation, wikiPagePath } from './wiki-navigation.ts'
 import { wikiHref } from './wiki-paths.ts'
 
 const Props = Schema.Struct({ seed: WikiSeedDataSchema })
 type Seed = typeof WikiSeedDataSchema.Type
-
-const pagePath = (slug: string): string => `/wiki/${encodeURIComponent(slug)}`
-type HtmlBuilder = Parameters<typeof Markdown.view<never>> extends [infer First, ...unknown[]] ? First : never
-
-const treeList = (
-  html: HtmlBuilder,
-  seed: Seed,
-  nodes: Seed['tree'],
-): Html.Element<never, never, Html.EventsOf<'ul'>, HTMLUListElement, 'ul'> =>
-  html.ul.children(
-    nodes.map((node) => {
-      const link = wikiHref(seed, pagePath(node.slug))
-      const anchor = html.a
-        .attr('href', link)
-        .attr('aria-current', seed.slug === node.slug ? 'page' : undefined)
-        .children(node.title)
-      return html.li
-        .key(node.id)
-        .children(anchor, Array.isArrayNonEmpty(node.children) ? treeList(html, seed, node.children) : undefined)
-    }),
-  )
-
-const Navigation = Html.component({
-  name: 'WikiNavigation',
-  props: Props,
-  model: Schema.Struct({}),
-  message: Schema.Never,
-}).make({
-  init: () => ({}),
-  update: (page) => page.model,
-  view: (html) => {
-    const { seed } = html.props
-    const results = seed.searchResults.map((node) => {
-      const link = wikiHref(seed, pagePath(node.slug))
-      return html.li.key(node.id).children(html.a.attr('href', link).children(node.title))
-    })
-    const create = wikiHref(seed, '/wiki/new')
-    const search = html.form
-      .attr('action', '/wiki')
-      .attr('method', 'get')
-      .children(
-        html.label.attr('for', 'wiki-search').children('Search wiki pages'),
-        html.input.attr('id', 'wiki-search').attr('type', 'search').attr('name', 'q').value(seed.searchQuery),
-        html.input.attr('type', 'hidden').attr('name', 'workspace').attr('value', seed.workspaceSlug),
-        seed.projectId
-          ? html.input.attr('type', 'hidden').attr('name', 'projectId').attr('value', seed.projectId)
-          : html.input.attr('type', 'hidden').attr('name', 'scope').attr('value', 'workspace'),
-        html.button.attr('type', 'submit').children('Search'),
-      )
-    return html.nav
-      .attr('aria-label', 'Wiki pages')
-      .children(
-        html.h2.children('Pages'),
-        search,
-        seed.searchQuery ? html.ul.children(results) : treeList(html, seed, seed.tree),
-        seed.publicViewer ? undefined : html.a.attr('href', create).children('Create page'),
-      )
-  },
-})
 
 const Editor = Html.component({
   name: 'WikiEditor',
@@ -82,7 +24,7 @@ const Editor = Html.component({
     const { seed } = html.props
     const { page } = seed
     const create = seed.mode === 'create'
-    const path = create ? '/wiki/new' : `${pagePath(seed.slug)}/edit`
+    const path = create ? '/wiki/new' : `${wikiPagePath(seed.slug)}/edit`
     const action = wikiHref(seed, path)
     const title = seed.draft?.title ?? page?.title ?? seed.createTitle
     const body = seed.draft?.content ?? page?.content ?? ''
@@ -183,7 +125,7 @@ export const WikiPage = Html.component({
     const { page } = seed
     const editing = seed.mode !== 'read'
     const canEdit = editing && !seed.publicViewer && (seed.mode !== 'edit' || seed.draftStatus === 'ready')
-    const editPath = page ? wikiHref(seed, `${pagePath(page.slug)}/edit`) : ''
+    const editPath = page ? wikiHref(seed, `${wikiPagePath(page.slug)}/edit`) : ''
     const body =
       page && !editing ? Markdown.view(html, MarkdownParser.parseMarkdownLenient(page.content).document) : undefined
     const warning = editing && seed.mode === 'edit' && seed.draftStatus === 'failed'
@@ -202,7 +144,7 @@ export const WikiPage = Html.component({
       )
     return html.div.children(
       html.a.attr('href', '#main-content').children('Skip to content'),
-      Navigation(html, { props: { seed } }),
+      wikiNavigation(html, seed),
       content,
     )
   },
