@@ -1,10 +1,11 @@
-// @vitest-environment jsdom
-
-import { Context, Effect, Layer, Predicate, Schema } from 'effect'
+import { Context, Effect, Layer } from 'effect'
 import { HttpRouter } from 'effect/http'
-import { HtmlHydrate, HtmlServer } from 'effect/ui/html'
-import { afterAll, assert, describe, expect, test } from 'vite-plus/test'
+import { HtmlServer } from 'effect/ui/html'
+import { HtmlLocator, HtmlPlay } from 'effect/ui/html/testing'
+import { Locator, TestHost } from 'effect/ui/testing'
+import { afterAll, describe, expect, test } from 'vite-plus/test'
 
+import { defaultBrand } from '#contracts/deployment-brand.ts'
 import { HTTP_FORBIDDEN, HTTP_OK } from '#contracts/http-status.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
@@ -17,7 +18,6 @@ import { projectCatalogRoutes, projectOverviewRoutes } from './routes.ts'
 const ORIGIN = 'https://front.example'
 const REDIRECT_STATUS = 303
 const TEMPLATE = '<!doctype html><html><head></head><body><div id="app"><!--app-html--></div></body></html>'
-const decodeState = Schema.decodeEffect(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))
 
 const renderDocument = (page: Parameters<typeof HtmlServer.document>[1]): string => HtmlServer.document(TEMPLATE, page)
 const projectRoutes = Layer.merge(projectCatalogRoutes(renderDocument), projectOverviewRoutes(renderDocument))
@@ -56,6 +56,34 @@ const projectForm = (fields: Record<string, string>, origin = ORIGIN): RequestIn
   body: new URLSearchParams({ workspaceSlug: 'alpha', projectId: 'p1', ...fields }),
 })
 
+describe('project catalog search', () => {
+  test('filters existing project links in place when the user edits the search', async () => {
+    expect.hasAssertions()
+    const common = { workspaceName: 'Alpha', archived: false, openIssues: 0 }
+    const interaction = Effect.gen(function* () {
+      const catalog = yield* HtmlPlay.make(ProjectCatalog, {
+        brand: defaultBrand,
+        projects: [
+          { ...common, id: 'other', name: 'Other', key: 'OTHER', href: '/projects/view/other' },
+          { ...common, id: 'p1', name: 'Project', key: 'PROJ', href: '/projects/view/project' },
+        ],
+        writable: [],
+        archivedHref: '/?archived=true',
+        includeArchived: false,
+      })
+      const filter = HtmlLocator.role('searchbox', { name: 'Filter projects' })
+      const results = Locator.inside(Locator.tag('ul'), HtmlLocator.role('link'))
+      const original = catalog.root.get(filter)
+      yield* catalog.expect(results).toHaveCount(2)
+      yield* catalog.type(filter, 'other')
+      yield* catalog.expect(results).toHaveText('Other')
+      expect(catalog.root.get(filter)).toBe(original)
+    })
+    const host = TestHost.layer()
+    await runTestEffect(interaction.pipe(Effect.scoped, Effect.provide(host)))
+  })
+})
+
 describe('project catalog routes', () => {
   const { handler, dispose } = openProjectRoutes()
   const requestFixture = makeRequestFixture(handler)
@@ -65,47 +93,17 @@ describe('project catalog routes', () => {
   test('server-renders allowed projects, correct project links, and an accessible create form', async () => {
     const request = requestFixture()
     const response = await request('/')
-    const page = new DOMParser().parseFromString(await response.text(), 'text/html')
-    expect({ status: response.status, cache: response.headers.get('cache-control'), title: page.title }).toStrictEqual({
+    expect({ status: response.status, cache: response.headers.get('cache-control') }).toStrictEqual({
       status: HTTP_OK,
       cache: 'private, no-store',
-      title: 'Projects · Projektor',
     })
-    expect(page.querySelector('main li a')?.getAttribute('href')).toBe(
-      '/projects/view/other?projectId=other&workspace=alpha',
+    const html = await response.text()
+    expect(html).toMatch(/<title\b[^>]*>Projects · Projektor<\/title>/u)
+    expect(html).toMatch(
+      /<a\b[^>]* href="\/projects\/view\/other\?projectId=other&amp;workspace=alpha"[^>]*>Other<\/a>/u,
     )
-    expect(page.querySelector('form')?.getAttribute('action')).toBe('/projects/new')
-    expect(page.querySelector('main')?.textContent).not.toContain('Foreign')
-  })
-
-  test('adopts the SSR input and filters the project list in place', async () => {
-    expect.hasAssertions()
-    const request = requestFixture()
-    const response = await request('/')
-    const page = new DOMParser().parseFromString(await response.text(), 'text/html')
-    const markup = page.querySelector('#app')
-    const stateJson = page.querySelector('#state')?.textContent
-    assert(Predicate.isNotNullish(markup))
-    assert(Predicate.isString(stateJson))
-    const app = document.importNode(markup, true)
-    document.body.replaceChildren(app)
-    const search = app.querySelector('input[type="search"]')
-    assert(search instanceof HTMLInputElement)
-    const hydrate = Effect.gen(function* () {
-      const state = yield* decodeState(stateJson)
-      const props = HtmlHydrate.decodeProps(ProjectCatalog, state)
-      const root = yield* HtmlHydrate.hydrateEffect(ProjectCatalog, props, app, state)
-      yield* root.adopted
-      expect(app.querySelector('input[type="search"]')).toBe(search)
-      search.value = 'other'
-      search.dispatchEvent(new Event('input', { bubbles: true }))
-      yield* Effect.promise(async () => {
-        await expect
-          .poll(() => Array.from(app.querySelectorAll('li a'), (item) => item.textContent))
-          .toStrictEqual(['Other'])
-      })
-    })
-    await runTestEffect(Effect.scoped(hydrate))
+    expect(html).toMatch(/<form\b[^>]* action="\/projects\/new"/u)
+    expect(html).not.toContain('Foreign')
   })
 
   test('creates the project via the same-origin form without JavaScript, then lists it', async () => {
@@ -148,13 +146,14 @@ describe('project overview routes', () => {
 
   test('renders the selected project and its flow tables without JavaScript', async () => {
     const response = await requestFixture()(overviewPath)
-    const page = new DOMParser().parseFromString(await response.text(), 'text/html')
-    expect({ status: response.status, cache: response.headers.get('cache-control'), title: page.title }).toStrictEqual({
+    expect({ status: response.status, cache: response.headers.get('cache-control') }).toStrictEqual({
       status: HTTP_OK,
       cache: 'private, no-store',
-      title: 'Project · Projektor',
     })
-    expect(Array.from(page.querySelectorAll('table caption'), ({ textContent }) => textContent)).toStrictEqual([
+    const html = await response.text()
+    expect(html).toMatch(/<title\b[^>]*>Project · Projektor<\/title>/u)
+    const captions = html.matchAll(/<caption\b[^>]*>(?<text>[^<]+)<\/caption>/gu)
+    expect(Array.from(captions, ({ groups }) => groups?.text)).toStrictEqual([
       'Throughput',
       'Cumulative flow by status',
     ])
@@ -165,9 +164,9 @@ describe('project overview routes', () => {
     const result = await request('/projects/description', projectForm({ description: ' A <b>plain</b> description. ' }))
     expect(result.status).toBe(REDIRECT_STATUS)
     const response = await request(overviewPath)
-    const page = new DOMParser().parseFromString(await response.text(), 'text/html')
-    expect(page.querySelector('textarea')?.value).toBe('A <b>plain</b> description.')
-    expect(Predicate.isNotNullish(page.querySelector('main b'))).toBe(false)
+    const html = await response.text()
+    expect(html).toMatch(/<textarea\b[^>]*>A &lt;b&gt;plain&lt;\/b&gt; description\.<\/textarea>/u)
+    expect(html).not.toMatch(/<b[\s>]/u)
   })
 
   test('archives and restores a project from a same-origin form', async () => {

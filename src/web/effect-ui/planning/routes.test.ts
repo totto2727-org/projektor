@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-
 import { Context } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
@@ -73,9 +71,6 @@ const fixture = (): PlanningFixture => {
   return { get, post, request, sqlite }
 }
 
-const html = async (response: Response): Promise<Document> =>
-  new DOMParser().parseFromString(await response.text(), 'text/html')
-
 const postStatus = async (request: Promise<Response>): Promise<number> => {
   const response = await request
   return response.status
@@ -85,34 +80,38 @@ const pageTests = (): void => {
   describe('native planning pages with migrated Core storage', () => {
     test('offers the visible project picker and never includes foreign projects', async () => {
       const { request } = fixture()
-      const picker = await html(await request(SPRINTS))
-      expect(picker.querySelector(`a[href="${planningHref(SPRINTS, scope)}"]`)?.textContent).toContain('Planning')
-      expect(picker.querySelector('main')?.textContent).not.toContain('Foreign')
+      const picker = await request(SPRINTS)
+      expect(picker.status).toBe(HTTP_OK)
+      const html = await picker.text()
+      expect(html).toContain(`href="${planningHref(SPRINTS, scope).replaceAll('&', '&amp;')}"`)
+      expect(html).toMatch(/>Planning · Alpha<\/a>/u)
+      expect(html).not.toContain('Foreign')
     })
 
     test('renders scoped sprint and issue navigation with native forms and no client props', async () => {
       const { get } = fixture()
       const result = await get(SPRINTS, { sprintId: planningIds.source, status: 'planned' })
-      const page = await html(result)
       expect({
         status: result.status,
         cache: result.headers.get('cache-control'),
-        title: page.title,
-        selectedIssue: page
-          .querySelector(`form[action^="${MOVE_SPRINT_ISSUES}"] input[name="issueIds"]`)
-          ?.getAttribute('value'),
-        epics: page.querySelector(`nav a[href^="${EPICS}"]`)?.getAttribute('href'),
-        hasClientProps: page.querySelector('#state')?.textContent.includes('~props'),
+      }).toStrictEqual({ status: HTTP_OK, cache: 'private, no-store' })
+      const html = await result.text()
+      const moveForm = /<form\b[^>]* action="\/sprints\/move-issues[^"\s]*"[^>]*>[\s\S]*?<\/form>/u.exec(html)?.[0]
+      assert(isNonEmptyText(moveForm))
+      const state = /<script\b[^>]* id="state"[^>]*>[\s\S]*?<\/script>/u.exec(html)?.[0]
+      expect({
+        title: /<title\b[^>]*>Sprints · Planning · Projektor<\/title>/u.test(html),
+        scopedEpics: html.includes(`href="${planningHref(EPICS, scope).replaceAll('&', '&amp;')}"`),
+        sendsClientProps: state?.includes('"~props"'),
+        selectedIssue: /<input\b[^>]* name="issueIds"[^>]* value="(?<id>[^"]+)"/u.exec(moveForm)?.groups?.id,
       }).toStrictEqual({
-        status: HTTP_OK,
-        cache: 'private, no-store',
-        title: 'Sprints · Planning · Projektor',
+        title: true,
+        scopedEpics: true,
+        sendsClientProps: false,
         selectedIssue: SPRINT_ISSUE,
-        epics: planningHref(EPICS, scope),
-        hasClientProps: false,
       })
-      expect(page.querySelector('main')?.textContent).toContain('Scoped task')
-      expect(page.querySelector('main')?.textContent).not.toContain('Private sprint')
+      expect(html).toContain('Scoped task')
+      expect(html).not.toContain('Private sprint')
     })
 
     test('renders Core flow metrics and heatmap with the selected native GET filters', async () => {
@@ -122,34 +121,21 @@ const pageTests = (): void => {
         .prepare("UPDATE issues SET status_category = 'done', done_at = ? WHERE id = ?")
         .run(dateEpochStart(day), SPRINT_ISSUE)
       const result = await get(METRICS, { since: day, until: day, granularity: 'day', prefix: 'src' })
-      const page = await html(result)
-      const throughput = [...page.querySelectorAll('table')].find(
-        (table) => table.caption?.textContent === 'Throughput',
+      expect(result.status).toBe(HTTP_OK)
+      const html = await result.text()
+      expect(html).toMatch(/<title\b[^>]*>Metrics · Planning · Projektor<\/title>/u)
+      expect(html).toMatch(/<input\b[^>]* name="since"[^>]* value="2026-10-04"/u)
+      expect(html).toMatch(
+        /<caption\b[^>]*>Throughput<\/caption><thead>.*?<\/thead><tbody><tr\b[^>]*><th\b[^>]*>2026-10-04<\/th><td\b[^>]*>1<\/td>/u,
       )
-      expect({
-        status: result.status,
-        title: page.title,
-        since: page.querySelector('input[name="since"]')?.getAttribute('value'),
-        firstBucket: throughput?.querySelector('tbody th')?.textContent,
-        completed: throughput?.querySelector('tbody td')?.textContent,
-      }).toStrictEqual({
-        status: HTTP_OK,
-        title: 'Metrics · Planning · Projektor',
-        since: day,
-        firstBucket: day,
-        completed: '1',
-      })
-      expect(page.querySelector('main')?.textContent).toContain('0 distinct issues in this view.')
+      expect(html).toContain('0 distinct issues in this view.')
     })
 
     test('rejects invalid metrics windows without returning project data', async () => {
       const { get } = fixture()
       const result = await get(METRICS, { since: '2026-11-05', until: '2026-10-04' })
-      const page = await html(result)
-      expect({ status: result.status, table: Boolean(page.querySelector('table')) }).toStrictEqual({
-        status: HTTP_BAD_REQUEST,
-        table: false,
-      })
+      expect(result.status).toBe(HTTP_BAD_REQUEST)
+      await expect(result.text()).resolves.not.toMatch(/<table[\s>]/u)
     })
   })
 }
@@ -163,7 +149,7 @@ const formTests = (): void => {
       assert(isNonEmptyText(location))
       const sprintId = new URL(location, ORIGIN).searchParams.get('sprintId')
       assert(isNonEmptyText(sprintId))
-      const created = await html(await request(location))
+      const created = await request(location)
       const edited = await post(EDIT_SPRINT, {
         ...draft,
         sprintId,
@@ -175,13 +161,14 @@ const formTests = (): void => {
       const completed = await post(SET_SPRINT_STATUS, { sprintId, status: 'completed' })
       expect({
         create: result.status,
-        created: created.querySelector('h2')?.textContent,
         edit: edited.status,
         complete: completed.status,
-      }).toStrictEqual({ create: SEE_OTHER, created: 'Native sprint', edit: SEE_OTHER, complete: SEE_OTHER })
-      const page = await html(await get(SPRINTS, { status: 'completed' }))
-      expect(page.querySelector('main')?.textContent).toContain('Changed sprint')
-      expect(page.querySelector('main')?.textContent).not.toContain('Current sprint')
+      }).toStrictEqual({ create: SEE_OTHER, edit: SEE_OTHER, complete: SEE_OTHER })
+      await expect(created.text()).resolves.toMatch(/<h2\b[^>]*>Native sprint<\/h2>/u)
+      const page = await get(SPRINTS, { status: 'completed' })
+      const html = await page.text()
+      expect(html).toContain('Changed sprint')
+      expect(html).not.toContain('Current sprint')
       expect(sqlite.prepare('SELECT goal FROM sprints WHERE id=?').get(sprintId)?.goal).toBeNull()
     })
 
@@ -218,11 +205,13 @@ const formTests = (): void => {
         actualType: EPIC_TYPE,
         actualProject: scope.projectId,
       })
-      const page = await html(await get(EPICS))
-      const filtered = await html(await get(EPICS, { priority: 'urgent' }))
-      expect(page.querySelector('table')?.textContent).toContain('Native epic')
-      expect(page.querySelector('table')?.textContent).not.toContain('Scoped task')
-      expect(filtered.querySelector('main')?.textContent).toContain('No epics match')
+      const page = await get(EPICS)
+      const filtered = await get(EPICS, { priority: 'urgent' })
+      const html = await page.text()
+      const table = /<table\b[^>]*>[\s\S]*?<\/table>/u.exec(html)?.[0]
+      expect(table).toContain('Native epic')
+      expect(table).not.toContain('Scoped task')
+      await expect(filtered.text()).resolves.toContain('No epics match')
     })
   })
 }

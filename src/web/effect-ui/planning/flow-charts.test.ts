@@ -1,8 +1,8 @@
-// @vitest-environment jsdom
-
-import { Context, DateTime, Layer, Predicate, Schema } from 'effect'
+import { Context, DateTime, Effect, Layer, Predicate, Schema } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { Html, HtmlServer } from 'effect/ui/html'
+import { HtmlLocator, HtmlPlay } from 'effect/ui/html/testing'
+import { Locator, TestHost } from 'effect/ui/testing'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { HTTP_OK } from '#contracts/http-status.ts'
@@ -60,18 +60,22 @@ const Charts = Html.component({
   update: ({ model }) => model,
   view: (html) => metricsFlowCharts(html, html.props),
 })
-const doc = (content: string): Document => new DOMParser().parseFromString(content, 'text/html')
-const render = async (props: Partial<Metrics>): Promise<Document> => {
-  const result = await runTestEffect(HtmlServer.renderToHtml(Charts, { ...empty, ...props }, staticSsr))
-  return doc(result.html)
+const withCharts = async (props: Partial<Metrics>, check: (root: Locator.Node) => void): Promise<void> => {
+  const program = HtmlPlay.make(Charts, { ...empty, ...props }).pipe(
+    Effect.tap(({ root }) =>
+      Effect.sync(() => {
+        check(root.container)
+      }),
+    ),
+    Effect.asVoid,
+    Effect.scoped,
+    Effect.provide(TestHost.layer()),
+  )
+  return runTestEffect(program)
 }
-const chart = (page: Document, id: string): Element => {
-  const figure = page.querySelector(`[data-flow-chart="${id}"]`)
-  assert(figure instanceof HTMLElement)
-  return figure
-}
-const vertexY = (shape: Element, index: number): number => {
-  const coords = shape.getAttribute('points')?.split(' ')
+const chart = (root: Locator.Node, id: string): Locator.Node => Locator.get(root, Locator.attr('data-flow-chart', id))
+const vertexY = (shape: Locator.Node, index: number): number => {
+  const coords = shape.attrs?.points?.split(' ')
   const ordinate = coords?.[index * 2 + 1]
   assert(Predicate.isString(ordinate))
   return Number(ordinate)
@@ -79,21 +83,29 @@ const vertexY = (shape: Element, index: number): number => {
 
 describe('native SVG flow charts', () => {
   test('stacks raw CFD counts once with the raw row total at the top', async () => {
-    const page = await render({
-      cfdOverTime: time.map((bucketStart) => ({ bucketStart, backlogTodo: 4, inProgress: 3, inReview: 2, done: 1 })),
+    expect.hasAssertions()
+    const cfdOverTime = time.map((bucketStart) => ({
+      bucketStart,
+      backlogTodo: 4,
+      inProgress: 3,
+      inReview: 2,
+      done: 1,
+    }))
+    await withCharts({ cfdOverTime }, (page) => {
+      const graph = chart(page, 'cfd')
+      const svg = Locator.get(graph, HtmlLocator.role('img', { name: 'Cumulative flow' }))
+      expect(svg.tag).toBe('svg')
+      const bands = Locator.all(svg, Locator.tag('polygon'))
+      const top = bands.at(-1)
+      assert(Predicate.isNotNullish(top))
+      const counts = bands.map((band) => Math.abs(vertexY(band, 0) - vertexY(band, 5)))
+      const total = Math.abs(vertexY(top, 0) - vertexY(bands[0], 5))
+      expect(counts.map((height) => Math.round((height / total) * 10))).toStrictEqual([1, 2, 3, 4])
     })
-    const graph = chart(page, 'cfd')
-    const bands = [...graph.querySelectorAll('polygon')]
-    const top = bands.at(-1)
-    assert(top instanceof SVGElement)
-    const counts = bands.map((band) => Math.abs(vertexY(band, 0) - vertexY(band, 5)))
-    const total = Math.abs(vertexY(top, 0) - vertexY(bands[0], 5))
-    expect(counts.map((height) => Math.round((height / total) * 10))).toStrictEqual([1, 2, 3, 4])
-    expect(graph.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('Cumulative flow')
-    expect(graph.querySelector('[role="img"]')?.namespaceURI).toBe('http://www.w3.org/2000/svg')
   })
 
   test('keeps missing review and bug samples as gaps and formats the bug share as a percentage', async () => {
+    expect.hasAssertions()
     const data: Metrics = {
       ...empty,
       reviewLatencyOverTime: [
@@ -109,21 +121,23 @@ describe('native SVG flow charts', () => {
         { bucketStart: time[2], total: 4, bugCount: 1, bugSharePercent: 0.25 },
       ],
     }
-    const page = await render(data)
-    const graphs = ['bug-share', 'review-latency'].map((id) => chart(page, id))
-    const pathPattern = /^M[\d.]+ [\d.]+ M[\d.]+ [\d.]+$/u
-    expect(graphs.map((figure) => figure.querySelector('path')?.getAttribute('d'))).toStrictEqual([
-      expect.stringMatching(pathPattern),
-      expect.stringMatching(pathPattern),
-    ])
-    expect(graphs.map((figure) => figure.querySelectorAll('circle').length)).toStrictEqual([2, 2])
-    expect(chart(page, 'bug-share').textContent).toContain('100%')
+    await withCharts(data, (page) => {
+      const graphs = ['bug-share', 'review-latency'].map((id) => chart(page, id))
+      const pathPattern = /^M[\d.]+ [\d.]+ M[\d.]+ [\d.]+$/u
+      expect(graphs.map((figure) => Locator.get(figure, Locator.tag('path')).attrs?.d)).toStrictEqual([
+        expect.stringMatching(pathPattern),
+        expect.stringMatching(pathPattern),
+      ])
+      expect(graphs.map((figure) => Locator.all(figure, Locator.tag('circle')).length)).toStrictEqual([2, 2])
+      expect(Locator.textOf(chart(page, 'bug-share'))).toContain('100%')
+    })
     const bugTable = metricTables(data).find(({ title }) => title === 'Bug share')
     expect(bugTable?.rows[0]?.at(-1)).toBe('25%')
   })
 
   test('keeps signed net activity, aging status groups and percentile references', async () => {
-    const page = await render({
+    expect.hasAssertions()
+    const data = {
       arrivalVsCompletionOverTime: [
         { bucketStart: time[0], created: 1, completed: 3, net: -2 },
         { bucketStart: time[1], created: 5, completed: 3, net: 2 },
@@ -133,25 +147,38 @@ describe('native SVG flow charts', () => {
         { id: 'a', status: 'in_progress', ageSeconds: 400 },
         { id: 'b', status: 'in_review', ageSeconds: 4500 },
       ],
+    } satisfies Partial<Metrics>
+    await withCharts(data, (page) => {
+      const rate = chart(page, 'arrival-completion')
+      const aging = chart(page, 'aging-wip')
+      expect(Locator.textOf(rate)).toContain('-2')
+      const net = Locator.get(rate, Locator.attr('data-series', /^Net/u))
+      expect(Locator.get(net, Locator.tag('path')).attrs?.['stroke-dasharray']).toBe('3 3')
+      const [progress, review] = Locator.all(aging, Locator.tag('circle')).map((dot) => Number(dot.attrs?.cx))
+      expect(progress).toBeLessThan(review)
+      const plot = Locator.get(aging, HtmlLocator.role('img'))
+      const guides = Locator.and(Locator.tag('line'), Locator.attr('stroke-dasharray'))
+      expect(Locator.all(plot, guides)).toHaveLength(2)
+      expect(Locator.textOf(aging)).toContain('p90 cycle time')
     })
-    const rate = chart(page, 'arrival-completion')
-    const aging = chart(page, 'aging-wip')
-    expect(rate.textContent).toContain('-2')
-    expect(rate.querySelector('[data-series^="Net"] path')?.getAttribute('stroke-dasharray')).toBe('3 3')
-    const [progress, review] = [...aging.querySelectorAll('circle')].map((dot) => Number(dot.getAttribute('cx')))
-    expect(progress).toBeLessThan(review)
-    expect(aging.querySelectorAll('[role="img"] line[stroke-dasharray]')).toHaveLength(2)
-    expect(aging.textContent).toContain('p90 cycle time')
   })
 
   test('labels public-data markup as text and distinguishes missing bug tracking', async () => {
+    expect.hasAssertions()
     const label = '<script>alert(1)</script>'
-    const page = await render({ bugTypeTracked: false, throughputOverTime: [{ bucketStart: label, count: 1 }] })
-    expect(page.querySelector('svg script')).toBeNull()
-    expect(chart(page, 'throughput').querySelector('[role="img"]')?.textContent).toContain(label)
-    expect(chart(page, 'bug-share').textContent).toContain('Not tracked')
-    const noCompletions = await render({})
-    expect(chart(noCompletions, 'bug-share').textContent).toContain('No completed issues yet')
+    const props = { ...empty, bugTypeTracked: false, throughputOverTime: [{ bucketStart: label, count: 1 }] }
+    await withCharts(props, (page) => {
+      const throughput = Locator.get(chart(page, 'throughput'), HtmlLocator.role('img'))
+      expect(Locator.query(throughput, Locator.tag('script'))).toBeUndefined()
+      expect(Locator.textOf(throughput)).toContain(label)
+      expect(Locator.textOf(chart(page, 'bug-share'))).toContain('Not tracked')
+    })
+    const { html } = await runTestEffect(HtmlServer.renderToHtml(Charts, props, staticSsr))
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
+    expect(html).not.toContain(label)
+    await withCharts({}, (page) => {
+      expect(Locator.textOf(chart(page, 'bug-share'))).toContain('No completed issues yet')
+    })
   })
 })
 
@@ -177,11 +204,13 @@ const seedProject = (): { environment: ReturnType<typeof testEnvironment>; day: 
   return { environment, day, id }
 }
 
-const sharedCharts = (page: Document): { throughput: boolean; bands: number; table: boolean } => ({
-  throughput: chart(page, 'throughput').querySelector('rect') instanceof SVGElement,
-  bands: chart(page, 'cfd').querySelectorAll('polygon').length,
-  table: [...page.querySelectorAll('table caption')].some(({ textContent }) => textContent === 'Throughput'),
-})
+const expectSharedCharts = (html: string): void => {
+  const throughput = /<figure\b[^>]* data-flow-chart="throughput"[^>]*>[\s\S]*?<\/figure>/u.exec(html)?.[0]
+  const cfd = /<figure\b[^>]* data-flow-chart="cfd"[^>]*>[\s\S]*?<\/figure>/u.exec(html)?.[0]
+  expect(throughput).toMatch(/<svg\b[^>]*>[\s\S]*?<rect\b/u)
+  expect(cfd?.match(/<polygon\b/gu)).toHaveLength(4)
+  expect(html).toMatch(/<caption\b[^>]*>Throughput<\/caption>/u)
+}
 
 describe('native flow charts over scoped Core-backed routes', () => {
   test('serves charts with the same meaning and table fallbacks in Overview and Metrics', async () => {
@@ -190,12 +219,12 @@ describe('native flow charts over scoped Core-backed routes', () => {
     const template = '<!doctype html><html><head></head><body><!--app-html--></body></html>'
     const document = (page: Parameters<typeof HtmlServer.document>[1]): string => HtmlServer.document(template, page)
     const app = HttpRouter.toWebHandler(Layer.merge(planningRoutes(document), projectOverviewRoutes(document)))
-    const get = async (path: string): Promise<Document> => {
+    const get = async (path: string): Promise<string> => {
       const request = new Request(`https://front.example${path}`)
       const services = await runTestEffect(makeRequestServices(request, environment))
       const response = await app.handler(request, Context.make(RequestServices, services))
       expect(response.status).toBe(HTTP_OK)
-      return doc(await response.text())
+      return response.text()
     }
     try {
       const overview = await get(`/projects/view/planning?projectId=${id}&workspace=alpha`)
@@ -206,10 +235,10 @@ describe('native flow charts over scoped Core-backed routes', () => {
           { since: day, until: day, granularity: 'day' },
         ),
       )
-      expect(overview.querySelectorAll('[data-flow-chart]')).toHaveLength(2)
-      expect(metrics.querySelectorAll('[data-flow-chart]')).toHaveLength(7)
-      const expected = { throughput: true, bands: 4, table: true }
-      expect([sharedCharts(overview), sharedCharts(metrics)]).toStrictEqual([expected, expected])
+      expect(overview.match(/<figure\b[^>]* data-flow-chart=/gu)).toHaveLength(2)
+      expect(metrics.match(/<figure\b[^>]* data-flow-chart=/gu)).toHaveLength(7)
+      expectSharedCharts(overview)
+      expectSharedCharts(metrics)
     } finally {
       await app.dispose()
     }

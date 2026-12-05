@@ -1,15 +1,11 @@
-// @vitest-environment jsdom
-
-import { Iterable, Predicate } from 'effect'
+import { Predicate } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { HTTP_BAD_REQUEST, HTTP_OK } from '#contracts/http-status.ts'
-import { fixture, parse } from '@/effect-ui/issues/test-fixture.ts'
+import { fixture } from '@/effect-ui/issues/test-fixture.ts'
 
 const projectList = '/issues?workspace=workspace&projectId=project-a'
 const queue = '/issues?workspace=workspace&review=in_review'
-const reviewNavigation = 'nav[aria-label="レビューステータスで課題を絞り込む"]'
-const pagination = 'nav[aria-label="Issue pagination"]'
 const fixtureLabel = 'Review fixture'
 
 const reviewFixture = (): ReturnType<typeof fixture> => {
@@ -45,95 +41,89 @@ const reviewFixture = (): ReturnType<typeof fixture> => {
   return database
 }
 
-const titles = (document: Document): (string | null)[] =>
-  Array.from(document.querySelectorAll('tbody tr td:nth-child(2) > a:first-child'), (link) => link.textContent)
+const titles = (html: string): (string | undefined)[] =>
+  Array.from(
+    html.matchAll(/<a\b[^>]* href="\/projects\/[^/]+\/issues\/[^"#]+"[^>]*>(?<title>[^<]+)<\/a>/gu),
+    ({ groups }) => groups?.title,
+  )
 
-const labelledLink = (document: Document, label: string): HTMLAnchorElement => {
-  const link = [...document.querySelectorAll('a')].find((entry) => entry.textContent === label)
-  assert(link instanceof HTMLAnchorElement)
-  return link
+const linkedPath = (html: string, label: string): string => {
+  const links = html.matchAll(/<a\b[^>]* href="(?<href>[^"]+)"[^>]*>(?<text>[^<]+)<\/a>/gu)
+  const href = [...links].find(({ groups }) => groups?.text === label)?.groups?.href
+  assert(Predicate.isNotNullish(href), `Missing review link: ${label}`)
+  return href.replaceAll('&amp;', '&')
 }
 
-const href = (link: HTMLAnchorElement): string => {
-  const path = link.getAttribute('href')
-  assert(Predicate.isNotNullish(path))
-  return path
-}
-
-const formPath = (form: HTMLFormElement, fields: Readonly<Record<string, string>> = {}): string => {
-  const action = form.getAttribute('action')
-  assert(Predicate.isNotNullish(action))
-  expect(form.method).toBe('get')
-  const params = new URLSearchParams()
-  Iterable.forEach(new FormData(form), ([name, value]) => {
-    if (Predicate.isString(value)) {
-      params.append(name, value)
-    }
-  })
-  Iterable.forEach(Object.entries(fields), ([name, value]) => {
-    params.set(name, value)
-  })
-  return `${action}?${params}`
+const read = async (response: Promise<Response>): Promise<string> => {
+  const result = await response
+  expect(result.status).toBe(HTTP_OK)
+  return result.text()
 }
 
 describe('native workspace review queue', () => {
   test('opens workspace review from a project without including ungranted or other-workspace issues', async () => {
     const { request, sqlite } = reviewFixture()
-    const project = await parse(await request(projectList))
-    expect(project.body.textContent).toContain('表示範囲: A · Project A')
-    const allPath = href(labelledLink(project, '全プロジェクトのレビュー'))
+    const project = await read(request(projectList))
+    expect(project).toContain('表示範囲: A · Project A')
+    const allPath = linkedPath(project, '全プロジェクトのレビュー')
     expect(allPath).toBe(`${queue}&view=list`)
-    const response = await request(allPath)
-    expect(response.status).toBe(HTTP_OK)
-    const all = await parse(response)
-    const summary = all.querySelector('a[aria-label="Review targets: Review this +1 (レビュー中)"]')
-    assert(summary instanceof HTMLAnchorElement)
+    const all = await read(request(allPath))
     expect({
-      scope: all.querySelector('main p')?.textContent,
-      titles: titles(all),
-      focused: href(summary),
+      workspaceScope: all.includes('表示範囲: アクセスできる全プロジェクト'),
+      issues: titles(all),
     }).toStrictEqual({
-      scope: '表示範囲: アクセスできる全プロジェクト',
-      titles: [`${fixtureLabel} unassigned`, `${fixtureLabel} assigned`],
-      focused: '/projects/A/issues/1/review-fixture-assigned?workspace=workspace&tab=review-targets#review-targets',
+      workspaceScope: true,
+      issues: [`${fixtureLabel} unassigned`, `${fixtureLabel} assigned`],
     })
+    const summary = /<a\b[^>]* aria-label="Review targets: Review this \+1 \(レビュー中\)"[^>]*>/u.exec(all)?.[0]
+    expect(summary).toContain(
+      'href="/projects/A/issues/1/review-fixture-assigned?workspace=workspace&amp;tab=review-targets#review-targets"',
+    )
 
     sqlite.exec("DELETE FROM group_project_grants WHERE group_id = 'group-a' AND project_id = 'project-b'")
-    const afterRevocation = await parse(await request(allPath))
+    const afterRevocation = await read(request(allPath))
     expect(titles(afterRevocation)).toStrictEqual([`${fixtureLabel} assigned`])
   })
 
-  test('submits a native next-page form and carries scope, limit, and review status', async () => {
+  test('publishes a next-page cursor with workspace, limit, and review status', async () => {
     const { request } = reviewFixture()
-    const first = await parse(await request(`${queue}&limit=1`))
+    const first = await read(request(`${queue}&limit=1`))
+    expect(titles(first)).toStrictEqual([`${fixtureLabel} unassigned`])
+    const pagination = /<nav\b[^>]* aria-label="Issue pagination"[^>]*>[\s\S]*?<\/nav>/u.exec(first)?.[0]
+    assert(Predicate.isNotNullish(pagination))
     expect({
-      titles: titles(first),
-      next: first.querySelector(`${pagination} button[type="submit"]`)?.textContent,
-    }).toStrictEqual({
-      titles: [`${fixtureLabel} unassigned`],
-      next: 'Next page',
-    })
-    const nextForm = first.querySelector(`${pagination} form`)
-    assert(nextForm instanceof HTMLFormElement)
-    const nextPath = formPath(nextForm)
-    const second = await parse(await request(nextPath))
-    expect(titles(second)).toStrictEqual([`${fixtureLabel} assigned`])
-    expect(href(labelledLink(second, 'First page'))).toBe(`${queue}&limit=1`)
+      nativeGet: /<form\b[^>]* method="get" action="\/issues"/u.test(pagination),
+      nextPage: /<button\b[^>]* type="submit"[^>]*>Next page<\/button>/u.test(pagination),
+      workspace: pagination.includes('name="workspace" value="workspace"'),
+      review: pagination.includes('name="review" value="in_review"'),
+      limit: pagination.includes('name="limit" value="1"'),
+    }).toStrictEqual({ nativeGet: true, nextPage: true, workspace: true, review: true, limit: true })
+    const cursor = /name="cursor" value="(?<cursor>[^"]+)"/u.exec(pagination)?.groups?.cursor
+    assert(Predicate.isNotNullish(cursor))
+    const second = await read(request(`${queue}&limit=1&cursor=${encodeURIComponent(cursor)}`))
     const fixing = `${queue.replace('in_review', 'fixing')}&limit=1&view=list`
-    expect(href(labelledLink(second, '修正中'))).toBe(fixing)
-    expect(second.querySelector(`${reviewNavigation} [aria-current="page"]`)?.textContent).toBe('レビュー中')
+    expect({
+      issues: titles(second),
+      firstPage: linkedPath(second, 'First page'),
+      fixing: linkedPath(second, '修正中'),
+      active: /<a\b[^>]* aria-current="page"[^>]*>レビュー中<\/a>/u.test(second),
+    }).toStrictEqual({ issues: [`${fixtureLabel} assigned`], firstPage: `${queue}&limit=1`, fixing, active: true })
   })
 
   test('searches the selected review status using native GET and keeps that search when switching tabs', async () => {
     const { request } = reviewFixture()
-    const all = await parse(await request(queue))
-    const form = all.querySelector('form[data-issue-search]')
-    assert(form instanceof HTMLFormElement)
-    const searchPath = formPath(form, { q: fixtureLabel })
-    const searched = await parse(await request(searchPath))
+    const all = await read(request(queue))
+    const form = /<form\b[^>]* data-issue-search[^>]*>[\s\S]*?<\/form>/u.exec(all)?.[0]
+    assert(Predicate.isNotNullish(form))
+    expect({
+      nativeGet: /<form\b[^>]* method="get" action="\/issues"/u.test(form),
+      workspace: form.includes('name="workspace" value="workspace"'),
+      review: form.includes('name="review" value="in_review"'),
+    }).toStrictEqual({ nativeGet: true, workspace: true, review: true })
+    const search = new URLSearchParams({ q: fixtureLabel })
+    const searched = await read(request(`${queue}&${search}`))
     expect(new Set(titles(searched))).toStrictEqual(new Set([`${fixtureLabel} assigned`, `${fixtureLabel} unassigned`]))
-    const activePath = href(labelledLink(searched, '未完了の対象'))
-    const active = await parse(await request(activePath))
+    const active = await read(request(linkedPath(searched, '未完了の対象')))
     expect(new Set(titles(active))).toStrictEqual(
       new Set([
         `${fixtureLabel} assigned`,
@@ -142,14 +132,13 @@ describe('native workspace review queue', () => {
         `${fixtureLabel} unassigned`,
       ]),
     )
-    const changesPath = href(labelledLink(active, '要修正'))
-    const changes = await parse(await request(changesPath))
-    expect(titles(changes)).toStrictEqual([`${fixtureLabel} changes`])
-    expect(changes.querySelector('input[type="search"]')?.getAttribute('value')).toBe(fixtureLabel)
+    const changes = await read(request(linkedPath(active, '要修正')))
+    expect({
+      issues: titles(changes),
+      retainedSearch: /<input\b[^>]* type="search"[^>]* value="Review fixture"/u.test(changes),
+    }).toStrictEqual({ issues: [`${fixtureLabel} changes`], retainedSearch: true })
 
-    const projectSearch = await parse(
-      await request(`${projectList}&review=active&q=${encodeURIComponent(fixtureLabel)}`),
-    )
+    const projectSearch = await read(request(`${projectList}&review=active&${search}`))
     expect(new Set(titles(projectSearch))).toStrictEqual(
       new Set([`${fixtureLabel} assigned`, `${fixtureLabel} fixing`]),
     )
