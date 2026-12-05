@@ -35,7 +35,7 @@ const wikiAndFeedbackRoutes = (
   {
     id: 'wiki-index',
     path: `/wiki?${scope}`,
-    text: 'Select a page from the sidebar or create a new one.',
+    text: 'Select a page from the wiki navigation.',
   },
   {
     body: 'Persisted Wiki reader body.',
@@ -271,10 +271,10 @@ export const verifyDatasetNavigation = async (
   await page.goto(`/sprints?${scope}`)
   await runInOrder(
     [
-      ['Planned', 'planned'],
-      ['Active', 'active'],
-      ['History', 'completed'],
-      ['All', 'all'],
+      ['planned', 'planned'],
+      ['active', 'active'],
+      ['completed', 'completed'],
+      ['all', 'all'],
     ],
     async ([name, value]): Promise<void> => {
       await page.getByRole('link', { exact: true, name }).click()
