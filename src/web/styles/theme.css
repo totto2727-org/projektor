@@ -1,10 +1,4 @@
-/* Projektor customization: keep the official Tailwind v4/base-nova stylesheet,
-   use the shipped IBM Plex font, and map generated colors to request-independent
-   product theme tokens. The application imports this before tokens.css.
-   Both .dark and the existing data-theme attribute enable dark utilities. */
 @import 'tailwindcss';
-@import 'tw-animate-css';
-@import 'shadcn/tailwind.css';
 
 @custom-variant dark (&:is(.dark *, [data-theme="dark"] *));
 
@@ -120,8 +114,7 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
-/* Preserve product colors and font without changing generated component classes.
-   Fallbacks keep standalone usage safe before application tokens are available. */
+/* Map Tailwind utilities to the same product colors as the native UI. */
 :root {
   --background: var(--bg, oklch(1 0 0));
   --foreground: var(--text, oklch(0.145 0 0));

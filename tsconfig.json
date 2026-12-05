@@ -4,7 +4,6 @@
     "target": "ESNext",
     "module": "Preserve",
     "moduleResolution": "Bundler",
-    "jsx": "react-jsx",
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "rewriteRelativeImportExtensions": false,
@@ -12,16 +11,9 @@
     "noPropertyAccessFromIndexSignature": false,
     "noUncheckedIndexedAccess": false,
     "types": ["node", "@cloudflare/workers-types", "@cloudflare/vitest-plugin/types", "vite/client"],
-    "paths": { "@/*": ["./src/web/*"] }
+    "paths": {
+      "@/*": ["./src/web/*"]
+    }
   },
-  "include": [
-    "*.ts",
-    "*.tsx",
-    "src/**/*.ts",
-    "src/**/*.tsx",
-    "workers/**/*.ts",
-    "workers/**/*.tsx",
-    "tests/**/*.ts",
-    "tests/**/*.tsx"
-  ]
+  "include": ["*.ts", "src/**/*.ts", "workers/**/*.ts", "tests/**/*.ts"]
 }

@@ -157,7 +157,7 @@ export const readProjectHint = function readProjectHint(url: URL): string | unde
   if (Predicate.isNotNullish(query) && String.isNonEmpty(query)) {
     return query
   }
-  // Path parameters come from Effront's matched route through RequestServices.
+  // Path parameters come from the matched Effect HTTP route through RequestServices.
   // Other ?id values identify issues, wiki pages or feedback, not projects.
   return url.pathname.replace(/\/$/u, '') === '/projects/view' ? queryHint(url, 'id') : undefined
 }

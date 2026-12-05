@@ -1,5 +1,4 @@
 import { Effect } from 'effect'
-import type { CSSProperties } from 'react'
 
 import { deploymentBrand } from '#contracts/deployment-brand.ts'
 import type { BrandConfig } from '#contracts/deployment-brand.ts'
@@ -66,10 +65,10 @@ export const loadBrand = function loadBrand(
  * Emit preferences before paint without a client-side, cross-workspace brand cache.
  *
  * @param {BrandConfig} brand The resolved brand preferences.
- * @returns {CSSProperties} The configured CSS custom properties for theme colors.
+ * @returns {Record<string, string>} The configured CSS custom properties for theme colors.
  */
-export const brandStyles = function brandStyles(brand: BrandConfig): CSSProperties {
-  const styles: CSSProperties & Record<string, string> = {}
+export const brandStyles = function brandStyles(brand: BrandConfig): Record<string, string> {
+  const styles: Record<string, string> = {}
   if (isNonEmptyText(brand.accent)) {
     styles['--light-accent'] = brand.accent
     styles['--dark-accent'] = brand.accent

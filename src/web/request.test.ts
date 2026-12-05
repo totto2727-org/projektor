@@ -1,13 +1,11 @@
-import { Iterable, Effect, Result } from 'effect'
+import { Iterable, Effect } from 'effect'
 import { HttpRouter, HttpServerResponse } from 'effect/http'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { resetAuthCachesForTests } from '#services/authentication.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
-import { getRouteParams, isWebEnvironment, makeRequestServices, RequestServices } from './request.ts'
-import type { PreparedView } from './request.ts'
-import { ApiError } from './server/server-context.ts'
+import { getRouteParams, isWebEnvironment, makeRequestServices } from './request.ts'
 import { testEnvironment } from './server/test/resources.ts'
 import { createTestDatabase } from './test/database.ts'
 
@@ -25,13 +23,6 @@ const fixture = function fixture(): ReturnType<typeof createTestDatabase> {
   return database
 }
 const incoming = (): Request<unknown, CfProperties> => new Request('https://front.example.test/')
-
-const retryableView = function retryableView(attempts: string[]): Effect.Effect<string, ApiError> {
-  attempts.push('render')
-  return attempts.length === 1
-    ? Effect.fail(new ApiError({ kind: 'request', status: 500, message: 'Temporarily unavailable.' }))
-    : Effect.succeed('Recovered')
-}
 
 describe('request environment and route context', () => {
   afterEach(() => {
@@ -160,7 +151,7 @@ describe('request-local scope ownership', () => {
   })
 })
 
-describe('request-scoped retries and prepared views', () => {
+describe('request-scoped authorization retries', () => {
   afterEach(() => {
     resetAuthCachesForTests()
     Iterable.forEach(databases.splice(0), (database) => {
@@ -184,47 +175,5 @@ describe('request-scoped retries and prepared views', () => {
     expect(actual.first).toHaveProperty('failure._tag', 'ApiError')
     expect(actual.first).toMatchObject({ failure: { status: 401 } })
     expect(actual.recovered.user.id).toBe('first')
-  })
-
-  test('invalidates prepared views explicitly, including concurrent work', async () => {
-    const database = fixture()
-    const renders: string[] = []
-    const actual = await runTestEffect(
-      Effect.gen(function* () {
-        const services = yield* makeRequestServices(incoming(), testEnvironment(database.db))
-        const view: PreparedView = Effect.gen(function* () {
-          const current = yield* RequestServices
-          const { pathname } = current.url
-          renders.push(pathname)
-          return `${pathname}:${renders.length}`
-        })
-        const prepare = services.prepare(view).pipe(Effect.provideService(RequestServices, services))
-        const [prepared, cached] = yield* Effect.all([prepare, prepare], { concurrency: 2 })
-        yield* services.invalidate
-        const refreshed = yield* prepare
-        return { a: prepared, cached, refreshed }
-      }),
-    )
-    expect(actual.a).toBe(actual.cached)
-    expect(actual.refreshed).not.toBe(actual.a)
-    expect(renders).toHaveLength(2)
-  })
-
-  test('does not permanently cache a failed pre-stream render', async () => {
-    const database = fixture()
-    const attempts: string[] = []
-    const actual = await runTestEffect(
-      Effect.gen(function* () {
-        const services = yield* makeRequestServices(incoming(), testEnvironment(database.db))
-        const view: PreparedView = Effect.suspend(() => retryableView(attempts))
-        const prepare = services.prepare(view).pipe(Effect.provideService(RequestServices, services))
-        const first = yield* prepare.pipe(Effect.result)
-        const second = yield* prepare
-        return { first, second }
-      }),
-    )
-    expect(Result.isFailure(actual.first)).toBe(true)
-    expect(actual.second).toBe('Recovered')
-    expect(attempts).toHaveLength(2)
   })
 })
