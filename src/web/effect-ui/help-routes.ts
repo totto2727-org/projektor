@@ -32,7 +32,7 @@ export const helpResponse = (
       onNone: () => HELP_PATH,
       onSome: (url) => `${HELP_PATH}${url.search}`,
     })
-    const rendered = yield* HtmlServer.renderToHtml(HelpPage, { brand, returnTo })
+    const rendered = yield* HtmlServer.renderToHtml(HelpPage, { brand, returnTo }, { includeProps: true })
     if (Array.isReadonlyArrayNonEmpty(rendered.failures)) {
       yield* Effect.logError('Effect UI Help page failed to render.', rendered.failures)
       return HttpServerResponse.text('Unable to render Help.', {

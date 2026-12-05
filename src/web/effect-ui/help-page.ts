@@ -73,6 +73,7 @@ export const HelpPage = Html.component({
   head: ({ props: { brand } }) => [
     Head.title(`Help · ${brand.name}`),
     HtmlHead.lang('en'),
+    HtmlHead.bodyData('data-projektor-page', 'help'),
     HtmlHead.meta({ name: 'description', content: `A glossary and typical workflow for ${brand.name}.` }),
     HtmlHead.link({ rel: 'icon', href: brand.logoUrl ?? '/favicon.svg' }),
     HtmlHead.link({ rel: 'apple-touch-icon', href: brand.logoUrl ?? '/icon-192.png' }),

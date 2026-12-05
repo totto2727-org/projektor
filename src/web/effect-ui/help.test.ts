@@ -31,7 +31,8 @@ describe('public Help in Effect UI', () => {
       language: page.documentElement.lang,
       title: page.title,
       heading: page.querySelector('main h1')?.textContent,
-    }).toStrictEqual({ language: 'en', title: 'Help · Projektor', heading: 'Getting started' })
+      marker: page.body.dataset.projektorPage,
+    }).toStrictEqual({ language: 'en', title: 'Help · Projektor', heading: 'Getting started', marker: 'help' })
     expect({
       glossary: page.querySelector('dl dd')?.textContent,
       workflow: page.querySelector('ol li:last-child')?.textContent,
