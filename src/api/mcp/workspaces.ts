@@ -17,7 +17,12 @@ import { ValidationError } from '#contracts/errors.ts'
 import { DeleteWorkspaceInput } from '#contracts/inputs/workspaces.ts'
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, PLAIN_WRITE, READ } from './annotations.ts'
-import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
+import {
+  objectInputSchema,
+  requiredObjectInputSchema,
+  describedInputProperty,
+  requireStringArgument,
+} from './input-schema.ts'
 import type { MCPTool, PluginContext } from './types.ts'
 
 const currentWorkspace = async function currentWorkspace(ctx: PluginContext): Promise<typeof ApiWorkspace.Type> {
@@ -122,9 +127,7 @@ export const workspacesTools: MCPTool[] = [
     annotations: DESTRUCTIVE,
     description: 'Remove a member from the workspace. Owner only. Cannot remove yourself.',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string userId; direct calls still forward their supplied value.
-      const { userId } = input as { userId: string }
-      return removeMember(ctx, userId)
+      return removeMember(ctx, requireStringArgument(input.userId, 'userId'))
     },
     inputSchema: requiredObjectInputSchema(['userId'], {
       userId: describedInputProperty('string', 'ID of the user to remove'),
@@ -135,9 +138,8 @@ export const workspacesTools: MCPTool[] = [
     annotations: DESTRUCTIVE,
     description: "Change a workspace member's role. Owner only.",
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string userId and a declared role; direct calls still reach service validation.
-      const { userId, role } = input as { userId: string; role: string }
-      return updateMemberRole(ctx, userId, { role })
+      const { userId, role } = input
+      return updateMemberRole(ctx, requireStringArgument(userId, 'userId'), { role })
     },
     inputSchema: requiredObjectInputSchema(['userId', 'role'], {
       userId: describedInputProperty('string', 'ID of the user whose role to change'),

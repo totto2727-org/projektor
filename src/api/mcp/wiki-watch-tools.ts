@@ -5,7 +5,12 @@ import { ValidationError, validationIssues } from '#contracts/errors.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 import { PLAIN_WRITE, READ } from './annotations.ts'
-import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
+import {
+  objectInputSchema,
+  requiredObjectInputSchema,
+  describedInputProperty,
+  requireStringArgument,
+} from './input-schema.ts'
 import { capPage, toPage } from './serialize.ts'
 import type { MCPTool } from './types.ts'
 
@@ -26,9 +31,8 @@ export const wikiWatchTools: MCPTool[] = [
       'Template pages (frontmatter template: true) never generate notifications even if ' +
       'watched directly or via a subtree.',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires slug; remaining watch options stay unknown for downstream validation.
-      const { slug, ...rest } = input as { slug: string; [key: string]: unknown }
-      return wikiWatchersService.watchWikiPage(ctx, slug, rest)
+      const { slug, ...rest } = input
+      return wikiWatchersService.watchWikiPage(ctx, requireStringArgument(slug, 'slug'), rest)
     },
     inputSchema: requiredObjectInputSchema(['slug'], {
       slug: describedInputProperty('string', 'Page ID or slug'),
@@ -44,9 +48,7 @@ export const wikiWatchTools: MCPTool[] = [
     annotations: PLAIN_WRITE,
     description: 'Stop watching a wiki page by id or slug (a no-op if not currently watched).',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string slug; direct calls still forward their supplied value.
-      const { slug } = input as { slug: string }
-      return wikiWatchersService.unwatchWikiPage(ctx, slug)
+      return wikiWatchersService.unwatchWikiPage(ctx, requireStringArgument(input.slug, 'slug'))
     },
     inputSchema: requiredObjectInputSchema(['slug'], { slug: describedInputProperty('string', 'Page ID or slug') }),
     name: 'unwatch_wiki_page',

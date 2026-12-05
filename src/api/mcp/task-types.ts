@@ -37,8 +37,7 @@ export const taskTypesTools: MCPTool[] = [
     annotations: IDEMPOTENT_WRITE,
     description: 'Update a task type (owner/admin only)',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- MCP validates the object schema; direct calls still destructure and enumerate fields before the id check.
-      const { id, ...fields } = input as Record<string, unknown>
+      const { id, ...fields } = input
       if (!Predicate.isString(id) || String.isEmpty(id)) {
         throw new ValidationError(validationIssues(['id is required'], {}))
       }
@@ -58,8 +57,7 @@ export const taskTypesTools: MCPTool[] = [
     annotations: DESTRUCTIVE,
     description: 'Delete a task type (owner/admin only). Fails if the type is in use by any issues.',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- MCP validates the object schema; the following string check validates id for direct calls.
-      const { id } = input as Record<string, unknown>
+      const { id } = input
       if (!Predicate.isString(id) || String.isEmpty(id)) {
         throw new ValidationError(validationIssues(['id is required'], {}))
       }

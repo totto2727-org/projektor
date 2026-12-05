@@ -18,11 +18,11 @@ import type { MCPTool } from './types.ts'
 /**
  * Claim_issue names the session `agentId`; heartbeat/end call it `id`. Accept both.
  *
- * @param {unknown} input The raw agent-session arguments.
+ * @param {Readonly<Record<string, unknown>>} input The parsed agent-session argument object.
  * @returns {unknown} Arguments with the session identifier under id after checking for conflicts.
  */
-const withIdAlias = function withIdAlias(input: unknown): unknown {
-  const { agentId, ...rest } = (input ?? {}) as { agentId?: unknown; id?: unknown }
+const withIdAlias = function withIdAlias(input: Readonly<Record<string, unknown>>): unknown {
+  const { agentId, ...rest } = input
   if (Predicate.isNullish(agentId)) {
     return rest
   }

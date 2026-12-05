@@ -129,12 +129,13 @@ export type ShapeOpts = z.infer<typeof ShapeOptsSchema>
  * Pulls the MCP-only view/verbose/fields options out of the raw tool input before it
  * reaches the (`.strict()`) service schema, validating them first.
  *
- * @param {unknown} input The unvalidated MCP tool input.
+ * @param {Readonly<Record<string, unknown>>} input The MCP argument object with unvalidated shaping fields.
  * @returns {{rest: Record<string, unknown>} & ShapeOpts} The validated shaping options and remaining service input.
  */
-export const splitShapeOpts = function splitShapeOpts(input: unknown): { rest: Record<string, unknown> } & ShapeOpts {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Keep JavaScript destructuring of direct primitive inputs; shaping fields are validated below.
-  const { view, verbose, fields, ...rest } = (input ?? {}) as Record<string, unknown>
+export const splitShapeOpts = function splitShapeOpts(
+  input: Readonly<Record<string, unknown>>,
+): { rest: Record<string, unknown> } & ShapeOpts {
+  const { view, verbose, fields, ...rest } = input
   const result = ShapeOptsSchema.safeParse(
     fieldsInOrder([
       ['view', view],

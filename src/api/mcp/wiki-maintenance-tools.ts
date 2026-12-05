@@ -1,7 +1,12 @@
 import * as wikiService from '#api/services/wiki.ts'
 
 import { PLAIN_WRITE, READ } from './annotations.ts'
-import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
+import {
+  objectInputSchema,
+  requiredObjectInputSchema,
+  describedInputProperty,
+  requireStringArgument,
+} from './input-schema.ts'
 import { toPage } from './serialize.ts'
 import type { MCPTool } from './types.ts'
 import { INCLUDE_WORKSPACE_PAGES_PROPERTY } from './wiki-tool-fields.ts'
@@ -31,9 +36,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
       'URL (id-backed, so renames never break a backlink). Each result includes a snippet of ' +
       "the citing text when it can still be located in the source page's current content.",
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string slug; direct calls still forward their supplied value.
-      const { slug } = input as { slug: string }
-      return wikiService.getWikiBacklinks(ctx, slug)
+      return wikiService.getWikiBacklinks(ctx, requireStringArgument(input.slug, 'slug'))
     },
     inputSchema: requiredObjectInputSchema(['slug'], {
       slug: describedInputProperty('string', 'Page ID or slug to find backlinks for'),
@@ -84,9 +87,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
     annotations: READ,
     description: 'List revision history for a wiki page',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string slug; direct calls still forward their supplied value.
-      const { slug } = input as { slug: string }
-      return wikiService.listWikiRevisions(ctx, slug)
+      return wikiService.listWikiRevisions(ctx, requireStringArgument(input.slug, 'slug'))
     },
     inputSchema: requiredObjectInputSchema(['slug'], { slug: { type: 'string' } }),
     name: 'list_wiki_revisions',
@@ -95,8 +96,8 @@ export const wikiMaintenanceTools: MCPTool[] = [
     annotations: READ,
     description: 'Get the content of a specific wiki revision by its ID',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires slug and revisionId strings; direct calls still forward both values.
-      const { slug, revisionId } = input as { slug: string; revisionId: string }
+      const slug = requireStringArgument(input.slug, 'slug')
+      const revisionId = requireStringArgument(input.revisionId, 'revisionId')
       return wikiService.getWikiRevision(ctx, slug, revisionId)
     },
     inputSchema: requiredObjectInputSchema(['slug', 'revisionId'], {
@@ -114,13 +115,9 @@ export const wikiMaintenanceTools: MCPTool[] = [
       "update_wiki_page/patch_wiki_page's conflict responses (--- base / +++ current, " +
       '@@ hunk headers).',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires slug and revisionId; direct calls and optional against are forwarded unchanged.
-      const { slug, revisionId, against } = input as {
-        slug: string
-        revisionId: string
-        against?: string
-      }
-      return wikiService.getWikiRevisionDiff(ctx, slug, revisionId, { against })
+      const slug = requireStringArgument(input.slug, 'slug')
+      const revisionId = requireStringArgument(input.revisionId, 'revisionId')
+      return wikiService.getWikiRevisionDiff(ctx, slug, revisionId, { against: input.against })
     },
     inputSchema: requiredObjectInputSchema(['slug', 'revisionId'], {
       slug: { type: 'string' },
@@ -138,9 +135,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
       'other content edit — including its conflict check, so a concurrent edit racing the ' +
       'stamp is rejected rather than reverted. Not allowed for viewers.',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string slug; direct calls still forward their supplied value.
-      const { slug } = input as { slug: string }
-      return wikiService.verifyWikiPage(ctx, slug)
+      return wikiService.verifyWikiPage(ctx, requireStringArgument(input.slug, 'slug'))
     },
     inputSchema: requiredObjectInputSchema(['slug'], {
       slug: describedInputProperty('string', 'Page ID or slug'),

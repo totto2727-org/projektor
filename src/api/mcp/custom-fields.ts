@@ -9,7 +9,12 @@ import {
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, READ } from './annotations.ts'
-import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
+import {
+  objectInputSchema,
+  requiredObjectInputSchema,
+  describedInputProperty,
+  optionalStringArgument,
+} from './input-schema.ts'
 import type { MCPTool } from './types.ts'
 
 export const customFieldsTools: MCPTool[] = [
@@ -17,8 +22,7 @@ export const customFieldsTools: MCPTool[] = [
     annotations: READ,
     description: 'List all custom field definitions for the workspace',
     async handler(input, ctx) {
-      const { projectId } = (input ?? {}) as { projectId?: string }
-      return listCustomFieldDefs(ctx, projectId)
+      return listCustomFieldDefs(ctx, optionalStringArgument(input.projectId, 'projectId'))
     },
     inputSchema: objectInputSchema({
       projectId: describedInputProperty(
@@ -47,8 +51,7 @@ export const customFieldsTools: MCPTool[] = [
     annotations: IDEMPOTENT_WRITE,
     description: 'Update a custom field definition label or options (owner/admin only)',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- MCP validates the object schema; direct calls still destructure and enumerate fields before the id check.
-      const { id, ...fields } = input as Record<string, unknown>
+      const { id, ...fields } = input
       if (!Predicate.isString(id) || String.isEmpty(id)) {
         throw new ValidationError(validationIssues(['id is required'], {}))
       }
@@ -65,8 +68,7 @@ export const customFieldsTools: MCPTool[] = [
     annotations: DESTRUCTIVE,
     description: 'Delete a custom field definition (owner/admin only). Fails if any issues have values for this field.',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- MCP validates the object schema; the following string check validates id for direct calls.
-      const { id } = input as Record<string, unknown>
+      const { id } = input
       if (!Predicate.isString(id) || String.isEmpty(id)) {
         throw new ValidationError(validationIssues(['id is required'], {}))
       }

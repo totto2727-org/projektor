@@ -6,7 +6,12 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
 import { CREATE, DESTRUCTIVE, PLAIN_WRITE } from './annotations.ts'
-import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
+import {
+  objectInputSchema,
+  requiredObjectInputSchema,
+  describedInputProperty,
+  requireStringArgument,
+} from './input-schema.ts'
 import type { MCPTool } from './types.ts'
 import { WELL_KNOWN_TYPES } from './wiki-tool-fields.ts'
 
@@ -174,9 +179,8 @@ export const wikiEditTools: MCPTool[] = [
       'Delete a wiki page by slug (not allowed for viewers). By default any child pages are ' +
       "promoted to the deleted page's parent; pass cascade=true to delete the whole subtree instead.",
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires slug; cascade remains unknown for the downstream delete-options schema.
-      const { slug, cascade } = input as { slug: string; cascade?: unknown }
-      return wikiService.deleteWikiPage(ctx, slug, { cascade })
+      const { slug, cascade } = input
+      return wikiService.deleteWikiPage(ctx, requireStringArgument(slug, 'slug'), { cascade })
     },
     inputSchema: requiredObjectInputSchema(['slug'], {
       slug: { type: 'string' },

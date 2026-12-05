@@ -2,7 +2,12 @@ import * as wikiDraftsService from '#api/services/wiki-drafts.ts'
 import * as wikiService from '#api/services/wiki.ts'
 
 import { DESTRUCTIVE, PLAIN_WRITE, READ } from './annotations.ts'
-import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
+import {
+  objectInputSchema,
+  requiredObjectInputSchema,
+  describedInputProperty,
+  requireStringArgument,
+} from './input-schema.ts'
 import type { MCPTool } from './types.ts'
 
 const DEFAULT_WIKI_TRASH_LIMIT = 50
@@ -20,9 +25,7 @@ export const wikiLifecycleTools: MCPTool[] = [
       'so a stale draft hits the normal conflict response instead of silently clobbering ' +
       "someone else's newer edit.",
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string slug; direct calls still forward their supplied value.
-      const { slug } = input as { slug: string }
-      return wikiDraftsService.getWikiDraft(ctx, slug)
+      return wikiDraftsService.getWikiDraft(ctx, requireStringArgument(input.slug, 'slug'))
     },
     inputSchema: requiredObjectInputSchema(['slug'], { slug: describedInputProperty('string', 'Page ID or slug') }),
     name: 'get_wiki_draft',
@@ -36,9 +39,8 @@ export const wikiLifecycleTools: MCPTool[] = [
       'debounce their own call frequency (e.g. ~1s after the last edit) — this tool does ' +
       'no server-side throttling.',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires slug; draft fields remain unknown for the downstream draft schema.
-      const { slug, ...rest } = input as { slug: string; [key: string]: unknown }
-      return wikiDraftsService.saveWikiDraft(ctx, slug, rest)
+      const { slug, ...rest } = input
+      return wikiDraftsService.saveWikiDraft(ctx, requireStringArgument(slug, 'slug'), rest)
     },
     inputSchema: requiredObjectInputSchema(['slug', 'title', 'content'], {
       slug: describedInputProperty('string', 'Page ID or slug'),
@@ -59,9 +61,7 @@ export const wikiLifecycleTools: MCPTool[] = [
       'is none). Call this after a successful publish, or whenever the user explicitly ' +
       'discards unsaved changes.',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string slug; direct calls still forward their supplied value.
-      const { slug } = input as { slug: string }
-      return wikiDraftsService.discardWikiDraft(ctx, slug)
+      return wikiDraftsService.discardWikiDraft(ctx, requireStringArgument(input.slug, 'slug'))
     },
     inputSchema: requiredObjectInputSchema(['slug'], { slug: describedInputProperty('string', 'Page ID or slug') }),
     name: 'discard_wiki_draft',
@@ -98,9 +98,7 @@ export const wikiLifecycleTools: MCPTool[] = [
       "restored page's parent may itself still be trashed; if so the page appears as a " +
       'root until the parent is also restored.',
     async handler(input, ctx) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The MCP schema requires a string trashed-page id; direct calls still forward their supplied value.
-      const { id } = input as { id: string }
-      return wikiService.undeleteWikiPage(ctx, id)
+      return wikiService.undeleteWikiPage(ctx, requireStringArgument(input.id, 'id'))
     },
     inputSchema: requiredObjectInputSchema(['id'], { id: describedInputProperty('string', 'Trashed page ID') }),
     name: 'undelete_wiki_page',
