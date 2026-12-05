@@ -1,7 +1,6 @@
 import { isNull, or, sql } from 'drizzle-orm'
 import type { QueryWithTypings, SQL } from 'drizzle-orm'
 import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
-import type { Types } from 'effect'
 import { Iterable, Effect, Schema, String, Predicate } from 'effect'
 
 import { sanitizeFtsQuery } from '#commands/sql.ts'
@@ -27,7 +26,6 @@ import type { CoreEnvironment } from '#core/environment.ts'
 import { schema } from '#db'
 import { listAttachments } from '#services/files.ts'
 import * as wikiData from '#services/wiki.ts'
-import type { WikiSeed } from '@/features/wiki/wiki-page-client.tsx'
 
 import {
   dataError,
@@ -40,8 +38,7 @@ import type { RequestScope } from './scope.ts'
 import { pageFreshness as freshness, readAuthorizedWikiPage } from './wiki-policy.ts'
 
 type Seed = typeof WikiSeedDataSchema.Type
-type WikiFields = Types.Mutable<Required<Omit<Seed, 'projects' | 'tree' | 'draftRevision'>>>
-type WikiPageData = Types.Simplify<WikiFields & Pick<WikiSeed, 'projects' | 'tree'> & { draftRevision: string | null }>
+type WikiPageData = Seed & Required<Pick<Seed, 'draftRevision'>>
 
 const wikiFilterStatus = Schema.String.pipe(
   Schema.decodeTo(Schema.Literals(['draft', 'current', 'stale', 'deprecated'])),
@@ -74,7 +71,7 @@ const wikiRouteMode = function wikiRouteMode(url: URL): 'create' | 'edit' | 'rea
 const wikiRouteInput = function wikiRouteInput(
   url: URL,
   slug: string | undefined,
-): Pick<WikiSeed, 'slug' | 'filterType' | 'filterStatus' | 'filterTags' | 'searchQuery'> {
+): Pick<Seed, 'slug' | 'filterType' | 'filterStatus' | 'filterTags' | 'searchQuery'> {
   return {
     slug: slug ?? url.searchParams.get('slug') ?? url.searchParams.get('id') ?? '',
     filterType: url.searchParams.get('type') ?? '',
@@ -130,8 +127,8 @@ const wikiQueryVisibility = function wikiQueryVisibility(
 
 const wikiTree = function wikiTree(
   treeRows: Effect.Success<ReturnType<typeof wikiData.listWikiTreeRows>>,
-): WikiSeed['tree'] {
-  const nodes = new Map<string, { node: WikiSeed['tree'][number]; parentId: string | null }>()
+): Seed['tree'] {
+  const nodes = new Map<string, { node: Seed['tree'][number]; parentId: string | null }>()
   Iterable.forEach(treeRows, (item) => {
     nodes.set(item.id, {
       parentId: item.parentId,
@@ -144,7 +141,7 @@ const wikiTree = function wikiTree(
       },
     })
   })
-  const roots: WikiSeed['tree'] = []
+  const roots: Seed['tree'] = []
   Iterable.forEach(nodes.values(), ({ node, parentId }) => {
     const parent =
       Predicate.isNotNullish(parentId) && String.isNonEmpty(parentId) ? nodes.get(parentId)?.node : undefined

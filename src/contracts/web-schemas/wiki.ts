@@ -1,7 +1,6 @@
 import { Schema } from 'effect'
 
 import { structInOrder } from '#contracts/ordered-schema.ts'
-import type { WikiSeed } from '@/features/wiki/wiki-page-client.tsx'
 
 const strings = Schema.mutable(Schema.Array(Schema.String))
 const nullable = Schema.NullOr(Schema.String)
@@ -89,14 +88,15 @@ export const Published = structInOrder([
 ])
 export const DraftPrecondition = Schema.Struct({ expectedDraftRevision: nullable })
 
-export const TreeNode: Schema.Codec<WikiSeed['tree'][number]> = Schema.suspend(() =>
-  structInOrder([
-    ['id', Schema.String],
-    ['slug', Schema.String],
-    ['title', Schema.String],
-    ['type', nullable],
-    ['children', Schema.mutable(Schema.Array(TreeNode))],
-  ]),
+const TreeLeaf = structInOrder([
+  ['id', Schema.String],
+  ['slug', Schema.String],
+  ['title', Schema.String],
+  ['type', nullable],
+])
+type WikiTreeNode = typeof TreeLeaf.Type & { children: WikiTreeNode[] }
+export const TreeNode: Schema.Codec<WikiTreeNode> = Schema.suspend(() =>
+  Schema.Struct({ ...TreeLeaf.fields, children: Schema.mutable(Schema.Array(TreeNode)) }),
 )
 export const Tree = Schema.mutable(Schema.Array(TreeNode))
 

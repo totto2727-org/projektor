@@ -8,7 +8,14 @@ import { HtmlServer } from 'effect/ui/html'
 import type { document as viteDocument } from 'virtual:effect/ui/document'
 
 import { HTTP_BAD_REQUEST, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
-import { Created, DraftState, Published, WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
+import {
+  Created,
+  DraftRevision,
+  DraftState,
+  Published,
+  SavedDraft,
+  WikiSeedDataSchema,
+} from '#contracts/web-schemas/wiki.ts'
 import { MAX_PAGE_CONTENT_LENGTH, MAX_PAGE_TITLE_LENGTH, MAX_SLUG_LENGTH } from '#contracts/wiki-limits.ts'
 import { browserRequest, coreResult } from '@/core.ts'
 import { RequestServices } from '@/request.ts'
@@ -30,10 +37,16 @@ const slug = Schema.String.check(
   Schema.isPattern(/^[a-z0-9-]+$/u),
 )
 const Create = Schema.Struct({ title, content, slug })
-const Publish = Schema.Struct({ title, content, baseRevisionId: Schema.String, expectedDraftRevision: Schema.String })
+const EditorFields = Schema.Struct({ title, content })
+const FormRevision = Schema.Struct({
+  baseRevisionId: Schema.String,
+  expectedDraftRevision: Schema.String,
+  intent: Schema.Literals(['publish', 'save-draft', 'discard-draft']),
+})
 
 const decodeCreate = Schema.decodeEffect(Create)
-const decodePublish = Schema.decodeEffect(Publish)
+const decodeEditor = Schema.decodeEffect(EditorFields)
+const isFormRevision = Schema.is(FormRevision)
 const formText = (form: FormData, name: string): string => {
   const value = form.get(name)
   return Predicate.isString(value) ? value : ''
@@ -129,6 +142,70 @@ const supplementalPage = (
     }),
   )
 
+const updatePage = Effect.fn('Web.wiki.updatePage')(function* (
+  context: Effect.Success<ReturnType<typeof resolveFunctionContext>>,
+  values: typeof EditorFields.Encoded & { slug: string },
+  form: FormData,
+) {
+  const revision: unknown = {
+    baseRevisionId: form.get('baseRevisionId'),
+    expectedDraftRevision: form.get('expectedDraftRevision'),
+    intent: form.get('intent'),
+  }
+  if (!isFormRevision(revision)) {
+    return yield* new ScopeError(HTTP_BAD_REQUEST, 'The wiki edit action and revision fields are required.')
+  }
+  const slugValue = values.slug
+  const path = `/wiki/${encodeURIComponent(slugValue)}`
+  const precondition = {
+    // oxlint-disable-next-line unicorn/no-null -- The Core draft precondition requires null when no draft head exists.
+    expectedDraftRevision: revision.expectedDraftRevision || null,
+  }
+  if (revision.intent === 'discard-draft') {
+    yield* runBrowserCommand(context, ({ core, proof }) =>
+      coreResult(DraftRevision, core.webDiscardWikiDraft(proof, slugValue, precondition)),
+    )
+    return `${path}/edit`
+  }
+
+  const edit = yield* decodeEditor(values)
+  const payload = {
+    title: edit.title,
+    content: edit.content,
+    // oxlint-disable-next-line unicorn/no-null -- The Core editor contract requires null when no base revision exists.
+    baseRevisionId: revision.baseRevisionId || null,
+    ...precondition,
+  }
+  if (revision.intent === 'save-draft') {
+    yield* runBrowserCommand(context, ({ core, proof }) =>
+      coreResult(SavedDraft, core.webSaveWikiDraft(proof, slugValue, payload)),
+    )
+    return `${path}/edit`
+  }
+
+  yield* runBrowserCommand(context, ({ core, proof }) =>
+    coreResult(Published, core.webPublishWikiPage(proof, slugValue, payload)),
+  )
+  return path
+})
+
+const createPage = Effect.fn('Web.wiki.createPage')(function* (
+  context: Effect.Success<ReturnType<typeof resolveFunctionContext>>,
+  values: typeof Create.Encoded,
+) {
+  const input = yield* decodeCreate(values)
+  const created = yield* runBrowserCommand(context, ({ core, proof }) =>
+    coreResult(
+      Created,
+      core.webCreateWikiPage(proof, {
+        ...input,
+        ...(Predicate.isNotNullish(context.projectId) ? { projectId: context.projectId } : {}),
+      }),
+    ),
+  )
+  return `/wiki/${encodeURIComponent(created.slug)}`
+})
+
 const submit = (
   document: typeof viteDocument,
   slugValue?: string,
@@ -144,49 +221,16 @@ const submit = (
       title: formText(form, 'title'),
       content: formText(form, 'content'),
       slug: formText(form, 'slug'),
-      baseRevisionId: formText(form, 'baseRevisionId'),
-      expectedDraftRevision: formText(form, 'expectedDraftRevision'),
     }
     return yield* Effect.gen(function* () {
-      const input = yield* Predicate.isNotNullish(slugValue) ? decodePublish(values) : decodeCreate(values)
       const workspaceSlug = services.url.searchParams.get('workspace') ?? undefined
       const projectId = services.url.searchParams.get('projectId') ?? undefined
       const context = yield* resolveFunctionContext({ workspaceSlug, projectId }, { requireWorkspace: true })
-      const target =
-        'slug' in input
-          ? (yield* runBrowserCommand(context, ({ core, proof }) =>
-              coreResult(
-                Created,
-                core.webCreateWikiPage(proof, {
-                  ...input,
-                  ...(Predicate.isNotNullish(context.projectId) ? { projectId: context.projectId } : {}),
-                }),
-              ),
-            )).slug
-          : yield* Effect.gen(function* () {
-              if (Predicate.isNullish(slugValue)) {
-                return yield* Effect.die('Missing wiki slug')
-              }
-              yield* runBrowserCommand(context, ({ core, proof }) =>
-                coreResult(
-                  Published,
-                  core.webPublishWikiPage(proof, slugValue, {
-                    title: input.title,
-                    content: input.content,
-                    // oxlint-disable-next-line unicorn/no-null -- The publication contract requires explicit null for an absent base revision.
-                    baseRevisionId: input.baseRevisionId || null,
-                    // oxlint-disable-next-line unicorn/no-null -- The draft precondition contract requires explicit null when no draft exists.
-                    expectedDraftRevision: input.expectedDraftRevision || null,
-                  }),
-                ),
-              )
-              return slugValue
-            })
+      const target = yield* Predicate.isNullish(slugValue)
+        ? createPage(context, values)
+        : updatePage(context, { ...values, slug: slugValue }, form)
       return HttpServerResponse.redirect(
-        wikiHref(
-          { workspaceSlug: context.workspaceSlug ?? '', projectId: context.projectId ?? '' },
-          `/wiki/${encodeURIComponent(target)}`,
-        ),
+        wikiHref({ workspaceSlug: context.workspaceSlug ?? '', projectId: context.projectId ?? '' }, target),
         { status: 303, headers: HEADERS },
       )
     }).pipe(

@@ -106,7 +106,26 @@ const Editor = Html.component({
           .attr('type', 'hidden')
           .attr('name', 'expectedDraftRevision')
           .attr('value', seed.draftRevision ?? ''),
-        html.button.attr('type', 'submit').children(create ? 'Create page' : 'Publish changes'),
+        html.button
+          .attr('type', 'submit')
+          .attr('name', 'intent')
+          .attr('value', 'publish')
+          .children(create ? 'Create page' : 'Publish changes'),
+        create
+          ? undefined
+          : html.button
+              .attr('type', 'submit')
+              .attr('name', 'intent')
+              .attr('value', 'save-draft')
+              .children('Save private draft'),
+        create || !seed.draft
+          ? undefined
+          : html.button
+              .attr('type', 'submit')
+              .attr('name', 'intent')
+              .attr('value', 'discard-draft')
+              .attr('formnovalidate', '')
+              .children('Discard private draft'),
       )
   },
 })

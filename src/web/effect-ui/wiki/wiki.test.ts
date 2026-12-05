@@ -60,6 +60,20 @@ const fixture = (): {
 const page = async (response: Response): Promise<Document> =>
   new DOMParser().parseFromString(await response.text(), 'text/html')
 
+const postForm = (body: Record<string, string>): RequestInit => ({
+  method: 'POST',
+  headers: { origin: ORIGIN },
+  body: new URLSearchParams(body),
+})
+
+const revisionFields = (document: Document): { baseRevisionId: string; expectedDraftRevision: string } => {
+  const base = document.querySelector<HTMLInputElement>('input[name="baseRevisionId"]')
+  const draft = document.querySelector<HTMLInputElement>('input[name="expectedDraftRevision"]')
+  assert(base)
+  assert(draft)
+  return { baseRevisionId: base.value, expectedDraftRevision: draft.value }
+}
+
 describe('native wiki router', () => {
   afterEach(() => {
     databases.splice(0).forEach((database) => {
@@ -95,6 +109,40 @@ describe('native wiki router', () => {
     expect({ title: nested?.textContent, current: nested?.getAttribute('aria-current') }).toStrictEqual({
       title: 'Child',
       current: 'page',
+    })
+  })
+
+  test('saves a private draft without publishing and rejects a stale discard', async () => {
+    const { request } = fixture()
+    const scope = '?workspace=team&scope=workspace'
+    const published = `/wiki/draft-test${scope}`
+    const edit = `/wiki/draft-test/edit${scope}`
+    const created = await request(
+      `/wiki/new${scope}`,
+      postForm({ title: 'Draft test', slug: 'draft-test', content: 'Published body' }),
+    )
+    assert(created.status === 303)
+    const editor = await page(await request(edit))
+    const revision = revisionFields(editor)
+    const saved = await request(
+      edit,
+      postForm({ ...revision, title: 'My draft', content: 'Private text', intent: 'save-draft' }),
+    )
+    const stale = await request(edit, postForm({ ...revision, intent: 'discard-draft' }))
+    const reopened = await page(await request(edit))
+    const current = await page(await request(published))
+    expect({
+      save: saved.headers.get('location'),
+      discard: stale.status,
+      edit: reopened.querySelector('textarea')?.value,
+      published: current.querySelector('main p')?.textContent,
+    }).toStrictEqual({ save: edit, discard: 409, edit: 'Private text', published: 'Published body' })
+
+    const discarded = await request(edit, postForm({ ...revisionFields(reopened), intent: 'discard-draft' }))
+    const restored = await page(await request(edit))
+    expect({ status: discarded.status, content: restored.querySelector('textarea')?.value }).toStrictEqual({
+      status: 303,
+      content: 'Published body',
     })
   })
 })
@@ -170,23 +218,17 @@ describe('wiki history and mutations', () => {
     expect(created.status).toBe(303)
     const edit = await page(await request('/wiki/new-page/edit?workspace=team&scope=workspace'))
     expect(edit.querySelector('textarea')?.textContent).toBe('Hello')
-    const baseInput = edit.querySelector<HTMLInputElement>('input[name="baseRevisionId"]')
-    const draftInput = edit.querySelector<HTMLInputElement>('input[name="expectedDraftRevision"]')
-    assert(baseInput)
-    assert(draftInput)
-    const baseRevisionId = baseInput.value
-    const expectedDraftRevision = draftInput.value
-    const updated = await request('/wiki/new-page/edit?workspace=team&scope=workspace', {
-      method: 'POST',
-      headers: { origin: ORIGIN },
-      body: new URLSearchParams({ title: 'New page', content: 'Updated', baseRevisionId, expectedDraftRevision }),
-    })
+    const revision = revisionFields(edit)
+    const editPath = '/wiki/new-page/edit?workspace=team&scope=workspace'
+    const updated = await request(
+      editPath,
+      postForm({ ...revision, title: 'New page', content: 'Updated', intent: 'publish' }),
+    )
     expect(updated.status).toBe(303)
-    const stale = await request('/wiki/new-page/edit?workspace=team&scope=workspace', {
-      method: 'POST',
-      headers: { origin: ORIGIN },
-      body: new URLSearchParams({ title: 'New page', content: 'Stale', baseRevisionId, expectedDraftRevision }),
-    })
+    const stale = await request(
+      editPath,
+      postForm({ ...revision, title: 'New page', content: 'Stale', intent: 'publish' }),
+    )
     const recovery = await page(stale)
     expect({
       status: stale.status,
