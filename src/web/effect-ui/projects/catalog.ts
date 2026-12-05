@@ -4,6 +4,7 @@ import { Html, HtmlHead } from 'effect/ui/html'
 import { Button, Input } from 'effect/ui/kit'
 
 import { DeploymentBrand } from '#contracts/deployment-brand.ts'
+import { hasMultipleItems } from '#contracts/item-count.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { MAX_PROJECT_DESCRIPTION_LENGTH, MAX_PROJECT_NAME_LENGTH } from '#contracts/project-limits.ts'
 import { WorkspaceMembershipSchema } from '#core/web/scope.ts'
@@ -35,7 +36,10 @@ const CreateProjectForm = Html.component({
     const options = html.props.workspaces.map(({ slug, name }) =>
       html.option.key(slug).attr('value', slug).children(name),
     )
-    const workspace = html.select.attr('name', 'workspaceSlug').attr('required', '').children(options)
+    const prompt = hasMultipleItems(html.props.workspaces)
+      ? html.option.attr('value', '').children('Select a workspace')
+      : undefined
+    const workspace = html.select.attr('name', 'workspaceSlug').attr('required', '').children(prompt, options)
     const name = html.input.attr('name', 'name').attr('required', '').attr('maxlength', String(MAX_PROJECT_NAME_LENGTH))
     const key = html.input.attr('name', 'key').attr('required', '').attr('pattern', '[A-Z][A-Z0-9]{0,9}')
     const description = html.textarea

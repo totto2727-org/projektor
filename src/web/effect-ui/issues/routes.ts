@@ -17,7 +17,8 @@ import {
   HTTP_UNAUTHORIZED,
 } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import type { WorkspaceMembership } from '#core/web/scope.ts'
+import { matchesProject, queryHint, readProjectHint } from '#core/web/scope.ts'
+import type { RequestScope, WorkspaceMembership } from '#core/web/scope.ts'
 import { renderMarkdownEffect } from '@/components/markdown/effect.ts'
 import type { RenderedMarkdown } from '@/components/markdown/render.ts'
 import { browserRequest } from '@/core.ts'
@@ -180,6 +181,20 @@ const projectWorkflowRows = (
         canEdit: access.interactive && isNonEmptyText(issue.project_id) && access.activeProjects.has(issue.project_id),
       }))
 
+const ambiguousProjects = (scope: RequestScope, url: URL): IssueListProps['projectChoices'] => {
+  if (scope.selection.kind !== 'selection-required' || scope.selection.target !== 'project') {
+    return undefined
+  }
+  const projectHint = readProjectHint(url)
+  const workspace = queryHint(url, 'workspace')
+  return isNonEmptyText(projectHint)
+    ? scope.projects.filter(
+        (project) =>
+          matchesProject(project, projectHint) && (!isNonEmptyText(workspace) || project.workspace_slug === workspace),
+      )
+    : undefined
+}
+
 const workspaceList = Effect.gen(function* () {
   const services = yield* RequestServices
   const scope = yield* services.scope({ requireWorkspace: true })
@@ -204,7 +219,8 @@ const workspaceList = Effect.gen(function* () {
     canCreate: false,
   }
   if (!selection) {
-    return props
+    const projectChoices = ambiguousProjects(scope, services.url)
+    return projectChoices ? { ...props, projectChoices } : props
   }
   const { workspace } = selection
   const project = selection.kind === 'project' ? selection.project : undefined

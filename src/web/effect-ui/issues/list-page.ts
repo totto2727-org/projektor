@@ -38,6 +38,7 @@ const ListProps = Schema.Struct({
   workspaces: Schema.Array(WorkspaceMembershipSchema),
   workspaceSlug: Schema.optional(Schema.String),
   projectId: Schema.optional(Schema.String),
+  projectChoices: Schema.optional(ProjectCatalogSchema),
   projects: ProjectCatalogSchema,
   canCreate: Schema.Boolean,
   issues: Schema.Array(ListRow),
@@ -292,6 +293,31 @@ const IssueCreate = Html.component({
   },
 })
 
+const PickIssueProject = Html.component({
+  name: 'ProjektorPickIssueProject',
+  props: Schema.Struct({ choices: ProjectCatalogSchema, view: IssueViewSchema }),
+  model: Model,
+  message: Schema.Never,
+}).make({
+  init: () => ({}),
+  update: ({ model }) => model,
+  view: (html) => {
+    const options = html.props.choices.map(({ id, name, workspace_name }) =>
+      html.option.key(id).attr('value', id).children(`${name} · ${workspace_name}`),
+    )
+    const prompt = html.option.attr('value', '').children('Select a project')
+    const select = html.select.attr('name', 'projectId').attr('required', '').children(prompt, options)
+    const view = html.input.attrs({ type: 'hidden', name: 'view', value: html.props.view })
+    const submit = Button(html, { props: { type: 'submit' } })
+      .class(issueSubmit)
+      .children('Continue')
+    return html.form
+      .attrs({ method: 'get', action: ISSUES_PATH })
+      .class('grid gap-2')
+      .children(html.h2.children('Select a project'), html.label.children('Project', select), view, submit)
+  },
+})
+
 export const IssueListPage = Html.component({
   name: 'ProjektorIssueListPage',
   props: ListProps,
@@ -306,6 +332,11 @@ export const IssueListPage = Html.component({
     const { workspaceSlug, current, title, workspaces, view, next } = props
     const workspaceList = current === 'workspace'
     const selectedWorkspace = isNonEmptyText(workspaceSlug)
+    const choices = props.projectChoices
+    const pickProject =
+      choices && Array.isReadonlyArrayNonEmpty(choices)
+        ? PickIssueProject(html, { props: { choices, view } })
+        : undefined
     const navigation = IssueNavigation(html, { props: { workspaceSlug, current } })
     const heading = html.h1.class('text-2xl font-bold').children(title)
     const workspaceLinks = workspaces.map((workspace) => {
@@ -330,6 +361,6 @@ export const IssueListPage = Html.component({
     return html.main
       .class('page-container space-y-5')
       .attr('id', 'main-content')
-      .children(navigation, heading, workspaceNavigation, views, filters, create, rows, pagination)
+      .children(navigation, heading, workspaceNavigation, pickProject, views, filters, create, rows, pagination)
   },
 })
