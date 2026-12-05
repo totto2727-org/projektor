@@ -4,10 +4,10 @@ import { describe, expect, test, vi } from 'vite-plus/test'
 
 import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 
-import { featureDatabase } from './features/planning/action-test-fixture.ts'
 import { downloadFile } from './file-download.ts'
 import { makeRequestServices, RequestServices } from './request.ts'
 import { testEnvironment } from './server/test/resources.ts'
+import { featureDatabase } from './test/feature-fixture.ts'
 
 const fixture = function fixture(
   contentType = 'image/png',

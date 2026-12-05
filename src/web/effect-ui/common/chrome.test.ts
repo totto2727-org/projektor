@@ -4,9 +4,9 @@ import { Effect, Predicate } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
 import { runTestEffect } from '#tests/run-effect.ts'
-import { featureDatabase } from '@/features/planning/action-test-fixture.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
 import { testEnvironment } from '@/server/test/resources.ts'
+import { featureDatabase } from '@/test/feature-fixture.ts'
 
 import { loadChrome } from './chrome.ts'
 

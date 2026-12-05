@@ -13,9 +13,9 @@ import {
 import { runTestEffect } from '#tests/run-effect.ts'
 import { sqliteRowFields } from '#tests/sqlite-records.ts'
 import { MAX_SERVER_FUNCTION_UPLOAD_BYTES } from '@/attachments.ts'
-import { featureDatabase, formData } from '@/features/planning/action-test-fixture.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
 import { inMemoryR2, testEnvironment } from '@/server/test/resources.ts'
+import { featureDatabase, formData } from '@/test/feature-fixture.ts'
 
 import { ATTACHMENT_UPLOAD_PATH } from './contract.ts'
 import { attachmentRoutes } from './routes.ts'

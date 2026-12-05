@@ -7,9 +7,9 @@ import { afterAll, assert, describe, expect, test } from 'vite-plus/test'
 
 import { HTTP_FORBIDDEN, HTTP_OK } from '#contracts/http-status.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
-import { featureDatabase } from '@/features/planning/action-test-fixture.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
 import { testEnvironment } from '@/server/test/resources.ts'
+import { featureDatabase } from '@/test/feature-fixture.ts'
 
 import { ProjectCatalog } from './catalog.ts'
 import { projectCatalogRoutes, projectOverviewRoutes } from './routes.ts'

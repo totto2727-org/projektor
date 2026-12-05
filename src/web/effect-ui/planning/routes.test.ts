@@ -8,10 +8,10 @@ import { afterAll, assert, describe, expect, test } from 'vite-plus/test'
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
-import { featureDatabase, planningIds } from '@/features/planning/action-test-fixture.ts'
 import { dateEpochStart } from '@/features/planning/helpers.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
 import { testEnvironment } from '@/server/test/resources.ts'
+import { featureDatabase, planningIds } from '@/test/feature-fixture.ts'
 
 import {
   CREATE_EPIC,
