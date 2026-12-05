@@ -1,0 +1,111 @@
+// @vitest-environment jsdom
+
+import { Context } from 'effect'
+import { HttpRouter } from 'effect/http'
+// oxlint-disable-next-line rules/no-effect-subpath-import -- Exercise the official native SSR document renderer.
+import { HtmlServer } from 'effect/ui/html'
+import { afterAll, afterEach, assert, describe, expect, test } from 'vite-plus/test'
+
+import { runTestEffect } from '#tests/run-effect.ts'
+import { makeRequestServices, RequestServices } from '@/request.ts'
+import { testEnvironment } from '@/server/test/resources.ts'
+import { createTestDatabase } from '@/test/database.ts'
+
+import { wikiRoutes } from './wiki-routes.ts'
+
+const ORIGIN = 'https://app.test'
+const TEMPLATE = '<!doctype html><html><head></head><body><!--app-html--></body></html>'
+const { dispose, handler } = HttpRouter.toWebHandler(
+  wikiRoutes((page) => HtmlServer.document(TEMPLATE, page)),
+  { disableLogger: true },
+)
+const databases: ReturnType<typeof createTestDatabase>[] = []
+const fixture = (): {
+  db: ReturnType<typeof createTestDatabase>
+  request: (path: string, init?: RequestInit) => Promise<Response>
+} => {
+  const db = createTestDatabase()
+  databases.push(db)
+  db.sqlite.exec(`
+    INSERT INTO workspaces (id,name,slug,created_at) VALUES ('workspace','Team','team',1);
+    INSERT INTO users (id,email,name,created_at) VALUES ('user','alice@example.test','Alice',1);
+    INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES ('workspace','user','member',1);
+    INSERT INTO wiki_pages (id,workspace_id,slug,title,content,created_by_id,updated_by_id,created_at,updated_at,tags) VALUES
+      ('page','workspace','guide','Guide','## Hello\n\n**Server** <script>alert(1)</script>','user','user',1,1,'[]');
+    INSERT INTO wiki_revisions (id,page_id,content,author_id,created_at) VALUES ('rev','page','Initial','user',1);
+    CREATE VIRTUAL TABLE wiki_fts USING fts5(page_id UNINDEXED,workspace_id UNINDEXED,title,content,tags);
+    INSERT INTO wiki_fts (page_id,workspace_id,title,content,tags) SELECT id,workspace_id,title,content,tags FROM wiki_pages;
+  `)
+  const env = testEnvironment(db.db, 'alice@example.test')
+  const request = async (path: string, init?: RequestInit): Promise<Response> => {
+    const incoming = new Request(`${ORIGIN}${path}`, init)
+    const services = await runTestEffect(makeRequestServices(incoming, env))
+    return handler(incoming, Context.make(RequestServices, services))
+  }
+  return { db, request }
+}
+
+const page = async (response: Response): Promise<Document> =>
+  new DOMParser().parseFromString(await response.text(), 'text/html')
+
+describe('native wiki router', () => {
+  afterEach(() => {
+    databases.splice(0).forEach((database) => {
+      database.close()
+    })
+  })
+
+  afterAll(dispose)
+
+  test('renders authorized wiki Markdown and navigation without scripts', async () => {
+    const { request } = fixture()
+    const response = await request('/wiki/guide?workspace=team&scope=workspace')
+    const document = await page(response)
+    expect(response.status).toBe(200)
+    expect(document.querySelector('main h1')?.textContent).toBe('Guide')
+    expect(document.querySelector('main strong')?.textContent).toBe('Server')
+    expect(document.querySelector('main script')).toBeNull()
+    expect(document.querySelector('nav a')?.getAttribute('href')).toContain('/wiki/guide?workspace=team')
+  })
+
+  test('serves a native create form and rejects cross-origin writes', async () => {
+    const { request } = fixture()
+    const path = '/wiki/new?workspace=team&scope=workspace'
+    const createPage = await page(await request(path))
+    expect(createPage.querySelector('form')?.getAttribute('method')).toBe('post')
+    expect(createPage.querySelector('input[name="slug"]')).not.toBeNull()
+    const form = new URLSearchParams({ title: 'New page', slug: 'new-page', content: 'Hello' })
+    const rejected = await request(path, { method: 'POST', headers: { origin: 'https://evil.test' }, body: form })
+    expect(rejected.status).toBe(403)
+  })
+
+  test('creates and publishes and rejects a stale publication', async () => {
+    const { request } = fixture()
+    const path = '/wiki/new?workspace=team&scope=workspace'
+    const form = new URLSearchParams({ title: 'New page', slug: 'new-page', content: 'Hello' })
+    const created = await request(path, { method: 'POST', headers: { origin: ORIGIN }, body: form })
+    expect(created.status).toBe(303)
+    const edit = await page(await request('/wiki/new-page/edit?workspace=team&scope=workspace'))
+    expect(edit.querySelector('textarea')?.textContent).toBe('Hello')
+    const baseInput = edit.querySelector<HTMLInputElement>('input[name="baseRevisionId"]')
+    const draftInput = edit.querySelector<HTMLInputElement>('input[name="expectedDraftRevision"]')
+    assert(baseInput)
+    assert(draftInput)
+    const baseRevisionId = baseInput.value
+    const expectedDraftRevision = draftInput.value
+    const updated = await request('/wiki/new-page/edit?workspace=team&scope=workspace', {
+      method: 'POST',
+      headers: { origin: ORIGIN },
+      body: new URLSearchParams({ title: 'New page', content: 'Updated', baseRevisionId, expectedDraftRevision }),
+    })
+    expect(updated.status).toBe(303)
+    const stale = await request('/wiki/new-page/edit?workspace=team&scope=workspace', {
+      method: 'POST',
+      headers: { origin: ORIGIN },
+      body: new URLSearchParams({ title: 'New page', content: 'Stale', baseRevisionId, expectedDraftRevision }),
+    })
+    expect(stale.status).toBe(409)
+    const published = await page(await request('/wiki/new-page?workspace=team&scope=workspace'))
+    expect(published.querySelector('main')?.textContent).toContain('Updated')
+  })
+})

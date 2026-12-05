@@ -1,0 +1,136 @@
+import { Schema } from 'effect'
+import { Head } from 'effect/ui'
+// oxlint-disable-next-line rules/no-effect-subpath-import -- Effect publishes its native HTML and Markdown APIs at this entry point.
+import { Html, HtmlHead, Markdown, MarkdownParser } from 'effect/ui/html'
+
+import { WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
+
+const Props = Schema.Struct({ seed: WikiSeedDataSchema })
+type Seed = typeof WikiSeedDataSchema.Type
+
+export const wikiHref = (seed: Pick<Seed, 'workspaceSlug' | 'projectId'>, path: string): string => {
+  const url = new URL(path, 'https://wiki.invalid')
+  url.searchParams.set('workspace', seed.workspaceSlug)
+  if (seed.projectId) {
+    url.searchParams.set('projectId', seed.projectId)
+  } else {
+    url.searchParams.set('scope', 'workspace')
+  }
+  return `${url.pathname}${url.search}`
+}
+const flatten = (nodes: Seed['tree']): Seed['tree'] => nodes.flatMap((node) => [node, ...flatten(node.children)])
+const pagePath = (slug: string): string => `/wiki/${encodeURIComponent(slug)}`
+
+const Navigation = Html.component({
+  name: 'WikiNavigation',
+  props: Props,
+  model: Schema.Struct({}),
+  message: Schema.Never,
+}).make({
+  init: () => ({}),
+  update: (page) => page.model,
+  view: (html) => {
+    const { seed } = html.props
+    const pages = flatten(seed.tree).map((node) => {
+      const link = wikiHref(seed, pagePath(node.slug))
+      return html.li.key(node.id).children(html.a.attr('href', link).children(node.title))
+    })
+    const create = wikiHref(seed, '/wiki/new')
+    return html.nav
+      .attr('aria-label', 'Wiki pages')
+      .children(
+        html.h2.children('Pages'),
+        html.ul.children(pages),
+        seed.publicViewer ? undefined : html.a.attr('href', create).children('Create page'),
+      )
+  },
+})
+
+const Editor = Html.component({
+  name: 'WikiEditor',
+  props: Props,
+  model: Schema.Struct({}),
+  message: Schema.Never,
+}).make({
+  init: () => ({}),
+  update: (page) => page.model,
+  view: (html) => {
+    const { seed } = html.props
+    const { page } = seed
+    const create = seed.mode === 'create'
+    const path = create ? '/wiki/new' : `${pagePath(seed.slug)}/edit`
+    const action = wikiHref(seed, path)
+    const title = seed.draft?.title ?? page?.title ?? seed.createTitle
+    const body = seed.draft?.content ?? page?.content ?? ''
+    return html.form
+      .attr('method', 'post')
+      .attr('action', action)
+      .children(
+        html.label.attr('for', 'wiki-title').children('Title (required)'),
+        html.input.attr('id', 'wiki-title').attr('name', 'title').attr('value', title).attr('required', ''),
+        create ? html.label.attr('for', 'wiki-slug').children('Slug (required)') : undefined,
+        create
+          ? html.input.attr('id', 'wiki-slug').attr('name', 'slug').attr('required', '').attr('pattern', '[a-z0-9-]+')
+          : undefined,
+        html.label.attr('for', 'wiki-content').children('Content (Markdown)'),
+        html.textarea.attr('id', 'wiki-content').attr('name', 'content').attr('rows', '24').value(body),
+        html.input
+          .attr('type', 'hidden')
+          .attr('name', 'baseRevisionId')
+          .attr('value', page?.revisionId ?? ''),
+        html.input
+          .attr('type', 'hidden')
+          .attr('name', 'expectedDraftRevision')
+          .attr('value', seed.draftRevision ?? ''),
+        html.button.attr('type', 'submit').children(create ? 'Create page' : 'Publish changes'),
+      )
+  },
+})
+
+const heading = (seed: Seed): string => {
+  if (seed.mode === 'create') {
+    return 'Create wiki page'
+  }
+  if (seed.mode === 'edit') {
+    return `Edit ${seed.page?.title ?? 'page'}`
+  }
+  return seed.page?.title ?? 'Wiki'
+}
+
+export const WikiPage = Html.component({
+  name: 'ProjektorWiki',
+  props: Props,
+  model: Schema.Struct({}),
+  message: Schema.Never,
+}).make({
+  init: () => ({}),
+  update: (page) => page.model,
+  head: ({ props: { seed } }) => [Head.title(`${seed.page?.title ?? 'Wiki'} · Projektor`), HtmlHead.lang('en')],
+  view: (html) => {
+    const { seed } = html.props
+    const { page } = seed
+    const editing = seed.mode !== 'read'
+    const canEdit = editing && !seed.publicViewer && (seed.mode !== 'edit' || seed.draftStatus === 'ready')
+    const editPath = page ? wikiHref(seed, `${pagePath(page.slug)}/edit`) : ''
+    const body =
+      page && !editing ? Markdown.view(html, MarkdownParser.parseMarkdownLenient(page.content).document) : undefined
+    const warning = editing && seed.mode === 'edit' && seed.draftStatus === 'failed'
+    const content = html.main
+      .attr('id', 'main-content')
+      .children(
+        html.h1.children(heading(seed)),
+        page && !editing && !seed.publicViewer ? html.a.attr('href', editPath).children('Edit page') : undefined,
+        canEdit ? Editor(html, { props: { seed } }) : undefined,
+        body,
+        warning
+          ? html.p.attr('role', 'alert').children('Your draft could not be loaded. Reload this page before publishing.')
+          : undefined,
+        !page && !editing ? html.p.children('Select a page from the wiki navigation.') : undefined,
+      )
+    return html.div.children(
+      html.a.attr('href', '#main-content').children('Skip to content'),
+      Navigation(html, { props: { seed } }),
+      content,
+    )
+  },
+})
