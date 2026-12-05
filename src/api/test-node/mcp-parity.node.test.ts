@@ -156,12 +156,16 @@ const runtimeToolNames = coreMCPTools.map((tool) => tool.name)
 
 // ---------------------------------------------------------------------------
 
-const binaryFixtureOperations = function binaryFixtureOperations(method: string, pathname: string): Set<string> {
+const binaryFixtureOperations = function binaryFixtureOperations(
+  method: 'GET' | 'POST',
+  pathname: string,
+): Set<string> {
   const module = sourceModule(
     nodePath.join(SRC, 'routes', `parity-binary-${method}-${encodeURIComponent(pathname)}.ts`),
     `
         import { coreFileRequest } from '../http/core-files'
-        router.${method}('/surface', (ctx) => coreFileRequest(ctx, '${pathname}'))
+        import { workspaceRoute as register } from '../http/route'
+        register('${method}', '/surface', (ctx) => coreFileRequest(ctx, '${pathname}'))
       `,
   )
   return domainOperations(module, module.ast)
@@ -272,15 +276,15 @@ describe('covers MCP surface parity (PROJ-623): tracing', () => {
   })
 
   test('traces only the selected native binary pathname and HTTP method', () => {
-    expect([...binaryFixtureOperations('get', '/files/attachment')]).toStrictEqual([
+    expect([...binaryFixtureOperations('GET', '/files/attachment')]).toStrictEqual([
       'files.ts:getAttachmentForDownload',
     ])
-    expect([...binaryFixtureOperations('get', '/wiki-export')]).toStrictEqual(['wiki-export.ts:exportWiki'])
-    expect([...binaryFixtureOperations('get', '/unregistered')]).toStrictEqual([])
+    expect([...binaryFixtureOperations('GET', '/wiki-export')]).toStrictEqual(['wiki-export.ts:exportWiki'])
+    expect([...binaryFixtureOperations('GET', '/unregistered')]).toStrictEqual([])
   })
 
   test('traces uploads to both writes without reaching download', () => {
-    const upload = binaryFixtureOperations('post', '/files')
+    const upload = binaryFixtureOperations('POST', '/files')
     expect(upload.has('files.ts:uploadStoredAttachment')).toBe(true)
     expect(upload.has('files.ts:recordUpload')).toBe(true)
     expect(upload.has('files.ts:getAttachmentForDownload')).toBe(false)

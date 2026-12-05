@@ -237,6 +237,21 @@ const traceCall = (
   })
 }
 
+const routeMethod = function routeMethod(module: SourceModule, call: ts.CallExpression): string | undefined {
+  const route = importedSymbol(module, call.expression)
+  if (
+    route?.path !== nodePath.join(SRC, 'http', 'route.ts') ||
+    !['publicRoute', 'authenticatedRoute', 'workspaceRoute'].includes(route.name)
+  ) {
+    return undefined
+  }
+  const [method] = call.arguments
+  if (Predicate.isNullish(method) || !ts.isStringLiteral(method)) {
+    assert.fail(`Unresolved HTTP method in ${module.path}`)
+  }
+  return method.text
+}
+
 const isTraceableModule = (path: string, binary?: BinaryContext): boolean =>
   Boolean(
     path.startsWith(nodePath.join(SRC, 'services')) ||
@@ -335,12 +350,7 @@ export const domainOperations = function domainOperations(
     if (isCall) {
       traceCall(child, method, calls)
     }
-    const nestedMethod =
-      isCall &&
-      ts.isPropertyAccessExpression(child.expression) &&
-      /^(?:get|post|put|patch|delete|head|all)$/u.test(child.expression.name.text)
-        ? child.expression.name.text.toUpperCase()
-        : method
+    const nestedMethod = (isCall ? routeMethod(module, child) : undefined) ?? method
     child.forEachChild((nested) => {
       visit(nested, nestedMethod)
     })

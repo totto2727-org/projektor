@@ -1,9 +1,8 @@
 import { String, Array, Iterable, Predicate } from 'effect'
-import { Hono } from 'hono'
-import type { Context } from 'hono'
+import type { HttpServerResponse } from 'effect/http'
 
 import { insufficientScopeChallenge } from '#api/auth/challenge.ts'
-import { jsonBody } from '#api/http/body.ts'
+import { jsonResponse, workspaceRoute } from '#api/http/route.ts'
 import { agentMessagesTools } from '#api/mcp/agent-messages.ts'
 import { agentsTools } from '#api/mcp/agents.ts'
 import { TOOL_DOMAIN_SLUGS, toolNamesForDomains } from '#api/mcp/catalog.ts'
@@ -45,13 +44,14 @@ import { wikiTools } from '#api/mcp/wiki.ts'
 import { workflowTools } from '#api/mcp/workflow.ts'
 import { workspacesTools } from '#api/mcp/workspaces.ts'
 import { pluginRegistry } from '#api/plugins/registry.ts'
-import { ctxFromHono } from '#api/services/types.ts'
+import type { ApiServiceCtx } from '#api/services/types.ts'
+import { serviceContext } from '#api/services/types.ts'
 import { getWorkflow } from '#api/services/workflow.ts'
+import type { ApiPrincipal } from '#contracts/api-auth.ts'
 import { capabilityForMcpTool, tokenAllows } from '#contracts/auth-scopes.ts'
 import type { Capability } from '#contracts/auth-scopes.ts'
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN } from '#contracts/http-status.ts'
-import type { HonoEnv } from '#types'
 
 /*
  * __PROJEKTOR_VERSION__ is injected by esbuild --define at release-build time
@@ -108,8 +108,6 @@ const buildServerInstructions = function buildServerInstructions(workflowVersion
   ].join('')
 }
 
-export const mcpRouter = new Hono<HonoEnv>()
-
 /*
  * Exported for the parity test in src/api/test-node, which asserts this
  * array agrees with mcp/catalog.ts on both membership and order. Not part of the
@@ -144,6 +142,12 @@ const getAllTools = function getAllTools(workspaceId: string): MCPTool[] {
   return [...coreMCPTools, ...pluginRegistry.getToolsForWorkspace(workspaceId)]
 }
 
+type McpCallContext = Readonly<{
+  url: URL
+  service: ApiServiceCtx
+  scopes: typeof ApiPrincipal.Type.tokenScopes
+}>
+
 /*
  * PROJ-651: insufficient scope is an HTTP 403 with an RFC 9728 challenge, not a
  * JSON-RPC error inside a 200. A 200 is invisible to a client's step-up flow —
@@ -154,17 +158,14 @@ const getAllTools = function getAllTools(workspaceId: string): MCPTool[] {
  * before; only the transport-level status and the header are new.
  */
 const insufficientScope = function insufficientScope(
-  httpContext: Context<HonoEnv>,
+  { url, service }: McpCallContext,
   id: unknown,
   required: Capability,
-): Response {
-  httpContext.header(
-    'WWW-Authenticate',
-    insufficientScopeChallenge(httpContext.req.url, httpContext.get('workspace').id),
-  )
-  return httpContext.json(
+): HttpServerResponse.HttpServerResponse {
+  return jsonResponse(
     jsonRpcError(id, { code: JSON_RPC_INSUFFICIENT_SCOPE, message: `Token lacks '${required}' scope` }),
     HTTP_FORBIDDEN,
+    { 'WWW-Authenticate': insufficientScopeChallenge(url.href, service.workspaceId) },
   )
 }
 
@@ -219,14 +220,10 @@ const argumentFailure = function argumentFailure(argIssues: ArgIssue[]): ToolErr
   return toValidationToolError(new ValidationError(validationIssues(formErrors, fieldErrors)))
 }
 
-const mcpErrorResponse = function mcpErrorResponse(
-  httpContext: Context<HonoEnv>,
-  id: unknown,
-  error: unknown,
-): Response {
+const mcpErrorResponse = function mcpErrorResponse(id: unknown, error: unknown): HttpServerResponse.HttpServerResponse {
   // oxlint-disable-next-line rules/no-raw-crypto -- MCP error data requires one raw UUID occurrence ID per failure.
   const { code, message, data } = toMcpError(error, crypto.randomUUID())
-  return httpContext.json(jsonRpcError(id, { code, data, message }))
+  return jsonResponse(jsonRpcError(id, { code, data, message }))
 }
 
 type ToolDescription = Pick<MCPTool, 'name' | 'description' | 'inputSchema' | 'annotations'>
@@ -239,13 +236,16 @@ const describeTool = function describeTool(tool: MCPTool): ToolDescription {
   return description
 }
 
-const listTools = function listTools(httpContext: Context<HonoEnv>, workspace: { id: string }, id: unknown): Response {
-  const domainsParam = httpContext.req.query('domains')
-  const allTools = getAllTools(workspace.id)
+const listTools = function listTools(
+  { url, service }: McpCallContext,
+  id: unknown,
+): HttpServerResponse.HttpServerResponse {
+  const domainsParam = url.searchParams.get('domains')
+  const allTools = getAllTools(service.workspaceId)
   const requested = Predicate.isNotNullish(domainsParam) ? requestedDomains(domainsParam) : []
   const invalid = requested.filter((slug) => !TOOL_DOMAIN_SLUGS.includes(slug))
   if (Array.isArrayNonEmpty(invalid)) {
-    return httpContext.json(
+    return jsonResponse(
       jsonRpcError(id, {
         code: JSON_RPC_INVALID_PARAMS,
         message: `Unknown domain slug(s): ${invalid.join(', ')}. Valid domains: ${TOOL_DOMAIN_SLUGS.join(', ')}`,
@@ -255,7 +255,7 @@ const listTools = function listTools(httpContext: Context<HonoEnv>, workspace: {
   }
   const allowed = Array.isArrayNonEmpty(requested) ? toolNamesForDomains(requested) : undefined
   const tools = allowed ? allTools.filter((tool) => allowed.has(tool.name)) : allTools
-  return httpContext.json(
+  return jsonResponse(
     jsonRpcResult(id, {
       tools: tools.map((tool) => describeTool(tool)),
       /*
@@ -270,10 +270,9 @@ const listTools = function listTools(httpContext: Context<HonoEnv>, workspace: {
 }
 
 const initializeRequest = async function initializeRequest(
-  httpContext: Context<HonoEnv>,
   body: Record<string, unknown>,
-  ctx: ReturnType<typeof ctxFromHono>,
-): Promise<Response> {
+  ctx: ApiServiceCtx,
+): Promise<HttpServerResponse.HttpServerResponse> {
   /*
    * "2025-11-25" is the latest *legacy* (initialize-handshake) protocol
    * version, not "2026-07-28" — that string denotes the modern per-request
@@ -285,7 +284,7 @@ const initializeRequest = async function initializeRequest(
     (workflow) => buildServerInstructions(workflow.version),
     () => buildServerInstructions(),
   )
-  return httpContext.json(
+  return jsonResponse(
     jsonRpcResult(id, {
       protocolVersion: '2025-11-25',
       capabilities: { tools: {}, prompts: {} },
@@ -296,18 +295,17 @@ const initializeRequest = async function initializeRequest(
 }
 
 const executeTool = async function executeTool(
-  httpContext: Context<HonoEnv>,
-  ctx: ReturnType<typeof ctxFromHono>,
+  ctx: ApiServiceCtx,
   {
     body,
     tool,
     args,
     name,
   }: { body: Record<string, unknown>; tool: MCPTool; args: Record<string, unknown>; name: string },
-): Promise<Response> {
+): Promise<HttpServerResponse.HttpServerResponse> {
   try {
     const result = await tool.handler(args, ctx)
-    return httpContext.json(
+    return jsonResponse(
       jsonRpcResult(body.id, {
         /*
          * PROJ-931: minified — pretty-printing roughly doubled token cost
@@ -324,17 +322,16 @@ const executeTool = async function executeTool(
      */
     const toolError = toToolError(error, { toolName: name, role: ctx.role })
     if (toolError) {
-      return httpContext.json(jsonRpcResult(body.id, toolError))
+      return jsonResponse(jsonRpcResult(body.id, toolError))
     }
-    return mcpErrorResponse(httpContext, body.id, error)
+    return mcpErrorResponse(body.id, error)
   }
 }
 
 const callTool = async function callTool(
-  httpContext: Context<HonoEnv>,
+  callContext: McpCallContext,
   body: Record<string, unknown>,
-  ctx: ReturnType<typeof ctxFromHono>,
-): Promise<Response> {
+): Promise<HttpServerResponse.HttpServerResponse> {
   /*
    * PROJ-877: params must name a tool; missing `arguments` is treated as {} and
    * checked against the tool's declared required fields, so a handler never
@@ -342,14 +339,12 @@ const callTool = async function callTool(
    */
   const call = parseToolCall(body.params)
   if ('message' in call) {
-    return httpContext.json(jsonRpcError(body.id, { code: JSON_RPC_INVALID_PARAMS, message: call.message }))
+    return jsonResponse(jsonRpcError(body.id, { code: JSON_RPC_INVALID_PARAMS, message: call.message }))
   }
   const { name, args } = call
-  const tool = getAllTools(httpContext.get('workspace').id).find((candidate) => candidate.name === name)
+  const tool = getAllTools(callContext.service.workspaceId).find((candidate) => candidate.name === name)
   if (!tool) {
-    return httpContext.json(
-      jsonRpcError(body.id, { code: JSON_RPC_METHOD_NOT_FOUND, message: `Tool not found: ${name}` }),
-    )
+    return jsonResponse(jsonRpcError(body.id, { code: JSON_RPC_METHOD_NOT_FOUND, message: `Tool not found: ${name}` }))
   }
   /*
    * PROJ-877/920: required presence AND types/enums/lengths against the tool's
@@ -359,7 +354,7 @@ const callTool = async function callTool(
    */
   const argIssues = validateToolArgs(tool.inputSchema, args)
   if (Array.isArrayNonEmpty(argIssues)) {
-    return httpContext.json(jsonRpcResult(body.id, argumentFailure(argIssues)))
+    return jsonResponse(jsonRpcResult(body.id, argumentFailure(argIssues)))
   }
 
   /*
@@ -367,22 +362,21 @@ const callTool = async function callTool(
    * auth came from Cloudflare Access / dev bypass — those are role-governed,
    * not scope-restricted, so the check is skipped for them.
    */
-  const scopes = httpContext.get('tokenScopes')
+  const { scopes } = callContext
   if (scopes) {
     const required = capabilityForMcpTool(name)
     if (!tokenAllows(scopes, required)) {
-      return insufficientScope(httpContext, body.id, required)
+      return insufficientScope(callContext, body.id, required)
     }
   }
 
-  return executeTool(httpContext, ctx, { body, tool, args, name })
+  return executeTool(callContext.service, { body, tool, args, name })
 }
 
 const getPromptResponse = async function getPromptResponse(
-  httpContext: Context<HonoEnv>,
+  callContext: McpCallContext,
   body: Record<string, unknown>,
-  ctx: ReturnType<typeof ctxFromHono>,
-): Promise<Response> {
+): Promise<HttpServerResponse.HttpServerResponse> {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- JSON-RPC params remain unchecked here; getPrompt handles names and consumes argument fields after scope checks.
   const { name, arguments: promptArgs } = (body.params ?? {}) as {
     name: string
@@ -393,19 +387,19 @@ const getPromptResponse = async function getPromptResponse(
    * PROJ-600: prompts/get delegates to compose_playbook under the hood, so it's
    * gated by the same scope as calling that tool directly.
    */
-  const scopes = httpContext.get('tokenScopes')
+  const { scopes } = callContext
   if (scopes) {
     const required = capabilityForMcpTool('compose_playbook')
     if (!tokenAllows(scopes, required)) {
-      return insufficientScope(httpContext, body.id, required)
+      return insufficientScope(callContext, body.id, required)
     }
   }
 
   try {
-    const result = await getPrompt(ctx, name, promptArgs ?? {})
-    return httpContext.json(jsonRpcResult(body.id, result))
+    const result = await getPrompt(callContext.service, name, promptArgs ?? {})
+    return jsonResponse(jsonRpcResult(body.id, result))
   } catch (error) {
-    return mcpErrorResponse(httpContext, body.id, error)
+    return mcpErrorResponse(body.id, error)
   }
 }
 
@@ -424,50 +418,45 @@ const getPromptResponse = async function getPromptResponse(
  * bump — tracked separately, not attempted here. See PROJ-452 and
  * docs/superpowers/specs/2026-07-29-mcp-2026-07-28-update-plan.md.
  */
-mcpRouter.post('/:workspaceId', async (httpContext) => {
-  const workspace = httpContext.get('workspace') as { id: string }
+export const mcpRoute = workspaceRoute('POST', '/mcp/:workspaceId', async (input) => {
   /*
    * PROJ-877: malformed JSON is a JSON-RPC parse error (-32700), and a body that
    * isn't a request object is an invalid request (-32600) — neither is a 500.
    */
-  const request = await jsonBody(httpContext).then(parseRequest, () => ({
+  const parsed = await input.request.json<unknown>().then(parseRequest, () => ({
     // oxlint-disable-next-line unicorn/no-null -- JSON-RPC requires a null response ID when the request ID is unknown.
     error: jsonRpcError(null, { code: JSON_RPC_PARSE_ERROR, message: 'Parse error' }),
   }))
-  if ('error' in request) {
-    return httpContext.json(request.error, HTTP_BAD_REQUEST)
+  if ('error' in parsed) {
+    return jsonResponse(parsed.error, HTTP_BAD_REQUEST)
   }
-  const { body } = request
-
-  /*
-   * PROJ-889: the same full ServiceCtx as REST (waitUntil, realtime hub, auth method +
-   * credential), so MCP mutations broadcast and nothing needs an `as ServiceCtx` cast.
-   */
-  const ctx = ctxFromHono(httpContext)
+  const { body } = parsed
+  const service = serviceContext(input)
+  const ctx: McpCallContext = { url: input.url, service, scopes: input.identity.principal.tokenScopes }
 
   switch (body.method) {
     case 'initialize': {
-      return initializeRequest(httpContext, body, ctx)
+      return initializeRequest(body, service)
     }
 
     case 'tools/list': {
-      return listTools(httpContext, workspace, body.id)
+      return listTools(ctx, body.id)
     }
 
     case 'tools/call': {
-      return callTool(httpContext, body, ctx)
+      return callTool(ctx, body)
     }
 
     case 'prompts/list': {
-      return httpContext.json(jsonRpcResult(body.id, { prompts: listPrompts() }))
+      return jsonResponse(jsonRpcResult(body.id, { prompts: listPrompts() }))
     }
 
     case 'prompts/get': {
-      return getPromptResponse(httpContext, body, ctx)
+      return getPromptResponse(ctx, body)
     }
 
     default: {
-      return httpContext.json(jsonRpcError(body.id, { code: JSON_RPC_METHOD_NOT_FOUND, message: 'Method not found' }))
+      return jsonResponse(jsonRpcError(body.id, { code: JSON_RPC_METHOD_NOT_FOUND, message: 'Method not found' }))
     }
   }
 })
