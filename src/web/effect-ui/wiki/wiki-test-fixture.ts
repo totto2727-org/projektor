@@ -77,34 +77,41 @@ export const makeWikiFixture = (): {
   return { closeDatabases, dispose, fixture }
 }
 
-export const page = async (response: Response): Promise<Document> =>
-  new DOMParser().parseFromString(await response.text(), 'text/html')
-
 export const postForm = (body: Record<string, string>): RequestInit => ({
   method: 'POST',
   headers: { origin: ORIGIN },
   body: new URLSearchParams(body),
 })
 
-export const formAction = (document: Document, label: string): string => {
-  const button = [...document.querySelectorAll<HTMLButtonElement>('main button[type="submit"]')].find(
-    (candidate) => candidate.textContent === label,
-  )
-  const action = button?.form?.getAttribute('action')
+export const formAction = (html: string, label: string): string => {
+  const form = html
+    .matchAll(/<form method="post" action="(?<action>[^"]+)" aria-label="(?<label>[^"]+)">(?<body>[\s\S]*?)<\/form>/gu)
+    .find(({ groups }) => groups?.label === label)
+  const action = form?.groups?.action
   assert(Predicate.isString(action))
-  expect(button?.form?.method).toBe('post')
-  return action
+  expect(form?.groups?.body).toMatch(
+    new RegExp(`<button[^>]* type="submit"[^>]*>${RegExp.escape(label)}</button>`, 'u'),
+  )
+  return action.replaceAll('&amp;', '&')
 }
 
-export const revisionFields = (document: Document): { baseRevisionId: string; expectedDraftRevision: string } => {
-  const base = document.querySelector<HTMLInputElement>('input[name="baseRevisionId"]')
-  const draft = document.querySelector<HTMLInputElement>('input[name="expectedDraftRevision"]')
-  assert(base)
-  assert(draft)
-  return { baseRevisionId: base.value, expectedDraftRevision: draft.value }
+export const revisionField = (html: string, field: 'baseRevisionId' | 'expectedDraftRevision'): string => {
+  const match = new RegExp(`<input type="hidden" name="${field}" value(?:="(?<value>[^"]*)")?>`, 'u').exec(html)
+  assert(match)
+  return match.groups?.value ?? ''
 }
+
+export const revisionFields = (html: string): { baseRevisionId: string; expectedDraftRevision: string } => ({
+  baseRevisionId: revisionField(html, 'baseRevisionId'),
+  expectedDraftRevision: revisionField(html, 'expectedDraftRevision'),
+})
 
 export const statusOf = async (response: Promise<Response>): Promise<number> => {
   const result = await response
   return result.status
+}
+
+export const responseBody = async (response: Promise<Response>): Promise<string> => {
+  const result = await response
+  return result.text()
 }

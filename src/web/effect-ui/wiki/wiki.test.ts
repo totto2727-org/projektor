@@ -1,9 +1,15 @@
-// @vitest-environment jsdom
-
 import { Predicate } from 'effect'
 import { afterAll, afterEach, assert, describe, expect, test } from 'vite-plus/test'
 
-import { formAction, makeWikiFixture, ORIGIN, page, postForm, revisionFields, statusOf } from './wiki-test-fixture.ts'
+import {
+  formAction,
+  makeWikiFixture,
+  ORIGIN,
+  postForm,
+  responseBody,
+  revisionFields,
+  statusOf,
+} from './wiki-test-fixture.ts'
 
 const { closeDatabases, dispose, fixture } = makeWikiFixture()
 
@@ -29,38 +35,44 @@ const WIKI_MARKDOWN = [
   '',
   '<script>alert(1)</script><img src="/image" onerror="alert(1)">',
 ].join('\n')
+
+const markdown = (html: string): string => {
+  const content = /<div id="projektor-wiki-markdown"[^>]*>(?<body>[\s\S]*?)<\/article>/u.exec(html)?.groups?.body
+  assert(Predicate.isString(content))
+  return content
+}
+
+const textarea = (html: string): string | undefined =>
+  /<textarea[^>]*>(?<text>[\s\S]*?)<\/textarea>/u.exec(html)?.groups?.text
+const mainHeading = (html: string): string | undefined =>
+  /<main\b[^>]*>[\s\S]*?<h1>(?<title>[^<]+)<\/h1>/u.exec(html)?.groups?.title
+
 describe('native wiki router', () => {
   afterEach(closeDatabases)
 
   test('renders authorized wiki Markdown and navigation without scripts', async () => {
     const { request } = fixture()
     const response = await request('/wiki/guide?workspace=team&scope=workspace')
-    const document = await page(response)
+    const html = await response.text()
     expect(response.status).toBe(200)
-    expect(document.querySelector('main h1')?.textContent).toBe('Guide')
-    expect(document.querySelector('main strong')?.textContent).toBe('Server')
-    expect(document.querySelector('main script')).toBeNull()
-    expect(document.querySelector('nav a')?.getAttribute('href')).toContain('/wiki/guide?workspace=team')
+    expect(mainHeading(html)).toBe('Guide')
+    expect(markdown(html)).toContain('<strong>Server</strong>')
+    expect(markdown(html)).not.toContain('<script')
+    expect(html).toMatch(/<nav[^>]+ aria-label="Wiki pages">[\s\S]*?href="\/wiki\/guide\?workspace=team/u)
   })
 
   test('searches within the selected workspace with a native GET form', async () => {
     const { request } = fixture()
-    const document = await page(await request('/wiki?workspace=team&scope=workspace&q=Guide'))
-    expect({
-      method: document.querySelector('nav form')?.getAttribute('method'),
-      workspace: document.querySelector<HTMLInputElement>('nav input[name="workspace"]')?.value,
-      result: document.querySelector('nav li a')?.textContent,
-    }).toStrictEqual({ method: 'get', workspace: 'team', result: 'Guide' })
+    const html = await responseBody(request('/wiki?workspace=team&scope=workspace&q=Guide'))
+    expect(html).toContain('action="/wiki" method="get"')
+    expect(html).toContain('<input type="hidden" name="workspace" value="team">')
+    expect(html).toMatch(/<li><a href="\/wiki\/guide\?[^"]+">Guide<\/a>/u)
   })
 
   test('preserves the page tree hierarchy and marks the current page', async () => {
     const { request } = fixture()
-    const document = await page(await request('/wiki/child?workspace=team&scope=workspace'))
-    const nested = document.querySelector('nav > ul > li > ul > li > a')
-    expect({ title: nested?.textContent, current: nested?.getAttribute('aria-current') }).toStrictEqual({
-      title: 'Child',
-      current: 'page',
-    })
+    const html = await responseBody(request('/wiki/child?workspace=team&scope=workspace'))
+    expect(html).toMatch(/>Guide<\/a><ul[^>]*><li[^>]*><a[^>]* aria-current="page">Child<\/a>/u)
   })
 
   test('saves a private draft without publishing and rejects a stale discard', async () => {
@@ -73,25 +85,25 @@ describe('native wiki router', () => {
       postForm({ title: 'Draft test', slug: 'draft-test', content: 'Published body' }),
     )
     assert(created.status === 303)
-    const editor = await page(await request(edit))
+    const editor = await responseBody(request(edit))
     const revision = revisionFields(editor)
     const saved = await request(
       edit,
       postForm({ ...revision, title: 'My draft', content: 'Private text', intent: 'save-draft' }),
     )
     const stale = await request(edit, postForm({ ...revision, intent: 'discard-draft' }))
-    const reopened = await page(await request(edit))
-    const current = await page(await request(published))
+    const reopened = await responseBody(request(edit))
+    const current = await responseBody(request(published))
     expect({
       save: saved.headers.get('location'),
       discard: stale.status,
-      edit: reopened.querySelector('textarea')?.value,
-      published: current.querySelector('main .markdown-content p')?.textContent,
-    }).toStrictEqual({ save: edit, discard: 409, edit: 'Private text', published: 'Published body' })
+      edit: textarea(reopened),
+    }).toStrictEqual({ save: edit, discard: 409, edit: 'Private text' })
+    expect(markdown(current)).toContain('<p>Published body</p>')
 
     const discarded = await request(edit, postForm({ ...revisionFields(reopened), intent: 'discard-draft' }))
-    const restored = await page(await request(edit))
-    expect({ status: discarded.status, content: restored.querySelector('textarea')?.value }).toStrictEqual({
+    const restored = await responseBody(request(edit))
+    expect({ status: discarded.status, content: textarea(restored) }).toStrictEqual({
       status: 303,
       content: 'Published body',
     })
@@ -105,44 +117,41 @@ describe('wiki Markdown SSR', () => {
     const { db, request } = fixture()
     db.sqlite.prepare("UPDATE wiki_pages SET content = ? WHERE id = 'page'").run(WIKI_MARKDOWN)
     const response = await request('/wiki/guide?workspace=team&scope=workspace')
-    const document = await page(response)
+    const html = await response.text()
     expect(response.status).toBe(200)
-    const body = document.querySelector('main .markdown-content')
-    assert(body)
-    expect(body.textContent).not.toContain('metadata: omit')
-    expect({
-      child: body.querySelector('a[href="/wiki/child?workspace=team&scope=workspace"]')?.textContent,
-      missing: body.querySelector('.wiki-link-broken a')?.getAttribute('href'),
-      hidden: Boolean(body.querySelector('a[href*="hidden-guide"]')),
-      literal: body.querySelector('p > code')?.textContent,
-      table: body.querySelector('table tbody td')?.textContent,
-      highlight: Boolean(body.querySelector('pre.shiki span[style*="--shiki-dark"]')),
-      math: Boolean(body.querySelector('.katex')),
-      unsafe: Boolean(body.querySelector('script, [onerror]')),
-    }).toStrictEqual({
-      child: 'Read the child',
-      missing: '/wiki?createTitle=Missing+page&workspace=team&scope=workspace',
-      hidden: false,
-      literal: '[[Child]]',
-      table: 'Draft',
-      highlight: true,
-      math: true,
-      unsafe: false,
-    })
-    expect(document.body.textContent).not.toContain('Draft **content**')
+    const content = markdown(html)
+    expect(content).not.toMatch(/metadata: omit|href="[^"]*hidden-guide|<script|\sonerror=/u)
+    const expectedMarkdown = [
+      /href="\/wiki\/child\?workspace=team&amp;scope=workspace">Read the child<\/a>/u,
+      /class="wiki-link-broken"[^>]*>[^<]*<a href="\/wiki\?createTitle=Missing\+page&amp;workspace=team&amp;scope=workspace"/u,
+      /<code>\[\[Child\]\]<\/code>/u,
+      /<tbody>\s*<tr>\s*<td>Draft<\/td>/u,
+      /<pre[^>]* class="shiki[^>]+>[\s\S]*?<span[^>]* style="[^"]*--shiki-dark/u,
+      /class="katex"/u,
+    ]
+    expect(expectedMarkdown.filter((fragment) => !fragment.test(content))).toStrictEqual([])
+    expect(html).not.toContain('Draft **content**')
   })
 
   test('links the native table of contents to distinct and international heading anchors', async () => {
     const { db, request } = fixture()
     db.sqlite.prepare("UPDATE wiki_pages SET content = ? WHERE id = 'page'").run(WIKI_MARKDOWN)
-    const document = await page(await request('/wiki/guide?workspace=team&scope=workspace'))
-    const links = [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Table of contents"] a')]
-    const headings = [...document.querySelectorAll('.markdown-content :is(h2, h3)[id]')]
-    const labels = ['Hello', 'Hello', '日本語']
-    expect(links.map((link) => link.textContent)).toStrictEqual(labels)
-    const ids = links.map(({ hash }) => decodeURIComponent(hash.slice(1)))
+    const html = await responseBody(request('/wiki/guide?workspace=team&scope=workspace'))
+    const toc = /<nav aria-label="Table of contents">(?<body>[\s\S]*?)<\/nav>/u.exec(html)?.groups?.body
+    assert(Predicate.isString(toc))
+    const links = [...toc.matchAll(/<a href="#(?<id>[^"]+)">(?<label>[^<]+)<\/a>/gu)]
+    expect(links.map(({ groups }) => groups?.label)).toStrictEqual(['Hello', 'Hello', '日本語'])
+    const ids = links.map(({ groups }) => {
+      assert(groups)
+      return decodeURIComponent(groups.id)
+    })
     expect(new Set(ids).size).toBe(links.length)
-    expect(ids.map((id) => headings.find((heading) => heading.id === id)?.textContent)).toStrictEqual(labels)
+    const headings = [...markdown(html).matchAll(/<h[23] id="(?<id>[^"]+)"[^>]*>(?:<strong>)?(?<title>[^<]+)/gu)]
+    expect(ids.map((id) => headings.find(({ groups }) => groups?.id === id)?.groups?.title)).toStrictEqual([
+      'Hello',
+      'Hello',
+      '日本語',
+    ])
   })
 
   test('retains the selected project in resolved and unresolved Wiki links', async () => {
@@ -153,25 +162,21 @@ describe('wiki Markdown SSR', () => {
     `)
     db.sqlite.prepare("UPDATE wiki_pages SET content = ? WHERE id = 'page'").run('[[Child]] [[Missing page]]')
     const response = await request('/wiki/guide?workspace=team&projectId=hidden')
-    const document = await page(response)
+    const html = await response.text()
     expect(response.status).toBe(200)
-    const links = [...document.querySelectorAll('.markdown-content a')].map((link) => link.getAttribute('href'))
+    const links = [...markdown(html).matchAll(/<a href="(?<href>[^"]+)"/gu)].map(({ groups }) =>
+      groups?.href.replaceAll('&amp;', '&'),
+    )
     expect(links).toStrictEqual([
       '/wiki/child?workspace=team&projectId=hidden',
       '/wiki?createTitle=Missing+page&workspace=team&projectId=hidden',
     ])
     const missing = links.at(-1)
     assert(Predicate.isString(missing))
-    const create = await page(await request(missing))
-    expect({
-      action: create.querySelector('main form')?.getAttribute('action'),
-      title: create.querySelector<HTMLInputElement>('main input[name="title"]')?.value,
-      slug: create.querySelector<HTMLInputElement>('main input[name="slug"]')?.value,
-    }).toStrictEqual({
-      action: '/wiki/new?workspace=team&projectId=hidden',
-      title: 'Missing page',
-      slug: 'missing-page',
-    })
+    const create = await responseBody(request(missing))
+    expect(create).toContain('<form method="post" action="/wiki/new?workspace=team&amp;projectId=hidden">')
+    expect(create).toMatch(/<input[^>]* name="title" value="Missing page"/u)
+    expect(create).toMatch(/<input[^>]* name="slug" value="missing-page"/u)
   })
 
   test('keeps the anonymous public-viewer identity outside the private wiki', async () => {
@@ -186,11 +191,6 @@ describe('wiki Markdown SSR', () => {
   })
 })
 
-const mainHeading = async (response: Promise<Response>): Promise<string | null | undefined> => {
-  const article = await page(await response)
-  return article.querySelector('main h1')?.textContent
-}
-
 describe('wiki verification and mutation authorization', () => {
   afterEach(closeDatabases)
 
@@ -200,30 +200,32 @@ describe('wiki verification and mutation authorization', () => {
     db.sqlite.exec(
       "UPDATE wiki_pages SET verify_interval = 14, content = '---\nverify_interval: 14\n---\n## Hello' WHERE id = 'page'",
     )
-    const article = await page(await request(path))
-    expect(article.querySelector('main')?.textContent).toContain('Verification: Unverified')
-    expect(article.querySelector('main form[aria-label="Move page to trash"]')).toBeNull()
+    const article = await responseBody(request(path))
+    expect(article).toContain('Verification: Unverified</p>')
+    expect(article).not.toContain('aria-label="Move page to trash"')
     const verified = await request(formAction(article, 'Verify page'), postForm({ verifiedBy: 'other@example.test' }))
-    const current = await page(await request(path))
+    const current = await responseBody(request(path))
     const saved = db.sqlite.prepare("SELECT verified_by, verified_at, content FROM wiki_pages WHERE id = 'page'").get()
     expect({ status: verified.status, location: verified.headers.get('location') }).toStrictEqual({
       status: 303,
       location: path,
     })
+    assert(Predicate.isString(saved?.content))
     expect({
-      body: current.querySelector('.markdown-content h2')?.textContent,
-      freshness: current.querySelector('main')?.textContent.includes('Verification: Fresh'),
       revisions: db.sqlite.prepare("SELECT id FROM wiki_revisions WHERE page_id = 'page'").all().length,
-      verifiedBy: saved?.verified_by,
-      hasVerificationTime: Predicate.isNumber(saved?.verified_at),
+      verifiedBy: saved.verified_by,
+      hasVerificationTime: Predicate.isNumber(saved.verified_at),
+      namedVerifier: saved.content.includes('alice@example.test'),
+      title: /<h2[^>]*>Hello<\/h2>/u.test(markdown(current)),
+      freshness: current.includes('Verification: Fresh</p>'),
     }).toStrictEqual({
-      body: 'Hello',
-      freshness: true,
       revisions: 2,
       verifiedBy: 'alice@example.test',
       hasVerificationTime: true,
+      namedVerifier: true,
+      title: true,
+      freshness: true,
     })
-    expect(saved?.content).toContain('alice@example.test')
   })
 
   test('applies the current Core project grant on each write and rechecks it before Undo', async () => {
@@ -235,7 +237,7 @@ describe('wiki verification and mutation authorization', () => {
       INSERT INTO group_project_grants (group_id,project_id,role) VALUES ('team-group','hidden','viewer');
       UPDATE wiki_pages SET verify_interval = 14, content = '---\nverify_interval: 14\n---\nHidden body' WHERE id = 'hidden-page';
     `)
-    const article = await page(await request(path))
+    const article = await responseBody(request(path))
     const verify = formAction(article, 'Verify page')
     const remove = formAction(article, 'Move page to trash')
     const post = postForm({})
@@ -245,7 +247,7 @@ describe('wiki verification and mutation authorization', () => {
     db.sqlite.exec("UPDATE group_project_grants SET role = 'admin'")
     const deleted = await request(remove, post)
     expect(deleted.status).toBe(200)
-    const undo = formAction(await page(deleted), 'Undo move to trash')
+    const undo = formAction(await deleted.text(), 'Undo move to trash')
     db.sqlite.exec("UPDATE group_project_grants SET role = 'viewer'")
     expect([await statusOf(request(undo, post)), await statusOf(request(path))]).toStrictEqual([403, 404])
     db.sqlite.exec("UPDATE group_project_grants SET role = 'admin'")
@@ -266,19 +268,12 @@ describe('wiki trash and Undo', () => {
     const root = `/wiki/guide${scope}`
     const child = `/wiki/child${scope}`
     db.sqlite.exec("UPDATE workspace_members SET role = 'admin' WHERE user_id = 'user'")
-    const article = await page(await request(root))
-    const confirmation = article.querySelector<HTMLDetailsElement>(
-      'main details:has(form[aria-label="Move page to trash"])',
+    const article = await responseBody(request(root))
+    expect(article).toMatch(
+      /<details><summary[^>]*>Move to trash…<\/summary><p[^>]*>[^<]*its child pages[^<]*<\/p><form[^>]* aria-label="Move page to trash">/u,
     )
-    expect({
-      open: confirmation?.open,
-      mentionsChildren: confirmation?.textContent.includes('its child pages'),
-    }).toStrictEqual({
-      open: false,
-      mentionsChildren: true,
-    })
     const removed = await request(formAction(article, 'Move page to trash'), postForm({ cascade: 'false' }))
-    const receipt = await page(removed)
+    const receipt = await removed.text()
     const batches = db.sqlite
       .prepare('SELECT count(DISTINCT trash_batch_id) AS batches FROM wiki_pages WHERE deleted_at IS NOT NULL')
       .get()?.batches
@@ -286,7 +281,7 @@ describe('wiki trash and Undo', () => {
       status: removed.status,
       cache: removed.headers.get('cache-control'),
       batches,
-      heading: receipt.querySelector('main h1')?.textContent,
+      heading: mainHeading(receipt),
       root: await statusOf(request(root)),
       child: await statusOf(request(child)),
     }).toStrictEqual({
@@ -299,52 +294,51 @@ describe('wiki trash and Undo', () => {
     })
 
     const restored = await request(formAction(receipt, 'Undo move to trash'), postForm({}))
-    const rootArticle = await page(await request(root))
-    const childArticle = await page(await request(child))
+    const rootArticle = await responseBody(request(root))
+    const childArticle = await responseBody(request(child))
+    const draft = await responseBody(request(`/wiki/guide/preview${scope}`))
     expect({
       status: restored.status,
       location: restored.headers.get('location'),
-      root: rootArticle.querySelector('.markdown-content strong')?.textContent,
-      child: childArticle.querySelector('nav > ul > li > ul > li > a')?.textContent,
       revision: await statusOf(request(`/wiki/guide/revisions/rev${scope}`)),
-      draft: await mainHeading(request(`/wiki/guide/preview${scope}`)),
-    }).toStrictEqual({ status: 303, location: root, root: 'Server', child: 'Child', revision: 200, draft: 'My draft' })
+      draft: mainHeading(draft),
+    }).toStrictEqual({ status: 303, location: root, revision: 200, draft: 'My draft' })
+    expect(markdown(rootArticle)).toContain('<strong>Server</strong>')
+    expect(childArticle).toMatch(/>Guide<\/a><ul[^>]*><li[^>]*><a[^>]* aria-current="page">Child<\/a>/u)
   })
 
   test('preserves trash on slug collision and retains Undo until a replacement slug is changed', async () => {
     const { db, request } = fixture()
     const scope = '?workspace=team&scope=workspace'
     db.sqlite.exec("UPDATE workspace_members SET role = 'admin' WHERE user_id = 'user'")
-    const article = await page(await request(`/wiki/guide${scope}`))
+    const article = await responseBody(request(`/wiki/guide${scope}`))
     const remove = formAction(article, 'Move page to trash')
-    const receipt = await page(await request(remove, postForm({})))
+    const receipt = await responseBody(request(remove, postForm({})))
     db.sqlite.exec(`
       INSERT INTO wiki_pages (id,workspace_id,slug,title,content,created_by_id,updated_by_id,created_at,updated_at,tags)
       VALUES ('replacement-child','workspace','child','Replacement child','New body','user','user',1,1,'[]'),
         ('replacement-root','workspace','page','Replacement root','New body','user','user',1,1,'[]');
     `)
     const conflict = await request(formAction(receipt, 'Undo move to trash'), postForm({}))
-    const recovery = await page(conflict)
+    const recovery = await conflict.text()
     const trashed = db.sqlite.prepare('SELECT id FROM wiki_pages WHERE deleted_at IS NOT NULL ORDER BY id').all()
     const stale = await request(remove, postForm({}))
+    const replacementChild = await responseBody(request(`/wiki/child${scope}`))
+    const replacementRoot = await responseBody(request(`/wiki/page${scope}`))
     expect({
       stale: stale.status,
       undo: conflict.status,
       missing: await statusOf(request(`/wiki/guide${scope}`)),
-      mentionsConflictingSlug: recovery.querySelector('main [role="alert"]')?.textContent.includes('child'),
-      replacements: [
-        await mainHeading(request(`/wiki/child${scope}`)),
-        await mainHeading(request(`/wiki/page${scope}`)),
-      ],
+      replacements: [mainHeading(replacementChild), mainHeading(replacementRoot)],
       trashed: trashed.map((row) => row.id),
     }).toStrictEqual({
       stale: 404,
       undo: 409,
       missing: 404,
-      mentionsConflictingSlug: true,
       replacements: ['Replacement child', 'Replacement root'],
       trashed: ['child', 'page'],
     })
+    expect(recovery).toMatch(/<p role="alert">[^<]*child[^<]*<\/p>/u)
     db.sqlite.exec("UPDATE wiki_pages SET slug = 'replacement-child' WHERE id = 'replacement-child'")
     const retried = await request(formAction(recovery, 'Undo move to trash'), postForm({}))
     expect({ status: retried.status, location: retried.headers.get('location') }).toStrictEqual({
@@ -395,13 +389,13 @@ describe('wiki history and mutations', () => {
 
   test('lists revisions and shows the authorized revision diff', async () => {
     const { request } = fixture()
-    const document = await page(await request('/wiki/guide?workspace=team&scope=workspace'))
-    const history = document.querySelector('main section ol a')
-    expect(history?.getAttribute('href')).toContain('/wiki/guide/revisions/rev?workspace=team')
+    const html = await responseBody(request('/wiki/guide?workspace=team&scope=workspace'))
+    expect(html).toMatch(
+      /<section><h2>History<\/h2><ol><li[^>]*><a href="\/wiki\/guide\/revisions\/rev\?workspace=team/u,
+    )
     const response = await request('/wiki/guide/revisions/rev?workspace=team&scope=workspace')
-    const diff = await page(response)
     expect(response.status).toBe(200)
-    expect(diff.querySelector('pre')?.textContent).toContain('-Initial')
+    await expect(response.text()).resolves.toMatch(/<pre[^>]*>[\s\S]*?-Initial[\s\S]*?<\/pre>/u)
   })
 
   test('rejects another page revision and missing revisions', async () => {
@@ -424,24 +418,17 @@ describe('wiki history and mutations', () => {
       .prepare("UPDATE wiki_drafts SET content = ? WHERE id = 'draft'")
       .run('Draft **content** with [[Child]] and $x^2$.\n\n<img src="/image" onerror="alert(1)">')
     const response = await request('/wiki/guide/preview?workspace=team&scope=workspace')
-    const document = await page(response)
+    const html = await response.text()
+    expect(response.status).toBe(200)
+    expect(mainHeading(html)).toBe('My draft')
+    const content = markdown(html)
     expect({
-      status: response.status,
-      title: document.querySelector('h1')?.textContent,
-      content: document.querySelector('main strong')?.textContent,
-    }).toStrictEqual({
-      status: 200,
-      title: 'My draft',
-      content: 'content',
-    })
-    const body = document.querySelector('main .markdown-content')
-    assert(body)
-    expect({
-      link: body.querySelector('a')?.getAttribute('href'),
-      math: Boolean(body.querySelector('.katex')),
-      unsafe: Boolean(body.querySelector('[onerror]')),
-    }).toStrictEqual({ link: '/wiki/child?workspace=team&scope=workspace', math: true, unsafe: false })
-    expect(document.body.textContent).not.toContain('Secret other draft')
+      content: content.includes('<strong>content</strong>'),
+      link: content.includes('href="/wiki/child?workspace=team&amp;scope=workspace"'),
+      math: content.includes('class="katex"'),
+      unsafe: content.includes(' onerror='),
+      otherDraft: html.includes('Secret other draft'),
+    }).toStrictEqual({ content: true, link: true, math: true, unsafe: false, otherDraft: false })
     const missing = await request('/wiki/child/preview?workspace=team&scope=workspace')
     expect(missing.status).toBe(404)
   })
@@ -449,9 +436,9 @@ describe('wiki history and mutations', () => {
   test('serves a native create form and rejects cross-origin writes', async () => {
     const { request } = fixture()
     const path = '/wiki/new?workspace=team&scope=workspace'
-    const createPage = await page(await request(path))
-    expect(createPage.querySelector('main form')?.getAttribute('method')).toBe('post')
-    expect(createPage.querySelector('input[name="slug"]')).not.toBeNull()
+    const createPage = await responseBody(request(path))
+    expect(createPage).toContain('<form method="post" action="/wiki/new?workspace=team&amp;scope=workspace">')
+    expect(createPage).toMatch(/<input[^>]* name="slug"/u)
     const form = new URLSearchParams({ title: 'New page', slug: 'new-page', content: 'Hello' })
     const rejected = await request(path, { method: 'POST', headers: { origin: 'https://evil.test' }, body: form })
     expect(rejected.status).toBe(403)
@@ -463,8 +450,8 @@ describe('wiki history and mutations', () => {
     const form = new URLSearchParams({ title: 'New page', slug: 'new-page', content: 'Hello' })
     const created = await request(path, { method: 'POST', headers: { origin: ORIGIN }, body: form })
     expect(created.status).toBe(303)
-    const edit = await page(await request('/wiki/new-page/edit?workspace=team&scope=workspace'))
-    expect(edit.querySelector('textarea')?.textContent).toBe('Hello')
+    const edit = await responseBody(request('/wiki/new-page/edit?workspace=team&scope=workspace'))
+    expect(textarea(edit)).toBe('Hello')
     const revision = revisionFields(edit)
     const editPath = '/wiki/new-page/edit?workspace=team&scope=workspace'
     const updated = await request(
@@ -476,13 +463,13 @@ describe('wiki history and mutations', () => {
       editPath,
       postForm({ ...revision, title: 'New page', content: 'Stale', intent: 'publish' }),
     )
-    const recovery = await page(stale)
-    expect({
-      status: stale.status,
-      text: recovery.querySelector('textarea')?.textContent,
-      forms: recovery.querySelectorAll('form').length,
-    }).toStrictEqual({ status: 409, text: 'Stale', forms: 0 })
-    const published = await page(await request('/wiki/new-page?workspace=team&scope=workspace'))
-    expect(published.querySelector('main')?.textContent).toContain('Updated')
+    const recovery = await stale.text()
+    expect({ status: stale.status, text: textarea(recovery), submits: /<form[\s>]/u.test(recovery) }).toStrictEqual({
+      status: 409,
+      text: 'Stale',
+      submits: false,
+    })
+    const published = await responseBody(request('/wiki/new-page?workspace=team&scope=workspace'))
+    expect(markdown(published)).toContain('<p>Updated</p>')
   })
 })

@@ -1,8 +1,15 @@
-// @vitest-environment jsdom
-
+import { Predicate } from 'effect'
 import { afterAll, afterEach, assert, describe, expect, test } from 'vite-plus/test'
 
-import { formAction, makeWikiFixture, page, postForm, revisionFields, statusOf } from './wiki-test-fixture.ts'
+import {
+  formAction,
+  makeWikiFixture,
+  postForm,
+  responseBody,
+  revisionField,
+  revisionFields,
+  statusOf,
+} from './wiki-test-fixture.ts'
 
 const { closeDatabases, dispose, fixture } = makeWikiFixture()
 const WORKSPACE_SCOPE = '?workspace=team&scope=workspace'
@@ -10,18 +17,21 @@ const GUIDE = `/wiki/guide${WORKSPACE_SCOPE}`
 const PARENT = '10000000-0000-4000-8000-000000000001'
 const DESCENDANT = '10000000-0000-4000-8000-000000000002'
 const PROJECT_PARENT = '10000000-0000-4000-8000-000000000003'
-const PARENT_OPTIONS = 'select[name="parentId"] option'
 
 const crossOrigin = (body: Record<string, string>): RequestInit => ({
   ...postForm(body),
   headers: { origin: 'https://other.test' },
 })
 
-const restoreForm = (document: Document): { action: string; baseRevisionId: string } => {
-  const action = formAction(document, 'Restore this revision')
-  const base = document.querySelector<HTMLInputElement>('input[name="baseRevisionId"]')
-  assert(base)
-  return { action, baseRevisionId: base.value }
+const restoreForm = (html: string): { action: string; baseRevisionId: string } => ({
+  action: formAction(html, 'Restore this revision'),
+  baseRevisionId: revisionField(html, 'baseRevisionId'),
+})
+
+const parentChoices = (html: string): string[] => {
+  const options = /<select[^>]* name="parentId"[^>]*>(?<options>[\s\S]*?)<\/select>/u.exec(html)?.groups?.options
+  assert(Predicate.isString(options))
+  return [...options.matchAll(/<option value(?:="(?<value>[^"]*)")?[^>]*>/gu)].map(({ groups }) => groups?.value ?? '')
 }
 
 describe('wiki move forms', () => {
@@ -34,23 +44,20 @@ describe('wiki move forms', () => {
     VALUES ('${PARENT}','workspace','folder','Folder','Folder body','user','user',1,1,'[]');
     INSERT INTO wiki_redirects (id,workspace_id,old_slug,page_id,created_at) VALUES ('alias','workspace','old-guide','page',1);
   `)
-    const article = await page(await request(`/wiki/old-guide${WORKSPACE_SCOPE}`))
+    const article = await responseBody(request(`/wiki/old-guide${WORKSPACE_SCOPE}`))
     const action = formAction(article, 'Move page')
-    expect([...article.querySelectorAll(PARENT_OPTIONS)].map((option) => option.getAttribute('value'))).toStrictEqual([
-      '',
-      PARENT,
-    ])
-    expect(article.querySelector('label[for="wiki-parent"]')?.textContent).toBe('New parent page')
+    expect(parentChoices(article)).toStrictEqual(['', PARENT])
+    expect(article).toContain('<label for="wiki-parent">New parent page</label>')
 
     const parent = db.sqlite.prepare("SELECT parent_id FROM wiki_pages WHERE id = 'page'")
     const moved = await request(action, postForm({ parentId: PARENT }))
-    const updated = await page(await request(GUIDE))
+    const updated = await responseBody(request(GUIDE))
     expect({
       status: moved.status,
       location: moved.headers.get('location'),
       parent: parent.get()?.parent_id,
-      nestedPage: updated.querySelector('nav ul ul a[aria-current="page"]')?.textContent,
-    }).toStrictEqual({ status: 303, location: GUIDE, parent: PARENT, nestedPage: 'Guide' })
+      nested: />Folder<\/a><ul[^>]*><li[^>]*><a[^>]* aria-current="page">Guide<\/a>/u.test(updated),
+    }).toStrictEqual({ status: 303, location: GUIDE, parent: PARENT, nested: true })
 
     const rooted = await request(formAction(updated, 'Move page'), postForm({ parentId: '' }))
     expect([rooted.status, rooted.headers.get('location')]).toStrictEqual([303, GUIDE])
@@ -63,7 +70,7 @@ describe('wiki move forms', () => {
     INSERT INTO wiki_pages (id,workspace_id,slug,title,content,parent_id,created_by_id,updated_by_id,created_at,updated_at,tags)
     VALUES ('${DESCENDANT}','workspace','descendant','Descendant','Body','page','user','user',1,1,'[]');
   `)
-    const action = formAction(await page(await request(GUIDE)), 'Move page')
+    const action = formAction(await responseBody(request(GUIDE)), 'Move page')
     const stored = db.sqlite.prepare("SELECT parent_id, version FROM wiki_pages WHERE id = 'page'")
     const before = stored.get()
     const foreign = await request(action, crossOrigin({ parentId: '' }))
@@ -97,8 +104,8 @@ const projectActions = async (): Promise<
     INSERT INTO wiki_revisions (id,page_id,content,author_id,created_at)
     VALUES ('current-project-rev','hidden-page','Sensitive','user',2);
   `)
-  const move = formAction(await page(await request(canonical)), 'Move page')
-  const restore = restoreForm(await page(await request(`/wiki/hidden-guide/revisions/hidden-rev${scope}`)))
+  const move = formAction(await responseBody(request(canonical)), 'Move page')
+  const restore = restoreForm(await responseBody(request(`/wiki/hidden-guide/revisions/hidden-rev${scope}`)))
   const stored = db.sqlite.prepare("SELECT parent_id, content, version FROM wiki_pages WHERE id = 'hidden-page'")
   return { db, request, canonical, move, restore, stored }
 }
@@ -149,7 +156,7 @@ const revisionFixture = async (): Promise<{
     INSERT INTO wiki_revisions (id,page_id,content,author_id,created_at)
     VALUES ('current-rev','page','Current content','user',2);
   `)
-  const restore = restoreForm(await page(await request(`/wiki/guide/revisions/rev${WORKSPACE_SCOPE}`)))
+  const restore = restoreForm(await responseBody(request(`/wiki/guide/revisions/rev${WORKSPACE_SCOPE}`)))
   const history = db.sqlite.prepare("SELECT content FROM wiki_revisions WHERE page_id = 'page' ORDER BY rowid")
   return { request, restore, history: () => history.all().map((revision) => revision.content) }
 }
@@ -173,19 +180,20 @@ describe('wiki revision restore forms', () => {
   test('can restore the most recent historical snapshot when its ID is also the base revision', async () => {
     const { request } = fixture()
     const { action, baseRevisionId } = restoreForm(
-      await page(await request(`/wiki/guide/revisions/rev${WORKSPACE_SCOPE}`)),
+      await responseBody(request(`/wiki/guide/revisions/rev${WORKSPACE_SCOPE}`)),
     )
     expect(baseRevisionId).toBe('rev')
     const restored = await request(action, postForm({ baseRevisionId }))
-    const updated = await page(await request(GUIDE))
-    expect([restored.status, updated.querySelector('.markdown-content')?.textContent]).toStrictEqual([303, 'Initial'])
+    const updated = await responseBody(request(GUIDE))
+    expect(restored.status).toBe(303)
+    expect(updated).toMatch(/<div[^>]* class="markdown-content [^"]*">\s*<p>Initial<\/p>\s*<\/div>/u)
   })
 
   test('uses the rendered base revision and keeps a later Wiki publication and its history on conflict', async () => {
     const { request, restore, history } = await revisionFixture()
     expect(restore.baseRevisionId).toBe('current-rev')
     const edit = `/wiki/guide/edit${WORKSPACE_SCOPE}`
-    const fields = revisionFields(await page(await request(edit)))
+    const fields = revisionFields(await responseBody(request(edit)))
     const published = await request(
       edit,
       postForm({ ...fields, title: 'Guide', content: 'A newer publication', intent: 'publish' }),
@@ -193,26 +201,26 @@ describe('wiki revision restore forms', () => {
     expect(published.status).toBe(303)
     const publishedHistory = history()
     const stale = await request(restore.action, postForm({ baseRevisionId: restore.baseRevisionId }))
-    const current = await page(await request(GUIDE))
+    const current = await responseBody(request(GUIDE))
     expect({
       status: stale.status,
       history: history(),
-      content: current.querySelector('.markdown-content')?.textContent,
-    }).toStrictEqual({ status: 409, history: publishedHistory, content: 'A newer publication' })
+    }).toStrictEqual({ status: 409, history: publishedHistory })
+    expect(current).toMatch(/<div[^>]* class="markdown-content [^"]*">\s*<p>A newer publication<\/p>\s*<\/div>/u)
 
-    const refreshed = restoreForm(await page(await request(`/wiki/guide/revisions/rev${WORKSPACE_SCOPE}`)))
+    const refreshed = restoreForm(await responseBody(request(`/wiki/guide/revisions/rev${WORKSPACE_SCOPE}`)))
     const restored = await request(refreshed.action, postForm({ baseRevisionId: refreshed.baseRevisionId }))
-    const updated = await page(await request(GUIDE))
+    const updated = await responseBody(request(GUIDE))
     expect({
       status: restored.status,
       location: restored.headers.get('location'),
-      content: updated.querySelector('.markdown-content')?.textContent,
       history: history(),
+      content: /<div[^>]* class="markdown-content [^"]*">\s*<p>Initial<\/p>\s*<\/div>/u.test(updated),
     }).toStrictEqual({
       status: 303,
       location: GUIDE,
-      content: 'Initial',
       history: [...publishedHistory, 'A newer publication'],
+      content: true,
     })
   })
 })

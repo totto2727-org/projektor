@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-
 import { Context, Predicate } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
@@ -56,33 +54,23 @@ const fixture = (): ((path: string) => Promise<Response>) => {
   }
 }
 
-const documentFor = async (response: Response): Promise<Document> => {
+const htmlFor = async (response: Response): Promise<string> => {
   expect(response.status).toBe(HTTP_OK)
-  return new DOMParser().parseFromString(await response.text(), 'text/html')
+  return response.text()
 }
-const resultTitles = (page: Document): string[] =>
-  [...page.querySelectorAll('nav li a')].map(({ textContent }) => textContent)
-const filterForm = (page: Document): HTMLFormElement => {
-  const form = page.querySelector('nav form')
-  assert(form instanceof HTMLFormElement)
-  return form
-}
-const useGetForm = (form: HTMLFormElement): string => {
-  const parameters = new URLSearchParams()
-  new FormData(form).forEach((value, name) => {
-    assert(Predicate.isString(value))
-    parameters.append(name, value)
+const wikiLinks = (html: string): { href: string; title: string }[] => {
+  const navigation = /<nav[^>]* aria-label="Wiki pages">(?<body>[\s\S]*?)<\/nav>/u.exec(html)?.groups?.body
+  assert(Predicate.isString(navigation))
+  return [...navigation.matchAll(/<li[^>]*><a href="(?<href>[^"]+)"[^>]*>(?<title>[^<]+)<\/a>/gu)].map(({ groups }) => {
+    assert(groups)
+    return { href: groups.href.replaceAll('&amp;', '&'), title: groups.title }
   })
-  const url = new URL(form.action)
-  url.search = parameters.toString()
-  return `${url.pathname}${url.search}`
 }
-const clearLink = (page: Document): string => {
-  const clear = [...page.querySelectorAll('nav a')].find(
-    ({ textContent }) => textContent === 'Clear search and filters',
-  )
-  assert(clear instanceof HTMLAnchorElement)
-  return clear.getAttribute('href') ?? ''
+const resultTitles = (html: string): string[] => wikiLinks(html).map(({ title }) => title)
+const clearLink = (html: string): string => {
+  const href = /<a href="(?<href>[^"]+)">Clear search and filters<\/a>/u.exec(html)?.groups?.href
+  assert(Predicate.isString(href))
+  return href.replaceAll('&amp;', '&')
 }
 
 describe('native Wiki search and filters with real Core storage', () => {
@@ -94,42 +82,31 @@ describe('native Wiki search and filters with real Core storage', () => {
 
   afterAll(app.dispose)
 
-  test('submits project filters without JS and shows only scoped matching pages', async () => {
+  test('shows only scoped matching pages and reflects all parameters in the native GET form', async () => {
     const request = fixture()
-    const tree = await documentFor(await request(scoped))
-    const form = filterForm(tree)
-    const type = form.querySelector('select[name="type"]')
-    const status = form.querySelector('select[name="status"]')
-    const tags = form.querySelector('input[name="tags"]')
-    assert(type instanceof HTMLSelectElement)
-    assert(status instanceof HTMLSelectElement)
-    assert(tags instanceof HTMLInputElement)
-    expect([...type.options].map(({ value }) => value)).toContain('reference')
-    expect([...type.options].map(({ value }) => value)).not.toContain('private-type')
-    type.value = 'reference'
-    status.value = 'current'
-    tags.value = 'missing, ops'
-    const filtered = await documentFor(await request(useGetForm(form)))
-    const values = new FormData(filterForm(filtered))
+    const tree = await htmlFor(await request(scoped))
+    expect(tree).toMatch(/<select[^>]* name="type">[^]*<option value="reference"/u)
+    expect(tree).not.toContain('<option value="private-type"')
+    const filtered = await htmlFor(await request(`${scoped}&q=&type=reference&status=current&tags=missing%2C+ops`))
     expect(resultTitles(filtered).toSorted()).toStrictEqual(['Allowed guide', 'Quiet guide'])
-    expect(Object.fromEntries(values)).toStrictEqual({
-      workspace: 'team',
-      projectId: 'allowed',
-      q: '',
-      type: 'reference',
-      status: 'current',
-      tags: 'missing, ops',
-    })
-    expect(filtered.querySelector('nav li p')?.textContent).toContain('reference · current · ops')
+    const expectedFormMarkup = [
+      /<form[^>]* action="\/wiki" method="get">/u,
+      /<input type="hidden" name="workspace" value="team">/u,
+      /<input type="hidden" name="projectId" value="allowed">/u,
+      /<input[^>]* name="q"[^>]* value>/u,
+      /<option value="reference" selected>/u,
+      /<option value="current" selected>/u,
+      /<input[^>]* name="tags"[^>]* value="missing, ops">/u,
+      /reference · current · ops<\/p>/u,
+    ]
+    expect(expectedFormMarkup.filter((fragment) => !fragment.test(filtered))).toStrictEqual([])
   })
 
   test('combines FTS with filters and retains the effective project scope on navigation and clear', async () => {
     const request = fixture()
-    const list = await documentFor(await request(`${scoped}&type=reference&status=current&tags=ops&q=Quick`))
+    const list = await htmlFor(await request(`${scoped}&type=reference&status=current&tags=ops&q=Quick`))
     expect(resultTitles(list)).toStrictEqual(['Allowed guide'])
-    const anchor = list.querySelector('nav li a')
-    assert(anchor instanceof HTMLAnchorElement)
-    const href = anchor.getAttribute('href')
+    const href = wikiLinks(list)[0]?.href
     assert(Predicate.isString(href))
     const target = new URL(href, origin)
     expect(target.pathname).toBe('/wiki/allowed-guide')
@@ -141,33 +118,33 @@ describe('native Wiki search and filters with real Core storage', () => {
       status: 'current',
       tags: 'ops',
     })
-    const opened = await documentFor(await request(href))
+    const opened = await htmlFor(await request(href))
     const clear = clearLink(opened)
+    const cleared = await htmlFor(await request(clear))
     expect({
-      heading: opened.querySelector('main h1')?.textContent,
-      current: opened.querySelector('nav li a')?.getAttribute('aria-current'),
+      opened: opened.includes('<h1>Allowed guide</h1>'),
+      current: opened.includes('aria-current="page">Allowed guide</a>'),
       clear,
+      cleared: cleared.includes('<h1>Allowed guide</h1>'),
+      queryReset: /<input[^>]* name="q"[^>]* value>/u.test(cleared),
     }).toStrictEqual({
-      heading: 'Allowed guide',
-      current: 'page',
+      opened: true,
+      current: true,
       clear: '/wiki/allowed-guide?workspace=team&projectId=allowed',
+      cleared: true,
+      queryReset: true,
     })
-    const cleared = await documentFor(await request(clear))
-    expect({
-      heading: cleared.querySelector('main h1')?.textContent,
-      query: new FormData(filterForm(cleared)).get('q'),
-    }).toStrictEqual({ heading: 'Allowed guide', query: '' })
   })
 
   test('preserves workspace-wide view, excludes unauthorized results and reports no matches', async () => {
     const request = fixture()
-    const list = await documentFor(await request(`${workspace}&type=reference&status=current&tags=ops&q=Quick`))
+    const list = await htmlFor(await request(`${workspace}&type=reference&status=current&tags=ops&q=Quick`))
     expect(resultTitles(list).toSorted()).toStrictEqual(['Allowed guide', 'Alternate guide'])
-    expect(new FormData(filterForm(list)).get('scope')).toBe('workspace')
+    expect(list).toContain('<input type="hidden" name="scope" value="workspace">')
     expect(clearLink(list)).toBe(workspace)
-    const missing = await documentFor(await request(`${workspace}&type=absent&q=Quick`))
-    expect(missing.querySelector('nav')?.textContent).toContain('No matching pages')
-    expect(new FormData(filterForm(missing)).get('type')).toBe('absent')
+    const missing = await htmlFor(await request(`${workspace}&type=absent&q=Quick`))
+    expect(missing).toContain('<p>No matching pages</p>')
+    expect(missing).toContain('<option value="absent" selected>')
   })
 
   test('lets Core reject unsupported lifecycle status', async () => {
