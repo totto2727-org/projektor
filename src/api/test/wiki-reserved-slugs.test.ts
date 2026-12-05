@@ -1,7 +1,8 @@
 import { String, Predicate } from 'effect'
 import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
-import { wikiRouter } from '#api/routes/wiki.ts'
+import { wikiPagesRoutes } from '#api/routes/wiki-pages.ts'
+import { wikiRoutes } from '#api/routes/wiki.ts'
 import { RESERVED_WIKI_SLUGS } from '#commands/wiki.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import m0060 from '#migrations/0060_wiki_reserved_slug_rename.sql?raw'
@@ -42,8 +43,9 @@ const slugOf = async (id: string): Promise<undefined | string> => {
 describe('wiki router reserved paths', () => {
   test('reserves every fixed first segment registered on the wiki router', () => {
     const fixedSegments = new Set(
-      wikiRouter.routes
-        .map((route) => route.path.split('/')[1])
+      [...wikiRoutes, ...wikiPagesRoutes]
+        .filter((route) => route.path.startsWith('/api/wiki/'))
+        .map((route) => route.path.split('/')[3])
         .filter((segment) => Predicate.isString(segment))
         .filter((seg) => String.isNonEmpty(seg))
         .filter((seg) => !seg.startsWith(':'))
