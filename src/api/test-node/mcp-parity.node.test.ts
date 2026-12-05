@@ -9,7 +9,7 @@
  * The four surfaces:
  *   1. service functions   src/services/commands/*.ts — the operations that exist at all
  *   2. REST routes         src/api/routes/*.ts   — the browser/HTTP surface
- *   3. runtime MCP registry src/api/routes/mcp.ts — what tools/call can actually dispatch
+ *   3. runtime MCP registry src/api/mcp/core-tools.ts — what tools/call can actually dispatch
  *   4. grouped catalog     src/api/mcp/catalog.ts — the domain-grouped tool registry
  *
  * This runs in node, not workerd: it reads the repo's own source off disk, and workerd
@@ -23,7 +23,7 @@ import { Iterable } from 'effect'
 import { beforeAll, describe, expect, test } from 'vite-plus/test'
 
 import { TOOL_DOMAINS } from '#api/mcp/catalog.ts'
-import { coreMCPTools } from '#api/routes/mcp.ts'
+import { coreMCPTools } from '#api/mcp/core-tools.ts'
 
 import { SRC, COMMANDS, sourceModule, indexCoreMethods } from './architecture/mcp-parity-source.ts'
 import {

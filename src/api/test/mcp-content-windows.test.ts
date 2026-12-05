@@ -10,7 +10,7 @@ import { outlineOf, sectionOf, windowText } from '#api/mcp/windowing.ts'
 
 import { env } from './fixture-api.ts'
 import { seedProjectFixture } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 
 const wikiOutlineWindow = z.object({
   content: z.string(),
@@ -84,15 +84,10 @@ const call = async function call(
 ): Promise<Rpc> {
   const res = await fetchNativeApi(
     `http://localhost/mcp/${scenario.fixture.workspaceId}`,
-    requestOptionsWithBody(
-      'POST',
+    nativeMcpRequest(
+      'tools/call',
+      { arguments: args, name },
       { Authorization: `Bearer ${scenario.fixture.token}`, 'Content-Type': 'application/json' },
-      JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: { arguments: args, name },
-      }),
     ),
   )
   const result: Rpc = await res.json()

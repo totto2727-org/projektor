@@ -9,7 +9,7 @@ import { env } from './fixture-api.ts'
 import { authHeaders, seedIssue, seedProjectFixture } from './helpers.ts'
 import { registerAgent, claim } from './issue-lease-api-fixture.ts'
 import type { LeaseProjectFixture } from './issue-lease-api-fixture.ts'
-import { fetchNativeApi } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import { parseNativeMcpText, IdResponse, RpcTextResponse, readNativeJson } from './response-json.ts'
 
 /*
@@ -183,16 +183,14 @@ describe('project-specific WIP limits', () => {
   test('covers MCP parity: update_project sets agent_wip_limit the same as REST PATCH', async () => {
     const leaseFixture = await seedProjectFixture({ role: 'owner' })
     const { token, slug, workspaceId, projectId } = leaseFixture
-    const mcpRes = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, {
-      body: JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: { arguments: { id: projectId, agentWipLimit: 1 }, name: 'update_project' },
-      }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
+    const mcpRes = await fetchNativeApi(
+      `http://localhost/mcp/${workspaceId}`,
+      nativeMcpRequest(
+        'tools/call',
+        { arguments: { id: projectId, agentWipLimit: 1 }, name: 'update_project' },
+        authHeaders(token, slug),
+      ),
+    )
     expect(mcpRes.status).toBe(200)
 
     await expectWipCapBlocksSecondClaim(leaseFixture)
@@ -201,19 +199,17 @@ describe('project-specific WIP limits', () => {
   test('covers MCP parity: create_project sets agent_wip_limit the same as REST create', async () => {
     const leaseFixture = await seedProjectFixture({ role: 'owner' })
     const { token, slug, workspaceId, userId } = leaseFixture
-    const mcpRes = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, {
-      body: JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: {
+    const mcpRes = await fetchNativeApi(
+      `http://localhost/mcp/${workspaceId}`,
+      nativeMcpRequest(
+        'tools/call',
+        {
           arguments: { name: 'MCP WIP Project', key: 'MCPWIP', agentWipLimit: 1 },
           name: 'create_project',
         },
-      }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
+        authHeaders(token, slug),
+      ),
+    )
     expect(mcpRes.status).toBe(200)
     const body = await readNativeJson(mcpRes, RpcTextResponse)
     const created = parseNativeMcpText(body.result.content[0].text, IdResponse)

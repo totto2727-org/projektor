@@ -1,0 +1,61 @@
+import { Effect, Layer, Schema } from 'effect'
+import { McpClient, McpProtocol } from 'effect/ai'
+import { FetchHttpClient } from 'effect/http'
+import { assert, describe, expect, test } from 'vite-plus/test'
+
+import { runTestEffect } from '#tests/run-effect.ts'
+
+import { authHeaders, seedIssueFixture } from './helpers.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
+import { readNativeJson } from './response-json.ts'
+
+const nativeClient = FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch)(fetchNativeApi)))
+
+describe('official Effect MCP transport', () => {
+  test('the official client discovers capabilities and calls a workspace tool through the Worker', async () => {
+    expect.hasAssertions()
+    const fixture = await seedIssueFixture({ role: 'owner', issueTitle: 'Official MCP client smoke test' })
+    const clientLayer = McpClient.layerHttp({
+      name: 'projektor-acceptance',
+      version: '1.0',
+      protocol: McpProtocol.v2026_07_28,
+      url: `http://localhost/mcp/${fixture.workspaceId}`,
+      headers: authHeaders(fixture.token, fixture.slug),
+    }).pipe(Layer.provide(nativeClient))
+
+    await runTestEffect(
+      Effect.gen(function* () {
+        const client = yield* McpClient.McpClient
+        const catalog = yield* client.listToolsWithCacheHint()
+        const tool = catalog.tools.find(({ name }) => name === 'get_issue')
+        assert.isDefined(tool)
+        const result = yield* client.callTool({ tool, arguments: { id: fixture.issueId } })
+        const prompts = yield* client.listPrompts()
+
+        expect(client.protocolVersion).toBe('2026-07-28')
+        expect(client.serverInfo?.name).toBe('projektor')
+        expect(catalog.cacheHint?.cacheScope).toBe('private')
+        const [content] = result.content
+        assert(content.type === 'text')
+        expect(content.text).toContain(fixture.issueId)
+        expect(prompts.map(({ name }) => name)).toContain('epic-goal')
+      }).pipe(Effect.provide(clientLayer)),
+    )
+  })
+
+  test('rejects a mismatched routing header before invoking the named tool', async () => {
+    const fixture = await seedIssueFixture({ role: 'owner' })
+    const request = nativeMcpRequest(
+      'tools/call',
+      { name: 'get_issue', arguments: { id: fixture.issueId } },
+      authHeaders(fixture.token, fixture.slug),
+    )
+    const headers = new Headers(request.headers)
+    headers.set('Mcp-Name', 'list_issues')
+    const response = await fetchNativeApi(`http://localhost/mcp/${fixture.workspaceId}`, { ...request, headers })
+    expect(response.status).toBe(400)
+    const error = Schema.Struct({ error: Schema.Struct({ message: Schema.String }) })
+    const body = await readNativeJson(response, error)
+    expect(body.error.message).toContain('Mcp-Name')
+  })
+})

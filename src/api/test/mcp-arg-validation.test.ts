@@ -10,7 +10,7 @@ import { authHeaders, seedFixture, toolError } from './helpers.ts'
 import { raiseCatalogRateLimit, inputSchema, rpc } from './mcp/arg-validation-scenario-fixture.ts'
 import type { ArgumentSchema } from './mcp/arg-validation-scenario-fixture.ts'
 import { seedTestData, mcpFetch, mcpCall } from './mcp/endpoint-fixture.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import { readNativeJson } from './response-json.ts'
 
 const schemaType = function schemaType(schema: ArgumentSchema): string | undefined {
@@ -97,11 +97,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
     const response = await fetchNativeApi(
       `http://localhost/mcp/${testFixture.workspace.id}`,
-      requestOptionsWithBody(
-        'POST',
-        headers,
-        JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
-      ),
+      nativeMcpRequest('tools/list', {}, headers),
     )
     const {
       result: { tools },
@@ -233,7 +229,7 @@ describe('covers MCP endpoint', () => {
       { method: 'tools/call', params: { arguments: {}, name: 'does_not_exist' } },
     )
     const res = await readNativeJson(response, protocolError)
-    expect(res.error.code).toBe(-32_601)
+    expect(res.error.code).toBe(-32_602)
     expect(res.error.message).toContain('does_not_exist')
   })
 

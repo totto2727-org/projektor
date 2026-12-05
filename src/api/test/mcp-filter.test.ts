@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vite-plus/test'
 import { TOOL_COUNT, TOOL_DOMAIN_SLUGS } from '#api/mcp/catalog.ts'
 
 import { authHeaders, seedFixture } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import { readNativeJson, RpcTextResponse } from './response-json.ts'
 
 type TestData = Readonly<{
@@ -28,7 +28,7 @@ const mcpFetch = async function mcpFetch(
 ): Promise<Response> {
   return fetchNativeApi(
     `http://localhost/mcp/${workspaceId}${query}`,
-    requestOptionsWithBody('POST', headers, JSON.stringify({ jsonrpc: '2.0', id: 1, ...request })),
+    nativeMcpRequest(request.method, request.params, headers),
   )
 }
 const listTools = async function listTools(fixture: TestData, query = ''): Promise<typeof toolList.Type> {
@@ -75,11 +75,10 @@ describe('covers MCP tools/list domain filtering (PROJ-716)', () => {
     )
   })
 
-  test('unknown domain slug returns 400 naming valid domains, never a silent full catalog', async () => {
+  test('unknown domain slug returns an MCP invalid-params error naming valid domains, never a silent full catalog', async () => {
     expect.hasAssertions()
     const fixture = await seedTestData()
     const res = await mcpFetch(fixture, { method: 'tools/list', params: {} }, '?domains=not-a-domain')
-    expect(res.status).toBe(400)
     const errorBody = Schema.Struct({ error: Schema.Struct({ message: Schema.String }) })
     const body = await readNativeJson(res, errorBody)
     expect(body.error.message).toContain('not-a-domain')
@@ -88,10 +87,12 @@ describe('covers MCP tools/list domain filtering (PROJ-716)', () => {
     })
   })
 
-  test('one unknown slug among valid ones still 400s (fail closed)', async () => {
+  test('one unknown slug among valid ones still fails closed', async () => {
     const fixture = await seedTestData()
     const res = await mcpFetch(fixture, { method: 'tools/list', params: {} }, '?domains=issues,bogus-domain')
-    expect(res.status).toBe(400)
+    const errorBody = Schema.Struct({ error: Schema.Struct({ code: Schema.Number }) })
+    const body = await readNativeJson(res, errorBody)
+    expect(body.error.code).toBe(-32_602)
   })
 
   test('blank domains param behaves like no filter', async () => {

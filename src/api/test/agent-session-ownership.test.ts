@@ -3,7 +3,7 @@ import { z } from 'zod'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssueFixture, seedToken, toolError } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, fetchNativeMcpTool, requestOptionsWithBody } from './native-fetch.ts'
 
 const ownershipFixture = async function ownershipFixture(role: 'owner' | 'admin'): Promise<OwnershipFixture> {
   const testFixture = await seedIssueFixture({ role })
@@ -135,18 +135,10 @@ describe.each(['owner', 'admin'] as const)('native Core session ownership for wo
   test('does not admit a caller-supplied override through MCP', async () => {
     const testFixture = await ownershipFixture(role)
     const before = await coordinationState(testFixture)
-    const response = await testFixture.send(
-      `/mcp/${testFixture.slug}`,
-      {
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'tools/call',
-        params: {
-          name: 'heartbeat_agent',
-          arguments: { agentId: testFixture.sessionId, allowAdministrativeOverride: true },
-        },
-      },
-      { token: testFixture.foreignToken },
+    const response = await fetchNativeMcpTool(
+      testFixture.workspaceId,
+      { name: 'heartbeat_agent', arguments: { agentId: testFixture.sessionId, allowAdministrativeOverride: true } },
+      authHeaders(testFixture.foreignToken, testFixture.slug),
     )
     expect(response.status).toBe(200)
     expect(toolError(await response.json())).toMatchObject({ code: 'forbidden' })

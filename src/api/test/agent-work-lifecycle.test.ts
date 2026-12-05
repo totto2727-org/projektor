@@ -11,7 +11,7 @@ import { registerAgent, startWork, finishWork, seedAgentContext } from './agent-
 import type { AgentApiTestContext } from './agent-session-api-fixture.ts'
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssue } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import {
   readNativeMcpResultText,
   IdResponse,
@@ -51,19 +51,14 @@ const mcpCall = async function mcpCall(
 ): Promise<{ status: number; body: typeof McpRpcResponse.Type }> {
   const res = await fetchNativeApi(
     `http://localhost/mcp/${workspaceId}`,
-    requestOptionsWithBody(
-      'POST',
+    nativeMcpRequest(
+      'tools/call',
+      { arguments: args, name },
       {
         Authorization: `Bearer ${token}`,
         'X-Workspace-Slug': slug,
         'Content-Type': 'application/json',
       },
-      JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: { arguments: args, name },
-      }),
     ),
   )
   const body = await readNativeJson(res, McpRpcResponse)

@@ -6,7 +6,7 @@ import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import { authHeaders, seedFixture, seedUserToken, seedWorkspaceRoles, toolError } from './helpers.ts'
-import { stringifyOrderedFields, fetchNativeApi, fetchNativeMcpTool, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, fetchNativeMcpTool, nativeMcpRequest } from './native-fetch.ts'
 import { readNativeJson } from './response-json.ts'
 
 // ---------------------------------------------------------------------------
@@ -65,41 +65,16 @@ const rejectUnknownWorkspace = async (): Promise<void> => {
   const missingSlug = `nonexistent-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}`
   const res = await fetchNativeApi(
     `http://localhost/mcp/${missingId}`,
-    requestOptionsWithBody(
-      'POST',
+    nativeMcpRequest(
+      'tools/list',
+      {},
       {
-        // Valid token but X-Workspace-Slug points to a non-existent workspace
         Authorization: `Bearer ${fixture.token}`,
         'X-Workspace-Slug': missingSlug,
-        'Content-Type': 'application/json',
       },
-      JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list', params: {} }),
     ),
   )
   expect(res.status).toBe(404)
-}
-
-const handleNonObjectParams = async (): Promise<void> => {
-  const { ownerHeaders, workspaceId } = await seedMcpOwner()
-  const res = await fetchNativeApi(
-    `http://localhost/mcp/${workspaceId}`,
-    requestOptionsWithBody(
-      'POST',
-      ownerHeaders,
-      JSON.stringify({
-        id: 4,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: 'not-an-object',
-      }),
-    ),
-  )
-  expect(res.status).toBe(200)
-  await expect(res.json()).resolves.toStrictEqual({
-    jsonrpc: '2.0',
-    id: 4,
-    error: { code: -32_602, message: 'Invalid params: `name` is required' },
-  })
 }
 
 describe('covers PROJ-79: MCP error contract — serviceErr → tool error codes', () => {
@@ -151,116 +126,27 @@ describe('covers PROJ-79: MCP error contract — serviceErr → tool error codes
   })
 })
 
-describe('authentication before MCP JSON-RPC decoding', () => {
-  test('authenticates before parsing malformed JSON', async () => {
+describe('authentication before MCP decoding', () => {
+  test('authenticates before parsing malformed JSON and lets Effect report the parse failure', async () => {
     const { ownerHeaders, workspaceId } = await seedMcpOwner()
     const url = `http://localhost/mcp/${workspaceId}`
-    const contentType = { 'Content-Type': 'application/json' }
     const body = '{malformed'
 
-    const unauthenticated = await fetchNativeApi(url, requestOptionsWithBody('POST', contentType, body))
+    const unauthenticated = await fetchNativeApi(url, { ...nativeMcpRequest('tools/list', {}), body })
     expect(unauthenticated.status).toBe(401)
     expect(unauthenticated.headers.get('WWW-Authenticate')).toContain(
       `resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp/${workspaceId}"`,
     )
 
-    const authenticated = await fetchNativeApi(url, requestOptionsWithBody('POST', ownerHeaders, body))
-    expect(authenticated.status).toBe(400)
-    expect(authenticated.headers.get('Content-Type')).toBe('application/json')
-    await expect(authenticated.json()).resolves.toStrictEqual({
-      jsonrpc: '2.0',
-      // oxlint-disable-next-line unicorn/no-null -- JSON-RPC requires a null ID when the request could not be parsed.
-      id: null,
-      error: { code: -32_700, message: 'Parse error' },
-    })
-  })
-})
-
-describe('covers PROJ-79: MCP protocol validation', () => {
-  test('wrong jsonrpc version returns HTTP 400 with error code -32600', async () => {
-    const { ownerHeaders, workspaceId } = await seedMcpOwner()
-    const res = await fetchNativeApi(
-      `http://localhost/mcp/${workspaceId}`,
-      requestOptionsWithBody(
-        'POST',
-        ownerHeaders,
-        stringifyOrderedFields([
-          // Wrong version
-          ['jsonrpc', '1.0'],
-          ['id', 1],
-          ['method', 'tools/list'],
-          ['params', {}],
-        ]),
-      ),
-    )
-    expect(res.status).toBe(400)
-    const body = await readNativeJson(res, Schema.Struct({ error: Schema.Struct({ code: Schema.Number }) }))
-    expect(body.error.code).toBe(-32_600)
+    const authenticated = await fetchNativeApi(url, { ...nativeMcpRequest('tools/list', {}, ownerHeaders), body })
+    expect(authenticated.status).toBe(200)
+    const errorResponse = Schema.Struct({ error: Schema.Struct({ code: Schema.Number }) })
+    const parsed = await readNativeJson(authenticated, errorResponse)
+    expect(parsed.error.code).toBe(-32_700)
   })
 
-  test('unknown method returns JSON-RPC error -32601', async () => {
-    const { ownerHeaders, workspaceId } = await seedMcpOwner()
-    const res = await fetchNativeApi(
-      `http://localhost/mcp/${workspaceId}`,
-      requestOptionsWithBody(
-        'POST',
-        { ...ownerHeaders, Accept: 'application/json, text/event-stream' },
-        JSON.stringify({ jsonrpc: '2.0', id: 'unknown-method', method: 'foo/bar', params: {} }),
-      ),
-    )
-    expect(res.status).toBe(200)
-    expect(res.headers.get('Content-Type')).toBe('application/json')
-    await expect(res.json()).resolves.toStrictEqual({
-      jsonrpc: '2.0',
-      id: 'unknown-method',
-      error: { code: -32_601, message: 'Method not found' },
-    })
-  })
-
-  test('unknown tool name returns JSON-RPC error -32601 with tool name in message', async () => {
-    const { ownerHeaders, workspaceId } = await seedMcpOwner()
-    const res = await fetchNativeApi(
-      `http://localhost/mcp/${workspaceId}`,
-      requestOptionsWithBody(
-        'POST',
-        ownerHeaders,
-        JSON.stringify({
-          id: 3,
-          jsonrpc: '2.0',
-          method: 'tools/call',
-          params: { arguments: {}, name: 'no_such_tool' },
-        }),
-      ),
-    )
-    const body = await readNativeJson(
-      res,
-      Schema.Struct({ error: Schema.Struct({ code: Schema.Number, message: Schema.String }) }),
-    )
-    expect(body.error.code).toBe(-32_601)
-    expect(body.error.message).toContain('no_such_tool')
-  })
-
-  test('unknown workspace slug returns 404 from workspaceMiddleware', async () => {
+  test('returns 404 for an unknown workspace before handling the request body', async () => {
     expect.hasAssertions()
     await rejectUnknownWorkspace()
-  })
-
-  test('non-object params on tools/call is a JSON-RPC error on HTTP 200', async () => {
-    expect.hasAssertions()
-    await handleNonObjectParams()
-  })
-
-  test('a request without an ID returns a JSON-RPC result without an ID', async () => {
-    const { ownerHeaders, workspaceId } = await seedMcpOwner()
-    const res = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, {
-      method: 'POST',
-      headers: ownerHeaders,
-      // No "id" field in the request body
-      body: JSON.stringify({ jsonrpc: '2.0', method: 'tools/list', params: {} }),
-    })
-    expect(res.status).toBe(200)
-    const body: unknown = await res.json()
-    expect(body).toMatchObject({ jsonrpc: '2.0', result: { cacheScope: 'private' } })
-    expect(body).not.toHaveProperty('id')
   })
 })

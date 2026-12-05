@@ -4,7 +4,7 @@ import { assert, describe, expect, test } from 'vite-plus/test'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
 import { seedFixture, seedToken } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 
 /*
  * PROJ-651: RFC 9728 WWW-Authenticate challenges on the MCP endpoint.
@@ -21,10 +21,6 @@ const HOST = 'https://projektor.example.com'
 
 const mcpUrl = function mcpUrl(workspaceId: string): string {
   return `${HOST}/mcp/${workspaceId}`
-}
-
-const rpc = function rpc(method: string, params?: unknown): string {
-  return JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
 }
 
 /**
@@ -48,11 +44,7 @@ describe('covers MCP 401 carries an RFC 9728 challenge', () => {
     const {
       workspace: { id: workspaceId },
     } = await seedFixture()
-    const res = await fetchNativeApi(mcpUrl(workspaceId), {
-      body: rpc('initialize'),
-      headers: { 'Content-Type': 'application/json' },
-      method: 'POST',
-    })
+    const res = await fetchNativeApi(mcpUrl(workspaceId), nativeMcpRequest('server/discover', {}))
 
     expect(res.status).toBe(401)
     const challenge = parseChallenge(res.headers.get('WWW-Authenticate'))
@@ -67,17 +59,13 @@ describe('covers MCP 401 carries an RFC 9728 challenge', () => {
       workspace: { id: workspaceId },
     } = await seedFixture()
     const other = 'https://tenant.projektor.dev'
-    const res = await fetchNativeApi(`${other}/mcp/${workspaceId}`, {
-      body: rpc('initialize'),
-      headers: { 'Content-Type': 'application/json' },
-      method: 'POST',
-    })
+    const res = await fetchNativeApi(`${other}/mcp/${workspaceId}`, nativeMcpRequest('server/discover', {}))
 
     const challenge = parseChallenge(res.headers.get('WWW-Authenticate'))
     expect(challenge.resource_metadata).toBe(`${other}/.well-known/oauth-protected-resource/mcp/${workspaceId}`)
   })
 
-  test('challenges GET transport probes before falling back for authenticated clients', async () => {
+  test('challenges GET transport probes before the official transport returns method not allowed', async () => {
     const {
       workspace: { id: workspaceId },
       token,
@@ -92,7 +80,8 @@ describe('covers MCP 401 carries an RFC 9728 challenge', () => {
     )
 
     const authenticated = await fetchNativeApi(url, { headers: { ...headers, Authorization: `Bearer ${token}` } })
-    expect(authenticated.status).toBe(404)
+    expect(authenticated.status).toBe(405)
+    expect(authenticated.headers.get('Allow')).toBe('POST')
     expect(authenticated.headers.get('WWW-Authenticate')).toBeNull()
   })
 
@@ -100,11 +89,16 @@ describe('covers MCP 401 carries an RFC 9728 challenge', () => {
     const {
       workspace: { id: workspaceId },
     } = await seedFixture()
-    const res = await fetchNativeApi(mcpUrl(workspaceId), {
-      body: rpc('initialize'),
-      headers: { Authorization: 'Bearer tok_not_a_real_token', 'Content-Type': 'application/json' },
-      method: 'POST',
-    })
+    const res = await fetchNativeApi(
+      mcpUrl(workspaceId),
+      nativeMcpRequest(
+        'server/discover',
+        {},
+        {
+          Authorization: 'Bearer tok_not_a_real_token',
+        },
+      ),
+    )
 
     expect(res.status).toBe(401)
     expect(res.headers.get('WWW-Authenticate')).toContain('resource_metadata=')
@@ -145,11 +139,7 @@ const seedReadChallenge = async function seedReadChallenge(): Promise<{
   const callAsReadToken = async function callAsReadToken(method: string, params: unknown): Promise<Response> {
     return fetchNativeApi(
       mcpUrl(workspaceId),
-      requestOptionsWithBody(
-        'POST',
-        { Authorization: `Bearer ${readToken}`, 'Content-Type': 'application/json' },
-        rpc(method, params),
-      ),
+      nativeMcpRequest(method, params, { Authorization: `Bearer ${readToken}` }),
     )
   }
 
@@ -182,7 +172,7 @@ describe('insufficient scope is a 403 challenge, not a 200 with a JSON-RPC error
     expect(challenge.scope).toBe('projektor:read projektor:write')
   })
 
-  test('keeps the JSON-RPC -32003 body so existing pk_ token callers are unaffected', async () => {
+  test('reports the required capability in the official MCP error body', async () => {
     const { callAsReadToken } = await seedReadChallenge()
     const res = await callAsReadToken('tools/call', {
       name: 'create_project',

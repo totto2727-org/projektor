@@ -10,11 +10,10 @@ import { runTestEffect } from '#tests/run-effect.ts'
 import { b64urlEncode, generateAccessSigningKeys, signTestJwt } from './access-signing-fixture.ts'
 import { env, resetCoreAuthCaches } from './fixture-api.ts'
 import { seedMember, seedUser, seedWorkspace } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody, stringifyOrderedFields } from './native-fetch.ts'
+import { fetchNativeApi, requestOptionsWithBody, stringifyOrderedFields, nativeMcpRequest } from './native-fetch.ts'
 
 const UUID_PREFIX_LENGTH = 8
 const PKCE_VERIFIER_BYTES = 32
-const MCP_REQUEST_ID = 1
 const EXCHANGE_HOST_COUNT = 250
 const FIRST_EXCHANGE_HOST = 1
 const BROWSER_HOST_COUNT = 200
@@ -306,15 +305,10 @@ export const mcpCall = async function mcpCall(
 ): Promise<Response> {
   return fetchNativeApi(
     `${HOST}/mcp/${workspaceId}`,
-    requestOptionsWithBody(
-      'POST',
+    nativeMcpRequest(
+      'tools/call',
+      { name: tool.name, arguments: tool.arguments ?? {} },
       { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      stringifyOrderedFields([
-        ['jsonrpc', '2.0'],
-        ['id', MCP_REQUEST_ID],
-        ['method', 'tools/call'],
-        ['params', { name: tool.name, arguments: tool.arguments ?? {} }],
-      ]),
     ),
   )
 }

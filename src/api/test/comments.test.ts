@@ -19,7 +19,7 @@ import {
   toolError,
 } from './helpers.ts'
 import type { JsonRpcError, JsonRpcResult } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, requestOptionsWithBody, nativeMcpRequest } from './native-fetch.ts'
 import { IdResponse, JsonListResponse, readNativeJson } from './response-json.ts'
 
 const mcpCall = async function mcpCall<T>(
@@ -29,7 +29,7 @@ const mcpCall = async function mcpCall<T>(
 ): Promise<JsonRpcResult<T> | JsonRpcError> {
   const res = await fetchNativeApi(
     `http://localhost/mcp/${workspaceId}`,
-    requestOptionsWithBody('POST', headers, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params })),
+    nativeMcpRequest('tools/call', params, headers),
   )
   return res.json()
 }

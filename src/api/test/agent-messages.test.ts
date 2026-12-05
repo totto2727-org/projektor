@@ -16,7 +16,7 @@ import {
   seedToken,
   toolError,
 } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, requestOptionsWithBody, nativeMcpRequest } from './native-fetch.ts'
 import { resetRateLimits } from './rate-limit-reset.ts'
 import {
   JsonRecordResponse,
@@ -85,19 +85,14 @@ const seedAgentMessagesFixture = async function seedAgentMessagesFixture(): Prom
   ): Promise<Response> {
     return fetchNativeApi(
       `http://localhost/mcp/${workspaceId}`,
-      requestOptionsWithBody(
-        'POST',
+      nativeMcpRequest(
+        'tools/call',
+        { arguments: args, name: method },
         {
           Authorization: `Bearer ${bearerToken}`,
           'X-Workspace-Slug': slug,
           'Content-Type': 'application/json',
         },
-        JSON.stringify({
-          id: 1,
-          jsonrpc: '2.0',
-          method: 'tools/call',
-          params: { arguments: args, name: method },
-        }),
       ),
     )
   }

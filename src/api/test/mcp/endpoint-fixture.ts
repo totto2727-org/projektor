@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 
 import { authHeaders, seedFixture, seedGroupGrant, seedProject } from '#api/test/helpers.ts'
 import type { JsonRpcError, JsonRpcResult } from '#api/test/helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from '#api/test/native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from '#api/test/native-fetch.ts'
 import { RecordItemsResponse, RpcTextResponse, readNativeJson } from '#api/test/response-json.ts'
 
 type TestData = Readonly<{
@@ -30,10 +30,7 @@ export const mcpFetch = async function mcpFetch(
   { method, params }: Readonly<{ method: string; params: unknown }>,
   query = '',
 ): Promise<Response> {
-  return fetchNativeApi(
-    `http://localhost/mcp/${workspaceId}${query}`,
-    requestOptionsWithBody('POST', headers, JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })),
-  )
+  return fetchNativeApi(`http://localhost/mcp/${workspaceId}${query}`, nativeMcpRequest(method, params, headers))
 }
 
 export const mcpCall = async function mcpCall(

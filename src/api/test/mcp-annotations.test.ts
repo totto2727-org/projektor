@@ -7,12 +7,12 @@ import { Predicate } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
 import { DESTRUCTIVE_TOOLS } from '#api/mcp/annotations.ts'
-import { coreMCPTools } from '#api/routes/mcp.ts'
+import { coreMCPTools } from '#api/mcp/core-tools.ts'
 import { capabilityForMcpTool } from '#contracts/auth-scopes.ts'
 
 import { authHeaders, seedFixture } from './helpers.ts'
 import type { JsonRpcResult } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 
 describe('covers MCP tool annotations (PROJ-887)', () => {
   test('every core tool declares readOnlyHint and openWorldHint', () => {
@@ -75,11 +75,7 @@ describe('tools/list response carries annotations (PROJ-887)', () => {
     const headers = authHeaders(fixture.token, fixture.workspace.slug)
     const response = await fetchNativeApi(
       `http://localhost/mcp/${fixture.workspace.id}`,
-      requestOptionsWithBody(
-        'POST',
-        headers,
-        JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list', params: {} }),
-      ),
+      nativeMcpRequest('tools/list', {}, headers),
     )
     const res =
       await response.json<JsonRpcResult<{ tools: { name: string; annotations?: Record<string, unknown> }[] }>>()

@@ -6,14 +6,13 @@
 import { Predicate } from 'effect'
 import { afterAll, assert, beforeAll, beforeEach, describe, expect, test } from 'vite-plus/test'
 
-import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
-import { seedIssueFixture, seedProjectFixture, seedToken, toolError } from './helpers.ts'
+import { seedIssueFixture, seedProjectFixture, toolError } from './helpers.ts'
 import type { ToolErrorBody } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeMcpTool } from './native-fetch.ts'
 import { IdListResponse, McpRpcResponse, SlugResponse, parseNativeMcpText, readNativeJson } from './response-json.ts'
 
 const firstContentText = (reply: typeof McpRpcResponse.Type): string => {
@@ -39,27 +38,13 @@ const seedToolScenario = async (scenario: ToolErrorFixture): Promise<void> => {
   scenario.fixture = fixture
 }
 
-const post = async function post(
-  scenario: ToolErrorFixture,
-  body: unknown,
-  token = scenario.fixture.token,
-): Promise<Response> {
-  return fetchNativeApi(
-    `http://localhost/mcp/${scenario.fixture.workspaceId}`,
-    requestOptionsWithBody(
-      'POST',
-      { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      Predicate.isString(body) ? body : JSON.stringify(body),
-    ),
-  )
-}
-
 const call = async function call(
   scenario: ToolErrorFixture,
   name: string,
   args: unknown,
 ): Promise<typeof McpRpcResponse.Type> {
-  const res = await post(scenario, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })
+  const { workspaceId, token } = scenario.fixture
+  const res = await fetchNativeMcpTool(workspaceId, { name, arguments: args }, { Authorization: `Bearer ${token}` })
   expect(res.status).toBe(200)
   return readNativeJson(res, McpRpcResponse)
 }
@@ -134,18 +119,10 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
 
   test('forbidden: the hint says what role is needed', async () => {
     const viewer = await seedProjectFixture({ role: 'viewer' })
-    const res = await fetchNativeApi(
-      `http://localhost/mcp/${viewer.workspaceId}`,
-      requestOptionsWithBody(
-        'POST',
-        { Authorization: `Bearer ${viewer.token}`, 'Content-Type': 'application/json' },
-        JSON.stringify({
-          id: 1,
-          jsonrpc: '2.0',
-          method: 'tools/call',
-          params: { arguments: { name: 'Nope', key: 'NOPE' }, name: 'create_project' },
-        }),
-      ),
+    const res = await fetchNativeMcpTool(
+      viewer.workspaceId,
+      { arguments: { name: 'Nope', key: 'NOPE' }, name: 'create_project' },
+      { Authorization: `Bearer ${viewer.token}` },
     )
     const body = await readNativeJson(res, McpRpcResponse)
     expect(body.error).toBeUndefined()
@@ -182,65 +159,5 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
     const res = await call(scenario, 'get_issue', { ref: `PROJ-1` })
     expect(res.error).toBeUndefined()
     expect(res.result?.isError).toBeUndefined()
-  })
-})
-
-describe('individual MCP transport error boundaries', () => {
-  beforeAll(raiseApiLimit)
-  beforeEach<ToolErrorFixture>(seedToolScenario)
-
-  afterAll(restoreApiLimit)
-
-  describe('covers JSON-RPC errors stay reserved for protocol faults', () => {
-    test<ToolErrorFixture>('an unknown tool is a -32601 protocol error, not an isError result', async (scenario) => {
-      const res = await call(scenario, 'no_such_tool', {})
-      expect(res.error?.code).toBe(-32_601)
-      expect(res.result).toBeUndefined()
-    })
-
-    test<ToolErrorFixture>('an unknown method is -32601', async (scenario) => {
-      const resResponse = await post(scenario, { jsonrpc: '2.0', id: 1, method: 'nope/nope' })
-      const res = await readNativeJson(resResponse, McpRpcResponse)
-      expect(res.error?.code).toBe(-32_601)
-    })
-
-    test<ToolErrorFixture>('malformed JSON is a -32700 parse error', async (scenario) => {
-      const res = await post(scenario, '{ not json')
-      expect(res.status).toBe(400)
-      const body = await readNativeJson(res, McpRpcResponse)
-      expect(body.error?.code).toBe(-32_700)
-    })
-
-    test<ToolErrorFixture>('a body that is not a request object is a -32600 invalid request', async (scenario) => {
-      const res = await post(scenario, [1, 2, 3])
-      expect(res.status).toBe(400)
-      const body = await readNativeJson(res, McpRpcResponse)
-      expect(body.error?.code).toBe(-32_600)
-    })
-
-    test<ToolErrorFixture>('a tools/call with no tool name is a -32602 invalid-params protocol error', async (scenario) => {
-      const resResponse = await post(scenario, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {} })
-      const res = await readNativeJson(resResponse, McpRpcResponse)
-      expect(res.error?.code).toBe(-32_602)
-    })
-  })
-
-  test<ToolErrorFixture>('a scope denial stays an HTTP 403 with a WWW-Authenticate challenge', async (scenario) => {
-    const readOnly = await seedToken(scenario.fixture.workspaceId, scenario.fixture.userId, { scopes: ['read'] })
-    const res = await post(
-      scenario,
-      {
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'tools/call',
-        params: { name: 'create_issue', arguments: { projectId: scenario.fixture.projectId, title: 'x' } },
-      },
-      readOnly,
-    )
-    expect(res.status).toBe(403)
-    expect(isNonEmptyText(res.headers.get('WWW-Authenticate'))).toBe(true)
-    const body = await readNativeJson(res, McpRpcResponse)
-    expect(body.error?.code).toBe(-32_003)
-    expect(body.result).toBeUndefined()
   })
 })

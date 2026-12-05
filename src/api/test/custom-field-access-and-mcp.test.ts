@@ -14,7 +14,7 @@ import {
   seedIssue,
   seedProject,
 } from './helpers.ts'
-import { stringifyOrderedFields, fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import {
   KeyListResponse,
   OkResponse,
@@ -46,16 +46,7 @@ const mcpCall = async function mcpCall(
 ): Promise<{ result?: { content: { text: string }[] }; error?: { message: string } }> {
   const res = await fetchNativeApi(
     `http://localhost/mcp/${workspaceId}`,
-    requestOptionsWithBody(
-      'POST',
-      { ...authHeaders(token, slug), 'Content-Type': 'application/json' },
-      stringifyOrderedFields([
-        ['jsonrpc', '2.0'],
-        ['id', 1],
-        ['method', method],
-        ['params', params],
-      ]),
-    ),
+    nativeMcpRequest(method, params, { ...authHeaders(token, slug), 'Content-Type': 'application/json' }),
   )
   return res.json()
 }

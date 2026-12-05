@@ -9,7 +9,7 @@ import { subdomainRoutingEnabled, workspaceMiddleware } from '#api/middleware/wo
 
 import { env } from './fixture-api.ts'
 import { seedFixture } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import { ErrorMessageResponse, readNativeJson } from './response-json.ts'
 
 describe('subdomainRoutingEnabled configuration values', () => {
@@ -33,14 +33,14 @@ describe('workspace subdomain routing (WORKSPACE_SUBDOMAIN_ROUTING)', () => {
     const fixture = await seedFixture()
     const res = await fetchNativeApi(
       `http://localhost/mcp/${fixture.workspace.id}`,
-      requestOptionsWithBody(
-        'POST',
+      nativeMcpRequest(
+        'tools/list',
+        {},
         {
           Authorization: `Bearer ${fixture.token}`,
           'X-Workspace-Slug': fixture.workspace.slug,
           'Content-Type': 'application/json',
         },
-        JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list', params: {} }),
       ),
     )
     expect(res.status).toBe(200)
@@ -68,14 +68,14 @@ describe('workspace subdomain routing (WORKSPACE_SUBDOMAIN_ROUTING)', () => {
     env.WORKSPACE_SUBDOMAIN_ROUTING = 'true'
     const res = await fetchNativeApi(
       `http://localhost/mcp/${fixture.workspace.id}`,
-      requestOptionsWithBody(
-        'POST',
+      nativeMcpRequest(
+        'tools/list',
+        {},
         {
           Authorization: `Bearer ${fixture.token}`,
           Host: `${fixture.workspace.slug}.example.com`,
           'Content-Type': 'application/json',
         },
-        JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list', params: {} }),
       ),
     )
     expect(res.status).toBe(200)
@@ -86,14 +86,14 @@ describe('workspace subdomain routing (WORKSPACE_SUBDOMAIN_ROUTING)', () => {
     env.WORKSPACE_SUBDOMAIN_ROUTING = '1'
     const res = await fetchNativeApi(
       `http://localhost/mcp/${fixture.workspace.id}`,
-      requestOptionsWithBody(
-        'POST',
+      nativeMcpRequest(
+        'tools/list',
+        {},
         {
           Authorization: `Bearer ${fixture.token}`,
           Host: `${fixture.workspace.slug}.example.com`,
           'Content-Type': 'application/json',
         },
-        JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list', params: {} }),
       ),
     )
     expect(res.status).toBe(200)

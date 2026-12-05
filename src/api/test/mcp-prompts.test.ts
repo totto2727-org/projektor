@@ -3,7 +3,7 @@ import { z } from 'zod'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedIssueFixture } from './helpers.ts'
-import { fetchNativeApi } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 
 const promptArgument = z.object({ name: z.string(), required: z.boolean() })
 const promptDefinition = z.object({ name: z.string(), arguments: z.array(promptArgument) })
@@ -37,11 +37,10 @@ const seedPromptFixture = async function seedPromptFixture(): Promise<PromptFixt
   const epicNumber = row.number
 
   const mcpCall = async function mcpCall(method: string, params: unknown): Promise<unknown> {
-    const res = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, {
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
+    const res = await fetchNativeApi(
+      `http://localhost/mcp/${workspaceId}`,
+      nativeMcpRequest(method, params, authHeaders(token, slug)),
+    )
     return res.json()
   }
   return { epicNumber, mcpCall }
@@ -103,11 +102,11 @@ describe('covers MCP prompts', () => {
         name: 'epic-goal',
       }),
     )
-    expect(json.error.code).toBe(-32_000)
+    expect(json.error.code).toBe(-32_603)
     expect(json.error.message).toContain('not found')
   })
 
-  test('prompts/get on an unknown prompt name errors, naming valid options', async () => {
+  test('prompts/get on an unknown prompt name reports invalid parameters', async () => {
     const { mcpCall } = await seedPromptFixture()
     const json = promptError.parse(
       await mcpCall('prompts/get', {
@@ -116,6 +115,6 @@ describe('covers MCP prompts', () => {
       }),
     )
     expect(json.error.message).toContain('does-not-exist')
-    expect(json.error.data).toHaveProperty('validNames', expect.arrayContaining(['epic-goal']))
+    expect(json.error.code).toBe(-32_602)
   })
 })

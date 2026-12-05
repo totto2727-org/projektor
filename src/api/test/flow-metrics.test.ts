@@ -8,7 +8,7 @@ import { runTestEffect } from '#tests/run-effect.ts'
 
 import { seedFlowMetricsFixture } from './flow-metrics-test-fixture.ts'
 import { seedIssue, authHeaders, seedComment } from './helpers.ts'
-import { fetchNativeApi } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import { readNativeJson, RpcTextResponse, readNativeMcpResultText, parseNativeMcpText } from './response-json.ts'
 
 const scenarios: [title: string, run: () => Promise<void>][] = [
@@ -55,16 +55,14 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       })
       const restBody = await readNativeJson(restRes, ApiResults.apiGetFlowMetrics)
 
-      const mcpRes = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, {
-        body: JSON.stringify({
-          id: 1,
-          jsonrpc: '2.0',
-          method: 'tools/call',
-          params: { arguments: { projectId }, name: 'get_flow_metrics' },
-        }),
-        headers: authHeaders(token, slug),
-        method: 'POST',
-      })
+      const mcpRes = await fetchNativeApi(
+        `http://localhost/mcp/${workspaceId}`,
+        nativeMcpRequest(
+          'tools/call',
+          { arguments: { projectId }, name: 'get_flow_metrics' },
+          authHeaders(token, slug),
+        ),
+      )
       const mcpJson = await readNativeJson(mcpRes, RpcTextResponse)
       const mcpText = readNativeMcpResultText(mcpJson.result)
       const mcpBody = parseNativeMcpText(mcpText, ApiResults.apiGetFlowMetrics)

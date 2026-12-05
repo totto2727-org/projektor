@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vite-plus/test'
 import { authHeaders, seedFixture, seedIssue, seedProjectFixture } from './helpers.ts'
 import { registerAgent, claim, release, prepareStaleHeartbeat } from './issue-lease-api-fixture.ts'
 import type { LeaseProjectFixture } from './issue-lease-api-fixture.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, requestOptionsWithBody, nativeMcpRequest } from './native-fetch.ts'
 import {
   parseNativeMcpText,
   IdListResponse,
@@ -20,15 +20,10 @@ const callPrioritized = async function callPrioritized(
 ): Promise<{ issues: { id: string }[] }> {
   const res = await fetchNativeApi(
     `http://localhost/mcp/${workspaceId}`,
-    requestOptionsWithBody(
-      'POST',
+    nativeMcpRequest(
+      'tools/call',
+      { arguments: args, name: 'get_prioritized_issues' },
       { ...authHeaders(token, slug), 'Content-Type': 'application/json' },
-      JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: { arguments: args, name: 'get_prioritized_issues' },
-      }),
     ),
   )
   const rpc = await readNativeJson(res, RpcTextResponse)

@@ -10,7 +10,7 @@ import {
   seedMember,
   seedUser,
 } from '#api/test/helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from '#api/test/native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from '#api/test/native-fetch.ts'
 import {
   JsonRecordResponse,
   TitleItemsResponse,
@@ -126,11 +126,7 @@ describe('issues MCP — list_issues filter parity (PROJ-243)', () => {
     const { slug, token, workspaceId } = await seedOwnerMcpFixture()
     const res = await fetchNativeApi(
       `http://localhost/mcp/${workspaceId}`,
-      requestOptionsWithBody(
-        'POST',
-        { ...authHeaders(token, slug), 'Content-Type': 'application/json' },
-        JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list' }),
-      ),
+      nativeMcpRequest('tools/list', {}, { ...authHeaders(token, slug), 'Content-Type': 'application/json' }),
     )
     const inputSchema = Schema.Struct({ properties: JsonRecordResponse })
     const catalogTool = Schema.Struct({ name: Schema.String, inputSchema })

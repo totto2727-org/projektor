@@ -14,7 +14,7 @@ import {
   seedProjectFixture,
   seedTaskStatus,
 } from './helpers.ts'
-import { fetchNativeApi } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import { readNativeJson } from './response-json.ts'
 
 type ReviewFixture = Awaited<ReturnType<typeof seedProjectFixture>>
@@ -337,19 +337,17 @@ describe('review gating: previous work and custom status', () => {
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'MCP done' })
     const { agentSessionId } = await seedAgentLease({ token, workspaceId }, issue.id)
 
-    const res = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, {
-      body: JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: {
+    const res = await fetchNativeApi(
+      `http://localhost/mcp/${workspaceId}`,
+      nativeMcpRequest(
+        'tools/call',
+        {
           arguments: { id: issue.id, status: 'done', agentSessionId, completionReport: report },
           name: 'update_issue',
         },
-      }),
-      headers: authHeaders(token, slug),
-      method: 'POST',
-    })
+        authHeaders(token, slug),
+      ),
+    )
     const body = await readNativeJson(
       res,
       Schema.Struct({ error: Schema.optional(Schema.Unknown), result: Schema.optional(Schema.Unknown) }),

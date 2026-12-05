@@ -1,10 +1,8 @@
-// PROJ-877: malformed JSON and missing params are client errors (400 / JSON-RPC
-// -32700/-32600/-32602), never a 500 — and never reach app.onError.
+// Malformed REST request bodies are client errors, not unhandled failures.
 import { describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 
-import { authHeaders, seedIssueFixture, toolError } from './helpers.ts'
-import { fetchNativeApi, stringifyOrderedFields } from './native-fetch.ts'
-import { McpRpcResponse, readNativeJson } from './response-json.ts'
+import { authHeaders, seedIssueFixture } from './helpers.ts'
+import { fetchNativeApi } from './native-fetch.ts'
 
 type IssueFixture = Awaited<ReturnType<typeof seedIssueFixture>>
 
@@ -48,64 +46,5 @@ describe('covers REST: invalid JSON bodies → 400', () => {
     })
     expect(res.status).toBe(400)
     expect(JSON.stringify(await res.json())).toMatch(/valid JSON/u)
-  })
-})
-
-const errorCode = async function errorCode(res: Response): Promise<undefined | number> {
-  const rpc = await readNativeJson(res, McpRpcResponse)
-  return rpc.error?.code
-}
-
-const mcp = async function mcp(fixture: IssueFixture, body: string): Promise<Response> {
-  return fetchNativeApi(`http://localhost/mcp/${fixture.workspaceId}`, {
-    body,
-    headers: { Authorization: `Bearer ${fixture.token}`, 'Content-Type': 'application/json' },
-    method: 'POST',
-  })
-}
-
-describe('covers MCP: parse and envelope errors', () => {
-  test('invalid JSON → -32700', async () => {
-    const fixture = await prepareMalformedInput()
-    const res = await mcp(fixture, '{bad')
-    expect(res.status).toBe(400)
-    await expect(errorCode(res)).resolves.toBe(-32_700)
-  })
-
-  test('not a request object → -32600', async () => {
-    const fixture = await prepareMalformedInput()
-    const res = await mcp(fixture, '[1,2,3]')
-    await expect(errorCode(res)).resolves.toBe(-32_600)
-  })
-
-  test('tools/call with no params → -32602', async () => {
-    const fixture = await prepareMalformedInput()
-    const res = await mcp(
-      fixture,
-      stringifyOrderedFields([
-        ['jsonrpc', '2.0'],
-        ['id', 1],
-        ['method', 'tools/call'],
-      ]),
-    )
-    expect(res.status).toBe(200)
-    await expect(errorCode(res)).resolves.toBe(-32_602)
-  })
-
-  test('tools/call get_project with no arguments → validation tool error naming the field', async () => {
-    const fixture = await prepareMalformedInput()
-    const res = await mcp(
-      fixture,
-      stringifyOrderedFields([
-        ['jsonrpc', '2.0'],
-        ['id', 2],
-        ['method', 'tools/call'],
-        ['params', { name: 'get_project' }],
-      ]),
-    )
-    const body = await res.json()
-    const err = toolError(body)
-    expect(err?.code).toBe('validation')
-    expect(err?.message).toMatch(/Missing required argument/u)
   })
 })

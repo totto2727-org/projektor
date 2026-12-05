@@ -1,4 +1,5 @@
 import { String, Array, Iterable, Predicate } from 'effect'
+import { McpSchema } from 'effect/ai'
 import { CorePublicError } from 'projektor/core-client'
 import { z } from 'zod'
 
@@ -8,8 +9,6 @@ import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_INTERNAL_SERVER_ERROR } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-
-import { JSON_RPC_INVALID_PARAMS } from './json-rpc.ts'
 
 const MCP_SERVER_ERROR_CODE = -32_000
 
@@ -110,9 +109,13 @@ const toMcpValidationError = function toMcpValidationError(err: { issues: ZodFla
   data?: unknown
 } {
   if (!hasIssues(err.issues)) {
-    return rpcErrorWithData(JSON_RPC_INVALID_PARAMS, 'Invalid params', err.issues)
+    return rpcErrorWithData(McpSchema.INVALID_PARAMS_ERROR_CODE, 'Invalid params', err.issues)
   }
-  return rpcErrorWithData(JSON_RPC_INVALID_PARAMS, `Invalid params (${summarizeIssues(err.issues)})`, err.issues)
+  return rpcErrorWithData(
+    McpSchema.INVALID_PARAMS_ERROR_CODE,
+    `Invalid params (${summarizeIssues(err.issues)})`,
+    err.issues,
+  )
 }
 
 /*
@@ -174,6 +177,11 @@ export const toMcpError = function toMcpError(
   }
   hostDiagnostics.error(`[mcp] unhandled error in tools/call (request ${requestId}):`, err)
   return rpcErrorWithData(MCP_SERVER_ERROR_CODE, `Internal error (request: ${requestId})`, { requestId })
+}
+
+export const publicMcpFailure = function publicMcpFailure(error: unknown): ReturnType<typeof toMcpError> {
+  // oxlint-disable-next-line rules/no-raw-crypto -- Attribute unexpected MCP failures without sharing host diagnostics with clients.
+  return toMcpError(error, crypto.randomUUID())
 }
 
 /*

@@ -7,7 +7,7 @@ import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 import { configureCore, env } from './fixture-api.ts'
 import { authHeaders, seedIssue, seedIssueFixture, seedToken, toolError } from './helpers.ts'
 import type { JsonRpcError, JsonRpcResult } from './helpers.ts'
-import { stringifyOrderedFields, fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { stringifyOrderedFields, fetchNativeApi, requestOptionsWithBody, nativeMcpRequest } from './native-fetch.ts'
 import { resetRateLimits } from './rate-limit-reset.ts'
 import { readNativeJson } from './response-json.ts'
 
@@ -64,18 +64,13 @@ const mcpUpdate = async function mcpUpdate(
 ): Promise<JsonRpcResult<{ content: { text: string }[]; isError?: boolean }> | JsonRpcError> {
   const response = await fetchNativeApi(
     `http://localhost/mcp/${scenario.fixture.workspaceId}`,
-    requestOptionsWithBody(
-      'POST',
+    nativeMcpRequest(
+      'tools/call',
+      {
+        arguments: { issueId: scenario.fixture.issueId, attachmentId: scenario.attachmentId, status },
+        name: 'set_attachment_review_status',
+      },
       authHeaders(scenario.fixture.token, scenario.fixture.slug),
-      JSON.stringify({
-        id: 1,
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: {
-          arguments: { issueId: scenario.fixture.issueId, attachmentId: scenario.attachmentId, status },
-          name: 'set_attachment_review_status',
-        },
-      }),
     ),
   )
   expect(response.status).toBe(200)

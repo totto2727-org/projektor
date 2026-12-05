@@ -8,7 +8,7 @@ import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
 import { authHeaders, seedAgentLease, seedGroupGrant, seedIssue, seedProject, seedWorkspaceRoles } from './helpers.ts'
-import { fetchNativeApi } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import { RecordItemsResponse, parseNativeMcpText, RpcTextResponse, readNativeJson } from './response-json.ts'
 
 const fixtureUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
@@ -43,16 +43,10 @@ const mcpList = async function mcpList(
   token: string,
   workspace: { id: string; slug: string },
 ): Promise<ListResult> {
-  const res = await fetchNativeApi(`http://localhost/mcp/${workspace.id}`, {
-    body: JSON.stringify({
-      id: 1,
-      jsonrpc: '2.0',
-      method: 'tools/call',
-      params: { name: tool, arguments: {} },
-    }),
-    headers: authHeaders(token, workspace.slug),
-    method: 'POST',
-  })
+  const res = await fetchNativeApi(
+    `http://localhost/mcp/${workspace.id}`,
+    nativeMcpRequest('tools/call', { name: tool, arguments: {} }, authHeaders(token, workspace.slug)),
+  )
   const body = await readNativeJson(res, RpcTextResponse)
   return parseNativeMcpText(body.result.content[0].text, RecordItemsResponse)
 }

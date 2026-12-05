@@ -5,7 +5,7 @@ import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import { seedFixture, seedMember, seedToken } from './helpers.ts'
-import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
+import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
 import { ErrorMessageResponse, JsonListResponse, readNativeJson } from './response-json.ts'
 
 /*
@@ -21,14 +21,14 @@ const mcpRequest = async function mcpRequest(
 ): Promise<Response> {
   return fetchNativeApi(
     `http://localhost/mcp/${workspaceId}`,
-    requestOptionsWithBody(
-      'POST',
+    nativeMcpRequest(
+      'tools/list',
+      {},
       {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
         ...extraHeaders,
       },
-      JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list', params: {} }),
     ),
   )
 }
