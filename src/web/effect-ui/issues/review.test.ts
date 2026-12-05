@@ -1,38 +1,40 @@
-// @vitest-environment jsdom
-
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
 
 import { HTTP_SEE_OTHER } from './contract.ts'
 import { REVIEW_FOCUS, REVIEW_NOTE_PATH, REVIEW_STATUS_PATH } from './review-contract.ts'
-import { detailPath, fixture, formSubmission, parse, submit } from './test-fixture.ts'
+import {
+  detailPath,
+  fixture,
+  formMarkup,
+  formPost,
+  hiddenField,
+  issueIdentity,
+  readPage,
+  sectionMarkup,
+  submit,
+} from './test-fixture.ts'
 import type { Fixture } from './test-fixture.ts'
 
 const focusPath = `${detailPath}&tab=${REVIEW_FOCUS}#${REVIEW_FOCUS}`
-const statusField = 'select[name="status"] option[selected]'
-const target = { workspaceSlug: 'workspace', projectId: 'project-a', issueId: 'issue-a' }
+const target = { ...issueIdentity, attachmentId: 'file-a' }
 const noteText = 'Please double-check the reference before release.'
 
-const reviewSection = (page: Document): HTMLElement => {
-  const section = page.querySelector(`#${REVIEW_FOCUS}`)
-  assert(section instanceof HTMLElement)
-  return section
-}
-
-const readReview = async (request: Fixture['request'], path = detailPath): Promise<HTMLElement> => {
+const readReview = async (request: Fixture['request'], path = detailPath): Promise<string> => {
   const response = await request(path)
-  assert(response.status === HTTP_OK, await response.clone().text())
-  return reviewSection(await parse(response))
+  const html = await response.text()
+  assert(response.status === HTTP_OK, html)
+  return sectionMarkup(html, `id="${REVIEW_FOCUS}"`)
 }
 
 const saveStatus = async (request: Fixture['request'], fields: Record<string, string> = {}): Promise<Response> => {
-  const body = new URLSearchParams({ ...target, attachmentId: 'file-a', status: 'fixing', ...fields })
+  const body = new URLSearchParams({ ...target, status: 'fixing', ...fields })
   return request(REVIEW_STATUS_PATH, submit(body))
 }
 
 const saveNote = async (request: Fixture['request'], fields: Record<string, string> = {}): Promise<Response> => {
-  const body = new URLSearchParams({ ...target, body: noteText, ...fields })
+  const body = new URLSearchParams({ ...issueIdentity, body: noteText, ...fields })
   return request(REVIEW_NOTE_PATH, submit(body))
 }
 
@@ -56,62 +58,73 @@ describe('native issue review targets', () => {
   test('selects, updates, and removes a review target with server-rendered forms', async () => {
     const { request, sqlite } = fixture()
     const initial = await readReview(request)
-    const selected = await request(REVIEW_STATUS_PATH, formSubmission(initial, REVIEW_STATUS_PATH, {}))
+    const selected = await request(
+      REVIEW_STATUS_PATH,
+      formPost(initial, REVIEW_STATUS_PATH, { identity: { ...target, status: 'fixing' } }),
+    )
     const editing = await readReview(request, focusPath)
     const saved = await request(
       REVIEW_STATUS_PATH,
-      formSubmission(editing, REVIEW_STATUS_PATH, { status: 'in_review' }),
+      formPost(editing, REVIEW_STATUS_PATH, { identity: target, fields: { status: 'in_review' } }),
     )
     const waiting = await readReview(request, focusPath)
     const savedStatus = persistedStatus(sqlite)
-    const removeForm = waiting.querySelector('form:has(input[value="clear"])')
-    assert(removeForm instanceof HTMLFormElement)
-    const removePage = new DOMParser().parseFromString(removeForm.outerHTML, 'text/html')
-    const cleared = await request(REVIEW_STATUS_PATH, formSubmission(removePage, REVIEW_STATUS_PATH, {}))
+    const remove = hiddenField('status', 'clear')
+    const removeForm = formMarkup(waiting, REVIEW_STATUS_PATH, remove)
+    const cleared = await request(
+      REVIEW_STATUS_PATH,
+      formPost(removeForm, REVIEW_STATUS_PATH, { identity: { ...target, status: 'clear' } }),
+    )
     const available = await readReview(request, focusPath)
     expect({
-      originalPicker: initial.querySelector('details')?.hasAttribute('open'),
       selectionStatus: selected.status,
       selectionLink: selected.headers.get('location'),
-      initialStatus: editing.querySelector(statusField)?.getAttribute('value'),
       saveStatus: saved.status,
       savedStatus,
-      removeButton: removeForm.querySelector('button')?.textContent,
       clearStatus: cleared.status,
-      clearState: available.querySelector('details form input[name="status"]')?.getAttribute('value'),
     }).toMatchObject({
-      originalPicker: true,
       selectionStatus: HTTP_SEE_OTHER,
       selectionLink: focusPath,
-      initialStatus: 'fixing',
       saveStatus: HTTP_SEE_OTHER,
       savedStatus: 'in_review',
-      removeButton: 'Remove from review',
       clearStatus: HTTP_SEE_OTHER,
-      clearState: 'fixing',
     })
-    expect(waiting.textContent).toContain('レビュー待ち: 1件')
+    expect({
+      openPicker: /<details\b[^>]* open\b/u.test(initial),
+      selectedFixing: formMarkup(editing, REVIEW_STATUS_PATH).includes('<option value="fixing" selected>'),
+      removeButton: /<button\b[^>]*>Remove from review<\/button>/u.test(removeForm),
+      selectableAgain: /<details\b[^>]*>.*?<\/details>/su
+        .exec(available)?.[0]
+        .includes(hiddenField('status', 'fixing')),
+      waitingCount: waiting.includes('レビュー待ち: 1件'),
+    }).toStrictEqual({
+      openPicker: true,
+      selectedFixing: true,
+      removeButton: true,
+      selectableAgain: true,
+      waitingCount: true,
+    })
   })
 
   test('keeps completed targets out of the active list and candidate picker', async () => {
     const { request, sqlite } = fixture()
     sqlite.exec("UPDATE attachments SET review_status = 'changes_requested' WHERE id = 'file-a'")
     const editing = await readReview(request, focusPath)
-    const saved = await request(REVIEW_STATUS_PATH, formSubmission(editing, REVIEW_STATUS_PATH, { status: 'done' }))
+    const saved = await request(
+      REVIEW_STATUS_PATH,
+      formPost(editing, REVIEW_STATUS_PATH, { identity: target, fields: { status: 'done' } }),
+    )
     const viewed = await readReview(request, focusPath)
     expect({
       status: saved.status,
       state: persistedStatus(sqlite),
-      heading: viewed.querySelector('h2')?.textContent,
-      selectableTargets: viewed.querySelectorAll('li').length,
-      allIssueLink: viewed.querySelector('a')?.getAttribute('href'),
     }).toStrictEqual({
       status: HTTP_SEE_OTHER,
       state: 'done',
-      heading: 'レビュー対象 (0)',
-      selectableTargets: 0,
-      allIssueLink: detailPath,
     })
+    expect(viewed).toMatch(/<h2\b[^>]*>レビュー対象 \(0\)<\/h2>/u)
+    expect(viewed).not.toMatch(/<li\b/u)
+    expect(viewed).toContain(`href="${detailPath}">課題全体に戻る</a>`)
   })
 })
 
@@ -119,23 +132,24 @@ describe('native issue review notes and authorization', () => {
   test('writes a review note once as an issue comment and redirects beside the review targets', async () => {
     const { request, sqlite } = fixture()
     const editing = await readReview(request, focusPath)
-    const saved = await request(REVIEW_NOTE_PATH, formSubmission(editing, REVIEW_NOTE_PATH, { body: noteText }))
-    const reloaded = await parse(await request(focusPath))
+    const saved = await request(
+      REVIEW_NOTE_PATH,
+      formPost(editing, REVIEW_NOTE_PATH, { identity: issueIdentity, fields: { body: noteText } }),
+    )
+    const reloaded = await readPage(request(focusPath))
     expect({
-      required: editing.querySelector('textarea[name="body"]')?.hasAttribute('required'),
       status: saved.status,
       location: saved.headers.get('location'),
       comment: persistedNote(sqlite),
     }).toMatchObject({
-      required: true,
       status: HTTP_SEE_OTHER,
       location: focusPath,
       comment: { body: noteText, author_id: 'user-a', issue_id: 'issue-a' },
     })
-    const visibleComments = [...reloaded.querySelectorAll('#issue-comments li > div > p')].map(
-      (body) => body.textContent,
-    )
-    expect(visibleComments.filter((body) => body === noteText)).toStrictEqual([noteText])
+    expect(formMarkup(editing, REVIEW_NOTE_PATH)).toMatch(/<textarea\b[^>]* name="body" required\b/u)
+    const comments = sectionMarkup(reloaded, 'id="issue-comments"')
+    const visibleNotes = [...comments.matchAll(new RegExp(`<p>${RegExp.escape(noteText)}</p>`, 'gu'))]
+    expect(visibleNotes).toHaveLength(1)
   })
 
   test('rejects cross-origin, invalid status, and cross-issue submissions before a write', async () => {
@@ -143,7 +157,7 @@ describe('native issue review notes and authorization', () => {
     seedForeignTarget(sqlite)
     const page = await readReview(request)
     const crossOrigin = await request(REVIEW_NOTE_PATH, {
-      ...formSubmission(page, REVIEW_NOTE_PATH, { body: noteText }),
+      ...formPost(page, REVIEW_NOTE_PATH, { identity: issueIdentity, fields: { body: noteText } }),
       headers: { origin: 'https://untrusted.example' },
     })
     const badStatus = await saveStatus(request, { status: 'approved' })

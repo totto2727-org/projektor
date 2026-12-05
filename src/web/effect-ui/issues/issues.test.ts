@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-
 import { Iterable, Predicate } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
@@ -13,7 +11,16 @@ import {
   UPDATE_PRIORITY_PATH,
   UPDATE_STATUS_PATH,
 } from './contract.ts'
-import { detailPath, fixture, formSubmission, parse, submit } from './test-fixture.ts'
+import {
+  detailPath,
+  fixture,
+  formMarkup,
+  formPost,
+  issueIdentity,
+  sectionMarkup,
+  submit,
+  readPage,
+} from './test-fixture.ts'
 import type { Fixture } from './test-fixture.ts'
 
 const CASE_STATUS = '0123456789abcdef0123456789abcdef'
@@ -23,9 +30,25 @@ const REVIEW_STATUS = '2123456789abcdef0123456789abcdef'
 const projectBoard = '/issues?workspace=workspace&view=board&project=project-a'
 const projectBacklog = '/issues?workspace=workspace&view=backlog&project=project-a'
 
-const issueMetadata = (page: Document, term: string): string | undefined =>
-  [...page.querySelectorAll('main dl dt')].find((label) => label.textContent === term)?.nextElementSibling
-    ?.textContent ?? undefined
+const column = (html: string, status: string): string => sectionMarkup(html, `aria-label="${status} column"`)
+const firstCardTitle = (markup: string): string | undefined =>
+  /<li\b[^>]*>.*?<a\b[^>]*>(?<value>[^<]+)<\/a>/su.exec(markup)?.groups?.value
+const tableBody = (html: string): string => {
+  const markup = /<tbody\b[^>]*>.*?<\/tbody>/su.exec(html)?.[0]
+  assert(Predicate.isString(markup))
+  return markup
+}
+const firstBacklogTitle = (html: string): string | undefined =>
+  /<th\b[^>]*>.*?<a\b[^>]*>(?<value>[^<]+)<\/a>/su.exec(tableBody(html))?.groups?.value
+const selectedPriority = (html: string): string | undefined =>
+  /<select\b[^>]* name="priority"[^>]*>.*?<option value="(?<value>[^"]+)" selected>/su.exec(tableBody(html))?.groups
+    ?.value
+const issueMetadata = (html: string, term: string): string | undefined =>
+  new RegExp(`<dt>${RegExp.escape(term)}</dt><dd[^>]*>(?<value>[^<]*)</dd>`, 'u').exec(html)?.groups?.value
+const activeIssueView = (html: string): string | undefined =>
+  /<nav\b[^>]* aria-label="Issue views"[^>]*>.*?<a\b[^>]* aria-current="page"[^>]*>(?<view>[^<]*)<\/a>.*?<\/nav>/su.exec(
+    html,
+  )?.groups?.view
 
 const seedWorkflow = ({ sqlite, insertIssue }: Fixture): void => {
   sqlite.exec(`
@@ -67,31 +90,32 @@ describe('native issue board and backlog reads', () => {
         createdAt: index + 10,
       })
     })
-    const board = await parse(await database.request('/issues?workspace=workspace&view=board&limit=1'))
-    const backlog = await parse(await database.request(projectBacklog))
-    const prioritized = await parse(await database.request(`${projectBacklog}&sort=priority`))
-    const columns = [...board.querySelectorAll('main section[aria-label]')].map((column) =>
-      column.getAttribute('aria-label'),
+    const board = await readPage(database.request('/issues?workspace=workspace&view=board&limit=1'))
+    const backlog = await readPage(database.request(projectBacklog))
+    const prioritized = await readPage(database.request(`${projectBacklog}&sort=priority`))
+    const columns = Array.from(
+      board.matchAll(/<section\b[^>]* aria-label="(?<name>[^"]+ column)"/gu),
+      (match) => match.groups?.name,
     )
     expect(columns).toStrictEqual(['Todo column', 'In Progress column', 'In Review column', 'Done column'])
-    expect(board.querySelectorAll('section[aria-label="Todo column"] li')).toHaveLength(102)
-    expect(board.querySelector('section[aria-label="In Review column"] li a')?.textContent).toContain(
-      'Earliest review work',
-    )
     expect({
-      boardTab: board.querySelector('nav[aria-label="Issue views"] [aria-current="page"]')?.textContent,
-      backlogTab: backlog.querySelector('nav[aria-label="Issue views"] [aria-current="page"]')?.textContent,
-      newest: backlog.querySelector('main tbody th a')?.textContent,
-      urgent: prioritized.querySelector('main tbody th a')?.textContent,
-      backlogRows: backlog.querySelectorAll('main tbody tr').length,
-    }).toMatchObject({
+      todoCount: [...column(board, 'Todo').matchAll(/<li\b/gu)].length,
+      reviewCard: firstCardTitle(column(board, 'In Review'))?.includes('Earliest review work'),
+      boardTab: activeIssueView(board),
+      backlogTab: activeIssueView(backlog),
+      newest: firstBacklogTitle(backlog),
+      urgent: firstBacklogTitle(prioritized),
+      backlogRows: [...tableBody(backlog).matchAll(/<tr\b/gu)].length,
+    }).toStrictEqual({
+      todoCount: 102,
+      reviewCard: true,
       boardTab: 'Board',
       backlogTab: 'Backlog',
       newest: 'A-3 New low backlog work',
       urgent: 'A-2 Old urgent backlog work',
       backlogRows: 2,
     })
-    expect(board.querySelector('main')?.textContent).not.toMatch(/backlog work|Second project issue|Hidden secret/u)
+    expect(board).not.toMatch(/backlog work|Second project issue|Hidden secret/u)
   })
 })
 
@@ -99,24 +123,29 @@ describe('native issue board and backlog writes', () => {
   test('moves a board card using its rendered status form and keeps the chosen workspace and project', async () => {
     const database = fixture()
     seedWorkflow(database)
-    const board = await parse(await database.request(projectBoard))
-    const todo = board.querySelector('section[aria-label="Todo column"]')
-    assert(todo instanceof HTMLElement)
-    const attempted = formSubmission(todo, UPDATE_STATUS_PATH, { statusId: REVIEW_STATUS })
+    const board = await readPage(database.request(projectBoard))
+    const attempted = formPost(column(board, 'Todo'), UPDATE_STATUS_PATH, {
+      identity: {
+        ...issueIdentity,
+        returnView: 'board',
+        returnScope: 'project',
+      },
+      fields: { statusId: REVIEW_STATUS },
+    })
     const rejected = await database.request(UPDATE_STATUS_PATH, {
       ...attempted,
       headers: { origin: 'https://untrusted.example' },
     })
-    const untouched = await parse(await database.request(projectBoard))
+    const untouched = await readPage(database.request(projectBoard))
     const moved = await database.request(UPDATE_STATUS_PATH, attempted)
-    const updated = await parse(await database.request(projectBoard))
+    const updated = await readPage(database.request(projectBoard))
     expect({
       rejected: rejected.status,
-      before: untouched.querySelector('section[aria-label="Todo column"] li a')?.textContent,
+      before: firstCardTitle(column(untouched, 'Todo')),
       status: moved.status,
       location: moved.headers.get('location'),
-      after: updated.querySelector('section[aria-label="In Review column"] li a')?.textContent,
-      sourceCount: updated.querySelectorAll('section[aria-label="Todo column"] li').length,
+      after: firstCardTitle(column(updated, 'In Review')),
+      sourceCount: [...column(updated, 'Todo').matchAll(/<li\b/gu)].length,
     }).toMatchObject({
       rejected: HTTP_FORBIDDEN,
       before: 'A-1 Original issue',
@@ -130,23 +159,31 @@ describe('native issue board and backlog writes', () => {
   test('changes backlog priority using the rendered form and rejects cross-origin or archived writes', async () => {
     const database = fixture()
     seedWorkflow(database)
-    const backlog = await parse(await database.request(projectBacklog))
-    const request = formSubmission(backlog, UPDATE_PRIORITY_PATH, { priority: 'high' })
+    const backlog = await readPage(database.request(projectBacklog))
+    const request = formPost(tableBody(backlog), UPDATE_PRIORITY_PATH, {
+      identity: {
+        ...issueIdentity,
+        issueId: 'new-backlog',
+        returnView: 'backlog',
+        returnScope: 'project',
+      },
+      fields: { priority: 'high' },
+    })
     const forbidden = await database.request(UPDATE_PRIORITY_PATH, {
       ...request,
       headers: { origin: 'https://untrusted.example' },
     })
-    const untouched = await parse(await database.request(projectBacklog))
+    const untouched = await readPage(database.request(projectBacklog))
     const updated = await database.request(UPDATE_PRIORITY_PATH, request)
-    const saved = await parse(await database.request(projectBacklog))
+    const saved = await readPage(database.request(projectBacklog))
     database.sqlite.exec("UPDATE projects SET archived_at = 20 WHERE id = 'project-a'")
     const archived = await database.request(UPDATE_PRIORITY_PATH, request)
     expect({
       rejected: forbidden.status,
-      before: untouched.querySelector('tbody select[name="priority"] option[selected]')?.getAttribute('value'),
+      before: selectedPriority(untouched),
       status: updated.status,
       location: updated.headers.get('location'),
-      after: saved.querySelector('tbody select[name="priority"] option[selected]')?.getAttribute('value'),
+      after: selectedPriority(saved),
       archived: archived.status,
     }).toMatchObject({
       rejected: HTTP_FORBIDDEN,
@@ -162,12 +199,14 @@ describe('native issue board and backlog writes', () => {
 describe('native authenticated issue reads', () => {
   test('offers a workspace selection, then shows paginated Core-authorized issues with scoped links', async () => {
     const { request } = fixture()
-    const selection = await parse(await request('/issues'))
+    const selection = await readPage(request('/issues'))
     const response = await request('/issues?workspace=workspace&limit=1')
-    const first = await parse(response)
-    const next = first.querySelector('nav[aria-label="Issue pages"] a')?.getAttribute('href')
+    const first = await response.text()
+    const next = /<nav\b[^>]* aria-label="Issue pages"[^>]*>.*?<a\b[^>]* href="(?<value>[^"]+)"/su
+      .exec(first)
+      ?.groups?.value.replaceAll('&amp;', '&')
     assert(Predicate.isString(next))
-    const second = await parse(await request(next))
+    const second = await readPage(request(next))
     const foreign = await request('/issues?workspace=foreign')
     const hidden = await request('/issues?workspace=workspace&project=hidden-project')
     expect({
@@ -175,8 +214,8 @@ describe('native authenticated issue reads', () => {
       cache: response.headers.get('cache-control'),
       foreign: foreign.status,
       hidden: hidden.status,
-      chooseWorkspace: selection.querySelector('main')?.textContent.includes('Choose a workspace'),
-      other: selection.querySelector('a[href="/issues?workspace=other"]')?.textContent,
+      chooseWorkspace: selection.includes('Choose a workspace'),
+      other: /<a\b[^>]* href="\/issues\?workspace=other"[^>]*>(?<value>[^<]*)<\/a>/u.exec(selection)?.groups?.value,
     }).toMatchObject({
       listing: HTTP_OK,
       cache: 'private, no-store',
@@ -187,14 +226,14 @@ describe('native authenticated issue reads', () => {
     })
     expect({
       next: next.startsWith('/issues?workspace=workspace&limit=1&cursor='),
-      firstTitle: first.querySelector('main tbody')?.textContent.includes('Second project issue'),
-      secondLink: second.querySelector('main tbody a')?.getAttribute('href'),
+      firstTitle: tableBody(first).includes('Second project issue'),
+      secondLink: /<a\b[^>]* href="(?<value>[^"]+)"/u.exec(tableBody(second))?.groups?.value,
     }).toMatchObject({
       next: true,
       firstTitle: true,
       secondLink: detailPath,
     })
-    expect(second.querySelector('main')?.textContent).not.toContain('Hidden secret')
+    expect(second).not.toContain('Hidden secret')
   })
 
   test('walks every assigned page across memberships and prioritizes old review work without listing closed issues', async () => {
@@ -223,13 +262,14 @@ describe('native authenticated issue reads', () => {
       })
     })
     insertIssue({ id: 'closed', number: 501, title: 'Closed assigned issue', assigneeId: 'user-a', statusId: 'done' })
-    const page = await parse(await request('/my-issues?workspace=other&assignee=somebody-else'))
+    const page = await readPage(request('/my-issues?workspace=other&assignee=somebody-else'))
     expect({
-      heading: page.querySelector('h1')?.textContent,
-      firstIssue: page.querySelector('tbody tr:first-child a')?.textContent,
-      tables: page.querySelectorAll('table').length,
-      issues: page.querySelectorAll('tbody tr').length,
-      other: page.querySelector('a[href="/projects/O/issues/1/other-membership-issue?workspace=other"]')?.textContent,
+      heading: /<h1\b[^>]*>(?<value>[^<]*)<\/h1>/u.exec(page)?.groups?.value,
+      firstIssue: /<tr\b[^>]*>.*?<a\b[^>]*>(?<value>[^<]*)<\/a>/su.exec(tableBody(page))?.groups?.value,
+      tables: [...page.matchAll(/<table\b/gu)].length,
+      issues: [...tableBody(page).matchAll(/<tr\b/gu)].length,
+      other: /href="\/projects\/O\/issues\/1\/other-membership-issue\?workspace=other">(?<value>[^<]*)<\/a>/u.exec(page)
+        ?.groups?.value,
     }).toMatchObject({
       heading: 'My Issues',
       firstIssue: 'Review before newer work',
@@ -237,30 +277,30 @@ describe('native authenticated issue reads', () => {
       issues: 104,
       other: 'Other membership issue',
     })
-    expect(page.querySelector('tbody')?.textContent).not.toContain('Closed assigned issue')
+    expect(tableBody(page)).not.toContain('Closed assigned issue')
   })
 })
 
 describe('native authenticated issue detail', () => {
   test('supports both existing detail URLs, sanitizes Markdown, and preserves authorized archived reads', async () => {
     const { request, sqlite } = fixture()
-    const detail = await parse(await request(detailPath))
+    const detail = await readPage(request(detailPath))
     const fallback = await request('/issues/view?workspace=workspace&id=issue-a')
     const invalid = await request('/projects/A/issues/thing/original-issue?workspace=workspace')
     const hidden = await request('/projects/H/issues/1/hidden-secret?workspace=workspace')
     sqlite.exec("UPDATE projects SET archived_at = 20 WHERE id = 'project-a'")
     const archived = await request(detailPath)
-    const archivedPage = await parse(archived)
+    const archivedPage = await archived.text()
     expect({
-      heading: detail.querySelector('h1')?.textContent,
-      description: detail.querySelector('main strong')?.textContent,
-      comments: detail.querySelector('main ol')?.textContent.includes('Existing comment'),
-      required: detail.querySelector(`form[action="${ADD_COMMENT_PATH}"] textarea`)?.hasAttribute('required'),
-    }).toMatchObject({
+      heading: /<h1\b[^>]*>(?<text>[^<]*)<\/h1>/u.exec(detail)?.groups?.text,
+      description: detail.includes('<strong>Original description</strong>'),
+      comments: sectionMarkup(detail, 'id="issue-comments"').includes('Existing comment'),
+      commentRequired: /<textarea\b[^>]* required\b/u.test(formMarkup(detail, ADD_COMMENT_PATH)),
+    }).toStrictEqual({
       heading: 'Original issue',
-      description: 'Original description',
+      description: true,
       comments: true,
-      required: true,
+      commentRequired: true,
     })
     expect({
       fallback: fallback.status,
@@ -273,7 +313,7 @@ describe('native authenticated issue detail', () => {
       hidden: HTTP_NOT_FOUND,
       archived: HTTP_OK,
     })
-    expect(archivedPage.querySelector('main form')).toBeNull()
+    expect(/<main\b[^>]*>.*?<\/main>/su.exec(archivedPage)?.[0]).not.toMatch(/<form\b/u)
   })
 })
 
@@ -285,56 +325,64 @@ describe('native authenticated issue writes', () => {
       INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES ('workspace-a','${CASE_ASSIGNEE}','member',1);
       INSERT INTO task_statuses (id,workspace_id,key,name,category,position,is_default) VALUES ('${CASE_STATUS}','workspace-a','triage','Triage','todo',2,0);
     `)
-    const list = await parse(await request('/issues?workspace=workspace'))
+    const list = await readPage(request('/issues?workspace=workspace'))
     const create = await request(
       CREATE_ISSUE_PATH,
-      formSubmission(list, CREATE_ISSUE_PATH, {
-        projectId: 'project-a',
-        title: '  Write <b>review</b>  ',
-        body: '**Created description**',
+      formPost(list, CREATE_ISSUE_PATH, {
+        identity: { workspaceSlug: 'workspace' },
+        fields: {
+          projectId: 'project-a',
+          title: '  Write <b>review</b>  ',
+          body: '**Created description**',
+        },
       }),
     )
     const destination = create.headers.get('location')
     assert(Predicate.isString(destination))
-    const issue = await parse(await request(destination))
+    const issue = await readPage(request(destination))
+    const issueId = sqlite.prepare('SELECT id FROM issues WHERE title = ?').get('Write <b>review</b>')?.id
+    assert(Predicate.isString(issueId))
+    const createdIssue = { ...issueIdentity, issueId }
     const status = await request(
       UPDATE_STATUS_PATH,
-      formSubmission(issue, UPDATE_STATUS_PATH, { statusId: CASE_STATUS }),
+      formPost(issue, UPDATE_STATUS_PATH, { identity: createdIssue, fields: { statusId: CASE_STATUS } }),
     )
     const assignee = await request(
       UPDATE_ASSIGNEE_PATH,
-      formSubmission(issue, UPDATE_ASSIGNEE_PATH, { assigneeId: CASE_ASSIGNEE }),
+      formPost(issue, UPDATE_ASSIGNEE_PATH, { identity: createdIssue, fields: { assigneeId: CASE_ASSIGNEE } }),
     )
-    const afterAssignment = await parse(await request(destination))
+    const afterAssignment = await readPage(request(destination))
     const comment = await request(
       ADD_COMMENT_PATH,
-      formSubmission(issue, ADD_COMMENT_PATH, { body: '**Native comment**' }),
+      formPost(issue, ADD_COMMENT_PATH, { identity: createdIssue, fields: { body: '**Native comment**' } }),
     )
     const unassign = await request(
       UPDATE_ASSIGNEE_PATH,
-      formSubmission(afterAssignment, UPDATE_ASSIGNEE_PATH, { assigneeId: '' }),
+      formPost(afterAssignment, UPDATE_ASSIGNEE_PATH, { identity: createdIssue, fields: { assigneeId: '' } }),
     )
-    const saved = await parse(await request(destination))
+    const saved = await readPage(request(destination))
     expect([create.status, status.status, assignee.status, comment.status, unassign.status]).toStrictEqual(
       Array.from({ length: 5 }, () => HTTP_SEE_OTHER),
     )
     expect({
-      destination: /^\/projects\/A\/issues\/\d+\/write-b-review-b\?workspace=workspace$/u.test(destination),
-      heading: issue.querySelector('h1')?.textContent,
-      description: issue.querySelector('main strong')?.textContent,
-    }).toMatchObject({
-      destination: true,
-      heading: 'Write <b>review</b>',
-      description: 'Created description',
-    })
-    expect(issue.querySelector('h1 b')).toBeNull()
-    expect(afterAssignment.querySelector('main dl')?.textContent).toContain('Alice')
-    expect({
+      canonicalLocation: /^\/projects\/A\/issues\/\d+\/write-b-review-b\?workspace=workspace$/u.test(destination),
+      heading: /<h1\b[^>]*>(?<text>[^<]*)<\/h1>/u.exec(issue)?.groups?.text,
+      renderedDescription: issue.includes('<strong>Created description</strong>'),
+      assigned: issueMetadata(afterAssignment, 'Assignee'),
+      renderedComment: sectionMarkup(saved, 'id="issue-comments"').includes('<strong>Native comment</strong>'),
       status: issueMetadata(saved, 'Status'),
       assignee: issueMetadata(saved, 'Assignee'),
       project: issueMetadata(saved, 'Project'),
-      comment: saved.querySelector('main ol strong')?.textContent,
-    }).toMatchObject({ status: 'Triage', assignee: 'Unassigned', project: 'Project A', comment: 'Native comment' })
+    }).toStrictEqual({
+      canonicalLocation: true,
+      heading: 'Write &lt;b&gt;review&lt;/b&gt;',
+      renderedDescription: true,
+      assigned: 'Alice',
+      renderedComment: true,
+      status: 'Triage',
+      assignee: 'Unassigned',
+      project: 'Project A',
+    })
   })
 
   test('denies cross-origin, wrong-project, revoked-grant, and invalid form submissions without writes', async () => {

@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-
 import { Effect, Predicate } from 'effect'
 import { HttpServerResponse } from 'effect/http'
 import { assert, describe, expect, test } from 'vite-plus/test'
@@ -10,14 +8,21 @@ import { downloadFile } from '@/file-download.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
 
 import { EDIT_ISSUE_PATH, HTTP_SEE_OTHER } from './contract.ts'
-import { detailPath, fixture, formSubmission, parse } from './test-fixture.ts'
+import { detailPath, fixture, formMarkup, formPost, issueIdentity, sectionMarkup, readPage } from './test-fixture.ts'
 
-const fields = (page: Document): { title?: string; body?: string } => ({
-  title: page.querySelector<HTMLInputElement>('#issue-edit-title')?.value,
-  body: page.querySelector<HTMLTextAreaElement>('#issue-edit-description')?.value,
-})
+const expectEditFields = (html: string, fields: { title: string; body: string }): void => {
+  const form = formMarkup(html, EDIT_ISSUE_PATH)
+  expect(
+    /<input\b[^>]* id="issue-edit-title" name="title"[^>]* value="(?<value>[^"]*)"/u.exec(form)?.groups?.value,
+  ).toBe(fields.title)
+  expect(
+    /<textarea\b[^>]* id="issue-edit-description" name="body"[^>]*>(?<value>.*?)<\/textarea>/su.exec(form)?.groups
+      ?.value,
+  ).toBe(fields.body)
+}
 
 const original = { title: 'Original issue', body: '**Original description**' }
+const escapedBody = '\n\n**Preserved Markdown**\n\n&lt;/textarea&gt;&lt;em&gt;Plain draft&lt;/em&gt;'
 
 const coreWriteFailure =
   "CREATE TRIGGER reject_title_update BEFORE UPDATE OF title ON issues WHEN old.id = 'issue-a' BEGIN SELECT RAISE(ABORT, 'private persistence failure'); END"
@@ -25,92 +30,92 @@ const coreWriteFailure =
 describe('native issue content editing', () => {
   test('reopens escaped drafts on validation failure without accepting or echoing cross-origin requests', async () => {
     const { request } = fixture()
-    const detail = await parse(await request(detailPath))
+    const detail = await readPage(request(detailPath))
     const draft = { title: '   ', body: '**Unpublished draft**' }
-    const submission = formSubmission(detail, EDIT_ISSUE_PATH, draft)
+    const submission = formPost(detail, EDIT_ISSUE_PATH, { identity: issueIdentity, fields: draft })
     const invalid = await request(EDIT_ISSUE_PATH, submission)
-    const invalidPage = await parse(invalid)
+    const invalidPage = await invalid.text()
     const foreign = await request(EDIT_ISSUE_PATH, { ...submission, headers: { origin: 'https://elsewhere.example' } })
-    const unchanged = await parse(await request(detailPath))
+    const unchanged = await readPage(request(detailPath))
     expect({
       validation: invalid.status,
       foreign: foreign.status,
-      draft: fields(invalidPage),
-      original: fields(unchanged),
-      error: invalidPage.querySelector('[role="alert"]')?.textContent,
     }).toMatchObject({
       validation: HTTP_BAD_REQUEST,
       foreign: HTTP_FORBIDDEN,
-      draft,
-      original,
-      error: 'Enter a title and keep the title and description within their length limits.',
     })
+    expectEditFields(invalidPage, draft)
+    expectEditFields(unchanged, original)
+    expect(invalidPage).toContain(
+      'role="alert">Enter a title and keep the title and description within their length limits.</p>',
+    )
     await expect(foreign.text()).resolves.not.toContain(draft.body)
   })
 
   test('retains exact plain-text fields after a real Core write failure and can resubmit the restored form', async () => {
     const { request, sqlite } = fixture()
-    const page = await parse(await request(detailPath))
+    const page = await readPage(request(detailPath))
     const draft = {
       title: '  Updated & <b>safe</b>  ',
       body: '\n**Preserved Markdown**\n\n</textarea><em>Plain draft</em>',
     }
     sqlite.exec(coreWriteFailure)
-    const failure = await request(EDIT_ISSUE_PATH, formSubmission(page, EDIT_ISSUE_PATH, draft))
-    const failurePage = await parse(failure)
-    const unchanged = await parse(await request(detailPath))
+    const failure = await request(
+      EDIT_ISSUE_PATH,
+      formPost(page, EDIT_ISSUE_PATH, { identity: issueIdentity, fields: draft }),
+    )
+    const failurePage = await failure.text()
+    const unchanged = await readPage(request(detailPath))
     sqlite.exec('DROP TRIGGER reject_title_update')
-    const retry = await request(EDIT_ISSUE_PATH, formSubmission(failurePage, EDIT_ISSUE_PATH, {}))
+    expectEditFields(failurePage, { title: '  Updated &amp; &lt;b&gt;safe&lt;/b&gt;  ', body: escapedBody })
+    expectEditFields(unchanged, original)
+    expect({
+      injectedMarkup: /<em\b/u.test(failurePage),
+      safeMessage: failurePage.includes('role="alert">Issue data is temporarily unavailable.</p>'),
+    }).toStrictEqual({ injectedMarkup: false, safeMessage: true })
+    const retry = await request(
+      EDIT_ISSUE_PATH,
+      formPost(failurePage, EDIT_ISSUE_PATH, { identity: issueIdentity, fields: draft }),
+    )
     const location = retry.headers.get('location')
     assert(Predicate.isString(location))
-    const saved = await parse(await request(location))
+    const saved = await readPage(request(location))
     expect({
       failed: failure.status,
       cache: failure.headers.get('cache-control'),
-      draft: fields(failurePage),
-      original: fields(unchanged),
-      injectedMarkup: failurePage.querySelector('main em'),
-      alert: failurePage.querySelector('[role="alert"]')?.textContent,
+      saved: retry.status,
+      location,
     }).toStrictEqual({
       failed: HTTP_INTERNAL_SERVER_ERROR,
       cache: 'private, no-store',
-      draft,
-      original,
-      // oxlint-disable-next-line unicorn/no-null -- The DOM query returns null for absent nodes.
-      injectedMarkup: null,
-      alert: 'Issue data is temporarily unavailable.',
-    })
-    expect({
-      saved: retry.status,
-      location,
-      title: saved.querySelector('h1')?.textContent,
-      description: saved.querySelector('.rendered-markdown strong')?.textContent,
-      editValues: fields(saved),
-    }).toMatchObject({
       saved: HTTP_SEE_OTHER,
       location: '/projects/A/issues/1/updated-b-safe-b?workspace=workspace',
-      title: draft.title.trim(),
-      description: 'Preserved Markdown',
-      editValues: { title: draft.title.trim(), body: draft.body },
     })
+    expect(saved).toMatch(/<h1\b[^>]*>Updated &amp; &lt;b&gt;safe&lt;\/b&gt;<\/h1>/u)
+    expect(saved).toContain('<strong>Preserved Markdown</strong>')
+    expectEditFields(saved, { title: 'Updated &amp; &lt;b&gt;safe&lt;/b&gt;', body: escapedBody })
   })
 
   test('clears a description via an explicit empty field and keeps archived issues read-only', async () => {
     const { request, sqlite } = fixture()
-    const page = await parse(await request(detailPath))
-    const form = formSubmission(page, EDIT_ISSUE_PATH, { body: '' })
+    const page = await readPage(request(detailPath))
+    expectEditFields(page, original)
+    const form = formPost(page, EDIT_ISSUE_PATH, {
+      identity: issueIdentity,
+      fields: { title: original.title, body: '' },
+    })
     const success = await request(EDIT_ISSUE_PATH, form)
-    const cleared = await parse(await request(detailPath))
+    const cleared = await readPage(request(detailPath))
     sqlite.exec("UPDATE projects SET archived_at = 20 WHERE id = 'project-a'")
     const archived = await request(EDIT_ISSUE_PATH, form)
-    const archivedPage = await parse(await request(detailPath))
-    expect({ saved: success.status, body: fields(cleared).body, archived: archived.status }).toMatchObject({
+    const archivedPage = await readPage(request(detailPath))
+    expect({ saved: success.status, archived: archived.status }).toMatchObject({
       saved: HTTP_SEE_OTHER,
-      body: '',
       archived: HTTP_FORBIDDEN,
     })
-    expect(cleared.querySelector('main')?.textContent).toContain('No description.')
-    expect(archivedPage.querySelector(`form[action="${EDIT_ISSUE_PATH}"]`)).toBeNull()
+    expectEditFields(cleared, { title: original.title, body: '' })
+    expect(cleared).toContain('No description.')
+    expect(archivedPage).not.toContain(`action="${EDIT_ISSUE_PATH}"`)
   })
 })
 
@@ -124,10 +129,9 @@ describe('native issue attachment list', () => {
         ('non-web','workspace-a','url','','Non-web attachment','','0','mailto:user@example.test','issue','issue-a','user-a',4);
     `)
     await env.R2.put('workspace-a/file', 'test', { httpMetadata: { contentType: 'text/plain' } })
-    const detail = await parse(await request(detailPath))
-    const section = detail.querySelector('section[aria-label="Issue attachments"]')
-    const link = section?.querySelector('a[download]')
-    const href = link?.getAttribute('href')
+    const detail = await readPage(request(detailPath))
+    const section = sectionMarkup(detail, 'aria-label="Issue attachments"')
+    const href = /<a\b[^>]* href="(?<value>[^"]+)" download>sample\.txt<\/a>/u.exec(section)?.groups?.value
     assert(Predicate.isString(href))
     const fileRequest = new Request(new URL(href, 'https://projektor.example'))
     const services = await runTestEffect(makeRequestServices(fileRequest, env))
@@ -139,18 +143,15 @@ describe('native issue attachment list', () => {
     )
     expect({
       href,
-      external: section?.querySelector('a:not([download])')?.getAttribute('href'),
-      label: link?.textContent,
       status: response.status,
       payload: await response.text(),
     }).toMatchObject({
       href: '/api/files/binary?workspace=workspace',
-      external: 'https://example.test/reference',
-      label: 'sample.txt',
       status: HTTP_OK,
       payload: 'test',
     })
-    expect(section?.textContent).not.toContain('Hidden file')
-    expect(section?.querySelector('span')?.textContent).toBe('Non-web attachment')
+    expect(section).toMatch(/<a\b[^>]* href="https:\/\/example\.test\/reference">Reference<\/a>/u)
+    expect(section).not.toContain('Hidden file')
+    expect(section).toMatch(/<span\b[^>]*>Non-web attachment<\/span>/u)
   })
 })

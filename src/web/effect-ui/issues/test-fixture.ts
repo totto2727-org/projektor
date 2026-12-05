@@ -37,30 +37,49 @@ export const fixture = (): Fixture => {
   }
   return { ...database, request }
 }
-export const parse = async (response: Response): Promise<Document> =>
-  new DOMParser().parseFromString(await response.text(), 'text/html')
 export const submit = (body: URLSearchParams, requestOrigin = origin): RequestInit => ({
   method: 'POST',
   body,
   headers: { origin: requestOrigin },
 })
-export const formSubmission = (
-  page: Document | HTMLElement,
-  action: string,
-  fields: Readonly<Record<string, string>>,
-): RequestInit => {
-  const form = page.querySelector(`form[action="${action}"]`)
-  assert(form instanceof HTMLFormElement)
-  expect(form.method).toBe('post')
-  expect(form.querySelector('button[type="submit"]')).not.toBeNull()
-  const body = new URLSearchParams()
-  Iterable.forEach(new FormData(form), ([name, value]) => {
-    if (Predicate.isString(value)) {
-      body.append(name, value)
-    }
+export const readPage = async (pending: Promise<Response>): Promise<string> => {
+  const response = await pending
+  const html = await response.text()
+  assert(response.ok, html)
+  return html
+}
+
+export const issueIdentity = { workspaceSlug: 'workspace', projectId: 'project-a', issueId: 'issue-a' }
+
+export const sectionMarkup = (html: string, marker: string): string => {
+  const section = RegExp.escape(marker)
+  const markup = new RegExp(`<section\\b[^>]* ${section}[^>]*>.*?</section>`, 'su').exec(html)?.[0]
+  assert(Predicate.isString(markup))
+  return markup
+}
+
+export const formMarkup = (html: string, action: string, match?: string): string => {
+  const endpoint = RegExp.escape(action)
+  const forms = html.matchAll(new RegExp(`<form\\b[^>]* action="${endpoint}"[^>]*>.*?</form>`, 'gsu'))
+  const markup = forms.find(([form]) => Predicate.isNullish(match) || form.includes(match))?.[0]
+  assert(Predicate.isString(markup))
+  expect(markup).toMatch(/^<form\b[^>]* method="post"/u)
+  expect(markup).toMatch(/<button\b[^>]* type="submit"/u)
+  return markup
+}
+
+export const hiddenField = (name: string, value: string): string =>
+  `<input type="hidden" name="${name}" value="${value}">`
+
+interface FormPostOptions {
+  identity: Readonly<Record<string, string>>
+  fields?: Readonly<Record<string, string>>
+}
+
+export const formPost = (html: string, action: string, { identity, fields }: FormPostOptions): RequestInit => {
+  const form = formMarkup(html, action)
+  Iterable.forEach(Object.entries(identity), ([name, value]) => {
+    expect(form).toContain(hiddenField(name, value))
   })
-  Iterable.forEach(Object.entries(fields), ([name, value]) => {
-    body.set(name, value)
-  })
-  return submit(body)
+  return submit(new URLSearchParams({ ...identity, ...fields }))
 }
