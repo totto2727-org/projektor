@@ -130,6 +130,7 @@ export const IssueDiscussion = Html.component({
       const controls =
         ownComment || access.mayModerate
           ? IssueCommentControls(html, {
+              key: comment.id,
               props: {
                 target: { workspaceSlug, projectId, issueId, commentId: comment.id, body: comment.body },
                 ownComment,
