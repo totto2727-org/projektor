@@ -43,15 +43,13 @@ describe('planning updates and optional metadata', () => {
 
   test('clears only named taxonomy metadata and refreshes the cached catalog', async () => {
     const ctx = fixture()
-    await expect(Promise.all([listTaskTypes(ctx), listTaskStatuses(ctx)])).resolves.toMatchObject([
-      [{ color: 'red', icon: 'check' }],
-      [{ color: 'green' }],
-    ])
+    const catalog = Promise.all([runTestEffect(listTaskTypes(ctx)), runTestEffect(listTaskStatuses(ctx))])
+    await expect(catalog).resolves.toMatchObject([[{ color: 'red', icon: 'check' }], [{ color: 'green' }]])
     await updateTaskType(ctx, 'type', { clear: ['color'] })
     await updateTaskStatus(ctx, 'status', { name: 'Ready', clear: ['color'] })
 
-    const [type] = await listTaskTypes(ctx)
-    const [status] = await listTaskStatuses(ctx)
+    const [type] = await runTestEffect(listTaskTypes(ctx))
+    const [status] = await runTestEffect(listTaskStatuses(ctx))
     expect(type).toMatchObject({ icon: 'check' })
     expect(type).not.toHaveProperty('color')
     expect(status).toMatchObject({ name: 'Ready' })
@@ -61,10 +59,12 @@ describe('planning updates and optional metadata', () => {
   test('keeps custom field options on a label update and removes them on an empty list', async () => {
     const ctx = fixture()
     await updateCustomFieldDef(ctx, 'field', { label: 'Sizes' })
-    await expect(listCustomFieldDefs(ctx)).resolves.toMatchObject([{ label: 'Sizes', options: ['small'] }])
+    await expect(runTestEffect(listCustomFieldDefs(ctx))).resolves.toMatchObject([
+      { label: 'Sizes', options: ['small'] },
+    ])
     await updateCustomFieldDef(ctx, 'field', { options: [] })
 
-    const [field] = await listCustomFieldDefs(ctx)
+    const [field] = await runTestEffect(listCustomFieldDefs(ctx))
     expect(field).toMatchObject({ label: 'Sizes' })
     expect(field).not.toHaveProperty('options')
     expect(field).not.toHaveProperty('projectId')

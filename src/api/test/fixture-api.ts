@@ -1,34 +1,14 @@
 import { env as nativeEnv } from 'cloudflare:workers'
 import { Data, Iterable, Predicate, Schema } from 'effect'
 
-import type NativeFixtureCore from '#tests/native-workers/core.worker.ts'
 import type { ApiEnv, Env } from '#types'
 
-type FixtureOperations = Pick<
-  NativeFixtureCore,
-  | 'fixtureD1'
-  | 'fixtureD1Batch'
-  | 'fixtureD1Exec'
-  | 'fixtureKV'
-  | 'fixtureR2'
-  | 'fixtureSession'
-  | 'fixtureLimiterCalls'
-  | 'fixtureObservations'
-  | 'fixtureResetObservations'
-  | 'fixtureResetAuthCaches'
->
-type FixtureCore = {
-  [Key in keyof FixtureOperations]: (
-    ...args: Parameters<FixtureOperations[Key]>
-  ) => Promise<Awaited<ReturnType<FixtureOperations[Key]>>>
-}
+import type { FixtureCore } from './env.d.ts'
 
 const NativeFixtureError = Data.TaggedError('NativeFixtureError')<Readonly<{ message: string }>>
 
 const core = function core(): FixtureCore {
-  // Only the native test Core entrypoint exposes these fixture operations.
-  const binding: unknown = nativeEnv.CORE
-  return binding as FixtureCore
+  return nativeEnv.CORE
 }
 
 const originalCore = core()
@@ -88,8 +68,7 @@ const directCore = new Proxy(
         const session = await originalCore.fixtureSession({ ...settings.snapshot })
         const method: unknown = Reflect.get(session, key)
         if (!Predicate.isFunction(method)) {
-          // oxlint-disable-next-line rules/require-tagged-error -- Calling an unavailable method on this RPC proxy must reject with the native TypeError.
-          throw new TypeError(`Missing native fixture method: ${String(key)}`)
+          throw new NativeFixtureError({ message: `Missing native fixture method: ${String(key)}` })
         }
         return Reflect.apply(method, session, args)
       }
@@ -164,9 +143,10 @@ const db = {
   withSession(): never {
     throw new NativeFixtureError({ message: 'Fixture D1 sessions are not supported' })
   },
-  // oxlint-disable-next-line typescript/require-await -- D1 dump must reject its promise even though this native fixture does not implement database dumps.
   async dump(): Promise<ArrayBuffer> {
-    throw new NativeFixtureError({ message: 'Fixture D1 dump is not supported' })
+    return Promise.try(() => {
+      throw new NativeFixtureError({ message: 'Fixture D1 dump is not supported' })
+    })
   },
 }
 
@@ -229,14 +209,15 @@ const r2Object = function r2Object(value: unknown): unknown {
 }
 
 const r2 = {
-  get: async (...args: unknown[]) => r2Object(await core().fixtureR2('get', args)),
-  head: async (...args: unknown[]) => r2Object(await core().fixtureR2('head', args)),
-  put: async (...args: unknown[]) => r2Object(await core().fixtureR2('put', args)),
-  delete: async (...args: unknown[]) => core().fixtureR2('delete', args),
-  list: async (...args: unknown[]) => core().fixtureR2('list', args),
+  get: async (...args: Parameters<R2Bucket['get']>) => r2Object(await core().fixtureR2({ method: 'get', args })),
+  head: async (...args: Parameters<R2Bucket['head']>) => r2Object(await core().fixtureR2({ method: 'head', args })),
+  put: async (...args: Parameters<R2Bucket['put']>) => r2Object(await core().fixtureR2({ method: 'put', args })),
+  delete: async (...args: Parameters<R2Bucket['delete']>) => core().fixtureR2({ method: 'delete', args }),
+  list: async (...args: Parameters<R2Bucket['list']>) => core().fixtureR2({ method: 'list', args }),
 }
 
 const fixtures = { DB: db, KV: fixtureKV('KV'), R2: r2 }
+type FixtureFacade = Cloudflare.Env & Pick<Env, 'DB' | 'KV' | 'R2'>
 
 /** Test-only storage access crosses native RPC to Core. Scalar settings and native
  * bindings remain on the real API environment so existing per-test overrides apply. */
@@ -280,4 +261,4 @@ export const env: Env & Pick<ApiEnv, 'CORE'> = new Proxy(nativeEnv, {
     }
     return Reflect.getOwnPropertyDescriptor(target, key)
   },
-})
+}) as FixtureFacade

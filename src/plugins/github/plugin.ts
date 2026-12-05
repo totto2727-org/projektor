@@ -1,4 +1,5 @@
 import { Schema } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -41,8 +42,7 @@ export const githubPlugin = definePlugin({
           throw new ValidationError(validationIssues(['Invalid pull request link']))
         }
         const { issueId, prUrl, prNumber, repo } = input
-        // oxlint-disable-next-line rules/no-raw-crypto -- The persisted link ID is a fresh UUID in the plugin database.
-        const id = crypto.randomUUID()
+        const id = SecureRandom.uuidV4Unsafe()
         await ctx.db
           .prepare(
             'INSERT INTO github_links (id, issue_id, pr_url, pr_number, repo, created_at) VALUES (?, ?, ?, ?, ?, ?)',

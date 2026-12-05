@@ -1,5 +1,6 @@
-import { Iterable, Effect, Exit } from 'effect'
-import { Base64Url } from 'effect/encoding'
+import { Iterable, Effect, Exit, Redacted, Schema } from 'effect'
+import { Signature } from 'effect/crypto'
+import { Jwk, Jwt } from 'effect/jose'
 import { decodeCoreReply } from 'projektor/core-client'
 import { afterEach, describe, expect, test } from 'vite-plus/test'
 
@@ -7,6 +8,7 @@ import { currentEpochSeconds } from '#contracts/time.ts'
 import { CommandOkSchema } from '#core/web/command-contract.ts'
 import type { BrowserCommand } from '#core/web/command-contract.ts'
 import { makeWebCoreHandlers } from '#core/web/operations.ts'
+import { runTestCrypto } from '#tests/run-crypto.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { browserRequest } from '@/core.ts'
 
@@ -39,24 +41,22 @@ const fixture = function fixture(): {
   return { database, env, proof, invoke }
 }
 
-const encodeJwtPart = (value: unknown): string => Base64Url.encode(JSON.stringify(value))
+const AccessClaims = Schema.Struct({ email: Schema.String, aud: Schema.String, iss: Schema.String, exp: Schema.Int })
+const ACCESS_TOKEN_LIFETIME_SECONDS = 300
 
-const signedAccess = async function signedAccess(
-  email: string,
-): Promise<{ token: string; jwk: JsonWebKey & { kid: string } }> {
-  // oxlint-disable-next-line rules/no-raw-crypto -- Generate a real RSA key to verify the production Access JWT path.
-  const keys = await crypto.subtle.generateKey(
-    { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
-    true,
-    ['sign', 'verify'],
-  )
-  // oxlint-disable-next-line rules/no-raw-crypto -- Publish the corresponding verification key into the test JWKS.
-  const jwk = await crypto.subtle.exportKey('jwk', keys.publicKey)
-  const input = `${encodeJwtPart({ alg: 'RS256', kid: 'test-key' })}.${encodeJwtPart({ email, aud: 'test-audience', iss: 'https://team.example.test', exp: currentEpochSeconds() + 300 })}`
-  // oxlint-disable-next-line rules/no-raw-crypto -- The Access boundary must verify a real RS256 signature.
-  const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', keys.privateKey, new TextEncoder().encode(input))
-  return { token: `${input}.${Base64Url.encode(new Uint8Array(signature))}`, jwk: { ...jwk, kid: 'test-key' } }
-}
+const signedAccess = Effect.fn('signedAccess')(function* (email: string) {
+  const kid = 'test-key'
+  const keys = yield* Jwk.generateKeyPair({ algorithm: 'RS256', kid })
+  const key = yield* Jwk.importPrivate(keys.privateKey, 'RS256')
+  const claims = {
+    email,
+    aud: 'test-audience',
+    iss: 'https://team.example.test',
+    exp: currentEpochSeconds() + ACCESS_TOKEN_LIFETIME_SECONDS,
+  }
+  const token = yield* Jwt.sign(AccessClaims, claims, key, { kid })
+  return { token: Redacted.value(token), jwk: keys.publicKey }
+}, Effect.provide(Signature.layerWebCrypto))
 
 describe('private browser command boundary', () => {
   afterEach(() => {
@@ -67,7 +67,7 @@ describe('private browser command boundary', () => {
 
   test('accepts a cryptographically verified Access identity without development fallback', async () => {
     const { env, proof, invoke } = fixture()
-    const signed = await signedAccess('user@example.test')
+    const signed = await runTestCrypto(signedAccess('user@example.test'))
     env.ENVIRONMENT = 'production'
     env.CF_ACCESS_TEAM_DOMAIN = 'team.example.test'
     env.CF_ACCESS_AUDIENCE = 'test-audience'

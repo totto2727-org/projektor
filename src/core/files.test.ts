@@ -1,6 +1,8 @@
 import { Iterable } from 'effect'
-import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
+import { afterEach, assert, describe, expect, test } from 'vite-plus/test'
 
+import { streamR2Fixture } from '#tests/r2-stream.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 import { inMemoryKV } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
@@ -16,12 +18,13 @@ interface BinaryFixture {
   env: CoreEnvironment
   bytes: Uint8Array
   cancel: (reason?: unknown) => void
+  buffer: () => never
   request: (id?: string, method?: string) => Request<unknown, CfProperties>
-  get: () => Promise<{ body: ReadableStream<Uint8Array> }>
-  head: () => Promise<{ size: number }>
+  get: R2Bucket['get']
+  head: R2Bucket['head']
 }
 
-const fixture = function fixture(): BinaryFixture {
+const fixture = async function fixture(): Promise<BinaryFixture> {
   const database = createTestDatabase()
   databases.push(database)
   database.sqlite.exec(`
@@ -39,19 +42,12 @@ const fixture = function fixture(): BinaryFixture {
       VALUES ('a','w','file','w/object','image.png','image/png',4,'issue','i','u',1),
       ('secret','w','file','w/secret','secret.png','image/png',4,'issue','hidden','u',1);
   `)
-  const cancel = vi.fn<(reason?: unknown) => void>()
   const bytes = new Uint8Array([0, 255, 128, 7])
-  // oxlint-disable-next-line typescript/require-await -- R2 get returns a Promise and each call must allocate a fresh body so cancellation and reads stay independent.
-  const get = vi.fn<() => Promise<{ body: ReadableStream<Uint8Array> }>>(async () => ({
-    body: new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(bytes)
-      },
-      cancel,
-    }),
-  }))
-  const head = vi.fn<() => Promise<{ size: number }>>().mockResolvedValue({ size: bytes.length })
-  const streamBucket = { get, head }
+  const { bucket, get, head, cancel, buffer } = await streamR2Fixture({
+    key: 'w/object',
+    bytes,
+    contentType: 'image/png',
+  })
   const env: CoreEnvironment = {
     DB: database.db,
     KV: inMemoryKV(),
@@ -59,7 +55,7 @@ const fixture = function fixture(): BinaryFixture {
     ENVIRONMENT: 'production',
     CF_ACCESS_TEAM_DOMAIN: '',
     CF_ACCESS_AUDIENCE: '',
-    R2: streamBucket as unknown as R2Bucket,
+    R2: bucket,
   }
   const actor: CoreActor = {
     requestUrl: 'https://api.test/mcp/w',
@@ -77,7 +73,7 @@ const fixture = function fixture(): BinaryFixture {
       method,
       headers: { [CORE_ACTOR_HEADER]: JSON.stringify(actor) },
     })
-  return { ...database, env, request, get, head, cancel, bytes }
+  return { ...database, env, request, get, head, cancel, buffer, bytes }
 }
 
 describe('core narrow same-binding binary transfer', () => {
@@ -88,11 +84,13 @@ describe('core narrow same-binding binary transfer', () => {
   })
 
   test('streams exact binary bytes from an authorized archived owner without buffering', async () => {
-    const testFixture = fixture()
-    const response = await handleCoreFileRequest(testFixture.request(), testFixture.env)
-    expect(response.status).toBe(200)
-    expect(response.headers.get('content-type')).toBe('image/png')
-    expect(response.headers.get('x-projektor-filename')).toBe('image.png')
+    const testFixture = await fixture()
+    const response = await runTestEffect(handleCoreFileRequest(testFixture.request(), testFixture.env))
+    const other = await runTestEffect(handleCoreFileRequest(testFixture.request(), testFixture.env))
+    expect({ status: response.status, headers: Object.fromEntries(response.headers) }).toMatchObject({
+      status: 200,
+      headers: { 'content-type': 'image/png', 'x-projektor-filename': 'image.png' },
+    })
     const { body } = response
     assert.exists(body)
     const reader = body.getReader()
@@ -100,26 +98,32 @@ describe('core narrow same-binding binary transfer', () => {
     expect(result.value).toStrictEqual(testFixture.bytes)
     await reader.cancel('client canceled')
     expect(testFixture.cancel).toHaveBeenCalledWith('client canceled')
+    assert.exists(other.body)
+    const otherReader = other.body.getReader()
+    const otherResult = await otherReader.read()
+    expect(otherResult.value).toStrictEqual(testFixture.bytes)
+    await otherReader.cancel()
+    expect(testFixture.buffer).not.toHaveBeenCalled()
   })
 
   test('authorizes before any R2 read and hides ungranted owners', async () => {
-    const testFixture = fixture()
-    const response = await handleCoreFileRequest(testFixture.request('secret'), testFixture.env)
+    const testFixture = await fixture()
+    const response = await runTestEffect(handleCoreFileRequest(testFixture.request('secret'), testFixture.env))
     expect(response.status).toBe(404)
     expect(testFixture.get).not.toHaveBeenCalled()
   })
 
   test('rechecks current membership on every transfer', async () => {
-    const testFixture = fixture()
+    const testFixture = await fixture()
     testFixture.sqlite.exec('DELETE FROM workspace_members')
-    const resolvedValue = await handleCoreFileRequest(testFixture.request(), testFixture.env)
+    const resolvedValue = await runTestEffect(handleCoreFileRequest(testFixture.request(), testFixture.env))
     expect(resolvedValue.status).toBe(403)
     expect(testFixture.get).not.toHaveBeenCalled()
   })
 
   test('uses R2 metadata rather than a body read for HEAD', async () => {
-    const testFixture = fixture()
-    const response = await handleCoreFileRequest(testFixture.request('a', 'HEAD'), testFixture.env)
+    const testFixture = await fixture()
+    const response = await runTestEffect(handleCoreFileRequest(testFixture.request('a', 'HEAD'), testFixture.env))
     expect(response.status).toBe(200)
     expect(response.body).toBeNull()
     expect(testFixture.head).toHaveBeenCalledWith('w/object')
@@ -127,8 +131,10 @@ describe('core narrow same-binding binary transfer', () => {
   })
 
   test('never becomes a generic internal HTTP proxy', async () => {
-    const testFixture = fixture()
-    const response = await handleCoreFileRequest(new Request('https://core.internal/api/issues'), testFixture.env)
+    const testFixture = await fixture()
+    const response = await runTestEffect(
+      handleCoreFileRequest(new Request('https://core.internal/api/issues'), testFixture.env),
+    )
     expect(response.status).toBe(404)
     expect(testFixture.get).not.toHaveBeenCalled()
   })

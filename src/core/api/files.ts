@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Effect, identity } from 'effect'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { exportWiki } from '#commands/wiki-export.ts'
@@ -11,21 +11,41 @@ import { publicDomainFailure } from '#core/domain-errors.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
 import { fileWorkspaceId, logoResponse, readFileActor, readFileForm } from '#core/files.ts'
 
-const workspaceLogoResponse = async function workspaceLogoResponse(
+const workspaceLogoResponse = Effect.fn('workspaceLogoResponse')(function* (
   ctx: ServiceCtx,
   request: Request,
-): Promise<Response> {
+): Effect.fn.Return<Response, unknown> {
   if (request.method === 'POST') {
-    const { file } = await readFileForm(request)
-    // oxlint-disable-next-line rules/no-effect-runtime-run -- The native logo upload fetch handler awaits storage completion before returning HTTP 201.
-    const uploaded = await Effect.runPromise(uploadWorkspaceLogo(ctx, file))
+    const { file } = yield* readFileForm(request)
+    const uploaded = yield* uploadWorkspaceLogo(ctx, file)
     return Response.json(uploaded, { status: 201 })
   }
-  const object = await getWorkspaceLogoObject(ctx)
+  const object = yield* Effect.tryPromise({ try: async () => getWorkspaceLogoObject(ctx), catch: identity })
   if (!object) {
-    throw coreFailure(HTTP_NOT_FOUND, 'No logo set')
+    return yield* Effect.fail(coreFailure(HTTP_NOT_FOUND, 'No logo set'))
   }
-  return logoResponse(request, object, 'public, max-age=300')
+  return yield* Effect.tryPromise({
+    try: async () => logoResponse(request, object, 'public, max-age=300'),
+    catch: identity,
+  })
+})
+
+const apiBinaryErrorResponse = function apiBinaryErrorResponse(error: unknown): Response {
+  const mapped = publicDomainFailure(error)
+  const problem =
+    mapped instanceof CorePublicError
+      ? mapped
+      : coreFailure(HTTP_INTERNAL_SERVER_ERROR, 'An unexpected error occurred.')
+  if (!(mapped instanceof CorePublicError)) {
+    hostDiagnostics.error('[core]', { operation: 'workspaceLogo', occurrenceId: problem.occurrenceId, error })
+  }
+  return Response.json(
+    {
+      error: problem.kind === 'validation' ? (problem.details ?? problem.message) : problem.message,
+      ...(problem.kind === 'validation' ? undefined : problem.details),
+    },
+    { status: problem.status },
+  )
 }
 
 /**
@@ -33,32 +53,34 @@ const workspaceLogoResponse = async function workspaceLogoResponse(
  *
  * @param {Request} request The internal fetch request with its actor header and workspace selector.
  * @param {CoreEnvironment} env The private Core bindings for authorization and file storage.
- * @returns {Promise<Response | undefined>} The file response or public error. An unrelated path resolves to undefined.
+ * @returns {Effect.Effect<Response | undefined>} The file response or public error. An unrelated path yields undefined.
  */
-export const handleApiBinaryRequest = async function handleApiBinaryRequest(
+export const handleApiBinaryRequest = function handleApiBinaryRequest(
   request: Request,
   env: CoreEnvironment,
-): Promise<Response | undefined> {
+): Effect.Effect<Response | undefined> {
   const url = new URL(request.url)
   if (url.pathname !== '/workspace-logo' && url.pathname !== '/wiki-export') {
-    return undefined
+    return Effect.succeed(undefined)
   }
-  try {
+  return Effect.gen(function* () {
     const methods = url.pathname === '/wiki-export' ? ['GET'] : ['GET', 'POST', 'HEAD']
     if (!methods.includes(request.method)) {
       return new Response(undefined, { status: 405 })
     }
     const actor = readFileActor(request)
-    const ctx = await resolveCoreServiceCtx(
-      actor,
-      { workspaceId: fileWorkspaceId(url), requiredCapability: request.method === 'POST' ? 'write' : 'read' },
-      env,
-    )
+    const workspaceId = fileWorkspaceId(url)
+    const requiredCapability = request.method === 'POST' ? 'write' : 'read'
+    const ctx = yield* resolveCoreServiceCtx(actor, { workspaceId, requiredCapability }, env)
     if (url.pathname === '/wiki-export') {
-      const { filename, stream } = await exportWiki(ctx, {
-        scope: url.searchParams.get('scope') ?? undefined,
-        projectId: url.searchParams.get('projectId') ?? undefined,
-        pageId: url.searchParams.get('pageId') ?? undefined,
+      const { filename, stream } = yield* Effect.tryPromise({
+        try: async () =>
+          exportWiki(ctx, {
+            scope: url.searchParams.get('scope') ?? undefined,
+            projectId: url.searchParams.get('projectId') ?? undefined,
+            pageId: url.searchParams.get('pageId') ?? undefined,
+          }),
+        catch: identity,
       })
       return new Response(stream, {
         headers: {
@@ -68,22 +90,6 @@ export const handleApiBinaryRequest = async function handleApiBinaryRequest(
         },
       })
     }
-    return await workspaceLogoResponse(ctx, request)
-  } catch (error) {
-    const mapped = publicDomainFailure(error)
-    const problem =
-      mapped instanceof CorePublicError
-        ? mapped
-        : coreFailure(HTTP_INTERNAL_SERVER_ERROR, 'An unexpected error occurred.')
-    if (!(mapped instanceof CorePublicError)) {
-      hostDiagnostics.error('[core]', { operation: 'workspaceLogo', occurrenceId: problem.occurrenceId, error })
-    }
-    return Response.json(
-      {
-        error: problem.kind === 'validation' ? (problem.details ?? problem.message) : problem.message,
-        ...(problem.kind === 'validation' ? undefined : problem.details),
-      },
-      { status: problem.status },
-    )
-  }
+    return yield* workspaceLogoResponse(ctx, request)
+  }).pipe(Effect.catchDefect(Effect.fail), Effect.match({ onSuccess: identity, onFailure: apiBinaryErrorResponse }))
 }

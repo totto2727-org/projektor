@@ -22,7 +22,6 @@ export {
   healTitleFolds,
   linkTargetSet,
   parseWikiLinkTargets,
-  reindexWikiLinks,
 } from './wiki-link-targets.ts'
 
 const NO_HEAL_ROUNDS_REMAINING = 0

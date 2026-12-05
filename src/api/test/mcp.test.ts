@@ -81,10 +81,11 @@ const seedMcpPlugin = async (): Promise<McpPluginFixture> => {
           },
           required: ['requiredString'],
         },
-        // oxlint-disable-next-line typescript/require-await -- Plugin tool handlers return a Promise, including this recorder that echoes the received arguments.
         async handler(input) {
-          received.push(input)
-          return input
+          return Promise.try(() => {
+            received.push(input)
+            return input
+          })
         },
       },
     ],

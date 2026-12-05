@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 import { ScopeSchema } from '#contracts/auth-scopes.ts'
 
-import { objectInOrder, PathSlugPattern, RoleEnum } from './common.ts'
+import { objectInOrder, PATH_SLUG_ERROR, PathSlugPattern, RoleEnum } from './common.ts'
 
 const MAX_WORKSPACE_NAME_LENGTH = 100
 const MIN_SLUG_LENGTH = 2
@@ -13,7 +13,7 @@ const MAX_TOKEN_LIFETIME_DAYS = 365
 
 export const CreateWorkspaceSchema = z.object({
   name: z.string().nonempty().max(MAX_WORKSPACE_NAME_LENGTH),
-  slug: z.string().min(MIN_SLUG_LENGTH).max(MAX_SLUG_LENGTH).regex(PathSlugPattern),
+  slug: z.string().min(MIN_SLUG_LENGTH).max(MAX_SLUG_LENGTH).regex(PathSlugPattern, PATH_SLUG_ERROR),
 })
 
 export const UpdateWorkspaceSchema = z.object({

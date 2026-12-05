@@ -179,7 +179,7 @@ const buildUpdateWikiPageReindexStatements = async function buildUpdateWikiPageR
     statements.push(...buildFtsReindexStatements(ctx, page.id, { title: finalTitle, content: finalContent, tags }))
   }
   if (Predicate.isNotNullish(content)) {
-    statements.push(...(await buildWikiLinksReindexStatements(ctx, orm, page.id, content)))
+    statements.push(...(await buildWikiLinksReindexStatements(ctx, orm, { id: page.id, content })))
   }
   return statements
 }

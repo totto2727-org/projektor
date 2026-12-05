@@ -1,4 +1,3 @@
-/* oxlint-disable unicorn/max-nested-calls -- The native HTML builder mirrors the semantic element tree for forms and tables. */
 import { Array, DateTime, Predicate, Schema } from 'effect'
 import { Head } from 'effect/ui'
 import { Html, HtmlHead } from 'effect/ui/html'
@@ -41,6 +40,30 @@ const SprintEditor = Html.component({
     const { target, sprint } = html.props
     const title = sprint ? 'Edit sprint' : 'New sprint'
     const id = sprint ? 'edit-sprint' : 'new-sprint'
+    const name = html.input
+      .class(fieldClass)
+      .attr('name', 'name')
+      .attr('required', '')
+      .attr('maxlength', String(MAX_SPRINT_NAME_LENGTH))
+      .value(sprint?.name ?? '')
+    const goal = html.textarea
+      .class(fieldClass)
+      .attr('name', 'goal')
+      .attr('maxlength', String(MAX_SPRINT_GOAL_LENGTH))
+      .value(sprint?.goal ?? '')
+    const start = html.input
+      .class(fieldClass)
+      .attr('name', 'start')
+      .attr('type', 'date')
+      .value(utcDate(sprint?.startDate))
+    const end = html.input.class(fieldClass).attr('name', 'end').attr('type', 'date').value(utcDate(sprint?.endDate))
+    const dates = html.fieldset
+      .class('grid gap-3 sm:grid-cols-2')
+      .children(
+        html.legend.children('Dates (UTC)'),
+        html.label.children('Start date', start),
+        html.label.children('End date', end),
+      )
     return html.details.class(panelClass).children(
       html.summary.attr('id', id).class('cursor-pointer font-medium').children(title),
       html.form
@@ -52,40 +75,9 @@ const SprintEditor = Html.component({
           html.input.attr('type', 'hidden').attr('name', 'workspaceSlug').value(target.workspaceSlug),
           html.input.attr('type', 'hidden').attr('name', 'projectId').value(target.projectId),
           sprint ? html.input.attr('type', 'hidden').attr('name', 'sprintId').value(sprint.id) : undefined,
-          html.label.children(
-            'Name (required)',
-            html.input
-              .class(fieldClass)
-              .attr('name', 'name')
-              .attr('required', '')
-              .attr('maxlength', String(MAX_SPRINT_NAME_LENGTH))
-              .value(sprint?.name ?? ''),
-          ),
-          html.label.children(
-            'Goal',
-            html.textarea
-              .class(fieldClass)
-              .attr('name', 'goal')
-              .attr('maxlength', String(MAX_SPRINT_GOAL_LENGTH))
-              .value(sprint?.goal ?? ''),
-          ),
-          html.fieldset
-            .class('grid gap-3 sm:grid-cols-2')
-            .children(
-              html.legend.children('Dates (UTC)'),
-              html.label.children(
-                'Start date',
-                html.input
-                  .class(fieldClass)
-                  .attr('name', 'start')
-                  .attr('type', 'date')
-                  .value(utcDate(sprint?.startDate)),
-              ),
-              html.label.children(
-                'End date',
-                html.input.class(fieldClass).attr('name', 'end').attr('type', 'date').value(utcDate(sprint?.endDate)),
-              ),
-            ),
+          html.label.children('Name (required)', name),
+          html.label.children('Goal', goal),
+          dates,
           Button(html, { props: { type: 'submit' } })
             .class(controlClass)
             .children(sprint ? 'Save sprint' : 'Create sprint'),
@@ -114,6 +106,26 @@ const SprintStateForms = Html.component({
       { value: 'active', label: 'Start sprint' },
       { value: 'completed', label: 'Complete sprint' },
     ].filter(({ value }) => value !== sprint.status)
+    const confirm = html.input
+      .attr('type', 'checkbox')
+      .attr('name', 'confirm')
+      .attr('value', 'yes')
+      .attr('required', '')
+    const deleteForm = html.form
+      .attr('method', 'post')
+      .attr('action', planningHref(DELETE_SPRINT, target))
+      .attr('aria-label', 'Delete sprint')
+      .class('mt-3 grid gap-2')
+      .children(
+        hidden(),
+        html.p.children(
+          'Deleting this sprint removes it from planning. Its issues remain in the project without a sprint.',
+        ),
+        html.label.class('flex gap-2').children(confirm, 'I understand and want to delete this sprint.'),
+        Button(html, { props: { type: 'submit' } })
+          .class(controlClass)
+          .children('Delete sprint'),
+      )
     return html.div.class('grid gap-3').children(
       html.form
         .attr('method', 'post')
@@ -131,29 +143,9 @@ const SprintStateForms = Html.component({
               .children(label),
           ),
         ),
-      html.details.class(panelClass).children(
-        html.summary.class('cursor-pointer font-medium').children('Delete sprint'),
-        html.form
-          .attr('method', 'post')
-          .attr('action', planningHref(DELETE_SPRINT, target))
-          .attr('aria-label', 'Delete sprint')
-          .class('mt-3 grid gap-2')
-          .children(
-            hidden(),
-            html.p.children(
-              'Deleting this sprint removes it from planning. Its issues remain in the project without a sprint.',
-            ),
-            html.label
-              .class('flex gap-2')
-              .children(
-                html.input.attr('type', 'checkbox').attr('name', 'confirm').attr('value', 'yes').attr('required', ''),
-                'I understand and want to delete this sprint.',
-              ),
-            Button(html, { props: { type: 'submit' } })
-              .class(controlClass)
-              .children('Delete sprint'),
-          ),
-      ),
+      html.details
+        .class(panelClass)
+        .children(html.summary.class('cursor-pointer font-medium').children('Delete sprint'), deleteForm),
     )
   },
 })
@@ -202,6 +194,14 @@ const SprintIssues = Html.component({
     if (!movable) {
       return list
     }
+    const destination = html.select
+      .class(fieldClass)
+      .attr('name', 'targetId')
+      .attr('required', '')
+      .children(
+        html.option.attr('value', '').children('Choose a sprint'),
+        destinations.map(({ id, name }) => html.option.key(id).attr('value', id).children(name)),
+      )
     return html.form
       .attr('method', 'post')
       .attr('action', planningHref(MOVE_SPRINT_ISSUES, target))
@@ -212,17 +212,7 @@ const SprintIssues = Html.component({
         html.input.attr('type', 'hidden').attr('name', 'projectId').value(target.projectId),
         html.input.attr('type', 'hidden').attr('name', 'sprintId').value(sprint.id),
         list,
-        html.label.children(
-          'Move selected issues to',
-          html.select
-            .class(fieldClass)
-            .attr('name', 'targetId')
-            .attr('required', '')
-            .children(
-              html.option.attr('value', '').children('Choose a sprint'),
-              destinations.map(({ id, name }) => html.option.key(id).attr('value', id).children(name)),
-            ),
-        ),
+        html.label.children('Move selected issues to', destination),
         Button(html, { props: { type: 'submit' } })
           .class(controlClass)
           .children('Move selected issues'),

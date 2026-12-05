@@ -34,7 +34,7 @@ const buildTaskTypeUpdateSet = function buildTaskTypeUpdateSet({
   }
 }
 
-export const listTaskTypes = async function listTaskTypes(ctx: ServiceCtx): Promise<TaskTypeRow[]> {
+export const listTaskTypes = function listTaskTypes(ctx: ServiceCtx): Effect.Effect<TaskTypeRow[], unknown> {
   return taskTypesCache.list(ctx)
 }
 

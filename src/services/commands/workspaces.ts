@@ -93,15 +93,6 @@ export const initializeWorkspace = Effect.fn('initializeWorkspace')(function* (
   return { id, name, slug }
 }, Effect.uninterruptible)
 
-export const createWorkspace = async function createWorkspace(
-  db: D1Database,
-  userId: string,
-  input: unknown,
-): Promise<WorkspaceIdentity> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- Provisioning awaits workspace creation and recovers from a concurrent slug conflict.
-  return Effect.runPromise(initializeWorkspace(db, userId, input).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)))
-}
-
 export const getWorkspaceWithMembers = Effect.fn('getWorkspaceWithMembers')(function* (
   ctx: ServiceCtx,
   workspace: Readonly<WorkspaceIdentity>,

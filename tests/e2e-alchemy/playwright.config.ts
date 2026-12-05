@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
+import { SecureRandom } from 'effect/crypto'
 
 import { hostPaths, repositoryRoot } from './host-paths.ts'
 
@@ -14,12 +15,10 @@ const frontendConfig = hostPaths.join(import.meta.dirname, 'vite.config.ts')
  */
 // oxlint-disable-next-line node/no-process-env -- Playwright forks workers after config load and inherits this run ID.
 const e2eEnvironment = process.env
-// oxlint-disable-next-line rules/no-raw-crypto -- Playwright assigns the run directory synchronously before it forks workers.
-e2eEnvironment.PROJEKTOR_E2E_RUN_ID ??= crypto.randomUUID()
+e2eEnvironment.PROJEKTOR_E2E_RUN_ID ??= SecureRandom.uuidV4Unsafe()
 const runId = e2eEnvironment.PROJEKTOR_E2E_RUN_ID
 const runDirectory = hostPaths.join(import.meta.dirname, '.runtime', runId)
 const storageDirectory = hostPaths.join(runDirectory, 'storage')
-
 export default defineConfig({
   testDir: import.meta.dirname,
   testMatch: '*.e2e.ts',
@@ -52,6 +51,7 @@ export default defineConfig({
   webServer: {
     command: `vp build --config "${coreConfig}" && vp build --config "${apiConfig}" && vp build --config "${frontendConfig}" && vp preview --config "${frontendConfig}" --host 127.0.0.1 --port 4393 --strictPort`,
     env: { PROJEKTOR_E2E_STORAGE_DIRECTORY: storageDirectory },
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
     cwd: repositoryRoot,
     /*
      * The API fixture initializes Core over native RPC. Only Core applies its

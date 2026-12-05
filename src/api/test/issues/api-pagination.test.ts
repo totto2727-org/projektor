@@ -1,6 +1,7 @@
 import { Schema } from 'effect'
 import { describe, expect, test, beforeAll, beforeEach } from 'vite-plus/test'
 
+import { collectCursorPages } from '#api/test/cursor-pages.ts'
 import { seedIssue, seedProject } from '#api/test/helpers.ts'
 import { raiseResponseRateLimit, seedResponseContext, tool } from '#api/test/mcp/response-shaping-scenario-fixture.ts'
 import type { ResponseShapingTestContext } from '#api/test/mcp/response-shaping-scenario-fixture.ts'
@@ -32,23 +33,17 @@ const issuePage = Schema.Struct({
 const fetchIssuePages = async function fetchIssuePages(
   fixture: ResponseShapingTestContext['fixture'],
 ): Promise<{ page: typeof issuePage.Type; length: number }[]> {
-  const args: { limit: number; cursor?: string } = { limit: 60 }
-  const pages: { page: typeof issuePage.Type; length: number }[] = []
-  do {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Send the next issue request only after the preceding page supplies a nonempty cursor.
+  return collectCursorPages(async (cursor) => {
     const res = await fetchNativeMcpTool(
       fixture.workspaceId,
-      { arguments: args, name: 'list_issues' },
+      { arguments: { limit: 60, cursor }, name: 'list_issues' },
       { Authorization: `Bearer ${fixture.token}`, 'Content-Type': 'application/json' },
     )
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Read this response before checking its text budget, parsing its cursor and deciding whether to continue.
     const reply = await readNativeJson(res, RpcTextResponse)
     const text = readNativeMcpResultText(reply.result)
     const page = parseNativeMcpText(text, issuePage)
-    pages.push({ page, length: text.length })
-    args.cursor = page.next
-  } while (isNonEmptyText(args.cursor) && pages.length < 10)
-  return pages
+    return { page: { page, length: text.length }, next: page.next }
+  })
 }
 const seedTwoPageIssueList = async function seedTwoPageIssueList(): Promise<
   Awaited<ReturnType<typeof seedScenarioFixture>>['listIssues']

@@ -6,8 +6,7 @@ import type { MetricsSchema } from '#contracts/web-schemas/planning.ts'
 import type { FlowMetrics } from '#contracts/web-schemas/projects.ts'
 import { formatDuration, formatPercent } from '@/features/planning/helpers.ts'
 
-// oxlint-disable-next-line eslint/id-length -- H is the upstream type of the native HTML/SVG builder.
-type HtmlBuilder = Html.H<never>
+type HtmlBuilder = View.WithTags<never, unknown, Html.Elements>
 type Node = View.Content<never>
 type Metrics = typeof MetricsSchema.Type
 type Samples = (number | undefined)[]

@@ -243,7 +243,11 @@ const removeAttachment = Effect.gen(function* () {
     Effect.gen(function* () {
       const attachments = yield* coreResult(
         AttachmentsSchema,
-        core.webIssueAttachments(proof.request, workspace.id, issue.id, project.id),
+        core.webIssueAttachments(proof.request, {
+          workspaceId: workspace.id,
+          identifier: issue.id,
+          projectId: project.id,
+        }),
       )
       if (!attachments.some(({ id }) => id === attachmentId)) {
         yield* new ScopeError(HTTP_NOT_FOUND, 'Attachment not found on this issue.')

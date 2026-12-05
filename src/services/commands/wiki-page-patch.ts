@@ -131,7 +131,7 @@ const patchWikiPageOnce = Effect.fn('patchWikiPageOnce')(function* (
     tags: meta.tags,
   })
   const linkStatements = yield* Effect.promise(async () =>
-    buildWikiLinksReindexStatements(ctx, orm, page.id, newContent),
+    buildWikiLinksReindexStatements(ctx, orm, { id: page.id, content: newContent }),
   )
 
   yield* Effect.promise(async () =>

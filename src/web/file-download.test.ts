@@ -1,6 +1,6 @@
-import { Effect } from 'effect'
+import { Data, Effect } from 'effect'
 import { FetchHttpClient, HttpServerResponse } from 'effect/http'
-import { describe, expect, test, vi } from 'vite-plus/test'
+import { assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 
@@ -8,6 +8,9 @@ import { downloadFile } from './file-download.ts'
 import { makeRequestServices, RequestServices } from './request.ts'
 import { testEnvironment } from './server/test/resources.ts'
 import { featureDatabase } from './test/feature-fixture.ts'
+import { promiseOperation } from './test/promise-operation.ts'
+
+class FixtureStorageFailure extends Data.TaggedError('FixtureStorageFailure')<{ message: string }> {}
 
 const fixture = function fixture(
   contentType = 'image/png',
@@ -34,20 +37,13 @@ const fixture = function fixture(
     VALUES ('a1','w1','w1/object',?,?,4,'issue','i1','u1',1)`)
     .run(filename, contentType)
   const bytes = new Uint8Array([0, 255, 7, 128])
-  // oxlint-disable-next-line typescript/require-await -- R2 get methods return Promises by native binding contract.
-  const consume = vi.fn<() => Promise<ArrayBuffer>>(async () => bytes.buffer)
+  const consume = vi.fn<() => Promise<ArrayBuffer>>().mockResolvedValue(bytes.buffer)
   const get = vi.fn<() => Promise<{ body: ReadableStream<Uint8Array>; arrayBuffer: typeof consume } | null>>(
-    // oxlint-disable-next-line typescript/require-await -- R2 get methods return Promises by native binding contract.
-    async () => ({ arrayBuffer: consume, body: new Blob([bytes]).stream() }),
+    promiseOperation(() => ({ arrayBuffer: consume, body: new Blob([bytes]).stream() })),
   )
-  // oxlint-disable-next-line typescript/require-await -- R2 head methods return Promises by native binding contract.
-  const head = vi.fn<() => Promise<{ size: number }>>(async () => ({ size: bytes.length }))
+  const head = vi.fn<() => Promise<{ size: number }>>().mockResolvedValue({ size: bytes.length })
   const r2 = { get, head } as unknown as R2Bucket
-  // oxlint-disable-next-line typescript/require-await -- Fetch is Promise-based; rejecting with an ordinary transport Error exercises its native failure boundary.
-  const transport = vi.fn<typeof fetch>(async () => {
-    // oxlint-disable-next-line rules/require-tagged-error -- Native transport failures are ordinary Error values and the test proves they are redacted.
-    throw new Error('Direct downloads must not use API HTTP.')
-  })
+  const transport = vi.fn<typeof fetch>().mockResolvedValue(Response.error())
   const env = testEnvironment(database.db, 'owner@example.test', {
     R2: r2,
     DEFAULT_WORKSPACE_SLUG: 'alpha',
@@ -85,6 +81,16 @@ describe('native Core authenticated Web file delivery', () => {
     const response = await testFixture.execute()
     expect(response.status).toBe(200)
     expect(new Uint8Array(await response.arrayBuffer())).toStrictEqual(testFixture.bytes)
+  })
+
+  test('opens a fresh stream for each authorized GET', async () => {
+    const { execute, get, consume, bytes } = fixture()
+    const [first, second] = await Promise.all([execute(), execute()])
+    assert(first.body)
+    await first.body.cancel('first download abandoned')
+    expect(new Uint8Array(await second.arrayBuffer())).toStrictEqual(bytes)
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(consume).not.toHaveBeenCalled()
   })
 
   test('uses protected browser headers and never calls the API transport', async () => {
@@ -200,8 +206,7 @@ describe('file download authorization', () => {
 describe('file download failure responses', () => {
   test('redacts private R2 failures from GET responses', async () => {
     const testFixture = fixture()
-    // oxlint-disable-next-line rules/require-tagged-error -- R2 can reject with an ordinary transport Error; the route must redact it.
-    testFixture.get.mockRejectedValueOnce(new Error('private R2 diagnostic'))
+    testFixture.get.mockRejectedValueOnce(new FixtureStorageFailure({ message: 'private R2 diagnostic' }))
     const response = await testFixture.execute()
     expect(response.status).toBe(500)
     await expect(response.text()).resolves.not.toContain('private R2 diagnostic')

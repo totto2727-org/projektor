@@ -164,11 +164,6 @@ export const getIssue = Effect.fn('getIssue')(function* (
   })
 })
 
-export const getIssueAsPromise = async function getIssueAsPromise(ctx: ServiceCtx, raw: unknown): Promise<IssueDetail> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- Promise-based playbook composition awaits the authorized issue, its links and cached extras.
-  return Effect.runPromise(getIssue(ctx, raw))
-}
-
 interface PrioritizedFilters {
   limit: number
   includeBacklog: boolean

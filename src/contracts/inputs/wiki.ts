@@ -10,7 +10,7 @@ import {
   MAX_WIKI_TYPE_LENGTH,
 } from '#contracts/wiki-limits.ts'
 
-import { objectInOrder, BooleanQueryParam, PathSlugPattern } from './common.ts'
+import { objectInOrder, BooleanQueryParam, PATH_SLUG_ERROR, PathSlugPattern } from './common.ts'
 
 const MAX_REVISION_SUMMARY_LENGTH = 2000
 const MAX_TAG_LENGTH = 50
@@ -40,7 +40,7 @@ const MAX_CHANGES_PAGE_SIZE = 500
  * slugs everywhere except this schema; forbidding "/" here keeps it that way rather
  * than making every matcher (worker.ts, WikiPage.tsx, wiki-links.ts) multi-segment.
  */
-export const SlugSchema = z.string().nonempty().max(MAX_SLUG_LENGTH).regex(PathSlugPattern)
+export const SlugSchema = z.string().nonempty().max(MAX_SLUG_LENGTH).regex(PathSlugPattern, PATH_SLUG_ERROR)
 
 export const CreatePageSchema = objectInOrder([
   ['title', z.string().nonempty().max(MAX_PAGE_TITLE_LENGTH)],

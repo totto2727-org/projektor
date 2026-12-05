@@ -9,15 +9,19 @@ import { webRead } from './issue-operations.ts'
 import type { WebRequest } from './scope.ts'
 import { loadWikiData } from './wiki-data.ts'
 
-type WikiSeedArguments = [request: WebRequest, workspaceId: string, url: string, slug?: string, projectId?: string]
+interface WikiSeedInput {
+  workspaceId: string
+  url: string
+  slug?: string
+  projectId?: string
+}
 
 interface WikiHandlers<R> {
-  webWikiSeed: (...args: WikiSeedArguments) => CoreReply<R, typeof WikiSeedDataSchema>
+  webWikiSeed: (request: WebRequest, input: WikiSeedInput) => CoreReply<R, typeof WikiSeedDataSchema>
 }
 
 export const makeWikiHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, never, R>): WikiHandlers<R> => ({
-  // oxlint-disable-next-line max-params -- The public wiki-seed RPC takes request, workspace ID, URL, slug and project ID in this order.
-  webWikiSeed: (request: WebRequest, workspaceId: string, url: string, slug?: string, projectId?: string) =>
+  webWikiSeed: (request, { workspaceId, url, slug, projectId }) =>
     Effect.flatMap(envSource, (env) =>
       coreReply(
         'webWikiSeed',

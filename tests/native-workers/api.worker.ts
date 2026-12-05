@@ -51,12 +51,11 @@ const requestEnvironment = async function requestEnvironment(env: FixtureEnviron
   const core = await env.CORE.fixtureSession(configuration(env.CORE_FIXTURE_CONFIGURATION))
   return { ...env, CORE: core }
 }
-
 export default {
   async fetch(request: Request, env: FixtureEnvironment, context: ExecutionContext): Promise<Response> {
     return api.fetch(request, await requestEnvironment(env), context)
   },
   async scheduled(controller: ScheduledController, env: FixtureEnvironment, context: ExecutionContext): Promise<void> {
-    return scheduled(controller, await requestEnvironment(env), context)
+    scheduled(controller, await requestEnvironment(env), context)
   },
 } satisfies ExportedHandler<FixtureEnvironment>

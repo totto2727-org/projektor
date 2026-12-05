@@ -2,8 +2,10 @@ import { beforeAll, describe, expect, test } from 'vite-plus/test'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { verifyJwtPayload } from '#services/authentication.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { generateAccessSigningKeys, signTestJwt } from './access-signing-fixture.ts'
+import type { AccessSigningKeys } from './access-signing-fixture.ts'
 import { authHeaders, seedFixture, seedToken } from './helpers.ts'
 import { fetchNativeApi } from './native-fetch.ts'
 import { ErrorMessageResponse, readNativeJson } from './response-json.ts'
@@ -16,13 +18,12 @@ const TEST_AUDIENCE = 'test-audience-abc'
 const TEST_ISSUER = 'https://test.cloudflareaccess.com'
 const TEST_EMAIL = 'cf-user@example.com'
 
-interface SigningKeys {
-  privateKey: CryptoKey
-  publicJwk: JsonWebKey
-}
-const keys = Promise.withResolvers<SigningKeys>()
+const keys = Promise.withResolvers<AccessSigningKeys>()
 
-const verifyWrongIssuer = async (): ReturnType<typeof verifyJwtPayload> => {
+const verifyFixtureJwt = async (jwt: string, jwks: JsonWebKey[]): Promise<{ email: string } | undefined> =>
+  runTestEffect(verifyJwtPayload(jwt, jwks, { audience: TEST_AUDIENCE, issuer: TEST_ISSUER }))
+
+const verifyWrongIssuer = async (): ReturnType<typeof verifyFixtureJwt> => {
   const { privateKey, publicJwk } = await keys.promise
   const now = currentEpochSeconds()
   const jwt = await signTestJwt(privateKey, [
@@ -32,10 +33,10 @@ const verifyWrongIssuer = async (): ReturnType<typeof verifyJwtPayload> => {
     ['email', TEST_EMAIL],
   ])
 
-  return verifyJwtPayload(jwt, [publicJwk], TEST_AUDIENCE, TEST_ISSUER)
+  return verifyFixtureJwt(jwt, [publicJwk])
 }
 
-const verifyCorruptSignature = async (): ReturnType<typeof verifyJwtPayload> => {
+const verifyCorruptSignature = async (): ReturnType<typeof verifyFixtureJwt> => {
   const { privateKey, publicJwk } = await keys.promise
   const now = currentEpochSeconds()
   const validJwt = await signTestJwt(privateKey, [
@@ -48,10 +49,10 @@ const verifyCorruptSignature = async (): ReturnType<typeof verifyJwtPayload> => 
   // Corrupt the signature by appending a char
   const corruptJwt = `${parts[0]}.${parts[1]}.${parts[2]}X`
 
-  return verifyJwtPayload(corruptJwt, [publicJwk], TEST_AUDIENCE, TEST_ISSUER)
+  return verifyFixtureJwt(corruptJwt, [publicJwk])
 }
 
-const verifyMissingVerificationKey = async (): ReturnType<typeof verifyJwtPayload> => {
+const verifyMissingVerificationKey = async (): ReturnType<typeof verifyFixtureJwt> => {
   const { privateKey } = await keys.promise
   const now = currentEpochSeconds()
   const jwt = await signTestJwt(privateKey, [
@@ -62,10 +63,10 @@ const verifyMissingVerificationKey = async (): ReturnType<typeof verifyJwtPayloa
   ])
 
   // Pass an empty keyset — no keys to verify against
-  return verifyJwtPayload(jwt, [], TEST_AUDIENCE, TEST_ISSUER)
+  return verifyFixtureJwt(jwt, [])
 }
 
-const verifyMislabeledAlgorithm = async (): ReturnType<typeof verifyJwtPayload> => {
+const verifyMislabeledAlgorithm = async (): ReturnType<typeof verifyFixtureJwt> => {
   const { privateKey, publicJwk } = await keys.promise
   // Manually craft a JWT with alg: HS256 to bypass the alg check
   const now = currentEpochSeconds()
@@ -80,20 +81,20 @@ const verifyMislabeledAlgorithm = async (): ReturnType<typeof verifyJwtPayload> 
     'HS256',
   )
 
-  return verifyJwtPayload(jwt, [publicJwk], TEST_AUDIENCE, TEST_ISSUER)
+  return verifyFixtureJwt(jwt, [publicJwk])
 }
 
-const verifyMissingExpiration = async (): ReturnType<typeof verifyJwtPayload> => {
+const verifyMissingExpiration = async (): ReturnType<typeof verifyFixtureJwt> => {
   const { privateKey, publicJwk } = await keys.promise
   const jwt = await signTestJwt(privateKey, [
     ['aud', TEST_AUDIENCE],
     ['iss', TEST_ISSUER],
     ['email', TEST_EMAIL],
   ])
-  return verifyJwtPayload(jwt, [publicJwk], TEST_AUDIENCE, TEST_ISSUER)
+  return verifyFixtureJwt(jwt, [publicJwk])
 }
 
-const verifyMissingEmail = async (): ReturnType<typeof verifyJwtPayload> => {
+const verifyMissingEmail = async (): ReturnType<typeof verifyFixtureJwt> => {
   const { privateKey, publicJwk } = await keys.promise
   const jwt = await signTestJwt(privateKey, [
     ['exp', currentEpochSeconds() + 3600],
@@ -101,10 +102,10 @@ const verifyMissingEmail = async (): ReturnType<typeof verifyJwtPayload> => {
     ['iss', TEST_ISSUER],
     ['common_name', 'svc-token.access'],
   ])
-  return verifyJwtPayload(jwt, [publicJwk], TEST_AUDIENCE, TEST_ISSUER)
+  return verifyFixtureJwt(jwt, [publicJwk])
 }
 
-const verifyExpiredClaims = async (): ReturnType<typeof verifyJwtPayload> => {
+const verifyExpiredClaims = async (): ReturnType<typeof verifyFixtureJwt> => {
   const { privateKey, publicJwk } = await keys.promise
   const jwt = await signTestJwt(privateKey, [
     ['exp', currentEpochSeconds() - 5],
@@ -112,10 +113,10 @@ const verifyExpiredClaims = async (): ReturnType<typeof verifyJwtPayload> => {
     ['iss', TEST_ISSUER],
     ['email', TEST_EMAIL],
   ])
-  return verifyJwtPayload(jwt, [publicJwk], TEST_AUDIENCE, TEST_ISSUER)
+  return verifyFixtureJwt(jwt, [publicJwk])
 }
 
-const verifyForeignAudience = async (): ReturnType<typeof verifyJwtPayload> => {
+const verifyForeignAudience = async (): ReturnType<typeof verifyFixtureJwt> => {
   const { privateKey, publicJwk } = await keys.promise
   const jwt = await signTestJwt(privateKey, [
     ['exp', currentEpochSeconds() + 3600],
@@ -123,10 +124,10 @@ const verifyForeignAudience = async (): ReturnType<typeof verifyJwtPayload> => {
     ['iss', TEST_ISSUER],
     ['email', TEST_EMAIL],
   ])
-  return verifyJwtPayload(jwt, [publicJwk], TEST_AUDIENCE, TEST_ISSUER)
+  return verifyFixtureJwt(jwt, [publicJwk])
 }
 
-const verifyNonNumericExpiration = async (): ReturnType<typeof verifyJwtPayload> => {
+const verifyNonNumericExpiration = async (): ReturnType<typeof verifyFixtureJwt> => {
   const { privateKey, publicJwk } = await keys.promise
   const jwt = await signTestJwt(privateKey, [
     ['exp', '9999999999'],
@@ -134,7 +135,7 @@ const verifyNonNumericExpiration = async (): ReturnType<typeof verifyJwtPayload>
     ['iss', TEST_ISSUER],
     ['email', TEST_EMAIL],
   ])
-  return verifyJwtPayload(jwt, [publicJwk], TEST_AUDIENCE, TEST_ISSUER)
+  return verifyFixtureJwt(jwt, [publicJwk])
 }
 
 describe('covers PROJ-79: token expiry', () => {
@@ -196,7 +197,8 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
       ['email', TEST_EMAIL],
     ])
 
-    const result = await verifyJwtPayload(jwt, [publicJwk], TEST_AUDIENCE, TEST_ISSUER)
+    const result = await verifyFixtureJwt(jwt, [publicJwk])
+    expect(publicJwk).toMatchObject({ kty: 'RSA', e: 'AQAB' })
     expect(result).toBeDefined()
     expect(result?.email).toBe(TEST_EMAIL)
   })
@@ -212,7 +214,7 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
       ['email', TEST_EMAIL],
     ])
 
-    const result = await verifyJwtPayload(jwt, [publicJwk], TEST_AUDIENCE, TEST_ISSUER)
+    const result = await verifyFixtureJwt(jwt, [publicJwk])
     expect(result).toBeUndefined()
   })
 
@@ -226,7 +228,7 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
       ['email', TEST_EMAIL],
     ])
 
-    const result = await verifyJwtPayload(jwt, [publicJwk], TEST_AUDIENCE, TEST_ISSUER)
+    const result = await verifyFixtureJwt(jwt, [publicJwk])
     expect(result).toBeUndefined()
   })
 
@@ -244,7 +246,7 @@ describe('covers PROJ-79: CF Access JWT verification (verifyJwtPayload unit test
 
   test('malformed JWT (wrong number of segments) is rejected', async () => {
     const { publicJwk } = await keys.promise
-    const result = await verifyJwtPayload('only.two', [publicJwk], TEST_AUDIENCE, TEST_ISSUER)
+    const result = await verifyFixtureJwt('only.two', [publicJwk])
     expect(result).toBeUndefined()
   })
 

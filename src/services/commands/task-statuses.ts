@@ -23,7 +23,7 @@ const INITIAL_TASK_POSITION = 0
 
 const taskStatusesCache = createWorkspaceCatalogCache('task-statuses:v2', queryStatuses)
 
-export const listTaskStatuses = async function listTaskStatuses(ctx: ServiceCtx): Promise<TaskStatusRow[]> {
+export const listTaskStatuses = function listTaskStatuses(ctx: ServiceCtx): Effect.Effect<TaskStatusRow[], unknown> {
   return taskStatusesCache.list(ctx)
 }
 

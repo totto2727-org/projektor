@@ -35,6 +35,12 @@ import type { RequestScope } from './scope.ts'
 import { readAuthorizedWikiPage } from './wiki-policy.ts'
 
 type WikiCommand<R, Args extends unknown[] = []> = (proof: BrowserCommand, ...args: Args) => CoreReply<R>
+interface WikiRevisionRestore {
+  slug: string
+  revisionId: string
+  baseRevisionId: string
+}
+
 interface WikiCommandHandlers<R> {
   webWikiPage: WikiCommand<R, [slug: string]>
   webWikiDiff: WikiCommand<R, [slug: string, revisionId: string]>
@@ -47,7 +53,7 @@ interface WikiCommandHandlers<R> {
   webVerifyWikiPage: WikiCommand<R, [slug: string]>
   webDeleteWikiPage: WikiCommand<R, [slug: string, input: unknown]>
   webUndeleteWikiPage: WikiCommand<R, [id: string]>
-  webRestoreWikiRevision: WikiCommand<R, [slug: string, revisionId: string, baseRevisionId: string]>
+  webRestoreWikiRevision: WikiCommand<R, [input: WikiRevisionRestore]>
 }
 
 export const WikiDiffSchema = Schema.Struct({ diff: Schema.String })
@@ -82,12 +88,9 @@ const publishWikiPage = Effect.fn('publishWikiPage')(function* (ctx: ServiceCtx,
   )
 }, Effect.uninterruptible)
 
-// oxlint-disable-next-line eslint/max-params -- The mutation adapter replaces the RPC proof with its authorized context and forwards the three positional revision arguments from Web.
 const restoreWikiRevision = Effect.fn('restoreWikiRevision')(function* (
   ctx: ServiceCtx,
-  slug: string,
-  revisionId: string,
-  baseRevisionId: string,
+  { slug, revisionId, baseRevisionId }: WikiRevisionRestore,
 ) {
   const page = yield* data.findWikiPage(ctx.db, ctx.workspaceId, slug)
   if (!page) {

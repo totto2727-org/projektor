@@ -15,8 +15,7 @@ const Props = Schema.Struct({
   canWrite: Schema.Boolean,
 })
 type AttachmentPanelProps = typeof Props.Type
-// oxlint-disable-next-line eslint/id-length -- H is the upstream type of the native HTML builder.
-type HtmlBuilder = Html.H<never>
+type HtmlBuilder = View.WithTags<never, unknown, Html.Elements>
 
 const removeForm = (html: HtmlBuilder, path: string, item: typeof Attachment.Type): View.Content<never> =>
   html.form.attrs({ action: path, method: 'post' }).children(

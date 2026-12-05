@@ -10,6 +10,7 @@ import type { WebCoreRpcShape } from '#core/web/operations.ts'
 import { parseStoredJson } from '#tests/kv-json.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import type { Env } from '@/request.ts'
+import { promiseOperation } from '@/test/promise-operation.ts'
 
 export type TestEnvironment = CoreEnvironment &
   Omit<Env, 'CORE'> & {
@@ -22,8 +23,11 @@ export type TestEnvironment = CoreEnvironment &
 
 class UnsupportedFixtureOperation extends Data.TaggedError('UnsupportedFixtureOperation')<{ message: string }> {}
 
-// oxlint-disable-next-line eslint/no-magic-numbers -- The fixture needs a stable, minimal upload timestamp.
-const TEST_EPOCH = DateTime.makeUnsafe(0)
+const unsupportedMultipartUpload = (): never => {
+  throw new UnsupportedFixtureOperation({ message: 'Multipart R2 uploads are not exercised by this unit fixture.' })
+}
+
+const TEST_EPOCH = DateTime.makeUnsafe('1970-01-01T00:00:00.000Z')
 
 const makeR2Object = function makeR2Object(
   key: string,
@@ -55,8 +59,7 @@ const makeR2Object = function makeR2Object(
 export const inMemoryKV = function inMemoryKV(): KVNamespace {
   const values = new Map<string, string>()
   return {
-    // oxlint-disable-next-line typescript/require-await -- KVNamespace.get is natively Promise-based; this in-memory adapter resolves synchronously before the async boundary.
-    get: async (key: string, options?: string | { type?: string }) => {
+    get: promiseOperation((key: string, options?: string | { type?: string }) => {
       const value = values.get(key)
       const type = Predicate.isString(options) ? options : options?.type
       if (Predicate.isNullish(value)) {
@@ -73,9 +76,15 @@ export const inMemoryKV = function inMemoryKV(): KVNamespace {
         return new Response(value).body
       }
       return value
-    },
-    // oxlint-disable-next-line unicorn/no-null, typescript/require-await -- KV metadata is nullable by contract; this adapter resolves its Map lookup synchronously.
-    getWithMetadata: async (key: string) => ({ value: values.get(key) ?? null, metadata: null, cacheStatus: null }),
+    }),
+    getWithMetadata: promiseOperation((key: string) => ({
+      // oxlint-disable-next-line unicorn/no-null -- The KV host represents an absent value as null.
+      value: values.get(key) ?? null,
+      // oxlint-disable-next-line unicorn/no-null -- The KV host represents absent metadata as null.
+      metadata: null,
+      // oxlint-disable-next-line unicorn/no-null -- The KV host represents an absent cache status as null.
+      cacheStatus: null,
+    })),
     put: async (key: string, value: string | ArrayBuffer | ArrayBufferView | ReadableStream) => {
       const body = ArrayBuffer.isView(value)
         ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength).slice()
@@ -83,30 +92,23 @@ export const inMemoryKV = function inMemoryKV(): KVNamespace {
       const text = Predicate.isString(body) ? body : await new Response(body).text()
       values.set(key, text)
     },
-    // oxlint-disable-next-line typescript/require-await -- KVNamespace.delete is Promise-based while this in-memory removal completes synchronously.
-    delete: async (key: string) => {
+    delete: promiseOperation((key: string) => {
       values.delete(key)
-    },
-    // oxlint-disable-next-line typescript/require-await -- KVNamespace.list is Promise-based while this in-memory listing completes synchronously.
-    list: async (options?: { prefix?: string }) => ({
+    }),
+    list: promiseOperation((options?: { prefix?: string }) => ({
       keys: [...values.keys()].filter((name) => name.startsWith(options?.prefix ?? '')).map((name) => ({ name })),
       list_complete: true,
       // oxlint-disable-next-line unicorn/no-null -- The KV listing has no cache status.
       cacheStatus: null,
-    }),
+    })),
   } as KVNamespace
 }
 
 export const inMemoryR2 = function inMemoryR2(): R2Bucket {
   const values = new Map<string, { bytes: Uint8Array<ArrayBuffer>; httpMetadata?: R2HTTPMetadata }>()
   return {
-    // oxlint-disable-next-line typescript/require-await -- R2 multipart upload is Promise-based; the test double rejects the unsupported method immediately.
-    createMultipartUpload: async () => {
-      throw new UnsupportedFixtureOperation({ message: 'Multipart R2 uploads are not exercised by this unit fixture.' })
-    },
-    resumeMultipartUpload: () => {
-      throw new UnsupportedFixtureOperation({ message: 'Multipart R2 uploads are not exercised by this unit fixture.' })
-    },
+    createMultipartUpload: promiseOperation(unsupportedMultipartUpload),
+    resumeMultipartUpload: unsupportedMultipartUpload,
     put: async (key: string, body: BodyInit | null, options?: { httpMetadata?: R2HTTPMetadata }) => {
       const value = {
         bytes: new Uint8Array(await new Response(body).arrayBuffer()),
@@ -115,8 +117,7 @@ export const inMemoryR2 = function inMemoryR2(): R2Bucket {
       values.set(key, value)
       return makeR2Object(key, value)
     },
-    // oxlint-disable-next-line typescript/require-await -- R2Bucket.get is Promise-based while this in-memory lookup completes synchronously.
-    get: async (key: string) => {
+    get: promiseOperation((key: string) => {
       const value = values.get(key)
       if (!value) {
         // oxlint-disable-next-line unicorn/no-null -- KV and R2 return null when an object is absent.
@@ -132,27 +133,24 @@ export const inMemoryR2 = function inMemoryR2(): R2Bucket {
         blob: response.blob.bind(response),
         bytes: async () => new Uint8Array(await response.arrayBuffer()),
       })
-    },
-    // oxlint-disable-next-line typescript/require-await -- R2Bucket.head is Promise-based while this in-memory lookup completes synchronously.
-    head: async (key: string) => {
+    }),
+    head: promiseOperation((key: string) => {
       const value = values.get(key)
       // oxlint-disable-next-line unicorn/no-null -- R2 head returns null for an absent object.
       return value ? makeR2Object(key, value) : null
-    },
-    // oxlint-disable-next-line typescript/require-await -- R2Bucket.delete is Promise-based while this in-memory removal completes synchronously.
-    delete: async (keys: string | string[]) => {
+    }),
+    delete: promiseOperation((keys: string | string[]) => {
       Iterable.forEach(Predicate.isString(keys) ? [keys] : keys, (key) => {
         values.delete(key)
       })
-    },
-    // oxlint-disable-next-line typescript/require-await -- R2Bucket.list is Promise-based while this in-memory listing completes synchronously.
-    list: async (options?: { prefix?: string }) => ({
+    }),
+    list: promiseOperation((options?: { prefix?: string }) => ({
       objects: [...values.entries()]
         .filter(([key]) => key.startsWith(options?.prefix ?? ''))
         .map(([key, value]) => makeR2Object(key, value)),
       truncated: false,
       delimitedPrefixes: [],
-    }),
+    })),
   } as R2Bucket
 }
 
@@ -202,7 +200,10 @@ const makeTestCore = function makeTestCore(readEnvironment: () => TestEnvironmen
     },
     fetch: async (request: Request) => {
       const environment = readEnvironment()
-      return (await handleApiBinaryRequest(request, environment)) ?? handleCoreFileRequest(request, environment)
+      const response = handleApiBinaryRequest(request, environment).pipe(
+        Effect.flatMap((matched) => (matched ? Effect.succeed(matched) : handleCoreFileRequest(request, environment))),
+      )
+      return runTestEffect(response, { signal: request.signal })
     },
     browserWorkspaceBrand: bindWebMethod((handlers) => handlers.browserWorkspaceBrand),
     webFeedbackIndex: bindWebMethod((handlers) => handlers.webFeedbackIndex),

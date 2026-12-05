@@ -36,7 +36,7 @@ const ORIGIN = 'https://client.example'
 describe('feedback absence at the Core boundary', () => {
   test('omits unconfigured origins, preserves a configured empty list, and does not reveal hashes', async () => {
     const { ctx } = seed()
-    const sources = await listFeedbackSources(ctx, { projectId: 'p' })
+    const sources = await runTestEffect(listFeedbackSources(ctx, { projectId: 'p' }))
     const reply = coreReply('apiListFeedbackSources', ApiResults.apiListFeedbackSources, Effect.succeed(sources))
     const json = await runTestEffect(reply)
     const { success } = await runTestEffect(readSourceReply(json))
@@ -70,7 +70,7 @@ describe('feedback absence at the Core boundary', () => {
     expect(row.get()).toMatchObject({ name: 'Renamed', description: '' })
     await updateFeedbackSource(ctx, { sourceId: 'absent', clearDescription: true })
     expect(row.get()?.description).toBeNull()
-    const sources = await listFeedbackSources(ctx, { projectId: 'p' })
+    const sources = await runTestEffect(listFeedbackSources(ctx, { projectId: 'p' }))
     expect(sources.find(({ id }) => id === 'absent')).not.toHaveProperty('description')
   })
 
@@ -94,8 +94,12 @@ describe('stored feedback source origins', () => {
       sqlite
         .prepare("UPDATE feedback_sources SET token_hash = ?, allowed_origins = ? WHERE id = 'absent'")
         .run(hash, stored)
-      await expect(listFeedbackSources(ctx, { projectId: 'p' })).rejects.toBeInstanceOf(Schema.SchemaError)
-      await expect(getFeedbackSource(ctx, { sourceId: 'absent' })).rejects.toBeInstanceOf(Schema.SchemaError)
+      await expect(runTestEffect(listFeedbackSources(ctx, { projectId: 'p' }))).rejects.toBeInstanceOf(
+        Schema.SchemaError,
+      )
+      await expect(runTestEffect(getFeedbackSource(ctx, { sourceId: 'absent' }))).rejects.toBeInstanceOf(
+        Schema.SchemaError,
+      )
       const submission = submitFeedback(ctx.db, { token, body: { body: 'Do not store' } })
       await expect(runTestCrypto(submission)).rejects.toBeInstanceOf(Schema.SchemaError)
       expect(sqlite.prepare('SELECT COUNT(*) AS count FROM feedback').get()?.count).toBe(0)

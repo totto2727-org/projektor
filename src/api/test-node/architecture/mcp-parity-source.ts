@@ -215,6 +215,30 @@ interface OrderedFieldEntry {
   value: ts.Node
 }
 
+const CORE_OPERATION_NAME_ARGUMENT = 0
+const coreDescriptorFactories = new Set([
+  'operation',
+  'effectOperation',
+  'cryptoOperation',
+  'personalCredential',
+  'globalRead',
+])
+
+const coreDescriptorEntry = function coreDescriptorEntry(
+  module: SourceModule,
+  entry: ts.CallExpression,
+): OrderedFieldEntry[] {
+  const factory = importedSymbol(module, entry.expression)
+  if (factory?.path !== paths.join(CORE_API, 'domain-bindings.ts') || !coreDescriptorFactories.has(factory.name)) {
+    return []
+  }
+  const name = entry.arguments.at(CORE_OPERATION_NAME_ARGUMENT)
+  if (Predicate.isNullish(name) || !ts.isStringLiteral(name) || !coreMethodName.test(name.text)) {
+    assert.fail(`Unresolved Core operation name in ${module.path}`)
+  }
+  return [{ name: name.text, value: entry }]
+}
+
 export const orderedFieldEntries = function orderedFieldEntries(
   module: SourceModule,
   call: ts.CallExpression,
@@ -228,6 +252,9 @@ export const orderedFieldEntries = function orderedFieldEntries(
     return []
   }
   return entries.elements.flatMap((entry): OrderedFieldEntry[] => {
+    if (ts.isCallExpression(entry)) {
+      return coreDescriptorEntry(module, entry)
+    }
     if (!ts.isArrayLiteralExpression(entry)) {
       return []
     }

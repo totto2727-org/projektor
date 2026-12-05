@@ -1,4 +1,4 @@
-import { String, Array, Iterable, Predicate, Effect, Number } from 'effect'
+import { String, Array, Iterable, Predicate, Effect, Function, Number } from 'effect'
 import { flattenError } from 'zod'
 
 import {
@@ -37,15 +37,16 @@ const requireProjectWriteAccess = async function requireProjectWriteAccess(
   }
 }
 
-const readAuthorizedProjectFeedback = async function readAuthorizedProjectFeedback<A, E>(
+const readAuthorizedProjectFeedback = function readAuthorizedProjectFeedback<A, E>(
   ctx: ServiceCtx,
   projectId: string,
   makeQuery: () => Effect.Effect<A, E>,
-): Promise<A> {
-  await requireProjectInWorkspace(ctx, projectId)
-  await requireProjectAccess(ctx, projectId)
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The Promise read commands must finish both access checks before starting the selected D1 query.
-  return Effect.runPromise(makeQuery())
+): Effect.Effect<A, unknown> {
+  return Effect.gen(function* () {
+    yield* Effect.tryPromise({ try: async () => requireProjectInWorkspace(ctx, projectId), catch: Function.identity })
+    yield* Effect.tryPromise({ try: async () => requireProjectAccess(ctx, projectId), catch: Function.identity })
+    return yield* makeQuery()
+  })
 }
 
 export const hashFeedbackToken = async function hashFeedbackToken(token: string): Promise<string> {
@@ -126,19 +127,22 @@ export const feedbackView = (row: feedbackQueries.FeedbackJoinRow): FeedbackView
   createdAt: row.created_at,
 })
 
-export const listFeedback = async function listFeedback(ctx: ServiceCtx, input: unknown): Promise<FeedbackView[]> {
+export const listFeedback = Effect.fn('listFeedback')(function* (
+  ctx: ServiceCtx,
+  input: unknown,
+): Effect.fn.Return<FeedbackView[], unknown> {
   const parsed = ListFeedbackSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { projectId, status, sourceId } = parsed.data
 
-  const results = await readAuthorizedProjectFeedback(ctx, projectId, () =>
+  const results = yield* readAuthorizedProjectFeedback(ctx, projectId, () =>
     feedbackQueries.listFeedback(ctx.db, ctx.workspaceId, { projectId, status, sourceId }),
   )
 
   return results.map((row) => feedbackView(row))
-}
+})
 
 // REST always passes the URL path's projectId (scoping the lookup, 404 on mismatch);
 // MCP omits it and the row's own project_id is used instead.
@@ -207,34 +211,39 @@ const feedbackFooter = (feedback: Pick<ConversionFields, 'submitter_label' | 'ra
   return `— submitted via feedback source${submitter}${rating}`
 }
 
-export const convertFeedbackToIssue = async function convertFeedbackToIssue(
+export const convertFeedbackToIssue = Effect.fn('convertFeedbackToIssue')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<{ id: string; number?: number }> {
+): Effect.fn.Return<{ id: string; number?: number }, unknown> {
   const parsed = ConvertFeedbackSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { projectId, feedbackId } = parsed.data
 
-  const resolvedProjectId = await requireWritableFeedbackProject(ctx, feedbackId, projectId)
+  const resolvedProjectId = yield* Effect.tryPromise({
+    try: async () => requireWritableFeedbackProject(ctx, feedbackId, projectId),
+    catch: Function.identity,
+  })
 
-  const fb = await ctx.db
-    .prepare(
-      `SELECT rating, rating_scale, body, submitter_label, status, linked_issue_id
+  const fb = yield* Effect.promise(async () =>
+    ctx.db
+      .prepare(
+        `SELECT rating, rating_scale, body, submitter_label, status, linked_issue_id
        FROM feedback WHERE id = ? AND project_id = ? AND workspace_id = ?`,
-    )
-    .bind(feedbackId, resolvedProjectId, ctx.workspaceId)
-    .first<ConversionFields & Pick<feedbackQueries.FeedbackJoinRow, 'status'>>()
+      )
+      .bind(feedbackId, resolvedProjectId, ctx.workspaceId)
+      .first<ConversionFields & Pick<feedbackQueries.FeedbackJoinRow, 'status'>>(),
+  )
   if (!fb) {
-    throw new NotFoundError('Feedback not found')
+    return yield* Effect.fail(new NotFoundError('Feedback not found'))
   }
   /*
    * Already converted — reject re-conversion rather than silently creating a
    * second issue or re-linking; the caller should follow the existing linked issue.
    */
   if (String.isNonEmpty(fb.linked_issue_id ?? '')) {
-    throw new ConflictError('Feedback already converted to an issue')
+    return yield* Effect.fail(new ConflictError('Feedback already converted to an issue'))
   }
 
   const body = fb.body ?? ''
@@ -243,7 +252,7 @@ export const convertFeedbackToIssue = async function convertFeedbackToIssue(
     : `${ratingLabel(fb.rating, fb.rating_scale)} feedback`
   const footer = feedbackFooter(fb)
 
-  return createIssueFromFeedback(
+  return yield* createIssueFromFeedback(
     ctx,
     {
       projectId: resolvedProjectId,
@@ -253,7 +262,7 @@ export const convertFeedbackToIssue = async function convertFeedbackToIssue(
     },
     [feedbackId],
   )
-}
+})
 
 export const bulkMarkReviewed = async function bulkMarkReviewed(
   ctx: ServiceCtx,
@@ -282,17 +291,20 @@ export const bulkMarkReviewed = async function bulkMarkReviewed(
   return { updated: Number.sumAll(changes) }
 }
 
-export const bulkConvertToIssue = async function bulkConvertToIssue(
+export const bulkConvertToIssue = Effect.fn('bulkConvertToIssue')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<{ id: string; number?: number; convertedCount: number }> {
+): Effect.fn.Return<{ id: string; number?: number; convertedCount: number }, unknown> {
   const parsed = BulkFeedbackIdsSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { projectId, feedbackIds } = parsed.data
 
-  await requireProjectWriteAccess(ctx, projectId)
+  yield* Effect.tryPromise({
+    try: async () => requireProjectWriteAccess(ctx, projectId),
+    catch: Function.identity,
+  })
 
   // Each group keeps IN's duplicate handling before the public missing/linked checks.
   const reads = Array.chunksOf(feedbackIds, FEEDBACK_READ_GROUP_SIZE).map((chunk) => {
@@ -304,17 +316,19 @@ export const bulkConvertToIssue = async function bulkConvertToIssue(
       )
       .bind(...chunk, projectId, ctx.workspaceId)
   })
-  const batches = await ctx.db.batch<ConversionFields & Pick<feedbackQueries.FeedbackJoinRow, 'id'>>(reads)
+  const batches = yield* Effect.promise(async () =>
+    ctx.db.batch<ConversionFields & Pick<feedbackQueries.FeedbackJoinRow, 'id'>>(reads),
+  )
   const rows = batches.flatMap((batch) => batch.results)
   if (rows.length !== feedbackIds.length) {
-    throw new NotFoundError('Feedback not found')
+    return yield* Effect.fail(new NotFoundError('Feedback not found'))
   }
   /*
    * All-or-nothing: any row already converted rejects the whole batch rather than
    * partially converting or silently re-linking.
    */
   if (rows.some((row) => String.isNonEmpty(row.linked_issue_id ?? ''))) {
-    throw new ConflictError('One or more selected items are already linked to an issue')
+    return yield* Effect.fail(new ConflictError('One or more selected items are already linked to an issue'))
   }
 
   const byId = new Map(rows.map((row) => [row.id, row]))
@@ -328,7 +342,7 @@ export const bulkConvertToIssue = async function bulkConvertToIssue(
     })
     .join('\n\n')
 
-  const issue = await createIssueFromFeedback(
+  const issue = yield* createIssueFromFeedback(
     ctx,
     {
       projectId,
@@ -340,7 +354,7 @@ export const bulkConvertToIssue = async function bulkConvertToIssue(
   )
 
   return { ...issue, convertedCount: feedbackIds.length }
-}
+})
 
 export interface FeedbackVersionSummary {
   appVersion?: string
@@ -383,15 +397,15 @@ export const feedbackSummaryView = (results: feedbackQueries.FeedbackSummaryRow[
   return [...bySource.values()]
 }
 
-export const getFeedbackSummary = async function getFeedbackSummary(
+export const getFeedbackSummary = Effect.fn('getFeedbackSummary')(function* (
   ctx: ServiceCtx,
   input: Readonly<{ projectId: string }>,
-): Promise<FeedbackSourceSummary[]> {
+): Effect.fn.Return<FeedbackSourceSummary[], unknown> {
   const { projectId } = input
 
-  const results = await readAuthorizedProjectFeedback(ctx, projectId, () =>
+  const results = yield* readAuthorizedProjectFeedback(ctx, projectId, () =>
     feedbackQueries.readFeedbackSummary(ctx.db, ctx.workspaceId, { projectId }),
   )
 
   return feedbackSummaryView(results)
-}
+})

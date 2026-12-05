@@ -1,4 +1,4 @@
-import { Predicate, String } from 'effect'
+import { Number, Predicate, String } from 'effect'
 
 import * as wikiWatchersService from '#api/services/wiki-watchers.ts'
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
@@ -109,8 +109,8 @@ export const wikiWatchTools: MCPTool[] = [
       const filters =
         Predicate.isNullish(cursor) || (Predicate.isString(cursor) && String.isEmpty(cursor))
           ? rest
-          : { ...rest, since: Number(cursor) }
-      if (Predicate.isNullish(filters.since) || Number.isNaN(filters.since)) {
+          : { ...rest, since: globalThis.Number(cursor) }
+      if (Predicate.isNullish(filters.since) || globalThis.Number.isNaN(filters.since)) {
         throw new ValidationError(
           validationIssues([], { since: ['pass since (unix seconds) or cursor from a previous `next`'] }),
         )
@@ -121,14 +121,13 @@ export const wikiWatchTools: MCPTool[] = [
        * out, so a poller keeps advancing); the feed is drained when it is absent.
        */
       const events = result.changes
-      const page = toPage(events, result.nextSince > Number(filters.since) ? result.nextSince : undefined)
+      const page = toPage(events, result.nextSince > globalThis.Number(filters.since) ? result.nextSince : undefined)
       // `since` is exclusive, so a cut must not split events sharing one second.
       return capPage(
         page,
         fieldsInOrder([
           ['cursorOf', (index: number) => globalThis.String(events[index].createdAt)],
-          // oxlint-disable-next-line eslint/no-magic-numbers -- Compare the last kept event with the next event to avoid splitting a second.
-          ['canCutAt', (kept: number) => events[kept - 1].createdAt !== events[kept]?.createdAt],
+          ['canCutAt', (kept: number) => events[Number.decrement(kept)].createdAt !== events[kept]?.createdAt],
         ]),
       )
     },

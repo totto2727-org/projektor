@@ -235,7 +235,7 @@ const insertWikiPage = async function insertWikiPage(
    * statements exist, so by the time the batch below runs there's nothing left to throw
    * mid-write — the content row, its FTS mirror, and its wiki_links all land atomically.
    */
-  const linkStatements = await buildWikiLinksReindexStatements(ctx, orm, id, content)
+  const linkStatements = await buildWikiLinksReindexStatements(ctx, orm, { id, content })
   /*
    * PROJ-814: other pages' links whose raw text names this page by its title/slug and
    * are still unresolved (created before this page existed) become resolved to it now,

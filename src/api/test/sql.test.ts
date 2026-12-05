@@ -1,7 +1,9 @@
-import { Iterable } from 'effect'
-import { describe, expect, test } from 'vite-plus/test'
+import { Data, Iterable } from 'effect'
+import { describe, expect, test, vi } from 'vite-plus/test'
 
 import { inChunks, sanitizeFtsQuery } from '#commands/sql.ts'
+
+const D1FixtureError = Data.TaggedError('D1FixtureError')<{ message: string }>
 
 describe('sanitizeFtsQuery (PROJ-518)', () => {
   test('wraps each whitespace-separated token in double quotes', () => {
@@ -27,24 +29,21 @@ describe('sanitizeFtsQuery (PROJ-518)', () => {
 
 describe('inChunks for bounded database operations', () => {
   test('returns an empty array without calling op for an empty input', async () => {
-    const calls: number[][] = []
-    // oxlint-disable-next-line typescript/require-await -- The mock uses an async boundary so callback failures reject like real database operations.
-    const result = await inChunks([], async (chunk: number[]) => {
-      calls.push(chunk)
-      return []
-    })
+    const operation = vi.fn<(chunk: number[]) => Promise<number[]>>().mockResolvedValue([])
+    const result = await inChunks([], operation)
     expect(result).toStrictEqual([])
-    expect(calls).toStrictEqual([])
+    expect(operation).not.toHaveBeenCalled()
   })
 
   test('makes a single call when the input is well under the D1 bound-parameter cap', async () => {
     const items = Array.from({ length: 10 }, (_value, index) => index)
     const chunks: number[][] = []
-    // oxlint-disable-next-line typescript/require-await -- Preserve rejection semantics for the asynchronous chunk operation.
-    const result = await inChunks(items, async (chunk) => {
-      chunks.push(chunk)
-      return chunk.map((item) => item * 2)
-    })
+    const result = await inChunks(items, async (chunk) =>
+      Promise.try(() => {
+        chunks.push(chunk)
+        return chunk.map((item) => item * 2)
+      }),
+    )
     expect(chunks).toHaveLength(1)
     expect(result).toStrictEqual(items.map((item) => item * 2))
   })
@@ -53,11 +52,12 @@ describe('inChunks for bounded database operations', () => {
     expect.hasAssertions()
     const items = Array.from({ length: 250 }, (_value, index) => index)
     const chunkSizes: number[] = []
-    // oxlint-disable-next-line typescript/require-await -- Preserve rejection semantics for the asynchronous chunk operation.
-    const result = await inChunks(items, async (chunk) => {
-      chunkSizes.push(chunk.length)
-      return chunk
-    })
+    const result = await inChunks(items, async (chunk) =>
+      Promise.try(() => {
+        chunkSizes.push(chunk.length)
+        return chunk
+      }),
+    )
 
     expect(chunkSizes).toHaveLength(3)
     Iterable.forEach(chunkSizes, (size) => {
@@ -72,11 +72,12 @@ describe('inChunks for bounded database operations', () => {
     expect.hasAssertions()
     const items = Array.from({ length: 100 }, (_value, index) => index)
     const chunkSizes: number[] = []
-    // oxlint-disable-next-line typescript/require-await -- Preserve rejection semantics for the asynchronous chunk operation.
-    await inChunks(items, async (chunk) => {
-      chunkSizes.push(chunk.length)
-      return []
-    })
+    await inChunks(items, async (chunk) =>
+      Promise.try(() => {
+        chunkSizes.push(chunk.length)
+        return []
+      }),
+    )
     expect(chunkSizes.length).toBeGreaterThan(1)
     Iterable.forEach(chunkSizes, (size) => {
       expect(size).toBeLessThanOrEqual(100)
@@ -86,12 +87,35 @@ describe('inChunks for bounded database operations', () => {
   test('supports mutation-style callbacks that return no rows', async () => {
     const items = Array.from({ length: 150 }, (_value, index) => index)
     const seen: number[] = []
-    // oxlint-disable-next-line typescript/require-await -- Preserve rejection semantics for the asynchronous chunk operation.
-    const result = await inChunks(items, async (chunk) => {
-      seen.push(...chunk)
-      return []
-    })
+    const result = await inChunks(items, async (chunk) =>
+      Promise.try(() => {
+        seen.push(...chunk)
+        return []
+      }),
+    )
     expect(result).toStrictEqual([])
     expect(seen).toStrictEqual(items)
+  })
+
+  test('waits for the current chunk and stops after an operation rejects', async () => {
+    const items = Array.from({ length: 250 }, (_value, index) => index)
+    const started = Promise.withResolvers<undefined>()
+    const firstChunk = Promise.withResolvers<number[]>()
+    const failure = new D1FixtureError({ message: 'D1 operation failed' })
+    const operation = vi
+      .fn<(chunk: number[]) => Promise<number[]>>()
+      .mockImplementationOnce(async () => {
+        started.resolve(undefined)
+        return firstChunk.promise
+      })
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValue([])
+
+    const result = inChunks(items, operation)
+    await started.promise
+    expect(operation).toHaveBeenCalledOnce()
+    firstChunk.resolve([])
+    await expect(result).rejects.toBe(failure)
+    expect(operation).toHaveBeenCalledTimes(2)
   })
 })

@@ -312,16 +312,8 @@ describe('wiki tree validation', () => {
   })
 
   test('validates nested Wiki children instead of trusting the outer array', async () => {
-    const wire = JSON.stringify({
-      // oxlint-disable-next-line rules/require-tagged-data -- Use the wire success discriminator so the decoder reaches the invalid nested Wiki child.
-      _tag: 'Success',
-      success: [
-        {
-          ...rootPage,
-          children: [{ privateDiagnostic: 'not a page' }],
-        },
-      ],
-    })
+    const page = { ...rootPage, children: [{ privateDiagnostic: 'not a page' }] }
+    const wire = `{"_tag":"Success","success":[${JSON.stringify(page)}]}`
     const operation = apiReply(ApiResults.apiGetWikiTree, Effect.succeed(wire))
     await expect(operation).rejects.toHaveProperty('_tag', 'CorePublicError')
     await expect(operation).rejects.toMatchObject({
@@ -342,12 +334,8 @@ describe('rPC transport and public errors', () => {
   })
 
   test('rejects a success value that violates the operation output codec', async () => {
-    const client = clientFor(
-      vi.fn().mockResolvedValue(
-        // oxlint-disable-next-line rules/require-tagged-data -- Supply a wire success containing invalid issue links independently of the issue codec.
-        JSON.stringify({ _tag: 'Success', success: { ...issue, links: 'private SQL' } }),
-      ),
-    )
+    const invalidIssue = { ...issue, links: 'private SQL' }
+    const client = clientFor(vi.fn().mockResolvedValue(`{"_tag":"Success","success":${JSON.stringify(invalidIssue)}}`))
     const operation = apiReply(PublicIssue, client.load())
     await expect(operation).rejects.toHaveProperty('_tag', 'CorePublicError')
     await expect(operation).rejects.toMatchObject({

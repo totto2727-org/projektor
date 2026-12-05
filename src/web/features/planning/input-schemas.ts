@@ -13,8 +13,6 @@ const MAX_SPRINT_NAME_LENGTH = 100
 const MAX_SPRINT_GOAL_LENGTH = 280
 const MIN_MOVE_ISSUE_COUNT = 1
 const MAX_MOVE_ISSUE_COUNT = 500
-const EMPTY_DATE_OFFSET_MINUTES = 0
-const CALENDAR_MONTH_INDEX_OFFSET = 1
 
 export const SprintListModeSchema = Schema.Literals(['all', 'planned', 'active', 'completed'])
 export type SprintListMode = typeof SprintListModeSchema.Type
@@ -124,20 +122,6 @@ export const MetricsWindowSchema = Schema.Struct({
   ),
 )
 
-/**
- * Calendar input offset is semantic data, preserving original local-midnight timestamps.
- *
- * @param {string} value The calendar date string from the form input.
- * @returns {number} The local timezone offset at that date's midnight, in minutes.
- */
-export const calendarOffset = function calendarOffset(value: string): number {
-  if (!value) {
-    return EMPTY_DATE_OFFSET_MINUTES
-  }
-  const [year, month, day] = value.split('-').map(Number)
-  // oxlint-disable-next-line rules/no-js-date -- Submit the browser’s integer local-midnight offset, including historical offsets and dates at the native range limit.
-  return new Date(year, month - CALENDAR_MONTH_INDEX_OFFSET, day).getTimezoneOffset()
-}
 export const calendarTimestamp = function calendarTimestamp(value: string, offset: number): number | undefined {
   return value ? utcMidnightMilliseconds(value) / MILLISECONDS_PER_SECOND + offset * SECONDS_PER_MINUTE : undefined
 }

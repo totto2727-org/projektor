@@ -2,16 +2,15 @@ import { NodeFileSystem, NodePath } from '@effect/platform-node'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
+import { runTestEffect } from '#tests/run-effect.ts'
+
 const readTokens = Effect.gen(function* () {
   const paths = yield* Path.Path
   const files = yield* FileSystem.FileSystem
   return yield* files.readFileString(paths.join(import.meta.dirname, 'tokens.css'))
 })
-
 const tokenFileServices = Layer.merge(NodeFileSystem.layer, NodePath.layer)
-
-// oxlint-disable-next-line rules/no-effect-runtime-run -- Read the original CSS once at the test module boundary, before Vite transforms it.
-const tokensCss = await Effect.runPromise(readTokens.pipe(Effect.provide(tokenFileServices)))
+const tokensCss = await runTestEffect(readTokens.pipe(Effect.provide(tokenFileServices)))
 
 const BRAND_DERIVED_PROPERTIES = [
   'priority-medium-text',

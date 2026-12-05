@@ -320,16 +320,7 @@ describe('covers PROJ-866: D1 query bound at scale', () => {
 
     const prepares = vi.spyOn(env.DB, 'prepare')
 
-    const metrics = (await getFlowMetrics(ctx, {
-      projectId,
-      since,
-      until,
-      granularity: 'week',
-    })) as {
-      cycleTime: { count: number }
-      humanInterventions: { count: number; avg?: number }
-      autonomyRatio: { count: number; avg?: number }
-    }
+    const metrics = await runTestEffect(getFlowMetrics(ctx, { projectId, since, until, granularity: 'week' }))
     const queryCount = prepares.mock.calls.length
     vi.restoreAllMocks()
 

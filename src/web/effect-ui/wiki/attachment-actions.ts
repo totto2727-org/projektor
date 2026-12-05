@@ -30,7 +30,12 @@ const deleteAttachment = Effect.fn('Web.wiki.deleteAttachment')(function* (
   const { url } = yield* RequestServices
   const seed = yield* coreResult(
     WikiSeedDataSchema,
-    core.webWikiSeed(proof.request, workspace.id, new URL(back, url).href, page.slug, page.project_id ?? undefined),
+    core.webWikiSeed(proof.request, {
+      workspaceId: workspace.id,
+      url: new URL(back, url).href,
+      slug: page.slug,
+      projectId: page.project_id ?? undefined,
+    }),
   )
   if (seed.page?.id !== page.id || !seed.attachments.some((item) => item.id === attachmentId)) {
     return yield* new ScopeError(HTTP_NOT_FOUND, 'Attachment not found on this wiki page.')

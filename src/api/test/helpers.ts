@@ -78,6 +78,7 @@ export const seedMember = async function seedMember(
 interface SeedTokenOptions {
   scopes?: string[]
   expiresAt?: number
+  rawToken?: string
 }
 
 const insertSeedToken = Effect.fn('insertSeedToken')(function* (
@@ -86,7 +87,7 @@ const insertSeedToken = Effect.fn('insertSeedToken')(function* (
   opts?: Readonly<SeedTokenOptions>,
 ) {
   const service = yield* SecureRandom.SecureRandom
-  const raw = `tok_${(yield* service.uuidV4()).replaceAll('-', '')}`
+  const raw = opts?.rawToken ?? `tok_${(yield* service.uuidV4()).replaceAll('-', '')}`
   const hash = yield* tokenDigest(raw)
   const now = currentEpochSeconds()
   const statement = env.DB.prepare(
@@ -456,11 +457,11 @@ export const seedAgentLease = async function seedAgentLease(
 /**
  * Seed a complete workspace + user + member + token in one call
  *
- * @param {Readonly<{ slug?: string; email?: string; role?: string }>} opts - The workspace slug, user email address, and workspace role.
+ * @param {Readonly<{ slug?: string; email?: string; role?: string; rawToken?: string }>} opts - The fixture identity and an optional known bearer token.
  * @returns {Promise<{ workspace: Awaited<ReturnType<typeof seedWorkspace>>; user: Awaited<ReturnType<typeof seedUser>>; token: string }>} The workspace, the user, and the raw token.
  */
 export const seedFixture = async function seedFixture(
-  opts?: Readonly<{ slug?: string; email?: string; role?: string }>,
+  opts?: Readonly<{ slug?: string; email?: string; role?: string; rawToken?: string }>,
 ): Promise<{
   workspace: Awaited<ReturnType<typeof seedWorkspace>>
   user: Awaited<ReturnType<typeof seedUser>>
@@ -475,7 +476,7 @@ export const seedFixture = async function seedFixture(
         opts?.email ?? `u-${(yield* service.uuidV4()).slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}@example.com`
       const user = yield* Effect.promise(async () => seedUser(email))
       yield* Effect.promise(async () => seedMember(workspace.id, user.id, opts?.role ?? 'member'))
-      const token = yield* insertSeedToken(workspace.id, user.id)
+      const token = yield* insertSeedToken(workspace.id, user.id, { rawToken: opts?.rawToken })
       return { workspace, user, token }
     }).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)),
   )

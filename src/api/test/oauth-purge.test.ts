@@ -24,47 +24,51 @@ const memoryNamespace = function memoryNamespace(): MemoryNamespace {
   const scans: { prefix: string; cursor?: string }[] = []
   const faults: { readKey?: string; put: boolean } = { put: false }
   const namespace = {
-    // oxlint-disable-next-line typescript/require-await -- read faults must reject the KV promise.
     async get(key: string, options?: string | { type?: string }) {
-      if (key === faults.readKey) {
-        throw new KvFault({ message: 'Injected KV read failure' })
-      }
-      const value = values.get(key)
-      if (Predicate.isNullish(value)) {
-        // oxlint-disable-next-line unicorn/no-null -- KVNamespace.get resolves to null for a missing key.
-        return null
-      }
-      const type = Predicate.isString(options) ? options : options?.type
-      return type === 'json' ? parseStoredJson(value) : value
+      return Promise.try(() => {
+        if (key === faults.readKey) {
+          throw new KvFault({ message: 'Injected KV read failure' })
+        }
+        const value = values.get(key)
+        if (Predicate.isNullish(value)) {
+          // oxlint-disable-next-line unicorn/no-null -- KVNamespace.get resolves to null for a missing key.
+          return null
+        }
+        const type = Predicate.isString(options) ? options : options?.type
+        return type === 'json' ? parseStoredJson(value) : value
+      })
     },
-    // oxlint-disable-next-line typescript/require-await -- checkpoint faults must reject the KV promise.
     async put(key: string, value: string) {
-      if (faults.put) {
-        throw new KvFault({ message: 'Injected KV checkpoint failure' })
-      }
-      values.set(key, value)
+      return Promise.try(() => {
+        if (faults.put) {
+          throw new KvFault({ message: 'Injected KV checkpoint failure' })
+        }
+        values.set(key, value)
+      })
     },
-    // oxlint-disable-next-line typescript/require-await -- native KV returns a promise after deleting the key.
     async delete(key: string) {
-      values.delete(key)
+      return Promise.try(() => {
+        values.delete(key)
+      })
     },
-    // oxlint-disable-next-line typescript/require-await -- the SDK consumes a promised KV cursor page.
     async list(options?: KVNamespaceListOptions) {
-      const prefix = options?.prefix ?? ''
-      scans.push({ prefix, cursor: options?.cursor ?? undefined })
-      const cursor = options?.cursor ?? ''
-      const names = [...values.keys()]
-        .filter((key) => key.startsWith(prefix) && (!isNonEmptyText(cursor) || key > cursor))
-        .toSorted()
-      const selected = names.slice(0, options?.limit ?? 1000)
-      const complete = selected.length === names.length
-      return {
-        keys: selected.map((name) => ({ name })),
-        list_complete: complete,
-        cursor: complete ? '' : selected.at(-1),
-        // oxlint-disable-next-line unicorn/no-null -- KV listing has no cache status for this in-memory namespace.
-        cacheStatus: null,
-      }
+      return Promise.try(() => {
+        const prefix = options?.prefix ?? ''
+        scans.push({ prefix, cursor: options?.cursor ?? undefined })
+        const cursor = options?.cursor ?? ''
+        const names = [...values.keys()]
+          .filter((key) => key.startsWith(prefix) && (!isNonEmptyText(cursor) || key > cursor))
+          .toSorted()
+        const selected = names.slice(0, options?.limit ?? 1000)
+        const complete = selected.length === names.length
+        return {
+          keys: selected.map((name) => ({ name })),
+          list_complete: complete,
+          cursor: complete ? '' : selected.at(-1),
+          // oxlint-disable-next-line unicorn/no-null -- KV listing has no cache status for this in-memory namespace.
+          cacheStatus: null,
+        }
+      })
     },
   }
   const providerNamespace = namespace as unknown as KVNamespace

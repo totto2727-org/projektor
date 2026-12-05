@@ -170,19 +170,17 @@ const validateParentDepth = async function validateParentDepth(
     throw new ValidationError(validationIssues(['A page cannot be its own parent']))
   }
   const seen = new Set<string>([parentId])
-  // oxlint-disable-next-line rules/no-for-loops -- Follow one parent chain until it ends, repeats, or violates the nesting limit.
-  for (const ancestorId of seen) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Use this parent ID for the next lookup and stop before querying the subtree if the ancestor check fails.
+  const visitParent = async (ancestorId: string): Promise<void> => {
     const row = await ctx.db
       .prepare('SELECT parent_id FROM wiki_pages WHERE id = ? AND workspace_id = ?')
       .bind(ancestorId, ctx.workspaceId)
       .first<{ parent_id: string | null }>()
     if (!Predicate.isString(row?.parent_id) || String.isEmpty(row.parent_id)) {
-      break
+      return
     }
     const pid = row.parent_id
     if (seen.has(pid)) {
-      break
+      return
     }
     seen.add(pid)
     if (Predicate.isNotNullish(forbidPageId) && String.isNonEmpty(forbidPageId) && pid === forbidPageId) {
@@ -191,7 +189,9 @@ const validateParentDepth = async function validateParentDepth(
     if (seen.size >= WIKI_MAX_NESTING_DEPTH) {
       throw new ValidationError(validationIssues([`Maximum wiki nesting depth (${WIKI_MAX_NESTING_DEPTH}) exceeded`]))
     }
+    await visitParent(pid)
   }
+  await visitParent(parentId)
   /* The forbidPageId flag is only passed when moving an existing page (validateUpdatedPageParent) —
    * a brand-new page (validateNewPageParent) has no subtree yet, so height is 0. */
   const subtreeHeight =

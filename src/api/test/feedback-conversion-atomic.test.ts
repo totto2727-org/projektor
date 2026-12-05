@@ -66,8 +66,8 @@ describe('native D1 atomic feedback conversion', () => {
     const testFixture = await fixture(2)
     const id = await testFixture.seed()
     const results = await Promise.allSettled([
-      convertFeedbackToIssue(testFixture.ctx, { feedbackId: id }),
-      convertFeedbackToIssue(testFixture.ctx, { feedbackId: id }),
+      runTestEffect(convertFeedbackToIssue(testFixture.ctx, { feedbackId: id })),
+      runTestEffect(convertFeedbackToIssue(testFixture.ctx, { feedbackId: id })),
     ])
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
     expect(results.find((result) => result.status === 'rejected')).toMatchObject({ reason: { kind: 'conflict' } })
@@ -98,7 +98,8 @@ describe('native D1 atomic feedback conversion', () => {
     await env.DB.prepare(`CREATE TRIGGER ${trigger} BEFORE UPDATE OF linked_issue_id ON feedback
       WHEN OLD.id='${id}' BEGIN SELECT RAISE(ABORT,'feedback link failure'); END`).run()
     try {
-      await expect(convertFeedbackToIssue(testFixture.ctx, { feedbackId: id })).rejects.toThrow('feedback link failure')
+      const conversion = runTestEffect(convertFeedbackToIssue(testFixture.ctx, { feedbackId: id }))
+      await expect(conversion).rejects.toThrow('feedback link failure')
       await expect(
         env.DB.prepare('SELECT COUNT(*) AS n FROM issues WHERE project_id=?').bind(testFixture.projectId).first('n'),
       ).resolves.toBe(0)
@@ -115,7 +116,8 @@ describe('native D1 atomic feedback conversion', () => {
     } finally {
       await env.DB.prepare(`DROP TRIGGER ${trigger}`).run()
     }
-    await expect(convertFeedbackToIssue(testFixture.ctx, { feedbackId: id })).resolves.toMatchObject({ number: 1 })
+    const retry = runTestEffect(convertFeedbackToIssue(testFixture.ctx, { feedbackId: id }))
+    await expect(retry).resolves.toMatchObject({ number: 1 })
   })
 
   test('converts 500 feedback records in one bounded transaction using native json_each', async () => {
@@ -134,9 +136,8 @@ describe('native D1 atomic feedback conversion', () => {
         ),
       )
     })
-    await expect(
-      bulkConvertToIssue(testFixture.ctx, { projectId: testFixture.projectId, feedbackIds: ids }),
-    ).resolves.toMatchObject({
+    const conversion = bulkConvertToIssue(testFixture.ctx, { projectId: testFixture.projectId, feedbackIds: ids })
+    await expect(runTestEffect(conversion)).resolves.toMatchObject({
       convertedCount: 500,
       number: 1,
     })

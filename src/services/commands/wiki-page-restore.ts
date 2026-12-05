@@ -59,11 +59,9 @@ const assertRestoreSlugsAvailable = async function assertRestoreSlugsAvailable(
   { page, descendants }: { page: { id: string; slug: string }; descendants: { id: string; slug: string }[] },
 ): Promise<void> {
   await assertSlugAvailable(orm, ctx.workspaceId, { slug: page.slug, excludePageId: page.id })
-  // oxlint-disable-next-line rules/no-for-loops -- Check descendant slugs in order before starting any restore writes.
-  for (const descendant of descendants) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Stop at the first slug conflict before checking another descendant or restoring the batch.
-    await assertSlugAvailable(orm, ctx.workspaceId, { slug: descendant.slug, excludePageId: descendant.id })
-  }
+  await globalThis.Array.fromAsync(descendants, async ({ id, slug }) =>
+    assertSlugAvailable(orm, ctx.workspaceId, { slug, excludePageId: id }),
+  )
 }
 
 const finalizeWikiPageRestore = async function finalizeWikiPageRestore(

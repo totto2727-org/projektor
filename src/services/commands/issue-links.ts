@@ -184,11 +184,9 @@ export const deleteLink = async function deleteLink(ctx: ServiceCtx, raw: unknow
           inArray(schema.issues.id, [existing.sourceIssueId, existing.targetIssueId]),
         ),
       )
-    // oxlint-disable-next-line rules/no-for-loops -- Check endpoints in query order before deleting the link.
-    for (const ep of endpoints) {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- Stop on the first denied endpoint without querying later endpoints or deleting the link.
-      await requireIssueProjectWrite(ctx, ep.projectId, 'Link not found')
-    }
+    await globalThis.Array.fromAsync(endpoints, async ({ projectId }) =>
+      requireIssueProjectWrite(ctx, projectId, 'Link not found'),
+    )
   }
 
   await orm

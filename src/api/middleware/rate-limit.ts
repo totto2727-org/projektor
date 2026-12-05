@@ -33,10 +33,6 @@ export const bumpRateCounterEffect = (
     }),
   )
 
-export const bumpRateCounter = async (env: ApiEnv, key: string, windowSecs: number): Promise<number> =>
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The OAuth provider's native Worker entrypoint awaits this operation outside the Effect HTTP router.
-  Effect.runPromise(bumpRateCounterEffect(env, key, windowSecs))
-
 const checkRateLimit = ({ request, env }: ApiRequest['Service']): Effect.Effect<typeof RateLimitResult.Type> =>
   decodeCoreReply(
     RateLimitResult,

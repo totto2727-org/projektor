@@ -16,8 +16,7 @@ const MIN_TOC_ENTRIES = 3
 const FIRST_HEADING_LEVEL = 1
 const INDENT_PER_LEVEL_REM = 0.75
 
-// oxlint-disable-next-line eslint/id-length -- H is Effect UI's native HTML builder type.
-type HtmlBuilder = Html.H<never>
+type HtmlBuilder = View.WithTags<never, unknown, Html.Elements>
 
 const tocNavigation = (html: HtmlBuilder, toc: RenderedMarkdown['toc']): View.Content<never> | undefined => {
   if (toc.length < MIN_TOC_ENTRIES) {

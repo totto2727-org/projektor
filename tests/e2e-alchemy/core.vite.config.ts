@@ -57,7 +57,6 @@ export const makeCoreFixtureConfig = async function makeCoreFixtureConfig(
 class CorePreviewConfigurationError extends Data.TaggedError('CorePreviewConfigurationError')<
   Readonly<{ message: string }>
 > {}
-
 export default defineConfig(async (environment) => {
   if (environment.isPreview === true) {
     throw new CorePreviewConfigurationError({

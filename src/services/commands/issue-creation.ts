@@ -406,23 +406,20 @@ export const createIssue = function createIssue(ctx: ServiceCtx, raw: unknown): 
  * @param {Readonly<string[]>} feedbackIds Distinct feedback records to associate with the issue.
  * @returns {ReturnType<typeof createIssueInternal>} The issue created for the selected feedback.
  */
-export const createIssueFromFeedback = async function createIssueFromFeedback(
+export const createIssueFromFeedback = function createIssueFromFeedback(
   ctx: ServiceCtx,
   input: Readonly<{ projectId: string; title: string; body: string; priority: 'medium' }>,
   feedbackIds: Readonly<string[]>,
-): Promise<CreatedIssue> {
+): Effect.Effect<CreatedIssue, unknown> {
   if (
     !feedbackIds.length ||
     feedbackIds.length > MAX_BULK_FEEDBACK_COUNT ||
     new Set(feedbackIds).size !== feedbackIds.length
   ) {
-    throw new ValidationError(validationIssues(['Invalid feedback selection']))
+    return Effect.fail(new ValidationError(validationIssues(['Invalid feedback selection'])))
   }
   const { projectId, title, body, priority } = input
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The feedback conversion service awaits the guarded issue and feedback transaction before assembling its result.
-  return Effect.runPromise(
-    createIssueInternal(ctx, { projectId, title, body, priority }, feedbackIds).pipe(
-      Effect.provide(BrowserCrypto.layerSecureRandom),
-    ),
+  return createIssueInternal(ctx, { projectId, title, body, priority }, feedbackIds).pipe(
+    Effect.provide(BrowserCrypto.layerSecureRandom),
   )
 }

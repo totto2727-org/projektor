@@ -223,7 +223,13 @@ describe('private Core deployment topology', () => {
 
   test('rejects missing bindings without initializing a deployment runtime', async () => {
     expect.hasAssertions()
-    const response = await FrontendEntrypoint.fetch(new Request('https://frontend.example.test/'), {})
+    const incompleteEnvironment = { ENVIRONMENT: 'production' }
+    const invokeFetch = FrontendEntrypoint.fetch.bind(FrontendEntrypoint)
+    const response: unknown = await Reflect.apply(invokeFetch, undefined, [
+      new Request('https://frontend.example.test/'),
+      incompleteEnvironment,
+    ])
+    assert.ok(response instanceof Response)
     expect({ status: response.status, policy: response.headers.get('cache-control') }).toStrictEqual({
       status: 500,
       policy: 'private, no-store',

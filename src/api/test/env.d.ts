@@ -1,11 +1,33 @@
-import type { ApiEnv, Env as CoreFixtureEnv } from '#types'
+import type NativeFixtureCore from '#tests/native-workers/core.worker.ts'
+import type { ApiEnv } from '#types'
 
-type ProjektorEnv = CoreFixtureEnv & Pick<ApiEnv, 'CORE'>
+type FixtureOperations = Pick<
+  NativeFixtureCore,
+  | 'fixtureD1'
+  | 'fixtureD1Batch'
+  | 'fixtureD1Exec'
+  | 'fixtureEnvironment'
+  | 'fixtureKV'
+  | 'fixtureR2'
+  | 'fixtureLimiterCalls'
+  | 'fixtureObservations'
+  | 'fixtureResetObservations'
+  | 'fixtureResetAuthCaches'
+>
 
-// Describe the bindings used by the native test API Worker.
+export type FixtureCore = Fetcher & {
+  [Key in keyof FixtureOperations]: (
+    ...args: Parameters<FixtureOperations[Key]>
+  ) => Promise<Awaited<ReturnType<FixtureOperations[Key]>>>
+} & {
+  fixtureSession: (...args: Parameters<NativeFixtureCore['fixtureSession']>) => Promise<FixtureCore>
+}
+
+// Storage owned by Core is not on cloudflare:workers.env in the native API Worker.
 declare global {
   namespace Cloudflare {
-    // oxlint-disable-next-line typescript/no-empty-interface, typescript/no-empty-object-type -- The platform merges this interface with Cloudflare.Env to expose the test Worker bindings.
-    interface Env extends ProjektorEnv {}
+    interface Env extends Omit<ApiEnv, 'CORE'> {
+      CORE: FixtureCore
+    }
   }
 }

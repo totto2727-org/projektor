@@ -89,19 +89,17 @@ const authorizeClaimsToRelease = async function authorizeClaimsToRelease(
   ctx: ServiceCtx,
   toRelease: Awaited<ReturnType<typeof findClaimsToRelease>>,
 ): Promise<void> {
-  // oxlint-disable-next-line rules/no-for-loops -- Check projects in first-seen order before checking sessions or releasing claims.
-  for (const projectId of new Set(toRelease.map((claim) => claim.projectId))) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- A denied project must stop later project and session checks and release writes.
-    await assertProjectAccess(ctx, projectId, { mode: 'edit', projectLoadedFromWorkspaceRow: true })
-  }
-
-  // oxlint-disable-next-line rules/no-for-loops -- Check each distinct nonempty agent in first-seen order before releasing claims.
-  for (const agentId of new Set(toRelease.map((claim) => claim.agentId))) {
-    if (Predicate.isNotNullish(agentId) && String.isNonEmpty(agentId)) {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- A denied session must stop later session queries and release writes.
-      await assertAgentSessionAccess(ctx, agentId, { allowAdministrativeOverride: true })
-    }
-  }
+  await globalThis.Array.fromAsync(new Set(toRelease.map((claim) => claim.projectId)), async (projectId) =>
+    assertProjectAccess(ctx, projectId, { mode: 'edit', projectLoadedFromWorkspaceRow: true }),
+  )
+  const agentIds = new Set(
+    toRelease.flatMap(({ agentId }) =>
+      Predicate.isNotNullish(agentId) && String.isNonEmpty(agentId) ? [agentId] : [],
+    ),
+  )
+  await globalThis.Array.fromAsync(agentIds, async (agentId) =>
+    assertAgentSessionAccess(ctx, agentId, { allowAdministrativeOverride: true }),
+  )
 }
 
 const broadcastReleases = async function broadcastReleases(
@@ -135,15 +133,13 @@ const broadcastReleases = async function broadcastReleases(
       list.push(row.path)
       grouped.set(row.projectId, list)
     })
-    // oxlint-disable-next-line rules/no-for-loops -- Dispatch one release event per project in the order its first released claim was returned.
-    for (const [projectId, projectPaths] of grouped) {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- Register each delivery with waitUntil before the next dispatch, or await settlement when waitUntil is absent.
-      await broadcastWorkspaceEvent(ctx, {
+    await globalThis.Array.fromAsync(grouped, async ([projectId, projectPaths]) =>
+      broadcastWorkspaceEvent(ctx, {
         type: 'claims.released',
         projectId,
         data: { issueId, paths: projectPaths, count: projectPaths.length },
-      })
-    }
+      }),
+    )
   }
 }
 

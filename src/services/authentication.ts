@@ -1,5 +1,7 @@
-import { String, Predicate, Effect, Schema, Result } from 'effect'
+import { Cause, Data, String, Predicate, Effect, Function, Layer, Option, Schema, Result } from 'effect'
+import { SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
+import { Jwk } from 'effect/jose'
 import { z } from 'zod'
 
 import { createLocalCache } from '#commands/cache.ts'
@@ -46,16 +48,12 @@ export interface BrowserPrincipal {
   user: AuthUser
   auth: AuthInfo
 }
-// oxlint-disable-next-line rules/require-tagged-error -- Core classifies this constructor by instanceof and reads its status; native Error keeps message non-enumerable alongside the existing own name and tag.
-export class BrowserAuthenticationError extends Error {
-  // oxlint-disable-next-line rules/no-readonly -- Core maps this original, enumerable status to 401 or 503; consumers must not reassign the classification.
-  public readonly status: typeof HTTP_UNAUTHORIZED | typeof HTTP_SERVICE_UNAVAILABLE
-  // oxlint-disable-next-line rules/require-tagged-data -- Keep the enumerable authentication tag and name while Error.message stays non-enumerable during serialization.
-  public _tag = 'BrowserAuthenticationError' as const
+export class BrowserAuthenticationError extends Data.TaggedError('BrowserAuthenticationError')<{
+  status: typeof HTTP_UNAUTHORIZED | typeof HTTP_SERVICE_UNAVAILABLE
+  message: string
+}> {
   public constructor(status: typeof HTTP_UNAUTHORIZED | typeof HTTP_SERVICE_UNAVAILABLE, message: string) {
-    super(message)
-    this.status = status
-    this.name = 'BrowserAuthenticationError'
+    super({ status, message })
   }
 }
 
@@ -97,8 +95,7 @@ const decodeJwtFields = function decodeJwtFields(parts: Readonly<string[]>): Jwt
 }
 const jwtClaimsValid = function jwtClaimsValid(
   { header, payload }: JwtFields,
-  audience: string,
-  issuer: string,
+  { audience, issuer }: AccessClaims,
 ): boolean {
   if (header.alg !== 'RS256' || payload.exp < currentEpochSeconds()) {
     return false
@@ -106,32 +103,27 @@ const jwtClaimsValid = function jwtClaimsValid(
   const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud]
   return audiences.includes(audience) && payload.iss === issuer
 }
+interface AccessClaims {
+  audience: string
+  issuer: string
+}
 const validJwtPayload = function validJwtPayload(
   parts: Readonly<string[]>,
-  audience: string,
-  issuer: string,
+  claims: AccessClaims,
 ): JwtPayload | undefined {
   const decoded = decodeJwtFields(parts)
-  return decoded && jwtClaimsValid(decoded, audience, issuer) ? decoded.payload : undefined
+  return decoded && jwtClaimsValid(decoded, claims) ? decoded.payload : undefined
 }
-/**
- * Injectable keys preserve the API's native regression verifier contract.
- *
- * @param {string} jwt Compact JWT received from Access.
- * @param {JsonWebKey[]} keys Candidate public signing keys.
- * @param {string} audience Expected Access application audience.
- * @param {string} issuer Expected Access team issuer URL.
- * @returns {Promise<{ email: string } | undefined>} The verified email, or undefined if claims or signature verification fail.
- */
-// oxlint-disable-next-line eslint/max-params -- The injected-key verifier takes the JWT, rotating key set, expected audience and expected issuer as positional arguments at its existing callers.
-export const verifyJwtPayload = async function verifyJwtPayload(
+const isPublicJwk = Schema.is(Jwk.PublicJwk)
+const signatureLayer = Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))
+
+export const verifyJwtPayload = Effect.fn('verifyJwtPayload')(function* (
   jwt: string,
-  keys: JsonWebKey[],
-  audience: string,
-  issuer: string,
-): Promise<{ email: string } | undefined> {
+  keys: Readonly<JsonWebKey[]>,
+  claims: AccessClaims,
+): Effect.fn.Return<{ email: string } | undefined, never, Signature.Signature> {
   const parts = jwt.split('.')
-  const payload = validJwtPayload(parts, audience, issuer)
+  const payload = validJwtPayload(parts, claims)
   if (!payload) {
     return undefined
   }
@@ -142,29 +134,17 @@ export const verifyJwtPayload = async function verifyJwtPayload(
     return undefined
   }
   const input = new TextEncoder().encode(`${parts[0]}.${parts[1]}`)
-  const candidates = keys.values()
-  const verifyNextKey = async (): Promise<boolean> => {
-    const next = candidates.next()
-    if (next.done === true) {
-      return false
-    }
-    const jwk = next.value
-    try {
-      // oxlint-disable-next-line rules/no-raw-crypto -- Import each Access issuer JWK for RS256; a key rejected by Workers must fall through to the next candidate.
-      const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, [
-        'verify',
-      ])
-      // oxlint-disable-next-line rules/no-raw-crypto -- Verify the original compact JWT signing input using the candidate RSA public key.
-      if (await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, signature.success, input)) {
-        return true
-      }
-    } catch {
-      // A key can be unusable during rotation. Try the remaining public keys.
-    }
-    return verifyNextKey()
-  }
-  return (await verifyNextKey()) ? { email: payload.email } : undefined
-}
+  const verifier = yield* Signature.Signature
+  const matchingKey = yield* Effect.findFirst(keys, (jwk) =>
+    isPublicJwk(jwk) && jwk.kty === 'RSA' && (!jwk.key_ops || new Set(jwk.key_ops).size === jwk.key_ops.length)
+      ? Jwk.importPublic(jwk, 'RS256').pipe(
+          Effect.flatMap(({ key }) => verifier.verify(key, signature.success, input)),
+          Effect.orElseSucceed(() => false),
+        )
+      : Effect.succeed(false),
+  )
+  return Option.isSome(matchingKey) ? { email: payload.email } : undefined
+}, Effect.provide(signatureLayer))
 type JwtHeader = z.infer<typeof JwtHeaderSchema>
 type JwtPayload = z.infer<typeof JwtPayloadSchema>
 // Access JWKS is public, independent of the API Worker transport or JWT_SECRET.
@@ -200,66 +180,68 @@ const readCachedAuthValue = async function readCachedAuthValue<T>(
   }
 }
 
-const fetchAndCacheCfAccessKeys = async function fetchAndCacheCfAccessKeys(
+const fetchAndCacheCfAccessKeys = Effect.fn('fetchAndCacheCfAccessKeys')(function* (
   env: BrowserAuthEnvironment,
-): Promise<JsonWebKey[]> {
+): Effect.fn.Return<JsonWebKey[], BrowserAuthenticationError> {
   const request = HttpClientRequest.get(`https://${env.CF_ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs`)
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The Promise-based Access cache awaits the scoped Effect HTTP response before writing either cache.
-  const body = await Effect.runPromise(
-    HttpClient.execute(request).pipe(
-      Effect.flatMap(HttpClientResponse.filterStatusOk),
-      Effect.flatMap(decodeJwksResponse),
-      Effect.scoped,
-      Effect.provide(FetchHttpClient.layer),
-      Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
+  const body = yield* HttpClient.execute(request).pipe(
+    Effect.flatMap(HttpClientResponse.filterStatusOk),
+    Effect.flatMap(decodeJwksResponse),
+    Effect.scoped,
+    Effect.provide(FetchHttpClient.layer),
+    Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
+    Effect.mapError(
+      () => new BrowserAuthenticationError(HTTP_SERVICE_UNAVAILABLE, 'Authentication temporarily unavailable'),
     ),
   )
   const keys: JsonWebKey[] = body.keys.map(({ key_ops, ...key }) =>
     key_ops ? Object.assign(key, { key_ops: [...key_ops] }) : key,
   )
-  try {
-    await env.KV.put(CERTS_CACHE_KEY, JSON.stringify(keys), { expirationTtl: 3600 })
-  } catch (error) {
-    hostDiagnostics.error('[auth] failed to cache cf-access-certs in KV, continuing without it:', error)
-  }
-  certsCache.keys.set(CERTS_CACHE_KEY, keys)
+  yield* Effect.tryPromise({
+    try: async () => env.KV.put(CERTS_CACHE_KEY, JSON.stringify(keys), { expirationTtl: 3600 }),
+    catch: Function.identity,
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.sync(() => {
+        hostDiagnostics.error('[auth] failed to cache cf-access-certs in KV, continuing without it:', error)
+      }),
+    ),
+    Effect.tap(() =>
+      Effect.sync(() => {
+        certsCache.keys.set(CERTS_CACHE_KEY, keys)
+      }),
+    ),
+    Effect.uninterruptible,
+  )
   return keys
-}
-const getCfAccessKeys = async function getCfAccessKeys(
+})
+const getCfAccessKeys = Effect.fn('getCfAccessKeys')(function* (
   env: BrowserAuthEnvironment,
   opts?: { forceRefresh?: boolean },
-): Promise<JsonWebKey[]> {
+): Effect.fn.Return<JsonWebKey[], BrowserAuthenticationError> {
   if (
     opts?.forceRefresh === true &&
     currentEpochMilliseconds() - certsCache.lastForcedRefreshAt >= FORCE_REFRESH_COOLDOWN_MS
   ) {
     certsCache.lastForcedRefreshAt = currentEpochMilliseconds()
-    return fetchAndCacheCfAccessKeys(env)
+    return yield* fetchAndCacheCfAccessKeys(env)
   }
   const localKeys = certsCache.keys.get(CERTS_CACHE_KEY)
   if (localKeys) {
     return localKeys
   }
-  const keys = await readCachedAuthValue(
-    async () => env.KV.get<JsonWebKey[]>(CERTS_CACHE_KEY, 'json'),
-    '[auth] failed to read cf-access-certs from KV, fetching fresh:',
+  const keys = yield* Effect.promise(async () =>
+    readCachedAuthValue(
+      async () => env.KV.get<JsonWebKey[]>(CERTS_CACHE_KEY, 'json'),
+      '[auth] failed to read cf-access-certs from KV, fetching fresh:',
+    ),
   )
   if (keys) {
     certsCache.keys.set(CERTS_CACHE_KEY, keys)
     return keys
   }
-  return fetchAndCacheCfAccessKeys(env)
-}
-const getCfAccessKeysOrUnavailable = async function getCfAccessKeysOrUnavailable(
-  env: BrowserAuthEnvironment,
-  opts?: { forceRefresh?: boolean },
-): Promise<JsonWebKey[]> {
-  try {
-    return await getCfAccessKeys(env, opts)
-  } catch {
-    throw new BrowserAuthenticationError(HTTP_SERVICE_UNAVAILABLE, 'Authentication temporarily unavailable')
-  }
-}
+  return yield* fetchAndCacheCfAccessKeys(env)
+})
 const inMemoryUserCache = new Map<string, { user: AuthUser; expiresAt: number }>()
 const USER_LOCAL_TTL_MS = 300_000
 /**
@@ -292,13 +274,11 @@ export const upsertUserByEmail = async function upsertUserByEmail(
   await db
     .prepare(`INSERT INTO users (id,email,name,created_at) VALUES (?,?,?,?)
     ON CONFLICT(email) DO UPDATE SET name = excluded.name`)
-    // oxlint-disable-next-line rules/no-raw-crypto -- Generate the D1 user UUID synchronously after preparing the insert and before issuing the write.
-    .bind(crypto.randomUUID(), email, email.split('@')[0], currentEpochSeconds())
+    .bind(SecureRandom.uuidV4Unsafe(), email, email.split('@')[0], currentEpochSeconds())
     .run()
   const user = await db.prepare('SELECT id, email, name FROM users WHERE email = ?').bind(email).first<AuthUser>()
   if (!user) {
-    // oxlint-disable-next-line rules/require-tagged-error -- Core rethrows this unexpected D1 failure to infrastructure logging; keep the native Error name, message and absence of public authentication fields.
-    throw new Error('Failed to upsert user')
+    throw new Cause.NoSuchElementError('Failed to upsert user')
   }
   if (kv) {
     try {
@@ -310,38 +290,46 @@ export const upsertUserByEmail = async function upsertUserByEmail(
   inMemoryUserCache.set(email, { user, expiresAt: currentEpochMilliseconds() + USER_LOCAL_TTL_MS })
   return user
 }
-export const authenticateAccessJwt = async function authenticateAccessJwt(
+const provisionBrowserPrincipal = Effect.fn('provisionBrowserPrincipal')(function* (
+  env: BrowserAuthEnvironment,
+  email: string,
+  method: 'access' | 'dev',
+): Effect.fn.Return<BrowserPrincipal, unknown> {
+  const user = yield* Effect.tryPromise({
+    try: async () => upsertUserByEmail(email, env.DB, method === 'access' ? env.KV : undefined),
+    catch: Function.identity,
+  })
+  yield* ensureUserProvisioned(env, user)
+  return { user, auth: { kind: 'human', method } }
+}, Effect.uninterruptible)
+
+export const authenticateAccessJwt = Effect.fn('authenticateAccessJwt')(function* (
   jwt: string,
   env: BrowserAuthEnvironment,
-): Promise<BrowserPrincipal> {
+): Effect.fn.Return<BrowserPrincipal, unknown> {
   const parts = jwt.split('.')
-  const issuer = `https://${env.CF_ACCESS_TEAM_DOMAIN}`
-  if (!validJwtPayload(parts, env.CF_ACCESS_AUDIENCE, issuer)) {
-    throw new BrowserAuthenticationError(HTTP_UNAUTHORIZED, 'Invalid Access token')
+  const claims = { audience: env.CF_ACCESS_AUDIENCE, issuer: `https://${env.CF_ACCESS_TEAM_DOMAIN}` }
+  if (!validJwtPayload(parts, claims)) {
+    return yield* Effect.fail(new BrowserAuthenticationError(HTTP_UNAUTHORIZED, 'Invalid Access token'))
   }
-  const keys = await getCfAccessKeysOrUnavailable(env)
-  const verified = await verifyJwtPayload(jwt, keys, env.CF_ACCESS_AUDIENCE, issuer)
+  const keys = yield* getCfAccessKeys(env)
+  const verified = yield* verifyJwtPayload(jwt, keys, claims)
   // Retry verification only if the rate-limited refresh supplies different signing keys.
-  const freshKeys = verified ? undefined : await getCfAccessKeysOrUnavailable(env, { forceRefresh: true })
-  const result =
-    freshKeys && freshKeys !== keys ? await verifyJwtPayload(jwt, freshKeys, env.CF_ACCESS_AUDIENCE, issuer) : verified
+  const freshKeys = verified ? undefined : yield* getCfAccessKeys(env, { forceRefresh: true })
+  const result = freshKeys && freshKeys !== keys ? yield* verifyJwtPayload(jwt, freshKeys, claims) : verified
   if (!result) {
-    throw new BrowserAuthenticationError(HTTP_UNAUTHORIZED, 'Invalid Access token')
+    return yield* Effect.fail(new BrowserAuthenticationError(HTTP_UNAUTHORIZED, 'Invalid Access token'))
   }
-  const user = await upsertUserByEmail(result.email, env.DB, env.KV)
-  await ensureUserProvisioned(env, user)
-  return { user, auth: { kind: 'human', method: 'access' } }
-}
-export const authenticateDevelopment = async function authenticateDevelopment(
+  return yield* provisionBrowserPrincipal(env, result.email, 'access')
+})
+export const authenticateDevelopment = Effect.fn('authenticateDevelopment')(function* (
   env: BrowserAuthEnvironment,
-): Promise<BrowserPrincipal | undefined> {
+): Effect.fn.Return<BrowserPrincipal | undefined, unknown> {
   if (env.ENVIRONMENT !== 'development' || !isNonEmptyText(env.DEV_USER_EMAIL)) {
     return undefined
   }
-  const user = await upsertUserByEmail(env.DEV_USER_EMAIL, env.DB)
-  await ensureUserProvisioned(env, user)
-  return { user, auth: { kind: 'human', method: 'dev' } }
-}
+  return yield* provisionBrowserPrincipal(env, env.DEV_USER_EMAIL, 'dev')
+})
 export const parseCookie = function parseCookie(cookieHeader: string, name: string): string | undefined {
   const match = cookieHeader
     .split(';')
@@ -359,24 +347,24 @@ export const parseCookie = function parseCookie(cookieHeader: string, name: stri
  *
  * @param {Request} request Request carrying the Access header or authorization cookie.
  * @param {BrowserAuthEnvironment} env Browser authentication configuration and provisioning bindings.
- * @returns {Promise<BrowserPrincipal>} The verified Access principal or the configured development principal.
+ * @returns The verified Access principal or the configured development principal.
  */
-export const authenticateBrowser = async function authenticateBrowser(
+export const authenticateBrowser = Effect.fn('authenticateBrowser')(function* (
   request: Request,
   env: BrowserAuthEnvironment,
-): Promise<BrowserPrincipal> {
+): Effect.fn.Return<BrowserPrincipal, unknown> {
   const jwt =
     request.headers.get('Cf-Access-Jwt-Assertion') ??
     parseCookie(request.headers.get('cookie') ?? '', 'CF_Authorization')
   if (Predicate.isNotNullish(jwt) && String.isNonEmpty(jwt)) {
-    return authenticateAccessJwt(jwt, env)
+    return yield* authenticateAccessJwt(jwt, env)
   }
-  const principal = await authenticateDevelopment(env)
+  const principal = yield* authenticateDevelopment(env)
   if (principal) {
     return principal
   }
-  throw new BrowserAuthenticationError(HTTP_UNAUTHORIZED, 'Unauthorized')
-}
+  return yield* Effect.fail(new BrowserAuthenticationError(HTTP_UNAUTHORIZED, 'Unauthorized'))
+})
 export const resetAuthCachesForTests = function resetAuthCachesForTests(): void {
   certsCache.keys.invalidate(CERTS_CACHE_KEY)
   inMemoryUserCache.clear()

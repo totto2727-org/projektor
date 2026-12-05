@@ -35,7 +35,15 @@ export const readReviewQueueSearch = (
 ): Effect.Effect<SearchRow[] | undefined, PageFailure> => {
   const term = trimNonEmptyText(query.q)
   return Predicate.isNotNullish(term)
-    ? coreResult(SearchResultsSchema, core.webIssueSearch(request, workspace.id, term, project?.id, query.review)).pipe(
+    ? coreResult(
+        SearchResultsSchema,
+        core.webIssueSearch(request, {
+          workspaceId: workspace.id,
+          query: term,
+          projectId: project?.id,
+          review: query.review,
+        }),
+      ).pipe(
         Effect.map((rows) => rows.map((row) => ({ ...row, workspaceSlug: workspace.slug, status_name: row.status }))),
       )
     : Effect.succeed(undefined)

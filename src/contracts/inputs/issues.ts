@@ -78,8 +78,9 @@ export const UpdateIssueSchema = objectInOrder([
 export const IssueListCursorSchema = z
   .union([
     z.number().int().nonnegative(),
-    // oxlint-disable-next-line eslint/require-unicode-regexp -- Zod includes the existing regex in public cursor validation errors.
-    z.string().regex(/^\d+(?::[A-Za-z0-9-]+)?$/),
+    z
+      .string()
+      .regex(/^\d+(?::[A-Za-z0-9-]+)?$/u, String.raw`Invalid string: must match pattern /^\d+(?::[A-Za-z0-9-]+)?$/`),
   ])
   .transform((cursor) => {
     if (Predicate.isNumber(cursor)) {

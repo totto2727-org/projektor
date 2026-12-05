@@ -38,6 +38,14 @@ import { webRead } from './issue-operations.ts'
 import type { WebRequest, WorkspaceMembership } from './scope.ts'
 
 type SettingsCommand<R, Args extends unknown[] = []> = (proof: BrowserCommand, ...args: Args) => CoreReply<R>
+interface GroupGrantTarget {
+  groupId: string
+  projectId: string
+}
+interface SetGroupGrantInput extends GroupGrantTarget {
+  role: 'viewer' | 'member' | 'admin'
+}
+
 interface SettingsHandlers<R> {
   webSettingsGroups: (request: WebRequest, workspaceId: string) => CoreReply<R>
   webSettingsTokens: SettingsCommand<R>
@@ -46,7 +54,7 @@ interface SettingsHandlers<R> {
   webDeleteGroup: SettingsCommand<R, [groupId: string]>
   webAddGroupMember: SettingsCommand<R, [groupId: string, input: unknown]>
   webRemoveGroupMember: SettingsCommand<R, [groupId: string, userId: string]>
-  webSetGroupGrant: SettingsCommand<R, [groupId: string, projectId: string, role: 'viewer' | 'member' | 'admin']>
+  webSetGroupGrant: SettingsCommand<R, [input: SetGroupGrantInput]>
   webRemoveGroupGrant: SettingsCommand<R, [groupId: string, projectId: string]>
   webCreateToken: SettingsCommand<R, [input: unknown]>
   webRevokeToken: SettingsCommand<R, [tokenId: string]>
@@ -219,7 +227,7 @@ const makeSettingsMutationHandlers = function makeSettingsMutationHandlers<R>(
   const grant = function grant(
     name: string,
     proof: BrowserCommand,
-    { groupId, projectId, role }: { groupId: string; projectId: string; role?: 'viewer' | 'member' | 'admin' },
+    { groupId, projectId, role }: GroupGrantTarget & Partial<Pick<SetGroupGrantInput, 'role'>>,
   ): Effect.Effect<string, never, R> {
     return Effect.flatMap(envSource, (env) =>
       coreReply(
@@ -264,13 +272,7 @@ const makeSettingsMutationHandlers = function makeSettingsMutationHandlers<R>(
       mutation({ name: 'webRemoveGroupMember', codec: SettingsOkSchema }, proof, async (ctx) =>
         groups.removeGroupMember(ctx, groupId, userId),
       ),
-    // oxlint-disable-next-line eslint/max-params -- Web sends proof, group, project and role as four positional arguments to this native RPC.
-    webSetGroupGrant: (
-      proof: BrowserCommand,
-      groupId: string,
-      projectId: string,
-      role: 'viewer' | 'member' | 'admin',
-    ): CoreReply<R> => grant('webSetGroupGrant', proof, { groupId, projectId, role }),
+    webSetGroupGrant: (proof, input) => grant('webSetGroupGrant', proof, input),
     webRemoveGroupGrant: (proof: BrowserCommand, groupId: string, projectId: string): CoreReply<R> =>
       grant('webRemoveGroupGrant', proof, { groupId, projectId }),
     webCreateToken: (proof: BrowserCommand, input: unknown): CoreReply<R> =>

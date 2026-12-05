@@ -164,46 +164,48 @@ export const purgeExpiredOAuthData = async function purgeExpiredOAuthData(env: C
  * @returns {D1Database} A D1 wrapper that preserves native preparation, binding and execution.
  */
 const wrapD1WithBudget = function wrapD1WithBudget(db: D1Database, budget: SubrequestBudget): D1Database {
-  const reads = new Set(['all', 'first', 'raw', 'run'])
+  const spend = async function spend<A>(run: () => Promise<A>): Promise<A> {
+    budget.used = Number.increment(budget.used)
+    return run()
+  }
+  const originals = new WeakMap<D1PreparedStatement, D1PreparedStatement>()
+  const meter = function meter(statement: D1PreparedStatement): D1PreparedStatement {
+    const metered = new Proxy(statement, {
+      get(target, property, receiver): unknown {
+        if (property === 'bind') {
+          return (...values: unknown[]) => meter(target.bind(...values))
+        }
+        if (property === 'all') {
+          return async () => spend(async () => target.all())
+        }
+        if (property === 'run') {
+          return async () => spend(async () => target.run())
+        }
+        if (property === 'first') {
+          return async <T>(columnName?: string) =>
+            spend(async () => (Predicate.isNullish(columnName) ? target.first<T>() : target.first<T>(columnName)))
+        }
+        if (property === 'raw') {
+          return async <T>(options?: { columnNames: true } | { columnNames?: false }) =>
+            spend<T[] | [string[], ...T[]]>(async () =>
+              options?.columnNames === true ? target.raw<T>(options) : target.raw<T>(options),
+            )
+        }
+        const original: unknown = Reflect.get(target, property, receiver)
+        return Predicate.isFunction(original) ? original.bind(target) : original
+      },
+    })
+    originals.set(metered, statement)
+    return metered
+  }
   return new Proxy(db, {
     get(target, property, receiver): unknown {
       if (property === 'prepare') {
-        return (sql: string) => {
-          const statement = Reflect.get(target, 'prepare', receiver).call(target, sql)
-          return new Proxy(statement, {
-            get(statementTarget, statementProperty, statementReceiver): unknown {
-              if (statementProperty === 'bind') {
-                return (...args: unknown[]) => {
-                  const bound = Reflect.get(statementTarget, 'bind', statementReceiver).call(statementTarget, ...args)
-                  return new Proxy(bound, {
-                    get(boundTarget, boundProperty, boundReceiver): unknown {
-                      const original: unknown = Reflect.get(boundTarget, boundProperty, boundReceiver)
-                      if (!Predicate.isFunction(original)) {
-                        return original
-                      }
-                      if (Predicate.isString(boundProperty) && reads.has(boundProperty)) {
-                        // oxlint-disable-next-line typescript/require-await -- Preserve the D1 Promise boundary so sync spend/invocation throws reject and native async failures are adopted.
-                        return async (...values: unknown[]): Promise<unknown> => {
-                          budget.used = Number.increment(budget.used)
-                          return original.apply(boundTarget, values)
-                        }
-                      }
-                      return original.bind(boundTarget)
-                    },
-                  })
-                }
-              }
-              const original: unknown = Reflect.get(statementTarget, statementProperty, statementReceiver)
-              return Predicate.isFunction(original) ? original.bind(statementTarget) : original
-            },
-          })
-        }
+        return (sql: string) => meter(target.prepare(sql))
       }
       if (property === 'batch') {
-        return async (statements: D1PreparedStatement[]) => {
-          budget.used = Number.increment(budget.used)
-          return Reflect.get(target, 'batch', receiver).call(target, statements)
-        }
+        return async (statements: D1PreparedStatement[]) =>
+          spend(async () => target.batch(statements.map((statement) => originals.get(statement) ?? statement)))
       }
       const original: unknown = Reflect.get(target, property, receiver)
       return Predicate.isFunction(original) ? original.bind(target) : original

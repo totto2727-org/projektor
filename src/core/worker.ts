@@ -35,12 +35,10 @@ export const makeCoreHandlersWithEnvironment = (
         fetch: Effect.gen(function* () {
           const env = yield* environment
           const request = yield* WorkerRequest
-          const response = yield* Effect.promise(
-            async () =>
-              (await handleApiBinaryRequest(request, env)) ??
-              (await handleSharedLogoRequest(request, env)) ??
-              (await handleCoreFileRequest(request, env)),
-          )
+          const response =
+            (yield* handleApiBinaryRequest(request, env)) ??
+            (yield* Effect.promise(async () => handleSharedLogoRequest(request, env))) ??
+            (yield* handleCoreFileRequest(request, env))
           return HttpServerResponse.fromWeb(response)
         }),
       }) satisfies CoreShape,

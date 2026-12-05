@@ -40,7 +40,10 @@ const createReviewQueries = function createReviewQueries(request: WebRequest, wo
     async search(review, projectId, workspace = workspaceId) {
       const client = makeCoreClient(Reflect.get(env, 'CORE'))
       return runTestEffect(
-        decodeCoreReply(SearchResultsSchema, client.webIssueSearch(request, workspace, 'Needle', projectId, review)),
+        decodeCoreReply(
+          SearchResultsSchema,
+          client.webIssueSearch(request, { workspaceId: workspace, query: 'Needle', projectId, review }),
+        ),
       )
     },
   }

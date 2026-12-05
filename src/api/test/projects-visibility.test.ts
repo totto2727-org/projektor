@@ -54,7 +54,7 @@ describe('covers PROJ-581: viewers see projects only through grants, consistentl
     const pub = await seedUser(`public-${await runTestEffect(fixtureSuffix)}@projektor.local`)
     const published = await seedProject(ws.id, 'PUB')
     await seedProject(ws.id, 'PRV')
-    await provisionPublicViewer({ ...env, DEFAULT_WORKSPACE_SLUG: slug }, pub)
+    await runTestEffect(provisionPublicViewer({ ...env, DEFAULT_WORKSPACE_SLUG: slug }, pub))
 
     const group = await env.DB.prepare(
       'SELECT g.id FROM user_groups g JOIN user_group_members m ON m.group_id = g.id WHERE g.workspace_id = ? AND g.name = ? AND m.user_id = ?',
@@ -107,10 +107,10 @@ describe('covers PROJ-581: viewers see projects only through grants, consistentl
       .bind(existing, ws.id, PUBLIC_VIEWERS_GROUP_NAME)
       .run()
     const scopedEnv = { ...env, DEFAULT_WORKSPACE_SLUG: slug } as Env
-    await provisionPublicViewer(scopedEnv, pub)
+    await runTestEffect(provisionPublicViewer(scopedEnv, pub))
     // Force a second real run
     await env.KV.delete(`provisioned:${pub.id}:public-v2`)
-    await provisionPublicViewer(scopedEnv, pub)
+    await runTestEffect(provisionPublicViewer(scopedEnv, pub))
     const rows = await env.DB.prepare(
       'SELECT g.id FROM user_groups g JOIN user_group_members m ON m.group_id = g.id WHERE g.workspace_id = ? AND m.user_id = ?',
     )

@@ -85,7 +85,7 @@ const remove = (report: ReportRelationFailure): RelationWrite =>
       Effect.gen(function* () {
         const links = yield* coreResult(
           LinksSchema,
-          core.webIssueLinks(proof.request, workspace.id, issue.id, project.id),
+          core.webIssueLinks(proof.request, { workspaceId: workspace.id, identifier: issue.id, projectId: project.id }),
         )
         if (!links.some(({ id }) => id === form.linkId)) {
           yield* new ScopeError(HTTP_NOT_FOUND, 'Relation not found on this issue.')

@@ -23,8 +23,7 @@ const configuration = function configuration(props: unknown): Record<string, str
     return undefined
   }
   if (!Predicate.isObject(props)) {
-    // oxlint-disable-next-line rules/require-tagged-error -- The RPC configuration parser rejects a non-object with TypeError.
-    throw new TypeError('Invalid native fixture configuration')
+    throw new NativeFixtureError({ message: 'Invalid native fixture configuration' })
   }
   const result: Record<string, string | undefined> = {}
   Iterable.forEach(Object.entries(props), ([key, value]) => {
@@ -155,8 +154,7 @@ const instrumentEnvironment = function instrumentEnvironment(env: CoreEnvironmen
             }
             const get: unknown = Reflect.get(target, 'get')
             if (!Predicate.isFunction(get)) {
-              // oxlint-disable-next-line rules/require-tagged-error -- A malformed native KV proxy must surface a missing method as TypeError.
-              throw new TypeError('Missing native KV get')
+              return Promise.reject(new NativeFixtureError({ message: 'Missing native KV get' }))
             }
             return Reflect.apply(get, target, args)
           }
@@ -354,10 +352,28 @@ const objectMetadata = function objectMetadata(
   }
 }
 
+type FixtureR2Method = 'get' | 'head' | 'put' | 'delete' | 'list'
+type FixtureR2Query = {
+  [Method in FixtureR2Method]: { method: Method; args: Parameters<R2Bucket[Method]> }
+}[FixtureR2Method]
+
+const fixtureR2Object = function fixtureR2Object(object: R2Object | R2ObjectBody | null): unknown {
+  if (Predicate.isNullish(object)) {
+    return object
+  }
+  const metadata = objectMetadata(object)
+  return 'body' in object ? { ...metadata, body: object.body, bodyUsed: object.bodyUsed } : metadata
+}
+
+const fixtureBindings = function fixtureBindings(environment: unknown): CoreEnvironment {
+  if (!isCoreEnvironment(environment)) {
+    throw new NativeFixtureError({ message: 'Invalid native fixture bindings' })
+  }
+  return environment
+}
+
 /** Only this native-test artifact exports fixture storage operations, never production Core. */
 export class NativeFixtureCore extends FixtureCore {
-  // oxlint-disable-next-line rules/no-readonly -- Workerd installs the inherited environment binding as read-only.
-  declare public readonly env: CoreEnvironment
   public fixtureEnvironment(): {
     database: boolean
     cache: boolean
@@ -365,22 +381,25 @@ export class NativeFixtureCore extends FixtureCore {
     devEmail?: string
     brandName?: string
   } {
+    const env = fixtureBindings(this.env)
     const snapshot: ReturnType<NativeFixtureCore['fixtureEnvironment']> = {
-      database: Predicate.isFunction(Reflect.get(this.env.DB, 'prepare')),
-      cache: Predicate.isFunction(Reflect.get(this.env.KV, 'get')),
-      files: Predicate.isFunction(Reflect.get(this.env.R2, 'get')),
+      database: Predicate.isFunction(Reflect.get(env.DB, 'prepare')),
+      cache: Predicate.isFunction(Reflect.get(env.KV, 'get')),
+      files: Predicate.isFunction(Reflect.get(env.R2, 'get')),
     }
-    if (Predicate.isNotNullish(this.env.DEV_USER_EMAIL)) {
-      snapshot.devEmail = this.env.DEV_USER_EMAIL
+    if (Predicate.isNotNullish(env.DEV_USER_EMAIL)) {
+      snapshot.devEmail = env.DEV_USER_EMAIL
     }
-    if (Predicate.isNotNullish(this.env.BRAND_NAME)) {
-      snapshot.brandName = this.env.BRAND_NAME
+    if (Predicate.isNotNullish(env.BRAND_NAME)) {
+      snapshot.brandName = env.BRAND_NAME
     }
     return snapshot
   }
 
   public async fixtureD1(query: FixtureQuery): Promise<unknown> {
-    const statement = this.env.DB.prepare(query.sql).bind(...query.params)
+    const statement = fixtureBindings(this.env)
+      .DB.prepare(query.sql)
+      .bind(...query.params)
     switch (query.method) {
       case 'all': {
         return statement.all()
@@ -401,11 +420,12 @@ export class NativeFixtureCore extends FixtureCore {
   }
 
   public async fixtureD1Batch(statements: Readonly<FixtureStatement[]>): Promise<D1Result[]> {
-    return this.env.DB.batch(statements.map(({ sql, params }) => this.env.DB.prepare(sql).bind(...params)))
+    const { DB: db } = fixtureBindings(this.env)
+    return db.batch(statements.map(({ sql, params }) => db.prepare(sql).bind(...params)))
   }
 
   public async fixtureD1Exec(sql: string): Promise<D1ExecResult> {
-    return this.env.DB.exec(sql)
+    return fixtureBindings(this.env).DB.exec(sql)
   }
 
   public async fixtureKV(
@@ -413,28 +433,43 @@ export class NativeFixtureCore extends FixtureCore {
     method: 'get' | 'getWithMetadata' | 'put' | 'delete' | 'list',
     args: unknown[],
   ): Promise<unknown> {
-    const kv = this.env[namespace]
+    const kv = fixtureBindings(this.env)[namespace]
     return await Reflect.apply(kv[method], kv, args)
   }
 
-  public async fixtureR2(method: 'get' | 'head' | 'put' | 'delete' | 'list', args: unknown[]): Promise<unknown> {
-    const bucket = this.env.R2
-    if (method === 'delete') {
-      return Reflect.apply(bucket[method], bucket, args)
+  public async fixtureR2(query: FixtureR2Query): Promise<unknown> {
+    const { R2: bucket } = fixtureBindings(this.env)
+    switch (query.method) {
+      case 'delete': {
+        return bucket.delete(...query.args)
+      }
+      case 'list': {
+        const listed = await bucket.list(...query.args)
+        return { ...listed, objects: listed.objects.map(objectMetadata) }
+      }
+      case 'get': {
+        const [key, options] = query.args
+        const condition = options?.onlyIf
+        const object = Predicate.isNullish(condition)
+          ? await bucket.get(key, options)
+          : await bucket.get(key, { ...options, onlyIf: condition })
+        return fixtureR2Object(object)
+      }
+      case 'head': {
+        return fixtureR2Object(await bucket.head(...query.args))
+      }
+      case 'put': {
+        const [key, content, options] = query.args
+        const condition = options?.onlyIf
+        const object = Predicate.isNullish(condition)
+          ? await bucket.put(key, content, options)
+          : await bucket.put(key, content, { ...options, onlyIf: condition })
+        return fixtureR2Object(object)
+      }
+      default: {
+        throw new NativeFixtureError({ message: 'Invalid fixture R2 operation' })
+      }
     }
-    if (method === 'list') {
-      // oxlint-disable-next-line typescript/no-unsafe-assignment -- The selected native R2 list overload returns an R2Objects page before RPC metadata projection.
-      const listed: R2Objects = await Reflect.apply(bucket[method], bucket, args)
-      return { ...listed, objects: listed.objects.map(objectMetadata) }
-    }
-    // oxlint-disable-next-line typescript/no-unsafe-assignment -- The remaining native get, head and put overloads return object metadata, a body, or a missing object.
-    const object: R2Object | R2ObjectBody | null = await Reflect.apply(bucket[method], bucket, args)
-    if (!object) {
-      // oxlint-disable-next-line unicorn/no-null -- Preserve the native R2 missing-object response across fixture RPC.
-      return null
-    }
-    const metadata = objectMetadata(object)
-    return 'body' in object ? { ...metadata, body: object.body, bodyUsed: object.bodyUsed } : metadata
   }
 
   /**

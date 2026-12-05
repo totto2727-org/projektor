@@ -77,8 +77,7 @@ describe('request-local scope ownership', () => {
     const env = testEnvironment(database.db, 'first@example.test')
     const original = env.CORE.browserScope
     const checked = vi.fn<() => void>()
-    // oxlint-disable-next-line typescript/promise-function-async -- The test spy returns the existing browserScope Promise directly to preserve its native cache timing.
-    env.CORE.browserScope = (request, options) => {
+    env.CORE.browserScope = async (request, options) => {
       assert(Predicate.isNotNullish(options))
       expect(Object.getPrototypeOf(options)).toBe(Object.prototype)
       expect(Object.keys(options).toSorted()).toStrictEqual([

@@ -22,16 +22,14 @@ import * as queries from '#services/feedback.ts'
 
 import { loadBrowserScope, publicWebFailure } from './authentication.ts'
 import type { BrowserCommand } from './command-contract.ts'
-import { browserCommand } from './command.ts'
+import { browserEffectCommand } from './command.ts'
 import { webRead } from './issue-operations.ts'
 import type { WebRequest } from './scope.ts'
 
 type FeedbackCommand<R, Args extends unknown[] = []> = (proof: BrowserCommand, ...args: Args) => CoreReply<R>
 interface FeedbackHandlers<R> {
   webFeedbackIndex: (request: WebRequest, workspaceId: string, projectId: string) => CoreReply<R>
-  webFeedbackDetail: (
-    ...args: [request: WebRequest, sourceId: string, status: string, workspaceId?: string]
-  ) => CoreReply<R>
+  webFeedbackDetail: (input: FeedbackDetailInput) => CoreReply<R>
   webCreateFeedbackSource: FeedbackCommand<R, [input: unknown]>
   webUpdateFeedbackSource: FeedbackCommand<R, [input: unknown]>
   webRotateFeedbackSourceToken: FeedbackCommand<R, [input: unknown]>
@@ -170,13 +168,12 @@ const makeFeedbackReadHandlers = function makeFeedbackReadHandlers<R>(
           ),
         ),
       ),
-    // oxlint-disable-next-line max-params -- The public feedback-detail RPC takes request, source ID, status and optional workspace ID in this order.
-    webFeedbackDetail: (request: WebRequest, sourceId: string, status: string, workspaceId?: string): CoreReply<R> =>
+    webFeedbackDetail: (input) =>
       Effect.flatMap(envSource, (env) =>
         coreReply(
           'webFeedbackDetail',
           FeedbackDetailSchema,
-          readFeedbackDetail(env, { request, sourceId, status, workspaceId }).pipe(Effect.mapError(publicWebFailure)),
+          readFeedbackDetail(env, input).pipe(Effect.mapError(publicWebFailure)),
         ),
       ),
   }
@@ -185,37 +182,44 @@ const makeFeedbackReadHandlers = function makeFeedbackReadHandlers<R>(
 const makeFeedbackMutationHandlers = function makeFeedbackMutationHandlers<R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
 ): Omit<FeedbackHandlers<R>, 'webFeedbackIndex' | 'webFeedbackDetail'> {
-  const mutation = function mutation<S extends Schema.Top, A>(
+  const effectMutation = function effectMutation<S extends Schema.Top, A>(
     name: string,
     schema: S,
-    operation: (ctx: ServiceCtx, input: unknown) => Promise<A>,
+    operation: (ctx: ServiceCtx, input: unknown) => Effect.Effect<A, unknown>,
   ): (proof: BrowserCommand, input: unknown) => CoreReply<R, S> {
     return (proof, input) =>
       Effect.flatMap(envSource, (env) =>
         coreReply(
           name,
           schema,
-          browserCommand(env, proof, async (ctx) => operation(ctx, input)),
+          browserEffectCommand(env, proof, (ctx) => operation(ctx, input)),
         ),
       )
   }
+  const mutation = function mutation<S extends Schema.Top, A>(
+    name: string,
+    schema: S,
+    operation: (ctx: ServiceCtx, input: unknown) => Promise<A>,
+  ): (proof: BrowserCommand, input: unknown) => CoreReply<R, S> {
+    return effectMutation(name, schema, (ctx, input) => Effect.promise(async () => operation(ctx, input)))
+  }
   return {
-    webCreateFeedbackSource: mutation('webCreateFeedbackSource', CreatedSource, sources.createFeedbackSource),
+    webCreateFeedbackSource: effectMutation('webCreateFeedbackSource', CreatedSource, sources.createFeedbackSource),
     webUpdateFeedbackSource: mutation('webUpdateFeedbackSource', Ok, sources.updateFeedbackSource),
-    webRotateFeedbackSourceToken: mutation(
+    webRotateFeedbackSourceToken: effectMutation(
       'webRotateFeedbackSourceToken',
       Schema.Struct({ token: Schema.String }),
       sources.rotateFeedbackSourceToken,
     ),
     webRevokeFeedbackSource: mutation('webRevokeFeedbackSource', Ok, sources.revokeFeedbackSource),
     webUpdateFeedbackStatus: mutation('webUpdateFeedbackStatus', Ok, commands.updateFeedbackStatus),
-    webConvertFeedback: mutation('webConvertFeedback', Converted, commands.convertFeedbackToIssue),
+    webConvertFeedback: effectMutation('webConvertFeedback', Converted, commands.convertFeedbackToIssue),
     webBulkReviewFeedback: mutation(
       'webBulkReviewFeedback',
       Schema.Struct({ updated: Schema.Number }),
       commands.bulkMarkReviewed,
     ),
-    webBulkConvertFeedback: mutation(
+    webBulkConvertFeedback: effectMutation(
       'webBulkConvertFeedback',
       Schema.Struct({ ...Converted.fields, convertedCount: Schema.Number }),
       commands.bulkConvertToIssue,

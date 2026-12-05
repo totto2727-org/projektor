@@ -15,7 +15,7 @@ import * as data from '#services'
 import type { Project as ProjectRow, ProjectSummary as ProjectSummaryRow } from '#services/projects.ts'
 
 import { effectiveProjectRole, isWorkspaceAdmin, visibleProjectPredicate } from './access.ts'
-import { recordActivity } from './activity.ts'
+import { insertActivity, recordActivity } from './activity.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import { deleteR2Keys } from './r2-delete.ts'
 import type { ServiceCtx } from './types.ts'
@@ -81,7 +81,7 @@ export const listProjects = Effect.fn('listProjects')(function* (
   const options = visible ? { includeArchived, visibility: visible } : { includeArchived }
   const rows =
     !visible && !includeArchived
-      ? yield* Effect.promise(async () => listCachedActiveProjects(ctx))
+      ? yield* listCachedActiveProjects(ctx)
       : yield* data.listProjects(ctx.db, ctx.workspaceId, options)
   return rows.map((row) => readProject(row))
 })
@@ -144,14 +144,6 @@ export const resolveVisibleProject = Effect.fn('resolveVisibleProject')(function
   }
   return row.id
 })
-
-export const resolveVisibleProjectIdParam = async function resolveVisibleProjectIdParam(
-  ctx: ServiceCtx,
-  param: string,
-): Promise<string> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- Promise commands need the authorized project ID before their work can proceed.
-  return Effect.runPromise(resolveVisibleProject(ctx, param))
-}
 
 export const getProject = Effect.fn('getProject')(function* (
   ctx: ServiceCtx,
@@ -279,7 +271,10 @@ export const createProject = Effect.fn('createProject')(function* (
     ),
   )
 
-  yield* Effect.promise(async () => recordActivity(ctx, { action: 'created', entityId: id, entityType: 'project' }))
+  yield* Effect.provide(
+    insertActivity(ctx, { action: 'created', entityId: id, entityType: 'project' }),
+    BrowserCrypto.layerSecureRandom,
+  )
   yield* Effect.promise(async () => invalidateProjectsCache(ctx))
   return fieldsInOrder([
     ['id', id],

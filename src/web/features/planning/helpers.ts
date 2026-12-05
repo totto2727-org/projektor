@@ -11,30 +11,18 @@ import {
   formatUtcDatePrefix,
   utcMidnightMilliseconds,
 } from '#contracts/time.ts'
-import { parseStoryPoints } from '@/features/issues/lib/story-points.ts'
 import { formatTimestampDate } from '@/features/timestamp.ts'
 
 import type { RangeState, SprintIssue } from './types.ts'
 
 export { dateInputToUnix, unixToDateInput } from '@/features/issues/utils/date-input.ts'
 
-const DEFAULT_STORY_POINTS = 0
 const DISPLAY_DECIMAL_PLACES = 1
 const PERCENT_SCALE = 100
 
 export const formatUnixDate = function formatUnixDate(ts: number | null): string {
   return Predicate.isNullish(ts) ? '\u2013' : formatTimestampDate(ts)
 }
-export const getStoryPoints = function getStoryPoints(issue: SprintIssue): number {
-  const field = issue.customFields.find((entry) => entry.key === 'story_points')
-  if (!field) {
-    return DEFAULT_STORY_POINTS
-  }
-  return parseStoryPoints(field.value) ?? DEFAULT_STORY_POINTS
-}
-export const sumStoryPoints = (issues: Readonly<SprintIssue[]>): number =>
-  issues.reduce((sum, issue) => sum + getStoryPoints(issue), DEFAULT_STORY_POINTS)
-
 export const issueHref = function issueHref(issue: SprintIssue, workspaceSlug: string): string {
   const query = new URLSearchParams({ id: issue.id, workspace: workspaceSlug })
   if (!isNonEmptyText(issue.project_key)) {

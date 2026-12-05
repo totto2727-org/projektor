@@ -108,7 +108,7 @@ export const checkpoint = async function checkpoint(page: Page, testInfo: TestIn
   if (Predicate.isNullish(viewportWidth)) {
     throw new BrowserGeometryError({ message: 'Acceptance viewport must be explicit.' })
   }
-  const layout = await page.evaluate(() => {
+  const { paddingTop, ...measurements } = await page.evaluate(() => {
     const content = document.querySelector<HTMLElement>('.projektor-page-content')
     const nav = content?.querySelector<HTMLElement>(':scope > .projektor-project-nav')
     const pageContent = nav?.nextElementSibling
@@ -120,8 +120,7 @@ export const checkpoint = async function checkpoint(page: Page, testInfo: TestIn
         content && nav && pageContent && !Object.hasOwn(content.dataset, 'fullBleed')
           ? pageContent.getBoundingClientRect().top - nav.getBoundingClientRect().bottom
           : undefined,
-      // oxlint-disable-next-line unicorn/prefer-number-coercion -- CSS pixel lengths include a unit suffix.
-      gutter: content ? Number.parseFloat(getComputedStyle(content).paddingTop) : undefined,
+      paddingTop: content ? getComputedStyle(content).paddingTop : undefined,
       sidebarBorder:
         sidebar && sidebar.getBoundingClientRect().width > collapsedSidebarWidth
           ? getComputedStyle(sidebar).borderRightColor
@@ -135,6 +134,14 @@ export const checkpoint = async function checkpoint(page: Page, testInfo: TestIn
       })),
     }
   })
+  const gutter = Predicate.isNullish(paddingTop) ? undefined : Number(paddingTop.replace(/px$/u, ''))
+  if (
+    Predicate.isNotNullish(paddingTop) &&
+    (!paddingTop.endsWith('px') || paddingTop === 'px' || !Number.isFinite(gutter))
+  ) {
+    throw new BrowserGeometryError({ message: `${name}: expected computed padding in pixels, received ${paddingTop}` })
+  }
+  const layout = { ...measurements, gutter }
   verifyCheckpointLayout(layout, name)
   observeBrowser(page, testInfo).checkpoints.push({
     name,

@@ -17,6 +17,7 @@ export const OMISSION_NOTE =
 /** Per-result size ceiling (characters of serialized JSON). */
 export const MAX_RESULT_CHARS = 20_000
 const MIN_CAPPED_ITEMS = 1
+const FIRST_PAGE_ITEM_INDEX = 0
 const EMPTY_ROLLUP_TOTAL = 0
 const MCP_NUMERIC_FALSE = 0
 
@@ -335,32 +336,6 @@ export const toPage = function toPage<T>(items: T[], next?: string | number, ext
   return { items, ...(Predicate.isNotNullish(next) ? { next: globalThis.String(next) } : undefined), ...extra }
 }
 
-const largestFittingCount = function largestFittingCount(
-  lower: number,
-  upper: number,
-  fits: (count: number) => boolean,
-): number {
-  if (lower >= upper) {
-    return lower
-  }
-  // oxlint-disable-next-line eslint/no-magic-numbers -- A binary search divides the remaining interval into two halves.
-  const middle = Math.ceil((lower + upper) / 2)
-  return fits(middle)
-    ? largestFittingCount(middle, upper, fits)
-    : largestFittingCount(lower, Number.decrement(middle), fits)
-}
-
-const largestResumableCount = function largestResumableCount(
-  upper: number,
-  canCutAt: (count: number) => boolean,
-): number {
-  if (upper <= MIN_CAPPED_ITEMS) {
-    return upper
-  }
-  const counts = Iterable.makeBy((offset) => upper - offset, { length: upper - MIN_CAPPED_ITEMS })
-  return Option.getOrElse(Iterable.findFirst(counts, canCutAt), () => MIN_CAPPED_ITEMS)
-}
-
 interface CapInput {
   items: unknown[]
   next?: string
@@ -377,6 +352,41 @@ type CappedPage<P extends CapInput> =
       hint?: P['hint'] | string
     })
 
+interface PageCut {
+  kept: number
+  next?: string
+}
+
+interface PageCapOptions {
+  max?: number
+  cursorOf?: (index: number) => string | undefined
+  /** Whether the page may end after `kept` items (e.g. not mid-way through one timestamp). */
+  canCutAt?: (kept: number) => boolean
+}
+
+const resumeCursor = (cursor: string | undefined): string | undefined =>
+  Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) ? cursor : undefined
+
+const cursorChars = (next: string): number => JSON.stringify({ next }).length - '{}'.length + ','.length
+
+const findPageCut = (
+  items: unknown[],
+  availableChars: number,
+  opts: PageCapOptions | undefined,
+): Option.Option<PageCut> => {
+  const initial = { itemChars: 0, best: Option.none<PageCut>() }
+  return Iterable.reduce(items, initial, (prefix, item, index) => {
+    // Tool rows are JSON data. A singleton array measures escaping and omitted elements as on the wire.
+    const separator = index === FIRST_PAGE_ITEM_INDEX ? '' : ','
+    const itemChars = prefix.itemChars + JSON.stringify([item]).length - '[]'.length + separator.length
+    const kept = Number.increment(index)
+    const next = resumeCursor(opts?.cursorOf?.(index))
+    const pageChars = Predicate.isNullish(next) ? itemChars : itemChars + cursorChars(next)
+    const fits = pageChars <= availableChars && (opts?.canCutAt?.(kept) ?? true)
+    return { itemChars, best: fits ? Option.some({ kept, next }) : prefix.best }
+  }).best
+}
+
 /**
  * Keeps a `{items, ...}` result under `max` serialized chars by dropping trailing items,
  * so the JSON is never cut mid-document. `truncated:true` marks that it happened.
@@ -386,50 +396,41 @@ type CappedPage<P extends CapInput> =
  * any pre-existing `next` is dropped (it would skip the items that were cut).
  *
  * @param {P} page The uncapped page, including any tool-specific fields and next cursor.
- * @param {{max?: number, cursorOf?: (index: number) => (string | undefined), canCutAt?: (kept: number) => boolean}} [opts]
+ * @param {PageCapOptions} [opts]
  * The size ceiling, cursor lookup for the last kept item and optional safe-cut check.
  * @returns {CappedPage<P>} The original page or its truncated wire representation.
  */
-export const capPage = function capPage<P extends CapInput>(
-  page: P,
-  opts?: {
-    max?: number
-    cursorOf?: (index: number) => string | undefined
-    /** Whether the page may end after `kept` items (e.g. not mid-way through one timestamp). */
-    canCutAt?: (kept: number) => boolean
-  },
-): CappedPage<P> {
+export const capPage = function capPage<P extends CapInput>(page: P, opts?: PageCapOptions): CappedPage<P> {
   const max = opts?.max ?? MAX_RESULT_CHARS
   if (Array.isArrayEmpty(page.items) || JSON.stringify(page).length <= max) {
     return page
   }
 
-  const build = (keptCount: number): CappedPage<P> => {
-    const { items, next: _next, truncated: _truncated, hint, ...metadata } = page
-    const cursor = opts?.cursorOf?.(Number.decrement(keptCount))
-    const priorHint = Object.hasOwn(page, 'hint') && Predicate.isNotNullish(hint) ? { hint } : undefined
-    return {
-      items: Array.take<P['items'][number]>(items, keptCount),
-      ...metadata,
-      truncated: true,
-      ...(Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) ? { next: cursor } : undefined),
-      ...(opts?.cursorOf ? priorHint : { hint: `Result capped at ${max} chars; lower limit or narrow the filters.` }),
-    }
-  }
+  const { items, next: _next, truncated: _truncated, hint, ...metadata } = page
+  const priorHint = Object.hasOwn(page, 'hint') && Predicate.isNotNullish(hint) ? { hint } : undefined
+  const outputHint = opts?.cursorOf
+    ? priorHint
+    : { hint: `Result capped at ${max} chars; lower limit or narrow the filters.` }
+  const build = ({ kept, next }: PageCut): CappedPage<P> => ({
+    items: Array.take<P['items'][number]>(items, kept),
+    ...metadata,
+    truncated: true,
+    ...(Predicate.isNotNullish(next) ? { next } : undefined),
+    ...outputHint,
+  })
 
-  // Largest k (≥1) whose serialized form fits; one oversized item is still returned whole.
-  const fittingCount = largestFittingCount(
-    MIN_CAPPED_ITEMS,
-    page.items.length,
-    (count) => JSON.stringify(build(count)).length <= max,
-  )
+  const headerChars = JSON.stringify(build({ kept: 0 })).length
+  const best = findPageCut(items, max - headerChars, opts)
+  if (Option.isSome(best)) {
+    return build(best.value)
+  }
   /*
    * Back off to a cut the tool says is resumable. If none exists (e.g. every event shares
    * one second), an over-cap page is better than a cursor that silently skips items.
    */
-  const keptCount = largestResumableCount(fittingCount, (count) => !opts?.canCutAt || opts.canCutAt(count))
-  if (opts?.canCutAt && !opts.canCutAt(keptCount)) {
+  if (opts?.canCutAt?.(MIN_CAPPED_ITEMS) === false) {
     return page
   }
-  return build(keptCount)
+  const firstCursor = resumeCursor(opts?.cursorOf?.(FIRST_PAGE_ITEM_INDEX))
+  return build({ kept: MIN_CAPPED_ITEMS, next: firstCursor })
 }

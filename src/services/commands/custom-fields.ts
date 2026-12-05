@@ -17,17 +17,14 @@ import { commandUuid } from './command-uuid.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 
-export const listCustomFieldDefs = async function listCustomFieldDefs(
+export const listCustomFieldDefs = function listCustomFieldDefs(
   ctx: ServiceCtx,
   projectId?: string,
-): Promise<Effect.Success<ReturnType<typeof fieldQueries.listCustomFieldDefs>>> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The custom-field command returns the project-filtered definitions to its Promise caller.
-  return Effect.runPromise(
-    fieldQueries.listCustomFieldDefs(ctx.db, ctx.workspaceId, {
-      projectId,
-      visibility: visibleProjectFilter(ctx, schema.customFieldDefinitions.projectId),
-    }),
-  )
+): ReturnType<typeof fieldQueries.listCustomFieldDefs> {
+  return fieldQueries.listCustomFieldDefs(ctx.db, ctx.workspaceId, {
+    projectId,
+    visibility: visibleProjectFilter(ctx, schema.customFieldDefinitions.projectId),
+  })
 }
 
 const assertOptionsAllowedForType = function assertOptionsAllowedForType(

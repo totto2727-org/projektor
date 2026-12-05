@@ -3,6 +3,7 @@ import * as nodeBuffer from 'node:buffer'
 import { expect } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
 import { Predicate } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 
 import { HTTP_CREATED, HTTP_NOT_FOUND, HTTP_NO_CONTENT, HTTP_OK } from '#contracts/http-status.ts'
 import { SECONDS_PER_WEEK, currentEpochSeconds } from '#contracts/time.ts'
@@ -44,8 +45,7 @@ type ReaderFixtures = Readonly<{
 }>
 
 export const createFixtureSuffix = (): string =>
-  // oxlint-disable-next-line rules/no-raw-crypto -- Synchronous fixture naming supplies unique keys before Playwright posts each record.
-  globalThis.crypto.randomUUID().replaceAll('-', '').slice(FIXTURE_SUFFIX_START, FIXTURE_SUFFIX_LENGTH).toLowerCase()
+  SecureRandom.uuidV4Unsafe().replaceAll('-', '').slice(FIXTURE_SUFFIX_START, FIXTURE_SUFFIX_LENGTH)
 
 const headers = { 'X-Workspace-Slug': 'projektor' }
 

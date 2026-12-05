@@ -1,4 +1,4 @@
-import { Predicate } from 'effect'
+import { Data, Predicate } from 'effect'
 import { assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import {
@@ -8,11 +8,13 @@ import {
   resetProvisioningCacheForTests,
 } from '#commands/provisioning.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { runInOrder } from '#tests/run-effect.ts'
+import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 import type { Env } from '#types'
 
 import { env } from './fixture-api.ts'
 import { seedMember, seedUser, seedWorkspace } from './helpers.ts'
+
+const ProvisioningFixtureError = Data.TaggedError('ProvisioningFixtureError')<{ message: string }>
 
 /* The ensureUserProvisioned helper reads its config from the Env it's handed, so each test builds an
  * Env by spreading the test bindings and overriding the provisioning vars. Unique slugs +
@@ -84,9 +86,11 @@ describe('login provisioning', () => {
     const slug = 'prov-admin-create'
     const admin = await seedUser('admin-create@example.com')
 
-    await ensureUserProvisioned(
-      envWith({ ADMIN_EMAILS: 'admin-create@example.com', DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: 'viewer' }),
-      admin,
+    await runTestEffect(
+      ensureUserProvisioned(
+        envWith({ ADMIN_EMAILS: 'admin-create@example.com', DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: 'viewer' }),
+        admin,
+      ),
     )
 
     const ws = await env.DB.prepare('SELECT id FROM workspaces WHERE slug = ?').bind(slug).first<{ id: string }>()
@@ -99,9 +103,11 @@ describe('login provisioning', () => {
     const ws = await seedWorkspace(slug)
     const user = await seedUser('viewer-join@example.com')
 
-    await ensureUserProvisioned(
-      envWith({ ADMIN_EMAILS: 'someone-else@example.com', DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: 'viewer' }),
-      user,
+    await runTestEffect(
+      ensureUserProvisioned(
+        envWith({ ADMIN_EMAILS: 'someone-else@example.com', DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: 'viewer' }),
+        user,
+      ),
     )
 
     await expect(memberRole(ws.id, user.id)).resolves.toBe('viewer')
@@ -111,9 +117,11 @@ describe('login provisioning', () => {
     const slug = 'prov-not-yet'
     const user = await seedUser('early-bird@example.com')
 
-    await ensureUserProvisioned(
-      envWith({ ADMIN_EMAILS: 'boss@example.com', DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: 'viewer' }),
-      user,
+    await runTestEffect(
+      ensureUserProvisioned(
+        envWith({ ADMIN_EMAILS: 'boss@example.com', DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: 'viewer' }),
+        user,
+      ),
     )
 
     const ws = await env.DB.prepare('SELECT id FROM workspaces WHERE slug = ?').bind(slug).first()
@@ -125,9 +133,11 @@ describe('login provisioning', () => {
     const ws = await seedWorkspace(slug)
     const user = await seedUser('no-autojoin@example.com')
 
-    await ensureUserProvisioned(
-      envWith({ ADMIN_EMAILS: 'boss@example.com', DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: 'none' }),
-      user,
+    await runTestEffect(
+      ensureUserProvisioned(
+        envWith({ ADMIN_EMAILS: 'boss@example.com', DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: 'none' }),
+        user,
+      ),
     )
 
     await expect(memberRole(ws.id, user.id)).resolves.toBeUndefined()
@@ -138,9 +148,11 @@ describe('login provisioning', () => {
     const ws = await seedWorkspace(slug)
     const user = await seedUser('unset-autojoin@example.com')
 
-    await ensureUserProvisioned(
-      envWith({ ADMIN_EMAILS: 'boss@example.com', DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: undefined }),
-      user,
+    await runTestEffect(
+      ensureUserProvisioned(
+        envWith({ ADMIN_EMAILS: 'boss@example.com', DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: undefined }),
+        user,
+      ),
     )
 
     await expect(memberRole(ws.id, user.id)).resolves.toBeUndefined()
@@ -156,10 +168,12 @@ describe('admin and domain provisioning', () => {
     const user = await seedUser('promote-me@example.com')
     await seedMember(ws.id, user.id, 'viewer')
 
-    await ensureUserProvisioned(
-      envWith({ ADMIN_EMAILS: 'promote-me@example.com', DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: 'viewer' }),
-      user,
-    )
+    const config = envWith({
+      ADMIN_EMAILS: 'promote-me@example.com',
+      DEFAULT_WORKSPACE_SLUG: slug,
+      AUTO_JOIN_ROLE: 'viewer',
+    })
+    await runTestEffect(ensureUserProvisioned(config, user))
 
     await expect(memberRole(ws.id, user.id)).resolves.toBe('owner')
   })
@@ -169,15 +183,13 @@ describe('admin and domain provisioning', () => {
     const defaultWs = await seedWorkspace('prov-default-1')
     const user = await seedUser('colleague@example.com')
 
-    await ensureUserProvisioned(
-      envWith({
-        ADMIN_EMAILS: 'boss@example.com',
-        DEFAULT_WORKSPACE_SLUG: 'prov-default-1',
-        AUTO_JOIN_ROLE: 'viewer',
-        WORKSPACE_DOMAIN_MAP: '{"example.com":{"slug":"prov-mapped","role":"member"}}',
-      }),
-      user,
-    )
+    const config = envWith({
+      ADMIN_EMAILS: 'boss@example.com',
+      DEFAULT_WORKSPACE_SLUG: 'prov-default-1',
+      AUTO_JOIN_ROLE: 'viewer',
+      WORKSPACE_DOMAIN_MAP: '{"example.com":{"slug":"prov-mapped","role":"member"}}',
+    })
+    await runTestEffect(ensureUserProvisioned(config, user))
 
     await expect(memberRole(mappedWs.id, user.id)).resolves.toBe('member')
     // Confinement: they must NOT have been auto-joined to the default workspace.
@@ -189,15 +201,13 @@ describe('admin and domain provisioning', () => {
     const defaultWs = await seedWorkspace('prov-default-2')
     const admin = await seedUser('tajd@example.com')
 
-    await ensureUserProvisioned(
-      envWith({
-        ADMIN_EMAILS: 'tajd@example.com',
-        DEFAULT_WORKSPACE_SLUG: 'prov-default-2',
-        AUTO_JOIN_ROLE: 'viewer',
-        WORKSPACE_DOMAIN_MAP: '{"example.com":{"slug":"prov-mapped-2","role":"member"}}',
-      }),
-      admin,
-    )
+    const config = envWith({
+      ADMIN_EMAILS: 'tajd@example.com',
+      DEFAULT_WORKSPACE_SLUG: 'prov-default-2',
+      AUTO_JOIN_ROLE: 'viewer',
+      WORKSPACE_DOMAIN_MAP: '{"example.com":{"slug":"prov-mapped-2","role":"member"}}',
+    })
+    await runTestEffect(ensureUserProvisioned(config, admin))
 
     // The domain rule never confines an admin; admins own every workspace, mapped or not.
     await expect(memberRole(defaultWs.id, admin.id)).resolves.toBe('owner')
@@ -212,14 +222,12 @@ describe('admin and domain provisioning', () => {
     // Pre-existing low role in one of them must be promoted to owner, not left as-is.
     await seedMember(wsA.id, admin.id, 'viewer')
 
-    await ensureUserProvisioned(
-      envWith({
-        ADMIN_EMAILS: 'owns-everything@example.com',
-        DEFAULT_WORKSPACE_SLUG: 'prov-own-all-default',
-        AUTO_JOIN_ROLE: 'viewer',
-      }),
-      admin,
-    )
+    const config = envWith({
+      ADMIN_EMAILS: 'owns-everything@example.com',
+      DEFAULT_WORKSPACE_SLUG: 'prov-own-all-default',
+      AUTO_JOIN_ROLE: 'viewer',
+    })
+    await runTestEffect(ensureUserProvisioned(config, admin))
 
     await expect(memberRole(defaultWs.id, admin.id)).resolves.toBe('owner')
     await expect(memberRole(wsA.id, admin.id)).resolves.toBe('owner')
@@ -230,10 +238,12 @@ describe('admin and domain provisioning', () => {
     const slug = 'prov-case'
     const user = await seedUser('mixed-case@example.com')
 
-    await ensureUserProvisioned(
-      envWith({ ADMIN_EMAILS: 'Mixed-Case@Example.com', DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: 'viewer' }),
-      user,
-    )
+    const config = envWith({
+      ADMIN_EMAILS: 'Mixed-Case@Example.com',
+      DEFAULT_WORKSPACE_SLUG: slug,
+      AUTO_JOIN_ROLE: 'viewer',
+    })
+    await runTestEffect(ensureUserProvisioned(config, user))
 
     const ws = await env.DB.prepare('SELECT id FROM workspaces WHERE slug = ?').bind(slug).first<{ id: string }>()
     assert.isNotNull(ws)
@@ -254,13 +264,15 @@ describe('covers PROJ-436: removal tombstone', () => {
     const stillOwns = await seedWorkspace('prov-436-admin-other')
     const admin = await seedRemovedUser(removedFrom.id, 'removed-admin@example.com')
 
-    await ensureUserProvisioned(
-      envWith({
-        ADMIN_EMAILS: 'removed-admin@example.com',
-        DEFAULT_WORKSPACE_SLUG: 'prov-436-admin-default-unused',
-        AUTO_JOIN_ROLE: 'viewer',
-      }),
-      admin,
+    await runTestEffect(
+      ensureUserProvisioned(
+        envWith({
+          ADMIN_EMAILS: 'removed-admin@example.com',
+          DEFAULT_WORKSPACE_SLUG: 'prov-436-admin-default-unused',
+          AUTO_JOIN_ROLE: 'viewer',
+        }),
+        admin,
+      ),
     )
 
     await expect(memberRole(removedFrom.id, admin.id)).resolves.toBeUndefined()
@@ -272,9 +284,11 @@ describe('covers PROJ-436: removal tombstone', () => {
     const ws = await seedWorkspace(slug)
     const user = await seedRemovedUser(ws.id, 'removed-viewer@example.com')
 
-    await ensureUserProvisioned(
-      envWith({ ADMIN_EMAILS: 'boss@example.com', DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: 'viewer' }),
-      user,
+    await runTestEffect(
+      ensureUserProvisioned(
+        envWith({ ADMIN_EMAILS: 'boss@example.com', DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: 'viewer' }),
+        user,
+      ),
     )
 
     await expect(memberRole(ws.id, user.id)).resolves.toBeUndefined()
@@ -284,14 +298,16 @@ describe('covers PROJ-436: removal tombstone', () => {
     const mappedWs = await seedWorkspace('prov-436-domain-removed')
     const user = await seedRemovedUser(mappedWs.id, 'removed-colleague@example.com')
 
-    await ensureUserProvisioned(
-      envWith({
-        ADMIN_EMAILS: 'boss@example.com',
-        DEFAULT_WORKSPACE_SLUG: 'prov-436-domain-default-unused',
-        AUTO_JOIN_ROLE: 'viewer',
-        WORKSPACE_DOMAIN_MAP: '{"example.com":{"slug":"prov-436-domain-removed","role":"member"}}',
-      }),
-      user,
+    await runTestEffect(
+      ensureUserProvisioned(
+        envWith({
+          ADMIN_EMAILS: 'boss@example.com',
+          DEFAULT_WORKSPACE_SLUG: 'prov-436-domain-default-unused',
+          AUTO_JOIN_ROLE: 'viewer',
+          WORKSPACE_DOMAIN_MAP: '{"example.com":{"slug":"prov-436-domain-removed","role":"member"}}',
+        }),
+        user,
+      ),
     )
 
     await expect(memberRole(mappedWs.id, user.id)).resolves.toBeUndefined()
@@ -313,11 +329,11 @@ describe('covers PROJ-433: provisioning runs once per user, not per request', ()
     const user = await seedUser('cache-hit@example.com')
     const config = envWith({ ADMIN_EMAILS: '', DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: 'viewer' })
 
-    await ensureUserProvisioned(config, user)
+    await runTestEffect(ensureUserProvisioned(config, user))
     await expect(memberRole(ws.id, user.id)).resolves.toBe('viewer')
 
     await dropMembership(ws.id, user.id)
-    await ensureUserProvisioned(config, user)
+    await runTestEffect(ensureUserProvisioned(config, user))
 
     // Still gone: the second call short-circuited instead of re-writing the membership.
     await expect(memberRole(ws.id, user.id)).resolves.toBeUndefined()
@@ -329,11 +345,11 @@ describe('covers PROJ-433: provisioning runs once per user, not per request', ()
     const user = await seedUser('cache-expiry@example.com')
     const config = envWith({ ADMIN_EMAILS: '', DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: 'viewer' })
 
-    await ensureUserProvisioned(config, user)
+    await runTestEffect(ensureUserProvisioned(config, user))
     await dropMembership(ws.id, user.id)
 
     await forgetProvisionedForTests(config, user.id)
-    await ensureUserProvisioned(config, user)
+    await runTestEffect(ensureUserProvisioned(config, user))
 
     await expect(memberRole(ws.id, user.id)).resolves.toBe('viewer')
   })
@@ -344,14 +360,13 @@ describe('covers PROJ-433: provisioning runs once per user, not per request', ()
     const user = await seedUser('kv-read-fail@example.com')
     const config = envWith({ ADMIN_EMAILS: '', DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: 'viewer' })
 
-    await ensureUserProvisioned(config, user)
+    await runTestEffect(ensureUserProvisioned(config, user))
     await dropMembership(ws.id, user.id)
     resetProvisioningCacheForTests()
 
-    // oxlint-disable-next-line rules/require-tagged-error -- KV can reject marker reads with a plain driver Error.
-    vi.spyOn(env.KV, 'get').mockRejectedValueOnce(new Error('KV read failed'))
+    vi.spyOn(env.KV, 'get').mockRejectedValueOnce(new ProvisioningFixtureError({ message: 'KV read failed' }))
     try {
-      await ensureUserProvisioned(config, user)
+      await runTestEffect(ensureUserProvisioned(config, user))
     } finally {
       vi.restoreAllMocks()
     }
@@ -365,10 +380,10 @@ describe('covers PROJ-433: provisioning runs once per user, not per request', ()
     const user = await seedUser('cache-early-bird@example.com')
     const config = envWith({ ADMIN_EMAILS: '', DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: 'viewer' })
 
-    await ensureUserProvisioned(config, user)
+    await runTestEffect(ensureUserProvisioned(config, user))
 
     const ws = await seedWorkspace(slug)
-    await ensureUserProvisioned(config, user)
+    await runTestEffect(ensureUserProvisioned(config, user))
 
     await expect(memberRole(ws.id, user.id)).resolves.toBe('viewer')
   })
@@ -379,9 +394,9 @@ describe('covers PROJ-433: provisioning runs once per user, not per request', ()
     const user = await seedUser('cache-public@projektor.local')
     const config = envWith({ DEFAULT_WORKSPACE_SLUG: slug })
 
-    await provisionPublicViewer(config, user)
+    await runTestEffect(provisionPublicViewer(config, user))
     await dropMembership(ws.id, user.id)
-    await provisionPublicViewer(config, user)
+    await runTestEffect(provisionPublicViewer(config, user))
 
     await expect(memberRole(ws.id, user.id)).resolves.toBeUndefined()
   })
@@ -406,11 +421,11 @@ describe('covers PROJ-433: provisioning query count', () => {
      * legitimately writes a membership for each one. Measure the steady state after that:
      * same admin, same workspaces, nothing left to do.
      */
-    await ensureUserProvisioned(config, admin)
+    await runTestEffect(ensureUserProvisioned(config, admin))
     await forgetProvisionedForTests(config, admin.id)
 
     const { counts, proxy } = countingDb(env.DB)
-    await ensureUserProvisioned(envWith({ ...config, DB: proxy }), admin)
+    await runTestEffect(ensureUserProvisioned(envWith({ ...config, DB: proxy }), admin))
 
     /*
      * One joined read of every workspace plus this admin's role in each. Previously it
@@ -428,10 +443,10 @@ describe('covers PROJ-433: provisioning query count', () => {
       DEFAULT_WORKSPACE_SLUG: 'prov-count-warm',
     })
 
-    await ensureUserProvisioned(config, admin)
+    await runTestEffect(ensureUserProvisioned(config, admin))
 
     const { counts, proxy } = countingDb(env.DB)
-    await ensureUserProvisioned(envWith({ ...config, DB: proxy }), admin)
+    await runTestEffect(ensureUserProvisioned(envWith({ ...config, DB: proxy }), admin))
 
     expect(counts.prepare).toBe(0)
   })
@@ -450,7 +465,7 @@ describe('public viewer provisioning (PROJ-373)', () => {
     const ws = await seedWorkspace(slug)
     const user = await seedUser('public-viewer@projektor.local')
 
-    await provisionPublicViewer(envWith({ DEFAULT_WORKSPACE_SLUG: slug }), user)
+    await runTestEffect(provisionPublicViewer(envWith({ DEFAULT_WORKSPACE_SLUG: slug }), user))
 
     await expect(memberRole(ws.id, user.id)).resolves.toBe('viewer')
   })
@@ -458,7 +473,7 @@ describe('public viewer provisioning (PROJ-373)', () => {
   test('is a no-op until the default workspace is bootstrapped', async () => {
     const user = await seedUser('public-viewer-early@projektor.local')
 
-    await provisionPublicViewer(envWith({ DEFAULT_WORKSPACE_SLUG: 'prov-public-viewer-not-yet' }), user)
+    await runTestEffect(provisionPublicViewer(envWith({ DEFAULT_WORKSPACE_SLUG: 'prov-public-viewer-not-yet' }), user))
 
     const ws = await env.DB.prepare('SELECT id FROM workspaces WHERE slug = ?')
       .bind('prov-public-viewer-not-yet')
@@ -472,7 +487,7 @@ describe('public viewer provisioning (PROJ-373)', () => {
     const user = await seedUser('public-viewer-owner@projektor.local')
     await seedMember(ws.id, user.id, 'owner')
 
-    await provisionPublicViewer(envWith({ DEFAULT_WORKSPACE_SLUG: slug }), user)
+    await runTestEffect(provisionPublicViewer(envWith({ DEFAULT_WORKSPACE_SLUG: slug }), user))
 
     await expect(memberRole(ws.id, user.id)).resolves.toBe('owner')
   })

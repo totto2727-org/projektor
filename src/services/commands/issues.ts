@@ -256,7 +256,7 @@ export const deleteIssue = Effect.fn('deleteIssue')(function* (
 export const { ISSUE_REF_PATTERN } = issueQueries
 export { createIssue, createIssueFromFeedback } from './issue-creation.ts'
 export { resolveIssueIdParam } from './issue-lookup.ts'
-export { getIssueAsPromise as getIssue, getPrioritizedIssues, listIssues, searchIssues } from './issue-read.ts'
+export { getIssue, getPrioritizedIssues, listIssues, searchIssues } from './issue-read.ts'
 export { updateIssue } from './issue-update.ts'
 
 /*

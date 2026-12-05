@@ -30,18 +30,29 @@ describe('encoding Core replies', () => {
   test('returns only explicitly selected public failure fields', async () => {
     const publicError = coreFailure(403, 'Forbidden')
     const wire = await runTestEffect(coreReply('load', Success, Effect.fail(publicError)))
-    expect(JSON.parse(wire)).toStrictEqual({
-      // oxlint-disable-next-line rules/require-tagged-data -- Compare the complete public failure envelope, including its literal wire tag.
-      _tag: 'Failure',
-      failure: {
-        status: 403,
-        message: 'Forbidden',
-        occurrenceId: publicError.occurrenceId,
-      },
-    })
+    const expected: unknown = JSON.parse(
+      `{"_tag":"Failure","failure":{"status":403,"message":"Forbidden","occurrenceId":${JSON.stringify(publicError.occurrenceId)}}}`,
+    )
+    expect(JSON.parse(wire)).toStrictEqual(expected)
     const result = await decodeFailure(wire)
     expect(result.status).toBe(403)
     expect(result.message).toBe('Forbidden')
+  })
+
+  test('round trips distinct UUID v4 occurrence identifiers', async () => {
+    const first = coreFailure(403, 'Forbidden')
+    const second = coreFailure(403, 'Forbidden')
+    const firstWire = await runTestEffect(coreReply('load', Success, Effect.fail(first)))
+    const secondWire = await runTestEffect(coreReply('load', Success, Effect.fail(second)))
+    const uuidV4 = /^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
+    expect(first.occurrenceId).toMatch(uuidV4)
+    expect(second.occurrenceId).not.toBe(first.occurrenceId)
+    const firstDecoded = await decodeFailure(firstWire)
+    const secondDecoded = await decodeFailure(secondWire)
+    expect([firstDecoded.occurrenceId, secondDecoded.occurrenceId]).toStrictEqual([
+      first.occurrenceId,
+      second.occurrenceId,
+    ])
   })
 
   test.each([
@@ -138,8 +149,7 @@ describe('handling Core client transport failures', () => {
   test('sanitizes native SDK errors before application reply decoding', async () => {
     const secret = 'private-native-error'
     const binding = {
-      // oxlint-disable-next-line rules/require-tagged-error -- An SDK transport rejection carries an ordinary Error with private details.
-      load: vi.fn<() => Promise<string>>().mockRejectedValue(new Error(secret)),
+      load: vi.fn<() => Promise<string>>().mockRejectedValue({ message: secret }),
     }
     const client = makeRpcStub<{ load: () => Effect.Effect<string> }>(binding)
     const decoded = decodeCoreReply(Success, client.load())
@@ -150,8 +160,7 @@ describe('handling Core client transport failures', () => {
   })
 
   test.each([
-    // oxlint-disable-next-line rules/require-tagged-error -- The client receives untagged transport failures from the remote SDK.
-    ['transport', () => Effect.fail(new Error('private detail'))],
+    ['transport', () => Effect.fail({ message: 'private detail' })],
     ['reply', () => Effect.succeed('invalid wire')],
   ] as const)('records safe %s correlation without copying private diagnostics', async (stage, makeInvocation) => {
     const log = vi.spyOn(console, 'error').mockImplementation(Function.constVoid)

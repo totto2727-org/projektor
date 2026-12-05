@@ -9,6 +9,7 @@ import { paths, readSourceText, runSourceEffect, sourceTree } from './source-fil
 
 const ROOT = paths.resolve(import.meta.dirname, '../../../..')
 const SOURCE = paths.join(ROOT, 'src')
+const TEST_SUPPORT = paths.join(ROOT, 'tests')
 const ENTRYPOINTS = [
   'src/api/worker.ts',
   'src/web/worker.ts',
@@ -211,6 +212,10 @@ const violations = Effect.fn('coreBoundary.violations')(function* (
     }
     const localPath = paths.relative(ROOT, path)
     const next = [...chain, localPath]
+    if (localPath.startsWith('tests/')) {
+      failures.push(`${next.join(' -> ')}: test support reached from a public adapter`)
+      return
+    }
     if (/^src\/(?:services|db|plugins|plugin-sdk)\//u.test(localPath)) {
       failures.push(`${next.join(' -> ')}: Core implementation reached from a public adapter`)
       return
@@ -283,6 +288,7 @@ const fixtureViolations = async (text: string): Promise<string[]> => {
     [entry]: text,
     [barrel]: "export { query } from '../services/boundary-fixture'",
     [domain]: 'export const query = () => undefined',
+    [paths.join(TEST_SUPPORT, 'boundary-fixture.ts')]: 'export const fixture = () => undefined',
   })
   return runSourceEffect(violations(graph, [entry]))
 }
@@ -291,11 +297,15 @@ describe('private Core ownership', () => {
   test('native API and Web graphs cannot reach storage, domain implementations or retired frameworks', async () => {
     const failures = await runSourceEffect(
       Effect.gen(function* () {
-        const files = yield* sourceTree(SOURCE, isApplicationSource)
+        const trees = yield* Effect.forEach([SOURCE, TEST_SUPPORT], (root) => sourceTree(root, isApplicationSource))
         const sources = Object.fromEntries(
-          yield* Effect.forEach(files, (path) => Effect.map(readSourceText(path), (text) => [path, text] as const), {
-            concurrency: 'unbounded',
-          }),
+          yield* Effect.forEach(
+            trees.flat(),
+            (path) => Effect.map(readSourceText(path), (text) => [path, text] as const),
+            {
+              concurrency: 'unbounded',
+            },
+          ),
         )
         const graph = analyze(sources)
         const forward = yield* violations(graph, ENTRYPOINTS)
@@ -345,6 +355,17 @@ describe('private Core ownership', () => {
     await expect(fixtureViolations("import '../../package.json'")).resolves.toStrictEqual([])
     await expect(fixtureViolations("import '../missing-boundary-fixture.json'")).rejects.toThrow(
       'Unresolved application import ../missing-boundary-fixture.json from src/api/boundary-fixture.ts',
+    )
+  })
+})
+
+describe('private Core package and test dependencies', () => {
+  test('resolves test helpers without admitting them to the public graph', async () => {
+    await expect(fixtureViolations("import '#tests/boundary-fixture.ts'")).resolves.toStrictEqual([
+      'src/api/boundary-fixture.ts -> tests/boundary-fixture.ts: test support reached from a public adapter',
+    ])
+    await expect(fixtureViolations("import '#tests/missing-boundary-fixture.ts'")).rejects.toThrow(
+      'Unresolved application import #tests/missing-boundary-fixture.ts from src/api/boundary-fixture.ts',
     )
   })
 

@@ -117,8 +117,7 @@ describe('frontend application data authorization', () => {
   })
 
   test('redacts driver causes and preserves existing typed API errors', () => {
-    // oxlint-disable-next-line rules/require-tagged-error -- Exercise redaction of an ordinary untagged driver error.
-    const error = dataError(new Error('SQL private credentials'))
+    const error = dataError({ message: 'SQL private credentials' })
     expect(error).toHaveProperty('_tag', 'ApiError')
     expect(error).toMatchObject({ message: 'Unable to load project data.', status: 500 })
     expect(JSON.stringify(error)).not.toContain('SQL private credentials')

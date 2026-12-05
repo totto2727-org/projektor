@@ -1,8 +1,7 @@
-import { Context, Effect, Layer, Predicate, Schema, String } from 'effect'
+import { Context, Effect, Layer, Option, Predicate, Schema, String } from 'effect'
 import { HttpMiddleware, HttpRouter, HttpServerError, HttpServerResponse } from 'effect/http'
-import { makeCoreClient } from 'projektor/core-client'
+import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
 
-import { apiReply } from '#api/services/reply.ts'
 import { ApiDevelopmentBootstrap } from '#contracts/api-auth.ts'
 import { HTTP_MOVED_PERMANENTLY, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { safeDecodeURIComponent } from '#contracts/urls.ts'
@@ -131,16 +130,15 @@ const recoverResponse = Effect.matchEffect({
 const assetFallbackHandler = fallbackPolicies(recoverResponse(assetFallback))
 
 const legacyRoutes = [
-  publicRoute('GET', '/bootstrap', async ({ env, request, url }) => {
-    const result = await apiReply(
+  publicRoute('GET', '/bootstrap', ({ env, request, url }) =>
+    decodeCoreReply(
       ApiDevelopmentBootstrap,
       makeCoreClient(env.CORE).apiBootstrap(
         request.headers.get('X-Bootstrap-Secret') ?? url.searchParams.get('setup_secret') ?? undefined,
         request.url,
       ),
-    )
-    return jsonResponse(result)
-  }),
+    ).pipe(Effect.map((result) => jsonResponse(result))),
+  ),
   HttpRouter.route('GET', '/wiki', recoverResponse(legacyWiki)),
   HttpRouter.route('GET', '*', assetFallbackHandler),
 ]
@@ -211,13 +209,15 @@ const fetchApi = async (request: Request, env: ApiEnv, executionCtx: ExecutionCo
  * @param {ApiEnv} env The API environment with the private Core binding.
  * @param {ExecutionContext} ctx The execution context that keeps maintenance alive after the handler returns.
  */
-// oxlint-disable-next-line typescript/require-await -- The hook registers background work without waiting and async preserves Promise<void> plus rejection of synchronous registration failures.
-export const scheduled = async function scheduled(
+export const scheduled = function scheduled(
   _controller: ScheduledController,
   env: ApiEnv,
   ctx: ExecutionContext,
-): Promise<void> {
-  ctx.waitUntil(apiReply(Schema.Literal(true), makeCoreClient(env.CORE).apiMaintenance()))
+): void {
+  const invocation = makeCoreClient(env.CORE).apiMaintenance()
+  const maintenance = decodeCoreReply(Schema.Literal(true), invocation)
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The scheduled Worker hook gives the native waitUntil API its maintenance promise.
+  ctx.waitUntil(Effect.runPromise(maintenance))
 }
 
 /*
@@ -230,8 +230,12 @@ export default {
     const { pathname } = new URL(request.url)
     if (isOAuthProviderPath(pathname)) {
       // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
-      const limited = await oauthProviderRateLimited(request, env)
-      return limited ?? oauthProvider.fetch(request, env, ctx)
+      // oxlint-disable-next-line rules/no-effect-runtime-run -- Native Fetch runs preflight before entering the OAuth provider, which is outside Effect HTTP.
+      const limited = await Effect.runPromise(oauthProviderRateLimited(request, env))
+      if (Option.isSome(limited)) {
+        return limited.value
+      }
+      return oauthProvider.fetch(request, env, ctx)
     }
     if (isOAuthAccessToken(request)) {
       return oauthProvider.fetch(request, env, ctx)

@@ -1,9 +1,11 @@
+import { Data } from 'effect'
 import { HttpServerResponse } from 'effect/http'
 import { describe, expect, test } from 'vite-plus/test'
 
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { toMcpError } from '#api/mcp/error-adapter.ts'
-import { ConflictError, ForbiddenError, NotFoundError, ServiceError, ValidationError } from '#commands/errors.ts'
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '#commands/errors.ts'
+import { isServiceError } from '#contracts/errors.ts'
 
 describe('covers ValidationError', () => {
   test('carries the zod-flattened issues and a fixed message', () => {
@@ -12,7 +14,7 @@ describe('covers ValidationError', () => {
     expect(err.kind).toBe('validation')
     expect(err.message).toBe('Validation failed')
     expect(err.issues).toStrictEqual(issues)
-    expect(err).toBeInstanceOf(ServiceError)
+    expect(isServiceError(err)).toBe(true)
   })
 })
 
@@ -86,9 +88,9 @@ describe('http/error-adapter: serviceErrToResponse', () => {
     await expect(res.json()).resolves.toStrictEqual({ error: 'taken' })
   })
 
-  test("rethrows anything that isn't a ServiceError", () => {
-    // oxlint-disable-next-line rules/require-tagged-error -- Exercise the HTTP adapter's rethrow path for a plain upstream Error.
-    expect(() => serviceErrToResponse(new Error('boom'))).toThrow('boom')
+  test("rethrows anything that isn't a ServiceError", async () => {
+    const failure = { message: 'boom', details: 'private driver diagnostic' }
+    await expect(Promise.try(() => serviceErrToResponse(failure))).rejects.toBe(failure)
   })
 })
 
@@ -154,6 +156,12 @@ describe('mcp/error-adapter: toMcpError', () => {
 })
 
 describe('conflicts and internal MCP errors', () => {
+  const ConflictLookalike = Data.TaggedClass('ConflictError')<{
+    kind: 'conflict'
+    message: string
+    details: string
+  }>
+
   test('maps ConflictError to -32000 with its client-facing message', () => {
     expect(toMcpError(new ConflictError('Slug taken'), 'req-1')).toStrictEqual({
       code: -32_000,
@@ -203,8 +211,12 @@ describe('conflicts and internal MCP errors', () => {
   })
 
   test('maps a non-ServiceError to a generic internal error carrying the request id, not the raw message', () => {
-    // oxlint-disable-next-line rules/require-tagged-error -- The MCP adapter must redact a plain upstream Error's private message.
-    const result = toMcpError(new Error('stack trace with secrets'), 'req-42')
+    const lookalike = new ConflictLookalike({
+      kind: 'conflict',
+      message: 'stack trace with secrets',
+      details: 'private driver diagnostic',
+    })
+    const result = toMcpError(lookalike, 'req-42')
     expect(result.code).toBe(-32_000)
     expect(result.message).toBe('Internal error (request: req-42)')
     expect(result.message).not.toContain('stack trace with secrets')

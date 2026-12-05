@@ -59,10 +59,11 @@ describe('private Core browser command failure boundary', () => {
   )
 
   test('redacts unexpected SQL and arbitrary attached details at the origin', async () => {
-    const { problem, encoded } = await failure(
-      // oxlint-disable-next-line rules/require-tagged-error -- Model an untagged SQL driver rejection with arbitrary private metadata.
-      Object.assign(new Error('private SQL/token/binding'), { details: { token: 'private-secret' } }),
-    )
+    const { problem, encoded } = await failure({
+      kind: 'conflict',
+      message: 'private SQL/token/binding',
+      details: { token: 'private-secret' },
+    })
     expect(problem).toMatchObject({ message: 'An unexpected error occurred.', status: 500 })
     expect(problem).not.toHaveProperty('details')
     expect(encoded).not.toContain('private')

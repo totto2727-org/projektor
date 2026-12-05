@@ -26,5 +26,4 @@ const fixtureApi = {
   },
   scheduled: api.scheduled,
 }
-
 export default fixtureApi

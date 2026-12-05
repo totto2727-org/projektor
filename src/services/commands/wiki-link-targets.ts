@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { String, Array, Iterable, Predicate } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { safeDecodeURIComponent } from '#contracts/urls.ts'
@@ -358,8 +359,7 @@ export const buildLinkWriteStatements = function buildLinkWriteStatements(
 ): D1PreparedStatement[] {
   const now = currentEpochSeconds()
   const rows = resolved.map((link) => ({
-    // oxlint-disable-next-line rules/no-raw-crypto -- Allocate link IDs synchronously in resolved order before preparing the D1 batch.
-    id: crypto.randomUUID(),
+    id: SecureRandom.uuidV4Unsafe(),
     workspaceId: ctx.workspaceId,
     sourcePageId,
     targetPageId: link.targetPageId,
@@ -400,8 +400,7 @@ export const buildLinkWriteStatements = function buildLinkWriteStatements(
 
 /**
  * Builds (without executing) the DELETE + chunked re-INSERT statements that recompute a
- * page's outgoing wiki_links rows from its current content — the write half of
- * reindexWikiLinks, split out so services/wiki.ts can fold these statements into the same
+ * page's outgoing wiki_links rows from its current content. The caller folds these statements into the same
  * db.batch() as the page's content write, revision insert, and FTS reindex (PROJ-511).
  * All resolution (parsing + the resolveLinkTargets reads) happens BEFORE this returns, so
  * by the time these statements exist there is nothing left to throw between them and the
@@ -409,47 +408,17 @@ export const buildLinkWriteStatements = function buildLinkWriteStatements(
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
  * @param {Orm} orm The Drizzle connection for resolving links.
- * @param {string} sourcePageId The ID of the page whose links are being indexed.
- * @param {string} content The source page's Markdown content.
+ * @param {{ id: string, content: string }} source The source page ID and Markdown content.
  * @returns {Promise<D1PreparedStatement[]>} The bound delete and insertion statements in execution order.
  */
-// oxlint-disable-next-line eslint/max-params -- Callers supply the existing transaction context, ORM, source identity, and current content.
 export const buildWikiLinksReindexStatements = async function buildWikiLinksReindexStatements(
   ctx: ServiceCtx,
   orm: Orm,
-  sourcePageId: string,
-  content: string,
+  source: { id: string; content: string },
 ): Promise<D1PreparedStatement[]> {
-  const targets = parseWikiLinkTargets(content)
+  const targets = parseWikiLinkTargets(source.content)
   // PROJ-818: title matching reads the stored folds — heal any NULLs first.
   await healTitleFolds(ctx)
   const resolved = Array.isArrayNonEmpty(targets) ? await resolveLinkTargets(orm, ctx.workspaceId, targets) : []
-  return buildLinkWriteStatements(ctx, sourcePageId, resolved)
-}
-
-/**
- * Recompute a page's outgoing wiki_links rows from its current content: delete-then-
- * reinsert, mirroring services/wiki.ts's reindexWikiFts. Call after every content write
- * (create or update) — never partially, since a stale row would misreport backlinks.
- *
- * Runs the statements from buildWikiLinksReindexStatements as their own atomic db.batch —
- * used by callers (e.g. backfillWikiLinks) that don't fold link reindexing into a larger
- * page-write batch themselves. services/wiki.ts's createWikiPage/updateWikiPage/
- * patchWikiPage call buildWikiLinksReindexStatements directly instead, to include these
- * statements in the same batch as the content write/revision/FTS reindex (PROJ-511).
- *
- * @param {ServiceCtx} ctx The caller and workspace database.
- * @param {Orm} orm The Drizzle connection for resolving links.
- * @param {string} sourcePageId The ID of the page whose links are being indexed.
- * @param {string} content The source page's Markdown content.
- */
-// oxlint-disable-next-line eslint/max-params -- This public batch operation preserves its context, ORM, source identity, and content contract.
-export const reindexWikiLinks = async function reindexWikiLinks(
-  ctx: ServiceCtx,
-  orm: Orm,
-  sourcePageId: string,
-  content: string,
-): Promise<void> {
-  const statements = await buildWikiLinksReindexStatements(ctx, orm, sourcePageId, content)
-  await ctx.db.batch(statements)
+  return buildLinkWriteStatements(ctx, source.id, resolved)
 }

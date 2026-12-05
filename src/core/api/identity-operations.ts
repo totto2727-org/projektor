@@ -1,6 +1,6 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import type { Types } from 'effect'
-import { Effect, Schema, Predicate, Result } from 'effect'
+import { Effect, Schema, Predicate, Result, identity } from 'effect'
 
 import { listProjectsAcrossWorkspaces } from '#commands/projects.ts'
 import { createUserToken, deleteUserToken, getUserWorkspaces } from '#commands/user-tokens.ts'
@@ -49,14 +49,17 @@ const Workspaces = Schema.Array(Workspace)
 const WorkspaceTarget = Schema.Struct({ kind: Schema.Literals(['slug', 'id']), value: Schema.String })
 const decodeWorkspaceTarget = Schema.decodeUnknownResult(WorkspaceTarget)
 
-const resolveUser = async function resolveUser(
+const resolveUser = function resolveUser(
   actor: CoreActor,
   env: CoreEnvironment,
   capability: 'read' | 'write',
-): Promise<CorePrincipal> {
-  const principal = await resolveCorePrincipal(actor, env)
-  requireCoreCapability(principal, capability)
-  return principal
+): Effect.Effect<CorePrincipal, unknown> {
+  return resolveCorePrincipal(actor, env).pipe(
+    Effect.tap((principal) => {
+      requireCoreCapability(principal, capability)
+      return Effect.void
+    }),
+  )
 }
 
 const requireInteractive = function requireInteractive(auth: { method: string; kind: string }): void {
@@ -65,36 +68,66 @@ const requireInteractive = function requireInteractive(auth: { method: string; k
   }
 }
 
-const resolveWorkspace = async function resolveWorkspace(
+const resolveWorkspace = Effect.fn('resolveWorkspace')(function* (
   env: CoreEnvironment,
   actor: CoreActor,
   target: typeof WorkspaceTarget.Type,
-): Promise<typeof Workspace.Type> {
-  await resolveUser(actor, env, 'read')
+): Effect.fn.Return<typeof Workspace.Type, unknown> {
+  yield* resolveUser(actor, env, 'read')
   const input = Result.getOrThrow(decodeWorkspaceTarget(target))
-  const row =
-    input.kind === 'id'
-      ? await env.DB.prepare('SELECT id, name, slug FROM workspaces WHERE id = ?')
-          .bind(input.value)
-          .first<{ id: string; name: string; slug: string }>()
-      : await env.DB.prepare('SELECT id, name, slug FROM workspaces WHERE slug = ?')
-          .bind(input.value)
-          .first<{ id: string; name: string; slug: string }>()
+  const row = yield* Effect.tryPromise({
+    try: async () =>
+      (input.kind === 'id'
+        ? env.DB.prepare('SELECT id, name, slug FROM workspaces WHERE id = ?')
+        : env.DB.prepare('SELECT id, name, slug FROM workspaces WHERE slug = ?')
+      )
+        .bind(input.value)
+        .first<{ id: string; name: string; slug: string }>(),
+    catch: identity,
+  })
   if (!row) {
-    throw coreFailure(HTTP_NOT_FOUND, 'Workspace not found')
+    return yield* Effect.fail(coreFailure(HTTP_NOT_FOUND, 'Workspace not found'))
   }
-  const ctx = await resolveCoreServiceCtx(actor, { workspaceId: row.id, requiredCapability: 'read' }, env)
+  const ctx = yield* resolveCoreServiceCtx(actor, { workspaceId: row.id, requiredCapability: 'read' }, env)
   return { ...row, role: ctx.role ?? 'viewer' }
-}
+})
 
 const mintPersonalToken = Effect.fn('mintPersonalToken')(
   function* (env: CoreEnvironment, actor: CoreActor, input: unknown) {
-    const principal = yield* Effect.promise(async () => resolveUser(actor, env, 'write'))
+    const principal = yield* resolveUser(actor, env, 'write')
     requireInteractive(principal.auth)
     return yield* createUserToken({ db: env.DB, userId: principal.user.id }, input)
   },
   Effect.provide([BrowserCrypto.layerSecureRandom, BrowserCrypto.layerDigest]),
 )
+
+const loadUserBootstrap = Effect.fn('loadUserBootstrap')(function* (
+  env: CoreEnvironment,
+  actor: CoreActor,
+): Effect.fn.Return<{ user: typeof User.Type; workspaces: Awaited<ReturnType<typeof getUserWorkspaces>> }, unknown> {
+  const principal = yield* resolveUser(actor, env, 'read')
+  const memberships = yield* Effect.tryPromise({
+    try: async () => getUserWorkspaces({ db: env.DB, userId: principal.user.id }),
+    catch: identity,
+  })
+  const workspaces = Predicate.isNotNullish(principal.tokenWorkspaceId)
+    ? memberships.filter((workspace) => workspace.id === principal.tokenWorkspaceId)
+    : memberships
+  return { user: principal.user, workspaces }
+})
+
+const revokePersonalToken = Effect.fn('revokePersonalToken')(function* (
+  env: CoreEnvironment,
+  actor: CoreActor,
+  id: string,
+): Effect.fn.Return<Awaited<ReturnType<typeof deleteUserToken>>, unknown> {
+  const principal = yield* resolveUser(actor, env, 'write')
+  requireInteractive(principal.auth)
+  return yield* Effect.tryPromise({
+    try: async () => deleteUserToken({ db: env.DB, userId: principal.user.id }, id),
+    catch: identity,
+  })
+})
 
 /**
  * These named methods never accept caller-supplied user IDs or roles.
@@ -105,14 +138,13 @@ const mintPersonalToken = Effect.fn('mintPersonalToken')(
 export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
 ): Types.Simplify<IdentityHandlers<R>> {
-  const attempt = function attempt<Args extends unknown[], A>(
-    operation: (env: CoreEnvironment, ...args: Args) => Promise<A>,
-    ...args: Args
+  const attempt = function attempt<A>(
+    operation: (env: CoreEnvironment) => Effect.Effect<A, unknown>,
   ): Effect.Effect<A, unknown, R> {
-    return Effect.flatMap(envSource, (env) => {
-      const run: () => Promise<A> = operation.bind(undefined, env, ...args)
-      return Effect.tryPromise({ catch: publicDomainFailure, try: run })
-    })
+    return Effect.flatMap(envSource, operation).pipe(
+      Effect.catchDefect(Effect.fail),
+      Effect.mapError(publicDomainFailure),
+    )
   }
   return {
     apiBootstrap: (provided: string | undefined, requestUrl: string): CoreReply<R> =>
@@ -130,14 +162,18 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
     apiAuthenticate: (actor: CoreActor): CoreReply<R> =>
       coreReply('apiAuthenticate', ApiPrincipal, attempt(resolveCorePrincipal.bind(undefined, actor))),
     apiResolveWorkspace: (actor: CoreActor, target: { kind: 'slug' | 'id'; value: string }): CoreReply<R> =>
-      coreReply('apiResolveWorkspace', Workspace, attempt(resolveWorkspace, actor, target)),
+      coreReply(
+        'apiResolveWorkspace',
+        Workspace,
+        attempt((env) => resolveWorkspace(env, actor, target)),
+      ),
     apiListWorkspaces: (actor: CoreActor): CoreReply<R> =>
       coreReply(
         'apiListWorkspaces',
         ApiResults.apiListWorkspaces,
         Effect.gen(function* () {
           const env = yield* envSource
-          const principal = yield* Effect.promise(async () => resolveUser(actor, env, 'read'))
+          const principal = yield* resolveUser(actor, env, 'read')
           return yield* listWorkspaces(env.DB, principal)
         }).pipe(Effect.catchDefect(Effect.fail), Effect.mapError(publicDomainFailure)),
       ),
@@ -145,14 +181,7 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
       coreReply(
         'apiUserBootstrap',
         Schema.Struct({ user: User, workspaces: Workspaces }),
-        attempt(async (env) => {
-          const principal = await resolveUser(actor, env, 'read')
-          const memberships = await getUserWorkspaces({ db: env.DB, userId: principal.user.id })
-          const workspaces = Predicate.isNotNullish(principal.tokenWorkspaceId)
-            ? memberships.filter((workspace) => workspace.id === principal.tokenWorkspaceId)
-            : memberships
-          return { user: principal.user, workspaces }
-        }),
+        attempt((env) => loadUserBootstrap(env, actor)),
       ),
     apiListProjects: (actor: CoreActor, includeArchived: boolean): CoreReply<R> =>
       coreReply(
@@ -160,7 +189,7 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
         ApiResults.apiListProjects,
         Effect.gen(function* () {
           const env = yield* envSource
-          const principal = yield* Effect.promise(async () => resolveUser(actor, env, 'read'))
+          const principal = yield* resolveUser(actor, env, 'read')
           const projects = yield* listProjectsAcrossWorkspaces(principal.user.id, env.DB, includeArchived)
           return Predicate.isNotNullish(principal.tokenWorkspaceId)
             ? projects.filter((project) => project.workspace_id === principal.tokenWorkspaceId)
@@ -173,7 +202,7 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
         ApiResults.apiCreateWorkspace,
         Effect.gen(function* () {
           const env = yield* envSource
-          const principal = yield* Effect.promise(async () => resolveUser(actor, env, 'write'))
+          const principal = yield* resolveUser(actor, env, 'write')
           if (Predicate.isNotNullish(principal.tokenWorkspaceId)) {
             throw coreFailure(HTTP_FORBIDDEN, 'Workspace-scoped credentials cannot create workspaces')
           }
@@ -194,11 +223,7 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
       coreReply(
         'apiDeleteUserToken',
         ApiResults.apiDeleteUserToken,
-        attempt(async (env) => {
-          const principal = await resolveUser(actor, env, 'write')
-          requireInteractive(principal.auth)
-          return deleteUserToken({ db: env.DB, userId: principal.user.id }, id)
-        }),
+        attempt((env) => revokePersonalToken(env, actor, id)),
       ),
   }
 }

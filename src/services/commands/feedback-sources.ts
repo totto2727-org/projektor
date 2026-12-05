@@ -1,5 +1,6 @@
 import { BrowserCrypto } from '@effect/platform-browser'
-import { Predicate, Effect, Result, String } from 'effect'
+import { Predicate, Effect, Function, Result, String } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import {
@@ -90,51 +91,50 @@ const requireSource = async function requireSource(
   return row
 }
 
-export const createFeedbackSource = async function createFeedbackSource(
-  ctx: ServiceCtx,
-  input: unknown,
-): Promise<{ id: string; token: string }> {
-  const parsed = CreateFeedbackSourceSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { projectId, name, description, allowedOrigins } = parsed.data
+export const createFeedbackSource = Effect.fn('createFeedbackSource')(
+  function* (
+    ctx: ServiceCtx,
+    input: unknown,
+  ): Effect.fn.Return<{ id: string; token: string }, unknown, SecureRandom.SecureRandom> {
+    const parsed = CreateFeedbackSourceSchema.safeParse(input)
+    if (!parsed.success) {
+      return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
+    }
+    const { projectId, name, description, allowedOrigins } = parsed.data
 
-  await requireProjectInWorkspace(ctx, projectId)
-  if (!isWorkspaceAdmin(ctx.role)) {
-    throw new ForbiddenError('Insufficient permissions')
-  }
+    yield* Effect.tryPromise({ try: async () => requireProjectInWorkspace(ctx, projectId), catch: Function.identity })
+    if (!isWorkspaceAdmin(ctx.role)) {
+      return yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
+    }
 
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The Promise command returns the credential only after its hash is stored in D1.
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const token = yield* newRawToken
-      const tokenHash = yield* Effect.promise(async () => sha256Hex(token))
-      const id = yield* commandUuid
-      const now = currentEpochSeconds()
+    const token = yield* newRawToken
+    const tokenHash = yield* Effect.promise(async () => sha256Hex(token))
+    const id = yield* commandUuid
+    const now = currentEpochSeconds()
 
-      yield* Effect.promise(async () =>
-        drizzle(ctx.db)
-          .insert(feedbackSources)
-          .values({
-            id,
-            tokenHash,
-            workspaceId: ctx.workspaceId,
-            projectId,
-            name,
-            description,
-            isActive: ACTIVE_SOURCE_FLAG,
-            allowedOrigins: Predicate.isNotNullish(allowedOrigins) ? JSON.stringify(allowedOrigins) : undefined,
-            createdBy: ctx.userId,
-            createdAt: now,
-          })
-          .run(),
-      )
+    yield* Effect.promise(async () =>
+      drizzle(ctx.db)
+        .insert(feedbackSources)
+        .values({
+          id,
+          tokenHash,
+          workspaceId: ctx.workspaceId,
+          projectId,
+          name,
+          description,
+          isActive: ACTIVE_SOURCE_FLAG,
+          allowedOrigins: Predicate.isNotNullish(allowedOrigins) ? JSON.stringify(allowedOrigins) : undefined,
+          createdBy: ctx.userId,
+          createdAt: now,
+        })
+        .run(),
+    )
 
-      return { id, token }
-    }).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)),
-  )
-}
+    return { id, token }
+  },
+  Effect.provide(BrowserCrypto.layerSecureRandom),
+  Effect.uninterruptible,
+)
 
 export const feedbackSourceView = (row: feedbackQueries.FeedbackSourceListRow): FeedbackSourceView => {
   const allowedOrigins = Result.getOrThrow(readFeedbackOrigins(row.allowed_origins))
@@ -150,56 +150,56 @@ export const feedbackSourceView = (row: feedbackQueries.FeedbackSourceListRow): 
   }
 }
 
-export const listFeedbackSources = async function listFeedbackSources(
+export const listFeedbackSources = Effect.fn('listFeedbackSources')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<FeedbackSourceView[]> {
+): Effect.fn.Return<FeedbackSourceView[], unknown> {
   const parsed = ListFeedbackSourcesSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { projectId } = parsed.data
 
-  await requireProjectInWorkspace(ctx, projectId)
+  yield* Effect.tryPromise({ try: async () => requireProjectInWorkspace(ctx, projectId), catch: Function.identity })
   if (!isWorkspaceAdmin(ctx.role)) {
-    throw new ForbiddenError('Insufficient permissions')
+    return yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
 
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The feedback source list command needs authorized rows to build public token previews.
-  const results = await Effect.runPromise(feedbackQueries.listFeedbackSources(ctx.db, ctx.workspaceId, { projectId }))
+  const results = yield* feedbackQueries.listFeedbackSources(ctx.db, ctx.workspaceId, { projectId })
 
   return results.map((row) => feedbackSourceView(row))
-}
+})
 
-export const getFeedbackSource = async function getFeedbackSource(
+export const getFeedbackSource = Effect.fn('getFeedbackSource')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<FeedbackSourceDetailView> {
+): Effect.fn.Return<FeedbackSourceDetailView, unknown> {
   const parsed = GetFeedbackSourceSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
 
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The feedback detail command reads the source before checking access to its project.
-  const row = await Effect.runPromise(
-    feedbackQueries.findFeedbackSourceById(ctx.db, ctx.workspaceId, parsed.data.sourceId),
-  )
+  const row = yield* feedbackQueries.findFeedbackSourceById(ctx.db, ctx.workspaceId, parsed.data.sourceId)
   if (!row) {
-    throw new NotFoundError('Feedback source not found')
+    return yield* Effect.fail(new NotFoundError('Feedback source not found'))
   }
-  await assertProjectAccess(ctx, row.project_id, {
-    mode: 'read',
-    notFoundMessage: 'Feedback source not found',
-    projectLoadedFromWorkspaceRow: true,
+  yield* Effect.tryPromise({
+    try: async () =>
+      assertProjectAccess(ctx, row.project_id, {
+        mode: 'read',
+        notFoundMessage: 'Feedback source not found',
+        projectLoadedFromWorkspaceRow: true,
+      }),
+    catch: Function.identity,
   })
   if (!isWorkspaceAdmin(ctx.role)) {
-    throw new ForbiddenError('Insufficient permissions')
+    return yield* Effect.fail(new ForbiddenError('Insufficient permissions'))
   }
   return {
     ...feedbackSourceView(row),
     projectId: row.project_id,
   }
-}
+})
 
 const requireActiveSourceAdmin = async function requireActiveSourceAdmin(
   ctx: ServiceCtx,
@@ -253,34 +253,33 @@ export const updateFeedbackSource = async function updateFeedbackSource(
   return { ok: true }
 }
 
-export const rotateFeedbackSourceToken = async function rotateFeedbackSourceToken(
-  ctx: ServiceCtx,
-  input: unknown,
-): Promise<{ token: string }> {
-  const parsed = RotateFeedbackSourceSchema.safeParse(input)
-  if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
-  }
-  const { sourceId, projectId } = parsed.data
+export const rotateFeedbackSourceToken = Effect.fn('rotateFeedbackSourceToken')(
+  function* (ctx: ServiceCtx, input: unknown): Effect.fn.Return<{ token: string }, unknown, SecureRandom.SecureRandom> {
+    const parsed = RotateFeedbackSourceSchema.safeParse(input)
+    if (!parsed.success) {
+      return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
+    }
+    const { sourceId, projectId } = parsed.data
 
-  await requireActiveSourceAdmin(ctx, sourceId, projectId)
+    yield* Effect.tryPromise({
+      try: async () => requireActiveSourceAdmin(ctx, sourceId, projectId),
+      catch: Function.identity,
+    })
 
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The Promise command returns the credential only after its hash is stored in D1.
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const token = yield* newRawToken
-      const tokenHash = yield* Effect.promise(async () => sha256Hex(token))
-      yield* Effect.promise(async () =>
-        ctx.db
-          .prepare('UPDATE feedback_sources SET token_hash = ? WHERE id = ? AND workspace_id = ?')
-          .bind(tokenHash, sourceId, ctx.workspaceId)
-          .run(),
-      )
+    const token = yield* newRawToken
+    const tokenHash = yield* Effect.promise(async () => sha256Hex(token))
+    yield* Effect.promise(async () =>
+      ctx.db
+        .prepare('UPDATE feedback_sources SET token_hash = ? WHERE id = ? AND workspace_id = ?')
+        .bind(tokenHash, sourceId, ctx.workspaceId)
+        .run(),
+    )
 
-      return { token }
-    }).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)),
-  )
-}
+    return { token }
+  },
+  Effect.provide(BrowserCrypto.layerSecureRandom),
+  Effect.uninterruptible,
+)
 
 export const revokeFeedbackSource = async function revokeFeedbackSource(
   ctx: ServiceCtx,

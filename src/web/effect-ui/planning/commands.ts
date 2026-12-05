@@ -55,15 +55,14 @@ const FORM_OVERHEAD_BYTES = 10_000
 const UTC_OFFSET_MINUTES = 0
 const maxFormBytes = ByteSize.bytes(MAX_ISSUE_BODY_LENGTH * MAX_URL_ENCODING_PER_CHARACTER + FORM_OVERHEAD_BYTES)
 type FormServices = RequestServices | HttpServerRequest.HttpServerRequest
-// oxlint-disable-next-line rules/no-readonly -- This native HttpServerRequest codec constraint accepts immutable repeated fields.
-const form = <A, I extends Readonly<Record<string, string | readonly string[] | undefined>>>(
-  schema: Schema.Codec<A, I>,
+const form = <A>(
+  decode: Effect.Effect<A, unknown, HttpServerRequest.HttpServerRequest>,
 ): Effect.Effect<A, PageFailure, FormServices> => {
-  const decode = HttpServerRequest.schemaBodyUrlParams(schema).pipe(
+  const checkedDecode = decode.pipe(
     Effect.provideService(HttpServerRequest.MaxBodySize, maxFormBytes),
     Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Check the required planning form values and dates.')),
   )
-  return Effect.andThen(formRequest, decode)
+  return Effect.andThen(formRequest, checkedDecode)
 }
 
 const redirect = (
@@ -83,7 +82,7 @@ const checkedUpdate = ({ ok }: typeof CommandOkSchema.Type): Effect.Effect<void,
 const binding = RequestServices.pipe(Effect.map(({ core, request }) => ({ core, request: browserRequest(request) })))
 
 const create = Effect.gen(function* () {
-  const input = yield* form(CreateSprint)
+  const input = yield* form(HttpServerRequest.schemaBodyUrlParams(CreateSprint))
   const { context, target } = yield* planningWrite(input)
   const { id } = yield* runBrowserCommand(context, ({ core, proof }) =>
     coreResult(
@@ -125,7 +124,7 @@ const editDate = (date: string, previous: number | undefined): number | undefine
 }
 
 const edit = Effect.gen(function* () {
-  const input = yield* form(EditSprint)
+  const input = yield* form(HttpServerRequest.schemaBodyUrlParams(EditSprint))
   const { context, target, sprint } = yield* targetSprint(input)
   const values = {
     goal: input.goal.trim() || undefined,
@@ -145,7 +144,7 @@ const edit = Effect.gen(function* () {
 })
 
 const status = Effect.gen(function* () {
-  const input = yield* form(SetSprintStatus)
+  const input = yield* form(HttpServerRequest.schemaBodyUrlParams(SetSprintStatus))
   const { context, target, sprint } = yield* targetSprint(input)
   yield* runBrowserCommand(context, ({ core, proof }) =>
     coreResult(CommandOkSchema, core.webUpdateSprint(proof, sprint.id, { status: input.status })),
@@ -154,7 +153,7 @@ const status = Effect.gen(function* () {
 })
 
 const remove = Effect.gen(function* () {
-  const input = yield* form(DeleteSprint)
+  const input = yield* form(HttpServerRequest.schemaBodyUrlParams(DeleteSprint))
   const { context, target, sprint } = yield* targetSprint(input)
   yield* runBrowserCommand(context, ({ core, proof }) =>
     coreResult(CommandOkSchema, core.webDeleteSprint(proof, sprint.id)),
@@ -164,7 +163,7 @@ const remove = Effect.gen(function* () {
 
 const MoveResult = Schema.Struct({ ok: Schema.Boolean, count: Schema.Number })
 const move = Effect.gen(function* () {
-  const input = yield* form(MoveSprint)
+  const input = yield* form(HttpServerRequest.schemaBodyUrlParams(MoveSprint))
   const { client, context, selection, sprint, target } = yield* targetSprint(input)
   const destination = yield* readSprintInProject(client, selection, input.targetId)
   if (destination.status === 'completed') {
@@ -191,7 +190,7 @@ const move = Effect.gen(function* () {
 })
 
 const createEpic = Effect.gen(function* () {
-  const input = yield* form(CreateEpic)
+  const input = yield* form(HttpServerRequest.schemaBodyUrlParams(CreateEpic))
   const { context, target, selection } = yield* planningWrite(input)
   const client = yield* binding
   const { epic } = yield* epicLookups(client, selection.workspace)

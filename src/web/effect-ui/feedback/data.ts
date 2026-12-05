@@ -35,7 +35,12 @@ export const readSource = (sourceId: string, status: string): Effect.Effect<Sour
     const workspace = selection.kind === 'workspace' || selection.kind === 'project' ? selection.workspace : undefined
     const data = yield* coreResult(
       FeedbackDetailSchema,
-      services.core.webFeedbackDetail(browserRequest(services.request), sourceId, status, workspace?.id),
+      services.core.webFeedbackDetail({
+        request: browserRequest(services.request),
+        sourceId,
+        status,
+        workspaceId: workspace?.id,
+      }),
     )
     if (selection.kind === 'project' && data.projectId !== selection.project.id) {
       return yield* new ScopeError(HTTP_NOT_FOUND, 'Feedback source not found.')

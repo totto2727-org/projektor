@@ -1,6 +1,6 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm'
-import { String, Array, Iterable, Predicate, Number, Effect } from 'effect'
+import { Array, Iterable, Predicate, Number, Effect } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
@@ -222,24 +222,18 @@ const resolveAncestorChain = async function resolveAncestorChain(
   page: Pick<WikiPageChange, 'pageId' | 'parentId'>,
 ): Promise<string[]> {
   const chain = [page.pageId]
-  // oxlint-disable-next-line rules/no-let -- The cursor advances up the current parent chain until the depth or root limit.
-  let cur = page.parentId
-  while (
-    Predicate.isNotNullish(cur) &&
-    String.isNonEmpty(cur) &&
-    chain.length <= Number.increment(WIKI_MAX_NESTING_DEPTH)
-  ) {
+  const visitParent = async (cur: string | null | undefined): Promise<void> => {
+    if (!isNonEmptyText(cur) || chain.length > Number.increment(WIKI_MAX_NESTING_DEPTH)) {
+      return
+    }
     chain.push(cur)
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Each parent lookup supplies the next ancestor ID until the chain ends or reaches the depth limit.
     const row = await ctx.db
       .prepare('SELECT parent_id FROM wiki_pages WHERE id = ? AND workspace_id = ?')
       .bind(cur, ctx.workspaceId)
       .first<{ parent_id: string | null }>()
-    if (!isNonEmptyText(row?.parent_id)) {
-      break
-    }
-    cur = row.parent_id
+    await visitParent(row?.parent_id)
   }
+  await visitParent(page.parentId)
   return chain
 }
 
@@ -316,8 +310,7 @@ const insertNotifications = async function insertNotifications(
   }
   const now = currentEpochSeconds()
   const values = deliverable.map((delivery) => ({
-    // oxlint-disable-next-line rules/no-raw-crypto -- Allocate notification IDs synchronously in delivery order before batch inserts.
-    id: crypto.randomUUID(),
+    id: SecureRandom.uuidV4Unsafe(),
     workspaceId: ctx.workspaceId,
     userId: delivery.userId,
     pageId: delivery.pageId,
@@ -335,11 +328,9 @@ const insertNotifications = async function insertNotifications(
    * multi-column inserts — same rationale as wiki-links.ts's LINK_INSERT_CHUNK_SIZE).
    */
   const NOTIFICATION_INSERT_CHUNK_SIZE = 8
-  // oxlint-disable-next-line rules/no-for-loops -- Insert eight recipients per D1 statement and stop issuing batches if a write fails.
-  for (const batch of Iterable.chunksOf(values, NOTIFICATION_INSERT_CHUNK_SIZE)) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Wait for this notification batch to commit before starting the next one.
+  await globalThis.Array.fromAsync(Iterable.chunksOf(values, NOTIFICATION_INSERT_CHUNK_SIZE), async (batch) => {
     await orm.insert(schema.wikiNotifications).values(batch)
-  }
+  })
 }
 
 /*

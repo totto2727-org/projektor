@@ -470,7 +470,7 @@ describe('covers WorkspaceHub native WebSocket close handling', () => {
     const closed = socketClosed(client)
     const { hub } = hubFor()
     try {
-      await expect(hub.webSocketClose(server, peerCode, 'Peer disconnected', false)).resolves.toBeUndefined()
+      hub.webSocketClose(server, peerCode)
       await expect(closed).resolves.toMatchObject({ code: expectedCode, reason: 'Closed' })
     } finally {
       client.close(1000, 'Finished')

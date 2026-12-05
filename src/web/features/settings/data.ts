@@ -27,7 +27,10 @@ export const groupCommands = {
     groupId: string,
     input: { projectId: string; role: 'viewer' | 'member' | 'admin' },
   ): CoreResult<typeof SettingsOkSchema.Type> =>
-    coreResult(SettingsOkSchema, ctx.core.webSetGroupGrant(ctx.proof, groupId, input.projectId, input.role)),
+    coreResult(
+      SettingsOkSchema,
+      ctx.core.webSetGroupGrant(ctx.proof, { groupId, projectId: input.projectId, role: input.role }),
+    ),
   removeGroupGrant: (
     ctx: BrowserCommandClient,
     groupId: string,

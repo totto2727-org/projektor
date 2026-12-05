@@ -148,9 +148,7 @@ const reparentChildrenOfPurgedPages = async function reparentChildrenOfPurgedPag
       idsByTarget.set(target, [id])
     }
   })
-  // oxlint-disable-next-line rules/no-for-loops -- Reparent each group to its surviving ancestor in order and stop before later groups on failure.
-  for (const [target, purgedIds] of idsByTarget) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Finish all D1 chunks for this target before starting the next target or attachment cleanup.
+  await globalThis.Array.fromAsync(idsByTarget, async ([target, purgedIds]) => {
     await inChunks(purgedIds, async (chunk) => {
       await orm
         .update(schema.wikiPages)
@@ -158,7 +156,7 @@ const reparentChildrenOfPurgedPages = async function reparentChildrenOfPurgedPag
         .where(and(inArray(schema.wikiPages.parentId, chunk), isNull(schema.wikiPages.deletedAt)))
       return []
     })
-  }
+  })
 }
 
 const purgeWikiPageRows = async function purgeWikiPageRows(

@@ -112,97 +112,92 @@ const loadArtifacts = Effect.fn('loadArtifacts')(function* (directory: string) {
   return [apiModules, coreModules, doDirectory] as const
 })
 
-export const makeInlineApiLayer = async function makeInlineApiLayer(
-  directory: string,
-): Promise<Layer.Layer<InlineApi>> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The Vite preview host awaits the Worker modules and storage directory before constructing its runtime layer.
-  const [apiModules, coreModules, doDirectory] = await Effect.runPromise(
-    loadArtifacts(directory).pipe(
-      Effect.provide(artifactFileServices),
-      Effect.mapError((error) => (PlatformError.isPlatformError(error) ? (error.cause ?? error) : error)),
-    ),
+const makeInlineApi = Effect.fn('makeInlineApi')(function* (directory: string) {
+  const [apiModules, coreModules, doDirectory] = yield* loadArtifacts(directory).pipe(
+    Effect.provide(artifactFileServices),
+    Effect.mapError((error) => (PlatformError.isPlatformError(error) ? (error.cause ?? error) : error)),
   )
   const resolvedBindings = MutableRef.make<
     { api: WorkerdConfig.Worker_Binding[]; core: WorkerdConfig.Worker_Binding[] } | undefined
   >(undefined)
-  return Layer.succeed(
-    InlineApi,
-    InlineApi.of({
-      api: {
-        bind: Effect.gen(function* () {
-          const context = yield* PluginContext.PluginContext
-          // Resolve native storage hooks only for Core, in this runtime's plugin map.
-          const core = yield* Effect.all(coreWorkerOptions.bindings)
-          const api = yield* Effect.all(apiWorkerOptions.bindings).pipe(
-            Effect.provideService(PluginContext.PluginContext, {
-              ...context,
-              worker: {
-                ...apiWorkerOptions,
-                compatibilityDate: deployment.api.compatibility.date,
-                compatibilityFlags: deployment.api.compatibility.flags,
-                modules: [],
-              },
-            }),
-          )
-          Iterable.forEach(api, (binding) => {
-            if (Predicate.isNotNullish(binding.name) && ['DB', 'KV', 'R2'].includes(binding.name)) {
-              throw new InlineWorkerGraphError({
-                message: `Public API fixture unexpectedly received storage: ${binding.name}`,
-              })
-            }
-          })
-          MutableRef.set(resolvedBindings, { api, core })
-          return yield* coreServiceBinding
-        }),
-      },
-      defer: Effect.sync((): Plugin.PluginConfig => {
-        const bindings = MutableRef.get(resolvedBindings)
-        if (Predicate.isNullish(bindings)) {
-          throw new InlineWorkerGraphError({ message: 'The native three-Worker graph was not initialized.' })
-        }
-        return {
-          userWorker: { globalOutbound: { name: loopbackNetwork } },
-          services: [
-            { name: loopbackNetwork, network: { allow: ['127.0.0.1/32', '::1/128'] } },
-            { name: apiStorage, disk: { path: doDirectory, writable: true } },
-            {
-              name: fixtureServices.core,
-              worker: {
-                modules: coreModules,
-                compatibilityDate: deployment.core.compatibility.date,
-                compatibilityFlags: deployment.core.compatibility.flags,
-                bindings: bindings.core,
-                globalOutbound: { name: loopbackNetwork },
-              },
+  return InlineApi.of({
+    api: {
+      bind: Effect.gen(function* () {
+        const context = yield* PluginContext.PluginContext
+        // Resolve native storage hooks only for Core, in this runtime's plugin map.
+        const core = yield* Effect.all(coreWorkerOptions.bindings)
+        const api = yield* Effect.all(apiWorkerOptions.bindings).pipe(
+          Effect.provideService(PluginContext.PluginContext, {
+            ...context,
+            worker: {
+              ...apiWorkerOptions,
+              compatibilityDate: deployment.api.compatibility.date,
+              compatibilityFlags: deployment.api.compatibility.flags,
+              modules: [],
             },
-            {
-              name: fixtureServices.api,
-              worker: {
-                modules: apiModules,
-                compatibilityDate: deployment.api.compatibility.date,
-                compatibilityFlags: deployment.api.compatibility.flags,
-                bindings: bindings.api,
-                globalOutbound: { name: loopbackNetwork },
-                durableObjectStorage: { localDisk: apiStorage },
-                durableObjectNamespaces: apiWorkerOptions.durableObjectNamespaces.map((namespace) => ({
-                  className: namespace.className,
-                  enableSql: namespace.sql,
-                  uniqueKey: `projektor-e2e-api-${namespace.className}`,
-                })),
-              },
-            },
-          ],
-          // Only API has a fixture socket. Core has no public or loopback HTTP listener.
-          sockets: [
-            {
-              name: 'projektor-e2e-api-fixture',
-              address: '127.0.0.1:4392',
-              service: { name: fixtureServices.api },
-              http: {},
-            },
-          ],
-        }
+          }),
+        )
+        Iterable.forEach(api, (binding) => {
+          if (Predicate.isNotNullish(binding.name) && ['DB', 'KV', 'R2'].includes(binding.name)) {
+            throw new InlineWorkerGraphError({
+              message: `Public API fixture unexpectedly received storage: ${binding.name}`,
+            })
+          }
+        })
+        MutableRef.set(resolvedBindings, { api, core })
+        return yield* coreServiceBinding
       }),
+    },
+    defer: Effect.sync((): Plugin.PluginConfig => {
+      const bindings = MutableRef.get(resolvedBindings)
+      if (Predicate.isNullish(bindings)) {
+        throw new InlineWorkerGraphError({ message: 'The native three-Worker graph was not initialized.' })
+      }
+      return {
+        userWorker: { globalOutbound: { name: loopbackNetwork } },
+        services: [
+          { name: loopbackNetwork, network: { allow: ['127.0.0.1/32', '::1/128'] } },
+          { name: apiStorage, disk: { path: doDirectory, writable: true } },
+          {
+            name: fixtureServices.core,
+            worker: {
+              modules: coreModules,
+              compatibilityDate: deployment.core.compatibility.date,
+              compatibilityFlags: deployment.core.compatibility.flags,
+              bindings: bindings.core,
+              globalOutbound: { name: loopbackNetwork },
+            },
+          },
+          {
+            name: fixtureServices.api,
+            worker: {
+              modules: apiModules,
+              compatibilityDate: deployment.api.compatibility.date,
+              compatibilityFlags: deployment.api.compatibility.flags,
+              bindings: bindings.api,
+              globalOutbound: { name: loopbackNetwork },
+              durableObjectStorage: { localDisk: apiStorage },
+              durableObjectNamespaces: apiWorkerOptions.durableObjectNamespaces.map((namespace) => ({
+                className: namespace.className,
+                enableSql: namespace.sql,
+                uniqueKey: `projektor-e2e-api-${namespace.className}`,
+              })),
+            },
+          },
+        ],
+        // Only API has a fixture socket. Core has no public or loopback HTTP listener.
+        sockets: [
+          {
+            name: 'projektor-e2e-api-fixture',
+            address: '127.0.0.1:4392',
+            service: { name: fixtureServices.api },
+            http: {},
+          },
+        ],
+      }
     }),
-  )
-}
+  })
+})
+
+export const makeInlineApiLayer = (directory: string): Layer.Layer<InlineApi, unknown> =>
+  Layer.effect(InlineApi, makeInlineApi(directory))

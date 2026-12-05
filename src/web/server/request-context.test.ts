@@ -1,5 +1,5 @@
 import type { D1Database } from '@cloudflare/workers-types'
-import { Predicate } from 'effect'
+import { Data, Predicate } from 'effect'
 import { assert, afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
@@ -10,12 +10,13 @@ import { schema } from '#db'
 import { listProjects } from '#services'
 import { resetAuthCachesForTests } from '#services/authentication.ts'
 import type { BrowserAuthEnvironment } from '#services/authentication.ts'
-import { parseStoredJson } from '#tests/kv-json.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
 import { loadRequestScope } from './request-context.ts'
-import { testEnvironment } from './test/resources.ts'
+import { inMemoryKV, testEnvironment } from './test/resources.ts'
+
+class FixtureSqlFailure extends Data.TaggedError('FixtureSqlFailure')<{ message: string }> {}
 
 const session: AuthSession = {
   user: { id: 'user-a', email: 'a@example.test', name: 'A' },
@@ -213,27 +214,9 @@ const verifyPreAuthRejection = async function verifyPreAuthRejection(
 }
 
 const createScopeEnvironment = function createScopeEnvironment(db: D1Database): BrowserAuthEnvironment {
-  const cache = new Map<string, string>()
   return {
     DB: db,
-    KV: {
-      // oxlint-disable-next-line typescript/require-await -- KVNamespace.get is Promise-based; this in-memory adapter reads its Map synchronously.
-      get: async (key: string, type?: string) => {
-        const value = cache.get(key)
-        if (Predicate.isNullish(value)) {
-          // oxlint-disable-next-line unicorn/no-null -- Missing KV entries use the native null result required by the binding contract.
-          return null
-        }
-        if (type === 'json') {
-          return parseStoredJson(value)
-        }
-        return value
-      },
-      // oxlint-disable-next-line typescript/require-await -- KVNamespace.put is Promise-based; this in-memory adapter stores values synchronously.
-      put: async (key: string, value: string) => {
-        cache.set(key, value)
-      },
-    } as unknown as KVNamespace,
+    KV: inMemoryKV(),
     ENVIRONMENT: 'development',
     DEV_USER_EMAIL: session.user.email,
     CF_ACCESS_TEAM_DOMAIN: 'team.example.test',
@@ -266,8 +249,7 @@ const setupScopeLoader = function setupScopeLoader(context: ScopeLoaderTestConte
       INSERT INTO user_group_members (group_id,user_id,added_by,added_at) VALUES ('group-a','user-a','user-a',1);
       INSERT INTO group_project_grants (group_id,project_id,role) VALUES ('group-a','project-a','viewer');
     `)
-  // oxlint-disable-next-line rules/require-tagged-error -- Native fetch rejects ordinary Error values; the fixture detects any unexpected network path.
-  const externalFetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('No external/API fetch'))
+  const externalFetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.error())
   context.restoreFetch = () => {
     externalFetch.mockRestore()
   }
@@ -466,8 +448,7 @@ describe('browser database and decoding failures', () => {
     scopeFixture: { load, prepare },
   }) => {
     prepare.mockImplementationOnce(() => {
-      // oxlint-disable-next-line rules/require-tagged-error -- SQLite driver failures are ordinary native Error values; this verifies credentials remain redacted.
-      throw new Error('secret SQL credential')
+      throw new FixtureSqlFailure({ message: 'secret SQL credential' })
     })
     const [result] = await Promise.allSettled([load()])
     assert(result.status === 'rejected', 'Expected the SQL failure to reject the request')

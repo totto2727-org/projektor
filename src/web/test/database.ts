@@ -5,6 +5,8 @@ import { String, Predicate } from 'effect'
 
 import { migratedDb } from '#db/test/helpers.ts'
 
+import { promiseOperation } from './promise-operation.ts'
+
 type SqliteRow = Record<string, SQLOutputValue>
 
 interface SqliteResult<Row> {
@@ -35,32 +37,31 @@ export const createTestDatabase = function createTestDatabase(): {
   const prepare = function prepare(query: string, values: SQLInputValue[] = []): SqliteStatement {
     return {
       bind: (...parameters: unknown[]) => prepare(query, parameters as SQLInputValue[]),
-      // oxlint-disable-next-line typescript/require-await -- D1's all() contract is Promise-based while the local SQLite query is synchronous.
-      all: async () => ({ success: true, results: sqlite.prepare(query).all(...values), meta: {} }),
-      // oxlint-disable-next-line typescript/require-await -- D1's raw() contract is Promise-based while the local SQLite query is synchronous.
-      raw: async () => {
+      all: promiseOperation((): SqliteResult<SqliteRow> => ({
+        success: true,
+        results: sqlite.prepare(query).all(...values),
+        meta: {},
+      })),
+      raw: promiseOperation(() => {
         const statement = sqlite.prepare(query)
         statement.setReturnArrays(true)
         return statement.all(...values)
-      },
-      // oxlint-disable-next-line typescript/require-await -- D1's first() contract is Promise-based while the local SQLite query is synchronous.
-      first: async (column?: string) => {
+      }),
+      first: promiseOperation((column?: string) => {
         const row = sqlite.prepare(query).get(...values)
         // oxlint-disable-next-line unicorn/no-null -- D1 first() returns null for an absent row or column.
         return Predicate.isNotNullish(column) && String.isNonEmpty(column) ? (row?.[column] ?? null) : (row ?? null)
-      },
-      // oxlint-disable-next-line typescript/require-await -- D1's run() contract is Promise-based while the local SQLite write is synchronous.
-      run: async () => {
+      }),
+      run: promiseOperation((): SqliteResult<never> => {
         const result = sqlite.prepare(query).run(...values)
         return { success: true, results: [], meta: { changes: Number(result.changes) } }
-      },
+      }),
     }
   }
   const db = {
     prepare,
     batch: async (statements: D1PreparedStatement[]) =>
-      // oxlint-disable-next-line typescript/promise-function-async -- D1 batch consumes each native all() promise concurrently without an extra async wrapper.
-      Promise.all(statements.map((statement) => statement.all())),
+      Promise.all(statements.map(async (statement) => statement.all())),
   } as unknown as D1Database
   return {
     db,

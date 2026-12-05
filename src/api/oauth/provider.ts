@@ -1,7 +1,8 @@
 import { OAuthProvider } from '@cloudflare/workers-oauth-provider'
+import { Effect, Option, Result } from 'effect'
 
 import { readBearerToken } from '#api/auth/bearer.ts'
-import { bumpRateCounter } from '#api/middleware/rate-limit.ts'
+import { bumpRateCounterEffect } from '#api/middleware/rate-limit.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
 import {
@@ -72,16 +73,16 @@ export const createOAuthProvider = function createOAuthProvider(app: OAuthFetchH
  *
  * @param {Request} request The OAuth request received by the Worker.
  * @param {ApiEnv} env The API bindings and settings for the request counter.
- * @returns {Promise<Response | undefined>} The rate-limit or counter-unavailable response, or undefined when processing can continue.
+ * @returns {Effect.Effect<Option.Option<Response>>} The rate-limit or counter-unavailable response, or none when processing can continue.
  */
-export const oauthProviderRateLimited = async function oauthProviderRateLimited(
+export const oauthProviderRateLimited = Effect.fn('projektor.api.oauth.rateLimit')(function* (
   request: Request,
   env: ApiEnv,
-): Promise<Response | undefined> {
+) {
   const { pathname } = new URL(request.url)
   const isRegistration = pathname === REGISTRATION_ENDPOINT && request.method === 'POST'
   if (pathname !== TOKEN_ENDPOINT && !isRegistration) {
-    return undefined
+    return Option.none()
   }
 
   const ip = request.headers.get('CF-Connecting-IP') ?? '127.0.0.1'
@@ -90,28 +91,28 @@ export const oauthProviderRateLimited = async function oauthProviderRateLimited(
   // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
   const endpoint = isRegistration ? 'oauth-registration' : 'oauth-token'
 
-  try {
+  const count = yield* Effect.result(bumpRateCounterEffect(env, `${endpoint}:${ip}`, windowSecs))
+  if (Result.isFailure(count)) {
     // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
-    const count = await bumpRateCounter(env, `${endpoint}:${ip}`, windowSecs)
-    if (count <= limit) {
-      return undefined
-    }
-  } catch (error) {
-    // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
-    hostDiagnostics.error('OAuth rate-limit counter unavailable', { endpoint, err: String(error) })
+    hostDiagnostics.error('OAuth rate-limit counter unavailable', { endpoint, err: String(count.failure) })
     // A registration creates a new KV record for an anonymous caller.
     if (isRegistration) {
-      return Response.json({ error: 'temporarily_unavailable' }, { status: 503 })
+      return Option.some(Response.json({ error: 'temporarily_unavailable' }, { status: 503 }))
     }
-    return undefined
+    return Option.none()
+  }
+  if (count.success <= limit) {
+    return Option.none()
   }
 
-  return Response.json(
-    // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
-    {
-      error: 'slow_down',
-      error_description: isRegistration ? 'Too many registration requests' : 'Too many token requests',
-    },
-    { headers: { 'Retry-After': String(windowSecs) }, status: 429 },
+  return Option.some(
+    Response.json(
+      // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
+      {
+        error: 'slow_down',
+        error_description: isRegistration ? 'Too many registration requests' : 'Too many token requests',
+      },
+      { headers: { 'Retry-After': String(windowSecs) }, status: 429 },
+    ),
   )
-}
+})

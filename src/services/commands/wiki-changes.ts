@@ -208,15 +208,11 @@ const matchSubtreeWatches = async function matchSubtreeWatches(
     subtreeRootIds,
   }: { pending: Map<string, string>; matched: Set<string>; subtreeRootIds: ReadonlySet<string> },
 ): Promise<void> {
-  // oxlint-disable-next-line rules/no-for-loops -- Stop when all watches are resolved or the ancestor depth limit is reached.
-  for (
-    // oxlint-disable-next-line rules/no-let -- The depth advances one batched ancestor level at a time.
-    let depth = 0;
-    depth < Number.increment(WIKI_MAX_NESTING_DEPTH) && Boolean(pending.size);
-    depth = Number.increment(depth)
-  ) {
+  const visitLevel = async (depth: number): Promise<void> => {
+    if (depth > WIKI_MAX_NESTING_DEPTH || !pending.size) {
+      return
+    }
     const frontier = [...new Set(pending.values())]
-    // oxlint-disable-next-line eslint/no-await-in-loop -- The returned parents determine which unmatched candidates advance to the next depth.
     const rows = await selectInChunks(orm, frontier, (chunk) =>
       orm
         .select({ id: schema.wikiPages.id, parentId: schema.wikiPages.parentId })
@@ -235,7 +231,10 @@ const matchSubtreeWatches = async function matchSubtreeWatches(
         pending.set(candidate, parent)
       }
     })
+    await visitLevel(Number.increment(depth))
   }
+  const candidateDepth = 0
+  await visitLevel(candidateDepth)
 }
 
 const watchedPageIds = async function watchedPageIds(

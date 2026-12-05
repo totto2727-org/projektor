@@ -13,15 +13,11 @@ const projectA = {
   name: 'Project A',
   key: 'A',
   slug: 'a',
-  // oxlint-disable-next-line unicorn/no-null -- Project DTOs represent a missing description explicitly.
-  description: null,
   workspace_id: workspace.id,
   workspace_name: workspace.name,
   workspace_slug: workspace.slug,
   open_issue_count: 1,
   backlog_issue_count: 0,
-  // oxlint-disable-next-line unicorn/no-null -- Active project DTOs have a null archive time.
-  archived_at: null,
   created_at: 1,
   updated_at: 1,
 }

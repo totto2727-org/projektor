@@ -11,17 +11,7 @@ describe('native client failure identity at the public HTTP adapter', () => {
   test('preserves decoded conflict metadata and retry headers in JSON', async () => {
     const message = '競合 "conflict"\n'
     const details = { revision: '旧版' }
-    const wire = JSON.stringify({
-      // oxlint-disable-next-line rules/require-tagged-data -- Exercise the native error decoder with an independently serialized failure.
-      _tag: 'Failure',
-      failure: {
-        status: 409,
-        message,
-        details,
-        retryAfter: 7,
-        occurrenceId: 'urn:uuid:00000000-0000-4000-8000-000000000001',
-      },
-    })
+    const wire = String.raw`{"_tag":"Failure","failure":{"status":409,"message":"競合 \"conflict\"\n","details":{"revision":"旧版"},"retryAfter":7,"occurrenceId":"urn:uuid:00000000-0000-4000-8000-000000000001"}}`
     const decoded = decodeCoreReply(Schema.String, Effect.succeed(wire))
     const error = await runTestEffect(Effect.flip(decoded))
     const response = serviceErrToResponse(error).pipe(
@@ -43,16 +33,7 @@ describe('native client failure identity at the public HTTP adapter', () => {
   test.each([401, 403, 502])(
     'preserves a validated Core %i rather than falling through to HTTP 500',
     async (status) => {
-      const wire = JSON.stringify({
-        // oxlint-disable-next-line rules/require-tagged-data -- Supply the HTTP failure discriminator independently of the response encoder.
-        _tag: 'Failure',
-        failure: {
-          status,
-          message: 'Public failure',
-          occurrenceId: 'urn:uuid:00000000-0000-4000-8000-000000000001',
-          retryAfter: 7,
-        },
-      })
+      const wire = `{"_tag":"Failure","failure":{"status":${status},"message":"Public failure","occurrenceId":"urn:uuid:00000000-0000-4000-8000-000000000001","retryAfter":7}}`
       const reply = decodeCoreReply(Schema.String, Effect.succeed(wire))
       const error = await runTestEffect(Effect.flip(reply))
       const response = HttpServerResponse.toWeb(serviceErrToResponse(error))

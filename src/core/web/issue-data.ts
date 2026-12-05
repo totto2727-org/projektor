@@ -40,9 +40,15 @@ const withReviewTargets = <Row extends { id: string }>(
   targets: ReadonlyMap<string, ReviewTarget[]>,
 ): Row & { reviewTargets: ReviewTarget[] } => ({ ...issue, reviewTargets: targets.get(issue.id) ?? [] })
 
+export interface IssueLocator {
+  workspaceId: string
+  identifier: string
+  projectId?: string
+}
+
 export const readDataIssue = function readDataIssue(
   scope: RequestScope,
-  { workspaceId, identifier, projectId }: { workspaceId: string; identifier: string; projectId?: string },
+  { workspaceId, identifier, projectId }: IssueLocator,
 ): IssueRead<Issue> {
   return Effect.gen(function* () {
     const { db } = yield* RequestServices

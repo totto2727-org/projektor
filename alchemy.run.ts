@@ -17,7 +17,6 @@ export const DeploymentState = Layer.unwrap(
     Effect.map((dev) => (dev ? localState() : Cloudflare.state())),
   ),
 )
-
 export default Stack(
   'projektor',
   { state: DeploymentState, providers: Cloudflare.providers() },

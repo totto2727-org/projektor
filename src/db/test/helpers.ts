@@ -6,6 +6,7 @@ import { Effect, FileSystem, Iterable, Layer, Path, String } from 'effect'
 import type { PlatformError } from 'effect'
 
 import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 const FTS5_PATTERN = new RegExp(`\\b${asciiCaseInsensitiveSource('fts5')}\\b`, 'u')
 const SEARCH_TABLE_PATTERN = new RegExp(
@@ -18,8 +19,7 @@ const migrationFileServices = Layer.merge(NodeFileSystem.layer, NodePath.layer)
 const runMigrationFileEffect = async function runMigrationFileEffect<A>(
   program: Effect.Effect<A, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path>,
 ): Promise<A> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- Node tests await migration filesystem effects through this fixture boundary.
-  return Effect.runPromise(
+  return runTestEffect(
     program.pipe(
       Effect.provide(migrationFileServices),
       Effect.mapError((failure) => failure.cause ?? failure),

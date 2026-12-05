@@ -1,4 +1,3 @@
-/* oxlint-disable unicorn/max-nested-calls -- The native HTML builder mirrors the semantic element tree for forms and tables. */
 import { Array, Predicate, Schema } from 'effect'
 import { Head } from 'effect/ui'
 import { Html, HtmlHead } from 'effect/ui/html'
@@ -166,26 +165,22 @@ const heatmapQuery = (window: typeof MetricsWindowSchema.Type, prefix: string): 
     prefix,
   })
 
+const HeatmapRow = Schema.Struct({
+  path: Schema.String,
+  label: Schema.String,
+  issues: Schema.String,
+  events: Schema.String,
+  folder: Schema.Boolean,
+})
+const HeatmapView = Schema.Struct({ total: Schema.Number, rows: Schema.Array(HeatmapRow) })
+
 export const MetricsPage = Html.component({
   name: 'ProjektorMetrics',
   props: Schema.Struct({
     ...ProjectFrame.fields,
     window: MetricsWindowSchema,
     flow: MetricsSchema,
-    heatmap: Schema.optional(
-      Schema.Struct({
-        total: Schema.Number,
-        rows: Schema.Array(
-          Schema.Struct({
-            path: Schema.String,
-            label: Schema.String,
-            issues: Schema.String,
-            events: Schema.String,
-            folder: Schema.Boolean,
-          }),
-        ),
-      }),
-    ),
+    heatmap: Schema.optional(HeatmapView),
   }),
   model: Schema.Literal('Static'),
   message: Schema.Never,
@@ -195,6 +190,37 @@ export const MetricsPage = Html.component({
   head: ({ props }) => [Head.title(`Metrics · ${props.projectName} · Projektor`), HtmlHead.lang('en')],
   view: (html) => {
     const { target, projectHref, projectName, window, flow, heatmap } = html.props
+    const granularity = html.select
+      .class(field)
+      .attr('name', 'granularity')
+      .children(
+        html.option
+          .attr('value', 'day')
+          .selected(window.granularity === 'day')
+          .children('Daily'),
+        html.option
+          .attr('value', 'week')
+          .selected(window.granularity === 'week')
+          .children('Weekly'),
+      )
+    const heatmapMode = html.select
+      .class(field)
+      .attr('name', 'heatmapMode')
+      .children(
+        html.option
+          .attr('value', 'claims')
+          .selected(window.heatmapMode === 'claims')
+          .children('Claims'),
+        html.option
+          .attr('value', 'contention')
+          .selected(window.heatmapMode === 'contention')
+          .children('Contention'),
+      )
+    const prefix = html.input
+      .class(field)
+      .attr('name', 'prefix')
+      .attr('maxlength', String(MAX_HEATMAP_PREFIX_LENGTH))
+      .value(window.prefix)
     const filter = html.form
       .attr('method', 'get')
       .attr('action', METRICS)
@@ -211,46 +237,9 @@ export const MetricsPage = Html.component({
           'To (UTC)',
           html.input.class(field).attr('type', 'date').attr('name', 'until').attr('required', '').value(window.until),
         ),
-        html.label.children(
-          'Bucket size',
-          html.select
-            .class(field)
-            .attr('name', 'granularity')
-            .children(
-              html.option
-                .attr('value', 'day')
-                .selected(window.granularity === 'day')
-                .children('Daily'),
-              html.option
-                .attr('value', 'week')
-                .selected(window.granularity === 'week')
-                .children('Weekly'),
-            ),
-        ),
-        html.label.children(
-          'Heatmap mode',
-          html.select
-            .class(field)
-            .attr('name', 'heatmapMode')
-            .children(
-              html.option
-                .attr('value', 'claims')
-                .selected(window.heatmapMode === 'claims')
-                .children('Claims'),
-              html.option
-                .attr('value', 'contention')
-                .selected(window.heatmapMode === 'contention')
-                .children('Contention'),
-            ),
-        ),
-        html.label.children(
-          'Code path prefix',
-          html.input
-            .class(field)
-            .attr('name', 'prefix')
-            .attr('maxlength', String(MAX_HEATMAP_PREFIX_LENGTH))
-            .value(window.prefix),
-        ),
+        html.label.children('Bucket size', granularity),
+        html.label.children('Heatmap mode', heatmapMode),
+        html.label.children('Code path prefix', prefix),
         Button(html, { props: { type: 'submit' } })
           .class(panel)
           .children('Apply filters'),

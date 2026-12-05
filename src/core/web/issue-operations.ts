@@ -27,6 +27,7 @@ import { listWorkspaceMembers } from '#services/workspaces.ts'
 import { loadBrowserScope, publicWebFailure } from './authentication.ts'
 import { checkedPageRead, authorizeDataEntity, requireDataWorkspace } from './data-context.ts'
 import * as data from './issue-data.ts'
+import type { IssueLocator } from './issue-data.ts'
 import { CoreReadServices } from './read-services.ts'
 import type { RequestScope, WebRequest } from './scope.ts'
 
@@ -46,20 +47,19 @@ export const webRead = function webRead<A, E>(
   }).pipe(Effect.mapError(publicWebFailure))
 }
 
-type IssueReadArguments = [request: WebRequest, workspaceId: string, identifier: string, projectId?: string]
+type IssueReadArguments = [request: WebRequest, locator: IssueLocator]
 
-type IssueSearchArguments = [
-  request: WebRequest,
-  workspaceId: string,
-  query: string,
-  projectId?: string,
-  review?: ReviewFilter,
-]
+interface IssueSearchInput {
+  workspaceId: string
+  query: string
+  projectId?: string
+  review?: ReviewFilter
+}
 
 interface IssueReadHandlers<R> {
   webIssue: (...args: IssueReadArguments) => CoreReply<R>
   webIssuePage: (request: WebRequest, workspaceId: string, query: string) => CoreReply<R>
-  webIssueSearch: (...args: IssueSearchArguments) => CoreReply<R>
+  webIssueSearch: (request: WebRequest, input: IssueSearchInput) => CoreReply<R>
   webIssueComments: (...args: IssueReadArguments) => CoreReply<R>
   webIssueLinks: (...args: IssueReadArguments) => CoreReply<R>
   webIssueAttachments: (...args: IssueReadArguments) => CoreReply<R>
@@ -90,13 +90,10 @@ const makeRelatedIssueHandler = function makeRelatedIssueHandler<R, S extends Sc
   reply: IssueReply<R>,
   { name, schema, read }: RelatedIssueOptions<S, A, E>,
 ): (...args: IssueReadArguments) => CoreReply<R, S> {
-  // oxlint-disable-next-line eslint/max-params -- Comments, links and attachments share the positional native RPC used in Web issue data.
-  return (request, workspaceId, identifier, projectId) =>
+  return (request, locator) =>
     reply(name, schema, (env) =>
-      webRead(env, { request, workspaceId, projectId }, (scope) =>
-        Effect.flatMap(data.readDataIssue(scope, { workspaceId, identifier, projectId }), (issue) =>
-          read(scope, issue),
-        ),
+      webRead(env, { ...locator, request }, (scope) =>
+        Effect.flatMap(data.readDataIssue(scope, locator), (issue) => read(scope, issue)),
       ),
     )
 }
@@ -104,12 +101,9 @@ const makeRelatedIssueHandler = function makeRelatedIssueHandler<R, S extends Sc
 export const makeIssueReadHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, never, R>): IssueReadHandlers<R> => {
   const reply = makeIssueReply(envSource)
   return {
-    // oxlint-disable-next-line eslint/max-params -- Web issue lookup sends request, workspace, identifier and optional project as positional native RPC arguments.
-    webIssue: (request: WebRequest, workspaceId: string, identifier: string, projectId?: string): CoreReply<R> =>
+    webIssue: (request, locator) =>
       reply('webIssue', IssueSchema, (env) =>
-        webRead(env, { request, workspaceId, projectId }, (scope) =>
-          data.readDataIssue(scope, { workspaceId, identifier, projectId }),
-        ),
+        webRead(env, { ...locator, request }, (scope) => data.readDataIssue(scope, locator)),
       ),
     webIssuePage: (request: WebRequest, workspaceId: string, query: string): CoreReply<R> =>
       reply('webIssuePage', IssuePageSchema, (env) =>
@@ -119,14 +113,7 @@ export const makeIssueReadHandlers = <R>(envSource: Effect.Effect<CoreEnvironmen
           (scope) => data.readDataIssuePage(scope, workspaceId, new URLSearchParams(query)),
         ),
       ),
-    // oxlint-disable-next-line eslint/max-params -- Web issue search sends request, workspace, query, project and review filter as positional native RPC arguments.
-    webIssueSearch: (
-      request: WebRequest,
-      workspaceId: string,
-      query: string,
-      projectId?: string,
-      review?: ReviewFilter,
-    ): CoreReply<R> =>
+    webIssueSearch: (request, { workspaceId, query, projectId, review }) =>
       reply('webIssueSearch', SearchResultsSchema, (env) =>
         webRead(env, { request, workspaceId, projectId }, (scope) =>
           data.searchDataIssues(scope, workspaceId, { query, projectId, review }),

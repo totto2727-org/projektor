@@ -3,7 +3,6 @@ export {
   ForbiddenError,
   NotFoundError,
   PayloadTooLargeError,
-  ServiceError,
   UnsupportedMediaTypeError,
   ValidationError,
   validationIssues,

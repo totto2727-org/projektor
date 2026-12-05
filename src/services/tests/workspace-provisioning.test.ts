@@ -2,7 +2,7 @@ import { Array, Iterable, Predicate } from 'effect'
 import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { seedDefaultCustomFields } from '#commands/custom-fields.ts'
-import { createWorkspace } from '#commands/workspaces.ts'
+import { initializeWorkspace } from '#commands/workspaces.ts'
 import { runTestCrypto } from '#tests/run-crypto.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
@@ -56,7 +56,9 @@ describe('atomic workspace provisioning', () => {
 
   test('creates ownership and complete default configuration in one batch', async () => {
     const testFixture = fixture()
-    const workspace = await createWorkspace(testFixture.db, 'u', { name: 'Workspace', slug: 'workspace' })
+    const workspace = await runTestCrypto(
+      initializeWorkspace(testFixture.db, 'u', { name: 'Workspace', slug: 'workspace' }),
+    )
     expect(testFixture.batches()).toBe(1)
     expect(testFixture.count('workspaces')).toBe(1)
     expect(
@@ -79,9 +81,9 @@ describe('atomic workspace provisioning', () => {
     const testFixture = fixture()
     testFixture.sqlite.exec(`CREATE TRIGGER fail_template BEFORE INSERT ON wiki_pages WHEN NEW.is_template=1
       BEGIN SELECT RAISE(ABORT,'template failure'); END;`)
-    await expect(createWorkspace(testFixture.db, 'u', { name: 'Workspace', slug: 'workspace' })).rejects.toThrow(
-      'template failure',
-    )
+    await expect(
+      runTestCrypto(initializeWorkspace(testFixture.db, 'u', { name: 'Workspace', slug: 'workspace' })),
+    ).rejects.toThrow('template failure')
     Iterable.forEach(
       [
         'workspaces',
@@ -97,19 +99,19 @@ describe('atomic workspace provisioning', () => {
       },
     )
     testFixture.sqlite.exec('DROP TRIGGER fail_template')
-    await expect(createWorkspace(testFixture.db, 'u', { name: 'Workspace', slug: 'workspace' })).resolves.toMatchObject(
-      {
-        slug: 'workspace',
-      },
-    )
+    await expect(
+      runTestCrypto(initializeWorkspace(testFixture.db, 'u', { name: 'Workspace', slug: 'workspace' })),
+    ).resolves.toMatchObject({
+      slug: 'workspace',
+    })
     expect(testFixture.count('workspaces')).toBe(1)
   })
 
   test('does not leave a tenant when its owner does not exist', async () => {
     const testFixture = fixture()
-    await expect(createWorkspace(testFixture.db, 'missing', { name: 'Workspace', slug: 'workspace' })).rejects.toThrow(
-      'FOREIGN KEY constraint failed',
-    )
+    await expect(
+      runTestCrypto(initializeWorkspace(testFixture.db, 'missing', { name: 'Workspace', slug: 'workspace' })),
+    ).rejects.toThrow('FOREIGN KEY constraint failed')
     expect(testFixture.count('workspaces')).toBe(0)
     expect(testFixture.count('workspace_members')).toBe(0)
   })

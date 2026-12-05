@@ -6,7 +6,7 @@ import { CorePublicError } from 'projektor/core-client'
 import { authMiddleware } from '#api/middleware/auth.ts'
 import { etagMiddleware } from '#api/middleware/etag.ts'
 import { workspaceMiddleware } from '#api/middleware/workspace.ts'
-import { ServiceError } from '#contracts/errors.ts'
+import { isServiceError } from '#contracts/errors.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_INTERNAL_SERVER_ERROR, HTTP_OK } from '#contracts/http-status.ts'
 
@@ -53,7 +53,7 @@ export const requestErrorResponse = (
   error: unknown,
 ): Effect.Effect<HttpServerResponse.HttpServerResponse, never, ApiRequest> =>
   Effect.gen(function* () {
-    if (error instanceof CorePublicError || error instanceof ServiceError) {
+    if (error instanceof CorePublicError || isServiceError(error)) {
       return serviceErrToResponse(error)
     }
     const { request } = yield* ApiRequest
@@ -66,13 +66,22 @@ const runHandler = <Input, R>(
   handle: Handler<Input>,
 ): Effect.Effect<HttpServerResponse.HttpServerResponse, never, R | ApiRequest> =>
   Effect.flatMap(input, (request) => {
-    const response = Effect.tryPromise({
-      try: async () => {
-        const result = handle(request)
-        return Effect.isEffect(result) ? result : Effect.succeed(await result)
-      },
+    const response = Effect.try({
+      try: (): ReturnType<Handler<Input>> => handle(request),
       catch: (error) => error,
-    }).pipe(Effect.flatten, Effect.map(fromApiResponse), Effect.catchDefect(Effect.fail))
+    }).pipe(
+      Effect.flatMap((result) => {
+        if (Effect.isEffect(result)) {
+          return result
+        }
+        if (HttpServerResponse.isHttpServerResponse(result) || result instanceof Response) {
+          return Effect.succeed(result)
+        }
+        return Effect.tryPromise({ try: async () => result, catch: (error) => error })
+      }),
+      Effect.map(fromApiResponse),
+      Effect.catchDefect(Effect.fail),
+    )
     return Effect.matchEffect(response, { onFailure: requestErrorResponse, onSuccess: Effect.succeed })
   })
 

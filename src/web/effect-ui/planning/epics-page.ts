@@ -1,4 +1,3 @@
-/* oxlint-disable unicorn/max-nested-calls -- The native HTML builder mirrors the semantic element tree for forms and tables. */
 import { Schema } from 'effect'
 import { Head } from 'effect/ui'
 import { Html, HtmlHead } from 'effect/ui/html'
@@ -24,6 +23,16 @@ const EpicForm = Html.component({
   update: ({ model }) => model,
   view: (html) => {
     const target = html.props
+    const title = html.input
+      .class(field)
+      .attr('name', 'title')
+      .attr('required', '')
+      .attr('maxlength', String(MAX_ISSUE_TITLE_LENGTH))
+    const description = html.textarea
+      .class(field)
+      .attr('name', 'body')
+      .attr('rows', '5')
+      .attr('maxlength', String(MAX_ISSUE_BODY_LENGTH))
     return html.details.class('rounded-md border border-border p-4').children(
       html.summary.attr('id', 'new-epic').class('cursor-pointer font-medium').children('New epic'),
       html.form
@@ -34,22 +43,8 @@ const EpicForm = Html.component({
         .children(
           html.input.attr('type', 'hidden').attr('name', 'workspaceSlug').value(target.workspaceSlug),
           html.input.attr('type', 'hidden').attr('name', 'projectId').value(target.projectId),
-          html.label.children(
-            'Title (required)',
-            html.input
-              .class(field)
-              .attr('name', 'title')
-              .attr('required', '')
-              .attr('maxlength', String(MAX_ISSUE_TITLE_LENGTH)),
-          ),
-          html.label.children(
-            'Description (Markdown)',
-            html.textarea
-              .class(field)
-              .attr('name', 'body')
-              .attr('rows', '5')
-              .attr('maxlength', String(MAX_ISSUE_BODY_LENGTH)),
-          ),
+          html.label.children('Title (required)', title),
+          html.label.children('Description (Markdown)', description),
           Button(html, { props: { type: 'submit' } })
             .class(control)
             .children('Create epic'),
@@ -88,6 +83,28 @@ export const EpicsPage = Html.component({
   view: (html) => {
     const { target, projectHref, projectName, available, canWrite, issues, statuses, status, priority, next } =
       html.props
+    const statusChoices = statuses.map(({ id, name }) =>
+      html.option
+        .key(id)
+        .attr('value', id)
+        .selected(status === id)
+        .children(name),
+    )
+    const priorityChoices = EpicPriorities.literals.map((value) =>
+      html.option
+        .key(value)
+        .attr('value', value)
+        .selected(priority === value)
+        .children(value),
+    )
+    const statusesField = html.select
+      .class(field)
+      .attr('name', 'statusId')
+      .children(html.option.attr('value', '').children('All statuses'), statusChoices)
+    const prioritiesField = html.select
+      .class(field)
+      .attr('name', 'priority')
+      .children(html.option.attr('value', '').children('All priorities'), priorityChoices)
     const filters = html.form
       .attr('method', 'get')
       .attr('action', EPICS)
@@ -96,74 +113,36 @@ export const EpicsPage = Html.component({
       .children(
         html.input.attr('type', 'hidden').attr('name', 'workspace').value(target.workspaceSlug),
         html.input.attr('type', 'hidden').attr('name', 'projectId').value(target.projectId),
-        html.label.children(
-          'Status',
-          html.select
-            .class(field)
-            .attr('name', 'statusId')
-            .children(
-              html.option.attr('value', '').children('All statuses'),
-              statuses.map(({ id, name }) =>
-                html.option
-                  .key(id)
-                  .attr('value', id)
-                  .selected(status === id)
-                  .children(name),
-              ),
-            ),
-        ),
-        html.label.children(
-          'Priority',
-          html.select
-            .class(field)
-            .attr('name', 'priority')
-            .children(
-              html.option.attr('value', '').children('All priorities'),
-              EpicPriorities.literals.map((value) =>
-                html.option
-                  .key(value)
-                  .attr('value', value)
-                  .selected(priority === value)
-                  .children(value),
-              ),
-            ),
-        ),
+        html.label.children('Status', statusesField),
+        html.label.children('Priority', prioritiesField),
         Button(html, { props: { type: 'submit' } })
           .class(control)
           .children('Apply filters'),
       )
-    const table = html.div
-      .class('overflow-x-auto')
+    const headings = ['Epic', 'Status', 'Priority', 'Child issues'].map((name) =>
+      html.th.key(name).attr('scope', 'col').class('border-b border-border p-2').children(name),
+    )
+    const rows = issues.map((issue) => {
+      const link = html.a.attr('href', issue.href).children(issue.title)
+      return html.tr
+        .key(issue.id)
+        .children(
+          html.th.attr('scope', 'row').class('border-b border-border p-2').children(link),
+          html.td.class('border-b border-border p-2').children(issue.status),
+          html.td.class('border-b border-border p-2 capitalize').children(issue.priority),
+          html.td.class('border-b border-border p-2').children(issue.progress),
+        )
+    })
+    const table = html.table
+      .class('w-full text-left')
       .children(
-        html.table
-          .class('w-full text-left')
-          .children(
-            html.caption.class('sr-only').children('Epics and child issue progress'),
-            html.thead.children(
-              html.tr.children(
-                ['Epic', 'Status', 'Priority', 'Child issues'].map((name) =>
-                  html.th.key(name).attr('scope', 'col').class('border-b border-border p-2').children(name),
-                ),
-              ),
-            ),
-            html.tbody.children(
-              issues.map((issue) =>
-                html.tr
-                  .key(issue.id)
-                  .children(
-                    html.th
-                      .attr('scope', 'row')
-                      .class('border-b border-border p-2')
-                      .children(html.a.attr('href', issue.href).children(issue.title)),
-                    html.td.class('border-b border-border p-2').children(issue.status),
-                    html.td.class('border-b border-border p-2 capitalize').children(issue.priority),
-                    html.td.class('border-b border-border p-2').children(issue.progress),
-                  ),
-              ),
-            ),
-          ),
+        html.caption.class('sr-only').children('Epics and child issue progress'),
+        html.thead.children(html.tr.children(headings)),
+        html.tbody.children(rows),
       )
-    const results = issues.length ? table : html.p.children('No epics match this view.')
+    const results = issues.length
+      ? html.div.class('overflow-x-auto').children(table)
+      : html.p.children('No epics match this view.')
     return html.main
       .class('page-container grid gap-4')
       .children(

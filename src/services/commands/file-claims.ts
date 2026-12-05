@@ -142,11 +142,9 @@ const authorizeClaimHolders = async function authorizeClaimHolders(
   claimsByPath: Map<string, ActiveClaim>,
   force: boolean | undefined,
 ): Promise<void> {
-  // oxlint-disable-next-line rules/no-for-loops -- Check distinct holders in first-seen order before recording conflicts or changing claims.
-  for (const issue of new Set([...claimsByPath.values()].map((claim) => claim.issueId))) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- A denied holder must stop later permission queries and claim writes.
-    await assertIssueAccess(ctx, issue, force === true ? 'edit' : 'read')
-  }
+  await globalThis.Array.fromAsync(new Set(claimsByPath.values().map((claim) => claim.issueId)), async (issue) =>
+    assertIssueAccess(ctx, issue, force === true ? 'edit' : 'read'),
+  )
 }
 
 const rejectContendedClaims = Effect.fn('rejectContendedClaims')(function* (

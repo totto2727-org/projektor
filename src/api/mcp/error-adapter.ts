@@ -1,10 +1,11 @@
 import { Array, Predicate, String } from 'effect'
 import { McpSchema } from 'effect/ai'
+import { SecureRandom } from 'effect/crypto'
 import { CorePublicError } from 'projektor/core-client'
 import { z } from 'zod'
 
-import { ConflictError, NotFoundError, ServiceError, ValidationError, validationIssues } from '#contracts/errors.ts'
-import type { ZodFlattenOutput } from '#contracts/errors.ts'
+import { ConflictError, NotFoundError, ValidationError, isServiceError, validationIssues } from '#contracts/errors.ts'
+import type { ServiceError, ZodFlattenOutput } from '#contracts/errors.ts'
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { HTTP_INTERNAL_SERVER_ERROR } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -141,41 +142,25 @@ export const toMcpError = function toMcpError(
     }
     return toMcpServiceErrorWithDetails(err.message, err.details)
   }
-  if (err instanceof ValidationError) {
-    return toMcpValidationError(err.issues)
-  }
-  if (err instanceof ServiceError) {
-    /*
-     * Only the kinds whose messages are deliberately client-facing are
-     * surfaced (audited 2026-06-30: not_found / forbidden / conflict messages
-     * are controlled domain strings — "Issue not found", "Slug already taken",
-     * or the caller's own key echoed back — never internals). Any other
-     * ServiceError kind is treated as internal so a future subclass can't
-     * leak its message to clients by default. (PROJ-204)
-     */
-    switch (err.kind) {
-      case 'not_found': {
-        return toMcpServiceErrorWithDetails(err.message, err instanceof NotFoundError ? err.details : undefined)
-      }
-      case 'forbidden': {
-        return { code: -32_000, message: err.message }
-      }
-      case 'conflict': {
-        return toMcpServiceErrorWithDetails(err.message, err instanceof ConflictError ? err.details : undefined)
-      }
-      default: {
-        hostDiagnostics.error(`[mcp] unhandled ServiceError kind (request ${requestId}):`, err.kind, err)
-        return rpcErrorWithData(MCP_SERVER_ERROR_CODE, `Internal error (request: ${requestId})`, { requestId })
-      }
+  if (isServiceError(err)) {
+    if (err.kind === 'validation') {
+      return toMcpValidationError(err.issues)
     }
+    if (err.kind === 'not_found' || err.kind === 'conflict') {
+      return toMcpServiceErrorWithDetails(err.message, err.details)
+    }
+    if (err.kind === 'forbidden') {
+      return { code: -32_000, message: err.message }
+    }
+    hostDiagnostics.error(`[mcp] unhandled ServiceError kind (request ${requestId}):`, err.kind, err)
+  } else {
+    hostDiagnostics.error(`[mcp] unhandled error in tools/call (request ${requestId}):`, err)
   }
-  hostDiagnostics.error(`[mcp] unhandled error in tools/call (request ${requestId}):`, err)
   return rpcErrorWithData(MCP_SERVER_ERROR_CODE, `Internal error (request: ${requestId})`, { requestId })
 }
 
 export const publicMcpFailure = function publicMcpFailure(error: unknown): ReturnType<typeof toMcpError> {
-  // oxlint-disable-next-line rules/no-raw-crypto -- Attribute unexpected MCP failures without sharing host diagnostics with clients.
-  return toMcpError(error, crypto.randomUUID())
+  return toMcpError(error, SecureRandom.uuidV4Unsafe())
 }
 
 /*
@@ -381,5 +366,5 @@ export const toToolError = function toToolError(err: unknown, ctx?: ToolErrorCon
   if (err instanceof ValidationError) {
     return toValidationToolError(err)
   }
-  return err instanceof ServiceError ? serviceToolError(err, ctx) : undefined
+  return isServiceError(err) ? serviceToolError(err, ctx) : undefined
 }

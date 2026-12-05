@@ -140,13 +140,12 @@ const loadSeed = (
     }
     const seed = yield* coreResult(
       WikiSeedDataSchema,
-      services.core.webWikiSeed(
-        browserRequest(services.request),
-        selected.workspace.id,
-        services.url.toString(),
-        slugValue,
-        selected.kind === 'project' ? selected.project.id : undefined,
-      ),
+      services.core.webWikiSeed(browserRequest(services.request), {
+        workspaceId: selected.workspace.id,
+        url: services.url.toString(),
+        slug: slugValue,
+        projectId: selected.kind === 'project' ? selected.project.id : undefined,
+      }),
     )
     if (Predicate.isNotNullish(slugValue) && !seed.page) {
       return yield* new ScopeError(HTTP_NOT_FOUND, 'Wiki page not found.')
@@ -388,7 +387,14 @@ const restoreRevision = Effect.fn('Web.wiki.restoreRevision')(function* (
   if (!isRestoreRevision(input)) {
     return yield* new ScopeError(HTTP_BAD_REQUEST, 'A revision and the current page’s base revision are required.')
   }
-  return yield* coreResult(Ok, core.webRestoreWikiRevision(proof, id, input.revisionId, input.baseRevisionId))
+  return yield* coreResult(
+    Ok,
+    core.webRestoreWikiRevision(proof, {
+      slug: id,
+      revisionId: input.revisionId,
+      baseRevisionId: input.baseRevisionId,
+    }),
+  )
 })
 
 const submitManagement = (

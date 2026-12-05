@@ -8,8 +8,7 @@ import type { ListItem, WikiSeedDataSchema } from '#contracts/web-schemas/wiki.t
 
 import { wikiHref, wikiPagePath } from './wiki-paths.ts'
 
-// oxlint-disable-next-line eslint/id-length -- H is the upstream type of the native HTML builder.
-type HtmlBuilder = Html.H<never>
+type HtmlBuilder = View.WithTags<never, unknown, Html.Elements>
 type Node = View.Content<never>
 type Seed = typeof WikiSeedDataSchema.Type
 type WikiRow = typeof ListItem.Type

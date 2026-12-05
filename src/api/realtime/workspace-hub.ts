@@ -1,4 +1,4 @@
-import { Effect, References, String, Array, Predicate, Number, Result, Schema } from 'effect'
+import { String, Array, Iterable, Predicate, Number, Result, Schema } from 'effect'
 import { makeCoreClient } from 'projektor/core-client'
 
 import { apiReply } from '#api/services/reply.ts'
@@ -27,6 +27,11 @@ const subscriptionFilters = Schema.Struct({
   eventTypes: Schema.optional(stringList),
 })
 export type SubscriptionFilters = typeof subscriptionFilters.Type
+
+interface BroadcastRecipient {
+  ws: WebSocket
+  attachment: SocketAttachment
+}
 
 const socketAttachment = structInOrder([
   ['actor', CoreActor],
@@ -247,8 +252,8 @@ export class WorkspaceHub {
     }
   }
 
-  // oxlint-disable-next-line class-methods-use-this, eslint/max-params, typescript/require-await -- Workerd requires four positional close arguments; async preserves Promise<void> and rejects when ws.close throws.
-  public async webSocketClose(ws: WebSocket, code: number, _reason: string, _wasClean: boolean): Promise<void> {
+  // oxlint-disable-next-line class-methods-use-this -- Workerd invokes this hook on the Durable Object instance; only the supplied socket requires handling.
+  public webSocketClose(ws: WebSocket, code: number): void {
     const registered =
       code >= NORMAL_CLOSURE_CODE &&
       code <= LAST_REGISTERED_CLOSE_CODE &&
@@ -258,42 +263,54 @@ export class WorkspaceHub {
     ws.close(replyCode, 'Closed')
   }
 
-  // oxlint-disable-next-line class-methods-use-this, typescript/require-await -- Workerd accepts the callback's async Promise<void> result, preserving rejection when ws.close throws.
-  public async webSocketError(ws: WebSocket, _error: unknown): Promise<void> {
+  // oxlint-disable-next-line class-methods-use-this -- Workerd invokes this hook on the Durable Object instance; only the supplied socket requires handling.
+  public webSocketError(ws: WebSocket): void {
     ws.close(INTERNAL_ERROR_CLOSE_CODE, 'Internal error')
+  }
+
+  private async deliverBroadcast(
+    { ws, attachment }: BroadcastRecipient,
+    event: RealtimeEvent,
+    payload: string,
+  ): Promise<boolean> {
+    try {
+      const refreshed = await this.refreshSnapshot(attachment)
+      ws.serializeAttachment(refreshed)
+      if (!acceptsEvent(refreshed, event)) {
+        return false
+      }
+      ws.send(payload)
+      return true
+    } catch {
+      return false
+    }
   }
 
   public async broadcast(event: RealtimeEvent): Promise<{ recipientCount: number }> {
     const sockets = this.ctx.getWebSockets()
     const payload = JSON.stringify(event)
-    const initialRecipientCount = 0
-    const deliveries = Effect.reduce(
-      sockets,
-      () => initialRecipientCount,
-      (count, ws) =>
-        Effect.catchCause(
-          Effect.suspend(() => {
-            const attachment: unknown = ws.deserializeAttachment()
-            if (!isSocketAttachment(attachment) || attachment.workspaceId !== event.workspaceId) {
-              return Effect.succeed(count)
-            }
-            return Effect.map(Effect.promise(this.refreshSnapshot.bind(this, attachment)), (refreshed) => {
-              ws.serializeAttachment(refreshed)
-              if (!acceptsEvent(refreshed, event)) {
-                return count
-              }
-              ws.send(payload)
-              return Number.increment(count)
-            })
-          }),
-          () => Effect.succeed(count),
-        ),
-    )
-    // Even a long run of foreign sockets is skipped synchronously before the first refresh.
-    // oxlint-disable-next-line rules/no-effect-runtime-run -- The Durable Object RPC awaits one run for the whole broadcast and returns its delivery count.
-    const recipientCount = await Effect.runPromise(
-      Effect.provideService(deliveries, References.PreventSchedulerYield, true),
-    )
+    const eligible = Iterable.filterMap(sockets, (ws): Result.Result<BroadcastRecipient, void> => {
+      try {
+        const attachment: unknown = ws.deserializeAttachment()
+        return isSocketAttachment(attachment) && attachment.workspaceId === event.workspaceId
+          ? Result.succeed({ ws, attachment })
+          : Result.failVoid
+      } catch {
+        return Result.failVoid
+      }
+    })
+    const recipients = eligible[Symbol.iterator]()
+
+    const deliverNext = async (recipientCount: number): Promise<number> => {
+      const next = recipients.next()
+      if (next.done === true) {
+        return recipientCount
+      }
+      const delivered = await this.deliverBroadcast(next.value, event, payload)
+      return deliverNext(delivered ? Number.increment(recipientCount) : recipientCount)
+    }
+    const initialCount = 0
+    const recipientCount = await deliverNext(initialCount)
     return { recipientCount }
   }
 }

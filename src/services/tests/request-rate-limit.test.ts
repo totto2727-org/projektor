@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { ApiRequest } from '#api/http/request.ts'
 import {
-  bumpRateCounter as apiBumpRateCounter,
+  bumpRateCounterEffect as apiBumpRateCounter,
   LIMITER_TIMEOUT_MS as apiTimeout,
   rateLimiterObjectName as apiObjectName,
   rateLimitMiddleware,
@@ -116,7 +116,7 @@ const expectSharedAdapterCounter = async function expectSharedAdapterCounter(
   testFixture: RateLimitFixture,
 ): Promise<void> {
   await expect(
-    apiBumpRateCounter({ ...testFixture.apiEnv, ENVIRONMENT: 'production' }, 'authfail:ip:test', 60),
+    runTestEffect(apiBumpRateCounter({ ...testFixture.apiEnv, ENVIRONMENT: 'production' }, 'authfail:ip:test', 60)),
   ).resolves.toBe(1)
   expect({ timeout: apiTimeout, objectName: apiObjectName }).toStrictEqual({
     timeout: LIMITER_TIMEOUT_MS,
@@ -294,8 +294,8 @@ describe('rate limits through the API binding', () => {
     vi.spyOn(console, 'warn').mockImplementation(Function.constVoid)
     const { DB: _db, ...withoutDatabase } = { ...testFixture.apiEnv, DB: testFixture.db }
     expect(withoutDatabase).not.toHaveProperty('DB')
-    await expect(apiBumpRateCounter(withoutDatabase, 'authfail:ip:test', 60)).resolves.toBe(1)
-    await expect(apiBumpRateCounter(withoutDatabase, 'authfail:ip:test', 60)).resolves.toBe(2)
+    await expect(runTestEffect(apiBumpRateCounter(withoutDatabase, 'authfail:ip:test', 60))).resolves.toBe(1)
+    await expect(runTestEffect(apiBumpRateCounter(withoutDatabase, 'authfail:ip:test', 60))).resolves.toBe(2)
     expect(
       testFixture.sqlite.prepare('SELECT count FROM rate_limit WHERE key = ?').get('authfail:ip:test')?.count,
     ).toBe(2)

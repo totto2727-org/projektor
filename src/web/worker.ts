@@ -180,21 +180,19 @@ const getApplication = async (): Promise<WebApplication> => {
   return active
 }
 
-// oxlint-disable-next-line rules/no-type-predicate -- Native Worker bindings retain their capability methods after validation.
-const isFrontendEnvironment = (env: unknown): env is FrontendEnvironment => {
+const isFrontendEnvironment = (env: FrontendEnvironment): boolean => {
   if (!isWebEnvironment(env)) {
     return false
   }
-  const binding: unknown = Reflect.get(env, 'ASSETS')
+  const binding = env.ASSETS
   return Predicate.isObjectOrArray(binding) && Predicate.isFunction(Reflect.get(binding, 'fetch'))
 }
-
 export default {
-  async fetch(request: Request, env: unknown): Promise<Response> {
+  async fetch(request: Request, env: FrontendEnvironment): Promise<Response> {
     if (!isFrontendEnvironment(env)) {
       return new Response('Frontend is unavailable.', { status: HTTP_INTERNAL_SERVER_ERROR, headers: privateHeaders })
     }
     const active = await getApplication()
     return active.handler(request, WebBindings.context(env))
   },
-} satisfies ExportedHandler
+} satisfies ExportedHandler<FrontendEnvironment>

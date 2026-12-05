@@ -196,7 +196,7 @@ describe('current effective grants at shared command boundaries', () => {
     ])
     testFixture.sqlite.exec("DELETE FROM group_project_grants WHERE project_id = 'hidden'")
     await expect(runTestEffect(listLinksForIssue(testFixture.ctx, { issueId: 'i' }))).resolves.toStrictEqual([])
-    await expect(getIssue(testFixture.ctx, { id: 'i' })).resolves.toMatchObject({ links: [] })
+    await expect(runTestEffect(getIssue(testFixture.ctx, { id: 'i' }))).resolves.toMatchObject({ links: [] })
     await expect(runTestEffect(listLinksForIssue(testFixture.ctx, { issueId: 'secret' }))).rejects.toMatchObject({
       kind: 'not_found',
     })
@@ -209,21 +209,21 @@ describe('current effective grants at shared command boundaries', () => {
     testFixture.sqlite.exec(`INSERT INTO feedback_sources
       (id,workspace_id,project_id,name,token_hash,created_by,created_at)
       VALUES ('source','w','hidden','Secret source','hash','u',1)`)
-    await expect(getFeedbackSource(testFixture.ctx, { sourceId: 'source' })).rejects.toMatchObject({
+    await expect(runTestEffect(getFeedbackSource(testFixture.ctx, { sourceId: 'source' }))).rejects.toMatchObject({
       kind: 'not_found',
     })
     testFixture.sqlite.exec(
       "INSERT INTO group_project_grants (group_id,project_id,role) VALUES ('g','hidden','member')",
     )
-    await expect(getFeedbackSource(testFixture.ctx, { sourceId: 'source' })).rejects.toMatchObject({
+    await expect(runTestEffect(getFeedbackSource(testFixture.ctx, { sourceId: 'source' }))).rejects.toMatchObject({
       kind: 'forbidden',
     })
     testFixture.ctx.role = 'admin'
-    await expect(getFeedbackSource(testFixture.ctx, { sourceId: 'source' })).resolves.toMatchObject({
+    await expect(runTestEffect(getFeedbackSource(testFixture.ctx, { sourceId: 'source' }))).resolves.toMatchObject({
       name: 'Secret source',
     })
     testFixture.ctx.workspaceId = 'other'
-    await expect(getFeedbackSource(testFixture.ctx, { sourceId: 'source' })).rejects.toMatchObject({
+    await expect(runTestEffect(getFeedbackSource(testFixture.ctx, { sourceId: 'source' }))).rejects.toMatchObject({
       kind: 'not_found',
     })
   })

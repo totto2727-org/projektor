@@ -81,10 +81,7 @@ const readBrowserIdentity = function readBrowserIdentity(
     if (request.headers.has('authorization')) {
       return yield* coreFailure(HTTP_FORBIDDEN, 'An interactive browser session is required.')
     }
-    const principal = yield* Effect.tryPromise({
-      catch: publicWebFailure,
-      try: async () => authenticateBrowser(request, env),
-    })
+    const principal = yield* authenticateBrowser(request, env).pipe(Effect.mapError(publicWebFailure))
     if (principal.user.email === 'public-viewer@projektor.local') {
       return yield* coreFailure(HTTP_FORBIDDEN, 'An interactive browser session is required.')
     }
