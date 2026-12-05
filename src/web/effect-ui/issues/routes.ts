@@ -28,6 +28,9 @@ import { ApiError, ScopeError } from '@/server/errors.ts'
 
 import { issueCommandRoutes, issueHeaders } from './commands.ts'
 import type { IssueEditDraft } from './commands.ts'
+import { commentCommandRoutes } from './comments-commands.ts'
+import type { ReportCommentFailure } from './comments-commands.ts'
+import { commentBodySlot, IssueCommentFailurePage } from './comments-page.ts'
 import { ISSUE_BY_ID_PATH, ISSUE_DETAIL_PATH, ISSUES_PATH, MY_ISSUES_PATH } from './contract.ts'
 import type { IssueView } from './contract.ts'
 import {
@@ -42,7 +45,7 @@ import {
   workspaceSelection,
 } from './data.ts'
 import type { IssueInput, IssuePage } from './data.ts'
-import { commentBodySlot, ISSUE_BODY_SLOT, IssueDetailPage, IssueProblemPage } from './detail-page.ts'
+import { ISSUE_BODY_SLOT, IssueDetailPage, IssueProblemPage } from './detail-page.ts'
 import type { IssueDetailProps } from './detail-page.ts'
 import { IssueEditFailurePage } from './edit-page.ts'
 import { IssueListPage } from './list-page.ts'
@@ -114,6 +117,21 @@ const reportRelationFailure =
     const draft = failure.status === HTTP_UNAUTHORIZED || failure.status === HTTP_FORBIDDEN ? undefined : recovery.draft
     const page = HtmlServer.renderToHtml(
       IssueRelationFailurePage,
+      { message: problemText(failure), back: recovery.back, draft },
+      staticSsr,
+    )
+    return Effect.flatMap(page, (value) => renderPage(document, value, failure.status))
+  }
+
+const reportCommentFailure =
+  (document: Document): ReportCommentFailure =>
+  (failure, recovery) => {
+    if (!recovery) {
+      return report(document)(failure)
+    }
+    const draft = failure.status === HTTP_UNAUTHORIZED || failure.status === HTTP_FORBIDDEN ? undefined : recovery.draft
+    const page = HtmlServer.renderToHtml(
+      IssueCommentFailurePage,
       { message: problemText(failure), back: recovery.back, draft },
       staticSsr,
     )
@@ -269,6 +287,7 @@ const readDetail: Effect.Effect<IssueDetailProps, PageFailure, RequestServices |
       issue,
       project,
     })
+    const canEdit = isInteractiveBrowserSession(scope.auth) && Predicate.isNullish(project.archived_at)
     return {
       brandName: deploymentBrand(services.env).name,
       workspaceSlug: workspace.slug,
@@ -276,10 +295,17 @@ const readDetail: Effect.Effect<IssueDetailProps, PageFailure, RequestServices |
       issue,
       attachments,
       comments,
+      commentAccess: {
+        ownIds:
+          canEdit && workspace.role !== 'viewer'
+            ? comments.filter((entry) => entry.author_id === scope.user.id).map((entry) => entry.id)
+            : [],
+        mayModerate: canEdit && (workspace.role === 'admin' || workspace.role === 'owner'),
+      },
       links,
       members,
       statuses: lookups.statuses,
-      canEdit: isInteractiveBrowserSession(scope.auth) && Predicate.isNullish(project.archived_at),
+      canEdit,
     }
   },
 )
@@ -344,5 +370,6 @@ export const issueRoutes = (
     HttpRouter.add('GET', ISSUE_DETAIL_PATH, detailPage),
     issueCommandRoutes(onFailure, retainDraft(document)),
     relationCommandRoutes(reportRelationFailure(document)),
+    commentCommandRoutes(reportCommentFailure(document)),
   )
 }

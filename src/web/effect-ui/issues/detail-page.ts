@@ -18,6 +18,8 @@ import {
 import { formatIssueRef } from '@/features/issues/lib/issue-ref.ts'
 
 import { IssueAttachments } from './attachments-page.ts'
+import { CommentAccess } from './comments-contract.ts'
+import { IssueDiscussion } from './comments-page.ts'
 import { ADD_COMMENT_PATH, UPDATE_ASSIGNEE_PATH, UPDATE_STATUS_PATH } from './contract.ts'
 import { issuesHref } from './data.ts'
 import { IssueContentForm } from './edit-page.ts'
@@ -33,6 +35,7 @@ const DetailProps = Schema.Struct({
   statuses: StatusesSchema,
   members: Schema.Array(MemberSchema),
   comments: CommentsSchema,
+  commentAccess: CommentAccess,
   links: LinksSchema,
   attachments: AttachmentsSchema,
   canEdit: Schema.Boolean,
@@ -40,7 +43,6 @@ const DetailProps = Schema.Struct({
 export type IssueDetailProps = typeof DetailProps.Type
 
 export const ISSUE_BODY_SLOT = 'projektor-markdown-issue'
-export const commentBodySlot = (index: number): string => `projektor-markdown-comment-${index}`
 
 const IssueDescription = Html.component({
   name: 'ProjektorIssueDescription',
@@ -174,17 +176,9 @@ export const IssueDetailPage = Html.component({
         html.dd.children(assignee?.name ?? assignee?.email ?? 'Unassigned'),
       )
     const description = IssueDescription(html, { props: html.props })
-    const commentHeading = html.h2.class('text-lg font-semibold').children('Comments')
-    const entries = comments.map((comment, index) => {
-      const author = html.p.class('font-semibold').children(comment.author_name ?? 'Unknown user')
-      const slot = commentBodySlot(index)
-      const bodySlot = html.div.attr('id', slot).children()
-      return html.li.key(comment.id).class('rounded-md border border-border p-3').children(author, bodySlot)
+    const discussion = IssueDiscussion(html, {
+      props: { workspaceSlug, projectId, issueId: issue.id, comments, access: html.props.commentAccess },
     })
-    const conversation = Array.isReadonlyArrayNonEmpty(entries)
-      ? html.ol.class('grid gap-3').children(entries)
-      : html.p.children('No comments yet.')
-    const discussion = html.section.class('space-y-3').children(commentHeading, conversation)
     const attachments = IssueAttachments(html, {
       props: { attachments: html.props.attachments, workspaceSlug, issueId: issue.id, canEdit },
     })
