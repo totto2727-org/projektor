@@ -253,7 +253,7 @@ const openProjectWikiEditor = async (page: Page, projectUrl: string, testInfo: T
   if (await pages.isVisible()) {
     await pages.click()
   }
-  await page.getByRole('button', { exact: true, name: '+ New page' }).click()
+  await page.getByRole('link', { exact: true, name: 'Create page' }).click()
 }
 
 const verifyRenderedWiki = async ({
@@ -294,7 +294,8 @@ const createAndReloadWiki = async ({
 }): Promise<{ wikiUrl: string; wikiTitle: string }> => {
   await openProjectWikiEditor(page, projectUrl, testInfo)
   const wikiTitle = `Native wiki ${suffix}`
-  await page.getByPlaceholder('Page title', { exact: true }).fill(wikiTitle)
+  await page.getByRole('textbox', { name: 'Title (required)' }).fill(wikiTitle)
+  await page.getByRole('textbox', { name: 'Slug (required)' }).fill(`native-wiki-${suffix.toLowerCase()}`)
   const editor = page.getByRole('textbox', { exact: true, name: 'Content (Markdown)' })
   await expect(editor).toBeVisible()
   await editor.fill(
