@@ -4,6 +4,8 @@ import type { output } from 'zod'
 
 import { SubmitFeedbackSchema } from '#contracts/inputs/feedback.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { drizzle } from '#db'
+import { feedback } from '#db/schema/feedback.ts'
 
 import { commandUuid } from './command-uuid.ts'
 import { ValidationError } from './errors.ts'
@@ -32,32 +34,22 @@ export const insertFeedbackRow = Effect.fn('insertFeedbackRow')(function* (
   const id = yield* commandUuid
   const now = currentEpochSeconds()
   yield* Effect.promise(async () =>
-    db
-      .prepare(
-        `INSERT INTO feedback
-       (id, source_id, workspace_id, project_id, rating, rating_scale, body, submitter_label,
-        source_url, app_version, status, linked_issue_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', NULL, ?)`,
-      )
-      .bind(
+    drizzle(db)
+      .insert(feedback)
+      .values({
         id,
-        source.id,
-        source.workspace_id,
-        source.project_id,
-        // oxlint-disable-next-line unicorn/no-null -- The feedback INSERT requires a D1 binding for every optional submission field.
-        input.rating ?? null,
-        // oxlint-disable-next-line unicorn/no-null -- The feedback INSERT requires a D1 binding for every optional submission field.
-        input.ratingScale ?? null,
-        // oxlint-disable-next-line unicorn/no-null -- The feedback INSERT requires a D1 binding for every optional submission field.
-        input.body ?? null,
-        // oxlint-disable-next-line unicorn/no-null -- The feedback INSERT requires a D1 binding for every optional submission field.
-        input.submitterLabel ?? null,
-        // oxlint-disable-next-line unicorn/no-null -- The feedback INSERT requires a D1 binding for every optional submission field.
-        input.sourceUrl ?? null,
-        // oxlint-disable-next-line unicorn/no-null -- The feedback INSERT requires a D1 binding for every optional submission field.
-        input.appVersion ?? null,
-        now,
-      )
+        sourceId: source.id,
+        workspaceId: source.workspace_id,
+        projectId: source.project_id,
+        rating: input.rating,
+        ratingScale: input.ratingScale,
+        body: input.body,
+        submitterLabel: input.submitterLabel,
+        sourceUrl: input.sourceUrl,
+        appVersion: input.appVersion,
+        status: 'new',
+        createdAt: now,
+      })
       .run(),
   )
   return id

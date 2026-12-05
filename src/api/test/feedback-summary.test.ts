@@ -2,6 +2,8 @@ import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { drizzle } from '#db'
+import { feedback } from '#db/schema/feedback.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
@@ -35,26 +37,20 @@ const seedFeedbackRow = async function seedFeedbackRow(
 ): Promise<string> {
   const id = await runTestEffect(fixtureUuid)
   const now = opts.createdAt ?? currentEpochSeconds()
-  await env.DB.prepare(
-    `INSERT INTO feedback
-       (id, source_id, workspace_id, project_id, rating, rating_scale, body, app_version, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?)`,
-  )
-    .bind(
+  await drizzle(env.DB)
+    .insert(feedback)
+    .values({
       id,
       sourceId,
       workspaceId,
       projectId,
-      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent rating as SQL NULL.
-      opts.rating ?? null,
-      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent ratingScale as SQL NULL.
-      opts.ratingScale ?? null,
-      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent body as SQL NULL.
-      opts.body ?? null,
-      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent appVersion as SQL NULL.
-      opts.appVersion ?? null,
-      now,
-    )
+      rating: opts.rating,
+      ratingScale: opts.ratingScale,
+      body: opts.body,
+      appVersion: opts.appVersion,
+      status: 'new',
+      createdAt: now,
+    })
     .run()
   return id
 }

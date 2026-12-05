@@ -1,6 +1,8 @@
 import { Schema, Iterable } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
+import { drizzle } from '#db'
+import { feedback } from '#db/schema/feedback.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
@@ -31,30 +33,21 @@ const seedFeedbackRow = async function seedFeedbackRow(
   }> = {},
 ): Promise<string> {
   const id = await runTestEffect(fixtureUuid)
-  await env.DB.prepare(
-    `INSERT INTO feedback
-       (id, source_id, workspace_id, project_id, rating, rating_scale, body, submitter_label,
-        status, linked_issue_id, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(
+  await drizzle(env.DB)
+    .insert(feedback)
+    .values({
       id,
       sourceId,
       workspaceId,
       projectId,
-      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent rating as SQL NULL.
-      opts.rating ?? null,
-      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent ratingScale as SQL NULL.
-      opts.ratingScale ?? null,
-      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent body as SQL NULL.
-      opts.body ?? null,
-      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent submitterLabel as SQL NULL.
-      opts.submitterLabel ?? null,
-      opts.status ?? 'new',
-      // oxlint-disable-next-line unicorn/no-null -- D1 binds an absent linkedIssueId as SQL NULL.
-      opts.linkedIssueId ?? null,
-      100,
-    )
+      rating: opts.rating,
+      ratingScale: opts.ratingScale,
+      body: opts.body,
+      submitterLabel: opts.submitterLabel,
+      status: opts.status ?? 'new',
+      linkedIssueId: opts.linkedIssueId,
+      createdAt: 100,
+    })
     .run()
   return id
 }

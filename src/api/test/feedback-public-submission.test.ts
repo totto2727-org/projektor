@@ -2,13 +2,21 @@ import { Schema } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
 import { hashFeedbackToken } from '#commands/feedback.ts'
+import { currentEpochSeconds } from '#contracts/time.ts'
 
-import { mintSource } from './feedback-source-fixture.ts'
+import { mintSource, postSource } from './feedback-source-fixture.ts'
 import { configureCore, env, getCoreLimiterCalls } from './fixture-api.ts'
 import { authHeaders, seedProjectFixture } from './helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 import { seedRateLimitCounter } from './rate-limit-reset.ts'
 import { IdListResponse, IdResponse, readNativeJson } from './response-json.ts'
+
+const FeedbackSourceCredentials = Schema.Struct({ id: Schema.String, token: Schema.String })
+const FeedbackIdResponse = Schema.Struct({ id: Schema.String.check(Schema.isUUID(4)) })
+
+const readStoredFeedback = async function readStoredFeedback(id: string): Promise<Record<string, unknown> | null> {
+  return env.DB.prepare('SELECT * FROM feedback WHERE id = ?').bind(id).first()
+}
 
 // RATE_LIMIT_FEEDBACK_MAX and _IP_MAX are both 5 in vite.config.ts — seed to the cap.
 // (seedRateLimitCounter waits out the tail of a window first — PROJ-637.)
@@ -16,7 +24,7 @@ const seedRateLimitAtCap = async function seedRateLimitAtCap(key: string): Promi
   await seedRateLimitCounter(key, 5)
 }
 
-describe('feedback submit (public) — submission and project resolution', () => {
+describe('feedback submit (public) — unavailable rate limiter', () => {
   test('fails open (201, not 500) when the rate limiter is unavailable (PROJ-867)', async () => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
     const token = await mintSource(testFixture)
@@ -37,8 +45,48 @@ describe('feedback submit (public) — submission and project resolution', () =>
       await configureCore()
     }
   })
+})
 
-  test('accepts a body-only submission and returns { id } only', async () => {
+describe('feedback submit (public) — stored feedback', () => {
+  test('accepts a body-only submission, stores missing fields as SQL NULL, and returns only its ID', async () => {
+    const testFixture = await seedProjectFixture({ role: 'owner' })
+    const source = await readNativeJson(await postSource(testFixture), FeedbackSourceCredentials)
+    const start = currentEpochSeconds()
+    const res = await fetchNativeApi(
+      'http://localhost/api/feedback/submit',
+      requestOptionsWithBody(
+        'POST',
+        { Authorization: `Bearer ${source.token}`, 'Content-Type': 'application/json' },
+        JSON.stringify({ body: 'Love it' }),
+      ),
+    )
+    expect(res.status).toBe(201)
+    const data = await readNativeJson(res, FeedbackIdResponse)
+    expect(data).toStrictEqual({ id: data.id })
+
+    const row = await readStoredFeedback(data.id)
+    expect(row).toMatchObject({
+      body: 'Love it',
+      id: data.id,
+      project_id: testFixture.projectId,
+      source_id: source.id,
+      status: 'new',
+      workspace_id: testFixture.workspaceId,
+    })
+    const SubmittedAt = Schema.Int.check(Schema.isBetween({ minimum: start, maximum: currentEpochSeconds() }))
+    const BodyOnlyFields = Schema.Struct({
+      app_version: Schema.Null,
+      created_at: SubmittedAt,
+      linked_issue_id: Schema.Null,
+      rating: Schema.Null,
+      rating_scale: Schema.Null,
+      source_url: Schema.Null,
+      submitter_label: Schema.Null,
+    })
+    expect(row).toSatisfy(Schema.is(BodyOnlyFields))
+  })
+
+  test('stores a thumbs-down rating and empty metadata without filling in missing feedback text', async () => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
     const token = await mintSource(testFixture)
     const res = await fetchNativeApi(
@@ -46,20 +94,24 @@ describe('feedback submit (public) — submission and project resolution', () =>
       requestOptionsWithBody(
         'POST',
         { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        JSON.stringify({ body: 'Love it' }),
+        JSON.stringify({ rating: -1, ratingScale: 'thumbs', submitterLabel: '', sourceUrl: '', appVersion: '' }),
       ),
     )
     expect(res.status).toBe(201)
-    const data = await readNativeJson(res, Schema.Record(Schema.String, Schema.Unknown))
-    expect(Object.keys(data)).toStrictEqual(['id'])
-
-    const row = await env.DB.prepare('SELECT project_id, workspace_id, source_id, status FROM feedback WHERE id = ?')
-      .bind(data.id)
-      .first<{ project_id: string; workspace_id: string; source_id: string; status: string }>()
-    expect(row?.project_id).toBe(testFixture.projectId)
-    expect(row?.status).toBe('new')
+    const { id } = await readNativeJson(res, IdResponse)
+    const row = await readStoredFeedback(id)
+    expect(row).toMatchObject({
+      app_version: '',
+      rating: -1,
+      rating_scale: 'thumbs',
+      source_url: '',
+      submitter_label: '',
+    })
+    expect(row?.body).toBeNull()
   })
+})
 
+describe('feedback submit (public) — project resolution, source and payload rejection', () => {
   test('resolves project/workspace from the source, ignoring body-supplied ids', async () => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
     const token = await mintSource(testFixture)
@@ -78,9 +130,7 @@ describe('feedback submit (public) — submission and project resolution', () =>
       .first<{ project_id: string }>()
     expect(row?.project_id).toBe(testFixture.projectId)
   })
-})
 
-describe('feedback submit (public) — source and payload rejection', () => {
   test('rejects an unknown token with 401', async () => {
     const res = await fetchNativeApi('http://localhost/api/feedback/submit', {
       body: JSON.stringify({ body: 'x' }),
