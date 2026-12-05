@@ -56,12 +56,13 @@ export const listGroups = (document: Document): SettingsEffect<RequestServices> 
     }
     const proof = browserRequest(services.request)
     const data = yield* coreResult(SettingsGroupsSchema, services.core.webSettingsGroups(proof, workspace.id))
-    const render =
-      view === 'members' && canManageGroups(data.role)
-        ? HtmlServer.renderToHtml(MembersPage, { data, workspace }, renderOptions)
-        : HtmlServer.renderToHtml(GroupsPage, { data, workspace }, renderOptions)
+    const admin = canManageGroups(data.role)
+    const membersView = view === 'members' && admin
+    const render = membersView
+      ? HtmlServer.renderToHtml(MembersPage, { data, workspace }, renderOptions)
+      : HtmlServer.renderToHtml(GroupsPage, { data, workspace }, renderOptions)
     const page = yield* render
-    return renderPage(document, page)
+    return renderPage(document, page, { kind: admin && !membersView ? 'form' : 'read-only' })
   })
 
 const createForm = HttpServerRequest.schemaBodyUrlParams(CreateGroupInputSchema)

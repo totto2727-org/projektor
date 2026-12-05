@@ -203,8 +203,17 @@ describe('native API token settings workflow', () => {
     const { request, tokens } = fixture()
     const response = await request(listPath)
     const html = await response.text()
-    expect(response.status).toBe(HTTP_OK)
-    expect(response.headers.get('content-type')).toContain('text/html')
+    expect({
+      status: response.status,
+      html: response.headers.get('content-type')?.includes('text/html'),
+      cache: response.headers.get('cache-control'),
+      referrer: response.headers.get('referrer-policy'),
+    }).toStrictEqual({
+      status: HTTP_OK,
+      html: true,
+      cache: 'private, no-store',
+      referrer: 'same-origin',
+    })
     expect(html).toMatch(/<h1\b[^>]*>Connect Claude Code<\/h1>/u)
     expect(html).toContain('Existing token')
     expect(html).not.toContain('Foreign token')

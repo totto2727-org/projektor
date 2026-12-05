@@ -25,7 +25,10 @@ const submit = async (button: Locator, path: string): Promise<Response> => {
     return new URL(request.url()).pathname === path && request.method() === 'POST' && request.isNavigationRequest()
   })
   await button.click()
-  return posted
+  const response = await posted
+  const headers = await response.request().allHeaders()
+  expect(headers.origin).toBe(new URL(response.url()).origin)
+  return response
 }
 
 const createAndRevealToken = async (page: Page, listPath: string, tokenName: string): Promise<string> => {

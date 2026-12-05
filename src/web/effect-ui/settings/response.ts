@@ -14,12 +14,14 @@ import { TokenMessage } from './page.ts'
 export type Document = typeof viteDocument
 export type SettingsEffect<R> = Effect.Effect<HttpServerResponse.HttpServerResponse, PageFailure, R>
 const privateHeaders = { 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer' }
+// A no-referrer document sends an opaque Origin on native POST navigations.
+const formHeaders = { ...privateHeaders, 'referrer-policy': 'same-origin' }
 export const renderOptions = { includeProps: false }
 
 export const renderPage = (
   document: Document,
   page: HtmlServer.Rendered<unknown>,
-  status: number = HTTP_OK,
+  { status = HTTP_OK, kind = 'read-only' }: { status?: number; kind?: 'form' | 'read-only' } = {},
 ): HttpServerResponse.HttpServerResponse => {
   if (Array.isReadonlyArrayNonEmpty(page.failures)) {
     return HttpServerResponse.text('Unable to render settings.', {
@@ -27,7 +29,8 @@ export const renderPage = (
       headers: privateHeaders,
     })
   }
-  return HttpServerResponse.text(document(page), { status, contentType: 'text/html', headers: privateHeaders })
+  const headers = kind === 'form' ? formHeaders : privateHeaders
+  return HttpServerResponse.text(document(page), { status, contentType: 'text/html', headers })
 }
 
 export const afterMutation = (destination: string): HttpServerResponse.HttpServerResponse =>
@@ -54,7 +57,7 @@ const report = (
     { back, title: 'Settings request not completed', message },
     renderOptions,
   )
-  return Effect.map(page, (rendered) => renderPage(document, rendered, error.status))
+  return Effect.map(page, (rendered) => renderPage(document, rendered, { status: error.status }))
 }
 
 export const respond = <R>(

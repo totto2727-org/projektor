@@ -101,7 +101,11 @@ describe('native workspace group settings', () => {
     const { request, groups } = fixture()
     const response = await request(listPath)
     const html = await response.text()
-    expect(response.status).toBe(HTTP_OK)
+    expect({
+      status: response.status,
+      cache: response.headers.get('cache-control'),
+      referrer: response.headers.get('referrer-policy'),
+    }).toStrictEqual({ status: HTTP_OK, cache: 'private, no-store', referrer: 'same-origin' })
     expect(html).toContain('Operations')
     expect(html).not.toContain('Private group')
     await inspectPage(GroupsPage, groups, (root) => {
@@ -240,7 +244,10 @@ describe('native workspace members overview', () => {
     const { request, groups } = fixture()
     const membersUrl = groupsUrl('alpha', 'members')
     const response = await request(membersUrl)
-    expect(response.status).toBe(HTTP_OK)
+    expect({ status: response.status, referrer: response.headers.get('referrer-policy') }).toStrictEqual({
+      status: HTTP_OK,
+      referrer: 'no-referrer',
+    })
     const html = await response.text()
     expect(html).toContain('Workspace members')
     expect(html).toContain('Groups: Operations')

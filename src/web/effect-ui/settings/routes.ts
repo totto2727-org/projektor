@@ -66,7 +66,7 @@ const listTokens = (document: Document): SettingsEffect<RequestServices> =>
       },
       renderOptions,
     )
-    return renderPage(document, page)
+    return renderPage(document, page, { kind: 'form' })
   })
 
 const createForm = HttpServerRequest.schemaBodyUrlParams(CreateTokenInputSchema).pipe(
@@ -102,7 +102,7 @@ const createToken = (document: Document): SettingsEffect<HttpServerRequest.HttpS
       { workspaceSlug: context.workspaceSlug, secret: token.token },
       renderOptions,
     )
-    return renderPage(document, page, HTTP_CREATED)
+    return renderPage(document, page, { status: HTTP_CREATED })
   })
 
 const revokeToken = Effect.gen(function* () {
