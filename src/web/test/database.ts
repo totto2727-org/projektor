@@ -1,9 +1,25 @@
-import type { SQLInputValue } from 'node:sqlite'
+import type { SQLInputValue, SQLOutputValue } from 'node:sqlite'
 
 import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types'
 import { String, Predicate } from 'effect'
 
 import { migratedDb } from '#db/test/helpers.ts'
+
+type SqliteRow = Record<string, SQLOutputValue>
+
+interface SqliteResult<Row> {
+  success: true
+  results: Row[]
+  meta: { changes?: number }
+}
+
+interface SqliteStatement {
+  bind: (...parameters: unknown[]) => SqliteStatement
+  all: () => Promise<SqliteResult<SqliteRow>>
+  raw: () => Promise<unknown[]>
+  first: (column?: string) => Promise<SqliteRow | SQLOutputValue>
+  run: () => Promise<SqliteResult<never>>
+}
 
 /**
  * Real migrated SQLite schema behind the D1 query interface, for domain tests only.
@@ -16,7 +32,7 @@ export const createTestDatabase = function createTestDatabase(): {
   close: () => void
 } {
   const sqlite = migratedDb()
-  const prepare = function prepare(query: string, values: SQLInputValue[] = []): D1PreparedStatement {
+  const prepare = function prepare(query: string, values: SQLInputValue[] = []): SqliteStatement {
     return {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- D1 accepts unknown bindings; SQLite performs the authoritative SQLInputValue validation when the statement executes.
       bind: (...parameters: unknown[]) => prepare(query, parameters as SQLInputValue[]),
@@ -39,8 +55,7 @@ export const createTestDatabase = function createTestDatabase(): {
         const result = sqlite.prepare(query).run(...values)
         return { success: true, results: [], meta: { changes: Number(result.changes) } }
       },
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- This SQLite adapter intentionally implements only the D1 statement methods used by service tests.
-    } as unknown as D1PreparedStatement
+    }
   }
   const db = {
     prepare,
