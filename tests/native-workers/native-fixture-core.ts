@@ -232,7 +232,6 @@ const fixtureLimiterNamespace = function fixtureLimiterNamespace(
       },
     }),
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The injected limiter double implements the two namespace operations exercised by the real counter policy.
   return namespace as unknown as NonNullable<CoreEnvironment['RATE_LIMITER']>
 }
 
@@ -295,7 +294,6 @@ const FixtureCoreLive = CoreIdentity.make(
               return method
             }
             return (...args: unknown[]) => {
-              // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Each proxied non-fetch Core handler returns its Effect using the invocation environment and context supplied below.
               const invocation = Reflect.apply(method, target, args) as Effect.Effect<
                 unknown,
                 unknown,
@@ -444,7 +442,6 @@ export class NativeFixtureCore extends FixtureCore {
    * @returns {Fetcher} The native session binding configured with the supplied settings.
    */
   public fixtureSession(this: Readonly<{ ctx: ExecutionContext }>, settings: FixtureConfiguration): Fetcher {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The native test entrypoint registers Session as a request-local loopback service with fixture props.
     const exports = this.ctx.exports as unknown as {
       Session: (options: { props: FixtureConfiguration }) => Fetcher
     }

@@ -101,7 +101,6 @@ const fixture = function fixture(concurrentBatches = 1): ReturnType<typeof creat
     workspaceId: 'w',
     userId: 'u',
     role: 'owner',
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The workerd namespace supplies branded stubs; this SQLite fixture records the post-commit broadcast fetch.
     workspaceHub: namespace as unknown as DurableObjectNamespace,
   }
   const seed = (id: string): void => {

@@ -49,7 +49,6 @@ const fixture = function fixture(): BinaryFixture {
     ENVIRONMENT: 'production',
     CF_ACCESS_TEAM_DOMAIN: '',
     CF_ACCESS_AUDIENCE: '',
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The R2 test double supplies only the observed stream operations so each GET has its own cancellable body.
     R2: streamBucket as unknown as R2Bucket,
   }
   const actor: CoreActor = {

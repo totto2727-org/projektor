@@ -58,7 +58,6 @@ const socket = function socket(initial: SocketAttachment): Socket {
   })
 }
 
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The native API test project binds CORE to the session proxy and FIXTURE_WORKSPACE_HUB to the configured workspace Durable Object.
 const apiBindings = env as typeof env & Pick<ApiEnv, 'CORE'> & { FIXTURE_WORKSPACE_HUB: DurableObjectNamespace }
 
 const socketClosed = async (client: WebSocket): Promise<CloseEvent> => {
@@ -78,7 +77,6 @@ const hubFor = function hubFor(sockets: Socket[] = []): {
     acceptWebSocket: vi.fn<(ws: WebSocket) => void>(),
     getWebSockets: vi.fn<(tag?: string) => Socket[]>(() => sockets),
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Only workerd can construct a DurableObjectState; these tests observe its accepted and hibernating sockets.
   const hub = new WorkspaceHub(state as unknown as DurableObjectState, apiBindings)
   return { hub, state }
 }
@@ -439,7 +437,6 @@ describe('socket membership and credential revocation', () => {
         userId: scenario.roles.owner.user.id,
         role: 'owner',
       }),
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The workerd namespace returns a branded stub; this case records the outgoing issue broadcast fetch.
       workspaceHub: namespace as unknown as DurableObjectNamespace,
     }
     const created = await runTestCrypto(

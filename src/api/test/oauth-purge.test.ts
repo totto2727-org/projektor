@@ -67,7 +67,6 @@ const memoryNamespace = function memoryNamespace(): MemoryNamespace {
       }
     },
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The provider requires KVNamespace including streams and bulk reads; purge uses only these four text/JSON operations.
   const providerNamespace = namespace as unknown as KVNamespace
   return {
     values,

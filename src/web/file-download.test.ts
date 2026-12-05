@@ -42,7 +42,6 @@ const fixture = function fixture(
   )
   // oxlint-disable-next-line typescript/require-await -- R2 head methods return Promises by native binding contract.
   const head = vi.fn<() => Promise<{ size: number }>>(async () => ({ size: bytes.length }))
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The fixture supplies only R2 get/head methods and the test proves the download path uses those methods.
   const r2 = { get, head } as unknown as R2Bucket
   // oxlint-disable-next-line typescript/require-await -- Fetch is Promise-based; rejecting with an ordinary transport Error exercises its native failure boundary.
   const transport = vi.fn<typeof fetch>(async () => {

@@ -6,7 +6,6 @@ import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import type { FieldEntries } from '#contracts/ordered-fields.ts'
 
 export const fetchNativeApi: Fetcher['fetch'] = async (request, init) => {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- api.worker.ts is this project's main, but Cloudflare.GlobalProps would also type other Worker entrypoints.
   const { default: api } = workerExports as { default: Fetcher }
   return api.fetch(request, init)
 }

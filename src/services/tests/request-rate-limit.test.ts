@@ -52,7 +52,6 @@ const fixture = function fixture(): ReturnType<typeof createTestDatabase> & Rate
     idFromName,
     get: (key: string) => ({ increment: increment.bind(undefined, key) }),
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- workerd owns branded DO IDs and stubs; this namespace double tracks ID selection and serves increment RPCs against the test counter.
   const limiter = namespace as unknown as NonNullable<RequestRateLimitEnv['RATE_LIMITER']>
   const env: RequestRateLimitEnv = {
     DB: database.db,

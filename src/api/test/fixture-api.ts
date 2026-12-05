@@ -28,7 +28,6 @@ const NativeFixtureError = Data.TaggedError('NativeFixtureError')<Readonly<{ mes
 const core = function core(): FixtureCore {
   // Only the native test Core entrypoint exposes these fixture operations.
   const binding: unknown = nativeEnv.CORE
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The Workers project binds CORE to the test entrypoint with these additional RPC methods.
   return binding as FixtureCore
 }
 
@@ -137,22 +136,18 @@ class FixturePreparedStatement {
   }
 
   public async all<T = Record<string, unknown>>(): Promise<D1Result<T>> {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Native D1 RPC erases the caller-supplied row type when it serializes this query result.
     return core().fixtureD1({ sql: this.sql, params: this.params, method: 'all' }) as Promise<D1Result<T>>
   }
 
   public async run<T = Record<string, unknown>>(): Promise<D1Result<T>> {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Native D1 RPC erases the caller-supplied row type when it serializes this query result.
     return core().fixtureD1({ sql: this.sql, params: this.params, method: 'run' }) as Promise<D1Result<T>>
   }
 
   public async first<T = Record<string, unknown>>(column?: string): Promise<T | null> {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Native D1 RPC erases the caller-supplied row type when it serializes this query result.
     return core().fixtureD1({ sql: this.sql, params: this.params, method: 'first', column }) as Promise<T | null>
   }
 
   public async raw<T = unknown[]>(options?: { columnNames?: boolean }): Promise<T[]> {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Native D1 RPC erases the caller-supplied row type when it serializes this query result.
     return core().fixtureD1({ sql: this.sql, params: this.params, method: 'raw', options }) as Promise<T[]>
   }
 }

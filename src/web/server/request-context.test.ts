@@ -237,7 +237,6 @@ const createScopeEnvironment = function createScopeEnvironment(db: D1Database): 
       put: async (key: string, value: string) => {
         cache.set(key, value)
       },
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The scope fixture implements only the KV methods exercised by its tests.
     } as unknown as KVNamespace,
     ENVIRONMENT: 'development',
     DEV_USER_EMAIL: session.user.email,
@@ -447,11 +446,10 @@ describe('browser database and decoding failures', () => {
   test<ScopeLoaderTestContext>('fails closed on missing or incomplete DB bindings', async ({
     scopeFixture: { load },
   }) => {
-    // oxlint-disable-next-line unicorn/no-null, typescript/no-unsafe-type-assertion -- Exercise the public request failure when the D1 binding is missing.
+    // oxlint-disable-next-line unicorn/no-null -- Exercise the public request failure when the D1 binding is missing.
     const missingDatabase = load(new Request(page('/')), null as unknown as D1Database)
     await expect(missingDatabase).rejects.toHaveProperty('_tag', 'ApiError')
     await expect(missingDatabase).rejects.toMatchObject({ kind: 'request', status: 500 })
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Exercise runtime validation of an incomplete D1 binding.
     const incompleteDatabase = load(new Request(page('/')), {} as D1Database)
     await expect(incompleteDatabase).rejects.toHaveProperty('_tag', 'ApiError')
     await expect(incompleteDatabase).rejects.toMatchObject({ kind: 'request', status: 500 })

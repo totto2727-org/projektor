@@ -34,7 +34,6 @@ export const createTestDatabase = function createTestDatabase(): {
   const sqlite = migratedDb()
   const prepare = function prepare(query: string, values: SQLInputValue[] = []): SqliteStatement {
     return {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- D1 accepts unknown bindings; SQLite performs the authoritative SQLInputValue validation when the statement executes.
       bind: (...parameters: unknown[]) => prepare(query, parameters as SQLInputValue[]),
       // oxlint-disable-next-line typescript/require-await -- D1's all() contract is Promise-based while the local SQLite query is synchronous.
       all: async () => ({ success: true, results: sqlite.prepare(query).all(...values), meta: {} }),
@@ -62,7 +61,6 @@ export const createTestDatabase = function createTestDatabase(): {
     batch: async (statements: D1PreparedStatement[]) =>
       // oxlint-disable-next-line typescript/promise-function-async -- D1 batch consumes each native all() promise concurrently without an extra async wrapper.
       Promise.all(statements.map((statement) => statement.all())),
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The SQLite adapter implements only prepare/batch for services that receive the D1 interface.
   } as unknown as D1Database
   return {
     db,

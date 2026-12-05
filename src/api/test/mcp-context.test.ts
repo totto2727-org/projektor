@@ -59,7 +59,6 @@ const whoami = async function whoami(headers: Record<string, string> = {}): Prom
     waitUntil: vi.fn<ExecutionContext['waitUntil']>(),
     passThroughOnException: vi.fn<ExecutionContext['passThroughOnException']>(),
     props: {},
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Only request props and background hooks are used by this fixture.
   } as unknown as ExecutionContext
   const handler = ApiIdentity.pipe(
     Effect.map(({ principal }) => HttpServerResponse.jsonUnsafe(principal.auth)),

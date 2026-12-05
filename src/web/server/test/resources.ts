@@ -95,7 +95,6 @@ export const inMemoryKV = function inMemoryKV(): KVNamespace {
       // oxlint-disable-next-line unicorn/no-null -- The KV listing has no cache status.
       cacheStatus: null,
     }),
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The unit adapter intentionally implements only the KVNamespace methods exercised by these service tests.
   } as KVNamespace
 }
 
@@ -155,7 +154,6 @@ export const inMemoryR2 = function inMemoryR2(): R2Bucket {
       truncated: false,
       delimitedPrefixes: [],
     }),
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The unit adapter intentionally implements only the R2Bucket methods used by these service tests.
   } as R2Bucket
 }
 

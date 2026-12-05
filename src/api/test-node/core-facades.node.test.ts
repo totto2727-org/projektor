@@ -78,7 +78,6 @@ const setupFacade = (): FacadeFixture => {
   } satisfies Pick<CoreEnvironment, 'DB' | 'ENVIRONMENT' | 'CF_ACCESS_TEAM_DOMAIN' | 'CF_ACCESS_AUDIENCE'> & {
     KV: { get: () => Promise<null>; put: () => Promise<void> }
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The handler factory accepts the full Worker environment. These cases use SQLite D1 and KV get/put only. Omitted R2 and OAuth KV must fail if accessed.
   const env = bindingFixture as unknown as CoreEnvironment
   const handlers = makeApiDomainHandlers(Effect.succeed(env))
   const actor = { requestUrl: 'https://api.test/api/workspaces/facade', method: 'POST', bearer }

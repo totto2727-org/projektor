@@ -50,10 +50,8 @@ const callApi = function callApi(
     props: {},
     waitUntil: vi.fn<ExecutionContext['waitUntil']>(),
     passThroughOnException: vi.fn<ExecutionContext['passThroughOnException']>(),
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- This fixture exercises only request props and background hooks.
   } as unknown as ExecutionContext
   const handler = ApiIdentity.pipe(Effect.map(({ principal }) => HttpServerResponse.jsonUnsafe(principal)))
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- This fixture supplies only the Core operation used by authentication.
   const env = apiEnv as unknown as ApiEnv
   return runTestEffect(
     authMiddleware(handler).pipe(

@@ -28,6 +28,18 @@ export default defineConfig({
     ignorePatterns,
     options: { typeAware: true, typeCheck: true },
     overrides: [
+      // Test doubles intentionally implement only the host behavior exercised by each test.
+      {
+        files: [
+          '**/*.test.ts',
+          'src/api/test/fixture-api.ts',
+          'src/api/test/native-fetch.ts',
+          'src/web/server/test/resources.ts',
+          'src/web/test/database.ts',
+          'tests/native-workers/native-fixture-core.ts',
+        ],
+        rules: { 'typescript/no-unsafe-type-assertion': 'off' },
+      },
       { files: ['src/web/effect-ui/**/*'], rules: { 'rules/no-effect-subpath-import': 'off' } },
       // Migration fixtures use native SQLite, including historical FTS databases and synchronous setup.
       {
