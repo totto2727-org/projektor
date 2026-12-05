@@ -1,4 +1,4 @@
-import { makeRpcStub, WorkerEnvironment } from 'alchemy/Cloudflare/Workers'
+import { makeRpcStub, WorkerEnvironment } from '@alchemy.run/cloudflare/Workers'
 import { Cause, Data, Effect, Exit, Function, Schema } from 'effect'
 import { describe, expect, test, vi } from 'vite-plus/test'
 

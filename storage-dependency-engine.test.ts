@@ -1,13 +1,14 @@
 import { NodeServices } from '@effect/platform-node'
-import { AlchemyContext, apply, inMemoryState, Plan, Resource, Stack } from 'alchemy'
+import { AlchemyContext, apply, AuthProviders, inMemoryState, Plan, Resource, Stack } from 'alchemy'
 import { provideFreshArtifactStore } from 'alchemy/Artifacts'
+import { evalStack } from 'alchemy/EvalStack'
 import { layerNonInteractive } from 'alchemy/Interaction'
 import * as Output from 'alchemy/Output'
 import * as Provider from 'alchemy/Provider'
-import { evalStack } from 'alchemy/Stack'
-import { run } from 'alchemy/Test/Core'
 import { Data, Effect, Layer } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
+
+import { runTestEffect } from '#tests/run-effect.ts'
 
 const Database =
   Resource<
@@ -100,10 +101,11 @@ describe('covers Cloudflare storage dependency propagation', () => {
           Effect.provideService(AlchemyContext, { dotAlchemy: '.alchemy', dev: false, adopt: false }),
           provideFreshArtifactStore,
           Effect.provide(state),
+          Effect.provideService(AuthProviders, {}),
           Effect.provide(layerNonInteractive()),
           Effect.provide(NodeServices.layer),
         )
-        return run(deployment, { providers, state, dev: false })
+        return runTestEffect(deployment)
       }
 
       await deploy(1)

@@ -1,4 +1,4 @@
-import { WorkerEnvironment, WorkerExecutionContext } from 'alchemy/Cloudflare/Workers'
+import { WorkerEnvironment, WorkerExecutionContext } from '@alchemy.run/cloudflare/Workers'
 import { Cause, Predicate, Effect, Schema } from 'effect'
 
 import type { CoreEnv } from '#types/env.ts'
@@ -10,7 +10,7 @@ export type CoreEnvironment = Omit<CoreEnv, 'JWT_SECRET' | 'ASSETS'> &
     invocation?: Readonly<{ waitUntil: (promise: Promise<unknown>) => void }>
   }>
 
-export type CoreEnvironmentSource = Effect.Effect<CoreEnvironment, never, WorkerEnvironment | WorkerExecutionContext>
+export type CoreEnvironmentSource = Effect.Effect<CoreEnvironment, never, WorkerEnvironment>
 
 const hasMethods = function hasMethods(value: unknown, methods: Readonly<string[]>): boolean {
   return (

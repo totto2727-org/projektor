@@ -1,4 +1,4 @@
-import { Request as WorkerRequest } from 'alchemy/Cloudflare/Workers'
+import { Request as WorkerRequest } from '@alchemy.run/cloudflare/Workers'
 import type { Types } from 'effect'
 import { Effect } from 'effect'
 import { HttpServerResponse } from 'effect/http'

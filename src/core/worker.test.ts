@@ -1,4 +1,4 @@
-import type { WorkerEnvironment, WorkerExecutionContext } from 'alchemy/Cloudflare/Workers'
+import type { WorkerEnvironment } from '@alchemy.run/cloudflare/Workers'
 import type { Effect } from 'effect'
 import { describe, expectTypeOf, test } from 'vite-plus/test'
 
@@ -12,7 +12,7 @@ describe('official Core native Worker types', () => {
     expectTypeOf<Effect.Success<typeof makeCoreHandlers>>().not.toBeAny()
     expectTypeOf<Effect.Services<ResolveWorkspace>>().not.toBeAny()
     expectTypeOf<Effect.Services<typeof makeCoreHandlers>>().toEqualTypeOf<never>()
-    expectTypeOf<Effect.Services<ResolveWorkspace>>().toEqualTypeOf<WorkerEnvironment | WorkerExecutionContext>()
+    expectTypeOf<Effect.Services<ResolveWorkspace>>().toEqualTypeOf<WorkerEnvironment>()
     expectTypeOf<Effect.Success<ResolveWorkspace>>().toEqualTypeOf<string>()
     expectTypeOf<Effect.Error<ResolveWorkspace>>().toEqualTypeOf<never>()
   })

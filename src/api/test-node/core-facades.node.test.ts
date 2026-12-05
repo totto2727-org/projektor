@@ -1,4 +1,4 @@
-import { makeRpcStub } from 'alchemy/Cloudflare/Workers'
+import { makeRpcStub } from '@alchemy.run/cloudflare/Workers'
 import { Effect, Result, Schema, pipe } from 'effect'
 import { makeCoreClient } from 'projektor/core-client'
 import { assert, describe, expect, onTestFinished, test, vi } from 'vite-plus/test'

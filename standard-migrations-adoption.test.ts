@@ -3,9 +3,9 @@ import { readFile } from 'node:fs/promises'
 // oxlint-disable-next-line rules/no-node-imports -- Each adoption case owns an empty SQLite database and builds its own Wrangler migration ledger, including the 0068 gap.
 import { DatabaseSync } from 'node:sqlite'
 
+import { inlineSqlParams, MigrationError, runMigrations } from '@alchemy.run/sql/Migrations'
+import type { MigrationRun, SqlExecutor } from '@alchemy.run/sql/Migrations'
 import { NodeServices } from '@effect/platform-node'
-import { inlineSqlParams, MigrationError, runMigrations } from 'alchemy/SQL/Migrations/index'
-import type { MigrationRun, SqlExecutor } from 'alchemy/SQL/Migrations/index'
 import { Iterable, Effect, Path } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 

@@ -1,7 +1,7 @@
+import { CloudflareEnvironment, D1, KV, R2 } from '@alchemy.run/cloudflare'
 import { Credentials } from '@distilled.cloud/cloudflare/Credentials'
 import { NodeServices } from '@effect/platform-node'
 import { Stack, Stage } from 'alchemy'
-import { CloudflareEnvironment, D1, KV, R2 } from 'alchemy/Cloudflare'
 import { noopSession } from 'alchemy/Report'
 import { Data, Effect, Redacted } from 'effect'
 import type { FileSystem, Path } from 'effect'

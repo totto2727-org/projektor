@@ -1,4 +1,4 @@
-import { makeWorkerBridge } from 'alchemy/Cloudflare/Bridge'
+import { makeWorkerBridge } from '@alchemy.run/cloudflare/Bridge'
 import { WorkerEntrypoint } from 'cloudflare:workers'
 import { Data, Iterable, Predicate } from 'effect'
 import migrations from 'virtual:fixture-migrations'

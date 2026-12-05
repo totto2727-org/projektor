@@ -29,6 +29,7 @@
     "./core-client": "./src/core/client.ts"
   },
   "dependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.85",
     "@base-ui/react": "^1.8.0",
     "@cloudflare/workers-oauth-provider": "^0.10.4",
     "@codemirror/commands": "^6.11.1",
@@ -42,7 +43,7 @@
     "@tanstack/react-form": "^1.33.5",
     "@totto2727/effect-http": "^0.1.1",
     "@totto2727/effect-identify": "^0.1.1",
-    "alchemy": "2.0.0-beta.81",
+    "alchemy": "2.0.0-beta.85",
     "beautiful-mermaid": "^1.1.3",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.4.0",
@@ -64,15 +65,17 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
-    "@alchemy.run/cloudflare-runtime": "2.0.0-beta.81",
+    "@alchemy.run/cloudflare-runtime": "2.0.0-beta.85",
+    "@alchemy.run/sql": "2.0.0-beta.85",
     "@cloudflare/vitest-plugin": "^1.4.0",
     "@cloudflare/workers-types": "^5.20261008.1",
-    "@distilled.cloud/cloudflare": "1.0.0-rc.13",
+    "@distilled.cloud/cloudflare": "1.0.0-rc.18",
     "@effect/platform-node": "^4.2.0",
     "@effront/tailwind": "^0.4.1",
     "@effront/vite": "^0.4.1",
     "@playwright/test": "^1.64.0",
     "@tailwindcss/typography": "^0.5.20",
+    "@tailwindcss/vite": "^4.3.3",
     "@testing-library/react": "^16.3.0",
     "@totto2727/gitignore-patterns": "^0.1.0",
     "@totto2727/oxlint": "^0.5.0",

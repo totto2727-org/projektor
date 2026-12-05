@@ -1,8 +1,8 @@
 // oxlint-disable-next-line rules/no-node-imports -- The isolate-wide fetch uses each RPC’s settings and observation epoch across concurrent and nested calls.
 import { AsyncLocalStorage } from 'node:async_hooks'
 
-import { makeWorkerBridge } from 'alchemy/Cloudflare/Bridge'
-import { WorkerEnvironment, WorkerExecutionContext } from 'alchemy/Cloudflare/Workers'
+import { makeWorkerBridge } from '@alchemy.run/cloudflare/Bridge'
+import { WorkerEnvironment, WorkerExecutionContext } from '@alchemy.run/cloudflare/Workers'
 import { WorkerEntrypoint } from 'cloudflare:workers'
 import { Data, Iterable, Predicate, Effect, Exit, Schema } from 'effect'
 
@@ -96,8 +96,8 @@ globalThis.fetch = async (input, init) => {
 }
 
 const withFixtureRequest = function withFixtureRequest<A, E>(
-  effect: Effect.Effect<A, E, WorkerEnvironment | WorkerExecutionContext>,
-): Effect.Effect<A, E, WorkerEnvironment | WorkerExecutionContext> {
+  effect: Effect.Effect<A, E, WorkerEnvironment>,
+): Effect.Effect<A, E, WorkerEnvironment> {
   return Effect.gen(function* () {
     const env = yield* WorkerEnvironment
     const context = yield* WorkerExecutionContext
@@ -296,11 +296,11 @@ const FixtureCoreLive = CoreIdentity.make(
               return method
             }
             return (...args: unknown[]) => {
-              // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Each proxied non-fetch Core handler returns its Effect using the two invocation services supplied below.
+              // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Each proxied non-fetch Core handler returns its Effect using the invocation environment and context supplied below.
               const invocation = Reflect.apply(method, target, args) as Effect.Effect<
                 unknown,
                 unknown,
-                WorkerEnvironment | WorkerExecutionContext
+                WorkerEnvironment
               >
               return withFixtureRequest(
                 key === 'apiAuthenticate'

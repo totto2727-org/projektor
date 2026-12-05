@@ -1,4 +1,4 @@
-import type { HttpEffect, WorkerEnvironment, WorkerExecutionContext } from 'alchemy/Cloudflare/Workers'
+import type { HttpEffect, WorkerEnvironment } from '@alchemy.run/cloudflare/Workers'
 import { Predicate, Cause, Console, Data, Effect, Result, Schema } from 'effect'
 
 import { HTTP_INTERNAL_SERVER_ERROR } from '#contracts/http-status.ts'
@@ -16,7 +16,7 @@ type ClientShape<T> = Readonly<{
 export type CoreRpcShape = ClientShape<ApiCoreRpcShape & WebCoreRpcShape>
 type InvocationShape<T> = Readonly<{
   [K in keyof T]: T[K] extends (...args: infer Args) => Effect.Effect<infer A, infer E, infer R>
-    ? (...args: Args) => Effect.Effect<A, E, R | WorkerEnvironment | WorkerExecutionContext>
+    ? (...args: Args) => Effect.Effect<A, E, R | WorkerEnvironment>
     : never
 }>
 export type CoreShape = InvocationShape<CoreRpcShape> & Readonly<{ fetch: HttpEffect }>

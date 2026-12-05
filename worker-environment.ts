@@ -1,7 +1,7 @@
+import * as Cloudflare from '@alchemy.run/cloudflare'
+import type { Worker, WorkerBindingProps } from '@alchemy.run/cloudflare/Workers'
 import { ALCHEMY_DEV, ALCHEMY_PHASE, RemovalPolicy } from 'alchemy'
 import { AdoptPolicy, adopt } from 'alchemy/AdoptPolicy'
-import * as Cloudflare from 'alchemy/Cloudflare'
-import type { Worker, WorkerBindingProps } from 'alchemy/Cloudflare/Workers'
 import * as Output from 'alchemy/Output'
 import { Config, Context, Effect, Layer, Option, Redacted } from 'effect'
 
