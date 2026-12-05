@@ -226,6 +226,9 @@ const verifyIssueHistory = async ({
   testInfo: TestInfo
   issueUrl: string
 }): Promise<void> => {
+  await page.goto(issuesUrl)
+  await page.getByRole('link', { exact: true, name: issueTitle }).click()
+  await expect(page).toHaveURL(issueUrl)
   await page.goBack()
   await expect(page).toHaveURL(issuesUrl)
   await expect(page.getByRole('link', { exact: true, name: issueTitle })).toBeVisible()
