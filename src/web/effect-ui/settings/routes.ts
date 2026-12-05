@@ -17,7 +17,17 @@ import { resolveWorkspaceFunctionContext } from '@/server/function-context.ts'
 import { DisconnectConnectorForm, RevokeTokenForm, TOKENS_PATH, settingsApi, settingsUrl } from './contract.ts'
 import { mutationRequest } from './form-request.ts'
 import { GROUPS_PATH } from './groups-contract.ts'
-import { createGroup, deleteGroup, describeGroup, listGroups, renameGroup } from './groups-routes.ts'
+import {
+  addMember,
+  createGroup,
+  deleteGroup,
+  describeGroup,
+  listGroups,
+  removeGrant,
+  removeMember,
+  renameGroup,
+  setGrant,
+} from './groups-routes.ts'
 import { NewToken, PickWorkspace, TokenSettings } from './page.ts'
 import type { Document, SettingsEffect } from './response.ts'
 import { afterMutation, renderOptions, renderPage, respond } from './response.ts'
@@ -137,7 +147,11 @@ export const settingsRoutes = (
       .handleRaw('createGroup', () => respond(document, GROUPS_PATH, createGroup))
       .handleRaw('renameGroup', () => respond(document, GROUPS_PATH, renameGroup))
       .handleRaw('describeGroup', () => respond(document, GROUPS_PATH, describeGroup))
-      .handleRaw('deleteGroup', () => respond(document, GROUPS_PATH, deleteGroup)),
+      .handleRaw('deleteGroup', () => respond(document, GROUPS_PATH, deleteGroup))
+      .handleRaw('addMember', () => respond(document, GROUPS_PATH, addMember))
+      .handleRaw('removeMember', () => respond(document, GROUPS_PATH, removeMember))
+      .handleRaw('setGrant', () => respond(document, GROUPS_PATH, setGrant))
+      .handleRaw('removeGrant', () => respond(document, GROUPS_PATH, removeGrant)),
   )
   return HttpApiBuilder.layer(settingsApi).pipe(Layer.provide([tokens, groups, HttpServer.layerServices]))
 }

@@ -5,6 +5,7 @@ import { Button } from 'effect/ui/kit'
 
 import { GroupDetailSchema, SettingsGroupsSchema } from '#contracts/web-schemas/settings.ts'
 
+import { GroupGrants, GroupMembers } from './groups-access.ts'
 import { CREATE_GROUP_PATH, DELETE_GROUP_PATH, DESCRIBE_GROUP_PATH, RENAME_GROUP_PATH } from './groups-contract.ts'
 
 const directoryTitle = 'Groups'
@@ -14,14 +15,19 @@ const Model = Schema.Struct({})
 
 const GroupDetails = Html.component({
   name: 'ProjektorGroupSettingsDetails',
-  props: Schema.Struct({ group: GroupDetailSchema, workspaceSlug: Schema.String }),
+  props: Schema.Struct({
+    group: GroupDetailSchema,
+    workspaceSlug: Schema.String,
+    members: SettingsGroupsSchema.fields.members,
+    projects: SettingsGroupsSchema.fields.projects,
+  }),
   model: Model,
   message: Schema.Never,
 }).make({
   init: () => ({}),
   update: ({ model }) => model,
   view: (html) => {
-    const { group, workspaceSlug } = html.props
+    const { group, workspaceSlug, members, projects } = html.props
     const groupId = html.input.attr('type', 'hidden').attr('name', 'groupId').attr('value', group.id)
     const workspace = html.input.attr('type', 'hidden').attr('name', 'workspaceSlug').attr('value', workspaceSlug)
     const name = html.input
@@ -68,7 +74,11 @@ const GroupDetails = Html.component({
       .attr('action', DELETE_GROUP_PATH)
       .children(groupId, workspace, confirmLabel, remove)
     const summary = html.summary.children('Manage group')
-    const actions = html.div.class('grid gap-5 p-2').children(renameForm, describeForm, removeForm)
+    const groupMembers = GroupMembers(html, { props: { group, members, workspaceSlug } })
+    const grants = GroupGrants(html, { props: { group, projects, workspaceSlug } })
+    const actions = html.div
+      .class('grid gap-5 p-2')
+      .children(renameForm, describeForm, groupMembers, grants, removeForm)
     return html.details.children(summary, actions)
   },
 })
@@ -131,7 +141,10 @@ export const GroupsPage = Html.component({
       const actions =
         Predicate.isNullish(detail) || !admin
           ? undefined
-          : GroupDetails(html, { key: group.id, props: { group: detail, workspaceSlug: workspace.slug } })
+          : GroupDetails(html, {
+              key: group.id,
+              props: { group: detail, workspaceSlug: workspace.slug, members: data.members, projects: data.projects },
+            })
       return html.li
         .key(group.id)
         .class('space-y-2 rounded-md border border-border p-3')

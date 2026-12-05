@@ -4,7 +4,7 @@ import { HtmlServer } from 'effect/ui/html'
 import { JSDOM } from 'jsdom'
 import { afterAll, describe, expect, test } from 'vite-plus/test'
 
-import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_OK } from '#contracts/http-status.ts'
+import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { featureDatabase } from '@/features/planning/action-test-fixture.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
@@ -12,11 +12,15 @@ import { testEnvironment } from '@/server/test/resources.ts'
 
 import { HTTP_SEE_OTHER } from './contract.ts'
 import {
+  ADD_MEMBER_PATH,
   CREATE_GROUP_PATH,
   DELETE_GROUP_PATH,
   DESCRIBE_GROUP_PATH,
   GROUPS_PATH,
+  REMOVE_GRANT_PATH,
+  REMOVE_MEMBER_PATH,
   RENAME_GROUP_PATH,
+  SET_GRANT_PATH,
   groupsUrl,
 } from './groups-contract.ts'
 import { settingsRoutes } from './routes.ts'
@@ -77,8 +81,6 @@ const restore = async (): Promise<void> => {
 }
 
 describe('native workspace group settings', () => {
-  afterAll(restore)
-
   test('renders owner controls and shows only the selected workspace groups', async () => {
     const { request } = fixture()
     const response = await request(listPath)
@@ -162,5 +164,58 @@ describe('native workspace group settings', () => {
       alpha: 'Alpha',
       status: HTTP_OK,
     })
+  })
+})
+
+describe('native group access settings', () => {
+  afterAll(restore)
+
+  test('lists available workspace members, adds one and removes them again', async () => {
+    const { request, sqlite } = fixture()
+    const response = await request(listPath)
+    const page = await pageFrom(response)
+    const selector = `form[action="${ADD_MEMBER_PATH}"]:has(input[name="groupId"][value="local"]) select[name="userId"] option`
+    const options = [...page.querySelectorAll<HTMLOptionElement>(selector)]
+    const input = { groupId: 'local', userId: 'u1' }
+    const added = await request(ADD_MEMBER_PATH, post(input))
+    const updated = await request(listPath)
+    const withMember = await pageFrom(updated)
+    const removing = withMember.querySelector(`form[action="${REMOVE_MEMBER_PATH}"] input[value="u1"]`)
+    const denied = await request(REMOVE_MEMBER_PATH, post(input, 'https://other.example'))
+    const removed = await request(REMOVE_MEMBER_PATH, post(input))
+    const remaining = sqlite
+      .prepare("SELECT user_id FROM user_group_members WHERE group_id = 'local' ORDER BY user_id")
+      .all()
+    expect(options.map(({ value }) => value)).toStrictEqual(['', 'u1'])
+    expect(removing).not.toBeNull()
+    expect([added.status, denied.status, removed.status]).toStrictEqual([
+      HTTP_SEE_OTHER,
+      HTTP_FORBIDDEN,
+      HTTP_SEE_OTHER,
+    ])
+    expect(remaining.map(({ user_id }) => user_id)).toStrictEqual(['member'])
+  })
+
+  test('sets, updates and removes a project grant, rejecting a foreign workspace project', async () => {
+    const { request, sqlite } = fixture()
+    const input = { groupId: 'local', projectId: 'p1' }
+    const set = await request(SET_GRANT_PATH, post({ ...input, role: 'viewer' }))
+    const update = await request(SET_GRANT_PATH, post({ ...input, role: 'member' }))
+    const listing = await request(listPath)
+    const page = await pageFrom(listing)
+    const removeForm = page.querySelector(`form[action="${REMOVE_GRANT_PATH}"]`)
+    const foreign = await request(SET_GRANT_PATH, post({ ...input, projectId: 'foreign', role: 'admin' }))
+    const before = sqlite.prepare("SELECT project_id, role FROM group_project_grants WHERE group_id = 'local'").all()
+    const removed = await request(REMOVE_GRANT_PATH, post(input))
+    const after = sqlite.prepare("SELECT project_id FROM group_project_grants WHERE group_id = 'local'").all()
+    expect([set.status, update.status, foreign.status, removed.status]).toStrictEqual([
+      HTTP_SEE_OTHER,
+      HTTP_SEE_OTHER,
+      HTTP_NOT_FOUND,
+      HTTP_SEE_OTHER,
+    ])
+    expect(removeForm?.querySelector('input[name="projectId"]')?.getAttribute('value')).toBe('p1')
+    expect(before.map(({ project_id, role }) => [project_id, role])).toStrictEqual([['p1', 'member']])
+    expect(after).toStrictEqual([])
   })
 })

@@ -9,6 +9,9 @@ import { groupCommands } from '@/features/settings/data.ts'
 import {
   CreateGroupInputSchema,
   GroupDescriptionInputSchema,
+  GroupGrantInputSchema,
+  GroupMemberInputSchema,
+  GroupProjectIdentitySchema,
   RenameGroupInputSchema,
 } from '@/features/settings/input-schemas.ts'
 import { RequestServices } from '@/request.ts'
@@ -54,6 +57,10 @@ const renameForm = HttpServerRequest.schemaBodyUrlParams(RenameGroupInputSchema)
 const descriptionForm = HttpServerRequest.schemaBodyUrlParams(GroupDescriptionInputSchema)
 const deleteForm = HttpServerRequest.schemaBodyUrlParams(DeleteGroupForm)
 
+const memberForm = HttpServerRequest.schemaBodyUrlParams(GroupMemberInputSchema)
+const grantForm = HttpServerRequest.schemaBodyUrlParams(GroupGrantInputSchema)
+const removeGrantForm = HttpServerRequest.schemaBodyUrlParams(GroupProjectIdentitySchema)
+
 const groupMutation = <Input extends { workspaceSlug: string }, A>(
   readForm: Effect.Effect<Input, unknown, HttpServerRequest.HttpServerRequest>,
   operation: (client: BrowserCommandClient, input: Input) => Effect.Effect<A, PageFailure>,
@@ -81,4 +88,17 @@ export const describeGroup = groupMutation(descriptionForm, (client, { groupId, 
 })
 export const deleteGroup = groupMutation(deleteForm, (client, { groupId }) =>
   groupCommands.deleteGroup(client, groupId),
+)
+
+export const addMember = groupMutation(memberForm, (client, { groupId, userId }) =>
+  groupCommands.addGroupMember(client, groupId, { userId }),
+)
+export const removeMember = groupMutation(memberForm, (client, { groupId, userId }) =>
+  groupCommands.removeGroupMember(client, groupId, userId),
+)
+export const setGrant = groupMutation(grantForm, (client, { groupId, projectId, role }) =>
+  groupCommands.setGroupGrant(client, groupId, { projectId, role }),
+)
+export const removeGrant = groupMutation(removeGrantForm, (client, { groupId, projectId }) =>
+  groupCommands.removeGroupGrant(client, groupId, projectId),
 )
