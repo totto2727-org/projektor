@@ -1,11 +1,15 @@
-import { Context } from 'effect'
+import { Context, Effect } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
-import { JSDOM } from 'jsdom'
-import { afterAll, describe, expect, test } from 'vite-plus/test'
+import { HtmlLocator, HtmlPlay } from 'effect/ui/html/testing'
+import { Locator, TestHost } from 'effect/ui/testing'
+import { makeCoreClient } from 'projektor/core-client'
+import { afterAll, assert, describe, expect, test } from 'vite-plus/test'
 
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
+import { SettingsGroupsSchema } from '#contracts/web-schemas/settings.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
+import { browserRequest, coreResult } from '@/core.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
 import { testEnvironment } from '@/server/test/resources.ts'
 import { featureDatabase } from '@/test/feature-fixture.ts'
@@ -23,6 +27,8 @@ import {
   SET_GRANT_PATH,
   groupsUrl,
 } from './groups-contract.ts'
+import { MembersPage } from './groups-members.ts'
+import { GroupsPage } from './groups-page.ts'
 import { settingsRoutes } from './routes.ts'
 
 const origin = 'https://projektor.example'
@@ -32,10 +38,10 @@ const { dispose, handler } = HttpRouter.toWebHandler(
   settingsRoutes((rendered) => HtmlServer.document(template, rendered)),
   { disableLogger: true },
 )
-const dom = new JSDOM()
 const listPath = groupsUrl('alpha')
 interface SettingsFixture {
   request: (path: string, options?: RequestInit) => Promise<Response>
+  groups: () => Promise<typeof SettingsGroupsSchema.Type>
   sqlite: ReturnType<typeof featureDatabase>['sqlite']
 }
 
@@ -50,70 +56,75 @@ const fixture = (email?: string): SettingsFixture => {
   `)
   const env = testEnvironment(db, email, { AUTO_JOIN_ROLE: 'none' })
   const request: SettingsFixture['request'] = async (path, options) => {
-    const browserRequest = new Request(new URL(path, origin), options)
-    const services = await runTestEffect(makeRequestServices(browserRequest, env))
-    return handler(browserRequest, Context.make(RequestServices, services))
+    const incoming = new Request(new URL(path, origin), options)
+    const services = await runTestEffect(makeRequestServices(incoming, env))
+    return handler(incoming, Context.make(RequestServices, services))
   }
-  return { request, sqlite }
+  const groups = async (): Promise<typeof SettingsGroupsSchema.Type> => {
+    const proof = browserRequest(new Request(new URL(listPath, origin)))
+    return runTestEffect(coreResult(SettingsGroupsSchema, makeCoreClient(env.CORE).webSettingsGroups(proof, 'w1')))
+  }
+  return { request, groups, sqlite }
 }
 
-const pageFrom = async (response: Response): Promise<Document> => {
-  const html = await response.text()
-  return new dom.window.DOMParser().parseFromString(html, 'text/html')
+const inspectPage = async (
+  component: typeof GroupsPage | typeof MembersPage,
+  groups: SettingsFixture['groups'],
+  inspect: (root: Locator.Node) => void,
+): Promise<void> => {
+  const data = await groups()
+  const host = TestHost.layer()
+  await runTestEffect(
+    Effect.gen(function* () {
+      const { root } = yield* HtmlPlay.make(component, { data, workspace: { name: 'Alpha', slug: 'alpha' } })
+      inspect(root.container)
+    }).pipe(Effect.scoped, Effect.provide(host)),
+  )
 }
+
 const post = (fields: Record<string, string>, source = origin): RequestInit => ({
   method: 'POST',
   headers: { origin: source },
   body: new URLSearchParams({ workspaceSlug: 'alpha', ...fields }),
 })
 
-const formMethods = (page: Document, paths: string[]): (string | undefined)[] =>
-  paths.map((path) => page.querySelector<HTMLFormElement>(`form[action="${path}"]`)?.method)
+const formAt = (path: string): Locator.Locator => Locator.and(Locator.tag('form'), Locator.attr('action', path))
 
 const descriptionOf = (sqlite: SettingsFixture['sqlite'], id: string): unknown => {
   const { description } = sqlite.prepare('SELECT description FROM user_groups WHERE id = ?').get(id) ?? {}
   return description
 }
 
-const restore = async (): Promise<void> => {
-  dom.window.close()
-  await dispose()
-}
-
 describe('native workspace group settings', () => {
   test('renders owner controls and shows only the selected workspace groups', async () => {
-    const { request } = fixture()
+    expect.hasAssertions()
+    const { request, groups } = fixture()
     const response = await request(listPath)
-    const page = await pageFrom(response)
-    const { textContent } = page.body
-    expect({
-      status: response.status,
-      heading: page.querySelector('h1')?.textContent,
-      local: textContent.includes('Operations'),
-      private: textContent.includes('Private group'),
-      methods: formMethods(page, [CREATE_GROUP_PATH, RENAME_GROUP_PATH, DESCRIBE_GROUP_PATH, DELETE_GROUP_PATH]),
-    }).toStrictEqual({
-      status: HTTP_OK,
-      heading: 'Groups',
-      local: true,
-      private: false,
-      methods: ['post', 'post', 'post', 'post'],
+    const html = await response.text()
+    expect(response.status).toBe(HTTP_OK)
+    expect(html).toContain('Operations')
+    expect(html).not.toContain('Private group')
+    await inspectPage(GroupsPage, groups, (root) => {
+      expect(Locator.get(root, HtmlLocator.role('heading', { level: 1, name: 'Groups' }))).toBeDefined()
+      const paths = [CREATE_GROUP_PATH, RENAME_GROUP_PATH, DESCRIBE_GROUP_PATH, DELETE_GROUP_PATH]
+      expect(paths.map((path) => Locator.all(root, formAt(path)).map(({ attrs }) => attrs?.method))).toStrictEqual([
+        ['post'],
+        ['post', 'post'],
+        ['post', 'post'],
+        ['post', 'post'],
+      ])
     })
   })
 
   test('shows members only their own groups and denies forged writes', async () => {
     const { request } = fixture('member@example.test')
     const listing = await request(listPath)
-    const page = await pageFrom(listing)
-    const { textContent } = page.body
+    const html = await listing.text()
     const mutation = await request(RENAME_GROUP_PATH, post({ groupId: 'local', name: 'Forgery' }))
-    expect({
-      read: listing.status,
-      write: mutation.status,
-      own: textContent.includes('Operations'),
-      other: textContent.includes('Unassigned'),
-      form: page.querySelector('form')?.method,
-    }).toStrictEqual({ read: HTTP_OK, write: HTTP_FORBIDDEN, own: true, other: false, form: undefined })
+    expect([listing.status, mutation.status]).toStrictEqual([HTTP_OK, HTTP_FORBIDDEN])
+    expect(html).toContain('Operations')
+    expect(html).not.toContain('Unassigned')
+    expect(html).not.toMatch(/<form\b/u)
   })
 
   test('creates, renames and clears group descriptions through authoritative Core commands', async () => {
@@ -124,15 +135,14 @@ describe('native workspace group settings', () => {
     const description = descriptionOf(sqlite, 'local')
     const cleared = await request(DESCRIBE_GROUP_PATH, post({ groupId: 'local', description: '   ' }))
     const listing = await request(listPath)
-    const page = await pageFrom(listing)
-    const { textContent } = page.body
+    const html = await listing.text()
     const statuses = [created, renamed, described, cleared].map((response) => response.status)
     expect(statuses).toStrictEqual([HTTP_SEE_OTHER, HTTP_SEE_OTHER, HTTP_SEE_OTHER, HTTP_SEE_OTHER])
     expect({
       redirect: created.headers.get('location'),
       description,
-      updated: textContent.includes('Updated operations'),
-      created: textContent.includes('New group'),
+      updated: html.includes('Updated operations'),
+      created: html.includes('New group'),
     }).toStrictEqual({ redirect: listPath, description: 'Edit', updated: true, created: true })
     expect(descriptionOf(sqlite, 'local')).toBeNull()
   })
@@ -159,33 +169,36 @@ describe('native workspace group settings', () => {
     const { request, sqlite } = fixture()
     sqlite.exec("INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES ('w2','u1','owner',1)")
     const response = await request(GROUPS_PATH)
-    const page = await pageFrom(response)
-    expect({ alpha: page.querySelector(`a[href="${listPath}"]`)?.textContent, status: response.status }).toStrictEqual({
-      alpha: 'Alpha',
-      status: HTTP_OK,
-    })
+    expect(response.status).toBe(HTTP_OK)
+    await expect(response.text()).resolves.toContain(`href="${listPath}">Alpha</a>`)
   })
 })
 
 describe('native group access settings', () => {
   test('lists available workspace members, adds one and removes them again', async () => {
-    const { request, sqlite } = fixture()
-    const response = await request(listPath)
-    const page = await pageFrom(response)
-    const selector = `form[action="${ADD_MEMBER_PATH}"]:has(input[name="groupId"][value="local"]) select[name="userId"] option`
-    const options = [...page.querySelectorAll<HTMLOptionElement>(selector)]
+    expect.hasAssertions()
+    const { request, groups, sqlite } = fixture()
+    await inspectPage(GroupsPage, groups, (root) => {
+      const groupId = Locator.and(Locator.attr('name', 'groupId'), Locator.attr('value', 'local'))
+      const form = Locator.all(root, formAt(ADD_MEMBER_PATH)).find((item) => Locator.query(item, groupId))
+      assert.isDefined(form)
+      const select = Locator.get(form, Locator.and(Locator.tag('select'), Locator.attr('name', 'userId')))
+      expect(Locator.all(select, Locator.tag('option')).map((option) => HtmlLocator.value(option))).toStrictEqual([
+        '',
+        'u1',
+      ])
+    })
     const input = { groupId: 'local', userId: 'u1' }
     const added = await request(ADD_MEMBER_PATH, post(input))
-    const updated = await request(listPath)
-    const withMember = await pageFrom(updated)
-    const removing = withMember.querySelector(`form[action="${REMOVE_MEMBER_PATH}"] input[value="u1"]`)
+    await inspectPage(GroupsPage, groups, (root) => {
+      const removedMember = Locator.inside(formAt(REMOVE_MEMBER_PATH), Locator.attr('value', 'u1'))
+      expect(Locator.get(root, removedMember)).toBeDefined()
+    })
     const denied = await request(REMOVE_MEMBER_PATH, post(input, 'https://other.example'))
     const removed = await request(REMOVE_MEMBER_PATH, post(input))
     const remaining = sqlite
       .prepare("SELECT user_id FROM user_group_members WHERE group_id = 'local' ORDER BY user_id")
       .all()
-    expect(options.map(({ value }) => value)).toStrictEqual(['', 'u1'])
-    expect(removing).not.toBeNull()
     expect([added.status, denied.status, removed.status]).toStrictEqual([
       HTTP_SEE_OTHER,
       HTTP_FORBIDDEN,
@@ -195,13 +208,15 @@ describe('native group access settings', () => {
   })
 
   test('sets, updates and removes a project grant, rejecting a foreign workspace project', async () => {
-    const { request, sqlite } = fixture()
+    expect.hasAssertions()
+    const { request, groups, sqlite } = fixture()
     const input = { groupId: 'local', projectId: 'p1' }
     const set = await request(SET_GRANT_PATH, post({ ...input, role: 'viewer' }))
     const update = await request(SET_GRANT_PATH, post({ ...input, role: 'member' }))
-    const listing = await request(listPath)
-    const page = await pageFrom(listing)
-    const removeForm = page.querySelector(`form[action="${REMOVE_GRANT_PATH}"]`)
+    await inspectPage(GroupsPage, groups, (root) => {
+      const project = Locator.inside(formAt(REMOVE_GRANT_PATH), Locator.attr('name', 'projectId'))
+      expect(HtmlLocator.value(Locator.get(root, project))).toBe('p1')
+    })
     const foreign = await request(SET_GRANT_PATH, post({ ...input, projectId: 'foreign', role: 'admin' }))
     const before = sqlite.prepare("SELECT project_id, role FROM group_project_grants WHERE group_id = 'local'").all()
     const removed = await request(REMOVE_GRANT_PATH, post(input))
@@ -212,43 +227,48 @@ describe('native group access settings', () => {
       HTTP_NOT_FOUND,
       HTTP_SEE_OTHER,
     ])
-    expect(removeForm?.querySelector('input[name="projectId"]')?.getAttribute('value')).toBe('p1')
     expect(before.map(({ project_id, role }) => [project_id, role])).toStrictEqual([['p1', 'member']])
     expect(after).toStrictEqual([])
   })
 })
 
 describe('native workspace members overview', () => {
-  afterAll(restore)
+  afterAll(dispose)
 
   test('shows workspace roles and group access with ordinary links for an admin', async () => {
-    const { request } = fixture()
-    const directory = await request(listPath)
-    const fromGroups = await pageFrom(directory)
+    expect.hasAssertions()
+    const { request, groups } = fixture()
     const membersUrl = groupsUrl('alpha', 'members')
-    const link = fromGroups.querySelector<HTMLAnchorElement>(`nav a[href="${membersUrl}"]`)
     const response = await request(membersUrl)
-    const page = await pageFrom(response)
-    const rows = [...page.querySelectorAll('main li')].map(({ textContent }) => textContent)
-    expect(link?.textContent).toBe('Members')
     expect(response.status).toBe(HTTP_OK)
-    expect(page.querySelector('nav a[aria-current="page"]')?.getAttribute('href')).toBe(membersUrl)
-    expect(rows).toStrictEqual(
-      expect.arrayContaining([
-        expect.stringMatching(/member@example.test.*Groups: Operations/u),
-        expect.stringMatching(/owner@example.test.*All projects/u),
-      ]),
-    )
+    const html = await response.text()
+    expect(html).toContain('Workspace members')
+    expect(html).toContain('Groups: Operations')
+    expect(html).toContain('All projects')
+    const membersLink = HtmlLocator.role('link', { name: 'Members' })
+    await inspectPage(GroupsPage, groups, (root) => {
+      expect(Locator.get(root, membersLink).attrs?.href).toBe(membersUrl)
+    })
+    await inspectPage(MembersPage, groups, (root) => {
+      expect(Locator.get(root, membersLink).attrs).toMatchObject({ href: membersUrl, 'aria-current': 'page' })
+      const rows = Locator.all(root, HtmlLocator.role('listitem')).map((row) => Locator.textOf(row))
+      expect(rows).toStrictEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/member@example.test.*Groups: Operations/u),
+          expect.stringMatching(/owner@example.test.*All projects/u),
+        ]),
+      )
+    })
   })
 
   test('does not disclose the roster to members and rejects invalid view names', async () => {
     const { request } = fixture('member@example.test')
     const response = await request(groupsUrl('alpha', 'members'))
-    const page = await pageFrom(response)
+    const html = await response.text()
     const invalid = await request(`${listPath}&view=invalid`)
     expect(response.status).toBe(HTTP_OK)
-    expect(page.querySelector('main h1')?.textContent).toBe('Groups')
-    expect(page.body.textContent).not.toContain('owner@example.test')
+    expect(html).toMatch(/<h1\b[^>]*>Groups<\/h1>/u)
+    expect(html).not.toContain('owner@example.test')
     expect(invalid.status).toBe(HTTP_BAD_REQUEST)
   })
 })

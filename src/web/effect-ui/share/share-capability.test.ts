@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-
 import { afterAll, afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { HTTP_BAD_GATEWAY, HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
@@ -11,7 +9,6 @@ import {
   LOGO_CONTENT,
   LOGO_KEY,
   LOGO_PATH,
-  parsePage,
   shareHarness,
 } from './share-test-fixture.ts'
 
@@ -35,10 +32,9 @@ describe('native share Core capability boundary', () => {
     const access = vi.spyOn(storage.env.R2, 'get')
     storage.sqlite.exec(change)
     const [page, logo] = await Promise.all([storage.request(), storage.request(LOGO_PATH)])
-    const document = await parsePage(page)
     expect([page.status, logo.status]).toStrictEqual([HTTP_NOT_FOUND, HTTP_NOT_FOUND])
     expect(access).not.toHaveBeenCalled()
-    expect(document.querySelector('h1')?.textContent).toBe('Link not found or expired')
+    await expect(page.text()).resolves.toContain('<h1>Link not found or expired</h1>')
   })
 
   test('gets the logo through the private binding without forwarding browser credentials', async () => {
@@ -93,11 +89,11 @@ describe('native share Core capability boundary', () => {
   test('keeps simultaneous native requests bound to their own Core service', async () => {
     const [alpha, beta] = await Promise.all([fixture(harness, 'Alpha issue'), fixture(harness, 'Beta issue')])
     const responses = await Promise.all([alpha.request(), beta.request()])
-    const documents = await Promise.all(responses.map(async (response) => parsePage(response)))
-    expect(documents.map((document) => document.querySelector('main h1')?.textContent)).toStrictEqual([
-      'Alpha issue',
-      'Beta issue',
-    ])
+    const [alphaHtml, betaHtml] = await Promise.all(responses.map(async (response) => response.text()))
+    expect(alphaHtml).toContain('<h1>Alpha issue</h1>')
+    expect(alphaHtml).not.toContain('Beta issue')
+    expect(betaHtml).toContain('<h1>Beta issue</h1>')
+    expect(betaHtml).not.toContain('Alpha issue')
   })
 
   test('keeps malformed Core replies out of the public HTML', async () => {

@@ -113,9 +113,6 @@ export const fixture = async (harness: ReturnType<typeof shareHarness>, title = 
   return { ...storage, core, request }
 }
 
-export const parsePage = async (response: Response): Promise<Document> =>
-  new DOMParser().parseFromString(await response.text(), 'text/html')
-
 export const closeShareDatabases = (): void => {
   Iterable.forEach(databases.splice(FIRST_DATABASE_INDEX), (database) => {
     database.close()

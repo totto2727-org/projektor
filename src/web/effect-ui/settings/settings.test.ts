@@ -1,13 +1,17 @@
-import { Context, Iterable } from 'effect'
+import { Context, Effect, Iterable } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
-import { JSDOM } from 'jsdom'
+import { HtmlLocator, HtmlPlay } from 'effect/ui/html/testing'
+import { Locator, TestHost } from 'effect/ui/testing'
+import { makeCoreClient } from 'projektor/core-client'
 import { afterAll, afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { HTTP_BAD_REQUEST, HTTP_CREATED, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
+import { SettingsTokensSchema } from '#contracts/web-schemas/settings.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
+import { browserRequest, coreResult } from '@/core.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
 import { testEnvironment } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
@@ -20,6 +24,7 @@ import {
   TOKENS_PATH,
   settingsUrl,
 } from './contract.ts'
+import { TokenSettings } from './page.ts'
 import { settingsRoutes } from './routes.ts'
 
 vi.mock(import('cloudflare:workers'), async () => {
@@ -41,7 +46,14 @@ const { dispose, handler } = HttpRouter.toWebHandler(
   },
 )
 
-const fixture = (email?: string): { request: SendRequest; sqlite: Database['sqlite']; oauth: KVNamespace } => {
+type SettingsFixture = Readonly<{
+  request: SendRequest
+  sqlite: Database['sqlite']
+  oauth: KVNamespace
+  tokens: () => Promise<typeof SettingsTokensSchema.Type>
+}>
+
+const fixture = (email?: string): SettingsFixture => {
   const database = createTestDatabase()
   databases.push(database)
   database.sqlite.exec(`
@@ -52,15 +64,27 @@ const fixture = (email?: string): { request: SendRequest; sqlite: Database['sqli
   `)
   const env = testEnvironment(database.db, email, { AUTO_JOIN_ROLE: 'none' })
   const request: SendRequest = async (path, options) => {
-    const browserRequest = new Request(new URL(path, origin), options)
-    const services = await runTestEffect(makeRequestServices(browserRequest, env))
-    return handler(browserRequest, Context.make(RequestServices, services))
+    const incoming = new Request(new URL(path, origin), options)
+    const services = await runTestEffect(makeRequestServices(incoming, env))
+    return handler(incoming, Context.make(RequestServices, services))
   }
-  return { request, sqlite: database.sqlite, oauth: env.OAUTH_KV }
+  const tokens: SettingsFixture['tokens'] = async () => {
+    const proof = { request: browserRequest(new Request(new URL(listPath, origin))), workspaceSlug: 'alpha' }
+    return runTestEffect(coreResult(SettingsTokensSchema, makeCoreClient(env.CORE).webSettingsTokens(proof)))
+  }
+  return { request, sqlite: database.sqlite, oauth: env.OAUTH_KV, tokens }
 }
 
-const dom = new JSDOM()
-const pageFrom = (html: string): Document => new dom.window.DOMParser().parseFromString(html, 'text/html')
+const readSettings = async <A>(tokens: SettingsFixture['tokens'], read: (root: Locator.Node) => A): Promise<A> => {
+  const data = await tokens()
+  const host = TestHost.layer()
+  return runTestEffect(
+    Effect.gen(function* () {
+      const { root } = yield* HtmlPlay.make(TokenSettings, { ...data, workspace: { name: 'Alpha', slug: 'alpha' } })
+      return read(root.container)
+    }).pipe(Effect.scoped, Effect.provide(host)),
+  )
+}
 
 const submit = (body: Record<string, string>, requestOrigin = origin): RequestInit => ({
   method: 'POST',
@@ -71,28 +95,19 @@ const submit = (body: Record<string, string>, requestOrigin = origin): RequestIn
 const tokenName = 'Script <b>name</b>'
 const createBody = { name: `  ${tokenName}  `, workspaceSlug: 'alpha', scope: 'readwrite', expiry: '30' }
 
-const formAt = (page: Document | HTMLLIElement, path: string): HTMLFormElement => {
-  const form = page.querySelector<HTMLFormElement>(`form[action="${path}"]`)
-  assert.isNotNull(form)
-  return form
-}
+const formAt = (root: Locator.Node, path: string): Locator.Node =>
+  Locator.get(root, Locator.and(Locator.tag('form'), Locator.attr('action', path)))
 
-const sendForm = async (
-  request: SendRequest,
-  form: HTMLFormElement,
-  { fields, extras = {} }: { fields: string[]; extras?: Record<string, string> },
-): Promise<Response> => {
-  const action = form.getAttribute('action')
-  assert.isNotNull(action)
-  expect(form.method).toBe('post')
-  const controls = Object.fromEntries(
+const submittedFields = (form: Locator.Node, fields: string[]): Record<string, string> => {
+  expect(form.attrs?.method).toBe('post')
+  return Object.fromEntries(
     fields.map((name) => {
-      const control = form.querySelector<HTMLInputElement>(`input[name="${name}"]`)
-      assert.isNotNull(control)
-      return [name, control.value]
+      const field = Locator.get(form, Locator.and(Locator.tag('input'), Locator.attr('name', name)))
+      const value = HtmlLocator.value(field)
+      assert.isDefined(value)
+      return [name, value]
     }),
   )
-  return request(action, submit({ ...extras, ...controls }))
 }
 
 const verifyCreatedRow = async (sqlite: Database['sqlite'], secret: string): Promise<void> => {
@@ -111,42 +126,41 @@ const verifyCreatedRow = async (sqlite: Database['sqlite'], secret: string): Pro
   })
 }
 
-const readCreatedSecret = async (created: Response): Promise<{ secret: string; returnLink: string }> => {
+const readCreatedSecret = async (created: Response): Promise<string> => {
   const html = await created.text()
-  const revelation = pageFrom(html)
-  const secret = revelation.querySelector('main code')?.textContent
-  const returnLink = revelation.querySelector('main a')?.getAttribute('href')
+  const secret = /<code\b[^>]*>(?<secret>pk_[\da-f]{64})<\/code>/u.exec(html)?.groups?.secret
   assert(isNonEmptyText(secret))
-  assert(isNonEmptyText(returnLink))
   expect({
     status: created.status,
     cache: created.headers.get('cache-control'),
     redirect: created.headers.has('location'),
     referrer: created.headers.get('referrer-policy'),
     segments: html.split(secret).length,
-    secretInState: revelation.querySelector('script#state')?.textContent.includes(secret),
   }).toStrictEqual({
     status: HTTP_CREATED,
     cache: 'private, no-store',
     redirect: false,
     referrer: 'no-referrer',
     segments: 2,
-    secretInState: false,
   })
-  return { secret, returnLink }
+  expect(html).toContain(`href="${listPath}">Return to API tokens</a>`)
+  const state = /<script\b[^>]*\bid="state"[^>]*>(?<state>[\s\S]*?)<\/script>/u.exec(html)?.groups?.state
+  assert.isDefined(state)
+  expect(state).not.toContain(secret)
+  return secret
 }
 
-const revokeCreatedToken = async (request: SendRequest, listing: string): Promise<void> => {
-  const page = pageFrom(listing)
-  const rows = page.querySelectorAll<HTMLLIElement>('main li')
-  const row = [...rows].find((item) => item.querySelector('h4')?.textContent === tokenName)
-  assert.isDefined(row)
-  expect({
-    scope: row.textContent.includes('Read + Write'),
-    escaped: row.querySelector('h4 b')?.textContent,
-  }).toStrictEqual({ scope: true, escaped: undefined })
-  const form = formAt(row, REVOKE_TOKEN_PATH)
-  const revoked = await sendForm(request, form, { fields: ['workspaceSlug', 'tokenId', 'confirm'] })
+const revokeCreatedToken = async (request: SendRequest, tokens: SettingsFixture['tokens']): Promise<void> => {
+  const fields = await readSettings(tokens, (root) => {
+    const row = Locator.all(root, HtmlLocator.role('listitem')).find((item) =>
+      Locator.query(item, HtmlLocator.role('heading', { level: 4, name: tokenName })),
+    )
+    assert.isDefined(row)
+    expect(Locator.textOf(row)).toContain('Read + Write')
+    expect(Locator.all(row, Locator.tag('b'))).toStrictEqual([])
+    return submittedFields(formAt(row, REVOKE_TOKEN_PATH), ['workspaceSlug', 'tokenId', 'confirm'])
+  })
+  const revoked = await request(REVOKE_TOKEN_PATH, submit(fields))
   expect({ status: revoked.status, redirect: revoked.headers.get('location') }).toStrictEqual({
     status: HTTP_SEE_OTHER,
     redirect: listPath,
@@ -185,41 +199,38 @@ describe('native API token settings workflow', () => {
   afterEach(closeDatabases)
 
   test('serves the HTML settings page with an accessible create form and only the selected workspace tokens', async () => {
-    const { request } = fixture()
+    expect.hasAssertions()
+    const { request, tokens } = fixture()
     const response = await request(listPath)
-    const page = pageFrom(await response.text())
-    const create = formAt(page, CREATE_TOKEN_PATH)
-    const content = page.querySelector('main')?.textContent
-    expect({
-      heading: page.querySelector('main h1')?.textContent,
-      status: response.status,
-      html: response.headers.get('content-type')?.includes('text/html'),
-      token: content?.includes('Existing token'),
-      foreign: content?.includes('Foreign token'),
-      submit: create.querySelector('button[type="submit"]')?.textContent,
-      required: create.querySelector<HTMLInputElement>('input[name="name"]')?.required,
-    }).toStrictEqual({
-      heading: 'Connect Claude Code',
-      status: HTTP_OK,
-      html: true,
-      token: true,
-      foreign: false,
-      submit: 'Create token',
-      required: true,
+    const html = await response.text()
+    expect(response.status).toBe(HTTP_OK)
+    expect(response.headers.get('content-type')).toContain('text/html')
+    expect(html).toMatch(/<h1\b[^>]*>Connect Claude Code<\/h1>/u)
+    expect(html).toContain('Existing token')
+    expect(html).not.toContain('Foreign token')
+    await readSettings(tokens, (root) => {
+      const create = formAt(root, CREATE_TOKEN_PATH)
+      const submitButton = Locator.get(create, HtmlLocator.role('button', { name: 'Create token' }))
+      expect(submitButton.attrs?.type).toBe('submit')
+      const name = Locator.get(create, HtmlLocator.label('Name (required)'))
+      expect(name.attrs).toMatchObject({ name: 'name', required: '' })
     })
   })
 
-  test('creates, reveals once, lists metadata and revokes using the server-rendered forms', async () => {
-    const { request, sqlite } = fixture()
-    const first = await request(listPath)
-    const form = formAt(pageFrom(await first.text()), CREATE_TOKEN_PATH)
-    const created = await sendForm(request, form, { fields: ['workspaceSlug'], extras: createBody })
-    const { secret, returnLink } = await readCreatedSecret(created)
+  test('creates, reveals once, lists metadata and revokes using the native routes', async () => {
+    const { request, sqlite, tokens } = fixture()
+    const fields = await readSettings(tokens, (root) =>
+      submittedFields(formAt(root, CREATE_TOKEN_PATH), ['workspaceSlug']),
+    )
+    const created = await request(CREATE_TOKEN_PATH, submit({ ...createBody, ...fields }))
+    const secret = await readCreatedSecret(created)
     await verifyCreatedRow(sqlite, secret)
-    const afterCreate = await request(returnLink)
+    const afterCreate = await request(listPath)
     const listing = await afterCreate.text()
     expect(listing).not.toContain(secret)
-    await revokeCreatedToken(request, listing)
+    expect(listing).toContain('Script &lt;b&gt;name&lt;/b&gt;')
+    expect(listing).not.toContain('<b>name</b>')
+    await revokeCreatedToken(request, tokens)
     const afterRevoke = await request(listPath)
     const remaining = await afterRevoke.text()
     expect(remaining).not.toContain('Script')
@@ -230,19 +241,15 @@ describe('native API token settings workflow', () => {
 describe('native API token settings request boundaries', () => {
   afterEach(closeDatabases)
 
-  afterAll(async () => {
-    dom.window.close()
-    await dispose()
-  })
+  afterAll(dispose)
 
   test('lets members disconnect only their own application in the selected workspace', async () => {
-    const { request, oauth } = fixture('member@example.test')
+    const { request, oauth, tokens } = fixture('member@example.test')
     const local = await seedGrant(oauth, 'local-app', { userId: 'member', workspaceId: 'alpha' })
     const otherMember = await seedGrant(oauth, 'other-member', { userId: 'owner', workspaceId: 'alpha' })
     const otherWorkspace = await seedGrant(oauth, 'foreign-app', { userId: 'member', workspaceId: 'foreign' })
     const listing = await request(listPath)
-    const page = pageFrom(await listing.text())
-    const { textContent: content } = page.body
+    const content = await listing.text()
     expect({
       local: content.includes('local-app.example'),
       member: content.includes('other-member.example'),
@@ -252,8 +259,10 @@ describe('native API token settings request boundaries', () => {
       DISCONNECT_CONNECTOR_PATH,
       submit({ workspaceSlug: 'alpha', connectorId: 'other-member', confirm: 'disconnect' }),
     )
-    const form = formAt(page, DISCONNECT_CONNECTOR_PATH)
-    const done = await sendForm(request, form, { fields: ['workspaceSlug', 'connectorId', 'confirm'] })
+    const fields = await readSettings(tokens, (root) =>
+      submittedFields(formAt(root, DISCONNECT_CONNECTOR_PATH), ['workspaceSlug', 'connectorId', 'confirm']),
+    )
+    const done = await request(DISCONNECT_CONNECTOR_PATH, submit(fields))
     expect({ forged: forged.status, status: done.status, redirect: done.headers.get('location') }).toStrictEqual({
       forged: HTTP_NOT_FOUND,
       status: HTTP_SEE_OTHER,
@@ -266,14 +275,13 @@ describe('native API token settings request boundaries', () => {
   test('retains Core authorization for members and cross-workspace requests', async () => {
     const { request } = fixture('member@example.test')
     const listing = await request(listPath)
-    const page = pageFrom(await listing.text())
-    const content = page.querySelector('main')?.textContent
+    const content = await listing.text()
     expect({
       status: listing.status,
-      denied: content?.includes('Only workspace owners and admins'),
-      token: content?.includes('Existing token'),
-      form: page.querySelector('form')?.action,
-    }).toStrictEqual({ status: HTTP_OK, denied: true, token: false, form: undefined })
+      denied: content.includes('Only workspace owners and admins'),
+      token: content.includes('Existing token'),
+      form: /<form\b/u.test(content),
+    }).toStrictEqual({ status: HTTP_OK, denied: true, token: false, form: false })
     const denied = await request(CREATE_TOKEN_PATH, submit(createBody))
     const forbiddenWorkspace = await request(CREATE_TOKEN_PATH, submit({ ...createBody, workspaceSlug: 'foreign' }))
     expect([denied.status, forbiddenWorkspace.status]).toStrictEqual([HTTP_FORBIDDEN, HTTP_FORBIDDEN])
@@ -284,7 +292,7 @@ describe('native API token settings request boundaries', () => {
     const spoof = await request(CREATE_TOKEN_PATH, submit(createBody, 'https://other.example'))
     const unconfirmed = await request(REVOKE_TOKEN_PATH, submit({ workspaceSlug: 'alpha', tokenId: 'existing' }))
     const invalidExpiry = await request(CREATE_TOKEN_PATH, submit({ ...createBody, expiry: '999' }))
-    const confirmationMessage = pageFrom(await unconfirmed.text()).querySelector('main')?.textContent
+    const confirmationMessage = await unconfirmed.text()
     const stored = sqlite
       .prepare('SELECT id FROM api_tokens WHERE workspace_id = ?')
       .all('alpha')
@@ -293,7 +301,7 @@ describe('native API token settings request boundaries', () => {
       spoof: spoof.status,
       revoke: unconfirmed.status,
       expiry: invalidExpiry.status,
-      confirmationMessage: confirmationMessage?.includes('confirm'),
+      confirmationMessage: confirmationMessage.includes('confirm its revocation'),
       stored,
     }).toStrictEqual({
       spoof: HTTP_FORBIDDEN,
@@ -310,12 +318,10 @@ describe('native API token settings request boundaries', () => {
       "INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES ('foreign','owner','owner',1)",
     )
     const listing = await request(TOKENS_PATH)
-    const page = pageFrom(await listing.text())
-    expect({
-      status: listing.status,
-      prompt: page.querySelector('main')?.textContent.includes('Select a workspace'),
-      link: page.querySelector(`main a[href="${listPath}"]`)?.textContent,
-      form: page.querySelector('form')?.action,
-    }).toStrictEqual({ status: HTTP_OK, prompt: true, link: 'Alpha', form: undefined })
+    const html = await listing.text()
+    expect(listing.status).toBe(HTTP_OK)
+    expect(html).toContain('Select a workspace')
+    expect(html).toContain(`href="${listPath}">Alpha</a>`)
+    expect(html).not.toMatch(/<form\b/u)
   })
 })
