@@ -1,7 +1,7 @@
 import { test } from '@playwright/test'
 
 import { registerBrowserAudit } from './browser-audit.ts'
-import { verifyChartsAndDrawer } from './chart-scenario.ts'
+import { verifyCharts, verifyDrawer } from './chart-scenario.ts'
 import { verifyIssueReviews } from './issue-review-scenario.ts'
 import { verifyColdHtml, verifyNativeCreation } from './native-navigation-scenarios.ts'
 import { verifyApiPersistence, verifyMyIssues } from './persistence-scenarios.ts'
@@ -20,7 +20,8 @@ test(
   'workspace review spans projects and unassigned issues with native filtered pagination and search',
   verifyWorkspaceReviews,
 )
-test('shared Recharts render raw CFD bands and Wiki mobile drawer leaves the header in front', verifyChartsAndDrawer)
+test('shared native charts expose raw flow counts', verifyCharts)
+test('wiki mobile drawer keeps the header accessible', verifyDrawer)
 test('cold protected initial HTML is usable without JavaScript', verifyColdHtml)
 test('native create project and issue refresh canonical reads and navigation', verifyNativeCreation)
 test('all final page routes and aliases render real populated HTML with and without JavaScript', verifyReaderRoutes)
