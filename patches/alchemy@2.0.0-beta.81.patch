@@ -1,0 +1,116 @@
+diff --git a/lib/Auth/OAuthFlow.d.ts b/lib/Auth/OAuthFlow.d.ts
+index 7aeee3d7df0cfb62becf46a7d36f52dcafc2991f..3b91cd440939dbe5d2252bac90781a6fc289df41 100644
+--- a/lib/Auth/OAuthFlow.d.ts
++++ b/lib/Auth/OAuthFlow.d.ts
+@@ -1,4 +1,3 @@
+-import * as Crypto from "effect/Crypto";
+ import * as Effect from "effect/Effect";
+ import * as Redacted from "effect/Redacted";
+ import * as Schema from "effect/Schema";
+@@ -92,7 +91,7 @@ export interface OAuthClient {
+      * take them per-authorization; omit for providers whose scopes are
+      * configured on the application.
+      */
+-    readonly authorize: (scopes?: ReadonlyArray<string>) => Effect.Effect<Authorization, OAuthError, Crypto.Crypto>;
++    readonly authorize: (scopes?: ReadonlyArray<string>) => Effect.Effect<Authorization, OAuthError>;
+     /**
+      * Exchange an authorization code directly. `authorization` supplies the
+      * PKCE verifier; omit for non-PKCE clients (tests, relay-less flows).
+diff --git a/lib/Auth/OAuthFlow.js b/lib/Auth/OAuthFlow.js
+index abc8172f04c841bf63287c3f78226fb99dbd10f7..bd876712f07c3614ad5b20991dc780ef49c95ccb 100644
+--- a/lib/Auth/OAuthFlow.js
++++ b/lib/Auth/OAuthFlow.js
+@@ -1,6 +1,6 @@
+ import http from "node:http";
+ import * as Clock from "effect/Clock";
+-import * as Crypto from "effect/Crypto";
++import { Digest, SecureRandom } from "effect/crypto";
+ import * as Data from "effect/Data";
+ import * as Effect from "effect/Effect";
+ import { Base64Url } from "effect/encoding";
+@@ -38,20 +38,18 @@ export const OAuthCredentials = Schema.Struct({
+     scopes: Schema.mutable(Schema.Array(Schema.String)),
+ });
+ const randomText = Effect.fn(function* (length) {
+-    const crypto = yield* Crypto.Crypto;
+-    const bytes = yield* crypto.randomBytes(length).pipe(Effect.mapError((cause) => new OAuthError({
++    const bytes = yield* SecureRandom.SecureRandom.use((random) => random.randomBytes(length)).pipe(Effect.provide(SecureRandom.layerWebCrypto), Effect.catchDefect((cause) => Effect.fail(new OAuthError({
+         error: "crypto_error",
+         errorDescription: `Secure random generation failed: ${cause}`,
+-    })));
++    }))));
+     return Base64Url.encode(bytes);
+ });
+ const generatePKCE = Effect.fn(function* (length = 96) {
+-    const crypto = yield* Crypto.Crypto;
+     const verifier = yield* randomText(length);
+-    const challenge = yield* crypto.digest("SHA-256", new TextEncoder().encode(verifier)).pipe(Effect.mapError((cause) => new OAuthError({
++    const challenge = yield* Digest.Digest.use((digest) => digest.digest(Digest.sha256, new TextEncoder().encode(verifier))).pipe(Effect.provide(Digest.layerWebCrypto), Effect.catchDefect((cause) => Effect.fail(new OAuthError({
+         error: "crypto_error",
+         errorDescription: `PKCE digest failed: ${cause}`,
+-    })));
++    }))));
+     return { verifier, challenge: Base64Url.encode(challenge) };
+ });
+ const TokenResponse = Schema.Struct({
+diff --git a/src/Auth/OAuthFlow.ts b/src/Auth/OAuthFlow.ts
+index 33048416de66d6ff3294a4a965ef05862c590961..a5a7341c264018afe76528b158ab4771082eea22 100644
+--- a/src/Auth/OAuthFlow.ts
++++ b/src/Auth/OAuthFlow.ts
+@@ -1,6 +1,6 @@
+ import http from "node:http";
+ import * as Clock from "effect/Clock";
+-import * as Crypto from "effect/Crypto";
++import { Digest, SecureRandom } from "effect/crypto";
+ import * as Data from "effect/Data";
+ import * as Effect from "effect/Effect";
+ import { Base64Url } from "effect/encoding";
+@@ -96,7 +96,7 @@ export interface OAuthClient {
+    */
+   readonly authorize: (
+     scopes?: ReadonlyArray<string>,
+-  ) => Effect.Effect<Authorization, OAuthError, Crypto.Crypto>;
++  ) => Effect.Effect<Authorization, OAuthError>;
+   /**
+    * Exchange an authorization code directly. `authorization` supplies the
+    * PKCE verifier; omit for non-PKCE clients (tests, relay-less flows).
+@@ -130,29 +130,29 @@ export interface OAuthClient {
+ }
+ 
+ const randomText = Effect.fn(function* (length: number) {
+-  const crypto = yield* Crypto.Crypto;
+-  const bytes = yield* crypto.randomBytes(length).pipe(
+-    Effect.mapError(
++  const bytes = yield* SecureRandom.SecureRandom.use((random) => random.randomBytes(length)).pipe(
++    Effect.provide(SecureRandom.layerWebCrypto),
++    Effect.catchDefect(
+       (cause) =>
+-        new OAuthError({
++        Effect.fail(new OAuthError({
+           error: "crypto_error",
+           errorDescription: `Secure random generation failed: ${cause}`,
+-        }),
++        })),
+     ),
+   );
+   return Base64Url.encode(bytes);
+ });
+ 
+ const generatePKCE = Effect.fn(function* (length = 96) {
+-  const crypto = yield* Crypto.Crypto;
+   const verifier = yield* randomText(length);
+-  const challenge = yield* crypto.digest("SHA-256", new TextEncoder().encode(verifier)).pipe(
+-    Effect.mapError(
++  const challenge = yield* Digest.Digest.use((digest) => digest.digest(Digest.sha256, new TextEncoder().encode(verifier))).pipe(
++    Effect.provide(Digest.layerWebCrypto),
++    Effect.catchDefect(
+       (cause) =>
+-        new OAuthError({
++        Effect.fail(new OAuthError({
+           error: "crypto_error",
+           errorDescription: `PKCE digest failed: ${cause}`,
+-        }),
++        })),
+     ),
+   );
+   return { verifier, challenge: Base64Url.encode(challenge) };
