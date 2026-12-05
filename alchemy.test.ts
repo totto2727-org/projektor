@@ -1,8 +1,8 @@
+import { CloudflareEnvironment, Providers } from '@alchemy.run/cloudflare'
 import { Credentials } from '@distilled.cloud/cloudflare/Credentials'
 import { NodeServices } from '@effect/platform-node'
 import { Stack } from 'alchemy'
 import { AdoptPolicy } from 'alchemy/AdoptPolicy'
-import { CloudflareEnvironment, Providers } from 'alchemy/Cloudflare'
 import { dedupeBindings, diffBindings } from 'alchemy/Diff'
 import * as Output from 'alchemy/Output'
 import { Data, Iterable, Predicate, ConfigProvider, Effect, Function, Redacted, Array } from 'effect'
@@ -13,11 +13,11 @@ import { runTestEffect } from '#tests/run-effect.ts'
 
 import { workers } from './alchemy.run'
 import { WorkerResources } from './alchemy.ts'
+import FrontendEntrypoint from './src/web/worker.ts'
 import { LocalLayer, ProductionLayer, localDevelopment } from './worker-environment.ts'
 import type { EnvironmentLayer } from './worker-environment.ts'
 import { deployment } from './worker-graph.ts'
 import CoreEntrypoint from './workers/core.ts'
-import FrontendWorker from './workers/frontend.ts'
 
 const DeploymentIsolationError = Data.TaggedError('DeploymentIsolationError')<Readonly<{ message: string }>>
 
@@ -197,7 +197,7 @@ const expectRateLimiterBinding = function expectRateLimiterBinding(
 describe('private Core deployment topology', () => {
   test.each([
     { id: 'Core', entrypoint: CoreEntrypoint },
-    { id: 'Frontend', entrypoint: FrontendWorker },
+    { id: 'Frontend', entrypoint: FrontendEntrypoint },
   ])('selects the $id default export from its configured production module', async ({ id, entrypoint }) => {
     const { stack } = await register(false)
     const props: unknown = stack.resources[id].Props
@@ -222,23 +222,12 @@ describe('private Core deployment topology', () => {
     expect(bindings(stack, 'Core').some((binding) => binding.type === 'd1')).toBe(false)
   })
 
-  test.each([
-    { local: false, ids: ['Core', 'Frontend'] },
-    { local: true, ids: ['Core', 'Frontend'] },
-  ])('captures $ids without deployment inputs (dev=$local)', async ({ local, ids }) => {
+  test('rejects missing bindings without initializing a deployment runtime', async () => {
     expect.hasAssertions()
-    const { stack, reads, coreEnv } = await captureRuntime(FrontendWorker.pipe(Effect.asVoid), local)
-    expect({
-      ids: Object.keys(stack.resources).toSorted(),
-      actions: stack.actions,
-      inputs: new Set(reads),
-    }).toStrictEqual({ ids, actions: {}, inputs: new Set(['ALCHEMY_PHASE']) })
-    expect(coreEnv).not.toHaveProperty('DB')
-    expect(bindings(stack, 'Core').some((binding) => binding.type === 'd1')).toBe(false)
-    expectNoStorage(stack, 'Frontend')
-    expect(bindings(stack, 'Frontend')).toContainEqual(expect.objectContaining({ name: 'CORE', type: 'service' }))
-    Iterable.forEach(['API', 'API_BASE', 'JWT_SECRET'], (name) => {
-      expect(workerEnvironment(stack.resources.Frontend)).not.toHaveProperty(name)
+    const response = await FrontendEntrypoint.fetch(new Request('https://frontend.example.test/'), {})
+    expect({ status: response.status, policy: response.headers.get('cache-control') }).toStrictEqual({
+      status: 500,
+      policy: 'private, no-store',
     })
   })
 
@@ -410,10 +399,11 @@ describe('public Worker deployment policies', () => {
       workersDev: { enabled: false, previewsEnabled: false },
     })
     expect(frontend.Props).toMatchObject({
+      assets: { directory: 'dist/client', htmlHandling: 'none', notFoundHandling: 'none', runWorkerFirst: true },
       domain: { name: 'projektor.totto2727.dev', previews: false },
-      main: './workers/frontend.ts',
+      main: './src/web/worker.ts',
       name: 'projektor-frontend',
-      vite: { rootDir: '.', viteEnvironments: { children: ['ssr'], entry: 'rsc' } },
+      vite: { rootDir: '.', viteEnvironments: { entry: 'worker' } },
       workersDev: { enabled: false, previewsEnabled: false },
     })
     Iterable.forEach([api, frontend], (resource) => {

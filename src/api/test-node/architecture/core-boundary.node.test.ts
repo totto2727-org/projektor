@@ -12,7 +12,12 @@ import { z } from 'zod'
 
 const ROOT = nodePath.resolve(import.meta.dirname, '../../../..')
 const SOURCE = nodePath.join(ROOT, 'src')
-const ENTRYPOINTS = ['src/api/worker.ts', 'src/web/worker.ts', 'src/web/entry.effront.tsx']
+const ENTRYPOINTS = [
+  'src/api/worker.ts',
+  'src/web/worker.ts',
+  'src/web/effect-ui/entry.server.ts',
+  'src/web/effect-ui/entry.client.ts',
+]
 const manifestPath = nodePath.join(ROOT, 'package.json')
 const manifestText = await fs.readFile(manifestPath, 'utf8')
 const packageDefinition = z
@@ -225,6 +230,10 @@ const violations = function violations(
       failures.push(`${next.join(' -> ')}: ${capability}`)
     })
     Iterable.forEach(info.imports, (specifier) => {
+      if (/^(?:hono(?:\/|$)|@effront\/)/u.test(specifier)) {
+        failures.push(`${next.join(' -> ')} -> ${specifier}: retired HTTP or UI framework imported by a public adapter`)
+        return
+      }
       if (/^(?:drizzle-orm(?:\/|$)|node:sqlite$)/u.test(specifier)) {
         failures.push(`${next.join(' -> ')} -> ${specifier}: database runtime imported by a public adapter`)
         return
@@ -277,7 +286,7 @@ const fixtureViolations = (text: string): string[] => {
 }
 
 describe('private Core ownership', () => {
-  test('public API and Effront runtime graphs cannot reach storage or domain implementations', async () => {
+  test('native API and Web graphs cannot reach storage, domain implementations or retired frameworks', async () => {
     const files = await sourceFiles(SOURCE)
     const sources = Object.fromEntries(
       await Promise.all(files.map(async (path) => [path, await fs.readFile(path, 'utf8')] as const)),
@@ -299,6 +308,8 @@ describe('private Core ownership', () => {
     "import domain from '../core/boundary-fixture'",
     "import '../core/boundary-fixture'",
     "void import('../core/boundary-fixture')",
+    "import { Hono } from 'hono'",
+    "import * as legacy from '@effront/core'",
     "void env['DB']",
     'const { DB: database } = env',
     'const { R2 } = env',
