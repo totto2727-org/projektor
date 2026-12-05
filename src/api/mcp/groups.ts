@@ -25,7 +25,7 @@ export const groupsTools: MCPTool[] = [
     annotations: READ,
     description:
       'List access groups. Owner/admin see all groups in the workspace; other members see only groups they belong to.',
-    async handler(_input, ctx) {
+    handler(_input, ctx) {
       return listGroups(ctx)
     },
     inputSchema: objectInputSchema({}),
@@ -34,7 +34,7 @@ export const groupsTools: MCPTool[] = [
   {
     annotations: READ,
     description: 'Get an access group with its members and project grants',
-    async handler(input, ctx) {
+    handler(input, ctx) {
       return getGroup(ctx, requireStringArgument(input.id, 'id'))
     },
     inputSchema: requiredObjectInputSchema(['id'], { id: describedInputProperty('string', 'Group ID') }),
@@ -45,7 +45,7 @@ export const groupsTools: MCPTool[] = [
     description:
       'List every workspace member with the access groups they belong to (owner/admin only). ' +
       'Members with no groups appear with an empty list — the pending/default-deny state.',
-    async handler(_input, ctx) {
+    handler(_input, ctx) {
       return listMemberGroups(ctx)
     },
     inputSchema: objectInputSchema({}),

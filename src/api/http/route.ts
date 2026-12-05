@@ -35,7 +35,7 @@ export type ApiResponse = HttpServerResponse.HttpServerResponse | Response
 
 type Method = HttpMethod.HttpMethod | '*'
 type RoutePolicy = Readonly<{ method: Method; conditional?: boolean; allowQueryWorkspaceFallback?: boolean }>
-type Handler<Input> = (input: Input) => ApiResponse | Promise<ApiResponse>
+type Handler<Input> = (input: Input) => ApiResponse | Promise<ApiResponse> | Effect.Effect<ApiResponse, unknown>
 
 // Preserve platform-owned bodies and Cloudflare WebSocket upgrades at the Fetch boundary.
 export const fromApiResponse = (response: ApiResponse): HttpServerResponse.HttpServerResponse =>
@@ -66,10 +66,10 @@ const runHandler = <Input, R>(
   handle: Handler<Input>,
 ): Effect.Effect<HttpServerResponse.HttpServerResponse, never, R | ApiRequest> =>
   Effect.flatMap(input, (request) => {
-    const response = Effect.tryPromise({
-      try: async () => fromApiResponse(await handle(request)),
-      catch: (error) => error,
-    })
+    const response = Effect.suspend(() => {
+      const result = handle(request)
+      return Effect.isEffect(result) ? result : Effect.tryPromise({ try: async () => result, catch: (error) => error })
+    }).pipe(Effect.map(fromApiResponse), Effect.catchDefect(Effect.fail))
     return Effect.matchEffect(response, { onFailure: requestErrorResponse, onSuccess: Effect.succeed })
   })
 

@@ -1,3 +1,5 @@
+import { Effect } from 'effect'
+
 import { jsonBody } from '#api/http/body.ts'
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
 import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
@@ -20,14 +22,9 @@ import { HTTP_CREATED } from '#contracts/http-status.ts'
 // /:slug/groups/:groupId so "member-groups" isn't captured as a group id.
 
 export const groupsRoutes = [
-  workspaceRoute('GET', '/api/workspaces/:slug/groups', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await listGroups(ctx))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
+  workspaceRoute('GET', '/api/workspaces/:slug/groups', (httpContext) =>
+    Effect.map(listGroups(serviceContext(httpContext)), (group) => jsonResponse(group)),
+  ),
   workspaceRoute('POST', '/api/workspaces/:slug/groups', async (httpContext) => {
     const ctx = serviceContext(httpContext)
     try {
@@ -36,22 +33,14 @@ export const groupsRoutes = [
       return serviceErrToResponse(caughtError)
     }
   }),
-  workspaceRoute('GET', '/api/workspaces/:slug/member-groups', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await listMemberGroups(ctx))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
-  workspaceRoute('GET', '/api/workspaces/:slug/groups/:groupId', async (httpContext) => {
-    const ctx = serviceContext(httpContext)
-    try {
-      return jsonResponse(await getGroup(ctx, pathParam(httpContext, 'groupId')))
-    } catch (caughtError) {
-      return serviceErrToResponse(caughtError)
-    }
-  }),
+  workspaceRoute('GET', '/api/workspaces/:slug/member-groups', (httpContext) =>
+    Effect.map(listMemberGroups(serviceContext(httpContext)), (group) => jsonResponse(group)),
+  ),
+  workspaceRoute('GET', '/api/workspaces/:slug/groups/:groupId', (httpContext) =>
+    Effect.map(getGroup(serviceContext(httpContext), pathParam(httpContext, 'groupId')), (group) =>
+      jsonResponse(group),
+    ),
+  ),
   workspaceRoute('PATCH', '/api/workspaces/:slug/groups/:groupId', async (httpContext) => {
     const ctx = serviceContext(httpContext)
     try {

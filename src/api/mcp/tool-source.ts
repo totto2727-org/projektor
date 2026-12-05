@@ -69,14 +69,17 @@ const call = Effect.fn('projektor.mcp.callTool')(function* (name: string, args: 
   if (Array.isArrayNonEmpty(issues)) {
     return new McpSchema.CallToolResult(argumentFailure(issues))
   }
-  return yield* Effect.tryPromise({
-    try: async () => {
-      const result = await tool.handler(args, service)
+  return yield* Effect.suspend(() => {
+    const invocation = tool.handler(args, service)
+    return Effect.isEffect(invocation)
+      ? invocation
+      : Effect.tryPromise({ try: async () => invocation, catch: (error) => error })
+  }).pipe(
+    Effect.map((result) => {
       const text = JSON.stringify(result)
       return new McpSchema.CallToolResult({ content: [{ type: 'text', text }] })
-    },
-    catch: (error) => error,
-  }).pipe(
+    }),
+    Effect.catchDefect(Effect.fail),
     Effect.matchEffect({
       onSuccess: Effect.succeed,
       onFailure: (error) => {

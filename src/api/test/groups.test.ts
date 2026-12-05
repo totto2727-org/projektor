@@ -210,8 +210,8 @@ describe('groups REST membership and grants', () => {
 describe('groups REST visibility and deletion', () => {
   test('member sees only their own groups; owner sees all', async () => {
     const { createGroup, memberHeaders, ownerHeaders, roles, slug } = await seedGroupFixture()
-    const mine = await createGroup('Mine')
     await createGroup('Theirs')
+    const mine = await createGroup('Mine')
     await fetchNativeApi(`http://localhost/api/workspaces/${slug}/groups/${mine}/members`, {
       body: JSON.stringify({ userId: roles.member.user.id }),
       headers: ownerHeaders,
@@ -228,7 +228,19 @@ describe('groups REST visibility and deletion', () => {
       headers: ownerHeaders,
     })
     const ownerList = await readNativeJson(ownerListResponse, ApiResults.apiListGroups)
-    expect(ownerList.map((group) => group.name).toSorted()).toStrictEqual(['Mine', 'Theirs'])
+    expect(ownerList.map((group) => group.name)).toStrictEqual(['Mine', 'Theirs'])
+  })
+
+  test('group detail checks workspace existence before group membership', async () => {
+    const { createGroup, memberHeaders, slug } = await seedGroupFixture()
+    const group = await createGroup('Private')
+    const foreign = await seedGroupFixture()
+    const foreignGroup = await foreign.createGroup('Other workspace')
+    const url = `http://localhost/api/workspaces/${slug}/groups`
+    const missing = await fetchNativeApi(`${url}/${foreignGroup}`, { headers: memberHeaders })
+    const forbidden = await fetchNativeApi(`${url}/${group}`, { headers: memberHeaders })
+    expect(missing.status).toBe(404)
+    expect(forbidden.status).toBe(403)
   })
 
   test('member-groups lists every member with a pending (empty) entry', async () => {
@@ -280,6 +292,24 @@ describe('groups REST visibility and deletion', () => {
 })
 
 describe('groups MCP parity', () => {
+  test('get_group preserves not-found and forbidden tool error kinds', async () => {
+    const { createGroup, memberHeaders, workspaceId } = await seedGroupFixture()
+    const id = await createGroup('Private')
+    const missing = await mcpCall(workspaceId, { arguments: { id: 'missing' }, name: 'get_group' }, memberHeaders)
+    const forbidden = await mcpCall(workspaceId, { arguments: { id }, name: 'get_group' }, memberHeaders)
+    expect(toolError(missing)?.code).toBe('not_found')
+    expect(toolError(forbidden)?.code).toBe('forbidden')
+  })
+
+  test('list_member_groups requires an admin and includes members without groups', async () => {
+    const { memberHeaders, ownerHeaders, roles, workspaceId } = await seedGroupFixture()
+    const input = { arguments: {}, name: 'list_member_groups' }
+    const forbidden = await mcpCall(workspaceId, input, memberHeaders)
+    expect(toolError(forbidden)?.code).toBe('forbidden')
+    const rows = mcpData(await callMcpTool(workspaceId, input, ownerHeaders), ApiResults.apiListMemberGroups)
+    expect(rows).toContainEqual({ userId: roles.member.user.id, groups: [] })
+  })
+
   test('create_group + list_groups via MCP', async () => {
     const { ownerHeaders, workspaceId } = await seedGroupFixture()
     const created = await mcpCall(workspaceId, { arguments: { name: 'MCPGroup' }, name: 'create_group' }, ownerHeaders)
