@@ -359,6 +359,13 @@ export const ProjectLanding = ({
       <header className='mb-6'>
         {renderProjectBreadcrumb()}
         {renderProjectHeading()}
+        {canMutate && (
+          <p className='text-sm text-text-muted'>
+            {Predicate.isNotNullish(project.archivedAt)
+              ? 'Restoring returns this project and its content to shared views.'
+              : 'Archiving hides this project from shared views. Its issues, wiki pages, and attachments are kept.'}
+          </p>
+        )}
         <ProjectDescription
           project={project}
           effectiveSlug={effectiveSlug}

@@ -142,6 +142,22 @@ describe('cross-project review filters at the Core data boundary', () => {
     expect(result.map((row) => row.id).toSorted()).toStrictEqual(expected)
   })
 
+  test('excludes archived project issues before counting, pagination and search unless explicitly selected', async () => {
+    const testFixture = fixture()
+    testFixture.sqlite.exec("UPDATE projects SET archived_at=99 WHERE id='project-b'")
+    const page = await testFixture.page('review=active&limit=1')
+    expect({ total: page.total, projects: page.items.map((row) => row.project_id) }).toStrictEqual({
+      total: 18,
+      projects: ['project-a'],
+    })
+    const search = await testFixture.search('active')
+    expect(new Set(search.map((row) => row.project_id))).toStrictEqual(new Set(['project-a']))
+    const selected = await testFixture.page('review=active&project=project-b&limit=100')
+    expect(selected.total).toBe(17)
+    const scopedSearch = await testFixture.search('active', 'project-b')
+    expect(scopedSearch).toHaveLength(17)
+  })
+
   test('does not multiply issue counts when multiple attachments match the same filter', async () => {
     const testFixture = fixture()
     testFixture.sqlite.exec(`INSERT INTO attachments

@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Effect, Predicate } from 'effect'
 import type { ReactNode } from 'react'
 
 import { ProjectOverviewSchema, ProjectSummariesSchema } from '#contracts/web-schemas/projects.ts'
@@ -17,22 +17,26 @@ import type { RequestScope } from '@/server/server-context.ts'
 import { ProjectLanding } from './project-landing.tsx'
 import { ProjectList } from './project-list.tsx'
 
+const readCatalogProjects = (
+  scope: RequestScope,
+  showArchived: boolean,
+): Effect.Effect<RequestScope['projects'], PageFailure, RequestServices> =>
+  showArchived
+    ? Effect.flatMap(RequestServices, (services) =>
+        coreResult(ProjectSummariesSchema, services.core.webProjectCatalog(browserRequest(services.request), true)),
+      )
+    : Effect.succeed(scope.projects.filter((project) => Predicate.isNullish(project.archived_at)))
+
 export const renderProjects = function renderProjects(
   scope: RequestScope,
   url: URL,
 ): Effect.Effect<ReactNode, PageFailure, RequestServices> {
   return Effect.gen(function* () {
-    const services = yield* RequestServices
     yield* checkedPageRead(() => {
       requireAuthenticatedDataSession(scope)
     })
     const showArchived = url.searchParams.get('includeArchived') === 'true'
-    const projects = showArchived
-      ? yield* coreResult(
-          ProjectSummariesSchema,
-          services.core.webProjectCatalog(browserRequest(services.request), true),
-        )
-      : scope.projects
+    const projects = yield* readCatalogProjects(scope, showArchived)
     return <ProjectList initialProjects={projects} memberships={scope.workspaces} showArchived={showArchived} />
   })
 }
@@ -62,7 +66,7 @@ export const renderOverview = function renderOverview(
         initialWiki={value.wiki}
         initialFlow={value.flow}
         workspaceSlug={workspace.slug}
-        canEdit={workspace.role === 'owner' || workspace.role === 'admin' || workspace.role === 'member'}
+        canEdit={workspace.role === 'owner' || workspace.role === 'admin'}
       />
     )
   })

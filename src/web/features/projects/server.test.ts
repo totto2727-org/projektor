@@ -49,6 +49,7 @@ describe('project pages read named shared queries against migrated D1', () => {
     await runInOrder(
       [
         { archived: false, search: '', projectIds: ['p1'] },
+        { archived: false, search: '?projectId=other&workspace=alpha', projectIds: ['p1'] },
         { archived: true, search: '?includeArchived=true', projectIds: ['other', 'p1'] },
       ],
       async ({ archived, search, projectIds }): Promise<void> => {

@@ -249,6 +249,16 @@ describe('wiki authorized SSR reads', () => {
     expect(initial.stalePages.map((page) => page.id)).toStrictEqual(['visible-page'])
   })
 
+  test('omits archived pages from workspace Wiki browsing and search without hiding workspace pages', async () => {
+    const testFixture = await fixture()
+    testFixture.sqlite.exec("UPDATE projects SET archived_at=99 WHERE id='allowed'")
+    const rendered = await runTestEffect(testFixture.effect('https://app.test/wiki?scope=workspace&q=Guide', ''))
+    const initial = initialData(rendered)
+    expect(initial.tree.map((page) => page.id)).toStrictEqual(['page'])
+    expect(initial.searchResults.map((page) => page.id).toSorted()).toStrictEqual(['child', 'page'])
+    expect(initial.stalePages).toStrictEqual([])
+  })
+
   test('retains explicit project scope plus workspace pages and validates bounded filters', async () => {
     const testFixture = await fixture({ ...scope, selection: { kind: 'project', workspace, project } })
     const rendered = await runTestEffect(testFixture.effect('https://app.test/wiki?type=guide&tags=docs&q=Guide', ''))
