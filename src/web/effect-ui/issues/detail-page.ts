@@ -180,31 +180,37 @@ export const IssueDetailPage = Html.component({
         html.dt.children('Assignee'),
         html.dd.children(assignee?.name ?? assignee?.email ?? 'Unassigned'),
       )
-    const description = IssueDescription(html, { props: html.props })
+    const focused = html.props.reviewFocused ?? false
+    const description = focused ? undefined : IssueDescription(html, { props: html.props })
     const discussion = IssueDiscussion(html, {
       props: { workspaceSlug, projectId, issueId: issue.id, comments, access: html.props.commentAccess },
     })
-    const attachments = IssueAttachments(html, {
-      props: { attachments: html.props.attachments, workspaceSlug, issueId: issue.id, canEdit },
-    })
-    const commands = canEdit ? IssueCommands(html, { props: html.props }) : undefined
+    const attachments = focused
+      ? undefined
+      : IssueAttachments(html, {
+          props: { attachments: html.props.attachments, workspaceSlug, issueId: issue.id, canEdit },
+        })
+    const relations = focused
+      ? undefined
+      : IssueRelations(html, {
+          props: { workspaceSlug, projectId, issueId: issue.id, links: html.props.links, canEdit },
+        })
+    const commands = canEdit && !focused ? IssueCommands(html, { props: html.props }) : undefined
     return html.main
       .class('page-container max-w-4xl space-y-6')
       .attr('id', 'main-content')
       .children(
         nav,
         header,
-        metadata,
+        focused ? undefined : metadata,
         description,
-        IssueRelations(html, {
-          props: { workspaceSlug, projectId, issueId: issue.id, links: html.props.links, canEdit },
-        }),
+        relations,
         attachments,
         ReviewTargets(html, {
           props: {
             attachments: html.props.attachments,
             canEdit,
-            focused: html.props.reviewFocused ?? false,
+            focused,
             issue,
             projectId,
             workspaceSlug,
