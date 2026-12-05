@@ -19,6 +19,7 @@ interface Option {
 }
 
 const wikiHome = '/wiki'
+const pagesPanelId = 'wiki-pages-panel'
 const maxSearchLength = 2000
 const maxTagsTextLength = 2549
 const field = 'w-full rounded-md border border-border bg-surface px-3 py-2'
@@ -157,7 +158,7 @@ const treeList = (html: HtmlBuilder, seed: Seed, nodes: Seed['tree']): Node => {
     const nested = Array.isArrayNonEmpty(node.children) ? treeList(html, seed, node.children) : undefined
     return html.li.key(node.id).children(linkTo(node), nested)
   })
-  return html.ul.children(items)
+  return html.ul.class('space-y-1 border-s border-border ps-3').children(items)
 }
 
 const resultList = (html: HtmlBuilder, seed: Seed, query: URLSearchParams): Node => {
@@ -174,7 +175,7 @@ const resultList = (html: HtmlBuilder, seed: Seed, query: URLSearchParams): Node
   return html.ul.class('grid gap-2').children(items)
 }
 
-export const wikiNavigation = (html: HtmlBuilder, seed: Seed): Node => {
+const navigationContents = (html: HtmlBuilder, seed: Seed): Node => {
   const query = filterQuery(seed)
   const path = seed.mode === 'read' && seed.page ? wikiPagePath(seed.page.slug) : wikiHome
   const list = query ? resultList(html, seed, query) : treeList(html, seed, seed.tree)
@@ -183,7 +184,42 @@ export const wikiNavigation = (html: HtmlBuilder, seed: Seed): Node => {
     ? undefined
     : html.a.attr('href', wikiHref(seed, '/wiki/new')).children('Create page')
   return html.nav
-    .class('grid gap-3')
+    .class(
+      'grid min-w-0 content-start gap-3 p-4 wrap-anywhere max-md:group-open:w-[min(22rem,calc(100%_-_3rem))] max-md:group-open:overflow-y-auto max-md:group-open:overscroll-contain max-md:group-open:border-e max-md:group-open:border-border max-md:group-open:bg-background',
+    )
     .attr('aria-label', 'Wiki pages')
-    .children(html.h2.children('Pages'), filterForm(html, seed, path), list, clear, create)
+    .children(html.h2.class('font-semibold').children('Pages'), filterForm(html, seed, path), list, clear, create)
+}
+
+export const wikiNavigation = (html: HtmlBuilder, seed: Seed): Node => {
+  const trigger = html.button
+    .class(
+      'hidden min-h-11 cursor-pointer rounded-md border border-border bg-background px-3 py-2 font-medium focus-visible:outline-2 max-md:supports-[selector(:popover-open)]:inline-flex',
+    )
+    .attrs({ type: 'button', popovertarget: pagesPanelId })
+    .children('Pages')
+  // A native hide button restores focus to Pages, unlike a light-dismiss tap on noninteractive content.
+  const dismiss = html.button
+    .class(
+      'hidden flex-1 cursor-pointer bg-black/35 p-2 text-white focus-visible:outline-2 focus-visible:-outline-offset-4 max-md:group-open:flex max-md:group-open:justify-end',
+    )
+    .attrs({
+      type: 'button',
+      popovertarget: pagesPanelId,
+      popovertargetaction: 'hide',
+      'aria-label': 'Close Wiki pages',
+    })
+    .children(
+      html.span
+        .class('grid size-8 place-items-center rounded-md bg-black/65 text-xl')
+        .attr('aria-hidden', 'true')
+        .children('×'),
+    )
+  const panel = html.div
+    .attrs({ id: pagesPanelId, popover: 'auto' })
+    .class(
+      'group relative m-0 h-auto w-full border-0 bg-transparent p-0 text-inherit md:block max-md:open:fixed max-md:open:inset-x-0 max-md:open:top-1/2 max-md:open:bottom-0 max-md:open:flex max-md:open:overflow-hidden max-md:open:[position-anchor:auto] max-md:open:supports-[top:anchor(bottom)]:top-[min(anchor(bottom,50dvh),75dvh)]',
+    )
+    .children(navigationContents(html, seed), dismiss)
+  return html.div.class('min-w-0').children(html.div.class('mx-4 mt-2 md:hidden').children(trigger), panel)
 }
