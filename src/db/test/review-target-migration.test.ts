@@ -1,4 +1,3 @@
-// oxlint-disable-next-line rules/no-node-imports -- This test builds the schema before migration 0069 and seeds attachments before the review_status column exists.
 import { DatabaseSync } from 'node:sqlite'
 
 import { Iterable } from 'effect'

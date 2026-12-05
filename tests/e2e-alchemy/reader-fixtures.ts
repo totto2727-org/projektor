@@ -1,4 +1,3 @@
-// oxlint-disable-next-line rules/no-node-imports -- Playwright's multipart upload fixture requires a Node Buffer.
 import * as nodeBuffer from 'node:buffer'
 
 import { expect } from '@playwright/test'

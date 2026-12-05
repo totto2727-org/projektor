@@ -1,4 +1,3 @@
-// oxlint-disable-next-line rules/no-node-imports -- The webworker optimizer must leave bare Node builtins such as `fs` and `module` for Workerd, not bundle browser stubs.
 import { builtinModules } from 'node:module'
 
 import { cloudflareTest, getRunnerName } from '@cloudflare/vitest-plugin'

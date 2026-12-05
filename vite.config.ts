@@ -27,7 +27,37 @@ export default defineConfig({
     extends: [lintPreset],
     ignorePatterns,
     options: { typeAware: true, typeCheck: true },
-    overrides: [{ files: ['src/web/effect-ui/**/*'], rules: { 'rules/no-effect-subpath-import': 'off' } }],
+    overrides: [
+      { files: ['src/web/effect-ui/**/*'], rules: { 'rules/no-effect-subpath-import': 'off' } },
+      // Migration fixtures use native SQLite, including historical FTS databases and synchronous setup.
+      {
+        files: [
+          'src/db/test/migration-upgrades.test.ts',
+          'src/db/test/migrations.test.ts',
+          'src/db/test/review-target-migration.test.ts',
+          'src/web/test/database.ts',
+          'standard-migrations-adoption.test.ts',
+        ],
+        rules: { 'rules/no-node-imports': ['error', { allow: ['sqlite'] }] },
+      },
+      {
+        files: ['src/db/test/helpers.ts'],
+        rules: { 'rules/no-node-imports': ['error', { allow: ['fs', 'sqlite'] }] },
+      },
+      // The test hosts require a multipart Buffer, an RPC context, and the native module list.
+      {
+        files: ['tests/e2e-alchemy/reader-fixtures.ts'],
+        rules: { 'rules/no-node-imports': ['error', { allow: ['buffer'] }] },
+      },
+      {
+        files: ['tests/native-workers/native-fixture-core.ts'],
+        rules: { 'rules/no-node-imports': ['error', { allow: ['async_hooks'] }] },
+      },
+      {
+        files: ['tests/native-workers/project.ts'],
+        rules: { 'rules/no-node-imports': ['error', { allow: ['module'] }] },
+      },
+    ],
   },
   plugins: [
     tailwindcss(),

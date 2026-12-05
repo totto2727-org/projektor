@@ -1,4 +1,3 @@
-// oxlint-disable-next-line rules/no-node-imports -- The isolate-wide fetch uses each RPC’s settings and observation epoch across concurrent and nested calls.
 import { AsyncLocalStorage } from 'node:async_hooks'
 
 import { makeWorkerBridge } from '@alchemy.run/cloudflare/Bridge'

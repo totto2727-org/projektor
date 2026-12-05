@@ -1,4 +1,3 @@
-// oxlint-disable-next-line rules/no-node-imports -- The slug backfill starts from an empty database and seeds collisions before applying migration 0035.
 import { DatabaseSync } from 'node:sqlite'
 
 import { NodeFileSystem, NodePath } from '@effect/platform-node'

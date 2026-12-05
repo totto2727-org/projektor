@@ -1,6 +1,4 @@
-// oxlint-disable-next-line rules/no-node-imports -- Synchronous SQLite callers need to reread migrations and throw for missing files before returning a database. Effect FileSystem is asynchronous.
 import { readdirSync, readFileSync } from 'node:fs'
-// oxlint-disable-next-line rules/no-node-imports -- This fixture opens the native database, applies migrations synchronously and hands the open handle to its caller.
 import { DatabaseSync } from 'node:sqlite'
 
 import { NodeFileSystem, NodePath } from '@effect/platform-node'

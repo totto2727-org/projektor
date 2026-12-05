@@ -1,4 +1,3 @@
-// oxlint-disable-next-line rules/no-node-imports -- Each adoption case owns an empty SQLite database and builds its own Wrangler migration ledger, including the 0068 gap.
 import { DatabaseSync } from 'node:sqlite'
 
 import { inlineSqlParams, MigrationError, runMigrations } from '@alchemy.run/sql/Migrations'
