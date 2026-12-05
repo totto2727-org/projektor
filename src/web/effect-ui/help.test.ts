@@ -1,11 +1,15 @@
-// @vitest-environment jsdom
-
+import { Effect } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
+import { HtmlLocator, HtmlPlay } from 'effect/ui/html/testing'
+import { Locator, TestHost } from 'effect/ui/testing'
 import { afterAll, describe, expect, test } from 'vite-plus/test'
 
+import { defaultBrand } from '#contracts/deployment-brand.ts'
 import { HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
+import { HelpPage } from './help-page.ts'
 import { helpRoutes } from './help-routes.ts'
 
 const ORIGIN = 'https://projektor.example'
@@ -21,40 +25,51 @@ describe('public Help in Effect UI', () => {
 
   afterAll(dispose)
 
-  test('serves the existing guide without JavaScript, a Core binding, or a session', async () => {
+  test('serves the guide as private HTML without a Core binding or a session', async () => {
     const response = await handler(new Request(`${ORIGIN}/help`))
-    const page = new DOMParser().parseFromString(await response.text(), 'text/html')
-    expect(response.status).toBe(HTTP_OK)
-    expect(response.headers.get('content-type')).toContain('text/html')
-    expect(response.headers.get('cache-control')).toBe('private, no-store')
     expect({
-      language: page.documentElement.lang,
-      title: page.title,
-      heading: page.querySelector('main h1')?.textContent,
-      marker: page.body.dataset.projektorPage,
-    }).toStrictEqual({ language: 'en', title: 'Help · Projektor', heading: 'Getting started', marker: 'help' })
-    expect({
-      glossary: page.querySelector('dl dd')?.textContent,
-      workflow: page.querySelector('ol li:last-child')?.textContent,
-    }).toStrictEqual({
-      glossary: 'A named body of work (e.g. “Website Redesign”). Every issue lives inside a project.',
-      workflow: "Once accepted, it's marked Done.",
-    })
+      status: response.status,
+      htmlContentType: response.headers.get('content-type')?.includes('text/html'),
+      cacheControl: response.headers.get('cache-control'),
+    }).toStrictEqual({ status: HTTP_OK, htmlContentType: true, cacheControl: 'private, no-store' })
+    const html = await response.text()
+    expect(html).toMatch(/<html\b[^>]*\blang="en"/u)
+    expect(html).toMatch(/<title\b[^>]*>Help · Projektor<\/title>/u)
+    expect(html).toMatch(/<body\b[^>]*\bdata-projektor-page="help"/u)
+    expect(html).toContain('Getting started')
   })
 
-  test('keeps login as a native same-origin form with a local return path', async () => {
-    const response = await handler(new Request(`${ORIGIN}/help?next=%2Fissues`))
-    const page = new DOMParser().parseFromString(await response.text(), 'text/html')
-    const form = page.querySelector('form')
-    expect({
-      action: form?.getAttribute('action'),
-      method: form?.getAttribute('method'),
-      submit: form?.querySelector('button[type="submit"]')?.textContent,
-    }).toStrictEqual({ action: '/auth/session', method: 'post', submit: 'Log in' })
-    expect({
-      action: form?.querySelector('input[name="action"]')?.getAttribute('value'),
-      returnTo: form?.querySelector('input[name="redirect_url"]')?.getAttribute('value'),
-    }).toStrictEqual({ action: 'login', returnTo: '/help?next=%2Fissues' })
+  test('presents the glossary, workflow and native login within the guide', async () => {
+    expect.hasAssertions()
+    const host = TestHost.layer()
+    await runTestEffect(
+      Effect.gen(function* () {
+        const returnTo = '/help?next=%2Fissues'
+        const play = yield* HtmlPlay.make(HelpPage, { brand: defaultBrand, returnTo })
+        const main = HtmlLocator.role('main')
+        const heading = HtmlLocator.role('heading', { level: 1, name: 'Getting started' })
+        yield* play.expect(Locator.inside(main, heading)).toHaveText('Getting started')
+        const glossary = play.root.all(Locator.inside(Locator.tag('dl'), Locator.tag('dd')))
+        const workflow = play.root.all(Locator.inside(Locator.tag('ol'), Locator.tag('li')))
+        expect(glossary.map((node) => Locator.textOf(node)).at(0)).toBe(
+          'A named body of work (e.g. “Website Redesign”). Every issue lives inside a project.',
+        )
+        expect(workflow.map((node) => Locator.textOf(node)).at(-1)).toBe("Once accepted, it's marked Done.")
+        const form = Locator.and(
+          Locator.tag('form'),
+          Locator.attr('action', '/auth/session'),
+          Locator.attr('method', 'post'),
+        )
+        const submit = Locator.and(HtmlLocator.role('button', { name: 'Log in' }), Locator.attr('type', 'submit'))
+        yield* play.expect(Locator.inside(form, submit)).toHaveText('Log in')
+        const field = (name: string): Locator.Locator =>
+          Locator.inside(form, Locator.and(Locator.tag('input'), Locator.attr('name', name)))
+        const action = play.root.get(field('action'))
+        const destination = play.root.get(field('redirect_url'))
+        expect(HtmlLocator.value(action)).toBe('login')
+        expect(HtmlLocator.value(destination)).toBe(returnTo)
+      }).pipe(Effect.scoped, Effect.provide(host)),
+    )
   })
 
   test('answers native HEAD but leaves other paths and mutation methods unhandled', async () => {
