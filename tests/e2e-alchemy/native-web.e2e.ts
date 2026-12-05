@@ -69,7 +69,7 @@ test('native Worker Help and session boundary work without JavaScript', async ({
   }
 })
 
-test('native project catalog hydrates existing server nodes without losing focus', async ({ page, request }) => {
+test('native project catalog hydrates existing server nodes without losing focus', async ({ page, request }, info) => {
   const { workspace, projectId } = await createProject(request)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -99,6 +99,7 @@ test('native project catalog hydrates existing server nodes without losing focus
   await filter.fill(projectKey)
   await expect(link).toBeVisible()
   expect(errors).toStrictEqual([])
+  await page.screenshot({ path: info.outputPath('native-project-catalog.png'), fullPage: true })
 })
 
 const verifyProjectRoutes = async (page: Page, query: URLSearchParams): Promise<void> => {
