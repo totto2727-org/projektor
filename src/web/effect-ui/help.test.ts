@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import { HttpRouter } from 'effect/http'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- Use the same native document renderer as Vite's virtual module.
 import { HtmlServer } from 'effect/ui/html'
 import { afterAll, describe, expect, test } from 'vite-plus/test'
 

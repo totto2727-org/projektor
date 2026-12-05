@@ -27,6 +27,7 @@ export default defineConfig({
     extends: [lintPreset],
     ignorePatterns,
     options: { typeAware: true, typeCheck: true },
+    overrides: [{ files: ['src/web/effect-ui/**/*'], rules: { 'rules/no-effect-subpath-import': 'off' } }],
   },
   plugins: [
     effront({ application: './src/web/entry.effront.tsx' }),

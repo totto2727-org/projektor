@@ -3,7 +3,6 @@
 import { Array, Effect, Option } from 'effect'
 import type { Layer } from 'effect'
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- The native SSR renderer uses Effect's HTML entry point.
 import { HtmlServer } from 'effect/ui/html'
 import type { document as viteDocument } from 'virtual:effect/ui/document'
 

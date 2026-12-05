@@ -1,8 +1,6 @@
 import { Schema } from 'effect'
 import { Head } from 'effect/ui'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- Effect publishes HTML rendering separately from the host-neutral UI primitives.
 import { Html, HtmlHead } from 'effect/ui/html'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- The official Effect UI Kit has its own public entry point.
 import { Button } from 'effect/ui/kit'
 
 import { DeploymentBrand } from '#contracts/deployment-brand.ts'
