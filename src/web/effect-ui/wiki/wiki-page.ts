@@ -97,6 +97,35 @@ const heading = (seed: Seed): string => {
   return seed.page?.title ?? 'Wiki'
 }
 
+export const WikiRecovery = Html.component({
+  name: 'WikiRecovery',
+  props: Schema.Struct({
+    message: Schema.String,
+    title: Schema.String,
+    content: Schema.String,
+    returnTo: Schema.String,
+  }),
+  model: Schema.Struct({}),
+  message: Schema.Never,
+}).make({
+  init: () => ({}),
+  update: (page) => page.model,
+  head: () => [Head.title('Wiki changes not saved · Projektor'), HtmlHead.lang('en')],
+  view: (html) => {
+    const { message, title, content, returnTo } = html.props
+    return html.main.children(
+      html.h1.children('Wiki changes were not saved'),
+      html.p.attr('role', 'alert').children(message),
+      html.p.children('Copy your changes before returning to the wiki.'),
+      html.label.attr('for', 'recovery-title').children('Title'),
+      html.input.attr('id', 'recovery-title').attr('readonly', '').value(title),
+      html.label.attr('for', 'recovery-content').children('Content'),
+      html.textarea.attr('id', 'recovery-content').attr('rows', '24').attr('readonly', '').value(content),
+      html.a.attr('href', returnTo).children('Return to wiki'),
+    )
+  },
+})
+
 export const WikiPage = Html.component({
   name: 'ProjektorWiki',
   props: Props,

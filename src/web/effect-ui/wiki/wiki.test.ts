@@ -104,7 +104,12 @@ describe('native wiki router', () => {
       headers: { origin: ORIGIN },
       body: new URLSearchParams({ title: 'New page', content: 'Stale', baseRevisionId, expectedDraftRevision }),
     })
-    expect(stale.status).toBe(409)
+    const recovery = await page(stale)
+    expect({
+      status: stale.status,
+      text: recovery.querySelector('textarea')?.textContent,
+      forms: recovery.querySelectorAll('form').length,
+    }).toStrictEqual({ status: 409, text: 'Stale', forms: 0 })
     const published = await page(await request('/wiki/new-page?workspace=team&scope=workspace'))
     expect(published.querySelector('main')?.textContent).toContain('Updated')
   })

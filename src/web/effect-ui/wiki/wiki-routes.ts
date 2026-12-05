@@ -17,7 +17,7 @@ import { ApiError, ScopeError } from '@/server/errors.ts'
 import { resolveFunctionContext } from '@/server/function-context.ts'
 import { checkSameOriginMutation } from '@/server/mutation.ts'
 
-import { WikiPage, wikiHref } from './wiki-page.ts'
+import { WikiPage, WikiRecovery, wikiHref } from './wiki-page.ts'
 
 const HEADERS = { 'cache-control': 'private, no-store' }
 const title = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(MAX_PAGE_TITLE_LENGTH))
@@ -77,7 +77,10 @@ const readPage = (
     }),
   )
 
-const submit = (slugValue?: string): Effect.Effect<HttpServerResponse.HttpServerResponse, never, RequestServices> =>
+const submit = (
+  document: typeof viteDocument,
+  slugValue?: string,
+): Effect.Effect<HttpServerResponse.HttpServerResponse, never, RequestServices> =>
   Effect.gen(function* () {
     const services = yield* RequestServices
     yield* checkSameOriginMutation(services.request)
@@ -92,46 +95,69 @@ const submit = (slugValue?: string): Effect.Effect<HttpServerResponse.HttpServer
       baseRevisionId: formText(form, 'baseRevisionId'),
       expectedDraftRevision: formText(form, 'expectedDraftRevision'),
     }
-    const input = yield* Predicate.isNotNullish(slugValue) ? decodePublish(values) : decodeCreate(values)
-    const workspaceSlug = services.url.searchParams.get('workspace') ?? undefined
-    const projectId = services.url.searchParams.get('projectId') ?? undefined
-    const context = yield* resolveFunctionContext({ workspaceSlug, projectId }, { requireWorkspace: true })
-    const target =
-      'slug' in input
-        ? (yield* runBrowserCommand(context, ({ core, proof }) =>
-            coreResult(
-              Created,
-              core.webCreateWikiPage(proof, {
-                ...input,
-                ...(Predicate.isNotNullish(context.projectId) ? { projectId: context.projectId } : {}),
-              }),
-            ),
-          )).slug
-        : yield* Effect.gen(function* () {
-            if (Predicate.isNullish(slugValue)) {
-              return yield* Effect.die('Missing wiki slug')
-            }
-            yield* runBrowserCommand(context, ({ core, proof }) =>
+    return yield* Effect.gen(function* () {
+      const input = yield* Predicate.isNotNullish(slugValue) ? decodePublish(values) : decodeCreate(values)
+      const workspaceSlug = services.url.searchParams.get('workspace') ?? undefined
+      const projectId = services.url.searchParams.get('projectId') ?? undefined
+      const context = yield* resolveFunctionContext({ workspaceSlug, projectId }, { requireWorkspace: true })
+      const target =
+        'slug' in input
+          ? (yield* runBrowserCommand(context, ({ core, proof }) =>
               coreResult(
-                Published,
-                core.webPublishWikiPage(proof, slugValue, {
-                  title: input.title,
-                  content: input.content,
-                  // oxlint-disable-next-line unicorn/no-null -- The publication contract requires explicit null for an absent base revision.
-                  baseRevisionId: input.baseRevisionId || null,
-                  // oxlint-disable-next-line unicorn/no-null -- The draft precondition contract requires explicit null when no draft exists.
-                  expectedDraftRevision: input.expectedDraftRevision || null,
+                Created,
+                core.webCreateWikiPage(proof, {
+                  ...input,
+                  ...(Predicate.isNotNullish(context.projectId) ? { projectId: context.projectId } : {}),
                 }),
               ),
-            )
-            return slugValue
-          })
-    return HttpServerResponse.redirect(
-      wikiHref(
-        { workspaceSlug: context.workspaceSlug ?? '', projectId: context.projectId ?? '' },
-        `/wiki/${encodeURIComponent(target)}`,
-      ),
-      { status: 303, headers: HEADERS },
+            )).slug
+          : yield* Effect.gen(function* () {
+              if (Predicate.isNullish(slugValue)) {
+                return yield* Effect.die('Missing wiki slug')
+              }
+              yield* runBrowserCommand(context, ({ core, proof }) =>
+                coreResult(
+                  Published,
+                  core.webPublishWikiPage(proof, slugValue, {
+                    title: input.title,
+                    content: input.content,
+                    // oxlint-disable-next-line unicorn/no-null -- The publication contract requires explicit null for an absent base revision.
+                    baseRevisionId: input.baseRevisionId || null,
+                    // oxlint-disable-next-line unicorn/no-null -- The draft precondition contract requires explicit null when no draft exists.
+                    expectedDraftRevision: input.expectedDraftRevision || null,
+                  }),
+                ),
+              )
+              return slugValue
+            })
+      return HttpServerResponse.redirect(
+        wikiHref(
+          { workspaceSlug: context.workspaceSlug ?? '', projectId: context.projectId ?? '' },
+          `/wiki/${encodeURIComponent(target)}`,
+        ),
+        { status: 303, headers: HEADERS },
+      )
+    }).pipe(
+      Effect.matchEffect({
+        onFailure: (error) =>
+          Effect.gen(function* () {
+            const known = error instanceof ApiError || error instanceof ScopeError
+            const status = known ? error.status : HTTP_BAD_REQUEST
+            const message = known ? error.message : 'Invalid wiki form.'
+            const rendered = yield* HtmlServer.renderToHtml(WikiRecovery, {
+              message,
+              title: values.title,
+              content: values.content,
+              returnTo: '/wiki',
+            })
+            if (Array.isReadonlyArrayNonEmpty(rendered.failures)) {
+              yield* Effect.logError('Wiki recovery page failed to render.', rendered.failures)
+              return errorResponse(HTTP_INTERNAL_SERVER_ERROR, 'Unable to render wiki recovery.')
+            }
+            return HttpServerResponse.text(document(rendered), { status, contentType: 'text/html', headers: HEADERS })
+          }),
+        onSuccess: Effect.succeed,
+      }),
     )
   }).pipe(
     Effect.match({
@@ -164,10 +190,10 @@ export const wikiRoutes = (
       '/wiki/:slug/edit',
       Effect.flatMap(HttpRouter.params, ({ slug: value }) => readPage(document, value)),
     ),
-    HttpRouter.route('POST', '/wiki/new', submit()),
+    HttpRouter.route('POST', '/wiki/new', submit(document)),
     HttpRouter.route(
       'POST',
       '/wiki/:slug/edit',
-      Effect.flatMap(HttpRouter.params, ({ slug: value }) => submit(value)),
+      Effect.flatMap(HttpRouter.params, ({ slug: value }) => submit(document, value)),
     ),
   ])
