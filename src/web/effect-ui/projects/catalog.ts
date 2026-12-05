@@ -93,7 +93,11 @@ export const ProjectCatalog = Html.component({
 }).make({
   init: () => ({ query: '' }),
   update: { Filtered: (scope, { value }) => scope.evolve({ query: value }) },
-  head: ({ props: { brand } }) => [Head.title(`Projects · ${brand.name}`), HtmlHead.lang('en')],
+  head: ({ props: { brand } }) => [
+    Head.title(`Projects · ${brand.name}`),
+    HtmlHead.lang('en'),
+    HtmlHead.bodyData('data-projektor-page', 'projects'),
+  ],
   view: (html, { query }) => {
     const { brand, projects, writable, archivedHref, includeArchived } = html.props
     const home = html.a.attr('href', '/').children(brand.name)
