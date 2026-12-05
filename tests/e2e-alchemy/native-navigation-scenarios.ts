@@ -1,10 +1,10 @@
-// oxlint-disable-next-line rules/no-node-imports -- Playwright uses native filesystem access for the acceptance artifacts.
-import { readFile } from 'node:fs/promises'
-
+import { NodeFileSystem } from '@effect/platform-node'
 import { expect } from '@playwright/test'
 import type { Locator, Browser, APIRequestContext, Page, TestInfo } from '@playwright/test'
+import { Effect, FileSystem } from 'effect'
 
 import { HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { observeBrowser, checkpoint, assertShell } from './browser-audit.ts'
 import { ATTACHMENT_FIXTURE_BYTES, createFixtureSuffix, textAttachment } from './reader-fixtures.ts'
@@ -174,7 +174,9 @@ const verifyAttachmentDownload = async ({
   const download = await downloadPromise
   const downloadedFile = testInfo.outputPath(filename)
   await download.saveAs(downloadedFile)
-  expect(await readFile(downloadedFile)).toEqual(file.buffer)
+  const downloadBytes = Effect.flatMap(FileSystem.FileSystem, (fs) => fs.readFile(downloadedFile))
+  const bytes = await runTestEffect(Effect.provide(downloadBytes, NodeFileSystem.layer))
+  expect(bytes).toEqual(Uint8Array.from(file.buffer))
   await checkpoint(page, testInfo, 'native-attachment-download')
 }
 

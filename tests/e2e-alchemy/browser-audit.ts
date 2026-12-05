@@ -1,9 +1,9 @@
-// oxlint-disable-next-line rules/no-node-imports -- Playwright uses native filesystem access for the acceptance artifacts.
-import { writeFile } from 'node:fs/promises'
-
+import { NodeFileSystem } from '@effect/platform-node'
 import { expect, test } from '@playwright/test'
 import type { Page, TestInfo } from '@playwright/test'
-import { Data, Iterable, Predicate } from 'effect'
+import { Data, Effect, FileSystem, Iterable, Predicate } from 'effect'
+
+import { runTestEffect } from '#tests/run-effect.ts'
 
 export const BrowserGeometryError = Data.TaggedError('BrowserGeometryError')<Readonly<{ message: string }>>
 
@@ -162,7 +162,9 @@ export const registerBrowserAudit = (): void => {
     observeBrowser(page, testInfo)
     const audits = testAudits.get(testInfo.testId) ?? []
     const path = testInfo.outputPath('browser-audit.json')
-    await writeFile(path, JSON.stringify({ project: testInfo.project.name, audits }, undefined, JSON_INDENT))
+    const document = JSON.stringify({ project: testInfo.project.name, audits }, undefined, JSON_INDENT)
+    const write = Effect.flatMap(FileSystem.FileSystem, (fs) => fs.writeFileString(path, document))
+    await runTestEffect(Effect.provide(write, NodeFileSystem.layer))
     await testInfo.attach('browser-audit', { path, contentType: 'application/json' })
     testAudits.delete(testInfo.testId)
     Iterable.forEach(audits, (audit) => {

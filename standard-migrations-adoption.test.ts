@@ -1,5 +1,3 @@
-// oxlint-disable-next-line rules/no-node-imports -- Read historical migration URLs so %23 resolves to a literal hash and an unescaped # starts a fragment.
-import { readFile } from 'node:fs/promises'
 // oxlint-disable-next-line rules/no-node-imports -- Each adoption case owns an empty SQLite database and builds its own Wrangler migration ledger, including the 0068 gap.
 import { DatabaseSync } from 'node:sqlite'
 
@@ -10,7 +8,7 @@ import { Iterable, Effect, Path } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
 import { sha256Hex } from '#contracts/sha256.ts'
-import { listMigrationFiles } from '#db/test/helpers.ts'
+import { listMigrationFiles, readMigration } from '#db/test/helpers.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { sqliteRowsFields } from '#tests/sqlite-records.ts'
 
@@ -32,7 +30,7 @@ const seedHistory = async function seedHistory(db: DatabaseSync, lastName: strin
   const hashes = new Map<string, string>()
   const migrations = await Promise.all(
     files.map(async (name) => {
-      const sql = await readFile(new URL(name, directory), 'utf8')
+      const sql = await readMigration(name)
       return { name, sql, hash: await sha256Hex(sql) }
     }),
   )

@@ -1,9 +1,6 @@
-// oxlint-disable-next-line rules/no-node-imports -- Read the original token stylesheet once during test collection so all cases inspect the same source text.
-import { readFile } from 'node:fs/promises'
-
 import { describe, expect, test } from 'vite-plus/test'
 
-const tokensCss = await readFile(new URL('tokens.css', import.meta.url), 'utf8')
+import tokensCss from './tokens.css?raw'
 
 const BRAND_DERIVED_PROPERTIES = [
   'priority-medium-text',

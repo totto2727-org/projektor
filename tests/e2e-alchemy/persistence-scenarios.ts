@@ -1,13 +1,13 @@
-// oxlint-disable-next-line rules/no-node-imports -- Playwright uses native filesystem access for the acceptance artifacts.
-import { readdir } from 'node:fs/promises'
-
+import { NodeFileSystem } from '@effect/platform-node'
 import { expect } from '@playwright/test'
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test'
+import { Effect, FileSystem } from 'effect'
 
 import { HTTP_CREATED, HTTP_OK } from '#contracts/http-status.ts'
-import { runInOrder, waitMilliseconds } from '#tests/run-effect.ts'
+import { runInOrder, runTestEffect, waitMilliseconds } from '#tests/run-effect.ts'
 
 import { checkpoint } from './browser-audit.ts'
+import { hostPaths } from './host-paths.ts'
 import { createFixtureSuffix } from './reader-fixtures.ts'
 import { readAcceptanceJson } from './response-json.ts'
 
@@ -29,7 +29,9 @@ const verifyMigrationReplay = async function verifyMigrationReplay(
 const verifyIdempotentMigrationReplay = async (request: APIRequestContext): Promise<void> => {
   // Both actual adapters reach the same private Core through native service bindings.
   // Reapplying the Core-owned fixture ledger must not replay historical DDL or lose data.
-  const migrationNamesResult = await readdir(new URL('../../migrations/', import.meta.url))
+  const directory = hostPaths.resolve(import.meta.dirname, '../../migrations')
+  const names = Effect.flatMap(FileSystem.FileSystem, (fs) => fs.readDirectory(directory))
+  const migrationNamesResult = await runTestEffect(Effect.provide(names, NodeFileSystem.layer))
   const migrationNames = migrationNamesResult.filter((migrationName) => /^\d{4}_.+\.sql$/u.test(migrationName))
   expect(migrationNames.length).toBeGreaterThan(NO_MATCHES)
   await verifyMigrationReplay(request, migrationNames.length)
