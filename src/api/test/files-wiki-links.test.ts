@@ -83,7 +83,13 @@ const attachmentLinkCreation: [title: string, run: () => Promise<void>][] = [
         ),
       )
       expect(res.status).toBe(201)
-      await expect(readNativeJson(res, ApiResults.apiCreateLinkAttachment)).resolves.toHaveProperty('kind', 'wiki_ref')
+      const created = await readNativeJson(res, ApiResults.apiCreateLinkAttachment)
+      expect(created.kind).toBe('wiki_ref')
+      const stored = await env.DB.prepare('SELECT url, linked_wiki_page_id FROM attachments WHERE id = ?')
+        .bind(created.id)
+        .first<{ url: string | null; linked_wiki_page_id: string | null }>()
+      expect(stored?.url).toBeNull()
+      expect(stored?.linked_wiki_page_id).toBe(wikiPageId)
 
       const listRes = await fetchNativeApi(`http://localhost/api/files?entityType=issue&entityId=${ENTITY_ID}`, {
         headers: authHeaders(token, slug),
@@ -96,8 +102,7 @@ const attachmentLinkCreation: [title: string, run: () => Promise<void>][] = [
       ).pipe(Schema.mutable)
       const list = await readNativeJson(listRes, listShape)
       const entry = list.find((link) => link.kind === 'wiki_ref')
-      expect(entry?.wikiPage?.title).toBe('Linked page')
-      expect(entry?.wikiPage?.id).toBe(wikiPageId)
+      expect(entry?.wikiPage).toMatchObject({ title: 'Linked page', id: wikiPageId })
     },
   ],
 
@@ -139,7 +144,13 @@ const attachmentLinkCreation: [title: string, run: () => Promise<void>][] = [
         ),
       )
       expect(res.status).toBe(201)
-      await expect(readNativeJson(res, ApiResults.apiCreateLinkAttachment)).resolves.toHaveProperty('kind', 'url')
+      const created = await readNativeJson(res, ApiResults.apiCreateLinkAttachment)
+      expect(created.kind).toBe('url')
+      const stored = await env.DB.prepare('SELECT url, linked_wiki_page_id FROM attachments WHERE id = ?')
+        .bind(created.id)
+        .first<{ url: string | null; linked_wiki_page_id: string | null }>()
+      expect(stored?.url).toBe('https://example.com/doc')
+      expect(stored?.linked_wiki_page_id).toBeNull()
 
       const listRes = await fetchNativeApi(`http://localhost/api/files?entityType=issue&entityId=${ENTITY_ID}`, {
         headers: authHeaders(token, slug),
@@ -153,8 +164,7 @@ const attachmentLinkCreation: [title: string, run: () => Promise<void>][] = [
       ).pipe(Schema.mutable)
       const list = await readNativeJson(listRes, listShape)
       const entry = list.find((link) => link.kind === 'url')
-      expect(entry?.filename).toBe('Design doc')
-      expect(entry?.url).toBe('https://example.com/doc')
+      expect(entry).toMatchObject({ filename: 'Design doc', url: 'https://example.com/doc' })
     },
   ],
 ]

@@ -41,20 +41,15 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         headers: memberHeaders,
       })
       expect(res.status).toBe(200)
-      await expect(res.json()).resolves.toStrictEqual({
-        // oxlint-disable-next-line unicorn/no-null -- The brand JSON includes accent as null before it is configured.
-        accent: null,
-        // oxlint-disable-next-line unicorn/no-null -- The brand JSON includes displayName as null before it is configured.
-        displayName: null,
-        // oxlint-disable-next-line unicorn/no-null -- The brand JSON includes fontFamily as null before it is configured.
-        fontFamily: null,
-        // oxlint-disable-next-line unicorn/no-null -- The brand JSON includes fontUrl as null before it is configured.
-        fontUrl: null,
-        // oxlint-disable-next-line unicorn/no-null -- The brand JSON includes logoUrl as null before it is configured.
-        logoUrl: null,
-        // oxlint-disable-next-line unicorn/no-null -- The brand JSON includes onAccent as null before it is configured.
-        onAccent: null,
-      })
+      const brand = await readNativeJson(res, Schema.Record(Schema.String, Schema.Null))
+      expect(Object.keys(brand).toSorted()).toStrictEqual([
+        'accent',
+        'displayName',
+        'fontFamily',
+        'fontUrl',
+        'logoUrl',
+        'onAccent',
+      ])
     },
   ],
 

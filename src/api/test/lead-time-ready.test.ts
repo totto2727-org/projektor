@@ -138,7 +138,8 @@ describe('covers PROJ-921: migration 0062 clears zero lead times', () => {
       ),
     )
     expect(after.map((row) => row?.number)).toStrictEqual([1000, 1001, 1002])
-    // oxlint-disable-next-line unicorn/no-null -- The migration must clear only the zero-duration ready timestamp.
-    expect(after.map((row) => row?.ready_at)).toStrictEqual([null, 50, 50])
+    const [cleared, ...unchanged] = after
+    expect(cleared?.ready_at).toBeNull()
+    expect(unchanged.map((row) => row?.ready_at)).toStrictEqual([50, 50])
   })
 })

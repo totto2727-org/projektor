@@ -4,7 +4,9 @@ import { Digest } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { CreateUserTokenSchema } from '#contracts/inputs/user-tokens.ts'
+import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { drizzle, schema } from '#db'
 
 import { commandUuid } from './command-uuid.ts'
 import { ForbiddenError, ValidationError } from './errors.ts'
@@ -63,23 +65,19 @@ export const createUserToken = Effect.fn('createUserToken')(function* (
   const digest = yield* Digest.Digest
   const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(rawToken))
 
-  const insert = ctx.db
-    .prepare(
-      `INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash, scopes, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .bind(
-      yield* commandUuid,
-      // oxlint-disable-next-line unicorn/no-null -- The token INSERT requires D1 bindings for optional scope and expiration.
-      workspaceId ?? null,
-      ctx.userId,
-      name,
-      hash,
-      JSON.stringify(scopes),
-      // oxlint-disable-next-line unicorn/no-null -- The token INSERT requires D1 bindings for optional scope and expiration.
-      expiresAt ?? null,
-      currentEpochSeconds(),
-    )
+  const orm = drizzle(ctx.db, { schema })
+  const insert = orm.insert(schema.apiTokens).values(
+    fieldsInOrder([
+      ['id', yield* commandUuid],
+      ['workspaceId', workspaceId],
+      ['userId', ctx.userId],
+      ['name', name],
+      ['tokenHash', hash],
+      ['scopes', scopes],
+      ['expiresAt', expiresAt],
+      ['createdAt', currentEpochSeconds()],
+    ]),
+  )
   yield* Effect.promise(async () => insert.run())
 
   return { token: rawToken }

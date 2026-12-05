@@ -108,25 +108,19 @@ describe('handles GET /api/projects/:id/feedback/summary', () => {
     expect(res.status).toBe(200)
     const summary = await readNativeJson(res, ApiResults.apiGetFeedbackSummary)
 
-    expect(summary).toHaveLength(1)
-    expect(summary[0]).toMatchObject({ sourceName: 'Widget A', totalCount: 5 })
-
-    expect(summary[0].versions).toMatchObject([
+    expect(summary).toMatchObject([
       {
-        appVersion: 'v1.1.0',
-        avgFiveStar: 4.5,
-        // oxlint-disable-next-line unicorn/no-null -- The summary JSON returns null when this rating scale has no samples.
-        thumbsUpPct: null,
-        withCommentCount: 0,
-      },
-      {
-        appVersion: 'v1.0.0',
-        // oxlint-disable-next-line unicorn/no-null -- The summary JSON returns null when this rating scale has no samples.
-        avgFiveStar: null,
-        thumbsUpPct: 67,
-        withCommentCount: 1,
+        sourceName: 'Widget A',
+        totalCount: 5,
+        versions: [
+          { appVersion: 'v1.1.0', avgFiveStar: 4.5, withCommentCount: 0 },
+          { appVersion: 'v1.0.0', thumbsUpPct: 67, withCommentCount: 1 },
+        ],
       },
     ])
+    const [{ versions }] = summary
+    expect(versions[0]?.thumbsUpPct).toBeNull()
+    expect(versions[1]?.avgFiveStar).toBeNull()
   })
 })
 

@@ -114,8 +114,8 @@ describe('shared issue queries over the API D1 pool', () => {
         includeBody: true,
       }),
     )
-    // oxlint-disable-next-line unicorn/no-null -- Cursor pages return an explicit null total in the issue query result.
-    expect([next.total, next.items.length]).toStrictEqual([null, 1])
+    expect(next.total).toBeNull()
+    expect(next.items).toHaveLength(1)
     expect(next.items[0]).toHaveProperty('body', '')
     expect(new Set([...page.items, ...next.items].map((issue) => issue.id)).size).toBe(3)
     const actual = await api(scenario, 'issues?limit=2&includeRollups=1', ApiResults.apiListIssues)

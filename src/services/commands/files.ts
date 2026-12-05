@@ -17,6 +17,7 @@ import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import type { ReviewStatus } from '#contracts/review-targets.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { wikiPagePath } from '#contracts/urls.ts'
+import { drizzle, schema } from '#db'
 import * as attachmentData from '#services/files.ts'
 
 import { assertIssueAccess, canWriteProject, requireProjectAccess, visibleProjectSqlFragment } from './access.ts'
@@ -234,6 +235,8 @@ export const setAttachmentReviewStatus = async function setAttachmentReviewStatu
   return { ok: true }
 }
 
+const LINK_ATTACHMENT_SIZE_BYTES = 0
+
 export const createLinkAttachment = Effect.fn('createLinkAttachment')(function* (
   ctx: ServiceCtx,
   input: unknown,
@@ -257,27 +260,26 @@ export const createLinkAttachment = Effect.fn('createLinkAttachment')(function* 
   const id = yield* commandUuid
   const now = currentEpochSeconds()
 
+  const orm = drizzle(ctx.db, { schema })
   yield* Effect.promise(async () =>
-    ctx.db
-      .prepare(
-        `INSERT INTO attachments
-	       (id, workspace_id, kind, r2_key, filename, content_type, size, url, linked_wiki_page_id,
-	        entity_type, entity_id, created_by_id, created_at)
-	     VALUES (?, ?, ?, '', ?, '', 0, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        id,
-        ctx.workspaceId,
-        data.kind,
-        data.kind === 'url' ? (data.label ?? '') : '',
-        // oxlint-disable-next-line unicorn/no-null -- The attachment INSERT binds SQL NULL for columns belonging to a different attachment kind.
-        data.kind === 'url' ? data.url : null,
-        // oxlint-disable-next-line unicorn/no-null -- The attachment INSERT binds SQL NULL for columns belonging to a different attachment kind.
-        data.kind === 'wiki_ref' ? data.wikiPageId : null,
-        data.entityType,
-        data.entityId,
-        ctx.userId,
-        now,
+    orm
+      .insert(schema.attachments)
+      .values(
+        fieldsInOrder([
+          ['id', id],
+          ['workspaceId', ctx.workspaceId],
+          ['kind', data.kind],
+          ['r2Key', ''],
+          ['filename', data.kind === 'url' ? (data.label ?? '') : ''],
+          ['contentType', ''],
+          ['size', LINK_ATTACHMENT_SIZE_BYTES],
+          ['url', data.kind === 'url' ? data.url : undefined],
+          ['linkedWikiPageId', data.kind === 'wiki_ref' ? data.wikiPageId : undefined],
+          ['entityType', data.entityType],
+          ['entityId', data.entityId],
+          ['createdById', ctx.userId],
+          ['createdAt', now],
+        ]),
       )
       .run(),
   )

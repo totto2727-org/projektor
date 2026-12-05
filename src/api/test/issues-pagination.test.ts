@@ -43,6 +43,7 @@ const readIssuePages = async function readIssuePages(
 
 describe('covers PROJ-857: issue list cursor', () => {
   test('pages through 35 issues created in the same second with no gaps or duplicates', async () => {
+    expect.hasAssertions()
     const testFixture = await seedIssueFixture()
     // The fixture issue plus 34 more, all stamped with the same created_at.
     const createdAt = currentEpochSeconds()
@@ -68,8 +69,11 @@ describe('covers PROJ-857: issue list cursor', () => {
       .run()
 
     const { totals, seen } = await readIssuePages(testFixture)
-    // oxlint-disable-next-line unicorn/no-null -- Cursor pages explicitly return JSON null for the total after the first page.
-    expect(totals).toStrictEqual([35, null, null, null])
+    const [firstTotal, ...cursorTotals] = totals
+    expect(firstTotal).toBe(35)
+    Iterable.forEach(cursorTotals, (total) => {
+      expect(total).toBeNull()
+    })
     expect(seen).toHaveLength(35)
     expect(new Set(seen).size).toBe(35)
     expect(totals).toHaveLength(4)

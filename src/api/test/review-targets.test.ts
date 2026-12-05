@@ -58,6 +58,13 @@ const readMetadata = async function readMetadata(
   return readNativeJson(response, attachmentMetadata)
 }
 
+const expectUnselectedAttachment = async function expectUnselectedAttachment(attachmentId: string): Promise<void> {
+  const row = await env.DB.prepare('SELECT review_status FROM attachments WHERE id=?')
+    .bind(attachmentId)
+    .first<{ review_status: string | null }>()
+  expect(row?.review_status).toBeNull()
+}
+
 const mcpUpdate = async function mcpUpdate(
   scenario: ReviewTargetFixture,
   status: unknown,
@@ -110,10 +117,7 @@ describe('review target MCP tool through the real API and Core Workers', () => {
     expect(toolError(await mcpUpdate(scenario, 'fixing'))?.code).toBe('forbidden')
     await env.DB.prepare('DELETE FROM group_project_grants WHERE project_id=?').bind(scenario.fixture.projectId).run()
     expect(toolError(await mcpUpdate(scenario, 'fixing'))?.code).toBe('not_found')
-    await expect(
-      env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(scenario.attachmentId).first(),
-      // oxlint-disable-next-line unicorn/no-null -- The denied write must leave the selected attachment row present with SQL NULL review_status.
-    ).resolves.toStrictEqual({ review_status: null })
+    await expectUnselectedAttachment(scenario.attachmentId)
   })
 })
 
@@ -121,12 +125,9 @@ describe('review target selection over REST', () => {
   test('selects, updates and removes a review target and exposes canonical attachment metadata', async () => {
     expect.hasAssertions()
     const scenario = await seedReviewTarget()
-    await expect(readMetadata(scenario)).resolves.toMatchObject({
-      id: scenario.attachmentId,
-      kind: 'url',
-      // oxlint-disable-next-line unicorn/no-null -- Initial attachment metadata must include an explicit JSON null reviewStatus.
-      reviewStatus: null,
-    })
+    const initial = await readMetadata(scenario)
+    expect(initial).toMatchObject({ id: scenario.attachmentId, kind: 'url' })
+    expect(initial.reviewStatus).toBeNull()
     // oxlint-disable-next-line unicorn/no-null -- The final request clears the selected review status using explicit JSON null.
     await runInOrder(['fixing', 'in_review', 'changes_requested', 'done', null], async (status): Promise<void> => {
       await resetRateLimits()
@@ -204,10 +205,7 @@ describe('issue and attachment identity over REST', () => {
       .run()
     const response = await update(scenario, 'fixing', { issueId: other.issueId, id: foreignAttachmentId })
     expect(response.status).toBe(404)
-    await expect(
-      env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(foreignAttachmentId).first(),
-      // oxlint-disable-next-line unicorn/no-null -- The denied write must leave the selected attachment row present with SQL NULL review_status.
-    ).resolves.toStrictEqual({ review_status: null })
+    await expectUnselectedAttachment(foreignAttachmentId)
   })
 })
 
@@ -222,10 +220,7 @@ describe('review target authorization over REST', () => {
     await env.DB.prepare('DELETE FROM group_project_grants WHERE project_id=?').bind(scenario.fixture.projectId).run()
     const apiResponse = await update(scenario, 'fixing')
     expect(apiResponse.status).toBe(404)
-    await expect(
-      env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(scenario.attachmentId).first(),
-      // oxlint-disable-next-line unicorn/no-null -- The denied write must leave the selected attachment row present with SQL NULL review_status.
-    ).resolves.toStrictEqual({ review_status: null })
+    await expectUnselectedAttachment(scenario.attachmentId)
   })
 
   test('rejects read-only credentials without writing', async () => {
@@ -246,10 +241,7 @@ describe('review target authorization over REST', () => {
       .run()
     const response = await update(scenario, 'fixing')
     expect(response.status).toBe(403)
-    await expect(
-      env.DB.prepare('SELECT review_status FROM attachments WHERE id=?').bind(scenario.attachmentId).first(),
-      // oxlint-disable-next-line unicorn/no-null -- The denied write must leave the selected attachment row present with SQL NULL review_status.
-    ).resolves.toStrictEqual({ review_status: null })
+    await expectUnselectedAttachment(scenario.attachmentId)
   })
 })
 
