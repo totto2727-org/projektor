@@ -1,10 +1,9 @@
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
-import { Hono } from 'hono'
 import { assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { WorkspaceHub } from '#api/realtime/workspace-hub.ts'
 import type { SocketAttachment } from '#api/realtime/workspace-hub.ts'
-import { realtimeRouter } from '#api/routes/realtime.ts'
+import apiWorker from '#api/worker.ts'
 import { createIssue } from '#commands/issues.ts'
 import { broadcastWorkspaceEvent } from '#commands/realtime.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -12,7 +11,7 @@ import { currentEpochSeconds } from '#contracts/time.ts'
 import type { CoreActor } from '#core/authorization.ts'
 import { CORE_ACTOR_HEADER } from '#core/contract.ts'
 import { runTestCrypto } from '#tests/run-crypto.ts'
-import type { ApiEnv, HonoEnv, RealtimeEvent } from '#types'
+import type { ApiEnv, RealtimeEvent } from '#types'
 
 import { env } from './fixture-api.ts'
 import {
@@ -147,13 +146,12 @@ describe('realtime WebSockets (Opt-In)', () => {
   beforeEach<RealtimeFixture>(setupRealtime)
 
   test<RealtimeFixture>('returns 501 when WORKSPACE_HUB is not configured (graceful degradation)', async (scenario) => {
-    const app = new Hono<HonoEnv>()
-    app.route('/api', realtimeRouter)
     const unconfigured = { ...apiBindings, WORKSPACE_HUB: undefined }
     const executionContext = createExecutionContext()
-    const response = await app.request(
-      `http://localhost/api/workspaces/${scenario.roles.workspace.slug}/realtime`,
-      { headers: { ...authHeaders(scenario.roles.owner.token, scenario.roles.workspace.slug), Upgrade: 'websocket' } },
+    const response = await apiWorker.fetch(
+      new Request(`http://localhost/api/workspaces/${scenario.roles.workspace.slug}/realtime`, {
+        headers: { ...authHeaders(scenario.roles.owner.token, scenario.roles.workspace.slug), Upgrade: 'websocket' },
+      }),
       unconfigured,
       executionContext,
     )
@@ -166,16 +164,15 @@ describe('realtime WebSockets (Opt-In)', () => {
   })
 
   test<RealtimeFixture>('completes an authenticated native Hub connection and close handshake when configured', async (scenario) => {
-    const app = new Hono<HonoEnv>()
-    app.route('/api', realtimeRouter)
     const configured = {
       ...apiBindings,
       WORKSPACE_HUB: apiBindings.FIXTURE_WORKSPACE_HUB,
     }
     const executionContext = createExecutionContext()
-    const response = await app.request(
-      `http://localhost/api/workspaces/${scenario.roles.workspace.slug}/realtime`,
-      { headers: { ...authHeaders(scenario.roles.owner.token, scenario.roles.workspace.slug), Upgrade: 'websocket' } },
+    const response = await apiWorker.fetch(
+      new Request(`http://localhost/api/workspaces/${scenario.roles.workspace.slug}/realtime`, {
+        headers: { ...authHeaders(scenario.roles.owner.token, scenario.roles.workspace.slug), Upgrade: 'websocket' },
+      }),
       configured,
       executionContext,
     )

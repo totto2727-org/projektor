@@ -1,8 +1,9 @@
 import { Predicate, Effect, Function } from 'effect'
 import { Base64Url } from 'effect/encoding'
-import { Hono } from 'hono'
+import { HttpServerResponse } from 'effect/http'
 import { assert, beforeAll, describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 
+import { ApiIdentity, ApiRequest } from '#api/http/request.ts'
 import { authMiddleware } from '#api/middleware/auth.ts'
 import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
 import { currentEpochMilliseconds, currentEpochSeconds } from '#contracts/time.ts'
@@ -16,7 +17,7 @@ import {
 } from '#services/authentication.ts'
 import type { BrowserAuthEnvironment } from '#services/authentication.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
-import type { HonoEnv } from '#types'
+import type { ApiEnv } from '#types'
 import { createTestResources, inMemoryKV } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
@@ -45,14 +46,21 @@ const callApi = function callApi(
   const apiEnv = { CORE }
   expect(apiEnv).not.toHaveProperty('DB')
   expect(apiEnv).not.toHaveProperty('KV')
-  const application = new Hono<HonoEnv>()
-  application.use('*', authMiddleware)
-  application.get('*', (context) => context.json({ user: context.get('user'), auth: context.get('auth') }))
-  return application.fetch(request, apiEnv, {
+  const executionCtx = {
     props: {},
     waitUntil: vi.fn<ExecutionContext['waitUntil']>(),
     passThroughOnException: vi.fn<ExecutionContext['passThroughOnException']>(),
-  })
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- This fixture exercises only request props and background hooks.
+  } as unknown as ExecutionContext
+  const handler = ApiIdentity.pipe(Effect.map(({ principal }) => HttpServerResponse.jsonUnsafe(principal)))
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- This fixture supplies only the Core operation used by authentication.
+  const env = apiEnv as unknown as ApiEnv
+  return runTestEffect(
+    authMiddleware(handler).pipe(
+      Effect.provideService(ApiRequest, { request, env, executionCtx }),
+      Effect.map(HttpServerResponse.toWeb),
+    ),
+  )
 }
 
 interface SigningKeys {
