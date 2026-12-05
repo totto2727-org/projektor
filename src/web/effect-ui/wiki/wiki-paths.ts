@@ -1,6 +1,9 @@
 import type { WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
 
 type Seed = typeof WikiSeedDataSchema.Type
+const wikiHome = '/wiki'
+
+export const wikiPagePath = (slug: string): string => `${wikiHome}/${encodeURIComponent(slug)}`
 
 export type WikiManagementAction = 'verify' | 'trash' | 'undo' | 'move'
 
@@ -20,3 +23,6 @@ export const wikiHref = (seed: Pick<Seed, 'workspaceSlug' | 'projectId'>, path: 
   }
   return `${url.pathname}${url.search}`
 }
+
+export const wikiAttachmentRemovePath = (scope: Pick<Seed, 'workspaceSlug' | 'projectId'>, id: string): string =>
+  wikiHref(scope, `/wiki/${encodeURIComponent(id)}/attachments/remove`)

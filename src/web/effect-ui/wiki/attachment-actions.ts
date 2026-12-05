@@ -1,0 +1,74 @@
+import { Effect, Schema } from 'effect'
+import { HttpRouter, HttpServerResponse } from 'effect/http'
+
+import { HTTP_BAD_GATEWAY, HTTP_BAD_REQUEST, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+import { WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
+import { CommandOkSchema } from '#core/web/command-contract.ts'
+import { coreResult } from '@/core.ts'
+import { RequestServices } from '@/request.ts'
+import { runBrowserCommand } from '@/server/browser-command.ts'
+import type { BrowserCommandClient } from '@/server/browser-command.ts'
+import { ApiError, ScopeError } from '@/server/errors.ts'
+import { resolveWorkspaceFunctionContext } from '@/server/function-context.ts'
+import type { FunctionContext } from '@/server/function-context.ts'
+import { checkSameOriginMutation } from '@/server/mutation.ts'
+
+import { wikiAttachmentTarget } from './attachment-target.ts'
+
+const fields = Schema.Struct({ id: Schema.NonEmptyString, attachmentId: Schema.NonEmptyString })
+const isRemoval = Schema.is(fields)
+const headers = { 'cache-control': 'private, no-store' }
+const invalid = (): ScopeError => new ScopeError(HTTP_BAD_REQUEST, 'A wiki page and attachment are required.')
+
+const deleteAttachment = Effect.fn('Web.wiki.deleteAttachment')(function* (
+  client: BrowserCommandClient,
+  context: FunctionContext,
+  { id, attachmentId }: typeof fields.Type,
+) {
+  const { core, proof } = client
+  const { workspace, page, back } = yield* wikiAttachmentTarget(client, context, id)
+  const { url } = yield* RequestServices
+  const seed = yield* coreResult(
+    WikiSeedDataSchema,
+    core.webWikiSeed(proof.request, workspace.id, new URL(back, url).href, page.slug, page.project_id ?? undefined),
+  )
+  if (seed.page?.id !== page.id || !seed.attachments.some((item) => item.id === attachmentId)) {
+    return yield* new ScopeError(HTTP_NOT_FOUND, 'Attachment not found on this wiki page.')
+  }
+  const { ok } = yield* coreResult(CommandOkSchema, core.webDeleteStoredAttachment(proof, attachmentId))
+  if (!ok) {
+    return yield* new ApiError({
+      kind: 'schema',
+      status: HTTP_BAD_GATEWAY,
+      message: 'Removing the attachment was not confirmed.',
+    })
+  }
+  return HttpServerResponse.redirect(back, { status: 303, headers })
+})
+
+export const removeWikiAttachment: Effect.Effect<
+  HttpServerResponse.HttpServerResponse,
+  never,
+  RequestServices | HttpRouter.RouteContext
+> = Effect.gen(function* () {
+  const { request, url, invalidate } = yield* RequestServices
+  yield* checkSameOriginMutation(request)
+  const { id } = yield* HttpRouter.params
+  const form = yield* Effect.tryPromise({ try: async () => request.formData(), catch: invalid })
+  const input = { id, attachmentId: form.get('attachmentId') }
+  if (!isRemoval(input)) {
+    return yield* invalid()
+  }
+  const context = yield* resolveWorkspaceFunctionContext({
+    workspaceSlug: url.searchParams.get('workspace') ?? undefined,
+    projectId: url.searchParams.get('projectId') ?? undefined,
+  })
+  return yield* runBrowserCommand(context, (client) => deleteAttachment(client, context, input)).pipe(
+    Effect.ensuring(invalidate),
+  )
+}).pipe(
+  Effect.match({
+    onFailure: ({ status, message }) => HttpServerResponse.text(message, { status, headers }),
+    onSuccess: (value) => value,
+  }),
+)

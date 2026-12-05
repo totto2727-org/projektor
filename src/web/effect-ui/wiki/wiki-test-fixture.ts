@@ -1,10 +1,11 @@
-import { Context, Predicate } from 'effect'
+import { Context, Layer, Predicate } from 'effect'
 import { HttpRouter } from 'effect/http'
 // oxlint-disable-next-line rules/no-effect-subpath-import -- Exercise the official native SSR document renderer.
 import { HtmlServer } from 'effect/ui/html'
 import { assert, expect } from 'vite-plus/test'
 
 import { runTestEffect } from '#tests/run-effect.ts'
+import { attachmentRoutes } from '@/effect-ui/attachments/routes.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
 import { testEnvironment } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
@@ -26,7 +27,10 @@ export const makeWikiFixture = (): {
   fixture: (email?: string) => Fixture
 } => {
   const { dispose, handler } = HttpRouter.toWebHandler(
-    wikiRoutes((page) => HtmlServer.document(TEMPLATE, page)),
+    Layer.merge(
+      wikiRoutes((page) => HtmlServer.document(TEMPLATE, page)),
+      attachmentRoutes(),
+    ),
     { disableLogger: true },
   )
   const databases = new Set<Database>()

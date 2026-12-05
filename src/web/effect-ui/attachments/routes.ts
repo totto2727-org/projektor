@@ -23,6 +23,7 @@ import {
 import type { UploadAttachmentInput, UploadedAttachment } from '@/attachments.ts'
 import { HTTP_SEE_OTHER, ISSUES_PATH } from '@/effect-ui/issues/contract.ts'
 import { issueHref, readIssue } from '@/effect-ui/issues/data.ts'
+import { wikiAttachmentTarget } from '@/effect-ui/wiki/attachment-target.ts'
 import { RequestServices } from '@/request.ts'
 import { runBrowserCommand } from '@/server/browser-command.ts'
 import { checkedPageRead, requireDataProject } from '@/server/data-context.ts'
@@ -145,12 +146,32 @@ const htmlFailure = (
   )
 }
 
+const uploadAndRedirect = (
+  form: FormData,
+  workspaceId: string,
+  retry: Retry,
+): UploadOperation<HttpServerResponse.HttpServerResponse> => {
+  const write = validateUpload(form).pipe(
+    Effect.flatMap(({ file }) => uploadToCore({ ...retry.target, file }, workspaceId)),
+  )
+  return Effect.matchEffect(write, {
+    onSuccess: () => Effect.succeed(HttpServerResponse.redirect(retry.back, { status: HTTP_SEE_OTHER, headers })),
+    onFailure: (error) => htmlFailure(error, retry),
+  })
+}
+
 const uploadHtml = (form: FormData): UploadOperation<HttpServerResponse.HttpServerResponse> =>
   Effect.gen(function* () {
     const submitted = yield* decodeTarget(form).pipe(Effect.mapError(invalidForm))
     const { context, workspace } = yield* uploadWorkspace(submitted)
-    if (submitted.entityType !== 'issue') {
-      return yield* new ScopeError(HTTP_BAD_REQUEST, 'Open the attachment form from an issue.')
+    if (submitted.entityType === 'wiki_page') {
+      return yield* runBrowserCommand(context, (client) =>
+        Effect.gen(function* () {
+          const { page, back } = yield* wikiAttachmentTarget(client, context, submitted.entityId)
+          const target: UploadTarget = { workspaceSlug: workspace.slug, entityType: 'wiki_page', entityId: page.id }
+          return yield* uploadAndRedirect(form, workspace.id, { back, target })
+        }),
+      )
     }
     return yield* runBrowserCommand(context, ({ core, proof }) =>
       Effect.gen(function* () {
@@ -166,13 +187,7 @@ const uploadHtml = (form: FormData): UploadOperation<HttpServerResponse.HttpServ
             target,
           })
         }
-        const write = validateUpload(form).pipe(
-          Effect.flatMap(({ file }) => uploadToCore({ ...target, file }, workspace.id)),
-        )
-        return yield* Effect.matchEffect(write, {
-          onSuccess: () => Effect.succeed(HttpServerResponse.redirect(back, { status: HTTP_SEE_OTHER, headers })),
-          onFailure: (error) => htmlFailure(error, { back, target }),
-        })
+        return yield* uploadAndRedirect(form, workspace.id, { back, target })
       }),
     )
   })

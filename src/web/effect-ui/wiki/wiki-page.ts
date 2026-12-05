@@ -5,9 +5,10 @@ import { Html, HtmlHead } from 'effect/ui/html'
 
 import { Page, Tree, WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
 
+import { WikiAttachments } from './wiki-attachments.ts'
 import { WikiHistory, WikiToc, wikiMarkdown } from './wiki-history.ts'
-import { wikiNavigation, wikiPagePath } from './wiki-navigation.ts'
-import { wikiHref, wikiManagementPath } from './wiki-paths.ts'
+import { wikiNavigation } from './wiki-navigation.ts'
+import { wikiHref, wikiManagementPath, wikiPagePath } from './wiki-paths.ts'
 
 const Props = Schema.Struct({ seed: WikiSeedDataSchema })
 type Seed = typeof WikiSeedDataSchema.Type
@@ -258,7 +259,7 @@ const WikiManagement = Html.component({
 
 export const WikiPage = Html.component({
   name: 'ProjektorWiki',
-  props: Schema.Struct({ ...Props.fields, toc: WikiToc, ...managementFlags }),
+  props: Schema.Struct({ ...Props.fields, toc: WikiToc, ...managementFlags, canAttach: Schema.Boolean }),
   model: Schema.Struct({}),
   message: Schema.Never,
 }).make({
@@ -266,13 +267,13 @@ export const WikiPage = Html.component({
   update: (page) => page.model,
   head: ({ props: { seed } }) => [Head.title(`${seed.page?.title ?? 'Wiki'} · Projektor`), HtmlHead.lang('en')],
   view: (html) => {
-    const { seed, toc, canWrite, canTrash } = html.props
+    const { seed, toc, canWrite, canTrash, canAttach } = html.props
     const { page } = seed
     const editing = seed.mode !== 'read'
     const readingPage = editing ? undefined : page
     const canEdit = editing && !seed.publicViewer && (seed.mode !== 'edit' || seed.draftStatus === 'ready')
     const editPath = page ? wikiHref(seed, `${wikiPagePath(page.slug)}/edit`) : ''
-    const warning = editing && seed.mode === 'edit' && seed.draftStatus === 'failed'
+    const warning = seed.mode === 'edit' && seed.draftStatus === 'failed'
     const content = html.main.attr('id', 'main-content').children(
       html.h1.children(heading(seed)),
       readingPage && !seed.publicViewer ? html.a.attr('href', editPath).children('Edit page') : undefined,
@@ -291,6 +292,16 @@ export const WikiPage = Html.component({
         : undefined,
       readingPage ? wikiMarkdown(html, toc) : undefined,
       readingPage ? WikiHistory(html, { props: { seed } }) : undefined,
+      readingPage
+        ? WikiAttachments(html, {
+            props: {
+              page: readingPage,
+              attachments: seed.attachments,
+              workspaceSlug: seed.workspaceSlug,
+              canWrite: canAttach,
+            },
+          })
+        : undefined,
       warning
         ? html.p.attr('role', 'alert').children('Your draft could not be loaded. Reload this page before publishing.')
         : undefined,

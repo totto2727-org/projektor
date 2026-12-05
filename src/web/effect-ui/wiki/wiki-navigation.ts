@@ -6,7 +6,7 @@ import { WIKI_WELL_KNOWN_TYPES } from '#contracts/inputs/wiki.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import type { ListItem, WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
 
-import { wikiHref } from './wiki-paths.ts'
+import { wikiHref, wikiPagePath } from './wiki-paths.ts'
 
 // oxlint-disable-next-line eslint/id-length -- H is the upstream type of the native HTML builder.
 type HtmlBuilder = Html.H<never>
@@ -29,8 +29,6 @@ const typeOptions = WIKI_WELL_KNOWN_TYPES.map((type) => ({
   label: type === 'adr' ? 'ADR' : String.capitalize(type),
   value: type,
 }))
-
-export const wikiPagePath = (slug: string): string => `${wikiHome}/${encodeURIComponent(slug)}`
 
 const filterQuery = (seed: Seed): URLSearchParams | undefined => {
   const filters = {

@@ -35,11 +35,11 @@ import { ApiError, ScopeError } from '@/server/errors.ts'
 import { resolveFunctionContext, resolveWorkspaceFunctionContext } from '@/server/function-context.ts'
 import { checkSameOriginMutation } from '@/server/mutation.ts'
 
+import { removeWikiAttachment } from './attachment-actions.ts'
 import { WIKI_MARKDOWN_ID, WikiDraftPreview, WikiRevision } from './wiki-history.ts'
-import { wikiPagePath } from './wiki-navigation.ts'
 import { WikiPage, WikiRecovery, WikiTrashReceipt } from './wiki-page.ts'
 import type { WikiTrashResult } from './wiki-page.ts'
-import { wikiHref, wikiManagementPath } from './wiki-paths.ts'
+import { wikiHref, wikiManagementPath, wikiPagePath } from './wiki-paths.ts'
 import type { WikiManagementAction } from './wiki-paths.ts'
 
 const HEADERS = { 'cache-control': 'private, no-store' }
@@ -171,9 +171,14 @@ const readPage = (
   Effect.gen(function* () {
     const { seed, scope } = yield* loadSeed(slugValue)
     const markdown = seed.mode === 'read' && seed.page ? yield* renderWikiMarkdown(seed, seed.page.content) : undefined
+    const controls = managementControls(seed, scope)
+    const projectId = seed.page?.project_id
+    const active =
+      Predicate.isNullish(projectId) ||
+      scope.projects.some((project) => project.id === projectId && Predicate.isNullish(project.archived_at))
     const rendered = yield* HtmlServer.renderToHtml(
       WikiPage,
-      { seed, toc: markdown?.toc ?? [], ...managementControls(seed, scope) },
+      { seed, toc: markdown?.toc ?? [], ...controls, canAttach: controls.canWrite && active && !seed.publicViewer },
       STATIC_SSR,
     )
     return yield* wikiResponse(document, rendered, { markdown })
@@ -470,6 +475,7 @@ export const wikiRoutes = (
   document: typeof viteDocument,
 ): Layer.Layer<never, never, HttpRouter.HttpRouter | HttpRouter.Request.From<'Requires', RequestServices>> =>
   HttpRouter.addAll([
+    HttpRouter.route('POST', '/wiki/:id/attachments/remove', removeWikiAttachment),
     HttpRouter.route('GET', '/wiki', readPage(document)),
     HttpRouter.route('GET', '/wiki/new', readPage(document)),
     HttpRouter.route(
