@@ -237,6 +237,18 @@ const traceCall = (
   })
 }
 
+const policyMethod = function policyMethod(policy: ts.Expression | undefined): ts.Expression | undefined {
+  if (Predicate.isNullish(policy) || !ts.isObjectLiteralExpression(policy)) {
+    return policy
+  }
+  const [method] = policy.properties.flatMap((property) =>
+    ts.isPropertyAssignment(property) && ts.isIdentifier(property.name) && property.name.text === 'method'
+      ? [property.initializer]
+      : [],
+  )
+  return method
+}
+
 const routeMethod = function routeMethod(module: SourceModule, call: ts.CallExpression): string | undefined {
   const route = importedSymbol(module, call.expression)
   if (
@@ -245,7 +257,8 @@ const routeMethod = function routeMethod(module: SourceModule, call: ts.CallExpr
   ) {
     return undefined
   }
-  const [method] = call.arguments
+  const [policy] = call.arguments
+  const method = policyMethod(policy)
   if (Predicate.isNullish(method) || !ts.isStringLiteral(method)) {
     assert.fail(`Unresolved HTTP method in ${module.path}`)
   }

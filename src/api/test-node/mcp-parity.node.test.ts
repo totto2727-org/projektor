@@ -160,12 +160,13 @@ const binaryFixtureOperations = function binaryFixtureOperations(
   method: 'GET' | 'POST',
   pathname: string,
 ): Set<string> {
+  const policy = method === 'POST' ? `{ method: '${method}' }` : `'${method}'`
   const module = sourceModule(
     nodePath.join(SRC, 'routes', `parity-binary-${method}-${encodeURIComponent(pathname)}.ts`),
     `
         import { coreFileRequest } from '../http/core-files'
         import { workspaceRoute as register } from '../http/route'
-        register('${method}', '/surface', (ctx) => coreFileRequest(ctx, '${pathname}'))
+        register(${policy}, '/surface', (ctx) => coreFileRequest(ctx, '${pathname}'))
       `,
   )
   return domainOperations(module, module.ast)
