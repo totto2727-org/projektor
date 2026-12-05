@@ -417,7 +417,7 @@ const verifyPersistedColdIssue = async ({
     const issueNavigationResponse = await cold.goto(issueUrl)
     expect(issueNavigationResponse?.status()).toBe(HTTP_OK)
     await expect(cold.getByRole('heading', { exact: true, name: issueTitle })).toBeVisible()
-    await expect(cold.getByText(issueBody, { exact: true })).toBeVisible()
+    await expect(cold.getByRole('paragraph').and(cold.getByText(issueBody, { exact: true }))).toBeVisible()
     await checkpoint(cold, testInfo, 'cold-persisted-issue-no-js')
   } finally {
     await noJs.close()
