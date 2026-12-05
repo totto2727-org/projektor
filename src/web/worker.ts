@@ -1,77 +1,172 @@
-import { makeApplicationHttpEffect } from '@effront/alchemy/cloudflare/application'
-import type { WorkerEnvironment } from 'alchemy/Cloudflare/Workers'
-import { Request as WorkerRequest } from 'alchemy/Cloudflare/Workers'
-import type { Scope } from 'effect'
-import { Effect } from 'effect'
-import type { HttpServerRequest } from 'effect/http'
-import { HttpServerResponse } from 'effect/http'
+/// <reference types="effect/ui/html/HtmlServerViteDocument" />
 
-import type application from './entry.effront'
+import { Context, Effect, Layer, MutableRef, Option, Predicate } from 'effect'
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import type { document as viteDocument } from 'virtual:effect/ui/document'
+
+import { deploymentBrand } from '#contracts/deployment-brand.ts'
+import { HTTP_FOUND, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+
+import { attachmentRoutes } from './effect-ui/attachments/routes.ts'
+import { feedbackRoutes } from './effect-ui/feedback/routes.ts'
+import { helpResponse } from './effect-ui/help-routes.ts'
+import { issueRoutes } from './effect-ui/issues/routes.ts'
+import { planningRoutes } from './effect-ui/planning/routes.ts'
+import { projectCatalogRoutes, projectOverviewRoutes } from './effect-ui/projects/routes.ts'
+import { settingsRoutes } from './effect-ui/settings/routes.ts'
+import { shareRoutes } from './effect-ui/share/share-routes.ts'
+import { wikiRoutes } from './effect-ui/wiki/wiki-routes.ts'
 import { downloadFile } from './file-download.ts'
 import { downloadLogo, matchLogoRoute } from './logo-download.ts'
-import { RequestServicesLive } from './request.ts'
+import { isWebEnvironment, makeRequestServices, RequestServices } from './request.ts'
+import type { Env, PageFailure } from './request.ts'
 import { sessionNavigation } from './session-navigation.ts'
 
-type WebWorker = Effect.Effect<{
-  fetch: Effect.Effect<
-    HttpServerResponse.HttpServerResponse,
-    never,
-    HttpServerRequest.HttpServerRequest | WorkerRequest | Scope.Scope | WorkerEnvironment
-  >
+type FrontendEnvironment = Env & Readonly<{ ASSETS: Pick<Fetcher, 'fetch'> }>
+
+class WebBindings extends Context.Service<WebBindings, FrontendEnvironment>()('projektor/web/Bindings') {}
+
+type WebApplication = Readonly<{
+  handler: (request: Request, context: Context.Context<WebBindings>) => Promise<Response>
 }>
 
-/**
- * Runtime behavior lives here, independently of deployment resources and environments.
- *
- * @returns {ReturnType<typeof makeWebWorker>} An effect that creates the Web fetch handler with session, file, and application routing.
- */
-export const makeWebWorker = (): WebWorker =>
+const privateHeaders = { 'cache-control': 'private, no-store' }
+const methodNotAllowed = 405
+const assetPaths = [
+  '/assets/*',
+  '/fonts/*',
+  '/favicon.svg',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/manifest.json',
+] as const
+const serveAsset = Effect.gen(function* () {
+  const { ASSETS } = yield* WebBindings
+  const incoming = yield* HttpServerRequest.HttpServerRequest
+  const request = yield* HttpServerRequest.toWeb(incoming)
+  const response = yield* Effect.promise(async () => ASSETS.fetch(request))
+  return HttpServerResponse.raw(response, { status: response.status, statusText: response.statusText })
+})
+const assets = HttpRouter.addAll(
+  assetPaths.flatMap((path) => [HttpRouter.route('GET', path, serveAsset), HttpRouter.route('HEAD', path, serveAsset)]),
+)
+
+const report = (error: PageFailure): HttpServerResponse.HttpServerResponse =>
+  HttpServerResponse.jsonUnsafe({ error: error.message }, { status: error.status, headers: privateHeaders })
+
+const session = HttpRouter.add('*', '/auth/session', (incoming) =>
+  HttpServerRequest.toWeb(incoming).pipe(
+    Effect.flatMap((request) =>
+      sessionNavigation(request).pipe(Effect.match({ onFailure: report, onSuccess: (response) => response })),
+    ),
+  ),
+)
+
+const login = HttpRouter.add('*', '/auth/login', (incoming) =>
   Effect.gen(function* () {
-    const applicationHttpEffect = yield* makeApplicationHttpEffect<typeof application>()
-    const fetch = Effect.gen(function* () {
-      const request = yield* WorkerRequest
-      const url = new URL(request.url)
-      if (url.pathname === '/auth/session') {
-        return yield* sessionNavigation(request)
-      }
-      if (url.pathname === '/auth/login') {
-        if (request.method !== 'GET' && request.method !== 'HEAD') {
-          return HttpServerResponse.empty({ status: 405, headers: { allow: 'GET, HEAD' } })
-        }
-        const requested = url.searchParams.get('redirect_url') ?? '/'
-        const destination = new URL(requested.startsWith('/') ? requested : '/', url.origin)
-        const location =
-          destination.origin === url.origin ? `${destination.pathname}${destination.search}${destination.hash}` : '/'
-        return HttpServerResponse.redirect(location, { status: 302, headers: { 'cache-control': 'private, no-store' } })
-      }
-      if (/^\/api\/files\/[^/]+$/u.test(url.pathname)) {
-        return yield* downloadFile(request).pipe(Effect.provide(RequestServicesLive))
-      }
-      const logo = matchLogoRoute(url.pathname)
-      if (logo) {
-        return request.method === 'GET' || request.method === 'HEAD'
-          ? yield* downloadLogo(request, logo).pipe(Effect.provide(RequestServicesLive))
-          : HttpServerResponse.empty({ status: 405, headers: { allow: 'GET, HEAD' } })
-      }
-      return yield* applicationHttpEffect
-    }).pipe(
-      Effect.catchTags({
-        ApiError: (error) =>
-          Effect.succeed(
-            HttpServerResponse.jsonUnsafe(
-              { error: error.message },
-              { status: error.status, headers: { 'cache-control': 'private, no-store' } },
-            ),
-          ),
-        ScopeError: (error) =>
-          Effect.succeed(
-            HttpServerResponse.jsonUnsafe(
-              { error: error.message },
-              { status: error.status, headers: { 'cache-control': 'private, no-store' } },
-            ),
-          ),
+    if (incoming.method !== 'GET' && incoming.method !== 'HEAD') {
+      return HttpServerResponse.empty({ status: methodNotAllowed, headers: { allow: 'GET, HEAD' } })
+    }
+    const request = yield* HttpServerRequest.toWeb(incoming)
+    const { origin, searchParams } = new URL(request.url)
+    const next = searchParams.get('redirect_url') ?? '/'
+    const parsed = yield* Effect.option(Effect.try(() => new URL(next.startsWith('/') ? next : '/', origin)))
+    const location = Option.match(parsed, {
+      onNone: () => '/',
+      onSome: (url) => (url.origin === origin ? `${url.pathname}${url.search}${url.hash}` : '/'),
+    })
+    return HttpServerResponse.redirect(location, { status: HTTP_FOUND, headers: privateHeaders })
+  }),
+)
+
+const file = HttpRouter.add(
+  '*',
+  '/api/files/:id',
+  Effect.flatMap(RequestServices, ({ request }) =>
+    downloadFile(request).pipe(Effect.match({ onSuccess: (response) => response, onFailure: report })),
+  ),
+)
+
+const workspaceLogo = HttpRouter.add(
+  '*',
+  '/api/workspaces/:workspace/brand/logo',
+  Effect.flatMap(RequestServices, ({ request, url }) => {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return Effect.succeed(HttpServerResponse.empty({ status: methodNotAllowed, headers: { allow: 'GET, HEAD' } }))
+    }
+    const route = matchLogoRoute(url.pathname)
+    return Predicate.isNullish(route)
+      ? Effect.succeed(HttpServerResponse.empty({ status: HTTP_NOT_FOUND }))
+      : downloadLogo(request, route).pipe(Effect.match({ onSuccess: (response) => response, onFailure: report }))
+  }),
+)
+
+const share = shareRoutes(Effect.map(WebBindings, (env) => ({ core: env.CORE, brand: deploymentBrand(env) })))
+
+const makeApplication = (document: typeof viteDocument): WebApplication => {
+  const help = HttpRouter.add(
+    'GET',
+    '/help',
+    Effect.flatMap(WebBindings, (env) => helpResponse(document, deploymentBrand(env))),
+  )
+  const projects = Layer.merge(projectCatalogRoutes(document), projectOverviewRoutes(document))
+  const applicationRoutes = Layer.mergeAll(
+    file,
+    workspaceLogo,
+    attachmentRoutes(),
+    projects,
+    issueRoutes(document),
+    wikiRoutes(document),
+    feedbackRoutes(document),
+    settingsRoutes(document),
+    planningRoutes(document),
+  )
+  const useRequest = HttpRouter.middleware<{ provides: RequestServices }>()(
+    (app) =>
+      Effect.gen(function* () {
+        const env = yield* WebBindings
+        const incoming = yield* HttpServerRequest.HttpServerRequest
+        const request = yield* HttpServerRequest.toWeb(incoming)
+        const services = yield* makeRequestServices(request, env)
+        return yield* Effect.provideService(app, RequestServices, services)
       }),
-      Effect.orDie,
-    )
-    return { fetch }
+    { global: true },
+  )
+  return HttpRouter.toWebHandler(Layer.mergeAll(assets, help, share, session, login, applicationRoutes, useRequest), {
+    disableLogger: true,
   })
+}
+
+const application = MutableRef.make<WebApplication | undefined>(undefined)
+
+const getApplication = async (): Promise<WebApplication> => {
+  const cached = MutableRef.get(application)
+  if (cached) {
+    return cached
+  }
+  // Workerd inspects exports before the Vite dev server has its transformed HTML document.
+  const { document } = await import('virtual:effect/ui/document')
+  const active = MutableRef.get(application) ?? makeApplication(document)
+  MutableRef.set(application, active)
+  return active
+}
+
+// oxlint-disable-next-line rules/no-type-predicate -- Native Worker bindings retain their capability methods after validation.
+const isFrontendEnvironment = (env: unknown): env is FrontendEnvironment => {
+  if (!isWebEnvironment(env)) {
+    return false
+  }
+  const binding: unknown = Reflect.get(env, 'ASSETS')
+  return Predicate.isObjectOrArray(binding) && Predicate.isFunction(Reflect.get(binding, 'fetch'))
+}
+
+// oxlint-disable-next-line import/no-default-export -- Cloudflare Workers loads the frontend fetch handler from the default export.
+export default {
+  async fetch(request: Request, env: unknown): Promise<Response> {
+    if (!isFrontendEnvironment(env)) {
+      return new Response('Frontend is unavailable.', { status: HTTP_INTERNAL_SERVER_ERROR, headers: privateHeaders })
+    }
+    const active = await getApplication()
+    return active.handler(request, WebBindings.context(env))
+  },
+} satisfies ExportedHandler

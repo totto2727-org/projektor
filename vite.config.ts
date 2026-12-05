@@ -1,8 +1,8 @@
-import { effrontAlchemy } from '@effront/alchemy/cloudflare/vite'
-import { effrontTailwind } from '@effront/tailwind'
-import { effront } from '@effront/vite'
+import tailwindcss from '@tailwindcss/vite'
 import { generateIgnorePatterns } from '@totto2727/gitignore-patterns'
 import lintPreset from '@totto2727/oxlint/preset/application'
+// oxlint-disable-next-line rules/no-effect-subpath-import -- The official Vite plugin is not exported from effect/ui.
+import { plugin } from 'effect/ui/html/HtmlServerVite'
 import { defineConfig } from 'vite-plus'
 
 import { nativeWorkerProject } from './tests/native-workers/project.ts'
@@ -30,10 +30,11 @@ export default defineConfig({
     overrides: [{ files: ['src/web/effect-ui/**/*'], rules: { 'rules/no-effect-subpath-import': 'off' } }],
   },
   plugins: [
-    effront({ application: './src/web/entry.effront.tsx' }),
-    effrontAlchemy({ worker: deployment.frontend.main }),
-    ...effrontTailwind({ stylesheet: './src/web/styles/app.css' }),
+    tailwindcss(),
+    // Let Alchemy's Workerd middleware own routes in dev. Effect still builds the shared HTML document.
+    { ...plugin({ entry: deployment.frontend.documentEntry }), enforce: 'post' },
   ],
+  environments: { client: { build: { outDir: deployment.frontend.clientDirectory } } },
   resolve: { tsconfigPaths: true },
   run: {
     tasks: {

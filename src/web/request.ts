@@ -1,4 +1,4 @@
-import { Request as WorkerRequest, WorkerEnvironment } from 'alchemy/Cloudflare/Workers'
+import { Request as WorkerRequest, WorkerEnvironment } from '@alchemy.run/cloudflare/Workers'
 import type { Types } from 'effect'
 import { Predicate, Cache, Cause, Context, Data, Duration, Effect, Exit, Layer, Option, Schema } from 'effect'
 import { HttpRouter } from 'effect/http'
