@@ -52,7 +52,7 @@ export const makeCoreFixtureConfig = async function makeCoreFixtureConfig(
         worker: coreWorkerOptions,
       }),
     ],
-    build: { outDir },
+    build: { emptyOutDir: true, outDir },
   }
 }
 

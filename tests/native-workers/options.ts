@@ -41,6 +41,7 @@ interface NativeCoreOptions {
 const execute = promisify(execFile)
 const BUILD_OUTPUT_LIMIT_BYTES = 16_777_216
 const buildDirectory = nodePath.join(import.meta.dirname, '.build/ssr/')
+const workerEntryPath = nodePath.join(buildDirectory, 'index.js')
 // Native suites share one compiler and its successful artifact.
 const artifactBuild = new FixtureInitialization<void>()
 
@@ -102,15 +103,13 @@ export const nativeCoreWorker = async function nativeCoreWorker(
         return { type, path, contents: await readFile(path) }
       }),
   )
-  modules.sort(
-    (left, right) => Number(right.path.endsWith('/core.worker.js')) - Number(left.path.endsWith('/core.worker.js')),
-  )
-  if (!modules[0]?.path.endsWith('/core.worker.js')) {
-    throw new NativeArtifactError({ message: 'The official native Core artifact is missing.' })
+  const entry = modules.find((module) => module.path === workerEntryPath)
+  if (!entry) {
+    throw new NativeArtifactError({ message: `The official native Core artifact is missing: ${workerEntryPath}` })
   }
   return {
     name: 'projektor-native-core',
-    modules,
+    modules: [entry, ...modules.filter((module) => module !== entry)],
     modulesRoot: buildDirectory,
     compatibilityDate: deployment.core.compatibility.date,
     compatibilityFlags: [...deployment.core.compatibility.flags],
