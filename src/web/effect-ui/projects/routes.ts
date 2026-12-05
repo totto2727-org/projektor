@@ -4,17 +4,23 @@ import { HtmlServer } from 'effect/ui/html'
 import type { document as viteDocument } from 'virtual:effect/ui/document'
 
 import { ScopeError } from '#contracts/errors.ts'
-import { HTTP_FORBIDDEN, HTTP_INTERNAL_SERVER_ERROR } from '#contracts/http-status.ts'
-import { ProjectSummariesSchema } from '#contracts/web-schemas/projects.ts'
+import { HTTP_FORBIDDEN, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+import { ProjectOverviewSchema, ProjectSummariesSchema } from '#contracts/web-schemas/projects.ts'
 import { loadBrand } from '@/brand.ts'
 import { browserRequest, coreResult } from '@/core.ts'
 import { RequestServices } from '@/request.ts'
 import type { PageFailure } from '@/request.ts'
-import { checkedPageRead, requireAuthenticatedDataSession } from '@/server/data-context.ts'
+import {
+  checkedPageRead,
+  requireAuthenticatedDataSession,
+  requireDataProject,
+  requireDataWorkspace,
+} from '@/server/data-context.ts'
 
 import { ProjectCatalog } from './catalog.ts'
 import type { ProjectCatalogProps } from './catalog.ts'
 import { ProjectCommands } from './commands.ts'
+import { ProjectOverview } from './overview.ts'
 import { projectHref } from './paths.ts'
 
 const PRIVATE = { 'cache-control': 'private, no-store' }
@@ -91,3 +97,58 @@ export const projectCatalogRoutes = (
   document: typeof viteDocument,
 ): Layer.Layer<never, never, HttpRouter.HttpRouter | HttpRouter.Request<'Requires', RequestServices>> =>
   Layer.merge(HttpRouter.add('GET', '/', catalogResponse(document)), ProjectCommands)
+
+const overviewResponse = (
+  document: typeof viteDocument,
+): Effect.Effect<HttpServerResponse.HttpServerResponse, never, RequestServices | HttpRouter.RouteContext> =>
+  Effect.gen(function* () {
+    const services = yield* RequestServices
+    const { projectSlug } = yield* HttpRouter.params
+    const scope = yield* services.scope({ requireProject: true, projectHint: projectSlug })
+    yield* checkedPageRead(() => {
+      requireAuthenticatedDataSession(scope)
+    })
+    const { selection } = scope
+    if (selection.kind !== 'project') {
+      return yield* new ScopeError(HTTP_NOT_FOUND, 'The project is not accessible.')
+    }
+    const { workspace, project } = selection
+    yield* checkedPageRead(() => {
+      requireDataWorkspace(scope, workspace.id)
+      requireDataProject(scope, project.id, workspace.id)
+    })
+    const overview = yield* coreResult(
+      ProjectOverviewSchema,
+      services.core.webProjectOverview(browserRequest(services.request), workspace.id, project.id),
+    )
+    const canEdit = workspace.role !== 'viewer' && scope.user.email !== 'public-viewer@projektor.local'
+    const brand = yield* loadBrand(services.env, scope, services.request)
+    const rendered = yield* HtmlServer.renderToHtml(ProjectOverview, {
+      overview,
+      workspace: workspace.slug,
+      canEdit,
+      brand,
+    })
+    if (Array.isReadonlyArrayNonEmpty(rendered.failures)) {
+      yield* Effect.logError('Projektor project overview failed to render.', rendered.failures)
+      return HttpServerResponse.text('Unable to render the project.', {
+        status: HTTP_INTERNAL_SERVER_ERROR,
+        headers: PRIVATE,
+      })
+    }
+    return HttpServerResponse.html(document(rendered)).pipe(HttpServerResponse.setHeaders(PRIVATE))
+  }).pipe(
+    Effect.matchEffect({
+      onFailure: ({ status }) =>
+        Effect.succeed(HttpServerResponse.text('Unable to load the project.', { status, headers: PRIVATE })),
+      onSuccess: Effect.succeed,
+    }),
+  )
+
+export const projectOverviewRoutes = (
+  document: typeof viteDocument,
+): Layer.Layer<never, never, HttpRouter.HttpRouter | HttpRouter.Request<'Requires', RequestServices>> =>
+  Layer.merge(
+    HttpRouter.add('GET', '/projects/view', overviewResponse(document)),
+    HttpRouter.add('GET', '/projects/view/:projectSlug', overviewResponse(document)),
+  )
