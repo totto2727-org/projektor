@@ -7,16 +7,22 @@ import { HttpRouter, HttpServerResponse } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
 import type { document as viteDocument } from 'virtual:effect/ui/document'
 
-import { HTTP_BAD_REQUEST, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+import { isInteractiveBrowserSession } from '#contracts/api-auth.ts'
+import { HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import {
   Created,
+  Deleted,
   DraftRevision,
   DraftState,
+  Page,
   Published,
+  Restored,
   SavedDraft,
+  Verified,
   WikiSeedDataSchema,
 } from '#contracts/web-schemas/wiki.ts'
 import { MAX_PAGE_CONTENT_LENGTH, MAX_PAGE_TITLE_LENGTH, MAX_SLUG_LENGTH } from '#contracts/wiki-limits.ts'
+import type { RequestScope } from '#core/web/scope.ts'
 import { renderMarkdownEffect } from '@/components/markdown/effect.ts'
 import type { MarkdownRenderError } from '@/components/markdown/effect.ts'
 import type { RenderedMarkdown } from '@/components/markdown/render.ts'
@@ -24,12 +30,15 @@ import { browserRequest, coreResult } from '@/core.ts'
 import { RequestServices } from '@/request.ts'
 import { runBrowserCommand } from '@/server/browser-command.ts'
 import { ApiError, ScopeError } from '@/server/errors.ts'
-import { resolveFunctionContext } from '@/server/function-context.ts'
+import { resolveFunctionContext, resolveWorkspaceFunctionContext } from '@/server/function-context.ts'
 import { checkSameOriginMutation } from '@/server/mutation.ts'
 
 import { WIKI_MARKDOWN_ID, WikiDraftPreview, WikiRevision } from './wiki-history.ts'
-import { WikiPage, WikiRecovery } from './wiki-page.ts'
-import { wikiHref } from './wiki-paths.ts'
+import { wikiPagePath } from './wiki-navigation.ts'
+import { WikiPage, WikiRecovery, WikiTrashReceipt } from './wiki-page.ts'
+import type { WikiTrashResult } from './wiki-page.ts'
+import { wikiHref, wikiManagementPath } from './wiki-paths.ts'
+import type { WikiManagementAction } from './wiki-paths.ts'
 
 const HEADERS = { 'cache-control': 'private, no-store' }
 const STATIC_SSR = { includeProps: false }
@@ -54,6 +63,7 @@ const FormRevision = Schema.Struct({
 const decodeCreate = Schema.decodeEffect(Create)
 const decodeEditor = Schema.decodeEffect(EditorFields)
 const isFormRevision = Schema.is(FormRevision)
+const isPageId = Schema.is(Schema.NonEmptyString)
 const formText = (form: FormData, name: string): string => {
   const value = form.get(name)
   return Predicate.isString(value) ? value : ''
@@ -81,7 +91,7 @@ const renderWikiMarkdown = (seed: Seed, source: string): Effect.Effect<RenderedM
 const wikiResponse = (
   document: typeof viteDocument,
   rendered: HtmlServer.Rendered<unknown>,
-  markdown?: RenderedMarkdown,
+  { markdown, status }: { markdown?: RenderedMarkdown; status?: number } = {},
 ): Effect.Effect<HttpServerResponse.HttpServerResponse> =>
   Effect.gen(function* () {
     if (Array.isReadonlyArrayNonEmpty(rendered.failures)) {
@@ -99,12 +109,16 @@ const wikiResponse = (
             `<div id="${WIKI_MARKDOWN_ID}" class="markdown-content prose prose-sm max-w-none">${markdown.html}</div>`,
         )
       : rendered.html
-    return HttpServerResponse.text(document({ ...rendered, html }), { contentType: 'text/html', headers: HEADERS })
+    return HttpServerResponse.text(document({ ...rendered, html }), {
+      status,
+      contentType: 'text/html',
+      headers: HEADERS,
+    })
   })
 
 const loadSeed = (
   slugValue?: string,
-): Effect.Effect<typeof WikiSeedDataSchema.Type, ApiError | ScopeError, RequestServices> =>
+): Effect.Effect<{ seed: Seed; scope: RequestScope }, ApiError | ScopeError, RequestServices> =>
   Effect.gen(function* () {
     const services = yield* RequestServices
     const scope = yield* services.scope({ requireWorkspace: true })
@@ -125,18 +139,33 @@ const loadSeed = (
     if (Predicate.isNotNullish(slugValue) && !seed.page) {
       return yield* new ScopeError(HTTP_NOT_FOUND, 'Wiki page not found.')
     }
-    return seed
+    return { seed, scope }
   })
+
+const managementControls = (seed: Seed, scope: RequestScope): { canVerify: boolean; canTrash: boolean } => {
+  const { selection } = scope
+  if (!isInteractiveBrowserSession(scope.auth) || (selection.kind !== 'workspace' && selection.kind !== 'project')) {
+    return { canVerify: false, canTrash: false }
+  }
+  // The visible project catalog does not disclose grant roles. Core authorizes each project write.
+  const projectPage = Predicate.isNotNullish(seed.page?.project_id)
+  const { role } = selection.workspace
+  return { canVerify: projectPage || role !== 'viewer', canTrash: projectPage || role === 'owner' || role === 'admin' }
+}
 
 const readPage = (
   document: typeof viteDocument,
   slugValue?: string,
 ): Effect.Effect<HttpServerResponse.HttpServerResponse, never, RequestServices> =>
   Effect.gen(function* () {
-    const seed = yield* loadSeed(slugValue)
+    const { seed, scope } = yield* loadSeed(slugValue)
     const markdown = seed.mode === 'read' && seed.page ? yield* renderWikiMarkdown(seed, seed.page.content) : undefined
-    const rendered = yield* HtmlServer.renderToHtml(WikiPage, { seed, toc: markdown?.toc ?? [] }, STATIC_SSR)
-    return yield* wikiResponse(document, rendered, markdown)
+    const rendered = yield* HtmlServer.renderToHtml(
+      WikiPage,
+      { seed, toc: markdown?.toc ?? [], ...managementControls(seed, scope) },
+      STATIC_SSR,
+    )
+    return yield* wikiResponse(document, rendered, { markdown })
   }).pipe(
     Effect.match({
       onFailure: (error) => errorResponse(error.status, error.message),
@@ -150,7 +179,7 @@ const supplementalPage = (
   view: { kind: 'revision'; revisionId: string } | { kind: 'draft' },
 ): Effect.Effect<HttpServerResponse.HttpServerResponse, never, RequestServices> =>
   Effect.gen(function* () {
-    const seed = yield* loadSeed(slugValue)
+    const { seed } = yield* loadSeed(slugValue)
     const context = yield* resolveFunctionContext(
       {
         workspaceSlug: seed.workspaceSlug,
@@ -181,7 +210,7 @@ const supplementalPage = (
       { seed, title: draft.title, toc: markdown.toc },
       STATIC_SSR,
     )
-    return yield* wikiResponse(document, rendered, markdown)
+    return yield* wikiResponse(document, rendered, { markdown })
   }).pipe(
     Effect.match({
       onFailure: (error) => errorResponse(error.status, error.message),
@@ -312,6 +341,72 @@ const submit = (
     }),
   )
 
+const submitManagement = (
+  document: typeof viteDocument,
+  action: WikiManagementAction,
+): Effect.Effect<HttpServerResponse.HttpServerResponse, never, RequestServices | HttpRouter.RouteContext> =>
+  Effect.gen(function* () {
+    const { request, url } = yield* RequestServices
+    yield* checkSameOriginMutation(request)
+    const { id } = yield* HttpRouter.params
+    if (!isPageId(id)) {
+      return yield* new ScopeError(HTTP_BAD_REQUEST, 'A wiki page ID is required.')
+    }
+    const context = yield* resolveWorkspaceFunctionContext({
+      workspaceSlug: url.searchParams.get('workspace') ?? undefined,
+      projectId: url.searchParams.get('projectId') ?? undefined,
+    })
+    const selected = { workspaceSlug: context.workspaceSlug, projectId: context.projectId ?? '' }
+    const redirect = (slugValue: string): HttpServerResponse.HttpServerResponse =>
+      HttpServerResponse.redirect(wikiHref(selected, wikiPagePath(slugValue)), { status: 303, headers: HEADERS })
+    const showTrash = (result: WikiTrashResult): Effect.Effect<HttpServerResponse.HttpServerResponse> =>
+      HtmlServer.renderToHtml(
+        WikiTrashReceipt,
+        {
+          result,
+          undo: wikiHref(selected, wikiManagementPath(id, 'undo')),
+          back: wikiHref(selected, '/wiki'),
+        },
+        STATIC_SSR,
+      ).pipe(
+        Effect.flatMap((rendered) =>
+          wikiResponse(document, rendered, {
+            status: result.kind === 'conflict' ? HTTP_CONFLICT : undefined,
+          }),
+        ),
+      )
+    return yield* runBrowserCommand(context, ({ core, proof }) =>
+      Effect.gen(function* () {
+        if (action === 'undo') {
+          return yield* coreResult(Restored, core.webUndeleteWikiPage(proof, id)).pipe(
+            Effect.map((restored) => redirect(restored.slug)),
+            Effect.catch((error) =>
+              error.status === HTTP_CONFLICT
+                ? showTrash({ kind: 'conflict', message: error.message })
+                : Effect.fail(error),
+            ),
+          )
+        }
+        const current = yield* coreResult(Page, core.webWikiPage(proof, id))
+        // The Core read also accepts slugs. A stale form must not delete a page that merely uses this ID as its slug.
+        if (current.id !== id) {
+          return yield* new ScopeError(HTTP_NOT_FOUND, 'Wiki page not found.')
+        }
+        if (action === 'verify') {
+          yield* coreResult(Verified, core.webVerifyWikiPage(proof, current.id))
+          return redirect(current.slug)
+        }
+        yield* coreResult(Deleted, core.webDeleteWikiPage(proof, current.id, { cascade: true }))
+        return yield* showTrash({ kind: 'trashed', title: current.title })
+      }),
+    )
+  }).pipe(
+    Effect.match({
+      onFailure: (error) => errorResponse(error.status, error.message),
+      onSuccess: (response) => response,
+    }),
+  )
+
 /**
  * Register wiki pages and native form submissions using request-local services.
  * @param {typeof viteDocument} document The native document renderer.
@@ -353,4 +448,7 @@ export const wikiRoutes = (
       '/wiki/:slug/edit',
       Effect.flatMap(HttpRouter.params, ({ slug: value }) => submit(document, value)),
     ),
+    HttpRouter.route('POST', '/wiki/:id/verify', submitManagement(document, 'verify')),
+    HttpRouter.route('POST', '/wiki/:id/trash', submitManagement(document, 'trash')),
+    HttpRouter.route('POST', '/wiki/:id/undo', submitManagement(document, 'undo')),
   ])

@@ -90,6 +90,16 @@ const postForm = (body: Record<string, string>): RequestInit => ({
   body: new URLSearchParams(body),
 })
 
+const formAction = (document: Document, label: string): string => {
+  const button = [...document.querySelectorAll<HTMLButtonElement>('main button[type="submit"]')].find(
+    (candidate) => candidate.textContent === label,
+  )
+  const action = button?.form?.getAttribute('action')
+  assert(Predicate.isString(action))
+  expect(button?.form?.method).toBe('post')
+  return action
+}
+
 const revisionFields = (document: Document): { baseRevisionId: string; expectedDraftRevision: string } => {
   const base = document.querySelector<HTMLInputElement>('input[name="baseRevisionId"]')
   const draft = document.querySelector<HTMLInputElement>('input[name="expectedDraftRevision"]')
@@ -258,6 +268,211 @@ describe('wiki Markdown SSR', () => {
       request(`/wiki/guide/preview${scope}`),
     ])
     expect(responses.map((response) => response.status)).toStrictEqual([403, 403, 403])
+  })
+})
+
+const statusOf = async (response: Promise<Response>): Promise<number> => {
+  const result = await response
+  return result.status
+}
+
+const mainHeading = async (response: Promise<Response>): Promise<string | null | undefined> => {
+  const article = await page(await response)
+  return article.querySelector('main h1')?.textContent
+}
+
+describe('wiki verification and mutation authorization', () => {
+  afterEach(closeDatabases)
+
+  test('verifies as the current user and renders updated freshness after the redirect', async () => {
+    const { db, request } = fixture()
+    const path = '/wiki/guide?workspace=team&scope=workspace'
+    db.sqlite.exec(
+      "UPDATE wiki_pages SET verify_interval = 14, content = '---\nverify_interval: 14\n---\n## Hello' WHERE id = 'page'",
+    )
+    const article = await page(await request(path))
+    expect(article.querySelector('main')?.textContent).toContain('Verification: Unverified')
+    expect(article.querySelector('main summary')?.textContent).not.toBe('Move to trash…')
+    const verified = await request(formAction(article, 'Verify page'), postForm({ verifiedBy: 'other@example.test' }))
+    const current = await page(await request(path))
+    const saved = db.sqlite.prepare("SELECT verified_by, verified_at, content FROM wiki_pages WHERE id = 'page'").get()
+    expect({ status: verified.status, location: verified.headers.get('location') }).toStrictEqual({
+      status: 303,
+      location: path,
+    })
+    expect({
+      body: current.querySelector('.markdown-content h2')?.textContent,
+      freshness: current.querySelector('main')?.textContent.includes('Verification: Fresh'),
+      revisions: db.sqlite.prepare("SELECT id FROM wiki_revisions WHERE page_id = 'page'").all().length,
+      verifiedBy: saved?.verified_by,
+      hasVerificationTime: Predicate.isNumber(saved?.verified_at),
+    }).toStrictEqual({
+      body: 'Hello',
+      freshness: true,
+      revisions: 2,
+      verifiedBy: 'alice@example.test',
+      hasVerificationTime: true,
+    })
+    expect(saved?.content).toContain('alice@example.test')
+  })
+
+  test('applies the current Core project grant on each write and rechecks it before Undo', async () => {
+    const { db, request } = fixture()
+    const path = '/wiki/hidden-guide?workspace=team&projectId=hidden'
+    db.sqlite.exec(`
+      INSERT INTO user_groups (id,workspace_id,name,created_at) VALUES ('team-group','workspace','Team',1);
+      INSERT INTO user_group_members (group_id,user_id,added_by,added_at) VALUES ('team-group','user','user',1);
+      INSERT INTO group_project_grants (group_id,project_id,role) VALUES ('team-group','hidden','viewer');
+      UPDATE wiki_pages SET verify_interval = 14, content = '---\nverify_interval: 14\n---\nHidden body' WHERE id = 'hidden-page';
+    `)
+    const article = await page(await request(path))
+    const verify = formAction(article, 'Verify page')
+    const remove = formAction(article, 'Move page to trash')
+    const post = postForm({})
+    expect([await statusOf(request(verify, post)), await statusOf(request(remove, post))]).toStrictEqual([403, 403])
+    db.sqlite.exec("UPDATE group_project_grants SET role = 'member'")
+    expect([await statusOf(request(verify, post)), await statusOf(request(remove, post))]).toStrictEqual([303, 403])
+    db.sqlite.exec("UPDATE group_project_grants SET role = 'admin'")
+    const deleted = await request(remove, post)
+    expect(deleted.status).toBe(200)
+    const undo = formAction(await page(deleted), 'Undo move to trash')
+    db.sqlite.exec("UPDATE group_project_grants SET role = 'viewer'")
+    expect([await statusOf(request(undo, post)), await statusOf(request(path))]).toStrictEqual([403, 404])
+    db.sqlite.exec("UPDATE group_project_grants SET role = 'admin'")
+    const restored = await request(undo, post)
+    expect({ status: restored.status, location: restored.headers.get('location') }).toStrictEqual({
+      status: 303,
+      location: path,
+    })
+  })
+})
+
+describe('wiki trash and Undo', () => {
+  afterEach(closeDatabases)
+
+  test('confirms and moves a subtree to trash, then restores the same pages, revisions and drafts', async () => {
+    const { db, request } = fixture()
+    const scope = '?workspace=team&scope=workspace'
+    const root = `/wiki/guide${scope}`
+    const child = `/wiki/child${scope}`
+    db.sqlite.exec("UPDATE workspace_members SET role = 'admin' WHERE user_id = 'user'")
+    const article = await page(await request(root))
+    const confirmation = article.querySelector<HTMLDetailsElement>('main details')
+    expect({
+      open: confirmation?.open,
+      mentionsChildren: confirmation?.textContent.includes('its child pages'),
+    }).toStrictEqual({
+      open: false,
+      mentionsChildren: true,
+    })
+    const removed = await request(formAction(article, 'Move page to trash'), postForm({ cascade: 'false' }))
+    const receipt = await page(removed)
+    const batches = db.sqlite
+      .prepare('SELECT count(DISTINCT trash_batch_id) AS batches FROM wiki_pages WHERE deleted_at IS NOT NULL')
+      .get()?.batches
+    expect({
+      status: removed.status,
+      cache: removed.headers.get('cache-control'),
+      batches,
+      heading: receipt.querySelector('main h1')?.textContent,
+      root: await statusOf(request(root)),
+      child: await statusOf(request(child)),
+    }).toStrictEqual({
+      status: 200,
+      cache: 'private, no-store',
+      batches: 1,
+      heading: 'Page moved to trash',
+      root: 404,
+      child: 404,
+    })
+
+    const restored = await request(formAction(receipt, 'Undo move to trash'), postForm({}))
+    const rootArticle = await page(await request(root))
+    const childArticle = await page(await request(child))
+    expect({
+      status: restored.status,
+      location: restored.headers.get('location'),
+      root: rootArticle.querySelector('.markdown-content strong')?.textContent,
+      child: childArticle.querySelector('nav > ul > li > ul > li > a')?.textContent,
+      revision: await statusOf(request(`/wiki/guide/revisions/rev${scope}`)),
+      draft: await mainHeading(request(`/wiki/guide/preview${scope}`)),
+    }).toStrictEqual({ status: 303, location: root, root: 'Server', child: 'Child', revision: 200, draft: 'My draft' })
+  })
+
+  test('preserves trash on slug collision and retains Undo until a replacement slug is changed', async () => {
+    const { db, request } = fixture()
+    const scope = '?workspace=team&scope=workspace'
+    db.sqlite.exec("UPDATE workspace_members SET role = 'admin' WHERE user_id = 'user'")
+    const article = await page(await request(`/wiki/guide${scope}`))
+    const remove = formAction(article, 'Move page to trash')
+    const receipt = await page(await request(remove, postForm({})))
+    db.sqlite.exec(`
+      INSERT INTO wiki_pages (id,workspace_id,slug,title,content,created_by_id,updated_by_id,created_at,updated_at,tags)
+      VALUES ('replacement-child','workspace','child','Replacement child','New body','user','user',1,1,'[]'),
+        ('replacement-root','workspace','page','Replacement root','New body','user','user',1,1,'[]');
+    `)
+    const conflict = await request(formAction(receipt, 'Undo move to trash'), postForm({}))
+    const recovery = await page(conflict)
+    const trashed = db.sqlite.prepare('SELECT id FROM wiki_pages WHERE deleted_at IS NOT NULL ORDER BY id').all()
+    const stale = await request(remove, postForm({}))
+    expect({
+      stale: stale.status,
+      undo: conflict.status,
+      missing: await statusOf(request(`/wiki/guide${scope}`)),
+      mentionsConflictingSlug: recovery.querySelector('main [role="alert"]')?.textContent.includes('child'),
+      replacements: [
+        await mainHeading(request(`/wiki/child${scope}`)),
+        await mainHeading(request(`/wiki/page${scope}`)),
+      ],
+      trashed: trashed.map((row) => row.id),
+    }).toStrictEqual({
+      stale: 404,
+      undo: 409,
+      missing: 404,
+      mentionsConflictingSlug: true,
+      replacements: ['Replacement child', 'Replacement root'],
+      trashed: ['child', 'page'],
+    })
+    db.sqlite.exec("UPDATE wiki_pages SET slug = 'replacement-child' WHERE id = 'replacement-child'")
+    const retried = await request(formAction(recovery, 'Undo move to trash'), postForm({}))
+    expect({ status: retried.status, location: retried.headers.get('location') }).toStrictEqual({
+      status: 303,
+      location: `/wiki/guide${scope}`,
+    })
+  })
+})
+
+describe('wiki mutation request boundary', () => {
+  afterEach(closeDatabases)
+
+  test('mutates Wiki only through an interactive, same-origin POST', async () => {
+    const { db, request } = fixture()
+    const { request: publicRequest } = fixture('public-viewer@projektor.local')
+    const scope = '?workspace=team&scope=workspace'
+    const paths = [`/wiki/page/verify${scope}`, `/wiki/page/trash${scope}`, `/wiki/page/undo${scope}`]
+    db.sqlite.exec("UPDATE workspace_members SET role = 'admin' WHERE user_id = 'user'")
+    const statuses = await Promise.all(
+      paths.map(async (path) => {
+        const noOrigin = await statusOf(request(path, { method: 'POST' }))
+        const foreign = await statusOf(request(path, { method: 'POST', headers: { origin: 'https://other.test' } }))
+        const crossSite = await statusOf(
+          request(path, {
+            method: 'POST',
+            headers: { origin: ORIGIN, 'sec-fetch-site': 'cross-site' },
+          }),
+        )
+        const get = await statusOf(request(path))
+        return [noOrigin, foreign, crossSite, get, await statusOf(publicRequest(path, postForm({})))]
+      }),
+    )
+    expect(statuses).toStrictEqual([
+      [403, 403, 403, 404, 403],
+      [403, 403, 403, 404, 403],
+      [403, 403, 403, 404, 403],
+    ])
+    const unchanged = db.sqlite.prepare("SELECT deleted_at, verified_at FROM wiki_pages WHERE id = 'page'").get()
+    expect(unchanged?.deleted_at).toBeNull()
+    expect(unchanged?.verified_at).toBeNull()
   })
 })
 

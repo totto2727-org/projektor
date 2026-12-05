@@ -1,15 +1,16 @@
-import { Schema } from 'effect'
+import { Schema, String } from 'effect'
 import { Head } from 'effect/ui'
 // oxlint-disable-next-line rules/no-effect-subpath-import -- Effect publishes native HTML and metadata at this entry point.
 import { Html, HtmlHead } from 'effect/ui/html'
 
-import { WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
+import { Page, WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
 
 import { WikiHistory, WikiToc, wikiMarkdown } from './wiki-history.ts'
 import { wikiNavigation, wikiPagePath } from './wiki-navigation.ts'
-import { wikiHref } from './wiki-paths.ts'
+import { wikiHref, wikiManagementPath } from './wiki-paths.ts'
 
 const Props = Schema.Struct({ seed: WikiSeedDataSchema })
+const managementFlags = { canVerify: Schema.Boolean, canTrash: Schema.Boolean }
 type Seed = typeof WikiSeedDataSchema.Type
 
 const createSlug = (title: string): string =>
@@ -47,7 +48,7 @@ const Editor = Html.component({
               .attr('name', 'slug')
               .attr('value', createSlug(seed.createTitle))
               .attr('required', '')
-              .attr('pattern', String.raw`[a-z0-9\-]+`)
+              .attr('pattern', globalThis.String.raw`[a-z0-9\-]+`)
           : undefined,
         html.label.attr('for', 'wiki-content').children('Content (Markdown)'),
         html.textarea.attr('id', 'wiki-content').attr('name', 'content').attr('rows', '24').value(body),
@@ -122,9 +123,94 @@ export const WikiRecovery = Html.component({
   },
 })
 
+const wikiTrashResult = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal('trashed'), title: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal('conflict'), message: Schema.String }),
+])
+export type WikiTrashResult = typeof wikiTrashResult.Type
+const trashHeading = (result: WikiTrashResult): string =>
+  result.kind === 'trashed' ? 'Page moved to trash' : 'Page could not be restored'
+
+export const WikiTrashReceipt = Html.component({
+  name: 'WikiTrashReceipt',
+  props: Schema.Struct({ result: wikiTrashResult, undo: Schema.String, back: Schema.String }),
+  model: Schema.Struct({}),
+  message: Schema.Never,
+}).make({
+  init: () => ({}),
+  update: (page) => page.model,
+  head: ({ props: { result } }) => [Head.title(`${trashHeading(result)} · Projektor`), HtmlHead.lang('en')],
+  view: (html) => {
+    const { result, undo, back } = html.props
+    return html.main
+      .attr('id', 'main-content')
+      .class('grid justify-items-start gap-3 p-4')
+      .children(
+        html.h1.children(trashHeading(result)),
+        result.kind === 'trashed'
+          ? html.p.children(`“${result.title}” and its child pages were moved to trash.`)
+          : html.p.attr('role', 'alert').children(result.message),
+        html.form
+          .attr('method', 'post')
+          .attr('action', undo)
+          .attr('aria-label', 'Undo move to trash')
+          .children(html.button.class('btn btn-outline').attr('type', 'submit').children('Undo move to trash')),
+        html.a.attr('href', back).children('Return to wiki'),
+      )
+  },
+})
+
+const WikiManagement = Html.component({
+  name: 'WikiManagement',
+  props: Schema.Struct({ page: Page, workspaceSlug: Schema.String, projectId: Schema.String, ...managementFlags }),
+  model: Schema.Struct({}),
+  message: Schema.Never,
+}).make({
+  init: () => ({}),
+  update: (page) => page.model,
+  view: (html) => {
+    const { page, canVerify, canTrash, ...scope } = html.props
+    const trashPath = wikiHref(scope, wikiManagementPath(page.id, 'trash'))
+    const verify =
+      canVerify && page.freshness
+        ? html.form
+            .attr('method', 'post')
+            .attr('action', wikiHref(scope, wikiManagementPath(page.id, 'verify')))
+            .attr('aria-label', 'Verify page')
+            .children(html.button.class('btn btn-outline').attr('type', 'submit').children('Verify page'))
+        : undefined
+    const trash = canTrash
+      ? html.details.children(
+          html.summary.class('cursor-pointer').children('Move to trash…'),
+          html.p
+            .attr('id', 'wiki-trash-description')
+            .children('This moves the page and its child pages to trash. You can undo the move on the next screen.'),
+          html.form
+            .attr('method', 'post')
+            .attr('action', trashPath)
+            .attr('aria-label', 'Move page to trash')
+            .children(
+              html.button
+                .class('btn btn-danger')
+                .attr('type', 'submit')
+                .attr('aria-describedby', 'wiki-trash-description')
+                .children('Move page to trash'),
+            ),
+        )
+      : undefined
+    return html.div
+      .class('flex flex-wrap items-start gap-3')
+      .children(
+        page.freshness ? html.p.children(`Verification: ${String.capitalize(page.freshness.state)}`) : undefined,
+        verify,
+        trash,
+      )
+  },
+})
+
 export const WikiPage = Html.component({
   name: 'ProjektorWiki',
-  props: Schema.Struct({ seed: WikiSeedDataSchema, toc: WikiToc }),
+  props: Schema.Struct({ ...Props.fields, toc: WikiToc, ...managementFlags }),
   model: Schema.Struct({}),
   message: Schema.Never,
 }).make({
@@ -132,25 +218,35 @@ export const WikiPage = Html.component({
   update: (page) => page.model,
   head: ({ props: { seed } }) => [Head.title(`${seed.page?.title ?? 'Wiki'} · Projektor`), HtmlHead.lang('en')],
   view: (html) => {
-    const { seed, toc } = html.props
+    const { seed, toc, canVerify, canTrash } = html.props
     const { page } = seed
     const editing = seed.mode !== 'read'
+    const readingPage = editing ? undefined : page
     const canEdit = editing && !seed.publicViewer && (seed.mode !== 'edit' || seed.draftStatus === 'ready')
     const editPath = page ? wikiHref(seed, `${wikiPagePath(page.slug)}/edit`) : ''
     const warning = editing && seed.mode === 'edit' && seed.draftStatus === 'failed'
-    const content = html.main
-      .attr('id', 'main-content')
-      .children(
-        html.h1.children(heading(seed)),
-        page && !editing && !seed.publicViewer ? html.a.attr('href', editPath).children('Edit page') : undefined,
-        canEdit ? Editor(html, { props: { seed } }) : undefined,
-        page && !editing ? wikiMarkdown(html, toc) : undefined,
-        page && !editing ? WikiHistory(html, { props: { seed } }) : undefined,
-        warning
-          ? html.p.attr('role', 'alert').children('Your draft could not be loaded. Reload this page before publishing.')
-          : undefined,
-        !page && !editing ? html.p.children('Select a page from the wiki navigation.') : undefined,
-      )
+    const content = html.main.attr('id', 'main-content').children(
+      html.h1.children(heading(seed)),
+      readingPage && !seed.publicViewer ? html.a.attr('href', editPath).children('Edit page') : undefined,
+      canEdit ? Editor(html, { props: { seed } }) : undefined,
+      readingPage && (readingPage.freshness || canTrash)
+        ? WikiManagement(html, {
+            props: {
+              page: readingPage,
+              workspaceSlug: seed.workspaceSlug,
+              projectId: seed.projectId,
+              canVerify,
+              canTrash,
+            },
+          })
+        : undefined,
+      readingPage ? wikiMarkdown(html, toc) : undefined,
+      readingPage ? WikiHistory(html, { props: { seed } }) : undefined,
+      warning
+        ? html.p.attr('role', 'alert').children('Your draft could not be loaded. Reload this page before publishing.')
+        : undefined,
+      !page && !editing ? html.p.children('Select a page from the wiki navigation.') : undefined,
+    )
     return html.div.children(
       html.a.attr('href', '#main-content').children('Skip to content'),
       wikiNavigation(html, seed),
