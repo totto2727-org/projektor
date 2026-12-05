@@ -74,8 +74,8 @@ export const makeInlineApiLayer = async function makeInlineApiLayer(
   directory: string,
 ): Promise<Layer.Layer<InlineApi>> {
   const [apiModules, coreModules] = await Promise.all([
-    readWorkerModules(nodePath.join(import.meta.dirname, 'dist/ssr/'), 'api.worker.js'),
-    readWorkerModules(nodePath.join(import.meta.dirname, 'core-dist/ssr/'), 'core.worker.js'),
+    readWorkerModules(nodePath.join(import.meta.dirname, 'dist/ssr/'), 'index.js'),
+    readWorkerModules(nodePath.join(import.meta.dirname, 'core-dist/ssr/'), 'index.js'),
   ])
   const doDirectory = nodePath.join(directory, 'api-do')
   await mkdir(doDirectory, { recursive: true })
