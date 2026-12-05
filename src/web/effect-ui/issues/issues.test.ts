@@ -1,14 +1,9 @@
 // @vitest-environment jsdom
 
-import { Context, Iterable, Predicate } from 'effect'
-import { HttpRouter } from 'effect/http'
-import { HtmlServer } from 'effect/ui/html'
-import { assert, describe, expect, onTestFinished, test } from 'vite-plus/test'
+import { Iterable, Predicate } from 'effect'
+import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
-import { runTestEffect } from '#tests/run-effect.ts'
-import { issueDataFixture } from '@/features/issues/test/data-fixture.ts'
-import { makeRequestServices, RequestServices } from '@/request.ts'
 
 import {
   ADD_COMMENT_PATH,
@@ -18,59 +13,9 @@ import {
   UPDATE_PRIORITY_PATH,
   UPDATE_STATUS_PATH,
 } from './contract.ts'
-import { issueRoutes } from './routes.ts'
+import { detailPath, fixture, formSubmission, parse, submit } from './test-fixture.ts'
+import type { Fixture } from './test-fixture.ts'
 
-const origin = 'https://projektor.example'
-const detailPath = '/projects/A/issues/1/original-issue?workspace=workspace'
-const template = '<!doctype html><html><head><meta charset="utf-8"></head><body><!--app-html--></body></html>'
-type Fixture = ReturnType<typeof issueDataFixture> & {
-  request: (path: string, options?: RequestInit) => Promise<Response>
-}
-const fixture = (): Fixture => {
-  const database = issueDataFixture()
-  onTestFinished(database.close)
-  const { dispose, handler } = HttpRouter.toWebHandler(
-    issueRoutes((page) => HtmlServer.document(template, page)),
-    {
-      disableLogger: true,
-    },
-  )
-  onTestFinished(dispose)
-  const request = async (path: string, options?: RequestInit): Promise<Response> => {
-    const nativeRequest = new Request(new URL(path, origin), options)
-    const services = await runTestEffect(makeRequestServices(nativeRequest, database.env))
-    const context = Context.make(RequestServices, services)
-    return handler(nativeRequest, context)
-  }
-  return { ...database, request }
-}
-const parse = async (response: Response): Promise<Document> =>
-  new DOMParser().parseFromString(await response.text(), 'text/html')
-const submit = (body: URLSearchParams, requestOrigin = origin): RequestInit => ({
-  method: 'POST',
-  body,
-  headers: { origin: requestOrigin },
-})
-const formSubmission = (
-  page: Document | HTMLElement,
-  action: string,
-  fields: Readonly<Record<string, string>>,
-): RequestInit => {
-  const form = page.querySelector(`form[action="${action}"]`)
-  assert(form instanceof HTMLFormElement)
-  expect(form.method).toBe('post')
-  expect(form.querySelector('button[type="submit"]')).not.toBeNull()
-  const body = new URLSearchParams()
-  Iterable.forEach(new FormData(form), ([name, value]) => {
-    if (Predicate.isString(value)) {
-      body.append(name, value)
-    }
-  })
-  Iterable.forEach(Object.entries(fields), ([name, value]) => {
-    body.set(name, value)
-  })
-  return submit(body)
-}
 const CASE_STATUS = '0123456789abcdef0123456789abcdef'
 const CASE_ASSIGNEE = '12345678-1234-4123-a123-123456789abc'
 const BACKLOG_STATUS = '1123456789abcdef0123456789abcdef'

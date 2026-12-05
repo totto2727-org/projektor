@@ -1,5 +1,4 @@
-import { ByteSize, Effect, Layer, Predicate } from 'effect'
-import type { Schema } from 'effect'
+import { ByteSize, Effect, Layer, Predicate, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { HttpRouter } from 'effect/http'
 import { HttpApiBuilder } from 'effect/http-api'
@@ -20,6 +19,8 @@ import { checkSameOriginMutation } from '@/server/mutation.ts'
 import {
   AddCommentForm,
   CreateIssueForm,
+  EditIssueForm,
+  EditIssuePatch,
   HTTP_SEE_OTHER,
   issueWrites,
   UpdateAssigneeForm,
@@ -37,12 +38,19 @@ type EditableField =
   | { statusId: string }
   | { assigneeId: string | null }
   | Pick<typeof UpdatePriorityForm.Type, 'priority'>
+  | typeof EditIssuePatch.Type
 interface ProjectTarget {
   context: FunctionContext
   project: ProjectSummary
   workspace: WorkspaceMembership
 }
-type AuthorizedIssue = Omit<ProjectTarget, 'project'> & { issue: Issue }
+type AuthorizedIssue = ProjectTarget & { issue: Issue }
+export type IssueEditDraft = typeof EditIssueForm.Type
+type DraftFailure = (
+  failure: PageFailure,
+  draft: IssueEditDraft,
+  back: string,
+) => Effect.Effect<HttpServerResponse.HttpServerResponse>
 
 const formRequest = Effect.gen(function* () {
   const { request } = yield* RequestServices
@@ -65,6 +73,7 @@ const decodeForm = <A, I extends Readonly<Record<string, string | undefined>>>(
 }
 
 const createForm = decodeForm(CreateIssueForm)
+const editForm = decodeForm(EditIssueForm)
 const statusForm = decodeForm(UpdateStatusForm)
 const priorityForm = decodeForm(UpdatePriorityForm)
 const assigneeForm = decodeForm(UpdateAssigneeForm)
@@ -110,7 +119,57 @@ const authorizedIssue = (input: IssueFormTarget): IssueCommand<AuthorizedIssue> 
       { core, request: browserRequest(request) },
       { workspace, projectId: project.id, identifier: input.issueId },
     )
-    return { context, issue, workspace }
+    return { context, issue, workspace, project }
+  })
+
+const persistIssueUpdate = ({ context, issue }: AuthorizedIssue, patch: EditableField): IssueCommand<void> =>
+  Effect.gen(function* () {
+    const result = yield* runBrowserCommand(context, ({ core, proof }) =>
+      coreResult(CommandOkSchema, core.webUpdateIssue(proof, issue.id, patch)),
+    )
+    if (!result.ok) {
+      yield* new ApiError({
+        kind: 'schema',
+        status: HTTP_BAD_GATEWAY,
+        message: 'The issue change was not confirmed.',
+      })
+    }
+  })
+
+const validateEdit = Schema.decodeEffect(EditIssuePatch)
+const submitIssueEdit = (
+  showDraft: DraftFailure,
+): Effect.Effect<
+  HttpServerResponse.HttpServerResponse,
+  PageFailure,
+  RequestServices | HttpServerRequest.HttpServerRequest
+> =>
+  Effect.gen(function* () {
+    const form = yield* editForm
+    const authorized = yield* authorizedIssue(form)
+    const { issue, workspace, project } = authorized
+    const target = { ...issue, workspaceSlug: workspace.slug }
+    const draft = {
+      projectId: project.id,
+      workspaceSlug: workspace.slug,
+      issueId: issue.id,
+      title: form.title,
+      body: form.body,
+    }
+    const save = validateEdit(form).pipe(
+      Effect.mapError(
+        () =>
+          new ScopeError(
+            HTTP_BAD_REQUEST,
+            'Enter a title and keep the title and description within their length limits.',
+          ),
+      ),
+      Effect.tap((patch) => persistIssueUpdate(authorized, patch)),
+    )
+    return yield* Effect.matchEffect(save, {
+      onFailure: (failure) => showDraft(failure, draft, issueHref(target)),
+      onSuccess: (patch) => Effect.succeed(issueRedirect({ ...target, title: patch.title })),
+    })
   })
 
 const updateIssue = (
@@ -118,17 +177,9 @@ const updateIssue = (
   patch: EditableField,
 ): IssueCommand<HttpServerResponse.HttpServerResponse> =>
   Effect.gen(function* () {
-    const { context, issue, workspace } = yield* authorizedIssue(input)
-    const result = yield* runBrowserCommand(context, ({ core, proof }) =>
-      coreResult(CommandOkSchema, core.webUpdateIssue(proof, issue.id, patch)),
-    )
-    if (!result.ok) {
-      return yield* new ApiError({
-        kind: 'schema',
-        status: HTTP_BAD_GATEWAY,
-        message: 'The issue change was not confirmed.',
-      })
-    }
+    const authorized = yield* authorizedIssue(input)
+    yield* persistIssueUpdate(authorized, patch)
+    const { issue, workspace } = authorized
     const { returnView, returnScope, projectId } = input
     if (returnView) {
       const href = workflowLocation(workspace.slug, returnView, returnScope === 'project' ? projectId : undefined)
@@ -158,6 +209,7 @@ const addComment = Effect.gen(function* () {
 
 export const issueCommandRoutes = (
   report: (failure: PageFailure) => Effect.Effect<HttpServerResponse.HttpServerResponse>,
+  showDraft: DraftFailure,
 ): Layer.Layer<never, never, HttpRouter.HttpRouter | HttpRouter.Request<'Requires', RequestServices>> => {
   const outcome = {
     onFailure: report,
@@ -168,6 +220,7 @@ export const issueCommandRoutes = (
   const handlers = HttpApiBuilder.group(issueWrites, 'issueWrites', (group) =>
     group
       .handleRaw('create', () => Effect.matchEffect(create, outcome))
+      .handleRaw('edit', () => Effect.matchEffect(submitIssueEdit(showDraft), outcome))
       .handleRaw('status', () => Effect.matchEffect(updateStatus, outcome))
       .handleRaw('priority', () => Effect.matchEffect(updatePriority, outcome))
       .handleRaw('assignee', () => Effect.matchEffect(updateAssignee, outcome))

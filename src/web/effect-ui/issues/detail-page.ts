@@ -1,4 +1,4 @@
-import { Array, Schema } from 'effect'
+import { Array, Schema, Struct } from 'effect'
 import { Head } from 'effect/ui'
 // oxlint-disable-next-line rules/no-effect-subpath-import -- Native Effect UI SSR is published separately from host-neutral UI.
 import { Html, HtmlHead } from 'effect/ui/html'
@@ -7,11 +7,19 @@ import { Button } from 'effect/ui/kit'
 
 import { MAX_ISSUE_COMMENT_LENGTH } from '#contracts/issue-limits.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { CommentsSchema, IssueSchema, MemberSchema, StatusesSchema } from '#contracts/web-schemas/issues.ts'
+import {
+  AttachmentsSchema,
+  CommentsSchema,
+  IssueSchema,
+  MemberSchema,
+  StatusesSchema,
+} from '#contracts/web-schemas/issues.ts'
 import { formatIssueRef } from '@/features/issues/lib/issue-ref.ts'
 
+import { IssueAttachments } from './attachments-page.ts'
 import { ADD_COMMENT_PATH, UPDATE_ASSIGNEE_PATH, UPDATE_STATUS_PATH } from './contract.ts'
 import { issuesHref } from './data.ts'
+import { IssueContentForm } from './edit-page.ts'
 import { issueControl, issueSubmit } from './styles.ts'
 
 const Model = Schema.Struct({})
@@ -23,12 +31,40 @@ const DetailProps = Schema.Struct({
   statuses: StatusesSchema,
   members: Schema.Array(MemberSchema),
   comments: CommentsSchema,
+  attachments: AttachmentsSchema,
   canEdit: Schema.Boolean,
 })
 export type IssueDetailProps = typeof DetailProps.Type
 
 export const ISSUE_BODY_SLOT = 'projektor-markdown-issue'
 export const commentBodySlot = (index: number): string => `projektor-markdown-comment-${index}`
+
+const IssueDescription = Html.component({
+  name: 'ProjektorIssueDescription',
+  props: DetailProps.mapFields(Struct.pick(['issue', 'canEdit', 'workspaceSlug', 'projectId'])),
+  model: Model,
+  message: Schema.Never,
+}).make({
+  init: () => ({}),
+  update: ({ model }) => model,
+  view: (html) => {
+    const { issue, canEdit, workspaceSlug, projectId } = html.props
+    const heading = html.h2.class('text-lg font-semibold').children('Description')
+    const body = isNonEmptyText(issue.body)
+      ? html.div.attr('id', ISSUE_BODY_SLOT).children()
+      : html.p.children('No description.')
+    const draft = { workspaceSlug, projectId, issueId: issue.id, title: issue.title, body: issue.body ?? '' }
+    const edit = canEdit
+      ? html.details
+          .class('rounded-md border border-border p-4')
+          .children(
+            html.summary.class('cursor-pointer font-semibold').children('Edit title and description'),
+            IssueContentForm(html, { props: { draft } }),
+          )
+      : undefined
+    return html.section.class('space-y-2').children(heading, body, edit)
+  },
+})
 
 const IssueCommands = Html.component({
   name: 'ProjektorIssueCommands',
@@ -134,11 +170,7 @@ export const IssueDetailPage = Html.component({
         html.dt.children('Assignee'),
         html.dd.children(assignee?.name ?? assignee?.email ?? 'Unassigned'),
       )
-    const descriptionHeading = html.h2.class('text-lg font-semibold').children('Description')
-    const body = isNonEmptyText(issue.body)
-      ? html.div.attr('id', ISSUE_BODY_SLOT).children()
-      : html.p.children('No description.')
-    const description = html.section.class('space-y-2').children(descriptionHeading, body)
+    const description = IssueDescription(html, { props: html.props })
     const commentHeading = html.h2.class('text-lg font-semibold').children('Comments')
     const entries = comments.map((comment, index) => {
       const author = html.p.class('font-semibold').children(comment.author_name ?? 'Unknown user')
@@ -150,11 +182,12 @@ export const IssueDetailPage = Html.component({
       ? html.ol.class('grid gap-3').children(entries)
       : html.p.children('No comments yet.')
     const discussion = html.section.class('space-y-3').children(commentHeading, conversation)
+    const attachments = IssueAttachments(html, { props: html.props })
     const commands = canEdit ? IssueCommands(html, { props: html.props }) : undefined
     return html.main
       .class('page-container max-w-4xl space-y-6')
       .attr('id', 'main-content')
-      .children(nav, header, metadata, description, discussion, commands)
+      .children(nav, header, metadata, description, attachments, discussion, commands)
   },
 })
 

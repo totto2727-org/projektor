@@ -27,6 +27,7 @@ import { checkedPageRead, requireAuthenticatedDataSession, requireDataProject } 
 import { ApiError, ScopeError } from '@/server/errors.ts'
 
 import { issueCommandRoutes, issueHeaders } from './commands.ts'
+import type { IssueEditDraft } from './commands.ts'
 import { ISSUE_BY_ID_PATH, ISSUE_DETAIL_PATH, ISSUES_PATH, MY_ISSUES_PATH } from './contract.ts'
 import type { IssueView } from './contract.ts'
 import {
@@ -43,6 +44,7 @@ import {
 import type { IssueInput, IssuePage } from './data.ts'
 import { commentBodySlot, ISSUE_BODY_SLOT, IssueDetailPage, IssueProblemPage } from './detail-page.ts'
 import type { IssueDetailProps } from './detail-page.ts'
+import { IssueEditFailurePage } from './edit-page.ts'
 import { IssueListPage } from './list-page.ts'
 import type { IssueListProps } from './list-page.ts'
 import { defaultSort, orderedWorkflow, parseWorkflowSort, readIssueView, viewLinks } from './workflow.ts'
@@ -90,6 +92,13 @@ const report =
   (failure: PageFailure): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
     const message = problemText(failure)
     const page = HtmlServer.renderToHtml(IssueProblemPage, { message, back: ISSUES_PATH }, staticSsr)
+    return Effect.flatMap(page, (value) => renderPage(document, value, failure.status))
+  }
+
+const retainDraft =
+  (document: Document) =>
+  (failure: PageFailure, draft: IssueEditDraft, back: string): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
+    const page = HtmlServer.renderToHtml(IssueEditFailurePage, { error: problemText(failure), draft, back }, staticSsr)
     return Effect.flatMap(page, (value) => renderPage(document, value, failure.status))
   }
 
@@ -237,12 +246,17 @@ const readDetail: Effect.Effect<IssueDetailProps, PageFailure, RequestServices |
     const input = { core: services.core, request: browserRequest(services.request) }
     const issue = yield* readIssue(input, { workspace, identifier, projectId })
     const project = yield* checkedPageRead(() => requireDataProject(scope, issue.project_id ?? '', workspace.id))
-    const { comments, lookups, members } = yield* readIssueConversation(input, { workspace, issue, project })
+    const { attachments, comments, lookups, members } = yield* readIssueConversation(input, {
+      workspace,
+      issue,
+      project,
+    })
     return {
       brandName: deploymentBrand(services.env).name,
       workspaceSlug: workspace.slug,
       projectId: project.id,
       issue,
+      attachments,
       comments,
       members,
       statuses: lookups.statuses,
@@ -309,6 +323,6 @@ export const issueRoutes = (
     HttpRouter.add('GET', MY_ISSUES_PATH, list(assignedList)),
     HttpRouter.add('GET', ISSUE_BY_ID_PATH, detailPage),
     HttpRouter.add('GET', ISSUE_DETAIL_PATH, detailPage),
-    issueCommandRoutes(onFailure),
+    issueCommandRoutes(onFailure, retainDraft(document)),
   )
 }

@@ -5,6 +5,7 @@ import { HTTP_BAD_GATEWAY, HTTP_BAD_REQUEST, HTTP_UNPROCESSABLE_CONTENT } from '
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { AGGREGATE_PAGE_SIZE, MAX_AGGREGATE_ISSUES } from '#contracts/web-limits.ts'
 import {
+  AttachmentsSchema,
   CommentsSchema,
   IssuePageSchema,
   IssueSchema,
@@ -89,6 +90,7 @@ export const readIssueConversation = (
   },
 ): Effect.Effect<
   {
+    attachments: typeof AttachmentsSchema.Type
     comments: typeof CommentsSchema.Type
     lookups: typeof IssueLookupsSchema.Type
     members: typeof IssueMembersSchema.Type
@@ -98,6 +100,10 @@ export const readIssueConversation = (
   const { workspace, project, issue } = target
   return Effect.all(
     {
+      attachments: coreResult(
+        AttachmentsSchema,
+        input.core.webIssueAttachments(input.request, workspace.id, issue.id, project.id),
+      ),
       comments: coreResult(
         CommentsSchema,
         input.core.webIssueComments(input.request, workspace.id, issue.id, project.id),
