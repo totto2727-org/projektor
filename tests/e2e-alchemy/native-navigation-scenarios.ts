@@ -373,8 +373,9 @@ const verifySessionRefresh = async ({
   const refreshedDocument = page.waitForEvent('framenavigated', {
     predicate: (frame) => frame === page.mainFrame(),
   })
-  await page.getByRole('button', { name: /^Account(?::|$)/u }).click()
-  await page.getByRole('menuitem', { exact: true, name: 'Refresh session' }).click()
+  const header = page.getByRole('banner')
+  await header.getByText(/^Account:/u).click()
+  await header.getByRole('button', { exact: true, name: 'Refresh session' }).click()
   const refreshedResponse = await refreshPost
   expect(refreshedResponse.status()).toBe(SEE_OTHER_STATUS)
   await refreshedDocument
