@@ -1,5 +1,5 @@
 import { Iterable, Schema } from 'effect'
-import { describe, expect, test, assert } from 'vite-plus/test'
+import { describe, expect, expectTypeOf, test, assert } from 'vite-plus/test'
 
 import { shapeIssue, splitShapeOpts, capPage, toPage } from '#api/mcp/serialize.ts'
 
@@ -138,13 +138,20 @@ describe('covers PROJ-891: serializer (unit)', () => {
 
   test('capPage keeps valid JSON under the cap, marks truncated, and resumes from the last kept item', () => {
     const items = Array.from({ length: 50 }, (_value, index) => ({ n: index, pad: 'x'.repeat(100) }))
-    const out = capPage(toPage(items, 'orig'), { max: 1000, cursorOf: (index) => `c${index}` })
+    const out = capPage(
+      { ...toPage(items, 'orig'), total: items.length },
+      {
+        max: 1000,
+        cursorOf: (index) => `c${index}`,
+      },
+    )
     const text = JSON.stringify(out)
     expect(text.length).toBeLessThanOrEqual(1000)
     expect(JSON.parse(text)).toStrictEqual(out)
-    expect(out).toMatchObject({ truncated: true, next: `c${out.items.length - 1}` })
+    expect(out).toMatchObject({ truncated: true, next: `c${out.items.length - 1}`, total: items.length })
     expect(out.items.length).toBeGreaterThan(0)
     expect(out.items.length).toBeLessThan(50)
+    expectTypeOf(out.total).toEqualTypeOf<number>()
   })
 
   test('capPage without a cursor drops any stale next and hints at limit; small pages pass through', () => {

@@ -350,19 +350,21 @@ export const shapeIssue = function shapeIssue(
   return shapeFullIssue(issue, ref)
 }
 
+type Page<Item> = { items: Item[]; next?: string } & Record<string, unknown>
+
 /**
  * Assemble the shared MCP list response shape.
  *
  * @param {T[]} items The rows on this page.
  * @param {string | number | null} [next] The cursor for the following page, when available.
  * @param {Record<string, unknown>} [extra] Additional fields supplied by the tool.
- * @returns {{items: T[], next?: string} & Record<string, unknown>} The list response with a string cursor when present.
+ * @returns {Page<T>} The list response with a string cursor when present.
  */
 export const toPage = function toPage<T>(
   items: T[],
   next?: string | number | null,
   extra: Record<string, unknown> = {},
-): { items: T[]; next?: string } & Record<string, unknown> {
+): Page<T> {
   return { items, ...(Predicate.isNotNullish(next) ? { next: globalThis.String(next) } : {}), ...extra }
 }
 
@@ -392,13 +394,20 @@ const largestResumableCount = function largestResumableCount(
   return Option.getOrElse(Iterable.findFirst(counts, canCutAt), () => MIN_CAPPED_ITEMS)
 }
 
-type CappedPage<P extends { items: unknown[] }> =
+interface CapInput {
+  items: unknown[]
+  next?: string
+  truncated?: unknown
+  hint?: unknown
+}
+
+type CappedPage<P extends CapInput> =
   | P
   | (Omit<P, 'items' | 'next' | 'truncated' | 'hint'> & {
       items: P['items'][number][]
       next?: string
       truncated: true
-      hint?: string | (P extends { hint?: infer H } ? H : never)
+      hint?: P['hint'] | string
     })
 
 /**
@@ -414,7 +423,7 @@ type CappedPage<P extends { items: unknown[] }> =
  * The size ceiling, cursor lookup for the last kept item and optional safe-cut check.
  * @returns {CappedPage<P>} The original page or its truncated wire representation.
  */
-export const capPage = function capPage<P extends { items: unknown[]; next?: string }>(
+export const capPage = function capPage<P extends CapInput>(
   page: P,
   opts: {
     max?: number
@@ -428,16 +437,16 @@ export const capPage = function capPage<P extends { items: unknown[]; next?: str
     return page
   }
 
-  // oxlint-disable-next-line typescript/explicit-function-return-type -- Infer the spread metadata and rebuilt cursor from the input page.
-  const build = (keptCount: number) => {
-    const { next: _drop, ...rest } = page
+  const build = (keptCount: number): CappedPage<P> => {
+    const { items, next: _next, truncated: _truncated, hint, ...metadata } = page
     const cursor = opts.cursorOf?.(Number.decrement(keptCount))
+    const priorHint = Object.hasOwn(page, 'hint') ? { hint } : {}
     return {
-      ...rest,
-      items: Array.take<P['items'][number]>(page.items, keptCount),
-      truncated: true as const,
+      items: Array.take<P['items'][number]>(items, keptCount),
+      ...metadata,
+      truncated: true,
       ...(Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) ? { next: cursor } : {}),
-      ...(opts.cursorOf ? {} : { hint: `Result capped at ${max} chars; lower limit or narrow the filters.` }),
+      ...(opts.cursorOf ? priorHint : { hint: `Result capped at ${max} chars; lower limit or narrow the filters.` }),
     }
   }
 
@@ -455,6 +464,5 @@ export const capPage = function capPage<P extends { items: unknown[]; next?: str
   if (opts.canCutAt && !opts.canCutAt(keptCount)) {
     return page
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The spread preserves other metadata, then replaces items and truncated and rebuilds next and hint.
-  return build(keptCount) as CappedPage<P>
+  return build(keptCount)
 }
