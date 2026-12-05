@@ -4,14 +4,12 @@ import { makeCoreClient } from 'projektor/core-client'
 
 import { apiReply } from '#api/services/reply.ts'
 import { ApiDevelopmentBootstrap } from '#contracts/api-auth.ts'
-import { ApiResults } from '#contracts/api-results.ts'
-import { HTTP_CREATED, HTTP_MOVED_PERMANENTLY, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+import { HTTP_MOVED_PERMANENTLY, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { safeDecodeURIComponent } from '#contracts/urls.ts'
 import type { ApiEnv } from '#types'
 
-import { jsonBody } from './http/body.ts'
 import { ApiRequest } from './http/request.ts'
-import { authenticatedRoute, fromApiResponse, jsonResponse, publicRoute, requestErrorResponse } from './http/route.ts'
+import { fromApiResponse, jsonResponse, publicRoute, requestErrorResponse } from './http/route.ts'
 import { injectWikiMetadata, resolveWikiPageForSsr } from './lib/wiki-ssr.ts'
 import { authMiddleware } from './middleware/auth.ts'
 import { rateLimitMiddleware } from './middleware/rate-limit.ts'
@@ -23,6 +21,7 @@ import {
   // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
   oauthProviderRateLimited,
 } from './oauth/provider.ts'
+import { CollectionRoutes } from './routes/collections.ts'
 import { StatusRoutes } from './routes/config.ts'
 import { apiRoutes } from './routes/route-catalog.ts'
 
@@ -142,21 +141,6 @@ const legacyRoutes = [
     )
     return jsonResponse(result)
   }),
-  authenticatedRoute('GET', '/api/workspaces', async ({ env, identity }) =>
-    jsonResponse(
-      await apiReply(ApiResults.apiListWorkspaces, makeCoreClient(env.CORE).apiListWorkspaces(identity.actor)),
-    ),
-  ),
-  authenticatedRoute('POST', '/api/workspaces', async ({ env, request, identity }) => {
-    const input = await jsonBody(request)
-    const reply = makeCoreClient(env.CORE).apiCreateWorkspace(identity.actor, input)
-    return jsonResponse(await apiReply(ApiResults.apiCreateWorkspace, reply), HTTP_CREATED)
-  }),
-  authenticatedRoute({ method: 'GET', conditional: true }, '/api/projects', async ({ env, identity, url }) => {
-    const includeArchived = url.searchParams.get('includeArchived') === 'true'
-    const reply = makeCoreClient(env.CORE).apiListProjects(identity.actor, includeArchived)
-    return jsonResponse(await apiReply(ApiResults.apiListProjects, reply))
-  }),
   HttpRouter.route('GET', '/wiki', recoverResponse(legacyWiki)),
   HttpRouter.route('GET', '*', assetFallbackHandler),
 ]
@@ -208,7 +192,7 @@ const PublicPolicies = HttpRouter.middleware<{ handles: HttpServerError.HttpServ
 
 const routes = HttpRouter.addAll([...legacyRoutes, ...apiRoutes])
 
-const api = HttpRouter.toWebHandler(Layer.mergeAll(routes, PublicPolicies, StatusRoutes), {
+const api = HttpRouter.toWebHandler(Layer.mergeAll(routes, PublicPolicies, StatusRoutes, CollectionRoutes), {
   routerConfig: {
     ignoreTrailingSlash: false,
     ignoreDuplicateSlashes: false,
