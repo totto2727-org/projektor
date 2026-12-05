@@ -1,6 +1,6 @@
-import { Iterable, Predicate } from 'effect'
+import { Data, Iterable, Predicate } from 'effect'
 import { JSDOM } from 'jsdom'
-import { assert, describe, expect, onTestFinished, test } from 'vite-plus/test'
+import { assert, describe, expect, onTestFinished, test, vi } from 'vite-plus/test'
 
 import {
   HTTP_BAD_REQUEST,
@@ -11,7 +11,7 @@ import {
 } from '#contracts/http-status.ts'
 import { ATTACHMENT_UPLOAD_PATH } from '@/effect-ui/attachments/contract.ts'
 
-import { HTTP_SEE_OTHER } from './contract.ts'
+import { HTTP_SEE_OTHER, REMOVE_ATTACHMENT_PATH } from './contract.ts'
 import { detailPath, fixture } from './test-fixture.ts'
 
 const browserOrigin = 'https://projektor.example'
@@ -48,6 +48,53 @@ const multipartForm = (page: Document, file: File, origin = browserOrigin): { ac
 const safeFailure = (page: Document): { message?: string; returnTo?: string } => ({
   message: page.querySelector('[role="alert"]')?.textContent ?? undefined,
   returnTo: page.querySelector('main a')?.getAttribute('href') ?? undefined,
+})
+
+const removalFrom = (detail: Document): RequestInit => {
+  const link = detail.querySelector('section[aria-label="Issue attachments"] a[download]')
+  const form = link?.closest('li')?.querySelector<HTMLFormElement>(`form[action="${REMOVE_ATTACHMENT_PATH}"]`)
+  assert(Predicate.isNotNullish(form))
+  const body = new URLSearchParams()
+  Iterable.forEach(form.querySelectorAll<HTMLInputElement>('input[name]'), ({ name, value }) => {
+    body.set(name, value)
+  })
+  return { method: form.method, body, headers: { origin: browserOrigin } }
+}
+
+const DeletionFailure = Data.TaggedError('DeletionFailure')<{ message: string }>
+
+describe('native attachment removal', () => {
+  test('keeps an uploaded file and its bytes after storage deletion fails, then removes both on retry', async () => {
+    const { request, env } = fixture()
+    const parse = pageReader()
+    const page = await parse(await request(detailPath))
+    const upload = multipartForm(page, newFile(bytes))
+    const uploaded = await request(upload.action, upload.init)
+    expect(uploaded.status).toBe(HTTP_SEE_OTHER)
+    const updated = await parse(await request(detailPath))
+    const removal = removalFrom(updated)
+    vi.spyOn(env.R2, 'delete').mockRejectedValueOnce(new DeletionFailure({ message: 'private deletion failure' }))
+    const failed = await request(REMOVE_ATTACHMENT_PATH, removal)
+    const retained = await parse(await request(detailPath))
+    const stored = await env.R2.list()
+    const survivingObject = await env.R2.get(stored.objects[0].key)
+    expect({
+      status: failed.status,
+      file: retained.querySelector('a[download]')?.textContent,
+      bytes: await survivingObject?.text(),
+    }).toStrictEqual({ status: HTTP_INTERNAL_SERVER_ERROR, file: filename, bytes })
+    await expect(failed.text()).resolves.not.toContain('private deletion failure')
+
+    const removed = await request(REMOVE_ATTACHMENT_PATH, removal)
+    const reloaded = await parse(await request(detailPath))
+    const after = await env.R2.list()
+    expect({
+      status: removed.status,
+      location: removed.headers.get('location'),
+      downloadLinks: reloaded.querySelectorAll('a[download]').length,
+      objects: after.objects,
+    }).toStrictEqual({ status: HTTP_SEE_OTHER, location: detailPath, downloadLinks: 0, objects: [] })
+  })
 })
 
 describe('native issue attachment HTML forms', () => {

@@ -13,6 +13,9 @@ export const UPDATE_STATUS_PATH = '/issues/status'
 export const UPDATE_PRIORITY_PATH = '/issues/priority'
 export const UPDATE_ASSIGNEE_PATH = '/issues/assignee'
 export const ADD_COMMENT_PATH = '/issues/comment'
+export const CREATE_URL_ATTACHMENT_PATH = '/issues/attachments/url'
+export const REMOVE_ATTACHMENT_PATH = '/issues/attachments/remove'
+export const MAX_URL_ATTACHMENT_LABEL_LENGTH = 200
 export const HTTP_SEE_OTHER = 303
 export const ISSUE_VIEWS = ['list', 'board', 'backlog'] as const
 export const IssueViewSchema = Schema.Literals(ISSUE_VIEWS)
@@ -30,6 +33,7 @@ const WorkflowReturn = {
 const NonBlank = Schema.Trim.pipe(Schema.decodeTo(Schema.NonEmptyString))
 const Description = Schema.String.check(Schema.isMaxLength(MAX_ISSUE_BODY_LENGTH))
 const Title = NonBlank.check(Schema.isMaxLength(MAX_ISSUE_TITLE_LENGTH))
+const AttachmentLabel = Schema.String.check(Schema.isMaxLength(MAX_URL_ATTACHMENT_LABEL_LENGTH))
 
 export const CreateIssueForm = Schema.Struct({
   ...WorkspaceFields,
@@ -45,6 +49,12 @@ export const AddCommentForm = Schema.Struct({
   ...IssueFields,
   body: NonBlank.check(Schema.isMaxLength(MAX_ISSUE_COMMENT_LENGTH)),
 })
+export const CreateUrlAttachmentForm = Schema.Struct({
+  ...IssueFields,
+  url: Schema.URLFromString,
+  label: Schema.optional(AttachmentLabel),
+})
+export const RemoveAttachmentForm = Schema.Struct({ ...IssueFields, attachmentId: Schema.NonEmptyString })
 
 const form = HttpApiSchema.asFormUrlEncoded()
 const seeOther = HttpApiSchema.Empty(HTTP_SEE_OTHER)
@@ -72,6 +82,14 @@ const addComment = HttpApiEndpoint.post('comment', ADD_COMMENT_PATH, {
   payload: form(AddCommentForm),
   success: seeOther,
 })
+const createUrlAttachment = HttpApiEndpoint.post('attachUrl', CREATE_URL_ATTACHMENT_PATH, {
+  payload: form(CreateUrlAttachmentForm),
+  success: seeOther,
+})
+const removeAttachment = HttpApiEndpoint.post('removeAttachment', REMOVE_ATTACHMENT_PATH, {
+  payload: form(RemoveAttachmentForm),
+  success: seeOther,
+})
 export const issueWrites = HttpApi.make('ProjektorIssueWrites').add(
   HttpApiGroup.make('issueWrites').add(
     createIssue,
@@ -80,5 +98,7 @@ export const issueWrites = HttpApi.make('ProjektorIssueWrites').add(
     updatePriority,
     updateAssignee,
     addComment,
+    createUrlAttachment,
+    removeAttachment,
   ),
 )

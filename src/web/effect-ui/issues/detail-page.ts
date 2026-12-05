@@ -189,7 +189,7 @@ export const IssueDetailPage = Html.component({
     const attachments = focused
       ? undefined
       : IssueAttachments(html, {
-          props: { attachments: html.props.attachments, workspaceSlug, issueId: issue.id, canEdit },
+          props: { attachments: html.props.attachments, workspaceSlug, projectId, issueId: issue.id, canEdit },
         })
     const relations = focused
       ? undefined

@@ -3,9 +3,15 @@ import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { HttpRouter } from 'effect/http'
 import { HttpApiBuilder } from 'effect/http-api'
 
-import { HTTP_BAD_GATEWAY, HTTP_BAD_REQUEST, HTTP_FORBIDDEN } from '#contracts/http-status.ts'
+import { HTTP_BAD_GATEWAY, HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { CommandIdSchema, CommandOkSchema, CreatedIssueSchema } from '#core/web/command-contract.ts'
+import { AttachmentsSchema } from '#contracts/web-schemas/issues.ts'
+import {
+  CommandIdSchema,
+  CommandOkSchema,
+  CreatedIssueSchema,
+  CreatedLinkAttachmentSchema,
+} from '#core/web/command-contract.ts'
 import type { ProjectSummary, WorkspaceMembership } from '#core/web/scope.ts'
 import { browserRequest, coreResult } from '@/core.ts'
 import { RequestServices } from '@/request.ts'
@@ -19,10 +25,12 @@ import { checkSameOriginMutation } from '@/server/mutation.ts'
 import {
   AddCommentForm,
   CreateIssueForm,
+  CreateUrlAttachmentForm,
   EditIssueForm,
   EditIssuePatch,
   HTTP_SEE_OTHER,
   issueWrites,
+  RemoveAttachmentForm,
   UpdateAssigneeForm,
   UpdatePriorityForm,
   UpdateStatusForm,
@@ -78,6 +86,8 @@ const statusForm = decodeIssueForm(UpdateStatusForm)
 const priorityForm = decodeIssueForm(UpdatePriorityForm)
 const assigneeForm = decodeIssueForm(UpdateAssigneeForm)
 const commentForm = decodeIssueForm(AddCommentForm)
+const urlAttachmentForm = decodeIssueForm(CreateUrlAttachmentForm)
+const removeAttachmentForm = decodeIssueForm(RemoveAttachmentForm)
 
 const resolvedProject = (input: { workspaceSlug: string; projectId: string }): IssueCommand<ProjectTarget> =>
   resolveFunctionContext(input, { requireWorkspace: true, requireProject: true }).pipe(
@@ -207,6 +217,52 @@ const addComment = Effect.gen(function* () {
   return issueRedirect({ ...issue, workspaceSlug: workspace.slug })
 })
 
+const attachUrl = Effect.gen(function* () {
+  const form = yield* urlAttachmentForm
+  const { context, issue, workspace } = yield* authorizedIssue(form)
+  if (form.url.protocol !== 'https:' && form.url.protocol !== 'http:') {
+    return yield* new ScopeError(HTTP_BAD_REQUEST, 'Enter an HTTP or HTTPS URL.')
+  }
+  yield* runBrowserCommand(context, ({ core, proof }) =>
+    coreResult(
+      CreatedLinkAttachmentSchema,
+      core.webCreateLinkAttachment(proof, {
+        kind: 'url',
+        entityType: 'issue',
+        entityId: issue.id,
+        url: form.url.href,
+        label: form.label,
+      }),
+    ),
+  )
+  return issueRedirect({ ...issue, workspaceSlug: workspace.slug })
+})
+
+const removeAttachment = Effect.gen(function* () {
+  const { attachmentId, ...identity } = yield* removeAttachmentForm
+  const { context, issue, workspace, project } = yield* authorizedIssue(identity)
+  yield* runBrowserCommand(context, ({ core, proof }) =>
+    Effect.gen(function* () {
+      const attachments = yield* coreResult(
+        AttachmentsSchema,
+        core.webIssueAttachments(proof.request, workspace.id, issue.id, project.id),
+      )
+      if (!attachments.some(({ id }) => id === attachmentId)) {
+        yield* new ScopeError(HTTP_NOT_FOUND, 'Attachment not found on this issue.')
+      }
+      const { ok } = yield* coreResult(CommandOkSchema, core.webDeleteStoredAttachment(proof, attachmentId))
+      if (!ok) {
+        yield* new ApiError({
+          kind: 'schema',
+          status: HTTP_BAD_GATEWAY,
+          message: 'Removing the attachment was not confirmed.',
+        })
+      }
+    }),
+  )
+  return issueRedirect({ ...issue, workspaceSlug: workspace.slug })
+})
+
 export const issueCommandRoutes = (
   report: (failure: PageFailure) => Effect.Effect<HttpServerResponse.HttpServerResponse>,
   showDraft: DraftFailure,
@@ -224,7 +280,9 @@ export const issueCommandRoutes = (
       .handleRaw('status', () => Effect.matchEffect(updateStatus, outcome))
       .handleRaw('priority', () => Effect.matchEffect(updatePriority, outcome))
       .handleRaw('assignee', () => Effect.matchEffect(updateAssignee, outcome))
-      .handleRaw('comment', () => Effect.matchEffect(addComment, outcome)),
+      .handleRaw('comment', () => Effect.matchEffect(addComment, outcome))
+      .handleRaw('attachUrl', () => Effect.matchEffect(attachUrl, outcome))
+      .handleRaw('removeAttachment', () => Effect.matchEffect(removeAttachment, outcome)),
   )
   return HttpApiBuilder.layer(issueWrites).pipe(Layer.provide([handlers, HttpServer.layerServices]))
 }
