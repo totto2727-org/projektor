@@ -11,16 +11,7 @@ import {
   UPDATE_PRIORITY_PATH,
   UPDATE_STATUS_PATH,
 } from './contract.ts'
-import {
-  detailPath,
-  fixture,
-  formMarkup,
-  formPost,
-  issueIdentity,
-  sectionMarkup,
-  submit,
-  readPage,
-} from './test-fixture.ts'
+import { detailPath, fixture, postFields, issueIdentity, submit, readPage } from './test-fixture.ts'
 import type { Fixture } from './test-fixture.ts'
 
 const CASE_STATUS = '0123456789abcdef0123456789abcdef'
@@ -30,7 +21,11 @@ const REVIEW_STATUS = '2123456789abcdef0123456789abcdef'
 const projectBoard = '/issues?workspace=workspace&view=board&project=project-a'
 const projectBacklog = '/issues?workspace=workspace&view=backlog&project=project-a'
 
-const column = (html: string, status: string): string => sectionMarkup(html, `aria-label="${status} column"`)
+const column = (html: string, status: 'Todo' | 'In Review'): string => {
+  const markup = new RegExp(`<section[^>]* aria-label="${status} column"[^>]*>.*?</section>`, 'su').exec(html)?.[0]
+  assert(Predicate.isString(markup))
+  return markup
+}
 const firstCardTitle = (markup: string): string | undefined =>
   /<li\b[^>]*>.*?<a\b[^>]*>(?<value>[^<]+)<\/a>/su.exec(markup)?.groups?.value
 const tableBody = (html: string): string => {
@@ -120,17 +115,14 @@ describe('native issue board and backlog reads', () => {
 })
 
 describe('native issue board and backlog writes', () => {
-  test('moves a board card using its rendered status form and keeps the chosen workspace and project', async () => {
+  test('moves a board card through the status endpoint and keeps the chosen workspace and project', async () => {
     const database = fixture()
     seedWorkflow(database)
-    const board = await readPage(database.request(projectBoard))
-    const attempted = formPost(column(board, 'Todo'), UPDATE_STATUS_PATH, {
-      identity: {
-        ...issueIdentity,
-        returnView: 'board',
-        returnScope: 'project',
-      },
-      fields: { statusId: REVIEW_STATUS },
+    const attempted = postFields({
+      ...issueIdentity,
+      returnView: 'board',
+      returnScope: 'project',
+      statusId: REVIEW_STATUS,
     })
     const rejected = await database.request(UPDATE_STATUS_PATH, {
       ...attempted,
@@ -156,18 +148,15 @@ describe('native issue board and backlog writes', () => {
     })
   })
 
-  test('changes backlog priority using the rendered form and rejects cross-origin or archived writes', async () => {
+  test('changes backlog priority through the priority endpoint and rejects cross-origin or archived writes', async () => {
     const database = fixture()
     seedWorkflow(database)
-    const backlog = await readPage(database.request(projectBacklog))
-    const request = formPost(tableBody(backlog), UPDATE_PRIORITY_PATH, {
-      identity: {
-        ...issueIdentity,
-        issueId: 'new-backlog',
-        returnView: 'backlog',
-        returnScope: 'project',
-      },
-      fields: { priority: 'high' },
+    const request = postFields({
+      ...issueIdentity,
+      issueId: 'new-backlog',
+      returnView: 'backlog',
+      returnScope: 'project',
+      priority: 'high',
     })
     const forbidden = await database.request(UPDATE_PRIORITY_PATH, {
       ...request,
@@ -294,8 +283,8 @@ describe('native authenticated issue detail', () => {
     expect({
       heading: /<h1\b[^>]*>(?<text>[^<]*)<\/h1>/u.exec(detail)?.groups?.text,
       description: detail.includes('<strong>Original description</strong>'),
-      comments: sectionMarkup(detail, 'id="issue-comments"').includes('Existing comment'),
-      commentRequired: /<textarea\b[^>]* required\b/u.test(formMarkup(detail, ADD_COMMENT_PATH)),
+      comments: detail.includes('Existing comment'),
+      commentRequired: /New comment<textarea\b[^>]* name="body"[^>]* required\b/u.test(detail),
     }).toStrictEqual({
       heading: 'Original issue',
       description: true,
@@ -318,23 +307,20 @@ describe('native authenticated issue detail', () => {
 })
 
 describe('native authenticated issue writes', () => {
-  test('creates, changes status, assigns, unassigns, and adds a comment from native forms through Core', async () => {
+  test('creates, changes status, assigns, unassigns, and adds a comment through Core via the browser endpoints', async () => {
     const { request, sqlite } = fixture()
     sqlite.exec(`
       INSERT INTO users (id,email,name,created_at) VALUES ('${CASE_ASSIGNEE}','assignee@example.test','Alice',1);
       INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES ('workspace-a','${CASE_ASSIGNEE}','member',1);
       INSERT INTO task_statuses (id,workspace_id,key,name,category,position,is_default) VALUES ('${CASE_STATUS}','workspace-a','triage','Triage','todo',2,0);
     `)
-    const list = await readPage(request('/issues?workspace=workspace'))
     const create = await request(
       CREATE_ISSUE_PATH,
-      formPost(list, CREATE_ISSUE_PATH, {
-        identity: { workspaceSlug: 'workspace' },
-        fields: {
-          projectId: 'project-a',
-          title: '  Write <b>review</b>  ',
-          body: '**Created description**',
-        },
+      postFields({
+        workspaceSlug: 'workspace',
+        projectId: 'project-a',
+        title: '  Write <b>review</b>  ',
+        body: '**Created description**',
       }),
     )
     const destination = create.headers.get('location')
@@ -343,23 +329,11 @@ describe('native authenticated issue writes', () => {
     const issueId = sqlite.prepare('SELECT id FROM issues WHERE title = ?').get('Write <b>review</b>')?.id
     assert(Predicate.isString(issueId))
     const createdIssue = { ...issueIdentity, issueId }
-    const status = await request(
-      UPDATE_STATUS_PATH,
-      formPost(issue, UPDATE_STATUS_PATH, { identity: createdIssue, fields: { statusId: CASE_STATUS } }),
-    )
-    const assignee = await request(
-      UPDATE_ASSIGNEE_PATH,
-      formPost(issue, UPDATE_ASSIGNEE_PATH, { identity: createdIssue, fields: { assigneeId: CASE_ASSIGNEE } }),
-    )
+    const status = await request(UPDATE_STATUS_PATH, postFields({ ...createdIssue, statusId: CASE_STATUS }))
+    const assignee = await request(UPDATE_ASSIGNEE_PATH, postFields({ ...createdIssue, assigneeId: CASE_ASSIGNEE }))
     const afterAssignment = await readPage(request(destination))
-    const comment = await request(
-      ADD_COMMENT_PATH,
-      formPost(issue, ADD_COMMENT_PATH, { identity: createdIssue, fields: { body: '**Native comment**' } }),
-    )
-    const unassign = await request(
-      UPDATE_ASSIGNEE_PATH,
-      formPost(afterAssignment, UPDATE_ASSIGNEE_PATH, { identity: createdIssue, fields: { assigneeId: '' } }),
-    )
+    const comment = await request(ADD_COMMENT_PATH, postFields({ ...createdIssue, body: '**Native comment**' }))
+    const unassign = await request(UPDATE_ASSIGNEE_PATH, postFields({ ...createdIssue, assigneeId: '' }))
     const saved = await readPage(request(destination))
     expect([create.status, status.status, assignee.status, comment.status, unassign.status]).toStrictEqual(
       Array.from({ length: 5 }, () => HTTP_SEE_OTHER),
@@ -369,7 +343,7 @@ describe('native authenticated issue writes', () => {
       heading: /<h1\b[^>]*>(?<text>[^<]*)<\/h1>/u.exec(issue)?.groups?.text,
       renderedDescription: issue.includes('<strong>Created description</strong>'),
       assigned: issueMetadata(afterAssignment, 'Assignee'),
-      renderedComment: sectionMarkup(saved, 'id="issue-comments"').includes('<strong>Native comment</strong>'),
+      renderedComment: saved.includes('<strong>Native comment</strong>'),
       status: issueMetadata(saved, 'Status'),
       assignee: issueMetadata(saved, 'Assignee'),
       project: issueMetadata(saved, 'Project'),

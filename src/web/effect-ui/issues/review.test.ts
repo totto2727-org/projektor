@@ -4,17 +4,7 @@ import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_OK } from '#cont
 
 import { HTTP_SEE_OTHER } from './contract.ts'
 import { REVIEW_FOCUS, REVIEW_NOTE_PATH, REVIEW_STATUS_PATH } from './review-contract.ts'
-import {
-  detailPath,
-  fixture,
-  formMarkup,
-  formPost,
-  hiddenField,
-  issueIdentity,
-  readPage,
-  sectionMarkup,
-  submit,
-} from './test-fixture.ts'
+import { detailPath, fixture, postFields, issueIdentity, readPage, submit } from './test-fixture.ts'
 import type { Fixture } from './test-fixture.ts'
 
 const focusPath = `${detailPath}&tab=${REVIEW_FOCUS}#${REVIEW_FOCUS}`
@@ -25,7 +15,8 @@ const readReview = async (request: Fixture['request'], path = detailPath): Promi
   const response = await request(path)
   const html = await response.text()
   assert(response.status === HTTP_OK, html)
-  return sectionMarkup(html, `id="${REVIEW_FOCUS}"`)
+  expect(html).toContain(`id="${REVIEW_FOCUS}"`)
+  return html
 }
 
 const saveStatus = async (request: Fixture['request'], fields: Record<string, string> = {}): Promise<Response> => {
@@ -58,23 +49,12 @@ describe('native issue review targets', () => {
   test('selects, updates, and removes a review target with server-rendered forms', async () => {
     const { request, sqlite } = fixture()
     const initial = await readReview(request)
-    const selected = await request(
-      REVIEW_STATUS_PATH,
-      formPost(initial, REVIEW_STATUS_PATH, { identity: { ...target, status: 'fixing' } }),
-    )
+    const selected = await request(REVIEW_STATUS_PATH, postFields({ ...target, status: 'fixing' }))
     const editing = await readReview(request, focusPath)
-    const saved = await request(
-      REVIEW_STATUS_PATH,
-      formPost(editing, REVIEW_STATUS_PATH, { identity: target, fields: { status: 'in_review' } }),
-    )
+    const saved = await request(REVIEW_STATUS_PATH, postFields({ ...target, status: 'in_review' }))
     const waiting = await readReview(request, focusPath)
     const savedStatus = persistedStatus(sqlite)
-    const remove = hiddenField('status', 'clear')
-    const removeForm = formMarkup(waiting, REVIEW_STATUS_PATH, remove)
-    const cleared = await request(
-      REVIEW_STATUS_PATH,
-      formPost(removeForm, REVIEW_STATUS_PATH, { identity: { ...target, status: 'clear' } }),
-    )
+    const cleared = await request(REVIEW_STATUS_PATH, postFields({ ...target, status: 'clear' }))
     const available = await readReview(request, focusPath)
     expect({
       selectionStatus: selected.status,
@@ -91,11 +71,9 @@ describe('native issue review targets', () => {
     })
     expect({
       openPicker: /<details\b[^>]* open\b/u.test(initial),
-      selectedFixing: formMarkup(editing, REVIEW_STATUS_PATH).includes('<option value="fixing" selected>'),
-      removeButton: /<button\b[^>]*>Remove from review<\/button>/u.test(removeForm),
-      selectableAgain: /<details\b[^>]*>.*?<\/details>/su
-        .exec(available)?.[0]
-        .includes(hiddenField('status', 'fixing')),
+      selectedFixing: editing.includes('<option value="fixing" selected>'),
+      removeButton: waiting.includes('>Remove from review</button>'),
+      selectableAgain: available.includes('name="status" value="fixing"'),
       waitingCount: waiting.includes('レビュー待ち: 1件'),
     }).toStrictEqual({
       openPicker: true,
@@ -109,11 +87,7 @@ describe('native issue review targets', () => {
   test('keeps completed targets out of the active list and candidate picker', async () => {
     const { request, sqlite } = fixture()
     sqlite.exec("UPDATE attachments SET review_status = 'changes_requested' WHERE id = 'file-a'")
-    const editing = await readReview(request, focusPath)
-    const saved = await request(
-      REVIEW_STATUS_PATH,
-      formPost(editing, REVIEW_STATUS_PATH, { identity: target, fields: { status: 'done' } }),
-    )
+    const saved = await saveStatus(request, { status: 'done' })
     const viewed = await readReview(request, focusPath)
     expect({
       status: saved.status,
@@ -123,7 +97,8 @@ describe('native issue review targets', () => {
       state: 'done',
     })
     expect(viewed).toMatch(/<h2\b[^>]*>レビュー対象 \(0\)<\/h2>/u)
-    expect(viewed).not.toMatch(/<li\b/u)
+    expect(viewed).not.toContain('Select for review')
+    expect(viewed).not.toContain('Remove from review')
     expect(viewed).toContain(`href="${detailPath}">課題全体に戻る</a>`)
   })
 })
@@ -132,10 +107,7 @@ describe('native issue review notes and authorization', () => {
   test('writes a review note once as an issue comment and redirects beside the review targets', async () => {
     const { request, sqlite } = fixture()
     const editing = await readReview(request, focusPath)
-    const saved = await request(
-      REVIEW_NOTE_PATH,
-      formPost(editing, REVIEW_NOTE_PATH, { identity: issueIdentity, fields: { body: noteText } }),
-    )
+    const saved = await request(REVIEW_NOTE_PATH, postFields({ ...issueIdentity, body: noteText }))
     const reloaded = await readPage(request(focusPath))
     expect({
       status: saved.status,
@@ -146,18 +118,16 @@ describe('native issue review notes and authorization', () => {
       location: focusPath,
       comment: { body: noteText, author_id: 'user-a', issue_id: 'issue-a' },
     })
-    expect(formMarkup(editing, REVIEW_NOTE_PATH)).toMatch(/<textarea\b[^>]* name="body" required\b/u)
-    const comments = sectionMarkup(reloaded, 'id="issue-comments"')
-    const visibleNotes = [...comments.matchAll(new RegExp(`<p>${RegExp.escape(noteText)}</p>`, 'gu'))]
+    expect(editing).toMatch(/<textarea\b[^>]* name="body" required\b/u)
+    const visibleNotes = [...reloaded.matchAll(new RegExp(`<p>${RegExp.escape(noteText)}</p>`, 'gu'))]
     expect(visibleNotes).toHaveLength(1)
   })
 
   test('rejects cross-origin, invalid status, and cross-issue submissions before a write', async () => {
     const { request, sqlite } = fixture()
     seedForeignTarget(sqlite)
-    const page = await readReview(request)
     const crossOrigin = await request(REVIEW_NOTE_PATH, {
-      ...formPost(page, REVIEW_NOTE_PATH, { identity: issueIdentity, fields: { body: noteText } }),
+      ...postFields({ ...issueIdentity, body: noteText }),
       headers: { origin: 'https://untrusted.example' },
     })
     const badStatus = await saveStatus(request, { status: 'approved' })

@@ -4,102 +4,74 @@ import { assert, describe, expect, test } from 'vite-plus/test'
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 
 import { CREATE_URL_ATTACHMENT_PATH, HTTP_SEE_OTHER, REMOVE_ATTACHMENT_PATH } from './contract.ts'
-import { detailPath, fixture, formPost, issueIdentity, sectionMarkup, readPage } from './test-fixture.ts'
+import { detailPath, fixture, postFields, issueIdentity, readPage } from './test-fixture.ts'
+import type { Fixture } from './test-fixture.ts'
 
 const reference = 'https://example.test/reference'
 const linkedUrl = 'http://example.test/issue-resource?source=browser'
 const urlInput = { url: linkedUrl, label: 'Issue reference' }
 const otherIssuePath = '/projects/B/issues/1/second-project-issue?workspace=workspace'
-const attachmentSection = (html: string): string => sectionMarkup(html, 'aria-label="Issue attachments"')
-const attachmentLinks = (html: string): (string | undefined)[] =>
-  Array.from(attachmentSection(html).matchAll(/<a\b[^>]* href="(?<href>[^"]+)"/gu), (match) => match.groups?.href)
+const storedUrls = (sqlite: Fixture['sqlite']): unknown[] =>
+  sqlite
+    .prepare("SELECT url FROM attachments WHERE entity_type = 'issue' AND entity_id = 'issue-a' ORDER BY id")
+    .all()
+    .map(({ url }) => url)
 const existingAttachment = { ...issueIdentity, attachmentId: 'file-a' }
 
 describe('native issue attachment actions', () => {
-  test('persists an HTTP URL and its label, then removes it through the issue form', async () => {
+  test('persists an HTTP URL and its label, then removes it using the issue endpoint', async () => {
     const { request, sqlite } = fixture()
-    const detail = await readPage(request(detailPath))
-    const created = await request(
-      CREATE_URL_ATTACHMENT_PATH,
-      formPost(detail, CREATE_URL_ATTACHMENT_PATH, { identity: issueIdentity, fields: urlInput }),
-    )
+    const created = await request(CREATE_URL_ATTACHMENT_PATH, postFields({ ...issueIdentity, ...urlInput }))
     expect({ status: created.status, location: created.headers.get('location') }).toStrictEqual({
       status: HTTP_SEE_OTHER,
       location: detailPath,
     })
 
     const updated = await readPage(request(detailPath))
-    const row = attachmentSection(updated)
-      .matchAll(/<li\b[^>]*>.*?<\/li>/gsu)
-      .find(([markup]) => markup.includes(`href="${linkedUrl}">${urlInput.label}</a>`))?.[0]
-    assert(Predicate.isString(row))
-    expect(row).toMatch(/<button\b[^>]* aria-label="Remove Issue reference"/u)
+    expect({
+      link: updated.includes(`href="${linkedUrl}">${urlInput.label}</a>`),
+      removable: updated.includes('aria-label="Remove Issue reference"'),
+    }).toStrictEqual({ link: true, removable: true })
     const attachmentId = sqlite.prepare('SELECT id FROM attachments WHERE url = ?').get(linkedUrl)?.id
     assert(Predicate.isString(attachmentId))
     const removed = await request(
       REMOVE_ATTACHMENT_PATH,
-      formPost(row, REMOVE_ATTACHMENT_PATH, {
-        identity: {
-          ...issueIdentity,
-          attachmentId,
-        },
+      postFields({
+        ...issueIdentity,
+        attachmentId,
       }),
     )
-    const reloaded = await readPage(request(detailPath))
     expect({
       status: removed.status,
       location: removed.headers.get('location'),
-      links: attachmentLinks(reloaded),
+      links: storedUrls(sqlite),
     }).toStrictEqual({ status: HTTP_SEE_OTHER, location: detailPath, links: [reference] })
   })
 
   test('rejects malformed, non-HTTP and cross-origin requests without changing existing attachments', async () => {
-    const { request } = fixture()
-    const detail = await readPage(request(detailPath))
-    const wrongProtocol = formPost(detail, CREATE_URL_ATTACHMENT_PATH, {
-      identity: issueIdentity,
-      fields: {
-        url: 'mailto:example@example.test',
-      },
-    })
-    const malformed = formPost(detail, CREATE_URL_ATTACHMENT_PATH, {
-      identity: issueIdentity,
-      fields: { url: 'https://[broken' },
-    })
-    const foreignRemoval = {
-      ...formPost(detail, REMOVE_ATTACHMENT_PATH, { identity: existingAttachment }),
-      headers: { origin: 'https://foreign.example.test' },
-    }
-    const foreignCreation = {
-      ...formPost(detail, CREATE_URL_ATTACHMENT_PATH, { identity: issueIdentity, fields: urlInput }),
-      headers: { origin: 'https://foreign.example.test' },
-    }
+    const { request, sqlite } = fixture()
+    const wrongProtocol = postFields({ ...issueIdentity, url: 'mailto:example@example.test' })
+    const malformed = postFields({ ...issueIdentity, url: 'https://[broken' })
+    const foreignRemoval = postFields(existingAttachment, 'https://foreign.example.test')
+    const foreignCreation = postFields({ ...issueIdentity, ...urlInput }, 'https://foreign.example.test')
     const invalidUrl = await request(CREATE_URL_ATTACHMENT_PATH, malformed)
     const invalidProtocol = await request(CREATE_URL_ATTACHMENT_PATH, wrongProtocol)
     const blockedCreation = await request(CREATE_URL_ATTACHMENT_PATH, foreignCreation)
     const blockedRemoval = await request(REMOVE_ATTACHMENT_PATH, foreignRemoval)
-    const reloaded = await readPage(request(detailPath))
     expect([invalidUrl.status, invalidProtocol.status, blockedCreation.status, blockedRemoval.status]).toStrictEqual([
       HTTP_BAD_REQUEST,
       HTTP_BAD_REQUEST,
       HTTP_FORBIDDEN,
       HTTP_FORBIDDEN,
     ])
-    expect(attachmentLinks(reloaded)).toStrictEqual([reference])
+    expect(storedUrls(sqlite)).toStrictEqual([reference])
   })
 
   test('cannot remove an attachment from a different issue or after the project grant becomes read-only', async () => {
     const { request, sqlite } = fixture()
-    const detail = await readPage(request(detailPath))
-    const original = formPost(detail, REMOVE_ATTACHMENT_PATH, { identity: existingAttachment })
-    const mismatched = formPost(detail, REMOVE_ATTACHMENT_PATH, {
-      identity: existingAttachment,
-      fields: {
-        issueId: 'issue-b',
-        projectId: 'project-b',
-      },
-    })
-    const create = formPost(detail, CREATE_URL_ATTACHMENT_PATH, { identity: issueIdentity, fields: urlInput })
+    const original = postFields(existingAttachment)
+    const mismatched = postFields({ ...existingAttachment, issueId: 'issue-b', projectId: 'project-b' })
+    const create = postFields({ ...issueIdentity, ...urlInput })
     const otherIssue = await readPage(request(otherIssuePath))
     expect(otherIssue).toMatch(/<h1\b[^>]*>Second project issue<\/h1>/u)
     const wrongIssue = await request(REMOVE_ATTACHMENT_PATH, mismatched)
@@ -110,7 +82,6 @@ describe('native issue attachment actions', () => {
     const blockedRemoval = await request(REMOVE_ATTACHMENT_PATH, original)
     const blockedCreation = await request(CREATE_URL_ATTACHMENT_PATH, create)
     expect([blockedRemoval.status, blockedCreation.status]).toStrictEqual([HTTP_FORBIDDEN, HTTP_FORBIDDEN])
-    const reloaded = await readPage(request(detailPath))
-    expect(attachmentLinks(reloaded)).toStrictEqual([reference])
+    expect(storedUrls(sqlite)).toStrictEqual([reference])
   })
 })

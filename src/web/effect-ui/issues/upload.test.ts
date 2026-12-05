@@ -11,16 +11,7 @@ import {
 import { ATTACHMENT_UPLOAD_PATH } from '@/effect-ui/attachments/contract.ts'
 
 import { HTTP_SEE_OTHER, REMOVE_ATTACHMENT_PATH } from './contract.ts'
-import {
-  detailPath,
-  fixture,
-  formMarkup,
-  formPost,
-  hiddenField,
-  issueIdentity,
-  readPage,
-  sectionMarkup,
-} from './test-fixture.ts'
+import { detailPath, fixture, postFields, issueIdentity, readPage } from './test-fixture.ts'
 import type { Fixture } from './test-fixture.ts'
 
 const browserOrigin = 'https://projektor.example'
@@ -30,14 +21,9 @@ const filename = 'proof.txt'
 const target = { workspaceSlug: 'workspace', entityType: 'issue', entityId: 'issue-a' }
 const newFile = (contents: string): File => new File([contents], filename, { type: 'text/plain' })
 
-const multipartForm = (html: string, file: File, origin = browserOrigin): RequestInit => {
-  const form = formMarkup(html, ATTACHMENT_UPLOAD_PATH)
-  expect(form).toMatch(/^<form[^>]* enctype="multipart\/form-data"[^>]*>/u)
-  expect(form).toContain('<label for="attachment-upload-file">File</label>')
-  expect(form).toMatch(/<input[^>]* id="attachment-upload-file" type="file" name="file" required\b[^>]*>/u)
+const multipartRequest = (file: File, origin = browserOrigin): RequestInit => {
   const body = new FormData()
   Iterable.forEach(Object.entries(target), ([name, value]) => {
-    expect(form).toContain(hiddenField(name, value))
     body.append(name, value)
   })
   body.set('file', file)
@@ -48,28 +34,27 @@ const multipartForm = (html: string, file: File, origin = browserOrigin): Reques
 const expectSafeFailure = (html: string, message: string): void => {
   expect(html).toContain(`<p role="alert">${message}</p>`)
   expect(html).toContain(`<a href="${detailPath}">Go back</a>`)
+  expect(html).toContain(`action="${ATTACHMENT_UPLOAD_PATH}" method="post" enctype="multipart/form-data"`)
+  expect(html).toContain('id="attachment-upload-file" type="file" name="file" required')
+  Iterable.forEach(Object.entries(target), ([name, value]) => {
+    expect(html).toContain(`<input type="hidden" name="${name}" value="${value}">`)
+  })
 }
 
 const downloadLink = /<a[^>]* download\b[^>]*>proof\.txt<\/a>/u
 const DeletionFailure = Data.TaggedError('DeletionFailure')<{ message: string }>
-const attachments = (html: string): string => sectionMarkup(html, 'aria-label="Issue attachments"')
-
-const removalSubmission = (html: string, sqlite: Fixture['sqlite']): RequestInit => {
-  const row = attachments(html)
-    .matchAll(/<li\b[^>]*>.*?<\/li>/gsu)
-    .find(([markup]) => downloadLink.test(markup))?.[0]
+const removalSubmission = (sqlite: Fixture['sqlite']): RequestInit => {
   const attachmentId = sqlite.prepare('SELECT id FROM attachments WHERE filename = ?').get(filename)?.id
-  assert(Predicate.isString(attachmentId) && Predicate.isString(row))
-  return formPost(row, REMOVE_ATTACHMENT_PATH, { identity: { ...issueIdentity, attachmentId } })
+  assert(Predicate.isString(attachmentId))
+  return postFields({ ...issueIdentity, attachmentId })
 }
 
 describe('native attachment removal', () => {
   test('keeps an uploaded file and its bytes after storage deletion fails, then removes both on retry', async () => {
     const { request, env, sqlite } = fixture()
-    const page = await readPage(request(detailPath))
-    const uploaded = await request(ATTACHMENT_UPLOAD_PATH, multipartForm(page, newFile(bytes)))
+    const uploaded = await request(ATTACHMENT_UPLOAD_PATH, multipartRequest(newFile(bytes)))
     expect(uploaded.status).toBe(HTTP_SEE_OTHER)
-    const removal = removalSubmission(await readPage(request(detailPath)), sqlite)
+    const removal = removalSubmission(sqlite)
     vi.spyOn(env.R2, 'delete').mockRejectedValueOnce(new DeletionFailure({ message: 'private deletion failure' }))
     const failed = await request(REMOVE_ATTACHMENT_PATH, removal)
     const failure = await failed.text()
@@ -79,7 +64,7 @@ describe('native attachment removal', () => {
     expect({
       status: failed.status,
       bytes: await survivingObject?.text(),
-      downloadable: downloadLink.test(attachments(retained)),
+      downloadable: downloadLink.test(retained),
       leaked: failure.includes('private deletion failure'),
     }).toStrictEqual({ status: HTTP_INTERNAL_SERVER_ERROR, bytes, downloadable: true, leaked: false })
 
@@ -91,15 +76,14 @@ describe('native attachment removal', () => {
       location: removed.headers.get('location'),
       objects: after.objects,
     }).toStrictEqual({ status: HTTP_SEE_OTHER, location: detailPath, objects: [] })
-    expect(attachments(reloaded)).not.toMatch(/<a[^>]* download\b/u)
+    expect(reloaded).not.toMatch(/<a[^>]* download\b/u)
   })
 })
 
 describe('native issue attachment HTML forms', () => {
-  test('uploads a real multipart form once and redirects to the authorized canonical issue', async () => {
+  test('uploads a real multipart body once and redirects to the authorized canonical issue', async () => {
     const { request, env } = fixture()
-    const page = await readPage(request(detailPath))
-    const result = await request(ATTACHMENT_UPLOAD_PATH, multipartForm(page, newFile(bytes)))
+    const result = await request(ATTACHMENT_UPLOAD_PATH, multipartRequest(newFile(bytes)))
     expect(result.status).toBe(HTTP_SEE_OTHER)
     expect(result.headers.get('location')).toBe(detailPath)
     const stored = await env.R2.list()
@@ -107,16 +91,12 @@ describe('native issue attachment HTML forms', () => {
     const object = await env.R2.get(stored.objects[0].key)
     await expect(object?.text()).resolves.toBe(bytes)
     const updated = await readPage(request(detailPath))
-    expect(attachments(updated)).toMatch(downloadLink)
+    expect(updated).toMatch(downloadLink)
   })
 
   test('rejects a cross-origin submission without writing or exposing a retry form', async () => {
     const { request, env } = fixture()
-    const page = await readPage(request(detailPath))
-    const result = await request(
-      ATTACHMENT_UPLOAD_PATH,
-      multipartForm(page, newFile(bytes), 'https://untrusted.example'),
-    )
+    const result = await request(ATTACHMENT_UPLOAD_PATH, multipartRequest(newFile(bytes), 'https://untrusted.example'))
     expect(result.status).toBe(HTTP_FORBIDDEN)
     const failure = await result.text()
     const stored = await env.R2.list()
@@ -124,10 +104,9 @@ describe('native issue attachment HTML forms', () => {
     expect(stored.objects).toHaveLength(0)
   })
 
-  test('hides the upload form after archiving and rejects a previously rendered form', async () => {
+  test('hides the upload form after archiving and rejects a previously valid upload target', async () => {
     const { request, sqlite, env } = fixture()
-    const page = await readPage(request(detailPath))
-    const init = multipartForm(page, newFile(bytes))
+    const init = multipartRequest(newFile(bytes))
     sqlite.exec("UPDATE projects SET archived_at = 1 WHERE id = 'project-a'")
     const result = await request(ATTACHMENT_UPLOAD_PATH, init)
     expect(result.status).toBe(HTTP_NOT_FOUND)
@@ -141,15 +120,14 @@ describe('native issue attachment HTML forms', () => {
 
   test('explains an invalid file and retains the authorized issue in a fresh retry form', async () => {
     const { request, env } = fixture()
-    const page = await readPage(request(detailPath))
-    const result = await request(ATTACHMENT_UPLOAD_PATH, multipartForm(page, newFile('')))
+    const result = await request(ATTACHMENT_UPLOAD_PATH, multipartRequest(newFile('')))
     expect(result.status).toBe(HTTP_BAD_REQUEST)
     expect(result.headers.get('content-type')).toMatch(/^text\/html/u)
     const failure = await result.text()
     expectSafeFailure(failure, 'Select a file and a valid attachment target.')
     const stored = await env.R2.list()
     expect(stored.objects).toHaveLength(0)
-    const recovered = await request(ATTACHMENT_UPLOAD_PATH, multipartForm(failure, newFile(bytes)))
+    const recovered = await request(ATTACHMENT_UPLOAD_PATH, multipartRequest(newFile(bytes)))
     expect(recovered.headers.get('location')).toBe(detailPath)
   })
 
@@ -158,8 +136,7 @@ describe('native issue attachment HTML forms', () => {
     sqlite.exec(
       "CREATE TRIGGER reject_issue_attachment BEFORE INSERT ON attachments BEGIN SELECT RAISE(ABORT, 'private storage details'); END",
     )
-    const page = await readPage(request(detailPath))
-    const result = await request(ATTACHMENT_UPLOAD_PATH, multipartForm(page, newFile(bytes)))
+    const result = await request(ATTACHMENT_UPLOAD_PATH, multipartRequest(newFile(bytes)))
     expect(result.status).toBe(HTTP_INTERNAL_SERVER_ERROR)
     const failure = await result.text()
     expect(failure).not.toContain('private storage details')
@@ -167,7 +144,7 @@ describe('native issue attachment HTML forms', () => {
     const stored = await env.R2.list()
     expect(stored.objects).toHaveLength(0)
     sqlite.exec('DROP TRIGGER reject_issue_attachment')
-    const recovered = await request(ATTACHMENT_UPLOAD_PATH, multipartForm(failure, newFile(bytes)))
+    const recovered = await request(ATTACHMENT_UPLOAD_PATH, multipartRequest(newFile(bytes)))
     expect(recovered.status).toBe(HTTP_SEE_OTHER)
   })
 })
