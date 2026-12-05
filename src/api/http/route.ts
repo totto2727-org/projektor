@@ -66,10 +66,13 @@ const runHandler = <Input, R>(
   handle: Handler<Input>,
 ): Effect.Effect<HttpServerResponse.HttpServerResponse, never, R | ApiRequest> =>
   Effect.flatMap(input, (request) => {
-    const response = Effect.suspend(() => {
-      const result = handle(request)
-      return Effect.isEffect(result) ? result : Effect.tryPromise({ try: async () => result, catch: (error) => error })
-    }).pipe(Effect.map(fromApiResponse), Effect.catchDefect(Effect.fail))
+    const response = Effect.tryPromise({
+      try: async () => {
+        const result = handle(request)
+        return Effect.isEffect(result) ? result : Effect.succeed(await result)
+      },
+      catch: (error) => error,
+    }).pipe(Effect.flatten, Effect.map(fromApiResponse), Effect.catchDefect(Effect.fail))
     return Effect.matchEffect(response, { onFailure: requestErrorResponse, onSuccess: Effect.succeed })
   })
 
