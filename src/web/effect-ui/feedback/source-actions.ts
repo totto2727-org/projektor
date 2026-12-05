@@ -78,7 +78,7 @@ export const createSource = (document: Document): FeedbackHandler =>
       },
       renderOptions,
     )
-    return yield* render(document, page, HTTP_CREATED)
+    return yield* render(document, page, { status: HTTP_CREATED })
   })
 
 export const manageSource = (document: Document, sourceId: string): FeedbackHandler =>

@@ -74,6 +74,7 @@ const sendSelected = async (
   })
   await form.getByRole('button', { name: label }).press('Enter')
   const response = await posted
+  expect(await response.request().headerValue('origin')).toBe(new URL(response.url()).origin)
   expect(response.status()).toBe(HTTP_SEE_OTHER)
   const body = new URLSearchParams(response.request().postData() ?? '')
   expect(body.getAll('feedbackIds').toSorted()).toStrictEqual(ids.toSorted())

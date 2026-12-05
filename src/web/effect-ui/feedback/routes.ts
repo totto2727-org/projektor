@@ -63,18 +63,16 @@ const index = (document: Document): FeedbackHandler =>
       FeedbackIndexSchema,
       services.core.webFeedbackIndex(browserRequest(services.request), selection.workspace.id, project.projectId),
     )
-    const page = yield* HtmlServer.renderToHtml(
-      FeedbackIndexPage,
-      { project, ...data, canManage: hasInteractiveSession(scope) },
-      renderOptions,
-    )
-    return yield* render(document, page)
+    const canManage = hasInteractiveSession(scope)
+    const page = yield* HtmlServer.renderToHtml(FeedbackIndexPage, { project, ...data, canManage }, renderOptions)
+    return yield* render(document, page, { nativeForms: canManage })
   })
 
 const detail = (document: Document, sourceId: string): FeedbackHandler =>
   Effect.gen(function* () {
     const { url } = yield* RequestServices
     const { data, project, scope } = yield* readSource(sourceId, url.searchParams.get('status') ?? '')
+    const canTriage = hasInteractiveSession(scope)
     const page = yield* HtmlServer.renderToHtml(
       FeedbackDetailPage,
       {
@@ -84,11 +82,11 @@ const detail = (document: Document, sourceId: string): FeedbackHandler =>
         rows: data.rows,
         summary: data.summary,
         status: data.status,
-        canTriage: hasInteractiveSession(scope),
+        canTriage,
       },
       renderOptions,
     )
-    return yield* render(document, page)
+    return yield* render(document, page, { nativeForms: canTriage })
   })
 
 const readForm = HttpServerRequest.schemaBodyUrlParams(FeedbackForm).pipe(

@@ -36,9 +36,11 @@ describe('feedback native read routes', () => {
     expect({
       status: response.status,
       cache: response.headers.get('cache-control'),
+      referrer: response.headers.get('referrer-policy'),
     }).toStrictEqual({
       status: HTTP_OK,
       cache: 'private, no-store',
+      referrer: 'same-origin',
     })
     const html = await response.text()
     expect(html).toMatch(/<title\b[^>]*>Feedback · Projektor<\/title>/u)
@@ -57,9 +59,11 @@ describe('feedback native read routes', () => {
     assert(Predicate.isString(filters))
     expect({
       status: response.status,
+      referrer: response.headers.get('referrer-policy'),
       newFilterActive: /<a\b[^>]*aria-current="page"[^>]*>New<\/a>/u.test(filters),
     }).toStrictEqual({
       status: HTTP_OK,
+      referrer: 'same-origin',
       newFilterActive: true,
     })
     const submission = /<article\b[^>]*>(?<body>.*?)<\/article>/su.exec(html)?.groups?.body
@@ -109,13 +113,20 @@ describe('feedback native form commands', () => {
     expect(sqlite.prepare("SELECT status FROM feedback WHERE id='fresh'").get()).toMatchObject({ status: 'reviewed' })
   })
 
-  test('blocks cross-origin and sibling-source forms without changing either row', async () => {
+  test('blocks cross-origin, opaque-origin, originless, and sibling-source forms without writing', async () => {
     const { request, sqlite } = fixture()
-    const [crossOrigin, siblingSource] = await Promise.all([
+    const replies = await Promise.all([
       request(REVIEW, post('fresh', 'https://other.example')),
+      request(REVIEW, post('fresh', 'null')),
+      request(REVIEW, { ...post('fresh'), headers: {} }),
       request(REVIEW, post('elsewhere')),
     ])
-    expect([crossOrigin.status, siblingSource.status]).toStrictEqual([HTTP_FORBIDDEN, HTTP_NOT_FOUND])
+    expect(replies.map(({ status }) => status)).toStrictEqual([
+      HTTP_FORBIDDEN,
+      HTTP_FORBIDDEN,
+      HTTP_FORBIDDEN,
+      HTTP_NOT_FOUND,
+    ])
     const rows = sqlite.prepare("SELECT id, status FROM feedback WHERE id IN ('elsewhere', 'fresh') ORDER BY id").all()
     expect(rows).toMatchObject([
       { id: 'elsewhere', status: 'new' },
@@ -250,13 +261,13 @@ describe('feedback native source management', () => {
     const token = TOKEN_CODE.exec(await rotation.text())?.groups?.token
     const revoke = await request(MANAGE_SOURCE, sourcePost('revoke', true))
     const resumeRevoked = await request(MANAGE_SOURCE, sourcePost('resume'))
-    expect([
-      missingConfirmation.status,
-      wrongProject.status,
-      rotation.status,
-      revoke.status,
-      resumeRevoked.status,
-    ]).toStrictEqual([HTTP_BAD_REQUEST, HTTP_NOT_FOUND, HTTP_OK, HTTP_SEE_OTHER, HTTP_CONFLICT])
+    expect({
+      statuses: [missingConfirmation.status, wrongProject.status, rotation.status, revoke.status, resumeRevoked.status],
+      rotationReferrer: rotation.headers.get('referrer-policy'),
+    }).toStrictEqual({
+      statuses: [HTTP_BAD_REQUEST, HTTP_NOT_FOUND, HTTP_OK, HTTP_SEE_OTHER, HTTP_CONFLICT],
+      rotationReferrer: 'no-referrer',
+    })
     expect(token).toMatch(/^fbk_/u)
     const stored = sqlite.prepare("SELECT is_active, token_hash, revoked_at FROM feedback_sources WHERE id='web'").get()
     const detail = await request(DETAIL)

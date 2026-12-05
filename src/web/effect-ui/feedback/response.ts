@@ -18,12 +18,14 @@ export type FeedbackHandler = Effect.Effect<
   RequestServices | HttpServerRequest.HttpServerRequest
 >
 export const HEADERS = { 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer' }
+// A no-referrer document sends an opaque Origin on native form POSTs.
+const FORM_HEADERS = { ...HEADERS, 'referrer-policy': 'same-origin' }
 export const renderOptions = { includeProps: false }
 
 export const render = (
   document: Document,
   page: HtmlServer.Rendered<unknown>,
-  status = HTTP_OK,
+  { status = HTTP_OK, nativeForms = false }: Readonly<{ status?: number; nativeForms?: boolean }> = {},
 ): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
   if (Array.isReadonlyArrayNonEmpty(page.failures)) {
     return Effect.logError('Unable to render Feedback.', { failures: page.failures.length }).pipe(
@@ -32,7 +34,13 @@ export const render = (
       ),
     )
   }
-  return Effect.succeed(HttpServerResponse.text(document(page), { status, contentType: 'text/html', headers: HEADERS }))
+  return Effect.succeed(
+    HttpServerResponse.text(document(page), {
+      status,
+      contentType: 'text/html',
+      headers: nativeForms ? FORM_HEADERS : HEADERS,
+    }),
+  )
 }
 
 const report = (document: Document, failure: PageFailure): Effect.Effect<HttpServerResponse.HttpServerResponse> =>
@@ -43,7 +51,7 @@ const report = (document: Document, failure: PageFailure): Effect.Effect<HttpSer
         failure.status < HTTP_INTERNAL_SERVER_ERROR ? failure.message : 'Unable to complete the feedback request.',
     },
     renderOptions,
-  ).pipe(Effect.flatMap((page) => render(document, page, failure.status)))
+  ).pipe(Effect.flatMap((page) => render(document, page, { status: failure.status })))
 
 export const withReport = (
   document: Document,
