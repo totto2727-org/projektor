@@ -1,13 +1,13 @@
-import { BrowserCrypto } from '@effect/platform-browser'
 /*
  * PROJ-893: a failed tools/call is a tool *result* (`isError: true`) with a code and a
  * next-step hint, so the model can self-correct. JSON-RPC errors are reserved for protocol
  * faults; scope denials stay an HTTP 403 with a WWW-Authenticate challenge (PROJ-651).
  */
-import { Crypto, Effect, Predicate } from 'effect'
+import { Predicate } from 'effect'
 import { afterAll, assert, beforeAll, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -15,8 +15,6 @@ import { seedIssueFixture, seedProjectFixture, seedToken, toolError } from './he
 import type { ToolErrorBody } from './helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 import { IdListResponse, McpRpcResponse, SlugResponse, parseNativeMcpText, readNativeJson } from './response-json.ts'
-
-const fixtureUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
 
 const firstContentText = (reply: typeof McpRpcResponse.Type): string => {
   const text = reply.result?.content?.[0]?.text

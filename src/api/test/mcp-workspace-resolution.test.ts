@@ -1,14 +1,12 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import { Crypto, Effect, Schema } from 'effect'
+import { Schema } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
+import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import { seedFixture, seedMember, seedToken } from './helpers.ts'
 import { fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
 import { ErrorMessageResponse, JsonListResponse, readNativeJson } from './response-json.ts'
-
-const fixtureUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
 
 /*
  * PROJ-348: the MCP endpoint (POST /mcp/<workspaceId>) must resolve its workspace
