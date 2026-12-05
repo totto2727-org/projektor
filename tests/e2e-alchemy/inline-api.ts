@@ -1,22 +1,21 @@
-// oxlint-disable-next-line rules/no-node-imports -- Each backend reads modules sequentially, decoding by extension, before the host creates Durable Object storage.
-import { mkdir, readdir, readFile } from 'node:fs/promises'
-
 import * as Plugin from '@alchemy.run/cloudflare-runtime/core/Plugin'
 import * as PluginContext from '@alchemy.run/cloudflare-runtime/core/PluginContext'
 import type * as RuntimeServices from '@alchemy.run/cloudflare-runtime/core/RuntimeServices'
 import type * as WorkerdConfig from '@alchemy.run/cloudflare-runtime/core/workerd/Config'
-import { Data, Iterable, Predicate, Effect, Layer } from 'effect'
+import { NodeFileSystem, NodePath } from '@effect/platform-node'
+import { Array, Data, Iterable, Predicate, Effect, FileSystem, Layer, Path, PlatformError } from 'effect'
 
 import { deployment } from '#worker-graph'
 
 import { apiWorkerOptions, coreServiceBinding, coreWorkerOptions, fixtureServices } from './api-host.ts'
-import { hostPaths } from './host-paths.ts'
 
 const apiStorage = 'projektor-e2e-api-do-storage'
 const InlineWorkerGraphError = Data.TaggedError('InlineWorkerGraphError')<Readonly<{ message: string }>>
 
 const loopbackNetwork = 'projektor-e2e-loopback-only'
 const MISSING_WORKER_MODULE_INDEX = -1
+const workerModuleText = new TextDecoder('utf-8', { ignoreBOM: true })
+const artifactFileServices = Layer.merge(NodeFileSystem.layer, NodePath.layer)
 
 /** Public runtime extension hosts both actual backend artifacts in the frontend workerd. */
 export class InlineApi extends Plugin.Service<
@@ -27,57 +26,102 @@ export class InlineApi extends Plugin.Service<
 const { use: bindPlugin } = Plugin
 export const inlineCoreBinding = bindPlugin(InlineApi, (plugin) => plugin.api.bind)
 
-/**
- * Read official build artifacts unchanged. Entry module must be first for workerd.
- *
- * @param {string} directory - The Worker build directory.
- * @param {string} entryName - The name of the entry module relative to the build directory.
- * @returns {Promise<WorkerdConfig.Worker_Module[]>} The workerd modules with the entry module first.
- */
-const readWorkerModules = async function readWorkerModules(
+const listWorkerFiles = Effect.fn('listWorkerFiles')(function* (directory: string) {
+  const fs = yield* FileSystem.FileSystem
+  const paths = yield* Path.Path
+  const stack = [{ parent: directory, entries: yield* fs.readDirectoryEntries(directory) }]
+  const files: string[] = []
+  while (Array.isArrayNonEmpty(stack)) {
+    const { parent, entries } = Array.lastNonEmpty(stack)
+    stack.pop()
+    // Match Node's recursive Dirent listing: read siblings in listing order, then visit child listings last-in-first-out.
+    yield* Effect.forEach(
+      entries,
+      Effect.fn('visitWorkerDirectoryEntry')(function* ({ name, type }: FileSystem.DirectoryEntry) {
+        const path = paths.join(parent, name)
+        if (type === 'Directory') {
+          stack.push({ parent: path, entries: yield* fs.readDirectoryEntries(path) })
+        } else if (type === 'File' && paths.extname(name) !== '.map') {
+          files.push(path)
+        }
+      }),
+      { discard: true },
+    )
+  }
+  return files
+})
+
+const readWorkerModule = Effect.fn('readWorkerModule')(function* (
   directory: string,
-  entryName: string,
-): Promise<WorkerdConfig.Worker_Module[]> {
-  const files = await readdir(directory, { recursive: true, withFileTypes: true })
-  const artifacts = files.filter((file) => file.isFile() && hostPaths.extname(file.name) !== '.map')
-  const modules = await Array.fromAsync(artifacts, async (entry): Promise<WorkerdConfig.Worker_Module> => {
-    const file = hostPaths.join(entry.parentPath, entry.name)
-    const name = hostPaths.relative(directory, file).replaceAll('\\', '/')
-    const extension = hostPaths.extname(file)
-    if (extension === '.js' || extension === '.mjs') {
-      return { name, esModule: await readFile(file, 'utf8') }
-    }
-    if (extension === '.cjs') {
-      return { name, commonJsModule: await readFile(file, 'utf8') }
-    }
-    if (extension === '.json') {
-      return { name, json: await readFile(file, 'utf8') }
-    }
-    if (extension === '.wasm') {
-      return { name, wasm: await readFile(file) }
-    }
-    if (['.txt', '.html', '.css'].includes(extension)) {
-      return { name, text: await readFile(file, 'utf8') }
-    }
-    throw new InlineWorkerGraphError({ message: `Unsupported official Worker build module: ${name}` })
-  })
+  file: string,
+): Effect.fn.Return<
+  WorkerdConfig.Worker_Module,
+  PlatformError.PlatformError | InstanceType<typeof InlineWorkerGraphError>,
+  FileSystem.FileSystem | Path.Path
+> {
+  const fs = yield* FileSystem.FileSystem
+  const paths = yield* Path.Path
+  const name = paths.relative(directory, file).replaceAll('\\', '/')
+  const extension = paths.extname(file)
+  const readBytes = fs.readFile(file)
+  const readText = Effect.map(readBytes, (bytes) => workerModuleText.decode(bytes))
+  if (extension === '.js' || extension === '.mjs') {
+    return { name, esModule: yield* readText }
+  }
+  if (extension === '.cjs') {
+    return { name, commonJsModule: yield* readText }
+  }
+  if (extension === '.json') {
+    return { name, json: yield* readText }
+  }
+  if (extension === '.wasm') {
+    return { name, wasm: yield* readBytes }
+  }
+  if (['.txt', '.html', '.css'].includes(extension)) {
+    return { name, text: yield* readText }
+  }
+  return yield* new InlineWorkerGraphError({ message: `Unsupported official Worker build module: ${name}` })
+})
+
+const readWorkerModules = Effect.fn('readWorkerModules')(function* (directory: string, entryName: string) {
+  const artifacts = yield* listWorkerFiles(directory)
+  const modules = yield* Effect.forEach(artifacts, (path) => readWorkerModule(directory, path))
   const index = modules.findIndex((module) => module.name === entryName)
   if (index === MISSING_WORKER_MODULE_INDEX) {
-    throw new InlineWorkerGraphError({ message: `Build the official Worker artifact before previewing: ${entryName}` })
+    return yield* new InlineWorkerGraphError({
+      message: `Build the official Worker artifact before previewing: ${entryName}`,
+    })
   }
+  // Workerd requires the entry module first.
   const ENTRY_MODULE_COUNT = 1
   return [...modules.splice(index, ENTRY_MODULE_COUNT), ...modules]
-}
+})
+
+const loadArtifacts = Effect.fn('loadArtifacts')(function* (directory: string) {
+  const fs = yield* FileSystem.FileSystem
+  const paths = yield* Path.Path
+  const [apiModules, coreModules] = yield* Effect.all(
+    [
+      readWorkerModules(paths.join(import.meta.dirname, 'dist/ssr/'), 'index.js'),
+      readWorkerModules(paths.join(import.meta.dirname, 'core-dist/ssr/'), 'index.js'),
+    ],
+    { concurrency: 'unbounded' },
+  )
+  const doDirectory = paths.join(directory, 'api-do')
+  yield* fs.makeDirectory(doDirectory, { recursive: true })
+  return [apiModules, coreModules, doDirectory] as const
+})
 
 export const makeInlineApiLayer = async function makeInlineApiLayer(
   directory: string,
 ): Promise<Layer.Layer<InlineApi>> {
-  const [apiModules, coreModules] = await Promise.all([
-    readWorkerModules(hostPaths.join(import.meta.dirname, 'dist/ssr/'), 'index.js'),
-    readWorkerModules(hostPaths.join(import.meta.dirname, 'core-dist/ssr/'), 'index.js'),
-  ])
-  const doDirectory = hostPaths.join(directory, 'api-do')
-  await mkdir(doDirectory, { recursive: true })
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- The Vite preview host awaits the Worker modules and storage directory before constructing its runtime layer.
+  const [apiModules, coreModules, doDirectory] = await Effect.runPromise(
+    loadArtifacts(directory).pipe(
+      Effect.provide(artifactFileServices),
+      Effect.mapError((error) => (PlatformError.isPlatformError(error) ? (error.cause ?? error) : error)),
+    ),
+  )
   const bindings: { api?: WorkerdConfig.Worker_Binding[]; core?: WorkerdConfig.Worker_Binding[] } = {}
   return Layer.succeed(
     InlineApi,
