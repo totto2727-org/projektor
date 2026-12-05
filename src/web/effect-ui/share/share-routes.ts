@@ -10,6 +10,7 @@ import {
   HTTP_FORBIDDEN,
   HTTP_GONE,
   HTTP_INTERNAL_SERVER_ERROR,
+  HTTP_METHOD_NOT_ALLOWED,
   HTTP_NOT_FOUND,
 } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -108,12 +109,18 @@ const logoResponse = <Services>(
   Services | HttpServerRequest.HttpServerRequest | HttpRouter.RouteContext
 > =>
   Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return HttpServerResponse.empty({
+        status: HTTP_METHOD_NOT_ALLOWED,
+        headers: { ...PRIVATE_HEADERS, allow: 'GET, HEAD' },
+      })
+    }
     const token = yield* pathToken
     if (!isNonEmptyText(token)) {
       return HttpServerResponse.empty({ status: HTTP_NOT_FOUND, headers: PRIVATE_HEADERS })
     }
     const { core } = yield* loadBindings
-    const request = yield* HttpServerRequest.HttpServerRequest
     const incoming = yield* HttpServerRequest.toWeb(request)
     const upstream = yield* Effect.tryPromise(async (signal) =>
       core.fetch(
@@ -157,6 +164,5 @@ export const shareRoutes = <Services>(
       Effect.flatMap(pathToken, (token) => issuePage(token, loadBindings)),
       capability,
     ),
-    HttpRouter.route('GET', '/api/share/:token/logo', logoResponse(loadBindings), capability),
-    HttpRouter.route('HEAD', '/api/share/:token/logo', logoResponse(loadBindings), capability),
+    HttpRouter.route('*', '/api/share/:token/logo', logoResponse(loadBindings), capability),
   ])
