@@ -48,7 +48,7 @@ export const downloadLogo = function downloadLogo(
       'x-content-type-options': 'nosniff',
     }
     return request.method === 'HEAD'
-      ? HttpServerResponse.empty({ headers })
+      ? HttpServerResponse.empty({ status: object.status, headers })
       : HttpServerResponse.fromWeb(new Response(object.body, { headers }))
   })
 }
