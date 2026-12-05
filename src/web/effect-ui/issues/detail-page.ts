@@ -165,9 +165,11 @@ export const IssueDetailPage = Html.component({
     const listHref = issuesHref(workspaceSlug, projectId)
     const back = html.a.class('underline').attr('href', listHref).children('Back to issues')
     const nav = html.nav.attr('aria-label', 'Issue navigation').children(back)
+    const focused = html.props.reviewFocused ?? false
     const ref = html.p.class('text-text-muted').children(reference)
     const title = html.h1.class('break-words text-2xl font-bold').children(issue.title)
-    const header = html.header.class('space-y-2').children(ref, title)
+    const focusedProject = focused ? html.p.class('wrap-anywhere text-text-muted').children(projectName) : undefined
+    const header = html.header.class('space-y-2').children(ref, title, focusedProject)
     const metadata = html.dl
       .class('grid grid-cols-2 gap-x-2 gap-y-1')
       .children(
@@ -180,7 +182,6 @@ export const IssueDetailPage = Html.component({
         html.dt.children('Assignee'),
         html.dd.children(assignee?.name ?? assignee?.email ?? 'Unassigned'),
       )
-    const focused = html.props.reviewFocused ?? false
     const description = focused ? undefined : IssueDescription(html, { props: html.props })
     const discussion = IssueDiscussion(html, {
       props: { workspaceSlug, projectId, issueId: issue.id, comments, access: html.props.commentAccess },
