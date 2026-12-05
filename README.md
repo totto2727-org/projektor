@@ -139,8 +139,9 @@ read it, argue with it and move it.
 - **Ops** - file attachments, workspaces, projects and members with roles, scoped API
   tokens, share links, installable PWA.
 
-Serverless on your own Cloudflare account: Hono on Workers, D1 for data, KV for cache,
-R2 for attachments. No servers, no containers.
+Runs on your Cloudflare account. Effect HTTP serves the API and Effect UI renders the
+Web interface on Workers. D1 stores application data, KV stores OAuth credentials, and
+R2 stores attachments. No servers or containers to manage.
 
 ## Deploy it
 

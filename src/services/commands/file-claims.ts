@@ -29,11 +29,8 @@ import type { ServiceCtx } from './types.ts'
  * reclaimed by the next claimer the same way a dead agent's claim is. Configurable via
  * FILE_CLAIM_TTL_SECONDS (default 24h); invalid/non-positive values fall back to it.
  *
- * Fix-up: the raw env value is parsed once, in ctxFromHono, into ctx.config —
- * never carried on ServiceCtx as a whole, which (PluginContext being shared by every
- * service and MCP/plugin handler) would otherwise hand every tool every secret and
- * binding. This function is exported so ctxFromHono can reuse the same parsing/default
- * without duplicating it.
+ * Core parses the environment value into the narrow service configuration. The
+ * service context does not expose the environment or its bindings to tools.
  */
 export { SECONDS_PER_DAY as DEFAULT_FILE_CLAIM_TTL_SECONDS } from '#contracts/time.ts'
 

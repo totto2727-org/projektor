@@ -10,6 +10,7 @@ import {
   REGISTRATION_ENDPOINT,
   TOKEN_ENDPOINT,
 } from '#contracts/oauth-provider.ts'
+import type { OAuthFetchHandler } from '#contracts/oauth-provider.ts'
 import { parseRateLimitSetting } from '#contracts/request-rate-limit.ts'
 import type { ApiEnv } from '#types'
 
@@ -61,13 +62,13 @@ export const isOAuthProviderPath = function isOAuthProviderPath(pathname: string
  * revocation on the one token endpoint, which is why the discovery document
  * advertises `revocation_endpoint` as the same path rather than a separate /oauth/revoke.
  */
-export const createOAuthProvider = function createOAuthProvider(app: ExportedHandler<ApiEnv>): OAuthProvider<ApiEnv> {
+export const createOAuthProvider = function createOAuthProvider(app: OAuthFetchHandler<ApiEnv>): OAuthProvider<ApiEnv> {
   return new OAuthProvider<ApiEnv>(providerOptions(app))
 }
 
 // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
 /**
- * The provider serves these endpoints before Hono's rate limiter.
+ * These endpoints enter the OAuth provider before the Effect HTTP router.
  *
  * @param {Request} request The OAuth request received by the Worker.
  * @param {ApiEnv} env The API bindings and settings for the request counter.
