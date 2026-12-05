@@ -1,12 +1,14 @@
-import { Effect, Schema } from 'effect'
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { Predicate } from 'effect'
+import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
-import { loadMigrations } from '#db/test/helpers'
+import { runInOrder } from '#tests/run-effect.ts'
+import { sqliteRowFields, sqliteRowsFields } from '#tests/sqlite-records.ts'
 
-import { makeRequestServices, RequestServices } from '../../request'
-import { createTestResources, testEnvironment } from '../../server/test/resources'
-import { createTestDatabase } from '../../test/database'
-import {
+import { wikiPageInput } from './test/action-environment.ts'
+import type { WikiActionDatabase } from './test/action-environment.ts'
+import { fixture, closeDatabases } from './test/registered-wiki-action.ts'
+
+const {
   createWikiPage,
   deleteWikiAttachment,
   discardWikiDraft,
@@ -22,579 +24,572 @@ import {
   saveWikiPage,
   trashWikiPage,
   verifyWikiPage,
-} from './actions'
+} = await import('./actions.ts')
 
-type Definition = {
-  input: Schema.Decoder<unknown>
-  handler: (input: never) => Effect.Effect<unknown, unknown, RequestServices>
+const initialGuideDraft = {
+  ...wikiPageInput('team', 'guide'),
+  // oxlint-disable-next-line unicorn/no-null -- The command requires an explicit no-head precondition for the first draft.
+  expectedDraftRevision: null,
 }
-const definitions = vi.hoisted(() => new Map<unknown, Definition>())
-vi.mock('@effront/core/workers', async () => {
-  const { Effect } = await import('effect')
-  return { getWorkersRequestContext: () => Effect.die('No Workers runtime in handler unit tests') }
-})
-vi.mock('../../effront', () => ({
-  EFFRONT: {
-    ServerFn: {
-      make: (definition: Definition) => {
-        const operation = () => undefined
-        definitions.set(operation, definition)
-        return operation
-      },
-    },
-  },
-}))
-const databases: ReturnType<typeof createTestDatabase>[] = []
-afterEach(() => {
-  for (const database of databases.splice(0)) database.close()
-})
-async function fixture(
-  options: {
-    origin?: string
-    pageProject?: string
-    inaccessible?: boolean
-    archived?: boolean
-    role?: 'owner' | 'admin' | 'member' | 'viewer'
-    granted?: boolean
-    auth?: 'dev' | 'public' | 'pk'
-  } = {},
-) {
-  const database = createTestDatabase()
-  databases.push(database)
-  // The shared relational fixture skips FTS-dependent migrations for portability.
-  // Wiki commands exercise real FTS5 here using those exact maintained statements.
-  for (const migration of loadMigrations()) {
-    for (const statement of migration.replace(/--[^\n]*/g, '').split(';')) {
-      if (/\bwiki_fts(?:_new)?\b/i.test(statement)) database.sqlite.exec(statement)
-    }
-  }
-  database.sqlite.exec(`
-    INSERT INTO workspaces (id,name,slug,created_at) VALUES ('workspace','Team','team',1),('foreign-workspace','Foreign','foreign',1);
-    INSERT INTO users (id,email,name,created_at) VALUES ('user','alice@example.test','Alice',1),('other-user','other@example.test','Other',1);
-    INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES ('workspace','user','member',1);
-    INSERT INTO projects (id,workspace_id,name,key,slug,created_at,updated_at) VALUES ('00000000-0000-4000-8000-000000000002','workspace','Source','SRC','source',1,1);
-    INSERT INTO wiki_pages (id,workspace_id,slug,title,content,created_by_id,updated_by_id,created_at,updated_at) VALUES
-      ('00000000-0000-4000-8000-000000000001','workspace','guide','Guide','Body','user','user',1,1),('foreign-page','foreign-workspace','guide','Foreign Guide','Secret','user','user',1,1);
-    INSERT INTO wiki_revisions (id,page_id,content,author_id,created_at) VALUES ('revision','00000000-0000-4000-8000-000000000001','Body','user',1),('foreign-revision','foreign-page','Secret','user',1);
-  `)
-  if (options.pageProject)
-    database.sqlite
-      .prepare("UPDATE wiki_pages SET project_id = ? WHERE id = '00000000-0000-4000-8000-000000000001'")
-      .run(options.pageProject)
-  if (options.archived)
-    database.sqlite.exec("UPDATE projects SET archived_at = 2 WHERE id = '00000000-0000-4000-8000-000000000002'")
-  if (options.role)
-    database.sqlite.prepare("UPDATE workspace_members SET role = ? WHERE user_id = 'user'").run(options.role)
-  if (options.granted || (options.pageProject && !options.archived && !options.inaccessible))
-    database.sqlite.exec(`
-      INSERT INTO user_groups (id,workspace_id,name,created_at) VALUES ('group','workspace','Readers',1);
-      INSERT INTO user_group_members (group_id,user_id,added_by,added_at) VALUES ('group','user','user',1);
-      INSERT INTO group_project_grants (group_id,project_id,role) VALUES ('group','00000000-0000-4000-8000-000000000002','member');
-    `)
-  const resources = createTestResources()
-  const invalidate = vi.fn()
-  const request = new Request('https://app.test/_effront/function', {
-    method: 'POST',
-    headers: { Origin: options.origin ?? 'https://app.test' },
-  })
-  const native = await Effect.runPromise(
-    makeRequestServices(
-      request,
-      testEnvironment(database.db, 'alice@example.test', {
-        KV: resources.kv,
-        R2: resources.r2,
-        OAUTH_KV: resources.oauthKv,
-      }),
-    ),
-  )
-  const services = {
-    ...native,
-    scope: (selection?: Parameters<typeof native.scope>[0]) =>
-      native
-        .scope(selection)
-        .pipe(
-          Effect.map((scope) =>
-            options.auth && options.auth !== 'dev'
-              ? { ...scope, auth: { kind: 'human' as const, method: options.auth } }
-              : scope,
-          ),
-        ),
-    invalidate: native.invalidate.pipe(Effect.andThen(Effect.sync(invalidate))),
-  }
-  function run(operation: unknown, input: unknown) {
-    const definition = definitions.get(operation)
-    if (!definition) throw new Error('Missing operation definition')
-    return Effect.runPromise(
-      Schema.decodeUnknownEffect(definition.input)(input).pipe(
-        Effect.flatMap((value) => definition.handler(value as never)),
-        Effect.provideService(RequestServices, services),
-      ),
-    )
-  }
-  return { run, invalidate, sqlite: database.sqlite, resources }
+const stringValue: unknown = expect.any(String)
+const timestamp: unknown = expect.any(Number)
+const verification: unknown = expect.stringContaining('verified_by: alice@example.test')
+const readGuideContent = function readGuideContent(
+  sqlite: WikiActionDatabase['sqlite'],
+): ReturnType<typeof sqliteRowFields> {
+  const row = sqlite.prepare("SELECT content FROM wiki_pages WHERE id = '00000000-0000-4000-8000-000000000001'").get()
+  return sqliteRowFields(row)
 }
-describe('Wiki semantic ServerFn contracts', () => {
-  it('requires browser draft preconditions and returns conflicts without altering a newer draft', async () => {
-    const test = await fixture()
+
+describe('wiki semantic ServerFn contracts', () => {
+  afterEach(closeDatabases)
+
+  test('requires browser draft preconditions and returns conflicts without altering a newer draft', async () => {
+    expect.hasAssertions()
+    const { run, sqlite } = await fixture()
     await expect(
-      test.run(saveWikiDraft, { workspaceSlug: 'team', slug: 'guide', title: 'Missing token', content: 'No write' }),
-    ).rejects.toThrow()
-    expect(test.sqlite.prepare('SELECT count(*) AS count FROM wiki_drafts').get()).toEqual({ count: 0 })
-    expect(await test.run(getWikiDraftState, { workspaceSlug: 'team', slug: 'guide' })).toEqual({
+      run(saveWikiDraft, { ...wikiPageInput('team', 'guide'), content: 'No write', title: 'Missing token' }),
+    ).rejects.toThrow('["expectedDraftRevision"]')
+    expect(sqliteRowFields(sqlite.prepare('SELECT count(*) AS count FROM wiki_drafts').get())).toStrictEqual({
+      count: 0,
+    })
+    await expect(run(getWikiDraftState, wikiPageInput('team', 'guide'))).resolves.toStrictEqual({
       ok: true,
+      // oxlint-disable-next-line unicorn/no-null -- A successful lookup with no stored draft returns explicit null for the draft and its head.
       value: { draft: null, revision: null },
     })
-    await test.run(saveWikiDraft, {
-      workspaceSlug: 'team',
-      slug: 'guide',
-      title: 'Newer',
+    await run(saveWikiDraft, {
       content: 'Keep B',
-      expectedDraftRevision: null,
+      ...initialGuideDraft,
+      title: 'Newer',
     })
-    const head = test.sqlite.prepare('SELECT revision FROM wiki_draft_heads').get()?.revision
-    for (const operation of [saveWikiDraft, discardWikiDraft, saveWikiPage]) {
-      expect(
-        await test.run(operation, {
-          workspaceSlug: 'team',
-          slug: 'guide',
-          title: 'Stale',
-          content: 'Late A',
+    const head = sqlite.prepare('SELECT revision FROM wiki_draft_heads').get()?.revision
+    await runInOrder([saveWikiDraft, discardWikiDraft, saveWikiPage], async (operation): Promise<void> => {
+      await expect(
+        run(operation, {
           baseRevisionId: 'revision',
-          expectedDraftRevision: null,
+          content: 'Late A',
+          ...initialGuideDraft,
+          title: 'Stale',
         }),
-      ).toMatchObject({ ok: false, status: 409 })
-    }
-    expect(await test.run(getWikiDraftState, { workspaceSlug: 'team', slug: 'guide' })).toMatchObject({
+      ).resolves.toMatchObject({ ok: false, status: 409 })
+    })
+    await expect(run(getWikiDraftState, wikiPageInput('team', 'guide'))).resolves.toMatchObject({
       ok: true,
       value: { revision: head, draft: { content: 'Keep B' } },
     })
     expect(
-      test.sqlite
-        .prepare('SELECT content FROM wiki_pages WHERE slug = ? AND workspace_id = ?')
-        .get('guide', 'workspace'),
-    ).toEqual({ content: 'Body' })
+      sqliteRowFields(
+        sqlite.prepare('SELECT content FROM wiki_pages WHERE slug = ? AND workspace_id = ?').get('guide', 'workspace'),
+      ),
+    ).toStrictEqual({ content: 'Body' })
   })
-  it.each(['owner', 'admin', 'member'] as const)(
+
+  test.each(['owner', 'admin', 'member'] as const)(
     'reads archived project pages, revisions and personal drafts from a workspace-only selector for %s',
     async (role) => {
-      const test = await fixture({
+      const testFixture = await fixture({
         pageProject: '00000000-0000-4000-8000-000000000002',
         archived: true,
         role,
         granted: role === 'member',
       })
-      expect(await test.run(getWikiPage, { workspaceSlug: 'team', slug: 'guide' })).toMatchObject({
+      await expect(testFixture.run(getWikiPage, wikiPageInput('team', 'guide'))).resolves.toMatchObject({
         ok: true,
         value: { id: '00000000-0000-4000-8000-000000000001', project_id: '00000000-0000-4000-8000-000000000002' },
       })
-      expect(
-        await test.run(getWikiRevisionDiff, {
-          workspaceSlug: 'team',
-          slug: 'guide',
-          revisionId: 'revision',
-        }),
-      ).toMatchObject({ ok: true, value: { diff: expect.any(String) } })
-      expect(await test.run(getWikiDraft, { workspaceSlug: 'team', slug: 'guide' })).toEqual({
+      await expect(
+        testFixture.run(getWikiRevisionDiff, { ...wikiPageInput('team', 'guide'), revisionId: 'revision' }),
+      ).resolves.toMatchObject({ ok: true, value: { diff: stringValue } })
+      await expect(testFixture.run(getWikiDraft, wikiPageInput('team', 'guide'))).resolves.toStrictEqual({
         ok: true,
+        // oxlint-disable-next-line unicorn/no-null -- The draft API returns a successful null payload when the selected user has no draft.
         value: null,
       })
-      expect(test.sqlite.prepare('SELECT COUNT(*) AS count FROM wiki_pages').get()).toEqual({ count: 2 })
-      expect(test.invalidate).not.toHaveBeenCalled()
+      expect(
+        sqliteRowFields(testFixture.sqlite.prepare('SELECT COUNT(*) AS count FROM wiki_pages').get()),
+      ).toStrictEqual({
+        count: 2,
+      })
+      expect(testFixture.invalidate).not.toHaveBeenCalled()
     },
   )
-  it("does not grant an archived project's page or revision to an ungranted member", async () => {
-    const test = await fixture({ pageProject: '00000000-0000-4000-8000-000000000002', archived: true })
-    for (const operation of [getWikiPage, getWikiDraft, getWikiRevisionDiff]) {
-      expect(await test.run(operation, { workspaceSlug: 'team', slug: 'guide', revisionId: 'revision' })).toMatchObject(
-        { ok: false, status: 404 },
-      )
-    }
+
+  test("does not grant an archived project's page or revision to an ungranted member", async () => {
+    expect.hasAssertions()
+    const testFixture = await fixture({ archived: true, pageProject: '00000000-0000-4000-8000-000000000002' })
+    await runInOrder([getWikiPage, getWikiDraft, getWikiRevisionDiff], async (operation): Promise<void> => {
+      await expect(
+        testFixture.run(operation, { ...wikiPageInput('team', 'guide'), revisionId: 'revision' }),
+      ).resolves.toMatchObject({ ok: false, status: 404 })
+    })
   })
-  it('rejects cross-origin writes before any backend request and invalidates failed mutation scope', async () => {
-    const test = await fixture({ origin: 'https://attacker.test' })
-    expect(
-      await test.run(saveWikiPage, {
-        expectedDraftRevision: null,
-        workspaceSlug: 'team',
-        slug: 'guide',
-        title: 'Draft',
-        content: 'Body',
+})
+
+describe('wiki mutation authorization', () => {
+  afterEach(closeDatabases)
+
+  test('rejects cross-origin writes before any backend request and invalidates failed mutation scope', async () => {
+    const testFixture = await fixture({ origin: 'https://attacker.test' })
+    await expect(
+      testFixture.run(saveWikiPage, {
         baseRevisionId: 'revision',
-      }),
-    ).toEqual({ ok: false, status: 403, message: expect.any(String) })
-    expect(
-      test.sqlite
-        .prepare("SELECT title, content FROM wiki_pages WHERE id = '00000000-0000-4000-8000-000000000001'")
-        .get(),
-    ).toEqual({
-      title: 'Guide',
-      content: 'Body',
-    })
-    expect(test.invalidate).toHaveBeenCalledTimes(1)
-  })
-  it('rejects an unauthorized workspace before constructing a backend mutation', async () => {
-    const test = await fixture()
-    expect(
-      await test.run(saveWikiPage, {
-        expectedDraftRevision: null,
-        workspaceSlug: 'other',
-        slug: 'guide',
-        title: 'Draft',
         content: 'Body',
+        ...initialGuideDraft,
+        title: 'Draft',
       }),
-    ).toEqual({ ok: false, status: 403, message: expect.any(String) })
+    ).resolves.toStrictEqual({ message: 'A same-origin mutation request is required.', ok: false, status: 403 })
     expect(
-      test.sqlite
-        .prepare("SELECT title, content FROM wiki_pages WHERE id = '00000000-0000-4000-8000-000000000001'")
-        .get(),
-    ).toEqual({
-      title: 'Guide',
+      sqliteRowFields(
+        testFixture.sqlite
+          .prepare("SELECT title, content FROM wiki_pages WHERE id = '00000000-0000-4000-8000-000000000001'")
+          .get(),
+      ),
+    ).toStrictEqual({
       content: 'Body',
+      title: 'Guide',
+    })
+    expect(testFixture.invalidate).toHaveBeenCalledOnce()
+  })
+
+  test('rejects an unauthorized workspace before constructing a backend mutation', async () => {
+    const testFixture = await fixture()
+    await expect(
+      testFixture.run(saveWikiPage, {
+        content: 'Body',
+        ...initialGuideDraft,
+        title: 'Draft',
+        workspaceSlug: 'other',
+      }),
+    ).resolves.toStrictEqual({ message: 'Selected workspace is not accessible.', ok: false, status: 403 })
+    expect(
+      sqliteRowFields(
+        testFixture.sqlite
+          .prepare("SELECT title, content FROM wiki_pages WHERE id = '00000000-0000-4000-8000-000000000001'")
+          .get(),
+      ),
+    ).toStrictEqual({
+      content: 'Body',
+      title: 'Guide',
     })
   })
-  it('keeps 409 conflict revision/diff details and does not clear a personal draft after failed save', async () => {
-    const test = await fixture()
-    test.sqlite.exec(`
+
+  test('keeps 409 conflict revision/diff details and does not clear a personal draft after failed save', async () => {
+    const testFixture = await fixture()
+    testFixture.sqlite.exec(`
       INSERT INTO wiki_revisions (id,page_id,content,author_id,created_at) VALUES ('latest','00000000-0000-4000-8000-000000000001','Body','user',2);
       UPDATE wiki_pages SET content = 'Concurrent edit' WHERE id = '00000000-0000-4000-8000-000000000001';
       INSERT INTO wiki_drafts (id,workspace_id,user_id,page_id,title,content,base_revision_id,updated_at) VALUES ('mine','workspace','user','00000000-0000-4000-8000-000000000001','My title','Mine','revision',2);
     `)
-    expect(
-      await test.run(saveWikiPage, {
-        expectedDraftRevision: null,
-        workspaceSlug: 'team',
-        slug: 'guide',
-        title: 'My title',
-        content: 'Mine',
+    await expect(
+      testFixture.run(saveWikiPage, {
         baseRevisionId: 'revision',
+        content: 'Mine',
+        ...initialGuideDraft,
+        title: 'My title',
       }),
-    ).toEqual({
+    ).resolves.toStrictEqual({
+      details: { currentRevisionId: 'latest', diff: '--- base\n+++ current\n@@ -1,1 +1,1 @@\n-Body\n+Concurrent edit' },
+      message: 'Wiki page has been modified since baseRevisionId; rebase and retry',
       ok: false,
       status: 409,
-      message: 'Wiki page has been modified since baseRevisionId; rebase and retry',
-      details: { currentRevisionId: 'latest', diff: '--- base\n+++ current\n@@ -1,1 +1,1 @@\n-Body\n+Concurrent edit' },
     })
-    expect(
-      test.sqlite.prepare("SELECT content FROM wiki_pages WHERE id = '00000000-0000-4000-8000-000000000001'").get(),
-    ).toEqual({
+    expect(readGuideContent(testFixture.sqlite)).toStrictEqual({
       content: 'Concurrent edit',
     })
-    expect(test.sqlite.prepare("SELECT content FROM wiki_drafts WHERE id = 'mine'").get()).toEqual({ content: 'Mine' })
-    expect(test.invalidate).toHaveBeenCalledTimes(1)
+    expect(
+      sqliteRowFields(testFixture.sqlite.prepare("SELECT content FROM wiki_drafts WHERE id = 'mine'").get()),
+    ).toStrictEqual({ content: 'Mine' })
+    expect(testFixture.invalidate).toHaveBeenCalledOnce()
   })
-  it('reads a draft without invalidating and resolves the explicit authorized workspace', async () => {
-    const test = await fixture()
-    expect(await test.run(getWikiDraft, { workspaceSlug: 'team', slug: 'guide' })).toEqual({
+})
+
+describe('wiki authorized read models', () => {
+  afterEach(closeDatabases)
+
+  test('reads a draft without invalidating and resolves the explicit authorized workspace', async () => {
+    const testFixture = await fixture()
+    await expect(testFixture.run(getWikiDraft, wikiPageInput('team', 'guide'))).resolves.toStrictEqual({
       ok: true,
+      // oxlint-disable-next-line unicorn/no-null -- The draft API returns a successful null payload when the selected user has no draft.
       value: null,
     })
-    expect(test.invalidate).not.toHaveBeenCalled()
+    expect(testFixture.invalidate).not.toHaveBeenCalled()
   })
-  it('duplicates server-authorized content and preserves the source entity project', async () => {
-    const test = await fixture({ pageProject: '00000000-0000-4000-8000-000000000002' })
-    expect(await test.run(duplicateWikiPage, { workspaceSlug: 'team', slug: 'guide' })).toEqual({
-      ok: true,
-      value: { id: expect.any(String), slug: expect.stringMatching(/^guide-copy-/) },
-    })
-    expect(
-      test.sqlite
-        .prepare("SELECT title, content, project_id, parent_id FROM wiki_pages WHERE slug LIKE 'guide-copy-%'")
-        .get(),
-    ).toEqual({
-      title: 'Guide (copy)',
+
+  test('duplicates server-authorized content and preserves the source entity project', async () => {
+    const testFixture = await fixture({ pageProject: '00000000-0000-4000-8000-000000000002' })
+    const result = await testFixture.run(duplicateWikiPage, wikiPageInput('team', 'guide'))
+    const copy = testFixture.sqlite
+      .prepare("SELECT id,slug,title,content,project_id,parent_id FROM wiki_pages WHERE slug GLOB 'guide-copy-*'")
+      .get()
+    assert(Predicate.isString(copy?.id), 'Expected persisted Wiki copy.')
+    const { id, slug, ...fields } = copy
+    expect(result).toStrictEqual({ ok: true, value: { id, slug } })
+    expect(fields).toStrictEqual({
       content: 'Body',
-      project_id: '00000000-0000-4000-8000-000000000002',
+      // oxlint-disable-next-line unicorn/no-null -- SQLite represents a root-level wiki page with a NULL parent.
       parent_id: null,
+      project_id: '00000000-0000-4000-8000-000000000002',
+      title: 'Guide (copy)',
     })
-    expect(test.invalidate).toHaveBeenCalledTimes(1)
+    expect(testFixture.invalidate).toHaveBeenCalledOnce()
   })
-  it("reads the actual page DTO/revision pointer and only the current user's draft directly", async () => {
-    const test = await fixture()
-    expect(await test.run(getWikiPage, { workspaceSlug: 'team', slug: 'guide' })).toMatchObject({
+
+  test("reads the actual page DTO/revision pointer and only the current user's draft directly", async () => {
+    const testFixture = await fixture()
+    await expect(testFixture.run(getWikiPage, wikiPageInput('team', 'guide'))).resolves.toMatchObject({
       ok: true,
-      value: { id: '00000000-0000-4000-8000-000000000001', content: 'Body', revisionId: 'revision', freshness: null },
+      value: {
+        content: 'Body',
+        // oxlint-disable-next-line unicorn/no-null -- The page DTO has explicit null freshness for unscheduled verification.
+        freshness: null,
+        id: '00000000-0000-4000-8000-000000000001',
+        revisionId: 'revision',
+      },
     })
-    test.sqlite.exec(
+    testFixture.sqlite.exec(
       `INSERT INTO wiki_drafts (id,workspace_id,user_id,page_id,title,content,base_revision_id,updated_at) VALUES ('mine','workspace','user','00000000-0000-4000-8000-000000000001','Mine','Personal','revision',2),('theirs','workspace','other-user','00000000-0000-4000-8000-000000000001','Secret','Private','revision',3)`,
     )
-    expect(await test.run(getWikiDraft, { workspaceSlug: 'team', slug: 'guide' })).toEqual({
+    await expect(testFixture.run(getWikiDraft, wikiPageInput('team', 'guide'))).resolves.toStrictEqual({
       ok: true,
-      value: { title: 'Mine', content: 'Personal', baseRevisionId: 'revision', updatedAt: 2 },
+      value: { baseRevisionId: 'revision', content: 'Personal', title: 'Mine', updatedAt: 2 },
     })
-    expect(test.invalidate).not.toHaveBeenCalled()
+    expect(testFixture.invalidate).not.toHaveBeenCalled()
   })
-  it('re-authorizes the actual entity project rather than trusting a page selector', async () => {
-    const test = await fixture({ pageProject: '00000000-0000-4000-8000-000000000002', inaccessible: true })
-    for (const operation of [getWikiPage, getWikiDraft, duplicateWikiPage])
-      expect(await test.run(operation, { workspaceSlug: 'team', slug: 'guide' })).toMatchObject({
+
+  test('re-authorizes the actual entity project rather than trusting a page selector', async () => {
+    expect.hasAssertions()
+    const testFixture = await fixture({ inaccessible: true, pageProject: '00000000-0000-4000-8000-000000000002' })
+    await runInOrder([getWikiPage, getWikiDraft, duplicateWikiPage], async (operation): Promise<void> => {
+      await expect(testFixture.run(operation, wikiPageInput('team', 'guide'))).resolves.toMatchObject({
         ok: false,
         status: 404,
       })
+    })
     expect(
-      test.sqlite
-        .prepare("SELECT title, content FROM wiki_pages WHERE id = '00000000-0000-4000-8000-000000000001'")
-        .get(),
-    ).toEqual({
-      title: 'Guide',
+      sqliteRowFields(
+        testFixture.sqlite
+          .prepare("SELECT title, content FROM wiki_pages WHERE id = '00000000-0000-4000-8000-000000000001'")
+          .get(),
+      ),
+    ).toStrictEqual({
       content: 'Body',
+      title: 'Guide',
     })
   })
-  it('binds revision diffs and restore reads to the authorized page and workspace', async () => {
-    const test = await fixture()
-    test.sqlite.exec("UPDATE wiki_pages SET content = 'Current' WHERE id = '00000000-0000-4000-8000-000000000001'")
-    expect(
-      await test.run(getWikiRevisionDiff, {
-        workspaceSlug: 'team',
-        slug: 'guide',
-        revisionId: 'revision',
-      }),
-    ).toEqual({
+})
+
+describe('wiki revision restoration', () => {
+  afterEach(closeDatabases)
+
+  test('binds revision diffs and restore reads to the authorized page and workspace', async () => {
+    expect.hasAssertions()
+    const testFixture = await fixture()
+    testFixture.sqlite.exec(
+      "UPDATE wiki_pages SET content = 'Current' WHERE id = '00000000-0000-4000-8000-000000000001'",
+    )
+    await expect(
+      testFixture.run(getWikiRevisionDiff, { ...wikiPageInput('team', 'guide'), revisionId: 'revision' }),
+    ).resolves.toStrictEqual({
       ok: true,
       value: { diff: '--- base\n+++ current\n@@ -1,1 +1,1 @@\n-Body\n+Current' },
     })
-    for (const operation of [getWikiRevisionDiff, restoreWikiRevision])
-      expect(
-        await test.run(operation, {
-          workspaceSlug: 'team',
-          slug: 'guide',
-          revisionId: 'foreign-revision',
+    await runInOrder([getWikiRevisionDiff, restoreWikiRevision], async (operation): Promise<void> => {
+      await expect(
+        testFixture.run(operation, {
+          ...wikiPageInput('team', 'guide'),
           baseRevisionId: 'revision',
+          revisionId: 'foreign-revision',
         }),
-      ).toMatchObject({ ok: false, status: 404 })
-    expect(
-      test.sqlite.prepare("SELECT content FROM wiki_pages WHERE id = '00000000-0000-4000-8000-000000000001'").get(),
-    ).toEqual({
+      ).resolves.toMatchObject({ ok: false, status: 404 })
+    })
+    expect(readGuideContent(testFixture.sqlite)).toStrictEqual({
       content: 'Current',
     })
-    expect(
-      await test.run(restoreWikiRevision, {
-        workspaceSlug: 'team',
-        slug: 'guide',
-        revisionId: 'revision',
+    await expect(
+      testFixture.run(restoreWikiRevision, {
+        ...wikiPageInput('team', 'guide'),
         baseRevisionId: 'revision',
+        revisionId: 'revision',
       }),
-    ).toEqual({ ok: true, value: { ok: true } })
+    ).resolves.toStrictEqual({ ok: true, value: { ok: true } })
+    expect(readGuideContent(testFixture.sqlite)).toStrictEqual({ content: 'Body' })
     expect(
-      test.sqlite.prepare("SELECT content FROM wiki_pages WHERE id = '00000000-0000-4000-8000-000000000001'").get(),
-    ).toEqual({ content: 'Body' })
-    expect(
-      test.sqlite
-        .prepare(
-          "SELECT summary FROM wiki_revisions WHERE page_id = '00000000-0000-4000-8000-000000000001' ORDER BY rowid DESC LIMIT 1",
-        )
-        .get(),
-    ).toEqual({
+      sqliteRowFields(
+        testFixture.sqlite
+          .prepare(
+            "SELECT summary FROM wiki_revisions WHERE page_id = '00000000-0000-4000-8000-000000000001' ORDER BY rowid DESC LIMIT 1",
+          )
+          .get(),
+      ),
+    ).toStrictEqual({
       summary: 'Restored from revision dated 1970-01-01T00:00:01.000Z',
     })
   })
-  it.each([
-    [createWikiPage, { title: 'New', slug: 'new-page' }],
+})
+
+describe('wiki mutation preconditions', () => {
+  afterEach(closeDatabases)
+
+  test.each([
+    [createWikiPage, { slug: 'new-page', title: 'New' }],
     [duplicateWikiPage, { slug: 'guide' }],
-    [
-      saveWikiPage,
-      { expectedDraftRevision: null, slug: 'guide', title: 'New', content: 'New', baseRevisionId: 'revision' },
-    ],
-    [saveWikiDraft, { expectedDraftRevision: null, slug: 'guide', title: 'Draft', content: 'Draft' }],
-    [discardWikiDraft, { expectedDraftRevision: null, slug: 'guide' }],
-    [moveWikiPage, { slug: 'guide', parentId: null }],
+    [saveWikiPage, { baseRevisionId: 'revision', content: 'New', ...initialGuideDraft, title: 'New' }],
+    [saveWikiDraft, { content: 'Draft', ...initialGuideDraft, title: 'Draft' }],
+    [discardWikiDraft, { ...initialGuideDraft }],
+    // oxlint-disable-next-line unicorn/no-null -- Moving a page to the root requires clearing its parent explicitly.
+    [moveWikiPage, { parentId: null, slug: 'guide' }],
     [verifyWikiPage, { slug: 'guide' }],
     [trashWikiPage, { slug: 'guide' }],
     [restoreTrashedWikiPage, { pageId: '00000000-0000-4000-8000-000000000001' }],
-    [restoreWikiRevision, { slug: 'guide', revisionId: 'revision', baseRevisionId: 'revision' }],
+    [restoreWikiRevision, { baseRevisionId: 'revision', revisionId: 'revision', slug: 'guide' }],
     [deleteWikiAttachment, { attachmentId: 'attachment' }],
   ])('checks same-origin before the explicit command and invalidates failures %#', async (operation, input) => {
-    const test = await fixture({ origin: 'https://attacker.test' })
-    expect(await test.run(operation, { workspaceSlug: 'team', ...input })).toMatchObject({ ok: false, status: 403 })
-    expect(
-      test.sqlite
-        .prepare(
-          "SELECT title, content, deleted_at, version FROM wiki_pages WHERE id = '00000000-0000-4000-8000-000000000001'",
-        )
-        .get(),
-    ).toEqual({ title: 'Guide', content: 'Body', deleted_at: null, version: 0 })
-    expect(test.invalidate).toHaveBeenCalledTimes(1)
-  })
-  it.each(['public', 'pk'] as const)('does not grant browser mutation capabilities to %s principals', async (auth) => {
-    const test = await fixture({ auth })
-    expect(
-      await test.run(saveWikiPage, {
-        expectedDraftRevision: null,
-        workspaceSlug: 'team',
-        slug: 'guide',
-        title: 'New',
-        content: 'New',
-      }),
-    ).toMatchObject({ ok: false, status: 403 })
-    expect(
-      test.sqlite.prepare("SELECT content FROM wiki_pages WHERE id = '00000000-0000-4000-8000-000000000001'").get(),
-    ).toEqual({ content: 'Body' })
-  })
-  it('publishes canonical content through real commands and clears only the current user draft', async () => {
-    const test = await fixture()
-    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Wiki must not use HTTP'))
-    expect(
-      await test.run(saveWikiDraft, {
-        expectedDraftRevision: null,
-        workspaceSlug: 'team',
-        slug: 'guide',
-        title: 'Draft',
-        content: 'Mine',
-        baseRevisionId: 'revision',
-      }),
-    ).toMatchObject({
-      ok: true,
-      value: { ok: true, pageId: '00000000-0000-4000-8000-000000000001', updatedAt: expect.any(Number) },
+    const testFixture = await fixture({ origin: 'https://attacker.test' })
+    await expect(testFixture.run(operation, { workspaceSlug: 'team', ...input })).resolves.toMatchObject({
+      ok: false,
+      status: 403,
     })
-    test.sqlite.exec(
+    expect(
+      sqliteRowFields(
+        testFixture.sqlite
+          .prepare(
+            "SELECT title, content, deleted_at, version FROM wiki_pages WHERE id = '00000000-0000-4000-8000-000000000001'",
+          )
+          .get(),
+      ),
+      // oxlint-disable-next-line unicorn/no-null -- A rejected mutation must leave the SQL deletion timestamp NULL.
+    ).toStrictEqual({ content: 'Body', deleted_at: null, title: 'Guide', version: 0 })
+    expect(testFixture.invalidate).toHaveBeenCalledOnce()
+  })
+
+  test.each(['public', 'pk'] as const)(
+    'does not grant browser mutation capabilities to %s principals',
+    async (auth) => {
+      const testFixture = await fixture({ auth })
+      await expect(
+        testFixture.run(saveWikiPage, {
+          content: 'New',
+          ...initialGuideDraft,
+          title: 'New',
+        }),
+      ).resolves.toMatchObject({ ok: false, status: 403 })
+      expect(readGuideContent(testFixture.sqlite)).toStrictEqual({ content: 'Body' })
+    },
+  )
+
+  test.each([
+    ['missing', {}, { outcome: { ok: true }, content: 'Updated body' }],
+    // oxlint-disable-next-line unicorn/no-null -- An explicit no-revision precondition differs from omission on a versioned page.
+    ['null', { baseRevisionId: null }, { outcome: { ok: false, status: 409 }, content: 'Body' }],
+    ['undefined', { baseRevisionId: undefined }, { outcome: { ok: false, status: 409 }, content: 'Body' }],
+    ['matching', { baseRevisionId: 'revision' }, { outcome: { ok: true }, content: 'Updated body' }],
+    ['stale', { baseRevisionId: 'stale-revision' }, { outcome: { ok: false, status: 400 }, content: 'Body' }],
+  ])(
+    'honors %s publication revision precondition through the real command',
+    async (_label, condition, { outcome, content }) => {
+      const testFixture = await fixture()
+      const result = await testFixture.run(saveWikiPage, {
+        title: 'Published',
+        content: 'Updated body',
+        ...initialGuideDraft,
+        ...condition,
+      })
+      expect(result).toMatchObject(outcome)
+      expect(readGuideContent(testFixture.sqlite)).toStrictEqual({ content })
+    },
+  )
+})
+
+describe('wiki publication and page lifecycle', () => {
+  afterEach(closeDatabases)
+
+  test('publishes canonical content through real commands and clears only the current user draft', async () => {
+    const testFixture = await fixture()
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue('Unexpected Wiki HTTP call')
+    await expect(
+      testFixture.run(saveWikiDraft, {
+        baseRevisionId: 'revision',
+        content: 'Mine',
+        ...initialGuideDraft,
+        title: 'Draft',
+      }),
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { ok: true, pageId: '00000000-0000-4000-8000-000000000001', updatedAt: timestamp },
+    })
+    testFixture.sqlite.exec(
       "INSERT INTO wiki_drafts (id,workspace_id,user_id,page_id,title,content,base_revision_id,updated_at) VALUES ('theirs','workspace','other-user','00000000-0000-4000-8000-000000000001','Secret','Private','revision',3)",
     )
-    expect(
-      await test.run(saveWikiPage, {
-        expectedDraftRevision: test.sqlite.prepare('SELECT revision FROM wiki_draft_heads').get()?.revision,
+    await expect(
+      testFixture.run(saveWikiPage, {
+        expectedDraftRevision: testFixture.sqlite.prepare('SELECT revision FROM wiki_draft_heads').get()?.revision,
         workspaceSlug: 'team',
         slug: 'guide',
         title: 'Published',
         content: '## Canonical\n\n**Body**',
         baseRevisionId: 'revision',
       }),
-    ).toEqual({ ok: true, value: { ok: true, draftRevision: expect.any(String) } })
-    expect(await test.run(getWikiPage, { workspaceSlug: 'team', slug: 'guide' })).toMatchObject({
+    ).resolves.toStrictEqual({ ok: true, value: { draftRevision: stringValue, ok: true } })
+    await expect(testFixture.run(getWikiPage, wikiPageInput('team', 'guide'))).resolves.toMatchObject({
       ok: true,
-      value: { title: 'Published', content: '## Canonical\n\n**Body**', revisionId: expect.any(String) },
-    })
-    expect(test.sqlite.prepare('SELECT user_id, content FROM wiki_drafts').all()).toEqual([
-      { user_id: 'other-user', content: 'Private' },
-    ])
-    expect(fetch).not.toHaveBeenCalled()
-    expect(test.invalidate).toHaveBeenCalledTimes(2)
-  })
-  it('moves, verifies, cascades trash and restores real wiki records', async () => {
-    const test = await fixture({ role: 'owner' })
-    expect(
-      await test.run(createWikiPage, {
-        workspaceSlug: 'team',
-        title: 'Child',
-        slug: 'child',
-        parentId: '00000000-0000-4000-8000-000000000001',
-        content: 'Child body',
-      }),
-    ).toMatchObject({ ok: true, value: { id: expect.any(String), slug: 'child' } })
-    expect(await test.run(moveWikiPage, { workspaceSlug: 'team', slug: 'child', parentId: null })).toEqual({
-      ok: true,
-      value: { ok: true },
-    })
-    expect(test.sqlite.prepare("SELECT parent_id FROM wiki_pages WHERE slug = 'child'").get()).toEqual({
-      parent_id: null,
+      value: { content: '## Canonical\n\n**Body**', revisionId: stringValue, title: 'Published' },
     })
     expect(
-      await test.run(moveWikiPage, {
-        workspaceSlug: 'team',
-        slug: 'child',
-        parentId: '00000000-0000-4000-8000-000000000001',
-      }),
-    ).toEqual({
-      ok: true,
-      value: { ok: true },
-    })
-    expect(await test.run(verifyWikiPage, { workspaceSlug: 'team', slug: 'guide' })).toMatchObject({
-      ok: true,
-      value: { ok: true, verifiedBy: 'alice@example.test', verifiedAt: expect.any(Number) },
-    })
-    expect(
-      test.sqlite.prepare("SELECT content FROM wiki_pages WHERE id = '00000000-0000-4000-8000-000000000001'").get(),
-    ).toEqual({
-      content: expect.stringContaining('verified_by: alice@example.test'),
-    })
-    expect(await test.run(trashWikiPage, { workspaceSlug: 'team', slug: 'guide' })).toMatchObject({
-      ok: true,
-      value: { ok: true, deletedCount: 2 },
-    })
-    expect(await test.run(getWikiPage, { workspaceSlug: 'team', slug: 'guide' })).toMatchObject({
-      ok: false,
-      status: 404,
-    })
-    expect(
-      await test.run(restoreTrashedWikiPage, { workspaceSlug: 'team', pageId: '00000000-0000-4000-8000-000000000001' }),
-    ).toMatchObject({
-      ok: true,
-      value: { ok: true, id: '00000000-0000-4000-8000-000000000001', slug: 'guide', restoredCount: 2 },
+      sqliteRowsFields(testFixture.sqlite.prepare('SELECT user_id, content FROM wiki_drafts').all()),
+    ).toStrictEqual([{ content: 'Private', user_id: 'other-user' }])
+    expect({ http: fetch.mock.calls.length, invalidations: testFixture.invalidate.mock.calls.length }).toStrictEqual({
+      http: 0,
+      invalidations: 2,
     })
   })
-  it('enforces actual mutation project permissions and workspace selectors', async () => {
-    const hidden = await fixture({ pageProject: '00000000-0000-4000-8000-000000000002', inaccessible: true })
-    expect(
-      await hidden.run(saveWikiPage, {
-        expectedDraftRevision: null,
+
+  test('moves, verifies, cascades trash and restores real wiki records', async () => {
+    const testFixture = await fixture({ role: 'owner' })
+    const creation = await testFixture.run(createWikiPage, {
+      content: 'Child body',
+      parentId: '00000000-0000-4000-8000-000000000001',
+      slug: 'child',
+      title: 'Child',
+      workspaceSlug: 'team',
+    })
+    const detached = await testFixture.run(moveWikiPage, {
+      ...wikiPageInput('team', 'child'),
+      // oxlint-disable-next-line unicorn/no-null -- Moving a child to the root explicitly clears its parent.
+      parentId: null,
+    })
+    const createdChild: unknown = expect.objectContaining({ id: stringValue, slug: 'child' })
+    const creationResult: unknown = expect.objectContaining({ ok: true, value: createdChild })
+    expect({
+      creation,
+      detached,
+      row: sqliteRowFields(testFixture.sqlite.prepare("SELECT parent_id FROM wiki_pages WHERE slug = 'child'").get()),
+    }).toStrictEqual({
+      creation: creationResult,
+      detached: { ok: true, value: { ok: true } },
+      // oxlint-disable-next-line unicorn/no-null -- The resulting root record must have a SQL NULL parent.
+      row: { parent_id: null },
+    })
+    const reattached = await testFixture.run(moveWikiPage, {
+      ...wikiPageInput('team', 'child'),
+      parentId: '00000000-0000-4000-8000-000000000001',
+    })
+    expect(reattached).toStrictEqual({ ok: true, value: { ok: true } })
+    const verified = await testFixture.run(verifyWikiPage, wikiPageInput('team', 'guide'))
+    expect({ verified, row: readGuideContent(testFixture.sqlite) }).toMatchObject({
+      verified: { ok: true, value: { ok: true, verifiedAt: timestamp, verifiedBy: 'alice@example.test' } },
+      row: { content: verification },
+    })
+    const trashed = await testFixture.run(trashWikiPage, wikiPageInput('team', 'guide'))
+    const readAfterTrash = await testFixture.run(getWikiPage, wikiPageInput('team', 'guide'))
+    expect({ trashed, readAfterTrash }).toMatchObject({
+      trashed: { ok: true, value: { deletedCount: 2, ok: true } },
+      readAfterTrash: { ok: false, status: 404 },
+    })
+    await expect(
+      testFixture.run(restoreTrashedWikiPage, {
+        pageId: '00000000-0000-4000-8000-000000000001',
         workspaceSlug: 'team',
-        slug: 'guide',
-        title: 'Hidden',
+      }),
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { id: '00000000-0000-4000-8000-000000000001', ok: true, restoredCount: 2, slug: 'guide' },
+    })
+  })
+})
+
+describe('wiki write permissions and attachment ownership', () => {
+  afterEach(closeDatabases)
+
+  test('enforces actual mutation project permissions and workspace selectors', async () => {
+    const hidden = await fixture({ inaccessible: true, pageProject: '00000000-0000-4000-8000-000000000002' })
+    await expect(
+      hidden.run(saveWikiPage, {
         content: 'Hidden',
+        ...initialGuideDraft,
+        title: 'Hidden',
       }),
-    ).toMatchObject({ ok: false, status: 404 })
-    expect(
-      await hidden.run(createWikiPage, {
-        workspaceSlug: 'team',
+    ).resolves.toMatchObject({ ok: false, status: 404 })
+    await expect(
+      hidden.run(createWikiPage, {
         projectId: '00000000-0000-4000-8000-000000000002',
         slug: 'new-page',
         title: 'New',
-      }),
-    ).toMatchObject({ ok: false, status: 404 })
-    const viewer = await fixture({ role: 'viewer' })
-    expect(
-      await viewer.run(saveWikiPage, {
-        expectedDraftRevision: null,
         workspaceSlug: 'team',
-        slug: 'guide',
-        title: 'New',
-        content: 'New',
       }),
-    ).toMatchObject({ ok: false, status: 403 })
+    ).resolves.toMatchObject({ ok: false, status: 404 })
+    const viewer = await fixture({ role: 'viewer' })
+    await expect(
+      viewer.run(saveWikiPage, {
+        content: 'New',
+        ...initialGuideDraft,
+        title: 'New',
+      }),
+    ).resolves.toMatchObject({ ok: false, status: 403 })
   })
-  it('deletes visible attachment metadata and native R2 objects while hiding foreign and ungranted owners', async () => {
-    const test = await fixture()
-    test.sqlite.exec(
+
+  test('deletes visible attachment metadata and native R2 objects while hiding foreign and ungranted owners', async () => {
+    const testFixture = await fixture()
+    testFixture.sqlite.exec(
       "INSERT INTO attachments (id,workspace_id,r2_key,filename,content_type,size,entity_type,entity_id,created_by_id,created_at) VALUES ('mine','workspace','objects/mine','mine.txt','text/plain',4,'wiki_page','00000000-0000-4000-8000-000000000001','user',1),('foreign','foreign-workspace','objects/foreign','foreign.txt','text/plain',4,'wiki_page','foreign-page','user',1)",
     )
-    const remove = vi.spyOn(test.resources.r2, 'delete')
-    expect(await test.run(deleteWikiAttachment, { workspaceSlug: 'team', attachmentId: 'foreign' })).toMatchObject({
+    const remove = vi.spyOn(testFixture.resources.r2, 'delete')
+    await expect(
+      testFixture.run(deleteWikiAttachment, { attachmentId: 'foreign', workspaceSlug: 'team' }),
+    ).resolves.toMatchObject({
       ok: false,
       status: 404,
     })
     expect(remove).not.toHaveBeenCalled()
-    expect(await test.run(deleteWikiAttachment, { workspaceSlug: 'team', attachmentId: 'mine' })).toEqual({
+    await expect(
+      testFixture.run(deleteWikiAttachment, { attachmentId: 'mine', workspaceSlug: 'team' }),
+    ).resolves.toStrictEqual({
       ok: true,
       value: { ok: true },
     })
     expect(remove).toHaveBeenCalledWith('objects/mine')
-    expect(test.sqlite.prepare('SELECT id FROM attachments').all()).toEqual([{ id: 'foreign' }])
-    const hidden = await fixture({ pageProject: '00000000-0000-4000-8000-000000000002', inaccessible: true })
+    expect(sqliteRowsFields(testFixture.sqlite.prepare('SELECT id FROM attachments').all())).toStrictEqual([
+      { id: 'foreign' },
+    ])
+  })
+
+  test('keeps attachment storage for an ungranted wiki project', async () => {
+    const hidden = await fixture({ inaccessible: true, pageProject: '00000000-0000-4000-8000-000000000002' })
     hidden.sqlite.exec(
       "INSERT INTO attachments (id,workspace_id,r2_key,filename,content_type,size,entity_type,entity_id,created_by_id,created_at) VALUES ('hidden','workspace','objects/hidden','hidden.txt','text/plain',4,'wiki_page','00000000-0000-4000-8000-000000000001','user',1)",
     )
-    expect(await hidden.run(deleteWikiAttachment, { workspaceSlug: 'team', attachmentId: 'hidden' })).toMatchObject({
+    await expect(
+      hidden.run(deleteWikiAttachment, { attachmentId: 'hidden', workspaceSlug: 'team' }),
+    ).resolves.toMatchObject({
       ok: false,
       status: 404,
     })
-    expect(hidden.sqlite.prepare('SELECT id FROM attachments').all()).toEqual([{ id: 'hidden' }])
+    expect(sqliteRowsFields(hidden.sqlite.prepare('SELECT id FROM attachments').all())).toStrictEqual([
+      { id: 'hidden' },
+    ])
   })
-  it('rejects mutually-exclusive template/content before reaching the request handler', async () => {
-    const test = await fixture()
+
+  test('rejects mutually-exclusive template/content before reaching the request handler', async () => {
+    const testFixture = await fixture()
     await expect(
-      test.run(createWikiPage, {
-        workspaceSlug: 'team',
-        title: 'Guide',
-        slug: 'guide',
+      testFixture.run(createWikiPage, {
         content: 'Body',
+        slug: 'guide',
         templateSlug: 'template',
+        title: 'Guide',
+        workspaceSlug: 'team',
       }),
-    ).rejects.toThrow()
+    ).rejects.toThrow('Choose template or content, not both.')
     expect(
-      test.sqlite
-        .prepare("SELECT title, content FROM wiki_pages WHERE id = '00000000-0000-4000-8000-000000000001'")
-        .get(),
-    ).toEqual({
-      title: 'Guide',
+      sqliteRowFields(
+        testFixture.sqlite
+          .prepare("SELECT title, content FROM wiki_pages WHERE id = '00000000-0000-4000-8000-000000000001'")
+          .get(),
+      ),
+    ).toStrictEqual({
       content: 'Body',
+      title: 'Guide',
     })
   })
 })

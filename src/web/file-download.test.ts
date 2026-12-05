@@ -1,13 +1,27 @@
 import { Effect } from 'effect'
 import { FetchHttpClient, HttpServerResponse } from 'effect/http'
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { describe, expect, test, vi } from 'vite-plus/test'
 
-import { featureDatabase } from './features/planning/action-test-fixture'
-import { downloadFile } from './file-download'
-import { makeRequestServices, RequestServices } from './request'
-import { testEnvironment } from './server/test/resources'
+import { runInOrder, runTestEffect } from '#tests/run-effect.ts'
 
-function fixture(contentType = 'image/png', filename = 'diagram.png') {
+import { featureDatabase } from './features/planning/action-test-fixture.ts'
+import { downloadFile } from './file-download.ts'
+import { makeRequestServices, RequestServices } from './request.ts'
+import { testEnvironment } from './server/test/resources.ts'
+
+const fixture = function fixture(
+  contentType = 'image/png',
+  filename = 'diagram.png',
+): {
+  sqlite: ReturnType<typeof featureDatabase>['sqlite']
+  get: ReturnType<typeof vi.fn>
+  head: ReturnType<typeof vi.fn>
+  consume: ReturnType<typeof vi.fn>
+  bytes: Uint8Array<ArrayBuffer>
+  transport: ReturnType<typeof vi.fn<typeof fetch>>
+  execute: (path?: string, method?: string, headers?: HeadersInit) => Promise<Response>
+  env: ReturnType<typeof testEnvironment>
+} {
   const database = featureDatabase()
   database.sqlite.exec(`
     UPDATE projects SET archived_at = 2 WHERE id = 'p1';
@@ -20,14 +34,19 @@ function fixture(contentType = 'image/png', filename = 'diagram.png') {
     VALUES ('a1','w1','w1/object',?,?,4,'issue','i1','u1',1)`)
     .run(filename, contentType)
   const bytes = new Uint8Array([0, 255, 7, 128])
-  const consume = vi.fn(async () => bytes.buffer)
-  const get = vi.fn(async (): Promise<{ body: ReadableStream<Uint8Array>; arrayBuffer: typeof consume } | null> => ({
-    body: new Response(bytes).body!,
-    arrayBuffer: consume,
-  }))
-  const head = vi.fn(async () => ({ size: bytes.length }))
+  // oxlint-disable-next-line typescript/require-await -- R2 get methods return Promises by native binding contract.
+  const consume = vi.fn<() => Promise<ArrayBuffer>>(async () => bytes.buffer)
+  const get = vi.fn<() => Promise<{ body: ReadableStream<Uint8Array>; arrayBuffer: typeof consume } | null>>(
+    // oxlint-disable-next-line typescript/require-await -- R2 get methods return Promises by native binding contract.
+    async () => ({ arrayBuffer: consume, body: new Blob([bytes]).stream() }),
+  )
+  // oxlint-disable-next-line typescript/require-await -- R2 head methods return Promises by native binding contract.
+  const head = vi.fn<() => Promise<{ size: number }>>(async () => ({ size: bytes.length }))
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The fixture supplies only R2 get/head methods and the test proves the download path uses those methods.
   const r2 = { get, head } as unknown as R2Bucket
+  // oxlint-disable-next-line typescript/require-await -- Fetch is Promise-based; rejecting with an ordinary transport Error exercises its native failure boundary.
   const transport = vi.fn<typeof fetch>(async () => {
+    // oxlint-disable-next-line rules/require-tagged-error -- Native transport failures are ordinary Error values and the test proves they are redacted.
     throw new Error('Direct downloads must not use API HTTP.')
   })
   const env = testEnvironment(database.db, 'owner@example.test', {
@@ -35,9 +54,13 @@ function fixture(contentType = 'image/png', filename = 'diagram.png') {
     DEFAULT_WORKSPACE_SLUG: 'alpha',
     AUTO_JOIN_ROLE: 'none',
   })
-  function execute(path = '/api/files/a1?workspace=alpha', method = 'GET', headers?: HeadersInit) {
+  const execute = async function execute(
+    path = '/api/files/a1?workspace=alpha',
+    method = 'GET',
+    headers?: HeadersInit,
+  ): Promise<Response> {
     const request = new Request(`https://front.example${path}`, { method, headers })
-    return Effect.runPromise(
+    const response = await runTestEffect(
       Effect.gen(function* () {
         const services = yield* makeRequestServices(request, env)
         return yield* downloadFile(request).pipe(
@@ -52,106 +75,160 @@ function fixture(contentType = 'image/png', filename = 'diagram.png') {
         )
       }).pipe(Effect.provide(FetchHttpClient.layer), Effect.provideService(FetchHttpClient.Fetch, transport)),
     )
+    return response
   }
   return { ...database, get, head, consume, bytes, transport, execute, env }
 }
 
 describe('native Core authenticated Web file delivery', () => {
-  it('delivers exact archived-owner bytes with protected browser headers and no API HTTP', async () => {
-    const f = fixture()
-    const response = await f.execute()
+  test('delivers exact archived-owner bytes', async () => {
+    const testFixture = fixture()
+    const response = await testFixture.execute()
     expect(response.status).toBe(200)
-    expect(new Uint8Array(await response.arrayBuffer())).toEqual(f.bytes)
+    expect(new Uint8Array(await response.arrayBuffer())).toStrictEqual(testFixture.bytes)
+  })
+
+  test('uses protected browser headers and never calls the API transport', async () => {
+    const testFixture = fixture()
+    const response = await testFixture.execute()
     expect(response.headers.get('content-type')).toBe('image/png')
     expect(response.headers.get('content-disposition')).toBe('inline; filename="diagram.png"')
-    expect(response.headers.get('cache-control')).toBe('private, no-store')
-    expect(response.headers.get('x-content-type-options')).toBe('nosniff')
-    expect(response.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'")
-    expect(f.consume).not.toHaveBeenCalled()
-    expect(f.transport).not.toHaveBeenCalled()
+    expect([
+      response.headers.get('cache-control'),
+      response.headers.get('x-content-type-options'),
+      response.headers.get('content-security-policy'),
+    ]).toStrictEqual(['private, no-store', 'nosniff', "sandbox; default-src 'none'"])
+    expect(testFixture.consume).not.toHaveBeenCalled()
+    expect(testFixture.transport).not.toHaveBeenCalled()
   })
-  it('forces SVG download and sanitizes dangerous filename characters', async () => {
-    const f = fixture('image/svg+xml', 'bad\r\n"\\.svg')
-    const response = await f.execute()
+
+  test('forces SVG download and sanitizes dangerous filename characters', async () => {
+    const testFixture = fixture('image/svg+xml', 'bad\r\n"\\.svg')
+    const response = await testFixture.execute()
     expect(response.headers.get('content-type')).toBe('application/octet-stream')
     expect(response.headers.get('content-disposition')).toBe('attachment; filename="bad____.svg"')
   })
-  it('returns HEAD headers through R2 metadata without opening the R2 body', async () => {
-    const f = fixture()
-    const response = await f.execute(undefined, 'HEAD')
+
+  test('returns HEAD status and no body', async () => {
+    const testFixture = fixture()
+    const response = await testFixture.execute(undefined, 'HEAD')
     expect(response.status).toBe(200)
-    expect(await response.text()).toBe('')
+    await expect(response.text()).resolves.toBe('')
+    expect(testFixture.get).not.toHaveBeenCalled()
+    expect(testFixture.head).toHaveBeenCalledOnce()
+  })
+
+  test('uses R2 metadata for HEAD without opening the body', async () => {
+    const testFixture = fixture()
+    const response = await testFixture.execute(undefined, 'HEAD')
     expect(response.headers.get('content-type')).toBe('image/png')
-    expect(f.consume).not.toHaveBeenCalled()
-    expect(f.get).not.toHaveBeenCalled()
-    expect(f.head).toHaveBeenCalledOnce()
+    expect(testFixture.consume).not.toHaveBeenCalled()
   })
-  it('preserves hintless file links for a verified single-workspace member', async () => {
-    const f = fixture()
-    expect((await f.execute('/api/files/a1')).status).toBe(200)
-    expect(f.get).toHaveBeenCalledOnce()
+
+  test('preserves hintless file links for a verified single-workspace member', async () => {
+    const testFixture = fixture()
+    const result = await testFixture.execute('/api/files/a1')
+    expect(result.status).toBe(200)
+    expect(testFixture.get).toHaveBeenCalledOnce()
   })
-  it('never guesses a workspace for a multi-workspace member or treats the file ID as a page selector', async () => {
-    const f = fixture()
-    f.sqlite.exec("INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES ('w2','u1','owner',1)")
-    expect((await f.execute('/api/files/a1')).status).toBe(403)
-    expect(f.get).not.toHaveBeenCalled()
-    expect((await f.execute('/api/files/a1?workspace=alpha&projectId=foreign')).status).toBe(200)
+
+  test('never guesses a workspace for a multi-workspace member or treats the file ID as a page selector', async () => {
+    const testFixture = fixture()
+    testFixture.sqlite.exec(
+      "INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES ('w2','u1','owner',1)",
+    )
+    const resolvedValue = await testFixture.execute('/api/files/a1')
+    expect(resolvedValue.status).toBe(403)
+    expect(testFixture.get).not.toHaveBeenCalled()
+    const response = await testFixture.execute('/api/files/a1?workspace=alpha&projectId=foreign')
+    expect(response.status).toBe(200)
   })
-  it('rejects foreign workspace, ambiguous hint and malformed identifier before R2', async () => {
-    const f = fixture()
-    for (const [path, status] of [
-      ['/api/files/a1?workspace=beta', 403],
-      ['/api/files/a1?workspace=alpha&workspace=beta', 400],
-      ['/api/files/%ZZ?workspace=alpha', 400],
-      ['/api/files/missing?workspace=alpha', 404],
-    ] as const)
-      expect((await f.execute(path)).status).toBe(status)
-    expect(f.get).not.toHaveBeenCalled()
+})
+
+describe('file download authorization', () => {
+  test('rejects foreign workspace, ambiguous hint and malformed identifier before R2', async () => {
+    expect.assertions(5)
+    const testFixture = fixture()
+    await runInOrder(
+      [
+        ['/api/files/a1?workspace=beta', 403],
+        ['/api/files/a1?workspace=alpha&workspace=beta', 400],
+        ['/api/files/%ZZ?workspace=alpha', 400],
+        ['/api/files/missing?workspace=alpha', 404],
+      ] as const,
+      async ([path, status]): Promise<void> => {
+        const response = await testFixture.execute(path)
+        expect(response.status).toBe(status)
+      },
+    )
+    expect(testFixture.get).not.toHaveBeenCalled()
   })
-  it('rejects a foreign attachment even for an owner and does not look up its object', async () => {
-    const f = fixture()
-    f.sqlite.exec("UPDATE attachments SET workspace_id = 'w2' WHERE id = 'a1'")
-    expect((await f.execute()).status).toBe(404)
-    expect(f.get).not.toHaveBeenCalled()
+
+  test('rejects a foreign attachment even for an owner and does not look up its object', async () => {
+    const testFixture = fixture()
+    testFixture.sqlite.exec("UPDATE attachments SET workspace_id = 'w2' WHERE id = 'a1'")
+    const response = await testFixture.execute()
+    expect(response.status).toBe(404)
+    expect(testFixture.get).not.toHaveBeenCalled()
   })
-  it('default-denies an ungranted member but permits the archived granted owner project', async () => {
-    const f = fixture()
-    f.sqlite.exec("UPDATE workspace_members SET role = 'member' WHERE workspace_id = 'w1' AND user_id = 'u1'")
-    expect((await f.execute()).status).toBe(404)
-    expect(f.get).not.toHaveBeenCalled()
-    f.sqlite.exec(`
+
+  test('default-denies an ungranted member but permits the archived granted owner project', async () => {
+    const testFixture = fixture()
+    testFixture.sqlite.exec("UPDATE workspace_members SET role = 'member' WHERE workspace_id = 'w1' AND user_id = 'u1'")
+    const response = await testFixture.execute()
+    expect(response.status).toBe(404)
+    expect(testFixture.get).not.toHaveBeenCalled()
+    testFixture.sqlite.exec(`
       INSERT INTO user_groups (id,workspace_id,name,created_at) VALUES ('g1','w1','Readers',1);
       INSERT INTO user_group_members (group_id,user_id,added_by,added_at) VALUES ('g1','u1','u1',1);
       INSERT INTO group_project_grants (group_id,project_id,role) VALUES ('g1','p1','viewer');
     `)
-    expect((await f.execute()).status).toBe(200)
-    expect(f.transport).not.toHaveBeenCalled()
+    const apiResponse = await testFixture.execute()
+    expect(apiResponse.status).toBe(200)
+    expect(testFixture.transport).not.toHaveBeenCalled()
   })
-  it('rejects bearer and invalid Access credentials rather than falling back to development auth', async () => {
-    const f = fixture()
-    expect((await f.execute(undefined, 'GET', { authorization: 'Bearer token' })).status).toBe(403)
-    expect((await f.execute(undefined, 'GET', { cookie: 'CF_Authorization=invalid' })).status).toBe(401)
-    expect(f.get).not.toHaveBeenCalled()
+
+  test('rejects bearer and invalid Access credentials rather than falling back to development auth', async () => {
+    const testFixture = fixture()
+    const response = await testFixture.execute(undefined, 'GET', { authorization: 'Bearer token' })
+    expect(response.status).toBe(403)
+    const apiResponse = await testFixture.execute(undefined, 'GET', { cookie: 'CF_Authorization=invalid' })
+    expect(apiResponse.status).toBe(401)
+    expect(testFixture.get).not.toHaveBeenCalled()
   })
-  it('returns private safe failures and suppresses failed HEAD bodies', async () => {
-    const f = fixture()
-    f.get.mockRejectedValueOnce(new Error('private R2 diagnostic'))
-    const response = await f.execute()
+})
+
+describe('file download failure responses', () => {
+  test('redacts private R2 failures from GET responses', async () => {
+    const testFixture = fixture()
+    // oxlint-disable-next-line rules/require-tagged-error -- R2 can reject with an ordinary transport Error; the route must redact it.
+    testFixture.get.mockRejectedValueOnce(new Error('private R2 diagnostic'))
+    const response = await testFixture.execute()
     expect(response.status).toBe(500)
-    expect(await response.text()).not.toContain('private R2 diagnostic')
+    await expect(response.text()).resolves.not.toContain('private R2 diagnostic')
     expect(response.headers.get('cache-control')).toBe('private, no-store')
     expect(response.headers.get('x-content-type-options')).toBe('nosniff')
-    const head = await f.execute('/api/files/missing?workspace=alpha', 'HEAD')
+  })
+
+  test('suppresses failed HEAD bodies and keeps private headers', async () => {
+    const testFixture = fixture()
+    const head = await testFixture.execute('/api/files/missing?workspace=alpha', 'HEAD')
     expect(head.status).toBe(404)
-    expect(await head.text()).toBe('')
+    await expect(head.text()).resolves.toBe('')
     expect(head.headers.get('cache-control')).toBe('private, no-store')
   })
-  it('maps a missing R2 object to 404 and refuses mutation verbs on the read route', async () => {
-    const f = fixture()
-    f.get.mockResolvedValueOnce(null)
-    expect((await f.execute()).status).toBe(404)
-    const response = await f.execute(undefined, 'POST')
+
+  test('maps a missing R2 object to 404', async () => {
+    const testFixture = fixture()
+    // oxlint-disable-next-line unicorn/no-null -- R2 get returns null for a missing object.
+    testFixture.get.mockResolvedValueOnce(null)
+    const apiResponse = await testFixture.execute()
+    expect(apiResponse.status).toBe(404)
+  })
+
+  test('refuses mutation verbs on the read route', async () => {
+    const testFixture = fixture()
+    const response = await testFixture.execute(undefined, 'POST')
     expect(response.status).toBe(405)
     expect(response.headers.get('allow')).toBe('GET, HEAD')
   })

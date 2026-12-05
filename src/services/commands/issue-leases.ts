@@ -1,28 +1,34 @@
+import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq, gt, isNull } from 'drizzle-orm'
+import { Effect, Crypto, String, Predicate } from 'effect'
+import { flattenError } from 'zod'
 
+import { ClaimIssueSchema, ReleaseIssueSchema } from '#contracts/inputs/issue-leases.ts'
+import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
+import { isUniqueConstraintError } from '#services/errors.ts'
+import { liveCutoff, liveSessionConditions } from '#services/issue-lease-queries.ts'
 
-import { ClaimIssueSchema, ListIssueLeasesSchema, ReleaseIssueSchema } from '../../contracts/inputs/issue-leases'
-import { assertIssueAccess, visibleProjectPredicate } from './access'
-import { assertAgentSessionAccess, resolveAgentSessionId } from './agent-identity'
-import { ConflictError, NotFoundError, ValidationError } from './errors'
-import { resolveVisibleProjectIdParam } from './projects'
-import { broadcastWorkspaceEvent } from './realtime'
-import type { ServiceCtx } from './types'
+import { assertIssueAccess } from './access.ts'
+import { assertAgentSessionAccess, resolveAgentSessionId } from './agent-identity.ts'
+import { ConflictError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
+import { broadcastWorkspaceEvent } from './realtime.ts'
+import type { ServiceCtx } from './types.ts'
 
-// Mirrors ACTIVE_TTL in services/agents.ts: a session (and therefore its leases)
-// is live only while it has heartbeat within this window. Kept local to avoid a
-// circular import (agents.ts already imports releaseLeasesForAgent from here).
-export const SESSION_TTL_SECONDS = 120
+const coordinationUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(
+  Effect.provide(BrowserCrypto.layer),
+)
 
-const liveCutoff = () => Math.floor(Date.now() / 1000) - SESSION_TTL_SECONDS
+/*
+ * PROJ-253: per-project agent WIP cap, used when a project doesn't set its own
+ * projects.agent_wip_limit.
+ */
 
-// PROJ-253: per-project agent WIP cap, used when a project doesn't set its own
-// projects.agent_wip_limit.
 const DEFAULT_AGENT_WIP_LIMIT = 3
+const NO_ROWS_INSERTED = 0
 
 // The project's agent WIP cap (its own agent_wip_limit, else the default).
-export async function fetchAgentWipCap(
+export const fetchAgentWipCap = async function fetchAgentWipCap(
   orm: ReturnType<typeof drizzle>,
   ctx: ServiceCtx,
   projectId: string,
@@ -35,13 +41,14 @@ export async function fetchAgentWipCap(
   return project?.agentWipLimit ?? DEFAULT_AGENT_WIP_LIMIT
 }
 
-// The issue ids currently held by a live lease in this project — only used to build
-// a helpful error when a claim is rejected for hitting the cap.
-async function liveLeaseHoldersForProject(
+/*
+ * The issue ids currently held by a live lease in this project — only used to build
+ * a helpful error when a claim is rejected for hitting the cap.
+ */
+const liveLeaseHoldersForProject = async function liveLeaseHoldersForProject(
   orm: ReturnType<typeof drizzle>,
   ctx: ServiceCtx,
-  projectId: string,
-  cutoff: number,
+  { projectId, cutoff }: { projectId: string; cutoff: number },
 ): Promise<string[]> {
   const live = await orm
     .select({ issueId: schema.issueLeases.issueId })
@@ -57,16 +64,24 @@ async function liveLeaseHoldersForProject(
         gt(schema.agentSessions.lastHeartbeatAt, cutoff),
       ),
     )
-  return live.map((l) => l.issueId)
+  return live.map((lease) => lease.issueId)
 }
 
-// The claiming session must itself be live — a dead agent can't hold a lease.
-async function assertAgentSessionLive(
+/*
+ * PROJ-929: a call that carries a live agentId implicitly refreshes that session's
+ * heartbeat, so explicit heartbeat_agent calls become optional during a claim loop.
+ * Verify the session against one cutoff before updating its heartbeat, so the touch
+ * cannot revive a crashed agent's session. Return that same cutoff for the lease checks
+ * below; the heartbeat timestamp is read separately after the session has passed.
+ * Keep this local: agents.ts imports this module for releaseLeasesForAgent, so importing
+ * back would create a cycle.
+ */
+const assertLiveAndTouchAgentSession = async function assertLiveAndTouchAgentSession(
   orm: ReturnType<typeof drizzle>,
   ctx: ServiceCtx,
   agentId: string,
-  cutoff: number,
-): Promise<void> {
+): Promise<number> {
+  const cutoff = liveCutoff()
   const session = await orm
     .select({
       status: schema.agentSessions.status,
@@ -75,28 +90,15 @@ async function assertAgentSessionLive(
     .from(schema.agentSessions)
     .where(and(eq(schema.agentSessions.id, agentId), eq(schema.agentSessions.workspaceId, ctx.workspaceId)))
     .get()
-  if (!session) throw new NotFoundError('Agent session not found')
-  if (session.status !== 'active' || session.heartbeat <= cutoff) {
-    throw new ValidationError({
-      formErrors: ['Agent session is not live — heartbeat before claiming'],
-      fieldErrors: {},
-    })
+  if (!session) {
+    throw new NotFoundError('Agent session not found')
   }
-}
-
-// PROJ-929: a call that carries a live agentId implicitly refreshes that session's
-// heartbeat, so explicit heartbeat_agent calls become optional during a claim loop.
-// Safe to call unconditionally at its one call site below: that call only happens after
-// assertAgentSessionLive already confirmed this session is live, so this can't revive a
-// crashed agent's session the way an unconditional touch in claimFiles could (see
-// touchAgentHeartbeatIfLive there, which guards it explicitly for that reason).
-// Local rather than imported from services/agents.ts for the same reason
-// SESSION_TTL_SECONDS is duplicated below: agents.ts already imports from this file
-// (releaseLeasesForAgent), so importing back would cycle.
-async function touchAgentHeartbeat(orm: ReturnType<typeof drizzle>, ctx: ServiceCtx, agentId: string): Promise<void> {
+  if (session.status !== 'active' || session.heartbeat <= cutoff) {
+    throw new ValidationError(validationIssues(['Agent session is not live — heartbeat before claiming'], {}))
+  }
   await orm
     .update(schema.agentSessions)
-    .set({ lastHeartbeatAt: Math.floor(Date.now() / 1000) })
+    .set({ lastHeartbeatAt: currentEpochSeconds() })
     .where(
       and(
         eq(schema.agentSessions.id, agentId),
@@ -104,40 +106,46 @@ async function touchAgentHeartbeat(orm: ReturnType<typeof drizzle>, ctx: Service
         eq(schema.agentSessions.status, 'active'),
       ),
     )
+  return cutoff
 }
 
-// PROJ-929: statement-builder twin of touchAgentHeartbeat above, for callers (e.g.
-// updateIssue) that need it folded into their own ctx.db.batch() rather than executed
-// on its own — same PROJ-870 convention as buildReleaseLeaseForClosedIssueStatement.
-// Gated on status='active' AND heartbeat > cutoff (not just active) so it's a no-op for
-// an already-stale session, same reasoning as touchAgentHeartbeatIfLive in
-// file-claims.ts: the caller here has NOT already confirmed liveness the way
-// claimIssue's touchAgentHeartbeat call site has, so the guard must be explicit.
-export function buildTouchAgentHeartbeatIfLiveStatement(ctx: ServiceCtx, agentSessionId: string): D1PreparedStatement {
+/*
+ * PROJ-929: batched counterpart to the heartbeat update in
+ * assertLiveAndTouchAgentSession above, for callers (e.g. updateIssue) that need it folded
+ * into their own ctx.db.batch() rather than executed on its own — same PROJ-870 convention
+ * as buildReleaseLeaseForClosedIssueStatement.
+ * Gated on status='active' AND heartbeat > cutoff (not just active) so it's a no-op for
+ * an already-stale session, same reasoning as touchAgentHeartbeatIfLive in
+ * file-claims.ts: the caller here has NOT already confirmed liveness the way
+ * claimIssue's assertLiveAndTouchAgentSession call site has, so the guard must be explicit.
+ */
+export const buildTouchAgentHeartbeatIfLiveStatement = function buildTouchAgentHeartbeatIfLiveStatement(
+  ctx: ServiceCtx,
+  agentSessionId: string,
+): D1PreparedStatement {
   const orm = drizzle(ctx.db, { schema })
   const query = orm
     .update(schema.agentSessions)
-    .set({ lastHeartbeatAt: Math.floor(Date.now() / 1000) })
+    .set({ lastHeartbeatAt: currentEpochSeconds() })
     .where(
       and(
         eq(schema.agentSessions.id, agentSessionId),
         eq(schema.agentSessions.workspaceId, ctx.workspaceId),
-        eq(schema.agentSessions.status, 'active'),
-        gt(schema.agentSessions.lastHeartbeatAt, liveCutoff()),
+        ...liveSessionConditions(),
       ),
     )
     .toSQL()
   return ctx.db.prepare(query.sql).bind(...query.params)
 }
 
-// Is there already an active lease on this issue? Join the session to decide
-// whether it's a live conflict or a stale lease we can reclaim.
-async function reclaimStaleLeaseOrThrow(
+/*
+ * Is there already an active lease on this issue? Join the session to decide
+ * whether it's a live conflict or a stale lease we can reclaim.
+ */
+const reclaimStaleLeaseOrThrow = async function reclaimStaleLeaseOrThrow(
   orm: ReturnType<typeof drizzle>,
   ctx: ServiceCtx,
-  issueId: string,
-  cutoff: number,
-  now: number,
+  { issueId, cutoff, now }: { issueId: string; cutoff: number; now: number },
 ): Promise<void> {
   const existing = await orm
     .select({
@@ -156,7 +164,9 @@ async function reclaimStaleLeaseOrThrow(
       ),
     )
     .get()
-  if (!existing) return
+  if (!existing) {
+    return
+  }
 
   const live = existing.sessionStatus === 'active' && existing.sessionHeartbeat > cutoff
   if (live) {
@@ -165,9 +175,33 @@ async function reclaimStaleLeaseOrThrow(
   // Stale lease: the holder stopped heartbeating. Reclaim it.
   await orm
     .update(schema.issueLeases)
-    .set({ releasedAt: now, releaseReason: 'expired' })
+    .set({ releaseReason: 'expired', releasedAt: now })
     .where(eq(schema.issueLeases.id, existing.id))
 }
+
+const recordWipDenial = Effect.fn('recordWipDenial')(function* (
+  ctx: ServiceCtx,
+  orm: ReturnType<typeof drizzle>,
+  {
+    projectId,
+    issueId,
+    agentId,
+    now,
+    cutoff,
+    cap,
+  }: { projectId: string; issueId: string; agentId: string; now: number; cutoff: number; cap: number },
+) {
+  const denial = ctx.db.prepare(
+    'INSERT INTO wip_cap_denials (id, workspace_id, project_id, issue_id, agent_session_id, ' +
+      'occurred_at) VALUES (?, ?, ?, ?, ?, ?)',
+  )
+  const insert = denial.bind(yield* coordinationUuid, ctx.workspaceId, projectId, issueId, agentId, now)
+  yield* Effect.promise(async () => insert.run())
+  const held = yield* Effect.promise(async () => liveLeaseHoldersForProject(orm, ctx, { projectId, cutoff }))
+  return yield* Effect.fail(
+    new ConflictError(`Project agent WIP limit reached (${cap}); currently held: ${held.join(', ')}`),
+  )
+})
 
 /**
  * Claim an issue for an agent session. Two independent atomicity guards, both
@@ -181,35 +215,48 @@ async function reclaimStaleLeaseOrThrow(
  *      db write lock), so a concurrent claim sees the other's just-inserted row
  *      and the count can't be undercounted.
  * A lease whose owning session has gone stale is reclaimed transparently first.
+ *
+ * @param {ServiceCtx} ctx The caller and workspace database.
+ * @param {unknown} raw The input containing the issue ID and optional agent session ID.
+ * @returns {Effect.Effect<IssueLease | undefined, unknown>} The newly claimed lease.
  */
-export async function claimIssue(ctx: ServiceCtx, raw: unknown) {
+type IssueLease = Pick<
+  typeof schema.issueLeases.$inferSelect,
+  'id' | 'workspaceId' | 'issueId' | 'claimedAt' | 'releasedAt' | 'releaseReason' | 'agentSessionId'
+>
+
+export const claimIssue = Effect.fn('claimIssue')(function* (
+  ctx: ServiceCtx,
+  raw: unknown,
+): Effect.fn.Return<IssueLease | undefined, unknown> {
   const result = ClaimIssueSchema.safeParse(raw)
-  if (!result.success) throw new ValidationError(result.error.flatten())
+  if (!result.success) {
+    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
+  }
   const { issueId } = result.data
-  const projectId = await assertIssueAccess(ctx, issueId, 'edit')
+  const projectId = yield* Effect.promise(async () => assertIssueAccess(ctx, issueId, 'edit'))
   // PROJ-894: an omitted agentId resolves to the credential's single live session.
-  const agentId = await resolveAgentSessionId(ctx, result.data.agentId)
+  const agentId = yield* Effect.promise(async () => resolveAgentSessionId(ctx, result.data.agentId))
 
   const orm = drizzle(ctx.db, { schema })
-  const cutoff = liveCutoff()
+  /*
+   * PROJ-929: this call carries a live agentId, so it refreshes the session's heartbeat
+   * (see assertLiveAndTouchAgentSession) — done even if the claim itself is later rejected below,
+   * since the agent proved itself live regardless of whether this particular issue was
+   * available.
+   */
+  const cutoff = yield* Effect.promise(async () => assertLiveAndTouchAgentSession(orm, ctx, agentId))
+  const cap = yield* Effect.promise(async () => fetchAgentWipCap(orm, ctx, projectId))
 
-  await assertAgentSessionLive(orm, ctx, agentId, cutoff)
-  // PROJ-929: this call carries a live agentId, so it refreshes the session's heartbeat
-  // (see touchAgentHeartbeat) — done even if the claim itself is later rejected below,
-  // since the agent proved itself live regardless of whether this particular issue was
-  // available.
-  await touchAgentHeartbeat(orm, ctx, agentId)
-  const cap = await fetchAgentWipCap(orm, ctx, projectId)
+  const now = currentEpochSeconds()
+  yield* Effect.promise(async () => reclaimStaleLeaseOrThrow(orm, ctx, { issueId, cutoff, now }))
 
-  const now = Math.floor(Date.now() / 1000)
-  await reclaimStaleLeaseOrThrow(orm, ctx, issueId, cutoff, now)
-
-  const id = crypto.randomUUID()
-  let res: D1Result
-  try {
-    res = await ctx.db
-      .prepare(
-        `INSERT INTO issue_leases (id, workspace_id, issue_id, agent_session_id, claimed_at, released_at, release_reason)
+  const id = yield* coordinationUuid
+  const insertLeaseIfBelowCap = async function insertLeaseIfBelowCap(): Promise<D1Result> {
+    try {
+      return await ctx.db
+        .prepare(
+          `INSERT INTO issue_leases (id, workspace_id, issue_id, agent_session_id, claimed_at, released_at, release_reason)
 				 SELECT ?, ?, ?, ?, ?, NULL, NULL
 				 WHERE (
 				   SELECT COUNT(*) FROM issue_leases il
@@ -218,74 +265,86 @@ export async function claimIssue(ctx: ServiceCtx, raw: unknown) {
 				   WHERE il.workspace_id = ? AND il.released_at IS NULL
 				     AND i.project_id = ? AND s.status = 'active' AND s.last_heartbeat_at > ?
 				 ) < ?`,
-      )
-      .bind(id, ctx.workspaceId, issueId, agentId, now, ctx.workspaceId, projectId, cutoff, cap)
-      .run()
-  } catch (e) {
-    // Lost a genuine race: another claim inserted the active lease for THIS
-    // issue first and the partial UNIQUE index rejected ours.
-    if (e instanceof Error && /UNIQUE constraint failed/i.test(e.message)) {
-      throw new ConflictError('Issue was just leased by another agent')
+        )
+        .bind(id, ctx.workspaceId, issueId, agentId, now, ctx.workspaceId, projectId, cutoff, cap)
+        .run()
+    } catch (caughtError) {
+      /*
+       * Lost a genuine race: another claim inserted the active lease for THIS
+       * issue first and the partial UNIQUE index rejected ours.
+       */
+      if (isUniqueConstraintError(caughtError)) {
+        throw new ConflictError('Issue was just leased by another agent')
+      }
+      throw caughtError
     }
-    throw e
   }
+
+  const { meta } = yield* Effect.promise(async () => insertLeaseIfBelowCap())
 
   // No row inserted and no UNIQUE violation ⇒ the WIP-cap guard subquery held.
-  if (res.meta.changes === 0) {
-    // PROJ-342: record the denial — issue, project, timestamp, requesting agent —
-    // so the factory-health tile has fault data instead of nothing tracked.
-    await ctx.db
-      .prepare(
-        'INSERT INTO wip_cap_denials (id, workspace_id, project_id, issue_id, agent_session_id, ' +
-          'occurred_at) VALUES (?, ?, ?, ?, ?, ?)',
-      )
-      .bind(crypto.randomUUID(), ctx.workspaceId, projectId, issueId, agentId, now)
-      .run()
-
-    const held = await liveLeaseHoldersForProject(orm, ctx, projectId, cutoff)
-    throw new ConflictError(`Project agent WIP limit reached (${cap}); currently held: ${held.join(', ')}`)
+  if (meta.changes === NO_ROWS_INSERTED) {
+    /*
+     * PROJ-342: record the denial — issue, project, timestamp, requesting agent —
+     * so the factory-health tile has fault data instead of nothing tracked.
+     */
+    return yield* recordWipDenial(ctx, orm, { projectId, issueId, agentId, now, cutoff, cap })
   }
 
-  const row = await orm.select().from(schema.issueLeases).where(eq(schema.issueLeases.id, id)).get()
+  const row = yield* Effect.promise(async () =>
+    orm.select().from(schema.issueLeases).where(eq(schema.issueLeases.id, id)).get(),
+  )
 
-  await broadcastWorkspaceEvent(ctx, {
-    type: 'lease.claimed',
-    projectId,
-    data: { issueId, agentId, id },
-  })
+  yield* Effect.promise(async () =>
+    broadcastWorkspaceEvent(ctx, { type: 'lease.claimed', projectId, data: { issueId, agentId, id } }),
+  )
 
-  // biome-ignore lint/style/noNonNullAssertion: row was just inserted; SELECT immediately after guarantees it exists
-  return row!
-}
+  return row
+}, Effect.uninterruptible)
 
-/** Release the active lease on an issue, optionally only if held by `agentId`. */
-export async function releaseIssue(ctx: ServiceCtx, raw: unknown) {
+/**
+ * Release the active lease on an issue, optionally only if held by `agentId`.
+ *
+ * @param {ServiceCtx} ctx The caller and workspace database.
+ * @param {unknown} raw The input containing the issue ID and optional holder session ID.
+ * @returns {Promise<{ok: boolean}>} A success marker after the lease is released.
+ */
+export const releaseIssue = async function releaseIssue(ctx: ServiceCtx, raw: unknown): Promise<{ ok: boolean }> {
   const result = ReleaseIssueSchema.safeParse(raw)
-  if (!result.success) throw new ValidationError(result.error.flatten())
+  if (!result.success) {
+    throw new ValidationError(flattenError(result.error))
+  }
   const { issueId, agentId } = result.data
   const projectId = await assertIssueAccess(ctx, issueId, 'edit')
 
   const orm = drizzle(ctx.db, { schema })
-  const now = Math.floor(Date.now() / 1000)
+  const now = currentEpochSeconds()
 
   const conditions = [
     eq(schema.issueLeases.workspaceId, ctx.workspaceId),
     eq(schema.issueLeases.issueId, issueId),
     isNull(schema.issueLeases.releasedAt),
   ]
-  if (agentId) conditions.push(eq(schema.issueLeases.agentSessionId, agentId))
+  if (Predicate.isNotNullish(agentId) && String.isNonEmpty(agentId)) {
+    conditions.push(eq(schema.issueLeases.agentSessionId, agentId))
+  }
 
   const active = await orm
-    .select({ id: schema.issueLeases.id, agentSessionId: schema.issueLeases.agentSessionId })
+    .select({
+      id: schema.issueLeases.id,
+      agentSessionId: schema.issueLeases.agentSessionId,
+    })
     .from(schema.issueLeases)
     .where(and(...conditions))
     .get()
-  if (!active) throw new NotFoundError('No active lease on this issue')
+  if (!active) {
+    throw new NotFoundError('No active lease on this issue')
+  }
   await assertAgentSessionAccess(ctx, active.agentSessionId, { allowAdministrativeOverride: true })
 
   await orm
     .update(schema.issueLeases)
-    .set({ releasedAt: now, releaseReason: 'released' })
+    .set({ releaseReason: 'released', releasedAt: now })
     .where(eq(schema.issueLeases.id, active.id))
 
   await broadcastWorkspaceEvent(ctx, {
@@ -305,13 +364,20 @@ export async function releaseIssue(ctx: ServiceCtx, raw: unknown) {
  * deliberate release from a close-triggered one. Returned as a statement (PROJ-870
  * convention) so the caller (updateIssue) folds it into its single ctx.db.batch() instead
  * of spending an extra D1 round trip.
+ *
+ * @param {ServiceCtx} ctx The caller and workspace database.
+ * @param {string} issueId The issue ID in the caller's workspace.
+ * @returns {D1PreparedStatement} The bound lease-release update for the caller's batch.
  */
-export function buildReleaseLeaseForClosedIssueStatement(ctx: ServiceCtx, issueId: string): D1PreparedStatement {
+export const buildReleaseLeaseForClosedIssueStatement = function buildReleaseLeaseForClosedIssueStatement(
+  ctx: ServiceCtx,
+  issueId: string,
+): D1PreparedStatement {
   const orm = drizzle(ctx.db, { schema })
-  const now = Math.floor(Date.now() / 1000)
+  const now = currentEpochSeconds()
   const query = orm
     .update(schema.issueLeases)
-    .set({ releasedAt: now, releaseReason: 'issue_closed' })
+    .set({ releaseReason: 'issue_closed', releasedAt: now })
     .where(
       and(
         eq(schema.issueLeases.workspaceId, ctx.workspaceId),
@@ -323,14 +389,22 @@ export function buildReleaseLeaseForClosedIssueStatement(ctx: ServiceCtx, issueI
   return ctx.db.prepare(query.sql).bind(...query.params)
 }
 
-/** Release every active lease held by an agent session (called when it ends). */
-export async function releaseLeasesForAgent(ctx: ServiceCtx, agentSessionId: string) {
+/**
+ * Release every active lease held by an agent session (called when it ends).
+ *
+ * @param {ServiceCtx} ctx The caller and workspace database.
+ * @param {string} agentSessionId The agent session ID in the caller's workspace.
+ */
+export const releaseLeasesForAgent = async function releaseLeasesForAgent(
+  ctx: ServiceCtx,
+  agentSessionId: string,
+): Promise<void> {
   const orm = drizzle(ctx.db, { schema })
-  const now = Math.floor(Date.now() / 1000)
+  const now = currentEpochSeconds()
 
   await orm
     .update(schema.issueLeases)
-    .set({ releasedAt: now, releaseReason: 'agent_ended' })
+    .set({ releaseReason: 'agent_ended', releasedAt: now })
     .where(
       and(
         eq(schema.issueLeases.workspaceId, ctx.workspaceId),
@@ -343,8 +417,11 @@ export async function releaseLeasesForAgent(ctx: ServiceCtx, agentSessionId: str
 /**
  * The set of issue ids currently held by a LIVE lease (active row + live
  * session). Used by get_prioritized_issues' excludeClaimed filter.
+ *
+ * @param {ServiceCtx} ctx The caller and workspace database.
+ * @returns {Promise<Set<string>>} The issue IDs held by live sessions in the workspace.
  */
-export async function liveLeasedIssueIds(ctx: ServiceCtx): Promise<Set<string>> {
+export const liveLeasedIssueIds = async function liveLeasedIssueIds(ctx: ServiceCtx): Promise<Set<string>> {
   const orm = drizzle(ctx.db, { schema })
   const rows = await orm
     .select({ issueId: schema.issueLeases.issueId })
@@ -354,11 +431,10 @@ export async function liveLeasedIssueIds(ctx: ServiceCtx): Promise<Set<string>> 
       and(
         eq(schema.issueLeases.workspaceId, ctx.workspaceId),
         isNull(schema.issueLeases.releasedAt),
-        eq(schema.agentSessions.status, 'active'),
-        gt(schema.agentSessions.lastHeartbeatAt, liveCutoff()),
+        ...liveSessionConditions(),
       ),
     )
-  return new Set(rows.map((r) => r.issueId))
+  return new Set(rows.map((row) => row.issueId))
 }
 
 /**
@@ -370,8 +446,15 @@ export async function liveLeasedIssueIds(ctx: ServiceCtx): Promise<Set<string>> 
  * time with no privilege check, so a caller could register kind:"human",
  * claim the issue, and mark it done directly if the gate trusted that label.
  * Holding a lease at all is what triggers the gate, not the declared kind.
+ *
+ * @param {ServiceCtx} ctx The caller and workspace database.
+ * @param {string} issueId The issue ID in the caller's workspace.
+ * @returns {Promise<boolean>} Whether a live session holds the issue's active lease.
  */
-export async function issueHasLiveAgentLease(ctx: ServiceCtx, issueId: string): Promise<boolean> {
+export const issueHasLiveAgentLease = async function issueHasLiveAgentLease(
+  ctx: ServiceCtx,
+  issueId: string,
+): Promise<boolean> {
   const orm = drizzle(ctx.db, { schema })
   const row = await orm
     .select({ id: schema.issueLeases.id })
@@ -382,12 +465,11 @@ export async function issueHasLiveAgentLease(ctx: ServiceCtx, issueId: string): 
         eq(schema.issueLeases.workspaceId, ctx.workspaceId),
         eq(schema.issueLeases.issueId, issueId),
         isNull(schema.issueLeases.releasedAt),
-        eq(schema.agentSessions.status, 'active'),
-        gt(schema.agentSessions.lastHeartbeatAt, liveCutoff()),
+        ...liveSessionConditions(),
       ),
     )
     .get()
-  return row != null
+  return Predicate.isNotNullish(row)
 }
 
 /**
@@ -396,8 +478,15 @@ export async function issueHasLiveAgentLease(ctx: ServiceCtx, issueId: string): 
  * kind is ignored. Scopes the human-done completion-report requirement to
  * agent-worked issues (PROJ-289) so closing ordinary human/duplicate/won't-fix
  * issues isn't blocked for a report no agent was ever going to write.
+ *
+ * @param {ServiceCtx} ctx The caller and workspace database.
+ * @param {string} issueId The issue ID in the caller's workspace.
+ * @returns {Promise<boolean>} Whether any agent lease exists in the issue's history.
  */
-export async function issueEverHadAgentLease(ctx: ServiceCtx, issueId: string): Promise<boolean> {
+export const issueEverHadAgentLease = async function issueEverHadAgentLease(
+  ctx: ServiceCtx,
+  issueId: string,
+): Promise<boolean> {
   const orm = drizzle(ctx.db, { schema })
   const row = await orm
     .select({ id: schema.issueLeases.id })
@@ -405,7 +494,7 @@ export async function issueEverHadAgentLease(ctx: ServiceCtx, issueId: string): 
     .innerJoin(schema.agentSessions, eq(schema.issueLeases.agentSessionId, schema.agentSessions.id))
     .where(and(eq(schema.issueLeases.workspaceId, ctx.workspaceId), eq(schema.issueLeases.issueId, issueId)))
     .get()
-  return row != null
+  return Predicate.isNotNullish(row)
 }
 
 /**
@@ -419,8 +508,15 @@ export async function issueEverHadAgentLease(ctx: ServiceCtx, issueId: string): 
  * is real and live. A caller can dodge the audit flag by omitting
  * agentSessionId entirely, same limitation the ticket accepts (PROJ-375: no
  * trusted CI/webhook verification here, audit-after-the-fact only).
+ *
+ * @param {ServiceCtx} ctx The caller and workspace database.
+ * @param {string} agentSessionId The agent session ID in the caller's workspace.
+ * @returns {Promise<boolean>} Whether the session is active within the heartbeat window.
  */
-export async function isLiveAgentSessionId(ctx: ServiceCtx, agentSessionId: string): Promise<boolean> {
+export const isLiveAgentSessionId = async function isLiveAgentSessionId(
+  ctx: ServiceCtx,
+  agentSessionId: string,
+): Promise<boolean> {
   const orm = drizzle(ctx.db, { schema })
   const row = await orm
     .select({ id: schema.agentSessions.id })
@@ -429,81 +525,11 @@ export async function isLiveAgentSessionId(ctx: ServiceCtx, agentSessionId: stri
       and(
         eq(schema.agentSessions.id, agentSessionId),
         eq(schema.agentSessions.workspaceId, ctx.workspaceId),
-        eq(schema.agentSessions.status, 'active'),
-        gt(schema.agentSessions.lastHeartbeatAt, liveCutoff()),
+        ...liveSessionConditions(),
       ),
     )
     .get()
-  return row != null
+  return Predicate.isNotNullish(row)
 }
 
-/**
- * List active leases (released_at IS NULL) in the workspace, optionally scoped
- * to an issue, agent or project. Each row carries a `live` flag (false = the
- * holder stopped heartbeating and the lease is reclaimable) and the linked
- * issue's display ref (issueRef, e.g. "PROJ-857").
- *
- * PROJ-932: defaults to live entries only — an unreleased lease whose agent
- * session has gone stale (ended, or heartbeat past the TTL) is excluded unless
- * `includeStale` is set, restoring the pre-PROJ-932 behaviour of returning
- * every unreleased lease regardless of session health.
- */
-export async function listIssueLeases(ctx: ServiceCtx, raw: unknown) {
-  const result = ListIssueLeasesSchema.safeParse(raw)
-  if (!result.success) throw new ValidationError(result.error.flatten())
-  const { issueId, agentId, includeStale } = result.data
-  const projectId = result.data.projectId ? await resolveVisibleProjectIdParam(ctx, result.data.projectId) : undefined
-
-  const orm = drizzle(ctx.db, { schema })
-  const cutoff = liveCutoff()
-
-  const conditions = [eq(schema.issueLeases.workspaceId, ctx.workspaceId), isNull(schema.issueLeases.releasedAt)]
-  if (issueId) conditions.push(eq(schema.issueLeases.issueId, issueId))
-  if (agentId) conditions.push(eq(schema.issueLeases.agentSessionId, agentId))
-  if (projectId) conditions.push(eq(schema.issues.projectId, projectId))
-  if (!includeStale) {
-    conditions.push(eq(schema.agentSessions.status, 'active'))
-    conditions.push(gt(schema.agentSessions.lastHeartbeatAt, cutoff))
-  }
-
-  // PROJ-316: a non-admin member only sees leases on issues whose project they
-  // can access; owner/admin (predicate undefined) see every lease. Every lease is
-  // joined to its issue below (issue_id is NOT NULL), so the predicate can take the
-  // joined project id column directly instead of a correlated subquery.
-  const vis = visibleProjectPredicate(ctx, schema.issues.projectId)
-  if (vis) conditions.push(vis)
-
-  const rows = await orm
-    .select({
-      id: schema.issueLeases.id,
-      issueId: schema.issueLeases.issueId,
-      agentSessionId: schema.issueLeases.agentSessionId,
-      agentName: schema.agentSessions.name,
-      claimedAt: schema.issueLeases.claimedAt,
-      sessionStatus: schema.agentSessions.status,
-      sessionHeartbeat: schema.agentSessions.lastHeartbeatAt,
-      projectKey: schema.projects.key,
-      issueNumber: schema.issues.number,
-    })
-    .from(schema.issueLeases)
-    .innerJoin(schema.agentSessions, eq(schema.issueLeases.agentSessionId, schema.agentSessions.id))
-    .innerJoin(
-      schema.issues,
-      and(eq(schema.issueLeases.issueId, schema.issues.id), eq(schema.issues.workspaceId, ctx.workspaceId)),
-    )
-    .innerJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
-    .where(and(...conditions))
-    .orderBy(schema.issueLeases.claimedAt)
-
-  const items = rows.map((r) => ({
-    id: r.id,
-    issueId: r.issueId,
-    issueRef: `${r.projectKey}-${r.issueNumber}`,
-    agentSessionId: r.agentSessionId,
-    agentName: r.agentName,
-    claimedAt: r.claimedAt,
-    live: r.sessionStatus === 'active' && r.sessionHeartbeat > cutoff,
-  }))
-
-  return { items }
-}
+export { listIssueLeases, SESSION_TTL_SECONDS } from '#services/issue-lease-queries.ts'

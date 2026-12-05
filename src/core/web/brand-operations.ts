@@ -1,14 +1,20 @@
 import { Effect } from 'effect'
 
-import { getWorkspaceBrandForShare } from '#commands/workspaces'
+import { getWorkspaceBrand } from '#commands/workspaces.ts'
+import { HTTP_FORBIDDEN } from '#contracts/http-status.ts'
+import { WorkspaceBrand } from '#contracts/web-brand.ts'
+import { coreFailure, coreReply } from '#core/contract.ts'
+import type { CoreReply } from '#core/contract.ts'
+import type { CoreEnvironment } from '#core/environment.ts'
 
-import { WorkspaceBrand } from '../../contracts/web-brand'
-import { coreFailure, coreReply } from '../contract'
-import type { CoreEnvironment } from '../environment'
-import { loadBrowserScope } from './authentication'
-import type { WebRequest } from './scope'
+import { loadBrowserScope } from './authentication.ts'
+import type { WebRequest } from './scope.ts'
 
-export const makeBrandHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, never, R>) => ({
+interface BrandHandlers<R> {
+  browserWorkspaceBrand: (request: WebRequest, workspaceSlug: string) => CoreReply<R, typeof WorkspaceBrand>
+}
+
+export const makeBrandHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, never, R>): BrandHandlers<R> => ({
   browserWorkspaceBrand: (request: WebRequest, workspaceSlug: string) =>
     coreReply(
       'browserWorkspaceBrand',
@@ -20,10 +26,11 @@ export const makeBrandHandlers = <R>(envSource: Effect.Effect<CoreEnvironment, n
           projectHint: '',
           requireWorkspace: true,
         })
-        if (scope.selection.kind !== 'workspace' && scope.selection.kind !== 'project')
-          return yield* coreFailure(403, 'Selected workspace is not accessible.')
-        const workspace = scope.selection.workspace
-        return yield* Effect.tryPromise(() => getWorkspaceBrandForShare(env.DB, workspace.id, workspace.slug))
+        if (scope.selection.kind !== 'workspace' && scope.selection.kind !== 'project') {
+          return yield* coreFailure(HTTP_FORBIDDEN, 'Selected workspace is not accessible.')
+        }
+        const { workspace } = scope.selection
+        return yield* getWorkspaceBrand({ db: env.DB, workspaceId: workspace.id }, workspace.slug)
       }),
     ),
 })

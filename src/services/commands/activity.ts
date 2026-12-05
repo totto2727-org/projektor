@@ -1,8 +1,15 @@
+import { BrowserCrypto } from '@effect/platform-browser'
+import type { Crypto } from 'effect'
+import { Effect } from 'effect'
+
+import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 
-import type { ServiceCtx } from './types'
+import { commandUuid } from './command-uuid.ts'
+import type { ServiceCtx } from './types.ts'
 
-export async function recordActivity(
+export const insertActivity = Effect.fn('insertActivity')(function* (
   ctx: ServiceCtx,
   opts: Readonly<{
     entityType: 'issue' | 'wiki_page' | 'project' | 'group'
@@ -10,16 +17,24 @@ export async function recordActivity(
     action: 'created' | 'updated' | 'deleted'
     diff?: Record<string, unknown>
   }>,
-): Promise<void> {
+): Effect.fn.Return<void, unknown, Crypto.Crypto> {
   const orm = drizzle(ctx.db, { schema })
-  await orm.insert(schema.activity).values({
-    id: crypto.randomUUID(),
-    workspaceId: ctx.workspaceId,
-    entityType: opts.entityType,
-    entityId: opts.entityId,
-    actorId: ctx.userId,
-    action: opts.action,
-    diff: opts.diff ?? null,
-    createdAt: Math.floor(Date.now() / 1000),
-  })
+  const insert = orm.insert(schema.activity).values(
+    fieldsInOrder([
+      ['id', yield* commandUuid],
+      ['workspaceId', ctx.workspaceId],
+      ['entityType', opts.entityType],
+      ['entityId', opts.entityId],
+      ['actorId', ctx.userId],
+      ['action', opts.action],
+      ['diff', opts.diff],
+      ['createdAt', currentEpochSeconds()],
+    ]),
+  )
+  yield* Effect.promise(async () => insert)
+})
+
+export const recordActivity = async function recordActivity(...args: Parameters<typeof insertActivity>): Promise<void> {
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- Promise-based group, project and wiki writes await the persisted audit entry before continuing.
+  return Effect.runPromise(insertActivity(...args).pipe(Effect.provide(BrowserCrypto.layer)))
 }

@@ -1,40 +1,77 @@
-import { readdirSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+// oxlint-disable-next-line rules/no-node-imports -- Reread migrations on each call so missing files throw during synchronous setup and reject asynchronous reads.
+import { promises, readdirSync, readFileSync } from 'node:fs'
+// oxlint-disable-next-line rules/no-node-imports -- Join literal directory entries as native paths so names containing # or % and the path reported by ENOENT are preserved.
+import nodePath from 'node:path'
+// oxlint-disable-next-line rules/no-node-imports -- This fixture opens the native database, applies migrations synchronously and hands the open handle to its caller.
 import { DatabaseSync } from 'node:sqlite'
-import { fileURLToPath } from 'node:url'
 
-const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../../migrations')
+import { String, Iterable } from 'effect'
 
-// Mirrors src/api/test/migrations.ts's statement splitting: DatabaseSync.exec()
-// runs one statement at a time, and comments/semicolons in Drizzle's SQL output would
-// otherwise produce spurious empty fragments.
-function splitStatements(sql: string): string[] {
+import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
+
+const FTS5_PATTERN = new RegExp(`\\b${asciiCaseInsensitiveSource('fts5')}\\b`, 'u')
+const SEARCH_TABLE_PATTERN = new RegExp(
+  `\\b(?:${asciiCaseInsensitiveSource('issues')}|${asciiCaseInsensitiveSource('wiki')})${asciiCaseInsensitiveSource('_fts')}\\b`,
+  'u',
+)
+
+const MIGRATIONS_DIR = nodePath.join(import.meta.dirname, '../../../migrations')
+
+/*
+ * Mirrors src/api/test/migrations.ts's statement splitting: DatabaseSync.exec()
+ * runs one statement at a time, and comments/semicolons in Drizzle's SQL output would
+ * otherwise produce spurious empty fragments.
+ */
+const splitStatements = function splitStatements(sql: string): string[] {
   return sql
-    .replace(/--[^\n]*/g, '')
+    .replaceAll(/--[^\n]*/gu, '')
     .split(';')
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0)
+    .map((statement) => statement.trim())
+    .filter((statement) => String.isNonEmpty(statement))
 }
 
-export function loadMigrations(): string[] {
-  return readdirSync(MIGRATIONS_DIR)
-    .filter((f) => f.endsWith('.sql'))
-    .sort()
-    .map((f) => readFileSync(join(MIGRATIONS_DIR, f), 'utf8'))
+export const listMigrationFiles = async function listMigrationFiles(): Promise<string[]> {
+  const entries = await promises.readdir(nodePath.join(MIGRATIONS_DIR, './'))
+  return entries.filter((name) => name.endsWith('.sql')).toSorted()
 }
 
-/** A fresh in-memory SQLite DB with every migration applied in order, FK enforcement on. */
-export function migratedDb(): DatabaseSync {
+export const readMigration = async function readMigration(filename: string): Promise<string> {
+  return promises.readFile(nodePath.join(MIGRATIONS_DIR, filename), 'utf8')
+}
+
+export const loadMigrations = function loadMigrations(): string[] {
+  return (
+    // oxlint-disable-next-line node/no-sync -- Each fixture discovers the current directory at call time so a missing directory throws before the database is returned.
+    readdirSync(MIGRATIONS_DIR)
+      .filter((file) => file.endsWith('.sql'))
+      .toSorted()
+      // oxlint-disable-next-line node/no-sync -- Read the sorted migrations in order so an unreadable file throws during synchronous database setup.
+      .map((file) => readFileSync(nodePath.join(MIGRATIONS_DIR, file), 'utf8'))
+  )
+}
+
+/**
+ * A fresh in-memory SQLite DB with every migration applied in order, FK enforcement on.
+ *
+ * @returns {DatabaseSync} The open SQLite database. The caller closes it.
+ */
+export const migratedDb = function migratedDb(): DatabaseSync {
   const db = new DatabaseSync(':memory:')
   db.exec('PRAGMA foreign_keys = ON;')
-  for (const sql of loadMigrations()) {
-    for (const stmt of splitStatements(sql)) {
-      // node:sqlite's bundled build doesn't consistently ship the fts5 module
-      // across Node patch versions; production D1/Cloudflare sqlite does.
-      // Skip fts5-dependent statements here rather than gate tests on it.
-      if (/\bfts5\b/i.test(stmt) || /\b(issues|wiki)_fts\b/i.test(stmt)) continue
+  Iterable.forEach(loadMigrations(), (sql): void => {
+    Iterable.forEach(splitStatements(sql), (stmt) => {
+      /*
+       * Node:sqlite's bundled build doesn't consistently ship the fts5 module
+       * across Node patch versions; production D1/Cloudflare sqlite does.
+       * Skip fts5-dependent statements here rather than gate tests on it.
+       */
+      if (FTS5_PATTERN.test(stmt) || SEARCH_TABLE_PATTERN.test(stmt)) {
+        return
+      }
       db.exec(stmt)
-    }
-  }
+    })
+  })
   return db
 }
+
+export type MigratedDatabase = ReturnType<typeof migratedDb>

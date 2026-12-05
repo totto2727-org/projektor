@@ -1,24 +1,34 @@
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { BrowserCrypto } from '@effect/platform-browser'
+import { Crypto, Effect, Iterable } from 'effect'
+import { afterEach, describe, expect, test } from 'vite-plus/test'
 
-import { assertAgentSessionAccess } from '#commands/agent-identity'
-import { postMessage } from '#commands/agent-messages'
-import { endAgent, finishWork, heartbeatAgent, registerAgent } from '#commands/agents'
-import { claimFiles, releaseFiles } from '#commands/file-claims'
-import { claimIssue, releaseIssue } from '#commands/issue-leases'
-import { updateIssue } from '#commands/issues'
-import type { ServiceCtx } from '#commands/types'
-
-import { createTestDatabase } from '../../web/test/database'
+import { assertAgentSessionAccess } from '#commands/agent-identity.ts'
+import { postMessage } from '#commands/agent-messages.ts'
+import { endAgent, finishWork, heartbeatAgent, registerAgent } from '#commands/agents.ts'
+import { claimFiles, releaseFiles } from '#commands/file-claims.ts'
+import { claimIssue, releaseIssue } from '#commands/issue-leases.ts'
+import { updateIssue } from '#commands/issues.ts'
+import type { ServiceCtx } from '#commands/types.ts'
+import { currentEpochSeconds } from '#contracts/time.ts'
+import { runTestCrypto } from '#tests/run-crypto.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
+import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
+import { createTestDatabase } from '@/test/database.ts'
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
-afterEach(() => {
-  for (const database of databases.splice(0)) database.close()
-})
 
-function fixture() {
+const expectForbidden = async function expectForbidden(result: Promise<unknown>): Promise<void> {
+  await expect(result).rejects.toMatchObject({ kind: 'forbidden' })
+}
+
+const fixture = async function fixture(): Promise<
+  ReturnType<typeof createTestDatabase> & { ctx: ServiceCtx; issueId: string }
+> {
   const database = createTestDatabase()
   databases.push(database)
-  const issueId = crypto.randomUUID()
+  const issueId = await runTestEffect(
+    Crypto.Crypto.use((crypto) => crypto.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer)),
+  )
   database.sqlite.exec(`
     INSERT INTO users (id,email,name,created_at) VALUES ('u','u@example.test','User',1);
     INSERT INTO workspaces (id,name,slug,created_at) VALUES ('w','Workspace','workspace',1);
@@ -35,8 +45,8 @@ function fixture() {
     .run(issueId)
   const ctx: ServiceCtx = {
     db: database.db,
-    kv: { get: vi.fn(async () => null), put: vi.fn(), delete: vi.fn() } as unknown as KVNamespace,
-    r2: {} as R2Bucket,
+    kv: inMemoryKV(),
+    r2: inMemoryR2(),
     workspaceId: 'w',
     userId: 'u',
     role: 'member',
@@ -45,112 +55,169 @@ function fixture() {
   return { ...database, ctx, issueId }
 }
 
+const expectUnchangedIssueClaims = (sqlite: ReturnType<typeof createTestDatabase>['sqlite'], issueId: string): void => {
+  expect(sqlite.prepare('SELECT title FROM issues WHERE id = ?').get(issueId)).toMatchObject({
+    title: 'Original',
+  })
+}
+
+const verifyForeignCommands = async (other: ServiceCtx, sessionId: string, issueId: string): Promise<void> => {
+  await expectForbidden(heartbeatAgent(other, { id: sessionId }))
+  await expectForbidden(endAgent(other, { id: sessionId }))
+  await expectForbidden(runTestEffect(claimIssue(other, { agentId: sessionId, issueId })))
+  await expectForbidden(runTestEffect(claimFiles(other, { agentId: sessionId, issueId, paths: ['src/b.ts'] })))
+  await expectForbidden(
+    runTestEffect(postMessage(other, { agentId: sessionId, body: 'spoofed', scope: `issue:${issueId}` })),
+  )
+  await expectForbidden(releaseIssue(other, { issueId }))
+  await expectForbidden(releaseFiles(other, { paths: ['src/a.ts'] }))
+  await expectForbidden(runTestCrypto(updateIssue(other, issueId, { agentSessionId: sessionId, title: 'Spoofed' })))
+  await expectForbidden(
+    runTestCrypto(
+      finishWork(other, {
+        completionReport: { summary: 'Spoofed', verification: 'Not performed' },
+        issue: issueId,
+        sessionId,
+      }),
+    ),
+  )
+}
+
+const closeDatabases = (): void => {
+  Iterable.forEach(databases.splice(0), (database) => {
+    database.close()
+  })
+}
+
 describe('agent session ownership at shared command boundaries', () => {
-  it('denies foreign admin act-as but permits explicit administrative cleanup', async () => {
-    const f = fixture()
-    const session = await registerAgent(f.ctx, { name: 'holder', issueId: f.issueId })
-    await claimIssue(f.ctx, { issueId: f.issueId, agentId: session.id })
-    await claimFiles(f.ctx, { issueId: f.issueId, agentId: session.id, paths: ['src/admin.ts'] })
+  afterEach(closeDatabases)
+
+  test('denies foreign admin act-as but permits explicit administrative cleanup', async () => {
+    expect.hasAssertions()
+    const testFixture = await fixture()
+    const session = await runTestEffect(
+      registerAgent(testFixture.ctx, { issueId: testFixture.issueId, name: 'holder' }),
+    )
+    await runTestEffect(claimIssue(testFixture.ctx, { agentId: session.id, issueId: testFixture.issueId }))
+    await runTestEffect(
+      claimFiles(testFixture.ctx, { agentId: session.id, issueId: testFixture.issueId, paths: ['src/admin.ts'] }),
+    )
     const admin: ServiceCtx = {
-      ...f.ctx,
+      ...testFixture.ctx,
       role: 'admin',
       auth: { kind: 'agent', method: 'oauth', credentialId: 'foreign-admin' },
     }
-    const actions = [
-      () => heartbeatAgent(admin, { id: session.id, allowAdministrativeOverride: true }),
-      () => postMessage(admin, { scope: 'workspace', agentId: session.id, body: 'spoofed' }),
-      () => claimIssue(admin, { issueId: f.issueId, agentId: session.id }),
-      () => claimFiles(admin, { issueId: f.issueId, agentId: session.id, paths: ['src/foreign.ts'], force: true }),
-      () => updateIssue(admin, f.issueId, { title: 'Spoofed', agentSessionId: session.id }),
-      () => finishWork(admin, { sessionId: session.id, issue: f.issueId, status: 'done' }),
-    ]
-    for (const action of actions) await expect(action()).rejects.toMatchObject({ kind: 'forbidden' })
-    await releaseIssue(admin, { issueId: f.issueId })
-    expect(await releaseFiles(admin, { paths: ['src/admin.ts'] })).toMatchObject({ count: 1 })
-    expect(await endAgent(admin, { id: session.id })).toMatchObject({ status: 'ended' })
-    expect(f.sqlite.prepare('SELECT title FROM issues WHERE id = ?').get(f.issueId)).toMatchObject({
-      title: 'Original',
-    })
-  })
-
-  it('uses a legacy token owner only when no newer credential owner exists', async () => {
-    const f = fixture()
-    f.sqlite.exec(`INSERT INTO api_tokens (id,workspace_id,user_id,name,token_hash,scopes,created_at)
-      VALUES ('token-a','w','u','Token','hash','["*"]',1)`)
-    f.ctx.auth = { kind: 'agent', method: 'pat', credentialId: 'token-a' }
-    const session = await registerAgent(f.ctx, { name: 'legacy' })
-    f.sqlite.prepare('UPDATE agent_sessions SET credential_id = NULL WHERE id = ?').run(session.id)
-    expect(await heartbeatAgent(f.ctx, {})).toMatchObject({ id: session.id })
-    f.sqlite.prepare("UPDATE agent_sessions SET credential_id = 'different-owner' WHERE id = ?").run(session.id)
-    await expect(heartbeatAgent(f.ctx, { id: session.id })).rejects.toMatchObject({ kind: 'forbidden' })
-  })
-
-  it('rejects explicit cross-credential impersonation and release omissions before any mutation', async () => {
-    const f = fixture()
-    const session = await registerAgent(f.ctx, { name: 'holder', issueId: f.issueId })
-    await claimIssue(f.ctx, { issueId: f.issueId, agentId: session.id })
-    await claimFiles(f.ctx, { issueId: f.issueId, agentId: session.id, paths: ['src/a.ts'] })
-    f.sqlite
-      .prepare('UPDATE agent_sessions SET last_heartbeat_at = ? WHERE id = ?')
-      .run(Math.floor(Date.now() / 1000) - 10, session.id)
-    const before = f.sqlite.prepare('SELECT * FROM agent_sessions WHERE id = ?').get(session.id)
-    const other: ServiceCtx = { ...f.ctx, auth: { kind: 'agent', method: 'oauth', credentialId: 'grant-b' } }
-    const actions = [
-      () => heartbeatAgent(other, { id: session.id }),
-      () => endAgent(other, { id: session.id }),
-      () => claimIssue(other, { issueId: f.issueId, agentId: session.id }),
-      () => claimFiles(other, { issueId: f.issueId, agentId: session.id, paths: ['src/b.ts'] }),
-      () => postMessage(other, { scope: `issue:${f.issueId}`, agentId: session.id, body: 'spoofed' }),
-      () => releaseIssue(other, { issueId: f.issueId }),
-      () => releaseFiles(other, { paths: ['src/a.ts'] }),
-      () => updateIssue(other, f.issueId, { title: 'Spoofed', agentSessionId: session.id }),
-      () =>
-        finishWork(other, {
-          sessionId: session.id,
-          issue: f.issueId,
-          completionReport: { summary: 'Spoofed', verification: 'Not performed' },
+    await expectForbidden(heartbeatAgent(admin, { allowAdministrativeOverride: true, id: session.id }))
+    await expectForbidden(
+      runTestEffect(postMessage(admin, { agentId: session.id, body: 'spoofed', scope: 'workspace' })),
+    )
+    await expectForbidden(runTestEffect(claimIssue(admin, { agentId: session.id, issueId: testFixture.issueId })))
+    await expectForbidden(
+      runTestEffect(
+        claimFiles(admin, {
+          agentId: session.id,
+          force: true,
+          issueId: testFixture.issueId,
+          paths: ['src/foreign.ts'],
         }),
-    ]
-    for (const action of actions) await expect(action()).rejects.toMatchObject({ kind: 'forbidden' })
-    expect(f.sqlite.prepare('SELECT * FROM agent_sessions WHERE id = ?').get(session.id)).toEqual(before)
-    expect(f.sqlite.prepare('SELECT title FROM issues WHERE id = ?').get(f.issueId)).toMatchObject({
+      ),
+    )
+    await expectForbidden(
+      runTestCrypto(updateIssue(admin, testFixture.issueId, { agentSessionId: session.id, title: 'Spoofed' })),
+    )
+    await expectForbidden(
+      runTestCrypto(finishWork(admin, { issue: testFixture.issueId, sessionId: session.id, status: 'done' })),
+    )
+    await releaseIssue(admin, { issueId: testFixture.issueId })
+    await expect(releaseFiles(admin, { paths: ['src/admin.ts'] })).resolves.toMatchObject({ count: 1 })
+    await expect(endAgent(admin, { id: session.id })).resolves.toMatchObject({ status: 'ended' })
+    expectUnchangedIssueClaims(testFixture.sqlite, testFixture.issueId)
+  })
+
+  test('uses a legacy token owner only when no newer credential owner exists', async () => {
+    const testFixture = await fixture()
+    testFixture.sqlite.exec(`INSERT INTO api_tokens (id,workspace_id,user_id,name,token_hash,scopes,created_at)
+      VALUES ('token-a','w','u','Token','hash','["*"]',1)`)
+    testFixture.ctx.auth = { kind: 'agent', method: 'pat', credentialId: 'token-a' }
+    const session = await runTestEffect(registerAgent(testFixture.ctx, { name: 'legacy' }))
+    testFixture.sqlite.prepare('UPDATE agent_sessions SET credential_id = NULL WHERE id = ?').run(session.id)
+    await expect(heartbeatAgent(testFixture.ctx, {})).resolves.toMatchObject({ id: session.id })
+    testFixture.sqlite
+      .prepare("UPDATE agent_sessions SET credential_id = 'different-owner' WHERE id = ?")
+      .run(session.id)
+    await expectForbidden(heartbeatAgent(testFixture.ctx, { id: session.id }))
+  })
+
+  test('rejects explicit cross-credential impersonation and release omissions before any mutation', async () => {
+    expect.hasAssertions()
+    const testFixture = await fixture()
+    const session = await runTestEffect(
+      registerAgent(testFixture.ctx, { issueId: testFixture.issueId, name: 'holder' }),
+    )
+    await runTestEffect(claimIssue(testFixture.ctx, { agentId: session.id, issueId: testFixture.issueId }))
+    await runTestEffect(
+      claimFiles(testFixture.ctx, { agentId: session.id, issueId: testFixture.issueId, paths: ['src/a.ts'] }),
+    )
+    testFixture.sqlite
+      .prepare('UPDATE agent_sessions SET last_heartbeat_at = ? WHERE id = ?')
+      .run(currentEpochSeconds() - 10, session.id)
+    const before = testFixture.sqlite.prepare('SELECT * FROM agent_sessions WHERE id = ?').get(session.id)
+    const other: ServiceCtx = { ...testFixture.ctx, auth: { kind: 'agent', method: 'oauth', credentialId: 'grant-b' } }
+    await verifyForeignCommands(other, session.id, testFixture.issueId)
+    expect(testFixture.sqlite.prepare('SELECT * FROM agent_sessions WHERE id = ?').get(session.id)).toStrictEqual(
+      before,
+    )
+    expect(testFixture.sqlite.prepare('SELECT title FROM issues WHERE id = ?').get(testFixture.issueId)).toMatchObject({
       title: 'Original',
     })
-    expect(f.sqlite.prepare('SELECT released_at FROM issue_leases WHERE issue_id = ?').get(f.issueId)).toMatchObject({
+    expect(
+      testFixture.sqlite.prepare('SELECT released_at FROM issue_leases WHERE issue_id = ?').get(testFixture.issueId),
+    ).toMatchObject({
+      // oxlint-disable-next-line unicorn/no-null -- An active lease has a SQL NULL release timestamp.
       released_at: null,
     })
     expect(
-      f.sqlite.prepare('SELECT released_at FROM issue_file_claims WHERE issue_id = ?').get(f.issueId),
+      testFixture.sqlite
+        .prepare('SELECT released_at FROM issue_file_claims WHERE issue_id = ?')
+        .get(testFixture.issueId),
+      // oxlint-disable-next-line unicorn/no-null -- A rejected command must leave the file claim’s release timestamp SQL NULL.
     ).toMatchObject({ released_at: null })
   })
+})
 
-  it('preserves shared-credential fleet operations but applies current project grants', async () => {
-    const f = fixture()
-    f.ctx.role = 'admin'
-    const first = await registerAgent(f.ctx, { name: 'one', issueId: f.issueId })
-    const second = await registerAgent(f.ctx, { name: 'two', issueId: f.issueId })
-    expect(await heartbeatAgent(f.ctx, { id: first.id })).toMatchObject({ id: first.id })
-    expect(await heartbeatAgent(f.ctx, { id: second.id })).toMatchObject({ id: second.id })
-    f.ctx.role = 'member'
-    f.sqlite.exec("DELETE FROM group_project_grants WHERE project_id = 'p'")
-    await expect(heartbeatAgent(f.ctx, { id: first.id })).rejects.toMatchObject({ kind: 'not_found' })
-    await expect(endAgent(f.ctx, { id: second.id })).rejects.toMatchObject({ kind: 'not_found' })
+describe('current grants and legacy session ownership', () => {
+  afterEach(closeDatabases)
+
+  test('preserves shared-credential fleet operations but applies current project grants', async () => {
+    const testFixture = await fixture()
+    testFixture.ctx.role = 'admin'
+    const first = await runTestEffect(registerAgent(testFixture.ctx, { issueId: testFixture.issueId, name: 'one' }))
+    const second = await runTestEffect(registerAgent(testFixture.ctx, { issueId: testFixture.issueId, name: 'two' }))
+    await expect(heartbeatAgent(testFixture.ctx, { id: first.id })).resolves.toMatchObject({ id: first.id })
+    await expect(heartbeatAgent(testFixture.ctx, { id: second.id })).resolves.toMatchObject({ id: second.id })
+    testFixture.ctx.role = 'member'
+    testFixture.sqlite.exec("DELETE FROM group_project_grants WHERE project_id = 'p'")
+    await expect(heartbeatAgent(testFixture.ctx, { id: first.id })).rejects.toMatchObject({ kind: 'not_found' })
+    await expect(endAgent(testFixture.ctx, { id: second.id })).rejects.toMatchObject({ kind: 'not_found' })
   })
 
-  it('records new human ownership without inferring ownership of legacy null sessions', async () => {
-    const f = fixture()
-    f.ctx.auth = { kind: 'human', method: 'access' }
-    const session = await registerAgent(f.ctx, { name: 'browser' })
+  test('records new human ownership without inferring ownership of legacy null sessions', async () => {
+    const testFixture = await fixture()
+    testFixture.ctx.auth = { kind: 'human', method: 'access' }
+    const session = await runTestEffect(registerAgent(testFixture.ctx, { name: 'browser' }))
     expect(
-      f.sqlite.prepare('SELECT credential_id,token_id FROM agent_sessions WHERE id = ?').get(session.id),
+      testFixture.sqlite.prepare('SELECT credential_id,token_id FROM agent_sessions WHERE id = ?').get(session.id),
+      // oxlint-disable-next-line unicorn/no-null -- A human-owned session stores its credential with a SQL NULL token ID.
     ).toMatchObject({ credential_id: 'user:u', token_id: null })
-    expect(await heartbeatAgent(f.ctx, {})).toMatchObject({ id: session.id })
-    f.sqlite.prepare('UPDATE agent_sessions SET credential_id = NULL WHERE id = ?').run(session.id)
-    await expect(heartbeatAgent(f.ctx, { id: session.id })).rejects.toMatchObject({ kind: 'forbidden' })
-    f.ctx.role = 'admin'
-    await expect(heartbeatAgent(f.ctx, { id: session.id })).rejects.toMatchObject({ kind: 'forbidden' })
-    expect(await endAgent(f.ctx, { id: session.id })).toMatchObject({ status: 'ended' })
-    await expect(assertAgentSessionAccess({ ...f.ctx, workspaceId: 'another' }, session.id)).rejects.toMatchObject({
+    await expect(heartbeatAgent(testFixture.ctx, {})).resolves.toMatchObject({ id: session.id })
+    testFixture.sqlite.prepare('UPDATE agent_sessions SET credential_id = NULL WHERE id = ?').run(session.id)
+    await expectForbidden(heartbeatAgent(testFixture.ctx, { id: session.id }))
+    testFixture.ctx.role = 'admin'
+    await expectForbidden(heartbeatAgent(testFixture.ctx, { id: session.id }))
+    await expect(endAgent(testFixture.ctx, { id: session.id })).resolves.toMatchObject({ status: 'ended' })
+    await expect(
+      assertAgentSessionAccess({ ...testFixture.ctx, workspaceId: 'another' }, session.id),
+    ).rejects.toMatchObject({
       kind: 'not_found',
     })
   })

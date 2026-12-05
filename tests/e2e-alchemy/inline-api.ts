@@ -1,66 +1,85 @@
+// oxlint-disable-next-line rules/no-node-imports -- Each backend reads modules sequentially, decoding by extension, before the host creates Durable Object storage.
 import { mkdir, readdir, readFile } from 'node:fs/promises'
-import { extname, join, relative } from 'node:path'
-import { fileURLToPath } from 'node:url'
+// oxlint-disable-next-line rules/no-node-imports -- Workerd identifies its entry and imports by slash-separated names relative to each backend’s build directory.
+import nodePath from 'node:path'
 
 import * as Plugin from '@alchemy.run/cloudflare-runtime/core/Plugin'
 import * as PluginContext from '@alchemy.run/cloudflare-runtime/core/PluginContext'
 import type * as RuntimeServices from '@alchemy.run/cloudflare-runtime/core/RuntimeServices'
 import type * as WorkerdConfig from '@alchemy.run/cloudflare-runtime/core/workerd/Config'
-import { Effect, Layer } from 'effect'
+import { Data, Iterable, Predicate, Effect, Layer } from 'effect'
 
-import { deployment } from '../../worker-graph'
-import { apiWorkerOptions, coreServiceBinding, coreWorkerOptions, fixtureServices } from './api-host'
+import { deployment } from '#worker-graph'
+
+import { apiWorkerOptions, coreServiceBinding, coreWorkerOptions, fixtureServices } from './api-host.ts'
 
 const apiStorage = 'projektor-e2e-api-do-storage'
+const InlineWorkerGraphError = Data.TaggedError('InlineWorkerGraphError')<Readonly<{ message: string }>>
+
 const loopbackNetwork = 'projektor-e2e-loopback-only'
+const MISSING_WORKER_MODULE_INDEX = -1
 
 /** Public runtime extension hosts both actual backend artifacts in the frontend workerd. */
 export class InlineApi extends Plugin.Service<
   InlineApi,
-  { readonly bind: PluginContext.BindingHook<RuntimeServices.BindingServices> }
+  Readonly<{ bind: PluginContext.BindingHook<RuntimeServices.BindingServices> }>
 >()('cloudflare-runtime/plugin/ProjektorInlineApi') {}
 
-export const inlineCoreBinding = Plugin.use(InlineApi, (plugin) => plugin.api.bind)
+const { use: bindPlugin } = Plugin
+export const inlineCoreBinding = bindPlugin(InlineApi, (plugin) => plugin.api.bind)
 
-/** Read official build artifacts unchanged. Entry module must be first for workerd. */
-async function readWorkerModules(directory: string, entryName: string): Promise<WorkerdConfig.Worker_Module[]> {
+/**
+ * Read official build artifacts unchanged. Entry module must be first for workerd.
+ *
+ * @param {string} directory - The Worker build directory.
+ * @param {string} entryName - The name of the entry module relative to the build directory.
+ * @returns {Promise<WorkerdConfig.Worker_Module[]>} The workerd modules with the entry module first.
+ */
+const readWorkerModules = async function readWorkerModules(
+  directory: string,
+  entryName: string,
+): Promise<WorkerdConfig.Worker_Module[]> {
   const files = await readdir(directory, { recursive: true, withFileTypes: true })
-  const modules: WorkerdConfig.Worker_Module[] = []
-  for (const entry of files.filter((file) => file.isFile())) {
-    const file = join(entry.parentPath, entry.name)
-    const name = relative(directory, file).replaceAll('\\', '/')
-    const extension = extname(file)
-    if (extension === '.map') continue
+  const artifacts = files.filter((file) => file.isFile() && nodePath.extname(file.name) !== '.map')
+  const modules = await Array.fromAsync(artifacts, async (entry): Promise<WorkerdConfig.Worker_Module> => {
+    const file = nodePath.join(entry.parentPath, entry.name)
+    const name = nodePath.relative(directory, file).replaceAll('\\', '/')
+    const extension = nodePath.extname(file)
     if (extension === '.js' || extension === '.mjs') {
-      modules.push({ name, esModule: await readFile(file, 'utf8') })
-    } else if (extension === '.cjs') {
-      modules.push({ name, commonJsModule: await readFile(file, 'utf8') })
-    } else if (extension === '.json') {
-      modules.push({ name, json: await readFile(file, 'utf8') })
-    } else if (extension === '.wasm') {
-      modules.push({ name, wasm: await readFile(file) })
-    } else if (['.txt', '.html', '.css'].includes(extension)) {
-      modules.push({ name, text: await readFile(file, 'utf8') })
-    } else {
-      throw new Error(`Unsupported official Worker build module: ${name}`)
+      return { name, esModule: await readFile(file, 'utf8') }
     }
-  }
+    if (extension === '.cjs') {
+      return { name, commonJsModule: await readFile(file, 'utf8') }
+    }
+    if (extension === '.json') {
+      return { name, json: await readFile(file, 'utf8') }
+    }
+    if (extension === '.wasm') {
+      return { name, wasm: await readFile(file) }
+    }
+    if (['.txt', '.html', '.css'].includes(extension)) {
+      return { name, text: await readFile(file, 'utf8') }
+    }
+    throw new InlineWorkerGraphError({ message: `Unsupported official Worker build module: ${name}` })
+  })
   const index = modules.findIndex((module) => module.name === entryName)
-  if (index < 0) throw new Error(`Build the official Worker artifact before previewing: ${entryName}`)
-  const [entry] = modules.splice(index, 1)
-  if (!entry) throw new Error(`The official Worker entry module is missing: ${entryName}`)
-  return [entry, ...modules]
+  if (index === MISSING_WORKER_MODULE_INDEX) {
+    throw new InlineWorkerGraphError({ message: `Build the official Worker artifact before previewing: ${entryName}` })
+  }
+  const ENTRY_MODULE_COUNT = 1
+  return [...modules.splice(index, ENTRY_MODULE_COUNT), ...modules]
 }
 
-export async function makeInlineApiLayer(directory: string) {
+export const makeInlineApiLayer = async function makeInlineApiLayer(
+  directory: string,
+): Promise<Layer.Layer<InlineApi>> {
   const [apiModules, coreModules] = await Promise.all([
-    readWorkerModules(fileURLToPath(new URL('./dist/ssr/', import.meta.url)), 'api.worker.js'),
-    readWorkerModules(fileURLToPath(new URL('./core-dist/ssr/', import.meta.url)), 'core.worker.js'),
+    readWorkerModules(nodePath.join(import.meta.dirname, 'dist/ssr/'), 'api.worker.js'),
+    readWorkerModules(nodePath.join(import.meta.dirname, 'core-dist/ssr/'), 'core.worker.js'),
   ])
-  const doDirectory = join(directory, 'api-do')
+  const doDirectory = nodePath.join(directory, 'api-do')
   await mkdir(doDirectory, { recursive: true })
-  let apiBindings: WorkerdConfig.Worker_Binding[] | undefined
-  let coreBindings: WorkerdConfig.Worker_Binding[] | undefined
+  const bindings: { api?: WorkerdConfig.Worker_Binding[]; core?: WorkerdConfig.Worker_Binding[] } = {}
   return Layer.succeed(
     InlineApi,
     InlineApi.of({
@@ -68,8 +87,8 @@ export async function makeInlineApiLayer(directory: string) {
         bind: Effect.gen(function* () {
           const context = yield* PluginContext.PluginContext
           // Resolve native storage hooks only for Core, in this runtime's plugin map.
-          coreBindings = yield* Effect.all(coreWorkerOptions.bindings)
-          apiBindings = yield* Effect.all(apiWorkerOptions.bindings).pipe(
+          bindings.core = yield* Effect.all(coreWorkerOptions.bindings)
+          bindings.api = yield* Effect.all(apiWorkerOptions.bindings).pipe(
             Effect.provideService(PluginContext.PluginContext, {
               ...context,
               worker: {
@@ -80,16 +99,20 @@ export async function makeInlineApiLayer(directory: string) {
               },
             }),
           )
-          for (const binding of apiBindings) {
-            if (binding.name !== undefined && ['DB', 'KV', 'R2'].includes(binding.name)) {
-              throw new Error(`Public API fixture unexpectedly received storage: ${binding.name}`)
+          Iterable.forEach(bindings.api, (binding) => {
+            if (Predicate.isNotNullish(binding.name) && ['DB', 'KV', 'R2'].includes(binding.name)) {
+              throw new InlineWorkerGraphError({
+                message: `Public API fixture unexpectedly received storage: ${binding.name}`,
+              })
             }
-          }
+          })
           return yield* coreServiceBinding
         }),
       },
       defer: Effect.sync((): Plugin.PluginConfig => {
-        if (!apiBindings || !coreBindings) throw new Error('The native three-Worker graph was not initialized.')
+        if (!bindings.api || !bindings.core) {
+          throw new InlineWorkerGraphError({ message: 'The native three-Worker graph was not initialized.' })
+        }
         return {
           userWorker: { globalOutbound: { name: loopbackNetwork } },
           services: [
@@ -101,7 +124,7 @@ export async function makeInlineApiLayer(directory: string) {
                 modules: coreModules,
                 compatibilityDate: deployment.core.compatibility.date,
                 compatibilityFlags: deployment.core.compatibility.flags,
-                bindings: coreBindings,
+                bindings: bindings.core,
                 globalOutbound: { name: loopbackNetwork },
               },
             },
@@ -111,7 +134,7 @@ export async function makeInlineApiLayer(directory: string) {
                 modules: apiModules,
                 compatibilityDate: deployment.api.compatibility.date,
                 compatibilityFlags: deployment.api.compatibility.flags,
-                bindings: apiBindings,
+                bindings: bindings.api,
                 globalOutbound: { name: loopbackNetwork },
                 durableObjectStorage: { localDisk: apiStorage },
                 durableObjectNamespaces: apiWorkerOptions.durableObjectNamespaces.map((namespace) => ({

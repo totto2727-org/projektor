@@ -1,31 +1,38 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { Function } from 'effect'
+import { describe, expect, test } from 'vite-plus/test'
 
-import { isCoreEnvironment } from './environment'
+import { isCoreEnvironment } from './environment.ts'
 
-function fixture() {
-  const binding = (methods: readonly string[]) => Object.fromEntries(methods.map((key) => [key, () => undefined]))
-  return {
-    DB: binding(['prepare', 'batch', 'exec', 'withSession', 'dump']),
-    KV: binding(['get', 'put', 'delete', 'list', 'getWithMetadata']),
-    OAUTH_KV: binding(['get', 'put', 'delete', 'list', 'getWithMetadata']),
-    R2: binding(['get', 'head', 'put', 'delete', 'list', 'createMultipartUpload', 'resumeMultipartUpload']),
-    ENVIRONMENT: 'production',
-    CF_ACCESS_TEAM_DOMAIN: 'team.example',
-    CF_ACCESS_AUDIENCE: 'audience',
-  }
+const binding = (methods: Readonly<string[]>): Record<string, typeof Function.constUndefined> =>
+  Object.fromEntries(methods.map((key) => [key, Function.constUndefined]))
+const environment = {
+  DB: binding(['prepare', 'batch', 'exec', 'withSession', 'dump']),
+  KV: binding(['get', 'put', 'delete', 'list', 'getWithMetadata']),
+  OAUTH_KV: binding(['get', 'put', 'delete', 'list', 'getWithMetadata']),
+  R2: binding(['get', 'head', 'put', 'delete', 'list', 'createMultipartUpload', 'resumeMultipartUpload']),
+  ENVIRONMENT: 'production',
+  CF_ACCESS_TEAM_DOMAIN: 'team.example',
+  CF_ACCESS_AUDIENCE: 'audience',
 }
 
-describe('Core native environment admission', () => {
-  it('admits only concrete storage capabilities and scalar configuration', () => {
-    expect(isCoreEnvironment(fixture())).toBe(true)
-    expect(isCoreEnvironment({ ...fixture(), invocation: { waitUntil: () => undefined } })).toBe(true)
-    expect(isCoreEnvironment({ ...fixture(), DB: {} })).toBe(false)
-    expect(isCoreEnvironment({ ...fixture(), R2: { get: () => undefined } })).toBe(false)
-    expect(isCoreEnvironment({ ...fixture(), KV: null })).toBe(false)
-    expect(isCoreEnvironment({ ...fixture(), ENVIRONMENT: 'invalid' })).toBe(false)
-    expect(isCoreEnvironment({ ...fixture(), STORAGE_QUOTA_BYTES: 10 })).toBe(false)
-    expect(isCoreEnvironment({ ...fixture(), invocation: { waitUntil: 'not callable' } })).toBe(false)
-    expect(isCoreEnvironment({ ...fixture(), WORKSPACE_HUB: {} })).toBe(false)
-    expect(isCoreEnvironment(null)).toBe(false)
+describe('core native environment admission', () => {
+  test('admits only concrete storage capabilities and scalar configuration', () => {
+    expect(isCoreEnvironment(environment)).toBe(true)
+    expect(isCoreEnvironment({ ...environment, invocation: { waitUntil: Function.constVoid } })).toBe(true)
+  })
+
+  test.each([
+    ['incomplete D1', { ...environment, DB: {} }],
+    ['incomplete R2', { ...environment, R2: { get: Function.constUndefined } }],
+    // oxlint-disable-next-line unicorn/no-null -- Native binding admission must reject an explicitly null KV binding.
+    ['null KV', { ...environment, KV: null }],
+    ['invalid stage', { ...environment, ENVIRONMENT: 'invalid' }],
+    ['numeric storage quota', { ...environment, STORAGE_QUOTA_BYTES: 10 }],
+    ['non-callable waitUntil', { ...environment, invocation: { waitUntil: 'not callable' } }],
+    ['empty hub', { ...environment, WORKSPACE_HUB: {} }],
+    // oxlint-disable-next-line unicorn/no-null -- A null runtime environment must fail admission before reading any binding.
+    ['null environment', null],
+  ])('rejects %s', (_reason, input) => {
+    expect(isCoreEnvironment(input)).toBe(false)
   })
 })

@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { Iterable } from 'effect'
+import { describe, expect, test } from 'vite-plus/test'
 
-import { actionFixture, formData, planningIds } from './action-test-fixture'
-import { calendarTimestamp } from './input-schemas'
+import { runInOrder } from '#tests/run-effect.ts'
 
-const actions = await import('./actions')
+import { actionFixture, formData, planningIds } from './action-test-fixture.ts'
+import { calendarTimestamp } from './input-schemas.ts'
+
+const actions = await import('./actions.ts')
 const scope = { workspaceSlug: 'alpha', projectId: planningIds.project }
 const draft = {
   ...scope,
@@ -14,187 +17,243 @@ const draft = {
   startOffset: -540,
   endOffset: 0,
 }
-function fixture(origin = 'https://front.example') {
-  const test = actionFixture(undefined, origin)
-  test.sqlite.exec(`
+const fixture = function fixture(origin = 'https://front.example'): ReturnType<typeof actionFixture> {
+  const testFixture = actionFixture(undefined, origin)
+  testFixture.sqlite.exec(`
     INSERT INTO projects (id,workspace_id,name,key,slug,created_at,updated_at) VALUES ('${planningIds.project}','w1','Planning','PLAN','planning',1,1);
     INSERT INTO sprints (id,workspace_id,project_id,name,status,created_at,updated_at) VALUES
       ('${planningIds.source}','w1','${planningIds.project}','Sprint','planned',1,1),
       ('${planningIds.target}','w1','${planningIds.project}','Next sprint','planned',2,2);
   `)
-  return test
+  return testFixture
 }
-function seedIssues(
-  test: ReturnType<typeof fixture>,
+const seedIssues = function seedIssues(
+  testFixture: ReturnType<typeof fixture>,
   count: number,
-  sprintId = planningIds.source,
-  projectId = planningIds.project,
-) {
-  const ids = Array.from({ length: count }, (_, i) => `10000000-0000-4000-8000-${String(i).padStart(12, '0')}`)
-  const insert = test.sqlite.prepare(
+  { sprintId = planningIds.source, projectId = planningIds.project } = {},
+): string[] {
+  const ids = Array.from(
+    { length: count },
+    (_value, index) => `10000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+  )
+  const insert = testFixture.sqlite.prepare(
     "INSERT INTO issues (id,workspace_id,project_id,number,title,created_by_id,created_at,updated_at,sprint_id) VALUES (?, 'w1', ?, ?, 'Task', 'u1', 1, 1, ?)",
   )
-  for (const [index, id] of ids.entries()) insert.run(id, projectId, index + 1, sprintId)
+  Iterable.forEach(ids.entries(), ([index, id]) => {
+    insert.run(id, projectId, index + 1, sprintId)
+  })
   return ids
 }
 
 describe('planning ServerFns with real D1 authentication and shared commands', () => {
-  it('rejects missing scope and invalid offsets before authentication or mutation', async () => {
-    const test = fixture()
+  test('rejects missing scope and invalid offsets before authentication or mutation', async () => {
+    const testFixture = fixture()
     const missingScope = formData(draft)
     missingScope.delete('workspaceSlug')
-    await expect(test.invoke(actions.createSprint, null, missingScope)).rejects.toMatchObject({ _tag: 'SchemaError' })
+    await expect(testFixture.invoke(actions.createSprint, undefined, missingScope)).rejects.toHaveProperty(
+      '_tag',
+      'SchemaError',
+    )
     await expect(
-      test.invoke(actions.createSprint, null, formData({ ...draft, startOffset: 900 })),
-    ).rejects.toMatchObject({ _tag: 'SchemaError' })
-    expect(test.sqlite.prepare('SELECT count(*) AS count FROM sprints').get()?.count).toBe(5)
-    expect(test.transport).not.toHaveBeenCalled()
+      testFixture.invoke(actions.createSprint, undefined, formData({ ...draft, startOffset: 900 })),
+    ).rejects.toHaveProperty('_tag', 'SchemaError')
+    expect(testFixture.sqlite.prepare('SELECT count(*) AS count FROM sprints').get()?.count).toBe(5)
+    expect(testFixture.transport).not.toHaveBeenCalled()
   })
-  it('creates via the shared command with browser calendar offsets and normalized fields', async () => {
-    const test = fixture()
-    const result = await test.invoke(actions.createSprint, null, formData(draft))
-    expect(result).toMatchObject({ ok: true, value: { id: expect.any(String) } })
-    const row = test.sqlite
-      .prepare("SELECT name,goal,start_date,end_date,project_id FROM sprints WHERE name='Sprint' AND goal='Goal'")
+
+  test('creates via the shared command with browser calendar offsets and normalized fields', async () => {
+    const testFixture = fixture()
+    const result = await testFixture.invoke(actions.createSprint, undefined, formData(draft))
+    const row = testFixture.sqlite
+      .prepare(
+        "SELECT id,name,goal,start_date,end_date,project_id FROM sprints WHERE name='Sprint' AND goal='Goal' AND typeof(id)='text'",
+      )
       .get()
+    expect(result).toMatchObject({ ok: true, value: { id: row?.id } })
     expect(row).toMatchObject({
       name: 'Sprint',
       goal: 'Goal',
       start_date: calendarTimestamp(draft.start, -540),
+      // oxlint-disable-next-line unicorn/no-null -- Creating a sprint without an end date stores SQL NULL.
       end_date: null,
       project_id: scope.projectId,
     })
-    expect(test.transport).not.toHaveBeenCalled()
-    expect(test.invalidated).toHaveBeenCalledTimes(1)
+    expect(testFixture.transport).not.toHaveBeenCalled()
+    expect(testFixture.invalidated).toHaveBeenCalledOnce()
   })
-  it('edits the actual sprint and clears optional dates and goal', async () => {
-    const test = fixture()
-    expect(
-      await test.invoke(
+
+  test('edits the actual sprint and clears optional dates and goal', async () => {
+    const testFixture = fixture()
+    await expect(
+      testFixture.invoke(
         actions.editSprint,
-        null,
+        undefined,
         formData({ ...draft, sprintId: planningIds.source, goal: '', start: '' }),
       ),
-    ).toEqual({ ok: true, value: { ok: true } })
+    ).resolves.toStrictEqual({ ok: true, value: { ok: true } })
     expect(
-      test.sqlite.prepare('SELECT name,goal,start_date,end_date FROM sprints WHERE id=?').get(planningIds.source),
-    ).toMatchObject({ name: 'Sprint', goal: null, start_date: null, end_date: null })
-    expect(test.transport).not.toHaveBeenCalled()
+      testFixture.sqlite
+        .prepare('SELECT name,goal,start_date,end_date FROM sprints WHERE id=?')
+        .get(planningIds.source),
+      // oxlint-disable-next-line unicorn/no-null -- Clearing the goal and both dates persists SQL NULL in all three columns.
+    ).toMatchObject({ end_date: null, goal: null, name: 'Sprint', start_date: null })
+    expect(testFixture.transport).not.toHaveBeenCalled()
   })
-  it.each(['planned', 'active', 'completed'] as const)('changes status to %s after scoped lookup', async (status) => {
-    const test = fixture()
-    expect(await test.invoke(actions.setSprintStatus, { ...scope, sprintId: planningIds.source, status })).toEqual({
+
+  test.each(['planned', 'active', 'completed'] as const)('changes status to %s after scoped lookup', async (status) => {
+    const testFixture = fixture()
+    await expect(
+      testFixture.invoke(actions.setSprintStatus, { ...scope, sprintId: planningIds.source, status }),
+    ).resolves.toStrictEqual({
       ok: true,
       value: { ok: true },
     })
-    expect(test.sqlite.prepare('SELECT status FROM sprints WHERE id=?').get(planningIds.source)?.status).toBe(status)
-    expect(test.transport).not.toHaveBeenCalled()
-    expect(test.invalidated).toHaveBeenCalledTimes(1)
+    expect(testFixture.sqlite.prepare('SELECT status FROM sprints WHERE id=?').get(planningIds.source)?.status).toBe(
+      status,
+    )
+    expect(testFixture.transport).not.toHaveBeenCalled()
+    expect(testFixture.invalidated).toHaveBeenCalledOnce()
   })
-  it('deletes the matching scoped sprint and unassigns its issues', async () => {
-    const test = fixture()
-    const [id] = seedIssues(test, 1)
-    expect(await test.invoke(actions.archiveSprint, { ...scope, sprintId: planningIds.source })).toEqual({
+
+  test('deletes the matching scoped sprint and unassigns its issues', async () => {
+    const testFixture = fixture()
+    const [id] = seedIssues(testFixture, 1)
+    await expect(
+      testFixture.invoke(actions.archiveSprint, { ...scope, sprintId: planningIds.source }),
+    ).resolves.toStrictEqual({
       ok: true,
       value: { ok: true },
     })
-    expect(test.sqlite.prepare('SELECT id FROM sprints WHERE id=?').get(planningIds.source)).toBeUndefined()
-    expect(test.sqlite.prepare('SELECT sprint_id FROM issues WHERE id=?').get(id)?.sprint_id).toBeNull()
-    expect(test.transport).not.toHaveBeenCalled()
+    expect(testFixture.sqlite.prepare('SELECT id FROM sprints WHERE id=?').get(planningIds.source)).toBeUndefined()
+    expect(testFixture.sqlite.prepare('SELECT sprint_id FROM issues WHERE id=?').get(id)?.sprint_id).toBeNull()
+    expect(testFixture.transport).not.toHaveBeenCalled()
   })
-  it('rejects foreign selectors, workspace rows, project rows, missing rows and cross-origin callers without mutation', async () => {
+})
+
+describe('planning selector and move validation', () => {
+  test('rejects foreign selectors, workspace rows, project rows, missing rows and cross-origin callers without mutation', async () => {
+    expect.hasAssertions()
     const selector = fixture()
-    expect(
-      await selector.invoke(actions.createSprint, null, formData({ ...draft, workspaceSlug: 'beta' })),
-    ).toMatchObject({ ok: false, status: 403 })
-    for (const sprintId of ['foreign-sprint', 'missing', 's1']) {
-      const test = fixture()
-      expect(await test.invoke(actions.archiveSprint, { ...scope, sprintId })).toMatchObject({ ok: false, status: 404 })
-      expect(test.sqlite.prepare('SELECT id FROM sprints WHERE id=?').get(planningIds.source)).toBeDefined()
-      expect(test.transport).not.toHaveBeenCalled()
-    }
+    await expect(
+      selector.invoke(actions.createSprint, undefined, formData({ ...draft, workspaceSlug: 'beta' })),
+    ).resolves.toMatchObject({ ok: false, status: 403 })
+    await runInOrder(['foreign-sprint', 'missing', 's1'], async (sprintId): Promise<void> => {
+      const testFixture = fixture()
+      await expect(testFixture.invoke(actions.archiveSprint, { ...scope, sprintId })).resolves.toMatchObject({
+        ok: false,
+        status: 404,
+      })
+      expect(testFixture.sqlite.prepare('SELECT id FROM sprints WHERE id=?').get(planningIds.source)).toBeDefined()
+      expect(testFixture.transport).not.toHaveBeenCalled()
+    })
     const origin = fixture('https://foreign.example')
-    expect(await origin.invoke(actions.createSprint, null, formData(draft))).toMatchObject({ ok: false, status: 403 })
-    expect(origin.invalidated).toHaveBeenCalledTimes(1)
+    await expect(origin.invoke(actions.createSprint, undefined, formData(draft))).resolves.toMatchObject({
+      ok: false,
+      status: 403,
+    })
+    expect(origin.invalidated).toHaveBeenCalledOnce()
     expect(origin.transport).not.toHaveBeenCalled()
   })
-  it('checks source, target and issue rows before moving deduplicated issues', async () => {
-    const test = fixture()
-    const issueIds = seedIssues(test, 8)
-    expect(
-      await test.invoke(actions.moveSprintIssues, {
+
+  test('checks source, target and issue rows before moving deduplicated issues', async () => {
+    const testFixture = fixture()
+    const issueIds = seedIssues(testFixture, 8)
+    await expect(
+      testFixture.invoke(actions.moveSprintIssues, {
         ...scope,
         sprintId: planningIds.source,
         targetId: planningIds.target,
         issueIds: [...issueIds, issueIds[0]],
       }),
-    ).toEqual({ ok: true, value: { ok: true, count: 8 } })
+    ).resolves.toStrictEqual({ ok: true, value: { count: 8, ok: true } })
     expect(
-      test.sqlite.prepare('SELECT count(*) AS count FROM issues WHERE sprint_id=?').get(planningIds.target)?.count,
+      testFixture.sqlite.prepare('SELECT count(*) AS count FROM issues WHERE sprint_id=?').get(planningIds.target)
+        ?.count,
     ).toBe(8)
-    expect(test.transport).not.toHaveBeenCalled()
+    expect(testFixture.transport).not.toHaveBeenCalled()
   })
-  it.each(['stale', 'foreign-project', 'missing', 'completed-target'])(
-    'rejects %s issue movement without a write',
-    async (scenario) => {
-      const test = fixture()
-      const issueIds =
-        scenario === 'missing'
-          ? ['10000000-0000-4000-8000-000000000000']
-          : seedIssues(
-              test,
-              1,
-              scenario === 'stale' ? planningIds.target : planningIds.source,
-              scenario === 'foreign-project' ? 'other' : planningIds.project,
-            )
-      if (scenario === 'completed-target')
-        test.sqlite.prepare("UPDATE sprints SET status='completed' WHERE id=?").run(planningIds.target)
-      expect(
-        await test.invoke(actions.moveSprintIssues, {
-          ...scope,
-          sprintId: planningIds.source,
-          targetId: planningIds.target,
-          issueIds,
-        }),
-      ).toMatchObject({ ok: false, status: 404 })
-      if (scenario !== 'missing')
-        expect(test.sqlite.prepare('SELECT sprint_id FROM issues WHERE id=?').get(issueIds[0])?.sprint_id).toBe(
-          scenario === 'stale' ? planningIds.target : planningIds.source,
-        )
-      expect(test.transport).not.toHaveBeenCalled()
-    },
-  )
-  it('maps database read failure safely and still invalidates', async () => {
-    const test = fixture()
-    test.sqlite.exec('DROP TABLE sprints')
-    expect(await test.invoke(actions.archiveSprint, { ...scope, sprintId: planningIds.source })).toMatchObject({
+
+  test.each([
+    [
+      'stale',
+      (testFixture: ReturnType<typeof fixture>) => seedIssues(testFixture, 1, { sprintId: planningIds.target }),
+      planningIds.target,
+    ],
+    [
+      'foreign-project',
+      (testFixture: ReturnType<typeof fixture>) => seedIssues(testFixture, 1, { projectId: 'other' }),
+      planningIds.source,
+    ],
+    ['missing', () => ['10000000-0000-4000-8000-000000000000'], undefined],
+    [
+      'completed-target',
+      (testFixture: ReturnType<typeof fixture>) => {
+        const ids = seedIssues(testFixture, 1)
+        testFixture.sqlite.prepare("UPDATE sprints SET status='completed' WHERE id=?").run(planningIds.target)
+        return ids
+      },
+      planningIds.source,
+    ],
+  ] as const)('rejects %s issue movement without a write', async (_scenario, prepare, expectedSprint) => {
+    const testFixture = fixture()
+    const issueIds = prepare(testFixture)
+    await expect(
+      testFixture.invoke(actions.moveSprintIssues, {
+        ...scope,
+        sprintId: planningIds.source,
+        targetId: planningIds.target,
+        issueIds,
+      }),
+    ).resolves.toMatchObject({ ok: false, status: 404 })
+    expect(testFixture.sqlite.prepare('SELECT sprint_id FROM issues WHERE id=?').get(issueIds[0])?.sprint_id).toBe(
+      expectedSprint,
+    )
+    expect(testFixture.transport).not.toHaveBeenCalled()
+  })
+})
+
+describe('planning authorization and errors', () => {
+  test('maps database read failure safely and still invalidates', async () => {
+    const testFixture = fixture()
+    testFixture.sqlite.exec('DROP TABLE sprints')
+    await expect(
+      testFixture.invoke(actions.archiveSprint, { ...scope, sprintId: planningIds.source }),
+    ).resolves.toMatchObject({
+      message: 'An unexpected error occurred.',
       ok: false,
       status: 500,
-      message: 'An unexpected error occurred.',
     })
-    expect(test.transport).not.toHaveBeenCalled()
-    expect(test.invalidated).toHaveBeenCalledTimes(1)
+    expect(testFixture.transport).not.toHaveBeenCalled()
+    expect(testFixture.invalidated).toHaveBeenCalledOnce()
   })
-  it('enforces real command write authorization for a granted viewer', async () => {
-    const test = fixture()
-    test.sqlite.exec(
+
+  test('enforces real command write authorization for a granted viewer', async () => {
+    const testFixture = fixture()
+    testFixture.sqlite.exec(
       `UPDATE workspace_members SET role='member' WHERE user_id='u1'; INSERT INTO user_groups (id,workspace_id,name,created_at) VALUES ('g1','w1','Team',1); INSERT INTO user_group_members (group_id,user_id,added_by,added_at) VALUES ('g1','u1','u1',1); INSERT INTO group_project_grants (group_id,project_id,role) VALUES ('g1','${planningIds.project}','viewer');`,
     )
-    expect(await test.invoke(actions.archiveSprint, { ...scope, sprintId: planningIds.source })).toMatchObject({
+    await expect(
+      testFixture.invoke(actions.archiveSprint, { ...scope, sprintId: planningIds.source }),
+    ).resolves.toMatchObject({
       ok: false,
       status: 403,
     })
-    expect(test.sqlite.prepare('SELECT id FROM sprints WHERE id=?').get(planningIds.source)).toBeDefined()
-    expect(test.transport).not.toHaveBeenCalled()
+    expect(testFixture.sqlite.prepare('SELECT id FROM sprints WHERE id=?').get(planningIds.source)).toBeDefined()
+    expect(testFixture.transport).not.toHaveBeenCalled()
   })
-  it('validates whitespace-only names and reversed dates before execution', async () => {
-    const test = fixture()
-    await expect(test.invoke(actions.createSprint, null, formData({ ...draft, name: '  ' }))).rejects.toMatchObject({
-      _tag: 'SchemaError',
-    })
+
+  test('validates whitespace-only names and reversed dates before execution', async () => {
+    const testFixture = fixture()
     await expect(
-      test.invoke(actions.editSprint, null, formData({ ...draft, sprintId: planningIds.source, end: '2026-10-01' })),
-    ).rejects.toMatchObject({ _tag: 'SchemaError' })
-    expect(test.transport).not.toHaveBeenCalled()
+      testFixture.invoke(actions.createSprint, undefined, formData({ ...draft, name: '  ' })),
+    ).rejects.toHaveProperty('_tag', 'SchemaError')
+    await expect(
+      testFixture.invoke(
+        actions.editSprint,
+        undefined,
+        formData({ ...draft, sprintId: planningIds.source, end: '2026-10-01' }),
+      ),
+    ).rejects.toHaveProperty('_tag', 'SchemaError')
+    expect(testFixture.transport).not.toHaveBeenCalled()
   })
 })

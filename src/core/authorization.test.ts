@@ -1,18 +1,23 @@
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { Iterable } from 'effect'
+import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
-import { resetAuthCachesForTests } from '#services/authentication'
+import { sha256Hex } from '#contracts/sha256.ts'
+import { resetAuthCachesForTests } from '#services/authentication.ts'
+import { createTestDatabase } from '@/test/database.ts'
 
-import { createTestDatabase } from '../web/test/database'
-import { type CoreActor, resolveCorePrincipal, resolveCoreServiceCtx } from './authorization'
-import type { CoreEnvironment } from './environment'
+import { resolveCorePrincipal, resolveCoreServiceCtx } from './authorization.ts'
+import type { CoreActor } from './authorization.ts'
+import type { CoreEnvironment } from './environment.ts'
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
-afterEach(() => {
-  for (const database of databases.splice(0)) database.close()
-  resetAuthCachesForTests()
-})
 
-async function fixture() {
+const fixture = async function fixture(): Promise<
+  ReturnType<typeof createTestDatabase> & {
+    actor: CoreActor
+    env: CoreEnvironment
+    waitUntil: ReturnType<typeof vi.fn<(promise: Promise<unknown>) => void>>
+  }
+> {
   const database = createTestDatabase()
   databases.push(database)
   database.sqlite.exec(`
@@ -21,9 +26,7 @@ async function fixture() {
     INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES ('w','u','member',1),('other','u','owner',1);
   `)
   const bearer = 'pk_core-regression'
-  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(bearer))))
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('')
+  const hash = await sha256Hex(bearer)
   database.sqlite
     .prepare(`INSERT INTO api_tokens (id, user_id, workspace_id, token_hash, name, scopes, created_at)
     VALUES ('t', 'u', 'w', ?, 'Core test', '["write"]', 1)`)
@@ -31,55 +34,103 @@ async function fixture() {
   const waitUntil = vi.fn<(promise: Promise<unknown>) => void>()
   const env = {
     DB: database.db,
-    KV: { get: vi.fn(async () => null), put: vi.fn(async () => undefined) },
+    KV: {
+      // oxlint-disable-next-line unicorn/no-null -- A native KV cache miss resolves to null on every read in this fixture.
+      get: vi.fn<() => Promise<null>>().mockResolvedValue(null),
+      put: vi.fn<() => Promise<void>>(async () => {
+        // Record writes without persisting KV data in this fixture.
+      }),
+    },
     R2: {},
     ENVIRONMENT: 'production',
     CF_ACCESS_TEAM_DOMAIN: '',
     CF_ACCESS_AUDIENCE: '',
     invocation: { waitUntil },
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The authorization fixture supplies real D1 and observes waitUntil, while its native KV stub only models misses and discarded writes.
   } as unknown as CoreEnvironment
   const actor: CoreActor = { requestUrl: 'https://api.test/api/issues', method: 'POST', bearer }
   return { ...database, actor, env, waitUntil }
 }
 
-describe('Core persistent authorization', () => {
-  it('rechecks membership and role for each named domain operation', async () => {
-    const f = await fixture()
-    const first = await resolveCoreServiceCtx(f.actor, 'w', 'write', f.env)
+const closeFixtureDatabases = (): void => {
+  Iterable.forEach(databases.splice(0), (database) => {
+    database.close()
+  })
+  resetAuthCachesForTests()
+}
+
+describe('core persistent authorization', () => {
+  afterEach(closeFixtureDatabases)
+
+  test('rechecks membership and role for each named domain operation', async () => {
+    const testFixture = await fixture()
+    const first = await resolveCoreServiceCtx(
+      testFixture.actor,
+      { workspaceId: 'w', requiredCapability: 'write' },
+      testFixture.env,
+    )
     expect(first).toMatchObject({
-      workspaceId: 'w',
-      userId: 'u',
-      role: 'member',
       auth: { kind: 'agent', method: 'pk' },
+      role: 'member',
+      userId: 'u',
+      workspaceId: 'w',
     })
-    f.sqlite.exec("UPDATE workspace_members SET role = 'viewer' WHERE workspace_id = 'w'")
-    expect((await resolveCoreServiceCtx(f.actor, 'w', 'read', f.env)).role).toBe('viewer')
-    f.sqlite.exec("DELETE FROM workspace_members WHERE workspace_id = 'w'")
-    await expect(resolveCoreServiceCtx(f.actor, 'w', 'read', f.env)).rejects.toMatchObject({ status: 403 })
+    testFixture.sqlite.exec("UPDATE workspace_members SET role = 'viewer' WHERE workspace_id = 'w'")
+    const result = await resolveCoreServiceCtx(
+      testFixture.actor,
+      { workspaceId: 'w', requiredCapability: 'read' },
+      testFixture.env,
+    )
+    expect(result.role).toBe('viewer')
+    testFixture.sqlite.exec("DELETE FROM workspace_members WHERE workspace_id = 'w'")
+    await expect(
+      resolveCoreServiceCtx(testFixture.actor, { workspaceId: 'w', requiredCapability: 'read' }, testFixture.env),
+    ).rejects.toMatchObject({
+      status: 403,
+    })
   })
 
-  it('rechecks token revocation and current scope rather than trusting a prior principal', async () => {
-    const f = await fixture()
-    await resolveCoreServiceCtx(f.actor, 'w', 'write', f.env)
-    f.sqlite.exec(`UPDATE api_tokens SET scopes = '["read"]' WHERE id = 't'`)
-    await expect(resolveCoreServiceCtx(f.actor, 'w', 'write', f.env)).rejects.toMatchObject({ status: 403 })
-    f.sqlite.exec("DELETE FROM api_tokens WHERE id = 't'")
-    await expect(resolveCoreServiceCtx(f.actor, 'w', 'read', f.env)).rejects.toMatchObject({ status: 401 })
+  test('rechecks token revocation and current scope rather than trusting a prior principal', async () => {
+    const testFixture = await fixture()
+    await resolveCoreServiceCtx(testFixture.actor, { workspaceId: 'w', requiredCapability: 'write' }, testFixture.env)
+    testFixture.sqlite.exec(`UPDATE api_tokens SET scopes = '["read"]' WHERE id = 't'`)
+    await expect(
+      resolveCoreServiceCtx(testFixture.actor, { workspaceId: 'w', requiredCapability: 'write' }, testFixture.env),
+    ).rejects.toMatchObject({
+      status: 403,
+    })
+    testFixture.sqlite.exec("DELETE FROM api_tokens WHERE id = 't'")
+    await expect(
+      resolveCoreServiceCtx(testFixture.actor, { workspaceId: 'w', requiredCapability: 'read' }, testFixture.env),
+    ).rejects.toMatchObject({
+      status: 401,
+    })
   })
 
-  it('confines a workspace token even when the user owns another workspace', async () => {
-    const f = await fixture()
-    await expect(resolveCoreServiceCtx(f.actor, 'other', 'read', f.env)).rejects.toMatchObject({ status: 403 })
+  test('confines a workspace token even when the user owns another workspace', async () => {
+    const testFixture = await fixture()
+    await expect(
+      resolveCoreServiceCtx(testFixture.actor, { workspaceId: 'other', requiredCapability: 'read' }, testFixture.env),
+    ).rejects.toMatchObject({
+      status: 403,
+    })
   })
 
-  it('rejects expired credentials before domain execution', async () => {
-    const f = await fixture()
-    f.sqlite.exec('UPDATE api_tokens SET expires_at = 1')
-    await expect(resolveCorePrincipal(f.actor, f.env)).rejects.toMatchObject({ status: 401, message: 'Token expired' })
+  test('rejects expired credentials before domain execution', async () => {
+    const testFixture = await fixture()
+    testFixture.sqlite.exec('UPDATE api_tokens SET expires_at = 1')
+    await expect(resolveCorePrincipal(testFixture.actor, testFixture.env)).rejects.toMatchObject({
+      message: 'Token expired',
+      status: 401,
+    })
   })
+})
 
-  it('preserves provider OAuth workspace, scope, grant and agent confinement', async () => {
-    const f = await fixture()
+describe('core identity proof and lifecycle', () => {
+  afterEach(closeFixtureDatabases)
+
+  test('preserves provider OAuth workspace, scope, grant and agent confinement', async () => {
+    const testFixture = await fixture()
     const actor: CoreActor = {
       requestUrl: 'https://api.test/mcp/w',
       method: 'POST',
@@ -93,39 +144,47 @@ describe('Core persistent authorization', () => {
         clientId: 'client',
       },
     }
-    const principal = await resolveCorePrincipal(actor, f.env)
+    const principal = await resolveCorePrincipal(actor, testFixture.env)
     expect(principal).toMatchObject({
-      tokenWorkspaceId: 'w',
+      auth: { clientId: 'client', credentialId: 'grant', kind: 'agent', method: 'oauth' },
       tokenScopes: ['read'],
-      auth: { kind: 'agent', method: 'oauth', credentialId: 'grant', clientId: 'client' },
+      tokenWorkspaceId: 'w',
     })
-    await expect(resolveCoreServiceCtx(actor, 'w', 'write', f.env)).rejects.toMatchObject({ status: 403 })
-    await expect(resolveCoreServiceCtx(actor, 'other', 'read', f.env)).rejects.toMatchObject({ status: 403 })
-    f.sqlite.exec("DELETE FROM workspace_members WHERE workspace_id = 'w'")
-    await expect(resolveCoreServiceCtx(actor, 'w', 'read', f.env)).rejects.toMatchObject({ status: 403 })
+    await expect(
+      resolveCoreServiceCtx(actor, { workspaceId: 'w', requiredCapability: 'write' }, testFixture.env),
+    ).rejects.toMatchObject({ status: 403 })
+    await expect(
+      resolveCoreServiceCtx(actor, { workspaceId: 'other', requiredCapability: 'read' }, testFixture.env),
+    ).rejects.toMatchObject({ status: 403 })
+    testFixture.sqlite.exec("DELETE FROM workspace_members WHERE workspace_id = 'w'")
+    await expect(
+      resolveCoreServiceCtx(actor, { workspaceId: 'w', requiredCapability: 'read' }, testFixture.env),
+    ).rejects.toMatchObject({ status: 403 })
   })
 
-  it('never falls back to development identity for a present invalid Access proof', async () => {
-    const f = await fixture()
-    const env = { ...f.env, ENVIRONMENT: 'development' as const, DEV_USER_EMAIL: 'dev@example.test' }
-    await expect(resolveCorePrincipal({ ...f.actor, accessJwt: 'invalid' }, env)).rejects.toMatchObject({ status: 401 })
-    expect(f.sqlite.prepare("SELECT id FROM users WHERE email = 'dev@example.test'").get()).toBeUndefined()
+  test('never falls back to development identity for a present invalid Access proof', async () => {
+    const testFixture = await fixture()
+    const env = { ...testFixture.env, ENVIRONMENT: 'development' as const, DEV_USER_EMAIL: 'dev@example.test' }
+    await expect(resolveCorePrincipal({ ...testFixture.actor, accessJwt: 'invalid' }, env)).rejects.toMatchObject({
+      status: 401,
+    })
+    expect(testFixture.sqlite.prepare("SELECT id FROM users WHERE email = 'dev@example.test'").get()).toBeUndefined()
   })
 
-  it('keeps unauthenticated MCP challengeable when the development bypass is enabled', async () => {
-    const f = await fixture()
-    const env = { ...f.env, ENVIRONMENT: 'development' as const, DEV_USER_EMAIL: 'dev@example.test' }
+  test('keeps unauthenticated MCP challengeable when the development bypass is enabled', async () => {
+    const testFixture = await fixture()
+    const env = { ...testFixture.env, ENVIRONMENT: 'development' as const, DEV_USER_EMAIL: 'dev@example.test' }
     await expect(
       resolveCorePrincipal({ requestUrl: 'https://api.test/mcp/w', method: 'POST' }, env),
     ).rejects.toMatchObject({ status: 401 })
   })
 
-  it('registers coarsened token audit work on the Core invocation lifecycle', async () => {
-    const f = await fixture()
-    await resolveCorePrincipal(f.actor, f.env)
-    expect(f.waitUntil).toHaveBeenCalledTimes(1)
-    await f.waitUntil.mock.calls[0][0]
-    await resolveCorePrincipal(f.actor, f.env)
-    expect(f.waitUntil).toHaveBeenCalledTimes(1)
+  test('registers coarsened token audit work on the Core invocation lifecycle', async () => {
+    const testFixture = await fixture()
+    await resolveCorePrincipal(testFixture.actor, testFixture.env)
+    expect(testFixture.waitUntil).toHaveBeenCalledOnce()
+    await testFixture.waitUntil.mock.calls[0][0]
+    await resolveCorePrincipal(testFixture.actor, testFixture.env)
+    expect(testFixture.waitUntil).toHaveBeenCalledOnce()
   })
 })

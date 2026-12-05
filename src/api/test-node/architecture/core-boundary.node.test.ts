@@ -1,258 +1,349 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { dirname, join, normalize, relative, resolve } from 'node:path'
+// oxlint-disable-next-line rules/no-node-imports -- Walk the actual TS and TSX sources and check referenced assets on disk during synchronous module resolution.
+import { existsSync, promises as fs } from 'node:fs'
+// oxlint-disable-next-line rules/no-node-imports -- Resolve imports against the source tree and report each violation as a chain of repository-relative paths.
+import nodePath from 'node:path'
 
+import { Array, String, Option, Predicate, Iterable } from 'effect'
 import * as ts from 'typescript/unstable/ast'
 import { createVirtualFileSystem } from 'typescript/unstable/fs'
 import { API } from 'typescript/unstable/sync'
-import { describe, expect, it } from 'vite-plus/test'
+import { assert, describe, expect, test } from 'vite-plus/test'
 import { z } from 'zod'
 
-const ROOT = resolve(import.meta.dirname, '../../../..')
-const SOURCE = join(ROOT, 'src')
-const ENTRYPOINTS = ['src/api/index.ts', 'src/web/worker.ts', 'src/web/entry.effront.tsx']
+const ROOT = nodePath.resolve(import.meta.dirname, '../../../..')
+const SOURCE = nodePath.join(ROOT, 'src')
+const ENTRYPOINTS = ['src/api/worker.ts', 'src/web/worker.ts', 'src/web/entry.effront.tsx']
+const manifestPath = nodePath.join(ROOT, 'package.json')
+const manifestText = await fs.readFile(manifestPath, 'utf8')
 const packageDefinition = z
   .object({
     name: z.string(),
     imports: z.record(z.string(), z.string()),
     exports: z.record(z.string(), z.string()),
   })
-  .parse(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')))
+  .parse(JSON.parse(manifestText))
 const packageImports = packageDefinition.imports
 const STORAGE_CAPABILITIES = new Set(['DB', 'KV', 'R2'])
 
-interface ModuleInfo {
-  readonly imports: string[]
-  readonly capabilities: string[]
-}
+type ModuleInfo = Readonly<{
+  imports: string[]
+  capabilities: string[]
+}>
 
-function sourceFiles(directory: string): string[] {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(directory, entry.name)
-    if (entry.isDirectory()) return sourceFiles(path)
-    return /\.tsx?$/.test(path) && !/\.(test|d)\.tsx?$/.test(path) ? [path] : []
-  })
-}
-
-function analyze(sources: Readonly<Record<string, string>>): Map<string, ModuleInfo> {
-  const configFile = join(ROOT, 'tsconfig.core-boundary.json')
-  const api = new API({
-    fs: createVirtualFileSystem({
-      ...sources,
-      [configFile]: JSON.stringify({
-        compilerOptions: { target: 'esnext', noLib: true, noResolve: true, types: [], jsx: 'preserve' },
-        files: Object.keys(sources),
-      }),
+const sourceFiles = async function sourceFiles(directory: string): Promise<string[]> {
+  const entries = await fs.readdir(directory, { withFileTypes: true })
+  const files = await Promise.all(
+    entries.map(async (entry) => {
+      const path = nodePath.join(directory, entry.name)
+      if (entry.isDirectory()) {
+        return sourceFiles(path)
+      }
+      return /\.tsx?$/u.test(path) && !/\.(?:test|d)\.tsx?$/u.test(path) ? [path] : []
     }),
+  )
+  return files.flat()
+}
+
+const collectStaticImports = function collectStaticImports(node: ts.Node, imports: string[]): void {
+  if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+    const clause = node.importClause
+    const named = clause?.namedBindings
+    const hasValue =
+      !clause ||
+      (clause.phaseModifier !== ts.SyntaxKind.TypeKeyword &&
+        (Boolean(clause.name) ||
+          !named ||
+          ts.isNamespaceImport(named) ||
+          Array.isReadonlyArrayEmpty(named.elements) ||
+          named.elements.some((element) => !element.isTypeOnly)))
+    if (hasValue) {
+      imports.push(node.moduleSpecifier.text)
+    }
+  }
+  if (
+    ts.isExportDeclaration(node) &&
+    !node.isTypeOnly &&
+    node.moduleSpecifier &&
+    ts.isStringLiteral(node.moduleSpecifier)
+  ) {
+    const clause = node.exportClause
+    if (!clause || !ts.isNamedExports(clause) || clause.elements.some((element) => !element.isTypeOnly)) {
+      imports.push(node.moduleSpecifier.text)
+    }
+  }
+}
+
+const collectStorageCapabilities = function collectStorageCapabilities(node: ts.Node, capabilities: string[]): void {
+  if (ts.isPropertyAccessExpression(node) && STORAGE_CAPABILITIES.has(node.name.text)) {
+    capabilities.push(`direct .${node.name.text} capability`)
+  }
+  if (
+    ts.isElementAccessExpression(node) &&
+    ts.isStringLiteral(node.argumentExpression) &&
+    STORAGE_CAPABILITIES.has(node.argumentExpression.text)
+  ) {
+    capabilities.push(`direct [${node.argumentExpression.text}] capability`)
+  }
+  if (ts.isBindingElement(node)) {
+    const key = node.propertyName ?? node.name
+    if (key && (ts.isIdentifier(key) || ts.isStringLiteral(key)) && STORAGE_CAPABILITIES.has(key.text)) {
+      capabilities.push(`destructured ${key.text} capability`)
+    }
+  }
+}
+
+const analyze = function analyze(sources: Readonly<Record<string, string>>): Map<string, ModuleInfo> {
+  const configFile = nodePath.join(ROOT, 'tsconfig.core-boundary.json')
+  const config = JSON.stringify({
+    compilerOptions: { target: 'esnext', noLib: true, noResolve: true, types: [], jsx: 'preserve' },
+    files: Object.keys(sources),
   })
+  const api = new API({ fs: createVirtualFileSystem({ ...sources, [configFile]: config }) })
   try {
     const project = api.updateSnapshot({ openProjects: [configFile] }).getProject(configFile)
-    if (!project) throw new Error('Could not parse the Core boundary source graph.')
+    if (!project) {
+      assert.fail('Could not parse the Core boundary source graph.')
+    }
     const graph = new Map<string, ModuleInfo>()
-    for (const path of Object.keys(sources)) {
+    Iterable.forEach(Object.keys(sources), (path) => {
       const source = project.program.getSourceFile(path)
-      if (!source) throw new Error(`Could not parse ${path}`)
+      if (!source) {
+        assert.fail(`Could not parse ${path}`)
+      }
       const imports: string[] = []
       const capabilities: string[] = []
       const visit = (node: ts.Node): void => {
-        if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
-          const clause = node.importClause
-          const named = clause?.namedBindings
-          const hasValue =
-            !clause ||
-            (clause.phaseModifier !== ts.SyntaxKind.TypeKeyword &&
-              (!!clause.name ||
-                !named ||
-                ts.isNamespaceImport(named) ||
-                named.elements.length === 0 ||
-                named.elements.some((element) => !element.isTypeOnly)))
-          if (hasValue) imports.push(node.moduleSpecifier.text)
-        }
-        if (
-          ts.isExportDeclaration(node) &&
-          !node.isTypeOnly &&
-          node.moduleSpecifier &&
-          ts.isStringLiteral(node.moduleSpecifier)
-        ) {
-          const clause = node.exportClause
-          if (!clause || !ts.isNamedExports(clause) || clause.elements.some((element) => !element.isTypeOnly)) {
-            imports.push(node.moduleSpecifier.text)
-          }
-        }
+        collectStaticImports(node, imports)
         if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-          const argument = node.arguments[0]
-          if (argument && ts.isStringLiteral(argument)) imports.push(argument.text)
-          else capabilities.push('non-literal dynamic import prevents static boundary verification')
-        }
-        if (ts.isPropertyAccessExpression(node) && STORAGE_CAPABILITIES.has(node.name.text)) {
-          capabilities.push(`direct .${node.name.text} capability`)
-        }
-        if (
-          ts.isElementAccessExpression(node) &&
-          ts.isStringLiteral(node.argumentExpression) &&
-          STORAGE_CAPABILITIES.has(node.argumentExpression.text)
-        ) {
-          capabilities.push(`direct [${node.argumentExpression.text}] capability`)
-        }
-        if (ts.isBindingElement(node)) {
-          const key = node.propertyName ?? node.name
-          if (key && (ts.isIdentifier(key) || ts.isStringLiteral(key)) && STORAGE_CAPABILITIES.has(key.text)) {
-            capabilities.push(`destructured ${key.text} capability`)
+          const argument = node.arguments.at(0)
+          if (argument && ts.isStringLiteral(argument)) {
+            imports.push(argument.text)
+          } else {
+            capabilities.push('non-literal dynamic import prevents static boundary verification')
           }
         }
+        collectStorageCapabilities(node, capabilities)
         node.forEachChild(visit)
       }
       visit(source)
-      graph.set(normalize(path), { imports, capabilities })
-    }
+      graph.set(nodePath.normalize(path), { imports, capabilities })
+    })
     return graph
   } finally {
     api.close()
   }
 }
 
-function resolveModule(from: string, specifier: string, graph: ReadonlyMap<string, ModuleInfo>): string | undefined {
-  let target: string | undefined
-  if (specifier.startsWith('.')) target = resolve(dirname(from), specifier)
-  else if (specifier.startsWith('@/')) target = join(SOURCE, 'web', specifier.slice(2))
-  else if (specifier === packageDefinition.name || specifier.startsWith(`${packageDefinition.name}/`)) {
+const moduleTarget = function moduleTarget(from: string, specifier: string): string | undefined {
+  if (specifier.startsWith('.')) {
+    return nodePath.resolve(nodePath.dirname(from), specifier)
+  }
+  if (specifier.startsWith('@/')) {
+    return nodePath.join(SOURCE, 'web', specifier.slice(2))
+  }
+  if (specifier === packageDefinition.name || specifier.startsWith(`${packageDefinition.name}/`)) {
     const key = specifier === packageDefinition.name ? '.' : `.${specifier.slice(packageDefinition.name.length)}`
     const exported = packageDefinition.exports[key]
-    if (!exported) throw new Error(`Unresolved self-reference ${specifier} from ${relative(ROOT, from)}`)
-    target = resolve(ROOT, exported)
-  } else if (specifier.startsWith('#')) {
-    const exact = packageImports[specifier]
-    if (exact) target = resolve(ROOT, exact)
-    else {
-      for (const [pattern, replacement] of Object.entries(packageImports)) {
-        const wildcard = pattern.indexOf('*')
-        if (wildcard < 0) continue
-        const prefix = pattern.slice(0, wildcard)
-        const suffix = pattern.slice(wildcard + 1)
-        if (specifier.startsWith(prefix) && specifier.endsWith(suffix)) {
-          target = resolve(
-            ROOT,
-            replacement.replace('*', specifier.slice(prefix.length, suffix ? -suffix.length : undefined)),
-          )
-          break
-        }
-      }
+    if (!exported) {
+      assert.fail(`Unresolved self-reference ${specifier} from ${nodePath.relative(ROOT, from)}`)
     }
+    return nodePath.resolve(ROOT, exported)
   }
-  if (!target) return undefined
-  if (/\.(css|json|svg|png|webp|woff2)$/.test(target) && existsSync(target)) return undefined
-  const candidates = [target, `${target}.ts`, `${target}.tsx`, join(target, 'index.ts'), join(target, 'index.tsx')]
+  if (specifier.startsWith('#')) {
+    const exact = packageImports[specifier]
+    if (exact) {
+      return nodePath.resolve(ROOT, exact)
+    }
+    const match = Iterable.findFirst(Object.entries(packageImports), ([pattern, replacement]) => {
+      const wildcard = pattern.indexOf('*')
+      const NO_WILDCARD = -1
+      if (wildcard === NO_WILDCARD) {
+        return Option.none()
+      }
+      const prefix = pattern.slice(0, wildcard)
+      const suffix = pattern.slice(wildcard + 1)
+      if (specifier.startsWith(prefix) && specifier.endsWith(suffix)) {
+        const capture = specifier.slice(prefix.length, suffix ? -suffix.length : undefined)
+        return Option.some(nodePath.resolve(ROOT, replacement.replace('*', capture)))
+      }
+      return Option.none()
+    })
+    return Option.getOrUndefined(match)
+  }
+  return undefined
+}
+
+const resolveModule = function resolveModule(
+  from: string,
+  specifier: string,
+  graph: ReadonlyMap<string, ModuleInfo>,
+): string | undefined {
+  const target = moduleTarget(from, specifier)
+  if (Predicate.isNullish(target) || String.isEmpty(target)) {
+    return undefined
+  }
+  // oxlint-disable-next-line node/no-sync -- Resolve assets at the import path so missing files and dangling symlinks fall through to the unresolved-import assertion.
+  if (/\.(?:css|json|svg|png|webp|woff2)$/u.test(target) && existsSync(target)) {
+    return undefined
+  }
+  const candidates = [
+    target,
+    `${target}.ts`,
+    `${target}.tsx`,
+    nodePath.join(target, 'index.ts'),
+    nodePath.join(target, 'index.tsx'),
+  ]
   const found = candidates.find((candidate) => graph.has(candidate))
-  if (!found) throw new Error(`Unresolved application import ${specifier} from ${relative(ROOT, from)}`)
+  if (Predicate.isNullish(found) || String.isEmpty(found)) {
+    assert.fail(`Unresolved application import ${specifier} from ${nodePath.relative(ROOT, from)}`)
+  }
   return found
 }
 
-function violations(graph: ReadonlyMap<string, ModuleInfo>, entrypoints: readonly string[]): string[] {
+const violations = function violations(
+  graph: ReadonlyMap<string, ModuleInfo>,
+  entrypoints: Readonly<string[]>,
+): string[] {
   const failures: string[] = []
   const visited = new Set<string>()
-  const walk = (path: string, chain: readonly string[]): void => {
-    if (visited.has(path)) return
+  const walk = (path: string, chain: Readonly<string[]>): void => {
+    if (visited.has(path)) {
+      return
+    }
     visited.add(path)
     const info = graph.get(path)
-    if (!info) throw new Error(`Missing application entrypoint ${path}`)
-    const localPath = relative(ROOT, path)
+    if (!info) {
+      assert.fail(`Missing application entrypoint ${path}`)
+    }
+    const localPath = nodePath.relative(ROOT, path)
     const next = [...chain, localPath]
-    if (/^src\/(services|db|plugins|plugin-sdk)\//.test(localPath)) {
+    if (/^src\/(?:services|db|plugins|plugin-sdk)\//u.test(localPath)) {
       failures.push(`${next.join(' -> ')}: Core implementation reached from a public adapter`)
       return
     }
-    for (const capability of info.capabilities) failures.push(`${next.join(' -> ')}: ${capability}`)
-    for (const specifier of info.imports) {
-      if (/^(drizzle-orm(?:\/|$)|node:sqlite$)/.test(specifier)) {
+    Iterable.forEach(info.capabilities, (capability) => {
+      failures.push(`${next.join(' -> ')}: ${capability}`)
+    })
+    Iterable.forEach(info.imports, (specifier) => {
+      if (/^(?:drizzle-orm(?:\/|$)|node:sqlite$)/u.test(specifier)) {
         failures.push(`${next.join(' -> ')} -> ${specifier}: database runtime imported by a public adapter`)
-        continue
+        return
       }
       const dependency = resolveModule(path, specifier, graph)
-      if (dependency) walk(dependency, next)
-    }
+      if (Predicate.isNotNullish(dependency) && String.isNonEmpty(dependency)) {
+        walk(dependency, next)
+      }
+    })
   }
-  for (const entrypoint of entrypoints) walk(resolve(ROOT, entrypoint), [])
+  Iterable.forEach(entrypoints, (entrypoint) => {
+    walk(nodePath.resolve(ROOT, entrypoint), [])
+  })
   return failures
 }
 
-function reverseViolations(graph: ReadonlyMap<string, ModuleInfo>): string[] {
+const reverseViolations = function reverseViolations(graph: ReadonlyMap<string, ModuleInfo>): string[] {
   const failures: string[] = []
-  for (const [path, info] of graph) {
-    const localPath = relative(ROOT, path)
-    if (!/^src\/(core|contracts|services|db|plugins|plugin-sdk)\//.test(localPath)) continue
-    for (const specifier of info.imports) {
+  Iterable.forEach(graph, ([path, info]) => {
+    const localPath = nodePath.relative(ROOT, path)
+    if (!/^src\/(?:core|contracts|services|db|plugins|plugin-sdk)\//u.test(localPath)) {
+      return
+    }
+    Iterable.forEach(info.imports, (specifier) => {
       const dependency = resolveModule(path, specifier, graph)
-      if (dependency && /^src\/(api|web)\//.test(relative(ROOT, dependency))) {
+      if (
+        Predicate.isNotNullish(dependency) &&
+        String.isNonEmpty(dependency) &&
+        /^src\/(?:api|web)\//u.test(nodePath.relative(ROOT, dependency))
+      ) {
         failures.push(
-          `${localPath} -> ${relative(ROOT, dependency)}: shared implementation depends on a public adapter`,
+          `${localPath} -> ${nodePath.relative(ROOT, dependency)}: shared implementation depends on a public adapter`,
         )
       }
-    }
-  }
+    })
+  })
   return failures
+}
+
+const fixtureViolations = (text: string): string[] => {
+  const entry = nodePath.join(SOURCE, 'api', 'boundary-fixture.ts')
+  const barrel = nodePath.join(SOURCE, 'core', 'boundary-fixture.ts')
+  const domain = nodePath.join(SOURCE, 'services', 'boundary-fixture.ts')
+  const graph = analyze({
+    [entry]: text,
+    [barrel]: "export { query } from '../services/boundary-fixture'",
+    [domain]: 'export const query = () => undefined',
+  })
+  return violations(graph, [entry])
 }
 
 describe('private Core ownership', () => {
-  it('public API and Effront runtime graphs cannot reach storage or domain implementations', () => {
-    const files = sourceFiles(SOURCE)
-    const sources = Object.fromEntries(files.map((path) => [path, readFileSync(path, 'utf8')]))
+  test('public API and Effront runtime graphs cannot reach storage or domain implementations', async () => {
+    const files = await sourceFiles(SOURCE)
+    const sources = Object.fromEntries(
+      await Promise.all(files.map(async (path) => [path, await fs.readFile(path, 'utf8')] as const)),
+    )
     const graph = analyze(sources)
-    expect([...violations(graph, ENTRYPOINTS), ...reverseViolations(graph)]).toEqual([])
+    expect([...violations(graph, ENTRYPOINTS), ...reverseViolations(graph)]).toStrictEqual([])
   })
 
-  it('follows value re-exports and dynamic imports but ignores erased type imports', () => {
-    const entry = join(SOURCE, 'api', 'boundary-fixture.ts')
-    const barrel = join(SOURCE, 'core', 'boundary-fixture.ts')
-    const domain = join(SOURCE, 'services', 'boundary-fixture.ts')
-    const source = (text: string) =>
-      analyze({
-        [entry]: text,
-        [barrel]: "export { query } from '../services/boundary-fixture'",
-        [domain]: 'export const query = () => undefined',
-      })
-    expect(violations(source("import type { query } from '../core/boundary-fixture'"), [entry])).toEqual([])
-    expect(violations(source("import { type query } from '../core/boundary-fixture'"), [entry])).toEqual([])
-    expect(violations(source("import { query } from '../core/boundary-fixture'"), [entry])).toHaveLength(1)
-    expect(violations(source("import * as domain from '../core/boundary-fixture'"), [entry])).toHaveLength(1)
-    expect(violations(source("import domain from '../core/boundary-fixture'"), [entry])).toHaveLength(1)
-    expect(violations(source("import '../core/boundary-fixture'"), [entry])).toHaveLength(1)
-    expect(violations(source("export { query } from '../core/boundary-fixture'"), [entry])).toEqual([
+  test.each([
+    "import type { query } from '../core/boundary-fixture'",
+    "import { type query } from '../core/boundary-fixture'",
+  ])('checks the public boundary for %s', (source) => {
+    expect(fixtureViolations(source)).toStrictEqual([])
+  })
+
+  test.each([
+    "import { query } from '../core/boundary-fixture'",
+    "import * as domain from '../core/boundary-fixture'",
+    "import domain from '../core/boundary-fixture'",
+    "import '../core/boundary-fixture'",
+    "void import('../core/boundary-fixture')",
+    "void env['DB']",
+    'const { DB: database } = env',
+    'const { R2 } = env',
+    'void env.KV.get("key")',
+  ])('checks the public boundary for %s', (source) => {
+    expect(fixtureViolations(source)).toHaveLength(1)
+  })
+
+  test("export { query } from '../core/boundary-fixture'", () => {
+    expect(fixtureViolations("export { query } from '../core/boundary-fixture'")).toStrictEqual([
       'src/api/boundary-fixture.ts -> src/core/boundary-fixture.ts -> src/services/boundary-fixture.ts: Core implementation reached from a public adapter',
     ])
-    expect(violations(source("void import('../core/boundary-fixture')"), [entry])).toHaveLength(1)
-    expect(violations(source('void env.DB.prepare("SELECT 1")'), [entry])).toEqual([
-      'src/api/boundary-fixture.ts: direct .DB capability',
-    ])
-    expect(violations(source("void env['DB']"), [entry])).toHaveLength(1)
-    expect(violations(source('const { DB: database } = env'), [entry])).toHaveLength(1)
-    expect(violations(source('const { R2 } = env'), [entry])).toHaveLength(1)
-    expect(violations(source('void env.KV.get("key")'), [entry])).toHaveLength(1)
   })
 
-  it('rejects shared runtime dependencies on adapters without rejecting shared type references', () => {
-    const adapter = join(SOURCE, 'web', 'boundary-fixture.ts')
-    const shared = join(SOURCE, 'contracts', 'boundary-fixture.ts')
-    const source = (text: string) =>
+  test('void env.DB.prepare("SELECT 1")', () => {
+    expect(fixtureViolations('void env.DB.prepare("SELECT 1")')).toStrictEqual([
+      'src/api/boundary-fixture.ts: direct .DB capability',
+    ])
+  })
+
+  test('rejects shared runtime dependencies on adapters without rejecting shared type references', () => {
+    const adapter = nodePath.join(SOURCE, 'web', 'boundary-fixture.ts')
+    const shared = nodePath.join(SOURCE, 'contracts', 'boundary-fixture.ts')
+    const source = (text: string): Map<string, ModuleInfo> =>
       analyze({
         [adapter]: 'export const value = 1',
         [shared]: text,
       })
-    expect(reverseViolations(source("import type { value } from '../web/boundary-fixture'"))).toEqual([])
-    expect(reverseViolations(source("export { value } from '../web/boundary-fixture'"))).toEqual([
+    expect(reverseViolations(source("import type { value } from '../web/boundary-fixture'"))).toStrictEqual([])
+    expect(reverseViolations(source("export { value } from '../web/boundary-fixture'"))).toStrictEqual([
       'src/contracts/boundary-fixture.ts -> src/web/boundary-fixture.ts: shared implementation depends on a public adapter',
     ])
     expect(reverseViolations(source("void import('../web/boundary-fixture')"))).toHaveLength(1)
   })
 
-  it('follows the package self-reference used by the native client prebundle', () => {
-    const entry = join(SOURCE, 'api', 'boundary-fixture.ts')
-    const client = join(SOURCE, 'core', 'client.ts')
-    const domain = join(SOURCE, 'services', 'boundary-fixture.ts')
+  test('follows the package self-reference used by the native client prebundle', () => {
+    const entry = nodePath.join(SOURCE, 'api', 'boundary-fixture.ts')
+    const client = nodePath.join(SOURCE, 'core', 'client.ts')
+    const domain = nodePath.join(SOURCE, 'services', 'boundary-fixture.ts')
     const graph = analyze({
       [entry]: "import { query } from 'projektor/core-client'",
       [client]: "export { query } from '../services/boundary-fixture'",
       [domain]: 'export const query = () => undefined',
     })
-    expect(violations(graph, [entry])).toEqual([
+    expect(violations(graph, [entry])).toStrictEqual([
       'src/api/boundary-fixture.ts -> src/core/client.ts -> src/services/boundary-fixture.ts: Core implementation reached from a public adapter',
     ])
   })

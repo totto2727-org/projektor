@@ -1,25 +1,34 @@
-import { Effect } from 'effect'
+import { BrowserCrypto } from '@effect/platform-browser'
+import { Crypto, Effect } from 'effect'
 import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
-import { beforeEach, describe, expect, it } from 'vite-plus/test'
+import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
-import { configureCore, env } from '../../src/api/test/fixture-api'
-import { CommandOkSchema, type BrowserCommand } from '../../src/core/web/command-contract'
+import { configureCore, env } from '#api/test/fixture-api.ts'
+import { CommandOkSchema } from '#core/web/command-contract.ts'
+import type { BrowserCommand } from '#core/web/command-contract.ts'
+import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
-let proof: BrowserCommand
-let issueId: string
-let attachmentId: string
-let workspaceId: string
-let projectId: string
-let groupId: string
+const fixtureUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
 
-beforeEach(async () => {
-  const suffix = crypto.randomUUID()
+interface ReviewTargetTestContext {
+  reviewFixture: {
+    groupId: string
+    persistedStatus: () => Promise<Record<string, unknown> | null>
+    projectId: string
+    proof: BrowserCommand
+    update: (status: unknown, command?: BrowserCommand, owner?: string) => Promise<typeof CommandOkSchema.Type>
+    workspaceId: string
+  }
+}
+
+const prepareReviewTarget = async (context: ReviewTargetTestContext): Promise<void> => {
+  const suffix = await runTestEffect(fixtureUuid)
   const userId = `review-user-${suffix}`
-  workspaceId = `review-workspace-${suffix}`
-  projectId = `review-project-${suffix}`
-  groupId = `review-group-${suffix}`
-  issueId = `review-issue-${suffix}`
-  attachmentId = `review-attachment-${suffix}`
+  const workspaceId = `review-workspace-${suffix}`
+  const projectId = `review-project-${suffix}`
+  const groupId = `review-group-${suffix}`
+  const issueId = `review-issue-${suffix}`
+  const attachmentId = `review-attachment-${suffix}`
   const email = `review-${suffix}@example.test`
   const slug = `review-${suffix}`
   await configureCore({ DEV_USER_EMAIL: email, DEFAULT_WORKSPACE_SLUG: slug, RATE_LIMIT_AUTH_MAX: '100' })
@@ -57,71 +66,103 @@ beforeEach(async () => {
       "INSERT INTO attachments (id,workspace_id,kind,r2_key,filename,content_type,size,url,entity_type,entity_id,created_by_id,created_at) VALUES (?,?,'url','','Design','',0,'https://example.test','issue',?,?,1)",
     ).bind(attachmentId, workspaceId, issueId, userId),
   ])
-  proof = {
+  const proof: BrowserCommand = {
     workspaceSlug: slug,
-    request: { url: 'https://front.test/_effront/query', method: 'POST', headers: [['origin', 'https://front.test']] },
+    request: {
+      url: 'https://front.test/_effront/query',
+      method: 'POST',
+      headers: [['origin', 'https://front.test']],
+    },
   }
-})
-
-function update(status: unknown, command = proof, owner = issueId) {
-  return Effect.runPromise(
-    decodeCoreReply(
-      CommandOkSchema,
-      makeCoreClient(Reflect.get(env, 'CORE')).webSetAttachmentReviewStatus(command, {
-        issueId: owner,
-        attachmentId,
-        status,
-      }),
-    ),
-  )
+  context.reviewFixture = {
+    groupId,
+    async persistedStatus() {
+      return env.DB.prepare('SELECT review_status FROM attachments WHERE id = ? AND workspace_id = ?')
+        .bind(attachmentId, workspaceId)
+        .first()
+    },
+    projectId,
+    proof,
+    async update(status, command = proof, owner = issueId) {
+      const client = makeCoreClient(Reflect.get(env, 'CORE'))
+      return runTestEffect(
+        decodeCoreReply(
+          CommandOkSchema,
+          client.webSetAttachmentReviewStatus(command, {
+            issueId: owner,
+            attachmentId,
+            status,
+          }),
+        ),
+      )
+    },
+    workspaceId,
+  }
 }
 
-async function persistedStatus() {
-  return env.DB.prepare('SELECT review_status FROM attachments WHERE id = ? AND workspace_id = ?')
-    .bind(attachmentId, workspaceId)
-    .first()
+const expectNoReviewSelection = async (
+  read: ReviewTargetTestContext['reviewFixture']['persistedStatus'],
+): Promise<void> => {
+  // oxlint-disable-next-line unicorn/no-null -- Verify the exact D1 row for an unselected attachment, including its nullable column.
+  await expect(read()).resolves.toStrictEqual({ review_status: null })
 }
 
 describe('native named review target browser command', () => {
-  it('persists nullable review transitions across the actual Core service binding', async () => {
-    expect(await persistedStatus()).toEqual({ review_status: null })
-    for (const status of ['fixing', 'in_review', 'changes_requested', 'done', null]) {
-      expect(await update(status)).toEqual({ ok: true })
-      expect(await persistedStatus()).toEqual({ review_status: status })
-    }
+  beforeEach<ReviewTargetTestContext>(prepareReviewTarget)
+
+  test<ReviewTargetTestContext>('persists nullable review transitions across the actual Core service binding', async ({
+    reviewFixture: { persistedStatus, update },
+  }) => {
+    expect.hasAssertions()
+    await expectNoReviewSelection(persistedStatus)
+    // oxlint-disable-next-line unicorn/no-null -- The final native command clears an existing review selection.
+    await runInOrder(['fixing', 'in_review', 'changes_requested', 'done', null], async (status): Promise<void> => {
+      await expect(update(status)).resolves.toStrictEqual({ ok: true })
+      await expect(persistedStatus()).resolves.toStrictEqual({ review_status: status })
+    })
   })
 
-  it('rejects cross-origin native commands without writing', async () => {
+  test<ReviewTargetTestContext>('rejects cross-origin native commands without writing', async ({
+    reviewFixture: { persistedStatus, proof, update },
+  }) => {
     await expect(
       update('fixing', { ...proof, request: { ...proof.request, headers: [['origin', 'https://evil.test']] } }),
     ).rejects.toMatchObject({ status: 403 })
-    expect(await persistedStatus()).toEqual({ review_status: null })
+    await expectNoReviewSelection(persistedStatus)
   })
 
-  it('rejects malformed statuses and issue ownership mismatches safely', async () => {
+  test<ReviewTargetTestContext>('rejects malformed statuses and issue ownership mismatches safely', async ({
+    reviewFixture: { persistedStatus, proof, update },
+  }) => {
     await expect(update('invalid')).rejects.toMatchObject({ status: 400 })
     await expect(update('fixing', proof, 'missing-issue')).rejects.toMatchObject({ status: 404 })
-    expect(await persistedStatus()).toEqual({ review_status: null })
+    await expectNoReviewSelection(persistedStatus)
   })
 
-  it('rechecks viewer and revoked project grants in the native Core invocation', async () => {
+  test<ReviewTargetTestContext>('rechecks viewer and revoked project grants in the native Core invocation', async ({
+    reviewFixture: { groupId, persistedStatus, update },
+  }) => {
     await env.DB.prepare("UPDATE group_project_grants SET role = 'viewer' WHERE group_id = ?").bind(groupId).run()
     await expect(update('fixing')).rejects.toMatchObject({ status: 403 })
     await env.DB.prepare('DELETE FROM group_project_grants WHERE group_id = ?').bind(groupId).run()
     await expect(update('fixing')).rejects.toMatchObject({ status: 404 })
-    expect(await persistedStatus()).toEqual({ review_status: null })
+    await expectNoReviewSelection(persistedStatus)
   })
 
-  it('rejects archived projects while preserving the selected status', async () => {
+  test<ReviewTargetTestContext>('rejects archived projects while preserving the selected status', async ({
+    reviewFixture: { persistedStatus, projectId, update },
+  }) => {
     await update('fixing')
     await env.DB.prepare('UPDATE projects SET archived_at = 2 WHERE id = ?').bind(projectId).run()
     await expect(update('done')).rejects.toMatchObject({ status: 404 })
-    expect(await persistedStatus()).toEqual({ review_status: 'fixing' })
+    await expect(persistedStatus()).resolves.toStrictEqual({ review_status: 'fixing' })
   })
 
-  it('requires current workspace membership on every native command', async () => {
+  test<ReviewTargetTestContext>('requires current workspace membership on every native command', async ({
+    reviewFixture: { persistedStatus, update, workspaceId },
+  }) => {
     await env.DB.prepare('DELETE FROM workspace_members WHERE workspace_id = ?').bind(workspaceId).run()
     await expect(update('fixing')).rejects.toMatchObject({ status: 403 })
-    expect(await persistedStatus()).toEqual({ review_status: null })
+    await expectNoReviewSelection(persistedStatus)
   })
 })

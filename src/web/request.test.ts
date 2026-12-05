@@ -1,20 +1,18 @@
-import { Effect } from 'effect'
+import { Iterable, Effect, Result } from 'effect'
 import { HttpRouter, HttpServerResponse } from 'effect/http'
-import { afterEach, describe, expect, it } from 'vite-plus/test'
+import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
-import { resetAuthCachesForTests } from '#services/authentication'
+import { resetAuthCachesForTests } from '#services/authentication.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
-import { getRouteParams, isWebEnvironment, makeRequestServices, type PreparedView, RequestServices } from './request'
-import { ApiError } from './server'
-import { testEnvironment } from './server/test/resources'
-import { createTestDatabase } from './test/database'
+import { getRouteParams, isWebEnvironment, makeRequestServices, RequestServices } from './request.ts'
+import type { PreparedView } from './request.ts'
+import { ApiError } from './server/server-context.ts'
+import { testEnvironment } from './server/test/resources.ts'
+import { createTestDatabase } from './test/database.ts'
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
-afterEach(() => {
-  resetAuthCachesForTests()
-  for (const database of databases.splice(0)) database.close()
-})
-function fixture() {
+const fixture = function fixture(): ReturnType<typeof createTestDatabase> {
   resetAuthCachesForTests()
   const database = createTestDatabase()
   databases.push(database)
@@ -26,82 +24,120 @@ function fixture() {
   `)
   return database
 }
-const incoming = () => new Request('https://front.example.test/')
+const incoming = (): Request<unknown, CfProperties> => new Request('https://front.example.test/')
 
-describe('request-scoped native services', () => {
-  it('requires a native Core fetch capability and valid browser-only configuration', () => {
-    expect(isWebEnvironment({ CORE: { fetch: async () => new Response(null) }, ENVIRONMENT: 'production' })).toBe(true)
+const retryableView = function retryableView(attempts: string[]): Effect.Effect<string, ApiError> {
+  attempts.push('render')
+  return attempts.length === 1
+    ? Effect.fail(new ApiError({ kind: 'request', status: 500, message: 'Temporarily unavailable.' }))
+    : Effect.succeed('Recovered')
+}
+
+describe('request environment and route context', () => {
+  afterEach(() => {
+    resetAuthCachesForTests()
+    Iterable.forEach(databases.splice(0), (database) => {
+      database.close()
+    })
+  })
+
+  test('requires a native Core fetch capability and valid browser-only configuration', () => {
+    expect(isWebEnvironment({ CORE: { fetch: globalThis.fetch }, ENVIRONMENT: 'production' })).toBe(true)
     expect(isWebEnvironment({ CORE: {}, ENVIRONMENT: 'production' })).toBe(false)
-    expect(isWebEnvironment({ CORE: { fetch: async () => new Response(null) }, ENVIRONMENT: 'invalid' })).toBe(false)
-    expect(
-      isWebEnvironment({ CORE: { fetch: async () => new Response(null) }, ENVIRONMENT: 'production', BRAND_NAME: 42 }),
-    ).toBe(false)
+    expect(isWebEnvironment({ CORE: { fetch: globalThis.fetch }, ENVIRONMENT: 'invalid' })).toBe(false)
+    expect(isWebEnvironment({ CORE: { fetch: globalThis.fetch }, ENVIRONMENT: 'production', BRAND_NAME: 42 })).toBe(
+      false,
+    )
+    // oxlint-disable-next-line unicorn/no-null -- Boundary validation must reject a null environment.
     expect(isWebEnvironment(null)).toBe(false)
   })
-  it('reads matched framework parameters without another URL parser', async () => {
+
+  test('reads matched framework parameters without another URL parser', async () => {
     const params = { projectSlug: 'already%decoded', issueNumber: '12' }
-    const result = await Effect.runPromise(
+    const route = HttpRouter.route(
+      'GET',
+      '/projects/:projectSlug/issues/:issueNumber/:titleSlug',
+      HttpServerResponse.empty(),
+    )
+    const result = await runTestEffect(
       getRouteParams.pipe(
         Effect.provideService(HttpRouter.RouteContext, {
           params,
-          route: HttpRouter.route(
-            'GET',
-            '/projects/:projectSlug/issues/:issueNumber/:titleSlug',
-            HttpServerResponse.empty(),
-          ),
+          route,
         }),
       ),
     )
     expect(result).toBe(params)
-    expect(await Effect.runPromise(getRouteParams)).toEqual({})
+    await expect(runTestEffect(getRouteParams)).resolves.toStrictEqual({})
+  })
+})
+
+describe('request-local scope ownership', () => {
+  afterEach(() => {
+    resetAuthCachesForTests()
+    Iterable.forEach(databases.splice(0), (database) => {
+      database.close()
+    })
   })
 
-  it('keeps request-local cache key classes out of native browserScope arguments', async () => {
+  test('keeps request-local cache key classes out of native browserScope arguments', async () => {
+    expect.hasAssertions()
     const database = fixture()
     const env = testEnvironment(database.db, 'first@example.test')
     const original = env.CORE.browserScope
-    let checked = false
+    const checked = vi.fn<() => void>()
+    // oxlint-disable-next-line typescript/promise-function-async -- The test spy returns the existing browserScope Promise directly to preserve its native cache timing.
     env.CORE.browserScope = (request, options = {}) => {
       expect(Object.getPrototypeOf(options)).toBe(Object.prototype)
-      expect(Object.keys(options).sort()).toEqual([
+      expect(Object.keys(options).toSorted()).toStrictEqual([
         'projectHint',
         'requireProject',
         'requireWorkspace',
         'workspaceHint',
       ])
-      checked = true
+      checked()
       return original(request, options)
     }
-    const services = await Effect.runPromise(makeRequestServices(incoming(), env))
+    const services = await runTestEffect(makeRequestServices(incoming(), env))
     await expect(
-      Effect.runPromise(services.scope({ workspaceHint: 'alpha', requireWorkspace: true })),
+      runTestEffect(services.scope({ workspaceHint: 'alpha', requireWorkspace: true })),
     ).resolves.toMatchObject({ selection: { kind: 'workspace' } })
-    expect(checked).toBe(true)
+    expect(checked).toHaveBeenCalledOnce()
   })
 
-  it('shares concurrent work only inside one verified identity request', async () => {
+  test('shares concurrent work only inside one verified identity request', async () => {
     const database = fixture()
-    const result = await Effect.runPromise(
+    const result = await runTestEffect(
       Effect.gen(function* () {
         const first = yield* makeRequestServices(incoming(), testEnvironment(database.db, 'first@example.test'))
         const second = yield* makeRequestServices(incoming(), testEnvironment(database.db, 'second@example.test'))
-        const [a, repeated, b] = yield* Effect.all([first.scope(), first.scope(), second.scope()], { concurrency: 3 })
-        return { a, repeated, b, first }
+        const [firstScope, repeated, secondScope] = yield* Effect.all([first.scope(), first.scope(), second.scope()], {
+          concurrency: 3,
+        })
+        return { a: firstScope, repeated, b: secondScope, first }
       }),
     )
+    expect(result.a).toMatchObject({
+      user: { id: 'first' },
+      workspaces: [{ slug: 'alpha' }],
+      auth: { kind: 'human', method: 'dev' },
+    })
     expect(result.a).toBe(result.repeated)
-    expect(result.a.user.id).toBe('first')
-    expect(result.b.user.id).toBe('second')
-    expect(result.a.workspaces.map((workspace) => workspace.slug)).toEqual(['alpha'])
-    expect(result.b.workspaces).toEqual([])
-    expect(result.a.auth).toEqual({ kind: 'human', method: 'dev' })
-    expect(result.first).not.toHaveProperty('api')
-    expect(result.first).not.toHaveProperty('db')
+    expect(result.b).toMatchObject({ user: { id: 'second' }, workspaces: [] })
   })
 
-  it('invalidates only request-owned scope state and reloads authoritative database memberships', async () => {
+  test('does not expose an API client or database through request services', async () => {
     const database = fixture()
-    const actual = await Effect.runPromise(
+    const services = await runTestEffect(
+      makeRequestServices(incoming(), testEnvironment(database.db, 'first@example.test')),
+    )
+    expect(services).not.toHaveProperty('api')
+    expect(services).not.toHaveProperty('db')
+  })
+
+  test('invalidates only request-owned scope state and reloads authoritative database memberships', async () => {
+    const database = fixture()
+    const actual = await runTestEffect(
       Effect.gen(function* () {
         const env = testEnvironment(database.db, 'first@example.test')
         const services = yield* makeRequestServices(incoming(), env)
@@ -122,11 +158,20 @@ describe('request-scoped native services', () => {
     expect(actual.otherCached).toBe(actual.independent)
     expect(actual.otherCached.workspaces[0].name).toBe('Before')
   })
+})
 
-  it('retries failed authentication instead of caching failure permanently', async () => {
+describe('request-scoped retries and prepared views', () => {
+  afterEach(() => {
+    resetAuthCachesForTests()
+    Iterable.forEach(databases.splice(0), (database) => {
+      database.close()
+    })
+  })
+
+  test('retries failed authentication instead of caching failure permanently', async () => {
     const database = fixture()
     const env = testEnvironment(database.db, 'first@example.test', { ENVIRONMENT: 'production' })
-    const actual = await Effect.runPromise(
+    const actual = await runTestEffect(
       Effect.gen(function* () {
         const services = yield* makeRequestServices(incoming(), env)
         const first = yield* services.scope().pipe(Effect.result)
@@ -135,51 +180,51 @@ describe('request-scoped native services', () => {
         return { first, recovered }
       }),
     )
-    expect(actual.first).toMatchObject({ _tag: 'Failure', failure: { _tag: 'ApiError', status: 401 } })
+    expect(actual.first).toHaveProperty('_tag', 'Failure')
+    expect(actual.first).toHaveProperty('failure._tag', 'ApiError')
+    expect(actual.first).toMatchObject({ failure: { status: 401 } })
     expect(actual.recovered.user.id).toBe('first')
   })
 
-  it('invalidates prepared views explicitly, including concurrent work', async () => {
+  test('invalidates prepared views explicitly, including concurrent work', async () => {
     const database = fixture()
-    let renders = 0
-    const actual = await Effect.runPromise(
+    const renders: string[] = []
+    const actual = await runTestEffect(
       Effect.gen(function* () {
         const services = yield* makeRequestServices(incoming(), testEnvironment(database.db))
         const view: PreparedView = Effect.gen(function* () {
           const current = yield* RequestServices
-          return `${current.url.pathname}:${++renders}`
+          const { pathname } = current.url
+          renders.push(pathname)
+          return `${pathname}:${renders.length}`
         })
         const prepare = services.prepare(view).pipe(Effect.provideService(RequestServices, services))
-        const [a, cached] = yield* Effect.all([prepare, prepare], { concurrency: 2 })
+        const [prepared, cached] = yield* Effect.all([prepare, prepare], { concurrency: 2 })
         yield* services.invalidate
         const refreshed = yield* prepare
-        return { a, cached, refreshed }
+        return { a: prepared, cached, refreshed }
       }),
     )
     expect(actual.a).toBe(actual.cached)
     expect(actual.refreshed).not.toBe(actual.a)
-    expect(renders).toBe(2)
+    expect(renders).toHaveLength(2)
   })
 
-  it('does not permanently cache a failed pre-stream render', async () => {
+  test('does not permanently cache a failed pre-stream render', async () => {
     const database = fixture()
-    let attempts = 0
-    const actual = await Effect.runPromise(
+    const attempts: string[] = []
+    const actual = await runTestEffect(
       Effect.gen(function* () {
         const services = yield* makeRequestServices(incoming(), testEnvironment(database.db))
-        const view: PreparedView = Effect.suspend(() =>
-          ++attempts === 1
-            ? Effect.fail(new ApiError('request', 500, 'Temporarily unavailable.'))
-            : Effect.succeed('Recovered'),
-        )
+        const view: PreparedView = Effect.suspend(() => retryableView(attempts))
         const prepare = services.prepare(view).pipe(Effect.provideService(RequestServices, services))
         const first = yield* prepare.pipe(Effect.result)
         const second = yield* prepare
         return { first, second }
       }),
     )
-    expect(actual.first._tag).toBe('Failure')
+    expect(Result.isFailure(actual.first)).toBe(true)
     expect(actual.second).toBe('Recovered')
-    expect(attempts).toBe(2)
+    expect(attempts).toHaveLength(2)
   })
 })

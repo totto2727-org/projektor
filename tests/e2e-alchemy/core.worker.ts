@@ -1,9 +1,14 @@
 import { makeWorkerBridge } from 'alchemy/Cloudflare/Bridge'
 import { WorkerEntrypoint } from 'cloudflare:workers'
+import { Data, Iterable, Predicate } from 'effect'
 import migrations from 'virtual:fixture-migrations'
 import entrypoint from 'virtual:production-core-entrypoint'
 
-import type { CoreEnvironment } from '../../src/core/environment'
+import type { CoreEnvironment } from '#core/environment.ts'
+import { FixtureInitialization } from '#tests/fixture-initialization.ts'
+import { runInOrder } from '#tests/run-effect.ts'
+
+const MigrationHistoryError = Data.TaggedError('MigrationHistoryError')<Readonly<{ message: string }>>
 
 // Use the configured production module's default export, just like Alchemy's bundler.
 const NativeCore = makeWorkerBridge(WorkerEntrypoint, {
@@ -11,21 +16,23 @@ const NativeCore = makeWorkerBridge(WorkerEntrypoint, {
   stack: { name: 'projektor-e2e', stage: 'test' },
 })
 
-let initializing: Promise<{ migrations: number }> | undefined
+const migrationsReady = new FixtureInitialization<{ migrations: number }>()
 
 /** Acceptance-only entrypoint. Production Core never imports or applies migrations. */
+// oxlint-disable-next-line import/no-default-export -- Workerd loads the test Core service class from the default export.
 export default class FixtureCore extends NativeCore {
-  declare readonly env: CoreEnvironment
-  async initializeFixture(): Promise<{ migrations: number }> {
-    initializing ??= this.applyFixtureMigrations().catch((error: unknown) => {
-      initializing = undefined
-      throw error
-    })
-    return initializing
+  // oxlint-disable-next-line rules/no-readonly -- Workerd owns the inherited read-only environment binding.
+  declare public readonly env: CoreEnvironment
+  public async initializeFixture(): Promise<{ migrations: number }> {
+    return migrationsReady.run(async () => this.applyFixtureMigrations())
   }
 
-  /** Re-enter migration application without resetting the database or its ledger. */
-  async reinitializeFixture(): Promise<{ migrations: number }> {
+  /**
+   * Re-enter migration application without resetting the database or its ledger.
+   *
+   * @returns {Promise<{ migrations: number }>} The reported migration count after checking the existing fixture database again.
+   */
+  public async reinitializeFixture(): Promise<{ migrations: number }> {
     await this.initializeFixture()
     return this.applyFixtureMigrations()
   }
@@ -40,23 +47,27 @@ export default class FixtureCore extends NativeCore {
       .all<{ name: string; hash: string }>()
     const history = new Map(applied.results.map((row) => [row.name, row.hash]))
     const known = new Set(migrations.map((migration) => migration.name))
-    for (const name of history.keys()) {
-      if (!known.has(name)) throw new Error(`Unknown fixture migration history: ${name}`)
-    }
-    for (const migration of migrations) {
-      const previous = history.get(migration.name)
-      if (previous !== undefined) {
-        if (previous !== migration.hash) throw new Error(`Changed fixture migration history: ${migration.name}`)
-        continue
+    Iterable.forEach(history.keys(), (name) => {
+      if (!known.has(name)) {
+        throw new MigrationHistoryError({ message: `Unknown fixture migration history: ${name}` })
       }
-      // D1 batches commit each migration and its ledger row together or roll both back.
-      await db.batch([
-        ...migration.queries.map((query) => db.prepare(query)),
-        db
-          .prepare('INSERT INTO __projektor_fixture_migrations (name, hash) VALUES (?, ?)')
-          .bind(migration.name, migration.hash),
-      ])
-    }
+    })
+    await runInOrder(migrations, async (migration) => {
+      const previous = history.get(migration.name)
+      if (Predicate.isNotNullish(previous)) {
+        if (previous !== migration.hash) {
+          throw new MigrationHistoryError({ message: `Changed fixture migration history: ${migration.name}` })
+        }
+      } else {
+        // D1 batches commit each migration and its ledger row together or roll both back.
+        await db.batch([
+          ...migration.queries.map((query) => db.prepare(query)),
+          db
+            .prepare('INSERT INTO __projektor_fixture_migrations (name, hash) VALUES (?, ?)')
+            .bind(migration.name, migration.hash),
+        ])
+      }
+    })
     return { migrations: migrations.length }
   }
 }

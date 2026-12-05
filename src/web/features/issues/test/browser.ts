@@ -1,5 +1,7 @@
 import { cleanup } from '@testing-library/react'
-import { afterEach, beforeEach, vi } from 'vite-plus/test'
+import { afterEach, vi } from 'vite-plus/test'
+
+import { ISSUE_BOARD_WIDE_MIN_WIDTH } from '@/features/issues/components/board-utils.ts'
 
 vi.mock('../../../attachment-actions', () => ({
   uploadAttachment: vi.fn(),
@@ -29,16 +31,21 @@ vi.mock('@effront/core/query', async () => {
   const { Effect } = await import('effect')
   return {
     query: (operation: (input: unknown) => Promise<unknown>) => (input: unknown) =>
-      Effect.tryPromise({ try: () => operation(input), catch: (error) => error }),
+      Effect.tryPromise({ catch: (error) => error, try: async () => operation(input) }),
   }
 })
-beforeEach(() => {
-  Object.defineProperty(window, 'matchMedia', {
+
+/** Install the issue board's responsive media query mock for the current test. */
+export const installIssueMatchMedia = function installIssueMatchMedia(): void {
+  Object.defineProperty(globalThis, 'matchMedia', {
     configurable: true,
     writable: true,
     value: (query: string) => ({
-      matches: query.includes('max-width') ? window.innerWidth < 640 : window.innerWidth >= 640,
+      matches: query.includes('max-width')
+        ? globalThis.innerWidth < ISSUE_BOARD_WIDE_MIN_WIDTH
+        : globalThis.innerWidth >= ISSUE_BOARD_WIDE_MIN_WIDTH,
       media: query,
+      // oxlint-disable-next-line unicorn/no-null -- MatchMedia exposes a nullable onchange handler.
       onchange: null,
       addListener: vi.fn(),
       removeListener: vi.fn(),
@@ -47,7 +54,9 @@ beforeEach(() => {
       dispatchEvent: () => true,
     }),
   })
-})
+}
+
+// Register cleanup with the mocks, before the viewport and suite-specific teardown hooks.
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()

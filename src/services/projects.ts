@@ -1,13 +1,36 @@
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import type { Effect } from 'effect'
 
+import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { drizzle, schema } from '#db'
 
-import { type DataQueryError, queryEffect } from './errors'
-import type { Project, ProjectListOptions, ProjectSummary, ProjectSummaryVisibility } from './types'
-export type { Project, ProjectListOptions, ProjectSummary, ProjectSummaryVisibility } from './types'
+import { queryEffect } from './errors.ts'
+import type { DataQueryError } from './errors.ts'
+import type { Project, ProjectListOptions, ProjectSummary, ProjectSummaryVisibility } from './types.ts'
 
-export function listProjects(
+export type { Project, ProjectListOptions, ProjectSummary, ProjectSummaryVisibility } from './types.ts'
+
+/**
+ * Trusted application policy for project catalogs across workspace memberships.
+ * The generic summary query still applies membership and archive filtering itself.
+ *
+ * @param {string} userId The authenticated user whose project grants are visible.
+ * @returns {ProjectSummaryVisibility} The bound owner/admin and group-grant predicate.
+ */
+export const projectSummaryVisibility = function projectSummaryVisibility(userId: string): ProjectSummaryVisibility {
+  return fieldsInOrder([
+    [
+      'sql',
+      `wm.role IN ('owner','admin') OR EXISTS (
+      SELECT 1 FROM user_group_members ugm
+      JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
+      WHERE ugm.user_id = ? AND gpg.project_id = p.id)`,
+    ],
+    ['bindings', [userId]],
+  ])
+}
+
+export const listProjects = function listProjects(
   db: D1Database,
   workspaceId: string,
   opts: ProjectListOptions = {},
@@ -15,8 +38,12 @@ export function listProjects(
   return queryEffect('listProjects', () => {
     const orm = drizzle(db, { schema })
     const conditions = [eq(schema.projects.workspaceId, workspaceId)]
-    if (opts.visibility) conditions.push(opts.visibility)
-    if (!opts.includeArchived) conditions.push(isNull(schema.projects.archivedAt))
+    if (opts.visibility) {
+      conditions.push(opts.visibility)
+    }
+    if (opts.includeArchived !== true) {
+      conditions.push(isNull(schema.projects.archivedAt))
+    }
     return orm
       .select()
       .from(schema.projects)
@@ -25,12 +52,12 @@ export function listProjects(
   })
 }
 
-export function findProjectById(
+export const findProjectById = function findProjectById(
   db: D1Database,
   workspaceId: string,
   id: string,
 ): Effect.Effect<Project | undefined, DataQueryError> {
-  return queryEffect('findProjectById', () =>
+  return queryEffect('findProjectById', async () =>
     drizzle(db, { schema })
       .select()
       .from(schema.projects)
@@ -39,12 +66,12 @@ export function findProjectById(
   )
 }
 
-export function findProjectBySlug(
+export const findProjectBySlug = function findProjectBySlug(
   db: D1Database,
   workspaceId: string,
   slug: string,
 ): Effect.Effect<Project | undefined, DataQueryError> {
-  return queryEffect('findProjectBySlug', () =>
+  return queryEffect('findProjectBySlug', async () =>
     drizzle(db, { schema })
       .select()
       .from(schema.projects)
@@ -53,12 +80,12 @@ export function findProjectBySlug(
   )
 }
 
-export function findProjectIdByKey(
+export const findProjectIdByKey = function findProjectIdByKey(
   db: D1Database,
   workspaceId: string,
   key: string,
 ): Effect.Effect<{ id: string } | undefined, DataQueryError> {
-  return queryEffect('findProjectIdByKey', () =>
+  return queryEffect('findProjectIdByKey', async () =>
     drizzle(db, { schema })
       .select({ id: schema.projects.id })
       .from(schema.projects)
@@ -67,11 +94,13 @@ export function findProjectIdByKey(
   )
 }
 
-export function listProjectSummaries(
+export const listProjectSummaries = function listProjectSummaries(
   db: D1Database,
   userId: string,
-  visibility: ProjectSummaryVisibility,
-  includeArchived = false,
+  {
+    visibility,
+    includeArchived = false,
+  }: Pick<ProjectListOptions, 'includeArchived'> & { visibility: ProjectSummaryVisibility },
 ): Effect.Effect<ProjectSummary[], DataQueryError> {
   return queryEffect('listProjectSummaries', async () => {
     const rows = await db

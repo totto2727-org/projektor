@@ -1,17 +1,83 @@
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { Array, Iterable, Predicate } from 'effect'
+import { assert, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
-import { bulkConvertToIssue, convertFeedbackToIssue } from '#commands/feedback'
-import { createIssue } from '#commands/issues'
-import type { ServiceCtx } from '#commands/types'
-
-import { createTestDatabase } from '../../web/test/database'
+import { bulkConvertToIssue, convertFeedbackToIssue } from '#commands/feedback.ts'
+import { createIssue } from '#commands/issues.ts'
+import type { ServiceCtx } from '#commands/types.ts'
+import { runTestCrypto } from '#tests/run-crypto.ts'
+import { inMemoryKV, inMemoryR2 } from '@/server/test/resources.ts'
+import { createTestDatabase } from '@/test/database.ts'
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
-afterEach(() => {
-  for (const database of databases.splice(0)) database.close()
-})
 
-function fixture(concurrentBatches = 1) {
+const serialFeedbackDatabase = (
+  database: ReturnType<typeof createTestDatabase>,
+  concurrentBatches: number,
+): { db: D1Database; binds: number[] } => {
+  const queue: { arrivals: number; tail: Promise<unknown> } = { arrivals: 0, tail: Promise.resolve() }
+  const arrivalsAtRelease = Promise.withResolvers<number>()
+  const binds: number[] = []
+  const db = new Proxy(database.db, {
+    get(target, key): unknown {
+      if (key === 'prepare') {
+        return (query: string) => {
+          const statement = target.prepare(query)
+          return new Proxy(statement, {
+            get(prepared, property): unknown {
+              if (property === 'bind') {
+                return (...values: unknown[]) => {
+                  binds.push(values.length)
+                  if (values.length > 100) {
+                    assert.fail('D1 bind budget exceeded')
+                  }
+                  return prepared.bind(...values)
+                }
+              }
+              return Reflect.get(prepared, property)
+            },
+          })
+        }
+      }
+      if (key !== 'batch') {
+        return Reflect.get(target, key)
+      }
+      return async (statements: D1PreparedStatement[]) => {
+        queue.arrivals += 1
+        if (queue.arrivals >= concurrentBatches) {
+          arrivalsAtRelease.resolve(queue.arrivals)
+        }
+        await arrivalsAtRelease.promise
+        // D1 serializes atomic batches. Both callers must reach the write boundary before either runs.
+        const runBatch = async (): Promise<D1Result[]> => {
+          await queue.tail
+          database.sqlite.exec('BEGIN')
+          try {
+            const results = Array.isArrayEmpty(statements)
+              ? []
+              : await globalThis.Array.fromAsync(statements.values().map(async (statement) => statement.all()))
+            database.sqlite.exec('COMMIT')
+            return results
+          } catch (error) {
+            database.sqlite.exec('ROLLBACK')
+            throw error
+          }
+        }
+        const pending = runBatch()
+        queue.tail = Promise.allSettled([pending])
+        return pending
+      }
+    },
+  })
+  return { db, binds }
+}
+
+const fixture = function fixture(concurrentBatches = 1): ReturnType<typeof createTestDatabase> & {
+  ctx: ServiceCtx
+  seed: (id: string) => void
+  count: (table: string) => number
+  fetch: () => Promise<Response>
+  binds: number[]
+} {
   const database = createTestDatabase()
   databases.push(database)
   // The migrated node fixture omits FTS5. This mirror verifies row consistency, not FTS matching.
@@ -22,139 +88,139 @@ function fixture(concurrentBatches = 1) {
     INSERT INTO projects (id,workspace_id,name,key,created_at,updated_at) VALUES ('p','w','Project','PROJ',1,1);
     INSERT INTO feedback_sources (id,token_hash,workspace_id,project_id,name,created_by,created_at)
       VALUES ('s','hash','w','p','Source','u',1);`)
-  let arrivals = 0
-  let release = () => {}
-  const barrier = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  let tail: Promise<unknown> = Promise.resolve()
-  const binds: number[] = []
-  const db = new Proxy(database.db, {
-    get(target, key) {
-      if (key === 'prepare')
-        return (query: string) => {
-          const statement = target.prepare(query)
-          return new Proxy(statement, {
-            get(prepared, property) {
-              if (property === 'bind')
-                return (...values: unknown[]) => {
-                  binds.push(values.length)
-                  if (values.length > 100) throw new Error('D1 bind budget exceeded')
-                  return prepared.bind(...values)
-                }
-              return Reflect.get(prepared, property)
-            },
-          })
-        }
-      if (key !== 'batch') return Reflect.get(target, key)
-      return async (statements: D1PreparedStatement[]) => {
-        if (++arrivals >= concurrentBatches) release()
-        await barrier
-        // D1 serializes atomic batches. Both callers must reach the write boundary before either runs.
-        const pending = tail.then(async () => {
-          database.sqlite.exec('BEGIN')
-          try {
-            const results = []
-            for (const statement of statements) results.push(await statement.all())
-            database.sqlite.exec('COMMIT')
-            return results
-          } catch (error) {
-            database.sqlite.exec('ROLLBACK')
-            throw error
-          }
-        })
-        tail = pending.catch(() => {})
-        return pending
-      }
-    },
-  })
-  const fetch = vi.fn(async () => new Response())
+  const { db, binds } = serialFeedbackDatabase(database, concurrentBatches)
+  const fetch = vi.fn<() => Promise<Response>>().mockResolvedValue(new Response())
+  const namespace = {
+    idFromName: vi.fn<DurableObjectNamespace['idFromName']>(),
+    get: () => ({ fetch }),
+  }
   const ctx: ServiceCtx = {
     db,
-    kv: { get: vi.fn(async () => null), put: vi.fn(), delete: vi.fn() } as unknown as KVNamespace,
-    r2: {} as R2Bucket,
+    kv: inMemoryKV(),
+    r2: inMemoryR2(),
     workspaceId: 'w',
     userId: 'u',
     role: 'owner',
-    workspaceHub: { idFromName: vi.fn(), get: () => ({ fetch }) } as unknown as DurableObjectNamespace,
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The workerd namespace supplies branded stubs; this SQLite fixture records the post-commit broadcast fetch.
+    workspaceHub: namespace as unknown as DurableObjectNamespace,
   }
-  const seed = (id: string) =>
+  const seed = (id: string): void => {
     database.sqlite
       .prepare(`INSERT INTO feedback
     (id,source_id,workspace_id,project_id,body,created_at) VALUES (?,'s','w','p','Feedback body',1)`)
       .run(id)
-  const count = (table: string) => database.sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n
+  }
+  const count = (table: string): number => {
+    const total = database.sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n
+    assert.ok(Predicate.isNumber(total))
+    return total
+  }
   return { ...database, ctx, seed, count, fetch, binds }
 }
 
+const singleFeedbackFixture = (concurrentBatches = 1): ReturnType<typeof fixture> => {
+  const testFixture = fixture(concurrentBatches)
+  testFixture.seed('f')
+  return testFixture
+}
+
 describe('feedback conversion transaction', () => {
-  it('permits exactly one concurrent single conversion without orphan issues, mirrors, activity or events', async () => {
-    const f = fixture(2)
-    f.seed('f')
+  afterEach(() => {
+    Iterable.forEach(databases.splice(0), (database) => {
+      database.close()
+    })
+  })
+
+  test('permits exactly one concurrent single conversion without orphan issues, mirrors, activity or events', async () => {
+    expect.hasAssertions()
+    const testFixture = singleFeedbackFixture(2)
     const results = await Promise.allSettled([
-      convertFeedbackToIssue(f.ctx, { feedbackId: 'f' }),
-      convertFeedbackToIssue(f.ctx, { feedbackId: 'f' }),
+      convertFeedbackToIssue(testFixture.ctx, { feedbackId: 'f' }),
+      convertFeedbackToIssue(testFixture.ctx, { feedbackId: 'f' }),
     ])
-    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
-    expect(results.find((r) => r.status === 'rejected')).toMatchObject({ reason: { kind: 'conflict' } })
-    for (const table of ['issues', 'issues_fts', 'activity']) expect(f.count(table), table).toBe(1)
-    expect(f.fetch).toHaveBeenCalledTimes(1)
-    const issue = f.sqlite.prepare('SELECT id,number FROM issues').get()
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+    expect(results.find((result) => result.status === 'rejected')).toMatchObject({ reason: { kind: 'conflict' } })
+    Iterable.forEach(['issues', 'issues_fts', 'activity'], (table) => {
+      expect(testFixture.count(table)).toBe(1)
+    })
+    expect(testFixture.fetch).toHaveBeenCalledOnce()
+    const issue = testFixture.sqlite.prepare('SELECT id,number FROM issues').get()
     expect(issue?.number).toBe(1)
-    expect(f.sqlite.prepare('SELECT linked_issue_id,status FROM feedback').get()).toMatchObject({
+    expect(testFixture.sqlite.prepare('SELECT linked_issue_id,status FROM feedback').get()).toMatchObject({
       linked_issue_id: issue?.id,
       status: 'actioned',
     })
   })
 
-  it('does not partially convert an overlapping bulk selection when another conversion wins', async () => {
-    const f = fixture(2)
-    for (const id of ['a', 'b', 'c']) f.seed(id)
+  test('does not partially convert an overlapping bulk selection when another conversion wins', async () => {
+    const testFixture = fixture(2)
+    Iterable.forEach(['a', 'b', 'c'], (id) => {
+      testFixture.seed(id)
+    })
     const results = await Promise.allSettled([
-      bulkConvertToIssue(f.ctx, { projectId: 'p', feedbackIds: ['a', 'b'] }),
-      bulkConvertToIssue(f.ctx, { projectId: 'p', feedbackIds: ['b', 'c'] }),
+      bulkConvertToIssue(testFixture.ctx, { projectId: 'p', feedbackIds: ['a', 'b'] }),
+      bulkConvertToIssue(testFixture.ctx, { projectId: 'p', feedbackIds: ['b', 'c'] }),
     ])
-    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
-    expect(results.find((r) => r.status === 'rejected')).toMatchObject({ reason: { kind: 'conflict' } })
-    expect(f.count('issues')).toBe(1)
-    expect(f.sqlite.prepare('SELECT COUNT(*) AS n FROM feedback WHERE linked_issue_id IS NOT NULL').get()?.n).toBe(2)
-    expect(f.count('issues_fts')).toBe(1)
-    expect(f.count('activity')).toBe(1)
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+    expect(results.find((result) => result.status === 'rejected')).toMatchObject({ reason: { kind: 'conflict' } })
+    expect(testFixture.count('issues')).toBe(1)
+    expect(
+      testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM feedback WHERE linked_issue_id IS NOT NULL').get()?.n,
+    ).toBe(2)
+    expect({ indexed: testFixture.count('issues_fts'), activity: testFixture.count('activity') }).toStrictEqual({
+      indexed: 1,
+      activity: 1,
+    })
   })
 
-  it('rolls back issue number, FTS and activity when linking fails, then retries cleanly', async () => {
-    const f = fixture()
-    f.seed('f')
-    f.sqlite.exec(`CREATE TRIGGER fail_link BEFORE UPDATE OF linked_issue_id ON feedback
+  test('rolls back issue number, FTS and activity when linking fails, then retries cleanly', async () => {
+    expect.hasAssertions()
+    const testFixture = singleFeedbackFixture()
+    testFixture.sqlite.exec(`CREATE TRIGGER fail_link BEFORE UPDATE OF linked_issue_id ON feedback
       BEGIN SELECT RAISE(ABORT,'link failure'); END;`)
-    await expect(convertFeedbackToIssue(f.ctx, { feedbackId: 'f' })).rejects.toThrow('link failure')
-    for (const table of ['issues', 'issues_fts', 'activity']) expect(f.count(table), table).toBe(0)
-    expect(f.fetch).not.toHaveBeenCalled()
-    expect(f.sqlite.prepare('SELECT linked_issue_id,status FROM feedback').get()).toMatchObject({
+    await expect(convertFeedbackToIssue(testFixture.ctx, { feedbackId: 'f' })).rejects.toThrow('link failure')
+    Iterable.forEach(['issues', 'issues_fts', 'activity'], (table) => {
+      expect(testFixture.count(table)).toBe(0)
+    })
+    expect(testFixture.fetch).not.toHaveBeenCalled()
+    expect(testFixture.sqlite.prepare('SELECT linked_issue_id,status FROM feedback').get()).toMatchObject({
+      // oxlint-disable-next-line unicorn/no-null -- The rolled-back feedback row must retain its SQL NULL issue link.
       linked_issue_id: null,
       status: 'new',
     })
-    f.sqlite.exec('DROP TRIGGER fail_link')
-    await expect(convertFeedbackToIssue(f.ctx, { feedbackId: 'f' })).resolves.toMatchObject({ number: 1 })
+    testFixture.sqlite.exec('DROP TRIGGER fail_link')
+    await expect(convertFeedbackToIssue(testFixture.ctx, { feedbackId: 'f' })).resolves.toMatchObject({ number: 1 })
   })
 
-  it('converts the 500-ID maximum without crossing the D1 bind cap', async () => {
-    const f = fixture()
-    const ids = Array.from({ length: 500 }, (_, i) => `f${i}`)
-    for (const id of ids) f.seed(id)
-    await expect(bulkConvertToIssue(f.ctx, { projectId: 'p', feedbackIds: ids })).resolves.toMatchObject({
+  test('converts the 500-ID maximum without crossing the D1 bind cap', async () => {
+    const testFixture = fixture()
+    const ids = globalThis.Array.from({ length: 500 }, (_value, index) => `f${index}`)
+    Iterable.forEach(ids, (id) => {
+      testFixture.seed(id)
+    })
+    await expect(bulkConvertToIssue(testFixture.ctx, { projectId: 'p', feedbackIds: ids })).resolves.toMatchObject({
       convertedCount: 500,
       number: 1,
     })
-    expect(f.sqlite.prepare('SELECT COUNT(*) AS n FROM feedback WHERE linked_issue_id IS NOT NULL').get()?.n).toBe(500)
-    expect(Math.max(...f.binds)).toBeLessThanOrEqual(100)
+    expect(
+      testFixture.sqlite.prepare('SELECT COUNT(*) AS n FROM feedback WHERE linked_issue_id IS NOT NULL').get()?.n,
+    ).toBe(500)
+    expect(Math.max(...testFixture.binds)).toBeLessThanOrEqual(100)
   })
 
-  it('preserves ordinary issue creation and sequential number allocation', async () => {
-    const f = fixture()
-    await expect(createIssue(f.ctx, { projectId: 'p', title: 'Normal' })).resolves.toMatchObject({ number: 1 })
-    await expect(createIssue(f.ctx, { projectId: 'p', title: 'Normal two' })).resolves.toMatchObject({ number: 2 })
-    expect(f.count('issues_fts')).toBe(2)
-    expect(f.count('activity')).toBe(2)
+  test('preserves ordinary issue creation and sequential number allocation', async () => {
+    const testFixture = fixture()
+    await expect(
+      runTestCrypto(createIssue(testFixture.ctx, { projectId: 'p', title: 'Normal' })),
+    ).resolves.toMatchObject({
+      number: 1,
+    })
+    await expect(
+      runTestCrypto(createIssue(testFixture.ctx, { projectId: 'p', title: 'Normal two' })),
+    ).resolves.toMatchObject({
+      number: 2,
+    })
+    expect(testFixture.count('issues_fts')).toBe(2)
+    expect(testFixture.count('activity')).toBe(2)
   })
 })

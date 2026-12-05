@@ -1,29 +1,42 @@
-import { Effect } from 'effect'
+import { Iterable, Effect } from 'effect'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import type { MockInstance } from 'vite-plus/test'
+import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
-import { resetProvisioningCacheForTests } from '#commands/provisioning'
-import { resetAuthCachesForTests } from '#services/authentication'
+import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
+import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
+import type { RequestScope } from '#core/web/scope.ts'
+import { resetAuthCachesForTests } from '#services/authentication.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
+import { makeRequestServices, RequestServices } from '@/request.ts'
+import { testEnvironment } from '@/server/test/resources.ts'
+import { createTestDatabase } from '@/test/database.ts'
+import { renderedComponent } from '@/test/rendered-component.ts'
 
-import { makeRequestServices, RequestServices } from '../../request'
-import type { RequestScope } from '../../server/request-context'
-import { testEnvironment } from '../../server/test/resources'
-import { createTestDatabase } from '../../test/database'
-import { renderFeedback, renderFeedbackDetail } from './server'
+import { FeedbackDetailClient } from './feedback-detail-client.tsx'
+import { renderFeedback, renderFeedbackDetail } from './server.tsx'
 
-vi.mock('./actions', () => ({}))
+const FEEDBACK_QUERY_PATTERN = new RegExp(
+  `${asciiCaseInsensitiveSource('from')}\\s+["\`]?${asciiCaseInsensitiveSource('feedback')}["\`]?\\s`,
+  'u',
+)
+
+vi.mock(import('./actions.ts'), () => ({}))
 const workspace = { id: 'workspace', name: 'Team', slug: 'team', role: 'owner' as const }
 const project = {
   id: 'actual',
   key: 'ACT',
   name: 'Actual',
+  // oxlint-disable-next-line unicorn/no-null -- The project has no slug in the legacy DTO.
   slug: null,
+  // oxlint-disable-next-line unicorn/no-null -- The project has no description in the DTO.
   description: null,
   workspace_id: 'workspace',
   workspace_name: 'Team',
   workspace_slug: 'team',
   open_issue_count: 0,
   backlog_issue_count: 0,
+  // oxlint-disable-next-line unicorn/no-null -- The project is not archived.
   archived_at: null,
   created_at: 1,
   updated_at: 1,
@@ -35,10 +48,12 @@ const scope: RequestScope = {
   selection: { kind: 'workspace', workspace },
 }
 const databases: ReturnType<typeof createTestDatabase>[] = []
-afterEach(() => {
-  for (const database of databases.splice(0)) database.close()
-})
-async function fixture(currentScope = scope) {
+const fixture = async function fixture(currentScope = scope): Promise<
+  ReturnType<typeof createTestDatabase> & {
+    execute: MockInstance<typeof fetch>
+    run: <T, E>(effect: Effect.Effect<T, E, RequestServices>) => Promise<T>
+  }
+> {
   resetAuthCachesForTests()
   resetProvisioningCacheForTests()
   const database = createTestDatabase()
@@ -58,116 +73,130 @@ async function fixture(currentScope = scope) {
 	`)
   const execute = vi.spyOn(globalThis, 'fetch')
   const request = new Request('https://app.test/feedback')
-  const services = await Effect.runPromise(
-    makeRequestServices(request, testEnvironment(database.db, 'alice@example.test')),
-  )
-  const authenticated = await Effect.runPromise(services.scope({ workspaceHint: 'team' }))
+  const services = await runTestEffect(makeRequestServices(request, testEnvironment(database.db, 'alice@example.test')))
+  const authenticated = await runTestEffect(services.scope({ workspaceHint: 'team' }))
   expect(authenticated.user.id).toBe(currentScope.user.id)
-  function run<T, E>(effect: Effect.Effect<T, E, RequestServices>) {
-    return Effect.runPromise(effect.pipe(Effect.provideService(RequestServices, services)))
+  const run = async function run<T, E>(effect: Effect.Effect<T, E, RequestServices>): Promise<T> {
+    return runTestEffect(effect.pipe(Effect.provideService(RequestServices, services)))
   }
   return { ...database, execute, run }
 }
 
-describe('feedback request-local database SSR', () => {
-  it('requires a project for grid without reading API or DB', async () => {
-    const f = await fixture()
-    const prepare = vi.spyOn(f.db, 'prepare')
-    expect(renderToStaticMarkup(await f.run(renderFeedback(scope, new URL('https://app.test/feedback'))))).toContain(
-      'Choose a project',
-    )
-    expect(prepare).not.toHaveBeenCalled()
-    expect(f.execute).not.toHaveBeenCalled()
+const tearDown = (): void => {
+  Iterable.forEach(databases.splice(0), (database) => {
+    database.close()
   })
-  it('derives source project independently of URL and preserves canonical DTOs without exposing credentials', async () => {
-    const f = await fixture()
-    const node = await f.run(
-      renderFeedbackDetail(
-        scope,
-        new URL('https://app.test/feedback/view?sourceId=source&projectId=wrong&status=new&tab=summary'),
-      ),
+}
+
+describe('feedback request-local database SSR', () => {
+  afterEach(tearDown)
+
+  test('requires a project for grid without reading API or DB', async () => {
+    const testFixture = await fixture()
+    const prepare = vi.spyOn(testFixture.db, 'prepare')
+    const page = await testFixture.run(renderFeedback(scope, new URL('https://app.test/feedback')))
+    expect(renderToStaticMarkup(page)).toContain('Choose a project')
+    expect(prepare).not.toHaveBeenCalled()
+    expect(testFixture.execute).not.toHaveBeenCalled()
+  })
+
+  test('derives source project independently of URL and preserves canonical DTOs without exposing credentials', async () => {
+    const testFixture = await fixture()
+    const detail = renderFeedbackDetail(
+      scope,
+      new URL('https://app.test/feedback/view?sourceId=source&projectId=wrong&status=new&tab=summary'),
     )
-    expect(node.props.projectId).toBe('actual')
-    expect(node.props.initialStatus).toBe('new')
-    expect(node.props.initialTab).toBe('summary')
-    expect(node.props.initialRows.map((row: { id: string }) => row.id)).toEqual(['row'])
-    expect(node.props.initialSource).toMatchObject({
-      isActive: true,
-      allowedOrigins: ['https://example.test'],
-      tokenPreview: '0123456789ab…',
-    })
-    expect(node.props.initialSummary).toMatchObject({
-      totalCount: 2,
-      versions: [
-        { appVersion: 'v2', thumbsUpPct: 100, avgFiveStar: null },
-        { appVersion: 'v1', avgFiveStar: 5, thumbsUpPct: null },
-      ],
+    const node = renderedComponent(await testFixture.run(detail), FeedbackDetailClient)
+    expect(node.props).toMatchObject({ projectId: 'actual', initialStatus: 'new', initialTab: 'summary' })
+    expect(node.props.initialRows.map((row) => row.id)).toStrictEqual(['row'])
+    expect(node.props).toMatchObject({
+      initialSource: {
+        isActive: true,
+        allowedOrigins: ['https://example.test'],
+        tokenPreview: '0123456789ab…',
+      },
+      initialSummary: {
+        totalCount: 2,
+        versions: [
+          // oxlint-disable-next-line unicorn/no-null -- Thumb ratings do not have a five-star average.
+          { appVersion: 'v2', avgFiveStar: null, thumbsUpPct: 100 },
+          // oxlint-disable-next-line unicorn/no-null -- Five-star ratings do not have a thumbs-up percentage.
+          { appVersion: 'v1', avgFiveStar: 5, thumbsUpPct: null },
+        ],
+      },
     })
     expect(JSON.stringify(node.props)).not.toContain('abcdef-secret')
-    expect(f.execute).not.toHaveBeenCalled()
+    expect(testFixture.execute).not.toHaveBeenCalled()
   })
-  it('checks source project catalog before loading protected sources or feedback', async () => {
-    const f = await fixture()
-    f.sqlite.exec("UPDATE projects SET archived_at = 1 WHERE id = 'outside'")
-    const prepare = vi.spyOn(f.db, 'prepare')
-    const node = await f.run(
+
+  test('checks source project catalog before loading protected sources or feedback', async () => {
+    const testFixture = await fixture()
+    testFixture.sqlite.exec("UPDATE projects SET archived_at = 1 WHERE id = 'outside'")
+    const prepare = vi.spyOn(testFixture.db, 'prepare')
+    const node = await testFixture.run(
       renderFeedbackDetail(scope, new URL('https://app.test/feedback'), {
         sourceId: 'hidden',
       }),
     )
     expect(renderToStaticMarkup(node)).toContain('Feedback source not found')
-    expect(
-      prepare.mock.calls.map(([sql]) => sql).filter((sql) => /from\s+["`]?feedback["`]?\s/i.test(sql)),
-    ).toHaveLength(0)
+    expect(prepare.mock.calls.map(([sql]) => sql).filter((sql) => FEEDBACK_QUERY_PATTERN.test(sql))).toHaveLength(0)
   })
-  it("does not resolve another workspace's source", async () => {
-    const f = await fixture()
-    expect(
-      renderToStaticMarkup(
-        await f.run(renderFeedbackDetail(scope, new URL('https://app.test/feedback?id=foreign-source'))),
-      ),
-    ).toContain('Feedback source not found')
+
+  test("does not resolve another workspace's source", async () => {
+    const testFixture = await fixture()
+    const page = await testFixture.run(
+      renderFeedbackDetail(scope, new URL('https://app.test/feedback?id=foreign-source')),
+    )
+    expect(renderToStaticMarkup(page)).toContain('Feedback source not found')
   })
-  it('retains source-management admin policy before grid reads', async () => {
+})
+
+describe('feedback grid scope and validation', () => {
+  afterEach(tearDown)
+
+  test('retains source-management admin policy before grid reads', async () => {
     const member = { ...workspace, role: 'member' as const }
     const memberScope: RequestScope = {
       ...scope,
       workspaces: [member],
       selection: { kind: 'project', workspace: member, project },
     }
-    const f = await fixture(memberScope)
-    const prepare = vi.spyOn(f.db, 'prepare')
-    await expect(f.run(renderFeedback(memberScope, new URL('https://app.test/feedback')))).rejects.toMatchObject({
-      _tag: 'ScopeError',
-      status: 403,
-    })
+    const testFixture = await fixture(memberScope)
+    const prepare = vi.spyOn(testFixture.db, 'prepare')
+    const operation = testFixture.run(renderFeedback(memberScope, new URL('https://app.test/feedback')))
+    await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
+    await expect(operation).rejects.toMatchObject({ status: 403 })
     expect(prepare).not.toHaveBeenCalled()
   })
-  it('rejects malformed URL status as a validation error', async () => {
-    const f = await fixture()
-    await expect(
-      f.run(renderFeedbackDetail(scope, new URL('https://app.test/feedback?id=source&status=unknown'))),
-    ).rejects.toMatchObject({ _tag: 'ScopeError', status: 400 })
+
+  test('rejects malformed URL status as a validation error', async () => {
+    const testFixture = await fixture()
+    const operation = testFixture.run(
+      renderFeedbackDetail(scope, new URL('https://app.test/feedback?id=source&status=unknown')),
+    )
+    await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
+    await expect(operation).rejects.toMatchObject({ status: 400 })
   })
-  it('redacts malformed stored source metadata without exposing driver or credential details', async () => {
-    const f = await fixture()
-    f.sqlite.prepare("UPDATE feedback_sources SET allowed_origins = ? WHERE id = 'source'").run('private invalid JSON')
-    const result = await f.run(
+
+  test('redacts malformed stored source metadata without exposing driver or credential details', async () => {
+    const testFixture = await fixture()
+    testFixture.sqlite
+      .prepare("UPDATE feedback_sources SET allowed_origins = ? WHERE id = 'source'")
+      .run('private invalid JSON')
+    const result = await testFixture.run(
       renderFeedback(
         { ...scope, selection: { kind: 'project', workspace, project } },
         new URL('https://app.test/feedback'),
       ).pipe(Effect.catch((error) => Effect.succeed(error))),
     )
-    expect(result).toMatchObject({
-      _tag: 'ApiError',
-      status: 500,
-      message: 'An unexpected error occurred.',
-    })
+    expect(result).toHaveProperty('_tag', 'ApiError')
+    expect(result).toMatchObject({ message: 'An unexpected error occurred.', status: 500 })
     expect(JSON.stringify(result)).not.toContain('private invalid JSON')
   })
-  it('renders original grid cards from DB initial DTOs', async () => {
-    const f = await fixture()
-    const node = await f.run(
+
+  test('renders original grid cards from DB initial DTOs', async () => {
+    const testFixture = await fixture()
+    const node = await testFixture.run(
       renderFeedback(
         { ...scope, selection: { kind: 'project', workspace, project } },
         new URL('https://app.test/feedback'),

@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+// oxlint-disable-next-line rules/no-node-imports -- Read the original token stylesheet once during test collection so all cases inspect the same source text.
+import { readFile } from 'node:fs/promises'
 
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, test } from 'vite-plus/test'
 
-const tokensCss = readFileSync(join(__dirname, 'tokens.css'), 'utf-8')
+const tokensCss = await readFile(new URL('tokens.css', import.meta.url), 'utf8')
 
 const BRAND_DERIVED_PROPERTIES = [
   'priority-medium-text',
@@ -22,25 +22,21 @@ const BRAND_DERIVED_PROPERTIES = [
   'chart-seq-4',
 ]
 
+const findValue = (regex: RegExp, propName: string): undefined | string =>
+  tokensCss.matchAll(regex).find(({ groups }) => groups?.property === propName)?.groups?.value
+
 describe('tokens.css — brand-derived tokens stay derived from --accent (PROJ-754)', () => {
-  it('never reintroduces the hardcoded indigo/blue literals that accent-derived tokens replaced', () => {
+  test('never reintroduces the hardcoded indigo/blue literals that accent-derived tokens replaced', () => {
     expect(tokensCss).not.toContain('rgba(37, 99, 235')
     expect(tokensCss).not.toContain('rgba(129, 140, 248')
     expect(tokensCss).not.toContain('rgba(79, 70, 229')
   })
 
-  it.each(BRAND_DERIVED_PROPERTIES)(
+  test.each(BRAND_DERIVED_PROPERTIES)(
     "--light-%s and --dark-%s reference their theme's --accent, not a literal color",
     (name) => {
-      const lightMatch = /--light-([a-z0-9-]+):\s*([^;]+);/g
-      const darkMatch = /--dark-([a-z0-9-]+):\s*([^;]+);/g
-
-      const findValue = (regex: RegExp, propName: string) => {
-        for (const m of tokensCss.matchAll(regex)) {
-          if (m[1] === propName) return m[2]
-        }
-        return undefined
-      }
+      const lightMatch = /--light-(?<property>[a-z0-9-]+):\s*(?<value>[^;]+);/gu
+      const darkMatch = /--dark-(?<property>[a-z0-9-]+):\s*(?<value>[^;]+);/gu
 
       const lightValue = findValue(lightMatch, name)
       const darkValue = findValue(darkMatch, name)

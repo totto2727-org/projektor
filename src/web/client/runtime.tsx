@@ -1,31 +1,24 @@
 'use client'
 
-import { createContext, type ReactNode, useContext } from 'react'
+import { useMemo } from 'react'
+import type { JSX, ReactNode } from 'react'
 
-import { ViewErrorBoundary } from '../components/ViewErrorBoundary'
-import type { RequestScope } from '../server/request-context'
+import { ViewErrorBoundary } from '@/components/view-error-boundary.tsx'
 
-export { scopedHref } from '../urls'
+import { Runtime } from './runtime-context.ts'
+import type { RuntimeContext } from './runtime-context.ts'
 
-export interface RuntimeContext {
-  readonly scope: RequestScope | null
-  /** Serializable URL supplied by the current Effront Page. */
-  readonly url: string
-}
-
-const Runtime = createContext<RuntimeContext | null>(null)
-
-/** Display-only request context. Effront owns navigation, refresh and history. */
-export function RuntimeProvider({ children, scope, url }: RuntimeContext & { children: ReactNode }) {
+/**
+ * Display-only request context. Effront owns navigation, refresh and history.
+ *
+ * @param {RuntimeContext & { children: ReactNode }} props The view content and its server-supplied scope and URL.
+ * @returns {JSX.Element} The display context and its error boundary for the current URL.
+ */
+export const RuntimeProvider = ({ children, scope, url }: RuntimeContext & { children: ReactNode }): JSX.Element => {
+  const runtime = useMemo(() => ({ scope, url }), [scope, url])
   return (
-    <Runtime.Provider value={{ scope, url }}>
+    <Runtime.Provider value={runtime}>
       <ViewErrorBoundary key={url}>{children}</ViewErrorBoundary>
     </Runtime.Provider>
   )
-}
-
-export function useRuntime(): RuntimeContext {
-  const runtime = useContext(Runtime)
-  if (!runtime) throw new Error('A route RuntimeProvider is required.')
-  return runtime
 }

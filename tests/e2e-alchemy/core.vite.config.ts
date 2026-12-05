@@ -1,30 +1,42 @@
-import { createHash } from 'node:crypto'
+// oxlint-disable-next-line rules/no-node-imports -- The Core migration reader needs an explicit OS directory path so a missing directory rejects with ENOENT.
 import { fileURLToPath } from 'node:url'
 
 import cloudflare from '@alchemy.run/cloudflare-runtime/vite'
 import { readD1Migrations } from '@cloudflare/vitest-plugin'
-import { defineConfig, type UserConfig } from 'vite-plus'
+import { Data } from 'effect'
+import { defineConfig } from 'vite-plus'
+import type { UserConfig } from 'vite-plus'
 
-import { deployment } from '../../worker-graph'
-import { coreWorkerOptions } from './api-host'
+import { sha256Hex } from '#contracts/sha256.ts'
+import { deployment } from '#worker-graph'
 
-/** Compile official-parser migration records into the acceptance-only Core artifact. */
-export async function makeCoreFixtureConfig(main: string, outDir: string): Promise<UserConfig> {
-  const migrations = (await readD1Migrations(fileURLToPath(new URL('../../migrations/', import.meta.url)))).map(
-    (migration) => ({
-      ...migration,
-      hash: createHash('sha256').update(JSON.stringify(migration.queries)).digest('hex'),
-    }),
+import { coreWorkerOptions } from './api-host.ts'
+import { productionEntrypointAlias } from './production-entrypoints.ts'
+
+/**
+ * Compile official-parser migration records into the acceptance-only Core artifact.
+ *
+ * @param {string} main - The path to the Core fixture entry module.
+ * @param {string} outDir - The output directory for the Core fixture build.
+ * @returns {Promise<UserConfig>} The Vite configuration for the Core fixture build.
+ */
+export const makeCoreFixtureConfig = async function makeCoreFixtureConfig(
+  main: string,
+  outDir: string,
+): Promise<UserConfig> {
+  const migrationsResult = await readD1Migrations(fileURLToPath(new URL('../../migrations/', import.meta.url)))
+  const migrations = await Promise.all(
+    migrationsResult.map(async ({ name, queries }) => ({
+      name,
+      queries,
+      hash: await sha256Hex(JSON.stringify(queries)),
+    })),
   )
   return {
-    root: fileURLToPath(new URL('.', import.meta.url)),
+    root: import.meta.dirname,
     publicDir: false,
     resolve: {
-      alias: {
-        'virtual:production-core-entrypoint': fileURLToPath(
-          new URL(deployment.core.main, new URL('../../', import.meta.url)),
-        ),
-      },
+      alias: productionEntrypointAlias('core'),
     },
     plugins: [
       {
@@ -44,7 +56,16 @@ export async function makeCoreFixtureConfig(main: string, outDir: string): Promi
   }
 }
 
+class CorePreviewConfigurationError extends Data.TaggedError('CorePreviewConfigurationError')<
+  Readonly<{ message: string }>
+> {}
+
+// oxlint-disable-next-line import/no-default-export -- Vite loads the Core build configuration from the default export.
 export default defineConfig(async (environment) => {
-  if (environment.isPreview) throw new Error('Core runs only inside the single three-Worker acceptance preview.')
+  if (environment.isPreview === true) {
+    throw new CorePreviewConfigurationError({
+      message: 'Core runs only inside the single three-Worker acceptance preview.',
+    })
+  }
   return makeCoreFixtureConfig('./core.worker.ts', 'core-dist')
 })

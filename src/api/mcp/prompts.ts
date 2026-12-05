@@ -1,6 +1,7 @@
-import { NotFoundError } from '../../contracts/errors'
-import { composePlaybook } from '../services/playbook-compose'
-import type { PluginContext } from './types'
+import { composePlaybook } from '#api/services/playbook-compose.ts'
+import { NotFoundError } from '#contracts/errors.ts'
+
+import type { PluginContext } from './types.ts'
 
 interface MCPPromptArgument {
   name: string
@@ -14,14 +15,16 @@ interface MCPPromptDescriptor {
   arguments: MCPPromptArgument[]
 }
 
-// Native MCP prompts/* primitive (PROJ-600) over the playbook registry, so clients
-// that support it (e.g. Claude Code) surface each composable playbook as a slash
-// command instead of requiring get_playbook/compose_playbook tool calls.
-//
-// epic-goal is the only composable playbook today (see playbook-compose.ts), so this
-// list is hand-maintained rather than derived generically from PLAYBOOKS — same
-// reasoning as playbook-compose.ts's dispatch: not worth building ahead of a second
-// real case.
+/*
+ * Native MCP prompts/* primitive (PROJ-600) over the playbook registry, so clients
+ * that support it (e.g. Claude Code) surface each composable playbook as a slash
+ * command instead of requiring get_playbook/compose_playbook tool calls.
+ *
+ * epic-goal is the only composable playbook today (see playbook-compose.ts), so this
+ * list is hand-maintained rather than derived generically from PLAYBOOKS — same
+ * reasoning as playbook-compose.ts's dispatch: not worth building ahead of a second
+ * real case.
+ */
 const PROMPTS: MCPPromptDescriptor[] = [
   {
     name: 'epic-goal',
@@ -40,18 +43,29 @@ const PROMPTS: MCPPromptDescriptor[] = [
   },
 ]
 
-export function listPrompts(): MCPPromptDescriptor[] {
+export const listPrompts = function listPrompts(): MCPPromptDescriptor[] {
   return PROMPTS
 }
 
-export async function getPrompt(ctx: PluginContext, name: string, args: Record<string, string>) {
-  const prompt = PROMPTS.find((p) => p.name === name)
+interface MCPPromptResult {
+  description: string
+  messages: { role: 'user'; content: { type: 'text'; text: string } }[]
+}
+
+export const getPrompt = async function getPrompt(
+  ctx: PluginContext,
+  name: string,
+  args: Record<string, string>,
+): Promise<MCPPromptResult> {
+  const prompt = PROMPTS.find((candidate) => candidate.name === name)
   if (!prompt) {
-    throw new NotFoundError(`Unknown prompt "${name}"`, { validNames: PROMPTS.map((p) => p.name) })
+    throw new NotFoundError(`Unknown prompt "${name}"`, { validNames: PROMPTS.map((candidate) => candidate.name) })
   }
 
-  // MCP prompt arguments are always string-valued (clients fill a form); compose_playbook
-  // expects cadence as a number and the optional fields as undefined when unset.
+  /*
+   * MCP prompt arguments are always string-valued (clients fill a form); compose_playbook
+   * expects cadence as a number and the optional fields as undefined when unset.
+   */
   const { directive } = await composePlaybook(ctx, {
     name: 'epic-goal',
     params: {

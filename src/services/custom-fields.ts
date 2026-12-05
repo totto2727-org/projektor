@@ -1,8 +1,14 @@
-import { and, asc, eq, inArray, isNull, or, type SQL } from 'drizzle-orm'
+import { and, asc, eq, getTableColumns, inArray, isNull, or, sql } from 'drizzle-orm'
+import type { SQL } from 'drizzle-orm'
+import { Iterable, Predicate, Option } from 'effect'
+import type { Effect } from 'effect'
 
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { drizzle, schema } from '#db'
 
-import { queryEffect } from './errors'
+import { selectInChunks } from './commands/sql.ts'
+import { queryEffect } from './errors.ts'
+import type { DataQueryError } from './errors.ts'
 
 export interface CustomFieldValue {
   key: string
@@ -11,43 +17,59 @@ export interface CustomFieldValue {
   value: string
 }
 
-/** Leave room for workspace and other fixed predicates beneath D1's 100 bind cap. */
-export async function inChunks<I, O>(items: readonly I[], op: (chunk: I[]) => Promise<O[]>): Promise<O[]> {
-  const rows: O[] = []
-  for (let i = 0; i < items.length; i += 90) rows.push(...(await op(items.slice(i, i + 90))))
-  return rows
+type CustomFieldDefinition = Omit<typeof schema.customFieldDefinitions.$inferSelect, 'options'> & {
+  options: unknown
 }
 
-export function listCustomFieldDefs(db: D1Database, workspaceId: string, projectId?: string | null, visibility?: SQL) {
+const definitionColumns = getTableColumns(schema.customFieldDefinitions)
+const selectedDefinition = {
+  ...definitionColumns,
+  options: sql`${definitionColumns.options}`.mapWith((value: string): unknown =>
+    // oxlint-disable-next-line unicorn/no-null -- Custom field definitions expose null options for legacy empty values.
+    isNonEmptyText(value) ? JSON.parse(value) : null,
+  ),
+}
+
+export { inChunks } from './commands/sql.ts'
+
+export const listCustomFieldDefs = function listCustomFieldDefs(
+  db: D1Database,
+  workspaceId: string,
+  { projectId, visibility }: { projectId?: string | null; visibility?: SQL } = {},
+): Effect.Effect<CustomFieldDefinition[], DataQueryError> {
   return queryEffect('listCustomFieldDefs', async () => {
     const orm = drizzle(db, { schema })
-    const conditions = [eq(schema.customFieldDefinitions.workspaceId, workspaceId)]
-    if (visibility) conditions.push(or(isNull(schema.customFieldDefinitions.projectId), visibility)!)
-    if (projectId !== undefined)
+    const conditions: (SQL | undefined)[] = [eq(schema.customFieldDefinitions.workspaceId, workspaceId)]
+    if (visibility) {
+      conditions.push(or(isNull(schema.customFieldDefinitions.projectId), visibility))
+    }
+    const projectFilter = Option.fromUndefinedOr(projectId)
+    if (Option.isSome(projectFilter)) {
       conditions.push(
-        projectId === null
+        Predicate.isNullish(projectFilter.value)
           ? isNull(schema.customFieldDefinitions.projectId)
           : or(
               isNull(schema.customFieldDefinitions.projectId),
-              eq(schema.customFieldDefinitions.projectId, projectId),
-            )!,
+              eq(schema.customFieldDefinitions.projectId, projectFilter.value),
+            ),
       )
-    const rows = await orm
-      .select()
+    }
+    return orm
+      .select(selectedDefinition)
       .from(schema.customFieldDefinitions)
       .where(and(...conditions))
       .orderBy(asc(schema.customFieldDefinitions.createdAt))
-    return rows.map((d) => ({
-      ...d,
-      options: d.options ? (JSON.parse(d.options) as string[]) : null,
-    }))
   })
 }
 
-export function batchLoadCustomFields(db: D1Database, workspaceId: string, issueIds: readonly string[]) {
+export const batchLoadCustomFields = function batchLoadCustomFields(
+  db: D1Database,
+  workspaceId: string,
+  issueIds: Readonly<string[]>,
+): Effect.Effect<Record<string, CustomFieldValue[]>, DataQueryError> {
   return queryEffect('batchLoadCustomFields', async () => {
     const orm = drizzle(db, { schema })
-    const rows = await inChunks(issueIds, (chunk) =>
+    const rows = await selectInChunks(orm, issueIds, (chunk) =>
       orm
         .select({
           issueId: schema.customFieldValues.issueId,
@@ -69,13 +91,14 @@ export function batchLoadCustomFields(db: D1Database, workspaceId: string, issue
         ),
     )
     const byIssue: Record<string, CustomFieldValue[]> = {}
-    for (const r of rows)
-      (byIssue[r.issueId] ??= []).push({
-        key: r.key,
-        label: r.label,
-        type: r.type,
-        value: r.value,
+    Iterable.forEach(rows, (row) => {
+      ;(byIssue[row.issueId] ??= []).push({
+        key: row.key,
+        label: row.label,
+        type: row.type,
+        value: row.value,
       })
+    })
     return byIssue
   })
 }

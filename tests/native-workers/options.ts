@@ -1,56 +1,113 @@
+// oxlint-disable-next-line rules/no-node-imports -- Run vp without a shell, in the repository working directory, with explicit arguments and a 16 MiB output limit.
 import { execFile } from 'node:child_process'
+// oxlint-disable-next-line rules/no-node-imports -- After the native build, read the selected files in parallel and pass their original Buffers to the Worker fixture.
 import { readdir, readFile } from 'node:fs/promises'
-import { extname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+// oxlint-disable-next-line rules/no-node-imports -- The native Worker fixture needs an absolute path for each module and the build directory as its modulesRoot.
+import nodePath from 'node:path'
+// oxlint-disable-next-line rules/no-node-imports -- execFile’s custom promisifier preserves the exit code, stdout and stderr on rejected builds.
 import { promisify } from 'node:util'
 
-import { deployment } from '../../worker-graph'
+import { Data } from 'effect'
+import type { Types } from 'effect'
 
-const execute = promisify(execFile)
-const buildDirectory = fileURLToPath(new URL('./.build/ssr/', import.meta.url))
-let building: Promise<void> | undefined
+import { FixtureInitialization } from '#tests/fixture-initialization.ts'
+import { deployment } from '#worker-graph'
 
-function prepareCoreArtifact(): Promise<void> {
-  // Parallel native suites share one compilation, never concurrent output writers.
-  building ??= execute('vp', ['build', '--config', fileURLToPath(new URL('./core.vite.config.ts', import.meta.url))], {
-    cwd: fileURLToPath(new URL('../../', import.meta.url)),
-    maxBuffer: 16 * 1024 * 1024,
-  })
-    .then(() => undefined)
-    .catch((error: unknown) => {
-      building = undefined
-      throw error
-    })
-  return building
+class NativeArtifactError extends Data.TaggedError('NativeArtifactError')<Readonly<{ message: string }>> {}
+
+interface NativeCoreOptions {
+  name: string
+  modules: { type: NonNullable<ReturnType<typeof nativeCoreModuleType>>; path: string; contents: Buffer<ArrayBuffer> }[]
+  modulesRoot: string
+  compatibilityDate: typeof deployment.core.compatibility.date
+  compatibilityFlags: (typeof deployment.core.compatibility.flags)[number][]
+  d1Databases: { DB: string }
+  kvNamespaces: { KV: string; OAUTH_KV: string }
+  r2Buckets: { R2: string }
+  durableObjects: Record<'RATE_LIMITER' | 'WORKSPACE_HUB', { className: string; scriptName: string }>
+  bindings: Record<
+    | 'ENVIRONMENT'
+    | 'CF_ACCESS_TEAM_DOMAIN'
+    | 'CF_ACCESS_AUDIENCE'
+    | 'DEV_USER_EMAIL'
+    | 'BOOTSTRAP_SECRET'
+    | 'ALCHEMY_STACK_NAME'
+    | 'ALCHEMY_STAGE',
+    string
+  >
 }
 
-/** Compile the same official native Core bridge used by production and browser acceptance. */
-export async function nativeCoreWorker(runnerName: string) {
-  if (!runnerName) throw new Error('The native API runner must be initialized before its Core service.')
-  await prepareCoreArtifact()
+// oxlint-disable-next-line typescript/strict-void-return -- Node uses execFile’s custom promisifier to retain the child process, exit code, stdout and stderr.
+const execute = promisify(execFile)
+const BUILD_OUTPUT_LIMIT_BYTES = 16_777_216
+const buildDirectory = nodePath.join(import.meta.dirname, '.build/ssr/')
+// Native suites share one compiler and its successful artifact.
+const artifactBuild = new FixtureInitialization<void>()
+
+const buildCoreArtifact = async (): Promise<void> => {
+  await execute('vp', ['build', '--config', nodePath.join(import.meta.dirname, 'core.vite.config.ts')], {
+    cwd: nodePath.join(import.meta.dirname, '../../'),
+    maxBuffer: BUILD_OUTPUT_LIMIT_BYTES,
+  })
+}
+
+const nativeCoreModuleType = function nativeCoreModuleType(
+  extension: string,
+): 'ESModule' | 'CommonJS' | 'CompiledWasm' | 'Text' | undefined {
+  switch (extension) {
+    case '.js':
+    case '.mjs': {
+      return 'ESModule'
+    }
+    case '.cjs': {
+      return 'CommonJS'
+    }
+    case '.wasm': {
+      return 'CompiledWasm'
+    }
+    case '.json':
+    case '.txt': {
+      return 'Text'
+    }
+    default: {
+      return undefined
+    }
+  }
+}
+
+/**
+ * Compile the same official native Core bridge used by production and browser acceptance.
+ *
+ * @param {string} runnerName The initialized native API runner that hosts the Durable Object classes.
+ * @returns {ReturnType<typeof nativeCoreWorker>} The native Core fixture options, including its compiled modules and storage bindings.
+ */
+export const nativeCoreWorker = async function nativeCoreWorker(
+  runnerName: string,
+): Promise<Types.Simplify<NativeCoreOptions>> {
+  if (!runnerName) {
+    throw new NativeArtifactError({ message: 'The native API runner must be initialized before its Core service.' })
+  }
+  await artifactBuild.run(buildCoreArtifact)
   const entries = await readdir(buildDirectory, { recursive: true, withFileTypes: true })
   const modules = await Promise.all(
     entries
       .filter((entry) => entry.isFile() && !entry.name.endsWith('.map'))
       .map(async (entry) => {
-        const path = join(entry.parentPath, entry.name)
-        const extension = extname(path)
-        const type =
-          extension === '.js' || extension === '.mjs'
-            ? ('ESModule' as const)
-            : extension === '.cjs'
-              ? ('CommonJS' as const)
-              : extension === '.wasm'
-                ? ('CompiledWasm' as const)
-                : extension === '.json' || extension === '.txt'
-                  ? ('Text' as const)
-                  : undefined
-        if (!type) throw new Error(`Unsupported native Core build artifact: ${path}`)
+        const path = nodePath.join(entry.parentPath, entry.name)
+        const extension = nodePath.extname(path)
+        const type = nativeCoreModuleType(extension)
+        if (!type) {
+          throw new NativeArtifactError({ message: `Unsupported native Core build artifact: ${path}` })
+        }
         return { type, path, contents: await readFile(path) }
       }),
   )
-  modules.sort((a, b) => Number(b.path.endsWith('/core.worker.js')) - Number(a.path.endsWith('/core.worker.js')))
-  if (!modules[0]?.path.endsWith('/core.worker.js')) throw new Error('The official native Core artifact is missing.')
+  modules.sort(
+    (left, right) => Number(right.path.endsWith('/core.worker.js')) - Number(left.path.endsWith('/core.worker.js')),
+  )
+  if (!modules[0]?.path.endsWith('/core.worker.js')) {
+    throw new NativeArtifactError({ message: 'The official native Core artifact is missing.' })
+  }
   return {
     name: 'projektor-native-core',
     modules,

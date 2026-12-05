@@ -1,14 +1,22 @@
+import { DateTime, Array, Iterable, Predicate } from 'effect'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
+import { flattenError } from 'zod'
 
-import { WikiFrontmatterSchema } from '../../contracts/inputs/wiki'
-import { ValidationError } from './errors'
+import { nativeErrorMessageOr } from '#contracts/error-message.ts'
+import { WikiFrontmatterSchema } from '#contracts/inputs/wiki.ts'
+import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import { MILLISECONDS_PER_SECOND, parseDateMilliseconds } from '#contracts/time.ts'
 
-// PROJ-488 (R6): matches a leading `---\n<yaml>\n---\n` block, the standard frontmatter
-// convention. CRLF-tolerant since pages can be edited from any client. A page with no
-// leading `---` line has no frontmatter at all (not an error — frontmatter is optional).
-const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/
+import { ValidationError, validationIssues } from './errors.ts'
 
-export type WikiFrontmatterMeta = {
+/*
+ * PROJ-488 (R6): matches a leading `---\n<yaml>\n---\n` block, the standard frontmatter
+ * convention. CRLF-tolerant since pages can be edited from any client. A page with no
+ * leading `---` line has no frontmatter at all (not an error — frontmatter is optional).
+ */
+const FRONTMATTER_RE = /^---\r?\n(?<yaml>[\s\S]*?)\r?\n---\r?\n?/u
+
+export interface WikiFrontmatterMeta {
   type: string | null
   tags: string[]
   status: string | null
@@ -19,157 +27,193 @@ export type WikiFrontmatterMeta = {
   isTemplate: boolean
 }
 
-const EMPTY_WIKI_FRONTMATTER: WikiFrontmatterMeta = {
-  type: null,
-  tags: [],
-  status: null,
-  verifiedAt: null,
-  verifiedBy: null,
-  owners: [],
-  verifyInterval: null,
-  isTemplate: false,
-}
-
-// YAML 1.1 (what the `yaml` package parses by default) auto-converts an unquoted
-// `verified_at: 2026-01-01`-shaped scalar into a JS Date — Zod's z.number() would reject
-// that outright, so normalize before validation. A plain number is treated as an
-// already-unix-seconds value (matching this repo's timestamp convention); a string is
-// parsed as an ISO date. Throws a plain Error (caller wraps it as a ValidationError) on
-// anything else, or an unparseable string.
-function normalizeVerifiedAt(value: unknown): number | null {
-  if (value === null) return null
-  if (value instanceof Date) return Math.floor(value.getTime() / 1000)
-  if (typeof value === 'number') return Math.floor(value)
-  if (typeof value === 'string') {
-    const parsed = new Date(value)
-    if (Number.isNaN(parsed.getTime())) {
-      throw new Error(`verified_at is not a valid date: '${value}'`)
-    }
-    return Math.floor(parsed.getTime() / 1000)
+/*
+ * YAML 1.1 (what the `yaml` package parses by default) auto-converts an unquoted
+ * `verified_at: 2026-01-01`-shaped scalar into a JS Date — Zod's z.number() would reject
+ * that outright, so normalize before validation. A plain number is treated as an
+ * already-unix-seconds value (matching this repo's timestamp convention); a string is
+ * parsed as an ISO date. The caller reports unsupported values and unparseable strings as validation issues.
+ */
+const normalizeVerifiedAt = function normalizeVerifiedAt(
+  value: unknown,
+): number | null | undefined | { issue: string } {
+  if (Predicate.isNullish(value)) {
+    return value
   }
-  throw new Error('verified_at must be a date or a unix-seconds number')
+  if (value instanceof Date) {
+    return Math.floor(value.getTime() / MILLISECONDS_PER_SECOND)
+  }
+  if (Predicate.isNumber(value)) {
+    return Math.floor(value)
+  }
+  if (Predicate.isString(value)) {
+    const parsed = parseDateMilliseconds(value)
+    if (Number.isNaN(parsed)) {
+      return { issue: `verified_at is not a valid date: '${value}'` }
+    }
+    return Math.floor(parsed / MILLISECONDS_PER_SECOND)
+  }
+  return { issue: 'verified_at must be a date or a unix-seconds number' }
 }
 
-function parseFrontmatterYaml(yamlBlock: string): unknown {
+const parseFrontmatterYaml = function parseFrontmatterYaml(yamlBlock: string): unknown {
   try {
     return parseYaml(yamlBlock)
   } catch {
-    // Never interpolate the third-party YAML parser's own exception message —
-    // it can describe internal parser state, not just the caller's input.
-    throw new ValidationError({
-      formErrors: ['Invalid YAML frontmatter'],
-      fieldErrors: {},
-    })
+    /*
+     * Never interpolate the third-party YAML parser's own exception message —
+     * it can describe internal parser state, not just the caller's input.
+     */
+    throw new ValidationError(validationIssues(['Invalid YAML frontmatter'], {}))
   }
 }
 
-function normalizeFrontmatterRecord(raw: object): Record<string, unknown> {
-  const normalized: Record<string, unknown> = { ...(raw as Record<string, unknown>) }
+const normalizeFrontmatterRecord = function normalizeFrontmatterRecord(raw: object): Record<string, unknown> {
+  const normalized: Record<string, unknown> = { ...raw }
   if ('verified_at' in normalized) {
-    try {
-      normalized.verified_at = normalizeVerifiedAt(normalized.verified_at)
-    } catch (e) {
-      throw new ValidationError({
-        formErrors: [e instanceof Error ? e.message : String(e)],
-        fieldErrors: {},
-      })
+    const verifiedAt = (() => {
+      try {
+        return normalizeVerifiedAt(normalized.verified_at)
+      } catch (caughtError) {
+        throw new ValidationError(validationIssues([nativeErrorMessageOr(caughtError, String)], {}))
+      }
+    })()
+    if (Predicate.isObject(verifiedAt)) {
+      throw new ValidationError(validationIssues([verifiedAt.issue], {}))
     }
+    normalized.verified_at = verifiedAt
   }
   return normalized
 }
 
-// PROJ-488: parses+validates the optional frontmatter block out of a wiki page's raw
-// `content`. `content` itself is left untouched — frontmatter is denormalized into
-// columns purely for filtering; the canonical markdown (frontmatter included) keeps
-// round-tripping through create/update/revisions/diff exactly as before this feature.
-// Invalid YAML or a frontmatter value that fails schema validation throws a
-// ValidationError — this is intentionally never silently ignored or coerced.
-// An empty `---\n---\n` block parses to null/undefined — treat as "no frontmatter"
-// rather than an error, since it's an easy no-op state to end up in when editing.
-// Anything else that isn't a plain mapping (a list, a scalar) is a genuine error.
-function requireFrontmatterMapping(raw: unknown): Record<string, unknown> | null {
-  if (raw === null || raw === undefined) return null
-  if (typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new ValidationError({
-      formErrors: ['Frontmatter must be a YAML mapping (key: value pairs), not a list or scalar'],
-      fieldErrors: {},
-    })
+/*
+ * PROJ-488: parses+validates the optional frontmatter block out of a wiki page's raw
+ * `content`. `content` itself is left untouched — frontmatter is denormalized into
+ * columns purely for filtering; the canonical markdown (frontmatter included) keeps
+ * round-tripping through create/update/revisions/diff exactly as before this feature.
+ * Invalid YAML or a frontmatter value that fails schema validation throws a
+ * ValidationError — this is intentionally never silently ignored or coerced.
+ * An empty `---\n---\n` block parses to null/undefined — treat as "no frontmatter"
+ * rather than an error, since it's an easy no-op state to end up in when editing.
+ * Anything else that isn't a plain mapping (a list, a scalar) is a genuine error.
+ */
+const requireFrontmatterMapping = function requireFrontmatterMapping(
+  raw: unknown,
+): Record<string, unknown> | undefined {
+  if (Predicate.isNullish(raw)) {
+    return undefined
   }
-  return raw as Record<string, unknown>
+  if (!Predicate.isObject(raw)) {
+    throw new ValidationError(
+      validationIssues(['Frontmatter must be a YAML mapping (key: value pairs), not a list or scalar'], {}),
+    )
+  }
+  return raw
 }
 
-function toFrontmatterMeta(d: ReturnType<typeof WikiFrontmatterSchema.parse>): WikiFrontmatterMeta {
-  return {
-    type: d.type ?? null,
-    tags: d.tags ?? [],
-    status: d.status ?? null,
-    verifiedAt: d.verified_at ?? null,
-    verifiedBy: d.verified_by ?? null,
-    owners: d.owners ?? [],
-    verifyInterval: d.verify_interval ?? null,
-    isTemplate: d.template ?? false,
-  }
+const toFrontmatterMeta = function toFrontmatterMeta(
+  data: ReturnType<typeof WikiFrontmatterSchema.parse>,
+): WikiFrontmatterMeta {
+  return fieldsInOrder([
+    // oxlint-disable-next-line unicorn/no-null -- Removing frontmatter must clear the corresponding persisted wiki column.
+    ['type', data.type ?? null],
+    ['tags', data.tags ?? []],
+    // oxlint-disable-next-line unicorn/no-null -- Removing frontmatter must clear the corresponding persisted wiki column.
+    ['status', data.status ?? null],
+    // oxlint-disable-next-line unicorn/no-null -- Removing frontmatter must clear the corresponding persisted wiki column.
+    ['verifiedAt', data.verified_at ?? null],
+    // oxlint-disable-next-line unicorn/no-null -- Removing frontmatter must clear the corresponding persisted wiki column.
+    ['verifiedBy', data.verified_by ?? null],
+    ['owners', data.owners ?? []],
+    // oxlint-disable-next-line unicorn/no-null -- Removing frontmatter must clear the corresponding persisted wiki column.
+    ['verifyInterval', data.verify_interval ?? null],
+    ['isTemplate', data.template ?? false],
+  ])
 }
 
-export function parseWikiFrontmatter(content: string): WikiFrontmatterMeta {
+export const parseWikiFrontmatter = function parseWikiFrontmatter(content: string): WikiFrontmatterMeta {
   const match = FRONTMATTER_RE.exec(content)
-  if (!match) return EMPTY_WIKI_FRONTMATTER
+  if (!match?.groups) {
+    return toFrontmatterMeta({})
+  }
 
-  const raw = requireFrontmatterMapping(parseFrontmatterYaml(match[1]))
-  if (raw === null) return EMPTY_WIKI_FRONTMATTER
+  const raw = requireFrontmatterMapping(parseFrontmatterYaml(match.groups.yaml))
+  if (Predicate.isNullish(raw)) {
+    return toFrontmatterMeta({})
+  }
 
   const normalized = normalizeFrontmatterRecord(raw)
   const parsed = WikiFrontmatterSchema.safeParse(normalized)
-  if (!parsed.success) throw new ValidationError(parsed.error.flatten())
+  if (!parsed.success) {
+    throw new ValidationError(flattenError(parsed.error))
+  }
 
   return toFrontmatterMeta(parsed.data)
 }
 
-// PROJ-491 (R9): strips the `template: true` frontmatter key when seeding a new page's
-// content from a template page — a page created FROM a template is not itself a template
-// unless the author explicitly adds the flag back. Every other frontmatter key (type,
-// tags, status, ...) carries over untouched. If stripping leaves no frontmatter keys at
-// all, the block is dropped entirely rather than left as an empty `---\n---\n` shell.
-export function stripTemplateFlag(content: string): string {
+/*
+ * PROJ-491 (R9): strips the `template: true` frontmatter key when seeding a new page's
+ * content from a template page — a page created FROM a template is not itself a template
+ * unless the author explicitly adds the flag back. Every other frontmatter key (type,
+ * tags, status, ...) carries over untouched. If stripping leaves no frontmatter keys at
+ * all, the block is dropped entirely rather than left as an empty `---\n---\n` shell.
+ */
+export const stripTemplateFlag = function stripTemplateFlag(content: string): string {
   const match = FRONTMATTER_RE.exec(content)
-  if (!match) return content
-  const rest = content.slice(match[0].length)
-
-  const raw = parseYaml(match[1])
-  if (raw === null || raw === undefined || typeof raw !== 'object' || Array.isArray(raw)) {
+  if (!match?.groups) {
     return content
   }
-  const { template: _template, ...remaining } = raw as Record<string, unknown>
-  if (Object.keys(remaining).length === 0) return rest
+  const rest = content.slice(match[0].length)
+
+  const raw: unknown = parseYaml(match.groups.yaml)
+  if (!Predicate.isObject(raw)) {
+    return content
+  }
+  const { template: _template, ...remaining } = raw
+  if (Array.isArrayEmpty(Object.keys(remaining))) {
+    return rest
+  }
 
   const yamlText = stringifyYaml(remaining).trimEnd()
   return `---\n${yamlText}\n---\n${rest}`
 }
 
-export function setWikiFrontmatterFields(content: string, values: Record<string, unknown>): string {
+const editableFrontmatterRecord = function editableFrontmatterRecord(
+  match: RegExpExecArray | null,
+): Record<string, unknown> {
+  if (Predicate.isNullish(match?.groups)) {
+    return {}
+  }
+  const parsed: unknown = parseYaml(match.groups.yaml)
+  return Predicate.isObject(parsed) ? { ...parsed } : {}
+}
+
+export const setWikiFrontmatterFields = function setWikiFrontmatterFields(
+  content: string,
+  values: Record<string, unknown>,
+): string {
   const match = FRONTMATTER_RE.exec(content)
   const rest = match ? content.slice(match[0].length) : content
 
-  let raw: Record<string, unknown> = {}
-  if (match) {
-    const parsedRaw = parseYaml(match[1])
-    if (parsedRaw && typeof parsedRaw === 'object' && !Array.isArray(parsedRaw)) {
-      raw = { ...(parsedRaw as Record<string, unknown>) }
+  const fields = new Map(Object.entries(editableFrontmatterRecord(match)))
+  Iterable.forEach(Object.entries(values), ([key, value]) => {
+    if (Predicate.isNullish(value)) {
+      fields.delete(key)
+    } else {
+      fields.set(key, value)
     }
-  }
+  })
 
-  for (const [key, value] of Object.entries(values)) {
-    if (value === null) delete raw[key]
-    else raw[key] = value
+  const raw = Object.fromEntries(fields)
+  if (Array.isArrayEmpty(Object.keys(raw))) {
+    return rest
   }
-
-  if (Object.keys(raw).length === 0) return rest
 
   const yamlText = stringifyYaml(raw).trimEnd()
   return `---\n${yamlText}\n---\n${rest}`
 }
 
-export function stampWikiFrontmatterVerification(
+export const stampWikiFrontmatterVerification = function stampWikiFrontmatterVerification(
   content: string,
   verifiedAtSeconds: number,
   verifiedBy: string,
@@ -177,14 +221,8 @@ export function stampWikiFrontmatterVerification(
   const match = FRONTMATTER_RE.exec(content)
   const rest = match ? content.slice(match[0].length) : content
 
-  let raw: Record<string, unknown> = {}
-  if (match) {
-    const parsedRaw = parseYaml(match[1])
-    if (parsedRaw && typeof parsedRaw === 'object' && !Array.isArray(parsedRaw)) {
-      raw = { ...(parsedRaw as Record<string, unknown>) }
-    }
-  }
-  raw.verified_at = new Date(verifiedAtSeconds * 1000).toISOString()
+  const raw = editableFrontmatterRecord(match)
+  raw.verified_at = DateTime.formatIso(DateTime.fromEpochSeconds(verifiedAtSeconds))
   raw.verified_by = verifiedBy
 
   const yamlText = stringifyYaml(raw).trimEnd()

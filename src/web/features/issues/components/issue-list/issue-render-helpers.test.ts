@@ -1,50 +1,29 @@
 'use client'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, test } from 'vite-plus/test'
 
-import type { Issue } from '../board-utils'
-import { getStoryPoints } from './issue-render-helpers'
+import type { Issue } from '@/features/issues/components/board-utils.ts'
+import { issue } from '@/features/issues/test/fixtures.ts'
 
-function makeIssue(overrides: Partial<Issue> = {}): Issue {
-  return {
-    id: 'issue-1',
-    number: 1,
-    title: 'Test issue',
-    priority: 'medium',
-    assignee_id: null,
-    assignee_name: null,
-    parent_id: null,
-    project_key: 'PROJ',
-    project_name: 'Project',
-    type_key: null,
-    type_name: null,
-    status_id: 'status-1',
-    status_key: 'todo',
-    status_name: 'To Do',
-    status_category: 'todo',
-    sprint_id: null,
-    updated_at: 1000,
-    created_at: 1000,
-    reviewTargets: [],
-    ...overrides,
-  }
-}
+import { getStoryPoints } from './issue-render-helpers.tsx'
 
-describe('getStoryPoints', () => {
-  it('returns null when the issue has no custom fields', () => {
-    expect(getStoryPoints(makeIssue())).toBeNull()
+const makeIssue = (overrides: Partial<Issue> = {}): Issue => issue({ customFields: undefined, ...overrides })
+
+describe('getStoryPoints from custom field values', () => {
+  test('returns undefined when the issue has no custom fields', () => {
+    expect(getStoryPoints(makeIssue())).toBeUndefined()
   })
 
-  it('returns null when no custom field has the story_points key', () => {
-    const issue = makeIssue({
+  test('returns undefined when no custom field has the story_points key', () => {
+    const testIssue = makeIssue({
       customFields: [{ key: 'team', label: 'Team', type: 'text', value: 'Core' }],
     })
-    expect(getStoryPoints(issue)).toBeNull()
+    expect(getStoryPoints(testIssue)).toBeUndefined()
   })
 
-  it('returns the story_points field value when present', () => {
-    const issue = makeIssue({
+  test('returns the story_points field value when present', () => {
+    const testIssue = makeIssue({
       customFields: [{ key: 'story_points', label: 'Story Points', type: 'number', value: '5' }],
     })
-    expect(getStoryPoints(issue)).toBe('5')
+    expect(getStoryPoints(testIssue)).toBe('5')
   })
 })

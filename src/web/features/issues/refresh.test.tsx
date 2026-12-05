@@ -1,39 +1,56 @@
 // @vitest-environment jsdom
-import './test/browser'
+
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { Array } from 'effect'
+import { useCallback } from 'react'
+import { assert, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
-import { createIssue, readIssuePage, searchIssues, updateIssue } from './actions'
-import { IssueBulkProvider, IssueSelectionControl } from './components/issue-list/BulkActions'
-import { useSavedViews } from './components/issue-list/useSavedViews'
-import type { SavedViewFilters } from './components/saved-views'
-import { comment, issue, project, scope, secondProject, statuses, taskTypes, workspace } from './test/fixtures'
-import { useUnsavedUnloadGuard } from './utils/use-unsaved-unload-guard'
-import { type EpicsInitialData, EpicsPage } from './views/EpicsPage'
-import { type IssueDetailInitialData, IssueDetailPage } from './views/IssueDetailPage'
-import { type IssuesInitialData, IssuesPage } from './views/IssuesPage'
+import { createIssue, readIssuePage, searchIssues, updateIssue } from './actions.ts'
+import { IssueBulkProvider, IssueSelectionControl } from './components/issue-list/bulk-actions.tsx'
+import { useSavedViews } from './components/issue-list/use-saved-views.ts'
+import type { SavedViewFilters } from './components/saved-views.ts'
+import { comment, issue, project, scope, secondProject, statuses, taskTypes, workspace } from './test/fixtures.ts'
+import { useUnsavedUnloadGuard } from './utils/use-unsaved-unload-guard.ts'
+import { EpicsPage } from './views/epics-page.tsx'
+import type { EpicsInitialData } from './views/epics-page.tsx'
+import { IssueDetailPage } from './views/issue-detail-page.tsx'
+import type { IssueDetailInitialData } from './views/issue-detail-page.tsx'
+import { IssuesPage } from './views/issues-page.tsx'
+import type { IssuesInitialData, IssuesRoute } from './views/issues-page.tsx'
 
-vi.mock('./components/LazyMarkdownEditor', () => ({
-  default: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
-    <textarea aria-label='Markdown editor' value={value} onChange={(event) => onChange(event.currentTarget.value)} />
-  ),
+const { installIssueMatchMedia } = await vi.hoisted(async () => import('./test/browser.ts'))
+
+vi.mock(import('./components/lazy-markdown-editor.tsx'), () => ({
+  IssueMarkdownEditor: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => {
+    const handleChange = useCallback(
+      (event: React.ChangeEvent<HTMLTextAreaElement>): void => {
+        onChange(event.currentTarget.value)
+      },
+      [onChange],
+    )
+    return <textarea aria-label='Markdown editor' value={value} onChange={handleChange} />
+  },
 }))
-function listData(): IssuesInitialData {
+const listData = function listData(): IssuesInitialData {
   return {
     currentUserId: scope.user.id,
     view: 'list',
+    // oxlint-disable-next-line unicorn/no-null -- The last SSR issue page has no next cursor.
     page: { items: [issue()], nextCursor: null, total: 1 },
     statuses,
     taskTypes,
+    // oxlint-disable-next-line unicorn/no-null -- Workspace-wide SSR has no selected project.
     project: null,
     projects: [project, secondProject],
     epics: [],
     sprints: [],
+    // oxlint-disable-next-line unicorn/no-null -- No sprint is selected in the SSR seed.
     sprintDetail: null,
+    // oxlint-disable-next-line unicorn/no-null -- Search has not yet produced a result.
     search: { query: '', results: null },
   }
 }
-function detailData(): IssueDetailInitialData {
+const detailData = function detailData(): IssueDetailInitialData {
   return {
     issue: issue(),
     comments: [comment],
@@ -42,40 +59,55 @@ function detailData(): IssueDetailInitialData {
     statuses,
     taskTypes,
     members: [scope.user],
+    // oxlint-disable-next-line unicorn/no-null -- The issue has no parent in the SSR detail DTO.
     parent: null,
     children: [],
     currentUserId: scope.user.id,
   }
 }
+
+const issuesView = (route: IssuesRoute, initialData: IssuesInitialData): React.JSX.Element => (
+  <IssuesPage scope={scope} route={route} workspaceSlug={workspace.slug} initialData={initialData} />
+)
+const detailView = (requestScope: typeof scope, initialData: IssueDetailInitialData): React.JSX.Element => (
+  <IssueDetailPage scope={requestScope} workspaceSlug={workspace.slug} initialData={initialData} />
+)
+const projectScope = (): typeof scope => ({ ...scope, selection: { kind: 'project', workspace, project } })
+const epicsView = (requestScope: typeof scope, initialData: EpicsInitialData): React.JSX.Element => (
+  <EpicsPage scope={requestScope} workspaceSlug={workspace.slug} initialData={initialData} />
+)
+
 describe('canonical issues SSR refresh', () => {
-  it('updates loaded rows and lookups without mount fetching or losing an unsaved create form', async () => {
-    const fetch = vi.fn()
+  beforeEach(installIssueMatchMedia)
+
+  test('updates loaded rows and lookups without mount fetching or losing an unsaved create form', async () => {
+    expect.hasAssertions()
+    const fetch = vi.fn<typeof globalThis.fetch>()
     vi.stubGlobal('fetch', fetch)
     const route = { pathname: '/issues', search: '?workspace=workspace' }
     const data = listData()
-    const view = render(<IssuesPage scope={scope} route={route} workspaceSlug={workspace.slug} initialData={data} />)
-    fireEvent.click(screen.getByRole('button', { name: /New issue/ }))
+    const view = render(issuesView(route, data))
+    fireEvent.click(screen.getByRole('button', { name: /New issue/u }))
     const dialog = screen.getByRole('dialog', { name: 'Create new issue' })
     const title = within(dialog).getByPlaceholderText('Issue title')
     fireEvent.input(title, { target: { value: 'Unsaved create title' } })
     view.rerender(
-      <IssuesPage
-        scope={scope}
-        route={route}
-        workspaceSlug={workspace.slug}
-        initialData={{
-          ...data,
-          page: {
-            items: [issue({ id: 'issue-b', title: 'Canonical replacement' })],
-            nextCursor: null,
-            total: 1,
-          },
-          statuses: [...statuses, { id: 'review', key: 'review', name: 'Review', category: 'started', color: null }],
-        }}
-      />,
+      issuesView(route, {
+        ...data,
+        page: {
+          items: [issue({ id: 'issue-b', title: 'Canonical replacement' })],
+          // oxlint-disable-next-line unicorn/no-null -- The refreshed page has no next cursor.
+          nextCursor: null,
+          total: 1,
+        },
+        // oxlint-disable-next-line unicorn/no-null -- The added status has no configured color.
+        statuses: [...statuses, { id: 'review', key: 'review', name: 'Review', category: 'started', color: null }],
+      }),
     )
-    await waitFor(() => expect(screen.getAllByText('Canonical replacement').length).toBeGreaterThan(0))
-    expect((within(screen.getByRole('dialog')).getByPlaceholderText('Issue title') as HTMLInputElement).value).toBe(
+    await waitFor(() => {
+      expect(screen.getAllByText('Canonical replacement').length).toBeGreaterThan(0)
+    })
+    expect(within(screen.getByRole('dialog')).getByPlaceholderText<HTMLInputElement>('Issue title').value).toBe(
       'Unsaved create title',
     )
     expect(screen.queryByText('Original issue')).toBeNull()
@@ -83,53 +115,60 @@ describe('canonical issues SSR refresh', () => {
     // A late mutation completion must never replace authoritative SSR rows.
     vi.mocked(createIssue).mockResolvedValueOnce({ ok: true, value: { id: 'issue-b', number: 1 } })
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Create issue' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
     expect(screen.getAllByText('Canonical replacement').length).toBeGreaterThan(0)
     expect(screen.queryByText('Unsaved create title')).toBeNull()
     expect(fetch).not.toHaveBeenCalled()
   })
-  it('updates authoritative description and comments while preserving unsaved title editing', async () => {
-    const fetch = vi.fn()
+
+  test('updates authoritative description and comments while preserving unsaved title editing', async () => {
+    expect.hasAssertions()
+    const fetch = vi.fn<typeof globalThis.fetch>()
     vi.stubGlobal('fetch', fetch)
     sessionStorage.clear()
     const data = detailData()
-    const view = render(<IssueDetailPage scope={scope} workspaceSlug={workspace.slug} initialData={data} />)
+    const view = render(detailView(scope, data))
     fireEvent.click(screen.getByTitle('Edit title'))
     const title = screen.getByDisplayValue('Original issue')
     fireEvent.input(title, { target: { value: 'Unsaved edited title' } })
     view.rerender(
-      <IssueDetailPage
-        scope={scope}
-        workspaceSlug={workspace.slug}
-        initialData={{
-          ...data,
-          issue: issue({ title: 'Server canonical title', body: '**Canonical description**' }),
-          comments: [{ ...comment, body: 'Canonical comment' }],
-        }}
-      />,
+      detailView(scope, {
+        ...data,
+        issue: issue({ title: 'Server canonical title', body: '**Canonical description**' }),
+        comments: [{ ...comment, body: 'Canonical comment' }],
+      }),
     )
-    await waitFor(() => expect(screen.getByText('Canonical description')).toBeTruthy())
-    expect(screen.getByText('Canonical comment')).toBeTruthy()
-    expect(screen.getByDisplayValue('Unsaved edited title')).toBeTruthy()
+    await waitFor(() => {
+      expect(screen.getByText('Canonical description')).toBeInstanceOf(Element)
+    })
+    expect(screen.getByText('Canonical comment')).toBeInstanceOf(Element)
+    expect(screen.getByDisplayValue('Unsaved edited title')).toBeInstanceOf(Element)
     fireEvent.input(screen.getByPlaceholderText('Add a comment…'), {
       target: { value: 'Private unsent comment' },
     })
-    view.rerender(
-      <IssueDetailPage
-        scope={{ ...scope, user: { ...scope.user, id: 'user-b' } }}
-        workspaceSlug={workspace.slug}
-        initialData={{ ...data, currentUserId: 'user-b' }}
-      />,
-    )
-    await waitFor(() => expect((screen.getByPlaceholderText('Add a comment…') as HTMLTextAreaElement).value).toBe(''))
-    view.rerender(<IssueDetailPage scope={scope} workspaceSlug={workspace.slug} initialData={data} />)
-    await waitFor(() => expect(screen.getByDisplayValue('Private unsent comment')).toBeTruthy())
+    view.rerender(detailView({ ...scope, user: { ...scope.user, id: 'user-b' } }, { ...data, currentUserId: 'user-b' }))
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText<HTMLTextAreaElement>('Add a comment…').value).toBe('')
+    })
+    view.rerender(detailView(scope, data))
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('Private unsent comment')).toBeInstanceOf(Element)
+    })
     expect(fetch).not.toHaveBeenCalled()
   })
-  it('renders canonical refreshed epics after creation without any browser primary query', async () => {
+})
+
+describe('canonical epic refresh and issue navigation', () => {
+  beforeEach(installIssueMatchMedia)
+
+  test('renders canonical refreshed epics after creation without any browser primary query', async () => {
+    expect.hasAssertions()
     const initialData: EpicsInitialData = {
       page: {
         items: [issue({ type_key: 'epic', type_id: 'epic-type' })],
+        // oxlint-disable-next-line unicorn/no-null -- The refreshed page has no next cursor.
         nextCursor: null,
         total: 1,
       },
@@ -139,94 +178,116 @@ describe('canonical issues SSR refresh', () => {
       projects: [project],
       search: '?workspace=workspace&projectId=project-a',
     }
-    const fetch = vi.fn()
+    const fetch = vi.fn<typeof globalThis.fetch>()
     vi.stubGlobal('fetch', fetch)
     vi.mocked(createIssue).mockResolvedValue({ ok: true, value: { id: 'created', number: 2 } })
-    const view = render(
-      <EpicsPage
-        scope={{ ...scope, selection: { kind: 'project', workspace, project } }}
-        workspaceSlug={workspace.slug}
-        initialData={initialData}
-      />,
-    )
+    const view = render(epicsView(projectScope(), initialData))
     expect(fetch).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: /New Epic/ }))
+    fireEvent.click(screen.getByRole('button', { name: /New Epic/u }))
     fireEvent.input(screen.getByPlaceholderText('Epic title'), {
       target: { value: 'Created epic' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Create Epic' }))
-    await waitFor(() => expect(createIssue).toHaveBeenCalledTimes(1))
+    await waitFor(() => {
+      expect(createIssue).toHaveBeenCalledOnce()
+    })
     view.rerender(
-      <EpicsPage
-        scope={{ ...scope, selection: { kind: 'project', workspace, project } }}
-        workspaceSlug={workspace.slug}
-        initialData={{
-          ...initialData,
-          page: {
-            items: [
-              issue({ id: 'epic-first', title: 'First refreshed epic', type_key: 'epic' }),
-              issue({ id: 'epic-last', title: 'Last refreshed epic', type_key: 'epic' }),
-            ],
-            nextCursor: null,
-            total: 2,
-          },
-        }}
-      />,
+      epicsView(projectScope(), {
+        ...initialData,
+        page: {
+          items: [
+            issue({ id: 'epic-first', title: 'First refreshed epic', type_key: 'epic' }),
+            issue({ id: 'epic-last', title: 'Last refreshed epic', type_key: 'epic' }),
+          ],
+          // oxlint-disable-next-line unicorn/no-null -- The refreshed page has no next cursor.
+          nextCursor: null,
+          total: 2,
+        },
+      }),
     )
     expect(screen.getAllByText('Last refreshed epic').length).toBeGreaterThan(0)
     expect(screen.getAllByText('First refreshed epic').length).toBeGreaterThan(0)
     expect(fetch).not.toHaveBeenCalled()
     expect(readIssuePage).not.toHaveBeenCalled()
   })
-  it('submits canonical search and cursor GET navigation with all authorized selectors and no primary query', async () => {
+})
+
+describe('canonical issue search and pagination', () => {
+  beforeEach(installIssueMatchMedia)
+
+  test('submits canonical search and cursor GET navigation with all authorized selectors and no primary query', async () => {
+    expect.hasAssertions()
     const route = {
       pathname: '/issues',
       search: '?workspace=workspace&projectId=project-a&status=todo&cursor=previous&tag=one&tag=one&tag=two',
     }
     const data = listData()
-    const view = render(
-      <IssuesPage
-        scope={scope}
-        route={route}
-        workspaceSlug={workspace.slug}
-        initialData={{ ...data, page: { ...data.page, nextCursor: 'next-page' } }}
-      />,
-    )
-    const submissions: Array<{ method: string; action: string; values: FormData }> = []
+    const view = render(issuesView(route, { ...data, page: { ...data.page, nextCursor: 'next-page' } }))
+    const submissions: { method: string; action: string | null; values: FormData }[] = []
     view.container.addEventListener('submit', (event) => {
       event.preventDefault()
-      const form = event.target as HTMLFormElement
+      const form = event.target
+      assert.instanceOf(form, HTMLFormElement)
       submissions.push({
         method: form.method,
-        action: form.getAttribute('action') ?? '',
+        action: form.getAttribute('action'),
         values: new FormData(form),
       })
     })
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
-    expect(submissions[0].method).toBe('get')
-    expect(submissions[0].action).toBe('/issues')
-    expect(submissions[0].values.get('cursor')).toBe('next-page')
-    expect(submissions[0].values.get('workspace')).toBe(workspace.slug)
-    expect(submissions[0].values.get('projectId')).toBe(project.id)
-    expect(submissions[0].values.get('status')).toBe('todo')
-    expect(submissions[0].values.getAll('tag')).toEqual(['one', 'one', 'two'])
+    const [first] = submissions
+    expect({
+      method: first.method,
+      action: first.action,
+      cursor: first.values.get('cursor'),
+      workspace: first.values.get('workspace'),
+      projectId: first.values.get('projectId'),
+      status: first.values.get('status'),
+      tags: first.values.getAll('tag'),
+    }).toStrictEqual({
+      method: 'get',
+      action: '/issues',
+      cursor: 'next-page',
+      workspace: workspace.slug,
+      projectId: project.id,
+      status: 'todo',
+      tags: ['one', 'one', 'two'],
+    })
     fireEvent.input(screen.getByRole('searchbox', { name: 'Search issues' }), {
       target: { value: 'Canonical term' },
     })
-    await waitFor(() => expect(submissions).toHaveLength(2))
-    expect(submissions[1].values.get('q')).toBe('Canonical term')
-    expect(submissions[1].values.has('cursor')).toBe(false)
-    expect(submissions[1].values.get('workspace')).toBe(workspace.slug)
-    expect(submissions[1].values.get('projectId')).toBe(project.id)
-    expect(submissions[1].values.getAll('tag')).toEqual(['one', 'one', 'two'])
-    expect(screen.getAllByText('Original issue').length).toBeGreaterThan(0)
-    expect(readIssuePage).not.toHaveBeenCalled()
-    expect(searchIssues).not.toHaveBeenCalled()
+    await waitFor(() => {
+      expect(submissions).toHaveLength(2)
+    })
+    const [, second] = submissions
+    expect({
+      query: second.values.get('q'),
+      hasCursor: second.values.has('cursor'),
+      workspace: second.values.get('workspace'),
+      projectId: second.values.get('projectId'),
+      tags: second.values.getAll('tag'),
+    }).toStrictEqual({
+      query: 'Canonical term',
+      hasCursor: false,
+      workspace: workspace.slug,
+      projectId: project.id,
+      tags: ['one', 'one', 'two'],
+    })
+    expect({
+      hasOriginalIssue: Array.isArrayNonEmpty(screen.getAllByText('Original issue')),
+      pageQueries: vi.mocked(readIssuePage).mock.calls.length,
+      searchQueries: vi.mocked(searchIssues).mock.calls.length,
+    }).toStrictEqual({ hasOriginalIssue: true, pageQueries: 0, searchQueries: 0 })
   })
-  it('scopes named views per user and workspace, applying only on explicit interaction', async () => {
+})
+
+describe('saved views and unload protection', () => {
+  beforeEach(installIssueMatchMedia)
+
+  test('scopes named views per user and workspace, applying only on explicit interaction', async () => {
     sessionStorage.clear()
     localStorage.clear()
-    const onApply = vi.fn()
+    const onApply = vi.fn<(filters: SavedViewFilters) => void>()
     const filters: SavedViewFilters = {
       statuses: ['todo'],
       priorities: [],
@@ -239,49 +300,74 @@ describe('canonical issues SSR refresh', () => {
       dateFrom: '',
       dateTo: '',
     }
-    const hook = renderHook(({ userId, workspaceSlug }) => useSavedViews('', filters, onApply, workspaceSlug, userId), {
-      initialProps: { userId: 'user-a', workspaceSlug: 'workspace' },
+    const hook = renderHook(
+      ({ userId, workspaceSlug }) =>
+        useSavedViews({ filterProject: '', filtersBundle: filters, applyFilters: onApply }, workspaceSlug, userId),
+      {
+        initialProps: { userId: 'user-a', workspaceSlug: 'workspace' },
+      },
+    )
+    act(() => {
+      hook.result.current.setSaveViewName('Personal')
     })
-    act(() => hook.result.current.setSaveViewName('Personal'))
     await act(async () => {
       await hook.result.current.doSaveView()
     })
-    expect(hook.result.current.savedViews).toHaveLength(1)
-    expect(onApply).not.toHaveBeenCalled()
-    expect(localStorage.length).toBe(0)
+    expect({
+      saved: hook.result.current.savedViews.length,
+      applied: onApply.mock.calls.length,
+      local: localStorage.length,
+    }).toStrictEqual({ saved: 1, applied: 0, local: 0 })
     expect(sessionStorage.key(0)).toContain('user-a:workspace:')
-    act(() => hook.result.current.applyView(hook.result.current.savedViews[0]))
+    act(() => {
+      hook.result.current.applyView(hook.result.current.savedViews[0])
+    })
     expect(onApply).toHaveBeenCalledWith(filters)
     hook.rerender({ userId: 'user-b', workspaceSlug: 'workspace' })
-    expect(hook.result.current.savedViews).toHaveLength(0)
+    const otherUserCount = hook.result.current.savedViews.length
     hook.rerender({ userId: 'user-a', workspaceSlug: 'other' })
-    expect(hook.result.current.savedViews).toHaveLength(0)
+    const otherWorkspaceCount = hook.result.current.savedViews.length
     hook.rerender({ userId: 'user-a', workspaceSlug: 'workspace' })
-    expect(hook.result.current.savedViews).toHaveLength(1)
-    act(() => hook.result.current.deleteView('Personal'))
+    expect([otherUserCount, otherWorkspaceCount, hook.result.current.savedViews.length]).toStrictEqual([0, 0, 1])
+    act(() => {
+      hook.result.current.deleteView('Personal')
+    })
     expect(hook.result.current.savedViews).toHaveLength(0)
   })
-  it('uses native unload protection only while edits are dirty', () => {
-    const hook = renderHook(({ dirty }) => useUnsavedUnloadGuard(dirty), {
-      initialProps: { dirty: false },
-    })
+
+  test('uses native unload protection only while edits are dirty', () => {
+    const hook = renderHook(
+      ({ dirty }) => {
+        useUnsavedUnloadGuard(dirty)
+      },
+      {
+        initialProps: { dirty: false },
+      },
+    )
     const clean = new Event('beforeunload', { cancelable: true })
-    window.dispatchEvent(clean)
+    globalThis.dispatchEvent(clean)
     expect(clean.defaultPrevented).toBe(false)
     hook.rerender({ dirty: true })
     const dirty = new Event('beforeunload', { cancelable: true })
-    window.dispatchEvent(dirty)
+    globalThis.dispatchEvent(dirty)
     expect(dirty.defaultPrevented).toBe(true)
     hook.rerender({ dirty: false })
     const saved = new Event('beforeunload', { cancelable: true })
-    window.dispatchEvent(saved)
+    globalThis.dispatchEvent(saved)
     expect(saved.defaultPrevented).toBe(false)
   })
-  it('applies bulk status changes through scoped mutations and refreshes canonical results', async () => {
+})
+
+describe('bulk issue status refresh', () => {
+  beforeEach(installIssueMatchMedia)
+
+  test('applies bulk status changes through scoped mutations and refreshes canonical results', async () => {
+    expect.hasAssertions()
     vi.mocked(updateIssue).mockResolvedValue({ ok: true, value: { ok: true } })
     const selected = issue()
+    const selection = { issues: [selected] }
     render(
-      <IssueBulkProvider issues={[selected]} statuses={statuses} workspaceSlug={workspace.slug}>
+      <IssueBulkProvider issues={selection.issues} statuses={statuses} workspaceSlug={workspace.slug}>
         <IssueSelectionControl issue={selected} />
       </IssueBulkProvider>,
     )
@@ -290,7 +376,9 @@ describe('canonical issues SSR refresh', () => {
     const option = await screen.findByRole('option', { name: 'Done' })
     fireEvent.pointerDown(option, { pointerType: 'mouse' })
     fireEvent.click(option)
-    await waitFor(() => expect(updateIssue).toHaveBeenCalledTimes(1))
+    await waitFor(() => {
+      expect(updateIssue).toHaveBeenCalledOnce()
+    })
     expect(readIssuePage).not.toHaveBeenCalled()
     expect(updateIssue).toHaveBeenCalledWith(
       expect.objectContaining({

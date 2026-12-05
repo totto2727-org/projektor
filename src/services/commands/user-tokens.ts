@@ -1,21 +1,23 @@
-import { CreateUserTokenSchema } from '../../contracts/inputs/user-tokens'
-import { ForbiddenError, ValidationError } from './errors'
+import { Crypto, Effect, Predicate } from 'effect'
+import { flattenError } from 'zod'
 
-// These handlers run pre-workspace-context (login/token minting are user-scoped,
-// not workspace-scoped), so they take a narrower ctx than ServiceCtx.
+import { encodeHexBytes } from '#contracts/hex.ts'
+import { CreateUserTokenSchema } from '#contracts/inputs/user-tokens.ts'
+import { currentEpochSeconds } from '#contracts/time.ts'
+
+import { commandUuid } from './command-uuid.ts'
+import { ForbiddenError, ValidationError } from './errors.ts'
+
+/*
+ * These handlers run pre-workspace-context (login/token minting are user-scoped,
+ * not workspace-scoped), so they take a narrower ctx than ServiceCtx.
+ */
 export interface UserCtx {
   db: D1Database
   userId: string
 }
 
-async function hashToken(token: string): Promise<string> {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
-  return Array.from(new Uint8Array(buf))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('')
-}
-
-export async function getUserWorkspaces(ctx: UserCtx) {
+export const getUserWorkspaces = async function getUserWorkspaces(ctx: UserCtx): Promise<Record<string, unknown>[]> {
   const { results } = await ctx.db
     .prepare(
       `SELECT w.id, w.name, w.slug, wm.role
@@ -28,49 +30,65 @@ export async function getUserWorkspaces(ctx: UserCtx) {
   return results
 }
 
-export async function createUserToken(ctx: UserCtx, raw: unknown) {
+export const createUserToken = Effect.fn('createUserToken')(function* (
+  ctx: UserCtx,
+  raw: unknown,
+): Effect.fn.Return<{ token: string }, unknown, Crypto.Crypto> {
   const result = CreateUserTokenSchema.safeParse(raw)
-  if (!result.success) throw new ValidationError(result.error.flatten())
+  if (!result.success) {
+    throw new ValidationError(flattenError(result.error))
+  }
 
   const { name, workspaceId, scopes, expiresAt } = result.data
 
-  // PROJ-17: when minting a workspace-scoped token, the caller must be a member
-  // of that workspace. Omitting workspaceId mints a user-scoped token (NULL in DB),
-  // which is valid across all workspaces the user is a member of.
-  if (workspaceId !== undefined) {
-    const member = await ctx.db
-      .prepare('SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
-      .bind(workspaceId, ctx.userId)
-      .first()
-    if (!member) throw new ForbiddenError()
+  /*
+   * PROJ-17: when minting a workspace-scoped token, the caller must be a member
+   * of that workspace. Omitting workspaceId mints a user-scoped token (NULL in DB),
+   * which is valid across all workspaces the user is a member of.
+   */
+  if (Predicate.isNotNullish(workspaceId)) {
+    const member = yield* Effect.promise(async () =>
+      ctx.db
+        .prepare('SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
+        .bind(workspaceId, ctx.userId)
+        .first(),
+    )
+    if (!member) {
+      throw new ForbiddenError()
+    }
   }
 
-  const rawToken = crypto.randomUUID() + crypto.randomUUID()
-  const hash = await hashToken(rawToken)
+  const rawToken = (yield* commandUuid) + (yield* commandUuid)
+  const cryptoService = yield* Crypto.Crypto
+  const hash = encodeHexBytes(yield* cryptoService.digest('SHA-256', new TextEncoder().encode(rawToken)))
 
-  await ctx.db
+  const insert = ctx.db
     .prepare(
       `INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash, scopes, expires_at, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
-      crypto.randomUUID(),
+      yield* commandUuid,
+      // oxlint-disable-next-line unicorn/no-null -- The token INSERT requires D1 bindings for optional scope and expiration.
       workspaceId ?? null,
       ctx.userId,
       name,
       hash,
       JSON.stringify(scopes),
+      // oxlint-disable-next-line unicorn/no-null -- The token INSERT requires D1 bindings for optional scope and expiration.
       expiresAt ?? null,
-      Math.floor(Date.now() / 1000),
+      currentEpochSeconds(),
     )
-    .run()
+  yield* Effect.promise(async () => insert.run())
 
   return { token: rawToken }
-}
+}, Effect.uninterruptible)
 
-export async function deleteUserToken(ctx: UserCtx, id: string) {
-  // PROJ-923: null agent_sessions.token_id explicitly (ON DELETE SET NULL isn't
-  // guaranteed on D1, PROJ-407), in the same batch as the delete.
+export const deleteUserToken = async function deleteUserToken(ctx: UserCtx, id: string): Promise<{ ok: boolean }> {
+  /*
+   * PROJ-923: null agent_sessions.token_id explicitly (ON DELETE SET NULL isn't
+   * guaranteed on D1, PROJ-407), in the same batch as the delete.
+   */
   await ctx.db.batch([
     ctx.db
       .prepare(

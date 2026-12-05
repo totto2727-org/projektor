@@ -1,5 +1,5 @@
 import { Effect, Result, Schema } from 'effect'
-import { describe, expect, it } from 'vite-plus/test'
+import { assert, describe, expect, test } from 'vite-plus/test'
 
 import {
   ConflictError,
@@ -8,44 +8,62 @@ import {
   PayloadTooLargeError,
   UnsupportedMediaTypeError,
   ValidationError,
-} from '#commands/errors'
-
-import { coreReply, coreReplyCodec } from '../contract'
-import { publicDomainFailure } from '../domain-errors'
+  validationIssues,
+} from '#commands/errors.ts'
+import { coreReply, coreReplyCodec } from '#core/contract.ts'
+import type { CoreProblem } from '#core/contract.ts'
+import { publicDomainFailure } from '#core/domain-errors.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 const success = Schema.Struct({ ok: Schema.Literal(true) })
-async function failure(cause: unknown) {
-  const encoded = await Effect.runPromise(
-    coreReply('testBrowserCommand', success, Effect.fail(publicDomainFailure(cause))),
-  )
-  const decoded = Schema.decodeUnknownSync(coreReplyCodec(success))(encoded)
-  if (Result.isSuccess(decoded)) throw new Error('Expected encoded failure')
+const decodeReply = Schema.decodeUnknownResult(coreReplyCodec(success))
+const failure = async function failure(cause: unknown): Promise<{ problem: CoreProblem; encoded: string }> {
+  const rejected = Effect.fail(publicDomainFailure(cause))
+  const encoded = await runTestEffect(coreReply('testBrowserCommand', success, rejected))
+  const decoded = Result.getOrThrow(decodeReply(encoded))
+  assert.ok(Result.isFailure(decoded), 'Expected encoded failure')
   return { problem: decoded.failure, encoded }
 }
 describe('private Core browser command failure boundary', () => {
-  it.each([
-    [new ValidationError({ formErrors: ['Name is required'], fieldErrors: {} }), 400, 'Validation failed'],
-    [new NotFoundError('Missing', { headings: ['Title'] }), 404, 'Missing'],
-    [new ForbiddenError('Denied'), 403, 'Denied'],
-    [new ConflictError('Conflict', { currentRevisionId: 'revision' }), 409, 'Conflict'],
-    [new PayloadTooLargeError(), 413, 'Payload too large'],
-    [new UnsupportedMediaTypeError(), 415, 'Unsupported media type'],
-  ] as const)(
-    'preserves expected domain failure without credential diagnostics: %o',
-    async (cause, status, message) => {
+  test.each([
+    {
+      cause: new ValidationError(validationIssues(['Name is required'], {})),
+      status: 400,
+      message: 'Validation failed',
+      details: { formErrors: ['Name is required'], fieldErrors: {} },
+    },
+    {
+      cause: new NotFoundError('Missing', { headings: ['Title'] }),
+      status: 404,
+      message: 'Missing',
+      details: { headings: ['Title'] },
+    },
+    { cause: new ForbiddenError('Denied'), status: 403, message: 'Denied' },
+    {
+      cause: new ConflictError('Conflict', { currentRevisionId: 'revision' }),
+      status: 409,
+      message: 'Conflict',
+      details: { currentRevisionId: 'revision' },
+    },
+    { cause: new PayloadTooLargeError(), status: 413, message: 'Payload too large' },
+    { cause: new UnsupportedMediaTypeError(), status: 415, message: 'Unsupported media type' },
+  ])(
+    'preserves expected domain failure without credential diagnostics: $message',
+    async ({ cause, status, message, details: expectedDetails }) => {
       const { problem, encoded } = await failure(cause)
-      expect(problem).toMatchObject({ status, message })
-      expect(problem.occurrenceId).toMatch(/^urn:uuid:/)
-      if (cause instanceof NotFoundError || cause instanceof ConflictError)
-        expect(problem.details).toEqual(cause.details)
+      expect(problem).toMatchObject({ message, status })
+      expect(problem.occurrenceId).toMatch(/^urn:uuid:/u)
+      expect(problem.details).toStrictEqual(expectedDetails)
       expect(encoded).not.toContain('SQL/token')
     },
   )
-  it('redacts unexpected SQL and arbitrary attached details at the origin', async () => {
+
+  test('redacts unexpected SQL and arbitrary attached details at the origin', async () => {
     const { problem, encoded } = await failure(
+      // oxlint-disable-next-line rules/require-tagged-error -- Model an untagged SQL driver rejection with arbitrary private metadata.
       Object.assign(new Error('private SQL/token/binding'), { details: { token: 'private-secret' } }),
     )
-    expect(problem).toMatchObject({ status: 500, message: 'An unexpected error occurred.' })
+    expect(problem).toMatchObject({ message: 'An unexpected error occurred.', status: 500 })
     expect(problem).not.toHaveProperty('details')
     expect(encoded).not.toContain('private')
   })

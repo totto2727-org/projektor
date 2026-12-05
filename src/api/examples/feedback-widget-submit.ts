@@ -26,12 +26,18 @@ export interface FeedbackPayload {
  * create_feedback_source MCP tool or the feedback-sources REST API) — it is
  * meant to be embedded in client-side code, the same trust category as a
  * Sentry DSN or a Stripe publishable key.
+ *
+ * @param {string} endpoint The public feedback submission URL.
+ * @param {string} token The public submit token for that feedback source.
+ * @param {FeedbackPayload} feedback The feedback fields to send as JSON.
+ * @returns {Promise<{ id: string }>} The ID of the stored feedback item.
  */
-export async function submitFeedback(
+export const submitFeedback = async function submitFeedback(
   endpoint: string,
   token: string,
   feedback: FeedbackPayload,
 ): Promise<{ id: string }> {
+  // oxlint-disable-next-line rules/no-fetch -- The standalone feedback example uses platform APIs so it can be copied into any browser client.
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: {
@@ -41,6 +47,7 @@ export async function submitFeedback(
     body: JSON.stringify(feedback),
   })
   if (!res.ok) {
+    // oxlint-disable-next-line rules/require-tagged-error -- This copyable browser example reports HTTP rejection without a runtime dependency.
     throw new Error(`Feedback submit failed: ${res.status} ${await res.text()}`)
   }
   return res.json()

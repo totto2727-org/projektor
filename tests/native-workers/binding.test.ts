@@ -1,54 +1,66 @@
-import { env as nativeApiEnv } from 'cloudflare:test'
-import { Effect } from 'effect'
+import { BrowserCrypto } from '@effect/platform-browser'
+import { env as nativeApiEnv } from 'cloudflare:workers'
+import { Crypto, Effect, Iterable, Predicate } from 'effect'
 import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, test, assert } from 'vite-plus/test'
 
-import { RateLimitResult } from '../../src/contracts/request-rate-limit'
+import { RateLimitResult } from '#contracts/request-rate-limit.ts'
+import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
+
 import type NativeFixtureCore from './core.worker'
 
+const fixtureUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
+
 interface FixtureBinding {
-  fixtureEnvironment(): Promise<ReturnType<NativeFixtureCore['fixtureEnvironment']>>
-  fixtureSession(settings: Readonly<Record<string, string | null>>): Promise<FixtureBinding>
+  fixtureEnvironment: () => Promise<ReturnType<NativeFixtureCore['fixtureEnvironment']>>
+  fixtureSession: (...args: Parameters<NativeFixtureCore['fixtureSession']>) => Promise<FixtureBinding>
 }
 
-function fixtureBinding(value: unknown): FixtureBinding {
-  if (
-    value === null ||
-    typeof value !== 'object' ||
-    typeof Reflect.get(value, 'fixtureEnvironment') !== 'function' ||
-    typeof Reflect.get(value, 'fixtureSession') !== 'function'
-  ) {
-    throw new Error('The actual native Core fixture binding is missing')
-  }
-  return value as FixtureBinding
+// oxlint-disable-next-line rules/no-type-predicate -- Workerd RPC proxies expose callable stubs through property access rather than own schema fields.
+const isFixtureBinding = (value: unknown): value is FixtureBinding =>
+  Predicate.isObjectKeyword(value) &&
+  !Predicate.isFunction(value) &&
+  Predicate.isFunction(Reflect.get(value, 'fixtureEnvironment')) &&
+  Predicate.isFunction(Reflect.get(value, 'fixtureSession'))
+
+const fixtureBinding = function fixtureBinding(value: unknown): FixtureBinding {
+  assert.ok(isFixtureBinding(value), 'The actual native Core fixture binding is missing')
+  return value
 }
 
 const core = fixtureBinding(Reflect.get(nativeApiEnv, 'CORE'))
 
+const check = async (binding: FixtureBinding): Promise<typeof RateLimitResult.Type> =>
+  runTestEffect(decodeCoreReply(RateLimitResult, makeCoreClient(binding).apiCheckRateLimit({ ip: '203.0.113.254' })))
+
 describe('actual native API and Core topology', () => {
-  it('does not give the public API database, cache or file capabilities', () => {
-    for (const name of ['DB', 'KV', 'R2']) expect(name in nativeApiEnv).toBe(false)
+  test('does not give the public API database, cache or file capabilities', () => {
+    expect.hasAssertions()
+    Iterable.forEach(['DB', 'KV', 'R2'], (name) => {
+      expect(name in nativeApiEnv).toBe(false)
+    })
   })
 
-  it('keeps real native storage in the private Core isolate', async () => {
-    expect(await core.fixtureEnvironment()).toMatchObject({ database: true, cache: true, files: true })
+  test('keeps real native storage in the private Core isolate', async () => {
+    await expect(core.fixtureEnvironment()).resolves.toMatchObject({ cache: true, database: true, files: true })
   })
 
-  it('dispatches the official named Core RPC protocol through root and configured session bindings', async () => {
+  test('dispatches the official named Core RPC protocol through root and configured session bindings', async () => {
+    expect.hasAssertions()
     const session = await core.fixtureSession({ DEV_USER_EMAIL: '' })
-    for (const binding of [core, session]) {
-      const wire = await Effect.runPromise(makeCoreClient(binding).apiCheckRateLimit({}))
-      expect(typeof wire).toBe('string')
+    await runInOrder([core, session], async (binding): Promise<void> => {
+      const wire = await runTestEffect(makeCoreClient(binding).apiCheckRateLimit({}))
+      expect(wire).toSatisfy(Predicate.isString)
       expect(JSON.parse(wire)).toHaveProperty('_tag')
-      const decoded = await Effect.runPromise(
+      const decoded = await runTestEffect(
         decodeCoreReply(RateLimitResult, makeCoreClient(binding).apiCheckRateLimit({})),
       )
-      expect(decoded).toBe(null)
-    }
+      expect(decoded).toBeNull()
+    })
   })
 
-  it('applies each session policy inside actual named Core handlers, not only fixture inspection', async () => {
-    const epoch = `native-session-policy-${crypto.randomUUID()}`
+  test('applies each session policy inside actual named Core handlers, not only fixture inspection', async () => {
+    const epoch = `native-session-policy-${await runTestEffect(fixtureUuid)}`
     const [restricted, ordinary] = await Promise.all([
       core.fixtureSession({
         RATE_LIMIT_TEST_EPOCH: epoch,
@@ -61,16 +73,12 @@ describe('actual native API and Core topology', () => {
         RATE_LIMIT_AUTH_MAX: '10',
       }),
     ])
-    const check = (binding: FixtureBinding) =>
-      Effect.runPromise(
-        decodeCoreReply(RateLimitResult, makeCoreClient(binding).apiCheckRateLimit({ ip: '203.0.113.254' })),
-      )
-    expect(await check(restricted)).toBe(null)
-    expect(await check(restricted)).toMatchObject({ retryAfter: expect.any(Number) })
-    expect(await check(ordinary)).toBe(null)
+    await expect(check(restricted)).resolves.toBeNull()
+    await expect(check(restricted)).resolves.toHaveProperty('retryAfter', expect.any(Number))
+    await expect(check(ordinary)).resolves.toBeNull()
   })
 
-  it('creates independently configured native Core sessions without shared policy state', async () => {
+  test('creates independently configured native Core sessions without shared policy state', async () => {
     const [first, second] = await Promise.all([
       core.fixtureSession({ DEV_USER_EMAIL: 'first@example.test', BRAND_NAME: 'First' }),
       core.fixtureSession({ DEV_USER_EMAIL: 'second@example.test', BRAND_NAME: 'Second' }),
@@ -80,8 +88,9 @@ describe('actual native API and Core topology', () => {
       second.fixtureEnvironment(),
       core.fixtureEnvironment(),
     ])
-    expect(firstPolicy).toMatchObject({ devEmail: 'first@example.test', brandName: 'First' })
-    expect(secondPolicy).toMatchObject({ devEmail: 'second@example.test', brandName: 'Second' })
-    expect(rootPolicy).toMatchObject({ devEmail: '', brandName: null })
+    expect(firstPolicy).toMatchObject({ brandName: 'First', devEmail: 'first@example.test' })
+    expect(secondPolicy).toMatchObject({ brandName: 'Second', devEmail: 'second@example.test' })
+    // oxlint-disable-next-line unicorn/no-null -- The root RPC reports a missing brand as an explicit nullable field.
+    expect(rootPolicy).toMatchObject({ brandName: null, devEmail: '' })
   })
 })

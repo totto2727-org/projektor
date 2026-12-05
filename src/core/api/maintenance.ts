@@ -1,69 +1,98 @@
-import type { ServiceCtx } from '#commands/types'
-import { purgeExpiredWikiPages, WIKI_TRASH_RETENTION_SECONDS } from '#commands/wiki'
+import { Effect, Fiber, Result, identity, String, Array, Predicate, Schema, Number, Option } from 'effect'
 
-import type { CoreEnvironment } from '../environment'
-import { purgeOAuthPage } from './oauth-purge'
+import type { ServiceCtx } from '#commands/types.ts'
+import { purgeExpiredWikiPages, WIKI_TRASH_RETENTION_SECONDS } from '#commands/wiki.ts'
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
+import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
+import type { CoreEnvironment } from '#core/environment.ts'
+
+import { purgeOAuthPage } from './oauth-purge.ts'
 
 const FTS_DEDUPE_ONCE_KV_KEY = 'maint:fts-dedupe-0065'
+const EXCLUSIVE_MIN_RETENTION_DAYS = 0
 const RETENTION_CHUNK_SIZE = 500
 const RETENTION_MAX_CHUNKS_PER_CATEGORY = 20
+const NO_ROWS_DELETED = 0
+const RETENTION_CHUNKS_PER_STEP = 1
+const DEFAULT_WIKI_NOTIFICATION_RETENTION_DAYS = 90
+const DEFAULT_AGENT_SESSION_RETENTION_DAYS = 90
+const DEFAULT_ACTIVITY_RETENTION_DAYS = 365
 const WIKI_TRASH_PURGE_CURSOR_KV_KEY = 'cron:wiki-trash-purge:cursor'
 const WIKI_TRASH_SUBREQUEST_BUDGET = 100
 const WIKI_TRASH_MIN_BUDGET_TO_START_WORKSPACE = 45
+const WikiTrashCursor = Schema.Struct({ workspaceIds: Schema.Array(Schema.Unknown) })
 
-/** Existing maintenance budgets and continuation policy, now executed inside Core. */
-export async function runMaintenance(env: CoreEnvironment): Promise<void> {
-  await Promise.all([
-    purgeAllWorkspacesExpiredWikiPages(env),
-    purgeExpiredOAuthData(env),
-    purgeExpiredRetentionData(env),
-    runFtsDedupeOnce(env),
-  ])
-}
-
-export async function runFtsDedupeOnce(env: CoreEnvironment): Promise<void> {
+export const runFtsDedupeOnce = async function runFtsDedupeOnce(env: CoreEnvironment): Promise<void> {
   try {
-    if (await env.KV.get(FTS_DEDUPE_ONCE_KV_KEY)) return
+    const marker = await env.KV.get(FTS_DEDUPE_ONCE_KV_KEY)
+    if (Predicate.isNotNullish(marker) && String.isNonEmpty(marker)) {
+      return
+    }
     await env.DB.prepare(`UPDATE OR IGNORE wiki_pages SET search_rowid = (
       SELECT MAX(rowid) FROM wiki_fts WHERE page_id = wiki_pages.id) WHERE search_rowid IS NULL`).run()
     const result = await env.DB.prepare(
       'DELETE FROM wiki_fts WHERE rowid NOT IN (SELECT search_rowid FROM wiki_pages WHERE search_rowid IS NOT NULL)',
     ).run()
     await env.KV.put(FTS_DEDUPE_ONCE_KV_KEY, '1')
-    console.log('one-off wiki_fts dedupe complete (PROJ-816)', { deleted: result.meta.changes ?? 0 })
+    hostDiagnostics.log('one-off wiki_fts dedupe complete (PROJ-816)', { deleted: result.meta.changes })
   } catch (error) {
-    console.error('one-off wiki_fts dedupe failed (PROJ-816)', { error })
+    hostDiagnostics.error('one-off wiki_fts dedupe failed (PROJ-816)', { error })
   }
 }
 
-function retentionCutoff(raw: string | undefined, defaultDays: number): number {
-  const days = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : Number.NaN
-  return Math.floor(Date.now() / 1000) - (Number.isFinite(days) && days > 0 ? days : defaultDays) * 86400
+const retentionCutoff = function retentionCutoff(raw: string | undefined, defaultDays: number): number {
+  const days = Predicate.isString(raw) && String.isNonEmpty(raw.trim()) ? globalThis.Number(raw) : globalThis.Number.NaN
+  return (
+    currentEpochSeconds() -
+    (globalThis.Number.isFinite(days) && days > EXCLUSIVE_MIN_RETENTION_DAYS ? days : defaultDays) * SECONDS_PER_DAY
+  )
 }
 
-async function deleteExpiredInChunks(db: D1Database, table: string, whereSql: string, params: readonly unknown[]) {
-  let totalDeleted = 0
-  for (let index = 0; index < RETENTION_MAX_CHUNKS_PER_CATEGORY; index++) {
-    const result = await db
-      .prepare(`DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE ${whereSql} LIMIT ?)`)
-      .bind(...params, RETENTION_CHUNK_SIZE)
-      .run()
-    const changes = result.meta.changes ?? 0
-    totalDeleted += changes
-    if (changes < RETENTION_CHUNK_SIZE) break
+const deleteExpiredInChunks = async function deleteExpiredInChunks(
+  db: D1Database,
+  target: RetentionTarget,
+  progress: RetentionProgress,
+): Promise<number> {
+  const { params, table, whereSql } = target
+  const result = await db
+    .prepare(`DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE ${whereSql} LIMIT ?)`)
+    .bind(...params, RETENTION_CHUNK_SIZE)
+    .run()
+  const { changes } = result.meta
+  const totalDeleted = progress.totalDeleted + changes
+  if (changes < RETENTION_CHUNK_SIZE || progress.chunksRemaining === RETENTION_CHUNKS_PER_STEP) {
+    return totalDeleted
   }
-  return totalDeleted
+  return deleteExpiredInChunks(db, target, {
+    chunksRemaining: progress.chunksRemaining - RETENTION_CHUNKS_PER_STEP,
+    totalDeleted,
+  })
 }
 
-export async function purgeExpiredRetentionData(env: CoreEnvironment): Promise<void> {
-  const counts: Record<string, number> = {}
+const detachExpiredAgentSessions = async function detachExpiredAgentSessions(
+  db: D1Database,
+  target: RetentionTarget,
+): Promise<void> {
+  const expiring = `SELECT id FROM agent_sessions WHERE ${target.whereSql}`
+  await db.batch(
+    [
+      `UPDATE agent_messages SET agent_id = NULL WHERE agent_id IN (${expiring})`,
+      `UPDATE issue_file_claims SET agent_id = NULL WHERE agent_id IN (${expiring})`,
+      `UPDATE claim_conflicts SET rejected_agent_id = NULL WHERE rejected_agent_id IN (${expiring})`,
+      `UPDATE claim_conflicts SET holding_agent_id = NULL WHERE holding_agent_id IN (${expiring})`,
+      `UPDATE wip_cap_denials SET agent_session_id = NULL WHERE agent_session_id IN (${expiring})`,
+    ].map((sql) => db.prepare(sql).bind(...target.params)),
+  )
+}
+
+export const purgeExpiredRetentionData = async function purgeExpiredRetentionData(env: CoreEnvironment): Promise<void> {
   const failures: string[] = []
   const categories = [
     {
       name: 'wiki_notifications',
       table: 'wiki_notifications',
       whereSql: 'created_at < ?',
-      params: [retentionCutoff(env.WIKI_NOTIFICATION_RETENTION_DAYS, 90)],
+      params: [retentionCutoff(env.WIKI_NOTIFICATION_RETENTION_DAYS, DEFAULT_WIKI_NOTIFICATION_RETENTION_DAYS)],
     },
     {
       name: 'agent_sessions',
@@ -71,43 +100,42 @@ export async function purgeExpiredRetentionData(env: CoreEnvironment): Promise<v
       // Released leases remain indefinitely because historical flow metrics consume them.
       whereSql: `status = 'ended' AND ended_at IS NOT NULL AND ended_at < ?
         AND NOT EXISTS (SELECT 1 FROM issue_leases l WHERE l.agent_session_id = agent_sessions.id)`,
-      params: [retentionCutoff(env.AGENT_SESSION_RETENTION_DAYS, 90)],
+      params: [retentionCutoff(env.AGENT_SESSION_RETENTION_DAYS, DEFAULT_AGENT_SESSION_RETENTION_DAYS)],
     },
     {
       name: 'activity',
       table: 'activity',
       whereSql: 'created_at < ?',
-      params: [retentionCutoff(env.ACTIVITY_RETENTION_DAYS, 365)],
+      params: [retentionCutoff(env.ACTIVITY_RETENTION_DAYS, DEFAULT_ACTIVITY_RETENTION_DAYS)],
     },
   ]
-  for (const category of categories) {
-    try {
-      if (category.table === 'agent_sessions') {
-        const expiring = `SELECT id FROM agent_sessions WHERE ${category.whereSql}`
-        await env.DB.batch(
-          [
-            `UPDATE agent_messages SET agent_id = NULL WHERE agent_id IN (${expiring})`,
-            `UPDATE issue_file_claims SET agent_id = NULL WHERE agent_id IN (${expiring})`,
-            `UPDATE claim_conflicts SET rejected_agent_id = NULL WHERE rejected_agent_id IN (${expiring})`,
-            `UPDATE claim_conflicts SET holding_agent_id = NULL WHERE holding_agent_id IN (${expiring})`,
-            `UPDATE wip_cap_denials SET agent_session_id = NULL WHERE agent_session_id IN (${expiring})`,
-          ].map((sql) => env.DB.prepare(sql).bind(...category.params)),
-        )
+  const results = await globalThis.Array.fromAsync(
+    categories.values().map(async (category) => {
+      try {
+        if (category.table === 'agent_sessions') {
+          await detachExpiredAgentSessions(env.DB, category)
+        }
+        const deleted = await deleteExpiredInChunks(env.DB, category, {
+          chunksRemaining: RETENTION_MAX_CHUNKS_PER_CATEGORY,
+          totalDeleted: NO_ROWS_DELETED,
+        })
+        return Option.some([category.name, deleted] as const)
+      } catch (error) {
+        failures.push(category.name)
+        hostDiagnostics.error('scheduled retention purge failed', { category: category.name, error })
+        return Option.none()
       }
-      counts[category.name] = await deleteExpiredInChunks(env.DB, category.table, category.whereSql, category.params)
-    } catch (error) {
-      failures.push(category.name)
-      console.error('scheduled retention purge failed', { category: category.name, error })
-    }
-  }
-  console.log('scheduled retention purge complete', { deleted: counts, failed: failures })
+    }),
+  )
+  const counts = Object.fromEntries(Array.getSomes(results))
+  hostDiagnostics.log('scheduled retention purge complete', { deleted: counts, failed: failures })
 }
 
-export async function purgeExpiredOAuthData(env: CoreEnvironment): Promise<void> {
+export const purgeExpiredOAuthData = async function purgeExpiredOAuthData(env: CoreEnvironment): Promise<void> {
   try {
     const [{ OAuthProvider }, { providerOptions }] = await Promise.all([
       import('@cloudflare/workers-oauth-provider'),
-      import('../../contracts/oauth-provider'),
+      import('#contracts/oauth-provider.ts'),
     ])
     const oauthProvider = new OAuthProvider(
       providerOptions<Pick<CoreEnvironment, 'OAUTH_KV'>>({
@@ -115,7 +143,7 @@ export async function purgeExpiredOAuthData(env: CoreEnvironment): Promise<void>
       }),
     )
     const result = await purgeOAuthPage(env, oauthProvider)
-    console.log('scheduled OAuth purge complete', {
+    hostDiagnostics.log('scheduled OAuth purge complete', {
       done: result.done,
       phase: result.phase,
       nextPhase: result.nextPhase,
@@ -124,136 +152,200 @@ export async function purgeExpiredOAuthData(env: CoreEnvironment): Promise<void>
       tokensPurged: result.tokensPurged,
     })
   } catch (error) {
-    console.error('scheduled OAuth purge failed', { error })
+    hostDiagnostics.error('scheduled OAuth purge failed', { error })
   }
 }
 
-function createSubrequestBudget(limit: number) {
-  let used = 0
-  return {
-    spend: (count = 1) => {
-      used += count
-    },
-    remaining: () => limit - used,
-    used: () => used,
-  }
-}
-type SubrequestBudget = ReturnType<typeof createSubrequestBudget>
-
-/** Count real D1 calls without altering native prepare/bind/batch behavior. */
-function wrapD1WithBudget(db: D1Database, budget: SubrequestBudget): D1Database {
+/**
+ * Count database requests as they execute.
+ *
+ * @param {D1Database} db Native D1 binding used for the maintenance work.
+ * @param {SubrequestBudget} budget Counter shared by the current purge run.
+ * @returns {D1Database} A D1 wrapper that preserves native preparation, binding and execution.
+ */
+const wrapD1WithBudget = function wrapD1WithBudget(db: D1Database, budget: SubrequestBudget): D1Database {
   const reads = new Set(['all', 'first', 'raw', 'run'])
   return new Proxy(db, {
-    get(target, property, receiver) {
-      if (property === 'prepare')
+    get(target, property, receiver): unknown {
+      if (property === 'prepare') {
         return (sql: string) => {
           const statement = Reflect.get(target, 'prepare', receiver).call(target, sql)
           return new Proxy(statement, {
-            get(statementTarget, statementProperty, statementReceiver) {
-              if (statementProperty === 'bind')
+            get(statementTarget, statementProperty, statementReceiver): unknown {
+              if (statementProperty === 'bind') {
                 return (...args: unknown[]) => {
                   const bound = Reflect.get(statementTarget, 'bind', statementReceiver).call(statementTarget, ...args)
                   return new Proxy(bound, {
-                    get(boundTarget, boundProperty, boundReceiver) {
-                      const original = Reflect.get(boundTarget, boundProperty, boundReceiver)
-                      if (typeof boundProperty === 'string' && reads.has(boundProperty))
-                        return async (...values: unknown[]) => {
-                          budget.spend()
+                    get(boundTarget, boundProperty, boundReceiver): unknown {
+                      const original: unknown = Reflect.get(boundTarget, boundProperty, boundReceiver)
+                      if (!Predicate.isFunction(original)) {
+                        return original
+                      }
+                      if (Predicate.isString(boundProperty) && reads.has(boundProperty)) {
+                        // oxlint-disable-next-line typescript/require-await -- Preserve the D1 Promise boundary so sync spend/invocation throws reject and native async failures are adopted.
+                        return async (...values: unknown[]): Promise<unknown> => {
+                          budget.used = Number.increment(budget.used)
                           return original.apply(boundTarget, values)
                         }
-                      return typeof original === 'function' ? original.bind(boundTarget) : original
+                      }
+                      return original.bind(boundTarget)
                     },
                   })
                 }
-              const original = Reflect.get(statementTarget, statementProperty, statementReceiver)
-              return typeof original === 'function' ? original.bind(statementTarget) : original
+              }
+              const original: unknown = Reflect.get(statementTarget, statementProperty, statementReceiver)
+              return Predicate.isFunction(original) ? original.bind(statementTarget) : original
             },
           })
         }
-      if (property === 'batch')
+      }
+      if (property === 'batch') {
         return async (statements: D1PreparedStatement[]) => {
-          budget.spend()
+          budget.used = Number.increment(budget.used)
           return Reflect.get(target, 'batch', receiver).call(target, statements)
         }
-      const original = Reflect.get(target, property, receiver)
-      return typeof original === 'function' ? original.bind(target) : original
+      }
+      const original: unknown = Reflect.get(target, property, receiver)
+      return Predicate.isFunction(original) ? original.bind(target) : original
     },
   })
 }
 
-function wrapCallsWithBudget<T extends object>(target: T, budget: SubrequestBudget): T {
+const wrapCallsWithBudget = function wrapCallsWithBudget<T extends object>(target: T, budget: SubrequestBudget): T {
   return new Proxy(target, {
-    get(object, property, receiver) {
-      const original = Reflect.get(object, property, receiver)
-      if (typeof original !== 'function') return original
-      return (...args: unknown[]) => {
-        budget.spend()
+    get(object, property, receiver): unknown {
+      const original: unknown = Reflect.get(object, property, receiver)
+      if (!Predicate.isFunction(original)) {
+        return original
+      }
+      return (...args: unknown[]): unknown => {
+        budget.used = Number.increment(budget.used)
         return original.apply(object, args)
       }
     },
   })
 }
 
-async function loadCursor(kv: KVNamespace): Promise<string[] | null> {
+const loadCursor = async function loadCursor(kv: KVNamespace): Promise<string[] | undefined> {
   const raw = await kv.get(WIKI_TRASH_PURGE_CURSOR_KV_KEY)
-  if (!raw) return null
+  if (Predicate.isNullish(raw) || String.isEmpty(raw)) {
+    return undefined
+  }
   try {
     const parsed: unknown = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object' || !('workspaceIds' in parsed) || !Array.isArray(parsed.workspaceIds))
-      return null
-    return parsed.workspaceIds.filter((id): id is string => typeof id === 'string')
+    if (!Schema.is(WikiTrashCursor)(parsed)) {
+      return undefined
+    }
+    return parsed.workspaceIds.filter(Predicate.isString)
   } catch {
-    return null
+    return undefined
   }
 }
 
-export async function purgeAllWorkspacesExpiredWikiPages(env: CoreEnvironment): Promise<void> {
-  const budget = createSubrequestBudget(WIKI_TRASH_SUBREQUEST_BUDGET)
-  const kv = wrapCallsWithBudget(env.KV, budget)
-  const cursor = await loadCursor(kv)
-  const { results } = await wrapD1WithBudget(env.DB, budget)
-    .prepare('SELECT DISTINCT workspace_id AS id FROM wiki_pages WHERE deleted_at IS NOT NULL AND deleted_at < ?')
-    .bind(Math.floor(Date.now() / 1000) - WIKI_TRASH_RETENTION_SECONDS)
-    .all<{ id: string }>()
-  const remaining = [...new Set([...(cursor ?? []), ...(results ?? []).map((row) => row.id)])]
-  let purged = 0
-  let failed = 0
-  const failedThisRun = new Set<string>()
-  while (remaining.length > 0 && budget.remaining() >= WIKI_TRASH_MIN_BUDGET_TO_START_WORKSPACE) {
-    const id = remaining[0]
-    if (failedThisRun.has(id)) {
-      if (remaining.every((workspace) => failedThisRun.has(workspace))) break
-      remaining.push(remaining.shift()!)
-      continue
+const drainWikiTrashQueue = Effect.fn('drainWikiTrashQueue')(function* (
+  env: CoreEnvironment,
+  remaining: string[],
+  budget: SubrequestBudget,
+) {
+  const progress = { purged: 0, failedWorkspaces: new Set<string>() }
+  while (
+    remaining.length > progress.failedWorkspaces.size &&
+    budget.limit - budget.used >= WIKI_TRASH_MIN_BUDGET_TO_START_WORKSPACE
+  ) {
+    const [id] = remaining
+    if (progress.failedWorkspaces.has(id)) {
+      remaining.shift()
+      remaining.push(id)
+    } else {
+      const usedBefore = budget.used
+      const ctx: ServiceCtx = {
+        db: wrapD1WithBudget(env.DB, budget),
+        kv: env.KV,
+        r2: wrapCallsWithBudget(env.R2, budget),
+        workspaceId: id,
+        userId: 'cron',
+        role: 'owner',
+      }
+      const result = yield* Effect.result(
+        Effect.tryPromise({ try: async () => purgeExpiredWikiPages(ctx), catch: identity }),
+      )
+      if (Result.isFailure(result)) {
+        progress.failedWorkspaces.add(id)
+        hostDiagnostics.error('scheduled wiki trash purge failed for one workspace', {
+          workspaceId: id,
+          error: result.failure,
+        })
+      } else {
+        progress.purged = Number.increment(progress.purged)
+      }
+      remaining.shift()
+      if (Result.isFailure(result) || result.success.moreExpired) {
+        remaining.push(id)
+      }
+      if (budget.used === usedBefore) {
+        break
+      }
     }
-    const usedBefore = budget.used()
-    const ctx: ServiceCtx = {
-      db: wrapD1WithBudget(env.DB, budget),
-      kv: env.KV,
-      r2: wrapCallsWithBudget(env.R2, budget),
-      workspaceId: id,
-      userId: 'cron',
-      role: 'owner',
-    }
-    try {
-      const result = await purgeExpiredWikiPages(ctx)
-      purged++
-      if (result.moreExpired) remaining.push(remaining.shift()!)
-      else remaining.shift()
-    } catch (error) {
-      failed++
-      failedThisRun.add(id)
-      console.error('scheduled wiki trash purge failed for one workspace', { workspaceId: id, error })
-      remaining.push(remaining.shift()!)
-    }
-    if (budget.used() === usedBefore) break
   }
-  if (remaining.length === 0) await kv.delete(WIKI_TRASH_PURGE_CURSOR_KV_KEY)
-  else await kv.put(WIKI_TRASH_PURGE_CURSOR_KV_KEY, JSON.stringify({ workspaceIds: remaining }))
-  console.log('scheduled wiki trash purge complete', {
+  return progress
+})
+
+export const purgeAllWorkspacesExpiredWikiPages = Effect.fn('purgeAllWorkspacesExpiredWikiPages')(function* (
+  env: CoreEnvironment,
+) {
+  const budget: SubrequestBudget = { limit: WIKI_TRASH_SUBREQUEST_BUDGET, used: 0 }
+  const kv = wrapCallsWithBudget(env.KV, budget)
+  const cursor = yield* Effect.promise(loadCursor.bind(undefined, kv))
+  const { results } = yield* Effect.promise(async () =>
+    wrapD1WithBudget(env.DB, budget)
+      .prepare('SELECT DISTINCT workspace_id AS id FROM wiki_pages WHERE deleted_at IS NOT NULL AND deleted_at < ?')
+      .bind(currentEpochSeconds() - WIKI_TRASH_RETENTION_SECONDS)
+      .all<{ id: string }>(),
+  )
+  const remaining = [...new Set([...(cursor ?? []), ...results.map((row) => row.id)])]
+  const { purged, failedWorkspaces } = yield* drainWikiTrashQueue(env, remaining, budget)
+  const cursorWrite = Array.isArrayEmpty(remaining)
+    ? kv.delete(WIKI_TRASH_PURGE_CURSOR_KV_KEY)
+    : kv.put(WIKI_TRASH_PURGE_CURSOR_KV_KEY, JSON.stringify({ workspaceIds: remaining }))
+  yield* Effect.promise(async () => cursorWrite)
+  hostDiagnostics.log('scheduled wiki trash purge complete', {
     purgedWorkspaces: purged,
-    failedWorkspaces: failed,
+    failedWorkspaces: failedWorkspaces.size,
     remainingWorkspaces: remaining.length,
-    subrequestsUsed: budget.used(),
+    subrequestsUsed: budget.used,
   })
+})
+
+/**
+ * Run Core maintenance with the existing budgets and continuation policy.
+ *
+ * @param {CoreEnvironment} env Core bindings used by the scheduled jobs.
+ * @returns {Effect.Effect<void, unknown>} The completion of the four maintenance jobs.
+ */
+export const runMaintenance = (env: CoreEnvironment): Effect.Effect<void, unknown> => {
+  const jobs = [
+    purgeAllWorkspacesExpiredWikiPages(env),
+    Effect.promise(purgeExpiredOAuthData.bind(undefined, env)),
+    Effect.promise(purgeExpiredRetentionData.bind(undefined, env)),
+    Effect.promise(runFtsDedupeOnce.bind(undefined, env)),
+  ]
+  // Report the first failure while allowing every job that has started to finish.
+  return Effect.forEach(jobs, Effect.forkDetach({ startImmediately: true })).pipe(
+    Effect.flatMap(Fiber.joinAll),
+    Effect.catchDefect(Effect.fail),
+    Effect.asVoid,
+  )
+}
+
+type RetentionTarget = Readonly<{
+  params: Readonly<unknown[]>
+  table: string
+  whereSql: string
+}>
+
+type RetentionProgress = Readonly<{ chunksRemaining: number; totalDeleted: number }>
+
+interface SubrequestBudget {
+  limit: number
+  used: number
 }

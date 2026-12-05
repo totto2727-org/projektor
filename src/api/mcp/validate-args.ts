@@ -1,138 +1,236 @@
-// PROJ-920: validate MCP tool arguments against the tool's JSON `inputSchema` before the
-// handler runs, so a wrongly-typed argument is a -32602 naming the field — never a handler
-// that trips over `input as {...}` and surfaces as -32000 / 500.
-//
-// This covers the JSON Schema subset the hand-written tool schemas actually use: type
-// (string/number/integer/boolean/object/array, or a list of them), nullable, enum,
-// properties/required (recursively), items, min/maxLength, minimum/maximum and
-// min/maxItems. Any other keyword is ignored rather than guessed at. Properties a schema
-// doesn't declare are left alone: services still validate with their Zod schemas, which
-// remain the source of truth for business rules (PROJ-895 will generate these schemas
-// from them).
-//
-// Deliberately lenient where the services already are, so this never rejects a call that
-// used to work: numeric strings pass for number/integer (the Zod schemas use z.coerce),
-// "true"/"1"/"false"/"0"/"" pass for boolean (BooleanQueryParam), and null passes for any optional
-// property (Zod's .nullable().optional() "clear this field" idiom). Everything else that
-// doesn't match the declared type is rejected.
+/*
+ * PROJ-920: validate MCP tool arguments against the tool's JSON `inputSchema` before the
+ * handler runs, so a wrongly-typed argument is a -32602 naming the field — never a handler
+ * that trips over `input as {...}` and surfaces as -32000 / 500.
+ *
+ * This covers the JSON Schema subset the hand-written tool schemas actually use: type
+ * (string/number/integer/boolean/object/array, or a list of them), nullable, enum,
+ * properties/required (recursively), items, min/maxLength, minimum/maximum and
+ * min/maxItems. Any other keyword is ignored rather than guessed at. Properties a schema
+ * doesn't declare are left alone: services still validate with their Zod schemas, which
+ * remain the source of truth for business rules (PROJ-895 will generate these schemas
+ * from them).
+ *
+ * Deliberately lenient where the services already are: numeric strings pass for
+ * number/integer (the Zod schemas use z.coerce), and "true"/"1"/"false"/"0"/"" pass for
+ * boolean (BooleanQueryParam). Optional nullish arguments skip this type check. Handlers receive
+ * the supplied fields and can apply explicit clears. Required-key presence is checked separately
+ * from its value, so a present null must satisfy the declared type or `nullable: true`.
+ */
 
-type Schema = Record<string, unknown>
+import { Array, Iterable, Predicate } from 'effect'
+
+import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+
+type Schema = object &
+  Partial<
+    Record<
+      | 'type'
+      | 'properties'
+      | 'items'
+      | 'enum'
+      | 'nullable'
+      | 'required'
+      | 'minLength'
+      | 'maxLength'
+      | 'minimum'
+      | 'maximum'
+      | 'minItems'
+      | 'maxItems',
+      unknown
+    >
+  >
 
 export interface ArgIssue {
   path: string
   message: string
 }
 
-function typeOf(v: unknown): string {
-  if (v === null) return 'null'
-  if (Array.isArray(v)) return 'array'
-  return typeof v
+const argumentIssue = function argumentIssue(path: string, message: string): ArgIssue {
+  return fieldsInOrder([
+    ['path', path],
+    ['message', message],
+  ])
+}
+
+const typeOf = function typeOf(value: unknown): string {
+  const kind = typeof value
+  if (Predicate.isNullish(value)) {
+    return kind === 'object' ? 'null' : kind
+  }
+  return globalThis.Array.isArray(value) ? 'array' : kind
 }
 
 // Mirrors BooleanQueryParam (schemas/common.ts).
 const BOOLEAN_STRINGS = new Set(['true', '1', 'false', '0', ''])
 
-function isNumericString(v: unknown): boolean {
-  return typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim())
+const isNumericString = function isNumericString(value: unknown): boolean {
+  return Predicate.isString(value) && /^-?\d+(?:\.\d+)?$/u.test(value.trim())
 }
 
-function matchesType(v: unknown, t: string): boolean {
-  switch (t) {
-    case 'boolean':
-      return typeof v === 'boolean' || BOOLEAN_STRINGS.has(v as string)
+const matchesType = function matchesType(value: unknown, type: string): boolean {
+  switch (type) {
+    case 'boolean': {
+      return Predicate.isBoolean(value) || (Predicate.isString(value) && BOOLEAN_STRINGS.has(value))
+    }
     case 'string':
     case 'object':
-    case 'array':
-      return typeOf(v) === t
-    case 'number':
-      return (typeof v === 'number' && Number.isFinite(v)) || isNumericString(v)
-    case 'integer':
-      return (typeof v === 'number' && Number.isInteger(v)) || (isNumericString(v) && Number.isInteger(Number(v)))
-    case 'null':
-      return v === null
-    default:
-      return true // unknown type keyword: don't reject on a guess
+    case 'array': {
+      return typeOf(value) === type
+    }
+    case 'number': {
+      return (Predicate.isNumber(value) && Number.isFinite(value)) || isNumericString(value)
+    }
+    case 'integer': {
+      return (
+        (Predicate.isNumber(value) && Number.isInteger(value)) ||
+        (isNumericString(value) && Number.isInteger(Number(value)))
+      )
+    }
+    case 'null': {
+      return typeOf(value) === 'null'
+    }
+    default: {
+      // Unknown type keyword: don't reject on a guess
+      return true
+    }
   }
 }
 
-function validate(value: unknown, schema: Schema, path: string, issues: ArgIssue[]): void {
-  if (value === null && schema.nullable === true) return
-
-  const declared = schema.type
-  const types = Array.isArray(declared)
-    ? declared.filter((t): t is string => typeof t === 'string')
-    : typeof declared === 'string'
-      ? [declared]
-      : []
-  if (types.length > 0 && !types.some((t) => matchesType(value, t))) {
-    issues.push({ path, message: `must be ${types.join(' or ')}, got ${typeOf(value)}` })
-    return
+const declaredTypes = function declaredTypes(declared: unknown): string[] {
+  if (globalThis.Array.isArray(declared)) {
+    return declared.filter((item) => Predicate.isString(item))
   }
+  return Predicate.isString(declared) ? [declared] : []
+}
 
-  if (Array.isArray(schema.enum) && !schema.enum.some((e) => e === value)) {
-    issues.push({
-      path,
-      message: `must be one of ${schema.enum.map((e) => JSON.stringify(e)).join(', ')}`,
-    })
-    return
+const validateStringLength = function validateStringLength(
+  value: string,
+  schema: Schema,
+  report: (message: string) => void,
+): void {
+  if (Predicate.isNumber(schema.minLength) && value.length < schema.minLength) {
+    report(`must be at least ${schema.minLength} characters`)
   }
-
-  if (typeof value === 'string') {
-    if (typeof schema.minLength === 'number' && value.length < schema.minLength)
-      issues.push({ path, message: `must be at least ${schema.minLength} characters` })
-    if (typeof schema.maxLength === 'number' && value.length > schema.maxLength)
-      issues.push({ path, message: `must be at most ${schema.maxLength} characters` })
+  if (Predicate.isNumber(schema.maxLength) && value.length > schema.maxLength) {
+    report(`must be at most ${schema.maxLength} characters`)
   }
+}
 
-  if (typeof value === 'number' || isNumericString(value)) {
-    const n = Number(value)
-    if (typeof schema.minimum === 'number' && n < schema.minimum)
-      issues.push({ path, message: `must be >= ${schema.minimum}` })
-    if (typeof schema.maximum === 'number' && n > schema.maximum)
-      issues.push({ path, message: `must be <= ${schema.maximum}` })
+const validateNumericRange = function validateNumericRange(
+  value: number,
+  schema: Schema,
+  report: (message: string) => void,
+): void {
+  if (Predicate.isNumber(schema.minimum) && value < schema.minimum) {
+    report(`must be >= ${schema.minimum}`)
   }
+  if (Predicate.isNumber(schema.maximum) && value > schema.maximum) {
+    report(`must be <= ${schema.maximum}`)
+  }
+}
 
-  if (Array.isArray(value)) {
-    if (typeof schema.minItems === 'number' && value.length < schema.minItems)
-      issues.push({ path, message: `must have at least ${schema.minItems} items` })
-    if (typeof schema.maxItems === 'number' && value.length > schema.maxItems)
-      issues.push({ path, message: `must have at most ${schema.maxItems} items` })
-    const items = schema.items
-    if (items && typeof items === 'object' && !Array.isArray(items)) {
-      value.forEach((item, i) => {
-        validate(item, items as Schema, `${path}[${i}]`, issues)
+class ArgumentValidator {
+  public issues: ArgIssue[] = []
+
+  private validateArray(value: unknown[], schema: Schema, path: string): void {
+    if (Predicate.isNumber(schema.minItems) && value.length < schema.minItems) {
+      this.issues.push(argumentIssue(path, `must have at least ${schema.minItems} items`))
+    }
+    if (Predicate.isNumber(schema.maxItems) && value.length > schema.maxItems) {
+      this.issues.push(argumentIssue(path, `must have at most ${schema.maxItems} items`))
+    }
+    const { items } = schema
+    if (Predicate.isObject(items)) {
+      value.forEach((item, index) => {
+        this.validateValue(item, items, `${path}[${index}]`)
       })
     }
   }
 
-  if (typeOf(value) === 'object') {
-    validateObject(value as Record<string, unknown>, schema, path, issues)
-  }
-}
-
-function validateObject(obj: Record<string, unknown>, schema: Schema, path: string, issues: ArgIssue[]): void {
-  const props =
-    schema.properties && typeof schema.properties === 'object' ? (schema.properties as Record<string, Schema>) : {}
-  const prefix = path ? `${path}.` : ''
-  if (Array.isArray(schema.required)) {
-    for (const key of schema.required) {
-      if (typeof key === 'string' && obj[key] === undefined) {
-        issues.push({ path: `${prefix}${key}`, message: 'is required' })
-      }
+  private validateScalarConstraints(value: unknown, schema: Schema, path: string): void {
+    const report = (message: string): void => {
+      this.issues.push(argumentIssue(path, message))
+    }
+    if (Predicate.isString(value)) {
+      validateStringLength(value, schema, report)
+    }
+    if (Predicate.isNumber(value) || isNumericString(value)) {
+      validateNumericRange(Number(value), schema, report)
     }
   }
-  const required = new Set(Array.isArray(schema.required) ? schema.required : [])
-  for (const [key, sub] of Object.entries(props)) {
-    const v = obj[key]
-    if (v === undefined || !sub || typeof sub !== 'object') continue
-    if (v === null && !required.has(key)) continue // optional field cleared
-    validate(v, sub, `${prefix}${key}`, issues)
+
+  private hasTypeOrEnumIssue(value: unknown, schema: Schema, path: string): boolean {
+    if (typeOf(value) === 'null' && schema.nullable === true) {
+      return true
+    }
+
+    const types = declaredTypes(schema.type)
+    if (Array.isArrayNonEmpty(types) && !types.some((type) => matchesType(value, type))) {
+      this.issues.push(argumentIssue(path, `must be ${types.join(' or ')}, got ${typeOf(value)}`))
+      return true
+    }
+
+    if (globalThis.Array.isArray(schema.enum) && !schema.enum.some((allowed) => allowed === value)) {
+      this.issues.push(
+        argumentIssue(path, `must be one of ${schema.enum.map((allowed) => JSON.stringify(allowed)).join(', ')}`),
+      )
+      return true
+    }
+    return false
+  }
+
+  private validateValue(value: unknown, schema: Schema, path: string): void {
+    if (this.hasTypeOrEnumIssue(value, schema, path)) {
+      return
+    }
+
+    if (globalThis.Array.isArray(value)) {
+      this.validateArray(value, schema, path)
+    }
+    this.validateScalarConstraints(value, schema, path)
+    if (Predicate.isObject(value)) {
+      this.validateObject(value, schema, path)
+    }
+  }
+
+  public validateObject(obj: Record<string, unknown>, schema: Schema, path: string): void {
+    const props = Predicate.isObjectOrArray(schema.properties) ? schema.properties : {}
+    const prefix = path ? `${path}.` : ''
+    if (globalThis.Array.isArray(schema.required)) {
+      Iterable.forEach(schema.required, (key) => {
+        if (Predicate.isString(key) && !Object.hasOwn(obj, key)) {
+          this.issues.push(argumentIssue(`${prefix}${key}`, 'is required'))
+        }
+      })
+    }
+    const required = new Set(globalThis.Array.isArray(schema.required) ? schema.required : [])
+    Iterable.forEach(Object.entries<unknown>(props), ([key, sub]) => {
+      const value = obj[key]
+      if (!Object.hasOwn(obj, key) || !Predicate.isObjectOrArray(sub)) {
+        return
+      }
+      if (Predicate.isNullish(value) && !required.has(key)) {
+        // A handler can use a supplied null to clear a field.
+        return
+      }
+      this.validateValue(value, sub, `${prefix}${key}`)
+    })
   }
 }
 
-/** Validate a tool call's `arguments` object against the tool's inputSchema. */
-export function validateToolArgs(inputSchema: Schema, args: Record<string, unknown>): ArgIssue[] {
-  const issues: ArgIssue[] = []
-  validateObject(args, inputSchema, '', issues)
-  return issues
+/**
+ * Validate a tool call's `arguments` object against the tool's inputSchema.
+ *
+ * @param {Record<string, unknown>} inputSchema The tool schema to apply at the MCP boundary.
+ * @param {Record<string, unknown>} args The parsed arguments received from the caller.
+ * @returns {ArgIssue[]} The failed checks with their argument paths. An empty list means the arguments passed.
+ */
+export const validateToolArgs = function validateToolArgs(
+  inputSchema: Record<string, unknown>,
+  args: Record<string, unknown>,
+): ArgIssue[] {
+  const validator = new ArgumentValidator()
+  validator.validateObject(args, inputSchema, '')
+  return validator.issues
 }

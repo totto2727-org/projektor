@@ -1,137 +1,203 @@
+import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq } from 'drizzle-orm'
-import { Effect } from 'effect'
+import { Crypto, Predicate, Effect } from 'effect'
+import { flattenError } from 'zod'
 
-import type { WorkspaceBrand } from '#db'
-import { drizzle, schema } from '#db'
-import * as data from '#services'
-import { buildMcpAddCommand } from '#types'
-
-import { IdSchema } from '../../contracts/inputs/common'
+import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
+import { IdSchema } from '#contracts/inputs/common.ts'
 import {
   CreateTokenSchema,
   CreateWorkspaceSchema,
   InviteMemberSchema,
   UpdateRoleSchema,
-  UpdateWorkspaceBrandSchema,
   UpdateWorkspaceSchema,
-} from '../../contracts/inputs/workspaces'
-import { buildDefaultCustomFieldStatements } from './custom-fields'
-import {
-  ConflictError,
-  ForbiddenError,
-  NotFoundError,
-  PayloadTooLargeError,
-  UnsupportedMediaTypeError,
-  ValidationError,
-} from './errors'
-import { prepareQuery } from './sql'
-import { buildDefaultTaskStatusStatements } from './task-statuses'
-import { buildDefaultTaskTypeStatements } from './task-types'
-import type { ServiceCtx } from './types'
-import { buildDefaultWikiTemplateStatements } from './wiki'
+} from '#contracts/inputs/workspaces.ts'
+import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
+import { drizzle, schema } from '#db'
+import * as data from '#services'
+import { issueWorkspaceToken } from '#services/workspace-token.ts'
+import { buildMcpAddCommand } from '#types'
 
-async function sha256hex(s: string): Promise<string> {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))
-  return Array.from(new Uint8Array(buf))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('')
+import { commandUuid } from './command-uuid.ts'
+import { buildDefaultCustomFieldStatements } from './custom-fields.ts'
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
+import { deleteR2Keys } from './r2-delete.ts'
+import { prepareQuery } from './sql.ts'
+import { buildDefaultTaskStatusStatements } from './task-statuses.ts'
+import { buildDefaultTaskTypeStatements } from './task-types.ts'
+import type { ServiceCtx } from './types.ts'
+import { buildDefaultWikiTemplateStatements } from './wiki.ts'
+import { getWorkspaceBrandLogoR2Key } from './workspace-brand.ts'
+
+export const listWorkspaces = Effect.fn('listWorkspaces')(function* (
+  db: D1Database,
+  principal: { user: { id: string }; tokenWorkspaceId: string | null | undefined },
+) {
+  const memberships = yield* data.listWorkspaces(db, principal.user.id)
+  return Predicate.isNotNullish(principal.tokenWorkspaceId)
+    ? memberships.filter((workspace) => workspace.id === principal.tokenWorkspaceId)
+    : memberships
+})
+
+interface WorkspaceIdentity {
+  id: string
+  name: string
+  slug: string
 }
 
-export async function listWorkspaces(db: D1Database, userId: string) {
-  return Effect.runPromise(data.listWorkspaces(db, userId))
+interface WorkspaceWithMembers extends WorkspaceIdentity {
+  members: data.WorkspaceMember[]
+  currentUserRole: ServiceCtx['role']
 }
 
-export async function createWorkspace(db: D1Database, userId: string, input: unknown) {
+const workspaceUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
+
+export const initializeWorkspace = Effect.fn('initializeWorkspace')(function* (
+  db: D1Database,
+  userId: string,
+  input: unknown,
+): Effect.fn.Return<WorkspaceIdentity, unknown, Crypto.Crypto> {
   const parsed = CreateWorkspaceSchema.safeParse(input)
-  if (!parsed.success) throw new ValidationError(parsed.error.flatten())
+  if (!parsed.success) {
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
+  }
   const { name, slug } = parsed.data
 
   const orm = drizzle(db, { schema })
-  const existing = await orm
-    .select({ id: schema.workspaces.id })
-    .from(schema.workspaces)
-    .where(eq(schema.workspaces.slug, slug))
-    .get()
-  if (existing) throw new ConflictError('Slug already taken')
+  const existing = yield* Effect.promise(async () =>
+    orm.select({ id: schema.workspaces.id }).from(schema.workspaces).where(eq(schema.workspaces.slug, slug)).get(),
+  )
+  if (existing) {
+    return yield* Effect.fail(new ConflictError('Slug already taken'))
+  }
 
-  const id = crypto.randomUUID()
-  const now = Math.floor(Date.now() / 1000)
-  await db.batch([
-    prepareQuery(db, orm.insert(schema.workspaces).values({ id, name, slug, createdAt: now }).toSQL()),
+  const id = yield* commandUuid
+  const now = currentEpochSeconds()
+  const statements = [
+    prepareQuery(db, orm.insert(schema.workspaces).values({ createdAt: now, id, name, slug }).toSQL()),
     prepareQuery(
       db,
-      orm.insert(schema.workspaceMembers).values({ workspaceId: id, userId, role: 'owner', joinedAt: now }).toSQL(),
+      orm.insert(schema.workspaceMembers).values({ joinedAt: now, role: 'owner', userId, workspaceId: id }).toSQL(),
     ),
-    ...buildDefaultTaskTypeStatements(db, id),
-    ...buildDefaultTaskStatusStatements(db, id),
-    ...buildDefaultCustomFieldStatements(db, id),
-    ...buildDefaultWikiTemplateStatements(db, id, userId),
-  ])
+    ...(yield* buildDefaultTaskTypeStatements(db, id)),
+    ...(yield* buildDefaultTaskStatusStatements(db, id)),
+    ...(yield* buildDefaultCustomFieldStatements(db, id)),
+    ...(yield* buildDefaultWikiTemplateStatements(db, id, userId)),
+  ]
+  yield* Effect.promise(async () => db.batch(statements))
 
   return { id, name, slug }
+}, Effect.uninterruptible)
+
+export const createWorkspace = async function createWorkspace(
+  db: D1Database,
+  userId: string,
+  input: unknown,
+): Promise<WorkspaceIdentity> {
+  // oxlint-disable-next-line rules/no-effect-runtime-run -- Provisioning awaits workspace creation and recovers from a concurrent slug conflict.
+  return Effect.runPromise(initializeWorkspace(db, userId, input).pipe(Effect.provide(BrowserCrypto.layer)))
 }
 
-export async function getWorkspaceWithMembers(
+export const getWorkspaceWithMembers = Effect.fn('getWorkspaceWithMembers')(function* (
   ctx: ServiceCtx,
-  workspace: Readonly<{ id: string; name: string; slug: string }>,
-) {
-  const members = await Effect.runPromise(data.listWorkspaceMembers(ctx.db, ctx.workspaceId))
-  return { ...workspace, members, currentUserRole: ctx.role }
-}
+  workspace: Readonly<WorkspaceIdentity>,
+): Effect.fn.Return<WorkspaceWithMembers, unknown> {
+  const members = yield* data.listWorkspaceMembers(ctx.db, ctx.workspaceId)
+  return {
+    ...workspace,
+    ...fieldsInOrder([
+      ['members', members],
+      ['currentUserRole', ctx.role],
+    ]),
+  }
+})
 
-export async function updateWorkspace(ctx: ServiceCtx, input: unknown) {
-  if (ctx.role === 'member' || ctx.role === 'viewer') throw new ForbiddenError()
+export const updateWorkspace = async function updateWorkspace(
+  ctx: ServiceCtx,
+  input: unknown,
+): Promise<{ ok: boolean }> {
+  if (ctx.role === 'member' || ctx.role === 'viewer') {
+    throw new ForbiddenError()
+  }
   const parsed = UpdateWorkspaceSchema.safeParse(input)
-  if (!parsed.success) throw new ValidationError(parsed.error.flatten())
+  if (!parsed.success) {
+    throw new ValidationError(flattenError(parsed.error))
+  }
   const orm = drizzle(ctx.db, { schema })
   await orm.update(schema.workspaces).set({ name: parsed.data.name }).where(eq(schema.workspaces.id, ctx.workspaceId))
   return { ok: true }
 }
 
-export async function inviteMember(ctx: ServiceCtx, input: unknown) {
-  if (ctx.role === 'member' || ctx.role === 'viewer') throw new ForbiddenError()
+export const inviteMember = Effect.fn('inviteMember')(function* (
+  ctx: ServiceCtx,
+  input: unknown,
+): Effect.fn.Return<{ ok: boolean }, unknown> {
+  if (ctx.role === 'member' || ctx.role === 'viewer') {
+    return yield* Effect.fail(new ForbiddenError())
+  }
   const parsed = InviteMemberSchema.safeParse(input)
-  if (!parsed.success) throw new ValidationError(parsed.error.flatten())
+  if (!parsed.success) {
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
+  }
   const { email, role: newRole } = parsed.data
-  const now = Math.floor(Date.now() / 1000)
+  const now = currentEpochSeconds()
 
   const orm = drizzle(ctx.db, { schema })
-  let user = await orm.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email)).get()
+  const user = yield* Effect.promise(async () =>
+    orm.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email)).get(),
+  )
+  const userId = user ? user.id : yield* workspaceUuid
   if (!user) {
-    const newId = crypto.randomUUID()
-    await orm.insert(schema.users).values({ id: newId, email, name: email.split('@')[0], createdAt: now })
-    user = { id: newId }
+    yield* Effect.promise(async () =>
+      orm.insert(schema.users).values({ id: userId, email, name: email.split('@')[0], createdAt: now }),
+    )
   }
 
-  const existing = await orm
-    .select({ workspaceId: schema.workspaceMembers.workspaceId })
-    .from(schema.workspaceMembers)
-    .where(and(eq(schema.workspaceMembers.workspaceId, ctx.workspaceId), eq(schema.workspaceMembers.userId, user.id)))
-    .get()
-  if (existing) throw new ConflictError('Already a member')
+  const existing = yield* Effect.promise(async () =>
+    orm
+      .select({ workspaceId: schema.workspaceMembers.workspaceId })
+      .from(schema.workspaceMembers)
+      .where(and(eq(schema.workspaceMembers.workspaceId, ctx.workspaceId), eq(schema.workspaceMembers.userId, userId)))
+      .get(),
+  )
+  if (existing) {
+    return yield* Effect.fail(new ConflictError('Already a member'))
+  }
 
-  await orm
-    .insert(schema.workspaceMembers)
-    .values({ workspaceId: ctx.workspaceId, userId: user.id, role: newRole, joinedAt: now })
-  // PROJ-436: re-inviting a previously-removed user clears their removal tombstone, so
-  // provisioning can re-add them again if config (ADMIN_EMAILS etc) says it should.
-  await orm
-    .delete(schema.provisioningRemovals)
-    .where(
-      and(
-        eq(schema.provisioningRemovals.workspaceId, ctx.workspaceId),
-        eq(schema.provisioningRemovals.userId, user.id),
+  yield* Effect.promise(async () =>
+    orm.insert(schema.workspaceMembers).values({ workspaceId: ctx.workspaceId, userId, role: newRole, joinedAt: now }),
+  )
+  /*
+   * PROJ-436: re-inviting a previously-removed user clears their removal tombstone, so
+   * provisioning can re-add them again if config (ADMIN_EMAILS etc) says it should.
+   */
+  yield* Effect.promise(async () =>
+    orm
+      .delete(schema.provisioningRemovals)
+      .where(
+        and(
+          eq(schema.provisioningRemovals.workspaceId, ctx.workspaceId),
+          eq(schema.provisioningRemovals.userId, userId),
+        ),
       ),
-    )
+  )
   return { ok: true }
-}
+}, Effect.uninterruptible)
 
-export async function removeMember(ctx: ServiceCtx, targetUserId: string) {
+export const removeMember = async function removeMember(
+  ctx: ServiceCtx,
+  targetUserId: string,
+): Promise<{ ok: boolean }> {
   const idCheck = IdSchema.safeParse(targetUserId)
-  if (!idCheck.success) throw new ValidationError({ formErrors: idCheck.error.flatten().formErrors, fieldErrors: {} })
-  if (ctx.role !== 'owner') throw new ForbiddenError()
+  if (!idCheck.success) {
+    throw new ValidationError(validationIssues(flattenError(idCheck.error).formErrors, {}))
+  }
+  if (ctx.role !== 'owner') {
+    throw new ForbiddenError()
+  }
   if (ctx.userId === targetUserId) {
-    throw new ValidationError({ formErrors: ['Cannot remove yourself as owner'], fieldErrors: {} })
+    throw new ValidationError(validationIssues(['Cannot remove yourself as owner'], {}))
   }
   const orm = drizzle(ctx.db, { schema })
   await orm
@@ -139,27 +205,39 @@ export async function removeMember(ctx: ServiceCtx, targetUserId: string) {
     .where(
       and(eq(schema.workspaceMembers.workspaceId, ctx.workspaceId), eq(schema.workspaceMembers.userId, targetUserId)),
     )
-  // PROJ-436: tombstone the removal so ensureUserProvisioned (ADMIN_EMAILS / AUTO_JOIN_ROLE /
-  // WORKSPACE_DOMAIN_MAP) doesn't silently re-add this user once their provisioning cache
-  // expires. Cleared by inviteMember above.
+  /*
+   * PROJ-436: tombstone the removal so ensureUserProvisioned (ADMIN_EMAILS / AUTO_JOIN_ROLE /
+   * WORKSPACE_DOMAIN_MAP) doesn't silently re-add this user once their provisioning cache
+   * expires. Cleared by inviteMember above.
+   */
   await orm
     .insert(schema.provisioningRemovals)
-    .values({
-      workspaceId: ctx.workspaceId,
-      userId: targetUserId,
-      removedAt: Math.floor(Date.now() / 1000),
-    })
+    .values(
+      fieldsInOrder([
+        ['workspaceId', ctx.workspaceId],
+        ['userId', targetUserId],
+        ['removedAt', currentEpochSeconds()],
+      ]),
+    )
     .onConflictDoUpdate({
       target: [schema.provisioningRemovals.workspaceId, schema.provisioningRemovals.userId],
-      set: { removedAt: Math.floor(Date.now() / 1000) },
+      set: { removedAt: currentEpochSeconds() },
     })
   return { ok: true }
 }
 
-export async function updateMemberRole(ctx: ServiceCtx, targetUserId: string, input: unknown) {
-  if (ctx.role !== 'owner') throw new ForbiddenError()
+export const updateMemberRole = async function updateMemberRole(
+  ctx: ServiceCtx,
+  targetUserId: string,
+  input: unknown,
+): Promise<{ ok: boolean }> {
+  if (ctx.role !== 'owner') {
+    throw new ForbiddenError()
+  }
   const parsed = UpdateRoleSchema.safeParse(input)
-  if (!parsed.success) throw new ValidationError(parsed.error.flatten())
+  if (!parsed.success) {
+    throw new ValidationError(flattenError(parsed.error))
+  }
   const orm = drizzle(ctx.db, { schema })
   await orm
     .update(schema.workspaceMembers)
@@ -170,48 +248,70 @@ export async function updateMemberRole(ctx: ServiceCtx, targetUserId: string, in
   return { ok: true }
 }
 
-export async function createToken(ctx: ServiceCtx, input: unknown) {
-  if (ctx.role === 'member' || ctx.role === 'viewer') throw new ForbiddenError()
+interface CreatedWorkspaceToken {
+  id: string
+  token: string
+  name: string
+  scopes: ReturnType<typeof CreateTokenSchema.parse>['scopes']
+  expiresAt: number | null
+}
+
+export const createToken = Effect.fn('createToken')(function* (
+  ctx: ServiceCtx,
+  input: unknown,
+): Effect.fn.Return<CreatedWorkspaceToken, unknown> {
+  if (ctx.role === 'member' || ctx.role === 'viewer') {
+    return yield* Effect.fail(new ForbiddenError())
+  }
   const parsed = CreateTokenSchema.safeParse(input)
-  if (!parsed.success) throw new ValidationError(parsed.error.flatten())
+  if (!parsed.success) {
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
+  }
   const { name, scopes, expiresInDays } = parsed.data
 
-  const tokenBytes = crypto.getRandomValues(new Uint8Array(32))
-  const token =
-    'pk_' +
-    Array.from(tokenBytes)
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('')
-  const hash = await sha256hex(token)
+  const { token, hash } = yield* issueWorkspaceToken().pipe(Effect.provide(BrowserCrypto.layer))
 
-  const id = crypto.randomUUID()
-  const now = Math.floor(Date.now() / 1000)
-  const expiresAt = expiresInDays ? now + expiresInDays * 86400 : null
+  const id = yield* workspaceUuid
+  const now = currentEpochSeconds()
+  const expiresAt = Predicate.isNotNullish(expiresInDays) ? now + expiresInDays * SECONDS_PER_DAY : undefined
 
   const orm = drizzle(ctx.db, { schema })
-  await orm.insert(schema.apiTokens).values({
-    id,
-    workspaceId: ctx.workspaceId,
-    userId: ctx.userId,
-    name,
-    tokenHash: hash,
-    scopes,
-    expiresAt,
-    createdAt: now,
-  })
+  yield* Effect.promise(async () =>
+    orm.insert(schema.apiTokens).values(
+      fieldsInOrder([
+        ['id', id],
+        ['workspaceId', ctx.workspaceId],
+        ['userId', ctx.userId],
+        ['name', name],
+        ['tokenHash', hash],
+        ['scopes', scopes],
+        ['expiresAt', expiresAt],
+        ['createdAt', now],
+      ]),
+    ),
+  )
 
-  return { id, token, name, scopes, expiresAt }
-}
+  // oxlint-disable-next-line unicorn/no-null -- Nonexpiring tokens include expiresAt as null in the creation response.
+  return { id, token, name, scopes, expiresAt: expiresAt ?? null }
+}, Effect.uninterruptible)
 
-export async function listTokens(ctx: ServiceCtx) {
-  if (ctx.role === 'member' || ctx.role === 'viewer') throw new ForbiddenError()
-  return Effect.runPromise(data.listWorkspaceTokenMetadata(ctx.db, ctx.workspaceId))
-}
+export const listTokens = Effect.fn('listTokens')(function* (
+  ctx: ServiceCtx,
+): Effect.fn.Return<data.WorkspaceTokenMetadata[], unknown> {
+  if (ctx.role === 'member' || ctx.role === 'viewer') {
+    return yield* Effect.fail(new ForbiddenError())
+  }
+  return yield* data.listWorkspaceTokenMetadata(ctx.db, ctx.workspaceId)
+})
 
-export async function revokeToken(ctx: ServiceCtx, tokenId: string) {
-  if (ctx.role === 'member' || ctx.role === 'viewer') throw new ForbiddenError()
-  // PROJ-923: agent_sessions.token_id is ON DELETE SET NULL, which D1 doesn't
-  // guarantee (PROJ-407) — null it explicitly in the same batch.
+export const revokeToken = async function revokeToken(ctx: ServiceCtx, tokenId: string): Promise<{ ok: boolean }> {
+  if (ctx.role === 'member' || ctx.role === 'viewer') {
+    throw new ForbiddenError()
+  }
+  /*
+   * PROJ-923: agent_sessions.token_id is ON DELETE SET NULL, which D1 doesn't
+   * guarantee (PROJ-407) — null it explicitly in the same batch.
+   */
   await ctx.db.batch([
     ctx.db
       .prepare(
@@ -227,7 +327,7 @@ export async function revokeToken(ctx: ServiceCtx, tokenId: string) {
 // PROJ-923: ?1 = workspace id. Children before parents.
 const WS_PAGES = 'SELECT id FROM wiki_pages WHERE workspace_id = ?1'
 const WS_GROUPS = 'SELECT id FROM user_groups WHERE workspace_id = ?1'
-const WORKSPACE_CLEANUP_SQL: readonly string[] = [
+const WORKSPACE_CLEANUP_SQL: Readonly<string[]> = [
   'DELETE FROM wiki_fts WHERE workspace_id = ?1',
   'DELETE FROM issues_fts WHERE workspace_id = ?1',
   'DELETE FROM share_tokens WHERE workspace_id = ?1',
@@ -266,7 +366,26 @@ const WORKSPACE_CLEANUP_SQL: readonly string[] = [
   'DELETE FROM workspaces WHERE id = ?1',
 ]
 
-export async function deleteWorkspace(
+const deleteWorkspaceData = async function deleteWorkspaceData(ctx: ServiceCtx, logoKey: string): Promise<void> {
+  const queryResult = await ctx.db
+    .prepare("SELECT r2_key AS k FROM attachments WHERE workspace_id = ?1 AND kind = 'file' AND r2_key IS NOT NULL")
+    .bind(ctx.workspaceId)
+    .all<{ k: string }>()
+  const r2Keys = queryResult.results.map((result) => result.k)
+  await ctx.db.batch(WORKSPACE_CLEANUP_SQL.map((sql) => ctx.db.prepare(sql).bind(ctx.workspaceId)))
+  await deleteR2Keys(ctx.r2, r2Keys, (error) => {
+    hostDiagnostics.error('deleteWorkspace: R2 cleanup failed', { err: String(error) })
+  })
+  if (Predicate.isTruthy(logoKey)) {
+    try {
+      await ctx.r2.delete(logoKey)
+    } catch {
+      // Workspace deletion has committed. A failed logo cleanup cannot roll it back.
+    }
+  }
+}
+
+export const deleteWorkspace = async function deleteWorkspace(
   ctx: ServiceCtx,
   pathSlug: string,
   defaultWorkspaceSlug: string,
@@ -282,203 +401,71 @@ export async function deleteWorkspace(
     .where(eq(schema.workspaces.id, ctx.workspaceId))
     .get()
 
-  if (!ws) throw new NotFoundError('Workspace not found')
+  if (!ws) {
+    throw new NotFoundError('Workspace not found')
+  }
 
-  // PROJ-437: ctx.workspaceId is resolved from the X-Workspace-Slug header (or Host
-  // subdomain), not the URL's :slug — without this check a caller whose header names
-  // workspace A but whose URL names workspace B would silently delete A instead of B.
+  /*
+   * PROJ-437: ctx.workspaceId is resolved from the X-Workspace-Slug header (or Host
+   * subdomain), not the URL's :slug — without this check a caller whose header names
+   * workspace A but whose URL names workspace B would silently delete A instead of B.
+   */
   if (ws.slug !== pathSlug) {
     throw new NotFoundError('Workspace not found')
   }
 
   if (ws.slug === defaultWorkspaceSlug) {
-    throw new ValidationError({
-      formErrors: ['Cannot delete the default workspace'],
-      fieldErrors: {},
-    })
+    throw new ValidationError(validationIssues(['Cannot delete the default workspace'], {}))
   }
 
   const projectCount = await orm.$count(schema.projects, eq(schema.projects.workspaceId, ctx.workspaceId))
 
-  if (projectCount > 0) {
+  if (Predicate.isTruthy(projectCount)) {
     throw new ConflictError('Delete all projects before deleting the workspace')
   }
 
-  const brand = await readBrand(ctx)
-  // PROJ-923: every table hanging off the workspace is cleaned up explicitly — D1
-  // doesn't guarantee the FK cascades (PROJ-407), and FTS mirrors / R2 objects have no
-  // FK at all. Projects are already gone (checked above), so this is workspace-level
-  // data only. Set-based, constant statement count, one atomic batch; R2 after commit.
-  const r2Keys = (
-    await ctx.db
-      .prepare("SELECT r2_key AS k FROM attachments WHERE workspace_id = ?1 AND kind = 'file' AND r2_key IS NOT NULL")
-      .bind(ctx.workspaceId)
-      .all<{ k: string }>()
-  ).results.map((r) => r.k)
-  await ctx.db.batch(WORKSPACE_CLEANUP_SQL.map((sql) => ctx.db.prepare(sql).bind(ctx.workspaceId)))
-  for (let i = 0; i < r2Keys.length; i += 1000) {
-    try {
-      await ctx.r2.delete(r2Keys.slice(i, i + 1000))
-    } catch (err) {
-      console.error('deleteWorkspace: R2 cleanup failed', { err: String(err) })
-    }
-  }
-  if (brand.logoR2Key) {
-    try {
-      await ctx.r2.delete(brand.logoR2Key)
-    } catch {}
-  }
+  const logoKey = await getWorkspaceBrandLogoR2Key(ctx.db, ctx.workspaceId)
+  /*
+   * PROJ-923: every table hanging off the workspace is cleaned up explicitly — D1
+   * doesn't guarantee the FK cascades (PROJ-407), and FTS mirrors / R2 objects have no
+   * FK at all. Projects are already gone (checked above), so this is workspace-level
+   * data only. Set-based, constant statement count, one atomic batch; R2 after commit.
+   */
+  await deleteWorkspaceData(ctx, logoKey ?? '')
   return { ok: true }
 }
 
-export async function getWorkspaceMcpInfo(
+export const getWorkspaceMcpInfo = function getWorkspaceMcpInfo(
   _ctx: ServiceCtx,
   workspace: Readonly<{ id: string; slug: string }>,
   origin: string,
-): Promise<{
+): {
   mcpUrl: string
   workspaceId: string
   workspaceSlug: string
   mcpAddCommandTemplate: string
-}> {
+} {
   const mcpUrl = `${origin}/mcp/${workspace.id}`
   const mcpAddCommandTemplate = buildMcpAddCommand({
     workspaceSlug: workspace.slug,
     mcpUrl,
     token: '{{TOKEN}}',
   })
-  return {
-    mcpUrl,
-    workspaceId: workspace.id,
-    workspaceSlug: workspace.slug,
-    mcpAddCommandTemplate,
-  }
+  return fieldsInOrder([
+    ['mcpUrl', mcpUrl],
+    ['workspaceId', workspace.id],
+    ['workspaceSlug', workspace.slug],
+    ['mcpAddCommandTemplate', mcpAddCommandTemplate],
+  ])
 }
 
-export interface WorkspaceBrandDto {
-  displayName: string | null
-  accent: string | null
-  onAccent: string | null
-  fontFamily: string | null
-  fontUrl: string | null
-  logoUrl: string | null
-}
-
-function requireBrandWrite(ctx: ServiceCtx): void {
-  if (ctx.role !== 'owner' && ctx.role !== 'admin') throw new ForbiddenError()
-}
-
-async function readBrand(ctx: ServiceCtx): Promise<WorkspaceBrand> {
-  return Effect.runPromise(data.readWorkspaceBrand(ctx.db, ctx.workspaceId))
-}
-
-async function writeBrand(ctx: ServiceCtx, brand: WorkspaceBrand): Promise<void> {
-  const orm = drizzle(ctx.db, { schema })
-  await orm.update(schema.workspaces).set({ brand }).where(eq(schema.workspaces.id, ctx.workspaceId))
-}
-
-function toBrandDto(brand: WorkspaceBrand, workspaceSlug: string): WorkspaceBrandDto {
-  return {
-    displayName: brand.displayName ?? null,
-    accent: brand.accent ?? null,
-    onAccent: brand.onAccent ?? null,
-    fontFamily: brand.fontFamily ?? null,
-    fontUrl: brand.fontUrl ?? null,
-    logoUrl: brand.logoR2Key ? `/api/workspaces/${workspaceSlug}/brand/logo` : null,
-  }
-}
-
-export async function getWorkspaceBrand(ctx: ServiceCtx, workspaceSlug: string): Promise<WorkspaceBrandDto> {
-  return toBrandDto(await readBrand(ctx), workspaceSlug)
-}
-
-export async function getWorkspaceBrandForShare(
-  db: D1Database,
-  workspaceId: string,
-  workspaceSlug: string,
-): Promise<WorkspaceBrandDto> {
-  return toBrandDto(await Effect.runPromise(data.readWorkspaceBrand(db, workspaceId)), workspaceSlug)
-}
-
-export async function getWorkspaceBrandLogoR2Key(db: D1Database, workspaceId: string): Promise<string | null> {
-  return (await Effect.runPromise(data.readWorkspaceBrand(db, workspaceId))).logoR2Key ?? null
-}
-
-const BRAND_FIELDS = ['displayName', 'accent', 'onAccent', 'fontFamily', 'fontUrl'] as const
-
-export async function updateWorkspaceBrand(
-  ctx: ServiceCtx,
-  workspaceSlug: string,
-  input: unknown,
-): Promise<WorkspaceBrandDto> {
-  requireBrandWrite(ctx)
-  const parsed = UpdateWorkspaceBrandSchema.safeParse(input)
-  if (!parsed.success) throw new ValidationError(parsed.error.flatten())
-
-  const current = await readBrand(ctx)
-  const next: WorkspaceBrand = { ...current }
-  for (const key of BRAND_FIELDS) {
-    if (!(key in parsed.data)) continue
-    const value = parsed.data[key]
-    if (value === null || value === undefined) delete next[key]
-    else next[key] = value
-  }
-
-  await writeBrand(ctx, next)
-  return toBrandDto(next, workspaceSlug)
-}
-
-const MAX_LOGO_SIZE = 2 * 1024 * 1024
-const ALLOWED_LOGO_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
-
-export async function uploadWorkspaceLogo(
-  ctx: ServiceCtx,
-  file: Readonly<{ size: number; type: string; arrayBuffer: () => Promise<ArrayBuffer> }>,
-): Promise<{ ok: true }> {
-  requireBrandWrite(ctx)
-  if (file.size > MAX_LOGO_SIZE) throw new PayloadTooLargeError('Logo too large (max 2 MB)')
-  const contentType = file.type || ''
-  if (!ALLOWED_LOGO_TYPES.has(contentType)) {
-    throw new UnsupportedMediaTypeError('Logo must be PNG, JPEG or WebP')
-  }
-
-  const current = await readBrand(ctx)
-  const r2Key = `${ctx.workspaceId}/brand-logo/${crypto.randomUUID()}`
-  await ctx.r2.put(r2Key, await file.arrayBuffer(), { httpMetadata: { contentType } })
-
-  try {
-    await writeBrand(ctx, { ...current, logoR2Key: r2Key })
-  } catch (e) {
-    await ctx.r2.delete(r2Key)
-    throw e
-  }
-  if (current.logoR2Key) {
-    try {
-      await ctx.r2.delete(current.logoR2Key)
-    } catch {}
-  }
-
-  return { ok: true }
-}
-
-export async function deleteWorkspaceLogo(ctx: ServiceCtx): Promise<{ ok: true }> {
-  requireBrandWrite(ctx)
-  const current = await readBrand(ctx)
-  if (current.logoR2Key) {
-    const next = { ...current }
-    delete next.logoR2Key
-    await writeBrand(ctx, next)
-    await ctx.r2.delete(current.logoR2Key)
-  }
-  return { ok: true }
-}
-
-function ownsLogoKey(workspaceId: string, r2Key: string): boolean {
-  return r2Key.startsWith(`${workspaceId}/brand-logo/`)
-}
-
-export async function getWorkspaceLogoObject(ctx: ServiceCtx): Promise<R2ObjectBody | null> {
-  const current = await readBrand(ctx)
-  if (!current.logoR2Key || !ownsLogoKey(ctx.workspaceId, current.logoR2Key)) return null
-  return ctx.r2.get(current.logoR2Key)
-}
+export type { WorkspaceBrandDto } from './workspace-brand.ts'
+export {
+  deleteWorkspaceLogo,
+  getWorkspaceBrand,
+  getWorkspaceBrandForShare,
+  getWorkspaceBrandLogoR2Key,
+  getWorkspaceLogoObject,
+  updateWorkspaceBrand,
+  uploadWorkspaceLogo,
+} from './workspace-brand.ts'

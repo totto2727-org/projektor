@@ -1,16 +1,97 @@
+import type { Types } from 'effect'
 import { Effect } from 'effect'
+import type { Mock } from 'vite-plus/test'
 import { vi } from 'vite-plus/test'
 
-import { resetProvisioningCacheForTests } from '#commands/provisioning'
-import { resetAuthCachesForTests } from '#services/authentication'
+import { resetProvisioningCacheForTests } from '#commands/provisioning.ts'
+import { resetAuthCachesForTests } from '#services/authentication.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
+import { makeRequestServices, RequestServices } from '@/request.ts'
+import { inMemoryKV, inMemoryR2, testEnvironment } from '@/server/test/resources.ts'
+import { createTestDatabase } from '@/test/database.ts'
 
-import { makeRequestServices, RequestServices } from '../../../request'
-import { testEnvironment } from '../../../server/test/resources'
-import { createTestDatabase } from '../../../test/database'
-import { project, scope, secondProject, workspace } from './fixtures'
+import { project, scope, secondProject, workspace } from './fixtures.ts'
 
-/** Actual migrated relational database and native SQLite FTS5, never a HTTP-shaped read fake. */
-export function issueDataFixture() {
+interface IssueSeed {
+  id: string
+  number?: number
+  projectId?: string
+  workspaceId?: string
+  title?: string
+  body?: string
+  assigneeId?: string | null
+  parentId?: string | null
+  typeId?: string | null
+  createdAt?: number
+  statusId?: string
+  priority?: string
+  completedAt?: number | null
+  updatedAt?: number
+}
+interface IssueDataFixture {
+  db: ReturnType<typeof createTestDatabase>['db']
+  sqlite: ReturnType<typeof createTestDatabase>['sqlite']
+  close: () => void
+  env: ReturnType<typeof testEnvironment>
+  insertIssue: (values: Types.Simplify<IssueSeed>) => void
+  services: () => ReturnType<typeof makeRequestServices>
+  run: <A, E>(operation: Effect.Effect<A, E, RequestServices>) => Promise<A>
+  invalidated: Mock
+}
+
+export const issueActionResources = (
+  db: D1Database,
+): { environment: () => ReturnType<typeof testEnvironment>; r2: R2Bucket } => {
+  const kv = inMemoryKV()
+  const r2 = inMemoryR2()
+  return { environment: () => testEnvironment(db, 'user@example.test', { KV: kv, R2: r2 }), r2 }
+}
+
+const DEFAULT_ISSUE_NUMBER = 1
+const DEFAULT_ISSUE_TIMESTAMP = 1
+
+const createIssueSeeder =
+  (sqlite: IssueDataFixture['sqlite']): IssueDataFixture['insertIssue'] =>
+  (values: Types.Simplify<IssueSeed>): void => {
+    const workspaceId = values.workspaceId ?? workspace.id
+    const title = values.title ?? 'Original issue'
+    const body = values.body ?? '**Original description**'
+    sqlite
+      .prepare(
+        `INSERT INTO issues (id,workspace_id,project_id,number,title,body,status,priority,assignee_id,parent_id,type_id,status_id,status_category,created_by_id,created_at,updated_at,completed_at,labels) VALUES (?,?,?,?,?,?,'todo',?,?,?,?,?,'todo','user-a',?,?,?,'[]')`,
+      )
+      .run(
+        values.id,
+        workspaceId,
+        values.projectId ?? project.id,
+        values.number ?? DEFAULT_ISSUE_NUMBER,
+        title,
+        body,
+        values.priority ?? 'medium',
+        // oxlint-disable-next-line unicorn/no-null -- SQL NULL means an unassigned issue.
+        values.assigneeId ?? null,
+        // oxlint-disable-next-line unicorn/no-null -- SQL NULL means a root issue.
+        values.parentId ?? null,
+        // oxlint-disable-next-line unicorn/no-null -- SQL NULL means no issue type.
+        values.typeId ?? null,
+        // oxlint-disable-next-line unicorn/no-null -- The other workspace has no matching status row.
+        workspaceId === workspace.id ? (values.statusId ?? 'todo') : null,
+        values.createdAt ?? DEFAULT_ISSUE_TIMESTAMP,
+        values.updatedAt ?? DEFAULT_ISSUE_TIMESTAMP,
+        // oxlint-disable-next-line unicorn/no-null -- SQL NULL means the issue is not completed.
+        values.completedAt ?? null,
+      )
+    sqlite
+      .prepare('INSERT INTO issues_fts (issue_id,workspace_id,title,body) VALUES (?,?,?,?)')
+      .run(values.id, workspaceId, title, body)
+  }
+
+/**
+ * Actual migrated relational database and native SQLite FTS5, never a HTTP-shaped read fake.
+ *
+ * @returns {ReturnType<typeof issueDataFixture>} The migrated database, issue seed helper, native request services, and invalidation log.
+ */
+export const issueDataFixture = function issueDataFixture(): Types.Simplify<IssueDataFixture> {
   resetAuthCachesForTests()
   resetProvisioningCacheForTests()
   const database = createTestDatabase()
@@ -31,69 +112,27 @@ export function issueDataFixture() {
 		CREATE VIRTUAL TABLE issues_fts USING fts5(issue_id UNINDEXED, workspace_id UNINDEXED, title, body);
 		CREATE VIRTUAL TABLE wiki_fts USING fts5(page_id UNINDEXED, workspace_id UNINDEXED, title, content, tags);
 	`)
-  function insertIssue(values: {
-    id: string
-    number?: number
-    projectId?: string
-    workspaceId?: string
-    title?: string
-    body?: string
-    assigneeId?: string | null
-    parentId?: string | null
-    typeId?: string | null
-    createdAt?: number
-    statusId?: string
-    priority?: string
-    completedAt?: number | null
-    updatedAt?: number
-  }) {
-    const workspaceId = values.workspaceId ?? workspace.id
-    const title = values.title ?? 'Original issue'
-    const body = values.body ?? '**Original description**'
-    sqlite
-      .prepare(
-        `INSERT INTO issues (id,workspace_id,project_id,number,title,body,status,priority,assignee_id,parent_id,type_id,status_id,status_category,created_by_id,created_at,updated_at,completed_at,labels) VALUES (?,?,?,?,?,?,'todo',?,?,?,?,?,'todo','user-a',?,?,?,'[]')`,
-      )
-      .run(
-        values.id,
-        workspaceId,
-        values.projectId ?? project.id,
-        values.number ?? 1,
-        title,
-        body,
-        values.priority ?? 'medium',
-        values.assigneeId ?? null,
-        values.parentId ?? null,
-        values.typeId ?? null,
-        workspaceId === workspace.id ? (values.statusId ?? 'todo') : null,
-        values.createdAt ?? 1,
-        values.updatedAt ?? 1,
-        values.completedAt ?? null,
-      )
-    sqlite
-      .prepare('INSERT INTO issues_fts (issue_id,workspace_id,title,body) VALUES (?,?,?,?)')
-      .run(values.id, workspaceId, title, body)
-  }
-  insertIssue({ id: 'issue-a', assigneeId: scope.user.id })
+  const insertIssue = createIssueSeeder(sqlite)
+  insertIssue({ assigneeId: scope.user.id, id: 'issue-a' })
   insertIssue({
+    createdAt: 2,
     id: 'issue-b',
     projectId: secondProject.id,
     title: 'Second project issue',
-    createdAt: 2,
   })
   insertIssue({
+    createdAt: 3,
     id: 'hidden-issue',
     projectId: 'hidden-project',
     title: 'Hidden secret',
-    createdAt: 3,
   })
   insertIssue({
-    id: 'other-issue',
-    projectId: 'other-project',
-    workspaceId: 'workspace-b',
-    title: 'Other membership issue',
     assigneeId: scope.user.id,
     createdAt: 4,
+    id: 'other-issue',
+    projectId: 'other-project',
+    title: 'Other membership issue',
+    workspaceId: 'workspace-b',
   })
   sqlite.exec(`
 		INSERT INTO custom_field_values (issue_id,field_id,value) VALUES ('issue-a','points','3');
@@ -108,7 +147,7 @@ export function issueDataFixture() {
   const request = new Request('https://front.test/issues?workspace=workspace')
   const invalidated = vi.fn()
   const env = testEnvironment(db, 'user@example.test')
-  function services() {
+  const services = function services(): ReturnType<IssueDataFixture['services']> {
     return makeRequestServices(request, env).pipe(
       Effect.map((native) => ({
         ...native,
@@ -116,8 +155,8 @@ export function issueDataFixture() {
       })),
     )
   }
-  function run<A, E>(operation: Effect.Effect<A, E, RequestServices>) {
-    return Effect.runPromise(
+  const run = async function run<A, E>(operation: Effect.Effect<A, E, RequestServices>): Promise<A> {
+    return runTestEffect(
       Effect.gen(function* () {
         const native = yield* services()
         yield* native.scope()
@@ -125,5 +164,5 @@ export function issueDataFixture() {
       }),
     )
   }
-  return { ...database, insertIssue, services, run, invalidated }
+  return { ...database, env, insertIssue, services, run, invalidated }
 }

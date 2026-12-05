@@ -1,163 +1,150 @@
 import { and, eq } from 'drizzle-orm'
+import type { Crypto } from 'effect'
 import { Effect } from 'effect'
+import { flattenError } from 'zod'
 
+import { AddCommentSchema, DeleteCommentSchema, UpdateCommentSchema } from '#contracts/inputs/comments.ts'
+import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
-import { listComments as queryComments } from '#services/comments'
 
-import {
-  AddCommentSchema,
-  DeleteCommentSchema,
-  ListCommentsSchema,
-  UpdateCommentSchema,
-} from '../../contracts/inputs/comments'
-import { assertProjectAccess, type AccessMode } from './access'
-import { ForbiddenError, NotFoundError, ValidationError } from './errors'
-import { broadcastWorkspaceEvent } from './realtime'
-import type { ServiceCtx } from './types'
+import { assertIssueAccess } from './access.ts'
+import { commandUuid } from './command-uuid.ts'
+import { ForbiddenError, NotFoundError, ValidationError } from './errors.ts'
+import { broadcastWorkspaceEvent } from './realtime.ts'
+import type { ServiceCtx } from './types.ts'
 
-interface CommentRow {
-  id: string
-  body: string
-  created_at: number
-  updated_at: number
-  author_id: string
-  author_name: string
-  author_email: string
-}
-
-// PROJ-311: a comment is reachable only if its issue's project is visible to the
-// user (owner/admin bypass). Throw the issue-not-found error to avoid leaking that
-// an issue exists in a project the user was never granted.
-async function assertIssueVisible(ctx: ServiceCtx, issueId: string, mode: AccessMode = 'read'): Promise<string> {
-  const orm = drizzle(ctx.db, { schema })
-  const issue = await orm
-    .select({ projectId: schema.issues.projectId })
-    .from(schema.issues)
-    .where(and(eq(schema.issues.id, issueId), eq(schema.issues.workspaceId, ctx.workspaceId)))
-    .get()
-  if (!issue) throw new NotFoundError('Issue not found')
-  await assertProjectAccess(ctx, issue.projectId, mode, {
-    notFoundMessage: 'Issue not found',
-    projectLoadedFromWorkspaceRow: true,
-  })
-  return issue.projectId
-}
-
-export async function listComments(ctx: ServiceCtx, input: unknown): Promise<CommentRow[]> {
-  const parsed = ListCommentsSchema.safeParse(input)
-  if (!parsed.success) throw new ValidationError(parsed.error.flatten())
-  const { issueId } = parsed.data
-
-  await assertIssueVisible(ctx, issueId)
-  return Effect.runPromise(queryComments(ctx.db, ctx.workspaceId, issueId))
-}
-
-export async function addComment(ctx: ServiceCtx, input: unknown): Promise<{ id: string }> {
-  const parsed = AddCommentSchema.safeParse(input)
-  if (!parsed.success) throw new ValidationError(parsed.error.flatten())
-  const { issueId, body } = parsed.data
-
-  const projectId = await assertIssueVisible(ctx, issueId, 'edit')
-
-  const id = crypto.randomUUID()
-  const now = Math.floor(Date.now() / 1000)
-  const orm = drizzle(ctx.db, { schema })
-
-  await buildAddCommentInsertStatement(ctx, orm, { id, issueId, body, now }).run()
-
-  await broadcastWorkspaceEvent(ctx, {
-    type: 'comment.created',
-    projectId,
-    data: { id, issueId, authorId: ctx.userId },
-  })
-
-  return { id }
-}
-
-// PROJ-870: build (without executing) the comment INSERT, for a caller that has already
-// validated issue visibility/permissions itself (e.g. updateIssue, recording a completion
-// report) and wants to fold this insert into its own ctx.db.batch() instead of paying for
-// addComment's separate assertIssueVisible re-check and its own round trip. addComment
-// runs the same statement, so the row shape (incl. authorKind) has one source of truth.
-export function buildAddCommentInsertStatement(
+/*
+ * PROJ-870: build (without executing) the comment INSERT, for a caller that has already
+ * validated issue visibility/permissions itself (e.g. updateIssue, recording a completion
+ * report) and wants to fold this insert into its own ctx.db.batch() instead of paying for
+ * addComment's separate assertIssueVisible re-check and its own round trip. addComment
+ * runs the same statement, so the row shape (incl. authorKind) has one source of truth.
+ */
+export const buildAddCommentInsertStatement = function buildAddCommentInsertStatement(
   ctx: ServiceCtx,
   orm: ReturnType<typeof drizzle>,
   opts: Readonly<{ id: string; issueId: string; body: string; now: number }>,
-) {
+): D1PreparedStatement {
   const query = orm
     .insert(schema.issueComments)
-    .values({
-      id: opts.id,
-      issueId: opts.issueId,
-      authorId: ctx.userId,
-      body: opts.body,
-      createdAt: opts.now,
-      updatedAt: opts.now,
-      // PROJ-328: stamped from the authenticated principal type, not a caller-supplied
-      // field — see ServiceCtx.authKind.
-      authorKind: ctx.authKind ?? null,
-    })
+    .values(
+      fieldsInOrder([
+        ['id', opts.id],
+        ['issueId', opts.issueId],
+        ['authorId', ctx.userId],
+        ['body', opts.body],
+        ['createdAt', opts.now],
+        ['updatedAt', opts.now],
+        /*
+         * PROJ-328: stamped from the authenticated principal type, not a caller-supplied
+         * field — see ServiceCtx.authKind.
+         */
+        ['authorKind', ctx.authKind],
+      ]),
+    )
     .toSQL()
   return ctx.db.prepare(query.sql).bind(...query.params)
 }
 
-export async function updateComment(ctx: ServiceCtx, input: unknown): Promise<{ ok: true }> {
+export const addComment = Effect.fn('addComment')(function* (
+  ctx: ServiceCtx,
+  input: unknown,
+): Effect.fn.Return<{ id: string }, unknown, Crypto.Crypto> {
+  const parsed = AddCommentSchema.safeParse(input)
+  if (!parsed.success) {
+    throw new ValidationError(flattenError(parsed.error))
+  }
+  const { issueId, body } = parsed.data
+
+  const projectId = yield* Effect.promise(async () => assertIssueAccess(ctx, issueId, 'edit'))
+
+  const id = yield* commandUuid
+  const now = currentEpochSeconds()
+  const orm = drizzle(ctx.db, { schema })
+
+  yield* Effect.promise(async () => buildAddCommentInsertStatement(ctx, orm, { body, id, issueId, now }).run())
+
+  yield* Effect.promise(async () =>
+    broadcastWorkspaceEvent(ctx, {
+      type: 'comment.created',
+      projectId,
+      data: { id, issueId, authorId: ctx.userId },
+    }),
+  )
+
+  return { id }
+}, Effect.uninterruptible)
+
+export const updateComment = async function updateComment(ctx: ServiceCtx, input: unknown): Promise<{ ok: true }> {
   const parsed = UpdateCommentSchema.safeParse(input)
-  if (!parsed.success) throw new ValidationError(parsed.error.flatten())
+  if (!parsed.success) {
+    throw new ValidationError(flattenError(parsed.error))
+  }
   const { issueId, commentId, body } = parsed.data
 
-  const projectId = await assertIssueVisible(ctx, issueId, 'edit')
+  const projectId = await assertIssueAccess(ctx, issueId, 'edit')
 
   const orm = drizzle(ctx.db, { schema })
   const comment = await orm
-    .select({ id: schema.issueComments.id, authorId: schema.issueComments.authorId })
+    .select({
+      id: schema.issueComments.id,
+      authorId: schema.issueComments.authorId,
+    })
     .from(schema.issueComments)
     .where(and(eq(schema.issueComments.id, commentId), eq(schema.issueComments.issueId, issueId)))
     .get()
 
-  if (!comment) throw new NotFoundError('Comment not found')
-  if (comment.authorId !== ctx.userId) throw new ForbiddenError('Forbidden')
+  if (!comment) {
+    throw new NotFoundError('Comment not found')
+  }
+  if (comment.authorId !== ctx.userId) {
+    throw new ForbiddenError('Forbidden')
+  }
 
   await orm
     .update(schema.issueComments)
-    .set({ body, updatedAt: Math.floor(Date.now() / 1000) })
+    .set({ body, updatedAt: currentEpochSeconds() })
     .where(eq(schema.issueComments.id, commentId))
 
-  await broadcastWorkspaceEvent(ctx, {
-    type: 'comment.updated',
-    projectId,
-    data: { id: commentId, issueId },
-  })
+  await broadcastWorkspaceEvent(ctx, { type: 'comment.updated', projectId, data: { id: commentId, issueId } })
 
   return { ok: true }
 }
 
-export async function deleteComment(ctx: ServiceCtx, input: unknown): Promise<{ ok: true }> {
+export const deleteComment = async function deleteComment(ctx: ServiceCtx, input: unknown): Promise<{ ok: true }> {
   const parsed = DeleteCommentSchema.safeParse(input)
-  if (!parsed.success) throw new ValidationError(parsed.error.flatten())
+  if (!parsed.success) {
+    throw new ValidationError(flattenError(parsed.error))
+  }
   const { issueId, commentId } = parsed.data
 
-  const projectId = await assertIssueVisible(ctx, issueId, 'edit')
+  const projectId = await assertIssueAccess(ctx, issueId, 'edit')
 
   const orm = drizzle(ctx.db, { schema })
   const comment = await orm
-    .select({ id: schema.issueComments.id, authorId: schema.issueComments.authorId })
+    .select({
+      id: schema.issueComments.id,
+      authorId: schema.issueComments.authorId,
+    })
     .from(schema.issueComments)
     .where(and(eq(schema.issueComments.id, commentId), eq(schema.issueComments.issueId, issueId)))
     .get()
 
-  if (!comment) throw new NotFoundError('Comment not found')
+  if (!comment) {
+    throw new NotFoundError('Comment not found')
+  }
 
   const canDelete = comment.authorId === ctx.userId || ctx.role === 'admin' || ctx.role === 'owner'
-  if (!canDelete) throw new ForbiddenError('Forbidden')
+  if (!canDelete) {
+    throw new ForbiddenError('Forbidden')
+  }
 
   await orm.delete(schema.issueComments).where(eq(schema.issueComments.id, commentId))
 
-  await broadcastWorkspaceEvent(ctx, {
-    type: 'comment.deleted',
-    projectId,
-    data: { id: commentId, issueId },
-  })
+  await broadcastWorkspaceEvent(ctx, { type: 'comment.deleted', projectId, data: { id: commentId, issueId } })
 
   return { ok: true }
 }
+
+export { listComments } from './comment-read.ts'

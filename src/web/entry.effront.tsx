@@ -1,63 +1,73 @@
 import { Effect, Schema } from 'effect'
 
-import { brandStyles, loadBrand } from './brand'
-import { Shell } from './components/Shell'
-import { EFFRONT } from './effront'
-import { renderFeedback, renderFeedbackDetail } from './features/feedback/server'
-import { renderEpics, renderIssue, renderIssues, renderMyIssues } from './features/issues/server'
-import { renderMetrics, renderSprints } from './features/planning/server'
-import { renderHelp, renderOverview, renderProjects } from './features/projects/server'
-import { renderGroups, renderTokens } from './features/settings/server'
-import { renderShare } from './features/share/server'
-import { renderWiki } from './features/wiki/server'
-import { pageRenderer } from './page'
-import { RequestServices, RequestServicesLive } from './request'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
-// safe-ls: only cosmetic preferences, synchronously applied before the stylesheet can paint.
+import { brandStyles, loadBrand } from './brand.ts'
+import { Shell } from './components/shell.tsx'
+import { EFFRONT } from './effront.ts'
+import { renderFeedback, renderFeedbackDetail } from './features/feedback/server.tsx'
+import { renderEpics, renderIssue, renderIssues, renderMyIssues } from './features/issues/server.tsx'
+import { renderMetrics, renderSprints } from './features/planning/server.tsx'
+import { renderHelp, renderOverview, renderProjects } from './features/projects/server.tsx'
+import { renderGroups, renderTokens } from './features/settings/server.tsx'
+import { renderShare } from './features/share/server.tsx'
+import { renderWiki } from './features/wiki/server.tsx'
+import { pageRenderer } from './page.tsx'
+import { RequestServices, RequestServicesLive } from './request.ts'
+
+// Safe-ls: only cosmetic preferences, synchronously applied before the stylesheet can paint.
 // No tenant or identity data is kept in localStorage and no router lifecycle is installed.
 const cosmeticPrefs = `(function(){try{var p=JSON.parse(localStorage.getItem('prefs')||'null')||{},t=p.theme||localStorage.getItem('theme'),r=document.documentElement;if(t==='light'||t==='dark')r.dataset.theme=t;else r.removeAttribute('data-theme');r.dataset.density=p.density==='compact'?'compact':'comfortable';r.dataset.sidebar=p.sidebar==='collapsed'?'collapsed':'expanded'}catch(e){}})();`
 
-function pageTitle(pathname: string) {
-  const path = pathname.replace(/\/$/, '') || '/'
+const fallbackPageTitle = (path: string): string => {
+  if (path.startsWith('/projects/view')) {
+    return 'Overview'
+  }
+  return path.startsWith('/share/') ? 'Shared Issue' : 'Projektor'
+}
+const pageTitle = function pageTitle(pathname: string): string {
+  const path = pathname.replace(/\/$/u, '') || '/'
   const titles: Record<string, string> = {
     '/': 'Projects',
+    '/epics': 'Epics',
+    '/feedback': 'Feedback',
     '/help': 'Help',
-    '/my-issues': 'My Issues',
     '/issues': 'Issues',
     '/issues/view': 'Issue',
-    '/epics': 'Epics',
-    '/sprints': 'Sprints',
     '/metrics': 'Metrics',
-    '/wiki': 'Wiki',
-    '/wiki/view': 'Wiki',
-    '/feedback': 'Feedback',
+    '/my-issues': 'My Issues',
     '/settings/groups': 'Groups',
     '/settings/tokens': 'Connect Agent',
+    '/sprints': 'Sprints',
+    '/wiki': 'Wiki',
+    '/wiki/view': 'Wiki',
   }
-  return `${titles[path] ?? (path.startsWith('/projects/view') ? 'Overview' : path.startsWith('/share/') ? 'Shared Issue' : 'Projektor')} · Projektor`
+  return `${titles[path] ?? fallbackPageTitle(path)} · Projektor`
 }
 
 const RootLayout = EFFRONT.Layout.make({
   render: ({ children }) =>
     Effect.gen(function* () {
       const services = yield* RequestServices
-      const publicRoute = /^\/share(?:\/|$)/.test(services.url.pathname) || /^\/help\/?$/.test(services.url.pathname)
+      const publicRoute = /^\/share(?:\/|$)/u.test(services.url.pathname) || /^\/help\/?$/u.test(services.url.pathname)
+      // oxlint-disable-next-line unicorn/no-null -- The public Shell hydrates with an explicit null scope.
       const scope = publicRoute ? null : yield* services.scope()
       const brand = yield* loadBrand(services.env, scope, services.request)
       return (
         <html lang='en' style={brandStyles(brand)} suppressHydrationWarning>
           <head>
-            <meta charSet='UTF-8' />
+            <meta charSet='utf-8' />
             <meta name='viewport' content='width=device-width,initial-scale=1' />
             <meta name='description' content={`${brand.name}, project management for humans and agents.`} />
             <meta name='theme-color' content={brand.accent ?? '#007a87'} media='(prefers-color-scheme: light)' />
             <meta name='theme-color' content={brand.accent ?? '#1fbdcb'} media='(prefers-color-scheme: dark)' />
             <link
               rel='icon'
-              type={brand.logoUrl ? undefined : 'image/svg+xml'}
+              type={isNonEmptyText(brand.logoUrl) ? undefined : 'image/svg+xml'}
               href={brand.logoUrl ?? '/favicon.svg'}
             />
             <link rel='apple-touch-icon' href={brand.logoUrl ?? '/icon-192.png'} />
+            {/* oxlint-disable-next-line rules/no-jsx-script-tag -- Apply stored cosmetic preferences before the first paint and hydration. */}
             <script>{cosmeticPrefs}</script>
             <link
               rel='preload'
@@ -66,7 +76,7 @@ const RootLayout = EFFRONT.Layout.make({
               type='font/woff2'
               crossOrigin='anonymous'
             />
-            <title>{pageTitle(services.url.pathname).replace(/Projektor/g, brand.name)}</title>
+            <title>{pageTitle(services.url.pathname).replaceAll('Projektor', brand.name)}</title>
           </head>
           <body>
             <Shell
@@ -85,7 +95,7 @@ const RootLayout = EFFRONT.Layout.make({
 
 const projects = pageRenderer(renderProjects)
 const overview = pageRenderer(renderOverview, { requireProject: true, projectNav: true })
-const help = pageRenderer(renderHelp, { public: true })
+const help = pageRenderer({ public: renderHelp })
 const issues = pageRenderer(renderIssues, { requireWorkspace: true, projectNav: true })
 const issue = pageRenderer(renderIssue, { requireWorkspace: true, projectNav: true })
 const myIssues = pageRenderer(renderMyIssues)
@@ -100,7 +110,17 @@ const feedbackDetail = pageRenderer(renderFeedbackDetail, {
 })
 const groups = pageRenderer(renderGroups, { requireWorkspace: true })
 const tokens = pageRenderer(renderTokens, { requireWorkspace: true })
-const share = pageRenderer(renderShare, { public: true })
+const share = pageRenderer({ public: renderShare })
+
+const ProjectParams = Schema.Struct({ projectSlug: Schema.String })
+const IssueDetailParams = Schema.Struct({
+  projectSlug: Schema.String,
+  issueNumber: Schema.String,
+  titleSlug: Schema.String,
+})
+const WikiPageParams = Schema.Struct({ slug: Schema.String })
+const FeedbackSourceParams = Schema.Struct({ sourceId: Schema.String })
+const ShareParams = Schema.Struct({ token: Schema.String })
 
 const routes = EFFRONT.Routes.make({ layout: RootLayout })
   .mount('/', projects.factory.Routes.make().page('/', projects.factory.Page.make({ render: projects.render })))
@@ -111,7 +131,7 @@ const routes = EFFRONT.Routes.make({ layout: RootLayout })
       .page(
         '/projects/view/:projectSlug',
         overview.factory.Page.make({
-          params: Schema.Struct({ projectSlug: Schema.String }),
+          params: ProjectParams,
           render: overview.render,
         }),
       ),
@@ -125,11 +145,7 @@ const routes = EFFRONT.Routes.make({ layout: RootLayout })
       .page(
         '/projects/:projectSlug/issues/:issueNumber/:titleSlug',
         issue.factory.Page.make({
-          params: Schema.Struct({
-            projectSlug: Schema.String,
-            issueNumber: Schema.String,
-            titleSlug: Schema.String,
-          }),
+          params: IssueDetailParams,
           render: issue.render,
         }),
       ),
@@ -149,7 +165,7 @@ const routes = EFFRONT.Routes.make({ layout: RootLayout })
       .page(
         '/wiki/:slug',
         wiki.factory.Page.make({
-          params: Schema.Struct({ slug: Schema.String }),
+          params: WikiPageParams,
           render: wiki.render,
         }),
       ),
@@ -162,7 +178,7 @@ const routes = EFFRONT.Routes.make({ layout: RootLayout })
       .page(
         '/feedback/:sourceId',
         feedbackDetail.factory.Page.make({
-          params: Schema.Struct({ sourceId: Schema.String }),
+          params: FeedbackSourceParams,
           render: feedbackDetail.render,
         }),
       ),
@@ -182,13 +198,16 @@ const routes = EFFRONT.Routes.make({ layout: RootLayout })
       .page(
         '/share/:token',
         share.factory.Page.make({
-          params: Schema.Struct({ token: Schema.String }),
+          params: ShareParams,
           render: share.render,
         }),
       ),
   )
 
-export default EFFRONT.make({
+const application = EFFRONT.make({
   routes,
   layer: RequestServicesLive,
 })
+
+// oxlint-disable-next-line import/no-default-export -- Effront loads the application from the configured module default export.
+export default application

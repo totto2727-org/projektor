@@ -1,4 +1,22 @@
 import type { OAuthProvider } from '@cloudflare/workers-oauth-provider'
+import type { Types } from 'effect'
+import { Data, String, Predicate, Number, Schema } from 'effect'
+
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+
+class OAuthPurgeError extends Data.TaggedError('OAuthPurgeError')<{ message: string }> {}
+
+interface PurgePageResult {
+  grantsChecked: number
+  grantsPurged: number
+  tokensChecked: number
+  tokensPurged: number
+  done: boolean
+  kvCalls: number
+  nextPhase: Phase
+  phase: Phase
+}
 
 export const OAUTH_PURGE_STATE_KEY = 'cron:oauth-purge:continuation:v1'
 const PAGE_SIZE = 200
@@ -9,53 +27,83 @@ interface Continuation {
   phase: Phase
   cursor?: string
 }
-type OAuthEnvironment = { OAUTH_KV: KVNamespace }
+interface OAuthEnvironment {
+  OAUTH_KV: KVNamespace
+}
 type PurgeProvider = Pick<OAuthProvider<OAuthEnvironment>, 'purgeExpiredData'>
 
-function continuation(value: unknown): Continuation {
-  if (value === null) return { phase: 'grants' }
-  if (typeof value !== 'object') throw new Error('Invalid OAuth purge continuation')
-  const phase: unknown = Reflect.get(value, 'phase')
-  const cursor: unknown = Reflect.get(value, 'cursor')
-  if ((phase !== 'grants' && phase !== 'tokens') || (cursor !== undefined && typeof cursor !== 'string')) {
-    throw new Error('Invalid OAuth purge continuation')
+const isMissingContinuation = Schema.is(Schema.Null)
+const isContinuationCursor = Schema.is(Schema.UndefinedOr(Schema.String))
+
+const continuation = function continuation(value: unknown): Continuation {
+  if (isMissingContinuation(value)) {
+    return { phase: 'grants' }
   }
-  return cursor ? { phase, cursor } : { phase }
+  if (Predicate.isObjectOrArray(value)) {
+    const phase: unknown = Reflect.get(value, 'phase')
+    const cursor: unknown = Reflect.get(value, 'cursor')
+    if ((phase === 'grants' || phase === 'tokens') && isContinuationCursor(cursor)) {
+      return Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) ? { phase, cursor } : { phase }
+    }
+  }
+  throw new OAuthPurgeError({ message: 'Invalid OAuth purge continuation' })
 }
 
-/** Sweep one public KV page with the official provider's expiration and revocation logic.
+/**
+ * Sweep one public KV page with the official provider's expiration and revocation logic.
  * The SDK sees a finite page view, while the real namespace cursor is committed only
  * after every item succeeds. Nested grant-token revocation keeps its real pagination.
+ *
+ * @param {OAuthEnvironment & { KV: KVNamespace }} env The OAuth namespace and the maintenance KV namespace that stores its continuation.
+ * @param {PurgeProvider} provider The official OAuth provider that applies expiration and revocation.
+ * @returns {ReturnType<typeof purgeOAuthPage>} The purge counts, phase, completion flag, and number of KV calls.
  */
-export async function purgeOAuthPage(env: OAuthEnvironment & { KV: KVNamespace }, provider: PurgeProvider) {
-  const previous = continuation(await env.KV.get<unknown>(OAUTH_PURGE_STATE_KEY, 'json'))
+export const purgeOAuthPage = async function purgeOAuthPage(
+  env: OAuthEnvironment & { KV: KVNamespace },
+  provider: PurgeProvider,
+): Promise<Types.Simplify<PurgePageResult>> {
+  const previous = continuation(await env.KV.get(OAUTH_PURGE_STATE_KEY, 'json'))
   const prefix = previous.phase === 'grants' ? 'grant:' : 'token:'
-  let scanned: { complete: boolean; cursor?: string } | undefined
-  let calls = 0
-  const spend = () => {
-    if (++calls > KV_CALL_BUDGET) throw new Error('OAuth purge KV call budget exhausted')
+  const scan: { calls: number; page?: { complete: boolean; cursor?: string } } = { calls: 0 }
+  const spend = (): void => {
+    scan.calls = Number.increment(scan.calls)
+    if (scan.calls > KV_CALL_BUDGET) {
+      throw new OAuthPurgeError({ message: 'OAuth purge KV call budget exhausted' })
+    }
   }
   const list = async <Metadata = unknown>(
     options?: KVNamespaceListOptions,
   ): Promise<KVNamespaceListResult<Metadata>> => {
     spend()
-    if (options?.prefix !== prefix) return env.OAUTH_KV.list<Metadata>(options)
-    if (scanned) throw new Error('OAuth purge attempted more than one scan page')
+    if (options?.prefix !== prefix) {
+      return env.OAUTH_KV.list<Metadata>(options)
+    }
+    if (scan.page) {
+      throw new OAuthPurgeError({ message: 'OAuth purge attempted more than one scan page' })
+    }
     const page = await env.OAUTH_KV.list<Metadata>({
       ...options,
       limit: PAGE_SIZE,
-      ...(previous.cursor ? { cursor: previous.cursor } : {}),
+      ...(isNonEmptyText(previous.cursor) ? { cursor: previous.cursor } : {}),
     })
-    scanned = page.list_complete ? { complete: true } : { complete: false, cursor: page.cursor }
+    scan.page = page.list_complete ? { complete: true } : { complete: false, cursor: page.cursor }
     // This adapter exposes exactly the selected page, not the entire namespace.
-    return { keys: page.keys, cacheStatus: page.cacheStatus, list_complete: true }
+    return fieldsInOrder([
+      ['keys', page.keys],
+      ['cacheStatus', page.cacheStatus],
+      ['list_complete', true],
+    ])
   }
   const oauth = new Proxy(env.OAUTH_KV, {
     get(target, key, receiver): unknown {
-      if (key === 'list') return list
+      if (key === 'list') {
+        return list
+      }
       const value: unknown = Reflect.get(target, key, receiver)
-      if (typeof value !== 'function') return value
-      return async (...args: unknown[]) => {
+      if (!Predicate.isFunction(value)) {
+        return value
+      }
+      return async (...args: unknown[]): Promise<unknown> => {
         spend()
         return await Reflect.apply(value, target, args)
       }
@@ -70,17 +118,24 @@ export async function purgeOAuthPage(env: OAuthEnvironment & { KV: KVNamespace }
       purgeOrphanedTokens: previous.phase === 'tokens',
     },
   )
-  if (!scanned) throw new Error('OAuth purge did not scan its selected page')
-  if (!scanned.complete && !scanned.cursor) throw new Error('OAuth purge returned no continuation cursor')
+  const scanned = scan.page
+  if (!scanned) {
+    throw new OAuthPurgeError({ message: 'OAuth purge did not scan its selected page' })
+  }
+  if (!scanned.complete && !isNonEmptyText(scanned.cursor)) {
+    throw new OAuthPurgeError({ message: 'OAuth purge returned no continuation cursor' })
+  }
   const next: Continuation = scanned.complete
     ? { phase: previous.phase === 'grants' ? 'tokens' : 'grants' }
     : { phase: previous.phase, cursor: scanned.cursor }
   await env.KV.put(OAUTH_PURGE_STATE_KEY, JSON.stringify(next))
   return {
     ...result,
-    done: previous.phase === 'tokens' && scanned.complete,
-    phase: previous.phase,
-    nextPhase: next.phase,
-    kvCalls: calls,
+    ...fieldsInOrder([
+      ['done', previous.phase === 'tokens' && scanned.complete],
+      ['phase', previous.phase],
+      ['nextPhase', next.phase],
+      ['kvCalls', scan.calls],
+    ]),
   }
 }

@@ -1,8 +1,8 @@
-import { env as nativeEnv } from 'cloudflare:test'
+import { env as nativeEnv } from 'cloudflare:workers'
+import { Data, Iterable, Predicate, Schema } from 'effect'
 
+import type NativeFixtureCore from '#tests/native-workers/core.worker.ts'
 import type { Env } from '#types'
-
-import type NativeFixtureCore from '../../../tests/native-workers/core.worker'
 
 type FixtureOperations = Pick<
   NativeFixtureCore,
@@ -23,106 +23,135 @@ type FixtureCore = {
   ) => Promise<Awaited<ReturnType<FixtureOperations[Key]>>>
 }
 
-function core(): FixtureCore {
+const NativeFixtureError = Data.TaggedError('NativeFixtureError')<Readonly<{ message: string }>>
+
+const core = function core(): FixtureCore {
   // Only the native test Core entrypoint exposes these fixture operations.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The Workers project binds CORE to the test entrypoint with these additional RPC methods.
   return Reflect.get(nativeEnv, 'CORE') as FixtureCore
 }
 
 const originalCore = core()
-let explicitSettings: Readonly<Record<string, string | null>> = {}
-let settingsSnapshot: Record<string, string | null> = {}
+const settings: {
+  overrides: Readonly<Record<string, string | null>>
+  snapshot: Record<string, string | null>
+} = { overrides: {}, snapshot: {} }
 
-function synchronizeConfiguration(): void {
+const isOptionalSetting = Schema.is(Schema.UndefinedOr(Schema.String))
+
+const synchronizeConfiguration = function synchronizeConfiguration(): void {
   const configuration: Record<string, string | null> = {}
-  for (const [key, value] of Object.entries(nativeEnv)) {
-    if (key !== 'CORE_FIXTURE_CONFIGURATION' && (typeof value === 'string' || value === undefined)) {
+  Iterable.forEach(Object.entries(nativeEnv), ([key, value]: [string, unknown]) => {
+    if (key !== 'CORE_FIXTURE_CONFIGURATION' && isOptionalSetting(value)) {
+      // oxlint-disable-next-line unicorn/no-null -- Core fixture configuration uses a JSON null override to clear this binding across RPC.
       configuration[key] = value ?? null
     }
-  }
-  settingsSnapshot = {
+  })
+  settings.snapshot = {
     ...configuration,
     FIXTURE_LIMITER_MODE: nativeEnv.RATE_LIMITER ? 'native' : 'absent',
-    ...explicitSettings,
+    ...settings.overrides,
   }
-  const serialized = JSON.stringify(settingsSnapshot)
+  const serialized = JSON.stringify(settings.snapshot)
   if (
     !Reflect.set(nativeEnv, 'CORE_FIXTURE_CONFIGURATION', serialized) ||
     Reflect.get(nativeEnv, 'CORE_FIXTURE_CONFIGURATION') !== serialized
   ) {
-    throw new Error('The native API fixture configuration binding is not writable')
+    throw new NativeFixtureError({ message: 'The native API fixture configuration binding is not writable' })
   }
 }
 
-/** Explicit failure modes survive subsequent ordinary scalar fixture mutations. */
-export async function configureCore(settings: Readonly<Record<string, string | null>> = {}): Promise<void> {
-  explicitSettings = { ...settings }
+/**
+ * Explicit failure modes survive subsequent ordinary scalar fixture mutations.
+ *
+ * @param {Readonly<Record<string, string | null>>} overrides - The overrides to apply to the Core fixture configuration.
+ */
+export const configureCore = async function configureCore(
+  overrides: Readonly<Record<string, string | null>> = {},
+): Promise<void> {
+  settings.overrides = { ...overrides }
   synchronizeConfiguration()
-  await originalCore.fixtureSession(settingsSnapshot)
+  await originalCore.fixtureSession(settings.snapshot)
 }
 
-// Direct Hono calls run in the driver's context. Resolve their native session at
-// dispatch, never retain an I/O capability created by an earlier test invocation.
+/*
+ * Direct Hono calls run in the driver's context. Resolve their native session at
+ * dispatch, never retain an I/O capability created by an earlier test invocation.
+ */
 const directCore = new Proxy(
   {},
   {
     get(_target, key): unknown {
-      if (key === 'then') return undefined
+      if (key === 'then') {
+        return undefined
+      }
       return async (...args: unknown[]): Promise<unknown> => {
-        const session = await originalCore.fixtureSession({ ...settingsSnapshot })
+        const session = await originalCore.fixtureSession({ ...settings.snapshot })
         const method: unknown = Reflect.get(session, key)
-        if (typeof method !== 'function') throw new Error(`Missing native fixture method: ${String(key)}`)
+        if (!Predicate.isFunction(method)) {
+          // oxlint-disable-next-line rules/require-tagged-error -- Calling an unavailable method on this RPC proxy must reject with the native TypeError.
+          throw new TypeError(`Missing native fixture method: ${String(key)}`)
+        }
         return Reflect.apply(method, session, args)
       }
     },
   },
 )
 
-export async function resetCoreAuthCaches(): Promise<void> {
+export const resetCoreAuthCaches = async function resetCoreAuthCaches(): Promise<void> {
   await originalCore.fixtureResetAuthCaches()
 }
 
-export async function resetCoreObservations(): Promise<void> {
+export const resetCoreObservations = async function resetCoreObservations(): Promise<void> {
   await originalCore.fixtureResetObservations(nativeEnv.RATE_LIMIT_TEST_EPOCH ?? '')
 }
 
-export async function createCoreFixtureSession(settings: Readonly<Record<string, string | null>>) {
-  return originalCore.fixtureSession({ ...settingsSnapshot, ...settings })
+export const createCoreFixtureSession = async function createCoreFixtureSession(
+  overrides: Readonly<Record<string, string | null>>,
+): ReturnType<typeof originalCore.fixtureSession> {
+  return originalCore.fixtureSession({ ...settings.snapshot, ...overrides })
 }
 
-export async function getCoreObservations(epoch = nativeEnv.RATE_LIMIT_TEST_EPOCH ?? '') {
+export const getCoreObservations = async function getCoreObservations(
+  epoch = nativeEnv.RATE_LIMIT_TEST_EPOCH ?? '',
+): ReturnType<typeof originalCore.fixtureObservations> {
   return originalCore.fixtureObservations(epoch)
 }
 
-export async function getCoreLimiterCalls(): Promise<number> {
+export const getCoreLimiterCalls = async function getCoreLimiterCalls(): Promise<number> {
   return originalCore.fixtureLimiterCalls(nativeEnv.RATE_LIMIT_TEST_EPOCH ?? '')
 }
 
 class FixturePreparedStatement {
-  readonly sql: string
-  readonly params: unknown[]
+  public sql: string
+  public params: unknown[]
 
-  constructor(sql: string, params: unknown[] = []) {
+  public constructor(sql: string, params: unknown[] = []) {
     this.sql = sql
     this.params = params
   }
 
-  bind(...params: unknown[]): FixturePreparedStatement {
+  public bind(...params: unknown[]): FixturePreparedStatement {
     return new FixturePreparedStatement(this.sql, params)
   }
 
-  all<T = Record<string, unknown>>(): Promise<D1Result<T>> {
+  public async all<T = Record<string, unknown>>(): Promise<D1Result<T>> {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Native D1 RPC erases the caller-supplied row type when it serializes this query result.
     return core().fixtureD1({ sql: this.sql, params: this.params, method: 'all' }) as Promise<D1Result<T>>
   }
 
-  run<T = Record<string, unknown>>(): Promise<D1Result<T>> {
+  public async run<T = Record<string, unknown>>(): Promise<D1Result<T>> {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Native D1 RPC erases the caller-supplied row type when it serializes this query result.
     return core().fixtureD1({ sql: this.sql, params: this.params, method: 'run' }) as Promise<D1Result<T>>
   }
 
-  first<T = Record<string, unknown>>(column?: string): Promise<T | null> {
+  public async first<T = Record<string, unknown>>(column?: string): Promise<T | null> {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Native D1 RPC erases the caller-supplied row type when it serializes this query result.
     return core().fixtureD1({ sql: this.sql, params: this.params, method: 'first', column }) as Promise<T | null>
   }
 
-  raw<T = unknown[]>(options?: { columnNames?: boolean }): Promise<T[]> {
+  public async raw<T = unknown[]>(options?: { columnNames?: boolean }): Promise<T[]> {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Native D1 RPC erases the caller-supplied row type when it serializes this query result.
     return core().fixtureD1({ sql: this.sql, params: this.params, method: 'raw', options }) as Promise<T[]>
   }
 }
@@ -131,62 +160,73 @@ const db = {
   prepare(sql: string) {
     return new FixturePreparedStatement(sql)
   },
-  batch(statements: FixturePreparedStatement[]) {
+  async batch(statements: FixturePreparedStatement[]) {
     return core().fixtureD1Batch(statements.map(({ sql, params }) => ({ sql, params })))
   },
-  exec(sql: string) {
+  async exec(sql: string) {
     return core().fixtureD1Exec(sql)
   },
   withSession(): never {
-    throw new Error('Fixture D1 sessions are not supported')
+    throw new NativeFixtureError({ message: 'Fixture D1 sessions are not supported' })
   },
-  dump(): Promise<ArrayBuffer> {
-    return Promise.reject(new Error('Fixture D1 dump is not supported'))
+  // oxlint-disable-next-line typescript/require-await -- D1 dump must reject its promise even though this native fixture does not implement database dumps.
+  async dump(): Promise<ArrayBuffer> {
+    throw new NativeFixtureError({ message: 'Fixture D1 dump is not supported' })
   },
 }
 
-function fixtureKV(namespace: 'KV' | 'OAUTH_KV') {
+type FixtureKVOperation = (...args: unknown[]) => ReturnType<FixtureCore['fixtureKV']>
+const fixtureKV = function fixtureKV(
+  namespace: 'KV' | 'OAUTH_KV',
+): Record<'get' | 'getWithMetadata' | 'put' | 'delete' | 'list', FixtureKVOperation> {
   return {
-    get: (...args: unknown[]) => core().fixtureKV(namespace, 'get', args),
-    getWithMetadata: (...args: unknown[]) => core().fixtureKV(namespace, 'getWithMetadata', args),
-    put: (...args: unknown[]) => core().fixtureKV(namespace, 'put', args),
-    delete: (...args: unknown[]) => core().fixtureKV(namespace, 'delete', args),
-    list: (...args: unknown[]) => core().fixtureKV(namespace, 'list', args),
+    get: async (...args: unknown[]) => core().fixtureKV(namespace, 'get', args),
+    getWithMetadata: async (...args: unknown[]) => core().fixtureKV(namespace, 'getWithMetadata', args),
+    put: async (...args: unknown[]) => core().fixtureKV(namespace, 'put', args),
+    delete: async (...args: unknown[]) => core().fixtureKV(namespace, 'delete', args),
+    list: async (...args: unknown[]) => core().fixtureKV(namespace, 'list', args),
   }
 }
 
-function r2Object(value: unknown): unknown {
-  if (value === null || typeof value !== 'object') return value
-  const metadata = Reflect.get(value, 'httpMetadata') as R2HTTPMetadata | undefined
+const r2Object = function r2Object(value: unknown): unknown {
+  if (!Predicate.isObjectKeyword(value) || Predicate.isFunction(value)) {
+    return value
+  }
+  const metadata: unknown = Reflect.get(value, 'httpMetadata')
   const object = {
     ...value,
     writeHttpMetadata(headers: Headers) {
       const names: Record<string, string> = {
-        contentType: 'content-type',
-        contentLanguage: 'content-language',
-        contentDisposition: 'content-disposition',
-        contentEncoding: 'content-encoding',
         cacheControl: 'cache-control',
         cacheExpiry: 'expires',
+        contentDisposition: 'content-disposition',
+        contentEncoding: 'content-encoding',
+        contentLanguage: 'content-language',
+        contentType: 'content-type',
       }
-      for (const [key, entry] of Object.entries(metadata ?? {})) {
-        if (entry !== undefined)
-          headers.set(names[key] ?? key, entry instanceof Date ? entry.toUTCString() : String(entry))
-      }
+      Iterable.forEach(Object.entries(Predicate.isObjectKeyword(metadata) ? metadata : {}), ([key, entry]): void => {
+        if (Predicate.isString(entry)) {
+          headers.set(names[key] ?? key, entry)
+        } else if (entry instanceof Date) {
+          headers.set(names[key] ?? key, entry.toUTCString())
+        }
+      })
     },
   }
   const body: unknown = Reflect.get(value, 'body')
-  if (!(body instanceof ReadableStream)) return object
+  if (!(body instanceof ReadableStream)) {
+    return object
+  }
   const response = new Response(body)
   return {
     ...object,
     get bodyUsed() {
       return response.bodyUsed
     },
-    arrayBuffer: () => response.arrayBuffer(),
-    text: () => response.text(),
-    json: () => response.json(),
-    blob: () => response.blob(),
+    arrayBuffer: response.arrayBuffer.bind(response),
+    text: response.text.bind(response),
+    json: response.json.bind(response),
+    blob: response.blob.bind(response),
   }
 }
 
@@ -194,8 +234,8 @@ const r2 = {
   get: async (...args: unknown[]) => r2Object(await core().fixtureR2('get', args)),
   head: async (...args: unknown[]) => r2Object(await core().fixtureR2('head', args)),
   put: async (...args: unknown[]) => r2Object(await core().fixtureR2('put', args)),
-  delete: (...args: unknown[]) => core().fixtureR2('delete', args),
-  list: (...args: unknown[]) => core().fixtureR2('list', args),
+  delete: async (...args: unknown[]) => core().fixtureR2('delete', args),
+  list: async (...args: unknown[]) => core().fixtureR2('list', args),
 }
 
 const fixtures = { DB: db, KV: fixtureKV('KV'), R2: r2 }
@@ -204,14 +244,21 @@ const fixtures = { DB: db, KV: fixtureKV('KV'), R2: r2 }
  * bindings remain on the real API environment so existing per-test overrides apply. */
 export const env: Env = new Proxy(nativeEnv, {
   get(target, key, receiver): unknown {
-    if (key === 'DB' || key === 'KV' || key === 'R2') return fixtures[key]
-    if (key === 'CORE') return directCore
+    if (key === 'DB' || key === 'KV' || key === 'R2') {
+      return fixtures[key]
+    }
+    if (key === 'CORE') {
+      return directCore
+    }
     return Reflect.get(target, key, receiver)
   },
-  set(target, key, value): boolean {
+  set(target, key, value: unknown): boolean {
     const applied = Reflect.set(target, key, value)
-    if (applied && key !== 'CORE_FIXTURE_CONFIGURATION' && (typeof value === 'string' || value === undefined)) {
-      if (typeof key === 'string') explicitSettings = { ...explicitSettings, [key]: value ?? null }
+    if (applied && key !== 'CORE_FIXTURE_CONFIGURATION' && isOptionalSetting(value)) {
+      if (Predicate.isString(key)) {
+        // oxlint-disable-next-line unicorn/no-null -- Core fixture configuration uses a JSON null override to clear this binding across RPC.
+        settings.overrides = { ...settings.overrides, [key]: value ?? null }
+      }
       synchronizeConfiguration()
     }
     return applied
@@ -219,8 +266,9 @@ export const env: Env = new Proxy(nativeEnv, {
   deleteProperty(target, key): boolean {
     const value: unknown = Reflect.get(target, key)
     const applied = Reflect.deleteProperty(target, key)
-    if (applied && typeof key === 'string' && (typeof value === 'string' || value === undefined)) {
-      explicitSettings = { ...explicitSettings, [key]: null }
+    if (applied && Predicate.isString(key) && isOptionalSetting(value)) {
+      // oxlint-disable-next-line unicorn/no-null -- Core fixture configuration uses a JSON null override to clear this binding across RPC.
+      settings.overrides = { ...settings.overrides, [key]: null }
       synchronizeConfiguration()
     }
     return applied
@@ -229,8 +277,9 @@ export const env: Env = new Proxy(nativeEnv, {
     return [...new Set([...Reflect.ownKeys(target), ...Object.keys(fixtures)])]
   },
   getOwnPropertyDescriptor(target, key) {
-    if (key === 'DB' || key === 'KV' || key === 'R2')
+    if (key === 'DB' || key === 'KV' || key === 'R2') {
       return { configurable: true, enumerable: true, writable: false, value: fixtures[key] }
+    }
     return Reflect.getOwnPropertyDescriptor(target, key)
   },
 })

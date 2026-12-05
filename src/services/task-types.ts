@@ -1,22 +1,24 @@
-import { asc, eq } from 'drizzle-orm'
+import { asc, eq, getTableColumns } from 'drizzle-orm'
+import type { Types } from 'effect'
 
 import { drizzle, schema } from '#db'
 
-import { queryEffect } from './errors'
+import { queryEffect } from './errors.ts'
 
-export function listTaskTypes(db: D1Database, workspaceId: string) {
-  return queryEffect('listTaskTypes', async () => {
-    const rows = await drizzle(db, { schema })
-      .select()
+const { workspaceId: workspaceColumn, isDefault, ...columns } = getTableColumns(schema.taskTypes)
+const selectedColumns = { ...columns, workspace_id: workspaceColumn, is_default: isDefault }
+
+export const listTaskTypes = function listTaskTypes(
+  db: D1Database,
+  workspaceId: string,
+): ReturnType<typeof queryEffect<Types.Simplify<TaskTypeRow>[]>> {
+  return queryEffect('listTaskTypes', () =>
+    drizzle(db, { schema })
+      .select(selectedColumns)
       .from(schema.taskTypes)
       .where(eq(schema.taskTypes.workspaceId, workspaceId))
-      .orderBy(asc(schema.taskTypes.position), asc(schema.taskTypes.name))
-    return rows.map(({ isDefault, workspaceId, ...rest }) => ({
-      ...rest,
-      workspace_id: workspaceId,
-      is_default: isDefault,
-    }))
-  })
+      .orderBy(asc(schema.taskTypes.position), asc(schema.taskTypes.name)),
+  )
 }
 export type TaskTypeRow = Omit<typeof schema.taskTypes.$inferSelect, 'isDefault' | 'workspaceId'> & {
   workspace_id: string
