@@ -3,17 +3,20 @@ import { Head } from 'effect/ui'
 import { Html, HtmlHead } from 'effect/ui/html'
 import { Button } from 'effect/ui/kit'
 
+import { hasMultipleItems } from '#contracts/item-count.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { Feedback } from '#contracts/web-schemas/feedback.ts'
 import { formatTimestamp } from '@/features/timestamp.ts'
 
 import {
+  BATCH_REVIEW_FORM_ID,
   EMPTY_MODEL,
   FeedbackDetailProps,
   FeedbackProjectSchema,
   NO_SUBMISSIONS,
   OUTLINE_CONTROL,
   PAGE_LAYOUT,
+  batchReviewHref,
   feedbackHref,
   linkedIssueHref,
   sourcePath,
@@ -25,6 +28,7 @@ const labels = { '': 'All', new: 'New', reviewed: 'Reviewed', actioned: 'Actione
   FeedbackStatus,
   string
 >
+const RATING_DECIMAL_PLACES = 1
 const filterStatuses = ['', 'new', 'reviewed', 'actioned'] satisfies FeedbackStatus[]
 
 const FeedbackRow = Html.component({
@@ -69,7 +73,16 @@ const FeedbackRow = Html.component({
     const sourceUrl = isNonEmptyText(row.sourceUrl)
       ? html.p.class('break-all text-sm text-text-muted').children(`Page: ${row.sourceUrl}`)
       : undefined
-    const review = canTriage && row.status === 'new' ? form('review', 'Mark reviewed') : undefined
+    const canReview = canTriage && row.status === 'new' && !isNonEmptyText(row.linkedIssueId)
+    const review = canReview ? form('review', 'Mark reviewed') : undefined
+    const checkbox = html.input
+      .attr('type', 'checkbox')
+      .attr('form', BATCH_REVIEW_FORM_ID)
+      .attr('name', 'feedbackIds')
+      .attr('value', row.id)
+    const selection = canReview
+      ? html.label.class('flex items-center gap-2').children(checkbox, 'Select for batch review')
+      : undefined
     const convert =
       canTriage && (row.status === 'new' || row.status === 'reviewed') && !isNonEmptyText(row.linkedIssueId)
         ? form('convert', 'Convert to issue')
@@ -83,9 +96,31 @@ const FeedbackRow = Html.component({
         html.p.class('text-sm text-text-muted').children(metadata),
         body,
         sourceUrl,
+        selection,
         actions,
       )
     return html.li.class('space-y-3 rounded-md border border-border p-4').children(article)
+  },
+})
+
+const BatchReview = Html.component({
+  name: 'ProjektorFeedbackBatchReview',
+  props: Schema.Struct({ action: Schema.String, status: Schema.String }),
+  model: EMPTY_MODEL,
+  message: Schema.Never,
+}).make({
+  init: () => ({}),
+  update: ({ model }) => model,
+  view: (html) => {
+    const status = html.input.attr('type', 'hidden').attr('name', 'status').attr('value', html.props.status)
+    const submit = Button(html, { props: { type: 'submit' } })
+      .class(OUTLINE_CONTROL)
+      .children('Mark selected as reviewed')
+    return html.form
+      .attr('id', BATCH_REVIEW_FORM_ID)
+      .attr('method', 'post')
+      .attr('action', html.props.action)
+      .children(status, submit)
   },
 })
 
@@ -99,7 +134,7 @@ export const FeedbackDetailPage = Html.component({
   update: ({ model }) => model,
   head: ({ props }) => [Head.title(`${props.source.name} · Feedback · Projektor`), HtmlHead.lang('en')],
   view: (html) => {
-    const { project, source, rows, summary, status, canTriage } = html.props
+    const { project, source, sources, rows, summary, status, canTriage } = html.props
     const filter = html.nav
       .attr('aria-label', 'Filter feedback by status')
       .class('flex flex-wrap gap-3')
@@ -112,16 +147,43 @@ export const FeedbackDetailPage = Html.component({
           return (item === status ? link.attr('aria-current', 'page') : link).children(labels[item])
         }),
       )
+    const sourceNavigation = hasMultipleItems(sources)
+      ? html.nav
+          .attr('aria-label', 'Feedback sources')
+          .class('flex flex-wrap gap-3')
+          .children(
+            sources.map((item) => {
+              const link = html.a
+                .key(item.id)
+                .class('underline')
+                .attr('href', feedbackHref(project, sourcePath(item.id)))
+              return (item.id === source.id ? link.attr('aria-current', 'page') : link).children(item.name)
+            }),
+          )
+      : undefined
+    const canBatchReview = canTriage && rows.some((row) => row.status === 'new' && !isNonEmptyText(row.linkedIssueId))
+    const batch = canBatchReview
+      ? BatchReview(html, { props: { action: batchReviewHref(project, source.id), status } })
+      : undefined
     const items = rows.map((row) => FeedbackRow(html, { key: row.id, props: { row, project, canTriage } }))
-    const versions = (summary?.versions ?? []).map((version) =>
-      html.li
-        .key(version.appVersion ?? 'unknown')
+    const versions = (summary?.versions ?? []).map((version) => {
+      const thumbs = Predicate.isNullish(version.thumbsUpPct)
+        ? undefined
+        : `${version.thumbsUpPct}% positive thumbs ratings`
+      const stars = Predicate.isNullish(version.avgFiveStar)
+        ? undefined
+        : `${version.avgFiveStar.toFixed(RATING_DECIMAL_PLACES)} / 5 average rating`
+      const score = [thumbs, stars].filter((value) => Predicate.isNotNullish(value)).join(' · ')
+      return html.li
+        .key(version.appVersion ?? '')
         .children(
           `${version.appVersion ?? 'Unknown version'}: ${version.totalCount} submissions, ${version.withCommentCount} with comments`,
-        ),
-    )
+          isNonEmptyText(score) ? ` · ${score}` : undefined,
+        )
+    })
     const versionSummary = Array.isReadonlyArrayNonEmpty(versions)
       ? html.details
+          .attr('id', 'feedback-version-summary')
           .class('space-y-2')
           .children(
             html.summary.class('cursor-pointer').children('Submissions by version'),
@@ -143,11 +205,12 @@ export const FeedbackDetailPage = Html.component({
       .children(
         html.a.attr('href', feedbackHref(project)).class('underline').children('Back to feedback sources'),
         heading,
+        sourceNavigation,
         canTriage ? ManageSource(html, { props: { project, source } }) : undefined,
         versionSummary,
         html.section
           .class('space-y-3')
-          .children(html.h2.class('text-lg font-semibold').children('Submissions'), filter, submissions),
+          .children(html.h2.class('text-lg font-semibold').children('Submissions'), filter, submissions, batch),
       )
   },
 })
