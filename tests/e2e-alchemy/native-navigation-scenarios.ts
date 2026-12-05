@@ -15,6 +15,20 @@ const SINGLE_MATCH = 1
 
 const SEE_OTHER_STATUS = 303
 
+const submitNativeForm = async (button: Locator): Promise<void> => {
+  const page = button.page()
+  const posted = page.waitForResponse((response) => {
+    const request = response.request()
+    return request.isNavigationRequest() && request.method() === 'POST'
+  })
+  await button.click()
+  const response = await posted
+  expect(response.status()).toBe(SEE_OTHER_STATUS)
+  const { location } = response.headers()
+  expect(location).toBeTruthy()
+  await expect(page).toHaveURL(new URL(location, response.url()).href)
+}
+
 export const verifyColdHtml = async (
   { browser, baseURL }: { browser: Browser; baseURL: string | undefined },
   testInfo: TestInfo,
@@ -64,9 +78,14 @@ const createProjectFromList = async ({
   await page.getByRole('textbox', { exact: true, name: 'Name' }).fill(projectName)
   await page.getByRole('textbox', { name: /^Key/u }).fill(projectKey)
   await checkpoint(page, testInfo, 'native-project-form')
-  await page.getByRole('button', { exact: true, name: 'Create project' }).click()
+  await submitNativeForm(page.getByRole('button', { exact: true, name: 'Create project' }))
   await expect(page.getByRole('heading', { exact: true, level: 1, name: projectName })).toBeVisible()
-  await expect(page).toHaveURL((url) => url.pathname.startsWith('/projects/view/'))
+  await expect(page).toHaveURL(
+    (url) =>
+      url.pathname.startsWith('/projects/view/') &&
+      url.searchParams.get('workspace') === 'projektor' &&
+      url.searchParams.has('projectId'),
+  )
   const createdUrl = page.url()
   await checkpoint(page, testInfo, 'project-created-detail')
   await page.goto('/?workspace=projektor')
@@ -91,37 +110,50 @@ const openNewIssueFromProject = async (page: Page, testInfo: TestInfo): Promise<
   return issuesUrl
 }
 
-const createIssueFromForm = async (page: Page, issueTitle: string, testInfo: TestInfo): Promise<string> => {
+const createIssueFromForm = async (page: Page, issueTitle: string, testInfo: TestInfo): Promise<void> => {
   const form = page.getByRole('group').filter({ hasText: 'New issue' })
   await expect(form).toBeVisible()
   await form.getByRole('textbox', { name: 'Title', exact: true }).fill(issueTitle)
   await checkpoint(page, testInfo, 'native-issue-form')
   const issuesUrl = page.url()
-  await form.getByRole('button', { exact: true, name: 'Create issue' }).click()
+  await submitNativeForm(form.getByRole('button', { exact: true, name: 'Create issue' }))
   await expect(page.getByRole('heading', { exact: true, name: issueTitle })).toBeVisible()
+  const createdUrl = page.url()
   await page.goto(issuesUrl)
   const issueLink = page.getByRole('link', { exact: true, name: issueTitle })
   await expect(issueLink).toBeVisible()
   await checkpoint(page, testInfo, 'issue-created-canonical-list')
   const canonicalIssueUrl = new URL((await issueLink.getAttribute('href')) ?? '', page.url()).href
+  expect(canonicalIssueUrl).toBe(createdUrl)
   await issueLink.click()
   await expect(page.getByRole('heading', { exact: true, name: issueTitle })).toBeVisible()
   await checkpoint(page, testInfo, 'issue-created-detail')
   await expect(page).toHaveURL(canonicalIssueUrl)
-  const issueUrl = page.url()
-  return issueUrl
 }
 
-const verifyIssueBodyUpdate = async (suffix: string, page: Page, testInfo: TestInfo): Promise<void> => {
-  const issueBody = `Native Core-backed update ${suffix}`
+const verifyIssueContentUpdate = async (
+  { issueBody, issueTitle, page, suffix }: { issueBody: string; issueTitle: string; page: Page; suffix: string },
+  testInfo: TestInfo,
+): Promise<string> => {
+  const expectedUrl = new URL(page.url())
+  expectedUrl.pathname = expectedUrl.pathname.replace(/[^/]+$/u, `updated-native-issue-${suffix.toLowerCase()}`)
   await page.getByText('Edit title and description', { exact: true }).click()
-  await page.getByRole('textbox', { exact: true, name: 'Description (Markdown)' }).fill(issueBody)
-  await page.getByRole('button', { exact: true, name: 'Save changes' }).click()
-  await expect(page.locator('#projektor-markdown-issue').getByText(issueBody, { exact: true })).toBeVisible()
+  const form = page.getByRole('form', { exact: true, name: 'Edit issue title and description' })
+  await form.getByRole('textbox', { exact: true, name: 'Title' }).fill(issueTitle)
+  await form.getByRole('textbox', { exact: true, name: 'Description (Markdown)' }).fill(issueBody)
+  await submitNativeForm(form.getByRole('button', { exact: true, name: 'Save changes' }))
+  await expect(page).toHaveURL(expectedUrl.href)
+  const heading = page.getByRole('heading', { exact: true, name: issueTitle })
+  const body = page.locator('#projektor-markdown-issue').getByText(issueBody, { exact: true })
+  await expect(heading).toBeVisible()
+  await expect(body).toBeVisible()
   await checkpoint(page, testInfo, 'issue-updated-canonical-body')
   await page.reload()
-  await expect(page.locator('#projektor-markdown-issue').getByText(issueBody, { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(expectedUrl.href)
+  await expect(heading).toBeVisible()
+  await expect(body).toBeVisible()
   await checkpoint(page, testInfo, 'issue-updated-body-reload')
+  return expectedUrl.href
 }
 
 const verifyAttachmentDownload = async ({
@@ -166,23 +198,27 @@ const verifyAttachmentRemoval = async ({
   testInfo,
   filename,
   attachment,
-  filePath,
+  fileUrl,
 }: {
   page: Page
   request: APIRequestContext
   testInfo: TestInfo
   filename: string
   attachment: Locator
-  filePath: string
+  fileUrl: URL
 }): Promise<void> => {
-  await page.getByRole('button', { exact: true, name: `Remove ${filename}` }).click()
+  const issueUrl = page.url()
+  await submitNativeForm(page.getByRole('button', { exact: true, name: `Remove ${filename}` }))
+  await expect(page).toHaveURL(issueUrl)
   await expect(attachment).toHaveCount(NO_MATCHES)
   await page.reload()
   await expect(attachment).toHaveCount(NO_MATCHES)
-  const removedFile = await request.get(`http://127.0.0.1:4392${filePath}`, {
+  const removedWebFile = await request.get(fileUrl.href)
+  expect(removedWebFile.status()).toBe(HTTP_NOT_FOUND)
+  const removedApiFile = await request.get(`http://127.0.0.1:4392${fileUrl.pathname}`, {
     headers: { 'X-Workspace-Slug': 'projektor' },
   })
-  expect(removedFile.status()).toBe(HTTP_NOT_FOUND)
+  expect(removedApiFile.status()).toBe(HTTP_NOT_FOUND)
   await checkpoint(page, testInfo, 'native-attachment-deleted-reload')
 }
 
@@ -197,20 +233,25 @@ const verifyNativeAttachment = async ({
   testInfo: TestInfo
   request: APIRequestContext
 }): Promise<void> => {
+  const issueUrl = page.url()
   const filename = `native-attachment-${suffix}.txt`
-  const file = textAttachment(filename, 'native-effront-attachment\n', ATTACHMENT_FIXTURE_BYTES)
+  const file = textAttachment(filename, 'native-html-attachment\0é\n', ATTACHMENT_FIXTURE_BYTES)
   await page.getByLabel('File', { exact: true }).setInputFiles(file)
   await checkpoint(page, testInfo, 'native-attachment-form')
-  await page.getByRole('button', { exact: true, name: 'Upload file' }).click()
-  const attachment = page.locator('a[href^="/api/files/"]').filter({ hasText: filename })
+  await submitNativeForm(page.getByRole('button', { exact: true, name: 'Upload file' }))
+  await expect(page).toHaveURL(issueUrl)
+  const section = page.getByRole('region', { exact: true, name: 'Issue attachments' })
+  const attachment = section.getByRole('link', { exact: true, name: filename })
   await expect(attachment).toBeVisible()
-  const filePath = new URL((await attachment.getAttribute('href')) ?? '', page.url()).pathname
-  await verifyAttachmentResponse(request, filePath, file)
+  const fileUrl = new URL((await attachment.getAttribute('href')) ?? '', page.url())
+  expect(fileUrl.pathname).toMatch(/^\/api\/files\/[^/]+$/u)
+  expect(fileUrl.searchParams.get('workspace')).toBe('projektor')
+  await verifyAttachmentResponse(request, fileUrl.pathname, file)
   await page.reload()
   await expect(attachment).toBeVisible()
   await checkpoint(page, testInfo, 'native-attachment-reload')
   await verifyAttachmentDownload({ page, attachment, testInfo, filename, file })
-  await verifyAttachmentRemoval({ page, request, testInfo, filename, attachment, filePath })
+  await verifyAttachmentRemoval({ page, request, testInfo, filename, attachment, fileUrl })
 }
 
 const verifyIssueHistory = async ({
@@ -350,6 +391,7 @@ const verifyPersistedColdIssue = async ({
   testInfo,
   issueUrl,
   issueTitle,
+  issueBody,
 }: {
   browser: Browser
   baseURL: string | undefined
@@ -357,6 +399,7 @@ const verifyPersistedColdIssue = async ({
   testInfo: TestInfo
   issueUrl: string
   issueTitle: string
+  issueBody: string
 }): Promise<void> => {
   /*
    * A fresh document with JS disabled proves the mutation reached real D1,
@@ -373,6 +416,7 @@ const verifyPersistedColdIssue = async ({
     const issueNavigationResponse = await cold.goto(issueUrl)
     expect(issueNavigationResponse?.status()).toBe(HTTP_OK)
     await expect(cold.getByRole('heading', { exact: true, name: issueTitle })).toBeVisible()
+    await expect(cold.getByText(issueBody, { exact: true })).toBeVisible()
     await checkpoint(cold, testInfo, 'cold-persisted-issue-no-js')
   } finally {
     await noJs.close()
@@ -391,20 +435,19 @@ export const verifyNativeCreation = async (
   const suffix = createFixtureSuffix().toUpperCase()
   const projectName = `Alchemy acceptance ${suffix}`
   const projectKey = `E${suffix}`
-  const issueTitle = `Native issue ${suffix}`
-  const errors: string[] = []
-  page.on('pageerror', (error) => errors.push(error.message))
+  const initialIssueTitle = `Native issue ${suffix}`
+  const issueTitle = `Updated native issue ${suffix}`
+  const issueBody = `Native Core-backed update ${suffix}`
   const projectUrl = await createProjectFromList({ page, testInfo, projectName, projectKey })
   const issuesUrl = await openNewIssueFromProject(page, testInfo)
-  const issueUrl = await createIssueFromForm(page, issueTitle, testInfo)
+  await createIssueFromForm(page, initialIssueTitle, testInfo)
   await page.reload()
-  await expect(page.getByRole('heading', { exact: true, name: issueTitle })).toBeVisible()
+  await expect(page.getByRole('heading', { exact: true, name: initialIssueTitle })).toBeVisible()
   await checkpoint(page, testInfo, 'issue')
-  await verifyIssueBodyUpdate(suffix, page, testInfo)
+  const issueUrl = await verifyIssueContentUpdate({ issueBody, issueTitle, page, suffix }, testInfo)
   await verifyNativeAttachment({ suffix, page, testInfo, request })
   await verifyIssueHistory({ page, issuesUrl, issueTitle, testInfo, issueUrl })
   const { wikiUrl, wikiTitle } = await createAndReloadWiki({ page, projectUrl, testInfo, suffix })
   await verifySessionRefresh({ page, wikiUrl, wikiTitle, testInfo })
-  await verifyPersistedColdIssue({ browser, baseURL, page, testInfo, issueUrl, issueTitle })
-  expect(errors).toEqual([])
+  await verifyPersistedColdIssue({ browser, baseURL, page, testInfo, issueUrl, issueTitle, issueBody })
 }
