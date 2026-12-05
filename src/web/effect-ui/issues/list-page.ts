@@ -11,8 +11,11 @@ import { StatusesSchema } from '#contracts/web-schemas/issues.ts'
 import { ProjectCatalogSchema, WorkspaceMembershipSchema } from '#core/web/scope.ts'
 import { formatIssueRef } from '@/features/issues/lib/issue-ref.ts'
 
-import { CREATE_ISSUE_PATH, ISSUES_PATH, MY_ISSUES_PATH } from './contract.ts'
+import { CREATE_ISSUE_PATH, IssuePriority, IssueViewSchema, ISSUES_PATH, MY_ISSUES_PATH } from './contract.ts'
 import { issueHref, issuesHref } from './data.ts'
+import { issueControl, issueSubmit } from './styles.ts'
+import { IssueWorkflow, WorkflowRows } from './workflow-page.ts'
+import { workflowLocation, WorkflowSort, workflowSortOptions } from './workflow.ts'
 
 const Model = Schema.Struct({})
 const ListRow = Schema.Struct({
@@ -28,6 +31,10 @@ const ListProps = Schema.Struct({
   brandName: Schema.String,
   title: Schema.String,
   current: Schema.Literals(['assigned', 'workspace']),
+  view: IssueViewSchema,
+  views: Schema.Array(Schema.Struct({ view: IssueViewSchema, href: Schema.String })),
+  sort: WorkflowSort,
+  workflowRows: WorkflowRows,
   workspaces: Schema.Array(WorkspaceMembershipSchema),
   workspaceSlug: Schema.optional(Schema.String),
   projectId: Schema.optional(Schema.String),
@@ -41,9 +48,7 @@ const ListProps = Schema.Struct({
 })
 export type IssueListProps = typeof ListProps.Type
 
-export const issueControl = 'w-full rounded-md border border-border bg-surface px-3 py-2 text-text sm:w-auto'
-export const issueSubmit = 'rounded-md border border-border px-3 py-2 font-medium hover:bg-surface'
-const priorities = ['urgent', 'high', 'medium', 'low', 'none']
+const viewName = { list: 'List', board: 'Board', backlog: 'Backlog' }
 
 const IssueNavigation = Html.component({
   name: 'ProjektorIssueNavigation',
@@ -131,22 +136,28 @@ const IssueFilter = Html.component({
         .children(entry.name),
     )
     const allOptions = html.option.attr('value', '').children(all)
-    const field = html.select.class(issueControl).attr('name', name).children(allOptions, choices)
+    const field = html.select
+      .class(issueControl)
+      .attr('name', name)
+      .children(isNonEmptyText(all) ? allOptions : undefined, choices)
     return html.label.class('grid gap-1').children(label, field)
   },
 })
 
 const IssueFilters = Html.component({
   name: 'ProjektorIssueFilters',
-  props: ListProps.mapFields(Struct.pick(['workspaceSlug', 'projectId', 'projects', 'statuses', 'status', 'priority'])),
+  props: ListProps.mapFields(
+    Struct.pick(['workspaceSlug', 'projectId', 'projects', 'statuses', 'status', 'priority', 'view', 'sort']),
+  ),
   model: Model,
   message: Schema.Never,
 }).make({
   init: () => ({}),
   update: ({ model }) => model,
   view: (html) => {
-    const { workspaceSlug, projectId, projects, statuses, status, priority } = html.props
+    const { workspaceSlug, projectId, projects, statuses, status, priority, view, sort } = html.props
     const workspace = html.input.attrs({ type: 'hidden', name: 'workspace', value: workspaceSlug })
+    const mode = view === 'list' ? undefined : html.input.attrs({ type: 'hidden', name: 'view', value: view })
     const projectFilter = IssueFilter(html, {
       key: 'project',
       props: { name: 'project', label: 'Project', all: 'All projects', current: projectId, options: projects },
@@ -155,7 +166,7 @@ const IssueFilters = Html.component({
       key: 'status',
       props: { name: 'status', label: 'Status', all: 'All statuses', current: status, options: statuses },
     })
-    const priorityOptions = priorities.map((name) => ({ id: name, name }))
+    const priorityOptions = IssuePriority.literals.map((name) => ({ id: name, name }))
     const priorityFilter = IssueFilter(html, {
       key: 'priority',
       props: {
@@ -166,13 +177,70 @@ const IssueFilters = Html.component({
         options: priorityOptions,
       },
     })
+    const sortFilter =
+      view === 'list'
+        ? undefined
+        : IssueFilter(html, {
+            key: 'sort',
+            props: {
+              name: 'sort',
+              label: 'Order',
+              all: '',
+              current: sort,
+              options: workflowSortOptions.map(({ value, label }) => ({ id: value, name: label })),
+            },
+          })
     const submit = Button(html, { props: { type: 'submit' } })
       .class(issueSubmit)
       .children('Filter issues')
     return html.form
       .class('flex flex-wrap items-end gap-3')
       .attrs({ method: 'get', action: ISSUES_PATH })
-      .children(workspace, projectFilter, statusFilter, priorityFilter, submit)
+      .children(workspace, mode, projectFilter, statusFilter, priorityFilter, sortFilter, submit)
+  },
+})
+
+const IssueViews = Html.component({
+  name: 'ProjektorIssueViews',
+  props: ListProps.mapFields(Struct.pick(['views', 'view'])),
+  model: Model,
+  message: Schema.Never,
+}).make({
+  init: () => ({}),
+  update: ({ model }) => model,
+  view: (html) => {
+    const { view, views } = html.props
+    const links = views.map((entry) =>
+      html.a
+        .key(entry.view)
+        .class('underline')
+        .attrs({ href: entry.href, 'aria-current': entry.view === view ? 'page' : undefined })
+        .children(viewName[entry.view]),
+    )
+    return html.nav.class('flex flex-wrap gap-4').attr('aria-label', 'Issue views').children(links)
+  },
+})
+
+const IssueResults = Html.component({
+  name: 'ProjektorIssueResults',
+  props: ListProps,
+  model: Model,
+  message: Schema.Never,
+}).make({
+  init: () => ({}),
+  update: ({ model }) => model,
+  view: (html) => {
+    const { workspaceSlug, projectId, current, title, issues, view, workflowRows, statuses } = html.props
+    const workspaceList = current === 'workspace'
+    if (workspaceList && !isNonEmptyText(workspaceSlug)) {
+      return html.p.children('Choose a workspace to view its issues.')
+    }
+    if (view !== 'list' && isNonEmptyText(workspaceSlug)) {
+      return IssueWorkflow(html, { props: { view, workspaceSlug, projectId, rows: workflowRows, statuses } })
+    }
+    return Array.isReadonlyArrayNonEmpty(issues)
+      ? IssueTable(html, { props: { title, issues } })
+      : html.p.children(workspaceList ? 'No issues match these filters.' : 'No open issues assigned to you.')
   },
 })
 
@@ -235,13 +303,13 @@ export const IssueListPage = Html.component({
   head: ({ props }) => [Head.title(`${props.title} · ${props.brandName}`), HtmlHead.lang('en')],
   view: (html) => {
     const { props } = html
-    const { workspaceSlug, current, title, workspaces, issues, next } = props
+    const { workspaceSlug, current, title, workspaces, view, next } = props
     const workspaceList = current === 'workspace'
     const selectedWorkspace = isNonEmptyText(workspaceSlug)
     const navigation = IssueNavigation(html, { props: { workspaceSlug, current } })
     const heading = html.h1.class('text-2xl font-bold').children(title)
     const workspaceLinks = workspaces.map((workspace) => {
-      const href = issuesHref(workspace.slug)
+      const href = view === 'list' ? issuesHref(workspace.slug) : workflowLocation(workspace.slug, view)
       const link = html.a
         .class('underline')
         .attrs({ href, 'aria-current': workspace.slug === workspaceSlug ? 'true' : undefined })
@@ -255,16 +323,13 @@ export const IssueListPage = Html.component({
         : undefined
     const filters = selectedWorkspace ? IssueFilters(html, { props }) : undefined
     const create = props.canCreate ? IssueCreate(html, { props }) : undefined
-    const pickWorkspace =
-      workspaceList && !selectedWorkspace ? html.p.children('Choose a workspace to view its issues.') : undefined
-    const empty = html.p.children(workspaceList ? 'No issues match these filters.' : 'No open issues assigned to you.')
-    const noResults = !workspaceList || selectedWorkspace ? empty : undefined
-    const rows = Array.isReadonlyArrayNonEmpty(issues) ? IssueTable(html, { props: { title, issues } }) : noResults
+    const views = workspaceList ? IssueViews(html, { props }) : undefined
+    const rows = IssueResults(html, { props })
     const nextLink = html.a.class('underline').attr('href', next).children('Next page')
     const pagination = isNonEmptyText(next) ? html.nav.attr('aria-label', 'Issue pages').children(nextLink) : undefined
     return html.main
       .class('page-container space-y-5')
       .attr('id', 'main-content')
-      .children(navigation, heading, workspaceNavigation, filters, create, pickWorkspace, rows, pagination)
+      .children(navigation, heading, workspaceNavigation, views, filters, create, rows, pagination)
   },
 })

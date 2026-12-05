@@ -23,15 +23,20 @@ import {
   HTTP_SEE_OTHER,
   issueWrites,
   UpdateAssigneeForm,
+  UpdatePriorityForm,
   UpdateStatusForm,
 } from './contract.ts'
 import { issueHref, readIssue } from './data.ts'
 import type { Issue, IssueLinkIdentity } from './data.ts'
+import { workflowLocation } from './workflow.ts'
 
 export const issueHeaders = { 'cache-control': 'private, no-store', 'referrer-policy': 'same-origin' }
 type IssueCommand<A> = Effect.Effect<A, PageFailure, RequestServices>
 type IssueFormTarget = Omit<typeof UpdateStatusForm.Type, 'statusId'>
-type EditableField = { statusId: string } | { assigneeId: string | null }
+type EditableField =
+  | { statusId: string }
+  | { assigneeId: string | null }
+  | Pick<typeof UpdatePriorityForm.Type, 'priority'>
 interface ProjectTarget {
   context: FunctionContext
   project: ProjectSummary
@@ -61,6 +66,7 @@ const decodeForm = <A, I extends Readonly<Record<string, string | undefined>>>(
 
 const createForm = decodeForm(CreateIssueForm)
 const statusForm = decodeForm(UpdateStatusForm)
+const priorityForm = decodeForm(UpdatePriorityForm)
 const assigneeForm = decodeForm(UpdateAssigneeForm)
 const commentForm = decodeForm(AddCommentForm)
 
@@ -123,10 +129,16 @@ const updateIssue = (
         message: 'The issue change was not confirmed.',
       })
     }
+    const { returnView, returnScope, projectId } = input
+    if (returnView) {
+      const href = workflowLocation(workspace.slug, returnView, returnScope === 'project' ? projectId : undefined)
+      return HttpServerResponse.redirect(href, { status: HTTP_SEE_OTHER, headers: issueHeaders })
+    }
     return issueRedirect({ ...issue, workspaceSlug: workspace.slug })
   })
 
 const updateStatus = statusForm.pipe(Effect.flatMap((form) => updateIssue(form, { statusId: form.statusId })))
+const updatePriority = priorityForm.pipe(Effect.flatMap((form) => updateIssue(form, { priority: form.priority })))
 const updateAssignee = assigneeForm.pipe(
   Effect.flatMap((form) =>
     updateIssue(form, {
@@ -157,6 +169,7 @@ export const issueCommandRoutes = (
     group
       .handleRaw('create', () => Effect.matchEffect(create, outcome))
       .handleRaw('status', () => Effect.matchEffect(updateStatus, outcome))
+      .handleRaw('priority', () => Effect.matchEffect(updatePriority, outcome))
       .handleRaw('assignee', () => Effect.matchEffect(updateAssignee, outcome))
       .handleRaw('comment', () => Effect.matchEffect(addComment, outcome)),
   )

@@ -17,6 +17,7 @@ import {
   HTTP_UNAUTHORIZED,
 } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import type { WorkspaceMembership } from '#core/web/scope.ts'
 import { renderMarkdownEffect } from '@/components/markdown/effect.ts'
 import type { RenderedMarkdown } from '@/components/markdown/render.ts'
 import { browserRequest } from '@/core.ts'
@@ -27,20 +28,24 @@ import { ApiError, ScopeError } from '@/server/errors.ts'
 
 import { issueCommandRoutes, issueHeaders } from './commands.ts'
 import { ISSUE_BY_ID_PATH, ISSUE_DETAIL_PATH, ISSUES_PATH, MY_ISSUES_PATH } from './contract.ts'
+import type { IssueView } from './contract.ts'
 import {
   issueIdentifier,
   listFilters,
   readIssue,
+  readIssueAggregate,
   readIssueConversation,
   readIssueLookups,
   readIssuePage,
   readMyIssues,
   workspaceSelection,
 } from './data.ts'
+import type { IssueInput, IssuePage } from './data.ts'
 import { commentBodySlot, ISSUE_BODY_SLOT, IssueDetailPage, IssueProblemPage } from './detail-page.ts'
 import type { IssueDetailProps } from './detail-page.ts'
 import { IssueListPage } from './list-page.ts'
 import type { IssueListProps } from './list-page.ts'
+import { defaultSort, orderedWorkflow, parseWorkflowSort, readIssueView, viewLinks } from './workflow.ts'
 
 const staticSsr = { includeProps: false }
 type Document = typeof viteDocument
@@ -88,6 +93,46 @@ const report =
     return Effect.flatMap(page, (value) => renderPage(document, value, failure.status))
   }
 
+const issueViewResults = (
+  input: IssueInput,
+  data: { workspace: WorkspaceMembership; query: URLSearchParams; view: IssueView },
+): Effect.Effect<IssuePage, PageFailure> =>
+  data.view === 'list'
+    ? readIssuePage(input, data.workspace, data.query)
+    : Effect.map(readIssueAggregate(input, data.workspace, data.query), (items) => ({ items }))
+
+const nextIssuePageHref = (url: URL, workspaceSlug: string, cursor: IssuePage['nextCursor']): string | undefined => {
+  if (Predicate.isNullish(cursor)) {
+    return undefined
+  }
+  const query = new URLSearchParams(url.searchParams)
+  query.set('cursor', `${cursor}`)
+  query.set('workspace', workspaceSlug)
+  return `${ISSUES_PATH}?${query}`
+}
+
+const projectWorkflowRows = (
+  page: IssuePage,
+  view: Pick<IssueListProps, 'view' | 'sort'>,
+  access: { interactive: boolean; activeProjects: ReadonlySet<string> },
+): IssueListProps['workflowRows'] =>
+  view.view === 'list'
+    ? []
+    : orderedWorkflow(page.items, view.sort).map((issue) => ({
+        id: issue.id,
+        project_id: issue.project_id,
+        project_key: issue.project_key,
+        number: issue.number,
+        title: issue.title,
+        priority: issue.priority,
+        status_id: issue.status_id,
+        status_key: issue.status_key,
+        status_name: issue.status_name,
+        status_category: issue.status_category,
+        assignee_name: issue.assignee_name,
+        canEdit: access.interactive && isNonEmptyText(issue.project_id) && access.activeProjects.has(issue.project_id),
+      }))
+
 const workspaceList = Effect.gen(function* () {
   const services = yield* RequestServices
   const scope = yield* services.scope({ requireWorkspace: true })
@@ -95,10 +140,16 @@ const workspaceList = Effect.gen(function* () {
     requireAuthenticatedDataSession(scope)
   })
   const selection = workspaceSelection(scope)
+  const view = readIssueView(services.url.searchParams)
+  const sort = parseWorkflowSort(services.url.searchParams.get('sort'))
   const props: IssueListProps = {
     brandName: deploymentBrand(services.env).name,
-    title: 'Issues',
+    title: { list: 'Issues', board: 'Issue Board', backlog: 'Backlog' }[view],
     current: 'workspace',
+    view,
+    views: viewLinks(services.url.searchParams),
+    sort,
+    workflowRows: [],
     workspaces: scope.workspaces,
     issues: [],
     projects: [],
@@ -111,19 +162,19 @@ const workspaceList = Effect.gen(function* () {
   const { workspace } = selection
   const project = selection.kind === 'project' ? selection.project : undefined
   const input = { core: services.core, request: browserRequest(services.request) }
+  const query = listFilters(services.url, project)
   const { page, lookups } = yield* Effect.all(
     {
-      page: readIssuePage(input, workspace, listFilters(services.url, project)),
+      page: issueViewResults(input, { workspace, query, view }),
       lookups: readIssueLookups(input, workspace),
     },
     { concurrency: 'unbounded' },
   )
-  const next = new URLSearchParams(services.url.searchParams)
-  if (Predicate.isNotNullish(page.nextCursor)) {
-    next.set('cursor', `${page.nextCursor}`)
-    next.set('workspace', workspace.slug)
-  }
   const projects = scope.projects.filter((entry) => entry.workspace_id === workspace.id)
+  const activeProjects = new Set(
+    projects.filter((entry) => Predicate.isNullish(entry.archived_at)).map((entry) => entry.id),
+  )
+  const interactive = isInteractiveBrowserSession(scope.auth)
   return {
     ...props,
     projects,
@@ -132,10 +183,10 @@ const workspaceList = Effect.gen(function* () {
     statuses: lookups.statuses,
     status: services.url.searchParams.get('status') ?? undefined,
     priority: services.url.searchParams.get('priority') ?? undefined,
-    issues: page.items.map((issue) => ({ ...issue, workspaceSlug: workspace.slug })),
-    canCreate:
-      isInteractiveBrowserSession(scope.auth) && projects.some((entry) => Predicate.isNullish(entry.archived_at)),
-    next: Predicate.isNotNullish(page.nextCursor) ? `${ISSUES_PATH}?${next}` : undefined,
+    issues: view === 'list' ? page.items.map((issue) => ({ ...issue, workspaceSlug: workspace.slug })) : [],
+    workflowRows: projectWorkflowRows(page, props, { interactive, activeProjects }),
+    canCreate: interactive && Predicate.isTruthy(activeProjects.size),
+    next: nextIssuePageHref(services.url, workspace.slug, page.nextCursor),
   }
 })
 
@@ -150,6 +201,10 @@ const assignedList = Effect.gen(function* () {
     brandName: deploymentBrand(services.env).name,
     title: 'My Issues',
     current: 'assigned',
+    view: 'list',
+    views: [],
+    sort: defaultSort,
+    workflowRows: [],
     workspaces: scope.workspaces,
     issues,
     projects: [],

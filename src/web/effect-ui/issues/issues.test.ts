@@ -15,6 +15,7 @@ import {
   CREATE_ISSUE_PATH,
   HTTP_SEE_OTHER,
   UPDATE_ASSIGNEE_PATH,
+  UPDATE_PRIORITY_PATH,
   UPDATE_STATUS_PATH,
 } from './contract.ts'
 import { issueRoutes } from './routes.ts'
@@ -50,7 +51,11 @@ const submit = (body: URLSearchParams, requestOrigin = origin): RequestInit => (
   body,
   headers: { origin: requestOrigin },
 })
-const formSubmission = (page: Document, action: string, fields: Readonly<Record<string, string>>): RequestInit => {
+const formSubmission = (
+  page: Document | HTMLElement,
+  action: string,
+  fields: Readonly<Record<string, string>>,
+): RequestInit => {
   const form = page.querySelector(`form[action="${action}"]`)
   assert(form instanceof HTMLFormElement)
   expect(form.method).toBe('post')
@@ -68,6 +73,142 @@ const formSubmission = (page: Document, action: string, fields: Readonly<Record<
 }
 const CASE_STATUS = '0123456789abcdef0123456789abcdef'
 const CASE_ASSIGNEE = '12345678-1234-4123-a123-123456789abc'
+const BACKLOG_STATUS = '1123456789abcdef0123456789abcdef'
+const REVIEW_STATUS = '2123456789abcdef0123456789abcdef'
+const projectBoard = '/issues?workspace=workspace&view=board&project=project-a'
+const projectBacklog = '/issues?workspace=workspace&view=backlog&project=project-a'
+
+const seedWorkflow = ({ sqlite, insertIssue }: Fixture): void => {
+  sqlite.exec(`
+    INSERT INTO task_statuses (id,workspace_id,key,name,category,position,is_default) VALUES
+      ('${BACKLOG_STATUS}','workspace-a','backlog','Backlog','todo',2,0),
+      ('${REVIEW_STATUS}','workspace-a','in_review','In Review','in_progress',3,0),
+      ('cancelled','workspace-a','cancelled','Cancelled','cancelled',4,0);
+    UPDATE issues SET status_id = 'cancelled', status_category = 'cancelled' WHERE id = 'issue-b';
+  `)
+  insertIssue({
+    id: 'old-backlog',
+    number: 2,
+    title: 'Old urgent backlog work',
+    statusId: BACKLOG_STATUS,
+    priority: 'urgent',
+    createdAt: 2,
+  })
+  insertIssue({
+    id: 'new-backlog',
+    number: 3,
+    title: 'New low backlog work',
+    statusId: BACKLOG_STATUS,
+    priority: 'low',
+    createdAt: 3,
+  })
+  insertIssue({ id: 'review-work', number: 4, title: 'Earliest review work', statusId: REVIEW_STATUS, createdAt: 0 })
+  sqlite.exec("UPDATE issues SET status_category = 'in_progress' WHERE id = 'review-work'")
+}
+
+describe('native issue board and backlog reads', () => {
+  test('groups complete authorized board results and allows URL-backed backlog ordering', async () => {
+    const database = fixture()
+    seedWorkflow(database)
+    Iterable.forEach(Iterable.range(1, 101), (index) => {
+      database.insertIssue({
+        id: `board-todo-${index}`,
+        title: `More todo ${index}`,
+        number: 10 + index,
+        createdAt: index + 10,
+      })
+    })
+    const board = await parse(await database.request('/issues?workspace=workspace&view=board&limit=1'))
+    const backlog = await parse(await database.request(projectBacklog))
+    const prioritized = await parse(await database.request(`${projectBacklog}&sort=priority`))
+    const columns = [...board.querySelectorAll('main section[aria-label]')].map((column) =>
+      column.getAttribute('aria-label'),
+    )
+    expect(columns).toStrictEqual(['Todo column', 'In Progress column', 'In Review column', 'Done column'])
+    expect(board.querySelectorAll('section[aria-label="Todo column"] li')).toHaveLength(102)
+    expect(board.querySelector('section[aria-label="In Review column"] li a')?.textContent).toContain(
+      'Earliest review work',
+    )
+    expect({
+      boardTab: board.querySelector('nav[aria-label="Issue views"] [aria-current="page"]')?.textContent,
+      backlogTab: backlog.querySelector('nav[aria-label="Issue views"] [aria-current="page"]')?.textContent,
+      newest: backlog.querySelector('main tbody th a')?.textContent,
+      urgent: prioritized.querySelector('main tbody th a')?.textContent,
+      backlogRows: backlog.querySelectorAll('main tbody tr').length,
+    }).toMatchObject({
+      boardTab: 'Board',
+      backlogTab: 'Backlog',
+      newest: 'A-3 New low backlog work',
+      urgent: 'A-2 Old urgent backlog work',
+      backlogRows: 2,
+    })
+    expect(board.querySelector('main')?.textContent).not.toMatch(/backlog work|Second project issue|Hidden secret/u)
+  })
+})
+
+describe('native issue board and backlog writes', () => {
+  test('moves a board card using its rendered status form and keeps the chosen workspace and project', async () => {
+    const database = fixture()
+    seedWorkflow(database)
+    const board = await parse(await database.request(projectBoard))
+    const todo = board.querySelector('section[aria-label="Todo column"]')
+    assert(todo instanceof HTMLElement)
+    const attempted = formSubmission(todo, UPDATE_STATUS_PATH, { statusId: REVIEW_STATUS })
+    const rejected = await database.request(UPDATE_STATUS_PATH, {
+      ...attempted,
+      headers: { origin: 'https://untrusted.example' },
+    })
+    const untouched = await parse(await database.request(projectBoard))
+    const moved = await database.request(UPDATE_STATUS_PATH, attempted)
+    const updated = await parse(await database.request(projectBoard))
+    expect({
+      rejected: rejected.status,
+      before: untouched.querySelector('section[aria-label="Todo column"] li a')?.textContent,
+      status: moved.status,
+      location: moved.headers.get('location'),
+      after: updated.querySelector('section[aria-label="In Review column"] li a')?.textContent,
+      sourceCount: updated.querySelectorAll('section[aria-label="Todo column"] li').length,
+    }).toMatchObject({
+      rejected: HTTP_FORBIDDEN,
+      before: 'A-1 Original issue',
+      status: HTTP_SEE_OTHER,
+      location: projectBoard,
+      after: 'A-1 Original issue',
+      sourceCount: 0,
+    })
+  })
+
+  test('changes backlog priority using the rendered form and rejects cross-origin or archived writes', async () => {
+    const database = fixture()
+    seedWorkflow(database)
+    const backlog = await parse(await database.request(projectBacklog))
+    const request = formSubmission(backlog, UPDATE_PRIORITY_PATH, { priority: 'high' })
+    const forbidden = await database.request(UPDATE_PRIORITY_PATH, {
+      ...request,
+      headers: { origin: 'https://untrusted.example' },
+    })
+    const untouched = await parse(await database.request(projectBacklog))
+    const updated = await database.request(UPDATE_PRIORITY_PATH, request)
+    const saved = await parse(await database.request(projectBacklog))
+    database.sqlite.exec("UPDATE projects SET archived_at = 20 WHERE id = 'project-a'")
+    const archived = await database.request(UPDATE_PRIORITY_PATH, request)
+    expect({
+      rejected: forbidden.status,
+      before: untouched.querySelector('tbody select[name="priority"] option[selected]')?.getAttribute('value'),
+      status: updated.status,
+      location: updated.headers.get('location'),
+      after: saved.querySelector('tbody select[name="priority"] option[selected]')?.getAttribute('value'),
+      archived: archived.status,
+    }).toMatchObject({
+      rejected: HTTP_FORBIDDEN,
+      before: 'low',
+      status: HTTP_SEE_OTHER,
+      location: projectBacklog,
+      after: 'high',
+      archived: HTTP_FORBIDDEN,
+    })
+  })
+})
 
 describe('native authenticated issue reads', () => {
   test('offers a workspace selection, then shows paginated Core-authorized issues with scoped links', async () => {

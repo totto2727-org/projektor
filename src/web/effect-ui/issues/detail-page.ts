@@ -12,7 +12,7 @@ import { formatIssueRef } from '@/features/issues/lib/issue-ref.ts'
 
 import { ADD_COMMENT_PATH, UPDATE_ASSIGNEE_PATH, UPDATE_STATUS_PATH } from './contract.ts'
 import { issuesHref } from './data.ts'
-import { issueControl, issueSubmit } from './list-page.ts'
+import { issueControl, issueSubmit } from './styles.ts'
 
 const Model = Schema.Struct({})
 const DetailProps = Schema.Struct({

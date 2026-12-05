@@ -150,9 +150,15 @@ export const listFilters = (url: URL, project?: ProjectSummary): URLSearchParams
   return query
 }
 
-const assignedPages = (input: IssueInput, workspace: WorkspaceMembership): Effect.Effect<Issue[], PageFailure> =>
+export const readIssueAggregate = (
+  input: IssueInput,
+  workspace: WorkspaceMembership,
+  filters: URLSearchParams,
+): Effect.Effect<Issue[], PageFailure> =>
   Effect.gen(function* () {
-    const query = new URLSearchParams({ assignee: 'me', limit: `${AGGREGATE_PAGE_SIZE}` })
+    const query = new URLSearchParams(filters)
+    query.delete('cursor')
+    query.set('limit', `${AGGREGATE_PAGE_SIZE}`)
     const items: Issue[] = []
     const cursors = new Set<string>()
     const fetchPage = Effect.gen(function* () {
@@ -165,7 +171,7 @@ const assignedPages = (input: IssueInput, workspace: WorkspaceMembership): Effec
         return yield* new ApiError({
           kind: 'request',
           status: HTTP_UNPROCESSABLE_CONTENT,
-          message: 'My Issues has too many results. Use the workspace issue list.',
+          message: `This view supports at most ${MAX_AGGREGATE_ISSUES} issues. Narrow the filters or use the paginated list.`,
         })
       }
       const cursor = `${page.nextCursor}`
@@ -201,7 +207,7 @@ export const readMyIssues = (input: IssueInput, scope: RequestScope): Effect.Eff
   Effect.forEach(
     scope.workspaces,
     (workspace) =>
-      assignedPages(input, workspace).pipe(
+      readIssueAggregate(input, workspace, new URLSearchParams({ assignee: 'me' })).pipe(
         Effect.map((issues) => issues.map((issue) => ({ ...issue, workspaceSlug: workspace.slug }))),
       ),
     { concurrency: CONCURRENT_WORKSPACES },
