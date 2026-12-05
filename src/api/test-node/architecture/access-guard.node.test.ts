@@ -32,6 +32,7 @@ import { API } from 'typescript/unstable/sync'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { ACCESS_GUARD_ALLOWLIST } from './access-guard-allowlist.ts'
+import { effectGenerator } from './effect-function.ts'
 import { readArchitectureSources } from './source-files.ts'
 
 /** Exports of services/access.ts that actually decide access (not pure predicates). */
@@ -111,17 +112,20 @@ const collectFile = (file: string, src: ts.SourceFile, fns: Map<string, FnInfo>)
         params: stmt.parameters.map(paramName),
       })
     } else if (ts.isVariableStatement(stmt)) {
-      Iterable.forEach(stmt.declarationList.declarations, (declaration) => {
-        if (
-          ts.isIdentifier(declaration.name) &&
-          declaration.initializer &&
-          (ts.isArrowFunction(declaration.initializer) || ts.isFunctionExpression(declaration.initializer))
-        ) {
+      Iterable.forEach(stmt.declarationList.declarations, ({ name, initializer }) => {
+        if (ts.isIdentifier(name) && initializer) {
+          const fn =
+            ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer)
+              ? initializer
+              : effectGenerator(src, initializer)
+          if (!fn) {
+            return
+          }
           locals.push({
-            name: declaration.name.text,
-            node: declaration.initializer,
+            name: name.text,
+            node: fn,
             exported,
-            params: declaration.initializer.parameters.map(paramName),
+            params: fn.parameters.map(paramName),
           })
         }
       })
@@ -260,5 +264,10 @@ describe('covers PROJ-837: project-scoped service operations reach the access gu
   test('regression: share create/revoke are guarded (PROJ-792)', () => {
     expect(guarded.has('share:createShareToken')).toBe(true)
     expect(guarded.has('share:revokeShareToken')).toBe(true)
+  })
+
+  test('includes the project guard of an Effect command', () => {
+    expect(targets.map(([key]) => key)).toContain('sprints:getSprint')
+    expect(guarded.has('sprints:getSprint')).toBe(true)
   })
 })

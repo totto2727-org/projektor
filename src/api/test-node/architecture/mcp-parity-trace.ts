@@ -1,13 +1,13 @@
-// oxlint-disable-next-line rules/no-node-imports -- Compare native source paths with the command and Worker directories when tracing imports.
-import nodePath from 'node:path'
-
 import { Array, Iterable, String, Predicate } from 'effect'
 import * as ts from 'typescript/unstable/ast'
 import { assert } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
+import { effectGenerator } from './effect-function.ts'
 import {
+  CORE_API,
+  MCP,
   SRC,
   SERVICES,
   COMMANDS,
@@ -20,6 +20,7 @@ import {
   orderedFieldEntries,
 } from './mcp-parity-source.ts'
 import type { SourceModule } from './mcp-parity-source.ts'
+import { paths } from './source-files.ts'
 
 type BinaryValue = string | boolean | undefined
 
@@ -252,7 +253,7 @@ const policyMethod = function policyMethod(policy: ts.Expression | undefined): t
 const routeMethod = function routeMethod(module: SourceModule, call: ts.CallExpression): string | undefined {
   const route = importedSymbol(module, call.expression)
   if (
-    route?.path !== nodePath.join(SRC, 'http', 'route.ts') ||
+    route?.path !== paths.join(SRC, 'http', 'route.ts') ||
     !['publicRoute', 'authenticatedRoute', 'workspaceRoute'].includes(route.name)
   ) {
     return undefined
@@ -267,12 +268,10 @@ const routeMethod = function routeMethod(module: SourceModule, call: ts.CallExpr
 
 const isTraceableModule = (path: string, binary?: BinaryContext): boolean =>
   Boolean(
-    path.startsWith(nodePath.join(SRC, 'services')) ||
-    path.startsWith(nodePath.join(SRC, '..', 'core', 'api')) ||
+    path.startsWith(paths.join(SRC, 'services')) ||
+    path.startsWith(CORE_API) ||
     (binary &&
-      [nodePath.join(SRC, '..', 'core', 'files.ts'), nodePath.join(SRC, '..', 'core', 'shared-logo.ts')].includes(
-        path,
-      )),
+      [paths.join(SRC, '..', 'core', 'files.ts'), paths.join(SRC, '..', 'core', 'shared-logo.ts')].includes(path)),
   )
 
 /**
@@ -311,14 +310,14 @@ export const domainOperations = function domainOperations(
     if (visited.has(id)) {
       return
     }
-    if (exportedDomainFunctions.has(id) || path.startsWith(`${COMMANDS}/`)) {
+    if (exportedDomainFunctions.has(id) || path.startsWith(`${COMMANDS}${paths.sep}`)) {
       const reexport = sourceModule(path).reexports.get(name)
       if (reexport) {
         visited.add(id)
         target(reexport.path, reexport.name)
         return
       }
-      keys.add(`${nodePath.basename(path)}:${name}`)
+      keys.add(`${paths.basename(path)}:${name}`)
       if (!(FILE_IO_WRAPPERS as Readonly<string[]>).includes(name)) {
         return
       }
@@ -337,7 +336,7 @@ export const domainOperations = function domainOperations(
     }
   }
   const binaryRequest = function binaryRequest(pathname: string, method: string): void {
-    const worker = sourceModule(nodePath.join(SRC, '..', 'core', 'worker.ts'))
+    const worker = sourceModule(paths.join(SRC, '..', 'core', 'worker.ts'))
     const findFetch = function findFetch(child: ts.Node): void {
       if (ts.isPropertyAssignment(child) && ts.isIdentifier(child.name) && child.name.text === 'fetch') {
         merge(
@@ -373,50 +372,6 @@ export const domainOperations = function domainOperations(
   return keys
 }
 
-const importedEffectName = function importedEffectName(module: SourceModule, name: string): boolean {
-  return module.ast.statements.some((statement) => {
-    if (
-      !ts.isImportDeclaration(statement) ||
-      statement.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword ||
-      !ts.isStringLiteral(statement.moduleSpecifier) ||
-      statement.moduleSpecifier.text !== 'effect'
-    ) {
-      return false
-    }
-    const bindings = statement.importClause?.namedBindings
-    return Boolean(
-      bindings &&
-      ts.isNamedImports(bindings) &&
-      bindings.elements.some(
-        (item) =>
-          !item.isTypeOnly && (item.propertyName?.text ?? item.name.text) === 'Effect' && item.name.text === name,
-      ),
-    )
-  })
-}
-
-const EFFECT_BODY_ARGUMENT_INDEX = 0
-
-const effectFunctionBody = function effectFunctionBody(
-  module: SourceModule,
-  initializer: ts.Expression,
-): ts.Node | undefined {
-  if (!ts.isCallExpression(initializer) || !ts.isCallExpression(initializer.expression)) {
-    return undefined
-  }
-  const factory = initializer.expression.expression
-  const body = initializer.arguments.at(EFFECT_BODY_ARGUMENT_INDEX)
-  return ts.isPropertyAccessExpression(factory) &&
-    factory.name.text === 'fn' &&
-    ts.isIdentifier(factory.expression) &&
-    importedEffectName(module, factory.expression.text) &&
-    Predicate.isNotNullish(body) &&
-    ts.isFunctionExpression(body) &&
-    body.asteriskToken
-    ? body.body
-    : undefined
-}
-
 const declaredFunctions = function declaredFunctions(
   module: SourceModule,
   statement: ts.FunctionDeclaration | ts.VariableStatement,
@@ -431,7 +386,7 @@ const declaredFunctions = function declaredFunctions(
     const body =
       ts.isFunctionExpression(initializer) && initializer.name?.text === name.text
         ? initializer.body
-        : effectFunctionBody(module, initializer)
+        : effectGenerator(module.ast, initializer)?.body
     return body ? [{ name: name.text, body }] : []
   })
 }
@@ -451,8 +406,8 @@ export const indexDomainFunctions = (): void => {
     })
     Iterable.forEach(sourceModule(path).reexports.values(), (target) => {
       if (
-        target.path.startsWith(`${SERVICES}/`) &&
-        !target.path.startsWith(`${COMMANDS}/`) &&
+        target.path.startsWith(`${SERVICES}${paths.sep}`) &&
+        !target.path.startsWith(`${COMMANDS}${paths.sep}`) &&
         exportedFunctionNames(target.path).includes(target.name)
       ) {
         exportedDomainFunctions.set(`${target.path}:${target.name}`, target)
@@ -461,8 +416,8 @@ export const indexDomainFunctions = (): void => {
   })
 }
 
-export const serviceOperationsUsedIn = function serviceOperationsUsedIn(...paths: string[]): Set<string> {
-  const files = paths.flatMap((path) => expandToFiles(path)).filter((path) => !path.endsWith('.test.ts'))
+export const serviceOperationsUsedIn = function serviceOperationsUsedIn(...roots: string[]): Set<string> {
+  const files = roots.flatMap((path) => expandToFiles(path)).filter((path) => !path.endsWith('.test.ts'))
   return new Set(
     Iterable.flatMap(files, (path) => {
       const module = sourceModule(path)
@@ -519,7 +474,7 @@ const sourceToolName = function sourceToolName(
 }
 
 export const indexToolOperations = (toolOperations: Map<string, Set<string>>): void => {
-  Iterable.forEach(expandToFiles(nodePath.join(SRC, 'mcp')), (path): void => {
+  Iterable.forEach(expandToFiles(MCP), (path): void => {
     const module = sourceModule(path)
     const visit = function visit(node: ts.Node): void {
       if (ts.isObjectLiteralExpression(node)) {
