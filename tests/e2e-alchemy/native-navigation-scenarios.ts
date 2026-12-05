@@ -89,17 +89,19 @@ const openNewIssueFromProject = async (page: Page, testInfo: TestInfo): Promise<
   expect(new URL(issuesUrl).searchParams.get('workspace')).toBe('projektor')
   expect(new URL(issuesUrl).searchParams.get('projectId')).toBeTruthy()
   await checkpoint(page, testInfo, 'project-scoped-issues')
-  await page.getByRole('button', { name: /New issue/u }).click()
+  await page.getByText('New issue', { exact: true }).click()
   return issuesUrl
 }
 
-const createIssueFromDialog = async (page: Page, issueTitle: string, testInfo: TestInfo): Promise<string> => {
-  const dialog = page.getByRole('dialog', { name: 'Create new issue' })
-  await expect(dialog).toBeVisible()
-  await dialog.getByPlaceholder('Issue title').fill(issueTitle)
+const createIssueFromForm = async (page: Page, issueTitle: string, testInfo: TestInfo): Promise<string> => {
+  const form = page.getByRole('group').filter({ hasText: 'New issue' })
+  await expect(form).toBeVisible()
+  await form.getByRole('textbox', { name: 'Title', exact: true }).fill(issueTitle)
   await checkpoint(page, testInfo, 'native-issue-form')
-  await dialog.getByRole('button', { exact: true, name: 'Create issue' }).click()
-  await expect(dialog).not.toBeVisible()
+  const issuesUrl = page.url()
+  await form.getByRole('button', { exact: true, name: 'Create issue' }).click()
+  await expect(page.getByRole('heading', { exact: true, name: issueTitle })).toBeVisible()
+  await page.goto(issuesUrl)
   const issueLink = page.getByRole('link', { exact: true, name: issueTitle })
   await expect(issueLink).toBeVisible()
   await checkpoint(page, testInfo, 'issue-created-canonical-list')
@@ -395,7 +397,7 @@ export const verifyNativeCreation = async (
   page.on('pageerror', (error) => errors.push(error.message))
   const projectUrl = await createProjectFromList({ page, testInfo, projectName, projectKey })
   const issuesUrl = await openNewIssueFromProject(page, testInfo)
-  const issueUrl = await createIssueFromDialog(page, issueTitle, testInfo)
+  const issueUrl = await createIssueFromForm(page, issueTitle, testInfo)
   await page.reload()
   await expect(page.getByRole('heading', { exact: true, name: issueTitle })).toBeVisible()
   await checkpoint(page, testInfo, 'issue')
