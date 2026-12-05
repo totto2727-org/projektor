@@ -5,19 +5,12 @@ import { Html, HtmlHead, Markdown, MarkdownParser } from 'effect/ui/html'
 
 import { WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
 
+import { WikiHistory } from './wiki-history.ts'
+import { wikiHref } from './wiki-paths.ts'
+
 const Props = Schema.Struct({ seed: WikiSeedDataSchema })
 type Seed = typeof WikiSeedDataSchema.Type
 
-export const wikiHref = (seed: Pick<Seed, 'workspaceSlug' | 'projectId'>, path: string): string => {
-  const url = new URL(path, 'https://wiki.invalid')
-  url.searchParams.set('workspace', seed.workspaceSlug)
-  if (seed.projectId) {
-    url.searchParams.set('projectId', seed.projectId)
-  } else {
-    url.searchParams.set('scope', 'workspace')
-  }
-  return `${url.pathname}${url.search}`
-}
 const pagePath = (slug: string): string => `/wiki/${encodeURIComponent(slug)}`
 type HtmlBuilder = Parameters<typeof Markdown.view<never>> extends [infer First, ...unknown[]] ? First : never
 
@@ -182,6 +175,7 @@ export const WikiPage = Html.component({
         page && !editing && !seed.publicViewer ? html.a.attr('href', editPath).children('Edit page') : undefined,
         canEdit ? Editor(html, { props: { seed } }) : undefined,
         body,
+        page && !editing ? WikiHistory(html, { props: { seed } }) : undefined,
         warning
           ? html.p.attr('role', 'alert').children('Your draft could not be loaded. Reload this page before publishing.')
           : undefined,

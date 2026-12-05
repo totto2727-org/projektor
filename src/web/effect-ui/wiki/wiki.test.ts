@@ -29,12 +29,22 @@ const fixture = (): {
   db.sqlite.exec(`
     INSERT INTO workspaces (id,name,slug,created_at) VALUES ('workspace','Team','team',1);
     INSERT INTO users (id,email,name,created_at) VALUES ('user','alice@example.test','Alice',1);
+    INSERT INTO users (id,email,name,created_at) VALUES ('other-user','other@example.test','Other',1);
     INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES ('workspace','user','member',1);
+    INSERT INTO projects (id,workspace_id,name,key,slug,created_at,updated_at) VALUES
+      ('hidden','workspace','Hidden','HIDE','hidden',1,1);
     INSERT INTO wiki_pages (id,workspace_id,slug,title,content,created_by_id,updated_by_id,created_at,updated_at,tags) VALUES
       ('page','workspace','guide','Guide','## Hello\n\n**Server** <script>alert(1)</script>','user','user',1,1,'[]');
     INSERT INTO wiki_pages (id,workspace_id,slug,title,content,parent_id,created_by_id,updated_by_id,created_at,updated_at,tags) VALUES
       ('child','workspace','child','Child','Child body','page','user','user',1,1,'[]');
+    INSERT INTO wiki_pages (id,workspace_id,slug,title,content,project_id,created_by_id,updated_by_id,created_at,updated_at,tags) VALUES
+      ('hidden-page','workspace','hidden-guide','Hidden','Sensitive','hidden','user','user',1,1,'[]');
     INSERT INTO wiki_revisions (id,page_id,content,author_id,created_at) VALUES ('rev','page','Initial','user',1);
+    INSERT INTO wiki_revisions (id,page_id,content,author_id,created_at) VALUES ('child-rev','child','Private child revision','user',1);
+    INSERT INTO wiki_revisions (id,page_id,content,author_id,created_at) VALUES ('hidden-rev','hidden-page','Hidden revision','user',1);
+    INSERT INTO wiki_drafts (id,workspace_id,user_id,page_id,title,content,base_revision_id,updated_at) VALUES
+      ('draft','workspace','user','page','My draft','Draft **content**','rev',2),
+      ('other-draft','workspace','other-user','page','Private','Secret other draft','rev',2);
     CREATE VIRTUAL TABLE wiki_fts USING fts5(page_id UNINDEXED,workspace_id UNINDEXED,title,content,tags);
     INSERT INTO wiki_fts (page_id,workspace_id,title,content,tags) SELECT id,workspace_id,title,content,tags FROM wiki_pages;
   `)
@@ -56,8 +66,6 @@ describe('native wiki router', () => {
       database.close()
     })
   })
-
-  afterAll(dispose)
 
   test('renders authorized wiki Markdown and navigation without scripts', async () => {
     const { request } = fixture()
@@ -88,6 +96,59 @@ describe('native wiki router', () => {
       title: 'Child',
       current: 'page',
     })
+  })
+})
+
+describe('wiki history and mutations', () => {
+  afterEach(() => {
+    databases.splice(0).forEach((database) => {
+      database.close()
+    })
+  })
+
+  afterAll(dispose)
+
+  test('lists revisions and shows the authorized revision diff', async () => {
+    const { request } = fixture()
+    const document = await page(await request('/wiki/guide?workspace=team&scope=workspace'))
+    const history = document.querySelector('main section ol a')
+    expect(history?.getAttribute('href')).toContain('/wiki/guide/revisions/rev?workspace=team')
+    const response = await request('/wiki/guide/revisions/rev?workspace=team&scope=workspace')
+    const diff = await page(response)
+    expect(response.status).toBe(200)
+    expect(diff.querySelector('pre')?.textContent).toContain('-Initial')
+  })
+
+  test('rejects another page revision and missing revisions', async () => {
+    const { request } = fixture()
+    const wrongPage = await request('/wiki/guide/revisions/child-rev?workspace=team&scope=workspace')
+    const missing = await request('/wiki/guide/revisions/missing?workspace=team&scope=workspace')
+    expect([wrongPage.status, missing.status]).toStrictEqual([404, 404])
+  })
+
+  test('does not expose hidden project revisions or drafts', async () => {
+    const { request } = fixture()
+    const revision = await request('/wiki/hidden-guide/revisions/hidden-rev?workspace=team&scope=workspace')
+    const draft = await request('/wiki/hidden-guide/preview?workspace=team&scope=workspace')
+    expect([revision.status, draft.status]).toStrictEqual([404, 404])
+  })
+
+  test('previews only the current user saved draft', async () => {
+    const { request } = fixture()
+    const response = await request('/wiki/guide/preview?workspace=team&scope=workspace')
+    const document = await page(response)
+    expect({
+      status: response.status,
+      title: document.querySelector('h1')?.textContent,
+      content: document.querySelector('main strong')?.textContent,
+    }).toStrictEqual({
+      status: 200,
+      title: 'My draft',
+      content: 'content',
+    })
+    expect(document.body.textContent).not.toContain('Secret other draft')
+    const missing = await request('/wiki/child/preview?workspace=team&scope=workspace')
+    expect(missing.status).toBe(404)
   })
 
   test('serves a native create form and rejects cross-origin writes', async () => {

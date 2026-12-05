@@ -8,7 +8,7 @@ import { HtmlServer } from 'effect/ui/html'
 import type { document as viteDocument } from 'virtual:effect/ui/document'
 
 import { HTTP_BAD_REQUEST, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
-import { Created, Published, WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
+import { Created, DraftState, Published, WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
 import { MAX_PAGE_CONTENT_LENGTH, MAX_PAGE_TITLE_LENGTH, MAX_SLUG_LENGTH } from '#contracts/wiki-limits.ts'
 import { browserRequest, coreResult } from '@/core.ts'
 import { RequestServices } from '@/request.ts'
@@ -17,7 +17,9 @@ import { ApiError, ScopeError } from '@/server/errors.ts'
 import { resolveFunctionContext } from '@/server/function-context.ts'
 import { checkSameOriginMutation } from '@/server/mutation.ts'
 
-import { WikiPage, WikiRecovery, wikiHref } from './wiki-page.ts'
+import { WikiDraftPreview, WikiRevision } from './wiki-history.ts'
+import { WikiPage, WikiRecovery } from './wiki-page.ts'
+import { wikiHref } from './wiki-paths.ts'
 
 const HEADERS = { 'cache-control': 'private, no-store' }
 const title = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(MAX_PAGE_TITLE_LENGTH))
@@ -40,16 +42,15 @@ const formText = (form: FormData, name: string): string => {
 const errorResponse = (status: number, message: string): HttpServerResponse.HttpServerResponse =>
   HttpServerResponse.text(message, { status, headers: HEADERS })
 
-const readPage = (
-  document: typeof viteDocument,
+const loadSeed = (
   slugValue?: string,
-): Effect.Effect<HttpServerResponse.HttpServerResponse, never, RequestServices> =>
+): Effect.Effect<typeof WikiSeedDataSchema.Type, ApiError | ScopeError, RequestServices> =>
   Effect.gen(function* () {
     const services = yield* RequestServices
     const scope = yield* services.scope({ requireWorkspace: true })
     const selected = scope.selection
     if (selected.kind !== 'workspace' && selected.kind !== 'project') {
-      return errorResponse(HTTP_BAD_REQUEST, 'Select a workspace.')
+      return yield* new ScopeError(HTTP_BAD_REQUEST, 'Select a workspace.')
     }
     const seed = yield* coreResult(
       WikiSeedDataSchema,
@@ -62,12 +63,63 @@ const readPage = (
       ),
     )
     if (Predicate.isNotNullish(slugValue) && !seed.page) {
-      return errorResponse(HTTP_NOT_FOUND, 'Wiki page not found.')
+      return yield* new ScopeError(HTTP_NOT_FOUND, 'Wiki page not found.')
     }
+    return seed
+  })
+
+const readPage = (
+  document: typeof viteDocument,
+  slugValue?: string,
+): Effect.Effect<HttpServerResponse.HttpServerResponse, never, RequestServices> =>
+  Effect.gen(function* () {
+    const seed = yield* loadSeed(slugValue)
     const rendered = yield* HtmlServer.renderToHtml(WikiPage, { seed })
     if (Array.isReadonlyArrayNonEmpty(rendered.failures)) {
       yield* Effect.logError('Wiki page failed to render.', rendered.failures)
       return errorResponse(HTTP_INTERNAL_SERVER_ERROR, 'Unable to render wiki.')
+    }
+    return HttpServerResponse.text(document(rendered), { contentType: 'text/html', headers: HEADERS })
+  }).pipe(
+    Effect.match({
+      onFailure: (error) => errorResponse(error.status, error.message),
+      onSuccess: (response) => response,
+    }),
+  )
+
+const supplementalPage = (
+  document: typeof viteDocument,
+  slugValue: string,
+  view: { kind: 'revision'; revisionId: string } | { kind: 'draft' },
+): Effect.Effect<HttpServerResponse.HttpServerResponse, never, RequestServices> =>
+  Effect.gen(function* () {
+    const seed = yield* loadSeed(slugValue)
+    const context = yield* resolveFunctionContext(
+      {
+        workspaceSlug: seed.workspaceSlug,
+        projectId: seed.projectId || undefined,
+      },
+      { requireWorkspace: true },
+    )
+    const rendered = yield* view.kind === 'revision'
+      ? Effect.gen(function* () {
+          const { diff } = yield* runBrowserCommand(context, ({ core, proof }) =>
+            coreResult(Schema.Struct({ diff: Schema.String }), core.webWikiDiff(proof, slugValue, view.revisionId)),
+          )
+          return yield* HtmlServer.renderToHtml(WikiRevision, { seed, diff, revisionId: view.revisionId })
+        })
+      : Effect.gen(function* () {
+          const { draft } = yield* runBrowserCommand(context, ({ core, proof }) =>
+            coreResult(DraftState, core.webWikiDraft(proof, slugValue)),
+          )
+          if (Predicate.isNullish(draft)) {
+            return yield* new ScopeError(HTTP_NOT_FOUND, 'No saved draft found.')
+          }
+          return yield* HtmlServer.renderToHtml(WikiDraftPreview, { seed, draft })
+        })
+    if (Array.isReadonlyArrayNonEmpty(rendered.failures)) {
+      yield* Effect.logError('Wiki supplemental page failed to render.', rendered.failures)
+      return errorResponse(HTTP_INTERNAL_SERVER_ERROR, 'Unable to render wiki page.')
     }
     return HttpServerResponse.text(document(rendered), { contentType: 'text/html', headers: HEADERS })
   }).pipe(
@@ -180,6 +232,20 @@ export const wikiRoutes = (
   HttpRouter.addAll([
     HttpRouter.route('GET', '/wiki', readPage(document)),
     HttpRouter.route('GET', '/wiki/new', readPage(document)),
+    HttpRouter.route(
+      'GET',
+      '/wiki/:slug/preview',
+      Effect.flatMap(HttpRouter.params, ({ slug: value }) =>
+        supplementalPage(document, value ?? '', { kind: 'draft' }),
+      ),
+    ),
+    HttpRouter.route(
+      'GET',
+      '/wiki/:slug/revisions/:revisionId',
+      Effect.flatMap(HttpRouter.params, ({ slug: value, revisionId }) =>
+        supplementalPage(document, value ?? '', { kind: 'revision', revisionId: revisionId ?? '' }),
+      ),
+    ),
     HttpRouter.route(
       'GET',
       '/wiki/:slug',
