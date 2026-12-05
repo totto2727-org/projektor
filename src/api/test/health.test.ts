@@ -1,4 +1,9 @@
+import { Effect } from 'effect'
+import { FetchHttpClient } from 'effect/http'
+import { HttpApiClient } from 'effect/http-api'
 import { describe, expect, test } from 'vite-plus/test'
+
+import { PublicApi } from '#api/routes/config.ts'
 
 import { fetchNativeApi } from './native-fetch.ts'
 
@@ -15,6 +20,19 @@ describe('handles GET /health', () => {
     expect(res.status).toBe(200)
     const body = await res.json()
     expect(body).toStrictEqual({ ok: true })
+  })
+
+  test('decodes the public status and brand through the generated client', async () => {
+    const readStatus = Effect.gen(function* () {
+      const client = yield* HttpApiClient.make(PublicApi, { baseUrl: 'http://localhost' })
+      const health = yield* client.status.apiHealth()
+      const brand = yield* client.status.brand()
+      return { health, brand }
+    }).pipe(Effect.provide(FetchHttpClient.layer), Effect.provideService(FetchHttpClient.Fetch, fetchNativeApi))
+    // oxlint-disable-next-line rules/no-effect-runtime-run -- Vitest executes the generated client against the native Worker binding at this boundary.
+    const { health, brand } = await Effect.runPromise(readStatus)
+    expect(health).toStrictEqual({ ok: true })
+    expect(brand.name).not.toBe('')
   })
 })
 

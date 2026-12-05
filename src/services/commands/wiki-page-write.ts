@@ -1,6 +1,7 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { sql } from 'drizzle-orm'
-import { Data, Crypto, Effect, Option, Predicate } from 'effect'
+import { Data, Effect, Option, Predicate } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 
 import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -13,8 +14,8 @@ import type { ServiceCtx } from './types.ts'
 import type { WikiFrontmatterMeta } from './wiki-frontmatter.ts'
 import { foldWikiTitle } from './wiki-links.ts'
 
-export const wikiWriteUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(
-  Effect.provide(BrowserCrypto.layer),
+export const wikiWriteUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
+  Effect.provide(BrowserCrypto.layerSecureRandom),
 )
 
 const STALE_WRITE_PATTERN = new RegExp(

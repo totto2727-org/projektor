@@ -3,7 +3,7 @@
 ## Project
 
 This is one private Vite+ project with three Cloudflare Workers in one Alchemy stack.
-`src/api` owns the external Hono REST, MCP and OAuth interfaces and API response shaping.
+`src/api` owns the external REST, MCP and OAuth interfaces on Effect HTTP and the public response contracts.
 `src/web` owns the Effront application, ServerFns, UI and browser request boundaries.
 The private Core Worker owns shared domain operations, persistent authorization, provisioning and all D1 access.
 API and Web call Core directly through native service bindings, never through each other's public URLs.

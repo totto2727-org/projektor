@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
-import type { Crypto } from 'effect'
 import { Predicate, Effect, Option } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import {
@@ -156,7 +156,7 @@ export const listMemberGroups = async function listMemberGroups(
 export const createGroup = Effect.fn('createGroup')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Effect.fn.Return<CreatedGroup, unknown, Crypto.Crypto> {
+): Effect.fn.Return<CreatedGroup, unknown, SecureRandom.SecureRandom> {
   requireAdmin(ctx)
   const parsed = CreateGroupSchema.safeParse(input)
   if (!parsed.success) {

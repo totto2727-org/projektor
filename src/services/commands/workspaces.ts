@@ -1,6 +1,7 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq } from 'drizzle-orm'
-import { Crypto, Predicate, Effect } from 'effect'
+import { Predicate, Effect } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
@@ -51,13 +52,15 @@ interface WorkspaceWithMembers extends WorkspaceIdentity {
   currentUserRole: ServiceCtx['role']
 }
 
-const workspaceUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
+const workspaceUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
+  Effect.provide(BrowserCrypto.layerSecureRandom),
+)
 
 export const initializeWorkspace = Effect.fn('initializeWorkspace')(function* (
   db: D1Database,
   userId: string,
   input: unknown,
-): Effect.fn.Return<WorkspaceIdentity, unknown, Crypto.Crypto> {
+): Effect.fn.Return<WorkspaceIdentity, unknown, SecureRandom.SecureRandom> {
   const parsed = CreateWorkspaceSchema.safeParse(input)
   if (!parsed.success) {
     return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
@@ -96,7 +99,7 @@ export const createWorkspace = async function createWorkspace(
   input: unknown,
 ): Promise<WorkspaceIdentity> {
   // oxlint-disable-next-line rules/no-effect-runtime-run -- Provisioning awaits workspace creation and recovers from a concurrent slug conflict.
-  return Effect.runPromise(initializeWorkspace(db, userId, input).pipe(Effect.provide(BrowserCrypto.layer)))
+  return Effect.runPromise(initializeWorkspace(db, userId, input).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)))
 }
 
 export const getWorkspaceWithMembers = Effect.fn('getWorkspaceWithMembers')(function* (
@@ -269,7 +272,9 @@ export const createToken = Effect.fn('createToken')(function* (
   }
   const { name, scopes, expiresInDays } = parsed.data
 
-  const { token, hash } = yield* issueWorkspaceToken().pipe(Effect.provide(BrowserCrypto.layer))
+  const { token, hash } = yield* issueWorkspaceToken().pipe(
+    Effect.provide([BrowserCrypto.layerSecureRandom, BrowserCrypto.layerDigest]),
+  )
 
   const id = yield* workspaceUuid
   const now = currentEpochSeconds()

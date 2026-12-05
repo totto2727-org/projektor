@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
-import type { Crypto } from 'effect'
 import { Effect, String, Predicate, Option } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
 
 import { IdSchema } from '#contracts/inputs/common.ts'
@@ -34,7 +34,7 @@ interface CreatedTaskStatus {
 export const createTaskStatus = Effect.fn('createTaskStatus')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<CreatedTaskStatus, unknown, Crypto.Crypto> {
+): Effect.fn.Return<CreatedTaskStatus, unknown, SecureRandom.SecureRandom> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     throw new ForbiddenError()
   }
@@ -224,7 +224,7 @@ export const deleteTaskStatus = async function deleteTaskStatus(ctx: ServiceCtx,
 export const buildDefaultTaskStatusStatements = Effect.fn('buildDefaultTaskStatusStatements')(function* (
   db: D1Database,
   workspaceId: string,
-): Effect.fn.Return<D1PreparedStatement[], unknown, Crypto.Crypto> {
+): Effect.fn.Return<D1PreparedStatement[], unknown, SecureRandom.SecureRandom> {
   const defaults = [
     {
       key: 'backlog',
@@ -290,7 +290,7 @@ export const buildDefaultTaskStatusStatements = Effect.fn('buildDefaultTaskStatu
 export const seedDefaultTaskStatuses = Effect.fn('seedDefaultTaskStatuses')(function* (
   db: D1Database,
   workspaceId: string,
-): Effect.fn.Return<void, unknown, Crypto.Crypto> {
+): Effect.fn.Return<void, unknown, SecureRandom.SecureRandom> {
   const statements = yield* buildDefaultTaskStatusStatements(db, workspaceId)
   yield* Effect.promise(async () => db.batch(statements))
 })

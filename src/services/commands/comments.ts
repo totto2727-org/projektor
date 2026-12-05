@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
-import type { Crypto } from 'effect'
 import { Effect } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { AddCommentSchema, DeleteCommentSchema, UpdateCommentSchema } from '#contracts/inputs/comments.ts'
@@ -50,7 +50,7 @@ export const buildAddCommentInsertStatement = function buildAddCommentInsertStat
 export const addComment = Effect.fn('addComment')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Effect.fn.Return<{ id: string }, unknown, Crypto.Crypto> {
+): Effect.fn.Return<{ id: string }, unknown, SecureRandom.SecureRandom> {
   const parsed = AddCommentSchema.safeParse(input)
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))

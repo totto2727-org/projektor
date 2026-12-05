@@ -1,6 +1,7 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { and, asc, eq, sql } from 'drizzle-orm'
-import { Effect, Crypto, String, Array, Predicate, Number } from 'effect'
+import { Effect, String, Array, Predicate, Number } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { ListMessagesSchema, PostMessageSchema } from '#contracts/inputs/agent-messages.ts'
@@ -12,8 +13,8 @@ import { assertAgentSessionAccess, touchAgentHeartbeatIfLive } from './agent-ide
 import { ForbiddenError, ValidationError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 
-const coordinationUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(
-  Effect.provide(BrowserCrypto.layer),
+const coordinationUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
+  Effect.provide(BrowserCrypto.layerSecureRandom),
 )
 
 const MESSAGE_CURSOR_SEPARATOR = ':'
@@ -59,9 +60,9 @@ export const buildPostMessageStatements = Effect.fn('buildPostMessageStatements'
     return []
   }
   const now = currentEpochMilliseconds()
-  const cryptoService = yield* Crypto.Crypto.pipe(Effect.provide(BrowserCrypto.layer))
+  const cryptoService = yield* SecureRandom.SecureRandom.pipe(Effect.provide(BrowserCrypto.layerSecureRandom))
   const rows = yield* Effect.forEach(messages, (message) =>
-    cryptoService.randomUUIDv4().pipe(
+    cryptoService.uuidV4().pipe(
       Effect.map((id) => ({
         id,
         workspaceId: ctx.workspaceId,

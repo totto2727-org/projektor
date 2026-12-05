@@ -1,6 +1,7 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { and, desc, eq, gt, isNull, or } from 'drizzle-orm'
-import { Effect, Crypto, String, Array, Predicate } from 'effect'
+import { Effect, String, Array, Predicate } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
@@ -27,8 +28,8 @@ import { updateIssue } from './issues.ts'
 import { resolveVisibleProject } from './projects.ts'
 import type { ServiceCtx } from './types.ts'
 
-const coordinationUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(
-  Effect.provide(BrowserCrypto.layer),
+const coordinationUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
+  Effect.provide(BrowserCrypto.layerSecureRandom),
 )
 
 /*
@@ -276,7 +277,7 @@ export const heartbeatAgent = async function heartbeatAgent(
 export const finishWork = Effect.fn('finishWork')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<AgentSession | undefined, unknown, Crypto.Crypto> {
+): Effect.fn.Return<AgentSession | undefined, unknown, SecureRandom.SecureRandom> {
   const result = FinishWorkSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(flattenError(result.error))

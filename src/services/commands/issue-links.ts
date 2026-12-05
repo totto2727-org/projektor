@@ -1,6 +1,6 @@
 import { and, eq, inArray } from 'drizzle-orm'
-import type { Crypto } from 'effect'
 import { Predicate, Effect } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
 
 import { CreateIssueLinkSchema, DeleteIssueLinkSchema, ListIssueLinksSchema } from '#contracts/inputs/issues.ts'
@@ -92,7 +92,7 @@ const requireWritableLinkEndpoints = async function requireWritableLinkEndpoints
 export const createLink = Effect.fn('createLink')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<{ id: string }, unknown, Crypto.Crypto> {
+): Effect.fn.Return<{ id: string }, unknown, SecureRandom.SecureRandom> {
   if (ctx.role === 'viewer') {
     throw new ForbiddenError('Insufficient permissions')
   }

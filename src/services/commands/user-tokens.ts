@@ -1,7 +1,8 @@
-import { Crypto, Effect, Predicate } from 'effect'
+import { Effect, Predicate } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
+import { Digest } from 'effect/crypto'
 import { flattenError } from 'zod'
 
-import { encodeHexBytes } from '#contracts/hex.ts'
 import { CreateUserTokenSchema } from '#contracts/inputs/user-tokens.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 
@@ -33,7 +34,7 @@ export const getUserWorkspaces = async function getUserWorkspaces(ctx: UserCtx):
 export const createUserToken = Effect.fn('createUserToken')(function* (
   ctx: UserCtx,
   raw: unknown,
-): Effect.fn.Return<{ token: string }, unknown, Crypto.Crypto> {
+): Effect.fn.Return<{ token: string }, unknown, SecureRandom.SecureRandom | Digest.Digest> {
   const result = CreateUserTokenSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(flattenError(result.error))
@@ -59,8 +60,8 @@ export const createUserToken = Effect.fn('createUserToken')(function* (
   }
 
   const rawToken = (yield* commandUuid) + (yield* commandUuid)
-  const cryptoService = yield* Crypto.Crypto
-  const hash = encodeHexBytes(yield* cryptoService.digest('SHA-256', new TextEncoder().encode(rawToken)))
+  const digest = yield* Digest.Digest
+  const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(rawToken))
 
   const insert = ctx.db
     .prepare(

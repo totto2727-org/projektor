@@ -1,6 +1,7 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { env as nativeApiEnv } from 'cloudflare:workers'
-import { Crypto, Effect, Iterable, Predicate } from 'effect'
+import { Effect, Iterable, Predicate } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
 import { describe, expect, test, assert } from 'vite-plus/test'
 
@@ -9,7 +10,9 @@ import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
 import type NativeFixtureCore from './core.worker'
 
-const fixtureUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
+const fixtureUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
+  Effect.provide(BrowserCrypto.layerSecureRandom),
+)
 
 interface FixtureBinding {
   fixtureEnvironment: () => Promise<ReturnType<NativeFixtureCore['fixtureEnvironment']>>

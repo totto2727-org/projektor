@@ -1,26 +1,25 @@
 import { String, Predicate } from 'effect'
-import { Hono } from 'hono'
 
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
+import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import { listProjectActivity } from '#api/services/project-activity.ts'
-import { ctxFromHono } from '#api/services/types.ts'
-import type { HonoEnv } from '#types'
+import { serviceContext } from '#api/services/types.ts'
 
-export const projectActivityRouter = new Hono<HonoEnv>()
-
-projectActivityRouter.get('/:id/activity', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    const since = httpContext.req.query('since')
-    const limit = httpContext.req.query('limit')
-    return httpContext.json(
-      await listProjectActivity(ctx, {
-        projectId: httpContext.req.param('id'),
-        since: Predicate.isNotNullish(since) && String.isNonEmpty(since) ? Number(since) : undefined,
-        limit: Predicate.isNotNullish(limit) && String.isNonEmpty(limit) ? Number(limit) : undefined,
-      }),
-    )
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+export const projectActivityRoutes = [
+  workspaceRoute('GET', '/api/projects/:id/activity', async (httpContext) => {
+    const ctx = serviceContext(httpContext)
+    try {
+      const since = httpContext.url.searchParams.get('since') ?? undefined
+      const limit = httpContext.url.searchParams.get('limit') ?? undefined
+      return jsonResponse(
+        await listProjectActivity(ctx, {
+          projectId: pathParam(httpContext, 'id'),
+          since: Predicate.isNotNullish(since) && String.isNonEmpty(since) ? Number(since) : undefined,
+          limit: Predicate.isNotNullish(limit) && String.isNonEmpty(limit) ? Number(limit) : undefined,
+        }),
+      )
+    } catch (caughtError) {
+      return serviceErrToResponse(caughtError)
+    }
+  }),
+]

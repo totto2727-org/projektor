@@ -1,28 +1,27 @@
 import { String, Predicate } from 'effect'
-import { Hono } from 'hono'
 
 import { serviceErrToResponse } from '#api/http/error-adapter.ts'
+import { workspaceRoute, pathParam, jsonResponse } from '#api/http/route.ts'
 import { getFlowMetrics } from '#api/services/flow-metrics.ts'
-import { ctxFromHono } from '#api/services/types.ts'
-import type { HonoEnv } from '#types'
+import { serviceContext } from '#api/services/types.ts'
 
-export const flowMetricsRouter = new Hono<HonoEnv>()
-
-flowMetricsRouter.get('/:id/flow-metrics', async (httpContext) => {
-  const ctx = ctxFromHono(httpContext)
-  try {
-    const since = httpContext.req.query('since')
-    const until = httpContext.req.query('until')
-    const granularity = httpContext.req.query('granularity')
-    return httpContext.json(
-      await getFlowMetrics(ctx, {
-        projectId: httpContext.req.param('id'),
-        since: Predicate.isNotNullish(since) && String.isNonEmpty(since) ? Number(since) : undefined,
-        until: Predicate.isNotNullish(until) && String.isNonEmpty(until) ? Number(until) : undefined,
-        granularity,
-      }),
-    )
-  } catch (caughtError) {
-    return serviceErrToResponse(httpContext, caughtError)
-  }
-})
+export const flowMetricsRoutes = [
+  workspaceRoute('GET', '/api/projects/:id/flow-metrics', async (httpContext) => {
+    const ctx = serviceContext(httpContext)
+    try {
+      const since = httpContext.url.searchParams.get('since') ?? undefined
+      const until = httpContext.url.searchParams.get('until') ?? undefined
+      const granularity = httpContext.url.searchParams.get('granularity') ?? undefined
+      return jsonResponse(
+        await getFlowMetrics(ctx, {
+          projectId: pathParam(httpContext, 'id'),
+          since: Predicate.isNotNullish(since) && String.isNonEmpty(since) ? Number(since) : undefined,
+          until: Predicate.isNotNullish(until) && String.isNonEmpty(until) ? Number(until) : undefined,
+          granularity,
+        }),
+      )
+    } catch (caughtError) {
+      return serviceErrToResponse(caughtError)
+    }
+  }),
+]

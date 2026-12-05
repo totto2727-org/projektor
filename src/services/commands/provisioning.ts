@@ -1,7 +1,7 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq } from 'drizzle-orm'
-import type { Crypto } from 'effect'
 import { Effect, String, Iterable, Predicate, Result } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import { trimNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -471,7 +471,7 @@ const PUBLIC_VIEWER_MARKER_SUFFIX = ':public-v2'
 const addPublicViewer = Effect.fn('addPublicViewer')(function* (
   env: ProvisioningEnvironment,
   user: Readonly<{ id: string }>,
-): Effect.fn.Return<void, unknown, Crypto.Crypto> {
+): Effect.fn.Return<void, unknown, SecureRandom.SecureRandom> {
   const marker = `${user.id}${PUBLIC_VIEWER_MARKER_SUFFIX}`
   if (yield* Effect.promise(async () => alreadyProvisioned(env, marker))) {
     return
@@ -545,5 +545,5 @@ export const provisionPublicViewer = async function provisionPublicViewer(
   user: Readonly<{ id: string }>,
 ): Promise<void> {
   // oxlint-disable-next-line rules/no-effect-runtime-run -- Promise-based principal resolution waits for the viewer membership, group grant and provisioning marker.
-  return Effect.runPromise(addPublicViewer(env, user).pipe(Effect.provide(BrowserCrypto.layer)))
+  return Effect.runPromise(addPublicViewer(env, user).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)))
 }

@@ -1,7 +1,8 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq } from 'drizzle-orm'
 import type { Types } from 'effect'
-import { Crypto, Array, Predicate, Effect, Iterable, Option } from 'effect'
+import { Array, Predicate, Effect, Iterable, Option } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
@@ -35,7 +36,9 @@ const ListProjectsOptionsSchema = z.object({ includeArchived: BooleanQueryParam.
 
 const listCachedActiveProjects = projectsCache.list
 
-const projectUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
+const projectUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
+  Effect.provide(BrowserCrypto.layerSecureRandom),
+)
 
 export const listProjects = Effect.fn('listProjects')(function* (
   ctx: ServiceCtx,

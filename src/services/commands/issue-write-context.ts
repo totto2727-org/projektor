@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
-import type { Crypto } from 'effect'
 import { Effect, Iterable, Predicate } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import type { z } from 'zod'
 
 import type { UpdateIssueSchema } from '#contracts/inputs/issues.ts'
@@ -44,7 +44,7 @@ export const buildActivityInsertStatement = Effect.fn('buildActivityInsertStatem
     diff?: Record<string, unknown>
     requireExistingIssue?: boolean
   }>,
-): Effect.fn.Return<D1PreparedStatement, unknown, Crypto.Crypto> {
+): Effect.fn.Return<D1PreparedStatement, unknown, SecureRandom.SecureRandom> {
   if (opts.requireExistingIssue === true) {
     return ctx.db
       .prepare(`INSERT INTO activity (id,workspace_id,entity_type,entity_id,actor_id,action,diff,created_at)

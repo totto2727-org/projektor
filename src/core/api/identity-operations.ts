@@ -87,15 +87,14 @@ const resolveWorkspace = async function resolveWorkspace(
   return { ...row, role: ctx.role ?? 'viewer' }
 }
 
-const mintPersonalToken = Effect.fn('mintPersonalToken')(function* (
-  env: CoreEnvironment,
-  actor: CoreActor,
-  input: unknown,
-) {
-  const principal = yield* Effect.promise(async () => resolveUser(actor, env, 'write'))
-  requireInteractive(principal.auth)
-  return yield* createUserToken({ db: env.DB, userId: principal.user.id }, input)
-}, Effect.provide(BrowserCrypto.layer))
+const mintPersonalToken = Effect.fn('mintPersonalToken')(
+  function* (env: CoreEnvironment, actor: CoreActor, input: unknown) {
+    const principal = yield* Effect.promise(async () => resolveUser(actor, env, 'write'))
+    requireInteractive(principal.auth)
+    return yield* createUserToken({ db: env.DB, userId: principal.user.id }, input)
+  },
+  Effect.provide([BrowserCrypto.layerSecureRandom, BrowserCrypto.layerDigest]),
+)
 
 /**
  * These named methods never accept caller-supplied user IDs or roles.
@@ -122,7 +121,7 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
         ApiDevelopmentBootstrap,
         Effect.flatMap(envSource, (env) =>
           bootstrapDevelopment(env, provided, requestUrl).pipe(
-            Effect.provide(BrowserCrypto.layer),
+            Effect.provide([BrowserCrypto.layerSecureRandom, BrowserCrypto.layerDigest]),
             Effect.catchDefect(Effect.fail),
             Effect.mapError(publicDomainFailure),
           ),
@@ -178,7 +177,8 @@ export const makeApiIdentityHandlers = function makeApiIdentityHandlers<R>(
           if (Predicate.isNotNullish(principal.tokenWorkspaceId)) {
             throw coreFailure(HTTP_FORBIDDEN, 'Workspace-scoped credentials cannot create workspaces')
           }
-          return yield* initializeWorkspace(env.DB, principal.user.id, input).pipe(Effect.provide(BrowserCrypto.layer))
+          const create = initializeWorkspace(env.DB, principal.user.id, input)
+          return yield* create.pipe(Effect.provide(BrowserCrypto.layerSecureRandom))
         }).pipe(Effect.catchDefect(Effect.fail), Effect.mapError(publicDomainFailure)),
       ),
     apiCreateUserToken: (actor: CoreActor, input: unknown): CoreReply<R> =>

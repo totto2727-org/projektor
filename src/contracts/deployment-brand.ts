@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 import { firstCodePoint, trimNonEmptyText } from './non-empty-text.ts'
 import { fieldsInOrder } from './ordered-fields.ts'
 
-const DeploymentBrand = Schema.Struct(
+export const DeploymentBrand = Schema.Struct(
   fieldsInOrder([
     ['name', Schema.String],
     ['mark', Schema.String],

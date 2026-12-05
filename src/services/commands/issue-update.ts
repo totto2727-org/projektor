@@ -1,6 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm'
-import type { Crypto } from 'effect'
 import { Effect, Array, Option, Predicate } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
 
 import { AddCommentSchema } from '#contracts/inputs/comments.ts'
@@ -132,7 +132,7 @@ const applyStatusFields = Effect.fn('applyStatusFields')(function* (
     closing: boolean
   },
   unknown,
-  Crypto.Crypto
+  SecureRandom.SecureRandom
 > {
   if (Predicate.isNullish(data.status) && !('statusId' in data)) {
     return fieldsInOrder([
@@ -286,7 +286,7 @@ const buildUpdateSetValues = Effect.fn('buildUpdateSetValues')(function* (
     closing: boolean
   },
   unknown,
-  Crypto.Crypto
+  SecureRandom.SecureRandom
 > {
   const setValues: SetValues = { updatedAt: now(), ...buildSimpleFields(data) }
   const statusFields = yield* applyStatusFields(ctx, data, existing)
@@ -447,7 +447,7 @@ const buildIssueUpdateStatements = Effect.fn('buildIssueUpdateStatements')(funct
 ): Effect.fn.Return<
   { statements: D1PreparedStatement[]; commentId: string; recordCompletionReport: boolean },
   unknown,
-  Crypto.Crypto
+  SecureRandom.SecureRandom
 > {
   const { setValues, recordCompletionReport, gateRejectionStatement, closing } = yield* buildUpdateSetValues(ctx, orm, {
     data,
@@ -540,7 +540,7 @@ export const updateIssue = Effect.fn('updateIssue')(function* (
   ctx: ServiceCtx,
   rawId: string,
   raw: unknown,
-): Effect.fn.Return<{ ok: boolean }, unknown, Crypto.Crypto> {
+): Effect.fn.Return<{ ok: boolean }, unknown, SecureRandom.SecureRandom> {
   const id = yield* resolveIssueReference(ctx, rawId, 'Issue not found')
   const data = yield* parseIssueUpdate(ctx, id, raw)
   const orm = drizzle(ctx.db, { schema })

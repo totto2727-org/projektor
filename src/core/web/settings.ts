@@ -289,7 +289,7 @@ const makeSettingsMutationHandlers = function makeSettingsMutationHandlers<R>(
           'webCreateGroup',
           CreatedGroupSchema,
           browserEffectCommand(env, proof, (ctx) =>
-            groups.createGroup(ctx, input).pipe(Effect.provide(BrowserCrypto.layer)),
+            groups.createGroup(ctx, input).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)),
           ),
         ),
       ),

@@ -1,6 +1,6 @@
 import { and, eq, inArray, ne } from 'drizzle-orm'
-import type { Crypto } from 'effect'
 import { Array, Predicate, Effect } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
 
 import { IdSchema } from '#contracts/inputs/common.ts'
@@ -76,7 +76,7 @@ export const getSprint = async function getSprint(ctx: ServiceCtx, id: string): 
 export const createSprint = Effect.fn('createSprint')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<{ id: string }, unknown, Crypto.Crypto> {
+): Effect.fn.Return<{ id: string }, unknown, SecureRandom.SecureRandom> {
   const result = CreateSprintSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))

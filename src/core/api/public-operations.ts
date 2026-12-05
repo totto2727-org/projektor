@@ -61,7 +61,7 @@ export const makeApiPublicHandlers = function makeApiPublicHandlers<R>(
         ApiSubmittedFeedback,
         Effect.flatMap(envSource, (env) =>
           submitFeedback(env.DB, { token, body, origin }).pipe(
-            Effect.provide(BrowserCrypto.layer),
+            Effect.provide(BrowserCrypto.layerSecureRandom),
             Effect.catchCause((cause) => Effect.fail(publicDomainFailure(Cause.squash(cause)))),
           ),
         ),

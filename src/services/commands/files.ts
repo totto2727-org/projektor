@@ -1,5 +1,5 @@
-import type { Crypto } from 'effect'
 import { Effect } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { BYTES_PER_GIBIBYTE, BYTES_PER_MEBIBYTE, MAX_UPLOAD_SIZE } from '#contracts/file-limits.ts'
@@ -237,7 +237,7 @@ export const setAttachmentReviewStatus = async function setAttachmentReviewStatu
 export const createLinkAttachment = Effect.fn('createLinkAttachment')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Effect.fn.Return<{ id: string; kind: 'wiki_ref' | 'url' }, unknown, Crypto.Crypto> {
+): Effect.fn.Return<{ id: string; kind: 'wiki_ref' | 'url' }, unknown, SecureRandom.SecureRandom> {
   const parsed = CreateLinkAttachmentSchema.safeParse(input)
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
@@ -346,7 +346,7 @@ export const recordUpload = Effect.fn('recordUpload')(function* (
   ctx: ServiceCtx,
   input: unknown,
   quotaBytes = DEFAULT_STORAGE_QUOTA_BYTES,
-): Effect.fn.Return<{ id: string }, unknown, Crypto.Crypto> {
+): Effect.fn.Return<{ id: string }, unknown, SecureRandom.SecureRandom> {
   const parsed = RecordFileUploadSchema.safeParse(input)
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
@@ -407,7 +407,11 @@ export const uploadStoredAttachment = Effect.fn('uploadStoredAttachment')(functi
   ctx: ServiceCtx,
   input: Readonly<{ file: File; entityType: 'issue' | 'wiki_page'; entityId: string }>,
   quotaBytes?: number,
-): Effect.fn.Return<{ id: string; filename: string; contentType: string; size: number }, unknown, Crypto.Crypto> {
+): Effect.fn.Return<
+  { id: string; filename: string; contentType: string; size: number },
+  unknown,
+  SecureRandom.SecureRandom
+> {
   const { file, entityType, entityId } = input
   yield* Effect.promise(async () => assertEntityWritable(ctx, entityType, entityId))
   yield* Effect.promise(async () => assertUploadAllowed(ctx, { size: file.size, contentType: file.type, quotaBytes }))

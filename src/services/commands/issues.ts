@@ -1,6 +1,6 @@
 import { and, eq, or } from 'drizzle-orm'
-import type { Crypto } from 'effect'
 import { Effect, Iterable } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
@@ -59,7 +59,7 @@ const issueChildrenInWorkspace = function issueChildrenInWorkspace(
 const finishIssueDeletion = Effect.fn('finishIssueDeletion')(function* (
   ctx: ServiceCtx,
   { id, affected, parentId }: { id: string; affected: { id: string }[]; parentId: string | null },
-): Effect.fn.Return<void, unknown, Crypto.Crypto> {
+): Effect.fn.Return<void, unknown, SecureRandom.SecureRandom> {
   yield* insertActivity(ctx, { action: 'deleted', entityId: id, entityType: 'issue' })
   const toInvalidate = new Set([id, ...affected.map((result) => result.id)])
   if (isNonEmptyText(parentId)) {
@@ -187,7 +187,7 @@ const buildIssueDeletionStatements = function buildIssueDeletionStatements(
 export const deleteIssue = Effect.fn('deleteIssue')(function* (
   ctx: ServiceCtx,
   rawId: string,
-): Effect.fn.Return<{ ok: boolean }, unknown, Crypto.Crypto> {
+): Effect.fn.Return<{ ok: boolean }, unknown, SecureRandom.SecureRandom> {
   const orm = drizzle(ctx.db, { schema })
   const { id, existing } = yield* readIssueForDeletion(ctx, orm, rawId)
 

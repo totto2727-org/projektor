@@ -139,7 +139,7 @@ export const createFeedbackSource = async function createFeedbackSource(
       )
 
       return { id, token }
-    }).pipe(Effect.provide(BrowserCrypto.layer)),
+    }).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)),
   )
 }
 
@@ -288,7 +288,7 @@ export const rotateFeedbackSourceToken = async function rotateFeedbackSourceToke
       )
 
       return { token }
-    }).pipe(Effect.provide(BrowserCrypto.layer)),
+    }).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)),
   )
 }
 

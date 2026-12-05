@@ -1,6 +1,6 @@
 import { and, eq, isNull, sql } from 'drizzle-orm'
-import type { Crypto } from 'effect'
 import { Iterable, Array, Predicate, Effect, String, Option } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { IdSchema } from '#contracts/inputs/common.ts'
@@ -113,7 +113,7 @@ const serializeFieldOptions = function serializeFieldOptions(options: string[] |
 export const createCustomFieldDef = Effect.fn('createCustomFieldDef')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<CreatedCustomField, unknown, Crypto.Crypto> {
+): Effect.fn.Return<CreatedCustomField, unknown, SecureRandom.SecureRandom> {
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     throw new ForbiddenError()
   }
@@ -262,7 +262,7 @@ export const deleteCustomFieldDef = async function deleteCustomFieldDef(
 export const buildDefaultCustomFieldStatements = Effect.fn('buildDefaultCustomFieldStatements')(function* (
   db: D1Database,
   workspaceId: string,
-): Effect.fn.Return<D1PreparedStatement[], unknown, Crypto.Crypto> {
+): Effect.fn.Return<D1PreparedStatement[], unknown, SecureRandom.SecureRandom> {
   return [
     db
       .prepare(`INSERT INTO custom_field_definitions
@@ -277,7 +277,7 @@ export const buildDefaultCustomFieldStatements = Effect.fn('buildDefaultCustomFi
 export const seedDefaultCustomFields = Effect.fn('seedDefaultCustomFields')(function* (
   db: D1Database,
   workspaceId: string,
-): Effect.fn.Return<void, unknown, Crypto.Crypto> {
+): Effect.fn.Return<void, unknown, SecureRandom.SecureRandom> {
   const statements = yield* buildDefaultCustomFieldStatements(db, workspaceId)
   yield* Effect.promise(async () => db.batch(statements))
 })

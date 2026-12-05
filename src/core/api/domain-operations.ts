@@ -1,6 +1,5 @@
-import { BrowserCrypto } from '@effect/platform-browser'
-import type { Crypto } from 'effect'
 import { Effect } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 
 import * as messages from '#commands/agent-messages.ts'
 import * as agents from '#commands/agents.ts'
@@ -65,7 +64,7 @@ interface DomainFactory<R> {
   cryptoOperation: <Args extends unknown[], A>(
     name: keyof typeof ApiResults,
     capability: 'read' | 'write',
-    command: (ctx: ServiceCtx, ...args: Args) => Effect.Effect<A, unknown, Crypto.Crypto>,
+    command: (ctx: ServiceCtx, ...args: Args) => Effect.Effect<A, unknown, SecureRandom.SecureRandom>,
   ) => (actor: CoreActor, workspaceId: string, ...args: Args) => CoreReply<R>
   personalCredential: <Args extends unknown[], A>(
     name: 'apiListConnectorGrants' | 'apiRevokeConnectorGrant' | 'apiCreateToken' | 'apiRevokeToken',
@@ -114,7 +113,7 @@ const makeDomainFactory = function makeDomainFactory<R>(
     },
     cryptoOperation(name, capability, command) {
       return this.effectOperation(name, capability, (ctx, ...args) =>
-        command(ctx, ...args).pipe(Effect.provide(BrowserCrypto.layer)),
+        command(ctx, ...args).pipe(Effect.provide(SecureRandom.layerWebCrypto)),
       )
     },
     personalCredential(name, capability, command) {

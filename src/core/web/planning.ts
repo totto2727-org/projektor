@@ -101,7 +101,7 @@ export const makePlanningHandlers = <R>(
         'webCreateSprint',
         CommandIdSchema,
         browserEffectCommand(env, proof, (ctx) =>
-          sprints.createSprint(ctx, input).pipe(Effect.provide(BrowserCrypto.layer)),
+          sprints.createSprint(ctx, input).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)),
         ),
       ),
     ),

@@ -1,6 +1,7 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { Effect } from 'effect'
-import type { Crypto, Schema } from 'effect'
+import type { Schema } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 
 import * as comments from '#commands/comments.ts'
 import * as files from '#commands/files.ts'
@@ -44,7 +45,7 @@ export const makeIssueCommandHandlers = <R>(
   const reply = function reply<S extends Schema.Top, A>(
     { name, schema }: { name: string; schema: S },
     proof: BrowserCommand,
-    operation: (ctx: ServiceCtx) => Promise<A> | Effect.Effect<A, unknown, Crypto.Crypto>,
+    operation: (ctx: ServiceCtx) => Promise<A> | Effect.Effect<A, unknown, SecureRandom.SecureRandom>,
   ): CoreReply<R, S> {
     return Effect.flatMap(envSource, (env) =>
       coreReply(
@@ -53,7 +54,7 @@ export const makeIssueCommandHandlers = <R>(
         browserEffectCommand(env, proof, (ctx) => {
           const result = operation(ctx)
           return Effect.isEffect(result)
-            ? result.pipe(Effect.provide(BrowserCrypto.layer))
+            ? result.pipe(Effect.provide(BrowserCrypto.layerSecureRandom))
             : Effect.promise(async () => result)
         }),
       ),

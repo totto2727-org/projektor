@@ -1,6 +1,7 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm'
-import { String, Array, Iterable, Predicate, Number, Crypto, Effect } from 'effect'
+import { String, Array, Iterable, Predicate, Number, Effect } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import {
@@ -126,12 +127,12 @@ export const watchWikiPage = Effect.fn('watchWikiPage')(function* (ctx: ServiceC
 
   const orm = drizzle(ctx.db, { schema })
   const now = currentEpochSeconds()
-  const cryptoService = yield* Crypto.Crypto.pipe(Effect.provide(BrowserCrypto.layer))
+  const cryptoService = yield* SecureRandom.SecureRandom.pipe(Effect.provide(BrowserCrypto.layerSecureRandom))
   const upsert = orm
     .insert(schema.wikiWatchers)
     .values(
       fieldsInOrder([
-        ['id', yield* cryptoService.randomUUIDv4()],
+        ['id', yield* cryptoService.uuidV4()],
         ['workspaceId', ctx.workspaceId],
         ['userId', ctx.userId],
         ['pageId', page.id],

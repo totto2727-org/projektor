@@ -1,6 +1,7 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq, isNull } from 'drizzle-orm'
-import { Effect, Crypto, String, Array, Iterable, Predicate } from 'effect'
+import { Effect, String, Array, Iterable, Predicate } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { MAX_MESSAGE_LENGTH } from '#contracts/inputs/agent-messages.ts'
@@ -119,9 +120,9 @@ const buildConflictInsertStatements = Effect.fn('buildConflictInsertStatements')
     forced: boolean
   },
 ): Effect.fn.Return<D1PreparedStatement[], unknown> {
-  const cryptoService = yield* Crypto.Crypto.pipe(Effect.provide(BrowserCrypto.layer))
+  const cryptoService = yield* SecureRandom.SecureRandom.pipe(Effect.provide(BrowserCrypto.layerSecureRandom))
   const rows = yield* Effect.forEach(contended, ({ path, existing }) =>
-    cryptoService.randomUUIDv4().pipe(
+    cryptoService.uuidV4().pipe(
       Effect.map((id) => ({
         id,
         workspaceId: ctx.workspaceId,
@@ -308,9 +309,9 @@ const createClaimRows = Effect.fn('createClaimRows')(function* (
   paths: Readonly<string[]>,
   { issueId, agentId, now }: { issueId: string; agentId: string | undefined; now: number },
 ) {
-  const cryptoService = yield* Crypto.Crypto.pipe(Effect.provide(BrowserCrypto.layer))
+  const cryptoService = yield* SecureRandom.SecureRandom.pipe(Effect.provide(BrowserCrypto.layerSecureRandom))
   return yield* Effect.forEach(paths, (path) =>
-    cryptoService.randomUUIDv4().pipe(
+    cryptoService.uuidV4().pipe(
       Effect.map((id) => ({
         id,
         workspaceId,

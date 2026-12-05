@@ -1,6 +1,7 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { eq } from 'drizzle-orm'
-import { Crypto, Effect, Iterable, Predicate, Struct } from 'effect'
+import { Effect, Iterable, Predicate, Struct } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { BYTES_PER_MEBIBYTE } from '#contracts/file-limits.ts'
@@ -123,7 +124,7 @@ export const uploadWorkspaceLogo = Effect.fn('uploadWorkspaceLogo')(function* (
   }
 
   const current = yield* data.readWorkspaceBrand(ctx.db, ctx.workspaceId)
-  const r2Key = `${ctx.workspaceId}/brand-logo/${yield* Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))}`
+  const r2Key = `${ctx.workspaceId}/brand-logo/${yield* SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(Effect.provide(BrowserCrypto.layerSecureRandom))}`
   yield* Effect.promise(async () => {
     await ctx.r2.put(r2Key, await file.arrayBuffer(), { httpMetadata: { contentType } })
 

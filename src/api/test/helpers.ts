@@ -1,9 +1,9 @@
 import { BrowserCrypto } from '@effect/platform-browser'
-import type { PlatformError, Types } from 'effect'
-import { Crypto, Effect, Option, Predicate } from 'effect'
+import type { Types } from 'effect'
+import { Effect, Option, Predicate } from 'effect'
+import { Digest, SecureRandom } from 'effect/crypto'
 
 import type { ServiceCtx } from '#commands/types.ts'
-import { encodeHexBytes } from '#contracts/hex.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { SQLITE_FALSE, SQLITE_TRUE } from '#db/sqlite-boolean.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
@@ -27,13 +27,13 @@ const UUID_PREFIX_LENGTH = 8
 const INITIAL_TASK_POSITION = 0
 const ENDED_AGENT_HEARTBEAT_OFFSET_SECONDS = 1000
 
-const tokenDigest = (token: string): Effect.Effect<string, PlatformError.PlatformError, Crypto.Crypto> =>
-  Crypto.Crypto.use((service) => service.digest('SHA-256', new TextEncoder().encode(token))).pipe(
-    Effect.map(encodeHexBytes),
+const tokenDigest = (token: string): Effect.Effect<string> =>
+  Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode(token))).pipe(
+    Effect.provide(BrowserCrypto.layerDigest),
   )
 
 export const hashToken = async function hashToken(token: string): Promise<string> {
-  return runTestEffect(tokenDigest(token).pipe(Effect.provide(BrowserCrypto.layer)))
+  return runTestEffect(tokenDigest(token))
 }
 
 export const seedWorkspace = async function seedWorkspace(
@@ -85,15 +85,15 @@ const insertSeedToken = Effect.fn('insertSeedToken')(function* (
   userId: string,
   opts?: Readonly<SeedTokenOptions>,
 ) {
-  const service = yield* Crypto.Crypto
-  const raw = `tok_${(yield* service.randomUUIDv4()).replaceAll('-', '')}`
+  const service = yield* SecureRandom.SecureRandom
+  const raw = `tok_${(yield* service.uuidV4()).replaceAll('-', '')}`
   const hash = yield* tokenDigest(raw)
   const now = currentEpochSeconds()
   const statement = env.DB.prepare(
     `INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash, scopes, expires_at, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(
-    yield* service.randomUUIDv4(),
+    yield* service.uuidV4(),
     workspaceId,
     userId,
     Predicate.isNullish(workspaceId) ? 'test-user-token' : 'test-token',
@@ -112,7 +112,7 @@ export const seedToken = async function seedToken(
   userId: string,
   opts?: Readonly<SeedTokenOptions>,
 ): Promise<string> {
-  return runTestEffect(insertSeedToken(workspaceId, userId, opts).pipe(Effect.provide(BrowserCrypto.layer)))
+  return runTestEffect(insertSeedToken(workspaceId, userId, opts).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)))
 }
 
 /**
@@ -127,7 +127,7 @@ export const seedUserToken = async function seedUserToken(
   opts?: Readonly<SeedTokenOptions>,
 ): Promise<string> {
   // oxlint-disable-next-line unicorn/no-null -- User tokens have a SQL NULL workspace_id so they work across workspaces.
-  return runTestEffect(insertSeedToken(null, userId, opts).pipe(Effect.provide(BrowserCrypto.layer)))
+  return runTestEffect(insertSeedToken(null, userId, opts).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)))
 }
 
 export const seedProject = async function seedProject(
@@ -165,9 +165,9 @@ export const seedGroupGrant = async function seedGroupGrant(
 ): Promise<{ groupId: string }> {
   return runTestEffect(
     Effect.gen(function* () {
-      const service = yield* Crypto.Crypto
+      const service = yield* SecureRandom.SecureRandom
       const now = currentEpochSeconds()
-      const groupId = yield* service.randomUUIDv4()
+      const groupId = yield* service.uuidV4()
       yield* Effect.promise(async () =>
         env.DB.prepare(
           'INSERT INTO user_groups (id, workspace_id, name, description, created_at) VALUES (?, ?, ?, NULL, ?)',
@@ -186,7 +186,7 @@ export const seedGroupGrant = async function seedGroupGrant(
           .run(),
       )
       return { groupId }
-    }).pipe(Effect.provide(BrowserCrypto.layer)),
+    }).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)),
   )
 }
 
@@ -239,8 +239,8 @@ export const seedTaskType = async function seedTaskType(
 ): Promise<{ id: string; key: string; name: string }> {
   return runTestEffect(
     Effect.gen(function* () {
-      const service = yield* Crypto.Crypto
-      const id = opts?.id ?? (yield* service.randomUUIDv4())
+      const service = yield* SecureRandom.SecureRandom
+      const id = opts?.id ?? (yield* service.uuidV4())
       const key = opts?.key ?? `type-${id.slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`
       yield* Effect.promise(async () =>
         env.DB.prepare(
@@ -258,7 +258,7 @@ export const seedTaskType = async function seedTaskType(
           .run(),
       )
       return { id, key, name: opts?.name ?? key }
-    }).pipe(Effect.provide(BrowserCrypto.layer)),
+    }).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)),
   )
 }
 
@@ -414,10 +414,10 @@ export const seedAgentLease = async function seedAgentLease(
 ): Promise<{ agentSessionId: string; leaseId: string }> {
   return runTestEffect(
     Effect.gen(function* () {
-      const service = yield* Crypto.Crypto
+      const service = yield* SecureRandom.SecureRandom
       const now = currentEpochSeconds()
       const live = opts?.live ?? true
-      const agentSessionId = yield* service.randomUUIDv4()
+      const agentSessionId = yield* service.uuidV4()
       yield* Effect.promise(async () =>
         env.DB.prepare(
           `INSERT INTO agent_sessions
@@ -438,7 +438,7 @@ export const seedAgentLease = async function seedAgentLease(
           )
           .run(),
       )
-      const leaseId = yield* service.randomUUIDv4()
+      const leaseId = yield* service.uuidV4()
       yield* Effect.promise(async () =>
         env.DB.prepare(
           `INSERT INTO issue_leases (id, workspace_id, issue_id, agent_session_id, claimed_at, released_at, release_reason)
@@ -449,7 +449,7 @@ export const seedAgentLease = async function seedAgentLease(
           .run(),
       )
       return { agentSessionId, leaseId }
-    }).pipe(Effect.provide(BrowserCrypto.layer)),
+    }).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)),
   )
 }
 
@@ -468,16 +468,16 @@ export const seedFixture = async function seedFixture(
 }> {
   return runTestEffect(
     Effect.gen(function* () {
-      const service = yield* Crypto.Crypto
-      const slug = opts?.slug ?? `ws-${(yield* service.randomUUIDv4()).slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`
+      const service = yield* SecureRandom.SecureRandom
+      const slug = opts?.slug ?? `ws-${(yield* service.uuidV4()).slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`
       const workspace = yield* Effect.promise(async () => seedWorkspace(slug))
       const email =
-        opts?.email ?? `u-${(yield* service.randomUUIDv4()).slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}@example.com`
+        opts?.email ?? `u-${(yield* service.uuidV4()).slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}@example.com`
       const user = yield* Effect.promise(async () => seedUser(email))
       yield* Effect.promise(async () => seedMember(workspace.id, user.id, opts?.role ?? 'member'))
       const token = yield* insertSeedToken(workspace.id, user.id)
       return { workspace, user, token }
-    }).pipe(Effect.provide(BrowserCrypto.layer)),
+    }).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)),
   )
 }
 
@@ -559,11 +559,11 @@ export const seedWorkspaceRoles = async function seedWorkspaceRoles(): Promise<{
 }> {
   return runTestEffect(
     Effect.gen(function* () {
-      const service = yield* Crypto.Crypto
-      const slug = `ws-${(yield* service.randomUUIDv4()).slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`
+      const service = yield* SecureRandom.SecureRandom
+      const slug = `ws-${(yield* service.uuidV4()).slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}`
       const workspace = yield* Effect.promise(async () => seedWorkspace(slug))
       const seedPrincipal = Effect.fn('seedPrincipal')(function* (role: 'owner' | 'member' | 'viewer') {
-        const email = `${role}-${(yield* service.randomUUIDv4()).slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}@example.com`
+        const email = `${role}-${(yield* service.uuidV4()).slice(UUID_PREFIX_START, UUID_PREFIX_LENGTH)}@example.com`
         const user = yield* Effect.promise(async () => seedUser(email))
         yield* Effect.promise(async () => seedMember(workspace.id, user.id, role))
         const token = yield* insertSeedToken(workspace.id, user.id)
@@ -575,7 +575,7 @@ export const seedWorkspaceRoles = async function seedWorkspaceRoles(): Promise<{
         member: yield* seedPrincipal('member'),
         viewer: yield* seedPrincipal('viewer'),
       }
-    }).pipe(Effect.provide(BrowserCrypto.layer)),
+    }).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)),
   )
 }
 

@@ -1,5 +1,6 @@
 import { BrowserCrypto } from '@effect/platform-browser'
-import { Crypto, Effect, String, Predicate, Iterable } from 'effect'
+import { Effect, String, Predicate, Iterable } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
 import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
@@ -10,7 +11,9 @@ import { IssuePageSchema } from '#contracts/web-schemas/issues.ts'
 import type { WebRequest } from '#core/web/scope.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
-const fixtureUuid = Crypto.Crypto.use((service) => service.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer))
+const fixtureUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
+  Effect.provide(BrowserCrypto.layerSecureRandom),
+)
 
 interface ReviewQueries {
   page: (query: string, workspace?: string) => Promise<typeof IssuePageSchema.Type>

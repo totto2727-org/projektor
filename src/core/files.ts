@@ -81,7 +81,7 @@ const uploadAttachmentResponse = async function uploadAttachmentResponse(
   // oxlint-disable-next-line rules/no-effect-runtime-run -- The native multipart fetch waits for R2 storage and the conditional metadata write before returning 201.
   const uploaded = await Effect.runPromise(
     uploadStoredAttachment(ctx, { entityId, entityType, file }, storageQuotaBytes(env)).pipe(
-      Effect.provide(BrowserCrypto.layer),
+      Effect.provide(BrowserCrypto.layerSecureRandom),
     ),
   )
   return Response.json(uploaded, {

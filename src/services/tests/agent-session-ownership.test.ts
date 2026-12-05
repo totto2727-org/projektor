@@ -1,5 +1,6 @@
 import { BrowserCrypto } from '@effect/platform-browser'
-import { Crypto, Effect, Iterable } from 'effect'
+import { Effect, Iterable } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 import { afterEach, describe, expect, test } from 'vite-plus/test'
 
 import { assertAgentSessionAccess } from '#commands/agent-identity.ts'
@@ -27,7 +28,7 @@ const fixture = async function fixture(): Promise<
   const database = createTestDatabase()
   databases.push(database)
   const issueId = await runTestEffect(
-    Crypto.Crypto.use((crypto) => crypto.randomUUIDv4()).pipe(Effect.provide(BrowserCrypto.layer)),
+    SecureRandom.SecureRandom.use((crypto) => crypto.uuidV4()).pipe(Effect.provide(BrowserCrypto.layerSecureRandom)),
   )
   database.sqlite.exec(`
     INSERT INTO users (id,email,name,created_at) VALUES ('u','u@example.test','User',1);

@@ -1,7 +1,7 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq } from 'drizzle-orm'
-import type { Crypto } from 'effect'
 import { Effect, Array, Iterable, Number, Option, Predicate, String } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
 
 import { MAX_BULK_FEEDBACK_COUNT } from '#contracts/feedback-limits.ts'
@@ -309,7 +309,7 @@ const buildIssueCreationStatements = Effect.fn('buildIssueCreationStatements')(f
     issueValues,
     cfWrites,
   }: { issueValues: IssueInsertValues; cfWrites: Awaited<ReturnType<typeof validateCustomFields>> },
-): Effect.fn.Return<D1PreparedStatement[], unknown, Crypto.Crypto> {
+): Effect.fn.Return<D1PreparedStatement[], unknown, SecureRandom.SecureRandom> {
   const { id, projectId, feedbackIds } = issueValues
   const statements: D1PreparedStatement[] = [
     buildInsertIssueStatement(ctx, issueValues),
@@ -342,7 +342,7 @@ const createIssueInternal = Effect.fn('createIssueInternal')(function* (
   ctx: ServiceCtx,
   raw: unknown,
   feedbackIds?: Readonly<string[]>,
-): Effect.fn.Return<CreatedIssue, unknown, Crypto.Crypto> {
+): Effect.fn.Return<CreatedIssue, unknown, SecureRandom.SecureRandom> {
   const data = yield* parseIssueCreation(ctx, raw)
   const { projectId, parentId } = data
   const { title, body, priority, assigneeId, labels } = data
@@ -433,7 +433,7 @@ export const createIssueFromFeedback = async function createIssueFromFeedback(
   // oxlint-disable-next-line rules/no-effect-runtime-run -- The feedback conversion service awaits the guarded issue and feedback transaction before assembling its result.
   return Effect.runPromise(
     createIssueInternal(ctx, { projectId, title, body, priority }, feedbackIds).pipe(
-      Effect.provide(BrowserCrypto.layer),
+      Effect.provide(BrowserCrypto.layerSecureRandom),
     ),
   )
 }
