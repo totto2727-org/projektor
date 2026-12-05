@@ -7,11 +7,24 @@ import { runTestEffect } from '#tests/run-effect.ts'
 
 import { authHeaders, seedIssueFixture } from './helpers.ts'
 import { fetchNativeApi, nativeMcpRequest } from './native-fetch.ts'
-import { readNativeJson } from './response-json.ts'
+import { McpRpcResponse, readNativeJson } from './response-json.ts'
 
 const nativeClient = FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch)(fetchNativeApi)))
 
 describe('official Effect MCP transport', () => {
+  test.each([
+    { label: 'malformed JSON', body: '{bad json', status: 200, code: -32_700 },
+    { label: 'a request batch', body: '[{"id":1,"jsonrpc":"2.0","method":"tools/list"}]', status: 400, code: -32_600 },
+  ])('rejects $label with the stateless protocol error', async ({ body, status, code }) => {
+    const { token, slug, workspaceId } = await seedIssueFixture({ role: 'owner' })
+    const request = nativeMcpRequest('tools/list', {}, authHeaders(token, slug))
+    const response = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, { ...request, body })
+    expect(response.status).toBe(status)
+    const result = await readNativeJson(response, McpRpcResponse)
+    expect(result.error?.code).toBe(code)
+    expect(result.result).toBeUndefined()
+  })
+
   test('the official client discovers capabilities and calls a workspace tool through the Worker', async () => {
     expect.hasAssertions()
     const fixture = await seedIssueFixture({ role: 'owner', issueTitle: 'Official MCP client smoke test' })
