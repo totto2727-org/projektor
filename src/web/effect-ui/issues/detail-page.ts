@@ -24,6 +24,7 @@ import { ADD_COMMENT_PATH, UPDATE_ASSIGNEE_PATH, UPDATE_STATUS_PATH } from './co
 import { issuesHref } from './data.ts'
 import { IssueContentForm } from './edit-page.ts'
 import { IssueRelations } from './relations-page.ts'
+import { ReviewTargets } from './review-page.ts'
 import { issueControl, issueSubmit } from './styles.ts'
 
 const Model = Schema.Struct({})
@@ -38,6 +39,7 @@ const DetailProps = Schema.Struct({
   commentAccess: CommentAccess,
   links: LinksSchema,
   attachments: AttachmentsSchema,
+  reviewFocused: Schema.optional(Schema.Boolean),
   canEdit: Schema.Boolean,
 })
 export type IssueDetailProps = typeof DetailProps.Type
@@ -195,6 +197,16 @@ export const IssueDetailPage = Html.component({
           props: { workspaceSlug, projectId, issueId: issue.id, links: html.props.links, canEdit },
         }),
         attachments,
+        ReviewTargets(html, {
+          props: {
+            attachments: html.props.attachments,
+            canEdit,
+            focused: html.props.reviewFocused ?? false,
+            issue,
+            projectId,
+            workspaceSlug,
+          },
+        }),
         discussion,
         commands,
       )

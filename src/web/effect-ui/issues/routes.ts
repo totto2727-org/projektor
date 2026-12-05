@@ -53,6 +53,8 @@ import type { IssueListProps } from './list-page.ts'
 import { relationCommandRoutes } from './relations-commands.ts'
 import type { ReportRelationFailure } from './relations-commands.ts'
 import { IssueRelationFailurePage } from './relations-page.ts'
+import { REVIEW_FOCUS } from './review-contract.ts'
+import { reviewRoutes } from './review-routes.ts'
 import { defaultSort, orderedWorkflow, parseWorkflowSort, readIssueView, viewLinks } from './workflow.ts'
 
 const staticSsr = { includeProps: false }
@@ -305,6 +307,7 @@ const readDetail: Effect.Effect<IssueDetailProps, PageFailure, RequestServices |
       links,
       members,
       statuses: lookups.statuses,
+      reviewFocused: services.url.searchParams.get('tab') === REVIEW_FOCUS,
       canEdit,
     }
   },
@@ -369,6 +372,7 @@ export const issueRoutes = (
     HttpRouter.add('GET', ISSUE_BY_ID_PATH, detailPage),
     HttpRouter.add('GET', ISSUE_DETAIL_PATH, detailPage),
     issueCommandRoutes(onFailure, retainDraft(document)),
+    reviewRoutes(onFailure),
     relationCommandRoutes(reportRelationFailure(document)),
     commentCommandRoutes(reportCommentFailure(document)),
   )
