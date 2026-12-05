@@ -6,6 +6,7 @@ import { Button } from 'effect/ui/kit'
 import { DeploymentBrand } from '#contracts/deployment-brand.ts'
 import { MAX_PROJECT_DESCRIPTION_LENGTH } from '#contracts/project-limits.ts'
 import { FlowMetricsSchema, ProjectOverviewSchema, ProjectSchema } from '#contracts/web-schemas/projects.ts'
+import { overviewFlowCharts } from '@/effect-ui/planning/flow-charts.ts'
 
 import { PROJECT_ARCHIVE_PATH, PROJECT_DESCRIPTION_PATH } from './paths.ts'
 
@@ -94,7 +95,8 @@ const ProjectFlow = Html.component({
       html.tbody.children(cfd),
     )
     const tables = html.details.children(html.summary.children('View time series'), throughputTable, flowTable)
-    return html.section.class('grid gap-3').children(html.h2.children('Flow metrics'), tables)
+    const charts = overviewFlowCharts(html, html.props)
+    return html.section.class('grid gap-3').children(html.h2.children('Flow metrics'), charts, tables)
   },
 })
 

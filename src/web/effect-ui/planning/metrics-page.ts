@@ -5,11 +5,13 @@ import { Html, HtmlHead } from 'effect/ui/html'
 import { Button } from 'effect/ui/kit'
 
 import { MAX_HEATMAP_PREFIX_LENGTH } from '#contracts/web-limits.ts'
-import type { HeatmapSchema, MetricsSchema } from '#contracts/web-schemas/planning.ts'
+import { MetricsSchema } from '#contracts/web-schemas/planning.ts'
+import type { HeatmapSchema } from '#contracts/web-schemas/planning.ts'
 import { formatCount, formatDuration, formatPercent } from '@/features/planning/helpers.ts'
 import { MetricsWindowSchema } from '@/features/planning/input-schemas.ts'
 
 import { METRICS, planningHref } from './contract.ts'
+import { metricsFlowCharts } from './flow-charts.ts'
 import { PlanningNavigation, ProjectFrame } from './navigation.ts'
 
 const field = 'w-full rounded-md border border-border bg-surface px-3 py-2'
@@ -134,7 +136,7 @@ export const metricTables = (data: Metrics): MetricTable[] => [
           bucketStart,
           String(total),
           String(bugCount),
-          Predicate.isNullish(bugSharePercent) ? '—' : `${bugSharePercent}%`,
+          formatPercent(bugSharePercent),
         ])
       : [],
   ),
@@ -169,7 +171,7 @@ export const MetricsPage = Html.component({
   props: Schema.Struct({
     ...ProjectFrame.fields,
     window: MetricsWindowSchema,
-    tables: Schema.Array(TableProps),
+    flow: MetricsSchema,
     heatmap: Schema.optional(
       Schema.Struct({
         total: Schema.Number,
@@ -192,7 +194,7 @@ export const MetricsPage = Html.component({
   update: ({ model }) => model,
   head: ({ props }) => [Head.title(`Metrics · ${props.projectName} · Projektor`), HtmlHead.lang('en')],
   view: (html) => {
-    const { target, projectHref, projectName, window, tables, heatmap } = html.props
+    const { target, projectHref, projectName, window, flow, heatmap } = html.props
     const filter = html.form
       .attr('method', 'get')
       .attr('action', METRICS)
@@ -277,7 +279,8 @@ export const MetricsPage = Html.component({
       PlanningNavigation(html, { props: { target, projectHref, projectName, page: METRICS } }),
       html.h1.class('text-2xl font-bold').children('Metrics'),
       filter,
-      tables.map((props) => DataTable(html, { key: props.title, props })),
+      metricsFlowCharts(html, flow),
+      metricTables(flow).map((props) => DataTable(html, { key: props.title, props })),
       code,
     )
   },

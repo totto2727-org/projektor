@@ -11,7 +11,7 @@ import { ScopeError } from '@/server/errors.ts'
 
 import { METRICS } from './contract.ts'
 import { planningPicker, staticSsr } from './frame.ts'
-import { heatmapModel, metricTables, MetricsPage } from './metrics-page.ts'
+import { heatmapModel, MetricsPage } from './metrics-page.ts'
 import { planningProjects, planningRead, projectTarget } from './scope.ts'
 
 const decodeWindow = Schema.decodeEffect(
@@ -56,7 +56,7 @@ export const metrics = Effect.gen(function* () {
       target,
       projectName: project.name,
       projectHref: href,
-      tables: metricTables(data.flow),
+      flow: data.flow,
       heatmap: Option.getOrUndefined(data.heatmap),
       window,
     },
