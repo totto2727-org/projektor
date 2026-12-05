@@ -1,11 +1,10 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { env as nativeApiEnv } from 'cloudflare:workers'
-import { Effect, Iterable, Predicate } from 'effect'
+import { Effect, Iterable, Predicate, Schema } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { decodeCoreReply, makeCoreClient } from 'projektor/core-client'
 import { describe, expect, test, assert } from 'vite-plus/test'
 
-import { RateLimitResult } from '#contracts/request-rate-limit.ts'
 import { runTestEffect, runInOrder } from '#tests/run-effect.ts'
 
 import type NativeFixtureCore from './core.worker'
@@ -33,8 +32,11 @@ const fixtureBinding = function fixtureBinding(value: unknown): FixtureBinding {
 
 const core = fixtureBinding(Reflect.get(nativeApiEnv, 'CORE'))
 
-const check = async (binding: FixtureBinding): Promise<typeof RateLimitResult.Type> =>
-  runTestEffect(decodeCoreReply(RateLimitResult, makeCoreClient(binding).apiCheckRateLimit({ ip: '203.0.113.254' })))
+// This native client intentionally uses the established nullable wire shape, independent of the current domain codec.
+const RateLimitWire = Schema.NullOr(Schema.Struct({ retryAfter: Schema.Number }))
+
+const check = async (binding: FixtureBinding): Promise<typeof RateLimitWire.Type> =>
+  runTestEffect(decodeCoreReply(RateLimitWire, makeCoreClient(binding).apiCheckRateLimit({ ip: '203.0.113.254' })))
 
 describe('actual native API and Core topology', () => {
   test('does not give the public API database, cache or file capabilities', () => {
@@ -55,9 +57,7 @@ describe('actual native API and Core topology', () => {
       const wire = await runTestEffect(makeCoreClient(binding).apiCheckRateLimit({}))
       expect(wire).toSatisfy(Predicate.isString)
       expect(JSON.parse(wire)).toHaveProperty('_tag')
-      const decoded = await runTestEffect(
-        decodeCoreReply(RateLimitResult, makeCoreClient(binding).apiCheckRateLimit({})),
-      )
+      const decoded = await runTestEffect(decodeCoreReply(RateLimitWire, makeCoreClient(binding).apiCheckRateLimit({})))
       expect(decoded).toBeNull()
     })
   })
