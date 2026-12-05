@@ -13,6 +13,7 @@ import {
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
+import type { DataQueryError } from '#services/errors.ts'
 import * as sprintQueries from '#services/sprints.ts'
 import type { Sprint } from '#services/sprints.ts'
 
@@ -42,36 +43,43 @@ const requireSprintProjectWrite = async function requireSprintProjectWrite(
   }
 }
 
-export const listSprints = async function listSprints(ctx: ServiceCtx, raw: unknown): Promise<{ items: Sprint[] }> {
+export const listSprints = Effect.fn('listSprints')(function* (
+  ctx: ServiceCtx,
+  raw: unknown,
+): Effect.fn.Return<{ items: Sprint[] }, DataQueryError | ValidationError> {
   const result = ListSprintsSchema.safeParse(raw)
   if (!result.success) {
-    throw new ValidationError(z.flattenError(result.error))
+    return yield* Effect.fail(new ValidationError(z.flattenError(result.error)))
   }
   const { projectId } = result.data
 
   // A member without a grant on this project sees no sprints (existence hidden).
-  if (!isWorkspaceAdmin(ctx.role) && Predicate.isNullish(await effectiveProjectRole(ctx, projectId))) {
-    return { items: [] }
+  if (!isWorkspaceAdmin(ctx.role)) {
+    const role = yield* Effect.promise(async () => effectiveProjectRole(ctx, projectId))
+    if (Predicate.isNullish(role)) {
+      return { items: [] }
+    }
   }
 
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The sprint list command reads rows only after the project grant check.
-  const items = await Effect.runPromise(sprintQueries.listSprints(ctx.db, ctx.workspaceId, { projectId }))
+  const items = yield* sprintQueries.listSprints(ctx.db, ctx.workspaceId, { projectId })
 
   return { items }
-}
+})
 
-export const getSprint = async function getSprint(ctx: ServiceCtx, id: string): Promise<Sprint> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The sprint detail command needs the stored project ID to authorize its response.
-  const sprint = await Effect.runPromise(sprintQueries.findSprintById(ctx.db, ctx.workspaceId, id))
+export const getSprint = Effect.fn('getSprint')(function* (
+  ctx: ServiceCtx,
+  id: string,
+): Effect.fn.Return<Sprint, DataQueryError | NotFoundError> {
+  const sprint = yield* sprintQueries.findSprintById(ctx.db, ctx.workspaceId, id)
 
   if (!sprint) {
-    throw new NotFoundError('Sprint not found')
+    return yield* Effect.fail(new NotFoundError('Sprint not found'))
   }
-  if (!(await hasProjectAccess(ctx, sprint.projectId))) {
-    throw new NotFoundError('Sprint not found')
+  if (!(yield* Effect.promise(async () => hasProjectAccess(ctx, sprint.projectId)))) {
+    return yield* Effect.fail(new NotFoundError('Sprint not found'))
   }
   return sprint
-}
+})
 
 export const createSprint = Effect.fn('createSprint')(function* (
   ctx: ServiceCtx,

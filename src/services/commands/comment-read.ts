@@ -3,22 +3,22 @@ import { flattenError } from 'zod'
 
 import { ListCommentsSchema } from '#contracts/inputs/comments.ts'
 import { listComments as queryComments } from '#services/comments.ts'
+import type { DataQueryError } from '#services/errors.ts'
 
 import { assertIssueAccess } from './access.ts'
 import { ValidationError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 
-export const listComments = async function listComments(
+export const listComments = Effect.fn('listComments')(function* (
   ctx: ServiceCtx,
   input: unknown,
-): Promise<Effect.Success<ReturnType<typeof queryComments>>> {
+): Effect.fn.Return<Effect.Success<ReturnType<typeof queryComments>>, DataQueryError | ValidationError> {
   const parsed = ListCommentsSchema.safeParse(input)
   if (!parsed.success) {
-    throw new ValidationError(flattenError(parsed.error))
+    return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
   const { issueId } = parsed.data
 
-  await assertIssueAccess(ctx, issueId, 'read')
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The comments command returns the query after verifying read access to the issue.
-  return Effect.runPromise(queryComments(ctx.db, ctx.workspaceId, issueId))
-}
+  yield* Effect.promise(async () => assertIssueAccess(ctx, issueId, 'read'))
+  return yield* queryComments(ctx.db, ctx.workspaceId, issueId)
+})
