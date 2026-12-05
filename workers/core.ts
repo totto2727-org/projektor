@@ -32,5 +32,4 @@ export const Core = CoreIdentity.pipe(
   ),
 )
 
-// oxlint-disable-next-line import/no-default-export -- Alchemy bundles the private Core Worker runtime from the default export.
 export default Core.pipe(Effect.provide(DeploymentLayer))

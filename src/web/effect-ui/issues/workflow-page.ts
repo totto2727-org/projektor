@@ -1,7 +1,5 @@
 import { Array, Schema, Struct } from 'effect'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- Effect publishes native HTML rendering and components here.
 import { Html } from 'effect/ui/html'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- Effect supplies the native button in its Kit entry point.
 import { Button } from 'effect/ui/kit'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'

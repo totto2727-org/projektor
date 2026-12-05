@@ -1,8 +1,6 @@
 import { Schema } from 'effect'
 import { Head } from 'effect/ui'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- Native Effect UI publishes its document head and HTML components here.
 import { Html, HtmlHead } from 'effect/ui/html'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- Effect supplies the native button in its Kit entry point.
 import { Button } from 'effect/ui/kit'
 
 import { MAX_ISSUE_BODY_LENGTH, MAX_ISSUE_TITLE_LENGTH } from '#contracts/issue-limits.ts'

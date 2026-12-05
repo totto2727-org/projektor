@@ -10,7 +10,6 @@ export type {
   FixtureStatement,
 } from './native-fixture-core.ts'
 
-// oxlint-disable-next-line import/no-default-export -- Workerd loads the native test Core service class from the default export.
 export { NativeFixtureCore as default } from './native-fixture-core.ts'
 
 /** Same official bridge and handlers, with invocation-local fixture settings. */

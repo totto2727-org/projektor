@@ -1,7 +1,5 @@
 import { Effect, Schema } from 'effect'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- Use the official Effect UI component harness and semantic HTML locators.
 import { HtmlLocator, HtmlPlay } from 'effect/ui/html/testing'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- The official in-memory host exercises the production component without a DOM emulator.
 import { TestHost } from 'effect/ui/testing'
 import { describe, expect, test } from 'vite-plus/test'
 

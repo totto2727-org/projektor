@@ -2,7 +2,6 @@
 
 import { Array, Effect, Layer, Predicate } from 'effect'
 import { HttpRouter, HttpServerResponse } from 'effect/http'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- Effect publishes the native document renderer in its HTML entry point.
 import { HtmlServer } from 'effect/ui/html'
 import type { document as viteDocument } from 'virtual:effect/ui/document'
 

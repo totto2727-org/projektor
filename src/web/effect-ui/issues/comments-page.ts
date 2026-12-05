@@ -1,8 +1,6 @@
 import { Array, Schema } from 'effect'
 import { Head } from 'effect/ui'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- Effect publishes native HTML views and document head helpers here.
 import { Html, HtmlHead } from 'effect/ui/html'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- Use a native Kit button for no-JavaScript submission.
 import { Button } from 'effect/ui/kit'
 
 import { MAX_ISSUE_COMMENT_LENGTH } from '#contracts/issue-limits.ts'

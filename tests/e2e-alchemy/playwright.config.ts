@@ -20,7 +20,6 @@ const runId = e2eEnvironment.PROJEKTOR_E2E_RUN_ID
 const runDirectory = hostPaths.join(import.meta.dirname, '.runtime', runId)
 const storageDirectory = hostPaths.join(runDirectory, 'storage')
 
-// oxlint-disable-next-line import/no-default-export -- Playwright loads its configuration from the default export.
 export default defineConfig({
   testDir: import.meta.dirname,
   testMatch: '*.e2e.ts',

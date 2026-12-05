@@ -1,6 +1,5 @@
 import { Predicate, Schema, String } from 'effect'
 import { Head } from 'effect/ui'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- Effect publishes native HTML and metadata at this entry point.
 import { Html, HtmlHead } from 'effect/ui/html'
 
 import { Page, Tree, WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'

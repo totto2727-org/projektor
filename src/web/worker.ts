@@ -189,7 +189,6 @@ const isFrontendEnvironment = (env: unknown): env is FrontendEnvironment => {
   return Predicate.isObjectOrArray(binding) && Predicate.isFunction(Reflect.get(binding, 'fetch'))
 }
 
-// oxlint-disable-next-line import/no-default-export -- Cloudflare Workers loads the frontend fetch handler from the default export.
 export default {
   async fetch(request: Request, env: unknown): Promise<Response> {
     if (!isFrontendEnvironment(env)) {

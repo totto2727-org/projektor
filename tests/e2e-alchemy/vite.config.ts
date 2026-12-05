@@ -16,7 +16,6 @@ const clientDirectory = hostPaths.join(import.meta.dirname, 'dist/client')
 // The official test-only host uses the exact native Worker and client entrypoints from deployment.
 // Web and API use native bindings to the same private Core artifact.
 // Both adapters lack business storage. Only API retains the official OAuth protocol KV.
-// oxlint-disable-next-line import/no-default-export -- Vite loads the frontend build configuration from the default export.
 export default defineConfig(async (environment) => {
   const preview = await makePreviewContext(environment.isPreview)
   return {

@@ -18,7 +18,6 @@ export const DeploymentState = Layer.unwrap(
   ),
 )
 
-// oxlint-disable-next-line import/no-default-export -- Alchemy loads the deployment stack from the default export.
 export default Stack(
   'projektor',
   { state: DeploymentState, providers: Cloudflare.providers() },

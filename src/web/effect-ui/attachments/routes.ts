@@ -1,7 +1,6 @@
 import { Array, ByteSize, Effect, Predicate, Schema } from 'effect'
 import { HttpIncomingMessage, HttpRouter, HttpServerError, HttpServerResponse } from 'effect/http'
 import type { HttpServerRequest } from 'effect/http'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- HTML upload feedback uses Effect's native server renderer.
 import { HtmlServer } from 'effect/ui/html'
 
 import {

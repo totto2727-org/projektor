@@ -58,7 +58,6 @@ class CorePreviewConfigurationError extends Data.TaggedError('CorePreviewConfigu
   Readonly<{ message: string }>
 > {}
 
-// oxlint-disable-next-line import/no-default-export -- Vite loads the Core build configuration from the default export.
 export default defineConfig(async (environment) => {
   if (environment.isPreview === true) {
     throw new CorePreviewConfigurationError({

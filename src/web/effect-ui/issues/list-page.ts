@@ -1,8 +1,6 @@
 import { Array, Predicate, Schema, Struct } from 'effect'
 import { Head } from 'effect/ui'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- Native Effect UI SSR is published separately from host-neutral UI.
 import { Html, HtmlHead } from 'effect/ui/html'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- Effect supplies the native button in its Kit entry point.
 import { Button } from 'effect/ui/kit'
 
 import { MAX_ISSUE_BODY_LENGTH, MAX_ISSUE_TITLE_LENGTH } from '#contracts/issue-limits.ts'

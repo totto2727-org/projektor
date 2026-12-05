@@ -27,5 +27,4 @@ const fixtureApi = {
   scheduled: api.scheduled,
 }
 
-// oxlint-disable-next-line import/no-default-export -- Workerd loads the test API fetch handler from the default export.
 export default fixtureApi

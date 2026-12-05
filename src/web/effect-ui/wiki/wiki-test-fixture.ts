@@ -1,6 +1,5 @@
 import { Context, Layer, Predicate } from 'effect'
 import { HttpRouter } from 'effect/http'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- Exercise the official native SSR document renderer.
 import { HtmlServer } from 'effect/ui/html'
 import { assert } from 'vite-plus/test'
 

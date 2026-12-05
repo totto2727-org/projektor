@@ -225,7 +225,6 @@ export const scheduled = async function scheduled(
  * opaque tokens, development identity, and public viewer retain their precedence.
  */
 const oauthProvider = createOAuthProvider({ fetch: fetchApi })
-// oxlint-disable-next-line import/no-default-export -- Cloudflare Workers loads the API fetch and scheduled handlers from the default export.
 export default {
   async fetch(request: Request, env: ApiEnv, ctx: ExecutionContext): Promise<Response> {
     const { pathname } = new URL(request.url)

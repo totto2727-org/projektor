@@ -3,7 +3,6 @@
 import { Array, Effect, Predicate, Schema, String } from 'effect'
 import type { Layer } from 'effect'
 import { HttpRouter, HttpServerResponse } from 'effect/http'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- The official Effect UI server renderer is published at this entry point.
 import { HtmlServer } from 'effect/ui/html'
 import type { document as viteDocument } from 'virtual:effect/ui/document'
 

@@ -1,8 +1,6 @@
 import { Schema } from 'effect'
 import { Head } from 'effect/ui'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- Effect publishes its native document head and HTML helpers here.
 import { Html, HtmlHead } from 'effect/ui/html'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- Effect supplies the native button in its Kit entry point.
 import { Button } from 'effect/ui/kit'
 
 import { BYTES_PER_MEBIBYTE } from '#contracts/file-limits.ts'

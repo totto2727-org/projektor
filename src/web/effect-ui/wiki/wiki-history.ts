@@ -1,7 +1,6 @@
 import { Array, Predicate, Schema } from 'effect'
 import { Head } from 'effect/ui'
 import type { View } from 'effect/ui'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- Native HTML and document metadata are published through Effect's HTML entry point.
 import { Html, HtmlHead } from 'effect/ui/html'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'

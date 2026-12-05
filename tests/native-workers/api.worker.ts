@@ -52,7 +52,6 @@ const requestEnvironment = async function requestEnvironment(env: FixtureEnviron
   return { ...env, CORE: core }
 }
 
-// oxlint-disable-next-line import/no-default-export -- Workerd loads the native test API fetch handler from the default export.
 export default {
   async fetch(request: Request, env: FixtureEnvironment, context: ExecutionContext): Promise<Response> {
     return api.fetch(request, await requestEnvironment(env), context)

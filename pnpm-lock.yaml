@@ -162,6 +162,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@totto2727/oxlint@0.5.0': de4125d0ba8dbb62734390ddc5f5aabc79131f93cd99b43120727c56a3815950
+
 importers:
 
   .:
@@ -250,7 +253,7 @@ importers:
         version: 0.1.0
       '@totto2727/oxlint':
         specifier: ^0.5.0
-        version: 0.5.0(oxlint-tsgolint@7.0.2003)(vite-plus@1.1.0(@types/node@24.13.4)(@vitest/ui@5.0.3)(@volar/typescript@2.4.28(typescript@7.0.2))(esbuild@0.28.2)(happy-dom@15.11.7)(jiti@2.7.0)(jsdom@30.1.2)(playwright@1.62.1)(terser@5.51.2)(tsx@4.23.12)(typescript@7.0.2)(yaml@2.9.1))
+        version: 0.5.0(patch_hash=de4125d0ba8dbb62734390ddc5f5aabc79131f93cd99b43120727c56a3815950)(oxlint-tsgolint@7.0.2003)(vite-plus@1.1.0(@types/node@24.13.4)(@vitest/ui@5.0.3)(@volar/typescript@2.4.28(typescript@7.0.2))(esbuild@0.28.2)(happy-dom@15.11.7)(jiti@2.7.0)(jsdom@30.1.2)(playwright@1.62.1)(terser@5.51.2)(tsx@4.23.12)(typescript@7.0.2)(yaml@2.9.1))
       '@tsconfig/node-ts':
         specifier: 23.6.4
         version: 23.6.4
@@ -4654,7 +4657,7 @@ snapshots:
     dependencies:
       ignore: 7.0.14
 
-  '@totto2727/oxlint@0.5.0(oxlint-tsgolint@7.0.2003)(vite-plus@1.1.0(@types/node@24.13.4)(@vitest/ui@5.0.3)(@volar/typescript@2.4.28(typescript@7.0.2))(esbuild@0.28.2)(happy-dom@15.11.7)(jiti@2.7.0)(jsdom@30.1.2)(playwright@1.62.1)(terser@5.51.2)(tsx@4.23.12)(typescript@7.0.2)(yaml@2.9.1))':
+  '@totto2727/oxlint@0.5.0(patch_hash=de4125d0ba8dbb62734390ddc5f5aabc79131f93cd99b43120727c56a3815950)(oxlint-tsgolint@7.0.2003)(vite-plus@1.1.0(@types/node@24.13.4)(@vitest/ui@5.0.3)(@volar/typescript@2.4.28(typescript@7.0.2))(esbuild@0.28.2)(happy-dom@15.11.7)(jiti@2.7.0)(jsdom@30.1.2)(playwright@1.62.1)(terser@5.51.2)(tsx@4.23.12)(typescript@7.0.2)(yaml@2.9.1))':
     dependencies:
       '@oxlint/plugins': 1.94.0
       effect: 4.2.0

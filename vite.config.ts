@@ -1,7 +1,6 @@
 import tailwindcss from '@tailwindcss/vite'
 import { generateIgnorePatterns } from '@totto2727/gitignore-patterns'
 import lintPreset from '@totto2727/oxlint/preset/application'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- The official Vite plugin is not exported from effect/ui.
 import { plugin } from 'effect/ui/html/HtmlServerVite'
 import { defineConfig } from 'vite-plus'
 
@@ -10,7 +9,6 @@ import { deployment } from './worker-graph.ts'
 
 const ignorePatterns = await generateIgnorePatterns(new URL('.', import.meta.url))
 
-// oxlint-disable-next-line import/no-default-export -- Vite loads its configuration from the default export.
 export default defineConfig({
   fmt: {
     arrowParens: 'always',
@@ -40,7 +38,21 @@ export default defineConfig({
         ],
         rules: { 'typescript/no-unsafe-type-assertion': 'off' },
       },
-      { files: ['src/web/effect-ui/**/*'], rules: { 'rules/no-effect-subpath-import': 'off' } },
+      // Cloudflare and Alchemy dispatch these exact Worker entrypoints through their default exports.
+      {
+        files: [
+          'src/api/worker.ts',
+          'src/web/worker.ts',
+          'workers/core.ts',
+          'tests/e2e-alchemy/api.worker.ts',
+          'tests/e2e-alchemy/core.worker.ts',
+          'tests/native-workers/api.worker.ts',
+          'tests/native-workers/core.worker.ts',
+        ],
+        rules: { 'import/no-default-export': 'off' },
+      },
+      // Effect UI reads the server route layer from this document entrypoint.
+      { files: ['src/web/effect-ui/entry.server.ts'], rules: { 'import/no-default-export': 'off' } },
       // Migration fixtures use native SQLite, including historical FTS databases and synchronous setup.
       {
         files: [

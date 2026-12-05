@@ -19,7 +19,6 @@ const NativeCore = makeWorkerBridge(WorkerEntrypoint, {
 const migrationsReady = new FixtureInitialization<{ migrations: number }>()
 
 /** Acceptance-only entrypoint. Production Core never imports or applies migrations. */
-// oxlint-disable-next-line import/no-default-export -- Workerd loads the test Core service class from the default export.
 export default class FixtureCore extends NativeCore {
   // oxlint-disable-next-line rules/no-readonly -- Workerd owns the inherited read-only environment binding.
   declare public readonly env: CoreEnvironment
