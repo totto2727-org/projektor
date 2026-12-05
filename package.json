@@ -11,6 +11,7 @@
     "#commands/*": "./src/services/commands/*",
     "#types": "./src/types/shared.ts",
     "#plugin-sdk": "./src/plugin-sdk/definitions.ts",
+    "#plugins/*": "./src/plugins/*",
     "#contracts/*": "./src/contracts/*",
     "#core/*": "./src/core/*",
     "#types/*": "./src/types/*",

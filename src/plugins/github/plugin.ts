@@ -1,5 +1,17 @@
+import { Schema } from 'effect'
+
+import { ValidationError, validationIssues } from '#contracts/errors.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { definePlugin, defineMCPTool } from '#plugin-sdk'
+
+const GitHubLinkInput = Schema.Struct({
+  issueId: Schema.String,
+  prUrl: Schema.String,
+  prNumber: Schema.Finite,
+  repo: Schema.String,
+})
+const isGitHubLinkInput = Schema.is(GitHubLinkInput)
+const { schema: inputSchema } = Schema.toJsonSchemaDocument(GitHubLinkInput)
 
 export const githubPlugin = definePlugin({
   id: 'github',
@@ -23,19 +35,12 @@ export const githubPlugin = definePlugin({
       name: 'github_link_pr',
       description: 'Link a GitHub pull request to an issue',
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-      inputSchema: {
-        type: 'object',
-        required: ['issueId', 'prUrl', 'prNumber', 'repo'],
-        properties: {
-          issueId: { type: 'string' },
-          prUrl: { type: 'string' },
-          prNumber: { type: 'number' },
-          repo: { type: 'string' },
-        },
-      },
+      inputSchema,
       async handler(input, ctx) {
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- MCP validates the schema without coercion; direct calls still destructure their input unchanged.
-        const { issueId, prUrl, prNumber, repo } = input as Record<string, unknown>
+        if (!isGitHubLinkInput(input)) {
+          throw new ValidationError(validationIssues(['Invalid pull request link'], {}))
+        }
+        const { issueId, prUrl, prNumber, repo } = input
         // oxlint-disable-next-line rules/no-raw-crypto -- The persisted link ID is a fresh UUID in the plugin database.
         const id = crypto.randomUUID()
         await ctx.db
