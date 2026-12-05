@@ -32,12 +32,10 @@ export const verifyColdHtml = async (
     expect(response?.headers()['cache-control']).toMatch(/private/u)
     await expect(page.getByRole('main')).toBeVisible()
     await expect(page.getByRole('heading', { exact: true, name: 'Projects' })).toBeVisible()
-    await expect(page.getByRole('button', { name: /^Account(?::|$)/u })).toBeVisible()
-    if (testInfo.project.name === 'mobile') {
-      const menu = page.getByRole('button', { exact: true, name: 'Toggle Sidebar' })
-      await expect(menu).toBeVisible()
-      await expect(menu).toBeDisabled()
-    }
+    await assertShell(page)
+    const skip = page.getByRole('banner').getByRole('link', { exact: true, name: 'Skip to content' })
+    await skip.press('Enter')
+    await expect(page.locator('#projektor-app')).toBeFocused()
     await expect(page.getByText('temporarily unavailable').or(page.getByText('session has expired'))).toHaveCount(
       NO_MATCHES,
     )
@@ -201,10 +199,9 @@ const verifyNativeAttachment = async ({
 }): Promise<void> => {
   const filename = `native-attachment-${suffix}.txt`
   const file = textAttachment(filename, 'native-effront-attachment\n', ATTACHMENT_FIXTURE_BYTES)
-  await page.getByRole('button', { name: /Attach file/u }).click()
-  await page.getByLabel('Choose file', { exact: true }).setInputFiles(file)
+  await page.getByLabel('File', { exact: true }).setInputFiles(file)
   await checkpoint(page, testInfo, 'native-attachment-form')
-  await page.getByRole('button', { exact: true, name: 'Upload' }).click()
+  await page.getByRole('button', { exact: true, name: 'Upload file' }).click()
   const attachment = page.locator('a[href^="/api/files/"]').filter({ hasText: filename })
   await expect(attachment).toBeVisible()
   const filePath = new URL((await attachment.getAttribute('href')) ?? '', page.url()).pathname
