@@ -1,26 +1,20 @@
-import type { Context } from 'hono'
-
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
-import type { HonoEnv } from '#types'
 
 /**
- * PROJ-877: the one way routes read a JSON body. `c.req.json()` throws a SyntaxError
- * on malformed input, which used to surface as a 500; this turns it into the standard
- * 400 validation shape (via serviceErrToResponse, or app.onError for calls outside a
- * route's try).
+ * PROJ-877: malformed JSON is a public validation failure instead of a server error.
  *
- * @param {Context<HonoEnv>} httpContext The Hono request context from the adapter.
+ * @param {Request} request The original request, with an unread body.
  * @returns {Promise<unknown>} The parsed body for service validation. Malformed JSON rejects with a validation error.
  */
-export const jsonBody = async function jsonBody(httpContext: Context<HonoEnv>): Promise<unknown> {
+export const jsonBody = async function jsonBody(request: Request): Promise<unknown> {
   try {
-    return await httpContext.req.json<unknown>()
+    return await request.json<unknown>()
   } catch {
     throw new ValidationError(validationIssues(['Request body must be valid JSON'], {}))
   }
 }
 
 // Object spread boxes primitive strings to expose their UTF-16 indices.
-export const jsonBodyFields = async function jsonBodyFields(httpContext: Context<HonoEnv>): Promise<object> {
-  return jsonBody(httpContext).then<object>(Object)
+export const jsonBodyFields = async function jsonBodyFields(request: Request): Promise<object> {
+  return jsonBody(request).then<object>(Object)
 }

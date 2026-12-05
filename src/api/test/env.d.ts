@@ -1,4 +1,6 @@
-import type { Env as ProjektorEnv } from '#types'
+import type { ApiEnv, Env as CoreFixtureEnv } from '#types'
+
+type ProjektorEnv = CoreFixtureEnv & Pick<ApiEnv, 'CORE'>
 
 // Describe the bindings used by the native test API Worker.
 declare global {

@@ -1,11 +1,11 @@
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
-import { Iterable, Function } from 'effect'
-import { Hono } from 'hono'
+import { Effect, Iterable, Function } from 'effect'
+import { HttpEffect, HttpServerResponse } from 'effect/http'
 import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
+import { ApiRequest } from '#api/http/request.ts'
 import { authMiddleware } from '#api/middleware/auth.ts'
 import { subdomainRoutingEnabled, workspaceMiddleware } from '#api/middleware/workspace.ts'
-import type { HonoEnv } from '#types'
 
 import { env } from './fixture-api.ts'
 import { seedFixture } from './helpers.ts'
@@ -131,12 +131,16 @@ describe('workspace subdomain routing diagnostics', () => {
        * Observe the routing adapter's diagnostic locally while resolution still
        * executes against the native Core binding, not a primary DB fixture spy.
        */
-      const app = new Hono<HonoEnv>()
-      app.use('*', authMiddleware, workspaceMiddleware)
-      app.get('/api/task-types', (httpContext) => httpContext.json({ unexpected: true }))
-      const executionContext = createExecutionContext()
-      const direct = await app.request('http://localhost/api/task-types', { headers }, env, executionContext)
-      await waitOnExecutionContext(executionContext)
+      const executionCtx = createExecutionContext()
+      const request = new Request('http://localhost/api/task-types', { headers })
+      const handler = Effect.succeed(HttpServerResponse.jsonUnsafe({ unexpected: true })).pipe(
+        workspaceMiddleware,
+        authMiddleware,
+        Effect.provideService(ApiRequest, { request, env, executionCtx }),
+      )
+      const handle = HttpEffect.toWebHandler(handler)
+      const direct = await handle(request)
+      await waitOnExecutionContext(executionCtx)
       expect(direct.status).toBe(400)
       expect(warnSpy).toHaveBeenCalledWith(
         'An authorized workspace subdomain was ignored because WORKSPACE_SUBDOMAIN_ROUTING is off; rejecting request',

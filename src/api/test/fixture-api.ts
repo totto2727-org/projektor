@@ -2,7 +2,7 @@ import { env as nativeEnv } from 'cloudflare:workers'
 import { Data, Iterable, Predicate, Schema } from 'effect'
 
 import type NativeFixtureCore from '#tests/native-workers/core.worker.ts'
-import type { Env } from '#types'
+import type { ApiEnv, Env } from '#types'
 
 type FixtureOperations = Pick<
   NativeFixtureCore,
@@ -27,8 +27,9 @@ const NativeFixtureError = Data.TaggedError('NativeFixtureError')<Readonly<{ mes
 
 const core = function core(): FixtureCore {
   // Only the native test Core entrypoint exposes these fixture operations.
+  const binding: unknown = nativeEnv.CORE
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The Workers project binds CORE to the test entrypoint with these additional RPC methods.
-  return Reflect.get(nativeEnv, 'CORE') as FixtureCore
+  return binding as FixtureCore
 }
 
 const originalCore = core()
@@ -242,7 +243,7 @@ const fixtures = { DB: db, KV: fixtureKV('KV'), R2: r2 }
 
 /** Test-only storage access crosses native RPC to Core. Scalar settings and native
  * bindings remain on the real API environment so existing per-test overrides apply. */
-export const env: Env = new Proxy(nativeEnv, {
+export const env: Env & Pick<ApiEnv, 'CORE'> = new Proxy(nativeEnv, {
   get(target, key, receiver): unknown {
     if (key === 'DB' || key === 'KV' || key === 'R2') {
       return fixtures[key]

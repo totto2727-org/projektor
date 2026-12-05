@@ -1,7 +1,8 @@
 import { Iterable, Predicate, Effect, Schema, Function } from 'effect'
-import { Hono } from 'hono'
+import { HttpEffect, HttpServerResponse } from 'effect/http'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
+import { ApiRequest } from '#api/http/request.ts'
 import {
   bumpRateCounter as apiBumpRateCounter,
   LIMITER_TIMEOUT_MS as apiTimeout,
@@ -20,7 +21,7 @@ import {
 } from '#services/request-rate-limit.ts'
 import type { RequestRateLimitEnv } from '#services/request-rate-limit.ts'
 import { runIndexedInOrder, runTestEffect } from '#tests/run-effect.ts'
-import type { ApiEnv, HonoEnv } from '#types'
+import type { ApiEnv } from '#types'
 import { inMemoryKV } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
@@ -79,6 +80,15 @@ const fixture = function fixture(): ReturnType<typeof createTestDatabase> & Rate
 }
 const request = (headers: HeadersInit = {}): Request<unknown, CfProperties> =>
   new Request('https://example.test/api/issues', { headers })
+
+const callApi = async (incoming: Request, env: ApiEnv): Promise<Response> => {
+  const handler = Effect.succeed(HttpServerResponse.jsonUnsafe({ ok: true })).pipe(
+    rateLimitMiddleware,
+    Effect.provideService(ApiRequest, { request: incoming, env, executionCtx: { props: {} } }),
+  )
+  const handle = HttpEffect.toWebHandler(handler)
+  return handle(incoming)
+}
 
 const consume = async function consume(count: number, req: Request, env: RequestRateLimitEnv): Promise<void> {
   await runIndexedInOrder(count, async (): Promise<void> => {
@@ -252,13 +262,10 @@ describe('rate limits through the API binding', () => {
     const testFixture = fixture()
     testFixture.env.RATE_LIMIT_AUTH_MAX = '1'
     testFixture.apiEnv.RATE_LIMIT_AUTH_MAX = '1'
-    const app = new Hono<HonoEnv>()
-    app.use('*', rateLimitMiddleware)
-    app.get('*', (httpContext) => httpContext.json({ ok: true }))
-    const result = await app.request(request(), undefined, testFixture.apiEnv)
+    const result = await callApi(request(), testFixture.apiEnv)
     expect(result.status).toBe(200)
     await expect(checkRateLimit(request(), testFixture.env)).resolves.toStrictEqual({ retryAfter: 55 })
-    const denied = await app.request(request(), undefined, testFixture.apiEnv)
+    const denied = await callApi(request(), testFixture.apiEnv)
     expect(denied.status).toBe(429)
     expect(denied.headers.get('Retry-After')).toBe('55')
     await expect(denied.json()).resolves.toStrictEqual({ error: 'Too Many Requests' })
@@ -302,10 +309,7 @@ describe('rate limits through the API binding', () => {
         apiCheckRateLimit: vi.fn<() => Promise<string>>().mockRejectedValue(new Error('private-driver-detail')),
       },
     }
-    const app = new Hono<HonoEnv>()
-    app.use('*', rateLimitMiddleware)
-    app.get('*', (httpContext) => httpContext.json({ ok: true }))
-    const response = await app.request(request(), undefined, env)
+    const response = await callApi(request(), env)
     expect(response.status).toBe(200)
     expect(JSON.stringify(log.mock.calls)).not.toContain('private-driver-detail')
   })
