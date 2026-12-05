@@ -211,7 +211,10 @@ const verifyGroupTabs = async ({
   await page.reload()
   await expect(page.getByRole('link', { exact: true, name: 'Members' })).toHaveAttribute('aria-current', 'page')
   await page.getByRole('link', { exact: true, name: 'Groups' }).click()
-  await expect(page).toHaveURL((url) => url.searchParams.get('view') === 'groups')
+  await expect(page).toHaveURL(
+    (url) => !url.searchParams.has('view') && url.searchParams.get('workspace') === 'projektor',
+  )
+  await expect(page.getByRole('link', { exact: true, name: 'Groups' })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('main')).toContainText(group.name)
   await checkpoint(page, testInfo, 'groups-groups-tab')
 }
