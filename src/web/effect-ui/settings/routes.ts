@@ -26,7 +26,7 @@ import { ScopeError } from '@/server/errors.ts'
 import { resolveWorkspaceFunctionContext } from '@/server/function-context.ts'
 import { checkSameOriginMutation } from '@/server/mutation.ts'
 
-import { HTTP_SEE_OTHER, RevokeTokenForm, settingsApi, settingsUrl } from './contract.ts'
+import { DisconnectConnectorForm, HTTP_SEE_OTHER, RevokeTokenForm, settingsApi, settingsUrl } from './contract.ts'
 import { NewToken, PickWorkspace, TokenMessage, TokenSettings } from './page.ts'
 
 type Document = typeof viteDocument
@@ -51,19 +51,19 @@ const renderPage = (
 
 const failureMessage = ({ status, message }: PageFailure): string => {
   if (status === HTTP_UNAUTHORIZED) {
-    return 'Log in with an interactive browser session to manage API tokens.'
+    return 'Log in with an interactive browser session to change these settings.'
   }
   if (status === HTTP_FORBIDDEN) {
-    return 'This request is not permitted. Use the API tokens page as a workspace owner or admin.'
+    return 'This request is not permitted for your session or workspace role.'
   }
-  return status < HTTP_INTERNAL_SERVER_ERROR ? message : 'Unable to complete the API token request.'
+  return status < HTTP_INTERNAL_SERVER_ERROR ? message : 'Unable to complete the settings request.'
 }
 
 const report = (document: Document, error: PageFailure): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
   const message = failureMessage(error)
   return HtmlServer.renderToHtml(
     TokenMessage,
-    { title: 'API token request not completed', message },
+    { title: 'Settings request not completed', message },
     renderOptions,
   ).pipe(Effect.map((page) => renderPage(document, page, error.status)))
 }
@@ -87,6 +87,8 @@ const listTokens = (document: Document): SettingsEffect<RequestServices> =>
       {
         workspace,
         ...(isNonEmptyText(mcpUrl) ? { mcpUrl } : {}),
+        connectorsDenied: data.connectorsDenied,
+        grants: data.grants,
         tokens: data.tokens,
         tokensDenied: data.tokensDenied,
       },
@@ -113,6 +115,10 @@ const createForm = HttpServerRequest.schemaBodyUrlParams(CreateTokenInputSchema)
 
 const revokeForm = HttpServerRequest.schemaBodyUrlParams(RevokeTokenForm).pipe(
   Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Select a token and confirm its revocation.')),
+)
+
+const disconnectForm = HttpServerRequest.schemaBodyUrlParams(DisconnectConnectorForm).pipe(
+  Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Select an application and confirm disconnection.')),
 )
 
 const createToken = (document: Document): SettingsEffect<HttpServerRequest.HttpServerRequest | RequestServices> =>
@@ -151,6 +157,19 @@ const revokeToken = Effect.gen(function* () {
   })
 })
 
+const disconnectConnector = Effect.gen(function* () {
+  yield* mutationRequest
+  const { connectorId, workspaceSlug } = yield* disconnectForm
+  const context = yield* resolveWorkspaceFunctionContext({ workspaceSlug })
+  yield* runBrowserCommand(context, ({ core, proof }) =>
+    coreResult(SettingsOkSchema, core.webDisconnectConnector(proof, connectorId)),
+  )
+  return HttpServerResponse.redirect(settingsUrl(context.workspaceSlug), {
+    status: HTTP_SEE_OTHER,
+    headers: privateHeaders,
+  })
+})
+
 const respond = <R>(
   document: Document,
   effect: SettingsEffect<R>,
@@ -170,7 +189,8 @@ export const settingsRoutes = (
     group
       .handle('list', () => respond(document, listTokens(document)))
       .handleRaw('create', () => respond(document, createToken(document)))
-      .handleRaw('revoke', () => respond(document, revokeToken)),
+      .handleRaw('revoke', () => respond(document, revokeToken))
+      .handleRaw('disconnect', () => respond(document, disconnectConnector)),
   )
   return HttpApiBuilder.layer(settingsApi).pipe(Layer.provide([handlers, HttpServer.layerServices]))
 }

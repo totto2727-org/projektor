@@ -3,10 +3,11 @@ import { Head } from 'effect/ui'
 import { Html, HtmlHead } from 'effect/ui/html'
 import { Button } from 'effect/ui/kit'
 
-import { TokenSchema, TokensSchema } from '#contracts/web-schemas/settings.ts'
+import { ConnectorsSchema, TokenSchema, TokensSchema } from '#contracts/web-schemas/settings.ts'
 import { formatTokenScopes } from '@/features/settings/token-scope-label.ts'
 import { formatTimestampDate } from '@/features/timestamp.ts'
 
+import { ConnectedApps } from './connectors.ts'
 import { CREATE_TOKEN_PATH, REVOKE_TOKEN_PATH, TOKENS_PATH, settingsUrl } from './contract.ts'
 
 const controls = 'rounded-md border border-border bg-surface px-3 py-2'
@@ -14,6 +15,8 @@ const submit = 'rounded-md border border-border px-3 py-2 font-medium hover:bg-s
 const Model = Schema.Struct({})
 const Workspace = Schema.Struct({ name: Schema.String, slug: Schema.String })
 const SelectedProps = Schema.Struct({
+  connectorsDenied: Schema.Boolean,
+  grants: ConnectorsSchema,
   mcpUrl: Schema.optionalKey(Schema.String),
   workspace: Workspace,
   tokens: TokensSchema,
@@ -158,7 +161,7 @@ export const TokenSettings = Html.component({
   update: ({ model }) => model,
   head: () => [Head.title(`${title} · Projektor`), HtmlHead.lang('en')],
   view: (html) => {
-    const { mcpUrl, workspace, tokens, tokensDenied } = html.props
+    const { connectorsDenied, grants, mcpUrl, workspace, tokens, tokensDenied } = html.props
     const heading = html.h1.class('text-2xl font-bold').children('Connect Claude Code')
     const workspaceName = html.p.children(`Workspace: ${workspace.name}`)
     const connector = html.section
@@ -176,6 +179,7 @@ export const TokenSettings = Html.component({
             ),
       )
     const tokensHeading = html.h2.class('text-xl font-semibold').children(title)
+    const apps = ConnectedApps(html, { props: { denied: connectorsDenied, grants, workspaceSlug: workspace.slug } })
 
     if (tokensDenied) {
       return html.main
@@ -184,6 +188,7 @@ export const TokenSettings = Html.component({
           heading,
           workspaceName,
           connector,
+          apps,
           tokensHeading,
           html.p.children('Only workspace owners and admins can manage API tokens.'),
         )
@@ -205,6 +210,7 @@ export const TokenSettings = Html.component({
         heading,
         workspaceName,
         connector,
+        apps,
         tokensHeading,
         html.p.children('Create a shared workspace token for an agent or script that cannot use connector sign-in.'),
         TokenCreateForm(html, { props: { workspaceSlug: workspace.slug } }),

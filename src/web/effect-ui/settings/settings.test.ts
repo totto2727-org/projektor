@@ -4,7 +4,7 @@ import { HtmlServer } from 'effect/ui/html'
 import { JSDOM } from 'jsdom'
 import { afterAll, afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
-import { HTTP_BAD_REQUEST, HTTP_CREATED, HTTP_FORBIDDEN, HTTP_OK } from '#contracts/http-status.ts'
+import { HTTP_BAD_REQUEST, HTTP_CREATED, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -12,7 +12,14 @@ import { makeRequestServices, RequestServices } from '@/request.ts'
 import { testEnvironment } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
-import { CREATE_TOKEN_PATH, HTTP_SEE_OTHER, REVOKE_TOKEN_PATH, TOKENS_PATH, settingsUrl } from './contract.ts'
+import {
+  CREATE_TOKEN_PATH,
+  DISCONNECT_CONNECTOR_PATH,
+  HTTP_SEE_OTHER,
+  REVOKE_TOKEN_PATH,
+  TOKENS_PATH,
+  settingsUrl,
+} from './contract.ts'
 import { settingsRoutes } from './routes.ts'
 
 vi.mock(import('cloudflare:workers'), async () => {
@@ -34,7 +41,7 @@ const { dispose, handler } = HttpRouter.toWebHandler(
   },
 )
 
-const fixture = (email?: string): { request: SendRequest; sqlite: Database['sqlite'] } => {
+const fixture = (email?: string): { request: SendRequest; sqlite: Database['sqlite']; oauth: KVNamespace } => {
   const database = createTestDatabase()
   databases.push(database)
   database.sqlite.exec(`
@@ -49,7 +56,7 @@ const fixture = (email?: string): { request: SendRequest; sqlite: Database['sqli
     const services = await runTestEffect(makeRequestServices(browserRequest, env))
     return handler(browserRequest, Context.make(RequestServices, services))
   }
-  return { request, sqlite: database.sqlite }
+  return { request, sqlite: database.sqlite, oauth: env.OAUTH_KV }
 }
 
 const dom = new JSDOM()
@@ -152,6 +159,28 @@ const closeDatabases = (): void => {
   })
 }
 
+const seedGrant = async (
+  oauth: KVNamespace,
+  client: string,
+  scope: { userId: string; workspaceId: string },
+): Promise<string> => {
+  const { userId, workspaceId } = scope
+  const key = `grant:${userId}:${client}`
+  await oauth.put(
+    key,
+    JSON.stringify({
+      id: client,
+      userId,
+      clientId: `https://${client}.example`,
+      scope: ['read'],
+      metadata: { workspaceId },
+      createdAt: 1,
+      expiresAt: 2_000_000_000,
+    }),
+  )
+  return key
+}
+
 describe('native API token settings workflow', () => {
   afterEach(closeDatabases)
 
@@ -204,6 +233,34 @@ describe('native API token settings request boundaries', () => {
   afterAll(async () => {
     dom.window.close()
     await dispose()
+  })
+
+  test('lets members disconnect only their own application in the selected workspace', async () => {
+    const { request, oauth } = fixture('member@example.test')
+    const local = await seedGrant(oauth, 'local-app', { userId: 'member', workspaceId: 'alpha' })
+    const otherMember = await seedGrant(oauth, 'other-member', { userId: 'owner', workspaceId: 'alpha' })
+    const otherWorkspace = await seedGrant(oauth, 'foreign-app', { userId: 'member', workspaceId: 'foreign' })
+    const listing = await request(listPath)
+    const page = pageFrom(await listing.text())
+    const { textContent: content } = page.body
+    expect({
+      local: content.includes('local-app.example'),
+      member: content.includes('other-member.example'),
+      workspace: content.includes('foreign-app.example'),
+    }).toStrictEqual({ local: true, member: false, workspace: false })
+    const forged = await request(
+      DISCONNECT_CONNECTOR_PATH,
+      submit({ workspaceSlug: 'alpha', connectorId: 'other-member', confirm: 'disconnect' }),
+    )
+    const form = formAt(page, DISCONNECT_CONNECTOR_PATH)
+    const done = await sendForm(request, form, { fields: ['workspaceSlug', 'connectorId', 'confirm'] })
+    expect({ forged: forged.status, status: done.status, redirect: done.headers.get('location') }).toStrictEqual({
+      forged: HTTP_NOT_FOUND,
+      status: HTTP_SEE_OTHER,
+      redirect: listPath,
+    })
+    const grants = await Promise.all([oauth.get(local), oauth.get(otherMember), oauth.get(otherWorkspace)])
+    expect(grants.map(Boolean)).toStrictEqual([false, true, true])
   })
 
   test('retains Core authorization for members and cross-workspace requests', async () => {
