@@ -1,13 +1,14 @@
 /// <reference types="effect/ui/html/HtmlServerViteDocument" />
 
-import { Context, Effect, Layer, MutableRef, Option, Predicate } from 'effect'
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { Context, Effect, Layer, MutableRef, Option, Predicate, String } from 'effect'
+import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { document as viteDocument } from 'virtual:effect/ui/document'
 
 import { deploymentBrand } from '#contracts/deployment-brand.ts'
 import { HTTP_FOUND, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 
 import { attachmentRoutes } from './effect-ui/attachments/routes.ts'
+import { loadChrome } from './effect-ui/common/chrome.ts'
 import { feedbackRoutes } from './effect-ui/feedback/routes.ts'
 import { helpResponse } from './effect-ui/help-routes.ts'
 import { issueRoutes } from './effect-ui/issues/routes.ts'
@@ -103,6 +104,34 @@ const workspaceLogo = HttpRouter.add(
 
 const share = shareRoutes(Effect.map(WebBindings, (env) => ({ core: env.CORE, brand: deploymentBrand(env) })))
 
+const chromeSlot = '<div id="projektor-chrome"></div>'
+const withChrome = (
+  response: HttpServerResponse.HttpServerResponse,
+): Effect.Effect<HttpServerResponse.HttpServerResponse, never, RequestServices> => {
+  const { body } = response
+  if (!(body instanceof HttpBody.Uint8Array)) {
+    return Effect.succeed(response)
+  }
+  const { text, contentType } = body
+  if (Predicate.isNullish(text) || !String.startsWith(contentType, 'text/html') || !String.includes(text, chromeSlot)) {
+    return Effect.succeed(response)
+  }
+  return Effect.gen(function* () {
+    const { url } = yield* RequestServices
+    if (url.pathname === '/help') {
+      return response
+    }
+    const chrome = yield* loadChrome
+    return HttpServerResponse.setBody(
+      response,
+      HttpBody.text(
+        text.replace(chromeSlot, () => chrome),
+        contentType,
+      ),
+    )
+  })
+}
+
 const makeApplication = (document: typeof viteDocument): WebApplication => {
   const help = HttpRouter.add(
     'GET',
@@ -128,7 +157,7 @@ const makeApplication = (document: typeof viteDocument): WebApplication => {
         const incoming = yield* HttpServerRequest.HttpServerRequest
         const request = yield* HttpServerRequest.toWeb(incoming)
         const services = yield* makeRequestServices(request, env)
-        return yield* Effect.provideService(app, RequestServices, services)
+        return yield* app.pipe(Effect.flatMap(withChrome), Effect.provideService(RequestServices, services))
       }),
     { global: true },
   )
