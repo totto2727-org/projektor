@@ -49,10 +49,10 @@ const attachmentRow = (
 export const WikiAttachments = Html.component({
   name: 'ProjektorWikiAttachments',
   props: Props,
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { props } = html

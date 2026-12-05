@@ -10,7 +10,7 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 import { listFileClaimsQuery, loadActiveClaimsByPath } from '#services/file-claim-queries.ts'
-import type { ActiveClaim } from '#services/file-claim-queries.ts'
+import type { ActiveClaim, FileClaim, ReleasedClaim } from '#services/file-claim-queries.ts'
 
 import { assertIssueAccess } from './access.ts'
 import { assertAgentSessionAccess, touchAgentHeartbeatIfLive } from './agent-identity.ts'
@@ -23,17 +23,9 @@ import { prepareQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 
 /*
- * PROJ-928: an agentless claim (agentId null — see loadActiveClaimsByPath) has no
- * heartbeat to judge staleness by, so it used to be treated as live forever, reclaimable
- * only via `force`. This TTL bounds that: after it elapses since claimedAt, the claim is
- * reclaimed by the next claimer the same way a dead agent's claim is. Configurable via
- * FILE_CLAIM_TTL_SECONDS (default 24h); invalid/non-positive values fall back to it.
- *
- * Core parses the environment value into the narrow service configuration. The
- * service context does not expose the environment or its bindings to tools.
+ * Without a session heartbeat, a claim expires based on its age (PROJ-928).
+ * FILE_CLAIM_TTL_SECONDS overrides the 24-hour default with a positive duration.
  */
-export { SECONDS_PER_DAY as DEFAULT_FILE_CLAIM_TTL_SECONDS } from '#contracts/time.ts'
-
 const EXCLUSIVE_MINIMUM_TTL_SECONDS = 0
 
 export const parseFileClaimTtlSeconds = function parseFileClaimTtlSeconds(raw: string | undefined): number {
@@ -41,15 +33,12 @@ export const parseFileClaimTtlSeconds = function parseFileClaimTtlSeconds(raw: s
   return Number.isFinite(duration) && duration > EXCLUSIVE_MINIMUM_TTL_SECONDS ? duration : SECONDS_PER_DAY
 }
 
-type FileClaimRow = typeof schema.issueFileClaims.$inferSelect
-type CreatedClaim = Omit<FileClaimRow, 'id' | 'releasedAt' | 'releaseReason'> & {
-  id: string
-  releasedAt: null
-}
+type DisplacedClaim = ReleasedClaim & { live: boolean }
+
 interface FileClaimResult {
-  created: CreatedClaim[]
-  overridden: ActiveClaim[]
-  reclaimed: (FileClaimRow & { releaseReason: string; releasedAt: number; live: boolean })[]
+  created: FileClaim[]
+  overridden: DisplacedClaim[]
+  reclaimed: DisplacedClaim[]
 }
 
 /*
@@ -216,8 +205,8 @@ const buildOverrides = Effect.fn('buildOverrides')(function* (
     agentId: string | undefined
     now: number
   },
-): Effect.fn.Return<ActiveClaim[], unknown> {
-  const overridden: ActiveClaim[] = []
+): Effect.fn.Return<DisplacedClaim[], unknown> {
+  const overridden: DisplacedClaim[] = []
   if (force === true && Array.isArrayNonEmpty(contended)) {
     const displacedPaths = new Map<string, string[]>()
     Iterable.forEach(contended, ({ path, existing }) => {
@@ -241,12 +230,12 @@ const buildOverrides = Effect.fn('buildOverrides')(function* (
       messages.push(
         {
           scope: `issue:${issueId}`,
-          agentId: agentId ?? undefined,
+          agentId,
           body: formatClaimOverrideMessage(displacedIssuePaths, toHolder),
         },
         {
           scope: `issue:${displacedIssueId}`,
-          agentId: agentId ?? undefined,
+          agentId,
           body: formatClaimOverrideMessage(displacedIssuePaths, toDisplaced),
         },
       )
@@ -313,12 +302,9 @@ const createClaimRows = Effect.fn('createClaimRows')(function* (
         id,
         workspaceId,
         issueId,
-        // oxlint-disable-next-line unicorn/no-null -- Created claim records include nullable agent and release fields in the response.
-        agentId: agentId ?? null,
+        ...(Predicate.isNotNullish(agentId) && { agentId }),
         path,
         claimedAt: now,
-        // oxlint-disable-next-line unicorn/no-null -- Created claim records include nullable agent and release fields in the response.
-        releasedAt: null,
       })),
     ),
   )

@@ -76,7 +76,7 @@ const rejectCrossWorkspaceHeaders = async ({ browser }: OAuthTestContext): Promi
     `${HOST}/mcp/${first.id}`,
     nativeMcpRequest(
       'tools/call',
-      { name: 'list_projects', arguments: {} },
+      { name: 'list_projects' },
       {
         Authorization: `Bearer ${tokens.access_token}`,
         'Content-Type': 'application/json',
@@ -104,7 +104,7 @@ const challengeAnonymousMcpClient = async ({ browser }: OAuthTestContext): Promi
   const fixture = await seedFixture()
   const res = await fetchNativeApi(
     `${HOST}/mcp/${fixture.workspace.id}`,
-    nativeMcpRequest('server/discover', {}, browserHeaders(browser, { 'Content-Type': 'application/json' })),
+    nativeMcpRequest('server/discover', undefined, browserHeaders(browser, { 'Content-Type': 'application/json' })),
   )
 
   expect(res.status).toBe(401)

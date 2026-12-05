@@ -12,7 +12,6 @@ import { issueHref } from './data.ts'
 import { REVIEW_FOCUS, REVIEW_NOTE_PATH, REVIEW_STATUS_PATH, ReviewIdentity, reviewHref } from './review-contract.ts'
 import { issueControl, issueSubmit } from './styles.ts'
 
-const Model = Schema.Struct({})
 const noTargets = '表示するレビュー対象はありません。'
 const statusLabels = {
   fixing: '修正中',
@@ -33,10 +32,10 @@ const targetHref = (attachment: typeof AttachmentSchema.Type, workspaceSlug: str
 const ReviewTarget = Html.component({
   name: 'ProjektorIssueReviewTarget',
   props: ReviewIdentity.mapFields((fields) => ({ ...fields, attachment: AttachmentSchema, canEdit: Schema.Boolean })),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { attachment, workspaceSlug, projectId, issueId, canEdit } = html.props
@@ -87,10 +86,10 @@ const ReviewTarget = Html.component({
 const ReviewNote = Html.component({
   name: 'ProjektorIssueReviewNote',
   props: ReviewIdentity,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { workspaceSlug, projectId, issueId } = html.props
@@ -124,10 +123,10 @@ export const ReviewTargets = Html.component({
     projectId: Schema.String,
     workspaceSlug: Schema.String,
   }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { attachments, canEdit, focused, issue, projectId, workspaceSlug } = html.props

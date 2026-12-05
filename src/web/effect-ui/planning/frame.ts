@@ -46,10 +46,10 @@ const StatusPage = Html.component({
     projects: PageChoices,
     back: Schema.String,
   }),
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: ({ props }) => [Head.title(`${props.title} · Projektor`), HtmlHead.lang('en')],
   view: (html) => {

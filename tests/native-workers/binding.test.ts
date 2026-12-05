@@ -32,11 +32,8 @@ const fixtureBinding = function fixtureBinding(value: unknown): FixtureBinding {
 
 const core = fixtureBinding(Reflect.get(nativeApiEnv, 'CORE'))
 
-// This native client intentionally uses the established nullable wire shape, independent of the current domain codec.
-const RateLimitWire = Schema.NullOr(Schema.Struct({ retryAfter: Schema.Number }))
-
-const check = async (binding: FixtureBinding): Promise<typeof RateLimitWire.Type> =>
-  runTestEffect(decodeCoreReply(RateLimitWire, makeCoreClient(binding).apiCheckRateLimit({ ip: '203.0.113.254' })))
+const check = async (binding: FixtureBinding): Promise<unknown> =>
+  runTestEffect(decodeCoreReply(Schema.Unknown, makeCoreClient(binding).apiCheckRateLimit({ ip: '203.0.113.254' })))
 
 describe('actual native API and Core topology', () => {
   test('does not give the public API database, cache or file capabilities', () => {
@@ -57,8 +54,10 @@ describe('actual native API and Core topology', () => {
       const wire = await runTestEffect(makeCoreClient(binding).apiCheckRateLimit({}))
       expect(wire).toSatisfy(Predicate.isString)
       expect(JSON.parse(wire)).toHaveProperty('_tag')
-      const decoded = await runTestEffect(decodeCoreReply(RateLimitWire, makeCoreClient(binding).apiCheckRateLimit({})))
-      expect(decoded).toBeNull()
+      const decoded = await runTestEffect(
+        decodeCoreReply(Schema.Unknown, makeCoreClient(binding).apiCheckRateLimit({})),
+      )
+      expect(decoded).toHaveProperty('_tag', 'None')
     })
   })
 
@@ -76,9 +75,11 @@ describe('actual native API and Core topology', () => {
         RATE_LIMIT_AUTH_MAX: '10',
       }),
     ])
-    await expect(check(restricted)).resolves.toBeNull()
-    await expect(check(restricted)).resolves.toHaveProperty('retryAfter', expect.any(Number))
-    await expect(check(ordinary)).resolves.toBeNull()
+    await expect(check(restricted)).resolves.toHaveProperty('_tag', 'None')
+    const limited = await check(restricted)
+    expect(limited).toHaveProperty('_tag', 'Some')
+    expect(limited).toHaveProperty('value.retryAfter', expect.any(Number))
+    await expect(check(ordinary)).resolves.toHaveProperty('_tag', 'None')
   })
 
   test('creates independently configured native Core sessions without shared policy state', async () => {
@@ -93,7 +94,7 @@ describe('actual native API and Core topology', () => {
     ])
     expect(firstPolicy).toMatchObject({ brandName: 'First', devEmail: 'first@example.test' })
     expect(secondPolicy).toMatchObject({ brandName: 'Second', devEmail: 'second@example.test' })
-    // oxlint-disable-next-line unicorn/no-null -- The root RPC reports a missing brand as an explicit nullable field.
-    expect(rootPolicy).toMatchObject({ brandName: null, devEmail: '' })
+    expect(rootPolicy).toMatchObject({ devEmail: '' })
+    expect(rootPolicy).not.toHaveProperty('brandName')
   })
 })

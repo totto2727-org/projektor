@@ -63,4 +63,11 @@ describe('covers UpdateFeedbackSourceSchema', () => {
     expect(UpdateFeedbackSourceSchema.safeParse({ sourceId: 's' }).success).toBe(false)
     expect(UpdateFeedbackSourceSchema.safeParse({ sourceId: 's', isActive: false }).success).toBe(true)
   })
+
+  test('accepts an explicit clear but rejects setting and clearing the description together', () => {
+    expect(UpdateFeedbackSourceSchema.safeParse({ sourceId: 's', clearDescription: true }).success).toBe(true)
+    expect(
+      UpdateFeedbackSourceSchema.safeParse({ sourceId: 's', clearDescription: true, description: '' }).success,
+    ).toBe(false)
+  })
 })

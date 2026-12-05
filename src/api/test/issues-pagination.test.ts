@@ -13,9 +13,9 @@ import { ItemsResponse, readNativeJson } from './response-json.ts'
 
 const readIssuePages = async function readIssuePages(
   testFixture: Awaited<ReturnType<typeof seedIssueFixture>>,
-): Promise<{ seen: string[]; totals: (number | null)[] }> {
+): Promise<{ seen: string[]; totals: (number | undefined)[] }> {
   const seen: string[] = []
-  const totals: (number | null)[] = []
+  const totals: (number | undefined)[] = []
   const qs = new URLSearchParams({ projectId: testFixture.projectId, limit: '10' })
   do {
     // oxlint-disable-next-line eslint/no-await-in-loop -- Each request uses the nextCursor validated from the preceding response.
@@ -25,8 +25,8 @@ const readIssuePages = async function readIssuePages(
     expect(res.status).toBe(200)
     const bodyShape = Schema.Struct({
       items: Schema.Array(Schema.Struct({ id: Schema.String })).pipe(Schema.mutable),
-      nextCursor: Schema.Union([Schema.String, Schema.Null]),
-      total: Schema.Union([Schema.Number, Schema.Null]),
+      nextCursor: Schema.optionalKey(Schema.String),
+      total: Schema.optionalKey(Schema.Number),
     })
     // oxlint-disable-next-line eslint/no-await-in-loop -- Validate this page before choosing the next URL or stopping at the end.
     const body = await readNativeJson(res, bodyShape)
@@ -72,7 +72,7 @@ describe('covers PROJ-857: issue list cursor', () => {
     const [firstTotal, ...cursorTotals] = totals
     expect(firstTotal).toBe(35)
     Iterable.forEach(cursorTotals, (total) => {
-      expect(total).toBeNull()
+      expect(total).toBeUndefined()
     })
     expect(seen).toHaveLength(35)
     expect(new Set(seen).size).toBe(35)

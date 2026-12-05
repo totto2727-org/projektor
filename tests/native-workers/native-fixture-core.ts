@@ -18,7 +18,10 @@ const nativeFetch = globalThis.fetch
 
 const isFixtureSetting = Schema.is(Schema.NullOr(Schema.String))
 
-const configuration = function configuration(props: unknown): Record<string, string | undefined> {
+const configuration = function configuration(props: unknown): Record<string, string | undefined> | undefined {
+  if (Predicate.isNullish(props)) {
+    return undefined
+  }
   if (!Predicate.isObject(props)) {
     // oxlint-disable-next-line rules/require-tagged-error -- The RPC configuration parser rejects a non-object with TypeError.
     throw new TypeError('Invalid native fixture configuration')
@@ -56,7 +59,7 @@ export interface FixtureObservations {
 
 const observations = new Map<string, FixtureObservations>()
 const observationFor = function observationFor(props: unknown): FixtureObservations {
-  const epoch = configuration(props ?? {}).RATE_LIMIT_TEST_EPOCH ?? ''
+  const epoch = configuration(props)?.RATE_LIMIT_TEST_EPOCH ?? ''
   const existing = observations.get(epoch)
   if (existing) {
     return existing
@@ -79,9 +82,10 @@ const observationFor = function observationFor(props: unknown): FixtureObservati
  */
 globalThis.fetch = async (input, init) => {
   const props = fixtureRequest.getStore()
-  const settings = configuration(props ?? {})
+  const settings = configuration(props)
   const url = fixtureRequestUrl(input)
   if (
+    settings &&
     url === `https://${settings.CF_ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs` &&
     (Predicate.isNotNullish(settings.FIXTURE_JWKS_BODY) || Predicate.isNotNullish(settings.FIXTURE_JWKS_MODE))
   ) {
@@ -134,8 +138,8 @@ const matches = (name: string, prefix: string | undefined): boolean =>
 
 const instrumentEnvironment = function instrumentEnvironment(env: CoreEnvironment, props: unknown): CoreEnvironment {
   const observation = observationFor(props)
-  const settings = configuration(props ?? {})
-  const rejectDelete = settings.FIXTURE_CACHE_DELETE_MODE === 'reject'
+  const settings = configuration(props)
+  const rejectDelete = settings?.FIXTURE_CACHE_DELETE_MODE === 'reject'
   return {
     ...env,
     KV: new Proxy(env.KV, {
@@ -145,7 +149,7 @@ const instrumentEnvironment = function instrumentEnvironment(env: CoreEnvironmen
             const [name] = args
             if (Predicate.isString(name)) {
               observation.authCacheGets.push(name)
-              if (matches(name, settings.FIXTURE_AUTH_KV_GET_FAILURE)) {
+              if (matches(name, settings?.FIXTURE_AUTH_KV_GET_FAILURE)) {
                 return Promise.reject(new NativeFixtureError({ message: 'Fixture auth KV read unavailable' }))
               }
             }
@@ -160,7 +164,7 @@ const instrumentEnvironment = function instrumentEnvironment(env: CoreEnvironmen
         if (key === 'put') {
           return async (...args: Parameters<typeof target.put>) => {
             observation.authCachePuts.push(args[0])
-            if (matches(args[0], settings.FIXTURE_AUTH_KV_PUT_FAILURE)) {
+            if (matches(args[0], settings?.FIXTURE_AUTH_KV_PUT_FAILURE)) {
               throw new NativeFixtureError({ message: 'Fixture auth KV write unavailable' })
             }
             return target.put(...args)
@@ -238,27 +242,24 @@ const fixtureLimiterNamespace = function fixtureLimiterNamespace(
 const fixtureLimiterOverride = function fixtureLimiterOverride(
   mode: unknown,
   epoch: string,
-): { RATE_LIMITER?: CoreEnvironment['RATE_LIMITER'] } {
+): { RATE_LIMITER: CoreEnvironment['RATE_LIMITER'] } | undefined {
   if (mode === 'absent') {
     return { RATE_LIMITER: undefined }
   }
   if (mode === 'reject' || mode === 'hang') {
     return { RATE_LIMITER: fixtureLimiterNamespace(epoch, mode) }
   }
-  return {}
+  return undefined
 }
 
-const resolveFixtureEnvironment = function resolveFixtureEnvironment(
-  props: unknown,
-  env: object,
-): object & ReturnType<typeof fixtureLimiterOverride> {
-  const settings = configuration(props ?? {})
+const resolveFixtureEnvironment = function resolveFixtureEnvironment(props: unknown, env: object): object {
+  const settings = configuration(props)
   const mode: unknown =
     Predicate.isObjectOrArray(props) && 'FIXTURE_LIMITER_MODE' in props ? props.FIXTURE_LIMITER_MODE : undefined
   if (Predicate.isNotNullish(mode) && mode !== 'native' && mode !== 'absent' && mode !== 'reject' && mode !== 'hang') {
     throw new NativeFixtureError({ message: 'Invalid native fixture limiter mode' })
   }
-  const epoch = settings.RATE_LIMIT_TEST_EPOCH ?? ''
+  const epoch = settings?.RATE_LIMIT_TEST_EPOCH ?? ''
   return { ...env, ...settings, ...fixtureLimiterOverride(mode, epoch) }
 }
 
@@ -361,18 +362,21 @@ export class NativeFixtureCore extends FixtureCore {
     database: boolean
     cache: boolean
     files: boolean
-    devEmail: string | null
-    brandName: string | null
+    devEmail?: string
+    brandName?: string
   } {
-    return {
+    const snapshot: ReturnType<NativeFixtureCore['fixtureEnvironment']> = {
       database: Predicate.isFunction(Reflect.get(this.env.DB, 'prepare')),
       cache: Predicate.isFunction(Reflect.get(this.env.KV, 'get')),
       files: Predicate.isFunction(Reflect.get(this.env.R2, 'get')),
-      // oxlint-disable-next-line unicorn/no-null -- The session inspection RPC includes devEmail even when unset.
-      devEmail: this.env.DEV_USER_EMAIL ?? null,
-      // oxlint-disable-next-line unicorn/no-null -- The session inspection RPC includes brandName even when unset.
-      brandName: this.env.BRAND_NAME ?? null,
     }
+    if (Predicate.isNotNullish(this.env.DEV_USER_EMAIL)) {
+      snapshot.devEmail = this.env.DEV_USER_EMAIL
+    }
+    if (Predicate.isNotNullish(this.env.BRAND_NAME)) {
+      snapshot.brandName = this.env.BRAND_NAME
+    }
+    return snapshot
   }
 
   public async fixtureD1(query: FixtureQuery): Promise<unknown> {
@@ -429,10 +433,8 @@ export class NativeFixtureCore extends FixtureCore {
       // oxlint-disable-next-line unicorn/no-null -- Preserve the native R2 missing-object response across fixture RPC.
       return null
     }
-    return {
-      ...objectMetadata(object),
-      ...('body' in object ? { body: object.body, bodyUsed: object.bodyUsed } : {}),
-    }
+    const metadata = objectMetadata(object)
+    return 'body' in object ? { ...metadata, body: object.body, bodyUsed: object.bodyUsed } : metadata
   }
 
   /**
@@ -441,9 +443,9 @@ export class NativeFixtureCore extends FixtureCore {
    * @param {FixtureConfiguration} settings The storage and policy settings isolated to this fixture session.
    * @returns {Fetcher} The native session binding configured with the supplied settings.
    */
-  public fixtureSession(this: Readonly<{ ctx: ExecutionContext }>, settings: FixtureConfiguration): Fetcher {
+  public fixtureSession(this: Readonly<{ ctx: ExecutionContext }>, settings?: FixtureConfiguration): Fetcher {
     const exports = this.ctx.exports as unknown as {
-      Session: (options: { props: FixtureConfiguration }) => Fetcher
+      Session: (options: { props?: FixtureConfiguration }) => Fetcher
     }
     return exports.Session({ props: settings })
   }

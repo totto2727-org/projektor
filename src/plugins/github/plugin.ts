@@ -38,7 +38,7 @@ export const githubPlugin = definePlugin({
       inputSchema,
       async handler(input, ctx) {
         if (!isGitHubLinkInput(input)) {
-          throw new ValidationError(validationIssues(['Invalid pull request link'], {}))
+          throw new ValidationError(validationIssues(['Invalid pull request link']))
         }
         const { issueId, prUrl, prNumber, repo } = input
         // oxlint-disable-next-line rules/no-raw-crypto -- The persisted link ID is a fresh UUID in the plugin database.

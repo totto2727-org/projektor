@@ -33,22 +33,21 @@ const core = function core(): FixtureCore {
 
 const originalCore = core()
 const settings: {
-  overrides: Readonly<Record<string, string | null>>
+  overrides?: Readonly<Record<string, string | null>>
   snapshot: Record<string, string | null>
-} = { overrides: {}, snapshot: {} }
+} = { snapshot: {} }
 
 const isOptionalSetting = Schema.is(Schema.UndefinedOr(Schema.String))
 
 const synchronizeConfiguration = function synchronizeConfiguration(): void {
-  const configuration: Record<string, string | null> = {}
-  Iterable.forEach(Object.entries(nativeEnv), ([key, value]: [string, unknown]) => {
-    if (key !== 'CORE_FIXTURE_CONFIGURATION' && isOptionalSetting(value)) {
-      // oxlint-disable-next-line unicorn/no-null -- Core fixture configuration uses a JSON null override to clear this binding across RPC.
-      configuration[key] = value ?? null
-    }
-  })
+  const configuration = Object.entries(nativeEnv).flatMap(([key, value]: [string, unknown]) =>
+    key !== 'CORE_FIXTURE_CONFIGURATION' && isOptionalSetting(value)
+      ? // oxlint-disable-next-line unicorn/no-null -- Core fixture configuration uses a JSON null override to clear this binding across RPC.
+        ([[key, value ?? null]] as const)
+      : [],
+  )
   settings.snapshot = {
-    ...configuration,
+    ...Object.fromEntries(configuration),
     FIXTURE_LIMITER_MODE: nativeEnv.RATE_LIMITER ? 'native' : 'absent',
     ...settings.overrides,
   }
@@ -67,9 +66,9 @@ const synchronizeConfiguration = function synchronizeConfiguration(): void {
  * @param {Readonly<Record<string, string | null>>} overrides - The overrides to apply to the Core fixture configuration.
  */
 export const configureCore = async function configureCore(
-  overrides: Readonly<Record<string, string | null>> = {},
+  overrides?: Readonly<Record<string, string | null>>,
 ): Promise<void> {
-  settings.overrides = { ...overrides }
+  settings.overrides = Predicate.isNullish(overrides) ? undefined : { ...overrides }
   synchronizeConfiguration()
   await originalCore.fixtureSession(settings.snapshot)
 }
@@ -192,6 +191,9 @@ const r2Object = function r2Object(value: unknown): unknown {
   const object = {
     ...value,
     writeHttpMetadata(headers: Headers) {
+      if (!Predicate.isObjectKeyword(metadata)) {
+        return
+      }
       const names: Record<string, string> = {
         cacheControl: 'cache-control',
         cacheExpiry: 'expires',
@@ -200,7 +202,7 @@ const r2Object = function r2Object(value: unknown): unknown {
         contentLanguage: 'content-language',
         contentType: 'content-type',
       }
-      Iterable.forEach(Object.entries(Predicate.isObjectKeyword(metadata) ? metadata : {}), ([key, entry]): void => {
+      Iterable.forEach(Object.entries(metadata), ([key, entry]): void => {
         if (Predicate.isString(entry)) {
           headers.set(names[key] ?? key, entry)
         } else if (entry instanceof Date) {

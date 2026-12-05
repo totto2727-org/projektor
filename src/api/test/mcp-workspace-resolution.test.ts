@@ -21,15 +21,11 @@ const mcpRequest = async function mcpRequest(
 ): Promise<Response> {
   return fetchNativeApi(
     `http://localhost/mcp/${workspaceId}`,
-    nativeMcpRequest(
-      'tools/list',
-      {},
-      {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-        ...extraHeaders,
-      },
-    ),
+    nativeMcpRequest('tools/list', undefined, {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      ...extraHeaders,
+    }),
   )
 }
 

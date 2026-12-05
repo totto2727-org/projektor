@@ -188,22 +188,22 @@ describe('feedback submit (public) — project resolution, source and payload re
     expect(res.status).toBe(403)
   })
 
-  test('400s an empty submission (neither rating nor body)', async () => {
+  test.each([
+    ['an empty submission', '{}'],
+    ['malformed JSON', '{'],
+    ['JSON null', 'null'],
+  ])('returns 400 for %s', async (_label, body) => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
     const token = await mintSource(testFixture)
     const res = await fetchNativeApi(
       'http://localhost/api/feedback/submit',
-      requestOptionsWithBody(
-        'POST',
-        { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        JSON.stringify({}),
-      ),
+      requestOptionsWithBody('POST', { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body),
     )
     expect(res.status).toBe(400)
   })
 })
 
-describe('feedback submit (public) — CORS and rate limits', () => {
+describe('feedback submit (public) — CORS', () => {
   test('sets Access-Control-Allow-Origin only for a listed origin', async () => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
     const token = await mintSource(testFixture, { name: 'W', allowedOrigins: ['https://acme.test'] })
@@ -229,13 +229,51 @@ describe('feedback submit (public) — CORS and rate limits', () => {
         {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
-          Origin: 'https://evil.test',
+          Origin: 'https://acme.test.example',
         },
         JSON.stringify({ body: 'x' }),
       ),
     )
     expect(other.headers.get('Access-Control-Allow-Origin')).toBeNull()
   })
+
+  test.each([
+    { kind: 'invalid JSON', allowedOrigins: '[', ip: '192.0.2.41' },
+    { kind: 'a string containing the origin', allowedOrigins: '"https://acme.test.example"', ip: '192.0.2.42' },
+    { kind: 'JSON null', allowedOrigins: 'null', ip: '192.0.2.43' },
+  ])(
+    'does not store feedback with or without Origin when the stored CORS configuration is $kind',
+    async ({ allowedOrigins, ip }) => {
+      const testFixture = await seedProjectFixture({ role: 'owner' })
+      const { id, token } = await readNativeJson(await postSource(testFixture), FeedbackSourceCredentials)
+      await env.DB.prepare('UPDATE feedback_sources SET allowed_origins = ? WHERE id = ?')
+        .bind(allowedOrigins, id)
+        .run()
+
+      const submit = async (corsHeaders?: { Origin: string }): Promise<Response> =>
+        fetchNativeApi(
+          'http://localhost/api/feedback/submit',
+          requestOptionsWithBody(
+            'POST',
+            {
+              Authorization: `Bearer ${token}`,
+              'CF-Connecting-IP': ip,
+              'Content-Type': 'application/json',
+              ...corsHeaders,
+            },
+            JSON.stringify({ body: 'Not stored' }),
+          ),
+        )
+      const first = await submit({ Origin: 'https://acme.test' })
+      const second = await submit()
+      expect([first.status, second.status]).toStrictEqual([500, 500])
+      expect([first, second].some((response) => response.headers.has('Access-Control-Allow-Origin'))).toBe(false)
+      const row = await env.DB.prepare('SELECT COUNT(*) AS count FROM feedback WHERE source_id = ?')
+        .bind(id)
+        .first<{ count: number }>()
+      expect(row?.count).toBe(0)
+    },
+  )
 
   test('answers OPTIONS preflight with 204 and permissive CORS headers', async () => {
     const res = await fetchNativeApi('http://localhost/api/feedback/submit', {
@@ -246,7 +284,9 @@ describe('feedback submit (public) — CORS and rate limits', () => {
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://acme.test')
     expect(res.headers.get('Access-Control-Allow-Headers')).toContain('Authorization')
   })
+})
 
+describe('feedback submit (public) — rate limits', () => {
   test('429s once the per-token limit (RATE_LIMIT_FEEDBACK_MAX) is exceeded', async () => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
     const token = await mintSource(testFixture)

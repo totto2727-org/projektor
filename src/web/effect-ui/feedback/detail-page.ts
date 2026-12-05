@@ -3,15 +3,14 @@ import { Head } from 'effect/ui'
 import { Html, HtmlHead } from 'effect/ui/html'
 import { Button } from 'effect/ui/kit'
 
+import { Feedback } from '#contracts/feedback-results.ts'
 import { hasMultipleItems } from '#contracts/item-count.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { Feedback } from '#contracts/web-schemas/feedback.ts'
 import { formatTimestamp } from '@/features/timestamp.ts'
 
 import {
   BATCH_CONVERT_FORM_ID,
   BATCH_REVIEW_FORM_ID,
-  EMPTY_MODEL,
   FeedbackDetailProps,
   FeedbackProjectSchema,
   MIN_CONVERT_COUNT,
@@ -44,10 +43,10 @@ const FeedbackRow = Html.component({
     canTriage: Schema.Boolean,
     canBatchConvert: Schema.Boolean,
   }),
-  model: EMPTY_MODEL,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { row, project, canTriage, canBatchConvert } = html.props
@@ -117,10 +116,10 @@ const FeedbackRow = Html.component({
 const BatchForm = Html.component({
   name: 'ProjektorFeedbackBatchForm',
   props: Schema.Struct({ action: Schema.String, status: Schema.optionalKey(Schema.String) }),
-  model: EMPTY_MODEL,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { status } = html.props
@@ -149,10 +148,10 @@ const BatchForm = Html.component({
 export const FeedbackDetailPage = Html.component({
   name: 'ProjektorFeedbackDetail',
   props: FeedbackDetailProps,
-  model: EMPTY_MODEL,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: ({ props }) => [Head.title(`${props.source.name} · Feedback · Projektor`), HtmlHead.lang('en')],
   view: (html) => {

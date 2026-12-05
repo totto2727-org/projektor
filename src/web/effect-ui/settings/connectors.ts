@@ -7,14 +7,13 @@ import { formatTimestampDate } from '@/features/timestamp.ts'
 
 import { DISCONNECT_CONNECTOR_PATH } from './contract.ts'
 
-const Model = Schema.Struct({})
 const Connector = Html.component({
   name: 'ProjektorConnectedApp',
   props: Schema.Struct({ grant: ConnectorSchema, workspaceSlug: Schema.String }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { grant, workspaceSlug } = html.props
@@ -47,21 +46,16 @@ const Connector = Html.component({
 
 export const ConnectedApps = Html.component({
   name: 'ProjektorConnectedApps',
-  props: Schema.Struct({ denied: Schema.Boolean, grants: ConnectorsSchema, workspaceSlug: Schema.String }),
-  model: Model,
+  props: Schema.Struct({ grants: ConnectorsSchema, workspaceSlug: Schema.String }),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
-    const { denied, grants, workspaceSlug } = html.props
+    const { grants, workspaceSlug } = html.props
     const title = html.h2.class('text-xl font-semibold').children('Connected applications')
     const description = html.p.children('Applications you authorized to act for you in this workspace.')
-    if (denied) {
-      return html.section
-        .class('space-y-2')
-        .children(title, html.p.children('Only signed-in members can manage their connected applications.'))
-    }
     const rows = grants.map((grant) => Connector(html, { key: grant.id, props: { grant, workspaceSlug } }))
     const list = Array.isArrayEmpty(rows)
       ? html.p.children('No connected applications.')

@@ -13,7 +13,14 @@ import { env } from './fixture-api.ts'
 import { seedIssueFixture, seedProjectFixture, toolError } from './helpers.ts'
 import type { ToolErrorBody } from './helpers.ts'
 import { fetchNativeMcpTool } from './native-fetch.ts'
-import { IdListResponse, McpRpcResponse, SlugResponse, parseNativeMcpText, readNativeJson } from './response-json.ts'
+import {
+  IdListResponse,
+  McpRpcResponse,
+  OkResponse,
+  SlugResponse,
+  parseNativeMcpText,
+  readNativeJson,
+} from './response-json.ts'
 
 const firstContentText = (reply: typeof McpRpcResponse.Type): string => {
   const text = reply.result?.content?.[0]?.text
@@ -131,7 +138,7 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
     expect(problem?.hint).toContain('viewer')
   })
 
-  test<ToolErrorFixture>('conflict on a stale wiki save: re-read, then patch_wiki_page — and the current revision is in details', async (scenario) => {
+  test<ToolErrorFixture>('a stale wiki save returns retry hints and the current revision', async (scenario) => {
     const created = parseNativeMcpText(
       firstContentText(await call(scenario, 'create_wiki_page', { title: 'Locked Doc', content: 'v1' })),
       SlugResponse,
@@ -141,13 +148,14 @@ describe('covers PROJ-893: MCP tool failures are isError results', () => {
       firstContentText(await call(scenario, 'list_wiki_revisions', { slug: created.slug })),
       IdListResponse,
     )
-    const stale = revisions[0].id
-    await call(scenario, 'update_wiki_page', { slug: created.slug, content: 'v3', baseRevisionId: stale })
+    const baseRevision = { kind: 'matches', revisionId: revisions[0].id }
+    const update = await call(scenario, 'update_wiki_page', { slug: created.slug, content: 'v3', baseRevision })
+    expect(parseNativeMcpText(firstContentText(update), OkResponse).ok).toBe(true)
 
     const toolFailure = await failure(scenario, 'update_wiki_page', {
       slug: created.slug,
       content: 'v4',
-      baseRevisionId: stale,
+      baseRevision,
     })
     expect(toolFailure.code).toBe('conflict')
     expect(toolFailure.hint).toContain('get_wiki_page')

@@ -1,16 +1,18 @@
 import { Schema } from 'effect'
 
 import { structInOrder } from '#contracts/ordered-schema.ts'
-import { WikiFreshnessWire } from '#contracts/wiki-freshness.ts'
+import { WikiFreshnessSchema } from '#contracts/wiki-freshness.ts'
 
 const strings = Schema.mutable(Schema.Array(Schema.String))
-const nullable = Schema.NullOr(Schema.String)
+const optionalString = Schema.optional(Schema.String)
+const optionalNumber = Schema.optional(Schema.Number)
+const optionalFreshness = Schema.optional(WikiFreshnessSchema)
 export const ListItem = structInOrder([
   ['id', Schema.String],
   ['slug', Schema.String],
   ['title', Schema.String],
-  ['type', nullable],
-  ['status', nullable],
+  ['type', optionalString],
+  ['status', optionalString],
   ['tags', strings],
 ])
 export const Page = structInOrder([
@@ -18,25 +20,25 @@ export const Page = structInOrder([
   ['slug', Schema.String],
   ['title', Schema.String],
   ['content', Schema.String],
-  ['revisionId', Schema.optional(nullable)],
-  ['project_id', nullable],
-  ['parent_id', nullable],
+  ['revisionId', optionalString],
+  ['project_id', optionalString],
+  ['parent_id', optionalString],
   ['updated_at', Schema.Number],
-  ['type', nullable],
+  ['type', optionalString],
   ['tags', strings],
-  ['status', nullable],
-  ['verified_at', Schema.NullOr(Schema.Number)],
-  ['verified_by', nullable],
+  ['status', optionalString],
+  ['verified_at', optionalNumber],
+  ['verified_by', optionalString],
   ['owners', strings],
-  ['verify_interval', Schema.NullOr(Schema.Number)],
-  ['freshness', WikiFreshnessWire],
+  ['verify_interval', optionalNumber],
+  ['freshness', optionalFreshness],
 ])
 export const Revision = structInOrder([
   ['id', Schema.String],
-  ['author_id', nullable],
-  ['author_name', nullable],
+  ['author_id', optionalString],
+  ['author_name', optionalString],
   ['created_at', Schema.Number],
-  ['summary', nullable],
+  ['summary', optionalString],
 ])
 export const Attachment = structInOrder([
   ['id', Schema.String],
@@ -54,40 +56,40 @@ export const StalePage = structInOrder([
   ['id', Schema.String],
   ['slug', Schema.String],
   ['title', Schema.String],
-  ['freshness', WikiFreshnessWire],
+  ['freshness', optionalFreshness],
 ])
 export const SearchResult = structInOrder([
   ['id', Schema.String],
   ['slug', Schema.String],
   ['title', Schema.String],
-  ['project_id', nullable],
-  ['excerpt', nullable],
-  ['type', nullable],
+  ['project_id', optionalString],
+  ['excerpt', optionalString],
+  ['type', optionalString],
   ['tags', strings],
-  ['status', nullable],
-  ['freshness', WikiFreshnessWire],
+  ['status', optionalString],
+  ['freshness', optionalFreshness],
 ])
-export const Draft = Schema.NullOr(
-  structInOrder([
-    ['title', Schema.String],
-    ['content', Schema.String],
-    ['baseRevisionId', nullable],
-    ['updatedAt', Schema.Number],
-  ]),
-)
-export const DraftState = Schema.Struct({ draft: Draft, revision: nullable })
+const Draft = structInOrder([
+  ['title', Schema.String],
+  ['content', Schema.String],
+  ['baseRevisionId', optionalString],
+  ['updatedAt', Schema.Number],
+])
+export const DraftState = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal('found'), draft: Draft, revision: optionalString }),
+  Schema.Struct({ kind: Schema.Literal('missing'), revision: optionalString }),
+])
 export const DraftRevision = Schema.Struct({ ok: Schema.Literal(true), revision: Schema.String })
 export const Published = structInOrder([
   ['ok', Schema.Literal(true)],
-  ['draftRevision', nullable],
+  ['draftRevision', optionalString],
 ])
-export const DraftPrecondition = Schema.Struct({ expectedDraftRevision: nullable })
 
 const TreeLeaf = structInOrder([
   ['id', Schema.String],
   ['slug', Schema.String],
   ['title', Schema.String],
-  ['type', nullable],
+  ['type', optionalString],
 ])
 type WikiTreeNode = typeof TreeLeaf.Type & { children: WikiTreeNode[] }
 export const TreeNode: Schema.Codec<WikiTreeNode> = Schema.suspend(() =>
@@ -102,7 +104,7 @@ const WikiProjectOptionSchema = Schema.Struct({
   workspace_slug: Schema.String,
 })
 export const WikiSeedDataSchema = structInOrder([
-  ['page', Schema.NullOr(Page)],
+  ['page', Schema.optional(Page)],
   ['tree', Tree],
   ['templates', Schema.mutable(Schema.Array(Template))],
   ['stalePages', Schema.mutable(Schema.Array(StalePage))],
@@ -110,8 +112,8 @@ export const WikiSeedDataSchema = structInOrder([
   ['searchResults', Schema.mutable(Schema.Array(SearchResult))],
   ['revisions', Schema.mutable(Schema.Array(Revision))],
   ['attachments', Schema.mutable(Schema.Array(Attachment))],
-  ['draft', Draft],
-  ['draftRevision', Schema.optional(nullable)],
+  ['draft', Schema.optional(Draft)],
+  ['draftRevision', optionalString],
   ['draftStatus', Schema.Literals(['ready', 'failed'])],
   ['projects', Schema.mutable(Schema.Array(WikiProjectOptionSchema))],
   ['workspaceSlug', Schema.String],
@@ -146,7 +148,7 @@ export const SavedDraft = structInOrder([
 ])
 export const Verified = structInOrder([
   ['ok', Schema.Literal(true)],
-  ['verifiedAt', Schema.NullOr(Schema.Number)],
-  ['verifiedBy', nullable],
-  ['freshness', WikiFreshnessWire],
+  ['verifiedAt', optionalNumber],
+  ['verifiedBy', optionalString],
+  ['freshness', optionalFreshness],
 ])

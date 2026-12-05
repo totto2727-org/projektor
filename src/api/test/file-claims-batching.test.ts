@@ -332,7 +332,7 @@ describe('release_files write batching', () => {
     })
     expect(observed.status).toBe(200)
     const listedShape = Schema.Struct({
-      items: Schema.Array(Schema.Struct({ path: Schema.String, releaseReason: Schema.String })).pipe(Schema.mutable),
+      items: Schema.Array(Schema.Struct({ path: Schema.String })).pipe(Schema.mutable),
     })
     const listed = await readNativeJson(observed, listedShape)
     expect(listed.items.filter((claim) => paths.includes(claim.path))).toHaveLength(0)

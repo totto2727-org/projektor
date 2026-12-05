@@ -23,19 +23,19 @@ export const stringifyOrderedFields = function stringifyOrderedFields(fields: Fi
 }
 
 export interface McpToolRequest {
-  arguments: unknown
+  arguments?: unknown
   name: string
 }
 
-export const nativeMcpRequest = (method: string, params: unknown, headers: HeadersInit = {}): RequestInit => {
+export const nativeMcpRequest = (method: string, params?: unknown, headers?: HeadersInit): RequestInit => {
   const version = McpProtocol.v2026_07_28.protocolVersion
-  const fields = Predicate.isObject(params) ? params : {}
+  const fields = Predicate.isObject(params) ? params : undefined
   const requestHeaders = new Headers(headers)
   requestHeaders.set('Accept', 'application/json, text/event-stream')
   requestHeaders.set('Content-Type', 'application/json')
   requestHeaders.set('MCP-Protocol-Version', version)
   requestHeaders.set('Mcp-Method', method)
-  if (Predicate.isString(fields.name)) {
+  if (Predicate.isString(fields?.name)) {
     requestHeaders.set('Mcp-Name', fields.name)
   }
   return requestOptionsWithBody(

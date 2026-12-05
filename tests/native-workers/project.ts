@@ -26,7 +26,7 @@ export const nativeWorkerProject = defineProject({
           BRAND_NAME: 'Test Brand',
           CF_ACCESS_AUDIENCE: '',
           CF_ACCESS_TEAM_DOMAIN: '',
-          CORE_FIXTURE_CONFIGURATION: '{}',
+          CORE_FIXTURE_CONFIGURATION: JSON.stringify({ FIXTURE_LIMITER_MODE: 'native' }),
           DEV_USER_EMAIL: '',
           ENVIRONMENT: 'development',
           JWT_SECRET: 'test-secret-do-not-use-in-production',

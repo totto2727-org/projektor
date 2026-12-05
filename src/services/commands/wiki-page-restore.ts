@@ -142,7 +142,7 @@ const loadTrashedWikiPage = async function loadTrashedWikiPage(
     throw new NotFoundError('Wiki page not found')
   }
   if (Predicate.isNullish(page.deletedAt)) {
-    throw new ValidationError(validationIssues(['Page is not in the trash'], {}))
+    throw new ValidationError(validationIssues(['Page is not in the trash']))
   }
 
   return page
@@ -187,7 +187,7 @@ export const undeleteWikiPage = async function undeleteWikiPage(
 ): Promise<RestoredWikiPage> {
   const idCheck = IdSchema.safeParse(id)
   if (!idCheck.success) {
-    throw new ValidationError(validationIssues(flattenError(idCheck.error).formErrors, {}))
+    throw new ValidationError(validationIssues(flattenError(idCheck.error).formErrors))
   }
 
   const orm = drizzle(ctx.db, { schema })
@@ -244,10 +244,8 @@ export const undeleteWikiPage = async function undeleteWikiPage(
     await orm
       .update(schema.wikiPages)
       .set({
-        // oxlint-disable-next-line unicorn/no-null -- Restoring the page clears its stored trash markers.
-        deletedAt: null,
-        // oxlint-disable-next-line unicorn/no-null -- Restoring the page clears its stored trash markers.
-        trashBatchId: null,
+        deletedAt: sql`NULL`,
+        trashBatchId: sql`NULL`,
         updatedAt: now,
         updatedById: ctx.userId,
         version: sql`${schema.wikiPages.version} + 1`,

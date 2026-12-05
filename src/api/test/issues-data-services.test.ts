@@ -6,6 +6,7 @@ import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 import { ApiResults } from '#contracts/api-results.ts'
 import { schema } from '#db'
 import * as queries from '#services'
+import { searchIssues } from '#services/issue-search.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runIndexedInOrder, runTestEffect } from '#tests/run-effect.ts'
 
@@ -62,7 +63,7 @@ const expectFirstPage = function expectFirstPage(page: Effect.Success<ReturnType
 describe('shared issue queries over the API D1 pool', () => {
   beforeEach<IssueQueryFixture>(setupIssueQuery)
 
-  test<IssueQueryFixture>('preserves single row keys, JSON labels, joined nulls and extras without adding assignee_name', async (scenario) => {
+  test<IssueQueryFixture>('preserves JSON labels and extras while omitting missing joins and assignee_name', async (scenario) => {
     const issue = await seedIssue(scenario.fixture.workspaceId, scenario.fixture.projectId, scenario.fixture.userId, {
       assigneeId: scenario.fixture.userId,
     })
@@ -81,7 +82,7 @@ describe('shared issue queries over the API D1 pool', () => {
     )
     expect(row).not.toHaveProperty('assignee_name')
     expect(row?.labels).toBe('[]')
-    expect(row?.status_name).toBeNull()
+    expect(row).not.toHaveProperty('status_name')
     const extras = await runTestEffect(queries.getIssueExtras(env.DB, scenario.fixture.workspaceId, issue.id))
     expect(extras.rollup).toStrictEqual({
       byStatus: { cancelled: 1, done: 1 },
@@ -105,7 +106,7 @@ describe('shared issue queries over the API D1 pool', () => {
     )
     expectFirstPage(page)
     const { nextCursor } = page
-    assert.isNotNull(nextCursor)
+    assert(Predicate.isNotNullish(nextCursor))
     const [createdAt, id] = nextCursor.split(':')
     const next = await runTestEffect(
       queries.listIssues(env.DB, scenario.fixture.workspaceId, {
@@ -114,7 +115,7 @@ describe('shared issue queries over the API D1 pool', () => {
         includeBody: true,
       }),
     )
-    expect(next.total).toBeNull()
+    expect(next).not.toHaveProperty('total')
     expect(next.items).toHaveLength(1)
     expect(next.items[0]).toHaveProperty('body', '')
     expect(new Set([...page.items, ...next.items].map((issue) => issue.id)).size).toBe(3)
@@ -270,9 +271,7 @@ describe('issue links and taxonomy', () => {
     await env.DB.prepare('INSERT INTO issues_fts(issue_id,workspace_id,title,body) VALUES (?,?,?,?)')
       .bind(issue.id, scenario.fixture.workspaceId, 'needle issue', '')
       .run()
-    const rows = await runTestEffect(
-      queries.searchIssues(env.DB, scenario.fixture.workspaceId, { query: 'needle', limit: 20 }),
-    )
+    const rows = await runTestEffect(searchIssues(env.DB, scenario.fixture.workspaceId, { query: 'needle', limit: 20 }))
     expect(rows[0]).toStrictEqual({
       id: issue.id,
       number: issue.number,
@@ -285,10 +284,10 @@ describe('issue links and taxonomy', () => {
     })
     await expect(api(scenario, 'issues/search?q=needle', ApiResults.apiSearchIssues)).resolves.toStrictEqual(rows)
     await expect(
-      runTestEffect(queries.searchIssues(env.DB, scenario.fixture.workspaceId, { query: '***', limit: 20 })),
+      runTestEffect(searchIssues(env.DB, scenario.fixture.workspaceId, { query: '***', limit: 20 })),
     ).resolves.toStrictEqual([])
     await expect(
-      runTestEffect(queries.searchIssues(env.DB, scenario.fixture.workspaceId, { query: 'needle OR', limit: 20 })),
+      runTestEffect(searchIssues(env.DB, scenario.fixture.workspaceId, { query: 'needle OR', limit: 20 })),
     ).resolves.toStrictEqual([])
   })
 })

@@ -12,7 +12,6 @@ import { GroupViews, canManageGroups } from './groups-members.ts'
 const directoryTitle = 'Groups'
 const fieldStyle = 'rounded-md border border-border bg-surface px-3 py-2'
 const buttonStyle = 'rounded-md border border-border px-3 py-2 font-medium hover:bg-surface'
-const Model = Schema.Struct({})
 
 const GroupDetails = Html.component({
   name: 'ProjektorGroupSettingsDetails',
@@ -22,10 +21,10 @@ const GroupDetails = Html.component({
     members: SettingsGroupsSchema.fields.members,
     projects: SettingsGroupsSchema.fields.projects,
   }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { group, workspaceSlug, members, projects } = html.props
@@ -87,10 +86,10 @@ const GroupDetails = Html.component({
 const GroupCreate = Html.component({
   name: 'ProjektorGroupSettingsCreate',
   props: Schema.Struct({ workspaceSlug: Schema.String }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const workspace = html.input
@@ -118,10 +117,10 @@ export const GroupsPage = Html.component({
     data: SettingsGroupsSchema,
     workspace: Schema.Struct({ name: Schema.String, slug: Schema.String }),
   }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: () => [Head.title(`${directoryTitle} · Projektor`), HtmlHead.lang('en')],
   view: (html) => {

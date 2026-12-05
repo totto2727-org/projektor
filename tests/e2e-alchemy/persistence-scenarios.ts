@@ -26,7 +26,11 @@ const verifyMigrationReplay = async function verifyMigrationReplay(
   expect(await initialized.json()).toEqual({ migrations: expectedMigrations })
 }
 
-const verifyIdempotentMigrationReplay = async (request: APIRequestContext): Promise<void> => {
+const verifyMigrationReplayPreservesProject = async (
+  request: APIRequestContext,
+  project: { id: string; name: string },
+  headers: Record<string, string>,
+): Promise<void> => {
   // Both actual adapters reach the same private Core through native service bindings.
   // Reapplying the Core-owned fixture ledger must not replay historical DDL or lose data.
   const directory = hostPaths.resolve(import.meta.dirname, '../../migrations')
@@ -36,6 +40,12 @@ const verifyIdempotentMigrationReplay = async (request: APIRequestContext): Prom
   expect(migrationNames.length).toBeGreaterThan(NO_MATCHES)
   await verifyMigrationReplay(request, migrationNames.length)
   await verifyMigrationReplay(request, migrationNames.length)
+  const response = await request.get(`http://127.0.0.1:4392/api/projects/${project.id}`, { headers })
+  expect(response.status(), await response.text()).toBe(HTTP_OK)
+  const persisted = await readAcceptanceJson(response, 'projectDetail')
+  expect(persisted).toMatchObject(project)
+  expect(persisted).not.toHaveProperty('description')
+  expect(persisted).not.toHaveProperty('archivedAt')
 }
 
 export const verifyApiPersistence = async (
@@ -44,16 +54,17 @@ export const verifyApiPersistence = async (
 ): Promise<void> => {
   const suffix = createFixtureSuffix().toUpperCase()
   const name = `Shared D1 ${suffix}`
+  const headers = { 'X-Workspace-Slug': 'projektor' }
   const write = await request.post('http://127.0.0.1:4392/api/projects', {
     data: { name, key: `D${suffix}` },
-    headers: { 'X-Workspace-Slug': 'projektor' },
+    headers,
   })
   expect(write.status(), await write.text()).toBe(HTTP_CREATED)
   const project = await readAcceptanceJson(write, 'project')
   expect(project.id).toBeTruthy()
   const response = await page.goto('/?workspace=projektor')
   expect(response?.status()).toBe(HTTP_OK)
-  await verifyIdempotentMigrationReplay(request)
+  await verifyMigrationReplayPreservesProject(request, { id: project.id, name }, headers)
   const link = page.getByRole('link').filter({ has: page.getByText(name, { exact: true }) })
   await expect(link).toHaveCount(SINGLE_MATCH)
   expect(new URL((await link.getAttribute('href')) ?? '', page.url()).searchParams.get('projectId')).toBe(project.id)
@@ -99,7 +110,7 @@ const seedPrioritizedIssues = async (
         title: `${fixture.title} ${suffix}`,
         status: fixture.status,
         priority: fixture.priority,
-        ...(assigned ? { assigneeId: user.id } : {}),
+        assigneeId: assigned ? user.id : undefined,
       },
       headers,
     })

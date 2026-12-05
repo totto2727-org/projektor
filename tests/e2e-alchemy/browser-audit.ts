@@ -23,11 +23,11 @@ interface BrowserAudit {
     documentWidth: number
     viewportWidth: number
     layout: {
-      gap: number | null
-      gutter: number | null
-      sidebarBorder: string | null
-      themeBorder: string | null
-      tables: { width: number; rowWidth: number | null; display: string; wrap: string }[]
+      gap?: number
+      gutter?: number
+      sidebarBorder?: string
+      themeBorder?: string
+      tables: { width: number; rowWidth?: number; display: string; wrap: string }[]
     }
   }[]
 }
@@ -117,23 +117,19 @@ export const checkpoint = async function checkpoint(page: Page, testInfo: TestIn
     const topbar = document.querySelector<HTMLElement>('.projektor-topbar')
     return {
       gap:
-        nav && pageContent && !Object.hasOwn(content?.dataset ?? {}, 'fullBleed')
+        content && nav && pageContent && !Object.hasOwn(content.dataset, 'fullBleed')
           ? pageContent.getBoundingClientRect().top - nav.getBoundingClientRect().bottom
-          : // oxlint-disable-next-line unicorn/no-null -- The audit records a null gap when the project navigation has no measurable sibling.
-            null,
-      // oxlint-disable-next-line unicorn/prefer-number-coercion, unicorn/no-null -- Parse CSS pixel lengths and record JSON null when the content element is missing.
-      gutter: content ? Number.parseFloat(getComputedStyle(content).paddingTop) : null,
+          : undefined,
+      // oxlint-disable-next-line unicorn/prefer-number-coercion -- CSS pixel lengths include a unit suffix.
+      gutter: content ? Number.parseFloat(getComputedStyle(content).paddingTop) : undefined,
       sidebarBorder:
         sidebar && sidebar.getBoundingClientRect().width > collapsedSidebarWidth
           ? getComputedStyle(sidebar).borderRightColor
-          : // oxlint-disable-next-line unicorn/no-null -- The audit includes a null sidebar border for collapsed or absent sidebars.
-            null,
-      // oxlint-disable-next-line unicorn/no-null -- The audit includes a null theme border when there is no top bar.
-      themeBorder: topbar ? getComputedStyle(topbar).borderBottomColor : null,
+          : undefined,
+      themeBorder: topbar ? getComputedStyle(topbar).borderBottomColor : undefined,
       tables: [...document.querySelectorAll('.markdown-content table')].map((table) => ({
         width: table.getBoundingClientRect().width,
-        // oxlint-disable-next-line unicorn/no-null -- The audit represents a missing table body width as JSON null.
-        rowWidth: table.querySelector('tbody')?.getBoundingClientRect().width ?? null,
+        rowWidth: table.querySelector('tbody')?.getBoundingClientRect().width,
         display: getComputedStyle(table).display,
         wrap: getComputedStyle(table).overflowWrap,
       })),

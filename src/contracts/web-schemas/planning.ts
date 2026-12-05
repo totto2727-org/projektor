@@ -2,10 +2,6 @@ import { Schema } from 'effect'
 
 import { structInOrder } from '#contracts/ordered-schema.ts'
 
-import { IssuePageSchema as SharedIssuePageSchema } from './issues.ts'
-
-const nullableText = Schema.NullOr(Schema.String)
-const nullableNumber = Schema.NullOr(Schema.Finite)
 const array = <S extends Schema.Constraint>(schema: S): Schema.mutable<Schema.$Array<S>> =>
   Schema.Array(schema).pipe(Schema.mutable)
 
@@ -13,38 +9,21 @@ const array = <S extends Schema.Constraint>(schema: S): Schema.mutable<Schema.$A
 export const SprintSchema = structInOrder([
   ['id', Schema.String],
   ['name', Schema.String],
-  ['goal', nullableText],
+  ['goal', Schema.optionalKey(Schema.String)],
   ['status', Schema.Literals(['planned', 'active', 'completed'])],
-  ['startDate', nullableNumber],
-  ['endDate', nullableNumber],
+  ['startDate', Schema.optionalKey(Schema.Finite)],
+  ['endDate', Schema.optionalKey(Schema.Finite)],
   ['projectId', Schema.String],
   ['createdAt', Schema.Finite],
 ])
 export const SprintsSchema = Schema.Struct({ items: array(SprintSchema) })
 
-const IssueCustomFieldsSchema = array(Schema.Struct({ key: Schema.String, value: Schema.String }))
-export const IssuePageSchema = structInOrder([
-  ['nextCursor', SharedIssuePageSchema.fields.nextCursor.pipe(Schema.decodeTo(nullableText))],
-  [
-    'items',
-    array(
-      structInOrder([
-        ['id', Schema.String],
-        ['title', Schema.String],
-        ['number', Schema.Finite],
-        ['status_category', nullableText],
-        ['project_key', nullableText],
-        ['sprint_id', nullableText],
-        ['customFields', IssueCustomFieldsSchema],
-      ]),
-    ),
-  ],
-])
+const OptionalMetric = Schema.optionalKey(Schema.Finite)
 const DistributionSchema = structInOrder([
   ['count', Schema.Finite],
-  ['avg', nullableNumber],
-  ['p50', nullableNumber],
-  ['p90', nullableNumber],
+  ['avg', OptionalMetric],
+  ['p50', OptionalMetric],
+  ['p90', OptionalMetric],
 ])
 
 const AgingWipStatusSchema = Schema.Literals(['in_progress', 'in_review'])
@@ -73,12 +52,12 @@ export const MetricsSchema = structInOrder([
         ['bucketStart', Schema.String],
         ['total', Schema.Finite],
         ['bugCount', Schema.Finite],
-        ['bugSharePercent', nullableNumber],
+        ['bugSharePercent', OptionalMetric],
       ]),
     ),
   ],
   ['bugTypeTracked', Schema.Boolean],
-  ['reviewLatencyOverTime', array(Schema.Struct({ bucketStart: Schema.String, p50: nullableNumber }))],
+  ['reviewLatencyOverTime', array(Schema.Struct({ bucketStart: Schema.String, p50: OptionalMetric }))],
   [
     'cfdOverTime',
     array(

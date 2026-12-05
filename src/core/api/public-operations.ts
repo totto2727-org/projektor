@@ -1,5 +1,5 @@
 import { BrowserCrypto } from '@effect/platform-browser'
-import { Cause, Effect } from 'effect'
+import { Cause, Effect, Option } from 'effect'
 
 import { visibleProjectIds } from '#commands/access.ts'
 import { submitFeedback } from '#commands/feedback.ts'
@@ -13,7 +13,6 @@ import {
 } from '#contracts/api-public.ts'
 import { HTTP_FORBIDDEN } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { encodeWorkspaceBrand } from '#contracts/workspace-brand.ts'
 import { requireCoreCapability, resolveCorePrincipal, resolveCoreServiceCtx } from '#core/authorization.ts'
 import type { CoreActor } from '#core/authorization.ts'
 import type { CoreReply } from '#core/contract.ts'
@@ -23,7 +22,7 @@ import type { CoreEnvironment } from '#core/environment.ts'
 
 interface ApiPublicHandlers<R> {
   apiConsentWorkspace: (actor: CoreActor, workspaceId: string) => CoreReply<R>
-  apiSubmitFeedback: (token: string, body: unknown, origin: string | null) => CoreReply<R>
+  apiSubmitFeedback: (token: string, body: unknown, origin?: string) => CoreReply<R>
   apiGetSharedIssue: (token: string) => CoreReply<R>
   apiRealtimeSnapshot: (actor: CoreActor, workspaceId: string) => CoreReply<R>
 }
@@ -53,10 +52,10 @@ export const makeApiPublicHandlers = function makeApiPublicHandlers<R>(
           if (principal.auth.kind !== 'human' || !['access', 'dev'].includes(principal.auth.method)) {
             throw coreFailure(HTTP_FORBIDDEN, 'Connector authorization requires a signed-in browser session')
           }
-          return lookupConsentWorkspace(env.DB, principal.user.id, workspaceId)
+          return Option.fromNullishOr(await lookupConsentWorkspace(env.DB, principal.user.id, workspaceId))
         }),
       ),
-    apiSubmitFeedback: (token: string, body: unknown, origin: string | null): CoreReply<R> =>
+    apiSubmitFeedback: (token: string, body: unknown, origin?: string): CoreReply<R> =>
       coreReply(
         'apiSubmitFeedback',
         ApiSubmittedFeedback,
@@ -71,11 +70,7 @@ export const makeApiPublicHandlers = function makeApiPublicHandlers<R>(
       coreReply(
         'apiGetSharedIssue',
         ApiSharedIssue,
-        attempt(async (env) => getSharedIssue(env.DB, token)).pipe(
-          Effect.flatMap(({ brand: overrides, ...issue }) =>
-            encodeWorkspaceBrand(overrides).pipe(Effect.map((brand) => Object.assign(issue, { brand }))),
-          ),
-        ),
+        attempt(async (env) => getSharedIssue(env.DB, token)),
       ),
     apiRealtimeSnapshot: (actor: CoreActor, workspaceId: string): CoreReply<R> =>
       coreReply(

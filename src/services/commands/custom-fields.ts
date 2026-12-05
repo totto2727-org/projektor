@@ -1,5 +1,6 @@
 import { and, eq, isNull, sql } from 'drizzle-orm'
-import { Iterable, Array, Predicate, Effect, String, Option } from 'effect'
+import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
+import { Iterable, Array, Predicate, Effect, String } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
@@ -16,27 +17,9 @@ import { commandUuid } from './command-uuid.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 
-export interface CustomFieldDef {
-  id: string
-  workspace_id: string
-  project_id: string | null
-  key: string
-  label: string
-  type: string
-  options: string | null
-  created_at: number
-}
-
-export interface CustomFieldValue {
-  key: string
-  label: string
-  type: string
-  value: string
-}
-
 export const listCustomFieldDefs = async function listCustomFieldDefs(
   ctx: ServiceCtx,
-  projectId?: string | null,
+  projectId?: string,
 ): Promise<Effect.Success<ReturnType<typeof fieldQueries.listCustomFieldDefs>>> {
   // oxlint-disable-next-line rules/no-effect-runtime-run -- The custom-field command returns the project-filtered definitions to its Promise caller.
   return Effect.runPromise(
@@ -52,7 +35,7 @@ const assertOptionsAllowedForType = function assertOptionsAllowedForType(
   options: string[] | undefined,
 ): void {
   if (type !== 'select' && options && Array.isArrayNonEmpty(options)) {
-    throw new ValidationError(validationIssues(['options can only be set for select fields'], {}))
+    throw new ValidationError(validationIssues(['options can only be set for select fields']))
   }
 }
 
@@ -94,7 +77,7 @@ const assertCustomFieldDefLimitNotReached = async function assertCustomFieldDefL
   )
   if (count >= MAX_WORKSPACE_FIELD_DEFINITIONS) {
     throw new ValidationError(
-      validationIssues([`Maximum of ${MAX_WORKSPACE_FIELD_DEFINITIONS} custom field definitions per workspace`], {}),
+      validationIssues([`Maximum of ${MAX_WORKSPACE_FIELD_DEFINITIONS} custom field definitions per workspace`]),
     )
   }
 }
@@ -106,7 +89,7 @@ interface CreatedCustomField {
   type: ReturnType<typeof CreateCustomFieldDefSchema.parse>['type']
 }
 
-const serializeFieldOptions = function serializeFieldOptions(options: string[] | null | undefined): string | undefined {
+const serializeFieldOptions = function serializeFieldOptions(options: string[] | undefined): string | undefined {
   return options && Array.isArrayNonEmpty(options) ? JSON.stringify(options) : undefined
 }
 
@@ -166,27 +149,11 @@ const getCustomFieldDefForUpdate = async function getCustomFieldDefForUpdate(
 }
 
 const buildCustomFieldUpdateSet = function buildCustomFieldUpdateSet(
-  data: ReturnType<typeof UpdateCustomFieldDefSchema.parse>,
+  { label, options }: ReturnType<typeof UpdateCustomFieldDefSchema.parse>,
   existingType: string,
-): Record<string, unknown> {
-  if ('options' in data && Option.isSome(Option.fromUndefinedOr(data.options)) && existingType !== 'select') {
-    throw new ValidationError(validationIssues(['options can only be set for select fields'], {}))
-  }
-
-  const setObj: Record<string, unknown> = {}
-  if (Predicate.isNotNullish(data.label)) {
-    setObj.label = data.label
-  }
-  if ('options' in data) {
-    // oxlint-disable-next-line unicorn/no-null -- An empty options update must clear previously stored choices.
-    setObj.options = serializeFieldOptions(data.options) ?? null
-  }
-
-  if (Array.isArrayEmpty(Object.keys(setObj))) {
-    throw new ValidationError(validationIssues(['Nothing to update'], {}))
-  }
-
-  return setObj
+): SQLiteUpdateSetSource<typeof schema.customFieldDefinitions> {
+  assertOptionsAllowedForType(existingType, options)
+  return { label, options: options ? (serializeFieldOptions(options) ?? sql`NULL`) : undefined }
 }
 
 export const updateCustomFieldDef = async function updateCustomFieldDef(
@@ -223,7 +190,7 @@ export const deleteCustomFieldDef = async function deleteCustomFieldDef(
 ): Promise<{ ok: boolean }> {
   const idCheck = IdSchema.safeParse(id)
   if (!idCheck.success) {
-    throw new ValidationError(validationIssues(flattenError(idCheck.error).formErrors, {}))
+    throw new ValidationError(validationIssues(flattenError(idCheck.error).formErrors))
   }
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     throw new ForbiddenError()
@@ -381,13 +348,4 @@ export const buildCustomFieldUpsertStatements = function buildCustomFieldUpsertS
       .toSQL()
     return db.prepare(query.sql).bind(...query.params)
   })
-}
-
-export const batchLoadCustomFields = async function batchLoadCustomFields(
-  db: D1Database,
-  workspaceId: string,
-  issueIds: string[],
-): Promise<Record<string, CustomFieldValue[]>> {
-  // oxlint-disable-next-line rules/no-effect-runtime-run -- The Promise batch API exposes workspace-scoped field values for the supplied issue IDs.
-  return Effect.runPromise(fieldQueries.batchLoadCustomFields(db, workspaceId, issueIds))
 }

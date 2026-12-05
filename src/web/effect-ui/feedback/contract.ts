@@ -2,14 +2,13 @@ import { Schema, String } from 'effect'
 
 import { MAX_BULK_FEEDBACK_COUNT } from '#contracts/feedback-limits.ts'
 import {
-  FeedbackIdentifier,
-  Rows,
-  Source,
-  StatusFields,
-  Summary,
-  Summaries,
-  Sources,
-} from '#contracts/web-schemas/feedback.ts'
+  FeedbackRows,
+  FeedbackSource,
+  FeedbackSources,
+  FeedbackSummaries,
+  FeedbackSummary,
+} from '#contracts/feedback-results.ts'
+import { FeedbackIdentifier, StatusFields } from '#contracts/web-schemas/feedback.ts'
 import { issueUrl } from '@/features/issues/utils/issue-url.ts'
 
 export const FEEDBACK_PATH = '/feedback'
@@ -31,16 +30,16 @@ export type FeedbackStatus = typeof FeedbackStatusSchema.Type
 
 export const FeedbackIndexProps = Schema.Struct({
   project: FeedbackProjectSchema,
-  sources: Sources,
-  summaries: Summaries,
+  sources: FeedbackSources,
+  summaries: FeedbackSummaries,
   canManage: Schema.Boolean,
 })
 export const FeedbackDetailProps = Schema.Struct({
   project: FeedbackProjectSchema,
-  source: Source,
-  sources: Sources,
-  rows: Rows,
-  summary: Schema.NullOr(Summary),
+  source: FeedbackSource,
+  sources: FeedbackSources,
+  rows: FeedbackRows,
+  summary: Schema.optionalKey(FeedbackSummary),
   status: FeedbackStatusSchema,
   canTriage: Schema.Boolean,
 })
@@ -59,7 +58,6 @@ export const BatchReviewForm = Schema.Struct({
   status: FeedbackStatusSchema,
 })
 export const BatchConvertForm = Schema.Struct({ feedbackIds: SelectedIds.check(Schema.isMinLength(MIN_CONVERT_COUNT)) })
-export const EMPTY_MODEL = Schema.Struct({})
 export const PAGE_LAYOUT = 'page-container max-w-4xl space-y-6'
 export const OUTLINE_CONTROL = 'rounded-md border border-border px-3 py-2 font-medium hover:bg-surface'
 

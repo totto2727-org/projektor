@@ -1,5 +1,5 @@
 import { asc, eq, getTableColumns } from 'drizzle-orm'
-import type { Types } from 'effect'
+import { Predicate } from 'effect'
 
 import { drizzle, schema } from '#db'
 
@@ -16,19 +16,28 @@ const selectedColumns = {
 export const listTaskStatuses = function listTaskStatuses(
   db: D1Database,
   workspaceId: string,
-): ReturnType<typeof queryEffect<Types.Simplify<TaskStatusRow>[]>> {
-  return queryEffect('listTaskStatuses', () =>
-    drizzle(db, { schema })
+): ReturnType<typeof queryEffect<TaskStatusRow[]>> {
+  return queryEffect('listTaskStatuses', async () => {
+    const rows = await drizzle(db, { schema })
       .select(selectedColumns)
       .from(schema.taskStatuses)
       .where(eq(schema.taskStatuses.workspaceId, workspaceId))
-      .orderBy(asc(schema.taskStatuses.position), asc(schema.taskStatuses.name)),
-  )
+      .orderBy(asc(schema.taskStatuses.position), asc(schema.taskStatuses.name))
+    return rows.map(({ color, ...status }) => {
+      const result: TaskStatusRow = status
+      if (Predicate.isNotNullish(color)) {
+        result.color = color
+      }
+      return result
+    })
+  })
 }
-export type TaskStatusRow = typeof schema.taskStatuses.$inferSelect extends infer R
-  ? Omit<R, 'isDefault' | 'isReviewStep' | 'workspaceId'> & {
-      workspace_id: string
-      is_default: number
-      is_review_step: number
-    }
-  : never
+export type TaskStatusRow = Omit<
+  typeof schema.taskStatuses.$inferSelect,
+  'isDefault' | 'isReviewStep' | 'workspaceId' | 'color'
+> & {
+  workspace_id: string
+  is_default: number
+  is_review_step: number
+  color?: string
+}

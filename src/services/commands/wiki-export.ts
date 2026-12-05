@@ -28,7 +28,7 @@ const MAX_EXPORT_ATTACHMENT_BYTES = MAX_EXPORT_ATTACHMENT_MEBIBYTES * BYTES_PER_
 const assertPageCountAllowed = function assertPageCountAllowed(pageCount: number): void {
   if (pageCount > MAX_EXPORT_PAGES) {
     throw new ValidationError(
-      validationIssues([`Export exceeds the ${MAX_EXPORT_PAGES}-page limit (${pageCount} pages)`], {}),
+      validationIssues([`Export exceeds the ${MAX_EXPORT_PAGES}-page limit (${pageCount} pages)`]),
     )
   }
 }
@@ -40,10 +40,9 @@ const assertExportSizeAllowed = function assertExportSizeAllowed(
   assertPageCountAllowed(pageCount)
   if (totalAttachmentBytes > MAX_EXPORT_ATTACHMENT_BYTES) {
     throw new ValidationError(
-      validationIssues(
-        [`Export attachments exceed the ${MAX_EXPORT_ATTACHMENT_BYTES}-byte limit (${totalAttachmentBytes} bytes)`],
-        {},
-      ),
+      validationIssues([
+        `Export attachments exceed the ${MAX_EXPORT_ATTACHMENT_BYTES}-byte limit (${totalAttachmentBytes} bytes)`,
+      ]),
     )
   }
 }

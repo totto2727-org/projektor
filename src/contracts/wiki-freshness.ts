@@ -1,14 +1,9 @@
 import { Schema } from 'effect'
 
-import { structInOrder } from './ordered-schema.ts'
+export const WikiFreshnessSchema = Schema.Union([
+  Schema.Struct({ state: Schema.Literal('fresh') }),
+  Schema.Struct({ state: Schema.Literal('stale'), staleSince: Schema.optional(Schema.Number) }),
+  Schema.Struct({ state: Schema.Literal('unverified') }),
+])
 
-const WikiFreshnessCodec = Schema.OptionFromNullOr(
-  structInOrder([
-    ['state', Schema.Literals(['fresh', 'stale', 'unverified'])],
-    ['staleSince', Schema.OptionFromNullOr(Schema.Number)],
-  ]),
-)
-
-export type ComputedWikiFreshness = Schema.Schema.Type<typeof WikiFreshnessCodec>
-export const WikiFreshnessWire = Schema.toEncoded(WikiFreshnessCodec)
-export const encodeWikiFreshness = Schema.encodeEffect(WikiFreshnessCodec)
+export type WikiFreshness = typeof WikiFreshnessSchema.Type

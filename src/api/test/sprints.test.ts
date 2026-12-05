@@ -15,6 +15,8 @@ interface SprintTestContext {
 }
 type SprintRequestFixture = Pick<Awaited<ReturnType<typeof seedProjectFixture>>, 'slug' | 'token'>
 
+const IssueSprintResponse = Schema.Struct({ id: Schema.String, sprint_id: Schema.optionalKey(Schema.String) })
+
 const createSprint = async function createSprint(
   { slug, token }: SprintRequestFixture,
   body: Record<string, unknown>,
@@ -216,7 +218,7 @@ describe('sprint issue movement', () => {
     expect(titles).toStrictEqual(['Issue A', 'Issue B'])
   })
 
-  test<SprintTestContext>('handles DELETE sprint clears sprint_id on issues (ON DELETE SET NULL)', async ({
+  test<SprintTestContext>('handles DELETE sprint leaving its issues intact without a sprint_id', async ({
     projectFixture: { projectId, slug, token, userId, workspaceId },
   }) => {
     const sprintRes = await createSprint({ slug, token }, { projectId, name: 'Sprint to delete' })
@@ -224,34 +226,34 @@ describe('sprint issue movement', () => {
 
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Sprint issue' })
 
-    await fetchNativeApi(`http://localhost/api/sprints/${sprintId}/move-issues`, {
+    const moveRes = await fetchNativeApi(`http://localhost/api/sprints/${sprintId}/move-issues`, {
       body: JSON.stringify({ issueIds: [issue.id] }),
       headers: authHeaders(token, slug),
       method: 'POST',
     })
+    const moved = await readNativeJson(moveRes, Schema.Struct({ count: Schema.Number, ok: Schema.Boolean }))
+    expect({ status: moveRes.status, moved }).toMatchObject({ status: 200, moved: { count: 1, ok: true } })
 
-    await fetchNativeApi(`http://localhost/api/sprints/${sprintId}`, {
+    const deleteRes = await fetchNativeApi(`http://localhost/api/sprints/${sprintId}`, {
       headers: authHeaders(token, slug),
       method: 'DELETE',
     })
+    expect(deleteRes.status).toBe(200)
 
-    // Issue should still exist but sprint_id should be null
     const issueRes = await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
       headers: authHeaders(token, slug),
     })
     expect(issueRes.status).toBe(200)
-    const issueData = await readNativeJson(
-      issueRes,
-      Schema.Struct({ sprint_id: Schema.Union([Schema.String, Schema.Null]) }),
-    )
-    expect(issueData.sprint_id).toBeNull()
+    const issueData = await readNativeJson(issueRes, IssueSprintResponse)
+    expect(issueData.id).toBe(issue.id)
+    expect(issueData).not.toHaveProperty('sprint_id')
   })
 })
 
 describe('sprint movement cache and errors', () => {
   beforeEach<SprintTestContext>(seedSprintContext)
 
-  test<SprintTestContext>('covers PROJ-356: move-issues invalidates the issue KV cache — an immediate GET reflects the new sprint_id', async ({
+  test<SprintTestContext>('covers PROJ-356: an immediate GET reflects the new sprint_id even after a cached read', async ({
     projectFixture: { projectId, slug, token, userId, workspaceId },
   }) => {
     const sprintRes = await createSprint({ slug, token }, { projectId, name: 'Cache Target Sprint' })
@@ -259,15 +261,12 @@ describe('sprint movement cache and errors', () => {
 
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Cache issue' })
 
-    // Warm the issue KV cache with the pre-move (sprint_id: null) shape.
     const before = await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
       headers: authHeaders(token, slug),
     })
-    const beforeBody = await readNativeJson(
-      before,
-      Schema.Struct({ sprint_id: Schema.Union([Schema.String, Schema.Null]) }),
-    )
-    expect(beforeBody.sprint_id).toBeNull()
+    expect(before.status).toBe(200)
+    const beforeBody = await readNativeJson(before, IssueSprintResponse)
+    expect(beforeBody).not.toHaveProperty('sprint_id')
 
     const moveRes = await fetchNativeApi(`http://localhost/api/sprints/${sprintId}/move-issues`, {
       body: JSON.stringify({ issueIds: [issue.id] }),
@@ -276,14 +275,11 @@ describe('sprint movement cache and errors', () => {
     })
     expect(moveRes.status).toBe(200)
 
-    // Immediately after — must not be served from the pre-move cache entry.
     const after = await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
       headers: authHeaders(token, slug),
     })
-    const afterBody = await readNativeJson(
-      after,
-      Schema.Struct({ sprint_id: Schema.Union([Schema.String, Schema.Null]) }),
-    )
+    expect(after.status).toBe(200)
+    const afterBody = await readNativeJson(after, Schema.Struct({ sprint_id: Schema.String }))
     expect(afterBody.sprint_id).toBe(sprintId)
   })
 
@@ -320,8 +316,8 @@ const warmIssueCache = async function warmIssueCache(
     headers: authHeaders(token, slug),
   })
   expect(warmRes.status).toBe(200)
-  const issue = await readNativeJson(warmRes, Schema.Struct({ sprint_id: Schema.NullOr(Schema.String) }))
-  expect(issue.sprint_id).toBeNull()
+  const issue = await readNativeJson(warmRes, IssueSprintResponse)
+  expect(issue).not.toHaveProperty('sprint_id')
   await expect(env.KV.get(`issue:${workspaceId}:${issueId}`)).resolves.not.toBeNull()
 }
 describe('covers PROJ-871: moving many issues stays within the KV subrequest budget', () => {
@@ -373,7 +369,7 @@ describe('covers PROJ-871: moving many issues stays within the KV subrequest bud
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${issueIds[0]}`, {
       headers: authHeaders(token, slug),
     })
-    const body = await readNativeJson(getRes, Schema.Struct({ sprint_id: Schema.Union([Schema.String, Schema.Null]) }))
+    const body = await readNativeJson(getRes, Schema.Struct({ sprint_id: Schema.String }))
     expect({ status: getRes.status, sprintId: body.sprint_id }).toStrictEqual({ status: 200, sprintId })
   })
 })

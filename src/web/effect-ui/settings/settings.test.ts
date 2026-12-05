@@ -215,8 +215,12 @@ describe('native API token settings workflow', () => {
       referrer: 'same-origin',
     })
     expect(html).toMatch(/<h1\b[^>]*>Connect Claude Code<\/h1>/u)
-    expect(html).toContain('Existing token')
-    expect(html).not.toContain('Foreign token')
+    expect({
+      exists: html.includes('Existing token'),
+      expiry: html.includes('No expiry'),
+      lastUsed: html.includes('Never'),
+      foreign: html.includes('Foreign token'),
+    }).toStrictEqual({ exists: true, expiry: true, lastUsed: true, foreign: false })
     await readSettings(tokens, (root) => {
       const create = formAt(root, CREATE_TOKEN_PATH)
       const submitButton = Locator.get(create, HtmlLocator.role('button', { name: 'Create token' }))

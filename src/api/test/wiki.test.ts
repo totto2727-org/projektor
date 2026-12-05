@@ -200,14 +200,11 @@ const pageReadsAndWritesCases: WikiCase[] = [
   ],
   ['handles GET /api/wiki/search finds pages by keyword', searchByKeyword],
   /*
-   * PROJ-489 (R7): a page with no verify_interval/status frontmatter signal at all gets
-   * `freshness: null` — never fabricated. (R7 landed; full freshness behavior is
+   * PROJ-489 (R7): a page with no verify_interval/status frontmatter signal omits
+   * `freshness`. (R7 landed; full freshness behavior is
    * exercised in the "Wiki freshness model (PROJ-489)" describe block below.)
    */
-  [
-    'handles GET /api/wiki/search returns freshness: null for a page with no verification signal',
-    exposeAbsentFreshness,
-  ],
+  ['omits freshness in GET /api/wiki/search for pages with no verification signal', exposeAbsentFreshness],
   /*
    * PROJ-513: `type` is freeform (per the PRD) — an arbitrary value like "guide" is a
    * valid filter, just one that (correctly) matches nothing here. `status` stays a
@@ -364,8 +361,6 @@ const workspacePageOperationsCases: WikiCase[] = [
       await seedWikiPageRow({
         pageSlug: 'shared-page',
         pageWorkspaceId: ws.id,
-        // oxlint-disable-next-line unicorn/no-null -- A workspace-wide wiki page binds SQL NULL to project_id.
-        projectId: null,
         title: 'Shared Page',
       })
       await seedWikiPageRow({
@@ -410,8 +405,6 @@ const workspacePageOperationsCases: WikiCase[] = [
       await seedWikiPageRow({
         pageSlug: 'ungranted-shared-page',
         pageWorkspaceId: ws.id,
-        // oxlint-disable-next-line unicorn/no-null -- A workspace-wide wiki page binds SQL NULL to project_id.
-        projectId: null,
         title: 'Shared Page',
       })
       await seedWikiPageRow({
@@ -447,17 +440,14 @@ const workspacePageOperationsCases: WikiCase[] = [
       expect(createRes.status).toBe(201)
       const created = await readNativeJson(
         createRes,
-        Schema.Struct({ projectId: Schema.Union([Schema.String, Schema.Null]), slug: Schema.String }),
+        Schema.Struct({ projectId: Schema.optional(Schema.String), slug: Schema.String }),
       )
       expect(created.projectId).toBe(project.id)
 
       const getRes = await fetchNativeApi(`http://localhost/api/wiki/${created.slug}`, {
         headers: authHeaders(token, slug),
       })
-      const page = await readNativeJson(
-        getRes,
-        Schema.Struct({ project_id: Schema.Union([Schema.String, Schema.Null]) }),
-      )
+      const page = await readNativeJson(getRes, Schema.Struct({ project_id: Schema.optional(Schema.String) }))
       expect(page.project_id).toBe(project.id)
     },
   ],

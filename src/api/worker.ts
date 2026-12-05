@@ -217,7 +217,7 @@ export const scheduled = async function scheduled(
   env: ApiEnv,
   ctx: ExecutionContext,
 ): Promise<void> {
-  ctx.waitUntil(apiReply(Schema.Null, makeCoreClient(env.CORE).apiMaintenance()))
+  ctx.waitUntil(apiReply(Schema.Literal(true), makeCoreClient(env.CORE).apiMaintenance()))
 }
 
 /*

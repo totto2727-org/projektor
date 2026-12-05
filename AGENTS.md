@@ -53,12 +53,10 @@ Define page and form routes in Effect HTTP with concrete Effect schemas and doma
 Keep SSR data canonical and client state limited to drafts, selections and transient feedback.
 Use native forms for writes. Use Effect UI hydration only for interactions that need local state.
 Resolve native request dependencies only at execution boundaries.
-Treat `null` and `undefined` as the same missing value in application logic.
-When a protocol assigns different meanings to an omitted field and an explicit `null`, decode that distinction into named states at the boundary.
-Reserve local `rules/prefer-is-nullish` exceptions for a documented external contract that requires the distinction.
-Reject exceptions justified solely by earlier application behavior.
-Write a required JSON `null` at the field or return site. If lint flags it, limit the `unicorn/no-null` exception to that line and name the contract it serves.
-Avoid constants, wrappers and re-exports whose sole purpose is to bypass lint.
+Treat `null` and `undefined` received from the platform, storage, or user input as the same missing value in application logic.
+Use `undefined` for an absent field, omit it on the JSON wire, and use `Option` or a named state for a missing whole result. Do not use `null` or an empty object as a sentinel.
+Use an explicit operation for clearing a value on a partial update, not a distinction between `null` and omission. Apply SQL `NULL` at the database write boundary when the operation clears a nullable column.
+Keep protocol-required representations local to the external boundary. Do not retain nullable defaults for older application clients or use constants, wrappers and re-exports to bypass lint.
 Entity retrieval, authorization and mutations execute in Core through concrete, typed domain operations.
 Each browser mutation calls its named Core operation, not a public HTTP endpoint, generic dispatcher or remote SQL interface.
 Core verifies credentials and resolves current membership, credential confinement and effective project permissions.

@@ -1,7 +1,12 @@
+import { Effect } from 'effect'
+import { decodeCoreReply } from 'projektor/core-client'
 import { afterAll, afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
+import { ApiSharedIssue } from '#contracts/api-public.ts'
 import { defaultBrand } from '#contracts/deployment-brand.ts'
 import { HTTP_NOT_FOUND, HTTP_OK } from '#contracts/http-status.ts'
+import { makeApiPublicHandlers } from '#core/api/public-operations.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import type { ShareBindings } from './share-routes.ts'
 import { closeShareDatabases, fixture, ISSUE_TOKEN, LOGO_PATH, shareHarness, SHARE_PATH } from './share-test-fixture.ts'
@@ -30,6 +35,8 @@ describe('native public share rendering', () => {
       '<td>Two</td>',
       '<strong>SSR body</strong>',
       'Demo (DEMO)',
+      'In progress',
+      'Assignee: Alice',
       'class="mermaid"',
       '<dd>Production</dd>',
       '<a href="/">Sign in to collaborate',
@@ -82,5 +89,33 @@ describe('native public share rendering', () => {
     expect(response.status).toBe(HTTP_NOT_FOUND)
     await expect(response.text()).resolves.toContain('<h1>Link not found or expired</h1>')
     expect(resolve).not.toHaveBeenCalled()
+  })
+})
+
+describe('public shared issue data', () => {
+  const harness = shareHarness()
+  afterEach(closeShareDatabases)
+
+  afterAll(harness.dispose)
+
+  test('omits missing joins from public issue data and keeps the stored empty body', async () => {
+    const storage = await fixture(harness)
+    storage.sqlite.exec("UPDATE issues SET body = '', status_id = NULL, assignee_id = NULL")
+    const api = makeApiPublicHandlers(Effect.succeed(storage.env))
+    const reply = api.apiGetSharedIssue(ISSUE_TOKEN)
+    const issue = await runTestEffect(decodeCoreReply(ApiSharedIssue, reply))
+    expect(issue).toMatchObject({
+      body: '',
+      project_key: 'DEMO',
+      project_name: 'Demo',
+      customFields: [{ key: 'env', label: 'Environment', type: 'text', value: 'Production' }],
+    })
+    const omitted = ['status_name', 'status_category', 'assignee_name', 'workspace_id', 'workspace_slug']
+    expect(omitted.filter((field) => Object.hasOwn(issue, field))).toStrictEqual([])
+    const response = await storage.request()
+    expect(response.status).toBe(HTTP_OK)
+    const html = await response.text()
+    expect(html).toContain('<p class="share-empty">No description.</p>')
+    expect(html).not.toMatch(/In progress|Assignee:/u)
   })
 })

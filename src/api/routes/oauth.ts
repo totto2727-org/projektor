@@ -1,6 +1,6 @@
 import type { AuthRequest, OAuthHelpers } from '@cloudflare/workers-oauth-provider'
 import { AuthorizationError } from '@cloudflare/workers-oauth-provider'
-import { Data, Predicate, Result } from 'effect'
+import { Data, Option, Predicate, Result } from 'effect'
 import { HttpServerResponse } from 'effect/http'
 import { makeCoreClient } from 'projektor/core-client'
 
@@ -19,6 +19,7 @@ import {
   HTTP_FOUND,
 } from '#contracts/http-status.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import type { ConsentWorkspace } from '#contracts/oauth-consent.ts'
 import {
   describeScope,
   isLoopbackOnlyClient,
@@ -259,11 +260,12 @@ const consentingUser = function consentingUser(httpContext: IdentityInput): Auth
 const consentWorkspace = async function consentWorkspace(
   httpContext: IdentityInput,
   workspaceId: string,
-): Promise<typeof ApiConsentWorkspace.Type> {
-  return apiReply(
+): Promise<ConsentWorkspace | undefined> {
+  const workspace = await apiReply(
     ApiConsentWorkspace,
     makeCoreClient(httpContext.env.CORE).apiConsentWorkspace(httpContext.identity.actor, workspaceId),
   )
+  return Option.getOrUndefined(workspace)
 }
 
 const consentAuthorizationError = (failure: OAuthRequestError, request: AuthRequest): AuthorizationError =>
@@ -318,7 +320,7 @@ const renderConsent = async function renderConsent({
   authRequest: AuthRequest
   consent: ReturnType<typeof parseConsentRequest>
   client: NonNullable<Awaited<ReturnType<OAuthHelpers['lookupClient']>>>
-  workspace: NonNullable<typeof ApiConsentWorkspace.Type>
+  workspace: ConsentWorkspace
 }): Promise<HttpServerResponse.HttpServerResponse> {
   const token = await signConsentToken(
     { userId: user.id, workspaceId: workspace.id, scopes: consent.scopes, authRequest },
@@ -371,11 +373,13 @@ const renderConsent = async function renderConsent({
   })
 }
 
-const readConsentForm = async (request: Request): Promise<Readonly<Record<string, FormDataEntryValue | undefined>>> => {
+const readConsentForm = async (
+  request: Request,
+): Promise<Readonly<Record<string, FormDataEntryValue | undefined>> | undefined> => {
   try {
     return Object.fromEntries(await request.formData())
   } catch {
-    return {}
+    return undefined
   }
 }
 
@@ -430,14 +434,17 @@ export const oauthRoutes = [
       return errorPage('notConfigured')
     }
 
-    const { consent_token, decision } = await readConsentForm(httpContext.request)
-    const submitted = Predicate.isString(consent_token) ? consent_token : ''
+    const form = await readConsentForm(httpContext.request)
+    const submitted = form?.consent_token
+    if (!Predicate.isString(submitted)) {
+      return errorPage('expiredRequest')
+    }
     const payload = await verifyConsentToken(submitted, user.id, signingKey)
     if (!payload) {
       return errorPage('expiredRequest')
     }
 
-    if (decision !== 'approve') {
+    if (form?.decision !== 'approve') {
       /*
        * Safe to redirect: this redirect_uri came out of parseAuthRequest, which
        * validated it against the client's registered set, and the signature above

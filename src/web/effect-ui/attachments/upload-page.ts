@@ -10,16 +10,15 @@ import { MAX_SERVER_FUNCTION_UPLOAD_BYTES } from '@/attachments.ts'
 
 import { ATTACHMENT_UPLOAD_PATH, UploadTargetSchema } from './contract.ts'
 
-const Model = Schema.Struct({})
 const maxRequestMiB = MAX_SERVER_FUNCTION_UPLOAD_BYTES / BYTES_PER_MEBIBYTE
 
 export const AttachmentUploadForm = Html.component({
   name: 'ProjektorAttachmentUploadForm',
   props: UploadTargetSchema,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { workspaceSlug, entityType, entityId } = html.props
@@ -58,10 +57,10 @@ export const AttachmentUploadForm = Html.component({
 export const AttachmentUploadFailure = Html.component({
   name: 'ProjektorAttachmentUploadFailure',
   props: Schema.Struct({ message: Schema.String, back: Schema.String, target: Schema.optional(UploadTargetSchema) }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: () => [Head.title('Attachment not uploaded · Projektor'), HtmlHead.lang('en')],
   view: (html) => {

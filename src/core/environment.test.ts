@@ -22,14 +22,14 @@ describe('core native environment admission', () => {
   })
 
   test.each([
-    ['incomplete D1', { ...environment, DB: {} }],
+    ['incomplete D1', { ...environment, DB: { prepare: Function.constUndefined } }],
     ['incomplete R2', { ...environment, R2: { get: Function.constUndefined } }],
     // oxlint-disable-next-line unicorn/no-null -- Native binding admission must reject an explicitly null KV binding.
     ['null KV', { ...environment, KV: null }],
     ['invalid stage', { ...environment, ENVIRONMENT: 'invalid' }],
     ['numeric storage quota', { ...environment, STORAGE_QUOTA_BYTES: 10 }],
     ['non-callable waitUntil', { ...environment, invocation: { waitUntil: 'not callable' } }],
-    ['empty hub', { ...environment, WORKSPACE_HUB: {} }],
+    ['incomplete hub', { ...environment, WORKSPACE_HUB: { idFromName: Function.constUndefined } }],
     // oxlint-disable-next-line unicorn/no-null -- A null runtime environment must fail admission before reading any binding.
     ['null environment', null],
   ])('rejects %s', (_reason, input) => {

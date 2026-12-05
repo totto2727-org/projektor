@@ -176,9 +176,7 @@ const uploadHtml = (form: FormData): UploadOperation<HttpServerResponse.HttpServ
     return yield* runBrowserCommand(context, ({ core, proof }) =>
       Effect.gen(function* () {
         const issue = yield* readIssue({ core, request: proof.request }, { workspace, identifier: submitted.entityId })
-        const project = yield* checkedPageRead(() =>
-          requireDataProject(context.scope, issue.project_id ?? '', workspace.id),
-        )
+        const project = yield* checkedPageRead(() => requireDataProject(context.scope, issue.project_id, workspace.id))
         const back = issueHref({ ...issue, workspaceSlug: workspace.slug })
         const target = { workspaceSlug: workspace.slug, entityType: 'issue', entityId: issue.id } as const
         if (Predicate.isNotNullish(project.archived_at)) {

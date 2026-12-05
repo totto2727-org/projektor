@@ -3,7 +3,9 @@ import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { ConflictError } from '#commands/errors.ts'
 import type { ServiceCtx } from '#commands/types.ts'
-import { createWikiPage, getWikiPage, listWikiRevisions, patchWikiPage, updateWikiPage } from '#commands/wiki.ts'
+import { readWikiPage } from '#commands/wiki-page-read.ts'
+import { createWikiPage, listWikiRevisions, patchWikiPage, updateWikiPage } from '#commands/wiki.ts'
+import { wikiRevisionAt } from '#contracts/inputs/wiki.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 
 import { env } from './fixture-api.ts'
@@ -60,28 +62,35 @@ const interleaveBeforeNextBatch = function interleaveBeforeNextBatch(
 }
 
 const contentOf = async function contentOf(ctx: ServiceCtx, slug: string): Promise<string> {
-  return ((await getWikiPage(ctx, slug)) as { content: string }).content
+  const { content } = await runTestEffect(readWikiPage(ctx, slug))
+  return content
 }
 
 describe('covers PROJ-809: get_wiki_page returns the revision it read', () => {
   afterEach(() => vi.restoreAllMocks())
 
-  test('omitted, null, matching and stale revision preconditions preserve writes', async () => {
+  test('omitted, no-revision, matching and stale revision preconditions preserve writes', async () => {
     const { ctx, slug } = await seedPage()
-    const initial = await getWikiPage(ctx, slug)
-    assert.isNull(initial.revisionId)
-    await runTestEffect(updateWikiPage(ctx, slug, { content: 'v1' }))
-    await expect(runTestEffect(updateWikiPage(ctx, slug, { content: 'without precondition' }))).resolves.toBeDefined()
+    const initial = await runTestEffect(readWikiPage(ctx, slug))
+    expect(initial.revisionId).toBeUndefined()
+    const initialBase = wikiRevisionAt(initial.revisionId)
+    await runTestEffect(updateWikiPage(ctx, slug, { content: 'without precondition' }))
     await expect(
-      runTestEffect(updateWikiPage(ctx, slug, { content: 'requires no revision', baseRevisionId: initial.revisionId })),
+      runTestEffect(
+        updateWikiPage(ctx, slug, {
+          content: 'requires no revision',
+          baseRevision: initialBase,
+        }),
+      ),
     ).rejects.toBeInstanceOf(ConflictError)
-    const current = await getWikiPage(ctx, slug)
+    const current = await runTestEffect(readWikiPage(ctx, slug))
     assert(Predicate.isString(current.revisionId))
+    const currentBase = wikiRevisionAt(current.revisionId)
     await expect(
-      runTestEffect(updateWikiPage(ctx, slug, { content: 'matched', baseRevisionId: current.revisionId })),
+      runTestEffect(updateWikiPage(ctx, slug, { content: 'matched', baseRevision: currentBase })),
     ).resolves.toBeDefined()
     await expect(
-      runTestEffect(updateWikiPage(ctx, slug, { content: 'stale', baseRevisionId: current.revisionId })),
+      runTestEffect(updateWikiPage(ctx, slug, { content: 'stale', baseRevision: currentBase })),
     ).rejects.toBeInstanceOf(ConflictError)
     await expect(contentOf(ctx, slug)).resolves.toBe('matched')
   })
@@ -92,33 +101,40 @@ describe('covers PROJ-809: get_wiki_page returns the revision it read', () => {
     const child = (await runTestEffect(createWikiPage(ctx, { title: 'Move child', content: 'initial' }))) as {
       slug: string
     }
-    const initial = (await getWikiPage(ctx, child.slug)) as { revisionId: string | null }
-    expect(initial.revisionId).toBeNull()
-    await runTestEffect(updateWikiPage(ctx, child.slug, { content: 'first', baseRevisionId: initial.revisionId }))
+    const initial = await runTestEffect(readWikiPage(ctx, child.slug))
+    expect(initial.revisionId).toBeUndefined()
+    const initialBase = wikiRevisionAt(initial.revisionId)
+    await runTestEffect(updateWikiPage(ctx, child.slug, { content: 'first', baseRevision: initialBase }))
     await expect(
-      runTestEffect(updateWikiPage(ctx, child.slug, { content: 'stale', baseRevisionId: initial.revisionId })),
+      runTestEffect(updateWikiPage(ctx, child.slug, { content: 'stale', baseRevision: initialBase })),
     ).rejects.toBeInstanceOf(ConflictError)
-    const revised = await getWikiPage(ctx, child.slug)
+    const revised = await runTestEffect(readWikiPage(ctx, child.slug))
     assert(Predicate.isString(revised.revisionId))
-    await runTestEffect(updateWikiPage(ctx, child.slug, { parentId: parent.id, baseRevisionId: revised.revisionId }))
-    const moved = await getWikiPage(ctx, child.slug)
+    await runTestEffect(
+      updateWikiPage(ctx, child.slug, {
+        parent: { kind: 'page', parentId: parent.id },
+        baseRevision: wikiRevisionAt(revised.revisionId),
+      }),
+    )
+    const moved = await runTestEffect(readWikiPage(ctx, child.slug))
     expect(moved.parent_id).toBe(parent.id)
     expect(moved.content).toBe('first')
   })
 
   test("a stale reader using the GET's revisionId gets a 409, not a silent overwrite", async () => {
     const { ctx, slug } = await setup()
-    const readByA = (await getWikiPage(ctx, slug)) as { revisionId: string | null }
+    const readByA = await runTestEffect(readWikiPage(ctx, slug))
     expect(readByA.revisionId).toSatisfy(Predicate.isString)
+    const baseRevision = wikiRevisionAt(readByA.revisionId)
 
-    await runTestEffect(updateWikiPage(ctx, slug, { content: "B's edit", baseRevisionId: readByA.revisionId }))
+    await runTestEffect(updateWikiPage(ctx, slug, { content: "B's edit", baseRevision }))
 
     // The old way: A fetches the revision list AFTER B's save and gets B's pointer.
     const listed = (await runTestEffect(listWikiRevisions(ctx, slug))) as { id: string }[]
     expect(listed[0].id).not.toBe(readByA.revisionId)
 
     await expect(
-      runTestEffect(updateWikiPage(ctx, slug, { content: "A's stale copy", baseRevisionId: readByA.revisionId })),
+      runTestEffect(updateWikiPage(ctx, slug, { content: "A's stale copy", baseRevision })),
     ).rejects.toBeInstanceOf(ConflictError)
     await expect(contentOf(ctx, slug)).resolves.toBe("B's edit")
   })
@@ -148,12 +164,16 @@ describe('covers PROJ-810: guarded writes', () => {
 
   test("set_frontmatter racing an update: the update isn't reverted", async () => {
     const { ctx, slug } = await setup()
-    const { revisionId } = (await getWikiPage(ctx, slug)) as { revisionId: string | null }
+    const { revisionId } = await runTestEffect(readWikiPage(ctx, slug))
     interleaveBeforeNextBatch(1, async () => {
       await env.DB.prepare("UPDATE wiki_pages SET content = 'concurrent body' WHERE slug = ?").bind(slug).run()
     })
     await runTestEffect(
-      patchWikiPage(ctx, slug, { op: 'set_frontmatter', values: { status: 'draft' }, baseRevisionId: revisionId }),
+      patchWikiPage(ctx, slug, {
+        op: 'set_frontmatter',
+        values: { status: 'draft' },
+        baseRevision: wikiRevisionAt(revisionId),
+      }),
     )
     const content = await contentOf(ctx, slug)
     expect(content).toContain('concurrent body')
@@ -162,11 +182,13 @@ describe('covers PROJ-810: guarded writes', () => {
 
   test('append_to_page retries and both writes survive', async () => {
     const { ctx, slug } = await setup()
-    const { revisionId } = (await getWikiPage(ctx, slug)) as { revisionId: string | null }
+    const { revisionId } = await runTestEffect(readWikiPage(ctx, slug))
     interleaveBeforeNextBatch(1, async () => {
       await env.DB.prepare("UPDATE wiki_pages SET content = 'v1\nfrom B' WHERE slug = ?").bind(slug).run()
     })
-    await runTestEffect(patchWikiPage(ctx, slug, { op: 'append_to_page', text: 'from A', baseRevisionId: revisionId }))
+    await runTestEffect(
+      patchWikiPage(ctx, slug, { op: 'append_to_page', text: 'from A', baseRevision: wikiRevisionAt(revisionId) }),
+    )
     const content = await contentOf(ctx, slug)
     expect(content).toContain('from B')
     expect(content).toContain('from A')
@@ -174,7 +196,7 @@ describe('covers PROJ-810: guarded writes', () => {
 
   test('append gives up with a 409 after bounded retries', async () => {
     const { ctx, slug } = await setup()
-    const { revisionId } = (await getWikiPage(ctx, slug)) as { revisionId: string | null }
+    const { revisionId } = await runTestEffect(readWikiPage(ctx, slug))
     const revisions: number[] = []
     interleaveBeforeNextBatch(10, async (revisionIndex) => {
       revisions.push(revisionIndex)
@@ -182,8 +204,9 @@ describe('covers PROJ-810: guarded writes', () => {
         .bind(`churn ${revisionIndex}`, slug)
         .run()
     })
+    const baseRevision = wikiRevisionAt(revisionId)
     await expect(
-      runTestEffect(patchWikiPage(ctx, slug, { op: 'append_to_page', text: 'x', baseRevisionId: revisionId })),
+      runTestEffect(patchWikiPage(ctx, slug, { op: 'append_to_page', text: 'x', baseRevision })),
     ).rejects.toBeInstanceOf(ConflictError)
     expect(revisions).toStrictEqual([1, 2, 3])
   })
@@ -198,7 +221,8 @@ describe('covers PROJ-919: metadata-only writes are guarded too', () => {
       await runTestEffect(updateWikiPage(ctx, slug, { title: "B's title" }))
     })
     await expect(runTestEffect(updateWikiPage(ctx, slug, { title: "A's title" }))).rejects.toBeInstanceOf(ConflictError)
-    expect(((await getWikiPage(ctx, slug)) as { title: string }).title).toBe("B's title")
+    const { title } = await runTestEffect(readWikiPage(ctx, slug))
+    expect(title).toBe("B's title")
   })
 
   test("a move racing a rename → 409 for the move; the rename isn't reverted", async () => {
@@ -209,12 +233,12 @@ describe('covers PROJ-919: metadata-only writes are guarded too', () => {
     interleaveBeforeNextBatch(1, async () => {
       await runTestEffect(updateWikiPage(ctx, slug, { title: 'Renamed' }))
     })
-    await expect(runTestEffect(updateWikiPage(ctx, slug, { parentId: parent.id }))).rejects.toBeInstanceOf(
-      ConflictError,
-    )
-    const page = (await getWikiPage(ctx, slug)) as { title: string; parent_id: string | null }
+    await expect(
+      runTestEffect(updateWikiPage(ctx, slug, { parent: { kind: 'page', parentId: parent.id } })),
+    ).rejects.toBeInstanceOf(ConflictError)
+    const page = await runTestEffect(readWikiPage(ctx, slug))
     expect(page.title).toBe('Renamed')
-    expect(page.parent_id).toBeNull()
+    expect(page.parent_id).toBeUndefined()
   })
 
   test('a content write racing a title-only write → 409 instead of reverting the title', async () => {
@@ -225,7 +249,7 @@ describe('covers PROJ-919: metadata-only writes are guarded too', () => {
     await expect(runTestEffect(updateWikiPage(ctx, slug, { title: 'Doc', content: 'mine' }))).rejects.toBeInstanceOf(
       ConflictError,
     )
-    const page = (await getWikiPage(ctx, slug)) as { title: string; content: string }
+    const page = await runTestEffect(readWikiPage(ctx, slug))
     expect(page.title).toBe('Concurrent title')
     expect(page.content).toBe('v1')
   })
@@ -234,12 +258,13 @@ describe('covers PROJ-919: metadata-only writes are guarded too', () => {
     const { ctx, slug } = await setup()
     await runTestEffect(updateWikiPage(ctx, slug, { title: 'One' }))
     await runTestEffect(updateWikiPage(ctx, slug, { title: 'Two' }))
-    expect(((await getWikiPage(ctx, slug)) as { title: string }).title).toBe('Two')
+    const { title } = await runTestEffect(readWikiPage(ctx, slug))
+    expect(title).toBe('Two')
   })
 
   test('every write bumps the page version', async () => {
     const { ctx, slug } = await setup()
-    const { id } = (await getWikiPage(ctx, slug)) as { id: string }
+    const { id } = await runTestEffect(readWikiPage(ctx, slug))
     const versionOf = async (): Promise<number> => {
       const row = await env.DB.prepare('SELECT version FROM wiki_pages WHERE id = ?')
         .bind(id)
@@ -251,8 +276,10 @@ describe('covers PROJ-919: metadata-only writes are guarded too', () => {
     const before = await versionOf()
     await runTestEffect(updateWikiPage(ctx, slug, { title: 'Bumped' }))
     await expect(versionOf()).resolves.toBe(before + 1)
-    const { revisionId } = (await getWikiPage(ctx, slug)) as { revisionId: string | null }
-    await runTestEffect(patchWikiPage(ctx, slug, { op: 'append_to_page', text: 'more', baseRevisionId: revisionId }))
+    const { revisionId } = await runTestEffect(readWikiPage(ctx, slug))
+    await runTestEffect(
+      patchWikiPage(ctx, slug, { op: 'append_to_page', text: 'more', baseRevision: wikiRevisionAt(revisionId) }),
+    )
     await expect(versionOf()).resolves.toBe(before + 2)
   })
 })

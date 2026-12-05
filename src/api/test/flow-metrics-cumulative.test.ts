@@ -272,7 +272,6 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
       expect(res.status).toBe(200)
       const metrics = await readNativeJson(res, ApiResults.apiGetFlowMetrics)
 
-      expect(Array.isArray(metrics.bugShareOverTime)).toBe(true)
       const nonEmptyBuckets = metrics.bugShareOverTime.filter((bucket) => bucket.total > 0)
       expect(nonEmptyBuckets).toHaveLength(2)
       Iterable.forEach(nonEmptyBuckets, (bucket) => {
@@ -281,8 +280,11 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
         expect(bucket.bugSharePercent).toBeCloseTo(0.5, 5)
       })
 
-      const emptyBucket = metrics.bugShareOverTime.find((bucket) => bucket.total === 0)
-      expect(emptyBucket?.bugSharePercent).toBeNull()
+      const emptyBuckets = metrics.bugShareOverTime.filter((bucket) => bucket.total === 0)
+      expect(emptyBuckets).not.toHaveLength(0)
+      expect(emptyBuckets.every((bucket) => bucket.bugCount === 0 && !Object.hasOwn(bucket, 'bugSharePercent'))).toBe(
+        true,
+      )
       expect(metrics.bugTypeTracked).toBe(true)
     },
   ],

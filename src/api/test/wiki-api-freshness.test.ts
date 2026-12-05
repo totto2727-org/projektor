@@ -10,7 +10,7 @@ import { readNativeJson, SlugResponse, JsonListResponse, TitleListResponse } fro
 import type { WikiCase } from './wiki-api-fixture.ts'
 import { seedWorkspaceFixture, mcpData, mcpCall } from './wiki-api-fixture.ts'
 
-const FreshnessState = Schema.Union([Schema.Struct({ state: Schema.String }), Schema.Null])
+const FreshnessState = Schema.optional(Schema.Struct({ state: Schema.String }))
 
 const stringifyFreshnessPage = function stringifyFreshnessPage(title: string, content: string): string {
   return JSON.stringify({ title, content })
@@ -50,11 +50,11 @@ const freshnessChecksCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const pageShape = Schema.Struct({
-        freshness: Schema.Struct({ staleSince: Schema.Union([Schema.Number, Schema.Null]), state: Schema.String }),
+        freshness: Schema.Struct({ staleSince: Schema.Number, state: Schema.String }),
       })
       const page = await readNativeJson(res, pageShape)
       expect(page.freshness.state).toBe('stale')
-      expect(page.freshness.staleSince).not.toBeNull()
+      expect(page.freshness.staleSince).toBeTypeOf('number')
     },
   ],
   [
@@ -73,17 +73,18 @@ const freshnessChecksCases: WikiCase[] = [
         method: 'POST',
       })
       expect(verifyRes.status).toBe(200)
+      const freshness = Schema.Struct({ state: Schema.String, staleSince: Schema.optional(Schema.Number) })
       const verified = await readNativeJson(
         verifyRes,
         Schema.Struct({
-          freshness: Schema.Struct({ state: Schema.String, staleSince: Schema.Null }),
+          freshness,
           verifiedAt: Schema.Number,
           verifiedBy: Schema.String,
         }),
       )
       expect(verified.verifiedBy).toBe(userEmail)
       // The page was overdue (verified_at 2020-01-01); verifying it now resets the clock.
-      expect(verified.freshness.state).toBe('fresh')
+      expect(verified.freshness).toStrictEqual({ state: 'fresh' })
 
       /*
        * The stamp is written into the page's frontmatter (not just the denormalized
@@ -373,7 +374,7 @@ const freshnessChecksCases: WikiCase[] = [
       )
 
       const result = mcpData(
-        await mcpCall(workspaceId, { arguments: {}, name: 'list_stale_pages' }, authHeaders(token, slug)),
+        await mcpCall(workspaceId, { name: 'list_stale_pages' }, authHeaders(token, slug)),
         TitleListResponse,
       )
       expect(result.map((resultPage) => resultPage.title)).toContain('MCP Overdue Page')

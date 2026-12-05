@@ -138,17 +138,14 @@ const scenarios: [title: string, run: () => Promise<void>][] = [
   ],
 
   [
-    'returns null (not NaN/throw) percentiles for a project with zero issues (PROJ-301)',
+    'omits unavailable percentiles for a project with zero issues (PROJ-301)',
     async (): Promise<void> => {
       expect.hasAssertions()
       const { getFlowMetrics } = await seedFlowMetricsFixture()
       const metrics = await getFlowMetrics()
 
       Iterable.forEach([metrics.leadTime, metrics.cycleTime, metrics.reviewLatency], (dist) => {
-        expect(dist.count).toBe(0)
-        expect(dist.avg).toBeNull()
-        expect(dist.p50).toBeNull()
-        expect(dist.p90).toBeNull()
+        expect(dist).toStrictEqual({ count: 0 })
       })
     },
   ],

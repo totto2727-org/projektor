@@ -14,7 +14,7 @@ export const ReviewTargetSchema = structInOrder([
   ['id', Schema.String],
   ['kind', Schema.Literals(['file', 'url'])],
   ['filename', Schema.String],
-  ['url', Schema.NullOr(Schema.String)],
+  ['url', Schema.optionalKey(Schema.String)],
   ['status', ReviewStatusSchema],
 ])
 export type ReviewTarget = typeof ReviewTargetSchema.Type

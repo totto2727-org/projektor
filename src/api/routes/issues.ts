@@ -25,7 +25,7 @@ const readLeaseAgentId = async function readLeaseAgentId(request: Request): Prom
   }
   const body = await jsonBody(request)
   if (!Predicate.isObject(body) || Array.isArray(body)) {
-    throw new ValidationError(validationIssues(['Request body must be an object'], {}))
+    throw new ValidationError(validationIssues(['Request body must be an object']))
   }
   return 'agentId' in body ? body.agentId : undefined
 }

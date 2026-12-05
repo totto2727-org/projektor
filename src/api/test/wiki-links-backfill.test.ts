@@ -53,8 +53,8 @@ const insertPage = async function insertPage(
 const backfill = async function backfill(
   token: string,
   slug: string,
-  body: Record<string, unknown> = {},
-): Promise<{ processed: number; nextCursor: { updatedAt: number; id: string } | null }> {
+  body?: Record<string, unknown>,
+): Promise<{ processed: number; nextCursor?: { updatedAt: number; id: string } }> {
   const res = await fetchNativeApi('http://localhost/api/wiki/backfill-links', {
     body: JSON.stringify(body),
     headers: authHeaders(token, slug),
@@ -82,7 +82,7 @@ describe('covers PROJ-815: backfillWikiLinks batching, trash, cursor, updatedSin
     const result = await backfill(token, workspace.slug)
     // Only "target" — the trashed page is skipped
     expect(result.processed).toBe(1)
-    expect(result.nextCursor).toBeNull()
+    expect(result).not.toHaveProperty('nextCursor')
 
     const rows = await env.DB.prepare('SELECT * FROM wiki_links WHERE source_page_id = ?').bind(trashedId).all()
     expect(rows.results).toHaveLength(0)
@@ -144,21 +144,21 @@ describe('wiki link backfill pagination', () => {
 
     const first = await backfill(token, workspace.slug, { pageBudget: 4 })
     expect(first.processed).toBe(4)
-    assert.isNotNull(first.nextCursor)
+    assert.isDefined(first.nextCursor)
 
     const second = await backfill(token, workspace.slug, {
       pageBudget: 4,
       cursor: first.nextCursor,
     })
     expect(second.processed).toBe(4)
-    assert.isNotNull(second.nextCursor)
+    assert.isDefined(second.nextCursor)
 
     const third = await backfill(token, workspace.slug, {
       pageBudget: 4,
       cursor: second.nextCursor,
     })
     expect(third.processed).toBe(2)
-    expect(third.nextCursor).toBeNull()
+    expect(third).not.toHaveProperty('nextCursor')
   })
 
   test('updatedSince limits the scope to pages touched at/after that time', async () => {

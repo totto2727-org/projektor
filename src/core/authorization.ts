@@ -34,9 +34,9 @@ export { CoreActor, decodeCoreActorHeader } from '#contracts/api-auth.ts'
 
 export interface CorePrincipal {
   user: AuthUser
-  auth: AuthInfo & Readonly<{ workspaceId?: string | null }>
-  tokenWorkspaceId: string | null | undefined
-  tokenScopes: string[] | undefined
+  auth: AuthInfo & Readonly<{ workspaceId?: string }>
+  tokenWorkspaceId?: string
+  tokenScopes?: string[]
 }
 
 export const requireCoreCapability = function requireCoreCapability(
@@ -109,38 +109,27 @@ const authenticateOpaqueToken = async function authenticateOpaqueToken(
       await audit
     }
   }
-  return fieldsInOrder([
-    ['user', { id: row.user_id, email: row.email, name: row.name }],
-    [
-      'auth',
-      {
-        kind: 'agent',
-        method: token.startsWith('pk_') ? 'pk' : 'pat',
-        credentialId: row.id,
-        scopes,
-        workspaceId: row.workspace_id,
-      },
-    ],
-    ['tokenWorkspaceId', row.workspace_id],
-    ['tokenScopes', scopes],
-  ])
+  const workspaceId = row.workspace_id
+  return {
+    user: { id: row.user_id, email: row.email, name: row.name },
+    auth: {
+      kind: 'agent',
+      method: token.startsWith('pk_') ? 'pk' : 'pat',
+      credentialId: row.id,
+      scopes,
+      ...(Predicate.isNotNullish(workspaceId) ? { workspaceId } : undefined),
+    },
+    ...(Predicate.isNotNullish(workspaceId) ? { tokenWorkspaceId: workspaceId } : undefined),
+    tokenScopes: scopes,
+  }
 }
-
-const browserPrincipal = (principal: Pick<CorePrincipal, 'user' | 'auth'>): CorePrincipal => ({
-  ...principal,
-  ...fieldsInOrder([
-    ['tokenWorkspaceId', undefined],
-    ['tokenScopes', undefined],
-  ]),
-})
 
 const authenticateBrowserJwt = async function authenticateBrowserJwt(
   jwt: string,
   env: CoreEnvironment,
 ): Promise<CorePrincipal> {
   try {
-    const principal = await authenticateAccessJwt(jwt, env)
-    return browserPrincipal(principal)
+    return await authenticateAccessJwt(jwt, env)
   } catch (error) {
     if (error instanceof BrowserAuthenticationError) {
       throw coreFailureFromStatus(error)
@@ -218,7 +207,7 @@ export const resolveCorePrincipal = async function resolveCorePrincipal(
   if (!/^\/mcp\/[^/]+$/u.test(url.pathname)) {
     const principal = await authenticateDevelopment(env)
     if (principal) {
-      return browserPrincipal(principal)
+      return principal
     }
   }
   if (['true', '1', 'yes'].includes(env.PUBLIC_READ_ONLY?.trim().toLowerCase() ?? '')) {
@@ -227,8 +216,6 @@ export const resolveCorePrincipal = async function resolveCorePrincipal(
     return fieldsInOrder([
       ['user', user],
       ['auth', { kind: 'human', method: 'public' }],
-      ['tokenWorkspaceId', undefined],
-      ['tokenScopes', undefined],
     ])
   }
   throw coreFailure(HTTP_UNAUTHORIZED, 'Unauthorized')

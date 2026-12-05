@@ -98,7 +98,7 @@ const fixture = function fixture(): PurgeFixture {
   const purgeEnv = { OAUTH_KV: storage.namespace, KV: checkpoints.namespace }
   const put = (key: string, value: unknown): Map<string, string> => storage.values.set(key, JSON.stringify(value))
   put('client:client', { clientId: 'client' })
-  const grant = (id: string, userId = 'u', extra: Record<string, unknown> = {}): Map<string, string> =>
+  const grant = (id: string, userId = 'u', extra?: Record<string, unknown>): Map<string, string> =>
     put(`grant:${userId}:${id}`, { id, userId, clientId: 'client', ...extra })
   const state = (): ReturnType<typeof parseStoredJson> =>
     parseStoredJson(checkpoints.values.get(OAUTH_PURGE_STATE_KEY) ?? 'null')
@@ -144,13 +144,16 @@ const seedNativeGrantPages = async function seedNativeGrantPages(
     const id = String(index).padStart(3, '0')
     const key = `grant:${userId}:${id}`
     keys.push(key)
-    await env.OAUTH_KV.put(key, JSON.stringify({ id, userId, clientId, ...(index === 201 ? { expiresAt: 1 } : {}) }))
+    await env.OAUTH_KV.put(
+      key,
+      JSON.stringify({ id, userId, clientId, ...(index === 201 ? { expiresAt: 1 } : undefined) }),
+    )
   })
 }
 
 const seedRetryGrantPage = function seedRetryGrantPage(testFixture: PurgeFixture): void {
   Iterable.forEach(Iterable.range(0, 204), (index) => {
-    testFixture.grant(String(index).padStart(3, '0'), 'u', index === 201 ? { expiresAt: 1 } : {})
+    testFixture.grant(String(index).padStart(3, '0'), 'u', index === 201 ? { expiresAt: 1 } : undefined)
   })
 }
 describe('official OAuth cleanup durable pagination — native cursors and phase progression', () => {

@@ -5,20 +5,34 @@ import { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { BYTES_PER_MEBIBYTE } from '#contracts/file-limits.ts'
-import { UpdateWorkspaceBrandSchema } from '#contracts/inputs/workspaces.ts'
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import { UpdateWorkspaceBrandSchema, WORKSPACE_BRAND_FIELDS } from '#contracts/inputs/workspace-brand.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import type { WorkspaceBrandOverrides } from '#contracts/workspace-brand.ts'
 import type { WorkspaceBrand } from '#db'
 import { drizzle, schema } from '#db'
 import * as data from '#services'
 
-import { ForbiddenError, PayloadTooLargeError, UnsupportedMediaTypeError, ValidationError } from './errors.ts'
+import {
+  ForbiddenError,
+  NotFoundError,
+  PayloadTooLargeError,
+  UnsupportedMediaTypeError,
+  ValidationError,
+} from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 
-const readBrand = async function readBrand(db: D1Database, workspaceId: string): Promise<WorkspaceBrand> {
+const readBrand = async function readBrand(db: D1Database, workspaceId: string): Promise<WorkspaceBrand | undefined> {
   // oxlint-disable-next-line rules/no-effect-runtime-run -- Promise-based brand and logo operations need the stored workspace brand before their conditional writes or reads.
   return Effect.runPromise(data.readWorkspaceBrand(db, workspaceId))
 }
+
+const requireStoredBrand = (
+  db: D1Database,
+  workspaceId: string,
+): Effect.Effect<WorkspaceBrand, data.DataQueryError | NotFoundError> =>
+  data
+    .readWorkspaceBrand(db, workspaceId)
+    .pipe(Effect.filterOrFail(Predicate.isNotNullish, () => new NotFoundError('Workspace not found')))
 
 const requireBrandWrite = function requireBrandWrite(ctx: ServiceCtx): void {
   if (ctx.role !== 'owner' && ctx.role !== 'admin') {
@@ -32,21 +46,22 @@ const writeBrand = async function writeBrand(ctx: ServiceCtx, brand: WorkspaceBr
 }
 
 const brandOverrides = function brandOverrides(brand: WorkspaceBrand, workspaceSlug: string): WorkspaceBrandOverrides {
-  return fieldsInOrder([
-    ['displayName', brand.displayName ?? undefined],
-    ['accent', brand.accent ?? undefined],
-    ['onAccent', brand.onAccent ?? undefined],
-    ['fontFamily', brand.fontFamily ?? undefined],
-    ['fontUrl', brand.fontUrl ?? undefined],
-    ['logoUrl', Predicate.isTruthy(brand.logoR2Key) ? `/api/workspaces/${workspaceSlug}/brand/logo` : undefined],
-  ])
+  const { displayName, accent, onAccent, fontFamily, fontUrl, logoR2Key } = brand
+  return {
+    ...(Predicate.isNullish(displayName) ? undefined : { displayName }),
+    ...(Predicate.isNullish(accent) ? undefined : { accent }),
+    ...(Predicate.isNullish(onAccent) ? undefined : { onAccent }),
+    ...(Predicate.isNullish(fontFamily) ? undefined : { fontFamily }),
+    ...(Predicate.isNullish(fontUrl) ? undefined : { fontUrl }),
+    ...(Predicate.isTruthy(logoR2Key) ? { logoUrl: `/api/workspaces/${workspaceSlug}/brand/logo` } : undefined),
+  }
 }
 
 export const getWorkspaceBrand = Effect.fn('getWorkspaceBrand')(function* (
   ctx: Pick<ServiceCtx, 'db' | 'workspaceId'>,
   workspaceSlug: string,
 ) {
-  return brandOverrides(yield* data.readWorkspaceBrand(ctx.db, ctx.workspaceId), workspaceSlug)
+  return brandOverrides(yield* requireStoredBrand(ctx.db, ctx.workspaceId), workspaceSlug)
 })
 
 export const getWorkspaceBrandForShare = async function getWorkspaceBrandForShare(
@@ -54,7 +69,11 @@ export const getWorkspaceBrandForShare = async function getWorkspaceBrandForShar
   workspaceId: string,
   workspaceSlug: string,
 ): Promise<WorkspaceBrandOverrides> {
-  return brandOverrides(await readBrand(db, workspaceId), workspaceSlug)
+  const brand = await readBrand(db, workspaceId)
+  if (Predicate.isNullish(brand)) {
+    throw new NotFoundError('Workspace not found')
+  }
+  return brandOverrides(brand, workspaceSlug)
 }
 
 export const getWorkspaceBrandLogoR2Key = async function getWorkspaceBrandLogoR2Key(
@@ -62,10 +81,8 @@ export const getWorkspaceBrandLogoR2Key = async function getWorkspaceBrandLogoR2
   workspaceId: string,
 ): Promise<string | undefined> {
   const workspaceBrand = await readBrand(db, workspaceId)
-  return workspaceBrand.logoR2Key ?? undefined
+  return workspaceBrand?.logoR2Key ?? undefined
 }
-
-const BRAND_FIELDS = ['displayName', 'accent', 'onAccent', 'fontFamily', 'fontUrl'] as const
 
 export const updateWorkspaceBrand = Effect.fn('updateWorkspaceBrand')(function* (
   ctx: ServiceCtx,
@@ -78,11 +95,11 @@ export const updateWorkspaceBrand = Effect.fn('updateWorkspaceBrand')(function* 
     return yield* Effect.fail(new ValidationError(flattenError(parsed.error)))
   }
 
-  const current = yield* data.readWorkspaceBrand(ctx.db, ctx.workspaceId)
-  const cleared = BRAND_FIELDS.filter((key) => key in parsed.data && Predicate.isNullish(parsed.data[key]))
-  const next: WorkspaceBrand = Struct.omit(current, cleared)
-  Iterable.forEach(BRAND_FIELDS, (key) => {
-    const value = parsed.data[key]
+  const current = yield* requireStoredBrand(ctx.db, ctx.workspaceId)
+  const { clear = [], ...updates } = parsed.data
+  const next: WorkspaceBrand = Struct.omit(current, clear)
+  Iterable.forEach(WORKSPACE_BRAND_FIELDS, (key) => {
+    const value = updates[key]
     if (Predicate.isNotNullish(value)) {
       next[key] = value
     }
@@ -109,7 +126,7 @@ export const uploadWorkspaceLogo = Effect.fn('uploadWorkspaceLogo')(function* (
     return yield* Effect.fail(new UnsupportedMediaTypeError('Logo must be PNG, JPEG or WebP'))
   }
 
-  const current = yield* data.readWorkspaceBrand(ctx.db, ctx.workspaceId)
+  const current = yield* requireStoredBrand(ctx.db, ctx.workspaceId)
   const r2Key = `${ctx.workspaceId}/brand-logo/${yield* SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(Effect.provide(BrowserCrypto.layerSecureRandom))}`
   yield* Effect.promise(async () => {
     await ctx.r2.put(r2Key, await file.arrayBuffer(), { httpMetadata: { contentType } })
@@ -120,8 +137,8 @@ export const uploadWorkspaceLogo = Effect.fn('uploadWorkspaceLogo')(function* (
       await ctx.r2.delete(r2Key)
       throw caughtError
     }
-    const logoKey = current.logoR2Key ?? ''
-    if (Predicate.isTruthy(logoKey)) {
+    const logoKey = current.logoR2Key
+    if (isNonEmptyText(logoKey)) {
       try {
         await ctx.r2.delete(logoKey)
       } catch {
@@ -136,9 +153,9 @@ export const deleteWorkspaceLogo = Effect.fn('deleteWorkspaceLogo')(function* (
   ctx: ServiceCtx,
 ): Effect.fn.Return<{ ok: true }, unknown> {
   requireBrandWrite(ctx)
-  const current = yield* data.readWorkspaceBrand(ctx.db, ctx.workspaceId)
-  const logoKey = current.logoR2Key ?? ''
-  if (Predicate.isTruthy(logoKey)) {
+  const current = yield* requireStoredBrand(ctx.db, ctx.workspaceId)
+  const logoKey = current.logoR2Key
+  if (isNonEmptyText(logoKey)) {
     const next = { ...current }
     delete next.logoR2Key
     yield* Effect.promise(async () => writeBrand(ctx, next))
@@ -154,9 +171,8 @@ const ownsLogoKey = function ownsLogoKey(workspaceId: string, r2Key: string): bo
 export const getWorkspaceLogoObject = async function getWorkspaceLogoObject(
   ctx: ServiceCtx,
 ): Promise<R2ObjectBody | undefined> {
-  const current = await readBrand(ctx.db, ctx.workspaceId)
-  const logoKey = current.logoR2Key ?? ''
-  if (!Predicate.isTruthy(logoKey) || !ownsLogoKey(ctx.workspaceId, logoKey)) {
+  const logoKey = await getWorkspaceBrandLogoR2Key(ctx.db, ctx.workspaceId)
+  if (!isNonEmptyText(logoKey) || !ownsLogoKey(ctx.workspaceId, logoKey)) {
     return undefined
   }
   return (await ctx.r2.get(logoKey)) ?? undefined

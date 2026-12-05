@@ -66,7 +66,7 @@ export const makeApiRateLimitHandlers = function makeApiRateLimitHandlers<R>(
               if (Predicate.isNotNullish(proof.ip)) {
                 headers.set('CF-Connecting-IP', proof.ip)
               }
-              return Option.fromUndefinedOr(
+              return Option.fromNullishOr(
                 await checkRateLimit(new Request('https://core.internal/rate-limit', { headers }), env),
               )
             },

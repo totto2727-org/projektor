@@ -377,19 +377,17 @@ export const buildLinkWriteStatements = function buildLinkWriteStatements(
   const inserts = globalThis.Array.from({ length: batchCount }, (_entry, batchIndex): D1PreparedStatement => {
     const offset = batchIndex * LINK_INSERT_CHUNK_SIZE
     const chunk = rows.slice(offset, offset + LINK_INSERT_CHUNK_SIZE)
-    const placeholders = chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')
-    const params = chunk.flatMap((row) => [
-      row.id,
-      row.workspaceId,
-      row.sourcePageId,
-      // oxlint-disable-next-line unicorn/no-null -- Unresolved wiki links require a NULL target ID in the positional D1 insert.
-      row.targetPageId ?? null,
-      row.targetTitle,
-      row.targetFold,
-      row.targetText,
-      row.targetKind,
-      row.createdAt,
-    ])
+    const placeholders = chunk
+      .map((row) => `(?, ?, ?, ${Predicate.isNullish(row.targetPageId) ? 'NULL' : '?'}, ?, ?, ?, ?, ?)`)
+      .join(', ')
+    const params: (string | number)[] = []
+    Iterable.forEach(chunk, (row) => {
+      params.push(row.id, row.workspaceId, row.sourcePageId)
+      if (Predicate.isNotNullish(row.targetPageId)) {
+        params.push(row.targetPageId)
+      }
+      params.push(row.targetTitle, row.targetFold, row.targetText, row.targetKind, row.createdAt)
+    })
     return ctx.db
       .prepare(
         `INSERT INTO wiki_links (id, workspace_id, source_page_id, target_page_id, target_title,

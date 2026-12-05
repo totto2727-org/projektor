@@ -22,15 +22,7 @@ import { metricTables } from './metrics-page.ts'
 import { planningRoutes } from './routes.ts'
 
 type Metrics = typeof MetricsSchema.Type
-const distribution = {
-  count: 0,
-  // oxlint-disable-next-line unicorn/no-null -- The Core response contract encodes an empty average as JSON null.
-  avg: null,
-  // oxlint-disable-next-line unicorn/no-null -- The Core response contract encodes an empty percentile as JSON null.
-  p50: null,
-  // oxlint-disable-next-line unicorn/no-null -- The Core response contract encodes an empty percentile as JSON null.
-  p90: null,
-}
+const distribution = { count: 0 }
 const empty: Metrics = {
   leadTime: distribution,
   cycleTime: distribution,
@@ -53,10 +45,10 @@ const time = ['2026-09-01', '2026-09-02', '2026-09-03'] as const
 const Charts = Html.component({
   name: 'NativeFlowChartsFixture',
   props: MetricsSchema,
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => metricsFlowCharts(html, html.props),
 })
@@ -110,15 +102,13 @@ describe('native SVG flow charts', () => {
       ...empty,
       reviewLatencyOverTime: [
         { bucketStart: time[0], p50: 300 },
-        // oxlint-disable-next-line unicorn/no-null -- A bucket without reviews has a null median in the Core response.
-        { bucketStart: time[1], p50: null },
+        { bucketStart: time[1] },
         { bucketStart: time[2], p50: 300 },
       ],
       bugShareOverTime: [
         { bucketStart: time[0], total: 4, bugCount: 1, bugSharePercent: 0.25 },
-        // oxlint-disable-next-line unicorn/no-null -- A bucket without completions has a null fraction in the Core response.
-        { bucketStart: time[1], total: 0, bugCount: 0, bugSharePercent: null },
-        { bucketStart: time[2], total: 4, bugCount: 1, bugSharePercent: 0.25 },
+        { bucketStart: time[1], total: 0, bugCount: 0 },
+        { bucketStart: time[2], total: 4, bugCount: 0, bugSharePercent: 0 },
       ],
     }
     await withCharts(data, (page) => {
@@ -133,6 +123,8 @@ describe('native SVG flow charts', () => {
     })
     const bugTable = metricTables(data).find(({ title }) => title === 'Bug share')
     expect(bugTable?.rows[0]?.at(-1)).toBe('25%')
+    expect(bugTable?.rows[1]?.at(-1)).toBe('\u2013')
+    expect(bugTable?.rows[2]?.at(-1)).toBe('0%')
   })
 
   test('keeps signed net activity, aging status groups and percentile references', async () => {

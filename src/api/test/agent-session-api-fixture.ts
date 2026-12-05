@@ -42,7 +42,7 @@ export const finishWork = async function finishWork(
 
 export const listAgents = async function listAgents(
   { slug, token }: AgentRequestAuth,
-  params: Record<string, string> = {},
+  params?: Record<string, string>,
 ): Promise<Response> {
   const qs = new URLSearchParams(params).toString()
   return fetchNativeApi(`http://localhost/api/agents${qs ? `?${qs}` : ''}`, {

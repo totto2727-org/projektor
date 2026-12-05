@@ -2,15 +2,13 @@ import { Schema } from 'effect'
 
 import { structInOrder } from '#contracts/ordered-schema.ts'
 
-const nullableText = Schema.NullOr(Schema.String)
-const nullableNumber = Schema.NullOr(Schema.Finite)
 const array = <S extends Schema.Constraint>(schema: S): Schema.mutable<Schema.$Array<S>> =>
   Schema.Array(schema).pipe(Schema.mutable)
 
 export const GroupSchema = structInOrder([
   ['id', Schema.String],
   ['name', Schema.String],
-  ['description', nullableText],
+  ['description', Schema.optionalKey(Schema.String)],
   ['memberCount', Schema.Finite],
   ['grantCount', Schema.Finite],
 ])
@@ -21,7 +19,7 @@ const GroupGrantRoleSchema = Schema.Literals(['viewer', 'member', 'admin'])
 export const GroupDetailSchema = structInOrder([
   ['id', Schema.String],
   ['name', Schema.String],
-  ['description', nullableText],
+  ['description', Schema.optionalKey(Schema.String)],
   [
     'members',
     array(
@@ -44,17 +42,14 @@ export const GroupDetailSchema = structInOrder([
     ),
   ],
 ])
-export const WorkspaceSchema = Schema.Struct({
-  currentUserRole: Schema.String,
-  members: array(
-    structInOrder([
-      ['id', Schema.String],
-      ['email', Schema.String],
-      ['name', Schema.String],
-      ['role', Schema.String],
-    ]),
-  ),
-})
+const WorkspaceMembersSchema = array(
+  structInOrder([
+    ['id', Schema.String],
+    ['email', Schema.String],
+    ['name', Schema.String],
+    ['role', Schema.String],
+  ]),
+)
 
 const MemberGroupSchema = Schema.Struct({ id: Schema.String, name: Schema.String })
 export const MemberGroupsSchema = array(
@@ -71,13 +66,12 @@ export const ProjectsSchema = array(
     ['workspace_slug', Schema.String],
   ]),
 )
-/** List scopes are JSON strings, unlike the token creation response's scope array. */
 export const TokenSchema = structInOrder([
   ['id', Schema.String],
   ['name', Schema.String],
-  ['scopes', Schema.String],
-  ['lastUsedAt', nullableNumber],
-  ['expiresAt', nullableNumber],
+  ['scopes', array(Schema.String)],
+  ['lastUsedAt', Schema.optionalKey(Schema.Finite)],
+  ['expiresAt', Schema.optionalKey(Schema.Finite)],
   ['createdAt', Schema.Finite],
 ])
 export const TokensSchema = array(TokenSchema)
@@ -90,14 +84,10 @@ export const ConnectorSchema = structInOrder([
   ['expiresAt', Schema.Finite],
 ])
 export const ConnectorsSchema = array(ConnectorSchema)
-export const McpInfoSchema = structInOrder([
-  ['mcpUrl', Schema.String],
-  ['mcpAddCommandTemplate', Schema.optionalKey(nullableText)],
-])
 export const SettingsGroupsSchema = structInOrder([
   ['groups', GroupsSchema],
   ['details', array(GroupDetailSchema)],
-  ['members', WorkspaceSchema.fields.members],
+  ['members', WorkspaceMembersSchema],
   ['memberGroups', MemberGroupsSchema],
   ['projects', ProjectsSchema],
   ['role', Schema.String],
@@ -106,19 +96,18 @@ export const SettingsTokensSchema = structInOrder([
   ['tokens', TokensSchema],
   ['tokensDenied', Schema.Boolean],
   ['grants', ConnectorsSchema],
-  ['connectorsDenied', Schema.Boolean],
-  ['info', Schema.NullOr(McpInfoSchema)],
+  ['mcpUrl', Schema.String],
 ])
 export const NewTokenSchema = structInOrder([
   ['id', Schema.String],
   ['token', Schema.String],
   ['name', Schema.String],
   ['scopes', array(Schema.String)],
-  ['expiresAt', nullableNumber],
+  ['expiresAt', Schema.optionalKey(Schema.Finite)],
 ])
 export const CreatedGroupSchema = structInOrder([
   ['id', Schema.String],
   ['name', Schema.String],
-  ['description', nullableText],
+  ['description', Schema.optionalKey(Schema.String)],
 ])
 export const SettingsOkSchema = Schema.Struct({ ok: Schema.Literal(true) })

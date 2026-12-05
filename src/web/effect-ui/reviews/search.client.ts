@@ -1,4 +1,4 @@
-import { Predicate } from 'effect'
+import { Option, Predicate } from 'effect'
 
 const SEARCH_DEBOUNCE_MS = 300
 
@@ -10,10 +10,11 @@ export const enhanceIssueSearch = (): void => {
   }
 
   const initialValue = search.defaultValue
-  const timer: { id?: ReturnType<typeof globalThis.setTimeout> } = {}
+  const timer: { pending: Option.Option<ReturnType<typeof globalThis.setTimeout>> } = { pending: Option.none() }
   const cancel = (): void => {
-    if (Predicate.isNotNullish(timer.id)) {
-      globalThis.clearTimeout(timer.id)
+    if (Option.isSome(timer.pending)) {
+      globalThis.clearTimeout(timer.pending.value)
+      timer.pending = Option.none()
     }
   }
   const schedule = (event: Event): void => {
@@ -21,9 +22,12 @@ export const enhanceIssueSearch = (): void => {
     if ((event instanceof InputEvent && event.isComposing) || search.value === initialValue) {
       return
     }
-    timer.id = globalThis.setTimeout(() => {
-      form.requestSubmit()
-    }, SEARCH_DEBOUNCE_MS)
+    timer.pending = Option.some(
+      globalThis.setTimeout(() => {
+        timer.pending = Option.none()
+        form.requestSubmit()
+      }, SEARCH_DEBOUNCE_MS),
+    )
   }
   search.addEventListener('input', schedule)
   search.addEventListener('compositionstart', cancel)

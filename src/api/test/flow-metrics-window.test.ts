@@ -327,8 +327,8 @@ describe('covers PROJ-866: D1 query bound at scale', () => {
       granularity: 'week',
     })) as {
       cycleTime: { count: number }
-      humanInterventions: { count: number; avg: number | null }
-      autonomyRatio: { count: number; avg: number | null }
+      humanInterventions: { count: number; avg?: number }
+      autonomyRatio: { count: number; avg?: number }
     }
     const queryCount = prepares.mock.calls.length
     vi.restoreAllMocks()

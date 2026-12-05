@@ -211,16 +211,16 @@ const appendWikiLinkTokens = function appendWikiLinkTokens(state: StateInline, l
   }
 }
 
-const wikiLinks = function wikiLinks(options: MarkdownOptions): ComarkPlugin {
-  const pages = new Map(options.pages?.map((page) => [foldWikiTitle(page.title), page.slug]))
+const wikiLinks = function wikiLinks(options?: MarkdownOptions): ComarkPlugin {
+  const pages = new Map(options?.pages?.map((page) => [foldWikiTitle(page.title), page.slug]))
   const scoped = (path: string): string => {
     const url = new URL(path, 'https://wiki.invalid')
-    if (isNonEmptyText(options.workspaceSlug)) {
+    if (isNonEmptyText(options?.workspaceSlug)) {
       url.searchParams.set('workspace', options.workspaceSlug)
     }
-    if (isNonEmptyText(options.projectId)) {
+    if (isNonEmptyText(options?.projectId)) {
       url.searchParams.set('projectId', options.projectId)
-    } else if (isNonEmptyText(options.workspaceSlug)) {
+    } else if (isNonEmptyText(options?.workspaceSlug)) {
       url.searchParams.set('scope', 'workspace')
     }
     return `${url.pathname}${url.search}${url.hash}`
@@ -231,7 +231,7 @@ const wikiLinks = function wikiLinks(options: MarkdownOptions): ComarkPlugin {
       (md) => {
         md.inline.ruler.before('link', 'projektor_wiki_link', (state, silent) => {
           if (
-            !options.pages ||
+            !options?.pages ||
             state.tokens.reduce((depth, token) => depth + wikiLinkNesting(token), INITIAL_LINK_DEPTH) >
               INITIAL_LINK_DEPTH ||
             state.src.slice(state.pos, state.pos + WIKI_LINK_PREFIX.length) !== WIKI_LINK_PREFIX
@@ -264,7 +264,7 @@ const wikiLinks = function wikiLinks(options: MarkdownOptions): ComarkPlugin {
  */
 export const renderMarkdownDocument = async function renderMarkdownDocument(
   markdown: string,
-  options: MarkdownOptions = {},
+  options?: MarkdownOptions,
 ): Promise<RenderedMarkdown> {
   const { rawHtml, toc } = await compileMarkdown(markdown, wikiLinks(options))
   return { html: sanitizeMarkdownHtml(rawHtml), toc }

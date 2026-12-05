@@ -1,7 +1,6 @@
 import { Predicate, Schema } from 'effect'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { normalizeIssue } from '#contracts/web-schemas/issues.ts'
 import { sortIssues } from '@/features/issues/components/board-utils.ts'
 import type { SortKey } from '@/features/issues/components/board-utils.ts'
 
@@ -49,16 +48,9 @@ export const workflowLocation = (workspace: string, view: WorkflowView, project?
   return `${ISSUES_PATH}?${query}`
 }
 
-export const orderedWorkflow = (
-  issues: IssuePage['items'],
-  sort: typeof WorkflowSort.Type,
-): ReturnType<typeof sortIssues> => {
+export const orderedWorkflow = (issues: IssuePage['items'], sort: typeof WorkflowSort.Type): Issue[] => {
   const { by, direction } = sortOptions[sort]
-  return sortIssues(
-    issues.map((issue) => normalizeIssue(issue)),
-    by,
-    direction,
-  )
+  return sortIssues(issues, by, direction)
 }
 
 export const workflowBucket = (issue: Pick<Issue, 'status_category' | 'status_key'>): string | undefined => {
@@ -66,5 +58,5 @@ export const workflowBucket = (issue: Pick<Issue, 'status_category' | 'status_ke
     return 'backlog'
   }
   // The migrated status catalog stores review in the in-progress category.
-  return issue.status_key === 'in_review' ? 'in_review' : (issue.status_category ?? undefined)
+  return issue.status_key === 'in_review' ? 'in_review' : issue.status_category
 }

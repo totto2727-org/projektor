@@ -73,8 +73,7 @@ describe('shared metrics migrated SQLite reads', () => {
       autonomyRatio: distribution(0.5),
       bugShareOverTime: [
         { bucketStart: '1970-01-02', bugCount: 1, bugSharePercent: 1, total: 1 },
-        // oxlint-disable-next-line unicorn/no-null -- An empty sample returns null for undefined metric statistics.
-        { bucketStart: '1970-01-03', bugCount: 0, bugSharePercent: null, total: 0 },
+        { bucketStart: '1970-01-03', bugCount: 0, total: 0 },
       ],
       bugTypeTracked: true,
       cfdOverTime: [
@@ -88,11 +87,7 @@ describe('shared metrics migrated SQLite reads', () => {
       leadTime: distribution(50),
       leadTimeExcluded: 0,
       reviewLatency: distribution(20),
-      reviewLatencyOverTime: [
-        { bucketStart: '1970-01-02', p50: 20 },
-        // oxlint-disable-next-line unicorn/no-null -- An empty sample returns null for undefined metric statistics.
-        { bucketStart: '1970-01-03', p50: null },
-      ],
+      reviewLatencyOverTime: [{ bucketStart: '1970-01-02', p50: 20 }, { bucketStart: '1970-01-03' }],
       throughputOverTime: [
         { bucketStart: '1970-01-02', count: 1 },
         { bucketStart: '1970-01-03', count: 0 },
@@ -115,6 +110,30 @@ describe('shared metrics migrated SQLite reads', () => {
     expect(result.throughputOverTime.at(-1)).toStrictEqual({ bucketStart: '1969-12-29', count: 2 })
   })
 
+  test('reports a zero bug share for an untyped completion without a review sample', async () => {
+    const { db } = metricFixture()
+    const result = await runTestEffect(
+      getFlowMetrics(db, 'wa', { granularity: 'day', projectId: 'pa', since: 0, until: DAY - 1 }, now),
+    )
+    expect(result.bugShareOverTime).toStrictEqual([
+      { bucketStart: '1970-01-01', total: 1, bugCount: 0, bugSharePercent: 0 },
+    ])
+    expect(result.reviewLatencyOverTime).toStrictEqual([{ bucketStart: '1970-01-01' }])
+    expect(result.humanInterventions).toStrictEqual(distribution(0))
+  })
+
+  test('retains measured zero durations but omits ratio samples with a zero denominator', async () => {
+    const { db, sqlite } = metricFixture()
+    sqlite.exec("UPDATE issues SET ready_at = done_at, claimed_at = done_at WHERE id = 'old'")
+    const result = await runTestEffect(
+      getFlowMetrics(db, 'wa', { granularity: 'day', projectId: 'pa', since: 0, until: DAY - 1 }, now),
+    )
+    expect(result.leadTime).toStrictEqual(distribution(0))
+    expect(result.cycleTime).toStrictEqual(distribution(0))
+    expect(result.flowEfficiency).toStrictEqual({ count: 0 })
+    expect(result.autonomyRatio).toStrictEqual({ count: 0 })
+  })
+
   test('clamps partial weekly edges and returns empty data without cross-workspace leakage', async () => {
     const { db } = metricFixture()
     const partial = await runTestEffect(
@@ -129,8 +148,7 @@ describe('shared metrics migrated SQLite reads', () => {
     const foreign = await runTestEffect(
       getFlowMetrics(db, 'wa', { granularity: 'day', projectId: 'pb', since: DAY, until: now }, now),
     )
-    // oxlint-disable-next-line unicorn/no-null -- An empty sample returns null for undefined metric statistics.
-    expect(foreign.leadTime).toStrictEqual({ avg: null, count: 0, p50: null, p90: null })
+    expect(foreign.leadTime).toStrictEqual({ count: 0 })
     expect(foreign.agingWip).toStrictEqual([])
     expect(foreign.factoryHealth).toStrictEqual({
       abandonedClaims: 0,
@@ -152,10 +170,11 @@ describe('claim activity and contention', () => {
     insert.run('docs', 'wa', 'future-open', 'docs/a.md', DAY + 2, DAY + 3)
     insert.run('end', 'wa', 'done', 'z.ts', now, now + 1)
     insert.run('before', 'wa', 'done', 'outside.ts', DAY - 1, DAY)
-    // oxlint-disable-next-line unicorn/no-null -- An unreleased claim has SQL NULL in released_at.
-    insert.run('foreign-claim', 'wb', 'foreign', 'foreign.ts', DAY, null)
-    // oxlint-disable-next-line unicorn/no-null -- An unreleased claim has SQL NULL in released_at.
-    insert.run('other-claim', 'wa', 'other-project', 'other.ts', DAY, null)
+    const insertOpen = sqlite.prepare(
+      'INSERT INTO issue_file_claims (id,workspace_id,issue_id,path,claimed_at) VALUES (?,?,?,?,?)',
+    )
+    insertOpen.run('foreign-claim', 'wb', 'foreign', 'foreign.ts', DAY)
+    insertOpen.run('other-claim', 'wa', 'other-project', 'other.ts', DAY)
     const result = await runTestEffect(getCodeHeatmap(db, 'wa', { projectId: 'pa', since: DAY, until: now }, now))
     expect(result).toStrictEqual({
       entries: [

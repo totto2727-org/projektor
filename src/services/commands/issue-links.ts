@@ -50,7 +50,7 @@ const canonicalize = function canonicalize(
   type: z.infer<typeof CreateIssueLinkSchema>['type'],
 ): { source: string; target: string; type: StoredLinkType } {
   if (source === target) {
-    throw new ValidationError(validationIssues(['An issue cannot link to itself'], {}))
+    throw new ValidationError(validationIssues(['An issue cannot link to itself']))
   }
   if (type === 'blocked_by') {
     return { source: target, target: source, type: 'blocks' }

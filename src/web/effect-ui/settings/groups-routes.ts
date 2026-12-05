@@ -1,4 +1,4 @@
-import { Effect, Option, Schema, String } from 'effect'
+import { Effect, Schema, String } from 'effect'
 import { HttpServerRequest } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
 
@@ -94,10 +94,13 @@ export const createGroup = groupMutation(createForm, (client, { name }) =>
 export const renameGroup = groupMutation(renameForm, (client, { groupId, name }) =>
   groupCommands.updateGroup(client, groupId, { name: name.trim() }),
 )
-const nonEmpty = Option.liftPredicate(String.isNonEmpty)
 export const describeGroup = groupMutation(descriptionForm, (client, { groupId, description }) => {
-  const summary = nonEmpty(description.trim())
-  return groupCommands.updateGroup(client, groupId, { description: Option.getOrNull(summary) })
+  const summary = description.trim()
+  return groupCommands.updateGroup(
+    client,
+    groupId,
+    String.isEmpty(summary) ? { clear: ['description'] } : { description: summary },
+  )
 })
 export const deleteGroup = groupMutation(deleteForm, (client, { groupId }) =>
   groupCommands.deleteGroup(client, groupId),

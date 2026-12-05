@@ -1,6 +1,7 @@
 import { Predicate, Schema } from 'effect'
 import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
+import { ApiSharedIssue } from '#contracts/api-public.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { fixtureUuid } from '#tests/fixture-uuid.ts'
 import { runTestEffect, runIndexedInOrder } from '#tests/run-effect.ts'
@@ -190,7 +191,7 @@ describe('share scope and public responses', () => {
     expect(res.status).toBe(404)
   })
 
-  test<ShareTokenTestContext>('handles GET /api/share/:token returns project_key, project_name, and status_name', async ({
+  test<ShareTokenTestContext>('keeps public project data and stored body while omitting missing status and assignee', async ({
     issueFixture: { issueId, slug, token },
   }) => {
     const createRes = await fetchNativeApi(`http://localhost/api/issues/${issueId}/share`, {
@@ -201,18 +202,10 @@ describe('share scope and public responses', () => {
 
     const res = await fetchNativeApi(`http://localhost/api/share/${shareToken}`)
     expect(res.status).toBe(200)
-    const data = await readNativeJson(
-      res,
-      Schema.Struct({
-        expires_at: Schema.Number,
-        project_key: Schema.Union([Schema.String, Schema.Null]),
-        project_name: Schema.Union([Schema.String, Schema.Null]),
-        status_name: Schema.Union([Schema.String, Schema.Null]),
-      }),
-    )
-    expect(data.project_key).toBe('PROJ')
-    expect(data.project_name).toBeDefined()
-    expect('status_name' in data).toBe(true)
+    const data = await readNativeJson(res, ApiSharedIssue)
+    expect(data).toMatchObject({ body: '', project_key: 'PROJ', project_name: 'Test Project' })
+    const missing = ['status_name', 'status_category', 'assignee_name']
+    expect(missing.filter((field) => Object.hasOwn(data, field))).toStrictEqual([])
     expect(data.expires_at).toSatisfy(Predicate.isNumber)
   })
 
@@ -330,22 +323,22 @@ describe('public share fields and revocation', () => {
     expect(res.status).toBe(200)
     const dataShape = Schema.Struct({
       brand: Schema.Struct({
-        accent: Schema.Union([Schema.String, Schema.Null]),
-        displayName: Schema.Union([Schema.String, Schema.Null]),
-        logoUrl: Schema.Union([Schema.String, Schema.Null]),
+        accent: Schema.optionalKey(Schema.String),
+        displayName: Schema.optionalKey(Schema.String),
+        logoUrl: Schema.optionalKey(Schema.String),
       }),
     })
     const data = await readNativeJson(res, dataShape)
     expect(data.brand.displayName).toBe('Acme Tracker')
     expect(data.brand.accent).toBe('#ff8800')
-    expect(data.brand.logoUrl).toBeNull()
+    expect(data.brand).not.toHaveProperty('logoUrl')
   })
 })
 
 describe('shared workspace branding', () => {
   beforeEach<ShareTokenTestContext>(seedShareContext)
 
-  test<ShareTokenTestContext>('covers PROJ-762: GET /api/share/:token returns a null-fielded brand when the workspace has none set', async ({
+  test<ShareTokenTestContext>('covers PROJ-762: GET /api/share/:token omits unset brand overrides', async ({
     issueFixture: { issueId, slug, token },
   }) => {
     const createRes = await fetchNativeApi(`http://localhost/api/issues/${issueId}/share`, {
@@ -358,13 +351,13 @@ describe('shared workspace branding', () => {
     expect(res.status).toBe(200)
     const dataShape = Schema.Struct({
       brand: Schema.Struct({
-        accent: Schema.Union([Schema.String, Schema.Null]),
-        displayName: Schema.Union([Schema.String, Schema.Null]),
+        accent: Schema.optionalKey(Schema.String),
+        displayName: Schema.optionalKey(Schema.String),
       }),
     })
     const data = await readNativeJson(res, dataShape)
-    expect(data.brand.displayName).toBeNull()
-    expect(data.brand.accent).toBeNull()
+    expect(data.brand).not.toHaveProperty('displayName')
+    expect(data.brand).not.toHaveProperty('accent')
   })
 
   test('review finding 1: GET /api/share/:token/logo serves the workspace logo with no auth', async () => {
@@ -388,7 +381,7 @@ describe('shared workspace branding', () => {
 
     const shareRes = await fetchNativeApi(`http://localhost/api/share/${shareToken}`)
     const shareDataShape = Schema.Struct({
-      brand: Schema.Struct({ logoUrl: Schema.Union([Schema.String, Schema.Null]) }),
+      brand: Schema.Struct({ logoUrl: Schema.String }),
     })
     const shareData = await readNativeJson(shareRes, shareDataShape)
     expect(shareData.brand.logoUrl).toBe(`/api/share/${shareToken}/logo`)

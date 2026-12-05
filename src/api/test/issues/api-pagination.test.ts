@@ -75,11 +75,11 @@ describe('issues API', () => {
 
     const { page: first } = await listIssues('http://localhost/api/issues?limit=2')
     expect(first.items).toHaveLength(2)
-    expect(first.nextCursor).not.toBeNull()
+    expect(first.nextCursor).toSatisfy(isNonEmptyText)
 
     const { page: second } = await listIssues(`http://localhost/api/issues?limit=2&cursor=${first.nextCursor}`)
     expect(second.items).toHaveLength(1)
-    expect(second.nextCursor).toBeNull()
+    expect(second).not.toHaveProperty('nextCursor')
   })
 
   // PROJ-248: seeds 35 issues sequentially; full-suite contention pushes this past the 5s default
@@ -89,11 +89,11 @@ describe('issues API', () => {
     // No explicit limit → the service default (30) applies, with a cursor for the rest.
     const { page: first } = await listIssues('http://localhost/api/issues')
     expect(first.items).toHaveLength(30)
-    expect(first.nextCursor).not.toBeNull()
+    expect(first.nextCursor).toSatisfy(isNonEmptyText)
 
     const { page: second } = await listIssues(`http://localhost/api/issues?cursor=${first.nextCursor}`)
     expect(second.items).toHaveLength(5)
-    expect(second.nextCursor).toBeNull()
+    expect(second).not.toHaveProperty('nextCursor')
   }, 15_000)
 
   test('reports the real total match count, not just the loaded page size (PROJ-303)', async () => {
@@ -109,7 +109,7 @@ describe('issues API', () => {
 
     // PROJ-857: later pages skip the COUNT(*) — the client keeps the first page's total.
     const { page: second } = await listIssues(`http://localhost/api/issues?cursor=${first.nextCursor}`)
-    expect(second.total).toBeNull()
+    expect(second).not.toHaveProperty('total')
     expect(second.items).toHaveLength(5)
   })
 

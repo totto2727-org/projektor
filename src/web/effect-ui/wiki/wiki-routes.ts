@@ -9,6 +9,7 @@ import type { document as viteDocument } from 'virtual:effect/ui/document'
 
 import { isInteractiveBrowserSession } from '#contracts/api-auth.ts'
 import { HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+import { wikiRevisionAt } from '#contracts/inputs/wiki.ts'
 import {
   Created,
   Deleted,
@@ -102,9 +103,10 @@ const renderWikiMarkdown = (seed: Seed, source: string): Effect.Effect<RenderedM
 const wikiResponse = (
   document: typeof viteDocument,
   rendered: HtmlServer.Rendered<unknown>,
-  { markdown, status }: { markdown?: RenderedMarkdown; status?: number } = {},
+  options?: { markdown?: RenderedMarkdown; status?: number },
 ): Effect.Effect<HttpServerResponse.HttpServerResponse> =>
   Effect.gen(function* () {
+    const markdown = options?.markdown
     if (Array.isReadonlyArrayNonEmpty(rendered.failures)) {
       yield* Effect.logError('Wiki page failed to render.', rendered.failures)
       return errorResponse(HTTP_INTERNAL_SERVER_ERROR, 'Unable to render wiki.')
@@ -121,7 +123,7 @@ const wikiResponse = (
         )
       : rendered.html
     return HttpServerResponse.text(document({ ...rendered, html }), {
-      status,
+      status: options?.status,
       contentType: 'text/html',
       headers: HEADERS,
     })
@@ -214,12 +216,13 @@ const supplementalPage = (
       )
       return yield* wikiResponse(document, rendered)
     }
-    const { draft } = yield* runBrowserCommand(context, ({ core, proof }) =>
+    const draftState = yield* runBrowserCommand(context, ({ core, proof }) =>
       coreResult(DraftState, core.webWikiDraft(proof, slugValue)),
     )
-    if (Predicate.isNullish(draft)) {
+    if (draftState.kind === 'missing') {
       return yield* new ScopeError(HTTP_NOT_FOUND, 'No saved draft found.')
     }
+    const { draft } = draftState
     const markdown = yield* renderWikiMarkdown(seed, draft.content)
     const rendered = yield* HtmlServer.renderToHtml(
       WikiDraftPreview,
@@ -249,13 +252,10 @@ const updatePage = Effect.fn('Web.wiki.updatePage')(function* (
   }
   const slugValue = values.slug
   const path = `/wiki/${encodeURIComponent(slugValue)}`
-  const precondition = {
-    // oxlint-disable-next-line unicorn/no-null -- The Core draft precondition requires null when no draft head exists.
-    expectedDraftRevision: revision.expectedDraftRevision || null,
-  }
+  const draftPrecondition = wikiRevisionAt(revision.expectedDraftRevision || undefined)
   if (revision.intent === 'discard-draft') {
     yield* runBrowserCommand(context, ({ core, proof }) =>
-      coreResult(DraftRevision, core.webDiscardWikiDraft(proof, slugValue, precondition)),
+      coreResult(DraftRevision, core.webDiscardWikiDraft(proof, slugValue, { draftPrecondition })),
     )
     return `${path}/edit`
   }
@@ -264,9 +264,8 @@ const updatePage = Effect.fn('Web.wiki.updatePage')(function* (
   const payload = {
     title: edit.title,
     content: edit.content,
-    // oxlint-disable-next-line unicorn/no-null -- The Core editor contract requires null when no base revision exists.
-    baseRevisionId: revision.baseRevisionId || null,
-    ...precondition,
+    baseRevisionId: revision.baseRevisionId || undefined,
+    draftPrecondition,
   }
   if (revision.intent === 'save-draft') {
     yield* runBrowserCommand(context, ({ core, proof }) =>
@@ -291,7 +290,7 @@ const createPage = Effect.fn('Web.wiki.createPage')(function* (
       Created,
       core.webCreateWikiPage(proof, {
         ...input,
-        ...(Predicate.isNotNullish(context.projectId) ? { projectId: context.projectId } : {}),
+        ...(Predicate.isNotNullish(context.projectId) ? { projectId: context.projectId } : undefined),
       }),
     ),
   )
@@ -378,8 +377,7 @@ const movePage = Effect.fn('Web.wiki.movePage')(function* (client: BrowserComman
   const { core, proof } = client
   return yield* coreResult(
     Ok,
-    // oxlint-disable-next-line unicorn/no-null -- The Core update contract requires null to move a page to the root.
-    core.webUpdateWikiPage(proof, id, { parentId: String.isEmpty(parentId) ? null : parentId }),
+    core.webUpdateWikiPage(proof, id, { parent: parentId ? { kind: 'page', parentId } : { kind: 'root' } }),
   )
 })
 

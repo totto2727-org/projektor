@@ -1,16 +1,17 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { and, asc, eq, sql } from 'drizzle-orm'
-import { Effect, String, Array, Predicate, Number } from 'effect'
+import { Effect, Array, Predicate, Number } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { ListMessagesSchema, PostMessageSchema } from '#contracts/inputs/agent-messages.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochMilliseconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
 
 import { assertIssueAccess } from './access.ts'
 import { assertAgentSessionAccess, touchAgentHeartbeatIfLive } from './agent-identity.ts'
-import { ForbiddenError, ValidationError } from './errors.ts'
+import { ForbiddenError, NotFoundError, ValidationError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 
 const coordinationUuid = SecureRandom.SecureRandom.use((service) => service.uuidV4()).pipe(
@@ -82,20 +83,23 @@ export const buildPostMessageStatements = Effect.fn('buildPostMessageStatements'
   })
 })
 
-type AgentMessage = Pick<
-  typeof schema.agentMessages.$inferSelect,
-  'id' | 'createdAt' | 'workspaceId' | 'scope' | 'agentId' | 'body'
->
+type AgentMessageRow = typeof schema.agentMessages.$inferSelect
+type AgentMessage = Omit<AgentMessageRow, 'agentId'> & { agentId?: string }
+
+const readAgentMessage = ({ agentId, ...message }: AgentMessageRow): AgentMessage => ({
+  ...message,
+  ...(Predicate.isNotNullish(agentId) && { agentId }),
+})
 
 interface MessagePage {
   items: AgentMessage[]
-  nextCursor: string | null
+  nextCursor?: string
 }
 
 export const postMessage = Effect.fn('postMessage')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<AgentMessage | undefined, unknown> {
+): Effect.fn.Return<AgentMessage, unknown> {
   const result = PostMessageSchema.safeParse(raw)
   if (!result.success) {
     return yield* Effect.fail(new ValidationError(flattenError(result.error)))
@@ -111,7 +115,7 @@ export const postMessage = Effect.fn('postMessage')(function* (
   }
 
   // If agentId given, verify the agent session belongs to this workspace
-  if (Predicate.isNotNullish(agentId) && String.isNonEmpty(agentId)) {
+  if (isNonEmptyText(agentId)) {
     yield* Effect.promise(async () => assertAgentSessionAccess(ctx, agentId))
 
     // PROJ-929: refresh the poster's heartbeat, live sessions only.
@@ -140,7 +144,10 @@ export const postMessage = Effect.fn('postMessage')(function* (
     orm.select().from(schema.agentMessages).where(eq(schema.agentMessages.id, id)).get(),
   )
 
-  return row
+  if (!row) {
+    return yield* Effect.fail(new NotFoundError('Agent message not found'))
+  }
+  return readAgentMessage(row)
 }, Effect.uninterruptible)
 
 // Messages sharing a timestamp advance by ID in the same ascending order as the query.
@@ -184,8 +191,7 @@ export const listMessages = async function listMessages(ctx: ServiceCtx, raw: un
   const items = hasMore ? Array.take(rows, limit) : rows
   const lastItem = items.at(LAST_ITEM_OFFSET)
   return {
-    items,
-    // oxlint-disable-next-line unicorn/no-null -- Message pagination returns nextCursor as null on the final page.
-    nextCursor: hasMore && lastItem ? `${lastItem.createdAt}:${lastItem.id}` : null,
+    items: items.map((row) => readAgentMessage(row)),
+    ...(hasMore && lastItem && { nextCursor: `${lastItem.createdAt}:${lastItem.id}` }),
   }
 }

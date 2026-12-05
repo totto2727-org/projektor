@@ -1,6 +1,6 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { and, eq } from 'drizzle-orm'
-import { Array, Option, Predicate, Effect } from 'effect'
+import { Array, Predicate, Effect } from 'effect'
 import type { Schema, Types } from 'effect'
 
 import * as groups from '#commands/groups.ts'
@@ -12,9 +12,7 @@ import type { ApiError, ScopeError } from '#contracts/errors.ts'
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import {
-  ConnectorsSchema,
   CreatedGroupSchema,
-  McpInfoSchema,
   NewTokenSchema,
   SettingsGroupsSchema,
   SettingsOkSchema,
@@ -43,8 +41,6 @@ type SettingsCommand<R, Args extends unknown[] = []> = (proof: BrowserCommand, .
 interface SettingsHandlers<R> {
   webSettingsGroups: (request: WebRequest, workspaceId: string) => CoreReply<R>
   webSettingsTokens: SettingsCommand<R>
-  webSettingsConnectors: SettingsCommand<R>
-  webSettingsMcp: SettingsCommand<R>
   webCreateGroup: SettingsCommand<R, [input: unknown]>
   webUpdateGroup: SettingsCommand<R, [groupId: string, input: unknown]>
   webDeleteGroup: SettingsCommand<R, [groupId: string]>
@@ -128,7 +124,7 @@ const makeSettingsGroupsHandler = function makeSettingsGroupsHandler<R>(
             const isAdmin = admin(workspace.role)
             const [rows, members] = yield* Effect.all(
               [
-                groupQueries.listGroups(env.DB, workspaceId, isAdmin ? {} : { memberUserId: scope.user.id }),
+                groupQueries.listGroups(env.DB, workspaceId, isAdmin ? undefined : scope.user.id),
                 listWorkspaceMembers(env.DB, workspaceId),
               ],
               { concurrency: 2 },
@@ -174,7 +170,7 @@ const makeSettingsGroupsHandler = function makeSettingsGroupsHandler<R>(
 
 const makeSettingsReadHandlers = function makeSettingsReadHandlers<R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
-): Pick<SettingsHandlers<R>, 'webSettingsGroups' | 'webSettingsTokens' | 'webSettingsConnectors' | 'webSettingsMcp'> {
+): Pick<SettingsHandlers<R>, 'webSettingsGroups' | 'webSettingsTokens'> {
   return {
     webSettingsGroups: makeSettingsGroupsHandler(envSource),
     webSettingsTokens: (proof: BrowserCommand): CoreReply<R> =>
@@ -184,11 +180,7 @@ const makeSettingsReadHandlers = function makeSettingsReadHandlers<R>(
           SettingsTokensSchema,
           Effect.gen(function* () {
             const { ctx, workspace } = yield* readContext(env, proof)
-            const tokens = admin(ctx.role)
-              ? yield* listWorkspaceTokenMetadata(env.DB, ctx.workspaceId).pipe(
-                  Effect.map((rows) => rows.map((row) => ({ ...row, scopes: JSON.stringify(row.scopes) }))),
-                )
-              : []
+            const tokens = admin(ctx.role) ? yield* listWorkspaceTokenMetadata(env.DB, ctx.workspaceId) : []
             const grants = yield* Effect.tryPromise({
               catch: publicDomainFailure,
               try: async () => {
@@ -196,50 +188,13 @@ const makeSettingsReadHandlers = function makeSettingsReadHandlers<R>(
                 return listConnectorGrants(provider.oauthApi(env), ctx.userId, ctx.workspaceId)
               },
             })
-            const info = yield* Effect.try({
-              catch: publicDomainFailure,
-              try: () => workspaces.getWorkspaceMcpInfo(ctx, workspace, apiOrigin),
-            }).pipe(Effect.option)
-            return fieldsInOrder([
-              ['tokens', tokens],
-              ['tokensDenied', !admin(ctx.role)],
-              ['grants', grants],
-              ['connectorsDenied', false],
-              // oxlint-disable-next-line unicorn/no-null -- The settings RPC includes a null info field when MCP discovery fails.
-              ['info', Option.isSome(info) ? info.value : null],
-            ])
+            return {
+              tokens,
+              tokensDenied: !admin(ctx.role),
+              grants,
+              mcpUrl: workspaces.workspaceMcpUrl(apiOrigin, workspace.id),
+            }
           }).pipe(Effect.mapError(publicWebFailure)),
-        ),
-      ),
-    webSettingsConnectors: (proof: BrowserCommand): CoreReply<R> =>
-      Effect.flatMap(envSource, (env) =>
-        coreReply(
-          'webSettingsConnectors',
-          ConnectorsSchema,
-          Effect.gen(function* () {
-            const { ctx } = yield* readContext(env, proof)
-            return yield* Effect.tryPromise({
-              catch: publicDomainFailure,
-              try: async () => {
-                const provider = await import('#services/oauth-provider.ts')
-                return listConnectorGrants(provider.oauthApi(env), ctx.userId, ctx.workspaceId)
-              },
-            })
-          }),
-        ),
-      ),
-    webSettingsMcp: (proof: BrowserCommand): CoreReply<R> =>
-      Effect.flatMap(envSource, (env) =>
-        coreReply(
-          'webSettingsMcp',
-          McpInfoSchema,
-          Effect.gen(function* () {
-            const { ctx, workspace } = yield* readContext(env, proof)
-            return yield* Effect.try({
-              catch: publicDomainFailure,
-              try: () => workspaces.getWorkspaceMcpInfo(ctx, workspace, apiOrigin),
-            })
-          }),
         ),
       ),
   }
@@ -247,7 +202,7 @@ const makeSettingsReadHandlers = function makeSettingsReadHandlers<R>(
 
 const makeSettingsMutationHandlers = function makeSettingsMutationHandlers<R>(
   envSource: Effect.Effect<CoreEnvironment, never, R>,
-): Omit<SettingsHandlers<R>, 'webSettingsGroups' | 'webSettingsTokens' | 'webSettingsConnectors' | 'webSettingsMcp'> {
+): Omit<SettingsHandlers<R>, 'webSettingsGroups' | 'webSettingsTokens'> {
   const mutation = function mutation<S extends Schema.Top, A>(
     { name, codec }: { name: string; codec: S },
     proof: BrowserCommand,

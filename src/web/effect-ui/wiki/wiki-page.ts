@@ -23,19 +23,20 @@ const createSlug = (title: string): string =>
 const Editor = Html.component({
   name: 'WikiEditor',
   props: Props,
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: (page) => page.model,
   view: (html) => {
     const { seed } = html.props
-    const { page } = seed
+    const { page, draft } = seed
     const create = seed.mode === 'create'
     const path = create ? '/wiki/new' : `${wikiPagePath(seed.slug)}/edit`
     const action = wikiHref(seed, path)
-    const title = seed.draft?.title ?? page?.title ?? seed.createTitle
-    const body = seed.draft?.content ?? page?.content ?? ''
+    const title = draft?.title ?? page?.title ?? seed.createTitle
+    const body = draft?.content ?? page?.content ?? ''
+    const baseRevisionId = draft ? draft.baseRevisionId : page?.revisionId
     return html.form
       .attr('method', 'post')
       .attr('action', action)
@@ -56,7 +57,7 @@ const Editor = Html.component({
         html.input
           .attr('type', 'hidden')
           .attr('name', 'baseRevisionId')
-          .attr('value', page?.revisionId ?? ''),
+          .attr('value', baseRevisionId ?? ''),
         html.input
           .attr('type', 'hidden')
           .attr('name', 'expectedDraftRevision')
@@ -73,7 +74,7 @@ const Editor = Html.component({
               .attr('name', 'intent')
               .attr('value', 'save-draft')
               .children('Save private draft'),
-        create || !seed.draft
+        create || !draft
           ? undefined
           : html.button
               .attr('type', 'submit')
@@ -103,10 +104,10 @@ export const WikiRecovery = Html.component({
     content: Schema.String,
     returnTo: Schema.String,
   }),
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: (page) => page.model,
   head: () => [Head.title('Wiki changes not saved · Projektor'), HtmlHead.lang('en')],
   view: (html) => {
@@ -135,10 +136,10 @@ const trashHeading = (result: WikiTrashResult): string =>
 export const WikiTrashReceipt = Html.component({
   name: 'WikiTrashReceipt',
   props: Schema.Struct({ result: wikiTrashResult, undo: Schema.String, back: Schema.String }),
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: (page) => page.model,
   head: ({ props: { result } }) => [Head.title(`${trashHeading(result)} · Projektor`), HtmlHead.lang('en')],
   view: (html) => {
@@ -174,10 +175,10 @@ const moveParents = (tree: Seed['tree'], pageId: string): Seed['tree'] =>
 const MoveForm = Html.component({
   name: 'WikiMoveForm',
   props: MoveProps,
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: (page) => page.model,
   view: (html) => {
     const { page, tree, ...scope } = html.props
@@ -211,10 +212,10 @@ const MoveForm = Html.component({
 const WikiManagement = Html.component({
   name: 'WikiManagement',
   props: Schema.Struct({ ...MoveProps.fields, ...managementFlags }),
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: (page) => page.model,
   view: (html) => {
     const { page, canWrite, canTrash, ...scope } = html.props
@@ -260,10 +261,10 @@ const WikiManagement = Html.component({
 export const WikiPage = Html.component({
   name: 'ProjektorWiki',
   props: Schema.Struct({ ...Props.fields, toc: WikiToc, ...managementFlags, canAttach: Schema.Boolean }),
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: (page) => page.model,
   head: ({ props: { seed } }) => [Head.title(`${seed.page?.title ?? 'Wiki'} · Projektor`), HtmlHead.lang('en')],
   view: (html) => {

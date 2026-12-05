@@ -14,9 +14,9 @@ export const flowMetricsTools: MCPTool[] = [
       'attention, not an agent-vs-human split), volume-over-time (wipOverTime, throughputOverTime, cfdOverTime, ' +
       'arrivalVsCompletionOverTime, bugShareOverTime, bugTypeTracked), and factoryHealth ' +
       '(leaseExpiries, abandonedClaims, gateRejections, wipCapPressure) metrics for a project. ' +
-      'Full definitions: /projektor/agents/flow-metrics/. Two easily-confused pairs: autonomyRatio divides by ' +
-      'cycleTime (claimed→done) while flowEfficiency divides by leadTime (ready→done), so ' +
-      "flowEfficiency is always ≤ autonomyRatio when there's a ready→claimed queue; and " +
+      'Statistics without samples are omitted. For each issue, autonomyRatio divides lease time by ' +
+      'cycleTime (claimed→done) while flowEfficiency divides it by leadTime (ready→done). ' +
+      'A nonpositive denominator contributes no ratio sample. ' +
       "bugTypeTracked:false (no 'bug' task type in the workspace) is distinct from a genuine " +
       '0% bug share. Bucketing defaults to weekly (current ISO week plus the preceding 5 ' +
       "weeks); pass granularity: 'day' for daily buckets.",

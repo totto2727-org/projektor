@@ -5,7 +5,6 @@ import { Html, HtmlHead } from 'effect/ui/html'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 
 import {
-  EMPTY_MODEL,
   FeedbackIndexProps,
   FeedbackProjectSchema,
   NO_SUBMISSIONS,
@@ -18,10 +17,10 @@ import { CreateSourceForm } from './source-page.ts'
 export const FeedbackIndexPage = Html.component({
   name: 'ProjektorFeedbackIndex',
   props: FeedbackIndexProps,
-  model: EMPTY_MODEL,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: () => [Head.title('Feedback · Projektor'), HtmlHead.lang('en')],
   view: (html) => {
@@ -65,10 +64,10 @@ const ProjectChoice = Schema.Struct({
 export const PickFeedbackProject = Html.component({
   name: 'ProjektorPickFeedbackProject',
   props: Schema.Struct({ projects: Schema.Array(ProjectChoice) }),
-  model: EMPTY_MODEL,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: () => [Head.title('Feedback · Projektor'), HtmlHead.lang('en')],
   view: (html) => {
@@ -101,10 +100,10 @@ export const PickFeedbackProject = Html.component({
 export const FeedbackProblem = Html.component({
   name: 'ProjektorFeedbackProblem',
   props: Schema.Struct({ message: Schema.String }),
-  model: EMPTY_MODEL,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: () => [Head.title('Feedback request not completed · Projektor'), HtmlHead.lang('en')],
   view: (html) =>

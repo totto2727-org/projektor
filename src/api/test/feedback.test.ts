@@ -90,7 +90,12 @@ describe('feedback sources REST — source creation and listings', () => {
   })
 
   test.each([
-    { configuration: 'omitted', fields: {}, description: Schema.Null, allowedOrigins: Schema.Null },
+    {
+      configuration: 'omitted',
+      fields: {},
+      description: Schema.optionalKey(Schema.String),
+      allowedOrigins: Schema.optionalKey(Schema.Array(Schema.String)),
+    },
     {
       configuration: 'explicitly empty',
       fields: { description: '', allowedOrigins: [] },
@@ -116,6 +121,7 @@ describe('feedback sources REST — source creation and listings', () => {
     expect(created.status).toBe(201)
     const { id, token } = await readNativeJson(created, Schema.Struct({ id: Schema.String, token: Schema.String }))
     const createdAt = Schema.Int.check(Schema.isBetween({ minimum: start, maximum: currentEpochSeconds() }))
+    const revokedAt = Schema.optionalKey(Schema.Number)
 
     const res = await fetchNativeApi(url, { headers })
     expect(res.status).toBe(200)
@@ -130,11 +136,20 @@ describe('feedback sources REST — source creation and listings', () => {
           isActive: Schema.Boolean,
           tokenPreview: Schema.String,
           createdAt,
-          revokedAt: Schema.Null,
+          revokedAt,
         }),
       ).pipe(Schema.mutable),
     )
-    expect(list).toMatchObject([{ id, isActive: true, name: 'NPS' }])
+    expect(list).toStrictEqual([
+      {
+        id,
+        isActive: true,
+        name: 'NPS',
+        ...entry.fields,
+        tokenPreview: list[0].tokenPreview,
+        createdAt: list[0].createdAt,
+      },
+    ])
     expect(list[0].tokenPreview.length).toBeLessThan(token.length)
     expect(JSON.stringify(list)).not.toContain(token)
   })

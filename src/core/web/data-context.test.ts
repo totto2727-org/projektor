@@ -21,15 +21,11 @@ const project = {
   key: 'ALPHA',
   slug: 'alpha-project',
   name: 'Alpha',
-  // oxlint-disable-next-line unicorn/no-null -- The project row has no stored description.
-  description: null,
   workspace_id: 'wa',
   workspace_slug: 'alpha',
   workspace_name: 'Alpha',
   open_issue_count: 0,
   backlog_issue_count: 0,
-  // oxlint-disable-next-line unicorn/no-null -- SQL NULL denotes an active project.
-  archived_at: null,
   created_at: 1,
   updated_at: 1,
 }
@@ -68,9 +64,8 @@ describe('frontend application data authorization', () => {
     )
   })
 
-  test('authorizes workspace wiki rows with null project and project entities against the visible catalog', () => {
-    // oxlint-disable-next-line unicorn/no-null -- A workspace wiki has a SQL NULL project foreign key.
-    const wiki = { projectId: null, title: 'Workspace page' }
+  test('authorizes workspace data with no project and project entities against the visible catalog', () => {
+    const wiki = { projectId: undefined, title: 'Workspace page' }
     expect(authorizeDataEntity(scope, 'wa', wiki)).toBe(wiki)
     expect(authorizeDataEntity(scope, 'wa', { projectId: 'pa' })).toStrictEqual({ projectId: 'pa' })
     expect(() => authorizeDataEntity(scope, 'wa', { projectId: 'hidden' })).toThrow(

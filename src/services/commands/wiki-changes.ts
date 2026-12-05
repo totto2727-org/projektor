@@ -15,21 +15,21 @@ export interface WikiChangeEvent {
   id: string
   action: string
   pageId: string
-  slug: string | null
-  title: string | null
-  projectId: string | null
-  actorId: string | null
+  slug?: string
+  title?: string
+  projectId?: string
+  actorId?: string
   createdAt: number
   /*
    * PROJ-526: for a cascade delete's root event only — ids of every page removed by the
    * cascade, INCLUDING the root's own id (== `pageId`), capped at MAX_DELETED_PAGE_IDS.
-   * null for every non-cascade event, so a poller building a local mirror can evict
+   * absent for every non-cascade event, so a poller building a local mirror can evict
    * these ids without needing a separate activity row per descendant. Note: post-R14
    * (PROJ-496), "deleted" here means "trashed" — the pages are recoverable via
    * undelete_wiki_page within the retention window, so a poller should treat eviction
    * as provisional, not permanent.
    */
-  deletedPageIds: string[] | null
+  deletedPageIds?: string[]
   /*
    * PROJ-526: true when the cascade exceeded MAX_DELETED_PAGE_IDS and deletedPageIds was
    * truncated — deletedCount on the same event still reports the true total, so a poller
@@ -162,16 +162,12 @@ const toWikiChangeEvent = async function toWikiChangeEvent(
     id: row.id,
     action,
     pageId: row.entityId,
-    // oxlint-disable-next-line unicorn/no-null -- The change feed includes nullable event fields for incomplete historical activity.
-    slug: slug ?? null,
-    // oxlint-disable-next-line unicorn/no-null -- The change feed includes nullable event fields for incomplete historical activity.
-    title: title ?? null,
-    // oxlint-disable-next-line unicorn/no-null -- The change feed includes nullable event fields for incomplete historical activity.
-    projectId: eventProjectId ?? null,
-    actorId: row.actorId,
+    slug,
+    title,
+    projectId: eventProjectId,
+    actorId: row.actorId ?? undefined,
     createdAt: row.createdAt,
-    // oxlint-disable-next-line unicorn/no-null -- The change feed includes nullable event fields for incomplete historical activity.
-    deletedPageIds: deleted?.deletedPageIds ?? null,
+    deletedPageIds: deleted?.deletedPageIds,
     deletedPageIdsTruncated: deleted?.deletedPageIdsTruncated ?? false,
   }
 }

@@ -213,8 +213,9 @@ const verifyBrowserAttachmentMetadata = async (
     { headers },
   )
   expect(browserAttachments.status(), await browserAttachments.text()).toBe(HTTP_OK)
-  // oxlint-disable-next-line unicorn/no-null -- The HTTP attachment payload includes a nullable reviewStatus before selection.
-  expect(await browserAttachments.json()).toMatchObject([{ url: browserUrl, reviewStatus: null }])
+  const attachments = await readAcceptanceJson(browserAttachments, 'attachments')
+  expect(attachments).toMatchObject([{ url: browserUrl }])
+  expect(attachments[0]).not.toHaveProperty('reviewStatus')
 }
 
 const assertInvalidUrl = async (input: Locator, submit: Locator): Promise<void> => {
@@ -533,7 +534,7 @@ const verifyTerminalIssueTransitions = async ({
         attachmentFixtures.filter((entry) => entry.filename !== ordinaryLabel),
         async (attachment): Promise<void> => {
           const review = await request.patch(`http://127.0.0.1:4392/api/files/${attachment.id}/review-status`, {
-            data: { issueId: issue.id, status: 'in_review' },
+            data: { issueId: issue.id, action: { kind: 'set', status: 'in_review' } },
             headers,
           })
           expect(review.status(), await review.text()).toBe(HTTP_OK)
@@ -553,12 +554,10 @@ const verifyTerminalIssueTransitions = async ({
       await runInOrder(attachmentFixtures, async (attachment): Promise<void> => {
         const metadata = await request.get(`http://127.0.0.1:4392/api/files/${attachment.id}/metadata`, { headers })
         expect(metadata.status(), await metadata.text()).toBe(HTTP_OK)
-        expect(await metadata.json()).toMatchObject({
-          id: attachment.id,
-          filename: attachment.filename,
-          // oxlint-disable-next-line unicorn/no-null -- Cancellation and ordinary attachments retain an explicit cleared reviewStatus on the API.
-          reviewStatus: terminal.key === 'done' && attachment.filename !== ordinaryLabel ? 'done' : null,
-        })
+        const stored = await readAcceptanceJson(metadata, 'attachmentMetadata')
+        expect(stored).toMatchObject({ id: attachment.id, filename: attachment.filename })
+        const expectedStatus = terminal.key === 'done' && attachment.filename !== ordinaryLabel ? 'done' : undefined
+        expect(stored.reviewStatus).toBe(expectedStatus)
         await expect(issueAttachments(page).getByRole('link', { exact: true, name: attachment.filename })).toBeVisible()
         await expect(status(attachment.filename)).toHaveCount(NO_MATCHES)
         const assertion =

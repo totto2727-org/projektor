@@ -41,6 +41,8 @@ describe('acquiring and releasing leases', () => {
     const lease = await readNativeJson(res, Schema.Struct({ agentSessionId: Schema.String, issueId: Schema.String }))
     expect(lease.issueId).toBe(issue.id)
     expect(lease.agentSessionId).toBe(agent)
+    expect(lease).not.toHaveProperty('releasedAt')
+    expect(lease).not.toHaveProperty('releaseReason')
   })
 
   test('rejects a second claim while the first holder is live', async () => {

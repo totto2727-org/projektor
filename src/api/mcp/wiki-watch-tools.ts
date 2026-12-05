@@ -59,7 +59,7 @@ export const wikiWatchTools: MCPTool[] = [
     async handler(_input, ctx) {
       return wikiWatchersService.listWikiWatches(ctx)
     },
-    inputSchema: objectInputSchema({}),
+    inputSchema: objectInputSchema(),
     name: 'list_wiki_watches',
   },
   {
@@ -104,23 +104,24 @@ export const wikiWatchTools: MCPTool[] = [
       "is watching (directly or via a subtree watch). A `deleted` entry's slug/title/" +
       'projectId reflect the page as it was just before deletion (the row itself is gone).',
     async handler(input, ctx) {
-      const { cursor, ...rest } = Predicate.isObject(input) ? input : {}
+      const { cursor, ...rest } = input
       // Null / "" mean "no cursor", not "since the epoch".
-      if (Predicate.isNotNullish(cursor) && !(Predicate.isString(cursor) && String.isEmpty(cursor))) {
-        rest.since = Number(cursor)
-      }
-      if (Predicate.isNullish(rest.since) || Number.isNaN(rest.since)) {
+      const filters =
+        Predicate.isNullish(cursor) || (Predicate.isString(cursor) && String.isEmpty(cursor))
+          ? rest
+          : { ...rest, since: Number(cursor) }
+      if (Predicate.isNullish(filters.since) || Number.isNaN(filters.since)) {
         throw new ValidationError(
           validationIssues([], { since: ['pass since (unix seconds) or cursor from a previous `next`'] }),
         )
       }
-      const result = await wikiWatchersService.listWikiChanges(ctx, rest)
+      const result = await wikiWatchersService.listWikiChanges(ctx, filters)
       /*
        * `next` is present whenever the cursor moved (even if every row in the batch was filtered
        * out, so a poller keeps advancing); the feed is drained when it is absent.
        */
       const events = result.changes
-      const page = toPage(events, result.nextSince > Number(rest.since) ? result.nextSince : undefined)
+      const page = toPage(events, result.nextSince > Number(filters.since) ? result.nextSince : undefined)
       // `since` is exclusive, so a cut must not split events sharing one second.
       return capPage(
         page,

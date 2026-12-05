@@ -32,7 +32,7 @@ import { notifyWikiWatchers } from './wiki-watchers.ts'
 type CreatedWikiPage = WikiFrontmatterMeta & {
   id: string
   slug: string
-  projectId: string | null
+  projectId?: string
   url: string
 }
 
@@ -49,7 +49,7 @@ const resolveTemplateContent = async function resolveTemplateContent(
   const template = await resolvePageByIdOrSlug(ctx.db, templateSlug, ctx.workspaceId).catch((caughtError: unknown) => {
     if (caughtError instanceof NotFoundError) {
       throw new ValidationError(
-        validationIssues([`templateSlug '${templateSlug}' does not resolve to an existing page`], {}),
+        validationIssues([`templateSlug '${templateSlug}' does not resolve to an existing page`]),
       )
     }
     throw caughtError
@@ -58,7 +58,7 @@ const resolveTemplateContent = async function resolveTemplateContent(
   const meta = parseWikiFrontmatter(template.content)
   if (!meta.isTemplate) {
     throw new ValidationError(
-      validationIssues([`Page '${templateSlug}' is not a template (missing frontmatter template: true)`], {}),
+      validationIssues([`Page '${templateSlug}' is not a template (missing frontmatter template: true)`]),
     )
   }
   return stripTemplateFlag(template.content)
@@ -296,8 +296,7 @@ export const createWikiPage = Effect.fn('createWikiPage')(function* (
     ...fieldsInOrder([
       ['id', id],
       ['slug', slug],
-      // oxlint-disable-next-line unicorn/no-null -- The created wiki page response includes projectId for workspace-wide pages.
-      ['projectId', projectId ?? null],
+      ['projectId', projectId],
       ['url', wikiPagePath(slug)],
     ]),
     ...meta,

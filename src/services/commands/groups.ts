@@ -1,5 +1,5 @@
-import { and, eq } from 'drizzle-orm'
-import { Predicate, Effect, Option } from 'effect'
+import { and, eq, sql } from 'drizzle-orm'
+import { Predicate, Effect } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
@@ -22,11 +22,15 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validati
 import type { ServiceCtx } from './types.ts'
 
 type GroupOrm = ReturnType<typeof drizzle<typeof schema>>
-type GroupDetails = groupData.GroupRow & {
+type GroupDetails = groupData.Group & {
   grants: Effect.Success<ReturnType<typeof groupData.listGroupGrants>>
   members: Effect.Success<ReturnType<typeof groupData.listGroupMembers>>
 }
-type CreatedGroup = Pick<groupData.GroupRow, 'name' | 'description'> & { id: string }
+interface CreatedGroup {
+  id: string
+  name: string
+  description?: string
+}
 
 const requireAdmin = function requireAdmin(ctx: ServiceCtx): void {
   if (!isWorkspaceAdmin(ctx.role)) {
@@ -86,7 +90,7 @@ const requireAdminGroup = async function requireAdminGroup(
  * @returns {ReturnType<typeof groupData.listGroups>} The groups visible to the caller and their membership and grant counts.
  */
 export const listGroups = (ctx: ServiceCtx): ReturnType<typeof groupData.listGroups> =>
-  groupData.listGroups(ctx.db, ctx.workspaceId, isWorkspaceAdmin(ctx.role) ? {} : { memberUserId: ctx.userId })
+  groupData.listGroups(ctx.db, ctx.workspaceId, isWorkspaceAdmin(ctx.role) ? undefined : ctx.userId)
 
 /**
  * Full group detail: members and project grants. Owner/admin may view any group;
@@ -186,12 +190,7 @@ export const createGroup = Effect.fn('createGroup')(function* (
     entityId: id,
     entityType: 'group',
   })
-  return fieldsInOrder([
-    ['id', id],
-    ['name', name],
-    // oxlint-disable-next-line unicorn/no-null -- The created group response includes description even when it is absent.
-    ['description', description ?? null],
-  ])
+  return { id, name, ...(Predicate.isNullish(description) ? undefined : { description }) }
 }, Effect.uninterruptible)
 
 export const updateGroup = async function updateGroup(
@@ -205,28 +204,25 @@ export const updateGroup = async function updateGroup(
     throw new ValidationError(flattenError(parsed.error))
   }
 
-  const { name, description } = parsed.data
-  if (Predicate.isNullish(name) && Option.isNone(Option.fromUndefinedOr(description))) {
-    throw new ValidationError(validationIssues(['Nothing to update'], {}))
-  }
+  const { name, description, clear } = parsed.data
 
   const orm = drizzle(ctx.db, { schema })
   await loadGroup(orm, ctx, groupId)
 
-  if (Predicate.isNotNullish(parsed.data.name)) {
+  if (Predicate.isNotNullish(name)) {
     const clash = await orm
       .select({ id: schema.userGroups.id })
       .from(schema.userGroups)
-      .where(and(eq(schema.userGroups.workspaceId, ctx.workspaceId), eq(schema.userGroups.name, parsed.data.name)))
+      .where(and(eq(schema.userGroups.workspaceId, ctx.workspaceId), eq(schema.userGroups.name, name)))
       .get()
     if (clash && clash.id !== groupId) {
-      throw new ConflictError(`Group "${parsed.data.name}" already exists`)
+      throw new ConflictError(`Group "${name}" already exists`)
     }
   }
 
   await orm
     .update(schema.userGroups)
-    .set(parsed.data)
+    .set({ name, description: clear ? sql`NULL` : description })
     .where(and(eq(schema.userGroups.id, groupId), eq(schema.userGroups.workspaceId, ctx.workspaceId)))
 
   await recordActivity(ctx, {
@@ -277,7 +273,7 @@ export const addGroupMember = async function addGroupMember(
     .where(and(eq(schema.workspaceMembers.workspaceId, ctx.workspaceId), eq(schema.workspaceMembers.userId, userId)))
     .get()
   if (!wsMember) {
-    throw new ValidationError(validationIssues(['User is not a workspace member'], {}))
+    throw new ValidationError(validationIssues(['User is not a workspace member']))
   }
 
   const now = currentEpochSeconds()

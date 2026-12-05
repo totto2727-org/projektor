@@ -65,7 +65,7 @@ export const wikiMaintenanceTools: MCPTool[] = [
       'Idempotent, safe-to-re-run recompute of the wiki_links graph for pages in the ' +
       'workspace, one page-budget-sized chunk per call (default 200, max 500) so it can run ' +
       'incrementally and resume after a timeout. Skips trashed pages. Pass back `nextCursor` ' +
-      'as `cursor` to continue; call repeatedly until `nextCursor` is null. `updatedSince` ' +
+      'as `cursor` to continue; call repeatedly until `nextCursor` is absent. `updatedSince` ' +
       '(unix seconds) limits the scope to pages touched at/after that time. Owner/admin only.',
     async handler(input, ctx) {
       const result = await wikiService.backfillWikiLinks(ctx, input)

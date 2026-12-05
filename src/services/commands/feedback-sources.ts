@@ -1,5 +1,5 @@
 import { BrowserCrypto } from '@effect/platform-browser'
-import { Predicate, Effect, String, Option } from 'effect'
+import { Predicate, Effect, Result, String } from 'effect'
 import { flattenError } from 'zod'
 
 import {
@@ -19,6 +19,7 @@ import * as feedbackQueries from '#services/feedback.ts'
 import { assertProjectAccess, isWorkspaceAdmin, requireProjectInWorkspace } from './access.ts'
 import { commandUuid } from './command-uuid.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from './errors.ts'
+import { readFeedbackOrigins } from './feedback-source-origins.ts'
 import type { ServiceCtx } from './types.ts'
 
 const ACTIVE_SOURCE_FLAG = 1
@@ -28,20 +29,16 @@ const TOKEN_PREVIEW_LENGTH = 12
 export interface FeedbackSourceView {
   id: string
   name: string
-  description: string | null
+  description?: string
   isActive: boolean
-  allowedOrigins: unknown
+  allowedOrigins?: string[]
   tokenPreview: string
   createdAt: number
-  revokedAt: number | null
+  revokedAt?: number
 }
 
 export interface FeedbackSourceDetailView extends FeedbackSourceView {
   projectId: string
-}
-
-const parseAllowedOrigins = function parseAllowedOrigins(stored: string | null): unknown {
-  return Predicate.isString(stored) && String.isNonEmpty(stored) ? JSON.parse(stored) : undefined
 }
 
 const newRawToken = Effect.gen(function* () {
@@ -139,6 +136,20 @@ export const createFeedbackSource = async function createFeedbackSource(
   )
 }
 
+export const feedbackSourceView = (row: feedbackQueries.FeedbackSourceListRow): FeedbackSourceView => {
+  const allowedOrigins = Result.getOrThrow(readFeedbackOrigins(row.allowed_origins))
+  return {
+    id: row.id,
+    name: row.name,
+    ...(Predicate.isNullish(row.description) ? undefined : { description: row.description }),
+    isActive: row.is_active === ACTIVE_SOURCE_FLAG,
+    ...(Predicate.isNullish(allowedOrigins) ? undefined : { allowedOrigins }),
+    tokenPreview: `${String.takeLeft(row.token_hash, TOKEN_PREVIEW_LENGTH)}…`,
+    createdAt: row.created_at,
+    ...(Predicate.isNullish(row.revoked_at) ? undefined : { revokedAt: row.revoked_at }),
+  }
+}
+
 export const listFeedbackSources = async function listFeedbackSources(
   ctx: ServiceCtx,
   input: unknown,
@@ -157,17 +168,7 @@ export const listFeedbackSources = async function listFeedbackSources(
   // oxlint-disable-next-line rules/no-effect-runtime-run -- The feedback source list command needs authorized rows to build public token previews.
   const results = await Effect.runPromise(feedbackQueries.listFeedbackSources(ctx.db, ctx.workspaceId, { projectId }))
 
-  return results.map((result) => ({
-    id: result.id,
-    name: result.name,
-    description: result.description,
-    isActive: result.is_active === ACTIVE_SOURCE_FLAG,
-    // oxlint-disable-next-line unicorn/no-null -- The feedback source response includes allowedOrigins as null when no list is configured.
-    allowedOrigins: parseAllowedOrigins(result.allowed_origins) ?? null,
-    tokenPreview: `${String.takeLeft(result.token_hash, TOKEN_PREVIEW_LENGTH)}…`,
-    createdAt: result.created_at,
-    revokedAt: result.revoked_at,
-  }))
+  return results.map((row) => feedbackSourceView(row))
 }
 
 export const getFeedbackSource = async function getFeedbackSource(
@@ -195,16 +196,8 @@ export const getFeedbackSource = async function getFeedbackSource(
     throw new ForbiddenError('Insufficient permissions')
   }
   return {
-    id: row.id,
+    ...feedbackSourceView(row),
     projectId: row.project_id,
-    name: row.name,
-    description: row.description,
-    isActive: row.is_active === ACTIVE_SOURCE_FLAG,
-    // oxlint-disable-next-line unicorn/no-null -- The feedback source response includes allowedOrigins as null when no list is configured.
-    allowedOrigins: parseAllowedOrigins(row.allowed_origins) ?? null,
-    tokenPreview: `${String.takeLeft(row.token_hash, TOKEN_PREVIEW_LENGTH)}…`,
-    createdAt: row.created_at,
-    revokedAt: row.revoked_at,
   }
 }
 
@@ -230,7 +223,7 @@ export const updateFeedbackSource = async function updateFeedbackSource(
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
   }
-  const { sourceId, projectId, name, description, isActive } = parsed.data
+  const { sourceId, projectId, name, description, clearDescription, isActive } = parsed.data
 
   await requireActiveSourceAdmin(ctx, sourceId, projectId)
 
@@ -240,10 +233,11 @@ export const updateFeedbackSource = async function updateFeedbackSource(
     sets.push('name = ?')
     binds.push(name)
   }
-  const descriptionUpdate = Option.fromUndefinedOr(description)
-  if (Option.isSome(descriptionUpdate)) {
+  if (clearDescription) {
+    sets.push('description = NULL')
+  } else if (Predicate.isNotNullish(description)) {
     sets.push('description = ?')
-    binds.push(descriptionUpdate.value)
+    binds.push(description)
   }
   if (Predicate.isNotNullish(isActive)) {
     sets.push('is_active = ?')

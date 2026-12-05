@@ -61,7 +61,7 @@ describe('wiki move forms', () => {
     const foreign = await request(MOVE_GUIDE, crossOrigin({ parentId: '' }))
     const cycle = await request(MOVE_GUIDE, postForm({ parentId: DESCENDANT }))
     const hidden = await request(MOVE_GUIDE, postForm({ parentId: 'hidden-page' }))
-    const missing = await request(MOVE_GUIDE, postForm({}))
+    const missing = await request(MOVE_GUIDE, postForm())
     expect([foreign.status, cycle.status, hidden.status, missing.status]).toStrictEqual([403, 400, 404, 400])
     expect(stored.get()).toStrictEqual(before)
   })
@@ -74,7 +74,7 @@ const projectActions = (): WikiFixture & {
   restore: string
   stored: ReturnType<WikiFixture['db']['sqlite']['prepare']>
 } => {
-  const { db, request } = fixture()
+  const { db, request, requestAs } = fixture()
   const scope = '?workspace=team&projectId=hidden'
   const canonical = `/wiki/hidden-guide${scope}`
   db.sqlite.exec(`
@@ -90,7 +90,7 @@ const projectActions = (): WikiFixture & {
   const move = `/wiki/hidden-page/move${scope}`
   const restore = `/wiki/hidden-page/revisions/hidden-rev/restore${scope}`
   const stored = db.sqlite.prepare("SELECT parent_id, content, version FROM wiki_pages WHERE id = 'hidden-page'")
-  return { db, request, canonical, move, restore, stored }
+  return { db, request, requestAs, canonical, move, restore, stored }
 }
 
 describe('wiki forms in a selected project', () => {
@@ -139,13 +139,13 @@ describe('wiki forms in a selected project', () => {
 })
 
 const revisionFixture = (): WikiFixture & { history: () => unknown[] } => {
-  const { db, request } = fixture()
+  const { db, request, requestAs } = fixture()
   db.sqlite.exec(`
     INSERT INTO wiki_revisions (id,page_id,content,author_id,created_at)
     VALUES ('current-rev','page','Current content','user',2);
   `)
   const history = db.sqlite.prepare("SELECT content FROM wiki_revisions WHERE page_id = 'page' ORDER BY rowid")
-  return { db, request, history: () => history.all().map((revision) => revision.content) }
+  return { db, request, requestAs, history: () => history.all().map((revision) => revision.content) }
 }
 
 describe('wiki revision restore forms', () => {
@@ -158,7 +158,7 @@ describe('wiki revision restore forms', () => {
     const baseRevisionId = 'current-rev'
     const before = history()
     const foreign = await request(RESTORE_GUIDE, crossOrigin({ baseRevisionId }))
-    const missing = await request(RESTORE_GUIDE, postForm({}))
+    const missing = await request(RESTORE_GUIDE, postForm())
     const empty = await request(RESTORE_GUIDE, postForm({ baseRevisionId: '' }))
     expect([foreign.status, missing.status, empty.status]).toStrictEqual([403, 400, 400])
     expect(history()).toStrictEqual(before)

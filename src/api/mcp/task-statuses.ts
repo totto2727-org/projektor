@@ -14,7 +14,7 @@ export const taskStatusesTools: MCPTool[] = [
     async handler(_input, ctx) {
       return listTaskStatuses(ctx)
     },
-    inputSchema: objectInputSchema({}),
+    inputSchema: objectInputSchema(),
     name: 'list_task_statuses',
   },
   {
@@ -43,7 +43,7 @@ export const taskStatusesTools: MCPTool[] = [
     async handler(input, ctx) {
       const { id, ...fields } = input
       if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required'], {}))
+        throw new ValidationError(validationIssues(['id is required']))
       }
       return updateTaskStatus(ctx, id, fields)
     },
@@ -51,13 +51,20 @@ export const taskStatusesTools: MCPTool[] = [
       id: { type: 'string' },
       name: { type: 'string' },
       category: { type: 'string', enum: ['todo', 'in_progress', 'done', 'cancelled'] },
-      color: { type: 'string', nullable: true },
+      color: { type: 'string' },
       position: { type: 'number' },
       isDefault: describedInputProperty('boolean', 'Set as the default status for new issues'),
       isReviewStep: describedInputProperty(
         'boolean',
         'Mark this status as a review step (completion-report gate, review flow metrics). Not inferred from the key.',
       ),
+      clear: {
+        type: 'array',
+        items: { type: 'string', enum: ['color'] },
+        minItems: 1,
+        maxItems: 1,
+        description: 'Remove the color instead of setting it',
+      },
     }),
     name: 'update_task_status',
   },
@@ -67,7 +74,7 @@ export const taskStatusesTools: MCPTool[] = [
     async handler(input, ctx) {
       const { id } = input
       if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required'], {}))
+        throw new ValidationError(validationIssues(['id is required']))
       }
       return deleteTaskStatus(ctx, id)
     },

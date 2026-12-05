@@ -11,6 +11,7 @@ import {
   updateIssue,
 } from '#api/services/issues.ts'
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
+import { ISSUE_CLEAR_FIELDS } from '#contracts/inputs/issues.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 
@@ -171,7 +172,7 @@ export const issuesTools: MCPTool[] = [
       const page = toPage(
         raw.map((issue) => shapeIssue(withBodyPreview(issue, bodyChars), shape)),
         result.nextCursor,
-        Predicate.isNullish(result.total) ? {} : { total: result.total },
+        Predicate.isNullish(result.total) ? undefined : { total: result.total },
       )
       return capPage(page, {
         cursorOf: (index) => {
@@ -211,7 +212,7 @@ export const issuesTools: MCPTool[] = [
         ...shaped,
         body: bodyWindow.text,
         bodyTotalChars: bodyWindow.totalChars,
-        ...(isNonEmptyText(bodyWindow.next) ? { bodyTruncated: true, next: bodyWindow.next } : {}),
+        ...(isNonEmptyText(bodyWindow.next) ? { bodyTruncated: true, next: bodyWindow.next } : undefined),
       }
     },
   },
@@ -263,15 +264,11 @@ export const issuesTools: MCPTool[] = [
       body: { type: 'string' },
       priority: { type: 'string', enum: ['urgent', 'high', 'medium', 'low', 'none'] },
       status: { type: 'string', enum: ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'cancelled'] },
-      statusId: { type: 'string', nullable: true, description: 'UUID of the task status to assign, or null to omit' },
+      statusId: describedInputProperty('string', 'UUID of the task status to assign'),
       assigneeId: describedInputProperty('string', 'UUID of the user to assign'),
       labels: { type: 'array', items: { type: 'string' } },
-      parentId: {
-        type: 'string',
-        nullable: true,
-        description: 'UUID of the parent issue, or a ref like PROJ-42 (max depth 5; null means no parent)',
-      },
-      typeId: { type: 'string', nullable: true, description: 'UUID of the task type to assign, or null to omit' },
+      parentId: describedInputProperty('string', 'UUID of the parent issue, or a ref like PROJ-42 (max depth 5)'),
+      typeId: describedInputProperty('string', 'UUID of the task type to assign'),
     }),
     name: 'create_issue',
   },
@@ -286,7 +283,7 @@ export const issuesTools: MCPTool[] = [
     async handler(input, ctx) {
       const { id, ...fields } = input
       if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required'], {}))
+        throw new ValidationError(validationIssues(['id is required']))
       }
       return updateIssue(ctx, id, fields)
     },
@@ -295,16 +292,18 @@ export const issuesTools: MCPTool[] = [
       title: { type: 'string' },
       body: { type: 'string' },
       status: { type: 'string', enum: ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'cancelled'] },
-      statusId: { type: 'string', nullable: true, description: 'UUID of the task status (null to clear)' },
+      statusId: describedInputProperty('string', 'UUID of the task status'),
       priority: { type: 'string', enum: ['urgent', 'high', 'medium', 'low', 'none'] },
-      assigneeId: { type: 'string', nullable: true },
+      assigneeId: { type: 'string' },
       labels: { type: 'array', items: { type: 'string' } },
-      parentId: {
-        type: 'string',
-        nullable: true,
-        description: 'Set or clear the parent issue — UUID or ref like PROJ-42 (null to remove)',
+      parentId: describedInputProperty('string', 'UUID of the parent issue, or a ref like PROJ-42'),
+      typeId: { type: 'string' },
+      clear: {
+        type: 'array',
+        items: { type: 'string', enum: [...ISSUE_CLEAR_FIELDS] },
+        description:
+          'Remove these references. Clearing statusId uses the built-in status key from status (default: backlog).',
       },
-      typeId: { type: 'string', nullable: true },
       agentSessionId: describedInputProperty(
         'string',
         'Your agent session id (from register_agent) — identifies this update as agent-initiated',
@@ -339,7 +338,7 @@ export const issuesTools: MCPTool[] = [
     async handler(input, ctx) {
       const { id } = input
       if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required'], {}))
+        throw new ValidationError(validationIssues(['id is required']))
       }
       return deleteIssue(ctx, id)
     },

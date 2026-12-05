@@ -45,7 +45,7 @@ const mcpList = async function mcpList(
 ): Promise<ListResult> {
   const res = await fetchNativeApi(
     `http://localhost/mcp/${workspace.id}`,
-    nativeMcpRequest('tools/call', { name: tool, arguments: {} }, authHeaders(token, workspace.slug)),
+    nativeMcpRequest('tools/call', { name: tool }, authHeaders(token, workspace.slug)),
   )
   const body = await readNativeJson(res, RpcTextResponse)
   return parseNativeMcpText(body.result.content[0].text, RecordItemsResponse)

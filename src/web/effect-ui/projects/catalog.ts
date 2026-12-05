@@ -27,10 +27,10 @@ const CreateProjectProps = Schema.Struct({ workspaces: Schema.Array(WorkspaceMem
 const CreateProjectForm = Html.component({
   name: 'ProjektorCreateProject',
   props: CreateProjectProps,
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const options = html.props.workspaces.map(({ slug, name }) =>
@@ -64,10 +64,10 @@ const CreateProjectForm = Html.component({
 const ProjectCard = Html.component({
   name: 'ProjektorCatalogCard',
   props: ProjectCardProps,
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { name, key, description, archived, href, workspaceName, openIssues } = html.props

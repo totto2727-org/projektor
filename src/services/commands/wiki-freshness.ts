@@ -9,10 +9,10 @@
  * see services/wiki.ts#staleWikiPageCondition).
  */
 
-import { Option, Predicate } from 'effect'
+import { Predicate } from 'effect'
 
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
-import type { ComputedWikiFreshness } from '#contracts/wiki-freshness.ts'
+import type { WikiFreshness } from '#contracts/wiki-freshness.ts'
 
 export interface ComputeFreshnessInput {
   verifiedAt: number | undefined
@@ -32,15 +32,15 @@ const computeDueAt = function computeDueAt(
   return verifiedAt + verifyInterval * SECONDS_PER_DAY
 }
 
-export const computeFreshness = function computeFreshness(input: ComputeFreshnessInput): ComputedWikiFreshness {
+export const computeFreshness = function computeFreshness(input: ComputeFreshnessInput): WikiFreshness | undefined {
   const { verifiedAt, verifyInterval, status } = input
   if (Predicate.isNullish(status) && Predicate.isNullish(verifyInterval)) {
-    return Option.none()
+    return undefined
   }
 
   const now = input.now ?? currentEpochSeconds()
   const dueAt = computeDueAt(verifiedAt, verifyInterval)
-  const overdue = Option.filter(Option.fromUndefinedOr(dueAt), (due) => due <= now)
+  const overdue = Predicate.isNotNullish(dueAt) && dueAt <= now ? dueAt : undefined
 
   /*
    * PRD R7: "status: stale/deprecated" is an independent, explicit staleness signal —
@@ -49,7 +49,7 @@ export const computeFreshness = function computeFreshness(input: ComputeFreshnes
    * scheduled re-verification).
    */
   if (status === 'stale' || status === 'deprecated') {
-    return Option.some({ state: 'stale', staleSince: overdue })
+    return Predicate.isNotNullish(overdue) ? { state: 'stale', staleSince: overdue } : { state: 'stale' }
   }
 
   /*
@@ -57,8 +57,15 @@ export const computeFreshness = function computeFreshness(input: ComputeFreshnes
    * distinct from "verified, but overdue" (below).
    */
   if (Predicate.isNotNullish(verifyInterval) && Predicate.isNullish(verifiedAt)) {
-    return Option.some({ state: 'unverified', staleSince: Option.none() })
+    return { state: 'unverified' }
   }
 
-  return Option.some({ state: Option.isSome(overdue) ? 'stale' : 'fresh', staleSince: overdue })
+  return Predicate.isNotNullish(overdue) ? { state: 'stale', staleSince: overdue } : { state: 'fresh' }
+}
+
+export const wikiRowFreshness = function wikiRowFreshness(
+  row: { verified_at?: number; verify_interval?: number; status?: string },
+  now?: number,
+): WikiFreshness | undefined {
+  return computeFreshness({ verifiedAt: row.verified_at, verifyInterval: row.verify_interval, status: row.status, now })
 }

@@ -2,7 +2,11 @@ import { Effect, Layer, Schema } from 'effect'
 import { HttpServer, HttpServerResponse } from 'effect/http'
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from 'effect/http-api'
 
-import { CreateProjectInputSchema, UpdateDescriptionInputSchema } from '#contracts/web-schemas/projects.ts'
+import {
+  ArchiveProjectInputSchema,
+  CreateProjectInputSchema,
+  UpdateDescriptionInputSchema,
+} from '#contracts/web-schemas/projects.ts'
 import type { CreateProjectInput } from '#contracts/web-schemas/projects.ts'
 import { createProject, updateProject } from '@/features/projects/commands.ts'
 import { RequestServices } from '@/request.ts'
@@ -25,11 +29,7 @@ const UpdateDescription = HttpApiEndpoint.post('updateDescription', PROJECT_DESC
   success: Redirect,
 })
 const ArchiveProject = HttpApiEndpoint.post('archiveProject', PROJECT_ARCHIVE_PATH, {
-  payload: Schema.Struct({
-    workspaceSlug: Schema.NonEmptyString,
-    projectId: Schema.NonEmptyString,
-    operation: Schema.Literals(['archive', 'restore']),
-  }).pipe(HttpApiSchema.asFormUrlEncoded()),
+  payload: ArchiveProjectInputSchema.pipe(HttpApiSchema.asFormUrlEncoded()),
   success: Redirect,
 })
 const ProjectApi = HttpApi.make('ProjektorBrowserProjects').add(

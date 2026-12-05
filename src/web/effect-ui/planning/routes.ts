@@ -79,7 +79,7 @@ const sprints = Effect.gen(function* () {
       ? planningHref(SPRINTS, projectFrame.target, {
           status: mode,
           sprintId: sprint.id,
-          cursor: String(page.nextCursor),
+          cursor: page.nextCursor,
         })
       : undefined
   return yield* HtmlServer.renderToHtml(
@@ -128,7 +128,7 @@ const epics = Effect.gen(function* () {
       progress: issue.rollup ? `${issue.rollup.done} / ${issue.rollup.total} done` : 'No child issue counts',
     })) ?? []
   const next = Predicate.isNotNullish(page?.nextCursor)
-    ? planningHref(EPICS, projectFrame.target, { statusId: status, priority, cursor: String(page.nextCursor) })
+    ? planningHref(EPICS, projectFrame.target, { statusId: status, priority, cursor: page.nextCursor })
     : undefined
   return yield* HtmlServer.renderToHtml(
     EpicsPage,

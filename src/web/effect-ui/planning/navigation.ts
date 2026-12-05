@@ -14,10 +14,10 @@ export const PlanningNavigation = Html.component({
     projectHref: Schema.String,
     projectName: Schema.String,
   }),
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { target, page, projectHref, projectName } = html.props

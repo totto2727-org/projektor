@@ -22,7 +22,7 @@ export const REMOVE_MEMBER_PATH = `${GROUPS_PATH}/member/remove`
 export const SET_GRANT_PATH = `${GROUPS_PATH}/grant/set`
 export const REMOVE_GRANT_PATH = `${GROUPS_PATH}/grant/remove`
 export const groupsUrl = (workspaceSlug: string, view: GroupView = 'groups'): string => {
-  const query = new URLSearchParams({ workspace: workspaceSlug, ...(view === 'members' ? { view } : {}) })
+  const query = new URLSearchParams({ workspace: workspaceSlug, ...(view === 'members' ? { view } : undefined) })
   return `${GROUPS_PATH}?${query}`
 }
 

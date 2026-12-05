@@ -312,6 +312,12 @@ describe('task Types — issue integration', () => {
   })
 })
 
+const IssueTypeFields = Schema.Struct({
+  id: Schema.String,
+  type_id: Schema.optionalKey(Schema.String),
+  type_key: Schema.optionalKey(Schema.String),
+})
+
 describe('task Types — issue updates', () => {
   test('handles PATCH /api/issues/:id updates typeId', async () => {
     const { projectId, slug, token, userId, workspaceId } = await seedProjectFixture({ role: 'owner' })
@@ -332,30 +338,26 @@ describe('task Types — issue updates', () => {
     expect(updated.type_key).toBe('story')
   })
 
-  test('handles PATCH /api/issues/:id clears typeId with null', async () => {
+  test('handles PATCH /api/issues/:id explicitly clears typeId', async () => {
     const { projectId, slug, token, userId, workspaceId } = await seedProjectFixture({ role: 'owner' })
     const { id: typeId } = await seedTaskType(workspaceId, { key: 'bug', name: 'Bug' })
     const issue = await seedIssue(workspaceId, projectId, userId, { typeId })
 
-    await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
-      // oxlint-disable-next-line unicorn/no-null -- An explicit JSON null clears the persisted issue type.
-      body: JSON.stringify({ typeId: null }),
+    const res = await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
+      body: JSON.stringify({ clear: ['typeId'] }),
       headers: authHeaders(token, slug),
       method: 'PATCH',
     })
+    expect(res.status).toBe(200)
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
       headers: authHeaders(token, slug),
     })
-    const updated = await readNativeJson(
-      getRes,
-      Schema.Struct({
-        type_id: Schema.Union([Schema.String, Schema.Null]),
-        type_key: Schema.Union([Schema.String, Schema.Null]),
-      }),
-    )
-    expect(updated.type_id).toBeNull()
-    expect(updated.type_key).toBeNull()
+    expect(getRes.status).toBe(200)
+    const updated = await readNativeJson(getRes, IssueTypeFields)
+    expect(updated.id).toBe(issue.id)
+    expect(updated).not.toHaveProperty('type_id')
+    expect(updated).not.toHaveProperty('type_key')
   })
 })
 
@@ -409,7 +411,7 @@ describe('task Types — issue display and filtering', () => {
     expect(body.type_name).toBe('Bug')
   })
 
-  test('handles POST /api/issues has null type_key when no types exist', async () => {
+  test('handles POST /api/issues without type fields when no types exist', async () => {
     const { projectId, slug, token } = await seedProjectFixture({ role: 'owner' })
     const res = await fetchNativeApi('http://localhost/api/issues', {
       body: JSON.stringify({ projectId, title: 'Typeless issue' }),
@@ -422,9 +424,11 @@ describe('task Types — issue display and filtering', () => {
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
     })
-    const issue = await readNativeJson(getRes, Schema.Struct({ type_id: Schema.Null, type_key: Schema.Null }))
-    expect(issue.type_id).toBeNull()
-    expect(issue.type_key).toBeNull()
+    expect(getRes.status).toBe(200)
+    const issue = await readNativeJson(getRes, IssueTypeFields)
+    expect(issue.id).toBe(id)
+    expect(issue).not.toHaveProperty('type_id')
+    expect(issue).not.toHaveProperty('type_key')
   })
 })
 
@@ -452,7 +456,7 @@ const callTaskTypeMcp = async function callTaskTypeMcp(
 describe('task Types — MCP parity', () => {
   test('list_task_types returns empty list', async () => {
     const mcpFixture = await seedFixture({ role: 'owner' })
-    const resp = await callTaskTypeMcp(mcpFixture, 'tools/call', { arguments: {}, name: 'list_task_types' })
+    const resp = await callTaskTypeMcp(mcpFixture, 'tools/call', { name: 'list_task_types' })
     expect(resp.error).toBeUndefined()
     const data = parseNativeMcpText(readNativeMcpResultText(resp.result), JsonListResponse)
     expect(Array.isArray(data)).toBe(true)
@@ -465,7 +469,7 @@ describe('task Types — MCP parity', () => {
       arguments: { key: 'epic', name: 'Epic', position: 1 },
       name: 'create_task_type',
     })
-    const resp = await callTaskTypeMcp(mcpFixture, 'tools/call', { arguments: {}, name: 'list_task_types' })
+    const resp = await callTaskTypeMcp(mcpFixture, 'tools/call', { name: 'list_task_types' })
     const data = parseNativeMcpText(readNativeMcpResultText(resp.result), KeyListResponse)
     expect(data).toHaveLength(1)
     expect(data[0].key).toBe('epic')

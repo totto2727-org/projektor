@@ -135,26 +135,26 @@ const reference = async function reference(
     .all<{ issue_id: string; sp: number }>()
 
   const openIds = new Set(open.map((issue) => issue.id))
-  const inDegree: Record<string, number> = {}
+  const inDegree = new Map<string, number>()
   Iterable.forEach(links, (link) => {
     if (openIds.has(link.target_issue_id)) {
-      inDegree[link.target_issue_id] = (inDegree[link.target_issue_id] ?? 0) + 1
+      inDegree.set(link.target_issue_id, (inDegree.get(link.target_issue_id) ?? 0) + 1)
     }
   })
-  const storyPoints: Record<string, number> = {}
+  const storyPoints = new Map<string, number>()
   Iterable.forEach(sps, (storyPointRow) => {
     if (storyPointRow.sp > 0) {
-      storyPoints[storyPointRow.issue_id] = storyPointRow.sp
+      storyPoints.set(storyPointRow.issue_id, storyPointRow.sp)
     }
   })
-  const maxIn = Math.max(...open.map((issue) => inDegree[issue.id] ?? 0), 1)
+  const maxIn = Math.max(...open.map((issue) => inDegree.get(issue.id) ?? 0), 1)
 
   return open
     .map((issue) => {
       const score =
-        0.4 * ((inDegree[issue.id] ?? 0) / maxIn) +
+        0.4 * ((inDegree.get(issue.id) ?? 0) / maxIn) +
         0.4 * ((PRIORITY_SCORE[issue.priority] ?? 0) / 4) +
-        0.2 * (1 / (storyPoints[issue.id] ?? 1))
+        0.2 * (1 / (storyPoints.get(issue.id) ?? 1))
       return { id: issue.id, score, ready: checkDefinitionOfReady(issue.body).ready }
     })
     .toSorted((left, right) => right.score - left.score)

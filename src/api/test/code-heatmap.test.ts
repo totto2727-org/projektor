@@ -78,7 +78,7 @@ const seedHeatmapFixture = async function seedHeatmapFixture(): Promise<HeatmapF
       .run()
   }
 
-  const getHeatmap = async function getHeatmap(params: Record<string, string> = {}): Promise<Response> {
+  const getHeatmap = async function getHeatmap(params?: Record<string, string>): Promise<Response> {
     const qs = new URLSearchParams(params).toString()
     return fetchNativeApi(`http://localhost/api/projects/${projectId}/code-heatmap${qs ? `?${qs}` : ''}`, {
       headers: authHeaders(token, slug),

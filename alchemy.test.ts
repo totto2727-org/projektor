@@ -36,17 +36,12 @@ const offlineClient = HttpClient.make(() =>
 )
 const register = async function register(
   local: boolean,
-  {
-    includeSecret = true,
-    environmentLayer,
-    extraConfig = {},
-    accountId = deployment.accountId,
-  }: {
+  options?: {
     includeSecret?: boolean
     environmentLayer?: EnvironmentLayer
     extraConfig?: Record<string, string>
     accountId?: string
-  } = {},
+  },
 ): Promise<Effect.Success<typeof WorkerResources> & { stack: Stack['Service'] }> {
   const stack: Stack['Service'] = {
     name: 'projektor',
@@ -55,15 +50,19 @@ const register = async function register(
     bindings: {},
     actions: {},
   }
+  const environmentLayer = options?.environmentLayer
+  const requiredConfig: Record<string, string> = { ALCHEMY_DEV: local ? 'true' : 'false' }
+  if (options?.includeSecret ?? true) {
+    requiredConfig.JWT_SECRET = 'test-existing-production-value'
+  }
   const registration = configured(environmentLayer ? WorkerResources.pipe(Effect.provide(environmentLayer)) : workers, {
-    ALCHEMY_DEV: local ? 'true' : 'false',
-    ...(includeSecret ? { JWT_SECRET: 'test-existing-production-value' } : {}),
-    ...extraConfig,
+    ...requiredConfig,
+    ...options?.extraConfig,
   })
   const environment = Effect.succeed({
     type: 'apiToken' as const,
     apiToken: Redacted.make('unused-test-only-token'),
-    accountId,
+    accountId: options?.accountId ?? deployment.accountId,
     source: { type: 'env' as const },
   })
   const resources = await runTestEffect(

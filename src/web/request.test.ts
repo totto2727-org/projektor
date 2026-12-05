@@ -1,6 +1,6 @@
-import { Iterable, Effect } from 'effect'
+import { Iterable, Effect, Predicate } from 'effect'
 import { HttpRouter, HttpServerResponse } from 'effect/http'
-import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
+import { afterEach, assert, describe, expect, test, vi } from 'vite-plus/test'
 
 import { resetAuthCachesForTests } from '#services/authentication.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
@@ -59,7 +59,7 @@ describe('request environment and route context', () => {
       ),
     )
     expect(result).toBe(params)
-    await expect(runTestEffect(getRouteParams)).resolves.toStrictEqual({})
+    await expect(runTestEffect(getRouteParams)).resolves.toBeUndefined()
   })
 })
 
@@ -78,7 +78,8 @@ describe('request-local scope ownership', () => {
     const original = env.CORE.browserScope
     const checked = vi.fn<() => void>()
     // oxlint-disable-next-line typescript/promise-function-async -- The test spy returns the existing browserScope Promise directly to preserve its native cache timing.
-    env.CORE.browserScope = (request, options = {}) => {
+    env.CORE.browserScope = (request, options) => {
+      assert(Predicate.isNotNullish(options))
       expect(Object.getPrototypeOf(options)).toBe(Object.prototype)
       expect(Object.keys(options).toSorted()).toStrictEqual([
         'projectHint',

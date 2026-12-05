@@ -4,7 +4,18 @@ import type { SchemaAST } from 'effect'
 import { ScopeError } from '#contracts/errors.ts'
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { hasSingleItem } from '#contracts/item-count.ts'
+import {
+  ProjectSummariesSchema as ProjectCatalogSchema,
+  ProjectSummarySchema,
+} from '#contracts/web-schemas/projects.ts'
+import type { ProjectSummary } from '#contracts/web-schemas/projects.ts'
 import type { AuthInfo } from '#types'
+
+export {
+  ProjectSummariesSchema as ProjectCatalogSchema,
+  ProjectSummarySchema,
+  type ProjectSummary,
+} from '#contracts/web-schemas/projects.ts'
 
 const webRequestFields = {
   url: Schema.String,
@@ -35,27 +46,6 @@ export const AuthSessionSchema = Schema.Struct({
   workspaces: Schema.Array(WorkspaceMembershipSchema),
 })
 export type AuthSession = typeof AuthSessionSchema.Type
-
-const projectSummaryFields = {
-  id: Schema.NonEmptyString,
-  name: Schema.String,
-  key: Schema.NonEmptyString,
-  slug: Schema.NullOr(Schema.String),
-  description: Schema.NullOr(Schema.String),
-  workspace_id: Schema.NonEmptyString,
-  workspace_name: Schema.String,
-  workspace_slug: Schema.NonEmptyString,
-  open_issue_count: Schema.Number,
-  backlog_issue_count: Schema.Number,
-  archived_at: Schema.NullOr(Schema.Number),
-  created_at: Schema.Number,
-  updated_at: Schema.Number,
-}
-
-/** The existing cross-workspace GET /api/projects response, not a new API DTO. */
-export const ProjectSummarySchema = Schema.Struct(projectSummaryFields)
-export type ProjectSummary = typeof ProjectSummarySchema.Type
-export const ProjectCatalogSchema = Schema.Array(ProjectSummarySchema)
 
 const decodeAuthSessionResult = Schema.decodeUnknownResult(AuthSessionSchema)
 const decodeProjectCatalogResult = Schema.decodeUnknownResult(ProjectCatalogSchema)
@@ -220,20 +210,20 @@ const selectProject = function selectProject(
 export const resolveScope = function resolveScope(
   session: AuthSession,
   projects: Readonly<ProjectSummary[]>,
-  { url, options = {} }: { url: URL; options?: ScopeOptions },
+  { url, options }: { url: URL; options?: ScopeOptions },
 ): RequestScope {
-  const workspaceHint = options.workspaceHint ?? queryHint(url, 'workspace')
-  const projectHint = options.projectHint ?? readProjectHint(url)
+  const workspaceHint = options?.workspaceHint ?? queryHint(url, 'workspace')
+  const projectHint = options?.projectHint ?? readProjectHint(url)
   const workspace = selectedWorkspace(session.workspaces, workspaceHint)
   const candidates = workspace ? projects.filter((project) => project.workspace_id === workspace.id) : projects
   const selectScope = (): ScopeSelection => {
-    if ((Predicate.isNotNullish(projectHint) && String.isNonEmpty(projectHint)) || options.requireProject === true) {
+    if ((Predicate.isNotNullish(projectHint) && String.isNonEmpty(projectHint)) || options?.requireProject === true) {
       return selectProject(candidates, projectHint, session)
     }
     if (workspace) {
       return { kind: 'workspace', workspace }
     }
-    if (options.requireWorkspace === true) {
+    if (options?.requireWorkspace === true) {
       return hasSingleItem(session.workspaces)
         ? { kind: 'workspace', workspace: session.workspaces[0] }
         : {

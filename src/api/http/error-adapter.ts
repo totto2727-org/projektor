@@ -23,7 +23,7 @@ export const serviceErrToResponse = function serviceErrToResponse(err: unknown):
   if (err instanceof CorePublicError) {
     const error = err.kind === 'validation' && Predicate.isNotNullish(err.details) ? err.details : err.message
     return HttpServerResponse.jsonUnsafe(
-      { error, ...(err.kind === 'validation' ? {} : err.details) },
+      { error, ...(err.kind === 'validation' ? undefined : err.details) },
       {
         status: err.status,
         headers: Predicate.isNotNullish(err.retryAfter) ? { 'Retry-After': String(err.retryAfter) } : undefined,

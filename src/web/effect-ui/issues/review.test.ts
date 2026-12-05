@@ -19,12 +19,12 @@ const readReview = async (request: Fixture['request'], path = detailPath): Promi
   return html
 }
 
-const saveStatus = async (request: Fixture['request'], fields: Record<string, string> = {}): Promise<Response> => {
+const saveStatus = async (request: Fixture['request'], fields?: Record<string, string>): Promise<Response> => {
   const body = new URLSearchParams({ ...target, status: 'fixing', ...fields })
   return request(REVIEW_STATUS_PATH, submit(body))
 }
 
-const saveNote = async (request: Fixture['request'], fields: Record<string, string> = {}): Promise<Response> => {
+const saveNote = async (request: Fixture['request'], fields?: Record<string, string>): Promise<Response> => {
   const body = new URLSearchParams({ ...issueIdentity, body: noteText, ...fields })
   return request(REVIEW_NOTE_PATH, submit(body))
 }

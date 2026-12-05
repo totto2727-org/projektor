@@ -62,11 +62,10 @@ export const rateLimitMiddleware = <E, R>(
   Effect.gen(function* () {
     const invocation = yield* ApiRequest
     const result = yield* checkRateLimit(invocation)
-    const limited = Option.getOrUndefined(result)
-    if (limited) {
+    if (Option.isSome(result)) {
       return HttpServerResponse.jsonUnsafe(
         { error: 'Too Many Requests' },
-        { status: HTTP_TOO_MANY_REQUESTS, headers: { 'Retry-After': String(limited.retryAfter) } },
+        { status: HTTP_TOO_MANY_REQUESTS, headers: { 'Retry-After': String(result.value.retryAfter) } },
       )
     }
     return yield* handler

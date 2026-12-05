@@ -41,7 +41,6 @@ const fixture = async function fixture(): Promise<
         // Record writes without persisting KV data in this fixture.
       }),
     },
-    R2: {},
     ENVIRONMENT: 'production',
     CF_ACCESS_TEAM_DOMAIN: '',
     CF_ACCESS_AUDIENCE: '',

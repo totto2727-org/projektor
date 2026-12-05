@@ -3,8 +3,10 @@ import { onTestFinished, describe, expect, test } from 'vite-plus/test'
 
 import type { ServiceCtx } from '#commands/types.ts'
 import { listValidatedWikiChanges } from '#commands/wiki-changes.ts'
-import { parseWikiFrontmatter } from '#commands/wiki-frontmatter.ts'
+import { parseWikiFrontmatter, setWikiFrontmatterFields, stripTemplateFlag } from '#commands/wiki-frontmatter.ts'
+import { readWikiPage } from '#commands/wiki-page-read.ts'
 import * as apiWiki from '#commands/wiki.ts'
+import { PatchWikiPageInputSchema, UpdatePageSchema, VersionedWikiDraftInputSchema } from '#contracts/inputs/wiki.ts'
 import { schema } from '#db'
 import type { MigratedDatabase } from '#db/test/helpers.ts'
 import { DataQueryError } from '#services/errors.ts'
@@ -43,23 +45,17 @@ describe('pure wiki reads', () => {
       id: 'root',
       is_template: false,
       owners: ['u'],
-      // oxlint-disable-next-line unicorn/no-null -- The root record has no parent.
-      parent_id: null,
-      // oxlint-disable-next-line unicorn/no-null -- This workspace-level page belongs to no project.
-      project_id: null,
+      parent_id: undefined,
+      project_id: undefined,
       slug: 'root',
-      // oxlint-disable-next-line unicorn/no-null -- This page has no explicit maintenance status.
-      status: null,
+      status: undefined,
       tags: ['ops'],
       title: 'Alpha',
       type: 'runbook',
       updated_at: 10,
-      // oxlint-disable-next-line unicorn/no-null -- This page has never been verified.
-      verified_at: null,
-      // oxlint-disable-next-line unicorn/no-null -- An unverified page has no verifier.
-      verified_by: null,
-      // oxlint-disable-next-line unicorn/no-null -- No verification schedule is configured.
-      verify_interval: null,
+      verified_at: undefined,
+      verified_by: undefined,
+      verify_interval: undefined,
     })
     await expect(
       runTestEffect(wiki.listWikiPages(db, 'wa', { type: 'guide', tags: ['dev'], parentId: 'root' })),
@@ -104,14 +100,36 @@ describe('pure wiki reads', () => {
 })
 
 describe('wiki absence contracts', () => {
+  test('distinguishes omitted changes from explicit root moves and unrevised-page checks', () => {
+    expect(UpdatePageSchema.safeParse({ content: 'unchecked' }).success).toBe(true)
+    expect(
+      UpdatePageSchema.safeParse({ parent: { kind: 'root' }, baseRevision: { kind: 'no-revision' } }).success,
+    ).toBe(true)
+    expect(UpdatePageSchema.safeParse({ content: 'unchecked', baseRevision: {} }).success).toBe(false)
+    expect(UpdatePageSchema.safeParse({ content: 'bad', baseRevisionId: 'obsolete' }).success).toBe(false)
+    expect(UpdatePageSchema.safeParse({ content: 'bad', parent: {} }).success).toBe(false)
+  })
+
+  test('requires a draft revision precondition for browser saves', () => {
+    expect(VersionedWikiDraftInputSchema.safeParse({ title: 'Draft', content: 'draft' }).success).toBe(false)
+  })
+
+  test('requires a patch base and makes frontmatter removal explicit', () => {
+    const remove = { op: 'set_frontmatter', remove: ['type'] }
+    const withBase = { ...remove, baseRevision: { kind: 'no-revision' } }
+    expect(PatchWikiPageInputSchema.safeParse(remove).success).toBe(false)
+    expect(PatchWikiPageInputSchema.safeParse(withBase).success).toBe(true)
+    expect(PatchWikiPageInputSchema.safeParse({ ...withBase, values: { type: 'guide' } }).success).toBe(false)
+  })
+
   test('treats an explicit null verification timestamp like an omitted timestamp', () => {
     const omitted = parseWikiFrontmatter('---\ntype: guide\n---\nBody')
     const explicit = parseWikiFrontmatter('---\ntype: guide\nverified_at: null\n---\nBody')
     expect(explicit).toStrictEqual(omitted)
-    expect(explicit.verifiedAt).toBeNull()
+    expect(explicit.verifiedAt).toBeUndefined()
   })
 
-  test('preserves change-feed null fields without taking deleted metadata from the live page', async () => {
+  test('omits absent change-feed fields without taking deleted metadata from the live page', async () => {
     const { sqlite, db } = wikiReadFixture()
     const ctx: ServiceCtx = { db, kv: inMemoryKV(), r2: inMemoryR2(), workspaceId: 'wa', userId: 'u', role: 'owner' }
     sqlite.exec(`INSERT INTO activity(id,workspace_id,entity_type,entity_id,actor_id,action,diff,created_at) VALUES
@@ -124,22 +142,38 @@ describe('wiki absence contracts', () => {
       ['live', 'root'],
       ['historical', 'old-child'],
     ])
-    expect(changes[0]?.projectId).toBeNull()
-    expect(changes[0]?.deletedPageIds).toBeNull()
-    expect(changes[1]?.projectId).toBeNull()
-    expect(changes[1]?.title).toBeNull()
+    expect(changes[0]?.projectId).toBeUndefined()
+    expect(changes[0]?.deletedPageIds).toBeUndefined()
+    expect(changes[1]?.projectId).toBeUndefined()
+    expect(changes[1]?.title).toBeUndefined()
   })
 
-  test('starts link backfills with either an omitted or null cursor and returns null at the end', async () => {
+  test('starts a link backfill without a cursor and stops when there is no next cursor', async () => {
     const { db } = wikiReadFixture()
     const ctx: ServiceCtx = { db, kv: inMemoryKV(), r2: inMemoryR2(), workspaceId: 'wa', userId: 'u', role: 'owner' }
     const start = await apiWiki.backfillWikiLinks(ctx, { pageBudget: 2 })
     expect(start.nextCursor).toStrictEqual({ id: 'child', updatedAt: 20 })
-    // oxlint-disable-next-line unicorn/no-null -- The backfill request contract accepts an explicit null start cursor.
-    await expect(apiWiki.backfillWikiLinks(ctx, { cursor: null, pageBudget: 2 })).resolves.toStrictEqual(start)
     const end = await apiWiki.backfillWikiLinks(ctx, { cursor: start.nextCursor, pageBudget: 2 })
     expect(end.processed).toBe(1)
-    expect(end.nextCursor).toBeNull()
+    expect(end.nextCursor).toBeUndefined()
+  })
+})
+
+describe('editing wiki frontmatter', () => {
+  test('does not invent a mapping, but preserves an explicitly empty one when nothing changes', () => {
+    const body = 'Body'
+    const explicitEmpty = '---\n{}\n---\nBody'
+    const operation = { remove: ['type'] } satisfies Parameters<typeof setWikiFrontmatterFields>[1]
+    expect(setWikiFrontmatterFields(body, operation)).toBe(body)
+    expect(setWikiFrontmatterFields(explicitEmpty, operation)).toBe(explicitEmpty)
+    expect(stripTemplateFlag(explicitEmpty)).toBe(explicitEmpty)
+  })
+
+  test('adds into absent frontmatter and drops the block when the last real field is removed', () => {
+    const content = setWikiFrontmatterFields('Body', { values: { type: 'guide' } })
+    expect(parseWikiFrontmatter(content).type).toBe('guide')
+    expect(setWikiFrontmatterFields(content, { remove: ['type'] })).toBe('Body')
+    expect(stripTemplateFlag('---\ntemplate: true\n---\nBody')).toBe('Body')
   })
 })
 
@@ -155,10 +189,8 @@ describe('wiki maintenance and history', () => {
       {
         deleted_at: 50,
         id: 'trash',
-        // oxlint-disable-next-line unicorn/no-null -- The root record has no parent.
-        parent_id: null,
-        // oxlint-disable-next-line unicorn/no-null -- This workspace-level page belongs to no project.
-        project_id: null,
+        parent_id: undefined,
+        project_id: undefined,
         slug: 'trash',
         title: 'Trash',
       },
@@ -187,7 +219,7 @@ describe('wiki maintenance and history', () => {
     await expect(
       runTestEffect(wiki.getWikiRevision(db, 'wa', { pageId: 'foreign', id: 'rf' })),
     ).resolves.toBeUndefined()
-    await expect(runTestEffect(wiki.getLatestWikiRevisionId(db, 'wa', 'foreign'))).resolves.toBeNull()
+    await expect(runTestEffect(wiki.getLatestWikiRevisionId(db, 'wa', 'foreign'))).resolves.toBeUndefined()
   })
 
   test('isolates drafts by workspace, user and page', async () => {
@@ -195,8 +227,7 @@ describe('wiki maintenance and history', () => {
     await expect(
       runTestEffect(wiki.getWikiDraft(db, { workspaceId: 'wa', pageId: 'root', userId: 'u' })),
     ).resolves.toStrictEqual({
-      // oxlint-disable-next-line unicorn/no-null -- This draft was created without a base revision.
-      baseRevisionId: null,
+      baseRevisionId: undefined,
       content: 'Draft text',
       title: 'Draft',
       updatedAt: 90,
@@ -252,8 +283,7 @@ describe('wiki API collection projections', () => {
     await expect(runTestEffect(apiWiki.listWikiTemplates(ctx, {}))).resolves.toStrictEqual([
       {
         id: 'template',
-        // oxlint-disable-next-line unicorn/no-null -- This workspace-level page belongs to no project.
-        project_id: null,
+        project_id: undefined,
         slug: 'template',
         title: 'Template',
         type: 'runbook',
@@ -265,10 +295,8 @@ describe('wiki API collection projections', () => {
         id: 'trash',
         slug: 'trash',
         title: 'Trash',
-        // oxlint-disable-next-line unicorn/no-null -- The root record has no parent.
-        parent_id: null,
-        // oxlint-disable-next-line unicorn/no-null -- This workspace-level page belongs to no project.
-        project_id: null,
+        parent_id: undefined,
+        project_id: undefined,
         deleted_at: 50,
         purgeAfter: 50 + apiWiki.WIKI_TRASH_RETENTION_SECONDS,
       },
@@ -308,14 +336,13 @@ describe('wiki detail and revision commands', () => {
     const { db } = wikiReadFixture()
     const ctx: ServiceCtx = { db, kv: inMemoryKV(), r2: inMemoryR2(), workspaceId: 'wa', userId: 'u', role: 'owner' }
     const detail = await runTestEffect(wiki.findWikiPage(db, 'wa', 'root'))
-    await expect(apiWiki.getWikiPage(ctx, 'root')).resolves.toStrictEqual({
+    await expect(runTestEffect(readWikiPage(ctx, 'root'))).resolves.toStrictEqual({
       ...detail,
       revisionId: 'r2',
       url: '/wiki/root',
-      // oxlint-disable-next-line unicorn/no-null -- The wiki API returns null freshness for an unverified page.
-      freshness: null,
+      freshness: undefined,
     })
-    await expect(apiWiki.getWikiPage(ctx, 'old-root')).resolves.toHaveProperty('version', 0)
+    await expect(runTestEffect(readWikiPage(ctx, 'old-root'))).resolves.toHaveProperty('version', 0)
     await expect(runTestEffect(apiWiki.listWikiRevisions(ctx, 'old-root'))).resolves.toStrictEqual(
       await runTestEffect(wiki.listWikiRevisions(db, 'wa', 'root')),
     )
@@ -327,7 +354,7 @@ describe('wiki detail and revision commands', () => {
   test('rejects foreign pages and revisions and compares accessible revisions', async () => {
     const { db } = wikiReadFixture()
     const ctx: ServiceCtx = { db, kv: inMemoryKV(), r2: inMemoryR2(), workspaceId: 'wa', userId: 'u', role: 'owner' }
-    await expect(apiWiki.getWikiPage(ctx, 'foreign')).rejects.toMatchObject({
+    await expect(runTestEffect(readWikiPage(ctx, 'foreign'))).rejects.toMatchObject({
       message: 'Wiki page not found',
     })
     await expect(runTestEffect(apiWiki.getWikiRevision(ctx, 'root', 'rf'))).rejects.toMatchObject({
@@ -347,7 +374,7 @@ describe('wiki detail and revision commands', () => {
     const ctx: ServiceCtx = { db, kv: inMemoryKV(), r2: inMemoryR2(), workspaceId: 'wa', userId: 'u', role: 'viewer' }
     const visiblePages = await runTestEffect(apiWiki.listWikiPages(ctx, {}))
     expect(visiblePages.map((page) => page.id)).toStrictEqual(['root'])
-    await expect(apiWiki.getWikiPage(ctx, 'child')).rejects.toMatchObject({
+    await expect(runTestEffect(readWikiPage(ctx, 'child'))).rejects.toMatchObject({
       message: 'Wiki page not found',
     })
     await expect(runTestEffect(apiWiki.listWikiPages(ctx, { projectId: 'not-a-uuid' }))).rejects.toMatchObject({
@@ -357,8 +384,7 @@ describe('wiki detail and revision commands', () => {
       "CREATE VIRTUAL TABLE wiki_fts USING fts5(page_id UNINDEXED, workspace_id UNINDEXED, title, content, tags); INSERT INTO wiki_fts(page_id,workspace_id,title,content,tags) SELECT id,workspace_id,title,'needle',tags FROM wiki_pages;",
     )
     await expect(runTestEffect(apiWiki.searchWiki(ctx, { query: 'needle' }))).resolves.toStrictEqual([
-      // oxlint-disable-next-line unicorn/no-null -- The wiki API returns null freshness for an unverified page.
-      expect.objectContaining({ freshness: null, id: 'root', owners: ['u'], tags: ['ops'] }),
+      expect.objectContaining({ freshness: undefined, id: 'root', owners: ['u'], tags: ['ops'] }),
     ])
     await expect(runTestEffect(apiWiki.listStaleWikiPages(ctx, {}))).resolves.toStrictEqual([])
   })

@@ -13,8 +13,8 @@
  *
  * Deliberately lenient where the services already are: numeric strings pass for
  * number/integer (the Zod schemas use z.coerce), and "true"/"1"/"false"/"0"/"" pass for
- * boolean (BooleanQueryParam). Optional nullish arguments skip this type check. Handlers receive
- * the supplied fields and can apply explicit clears. Required-key presence is checked separately
+ * boolean (BooleanQueryParam). Optional nullish arguments skip the preliminary type check, so the
+ * handler's own contract determines how to handle the supplied fields. Required-key presence is checked separately
  * from its value, so a present null must satisfy the declared type or `nullable: true`.
  */
 
@@ -195,7 +195,6 @@ class ArgumentValidator {
   }
 
   public validateObject(obj: Record<string, unknown>, schema: Schema, path: string): void {
-    const props = Predicate.isObjectOrArray(schema.properties) ? schema.properties : {}
     const prefix = path ? `${path}.` : ''
     if (globalThis.Array.isArray(schema.required)) {
       Iterable.forEach(schema.required, (key) => {
@@ -204,6 +203,10 @@ class ArgumentValidator {
         }
       })
     }
+    const props = schema.properties
+    if (!Predicate.isObjectOrArray(props)) {
+      return
+    }
     const required = new Set(globalThis.Array.isArray(schema.required) ? schema.required : [])
     Iterable.forEach(Object.entries<unknown>(props), ([key, sub]) => {
       const value = obj[key]
@@ -211,7 +214,7 @@ class ArgumentValidator {
         return
       }
       if (Predicate.isNullish(value) && !required.has(key)) {
-        // A handler can use a supplied null to clear a field.
+        // The handler's input contract decides whether to normalize or reject a supplied nullish value.
         return
       }
       this.validateValue(value, sub, `${prefix}${key}`)

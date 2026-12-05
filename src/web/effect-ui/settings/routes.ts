@@ -5,7 +5,6 @@ import { HttpApiBuilder } from 'effect/http-api'
 import { HtmlServer } from 'effect/ui/html'
 
 import { HTTP_BAD_REQUEST, HTTP_CREATED } from '#contracts/http-status.ts'
-import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { NewTokenSchema, SettingsOkSchema, SettingsTokensSchema } from '#contracts/web-schemas/settings.ts'
 import { coreResult } from '@/core.ts'
 import { CreateTokenInputSchema } from '@/features/settings/input-schemas.ts'
@@ -53,19 +52,7 @@ const listTokens = (document: Document): SettingsEffect<RequestServices> =>
     const data = yield* runBrowserCommand({ scope, workspaceSlug: workspace.slug }, ({ core, proof }) =>
       coreResult(SettingsTokensSchema, core.webSettingsTokens(proof)),
     )
-    const mcpUrl = data.info?.mcpUrl
-    const page = yield* HtmlServer.renderToHtml(
-      TokenSettings,
-      {
-        workspace,
-        ...(isNonEmptyText(mcpUrl) ? { mcpUrl } : {}),
-        connectorsDenied: data.connectorsDenied,
-        grants: data.grants,
-        tokens: data.tokens,
-        tokensDenied: data.tokensDenied,
-      },
-      renderOptions,
-    )
+    const page = yield* HtmlServer.renderToHtml(TokenSettings, { workspace, ...data }, renderOptions)
     return renderPage(document, page, { kind: 'form' })
   })
 
@@ -93,7 +80,7 @@ const createToken = (document: Document): SettingsEffect<HttpServerRequest.HttpS
         core.webCreateToken(proof, {
           name: name.trim(),
           scopes: scope === 'read' ? ['read'] : ['read', 'write'],
-          ...(String.isEmpty(expiry) ? {} : { expiresInDays: Number(expiry) }),
+          ...(String.isEmpty(expiry) ? undefined : { expiresInDays: Number(expiry) }),
         }),
       ),
     )

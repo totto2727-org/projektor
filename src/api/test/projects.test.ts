@@ -152,17 +152,17 @@ describe('project key and name validation', () => {
     expect(res.status).toBe(400)
   })
 
-  test('handles POST /api/projects stores NULL description by default', async () => {
+  test('omits an unset project description from the REST catalog', async () => {
     const { ownerHeaders } = await seedTestData()
     await createProject(ownerHeaders, { key: 'NULLD', name: 'NullDesc' })
     const listRes = await listProjects(ownerHeaders)
     const projectsShape = Schema.Array(
-      Schema.Struct({ description: Schema.Union([Schema.String, Schema.Null]), key: Schema.String }),
+      Schema.Struct({ description: Schema.optionalKey(Schema.String), key: Schema.String }),
     ).pipe(Schema.mutable)
     const projects = await readNativeJson(listRes, projectsShape)
     const proj = projects.find((project) => project.key === 'NULLD')
     assert.isDefined(proj)
-    expect(proj.description).toBeNull()
+    expect(proj).not.toHaveProperty('description')
   })
 
   test('handles GET /api/projects/:id returns the project', async () => {
@@ -222,20 +222,18 @@ describe('project updates', () => {
     )
     expect(archiveRes.status).toBe(200)
 
-    const listRes = await listProjects(ownerHeaders)
-    const projects = await readNativeJson(listRes, KeyListResponse)
+    const projects = await readNativeJson(await listProjects(ownerHeaders), KeyListResponse)
     expect(projects.map((project) => project.key)).not.toContain('ARCH1')
 
     const includeArchivedRes = await fetchNativeApi('http://localhost/api/projects?includeArchived=true', {
       headers: ownerHeaders,
     })
     const withArchivedShape = Schema.Array(
-      Schema.Struct({ archived_at: Schema.Union([Schema.Number, Schema.Null]), key: Schema.String }),
+      Schema.Struct({ archived_at: Schema.optionalKey(Schema.Number), key: Schema.String }),
     ).pipe(Schema.mutable)
     const withArchived = await readNativeJson(includeArchivedRes, withArchivedShape)
     const archived = withArchived.find((project) => project.key === 'ARCH1')
-    assert.isDefined(archived)
-    expect(archived.archived_at).not.toBeNull()
+    expect(archived).toHaveProperty('archived_at', expect.any(Number))
 
     await resetRateLimits()
 
@@ -245,11 +243,10 @@ describe('project updates', () => {
     )
     expect(unarchiveRes.status).toBe(200)
 
-    const afterUnarchive = await fetchNativeApi('http://localhost/api/projects', {
-      headers: ownerHeaders,
-    })
-    const visibleProjects = await readNativeJson(afterUnarchive, KeyListResponse)
-    expect(visibleProjects.map((project) => project.key)).toContain('ARCH1')
+    const visibleProjects = await readNativeJson(await listProjects(ownerHeaders), withArchivedShape)
+    const restored = visibleProjects.find((project) => project.key === 'ARCH1')
+    assert.isDefined(restored)
+    expect(restored).not.toHaveProperty('archived_at')
   })
 })
 
@@ -282,7 +279,7 @@ describe('project deletion', () => {
 describe('projects MCP', () => {
   test('list_projects returns empty list initially', async () => {
     const { ownerHeaders, workspaceId } = await seedTestData()
-    const res = await callMcpTool(workspaceId, { arguments: {}, name: 'list_projects' }, ownerHeaders)
+    const res = await callMcpTool(workspaceId, { name: 'list_projects' }, ownerHeaders)
     expect('error' in res).toBe(false)
     expect(toolError(res)).toBeUndefined()
     const data = parseNativeMcpText(res.result.content[0].text, JsonListResponse)
@@ -371,16 +368,16 @@ describe('mCP project validation', () => {
     expect(toolError(res)?.code).toBe('validation')
   })
 
-  test('create_project stores NULL description by default', async () => {
+  test('omits an unset description from list_projects', async () => {
     const { ownerHeaders, workspaceId } = await seedTestData()
     await mcpCall(workspaceId, { arguments: { key: 'MCPND', name: 'NullDesc' }, name: 'create_project' }, ownerHeaders)
 
-    const listRes = await callMcpTool(workspaceId, { arguments: {}, name: 'list_projects' }, ownerHeaders)
-    const projectSummary = Schema.Struct({ description: Schema.NullOr(Schema.String), key: Schema.String })
+    const listRes = await callMcpTool(workspaceId, { name: 'list_projects' }, ownerHeaders)
+    const projectSummary = Schema.Struct({ description: Schema.optionalKey(Schema.String), key: Schema.String })
     const projects = parseNativeMcpText(listRes.result.content[0].text, Schema.Array(projectSummary))
     const proj = projects.find((project) => project.key === 'MCPND')
     assert.isDefined(proj)
-    expect(proj.description).toBeNull()
+    expect(proj).not.toHaveProperty('description')
   })
 })
 
@@ -422,7 +419,7 @@ describe('project listing parity', () => {
       Schema.Array(Schema.Struct({ key: Schema.String })).pipe(Schema.mutable),
     )
 
-    const mcpRes = await callMcpTool(workspaceId, { arguments: {}, name: 'list_projects' }, ownerHeaders)
+    const mcpRes = await callMcpTool(workspaceId, { name: 'list_projects' }, ownerHeaders)
     const mcpProjects = parseNativeMcpText(mcpRes.result.content[0].text, KeyListResponse)
 
     expect(restProjects.map((project) => project.key)).toStrictEqual(mcpProjects.map((project) => project.key))
@@ -447,7 +444,7 @@ describe('mCP project lifecycle', () => {
     expect('error' in updateRes).toBe(false)
     expect(toolError(updateRes)).toBeUndefined()
 
-    const listRes = await callMcpTool(workspaceId, { arguments: {}, name: 'list_projects' }, ownerHeaders)
+    const listRes = await callMcpTool(workspaceId, { name: 'list_projects' }, ownerHeaders)
     const keys = parseNativeMcpText(listRes.result.content[0].text, KeyListResponse).map((project) => project.key)
     expect(keys).not.toContain('MARCH')
 

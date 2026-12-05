@@ -17,7 +17,7 @@ describe('official Effect MCP transport', () => {
     { label: 'a request batch', body: '[{"id":1,"jsonrpc":"2.0","method":"tools/list"}]', status: 400, code: -32_600 },
   ])('rejects $label with the stateless protocol error', async ({ body, status, code }) => {
     const { token, slug, workspaceId } = await seedIssueFixture({ role: 'owner' })
-    const request = nativeMcpRequest('tools/list', {}, authHeaders(token, slug))
+    const request = nativeMcpRequest('tools/list', undefined, authHeaders(token, slug))
     const response = await fetchNativeApi(`http://localhost/mcp/${workspaceId}`, { ...request, body })
     expect(response.status).toBe(status)
     const result = await readNativeJson(response, McpRpcResponse)

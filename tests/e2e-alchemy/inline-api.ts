@@ -3,7 +3,7 @@ import * as PluginContext from '@alchemy.run/cloudflare-runtime/core/PluginConte
 import type * as RuntimeServices from '@alchemy.run/cloudflare-runtime/core/RuntimeServices'
 import type * as WorkerdConfig from '@alchemy.run/cloudflare-runtime/core/workerd/Config'
 import { NodeFileSystem, NodePath } from '@effect/platform-node'
-import { Array, Data, Iterable, Predicate, Effect, FileSystem, Layer, Path, PlatformError } from 'effect'
+import { Array, Data, Iterable, Predicate, Effect, FileSystem, Layer, MutableRef, Path, PlatformError } from 'effect'
 
 import { deployment } from '#worker-graph'
 
@@ -122,7 +122,9 @@ export const makeInlineApiLayer = async function makeInlineApiLayer(
       Effect.mapError((error) => (PlatformError.isPlatformError(error) ? (error.cause ?? error) : error)),
     ),
   )
-  const bindings: { api?: WorkerdConfig.Worker_Binding[]; core?: WorkerdConfig.Worker_Binding[] } = {}
+  const resolvedBindings = MutableRef.make<
+    { api: WorkerdConfig.Worker_Binding[]; core: WorkerdConfig.Worker_Binding[] } | undefined
+  >(undefined)
   return Layer.succeed(
     InlineApi,
     InlineApi.of({
@@ -130,8 +132,8 @@ export const makeInlineApiLayer = async function makeInlineApiLayer(
         bind: Effect.gen(function* () {
           const context = yield* PluginContext.PluginContext
           // Resolve native storage hooks only for Core, in this runtime's plugin map.
-          bindings.core = yield* Effect.all(coreWorkerOptions.bindings)
-          bindings.api = yield* Effect.all(apiWorkerOptions.bindings).pipe(
+          const core = yield* Effect.all(coreWorkerOptions.bindings)
+          const api = yield* Effect.all(apiWorkerOptions.bindings).pipe(
             Effect.provideService(PluginContext.PluginContext, {
               ...context,
               worker: {
@@ -142,18 +144,20 @@ export const makeInlineApiLayer = async function makeInlineApiLayer(
               },
             }),
           )
-          Iterable.forEach(bindings.api, (binding) => {
+          Iterable.forEach(api, (binding) => {
             if (Predicate.isNotNullish(binding.name) && ['DB', 'KV', 'R2'].includes(binding.name)) {
               throw new InlineWorkerGraphError({
                 message: `Public API fixture unexpectedly received storage: ${binding.name}`,
               })
             }
           })
+          MutableRef.set(resolvedBindings, { api, core })
           return yield* coreServiceBinding
         }),
       },
       defer: Effect.sync((): Plugin.PluginConfig => {
-        if (!bindings.api || !bindings.core) {
+        const bindings = MutableRef.get(resolvedBindings)
+        if (Predicate.isNullish(bindings)) {
           throw new InlineWorkerGraphError({ message: 'The native three-Worker graph was not initialized.' })
         }
         return {

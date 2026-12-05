@@ -1,4 +1,4 @@
-import { Schema, Predicate } from 'effect'
+import { Schema } from 'effect'
 import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { ApiResults } from '#contracts/api-results.ts'
@@ -25,6 +25,9 @@ import {
   RpcTextResponse,
   readNativeJson,
 } from './response-json.ts'
+
+const hasHolderOrRelease = (claim: object): boolean =>
+  'agentId' in claim || 'releasedAt' in claim || 'releaseReason' in claim
 
 const expectListedThroughMcp = async function expectListedThroughMcp(
   auth: FileClaimMcpAuth,
@@ -69,23 +72,24 @@ describe('file Claims API', () => {
     const res = await claimFiles({ issueId, paths }, { slug, token })
     expect(res.status).toBe(201)
     const bodyShape = Schema.Struct({
-      created: Schema.Array(Schema.Struct({ id: Schema.String, path: Schema.String, releasedAt: Schema.Null })).pipe(
-        Schema.mutable,
-      ),
+      created: Schema.Array(Schema.Struct({ id: Schema.String, path: Schema.String })).pipe(Schema.mutable),
       overridden: Schema.Array(Schema.Unknown).pipe(Schema.mutable),
     })
     const body = await readNativeJson(res, bodyShape)
     expect({
-      allActive: body.created.every((claim) => Predicate.isNullish(claim.releasedAt)),
+      hasHolderOrRelease: body.created.some((claim) => hasHolderOrRelease(claim)),
       overridden: body.overridden,
       paths: body.created.map((claim) => claim.path).toSorted(),
-    }).toStrictEqual({ allActive: true, overridden: [], paths: ['src/bar.ts', 'src/foo.ts'] })
+    }).toStrictEqual({ hasHolderOrRelease: false, overridden: [], paths: ['src/bar.ts', 'src/foo.ts'] })
 
     const listRes = await listFileClaims({ issueId }, { slug, token })
     expect(listRes.status).toBe(200)
     const listBody = await readNativeJson(listRes, ClaimPathsResponse)
     const listedPaths = new Set(listBody.items.map((item) => item.path))
-    expect(paths.filter((path) => !listedPaths.has(path))).toStrictEqual([])
+    expect({
+      missingPaths: paths.filter((path) => !listedPaths.has(path)),
+      hasHolderOrRelease: listBody.items.some((claim) => hasHolderOrRelease(claim)),
+    }).toStrictEqual({ missingPaths: [], hasHolderOrRelease: false })
 
     await expectListedThroughMcp({ slug, token, workspaceId }, issueId)
   })
@@ -128,9 +132,11 @@ describe('file Claims API', () => {
     const forceRes = await claimFiles({ issueId: issue2.id, paths: ['src/steal.ts'], force: true }, { slug, token })
     expect(forceRes.status).toBe(201)
     const forceBody = await readNativeJson(forceRes, ApiResults.apiClaimFiles)
-    // oxlint-disable-next-line unicorn/no-null -- An active claim has an explicit null release timestamp.
-    expect(forceBody.created).toMatchObject([{ issueId: issue2.id, releasedAt: null }])
-    expect(forceBody.overridden).toMatchObject([{ issueId }])
+    expect(forceBody).toMatchObject({
+      created: [{ issueId: issue2.id }],
+      overridden: [{ issueId, releaseReason: 'overridden' }],
+    })
+    expect(forceBody.created[0]).not.toHaveProperty('releasedAt')
     expect(forceBody.overridden[0].releasedAt).toBeGreaterThan(0)
 
     // Verify new holder via list

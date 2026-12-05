@@ -15,7 +15,7 @@ describe('parseWikiFrontmatter (PROJ-488)', () => {
       '# Just a heading\n\nbody text',
     )
     Iterable.forEach([status, type, verifiedAt, verifiedBy, verifyInterval], (field) => {
-      expect(field).toBeNull()
+      expect(field).toBeUndefined()
     })
     expect(meta).toStrictEqual({
       isTemplate: false,
@@ -26,7 +26,7 @@ describe('parseWikiFrontmatter (PROJ-488)', () => {
 
   test('returns empty meta for an empty frontmatter block', () => {
     const result = parseWikiFrontmatter('---\n---\nbody')
-    expect(result.type).toBeNull()
+    expect(result.type).toBeUndefined()
     expect(result.isTemplate).toBe(false)
   })
 
@@ -46,7 +46,7 @@ describe('parseWikiFrontmatter (PROJ-488)', () => {
 
     const { verifiedAt, verifiedBy, ...meta } = parseWikiFrontmatter(content)
     Iterable.forEach([verifiedAt, verifiedBy], (field) => {
-      expect(field).toBeNull()
+      expect(field).toBeUndefined()
     })
     expect(meta).toStrictEqual({
       isTemplate: true,

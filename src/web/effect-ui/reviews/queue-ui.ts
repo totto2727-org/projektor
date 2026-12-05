@@ -9,7 +9,6 @@ import { ISSUES_PATH } from '@/effect-ui/issues/contract.ts'
 import { reviewHref } from '@/effect-ui/issues/review-contract.ts'
 import { issueControl, issueSubmit } from '@/effect-ui/issues/styles.ts'
 
-const Model = Schema.Struct({})
 const tabs = [
   { label: 'All issues' },
   { review: 'in_review', label: 'レビュー中' },
@@ -31,7 +30,7 @@ export const ReviewQueueProps = Schema.Struct({
   project: Schema.optional(Schema.Struct({ key: Schema.String, name: Schema.String })),
   params: Schema.String,
   review: Schema.optional(ReviewFilterSchema),
-  nextCursor: Schema.optional(Schema.Union([Schema.String, Schema.Number])),
+  nextCursor: Schema.optionalKey(Schema.String),
 })
 
 const listHref = (query: URLSearchParams): string => `${ISSUES_PATH}?${query}`
@@ -39,10 +38,10 @@ const listHref = (query: URLSearchParams): string => `${ISSUES_PATH}?${query}`
 const QueryFields = Html.component({
   name: 'ProjektorReviewQueryFields',
   props: Schema.Struct({ params: Schema.String }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const fields = [...new URLSearchParams(html.props.params)]
@@ -57,10 +56,10 @@ const QueryFields = Html.component({
 export const ReviewQueueNavigation = Html.component({
   name: 'ProjektorReviewQueueNavigation',
   props: ReviewQueueProps,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { workspaceSlug, project, review, params } = html.props
@@ -129,10 +128,10 @@ export const ReviewQueueNavigation = Html.component({
 export const ReviewQueuePagination = Html.component({
   name: 'ProjektorReviewQueuePagination',
   props: ReviewQueueProps,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { params, workspaceSlug, nextCursor } = html.props
@@ -142,7 +141,7 @@ export const ReviewQueuePagination = Html.component({
     query.delete('cursor')
     const first = hasCursor ? html.a.class('underline').attr('href', listHref(query)).children('First page') : undefined
     if (Predicate.isNotNullish(nextCursor)) {
-      query.set('cursor', `${nextCursor}`)
+      query.set('cursor', nextCursor)
     }
     const next = Predicate.isNotNullish(nextCursor)
       ? html.form.attrs({ method: 'get', action: ISSUES_PATH }).children(
@@ -169,13 +168,13 @@ export const ReviewTargetsSummary = Html.component({
     workspaceSlug: Schema.String,
     number: Schema.Number,
     title: Schema.String,
-    project_key: Schema.NullOr(Schema.String),
+    project_key: Schema.optionalKey(Schema.String),
     reviewTargets: Schema.Array(ReviewTargetSchema),
   }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const targets = html.props.reviewTargets.filter(({ status }) => status !== 'done')

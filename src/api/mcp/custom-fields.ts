@@ -42,8 +42,8 @@ export const customFieldsTools: MCPTool[] = [
       key: describedInputProperty('string', 'Unique key (lowercase letters, digits, underscores)'),
       label: describedInputProperty('string', 'Human-readable label'),
       type: { type: 'string', enum: ['text', 'number', 'select', 'date', 'user'], description: 'Field type' },
-      options: { type: 'array', items: { type: 'string' }, description: 'Allowed options (required for select type)' },
-      projectId: { type: 'string', nullable: true, description: 'Scope to a specific project (null = workspace-wide)' },
+      options: { type: 'array', items: { type: 'string' }, description: 'Allowed choices for a select field' },
+      projectId: describedInputProperty('string', 'Scope to a project. Omit for a workspace-wide field.'),
     }),
     name: 'create_custom_field_def',
   },
@@ -53,14 +53,18 @@ export const customFieldsTools: MCPTool[] = [
     async handler(input, ctx) {
       const { id, ...fields } = input
       if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required'], {}))
+        throw new ValidationError(validationIssues(['id is required']))
       }
       return updateCustomFieldDef(ctx, id, fields)
     },
     inputSchema: requiredObjectInputSchema(['id'], {
       id: { type: 'string' },
       label: { type: 'string' },
-      options: { type: 'array', items: { type: 'string' }, nullable: true },
+      options: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Replace choices. Use [] to remove all choices.',
+      },
     }),
     name: 'update_custom_field_def',
   },
@@ -70,7 +74,7 @@ export const customFieldsTools: MCPTool[] = [
     async handler(input, ctx) {
       const { id } = input
       if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required'], {}))
+        throw new ValidationError(validationIssues(['id is required']))
       }
       return deleteCustomFieldDef(ctx, id)
     },

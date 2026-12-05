@@ -1,6 +1,6 @@
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import { HttpRouter } from 'effect/http'
-import { HtmlServer } from 'effect/ui/html'
+import { HtmlHydrate, HtmlServer } from 'effect/ui/html'
 import { HtmlLocator, HtmlPlay } from 'effect/ui/html/testing'
 import { Locator, TestHost } from 'effect/ui/testing'
 import { afterAll, describe, expect, test } from 'vite-plus/test'
@@ -15,6 +15,8 @@ import { helpRoutes } from './help-routes.ts'
 const ORIGIN = 'https://projektor.example'
 const TEMPLATE =
   '<!doctype html><html><head><meta charset="UTF-8"></head><body><div id="app"><!--app-html--></div></body></html>'
+const decodeState = Schema.decodeEffect(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))
+
 describe('public Help in Effect UI', () => {
   const { dispose, handler } = HttpRouter.toWebHandler(
     helpRoutes((page) => HtmlServer.document(TEMPLATE, page)),
@@ -37,6 +39,22 @@ describe('public Help in Effect UI', () => {
     expect(html).toMatch(/<title\b[^>]*>Help · Projektor<\/title>/u)
     expect(html).toMatch(/<body\b[^>]*\bdata-projektor-page="help"/u)
     expect(html).toContain('Getting started')
+  })
+
+  test('ships one named static model and decodes the SSR props for hydration', async () => {
+    const props = { brand: defaultBrand, returnTo: '/help?next=%2Fissues' }
+    const result = await runTestEffect(
+      Effect.gen(function* () {
+        const rendered = yield* HtmlServer.renderToHtml(HelpPage, props, { includeProps: true })
+        const state = yield* decodeState(HtmlServer.serializeState(rendered.state))
+        return {
+          failures: rendered.failures,
+          models: Object.entries(state).filter(([key]) => key.startsWith('/')),
+          props: yield* HtmlHydrate.decodeProps(HelpPage, state),
+        }
+      }),
+    )
+    expect(result).toStrictEqual({ failures: [], models: [['/ProjektorHelp', 'Static']], props })
   })
 
   test('presents the glossary, workflow and native login within the guide', async () => {

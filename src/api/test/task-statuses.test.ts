@@ -496,16 +496,25 @@ describe('issue status metadata', () => {
     expect(body.status_category).toBe('in_progress')
   })
 
-  test('handles GET /api/issues/:id has null status_key when no status_id set', async () => {
+  test('handles GET /api/issues/:id omits status fields when no status_id is set', async () => {
     const { projectId, slug, token, userId, workspaceId } = await seedProjectFixture({ role: 'owner' })
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'No status_id' })
 
     const res = await fetchNativeApi(`http://localhost/api/issues/${issue.id}`, {
       headers: authHeaders(token, slug),
     })
-    const body = await readNativeJson(res, Schema.Struct({ status_id: Schema.Null, status_key: Schema.Null }))
-    expect(body.status_id).toBeNull()
-    expect(body.status_key).toBeNull()
+    expect(res.status).toBe(200)
+    const body = await readNativeJson(
+      res,
+      Schema.Struct({
+        id: Schema.String,
+        status_id: Schema.optionalKey(Schema.String),
+        status_key: Schema.optionalKey(Schema.String),
+      }),
+    )
+    expect(body.id).toBe(issue.id)
+    expect(body).not.toHaveProperty('status_id')
+    expect(body).not.toHaveProperty('status_key')
   })
 })
 
@@ -538,7 +547,7 @@ describe('task Statuses — MCP parity', () => {
   })
 
   test<McpParityTestContext>('list_task_statuses returns empty list', async ({ requestAuth }) => {
-    const resp = await mcpCall(requestAuth, 'tools/call', { arguments: {}, name: 'list_task_statuses' })
+    const resp = await mcpCall(requestAuth, 'tools/call', { name: 'list_task_statuses' })
     expect(resp.error).toBeUndefined()
     const data = parseNativeMcpText(readNativeMcpResultText(resp.result), JsonListResponse)
     expect(Array.isArray(data)).toBe(true)
@@ -550,7 +559,7 @@ describe('task Statuses — MCP parity', () => {
       arguments: { key: 'done', name: 'Done', category: 'done', position: 1 },
       name: 'create_task_status',
     })
-    const resp = await mcpCall(requestAuth, 'tools/call', { arguments: {}, name: 'list_task_statuses' })
+    const resp = await mcpCall(requestAuth, 'tools/call', { name: 'list_task_statuses' })
     const data = parseNativeMcpText(readNativeMcpResultText(resp.result), KeyListResponse)
     expect(data).toHaveLength(1)
     expect(data[0].key).toBe('done')

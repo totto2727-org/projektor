@@ -44,7 +44,8 @@ type IssueCommand<A> = Effect.Effect<A, PageFailure, RequestServices>
 type IssueFormTarget = Omit<typeof UpdateStatusForm.Type, 'statusId'>
 type EditableField =
   | { statusId: string }
-  | { assigneeId: string | null }
+  | { assigneeId: string }
+  | { clear: ['assigneeId'] }
   | Pick<typeof UpdatePriorityForm.Type, 'priority'>
   | typeof EditIssuePatch.Type
 interface ProjectTarget {
@@ -202,10 +203,7 @@ const updateStatus = statusForm.pipe(Effect.flatMap((form) => updateIssue(form, 
 const updatePriority = priorityForm.pipe(Effect.flatMap((form) => updateIssue(form, { priority: form.priority })))
 const updateAssignee = assigneeForm.pipe(
   Effect.flatMap((form) =>
-    updateIssue(form, {
-      // oxlint-disable-next-line unicorn/no-null -- Core's UpdateIssue schema requires null to clear an assignee, not undefined.
-      assigneeId: form.assigneeId || null,
-    }),
+    updateIssue(form, isNonEmptyText(form.assigneeId) ? { assigneeId: form.assigneeId } : { clear: ['assigneeId'] }),
   ),
 )
 const addComment = Effect.gen(function* () {

@@ -62,7 +62,8 @@ const seedGroupFixture = async function seedGroupFixture(): Promise<GroupFixture
       method: 'POST',
     })
     expect(response.status).toBe(201)
-    const group = await readNativeJson(response, IdResponse)
+    const group = await readNativeJson(response, ApiResults.apiCreateGroup)
+    expect(group).not.toHaveProperty('description')
     return group.id
   }
   return { createGroup, memberHeaders, ownerHeaders, roles, slug, workspaceId }
@@ -76,16 +77,12 @@ describe('groups REST', () => {
       headers: ownerHeaders,
     })
     expect(res.status).toBe(200)
-    const groups = await readNativeJson(
-      res,
-      Schema.Array(Schema.Struct({ grantCount: Schema.Number, memberCount: Schema.Number, name: Schema.String })).pipe(
-        Schema.mutable,
-      ),
-    )
+    const groups = await readNativeJson(res, ApiResults.apiListGroups)
     const engineeringGroup = groups.find((group) => group.name === 'Engineering')
     assert.isDefined(engineeringGroup)
     expect(engineeringGroup.memberCount).toBe(0)
     expect(engineeringGroup.grantCount).toBe(0)
+    expect(engineeringGroup).not.toHaveProperty('description')
   })
 
   test('member cannot create a group (403)', async () => {
@@ -303,7 +300,7 @@ describe('groups MCP parity', () => {
 
   test('list_member_groups requires an admin and includes members without groups', async () => {
     const { memberHeaders, ownerHeaders, roles, workspaceId } = await seedGroupFixture()
-    const input = { arguments: {}, name: 'list_member_groups' }
+    const input = { name: 'list_member_groups' }
     const forbidden = await mcpCall(workspaceId, input, memberHeaders)
     expect(toolError(forbidden)?.code).toBe('forbidden')
     const rows = mcpData(await callMcpTool(workspaceId, input, ownerHeaders), ApiResults.apiListMemberGroups)
@@ -314,7 +311,7 @@ describe('groups MCP parity', () => {
     const { ownerHeaders, workspaceId } = await seedGroupFixture()
     const created = await mcpCall(workspaceId, { arguments: { name: 'MCPGroup' }, name: 'create_group' }, ownerHeaders)
     expect('error' in created).toBe(false)
-    const list = await callMcpTool(workspaceId, { arguments: {}, name: 'list_groups' }, ownerHeaders)
+    const list = await callMcpTool(workspaceId, { name: 'list_groups' }, ownerHeaders)
     const groups = mcpData(list, Schema.Array(Schema.Struct({ name: Schema.String })).pipe(Schema.mutable))
     expect(groups.map((group) => group.name)).toContain('MCPGroup')
   })
@@ -338,11 +335,11 @@ describe('groups MCP parity', () => {
       ownerHeaders,
     )
 
-    const memberList = await callMcpTool(workspaceId, { arguments: {}, name: 'list_groups' }, memberHeaders)
+    const memberList = await callMcpTool(workspaceId, { name: 'list_groups' }, memberHeaders)
     const memberGroups = mcpData(memberList, Schema.Array(Schema.Struct({ name: Schema.String })).pipe(Schema.mutable))
     expect(memberGroups.map((group) => group.name)).toStrictEqual(['G1'])
 
-    const ownerList = await callMcpTool(workspaceId, { arguments: {}, name: 'list_groups' }, ownerHeaders)
+    const ownerList = await callMcpTool(workspaceId, { name: 'list_groups' }, ownerHeaders)
     const ownerGroups = mcpData(ownerList, Schema.Array(Schema.Struct({ name: Schema.String })).pipe(Schema.mutable))
     expect(ownerGroups.map((group) => group.name).toSorted()).toStrictEqual(['G1', 'G2'])
   })

@@ -95,18 +95,16 @@ export const stringifyDraftWithoutBaseRevision = function stringifyDraftWithoutB
   title: string,
   content: string,
 ): string {
-  // oxlint-disable-next-line unicorn/no-null -- The draft payload explicitly records that the editor started without a base revision.
-  return JSON.stringify({ title, content, baseRevisionId: null })
+  return JSON.stringify({ title, content })
 }
 
 export const readWikiBaseRevision = async function readWikiBaseRevision(
   pageSlug: string,
   headers: Record<string, string>,
-): Promise<string | null> {
+): Promise<string | undefined> {
   const response = await resetRateLimitAndFetch(`http://localhost/api/wiki/${pageSlug}/revisions`, { headers })
   const revisions = await readNativeJson(response, IdListResponse)
-  // oxlint-disable-next-line unicorn/no-null -- Both wiki draft and patch JSON encode an empty revision history as a null base ID.
-  return revisions[0]?.id ?? null
+  return revisions[0]?.id
 }
 
 export const postWikiPage = async function postWikiPage(

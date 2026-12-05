@@ -19,7 +19,7 @@ const promptError = z.object({
 
 type PromptFixture = Readonly<{
   epicNumber: number
-  mcpCall: (method: string, params: unknown) => Promise<unknown>
+  mcpCall: (method: string, params?: unknown) => Promise<unknown>
 }>
 
 const seedPromptFixture = async function seedPromptFixture(): Promise<PromptFixture> {
@@ -36,7 +36,7 @@ const seedPromptFixture = async function seedPromptFixture(): Promise<PromptFixt
   assert.exists(row)
   const epicNumber = row.number
 
-  const mcpCall = async function mcpCall(method: string, params: unknown): Promise<unknown> {
+  const mcpCall = async function mcpCall(method: string, params?: unknown): Promise<unknown> {
     const res = await fetchNativeApi(
       `http://localhost/mcp/${workspaceId}`,
       nativeMcpRequest(method, params, authHeaders(token, slug)),
@@ -49,7 +49,7 @@ const seedPromptFixture = async function seedPromptFixture(): Promise<PromptFixt
 describe('covers MCP prompts', () => {
   test('prompts/list returns the epic-goal prompt with its arguments', async () => {
     const { mcpCall } = await seedPromptFixture()
-    const json = promptsList.parse(await mcpCall('prompts/list', {}))
+    const json = promptsList.parse(await mcpCall('prompts/list'))
     const prompt = json.result.prompts.find((listedPrompt) => listedPrompt.name === 'epic-goal')
     assert.isDefined(prompt)
     const argNames = prompt.arguments.map((argument) => argument.name)
@@ -110,7 +110,6 @@ describe('covers MCP prompts', () => {
     const { mcpCall } = await seedPromptFixture()
     const json = promptError.parse(
       await mcpCall('prompts/get', {
-        arguments: {},
         name: 'does-not-exist',
       }),
     )

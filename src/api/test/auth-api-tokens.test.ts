@@ -157,7 +157,7 @@ describe('covers PROJ-660: dev bypass and /mcp/', () => {
 
     const res = await fetchNativeApi(
       `http://localhost/mcp/${ws.id}`,
-      nativeMcpRequest('tools/list', {}, { 'Content-Type': 'application/json' }),
+      nativeMcpRequest('tools/list', undefined, { 'Content-Type': 'application/json' }),
     )
 
     expect(res.status).toBe(401)

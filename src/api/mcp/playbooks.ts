@@ -37,7 +37,7 @@ export const playbooksTools: MCPTool[] = [
     async handler(_input, ctx) {
       return listPlaybooks(ctx)
     },
-    inputSchema: objectInputSchema({}),
+    inputSchema: objectInputSchema(),
     name: 'list_playbooks',
   },
   {
@@ -46,7 +46,7 @@ export const playbooksTools: MCPTool[] = [
     async handler(input, ctx) {
       const { name } = input
       if (!isNonEmptyText(name)) {
-        throw new ValidationError(validationIssues(['name is required'], {}))
+        throw new ValidationError(validationIssues(['name is required']))
       }
       return getPlaybook(ctx, name)
     },

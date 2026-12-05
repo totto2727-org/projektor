@@ -13,10 +13,10 @@ import { PROJECT_ARCHIVE_PATH, PROJECT_DESCRIPTION_PATH } from './paths.ts'
 const ProjectEditor = Html.component({
   name: 'ProjektorProjectEditor',
   props: Schema.Struct({ project: ProjectSchema, workspace: Schema.String }),
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { project, workspace } = html.props
@@ -55,10 +55,10 @@ const ProjectEditor = Html.component({
 const ProjectFlow = Html.component({
   name: 'ProjektorProjectFlow',
   props: FlowMetricsSchema,
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { throughputOverTime, cfdOverTime } = html.props
@@ -110,10 +110,10 @@ export const ProjectOverviewProps = Schema.Struct({
 export const ProjectOverview = Html.component({
   name: 'ProjektorProjectOverview',
   props: ProjectOverviewProps,
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: ({ props: { brand, overview } }) => [
     Head.title(`${overview.project.name} · ${brand.name}`),

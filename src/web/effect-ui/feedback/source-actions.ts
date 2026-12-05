@@ -64,8 +64,8 @@ export const createSource = (document: Document): FeedbackHandler =>
         core.webCreateFeedbackSource(proof, {
           projectId: project.projectId,
           name,
-          ...(isNonEmptyText(description) ? { description } : {}),
-          ...(Array.isArrayNonEmpty(allowedOrigins) ? { allowedOrigins } : {}),
+          ...(isNonEmptyText(description) ? { description } : undefined),
+          ...(Array.isArrayNonEmpty(allowedOrigins) ? { allowedOrigins } : undefined),
         }),
       ),
     )

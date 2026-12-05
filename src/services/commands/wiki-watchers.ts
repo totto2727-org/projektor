@@ -123,6 +123,7 @@ export const watchWikiPage = Effect.fn('watchWikiPage')(function* (ctx: ServiceC
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
   }
+  const subtree = parsed.data?.subtree === true
   const page = yield* Effect.promise(async () => resolveWatchTarget(ctx, idOrSlug))
 
   const orm = drizzle(ctx.db, { schema })
@@ -136,17 +137,17 @@ export const watchWikiPage = Effect.fn('watchWikiPage')(function* (ctx: ServiceC
         ['workspaceId', ctx.workspaceId],
         ['userId', ctx.userId],
         ['pageId', page.id],
-        ['subtree', parsed.data.subtree],
+        ['subtree', subtree],
         ['createdAt', now],
       ]),
     )
     .onConflictDoUpdate({
       target: [schema.wikiWatchers.workspaceId, schema.wikiWatchers.userId, schema.wikiWatchers.pageId],
-      set: { subtree: parsed.data.subtree },
+      set: { subtree },
     })
 
   yield* Effect.promise(async () => upsert.execute())
-  return { ok: true, pageId: page.id, subtree: parsed.data.subtree, url: wikiPagePath(page.slug) }
+  return { ok: true, pageId: page.id, subtree, url: wikiPagePath(page.slug) }
 })
 
 export const unwatchWikiPage = async function unwatchWikiPage(
@@ -465,10 +466,15 @@ export const deleteWikiWatchersForPages = async function deleteWikiWatchersForPa
   })
 }
 
-type WikiNotificationResult = Pick<
-  typeof schema.wikiNotifications.$inferSelect,
-  'id' | 'pageId' | 'action' | 'actorId' | 'summary' | 'createdAt' | 'readAt'
-> & { slug: string; title: string; url: string }
+type WikiNotificationResult = Pick<typeof schema.wikiNotifications.$inferSelect, 'id' | 'action' | 'createdAt'> & {
+  slug: string
+  title: string
+  url: string
+  pageId?: string
+  actorId?: string
+  summary?: string
+  readAt?: number
+}
 
 export const listWikiNotifications = async function listWikiNotifications(
   ctx: ServiceCtx,
@@ -507,7 +513,13 @@ export const listWikiNotifications = async function listWikiNotifications(
     .limit(limit)
     .offset(offset)
 
-  return rows.map((row) => withWikiPageUrl(row))
+  return rows.map((row) =>
+    withWikiPageUrl({
+      ...row,
+      actorId: row.actorId ?? undefined,
+      readAt: row.readAt ?? undefined,
+    }),
+  )
 }
 
 export const markWikiNotificationsRead = async function markWikiNotificationsRead(
@@ -518,7 +530,7 @@ export const markWikiNotificationsRead = async function markWikiNotificationsRea
   if (!parsed.success) {
     throw new ValidationError(flattenError(parsed.error))
   }
-  const { ids, all } = parsed.data
+  const selection = parsed.data
 
   const orm = drizzle(ctx.db, { schema })
   const now = currentEpochSeconds()
@@ -527,8 +539,8 @@ export const markWikiNotificationsRead = async function markWikiNotificationsRea
     eq(schema.wikiNotifications.userId, ctx.userId),
   ]
   const markRead =
-    !all && ids
-      ? inChunks(ids, async (chunk) => {
+    selection.kind === 'ids'
+      ? inChunks(selection.ids, async (chunk) => {
           await orm
             .update(schema.wikiNotifications)
             .set({ readAt: now })

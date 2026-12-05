@@ -59,13 +59,11 @@ export const exposeAbsentFreshness = async (): Promise<void> => {
   const res = await fetchNativeApi('http://localhost/api/wiki/search?q=wrangler', {
     headers: authHeaders(token, slug),
   })
-  const results = await readNativeJson(
-    res,
-    Schema.Array(Schema.Struct({ freshness: Schema.Unknown })).pipe(Schema.mutable),
-  )
+  const item = Schema.Struct({ freshness: Schema.optional(Schema.Unknown) })
+  const results = await readNativeJson(res, Schema.Array(item).pipe(Schema.mutable))
   expect(results).not.toHaveLength(emptyLength)
   Iterable.forEach(results, (result) => {
-    expect(result.freshness).toBeNull()
+    expect(result).not.toHaveProperty('freshness')
   })
 }
 

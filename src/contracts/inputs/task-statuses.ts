@@ -1,4 +1,4 @@
-import { Array } from 'effect'
+import { Predicate } from 'effect'
 import { z } from 'zod'
 
 import { objectInOrder } from './common.ts'
@@ -36,8 +36,16 @@ export const CreateTaskStatusSchema = objectInOrder([
 export const UpdateTaskStatusSchema = objectInOrder([
   ['name', z.string().nonempty().max(MAX_NAME_LENGTH).optional()],
   ['category', CategoryEnum.optional()],
-  ['color', z.string().max(MAX_COLOR_LENGTH).nullable().optional()],
+  ['color', z.string().max(MAX_COLOR_LENGTH).optional()],
   ['position', z.number().int().nonnegative().optional()],
   ['isDefault', z.boolean().optional()],
   ['isReviewStep', z.boolean().optional()],
-]).refine((obj) => Array.isArrayNonEmpty(Object.keys(obj)), { message: 'Nothing to update' })
+  ['clear', z.tuple([z.literal('color')]).optional()],
+])
+  .refine((input) => Object.values(input).some((value) => Predicate.isNotNullish(value)), {
+    message: 'Nothing to update',
+  })
+  .refine(({ clear, color }) => !clear || Predicate.isNullish(color), {
+    message: 'Color cannot be set and cleared in the same update',
+    path: ['clear'],
+  })

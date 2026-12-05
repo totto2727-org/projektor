@@ -104,11 +104,15 @@ const pageTests = (): void => {
         scopedEpics: html.includes(`href="${planningHref(EPICS, scope).replaceAll('&', '&amp;')}"`),
         sendsClientProps: state?.includes('"~props"'),
         selectedIssue: /<input\b[^>]* name="issueIds"[^>]* value="(?<id>[^"]+)"/u.exec(moveForm)?.groups?.id,
+        missingStatus: moveForm.includes('No status'),
+        nextPage: html.includes('Next issue page'),
       }).toStrictEqual({
         title: true,
         scopedEpics: true,
         sendsClientProps: false,
         selectedIssue: SPRINT_ISSUE,
+        missingStatus: true,
+        nextPage: false,
       })
       expect(html).toContain('Scoped task')
       expect(html).not.toContain('Private sprint')
@@ -169,7 +173,11 @@ const formTests = (): void => {
       const html = await page.text()
       expect(html).toContain('Changed sprint')
       expect(html).not.toContain('Current sprint')
-      expect(sqlite.prepare('SELECT goal FROM sprints WHERE id=?').get(sprintId)?.goal).toBeNull()
+      expect(
+        sqlite
+          .prepare('SELECT goal IS NULL AND start_date IS NULL AND end_date IS NULL AS cleared FROM sprints WHERE id=?')
+          .get(sprintId)?.cleared,
+      ).toBe(1)
     })
 
     test('moves a single issue from its source and deletes a sprint only with confirmation', async () => {

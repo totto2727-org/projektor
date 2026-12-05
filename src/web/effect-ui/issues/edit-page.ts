@@ -11,7 +11,6 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { EDIT_ISSUE_PATH, EditIssueForm } from './contract.ts'
 import { issueControl, issueSubmit } from './styles.ts'
 
-const Model = Schema.Struct({})
 const FormProps = Schema.Struct({
   draft: EditIssueForm,
   back: Schema.optional(Schema.String),
@@ -24,10 +23,10 @@ const errorId = 'issue-edit-error'
 export const IssueContentForm = Html.component({
   name: 'ProjektorIssueContentForm',
   props: FormProps,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { draft, back, error } = html.props
@@ -69,10 +68,10 @@ export const IssueContentForm = Html.component({
 export const IssueEditFailurePage = Html.component({
   name: 'ProjektorIssueEditFailurePage',
   props: FormProps,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: () => [Head.title('Issue edit not saved · Projektor'), HtmlHead.lang('en')],
   view: (html) =>

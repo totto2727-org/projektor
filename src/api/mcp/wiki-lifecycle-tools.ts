@@ -18,12 +18,11 @@ export const wikiLifecycleTools: MCPTool[] = [
     annotations: READ,
     description:
       "Get the calling user's saved server-side draft for a wiki page by id or slug " +
-      '(server-side, so a draft survives a device switch). Returns null if there is no ' +
-      'draft. `baseRevisionId` is the ' +
-      "page's latest revision id as of when the draft was started — pass it straight " +
-      "through to update_wiki_page/patch_wiki_page's own baseRevisionId when publishing, " +
-      'so a stale draft hits the normal conflict response instead of silently clobbering ' +
-      "someone else's newer edit.",
+      'Returns `{kind:"found", draft}` or `{kind:"missing"}`. The draft records the ' +
+      "page's revision ID when the draft was started. When publishing, pass the draft's " +
+      '`baseRevisionId` to update_wiki_page or patch_wiki_page as `baseRevision: {kind:"matches", revisionId}`. ' +
+      'If the draft omits `baseRevisionId`, pass `baseRevision: {kind:"no-revision"}`. ' +
+      'Updates reject a stale base. Section patches check only the target section for conflicts.',
     async handler(input, ctx) {
       return wikiDraftsService.getWikiDraft(ctx, requireStringArgument(input.slug, 'slug'))
     },
@@ -46,11 +45,10 @@ export const wikiLifecycleTools: MCPTool[] = [
       slug: describedInputProperty('string', 'Page ID or slug'),
       title: { type: 'string' },
       content: { type: 'string' },
-      baseRevisionId: {
-        type: 'string',
-        nullable: true,
-        description: "The page's latest revision id when this draft was started; null if the page had no revisions yet",
-      },
+      baseRevisionId: describedInputProperty(
+        'string',
+        "The page's latest revision ID when this draft was started. Omit if the page had no revisions yet.",
+      ),
     }),
     name: 'save_wiki_draft',
   },
@@ -115,7 +113,7 @@ export const wikiLifecycleTools: MCPTool[] = [
     async handler(_input, ctx) {
       return wikiService.purgeExpiredWikiPages(ctx)
     },
-    inputSchema: objectInputSchema({}),
+    inputSchema: objectInputSchema(),
     name: 'purge_wiki_trash',
   },
 ]

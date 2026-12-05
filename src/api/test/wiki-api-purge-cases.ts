@@ -51,10 +51,7 @@ export const purgeExpiredDependents = async (): Promise<void> => {
     ),
   )
   const { oldAttachmentId, oldR2Key } = await uploadPurgeAttachment(oldPage.id, { slug, token }, req)
-  await req(
-    `http://localhost/api/wiki/${oldPage.slug}/watch`,
-    requestOptionsWithBody('POST', authHeaders(token, slug), JSON.stringify({})),
-  )
+  await req(`http://localhost/api/wiki/${oldPage.slug}/watch`, { method: 'POST', headers: authHeaders(token, slug) })
   await req(
     `http://localhost/api/wiki/${oldPage.slug}/draft`,
     requestOptionsWithBody('PUT', authHeaders(token, slug), stringifyDraftWithoutBaseRevision(oldPage.slug, 'draft')),

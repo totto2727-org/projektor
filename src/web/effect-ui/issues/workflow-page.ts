@@ -1,12 +1,12 @@
-import { Array, Schema } from 'effect'
+import { Array, Schema, Struct } from 'effect'
 // oxlint-disable-next-line rules/no-effect-subpath-import -- Effect publishes native HTML rendering and components here.
 import { Html } from 'effect/ui/html'
 // oxlint-disable-next-line rules/no-effect-subpath-import -- Effect supplies the native button in its Kit entry point.
 import { Button } from 'effect/ui/kit'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { ReviewTargetSchema } from '#contracts/review-targets.ts'
-import { StatusesSchema } from '#contracts/web-schemas/issues.ts'
+import { IssueSchema, StatusesSchema } from '#contracts/web-schemas/issues.ts'
+import type { Issue } from '#contracts/web-schemas/issues.ts'
 import { ReviewTargetsSummary } from '@/effect-ui/reviews/queue-ui.ts'
 import { BOARD_COLUMNS } from '@/features/issues/components/board-utils.ts'
 import { formatIssueRef } from '@/features/issues/lib/issue-ref.ts'
@@ -16,24 +16,29 @@ import { issueHref } from './data.ts'
 import { issueControl, issueSubmit } from './styles.ts'
 import { workflowBucket } from './workflow.ts'
 
-const Model = Schema.Struct({})
-const NullableText = Schema.NullOr(Schema.String)
+const workflowIssueKeys = [
+  'id',
+  'project_id',
+  'project_key',
+  'number',
+  'title',
+  'priority',
+  'status_id',
+  'status_key',
+  'status_name',
+  'status_category',
+  'assignee_name',
+  'reviewTargets',
+] as const
 const WorkflowRow = Schema.Struct({
-  id: Schema.String,
-  project_id: Schema.optional(NullableText),
-  project_key: NullableText,
-  number: Schema.Number,
-  title: Schema.String,
-  priority: Schema.String,
-  status_id: NullableText,
-  status_key: NullableText,
-  status_name: NullableText,
-  status_category: NullableText,
-  assignee_name: Schema.optional(NullableText),
-  reviewTargets: Schema.Array(ReviewTargetSchema),
+  ...Struct.pick(IssueSchema.fields, workflowIssueKeys),
   canEdit: Schema.Boolean,
 })
 export const WorkflowRows = Schema.Array(WorkflowRow)
+export const workflowRow = (issue: Issue, canEdit: boolean): typeof WorkflowRow.Type => ({
+  ...Struct.pick(issue, workflowIssueKeys),
+  canEdit,
+})
 const scopeFields = {
   view: WorkflowViewSchema,
   workspaceSlug: Schema.String,
@@ -50,10 +55,10 @@ const MutationProps = Schema.Struct({
 const WorkflowChange = Html.component({
   name: 'ProjektorWorkflowChange',
   props: MutationProps,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { field, issue, view, workspaceSlug, projectId, statuses } = html.props
@@ -75,7 +80,7 @@ const WorkflowChange = Html.component({
       .children(empty, choices)
     const identity = [
       html.input.attrs({ type: 'hidden', name: 'workspaceSlug', value: workspaceSlug }),
-      html.input.attrs({ type: 'hidden', name: 'projectId', value: issue.project_id ?? undefined }),
+      html.input.attrs({ type: 'hidden', name: 'projectId', value: issue.project_id }),
       html.input.attrs({ type: 'hidden', name: 'issueId', value: issue.id }),
       html.input.attrs({ type: 'hidden', name: 'returnView', value: view }),
     ]
@@ -99,10 +104,10 @@ const WorkflowChange = Html.component({
 const Board = Html.component({
   name: 'ProjektorIssueBoard',
   props: WorkflowProps,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { props } = html
@@ -145,10 +150,10 @@ const Board = Html.component({
 const Backlog = Html.component({
   name: 'ProjektorIssueBacklog',
   props: WorkflowProps,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { props } = html
@@ -195,10 +200,10 @@ const Backlog = Html.component({
 export const IssueWorkflow = Html.component({
   name: 'ProjektorIssueWorkflow',
   props: WorkflowProps,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { props } = html

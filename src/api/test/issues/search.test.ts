@@ -118,18 +118,18 @@ describe('covers MCP endpoint', () => {
     const { headers, workspaceId } = await seedTestData()
     const filteredResponse = await mcpFetch(
       { workspaceId, headers },
-      { method: 'tools/list', params: {} },
+      { method: 'tools/list', params: undefined },
       '?domains=issues',
     )
     const filtered = await readNativeJson(filteredResponse, listResult)
-    const unfilteredResponse = await mcpFetch({ workspaceId, headers }, { method: 'tools/list', params: {} })
+    const unfilteredResponse = await mcpFetch({ workspaceId, headers }, { method: 'tools/list', params: undefined })
     const unfiltered = await readNativeJson(unfilteredResponse, listResult)
     expect(filtered.result.tools.length).toBeLessThan(unfiltered.result.tools.length)
   })
 
   test('tools/list returns core tools', async () => {
     const { headers, workspaceId } = await seedTestData()
-    const resResponse = await mcpFetch({ workspaceId, headers }, { method: 'tools/list', params: {} })
+    const resResponse = await mcpFetch({ workspaceId, headers }, { method: 'tools/list', params: undefined })
     const res = await readNativeJson(resResponse, listResult)
     const names = res.result.tools.map((tool) => tool.name)
     expect(names).toContain('list_issues')
@@ -140,7 +140,7 @@ describe('covers MCP endpoint', () => {
 
   test('tools/call list_issues returns empty page initially', async () => {
     const { headers, workspaceId } = await seedTestData()
-    const res = await callMcpTool(workspaceId, { arguments: {}, name: 'list_issues' }, headers)
+    const res = await callMcpTool(workspaceId, { name: 'list_issues' }, headers)
     const data = parseNativeMcpText(res.result.content[0].text, IssuePageResponse)
     expect(Array.isArray(data.items)).toBe(true)
     expect(data.items).toHaveLength(0)
@@ -155,7 +155,7 @@ describe('covers MCP endpoint', () => {
       headers,
     )
 
-    const listRes = await callMcpTool(workspaceId, { arguments: {}, name: 'list_issues' }, headers)
+    const listRes = await callMcpTool(workspaceId, { name: 'list_issues' }, headers)
     const data = parseNativeMcpText(listRes.result.content[0].text, IssuePageResponse)
     expect(data.items).toHaveLength(1)
     expect(data.items[0]).toHaveProperty('title', 'MCP-created issue')

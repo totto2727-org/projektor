@@ -96,6 +96,16 @@ describe('feedback native read routes', () => {
     expect(result.status).toBe(HTTP_BAD_REQUEST)
     await expect(result.text()).resolves.not.toMatch(/<article\b/u)
   })
+
+  test('renders a source with no submissions or summary', async () => {
+    const { request, sqlite } = fixture()
+    sqlite.exec("DELETE FROM feedback WHERE source_id = 'web'")
+    const response = await request(DETAIL)
+    expect(response.status).toBe(HTTP_OK)
+    const html = await response.text()
+    expect(html).toContain('0 total submissions')
+    expect(html).not.toContain('Submissions by version')
+  })
 })
 
 describe('feedback native form commands', () => {
@@ -118,7 +128,7 @@ describe('feedback native form commands', () => {
     const replies = await Promise.all([
       request(REVIEW, post('fresh', 'https://other.example')),
       request(REVIEW, post('fresh', 'null')),
-      request(REVIEW, { ...post('fresh'), headers: {} }),
+      request(REVIEW, { method: 'POST', body: new URLSearchParams({ feedbackId: 'fresh' }) }),
       request(REVIEW, post('elsewhere')),
     ])
     expect(replies.map(({ status }) => status)).toStrictEqual([
@@ -172,11 +182,13 @@ describe('feedback native form commands', () => {
 const CREATE_SOURCE = `/feedback/new?${SCOPE}`
 const MANAGE_SOURCE = `/feedback/web/manage?${SCOPE}`
 const TOKEN_CODE = /<pre\b[^>]*><code>(?<token>fbk_[^<]+)<\/code><\/pre>/u
-const sourcePost = (operation: 'pause' | 'resume' | 'rotate' | 'revoke', confirmed = false): RequestInit => ({
-  method: 'POST',
-  headers: { Origin: ORIGIN },
-  body: new URLSearchParams({ operation, ...(confirmed ? { confirmed: 'yes' } : {}) }),
-})
+const sourcePost = (operation: 'pause' | 'resume' | 'rotate' | 'revoke', confirmed = false): RequestInit => {
+  const body = new URLSearchParams({ operation })
+  if (confirmed) {
+    body.set('confirmed', 'yes')
+  }
+  return { method: 'POST', headers: { Origin: ORIGIN }, body }
+}
 
 describe('feedback native source management', () => {
   afterEach(closeFixtures)

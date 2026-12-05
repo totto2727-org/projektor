@@ -1,5 +1,5 @@
 import { Predicate, Schema } from 'effect'
-import { beforeEach, describe, expect, test } from 'vite-plus/test'
+import { assert, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
@@ -82,10 +82,7 @@ describe('agent sessions', () => {
       method: 'POST',
     })
     expect(endRes.status).toBe(200)
-    const ended = await readNativeJson(
-      endRes,
-      Schema.Struct({ endedAt: Schema.Union([Schema.Number, Schema.Null]), status: Schema.String }),
-    )
+    const ended = await readNativeJson(endRes, Schema.Struct({ endedAt: Schema.Number, status: Schema.String }))
     expect(ended.status).toBe('ended')
     expect(ended.endedAt).toBeGreaterThan(0)
 
@@ -99,26 +96,21 @@ describe('agent sessions', () => {
     const listBody = await readNativeJson(listRes, listBodyShape)
     expect(listBody.items.some((item) => item.id === session.id)).toBe(false)
   })
-
-  /*
-   * A4 (PROJ-336): kind is deprecated — still accepted for MCP compatibility but
-   * ignored, and no longer present in register/list responses as a trust signal.
-   */
 })
 describe('agent registration and isolation', () => {
   beforeEach<AgentApiTestContext>(seedAgentContext)
 
-  test<AgentApiTestContext>('a4: caller-supplied kind is accepted but ignored, and absent from responses', async ({
+  test<AgentApiTestContext>('rejects a declared kind and omits missing fields from live sessions', async ({
     projectFixture: { slug, token },
   }) => {
     const agentRes = await registerAgent({ slug, token }, { name: 'bot' })
-    const agentSession = await readNativeJson(agentRes, Schema.Record(Schema.String, Schema.Unknown))
-    expect(agentSession.kind).toBeUndefined()
+    expect(agentRes.status).toBe(201)
+    const agentSession = await readNativeJson(agentRes, JsonRecordResponse)
+    const missing = new Set(['kind', 'issueId', 'endedAt'])
+    expect(Object.keys(agentSession).filter((field) => missing.has(field))).toStrictEqual([])
 
     const humanRes = await registerAgent({ slug, token }, { name: 'human-user', kind: 'human' })
-    expect(humanRes.status).toBe(201)
-    const humanSession = await readNativeJson(humanRes, JsonRecordResponse)
-    expect(humanSession.kind).toBeUndefined()
+    expect(humanRes.status).toBe(400)
 
     const listRes = await fetchNativeApi('http://localhost/api/agents', {
       headers: authHeaders(token, slug),
@@ -127,9 +119,10 @@ describe('agent registration and isolation', () => {
       items: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)).pipe(Schema.mutable),
     })
     const listBody = await readNativeJson(listRes, listBodyShape)
-    const humanItem = listBody.items.find((item) => item.id === humanSession.id)
-    expect(humanItem).toBeDefined()
-    expect(humanItem?.kind).toBeUndefined()
+    const agent = listBody.items.find((item) => item.id === agentSession.id)
+    assert(agent)
+    expect(Object.keys(agent).filter((field) => missing.has(field))).toStrictEqual([])
+    expect(listBody.items.some((item) => item.name === 'human-user')).toBe(false)
   })
 
   // A5: tenant isolation

@@ -33,7 +33,7 @@ const seedFeedbackRow = async function seedFeedbackRow(
     body?: string
     appVersion?: string
     createdAt?: number
-  }> = {},
+  }>,
 ): Promise<string> {
   const id = await runTestEffect(fixtureUuid)
   const now = opts.createdAt ?? currentEpochSeconds()
@@ -115,13 +115,13 @@ describe('handles GET /api/projects/:id/feedback/summary', () => {
       },
     ])
     const [{ versions }] = summary
-    expect(versions[0]?.thumbsUpPct).toBeNull()
-    expect(versions[1]?.avgFiveStar).toBeNull()
+    expect(versions[0]).not.toHaveProperty('thumbsUpPct')
+    expect(versions[1]).not.toHaveProperty('avgFiveStar')
   })
 })
 
 describe('feedback summary grouping and access', () => {
-  test('groups rows with a null app_version under a null bucket', async () => {
+  test('groups rows with no app version in a bucket without appVersion', async () => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
     await mintSource(testFixture)
     const src = await env.DB.prepare('SELECT id FROM feedback_sources WHERE project_id = ?')
@@ -134,7 +134,7 @@ describe('feedback summary grouping and access', () => {
       headers: authHeaders(testFixture.token, testFixture.slug),
     })
     const summary = await readNativeJson(res, ApiResults.apiGetFeedbackSummary)
-    expect(summary[0].versions[0].appVersion).toBeNull()
+    expect(summary[0].versions[0]).not.toHaveProperty('appVersion')
   })
 
   test('404s for a caller with no project access', async () => {

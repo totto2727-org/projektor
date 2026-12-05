@@ -16,9 +16,11 @@ export const ORIGIN = 'https://app.test'
 const TEMPLATE = '<!doctype html><html><head></head><body><!--app-html--></body></html>'
 
 type Database = ReturnType<typeof createTestDatabase>
+type WikiRequest = (path: string, init?: RequestInit) => Promise<Response>
 interface Fixture {
   db: Database
-  request: (path: string, init?: RequestInit) => Promise<Response>
+  request: WikiRequest
+  requestAs: (email: string) => WikiRequest
 }
 
 export const makeWikiFixture = (): {
@@ -59,13 +61,15 @@ export const makeWikiFixture = (): {
       CREATE VIRTUAL TABLE wiki_fts USING fts5(page_id UNINDEXED,workspace_id UNINDEXED,title,content,tags);
       INSERT INTO wiki_fts (page_id,workspace_id,title,content,tags) SELECT id,workspace_id,title,content,tags FROM wiki_pages;
     `)
-    const env = testEnvironment(db.db, email)
-    const request = async (path: string, init?: RequestInit): Promise<Response> => {
-      const incoming = new Request(`${ORIGIN}${path}`, init)
-      const services = await runTestEffect(makeRequestServices(incoming, env))
-      return handler(incoming, Context.make(RequestServices, services))
+    const requestAs = (requestEmail: string): WikiRequest => {
+      const env = testEnvironment(db.db, requestEmail)
+      return async (path, init) => {
+        const incoming = new Request(`${ORIGIN}${path}`, init)
+        const services = await runTestEffect(makeRequestServices(incoming, env))
+        return handler(incoming, Context.make(RequestServices, services))
+      }
     }
-    return { db, request }
+    return { db, request: requestAs(email), requestAs }
   }
 
   const closeDatabases = (): void => {
@@ -77,7 +81,7 @@ export const makeWikiFixture = (): {
   return { closeDatabases, dispose, fixture }
 }
 
-export const postForm = (body: Record<string, string>): RequestInit => ({
+export const postForm = (body?: Record<string, string>): RequestInit => ({
   method: 'POST',
   headers: { origin: ORIGIN },
   body: new URLSearchParams(body),

@@ -1,19 +1,30 @@
 // oxlint-disable-next-line eslint/max-classes-per-file -- Domain dispatch uses the distinct constructors in this shared error hierarchy.
-import { Predicate, Data, Redacted, Option } from 'effect'
+import { Array, Data, Option, Predicate, Redacted } from 'effect'
 
 import { HTTP_BAD_GATEWAY } from '#contracts/http-status.ts'
 import type { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 
 export interface ZodFlattenOutput {
   formErrors: string[]
-  fieldErrors: Record<string, string[] | undefined>
+  fieldErrors?: Record<string, string[]>
+}
+
+interface ZodFlattenInput {
+  formErrors: string[]
+  fieldErrors?: Record<string, string[] | undefined>
 }
 
 export const validationIssues = function validationIssues(
-  formErrors: ZodFlattenOutput['formErrors'],
-  fieldErrors: ZodFlattenOutput['fieldErrors'],
+  formErrors: ZodFlattenInput['formErrors'],
+  fieldErrors?: ZodFlattenInput['fieldErrors'],
 ): ZodFlattenOutput {
-  return { formErrors, fieldErrors }
+  if (Predicate.isNullish(fieldErrors)) {
+    return { formErrors }
+  }
+  const fields = Object.entries(fieldErrors).flatMap(([field, messages]) =>
+    Predicate.isNotNullish(messages) && Array.isArrayNonEmpty(messages) ? [[field, messages] as const] : [],
+  )
+  return Array.isArrayNonEmpty(fields) ? { formErrors, fieldErrors: Object.fromEntries(fields) } : { formErrors }
 }
 
 // oxlint-disable-next-line rules/require-tagged-error, unicorn/custom-error-definition -- HTTP and MCP dispatch on this superclass and its subclasses; native Error keeps the inherited name and non-enumerable message.
@@ -22,13 +33,13 @@ export abstract class ServiceError extends Error {
 }
 
 export class ValidationError extends ServiceError {
-  // oxlint-disable-next-line rules/no-readonly -- HTTP and MCP validation adapters read the original issues object; keep its binding readonly and enumerable.
+  // oxlint-disable-next-line rules/no-readonly -- HTTP and MCP validation adapters consume the same enumerable issues payload.
   public readonly issues: ZodFlattenOutput
   public kind = 'validation' as const
   // oxlint-disable-next-line unicorn/custom-error-definition -- Preserve the inherited Error name used by public stringification and stack headers.
-  public constructor(issues: ZodFlattenOutput) {
+  public constructor(issues: ZodFlattenInput) {
     super('Validation failed')
-    this.issues = issues
+    this.issues = validationIssues(issues.formErrors, issues.fieldErrors)
   }
 }
 
@@ -108,8 +119,8 @@ export class ApiError extends Data.TaggedError('ApiError')<
       kind,
       status,
       message,
-      ...(Option.isSome(suppliedCause) ? { cause: Redacted.make(suppliedCause.value) } : {}),
-      ...(Predicate.isNullish(details) ? {} : { details }),
+      ...(Option.isSome(suppliedCause) ? { cause: Redacted.make(suppliedCause.value) } : undefined),
+      ...(Predicate.isNullish(details) ? undefined : { details }),
     })
   }
 }

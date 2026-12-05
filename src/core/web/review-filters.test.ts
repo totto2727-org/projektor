@@ -23,12 +23,12 @@ const fixture = function fixture(): ReturnType<typeof issueDataFixture> & Review
   databases.push(database)
   const selected: { id: string; projectId: string; status: ReviewStatus }[] = []
   const states = ['fixing', 'in_review', 'changes_requested'] as const
-  const attach = (id: string, status: ReviewStatus | null, workspaceId = workspace.id): void => {
+  const attach = (id: string, status?: ReviewStatus, workspaceId = workspace.id): void => {
     database.sqlite
       .prepare(`INSERT INTO attachments
     (id,workspace_id,kind,r2_key,filename,content_type,size,url,review_status,entity_type,entity_id,created_by_id,created_at)
-    VALUES (?,?,'url','','Design','',0,'https://example.test',?,'issue',?,'user-a',1)`)
-      .run(`attachment-${id}`, workspaceId, status, id)
+    VALUES (:key,:workspaceId,'url','','Design','',0,'https://example.test',:status,'issue',:id,'user-a',1)`)
+      .run({ key: `attachment-${id}`, workspaceId, id, ...(status ? { status } : undefined) })
   }
   Iterable.forEach(Iterable.range(0, 35 - 1), (index): void => {
     const id = `active-${globalThis.String(index).padStart(2, '0')}`
@@ -41,8 +41,7 @@ const fixture = function fixture(): ReturnType<typeof issueDataFixture> & Review
   Iterable.forEach(Iterable.range(0, 25 - 1), (index): void => {
     const id = `unselected-${index}`
     database.insertIssue({ id, number: 200 + index, title: 'Needle', createdAt: 1000 + index })
-    // oxlint-disable-next-line unicorn/no-null -- Unselected review attachments bind SQL NULL to review_status.
-    attach(id, index % 2 === 0 ? null : 'done')
+    attach(id, index % 2 === 0 ? undefined : 'done')
   })
   database.insertIssue({
     id: 'selected-hidden',
@@ -81,7 +80,7 @@ const appendActivePages = async (
     return
   }
   const page = await read(new URLSearchParams({ review: 'active', limit: '7', cursor }).toString())
-  expect(page.total).toBeNull()
+  expect(page).not.toHaveProperty('total')
   expect(page.items).toHaveLength(7)
   seen.push(...page.items.map((row) => row.id))
   await appendActivePages(read, page.nextCursor, seen)

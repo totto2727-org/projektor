@@ -65,7 +65,7 @@ const attachment = (workspaceSlug = 'alpha', origin = endpoint.origin, type = 'i
   return new Request(endpoint, { method: 'POST', headers: { origin }, body: form })
 }
 
-const multipart = (extra: Record<string, string> = {}): Headers =>
+const multipart = (extra?: Record<string, string>): Headers =>
   new Headers({ 'content-type': 'multipart/form-data; boundary=test', origin: endpoint.origin, ...extra })
 
 const chunkedUpload = (): { request: Request; cancel: ReturnType<typeof vi.fn<() => void>> } => {

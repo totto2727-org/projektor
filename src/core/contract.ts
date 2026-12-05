@@ -50,7 +50,7 @@ export const newCoreOccurrenceId = function newCoreOccurrenceId(): string {
 export const coreFailure = function coreFailure(
   status: number,
   message: string,
-  metadata: Pick<CoreProblem, 'kind' | 'details' | 'retryAfter'> = {},
+  metadata?: Pick<CoreProblem, 'kind' | 'details' | 'retryAfter'>,
 ): CorePublicError {
   return new CorePublicError({ status, message, occurrenceId: newCoreOccurrenceId(), ...metadata })
 }
@@ -98,9 +98,9 @@ export const coreReply = function coreReply<E, R, S extends Schema.Top>(
             status: problem.status,
             message: problem.message,
             occurrenceId: problem.occurrenceId,
-            ...(Predicate.isNullish(problem.kind) ? {} : { kind: problem.kind }),
-            ...(Predicate.isNullish(problem.details) ? {} : { details: problem.details }),
-            ...(Predicate.isNullish(problem.retryAfter) ? {} : { retryAfter: problem.retryAfter }),
+            ...(Predicate.isNullish(problem.kind) ? undefined : { kind: problem.kind }),
+            ...(Predicate.isNullish(problem.details) ? undefined : { details: problem.details }),
+            ...(Predicate.isNullish(problem.retryAfter) ? undefined : { retryAfter: problem.retryAfter }),
           }),
         ).pipe(
           Effect.catchCause((encodingCause) => {

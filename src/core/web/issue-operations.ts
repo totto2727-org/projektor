@@ -1,4 +1,4 @@
-import { Effect, Schema } from 'effect'
+import { Effect, Predicate, Schema } from 'effect'
 
 import { ScopeError } from '#contracts/errors.ts'
 import { HTTP_NOT_FOUND } from '#contracts/http-status.ts'
@@ -13,8 +13,6 @@ import {
   MemberSchema,
   StatusesSchema,
   TaskTypesSchema,
-  normalizeStatuses,
-  normalizeTaskTypes,
 } from '#contracts/web-schemas/issues.ts'
 import type { Issue } from '#contracts/web-schemas/issues.ts'
 import { SprintSchema } from '#contracts/web-schemas/planning.ts'
@@ -158,8 +156,12 @@ export const makeIssueReadHandlers = <R>(envSource: Effect.Effect<CoreEnvironmen
         webRead(env, { request, workspaceId }, () =>
           Effect.all(
             {
-              statuses: listTaskStatuses(env.DB, workspaceId).pipe(Effect.map(normalizeStatuses)),
-              taskTypes: listTaskTypes(env.DB, workspaceId).pipe(Effect.map(normalizeTaskTypes)),
+              statuses: listTaskStatuses(env.DB, workspaceId).pipe(
+                Effect.map((rows) =>
+                  rows.map(({ color, ...status }) => (Predicate.isNullish(color) ? status : { ...status, color })),
+                ),
+              ),
+              taskTypes: listTaskTypes(env.DB, workspaceId),
             },
             { concurrency: 2 },
           ),

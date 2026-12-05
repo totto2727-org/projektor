@@ -81,7 +81,7 @@ export const handleApiBinaryRequest = async function handleApiBinaryRequest(
     return Response.json(
       {
         error: problem.kind === 'validation' ? (problem.details ?? problem.message) : problem.message,
-        ...(problem.kind === 'validation' ? {} : problem.details),
+        ...(problem.kind === 'validation' ? undefined : problem.details),
       },
       { status: problem.status },
     )

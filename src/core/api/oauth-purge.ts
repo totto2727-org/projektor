@@ -1,6 +1,6 @@
 import type { OAuthProvider } from '@cloudflare/workers-oauth-provider'
 import type { Types } from 'effect'
-import { Data, String, Predicate, Number, Schema } from 'effect'
+import { Data, Predicate, Number } from 'effect'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -32,18 +32,15 @@ interface OAuthEnvironment {
 }
 type PurgeProvider = Pick<OAuthProvider<OAuthEnvironment>, 'purgeExpiredData'>
 
-const isMissingContinuation = Schema.is(Schema.Null)
-const isContinuationCursor = Schema.is(Schema.UndefinedOr(Schema.String))
-
 const continuation = function continuation(value: unknown): Continuation {
-  if (isMissingContinuation(value)) {
+  if (Predicate.isNullish(value)) {
     return { phase: 'grants' }
   }
   if (Predicate.isObjectOrArray(value)) {
     const phase: unknown = Reflect.get(value, 'phase')
     const cursor: unknown = Reflect.get(value, 'cursor')
-    if ((phase === 'grants' || phase === 'tokens') && isContinuationCursor(cursor)) {
-      return Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) ? { phase, cursor } : { phase }
+    if ((phase === 'grants' || phase === 'tokens') && (Predicate.isNullish(cursor) || Predicate.isString(cursor))) {
+      return isNonEmptyText(cursor) ? { phase, cursor } : { phase }
     }
   }
   throw new OAuthPurgeError({ message: 'Invalid OAuth purge continuation' })
@@ -84,7 +81,7 @@ export const purgeOAuthPage = async function purgeOAuthPage(
     const page = await env.OAUTH_KV.list<Metadata>({
       ...options,
       limit: PAGE_SIZE,
-      ...(isNonEmptyText(previous.cursor) ? { cursor: previous.cursor } : {}),
+      ...(isNonEmptyText(previous.cursor) ? { cursor: previous.cursor } : undefined),
     })
     scan.page = page.list_complete ? { complete: true } : { complete: false, cursor: page.cursor }
     // This adapter exposes exactly the selected page, not the entire namespace.

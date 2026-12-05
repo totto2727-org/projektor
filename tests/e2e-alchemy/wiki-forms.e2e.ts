@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
 
-import { HTTP_CREATED, HTTP_OK } from '#contracts/http-status.ts'
+import { HTTP_CONFLICT, HTTP_CREATED, HTTP_OK } from '#contracts/http-status.ts'
 import { HTTP_SEE_OTHER } from '@/effect-ui/issues/contract.ts'
 
 import { createFixtureSuffix } from './reader-fixtures.ts'
@@ -147,5 +147,53 @@ test.describe('Wiki native forms without JavaScript', () => {
     await expect(page).toHaveURL(path)
     await publishPrivateDraft(page, path, edit)
     await restoreInitialRevision(page, path)
+  })
+})
+
+const saveDraftBeforeFirstRevision = async (
+  page: Page,
+  request: APIRequestContext,
+): Promise<{ slug: string; edit: string; path: string }> => {
+  const slug = `wiki-draft-conflict-${createFixtureSuffix()}`
+  const edit = `/wiki/${slug}/edit?${workspaceScope}`
+  const path = `/wiki/${slug}?${workspaceScope}`
+  const created = await request.post(`${api}/wiki`, {
+    headers,
+    data: { slug, title: 'Wiki draft conflict', content: 'Original publication' },
+  })
+  expect(created.status(), await created.text()).toBe(HTTP_CREATED)
+  await page.goto(edit)
+  const form = editorForm(page)
+  await expect(form.locator('input[name="baseRevisionId"]')).toHaveValue('')
+  await editorContent(page).fill('Private draft text')
+  await submit(page, form, { name: 'Save private draft', path: edit })
+  return { slug, edit, path }
+}
+
+test.describe('Wiki draft conflict without JavaScript', () => {
+  test.use({ javaScriptEnabled: false })
+
+  test('keeps a reopened draft and does not overwrite intervening published content', async ({ page, request }) => {
+    const { slug, edit, path } = await saveDraftBeforeFirstRevision(page, request)
+    const intervening = await request.put(`${api}/wiki/${slug}`, {
+      headers,
+      data: { content: 'Intervening publication', baseRevision: { kind: 'no-revision' } },
+    })
+    expect(intervening.status(), await intervening.text()).toBe(HTTP_OK)
+
+    await page.goto(edit)
+    const form = editorForm(page)
+    await expect(form.locator('input[name="baseRevisionId"]')).toHaveValue('')
+    await expect(editorContent(page)).toHaveValue('Private draft text')
+    const posted = page.waitForResponse((response) => response.request().method() === 'POST')
+    await form.getByRole('button', { name: 'Publish changes', exact: true }).press('Enter')
+    const response = await posted
+    expect(response.status()).toBe(HTTP_CONFLICT)
+    await expect(page.getByLabel('Content', { exact: true })).toHaveValue('Private draft text')
+
+    await page.goto(path)
+    await expect(page.getByText('Intervening publication', { exact: true })).toBeVisible()
+    await page.goto(edit)
+    await expect(editorContent(page)).toHaveValue('Private draft text')
   })
 })

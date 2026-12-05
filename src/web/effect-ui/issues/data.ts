@@ -183,7 +183,7 @@ export const readIssueAggregate = (
           message: `This view supports at most ${MAX_AGGREGATE_ISSUES} issues. Narrow the filters or use the paginated list.`,
         })
       }
-      const cursor = `${page.nextCursor}`
+      const cursor = page.nextCursor
       if (cursors.has(cursor)) {
         return yield* new ApiError({
           kind: 'schema',
@@ -207,9 +207,7 @@ const rank = (order: string[], value: string | undefined): number =>
 const issueStatusRank = (issue: Issue): number =>
   rank(
     statusOrder,
-    issue.status_key === 'backlog' || issue.status_key === 'in_review'
-      ? issue.status_key
-      : (issue.status_category ?? undefined),
+    issue.status_key === 'backlog' || issue.status_key === 'in_review' ? issue.status_key : issue.status_category,
   )
 
 export const readMyIssues = (input: IssueInput, scope: RequestScope): Effect.Effect<IssueRow[], PageFailure> =>

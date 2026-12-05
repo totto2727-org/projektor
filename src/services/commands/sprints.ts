@@ -1,4 +1,5 @@
-import { and, eq, inArray, ne } from 'drizzle-orm'
+import { and, eq, inArray, ne, sql } from 'drizzle-orm'
+import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
 import { Array, Predicate, Effect } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
@@ -127,34 +128,17 @@ export const createSprint = Effect.fn('createSprint')(function* (
   return { id }
 }, Effect.uninterruptible)
 
-type SprintUpdateData = z.infer<typeof UpdateSprintSchema>
-
-type SprintSetData = Pick<Sprint, 'updatedAt'> &
-  Partial<Pick<Sprint, 'name' | 'goal' | 'status' | 'startDate' | 'endDate'>>
-
-const buildSprintSetData = function buildSprintSetData(data: SprintUpdateData, now: number): SprintSetData {
-  const setData: SprintSetData = { updatedAt: now }
-
-  if (Predicate.isNotNullish(data.name)) {
-    setData.name = data.name
+const buildSprintSetData = function buildSprintSetData(
+  { clear = [], ...values }: z.infer<typeof UpdateSprintSchema>,
+  now: number,
+): SQLiteUpdateSetSource<typeof schema.sprints> {
+  return {
+    ...values,
+    goal: clear.includes('goal') ? sql`NULL` : values.goal,
+    startDate: clear.includes('startDate') ? sql`NULL` : values.startDate,
+    endDate: clear.includes('endDate') ? sql`NULL` : values.endDate,
+    updatedAt: now,
   }
-  if ('goal' in data) {
-    // oxlint-disable-next-line unicorn/no-null -- A supplied empty sprint field clears the stored column.
-    setData.goal = data.goal ?? null
-  }
-  if (Predicate.isNotNullish(data.status)) {
-    setData.status = data.status
-  }
-  if ('startDate' in data) {
-    // oxlint-disable-next-line unicorn/no-null -- A supplied empty sprint field clears the stored column.
-    setData.startDate = data.startDate ?? null
-  }
-  if ('endDate' in data) {
-    // oxlint-disable-next-line unicorn/no-null -- A supplied empty sprint field clears the stored column.
-    setData.endDate = data.endDate ?? null
-  }
-
-  return setData
 }
 
 const requireWritableSprintProject = async function requireWritableSprintProject(
@@ -202,7 +186,7 @@ export const updateSprint = async function updateSprint(
 export const completeSprint = async function completeSprint(ctx: ServiceCtx, id: string): Promise<{ ok: boolean }> {
   const idCheck = IdSchema.safeParse(id)
   if (!idCheck.success) {
-    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors, {}))
+    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors))
   }
   const orm = drizzle(ctx.db, { schema })
   const sprint = await orm
@@ -216,7 +200,7 @@ export const completeSprint = async function completeSprint(ctx: ServiceCtx, id:
   }
   await requireSprintProjectWrite(ctx, sprint.projectId)
   if (sprint.status !== 'active') {
-    throw new ValidationError(validationIssues(['Only active sprints can be completed'], {}))
+    throw new ValidationError(validationIssues(['Only active sprints can be completed']))
   }
 
   const now = currentEpochSeconds()
@@ -231,7 +215,7 @@ export const completeSprint = async function completeSprint(ctx: ServiceCtx, id:
 export const deleteSprint = async function deleteSprint(ctx: ServiceCtx, id: string): Promise<{ ok: boolean }> {
   const idCheck = IdSchema.safeParse(id)
   if (!idCheck.success) {
-    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors, {}))
+    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors))
   }
   const orm = drizzle(ctx.db, { schema })
   await requireWritableSprintProject(ctx, orm, id)
@@ -243,8 +227,7 @@ export const deleteSprint = async function deleteSprint(ctx: ServiceCtx, id: str
    */
   await orm
     .update(schema.issues)
-    // oxlint-disable-next-line unicorn/no-null -- Deleting the sprint must detach its issues.
-    .set({ sprintId: null })
+    .set({ sprintId: sql`NULL` })
     .where(and(eq(schema.issues.sprintId, id), eq(schema.issues.workspaceId, ctx.workspaceId)))
   await orm
     .delete(schema.sprints)

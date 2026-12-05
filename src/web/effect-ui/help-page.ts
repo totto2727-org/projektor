@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { Head } from 'effect/ui'
+import type { View } from 'effect/ui'
 import { Html, HtmlHead } from 'effect/ui/html'
 import { Button } from 'effect/ui/kit'
 
@@ -38,38 +39,29 @@ const MAIN_ID = 'main-content'
 
 const PublicPageProps = Schema.Struct({ brand: DeploymentBrand, returnTo: Schema.String })
 
-const PublicHeader = Html.component({
-  name: 'ProjektorPublicHeader',
-  props: PublicPageProps,
-  model: Schema.Struct({}),
-  message: Schema.Never,
-}).make({
-  init: () => ({}),
-  update: (page) => page.model,
-  view: (html) => {
-    const { brand, returnTo } = html.props
-    const mark = html.span.class('brand-mark').attr('aria-hidden', 'true').children(brand.mark)
-    const home = html.a.class('topbar-brand').attr('href', '/').children(mark, brand.name)
-    const action = html.input.attr('type', 'hidden').attr('name', 'action').attr('value', 'login')
-    const destination = html.input.attr('type', 'hidden').attr('name', 'redirect_url').attr('value', returnTo)
-    const submit = Button(html, { props: { type: 'submit' } })
-      .class('rounded-md px-3 py-2 text-sm font-medium hover:bg-surface')
-      .children('Log in')
-    const login = html.form.attr('method', 'post').attr('action', '/auth/session').children(action, destination, submit)
-    return html.header
-      .class('flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3')
-      .children(home, login)
-  },
-})
+const publicHeader = (html: View.WithTags<never, typeof PublicPageProps.Type, Html.Elements>): View.Content<never> => {
+  const { brand, returnTo } = html.props
+  const mark = html.span.class('brand-mark').attr('aria-hidden', 'true').children(brand.mark)
+  const home = html.a.class('topbar-brand').attr('href', '/').children(mark, brand.name)
+  const action = html.input.attr('type', 'hidden').attr('name', 'action').attr('value', 'login')
+  const destination = html.input.attr('type', 'hidden').attr('name', 'redirect_url').attr('value', returnTo)
+  const submit = Button(html, { props: { type: 'submit' } })
+    .class('rounded-md px-3 py-2 text-sm font-medium hover:bg-surface')
+    .children('Log in')
+  const login = html.form.attr('method', 'post').attr('action', '/auth/session').children(action, destination, submit)
+  return html.header
+    .class('flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3')
+    .children(home, login)
+}
 
 export const HelpPage = Html.component({
   name: 'ProjektorHelp',
   props: PublicPageProps,
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
-  update: (page) => page.model,
+  init: () => 'Static',
+  update: ({ model }) => model,
   head: ({ props: { brand } }) => [
     Head.title(`Help · ${brand.name}`),
     HtmlHead.lang('en'),
@@ -79,9 +71,9 @@ export const HelpPage = Html.component({
     HtmlHead.link({ rel: 'apple-touch-icon', href: brand.logoUrl ?? '/icon-192.png' }),
   ],
   view: (html) => {
-    const { brand, returnTo } = html.props
+    const { brand } = html.props
     const skip = html.a.class('skip-link').attr('href', `#${MAIN_ID}`).children('Skip to content')
-    const topbar = PublicHeader(html, { props: { brand, returnTo } })
+    const topbar = publicHeader(html)
 
     const title = html.h1.class('mb-2 text-2xl font-bold text-text').children('Getting started')
     const introduction = html.p

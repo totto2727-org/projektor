@@ -9,6 +9,8 @@ import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { agentSessionHeartbeatCutoff } from '#contracts/time.ts'
 import { issuePath } from '#contracts/urls.ts'
 import { schema, SQLITE_TRUE } from '#db'
+import { searchIssues as searchIssueRows } from '#services/issue-search.ts'
+import type { IssueSearchRow } from '#services/issue-search.ts'
 import * as issueQueries from '#services/issues.ts'
 
 import { effectiveProjectRole, isWorkspaceAdmin, visibleProjectPredicate, visibleProjectSqlFragment } from './access.ts'
@@ -26,18 +28,13 @@ const { ISSUE_REF_PATTERN } = issueQueries
 
 type IssueLocation = Pick<issueQueries.IssueRow, 'project_key' | 'number' | 'title'>
 
-const buildIssueUrl = function buildIssueUrl(issue: IssueLocation): string | null {
-  // oxlint-disable-next-line unicorn/no-null -- Issue responses include a nullable URL when the project key is missing.
-  return isNonEmptyText(issue.project_key) ? issuePath(issue.project_key, issue.number, issue.title) : null
+export const withIssueUrl = <Row extends IssueLocation>(item: Row): Row & { url?: string } => {
+  const { project_key, number, title } = item
+  return isNonEmptyText(project_key) ? { ...item, url: issuePath(project_key, number, title) } : item
 }
 
-export const withIssueUrl = <Row extends IssueLocation>(item: Row): Row & { url: string | null } => ({
-  ...item,
-  url: buildIssueUrl(item),
-})
-
 type IssuePageWithUrls<Page extends { items: unknown[] }> = Omit<Page, 'items'> & {
-  items: (Page['items'][number] & { url: string | null })[]
+  items: (Page['items'][number] & { url?: string })[]
 }
 
 type ListedIssuesPage = IssuePageWithUrls<Effect.Success<ReturnType<typeof issueQueries.listIssues>>>
@@ -66,7 +63,7 @@ export const listIssues = Effect.fn('listIssues')(function* (
     ? yield* issueQueries.findIssueCustomField(ctx.db, ctx.workspaceId, filters.cfKey)
     : undefined
   if (isNonEmptyText(filters.cfKey) && !field) {
-    return yield* Effect.fail(new ValidationError(validationIssues([`Unknown custom field key: ${filters.cfKey}`], {})))
+    return yield* Effect.fail(new ValidationError(validationIssues([`Unknown custom field key: ${filters.cfKey}`])))
   }
   const page = yield* issueQueries.listIssues(ctx.db, ctx.workspaceId, {
     ...filters,
@@ -127,7 +124,7 @@ const loadIssueExtras = Effect.fn('loadIssueExtras')(function* (ctx: ServiceCtx,
 type IssueDetail = issueQueries.IssueRow &
   CachedIssueExtras & {
     links: Effect.Success<ReturnType<typeof listLinksForIssue>>
-    url: ReturnType<typeof buildIssueUrl>
+    url?: string
   }
 
 export const getIssue = Effect.fn('getIssue')(function* (
@@ -146,7 +143,7 @@ export const getIssue = Effect.fn('getIssue')(function* (
     String.isNonEmpty(ref) &&
     !ISSUE_REF_PATTERN.test(ref)
   ) {
-    throw new ValidationError(validationIssues(['ref must be in format KEY-NUMBER'], {}))
+    throw new ValidationError(validationIssues(['ref must be in format KEY-NUMBER']))
   }
   const issue = yield* issueQueries.getIssue(ctx.db, ctx.workspaceId, { id, ref })
   if (!issue) {
@@ -159,13 +156,12 @@ export const getIssue = Effect.fn('getIssue')(function* (
   const { rollup, customFields } = yield* loadIssueExtras(ctx, issueId)
   const links = yield* listLinksForIssue(ctx, { issueId })
 
-  return {
+  return withIssueUrl({
     ...issue,
     rollup,
     links,
     customFields,
-    url: buildIssueUrl(issue),
-  }
+  })
 })
 
 export const getIssueAsPromise = async function getIssueAsPromise(ctx: ServiceCtx, raw: unknown): Promise<IssueDetail> {
@@ -195,21 +191,21 @@ const prioritizedInputSchema = z.object({
 })
 
 const parsePrioritizedFilters = function parsePrioritizedFilters(raw: unknown): PrioritizedFilters {
-  const input = prioritizedInputSchema.parse(Predicate.isObject(raw) || Predicate.isNullish(raw) ? raw : {})
+  const input = Predicate.isObject(raw) ? prioritizedInputSchema.parse(raw) : undefined
   /*
    * PROJ-920: MCP clients may send "5" / "false" (the arg validator allows what the
    * services coerce), so parse like BooleanQueryParam / z.coerce rather than comparing
    * with === true / !== false, which read the string "false" as true.
    */
-  const rawLimit = Predicate.isString(input.limit) ? globalThis.Number(input.limit) : input.limit
+  const rawLimit = Predicate.isString(input?.limit) ? globalThis.Number(input.limit) : input?.limit
   const limit =
     Predicate.isNumber(rawLimit) && globalThis.Number.isFinite(rawLimit) && rawLimit > EMPTY_PAGE_SIZE
       ? Math.min(Math.floor(rawLimit), MAX_PRIORITIZED_ISSUE_LIMIT)
       : DEFAULT_PRIORITIZED_ISSUE_LIMIT
-  const includeBacklog = prioritizedFlag(input.includeBacklog, true)
-  const excludeClaimed = prioritizedFlag(input.excludeClaimed, false)
-  const includeNotReady = prioritizedFlag(input.includeNotReady, false)
-  const projectId = Predicate.isString(input.projectId) && input.projectId ? input.projectId : undefined
+  const includeBacklog = prioritizedFlag(input?.includeBacklog, true)
+  const excludeClaimed = prioritizedFlag(input?.excludeClaimed, false)
+  const includeNotReady = prioritizedFlag(input?.includeNotReady, false)
+  const projectId = isNonEmptyText(input?.projectId) ? input.projectId : undefined
   return fieldsInOrder([
     ['limit', limit],
     ['includeBacklog', includeBacklog],
@@ -366,7 +362,9 @@ const queryPrioritized = async function queryPrioritized(
   return results
 }
 
-interface ScoredIssue extends PrioritizedIssueFields {
+interface ScoredIssue extends Omit<PrioritizedIssueFields, 'status_id' | 'status_category'> {
+  status_id?: string
+  status_category?: string
   _score: number
   _score_breakdown: { centrality: number; priority: number; story_points: number }
 }
@@ -381,8 +379,8 @@ const toPrioritizedIssue = function toPrioritizedIssue(row: PrioritizedRow): Sco
     priority: row.priority,
     project_id: row.project_id,
     number: row.number,
-    status_id: row.status_id,
-    status_category: row.status_category,
+    ...(Predicate.isNotNullish(row.status_id) ? { status_id: row.status_id } : undefined),
+    ...(Predicate.isNotNullish(row.status_category) ? { status_category: row.status_category } : undefined),
     _score: row.score,
     _score_breakdown: {
       centrality: row.centrality,
@@ -463,7 +461,7 @@ export const getPrioritizedIssues = Effect.fn('getPrioritizedIssues')(function* 
 export const searchIssues = Effect.fn('searchIssues')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<issueQueries.IssueSearchRow[], unknown> {
+): Effect.fn.Return<IssueSearchRow[], unknown> {
   const result = SearchIssuesInputSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(z.flattenError(result.error))
@@ -473,7 +471,7 @@ export const searchIssues = Effect.fn('searchIssues')(function* (
     ? yield* resolveVisibleProject(ctx, result.data.projectId)
     : result.data.projectId
 
-  return yield* issueQueries.searchIssues(ctx.db, ctx.workspaceId, {
+  return yield* searchIssueRows(ctx.db, ctx.workspaceId, {
     query,
     limit,
     projectId,

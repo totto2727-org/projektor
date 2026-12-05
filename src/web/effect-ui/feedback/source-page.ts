@@ -4,10 +4,9 @@ import { Html, HtmlHead } from 'effect/ui/html'
 import { Button } from 'effect/ui/kit'
 
 import { MAX_SOURCE_DESCRIPTION_LENGTH, MAX_SOURCE_NAME_LENGTH } from '#contracts/feedback-limits.ts'
-import { Source } from '#contracts/web-schemas/feedback.ts'
+import { FeedbackSource } from '#contracts/feedback-results.ts'
 
 import {
-  EMPTY_MODEL,
   FEEDBACK_CREATE_SOURCE_PATH,
   FeedbackProjectSchema,
   OUTLINE_CONTROL,
@@ -21,10 +20,10 @@ const CONTROL = 'rounded-md border border-border px-3 py-2'
 export const CreateSourceForm = Html.component({
   name: 'ProjektorCreateFeedbackSource',
   props: FeedbackProjectSchema,
-  model: EMPTY_MODEL,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const name = html.input
@@ -76,10 +75,10 @@ const TokenForm = Html.component({
     operation: Schema.Literals(['rotate', 'revoke']),
     verb: Schema.String,
   }),
-  model: EMPTY_MODEL,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { action, operation, verb } = html.props
@@ -105,11 +104,11 @@ const TokenForm = Html.component({
 
 export const ManageSource = Html.component({
   name: 'ProjektorManageFeedbackSource',
-  props: Schema.Struct({ project: FeedbackProjectSchema, source: Source }),
-  model: EMPTY_MODEL,
+  props: Schema.Struct({ project: FeedbackProjectSchema, source: FeedbackSource }),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { project, source } = html.props
@@ -140,10 +139,10 @@ export const ManageSource = Html.component({
 export const SourceToken = Html.component({
   name: 'ProjektorFeedbackSourceToken',
   props: Schema.Struct({ title: Schema.String, token: Schema.String, sourceHref: Schema.String }),
-  model: EMPTY_MODEL,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: ({ props }) => [
     Head.title(`${props.title} · Projektor`),

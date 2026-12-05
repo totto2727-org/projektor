@@ -12,6 +12,7 @@ import * as feedbackQueries from '#services/feedback.ts'
 
 import { canWriteProject, requireProjectAccess, requireProjectInWorkspace } from './access.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from './errors.ts'
+import { readFeedbackOrigins } from './feedback-source-origins.ts'
 import { insertFeedbackRow, parseSubmitFeedbackBody } from './feedback-submission.ts'
 import type { FeedbackSubmissionSource } from './feedback-submission.ts'
 import { createIssueFromFeedback } from './issues.ts'
@@ -81,51 +82,49 @@ const resolveFeedbackSource = async function resolveFeedbackSource(
   return source
 }
 
-const resolveCorsAllowOrigin = function resolveCorsAllowOrigin(
-  source: SubmitSourceRow,
-  requestOrigin: string | null,
-): string | undefined {
-  const origins = source.allowed_origins ?? ''
-  const allowed: unknown = String.isNonEmpty(origins) ? JSON.parse(origins) : undefined
-  if (!Predicate.isTruthy(allowed) || Predicate.isNullish(requestOrigin) || !String.isNonEmpty(requestOrigin)) {
-    return undefined
-  }
-  if (!Predicate.isString(allowed) && !globalThis.Array.isArray(allowed)) {
-    // oxlint-disable-next-line rules/require-tagged-error -- A truthy stored JSON value without includes raises this native TypeError after the feedback row is written.
-    throw new TypeError('allowed.includes is not a function')
-  }
-  return allowed.includes(requestOrigin) ? requestOrigin : undefined
-}
-
 export const submitFeedback = Effect.fn('submitFeedback')(function* (
   db: D1Database,
-  { token, body, origin }: { token: string; body: unknown; origin: string | null },
+  { token, body, origin }: { token: string; body: unknown; origin?: string },
 ) {
   const tokenHash = yield* Effect.promise(async () => hashFeedbackToken(token))
   const source = yield* Effect.promise(async () => resolveFeedbackSource(db, tokenHash))
   const input = parseSubmitFeedbackBody(body)
+  const allowedOrigins = yield* Effect.fromResult(readFeedbackOrigins(source.allowed_origins))
+  const shouldReflectOrigin =
+    Predicate.isNotNullish(origin) && String.isNonEmpty(origin) && allowedOrigins?.includes(origin) === true
   const id = yield* insertFeedbackRow(db, source, input)
-  return {
-    id,
-    // oxlint-disable-next-line unicorn/no-null -- The public Core submission reply requires a nullable CORS origin.
-    corsAllowOrigin: resolveCorsAllowOrigin(source, origin) ?? null,
-  }
+  return { id, ...(shouldReflectOrigin ? { corsAllowOrigin: origin } : undefined) }
 })
 
 export interface FeedbackView {
   id: string
   sourceId: string
-  sourceName: string | null
-  rating: number | null
-  ratingScale: string | null
-  body: string | null
-  submitterLabel: string | null
-  sourceUrl: string | null
-  appVersion: string | null
+  sourceName?: string
+  rating?: number
+  ratingScale?: string
+  body?: string
+  submitterLabel?: string
+  sourceUrl?: string
+  appVersion?: string
   status: string
-  linkedIssueId: string | null
+  linkedIssueId?: string
   createdAt: number
 }
+
+export const feedbackView = (row: feedbackQueries.FeedbackJoinRow): FeedbackView => ({
+  id: row.id,
+  sourceId: row.source_id,
+  ...(Predicate.isNullish(row.source_name) ? undefined : { sourceName: row.source_name }),
+  ...(Predicate.isNullish(row.rating) ? undefined : { rating: row.rating }),
+  ...(Predicate.isNullish(row.rating_scale) ? undefined : { ratingScale: row.rating_scale }),
+  ...(Predicate.isNullish(row.body) ? undefined : { body: row.body }),
+  ...(Predicate.isNullish(row.submitter_label) ? undefined : { submitterLabel: row.submitter_label }),
+  ...(Predicate.isNullish(row.source_url) ? undefined : { sourceUrl: row.source_url }),
+  ...(Predicate.isNullish(row.app_version) ? undefined : { appVersion: row.app_version }),
+  status: row.status,
+  ...(Predicate.isNullish(row.linked_issue_id) ? undefined : { linkedIssueId: row.linked_issue_id }),
+  createdAt: row.created_at,
+})
 
 export const listFeedback = async function listFeedback(ctx: ServiceCtx, input: unknown): Promise<FeedbackView[]> {
   const parsed = ListFeedbackSchema.safeParse(input)
@@ -138,20 +137,7 @@ export const listFeedback = async function listFeedback(ctx: ServiceCtx, input: 
     feedbackQueries.listFeedback(ctx.db, ctx.workspaceId, { projectId, status, sourceId }),
   )
 
-  return results.map((result) => ({
-    id: result.id,
-    sourceId: result.source_id,
-    sourceName: result.source_name,
-    rating: result.rating,
-    ratingScale: result.rating_scale,
-    body: result.body,
-    submitterLabel: result.submitter_label,
-    sourceUrl: result.source_url,
-    appVersion: result.app_version,
-    status: result.status,
-    linkedIssueId: result.linked_issue_id,
-    createdAt: result.created_at,
-  }))
+  return results.map((row) => feedbackView(row))
 }
 
 // REST always passes the URL path's projectId (scoping the lookup, 404 on mismatch);
@@ -357,19 +343,44 @@ export const bulkConvertToIssue = async function bulkConvertToIssue(
 }
 
 export interface FeedbackVersionSummary {
-  appVersion: string | null
+  appVersion?: string
   totalCount: number
   withCommentCount: number
-  thumbsUpPct: number | null
-  avgFiveStar: number | null
+  thumbsUpPct?: number
+  avgFiveStar?: number
   lastSeenAt: number
 }
 
 export interface FeedbackSourceSummary {
   sourceId: string
-  sourceName: string | null
+  sourceName?: string
   totalCount: number
   versions: FeedbackVersionSummary[]
+}
+
+export const feedbackSummaryView = (results: feedbackQueries.FeedbackSummaryRow[]): FeedbackSourceSummary[] => {
+  const bySource = new Map<string, FeedbackSourceSummary>()
+  Iterable.forEach(results, (result) => {
+    const src: FeedbackSourceSummary = bySource.get(result.source_id) ?? {
+      sourceId: result.source_id,
+      ...(Predicate.isNullish(result.source_name) ? undefined : { sourceName: result.source_name }),
+      totalCount: 0,
+      versions: [],
+    }
+    src.totalCount += result.total
+    src.versions.push({
+      ...(Predicate.isNullish(result.app_version) ? undefined : { appVersion: result.app_version }),
+      totalCount: result.total,
+      withCommentCount: result.with_comment_count,
+      ...(result.thumbs_total > NO_RATINGS
+        ? { thumbsUpPct: Math.round((result.thumbs_up / result.thumbs_total) * PERCENT_MULTIPLIER) }
+        : undefined),
+      ...(Predicate.isNullish(result.five_star_avg) ? undefined : { avgFiveStar: result.five_star_avg }),
+      lastSeenAt: result.last_seen_at,
+    })
+    bySource.set(result.source_id, src)
+  })
+  return [...bySource.values()]
 }
 
 export const getFeedbackSummary = async function getFeedbackSummary(
@@ -382,28 +393,5 @@ export const getFeedbackSummary = async function getFeedbackSummary(
     feedbackQueries.readFeedbackSummary(ctx.db, ctx.workspaceId, { projectId }),
   )
 
-  const bySource = new Map<string, FeedbackSourceSummary>()
-  Iterable.forEach(results, (result) => {
-    const src: FeedbackSourceSummary = bySource.get(result.source_id) ?? {
-      sourceId: result.source_id,
-      sourceName: result.source_name,
-      totalCount: 0,
-      versions: [],
-    }
-    src.totalCount += result.total
-    src.versions.push({
-      appVersion: result.app_version,
-      totalCount: result.total,
-      withCommentCount: result.with_comment_count,
-      thumbsUpPct:
-        result.thumbs_total > NO_RATINGS
-          ? Math.round((result.thumbs_up / result.thumbs_total) * PERCENT_MULTIPLIER)
-          : // oxlint-disable-next-line unicorn/no-null -- The feedback summary uses null when no thumbs ratings exist.
-            null,
-      avgFiveStar: result.five_star_avg,
-      lastSeenAt: result.last_seen_at,
-    })
-    bySource.set(result.source_id, src)
-  })
-  return [...bySource.values()]
+  return feedbackSummaryView(results)
 }

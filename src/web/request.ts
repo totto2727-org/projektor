@@ -74,9 +74,9 @@ const ScopeKey = Data.Class<ScopeOptions>
 
 export type RouteParams = Readonly<Record<string, string | undefined>>
 /** Read the framework's matched route, never match or decode the path again. */
-export const getRouteParams: Effect.Effect<RouteParams> = Effect.serviceOption(HttpRouter.RouteContext).pipe(
-  Effect.map((context) => (Option.isSome(context) ? context.value.params : {})),
-)
+export const getRouteParams: Effect.Effect<RouteParams | undefined> = Effect.serviceOption(
+  HttpRouter.RouteContext,
+).pipe(Effect.map((context) => Option.getOrUndefined(Option.map(context, ({ params }) => params))))
 
 const requestCacheTimeToLive = (exit: Exit.Exit<unknown, unknown>): Duration.Duration =>
   Exit.isSuccess(exit) ? Duration.infinity : Duration.zero
@@ -115,10 +115,10 @@ export const makeRequestServices = (
       core: makeCoreClient(env.CORE),
       env,
       url,
-      scope: (options: ScopeOptions = {}) =>
+      scope: (options?: ScopeOptions) =>
         getRouteParams.pipe(
           Effect.flatMap((params) =>
-            Cache.get(scopes, new ScopeKey({ ...options, projectHint: options.projectHint ?? params.projectSlug })),
+            Cache.get(scopes, new ScopeKey({ ...options, projectHint: options?.projectHint ?? params?.projectSlug })),
           ),
         ),
       invalidate: Cache.invalidateAll(scopes),

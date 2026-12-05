@@ -11,7 +11,7 @@ import { RpcTextResponse, parseNativeMcpText, readNativeJson, readNativeMcpResul
 const workflowResultText = async function workflowResultText(
   workspaceId: string,
   headers: Record<string, string>,
-  args: { ifVersion?: string } = {},
+  args?: { ifVersion?: string },
 ): Promise<string> {
   const response = await fetchNativeMcpTool(workspaceId, { arguments: args, name: 'get_workflow' }, headers)
   const { result } = await readNativeJson(response, RpcTextResponse)

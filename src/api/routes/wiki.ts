@@ -141,7 +141,7 @@ export const wikiRoutes = [
   workspaceRoute('POST', '/api/wiki/backfill-links', async (httpContext) => {
     const ctx = serviceContext(httpContext)
     try {
-      const body = await jsonBody(httpContext.request).catch(() => ({}))
+      const body = await jsonBody(httpContext.request, 'optional')
       return jsonResponse(await wikiService.backfillWikiLinks(ctx, body))
     } catch (caughtError) {
       return serviceErrToResponse(caughtError)
@@ -169,7 +169,7 @@ export const wikiRoutes = [
   workspaceRoute('POST', '/api/wiki/notifications/read', async (httpContext) => {
     const ctx = serviceContext(httpContext)
     try {
-      const body = await jsonBody(httpContext.request).catch(() => ({}))
+      const body = await jsonBody(httpContext.request, 'optional')
       return jsonResponse(await wikiWatchersService.markWikiNotificationsRead(ctx, body))
     } catch (caughtError) {
       return serviceErrToResponse(caughtError)

@@ -18,7 +18,6 @@ const Props = Schema.Struct({
   attachments: AttachmentsSchema,
   canEdit: Schema.Boolean,
 })
-const Model = Schema.Struct({})
 type Attachment = (typeof AttachmentsSchema.Type)[number]
 const wikiAttachmentPath = /^\/wiki\/[^/?#]+$/u
 
@@ -52,10 +51,10 @@ const attachmentDisplay = (
 export const IssueAttachments = Html.component({
   name: 'ProjektorIssueAttachments',
   props: Props,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { workspaceSlug, projectId, issueId, attachments, canEdit } = html.props

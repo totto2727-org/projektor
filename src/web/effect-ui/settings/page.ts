@@ -3,7 +3,7 @@ import { Head } from 'effect/ui'
 import { Html, HtmlHead } from 'effect/ui/html'
 import { Button } from 'effect/ui/kit'
 
-import { ConnectorsSchema, TokenSchema, TokensSchema } from '#contracts/web-schemas/settings.ts'
+import { SettingsTokensSchema, TokenSchema } from '#contracts/web-schemas/settings.ts'
 import { formatTokenScopes } from '@/features/settings/token-scope-label.ts'
 import { formatTimestampDate } from '@/features/timestamp.ts'
 
@@ -12,16 +12,11 @@ import { CREATE_TOKEN_PATH, REVOKE_TOKEN_PATH, settingsUrl, workspaceUrl } from 
 
 const controls = 'rounded-md border border-border bg-surface px-3 py-2'
 const submit = 'rounded-md border border-border px-3 py-2 font-medium hover:bg-surface'
-const Model = Schema.Struct({})
 const Workspace = Schema.Struct({ name: Schema.String, slug: Schema.String })
-const SelectedProps = Schema.Struct({
-  connectorsDenied: Schema.Boolean,
-  grants: ConnectorsSchema,
-  mcpUrl: Schema.optionalKey(Schema.String),
+const SelectedProps = SettingsTokensSchema.mapFields((fields) => ({
+  ...fields,
   workspace: Workspace,
-  tokens: TokensSchema,
-  tokensDenied: Schema.Boolean,
-})
+}))
 const SelectionProps = Schema.Struct({ path: Schema.String, title: Schema.String, workspaces: Schema.Array(Workspace) })
 const MessageProps = Schema.Struct({ back: Schema.String, message: Schema.String, title: Schema.String })
 const RevealProps = Schema.Struct({ workspaceSlug: Schema.String, secret: Schema.String })
@@ -29,16 +24,16 @@ const RevealProps = Schema.Struct({ workspaceSlug: Schema.String, secret: Schema
 const createHeading = 'create-token'
 const pageLayout = 'page-container max-w-3xl space-y-6'
 const title = 'API tokens'
-const date = (timestamp: number | null, fallback: string): string =>
+const date = (timestamp: number | undefined, fallback: string): string =>
   Predicate.isNullish(timestamp) ? fallback : formatTimestampDate(timestamp)
 
 const TokenCreateForm = Html.component({
   name: 'ProjektorCreateTokenForm',
   props: Schema.Struct({ workspaceSlug: Schema.String }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const name = html.input
@@ -101,10 +96,10 @@ const TokenCreateForm = Html.component({
 const TokenRow = Html.component({
   name: 'ProjektorTokenRow',
   props: Schema.Struct({ token: TokenSchema, workspaceSlug: Schema.String }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { token, workspaceSlug } = html.props
@@ -154,14 +149,14 @@ const TokenRow = Html.component({
 export const TokenSettings = Html.component({
   name: 'ProjektorTokenSettings',
   props: SelectedProps,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: () => [Head.title(`${title} · Projektor`), HtmlHead.lang('en')],
   view: (html) => {
-    const { connectorsDenied, grants, mcpUrl, workspace, tokens, tokensDenied } = html.props
+    const { grants, mcpUrl, workspace, tokens, tokensDenied } = html.props
     const heading = html.h1.class('text-2xl font-bold').children('Connect Claude Code')
     const workspaceName = html.p.children(`Workspace: ${workspace.name}`)
     const connector = html.section
@@ -169,17 +164,13 @@ export const TokenSettings = Html.component({
       .children(
         html.h2.class('text-lg font-semibold').children('Connect your agent'),
         html.p.children('Any workspace member can add a custom connector in Claude without an API token.'),
-        Predicate.isNullish(mcpUrl)
-          ? html.p.children('MCP URL is unavailable for this workspace.')
-          : html.div.children(
-              html.p.children(
-                'Paste this server URL into Claude and leave request headers empty. Sign in when prompted.',
-              ),
-              html.code.class('select-all break-all').children(mcpUrl),
-            ),
+        html.div.children(
+          html.p.children('Paste this server URL into Claude and leave request headers empty. Sign in when prompted.'),
+          html.code.class('select-all break-all').children(mcpUrl),
+        ),
       )
     const tokensHeading = html.h2.class('text-xl font-semibold').children(title)
-    const apps = ConnectedApps(html, { props: { denied: connectorsDenied, grants, workspaceSlug: workspace.slug } })
+    const apps = ConnectedApps(html, { props: { grants, workspaceSlug: workspace.slug } })
 
     if (tokensDenied) {
       return html.main
@@ -222,10 +213,10 @@ export const TokenSettings = Html.component({
 export const PickWorkspace = Html.component({
   name: 'ProjektorTokenWorkspace',
   props: SelectionProps,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: ({ props }) => [Head.title(`${props.title} · Projektor`), HtmlHead.lang('en')],
   view: (html) => {
@@ -250,10 +241,10 @@ export const PickWorkspace = Html.component({
 export const TokenMessage = Html.component({
   name: 'ProjektorTokenMessage',
   props: MessageProps,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: ({ props }) => [Head.title(`${props.title} · Projektor`), HtmlHead.lang('en')],
   view: (html) =>
@@ -269,10 +260,10 @@ export const TokenMessage = Html.component({
 export const NewToken = Html.component({
   name: 'ProjektorTokenReveal',
   props: RevealProps,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: () => [Head.title('Token created · Projektor'), HtmlHead.lang('en')],
   view: (html) => {

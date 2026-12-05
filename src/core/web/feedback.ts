@@ -1,13 +1,11 @@
-import { String, Predicate, Iterable, Effect, Schema, Option, Result } from 'effect'
+import { String, Predicate, Effect, Schema, Option, Result } from 'effect'
 import type { Types } from 'effect'
 
 import * as sources from '#commands/feedback-sources.ts'
 import * as commands from '#commands/feedback.ts'
 import type { ServiceCtx } from '#commands/types.ts'
 import { ScopeError } from '#contracts/errors.ts'
-import { HTTP_FORBIDDEN, HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
-import { isNonEmptyText } from '#contracts/non-empty-text.ts'
-import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import { HTTP_FORBIDDEN, HTTP_BAD_REQUEST, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { checkedPageRead, requireDataProject, requireDataWorkspace } from '#contracts/web-data.ts'
 import {
   FeedbackIndexSchema,
@@ -17,11 +15,9 @@ import {
   Converted,
   Ok,
 } from '#contracts/web-schemas/feedback.ts'
-import type { Source, Summary } from '#contracts/web-schemas/feedback.ts'
 import type { CoreReply } from '#core/contract.ts'
 import { coreFailure, coreReply } from '#core/contract.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
-import { SQLITE_TRUE } from '#db/sqlite-boolean.ts'
 import * as queries from '#services/feedback.ts'
 
 import { loadBrowserScope, publicWebFailure } from './authentication.ts'
@@ -53,75 +49,26 @@ const admin = function admin(role: string): void {
     throw new ScopeError(HTTP_FORBIDDEN, 'Insufficient permissions')
   }
 }
-const TOKEN_PREVIEW_LENGTH = 12
-const NO_RATINGS = 0
-const PERCENT_UNIT = 100
-
-type SourceProjection = Omit<Types.Mutable<typeof Source.Type>, 'allowedOrigins'> & { allowedOrigins: unknown }
-type SummaryProjection = Types.DeepMutable<typeof Summary.Type> & { sourceName: string | null }
 type SummaryQueryError = Effect.Error<ReturnType<typeof queries.readFeedbackSummary>>
-
-const parseAllowedOrigins = function parseAllowedOrigins(origins: string | null): unknown {
-  // oxlint-disable-next-line unicorn/no-null -- The source RPC encodes an unconfigured allowedOrigins list as null.
-  return isNonEmptyText(origins) ? JSON.parse(origins) : null
-}
-
-const sourceDto = function sourceDto(row: queries.FeedbackSourceListRow): SourceProjection {
-  return fieldsInOrder([
-    ['id', row.id],
-    ['name', row.name],
-    ['description', row.description],
-    ['isActive', row.is_active === SQLITE_TRUE],
-    ['allowedOrigins', parseAllowedOrigins(row.allowed_origins)],
-    ['tokenPreview', `${String.takeLeft(row.token_hash, TOKEN_PREVIEW_LENGTH)}…`],
-    ['createdAt', row.created_at],
-    ['revokedAt', row.revoked_at],
-  ])
-}
-const summaryDtos = function summaryDtos(rows: queries.FeedbackSummaryRow[]): SummaryProjection[] {
-  const map = new Map<string, SummaryProjection>()
-  Iterable.forEach(rows, (row) => {
-    const existing = map.get(row.source_id)
-    const source = existing ?? { sourceId: row.source_id, sourceName: row.source_name, totalCount: 0, versions: [] }
-    if (!existing) {
-      map.set(row.source_id, source)
-    }
-    source.totalCount += row.total
-    source.versions.push(
-      fieldsInOrder([
-        ['appVersion', row.app_version],
-        ['totalCount', row.total],
-        ['withCommentCount', row.with_comment_count],
-        [
-          'thumbsUpPct',
-          // oxlint-disable-next-line unicorn/no-null -- The feedback summary RPC encodes an unrated aggregate as null.
-          row.thumbs_total > NO_RATINGS ? Math.round((row.thumbs_up / row.thumbs_total) * PERCENT_UNIT) : null,
-        ],
-        // oxlint-disable-next-line unicorn/no-null -- The feedback summary RPC encodes an unrated aggregate as null.
-        ['avgFiveStar', row.five_star_total > NO_RATINGS ? row.five_star_avg : null],
-        ['lastSeenAt', row.last_seen_at],
-      ]),
-    )
-  })
-  return [...map.values()]
-}
 const loadSources = function loadSources(
   env: CoreEnvironment,
   workspaceId: string,
   projectId: string,
-): Effect.Effect<SourceProjection[], unknown> {
+): Effect.Effect<sources.FeedbackSourceView[], unknown> {
   return queries
     .listFeedbackSources(env.DB, workspaceId, { projectId })
     .pipe(
-      Effect.flatMap((rows) => Effect.try({ catch: publicWebFailure, try: () => rows.map((row) => sourceDto(row)) })),
+      Effect.flatMap((rows) =>
+        Effect.try({ catch: publicWebFailure, try: () => rows.map((row) => sources.feedbackSourceView(row)) }),
+      ),
     )
 }
 const loadSummaries = function loadSummaries(
   env: CoreEnvironment,
   workspaceId: string,
   projectId: string,
-): Effect.Effect<SummaryProjection[], SummaryQueryError> {
-  return queries.readFeedbackSummary(env.DB, workspaceId, { projectId }).pipe(Effect.map(summaryDtos))
+): Effect.Effect<commands.FeedbackSourceSummary[], SummaryQueryError> {
+  return queries.readFeedbackSummary(env.DB, workspaceId, { projectId }).pipe(Effect.map(commands.feedbackSummaryView))
 }
 
 interface FeedbackDetailInput {
@@ -158,8 +105,7 @@ const readFeedbackDetail = function readFeedbackDetail(
       ),
     )
     if (Option.isNone(visibleMatch)) {
-      // oxlint-disable-next-line unicorn/no-null -- The feedback detail RPC returns null when the requested source is unavailable.
-      return null
+      return yield* coreFailure(HTTP_NOT_FOUND, 'Feedback source not found.')
     }
     const { workspace, projectId } = visibleMatch.value
     yield* checkedPageRead(() => {
@@ -174,46 +120,26 @@ const readFeedbackDetail = function readFeedbackDetail(
           .listFeedback(env.DB, workspace.id, {
             projectId,
             sourceId,
-            ...(feedbackStatus ? { status: feedbackStatus } : {}),
+            ...(feedbackStatus ? { status: feedbackStatus } : undefined),
           })
-          .pipe(
-            Effect.map((rows) =>
-              rows.map((item) =>
-                fieldsInOrder([
-                  ['id', item.id],
-                  ['sourceId', item.source_id],
-                  ['sourceName', item.source_name],
-                  ['rating', item.rating],
-                  ['ratingScale', item.rating_scale],
-                  ['body', item.body],
-                  ['submitterLabel', item.submitter_label],
-                  ['sourceUrl', item.source_url],
-                  ['appVersion', item.app_version],
-                  ['status', item.status],
-                  ['linkedIssueId', item.linked_issue_id],
-                  ['createdAt', item.created_at],
-                ]),
-              ),
-            ),
-          ),
+          .pipe(Effect.map((rows) => rows.map((row) => commands.feedbackView(row)))),
       },
       { concurrency: 3 },
     )
     const source = loaded.sources.find((item) => item.id === sourceId)
     if (!source) {
-      // oxlint-disable-next-line unicorn/no-null -- The feedback detail RPC returns null when the requested source is unavailable.
-      return null
+      return yield* coreFailure(HTTP_NOT_FOUND, 'Feedback source not found.')
     }
-    return fieldsInOrder([
-      ['source', source],
-      ['sources', loaded.sources],
-      ['rows', loaded.rows],
-      // oxlint-disable-next-line unicorn/no-null -- The detail RPC includes a null summary when the source has no aggregate.
-      ['summary', loaded.summaries.find((item) => item.sourceId === sourceId) ?? null],
-      ['status', feedbackStatus],
-      ['projectId', projectId],
-      ['workspaceSlug', workspace.slug],
-    ])
+    const summary = loaded.summaries.find((item) => item.sourceId === sourceId)
+    return {
+      source,
+      sources: loaded.sources,
+      rows: loaded.rows,
+      ...(summary ? { summary } : undefined),
+      status: feedbackStatus,
+      projectId,
+      workspaceSlug: workspace.slug,
+    }
   })
 }
 

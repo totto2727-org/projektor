@@ -115,9 +115,22 @@ describe('named Core authorization', () => {
       ApiResults.apiCreateToken,
       humanHandlers.apiCreateToken(human, 'facade-workspace', { name: 'Human credential', scopes: ['read'] }),
     )
-    expect(created.expiresAt).toBeNull()
-    expect(created).toMatchObject({ name: 'Human credential', scopes: ['read'] })
     expect(created.token).toMatch(/^pk_[a-f0-9]{64}$/u)
+    expect(created).toStrictEqual({
+      id: created.id,
+      name: 'Human credential',
+      scopes: ['read'],
+      token: created.token,
+    })
+    const listed = await apiReply(ApiResults.apiListTokens, humanHandlers.apiListTokens(human, 'facade-workspace'))
+    const listedCreated = listed.find((item) => item.id === created.id)
+    assert.isDefined(listedCreated)
+    expect(listedCreated).toStrictEqual({
+      id: created.id,
+      name: 'Human credential',
+      scopes: ['read'],
+      createdAt: listedCreated.createdAt,
+    })
     await expect(
       apiReply(ApiResults.apiRevokeToken, humanHandlers.apiRevokeToken(human, 'facade-workspace', created.id)),
     ).resolves.toStrictEqual({ ok: true })
@@ -126,7 +139,7 @@ describe('named Core authorization', () => {
 
   test('reads workflows and confines token listings to the credential workspace', async () => {
     const { handlers, actor } = setupFacade()
-    const workflow = await apiReply(ApiResults.apiGetWorkflow, handlers.apiGetWorkflow(actor, {}))
+    const workflow = await apiReply(ApiResults.apiGetWorkflow, handlers.apiGetWorkflow(actor))
     expect(workflow).toHaveProperty('version')
     await expect(
       apiReply(ApiResults.apiListTokens, handlers.apiListTokens(actor, 'another-workspace')),
@@ -154,8 +167,8 @@ describe('named Core authorization', () => {
 })
 
 describe('workflow and maintenance wire schemas', () => {
-  test('preserves maintenance cursor compatibility and conditional workflow variants', () => {
-    const backfill = { processed: 2, pagesProcessed: 2, nextCursor: { updatedAt: 9, id: 'page' } }
+  test('preserves a supplied maintenance cursor and conditional workflow variants', () => {
+    const backfill = { processed: 2, nextCursor: { updatedAt: 9, id: 'page' } }
     expect(decodeBackfill(backfill)).toStrictEqual(Result.succeed(backfill))
     const unchanged = { unchanged: true, version: 'current' }
     expect(decodeWorkflow(unchanged)).toStrictEqual(Result.succeed(unchanged))
@@ -185,37 +198,13 @@ describe('issue facade dispatch', () => {
       body: 'Body',
       status: 'todo',
       priority: 'high',
-      // oxlint-disable-next-line unicorn/no-null -- An unassigned issue must round-trip with the assignee_id key present.
-      assignee_id: null,
       labels: '["public"]',
-      // oxlint-disable-next-line unicorn/no-null -- A top-level issue has an explicit null parent_id in the Core response.
-      parent_id: null,
-      // oxlint-disable-next-line unicorn/no-null -- The detail codec requires type_id even for an issue without a task type.
-      type_id: null,
-      // oxlint-disable-next-line unicorn/no-null -- The legacy issue status is present while its workflow status ID is unset.
-      status_id: null,
-      // oxlint-disable-next-line unicorn/no-null -- The status category is null when the issue has no joined workflow status.
-      status_category: null,
-      // oxlint-disable-next-line unicorn/no-null -- Issues outside a sprint retain the nullable sprint_id key.
-      sprint_id: null,
       created_by_id: 'user',
-      // oxlint-disable-next-line unicorn/no-null -- Older issues can omit author attribution in storage and return null author_kind over RPC.
-      author_kind: null,
       created_at: 1,
       updated_at: 2,
-      // oxlint-disable-next-line unicorn/no-null -- An unfinished issue returns a nullable completion timestamp.
-      completed_at: null,
       needs_audit: false,
       project_key: 'PROJ',
       project_name: 'Project',
-      // oxlint-disable-next-line unicorn/no-null -- The task type join returns a null key for an untyped issue.
-      type_key: null,
-      // oxlint-disable-next-line unicorn/no-null -- The task type join returns a null name for an untyped issue.
-      type_name: null,
-      // oxlint-disable-next-line unicorn/no-null -- The workflow status join returns a null key for this legacy issue.
-      status_key: null,
-      // oxlint-disable-next-line unicorn/no-null -- The workflow status join returns a null display name for this legacy issue.
-      status_name: null,
       rollup: { total: 1, byStatus: { todo: 1 }, done: 0, remaining: 1 },
       links: [
         {
@@ -255,8 +244,6 @@ describe('domain result projection', () => {
       {
         id: 'field',
         workspaceId: 'workspace',
-        // oxlint-disable-next-line unicorn/no-null -- A workspace-wide custom-field definition carries a null projectId in the result.
-        projectId: null,
         key: 'size',
         label: 'Size',
         type: 'select',
@@ -274,8 +261,6 @@ describe('domain result projection', () => {
       id: 'claim',
       workspaceId: 'workspace',
       issueId: 'issue',
-      // oxlint-disable-next-line unicorn/no-null -- A claim without an agent retains the explicit agentId field in the reclaimed and overridden snapshots.
-      agentId: null,
       path: 'src/file.ts',
       claimedAt: 1,
       releasedAt: 2,
@@ -313,8 +298,6 @@ describe('wiki tree validation', () => {
     slug: 'root',
     title: 'Root',
     url: '/wiki/root',
-    // oxlint-disable-next-line unicorn/no-null -- Both tree cases require a valid untyped Wiki root so validation can reach the supplied children.
-    type: null,
   } satisfies Omit<(typeof ApiResults.apiGetWikiTree.Type)[number], 'children'>
 
   test('preserves the complete recursive Wiki tree', async () => {

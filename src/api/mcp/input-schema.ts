@@ -20,8 +20,11 @@ export const optionalStringArgument = (value: unknown, name: string): string | u
   Predicate.isNullish(value) ? undefined : requireStringArgument(value, name)
 
 export const objectInputSchema = function objectInputSchema(
-  properties: Readonly<Record<string, unknown>>,
+  properties?: Readonly<Record<string, unknown>>,
 ): InputSchema {
+  if (Predicate.isNullish(properties)) {
+    return { type: 'object' }
+  }
   return fieldsInOrder([
     ['type', 'object'],
     ['properties', properties],

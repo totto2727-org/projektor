@@ -1,4 +1,4 @@
-import { Effect, Predicate } from 'effect'
+import { Effect } from 'effect'
 
 import { HTTP_FORBIDDEN, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
 import { FeedbackDetailSchema } from '#contracts/web-schemas/feedback.ts'
@@ -22,7 +22,7 @@ export const requireManager = (workspace: WorkspaceMembership): Effect.Effect<vo
     : Effect.fail(new ScopeError(HTTP_FORBIDDEN, 'A workspace owner or admin can review feedback.'))
 
 type SourcePage = Readonly<{
-  data: NonNullable<typeof FeedbackDetailSchema.Type>
+  data: typeof FeedbackDetailSchema.Type
   project: FeedbackProject
   scope: RequestScope
 }>
@@ -37,7 +37,7 @@ export const readSource = (sourceId: string, status: string): Effect.Effect<Sour
       FeedbackDetailSchema,
       services.core.webFeedbackDetail(browserRequest(services.request), sourceId, status, workspace?.id),
     )
-    if (Predicate.isNullish(data) || (selection.kind === 'project' && data.projectId !== selection.project.id)) {
+    if (selection.kind === 'project' && data.projectId !== selection.project.id) {
       return yield* new ScopeError(HTTP_NOT_FOUND, 'Feedback source not found.')
     }
     const project = { workspaceSlug: data.workspaceSlug, projectId: data.projectId }

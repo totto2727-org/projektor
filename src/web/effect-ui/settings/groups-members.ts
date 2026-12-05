@@ -7,7 +7,6 @@ import { GroupViewSchema } from '@/features/settings/input-schemas.ts'
 
 import { groupsUrl } from './groups-contract.ts'
 
-const Model = Schema.Struct({})
 const sectionTitle = 'Workspace members'
 
 export const canManageGroups = (role: string): boolean => role === 'owner' || role === 'admin'
@@ -15,10 +14,10 @@ export const canManageGroups = (role: string): boolean => role === 'owner' || ro
 export const GroupViews = Html.component({
   name: 'ProjektorGroupSettingsViews',
   props: Schema.Struct({ workspaceSlug: Schema.String, active: GroupViewSchema }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { active, workspaceSlug } = html.props
@@ -47,10 +46,10 @@ export const MembersPage = Html.component({
     data: SettingsGroupsSchema,
     workspace: Schema.Struct({ name: Schema.String, slug: Schema.String }),
   }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: () => [Head.title(`${sectionTitle} · Projektor`), HtmlHead.lang('en')],
   view: (html) => {

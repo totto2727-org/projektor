@@ -1,4 +1,4 @@
-import { Array, Schema } from 'effect'
+import { Array, Predicate, Schema } from 'effect'
 import { Head } from 'effect/ui'
 import { Html, HtmlHead } from 'effect/ui/html'
 
@@ -22,7 +22,7 @@ type PublicIssue = typeof SharedIssue.Type
 const hexColor = (value: string | null | undefined): string | undefined =>
   isNonEmptyText(value) && /^#(?:[\da-f]{3}|[\da-f]{6})$/iu.test(value) ? value : undefined
 
-const safeFontFamily = (value: string | null): string | undefined =>
+const safeFontFamily = (value: string | undefined): string | undefined =>
   isNonEmptyText(value) && /^[\p{L}\p{N} '".,-]+$/u.test(value) ? value : undefined
 
 const httpsAsset = (value: string | null | undefined): string | undefined =>
@@ -32,13 +32,19 @@ const safeLogo = (value: string | null | undefined): string | undefined =>
   isNonEmptyText(value) && /^\/(?!\/)[^\\\s]*$/u.test(value) ? value : httpsAsset(value)
 
 // Public capability pages do not load the configured remote stylesheet, which could read the token in a logo URL.
-export const layerShareBrand = (base: BrandConfig, issue: PublicIssue): PublicBrand => ({
-  name: issue.brand.displayName ?? base.name,
-  accent: hexColor(issue.brand.accent) ?? hexColor(base.accent),
-  onAccent: hexColor(issue.brand.onAccent) ?? hexColor(base.onAccent),
-  fontFamily: safeFontFamily(issue.brand.fontFamily),
-  logoUrl: safeLogo(issue.brand.logoUrl) ?? safeLogo(base.logoUrl),
-})
+export const layerShareBrand = (base: BrandConfig, issue: PublicIssue): PublicBrand => {
+  const accent = hexColor(issue.brand.accent) ?? hexColor(base.accent)
+  const onAccent = hexColor(issue.brand.onAccent) ?? hexColor(base.onAccent)
+  const fontFamily = safeFontFamily(issue.brand.fontFamily)
+  const logoUrl = safeLogo(issue.brand.logoUrl) ?? safeLogo(base.logoUrl)
+  return {
+    name: issue.brand.displayName ?? base.name,
+    ...(Predicate.isNotNullish(accent) ? { accent } : undefined),
+    ...(Predicate.isNotNullish(onAccent) ? { onAccent } : undefined),
+    ...(Predicate.isNotNullish(fontFamily) ? { fontFamily } : undefined),
+    ...(Predicate.isNotNullish(logoUrl) ? { logoUrl } : undefined),
+  }
+}
 
 const priorityLabels: Readonly<Record<string, string>> = {
   urgent: 'Urgent',
@@ -53,10 +59,10 @@ const priorityLabel = (priority: string): string =>
 const IssueHeader = Html.component({
   name: 'SharedIssueHeader',
   props: SharedIssue,
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: (page) => page.model,
   view: (html) => {
     const issue = html.props
@@ -83,10 +89,10 @@ const IssueHeader = Html.component({
 const SharedFields = Html.component({
   name: 'SharedIssueFields',
   props: Schema.Struct({ fields: SharedIssue.fields.customFields }),
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: (page) => page.model,
   view: (html) =>
     html.section
@@ -104,10 +110,10 @@ const SharedFields = Html.component({
 export const SharedIssuePage = Html.component({
   name: 'SharedIssuePage',
   props: IssuePageProps,
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: (page) => page.model,
   head: ({ props: { brand } }) => {
     const title = `Shared Issue - ${brand.name}`
@@ -149,10 +155,10 @@ export const SharedIssuePage = Html.component({
 export const ShareProblemPage = Html.component({
   name: 'ShareProblemPage',
   props: Schema.Struct({ missing: Schema.Boolean }),
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: (page) => page.model,
   head: ({ props: { missing } }) => [
     HtmlHead.lang('en'),

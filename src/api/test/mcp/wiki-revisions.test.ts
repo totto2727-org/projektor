@@ -137,11 +137,8 @@ describe('covers MCP endpoint', () => {
       headers: ownerHeaders,
     })
     expect(childRes2.status).toBe(200)
-    const childPage = await readNativeJson(
-      childRes2,
-      Schema.Struct({ parent_id: Schema.Union([Schema.String, Schema.Null]) }),
-    )
-    expect(childPage.parent_id).toBeNull()
+    const childPage = await readNativeJson(childRes2, Schema.Struct({ parent_id: Schema.optional(Schema.String) }))
+    expect(childPage).not.toHaveProperty('parent_id')
   })
 })
 describe('covers PROJ-891: MCP tools', () => {

@@ -23,7 +23,7 @@ const toolSchema = Schema.Struct({ name: Schema.String })
 const toolList = Schema.Struct({ result: Schema.Struct({ tools: Schema.Array(toolSchema) }) })
 const mcpFetch = async function mcpFetch(
   { workspaceId, headers }: TestData,
-  request: Readonly<{ method: string; params: unknown }>,
+  request: Readonly<{ method: string; params?: unknown }>,
   query = '',
 ): Promise<Response> {
   return fetchNativeApi(
@@ -32,7 +32,7 @@ const mcpFetch = async function mcpFetch(
   )
 }
 const listTools = async function listTools(fixture: TestData, query = ''): Promise<typeof toolList.Type> {
-  const response = await mcpFetch(fixture, { method: 'tools/list', params: {} }, query)
+  const response = await mcpFetch(fixture, { method: 'tools/list' }, query)
   return readNativeJson(response, toolList)
 }
 describe('covers MCP tools/list domain filtering (PROJ-716)', () => {
@@ -78,7 +78,7 @@ describe('covers MCP tools/list domain filtering (PROJ-716)', () => {
   test('unknown domain slug returns an MCP invalid-params error naming valid domains, never a silent full catalog', async () => {
     expect.hasAssertions()
     const fixture = await seedTestData()
-    const res = await mcpFetch(fixture, { method: 'tools/list', params: {} }, '?domains=not-a-domain')
+    const res = await mcpFetch(fixture, { method: 'tools/list' }, '?domains=not-a-domain')
     const errorBody = Schema.Struct({ error: Schema.Struct({ message: Schema.String }) })
     const body = await readNativeJson(res, errorBody)
     expect(body.error.message).toContain('not-a-domain')
@@ -89,7 +89,7 @@ describe('covers MCP tools/list domain filtering (PROJ-716)', () => {
 
   test('one unknown slug among valid ones still fails closed', async () => {
     const fixture = await seedTestData()
-    const res = await mcpFetch(fixture, { method: 'tools/list', params: {} }, '?domains=issues,bogus-domain')
+    const res = await mcpFetch(fixture, { method: 'tools/list' }, '?domains=issues,bogus-domain')
     const errorBody = Schema.Struct({ error: Schema.Struct({ code: Schema.Number }) })
     const body = await readNativeJson(res, errorBody)
     expect(body.error.code).toBe(-32_602)

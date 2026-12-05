@@ -154,8 +154,7 @@ const reparentChildrenOfPurgedPages = async function reparentChildrenOfPurgedPag
     await inChunks(purgedIds, async (chunk) => {
       await orm
         .update(schema.wikiPages)
-        // oxlint-disable-next-line unicorn/no-null -- The purge moves surviving children to the root when no ancestor survives.
-        .set({ parentId: target ?? null, version: sql`${schema.wikiPages.version} + 1` })
+        .set({ parentId: target ?? sql`NULL`, version: sql`${schema.wikiPages.version} + 1` })
         .where(and(inArray(schema.wikiPages.parentId, chunk), isNull(schema.wikiPages.deletedAt)))
       return []
     })
@@ -205,13 +204,13 @@ const purgeWikiPageRows = async function purgeWikiPageRows(
 
 export const purgeExpiredWikiPages = async function purgeExpiredWikiPages(
   ctx: ServiceCtx,
-  options: { limit?: number } = {},
+  options?: { limit?: number },
 ): Promise<{ purgedCount: number; purgedIds: string[]; moreExpired: boolean }> {
   if (!isWorkspaceAdmin(ctx.role)) {
     throw new ForbiddenError('Insufficient permissions')
   }
 
-  const limit = options.limit ?? WIKI_TRASH_PURGE_DEFAULT_PAGE_LIMIT
+  const limit = options?.limit ?? WIKI_TRASH_PURGE_DEFAULT_PAGE_LIMIT
   const orm = drizzle(ctx.db, { schema })
   const cutoff = currentEpochSeconds() - WIKI_TRASH_RETENTION_SECONDS
   /*
@@ -267,7 +266,6 @@ export { buildDefaultWikiTemplateStatements, seedDefaultWikiTemplates } from './
 
 export {
   getWikiBacklinks,
-  getWikiPage,
   getWikiRevision,
   getWikiRevisionDiff,
   getWikiTree,

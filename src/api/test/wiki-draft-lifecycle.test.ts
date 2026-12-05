@@ -1,5 +1,7 @@
 import { assert, describe, expect, test } from 'vite-plus/test'
 
+import { wikiRevisionAt } from '#contracts/inputs/wiki.ts'
+
 import { env } from './fixture-api.ts'
 import { authHeaders, seedFixture } from './helpers.ts'
 import { stringifyOrderedFields, fetchNativeApi } from './native-fetch.ts'
@@ -13,7 +15,7 @@ const PUBLISHED_PAGE_BODY = stringifyOrderedFields([
 
 interface DraftFixture {
   request: (path: string, init?: RequestInit) => Promise<Response>
-  save: (content: string, expectedDraftRevision: string | null) => Promise<Response>
+  save: (content: string, expectedDraftRevision?: string) => Promise<Response>
   revision: () => Promise<string>
 }
 const createDraftFixture = async function createDraftFixture(): Promise<DraftFixture> {
@@ -28,13 +30,13 @@ const createDraftFixture = async function createDraftFixture(): Promise<DraftFix
     body: PUBLISHED_PAGE_BODY,
   })
   expect(created.status).toBe(201)
-  const save = async function save(content: string, expectedDraftRevision: string | null): Promise<Response> {
+  const save = async function save(content: string, expectedDraftRevision?: string): Promise<Response> {
     return request('/lifecycle/draft', {
       method: 'PUT',
       body: stringifyOrderedFields([
         ['title', 'Draft'],
         ['content', content],
-        ['expectedDraftRevision', expectedDraftRevision],
+        ['draftPrecondition', wikiRevisionAt(expectedDraftRevision)],
       ]),
     })
   }
@@ -55,11 +57,10 @@ const expectStaleDraftsRejected = async function expectStaleDraftsRejected(
   const response = await save('Delayed A', firstRevision)
   expect(response.status).toBe(409)
   const apiResponse = await request('/lifecycle/draft')
-  await expect(apiResponse.json()).resolves.toMatchObject({ content: 'B' })
+  await expect(apiResponse.json()).resolves.toMatchObject({ kind: 'found', draft: { content: 'B' } })
   await expect(request('/lifecycle/draft', { method: 'DELETE' })).resolves.toHaveProperty('status', 200)
   await expect(save('Delayed B', secondRevision)).resolves.toHaveProperty('status', 409)
-  // oxlint-disable-next-line unicorn/no-null -- Replaying the initial no-head precondition after discard must conflict.
-  await expect(save('Delayed initial A', null)).resolves.toHaveProperty('status', 409)
+  await expect(save('Delayed initial A')).resolves.toHaveProperty('status', 409)
 }
 const expectUnconditionalSave = async function expectUnconditionalSave(
   { request, save }: Pick<DraftFixture, 'request' | 'save'>,
@@ -76,13 +77,12 @@ const expectUnconditionalSave = async function expectUnconditionalSave(
   await expect(save('Still stale', secondRevision)).resolves.toHaveProperty('status', 409)
   await expect(request('/lifecycle/draft', { method: 'DELETE' })).resolves.toHaveProperty('status', 200)
   const discarded = await request('/lifecycle/draft')
-  await expect(discarded.json()).resolves.toBeNull()
+  await expect(discarded.json()).resolves.toStrictEqual({ kind: 'missing' })
 }
 describe('native Wiki draft lifecycle preconditions', () => {
   test('rejects delayed writes after a newer snapshot and after a discard through API/Core/D1', async () => {
     const { request, save, revision } = await createDraftFixture()
-    // oxlint-disable-next-line unicorn/no-null -- JSON null requires that this first write finds no draft head.
-    const result = await save('A', null)
+    const result = await save('A')
     expect(result.status).toBe(200)
     const firstRevision = await revision()
     const resolvedValue = await save('B', firstRevision)

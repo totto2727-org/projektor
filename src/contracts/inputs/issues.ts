@@ -1,4 +1,4 @@
-import { Array, Predicate } from 'effect'
+import { Predicate } from 'effect'
 import { z } from 'zod'
 
 import {
@@ -20,17 +20,19 @@ const DEFAULT_SEARCH_PAGE_SIZE = 20
 const MAX_SEARCH_PAGE_SIZE = 50
 const MAX_BATCH_SIZE = 50
 
+export const ISSUE_CLEAR_FIELDS = ['assigneeId', 'parentId', 'typeId', 'statusId'] as const
+
 export const CreateIssueSchema = objectInOrder([
   ['projectId', z.string()],
   ['title', z.string().nonempty().max(MAX_ISSUE_TITLE_LENGTH)],
   ['body', z.string().max(MAX_ISSUE_BODY_LENGTH).optional()],
   ['status', StatusEnum.optional()],
-  ['statusId', TaxonomyIdSchema.nullable().optional()],
+  ['statusId', TaxonomyIdSchema.optional()],
   ['priority', PriorityEnum.optional()],
   ['assigneeId', z.uuid().optional()],
   ['labels', z.array(z.string().max(MAX_LABEL_LENGTH)).max(MAX_LABEL_COUNT).optional()],
-  ['parentId', z.string().nullable().optional()],
-  ['typeId', TaxonomyIdSchema.nullable().optional()],
+  ['parentId', z.string().nonempty().optional()],
+  ['typeId', TaxonomyIdSchema.optional()],
   ['customFields', z.record(z.string(), z.unknown()).optional()],
 ]).strict()
 
@@ -55,18 +57,23 @@ export const UpdateIssueSchema = objectInOrder([
   ['title', z.string().nonempty().max(MAX_ISSUE_TITLE_LENGTH).optional()],
   ['body', z.string().max(MAX_ISSUE_BODY_LENGTH).optional()],
   ['status', StatusEnum.optional()],
-  ['statusId', TaxonomyIdSchema.nullable().optional()],
+  ['statusId', TaxonomyIdSchema.optional()],
   ['priority', PriorityEnum.optional()],
-  ['assigneeId', z.uuid().nullable().optional()],
+  ['assigneeId', z.uuid().optional()],
   ['labels', z.array(z.string().max(MAX_LABEL_LENGTH)).max(MAX_LABEL_COUNT).optional()],
-  ['parentId', z.string().nullable().optional()],
-  ['typeId', TaxonomyIdSchema.nullable().optional()],
+  ['parentId', z.string().nonempty().optional()],
+  ['typeId', TaxonomyIdSchema.optional()],
+  ['clear', z.array(z.enum(ISSUE_CLEAR_FIELDS)).nonempty().max(ISSUE_CLEAR_FIELDS.length).optional()],
   ['customFields', z.record(z.string(), z.unknown()).optional()],
   ['agentSessionId', z.uuid().optional()],
   ['completionReport', CompletionReportSchema.optional()],
 ])
   .strict()
-  .refine((obj) => Array.isArrayNonEmpty(Object.keys(obj)), { message: 'Nothing to update' })
+  .refine((obj) => Object.values(obj).some((value) => Predicate.isNotNullish(value)), { message: 'Nothing to update' })
+  .refine((obj) => obj.clear?.some((key) => Predicate.isNotNullish(obj[key])) !== true, {
+    message: 'A field cannot be set and cleared in the same issue update',
+    path: ['clear'],
+  })
 
 export const IssueListCursorSchema = z
   .union([

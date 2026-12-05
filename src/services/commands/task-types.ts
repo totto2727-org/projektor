@@ -1,4 +1,5 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
+import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core'
 import { Effect, Predicate } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
@@ -8,6 +9,7 @@ import { CreateTaskTypeSchema, UpdateTaskTypeSchema } from '#contracts/inputs/ta
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { SQLITE_FALSE, SQLITE_TRUE, drizzle, schema } from '#db'
 import { listTaskTypes as queryTypes } from '#services/task-types.ts'
+import type { TaskTypeRow } from '#services/task-types.ts'
 
 import { commandUuid } from './command-uuid.ts'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, validationIssues } from './errors.ts'
@@ -17,33 +19,22 @@ import { createWorkspaceCatalogCache } from './workspace-catalog-cache.ts'
 
 const INITIAL_TASK_POSITION = 0
 
-const taskTypesCache = createWorkspaceCatalogCache('task-types', queryTypes)
+const taskTypesCache = createWorkspaceCatalogCache('task-types:v2', queryTypes)
 
-const buildTaskTypeUpdateSet = function buildTaskTypeUpdateSet(
-  data: z.infer<typeof UpdateTaskTypeSchema>,
-): Record<string, unknown> {
-  const setObj: Record<string, unknown> = {}
-  if (Predicate.isNotNullish(data.name)) {
-    setObj.name = data.name
+const buildTaskTypeUpdateSet = function buildTaskTypeUpdateSet({
+  clear = [],
+  isDefault,
+  ...values
+}: z.infer<typeof UpdateTaskTypeSchema>): SQLiteUpdateSetSource<typeof schema.taskTypes> {
+  return {
+    ...values,
+    color: clear.includes('color') ? sql`NULL` : values.color,
+    icon: clear.includes('icon') ? sql`NULL` : values.icon,
+    isDefault: Predicate.isNotNullish(isDefault) ? Number(isDefault) : undefined,
   }
-  if ('color' in data) {
-    // oxlint-disable-next-line unicorn/no-null -- A supplied empty task type attribute clears its stored value.
-    setObj.color = data.color ?? null
-  }
-  if ('icon' in data) {
-    // oxlint-disable-next-line unicorn/no-null -- A supplied empty task type attribute clears its stored value.
-    setObj.icon = data.icon ?? null
-  }
-  if (Predicate.isNotNullish(data.position)) {
-    setObj.position = data.position
-  }
-  if (Predicate.isNotNullish(data.isDefault)) {
-    setObj.isDefault = data.isDefault ? SQLITE_TRUE : SQLITE_FALSE
-  }
-  return setObj
 }
 
-export const listTaskTypes = async function listTaskTypes(ctx: ServiceCtx): Promise<unknown[]> {
+export const listTaskTypes = async function listTaskTypes(ctx: ServiceCtx): Promise<TaskTypeRow[]> {
   return taskTypesCache.list(ctx)
 }
 
@@ -150,7 +141,7 @@ export const updateTaskType = async function updateTaskType(
 export const deleteTaskType = async function deleteTaskType(ctx: ServiceCtx, id: string): Promise<{ ok: boolean }> {
   const idCheck = IdSchema.safeParse(id)
   if (!idCheck.success) {
-    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors, {}))
+    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors))
   }
   if (ctx.role === 'member' || ctx.role === 'viewer') {
     throw new ForbiddenError()

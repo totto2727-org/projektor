@@ -35,7 +35,7 @@ export interface OAuthBrowser {
 }
 export const browserHeaders = function browserHeaders(
   browser: OAuthBrowser,
-  extra: Record<string, string> = {},
+  extra?: Record<string, string>,
 ): Record<string, string> {
   return { 'CF-Connecting-IP': browser.clientIp, ...extra }
 }
@@ -198,7 +198,7 @@ export const exchange = async function exchange(body: Record<string, string>, ip
 // Orca still needs DCR. Restore the pre-fix code once Orca supports CIMD.
 export const registerClient = async function registerClient(
   browser: OAuthBrowser,
-  metadata: Record<string, unknown> = {},
+  metadata?: Record<string, unknown>,
 ): Promise<Response> {
   return fetchNativeApi(
     `${HOST}/oauth/register`,
@@ -307,7 +307,7 @@ export const mcpCall = async function mcpCall(
     `${HOST}/mcp/${workspaceId}`,
     nativeMcpRequest(
       'tools/call',
-      { name: tool.name, arguments: tool.arguments ?? {} },
+      { name: tool.name, arguments: tool.arguments ?? undefined },
       { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     ),
   )

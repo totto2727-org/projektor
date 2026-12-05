@@ -12,9 +12,7 @@ import { WikiAttachments } from './wiki-attachments.ts'
 
 const decodePage = Schema.decodeEffect(Schema.fromJsonString(Page))
 const pageJson = `{
-  "id":"page", "slug":"guide", "title":"Guide", "content":"notes", "parent_id":null,
-  "project_id":null, "updated_at":1, "type":null, "tags":[], "status":null,
-  "verified_at":null, "verified_by":null, "owners":[], "verify_interval":null, "freshness":null
+  "id":"page", "slug":"guide", "title":"Guide", "content":"notes", "updated_at":1, "tags":[], "owners":[]
 }`
 const attachment = { id: 'file', filename: 'notes.txt', contentType: 'text/plain', size: 5, createdAt: 1 }
 const download = HtmlLocator.role('link', { name: attachment.filename })

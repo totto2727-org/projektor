@@ -17,10 +17,10 @@ const control = 'rounded-md border border-border px-3 py-2 font-medium'
 const EpicForm = Html.component({
   name: 'ProjektorEpicForm',
   props: PlanningScopeSchema,
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const target = html.props
@@ -79,10 +79,10 @@ export const EpicsPageProps = Schema.Struct({
 export const EpicsPage = Html.component({
   name: 'ProjektorEpics',
   props: EpicsPageProps,
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: ({ props }) => [Head.title(`Epics · ${props.projectName} · Projektor`), HtmlHead.lang('en')],
   view: (html) => {

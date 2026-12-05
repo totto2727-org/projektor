@@ -17,13 +17,18 @@ const ListProjectActivitySchema = z.object({
 
 export interface ActivityEvent {
   type: string
-  actor: string | null
+  actor?: string
   entity_type: string
   entity_id: string
   entity_ref: string
   summary: string
   created_at: number
 }
+
+type StoredActivityEvent = Omit<ActivityEvent, 'actor'> & { actor: string | null }
+
+const toActivityEvent = ({ actor, ...event }: StoredActivityEvent): ActivityEvent =>
+  Predicate.isNullish(actor) ? event : Object.assign(event, { actor })
 
 const activitySinceFilter = (since: number | undefined, column: string): string =>
   Predicate.isNotNullish(since) ? `AND ${column} >= ?` : ''
@@ -170,13 +175,19 @@ const fetchActivityRows = async function fetchActivityRows(
    * queries per event category and merge/sort in JS.
    */
   const [issues, comments, statusChanges, wikiPages, sprints] = await Promise.all([
-    buildIssueCreatedQuery(ctx, input).all<ActivityEvent>(),
-    buildIssueCommentQuery(ctx, input).all<ActivityEvent>(),
-    buildIssueStatusChangeQuery(ctx, input).all<ActivityEvent>(),
-    buildWikiPageQuery(ctx, input).all<ActivityEvent>(),
-    buildSprintQuery(ctx, input).all<ActivityEvent>(),
+    buildIssueCreatedQuery(ctx, input).all<StoredActivityEvent>(),
+    buildIssueCommentQuery(ctx, input).all<StoredActivityEvent>(),
+    buildIssueStatusChangeQuery(ctx, input).all<StoredActivityEvent>(),
+    buildWikiPageQuery(ctx, input).all<StoredActivityEvent>(),
+    buildSprintQuery(ctx, input).all<StoredActivityEvent>(),
   ])
-  return [...issues.results, ...comments.results, ...statusChanges.results, ...wikiPages.results, ...sprints.results]
+  return [
+    ...issues.results,
+    ...comments.results,
+    ...statusChanges.results,
+    ...wikiPages.results,
+    ...sprints.results,
+  ].map((row) => toActivityEvent(row))
 }
 
 export const listProjectActivity = async function listProjectActivity(

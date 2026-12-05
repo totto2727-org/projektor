@@ -23,7 +23,7 @@ const cacheResult = Schema.Struct({ result: Schema.Struct({ ttlMs: Schema.Number
 describe('covers MCP endpoint', () => {
   test('server/discover advertises Effect MCP 2026-07-28 tools and prompts without a session', async () => {
     const { headers, workspaceId } = await seedTestData()
-    const response = await mcpFetch({ workspaceId, headers }, { method: 'server/discover', params: {} })
+    const response = await mcpFetch({ workspaceId, headers }, { method: 'server/discover' })
     const discover = Schema.Struct({
       supportedVersions: Schema.Array(Schema.String),
       instructions: Schema.String,
@@ -39,14 +39,14 @@ describe('covers MCP endpoint', () => {
 
   test('a fresh tools/list request does not need discovery or a session', async () => {
     const { headers, workspaceId } = await seedTestData()
-    const response = await mcpFetch({ workspaceId, headers }, { method: 'tools/list', params: {} })
+    const response = await mcpFetch({ workspaceId, headers }, { method: 'tools/list' })
     const { result } = await readNativeJson(response, listResult)
     expect(result.tools.length).toBeGreaterThan(0)
   })
 
   test('tools/list includes cache hints (PROJ-454)', async () => {
     const { headers, workspaceId } = await seedTestData()
-    const resResponse = await mcpFetch({ workspaceId, headers }, { method: 'tools/list', params: {} })
+    const resResponse = await mcpFetch({ workspaceId, headers }, { method: 'tools/list' })
     const res = await readNativeJson(resResponse, cacheResult)
     expect(res.result.ttlMs).toBeGreaterThan(0)
     expect(res.result.cacheScope).toBe('private')
@@ -131,7 +131,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
       workspaceId: otherWorkspace.workspace.id,
       headers: authHeaders(otherWorkspace.token, otherWorkspace.workspace.slug),
     }
-    const list = { method: 'tools/list', params: {} }
+    const list = { method: 'tools/list' }
     const [allowed, excluded] = await Promise.all([mcpFetch(request, list), mcpFetch(other, list)])
     const [allowedCatalog, excludedCatalog] = await Promise.all([
       readNativeJson(allowed, listResult),

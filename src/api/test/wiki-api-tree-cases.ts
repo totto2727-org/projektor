@@ -104,7 +104,7 @@ export const rejectDeepReparent = async (): Promise<void> => {
    * (4) is within range — the check must look at the whole subtree, not just A.
    */
   const moveRes = await fetchNativeApi(`http://localhost/api/wiki/${responseBody.slug}`, {
-    body: JSON.stringify({ parentId: l3Id }),
+    body: JSON.stringify({ parent: { kind: 'page', parentId: l3Id } }),
     headers: authHeaders(token, slug),
     method: 'PUT',
   })
@@ -162,7 +162,7 @@ export const handleLegacyCycle = async (): Promise<void> => {
    * cycle. This must resolve promptly (reject or succeed), never hang.
    */
   const moveRes = await fetchNativeApi(`http://localhost/api/wiki/${responseBody.slug}`, {
-    body: JSON.stringify({ parentId: other.id }),
+    body: JSON.stringify({ parent: { kind: 'page', parentId: other.id } }),
     headers: authHeaders(token, slug),
     method: 'PUT',
   })
@@ -222,7 +222,7 @@ export const reparentPage = async (): Promise<void> => {
 
   // Reparent B under A
   const updateRes = await fetchNativeApi(`http://localhost/api/wiki/${childPage.slug}`, {
-    body: JSON.stringify({ parentId: responseBody.id }),
+    body: JSON.stringify({ parent: { kind: 'page', parentId: responseBody.id } }),
     headers: authHeaders(token, slug),
     method: 'PUT',
   })

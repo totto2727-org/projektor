@@ -84,7 +84,7 @@ const seedCrossProjectReviews = async ({
     const project = projects[fixture.project]
     const title = `Cross review ${suffix} ${fixture.tag}`
     const created = await request.post('http://127.0.0.1:4392/api/issues', {
-      data: { projectId: project.id, title, status: 'backlog', ...(fixture.assigned ? { assigneeId: user.id } : {}) },
+      data: { projectId: project.id, title, status: 'backlog', assigneeId: fixture.assigned ? user.id : undefined },
       headers,
     })
     expect(created.status(), await created.text()).toBe(HTTP_CREATED)
@@ -104,7 +104,7 @@ const seedCrossProjectReviews = async ({
       expect(linked.status(), await linked.text()).toBe(HTTP_CREATED)
       const attachment = await readAcceptanceJson(linked, 'linkedAttachment')
       const selected = await request.patch(`http://127.0.0.1:4392/api/files/${attachment.id}/review-status`, {
-        data: { issueId: issue.id, status: fixture.review },
+        data: { issueId: issue.id, action: { kind: 'set', status: fixture.review } },
         headers,
       })
       expect(selected.status(), await selected.text()).toBe(HTTP_OK)

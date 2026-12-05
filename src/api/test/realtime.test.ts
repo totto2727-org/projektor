@@ -102,7 +102,7 @@ const setupRealtime = async function setupRealtime(scenario: RealtimeFixture): P
 const attachmentFor = function attachmentFor(
   scenario: RealtimeFixture,
   principal: 'owner' | 'member' | 'viewer' = 'member',
-  overrides: Partial<SocketAttachment> = {},
+  overrides?: Partial<SocketAttachment>,
 ): SocketAttachment {
   return {
     actor: actorFor(scenario.roles[principal].token),
@@ -129,7 +129,7 @@ const upgradeRequest = function upgradeRequest(
   })
 }
 
-const event = function event(scenario: RealtimeFixture, overrides: Partial<RealtimeEvent> = {}): RealtimeEvent {
+const event = function event(scenario: RealtimeFixture, overrides?: Partial<RealtimeEvent>): RealtimeEvent {
   return {
     type: 'issue.created',
     workspaceId: scenario.roles.workspace.id,

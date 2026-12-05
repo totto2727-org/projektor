@@ -4,6 +4,8 @@ import { String, Array, Iterable, Predicate } from 'effect'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { drizzle, schema } from '#db'
+import { FILE_CLAIM_COLUMNS, readFileClaim } from '#services/file-claim-queries.ts'
+import type { FileClaim, ReleasedClaim } from '#services/file-claim-queries.ts'
 
 import { assertIssueAccess, assertProjectAccess } from './access.ts'
 import { assertAgentSessionAccess } from './agent-identity.ts'
@@ -11,11 +13,7 @@ import { broadcastWorkspaceEvent } from './realtime.ts'
 import { prepareQuery, selectInChunks } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 
-type FileClaimRow = typeof schema.issueFileClaims.$inferSelect
-type ReleasedClaim = Omit<FileClaimRow, 'releasedAt' | 'releaseReason'> & {
-  releaseReason: string
-  releasedAt: number
-}
+type ProjectClaim = FileClaim & { projectId: string }
 
 // Single-param-per-item IN-list chunk size for id-keyed UPDATEs, mirroring services/sql.ts.
 const ID_CHUNK_SIZE = 90
@@ -64,9 +62,9 @@ const findClaimsToRelease = async function findClaimsToRelease(
   orm: ReturnType<typeof drizzle>,
   ctx: ServiceCtx,
   { paths, issueId }: { paths: string[]; issueId: string | undefined },
-): Promise<(FileClaimRow & { projectId: string })[]> {
+): Promise<ProjectClaim[]> {
   // Keep project and session checks in first-seen order across the path groups.
-  return selectInChunks(orm, paths, (pathChunk) => {
+  const rows = await selectInChunks(orm, paths, (pathChunk) => {
     const conditions = [
       eq(schema.issueFileClaims.workspaceId, ctx.workspaceId),
       inArray(schema.issueFileClaims.path, pathChunk),
@@ -77,20 +75,14 @@ const findClaimsToRelease = async function findClaimsToRelease(
     }
     return orm
       .select({
-        id: schema.issueFileClaims.id,
-        workspaceId: schema.issueFileClaims.workspaceId,
-        issueId: schema.issueFileClaims.issueId,
-        agentId: schema.issueFileClaims.agentId,
-        path: schema.issueFileClaims.path,
-        claimedAt: schema.issueFileClaims.claimedAt,
-        releasedAt: schema.issueFileClaims.releasedAt,
-        releaseReason: schema.issueFileClaims.releaseReason,
+        ...FILE_CLAIM_COLUMNS,
         projectId: schema.issues.projectId,
       })
       .from(schema.issueFileClaims)
       .innerJoin(schema.issues, eq(schema.issueFileClaims.issueId, schema.issues.id))
       .where(and(...conditions))
   })
+  return rows.map(({ projectId, ...claim }) => Object.assign(readFileClaim(claim), { projectId }))
 }
 
 const authorizeClaimsToRelease = async function authorizeClaimsToRelease(
@@ -120,7 +112,7 @@ const broadcastReleases = async function broadcastReleases(
     paths,
     count,
   }: {
-    releasedRows: (FileClaimRow & { projectId: string })[]
+    releasedRows: ProjectClaim[]
     issueId: string | undefined
     paths: string[]
     count: number
@@ -155,10 +147,7 @@ const broadcastReleases = async function broadcastReleases(
   }
 }
 
-const releasedClaimResults = function releasedClaimResults(
-  releasedRows: (FileClaimRow & { projectId: string })[],
-  now: number,
-): ReleasedClaim[] {
+const releasedClaimResults = function releasedClaimResults(releasedRows: ProjectClaim[], now: number): ReleasedClaim[] {
   return releasedRows.map(({ projectId: _projectId, ...columns }) => ({
     ...columns,
     releasedAt: now,

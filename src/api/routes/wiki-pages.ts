@@ -90,7 +90,7 @@ export const wikiPagesRoutes = [
   workspaceRoute('POST', '/api/wiki/:slug/watch', async (httpContext) => {
     const ctx = serviceContext(httpContext)
     try {
-      const body = await jsonBody(httpContext.request).catch(() => ({}))
+      const body = await jsonBody(httpContext.request, 'optional')
       return jsonResponse(await wikiWatchersService.watchWikiPage(ctx, pathParam(httpContext, 'slug'), body))
     } catch (caughtError) {
       return serviceErrToResponse(caughtError)

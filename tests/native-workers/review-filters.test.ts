@@ -71,7 +71,7 @@ const appendReviewPages = async (
   }
   const query = new URLSearchParams({ review: 'active', limit: '7', cursor })
   const next = await page(query.toString())
-  expect(next.total).toBeNull()
+  expect(next).not.toHaveProperty('total')
   expect(next.items).toHaveLength(7)
   seen.push(...next.items.map((row) => row.id))
   await appendReviewPages(page, next.nextCursor, seen)

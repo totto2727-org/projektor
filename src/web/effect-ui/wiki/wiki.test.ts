@@ -238,7 +238,7 @@ describe('wiki verification and mutation authorization', () => {
     const verify = '/wiki/hidden-page/verify?workspace=team&projectId=hidden'
     const remove = '/wiki/hidden-page/trash?workspace=team&projectId=hidden'
     const undo = '/wiki/hidden-page/undo?workspace=team&projectId=hidden'
-    const post = postForm({})
+    const post = postForm()
     const article = await responseBody(request(path))
     expect({
       verifyForm: article.includes(
@@ -303,7 +303,7 @@ describe('wiki trash and Undo', () => {
       child: 404,
     })
 
-    const restored = await request(`/wiki/page/undo${scope}`, postForm({}))
+    const restored = await request(`/wiki/page/undo${scope}`, postForm())
     const rootArticle = await responseBody(request(root))
     const childArticle = await responseBody(request(child))
     const draft = await responseBody(request(`/wiki/guide/preview${scope}`))
@@ -323,17 +323,17 @@ describe('wiki trash and Undo', () => {
     db.sqlite.exec("UPDATE workspace_members SET role = 'admin' WHERE user_id = 'user'")
     const remove = `/wiki/page/trash${scope}`
     const undo = `/wiki/page/undo${scope}`
-    const receipt = await request(remove, postForm({}))
+    const receipt = await request(remove, postForm())
     assert(receipt.status === 200)
     db.sqlite.exec(`
       INSERT INTO wiki_pages (id,workspace_id,slug,title,content,created_by_id,updated_by_id,created_at,updated_at,tags)
       VALUES ('replacement-child','workspace','child','Replacement child','New body','user','user',1,1,'[]'),
         ('replacement-root','workspace','page','Replacement root','New body','user','user',1,1,'[]');
     `)
-    const conflict = await request(undo, postForm({}))
+    const conflict = await request(undo, postForm())
     const recovery = await conflict.text()
     const trashed = db.sqlite.prepare('SELECT id FROM wiki_pages WHERE deleted_at IS NOT NULL ORDER BY id').all()
-    const stale = await request(remove, postForm({}))
+    const stale = await request(remove, postForm())
     const replacementChild = await responseBody(request(`/wiki/child${scope}`))
     const replacementRoot = await responseBody(request(`/wiki/page${scope}`))
     expect({
@@ -353,7 +353,7 @@ describe('wiki trash and Undo', () => {
     })
     expect(recovery).toMatch(/<p role="alert">[^<]*child[^<]*<\/p>/u)
     db.sqlite.exec("UPDATE wiki_pages SET slug = 'replacement-child' WHERE id = 'replacement-child'")
-    const retried = await request(undo, postForm({}))
+    const retried = await request(undo, postForm())
     expect({ status: retried.status, location: retried.headers.get('location') }).toStrictEqual({
       status: 303,
       location: `/wiki/guide${scope}`,
@@ -381,7 +381,7 @@ describe('wiki mutation request boundary', () => {
           }),
         )
         const get = await statusOf(request(path))
-        return [noOrigin, foreign, crossSite, get, await statusOf(publicRequest(path, postForm({})))]
+        return [noOrigin, foreign, crossSite, get, await statusOf(publicRequest(path, postForm()))]
       }),
     )
     expect(statuses).toStrictEqual([

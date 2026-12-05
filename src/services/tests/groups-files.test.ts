@@ -1,4 +1,4 @@
-import { Predicate, Effect } from 'effect'
+import { Predicate, Effect, Option } from 'effect'
 import { onTestFinished, describe, expect, test } from 'vite-plus/test'
 
 import type { MigratedDatabase } from '#db/test/helpers.ts'
@@ -46,20 +46,17 @@ describe('groups and attachment pure retrieval', () => {
         memberCount: 0,
         name: 'Alpha',
       },
-      // oxlint-disable-next-line unicorn/no-null -- The fixture has no description and its nullable column is part of the projection.
-      { createdAt: 3, description: null, grantCount: 1, id: 'g1', memberCount: 2, name: 'Zeta' },
+      { createdAt: 3, grantCount: 1, id: 'g1', memberCount: 2, name: 'Zeta' },
     ])
-    const result = await runTestEffect(listGroups(db, 'wa', { memberUserId: 'u1' }))
+    const result = await runTestEffect(listGroups(db, 'wa', 'u1'))
     expect(result.map((group) => group.id)).toStrictEqual(['g1'])
-    await expect(runTestEffect(listGroups(db, 'wa', { memberUserId: 'missing' }))).resolves.toStrictEqual([])
+    await expect(runTestEffect(listGroups(db, 'wa', 'missing'))).resolves.toStrictEqual([])
   })
 
   test('retrieves domain group/member/grant rows with explicit tenant boundaries', async () => {
     const { db } = seedDatabase()
     await expect(runTestEffect(findGroup(db, 'wa', 'g1'))).resolves.toStrictEqual({
       createdAt: 3,
-      // oxlint-disable-next-line unicorn/no-null -- The fixture has no description and its nullable column is part of the projection.
-      description: null,
       id: 'g1',
       name: 'Zeta',
       workspaceId: 'wa',
@@ -101,28 +98,18 @@ describe('attachment retrieval', () => {
       filename: '',
       id: 'a2',
       kind: 'wiki_ref',
-      // oxlint-disable-next-line unicorn/no-null -- The attachment has no review selection.
-      reviewStatus: null,
       size: 0,
-      // oxlint-disable-next-line unicorn/no-null -- This attachment does not reference an external URL.
-      url: null,
-      wikiPage: { id: 'w1', projectId: 'p1', slug: 'hello world', title: 'Hello' },
+      wikiPage: { id: 'w1', slug: 'hello world', title: 'Hello' },
     })
-    expect(rows[1].wikiPage).toBeNull()
-    expect(rows[2].wikiPage).toBeNull()
+    expect(rows[1]).not.toHaveProperty('wikiPage')
+    expect(rows[2]).not.toHaveProperty('wikiPage')
     expect(rows[3]).toStrictEqual({
       contentType: 'image/png',
       createdAt: 30,
       filename: 'photo.png',
       id: 'a1',
       kind: 'file',
-      // oxlint-disable-next-line unicorn/no-null -- The attachment has no review selection.
-      reviewStatus: null,
       size: 123,
-      // oxlint-disable-next-line unicorn/no-null -- This attachment does not reference an external URL.
-      url: null,
-      // oxlint-disable-next-line unicorn/no-null -- The attachment has no linked wiki page.
-      wikiPage: null,
     })
   })
 
@@ -149,14 +136,14 @@ describe('attachment retrieval', () => {
     expect(rows.every((row) => Predicate.isNullish(row.wikiPage))).toBe(true)
     await expect(
       runTestEffect(findAttachment(db, 'wa', { id: 'a1', ownerVisibility: { sql: 'a.id != ?', params: ['a1'] } })),
-    ).resolves.toBeNull()
+    ).resolves.toStrictEqual(Option.none())
   })
 
-  test('finds scoped metadata, missing rows remain null and internal storage keys stay absent', async () => {
+  test('finds scoped metadata, distinguishes missing rows and omits internal storage keys', async () => {
     const { db } = seedDatabase()
-    await expect(runTestEffect(findAttachment(db, 'wa', { id: 'a5' }))).resolves.toBeNull()
-    await expect(runTestEffect(findAttachment(db, 'wa', { id: 'missing' }))).resolves.toBeNull()
-    const row = await runTestEffect(findAttachment(db, 'wa', { id: 'a4' }))
+    await expect(runTestEffect(findAttachment(db, 'wa', { id: 'a5' }))).resolves.toStrictEqual(Option.none())
+    await expect(runTestEffect(findAttachment(db, 'wa', { id: 'missing' }))).resolves.toStrictEqual(Option.none())
+    const row = Option.getOrThrow(await runTestEffect(findAttachment(db, 'wa', { id: 'a4' })))
     expect(row).toMatchObject({
       id: 'a4',
       kind: 'url',

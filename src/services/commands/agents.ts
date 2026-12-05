@@ -1,14 +1,13 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { and, desc, eq, gt, isNull, or } from 'drizzle-orm'
-import { Effect, String, Array, Predicate } from 'effect'
+import { Effect, Array, Predicate } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { flattenError } from 'zod'
 
 import { hostDiagnostics } from '#contracts/host-diagnostics.ts'
 import {
-  EndAgentSchema,
+  AgentSessionIdSchema,
   FinishWorkSchema,
-  HeartbeatAgentSchema,
   ListActiveAgentsSchema,
   RegisterAgentSchema,
   StartWorkSchema,
@@ -32,14 +31,6 @@ const coordinationUuid = SecureRandom.SecureRandom.use((service) => service.uuid
   Effect.provide(BrowserCrypto.layerSecureRandom),
 )
 
-/*
- * PROJ-336: agent_sessions.kind is caller-declared at register_agent with no
- * privilege check (the original review-gate spoof vector; PROJ-287 rebound the
- * gate to live leases instead, ignoring kind entirely). It drives no remaining
- * behavior, so it's excluded here to stop it reading as a trust/attribution
- * signal in list_active_agents and register/heartbeat/end responses.
- */
-
 const AGENT_SESSION_COLUMNS = {
   id: schema.agentSessions.id,
   workspaceId: schema.agentSessions.workspaceId,
@@ -52,8 +43,21 @@ const AGENT_SESSION_COLUMNS = {
   endedAt: schema.agentSessions.endedAt,
 }
 
-type AgentSession = Pick<typeof schema.agentSessions.$inferSelect, keyof typeof AGENT_SESSION_COLUMNS>
-type ActiveAgent = AgentSession & { issueRef: string | null; live: boolean }
+type AgentSessionRow = Pick<typeof schema.agentSessions.$inferSelect, keyof typeof AGENT_SESSION_COLUMNS>
+type AgentSession = Omit<AgentSessionRow, 'issueId' | 'tokenId' | 'endedAt'> & {
+  issueId?: string
+  tokenId?: string
+  endedAt?: number
+}
+type ActiveAgent = AgentSession & { issueRef?: string; live: boolean }
+
+const readAgentSession = ({ issueId, tokenId, endedAt, ...session }: AgentSessionRow): AgentSession => ({
+  ...session,
+  ...(Predicate.isNotNullish(issueId) && { issueId }),
+  ...(Predicate.isNotNullish(tokenId) && { tokenId }),
+  ...(Predicate.isNotNullish(endedAt) && { endedAt }),
+})
+
 interface StartedWork {
   claimedFiles: Effect.Success<ReturnType<typeof claimFiles>>['created']
   lease: Effect.Success<ReturnType<typeof claimIssue>>
@@ -76,19 +80,14 @@ export const registerAgent = Effect.fn('registerAgent')(function* (
 
   const orm = drizzle(ctx.db, { schema })
 
-  if (Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId)) {
+  if (isNonEmptyText(issueId)) {
     yield* Effect.promise(async () => assertIssueAccess(ctx, issueId, 'edit'))
   }
 
   const id = yield* coordinationUuid
   const now = currentEpochSeconds()
 
-  /*
-   * PROJ-336: kind is no longer read from the caller — see AGENT_SESSION_COLUMNS
-   * for why it's dropped from every response. The DB column keeps its "agent"
-   * default so existing rows/queries are unaffected.
-   */
-  return yield* Effect.promise(async () =>
+  const row = yield* Effect.promise(async () =>
     orm
       .insert(schema.agentSessions)
       .values({
@@ -114,14 +113,16 @@ export const registerAgent = Effect.fn('registerAgent')(function* (
       .returning(AGENT_SESSION_COLUMNS)
       .get(),
   )
+  return readAgentSession(row)
 }, Effect.uninterruptible)
 
-export const endAgent = async function endAgent(ctx: ServiceCtx, raw: unknown): Promise<AgentSession | undefined> {
-  const result = EndAgentSchema.safeParse(raw)
+export const endAgent = async function endAgent(ctx: ServiceCtx, raw: unknown): Promise<AgentSession> {
+  const result = AgentSessionIdSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(flattenError(result.error))
   }
   const id = await resolveAgentSessionId(ctx, result.data.id, {
+    idField: 'id',
     includeStale: true,
     allowAdministrativeOverride: true,
   })
@@ -151,7 +152,10 @@ export const endAgent = async function endAgent(ctx: ServiceCtx, raw: unknown): 
     .where(eq(schema.agentSessions.id, id))
     .get()
 
-  return row
+  if (!row) {
+    throw new NotFoundError('Agent session not found')
+  }
+  return readAgentSession(row)
 }
 
 /**
@@ -218,11 +222,8 @@ export const startWork = Effect.fn('startWork')(function* (
   )
 }, Effect.uninterruptible)
 
-export const heartbeatAgent = async function heartbeatAgent(
-  ctx: ServiceCtx,
-  raw: unknown,
-): Promise<AgentSession | undefined> {
-  const result = HeartbeatAgentSchema.safeParse(raw)
+export const heartbeatAgent = async function heartbeatAgent(ctx: ServiceCtx, raw: unknown): Promise<AgentSession> {
+  const result = AgentSessionIdSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(flattenError(result.error))
   }
@@ -230,7 +231,7 @@ export const heartbeatAgent = async function heartbeatAgent(
    * PROJ-894: heartbeat resolves against still-active sessions (not only live ones) —
    * this call is what revives a session that just went stale.
    */
-  const id = await resolveAgentSessionId(ctx, result.data.id, { includeStale: true })
+  const id = await resolveAgentSessionId(ctx, result.data.id, { idField: 'id', includeStale: true })
 
   const orm = drizzle(ctx.db, { schema })
   const existing = await orm
@@ -260,7 +261,10 @@ export const heartbeatAgent = async function heartbeatAgent(
     .where(eq(schema.agentSessions.id, id))
     .get()
 
-  return row
+  if (!row) {
+    throw new NotFoundError('Agent session not found')
+  }
+  return readAgentSession(row)
 }
 
 /**
@@ -277,7 +281,7 @@ export const heartbeatAgent = async function heartbeatAgent(
 export const finishWork = Effect.fn('finishWork')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<AgentSession | undefined, unknown, SecureRandom.SecureRandom> {
+): Effect.fn.Return<AgentSession, unknown, SecureRandom.SecureRandom> {
   const result = FinishWorkSchema.safeParse(raw)
   if (!result.success) {
     throw new ValidationError(flattenError(result.error))
@@ -288,8 +292,8 @@ export const finishWork = Effect.fn('finishWork')(function* (
 
   if (Predicate.isNotNullish(status) || Predicate.isNotNullish(completionReport)) {
     yield* updateIssue(ctx, issueId, {
-      ...(Predicate.isNotNullish(status) ? { status } : {}),
-      ...(Predicate.isNotNullish(completionReport) ? { completionReport } : {}),
+      ...(Predicate.isNotNullish(status) ? { status } : undefined),
+      ...(Predicate.isNotNullish(completionReport) ? { completionReport } : undefined),
       /*
        * Attributes the transition to this session for the PROJ-375 audit flag and
        * the review-gate's completion-report requirement, exactly as a caller passing
@@ -342,14 +346,14 @@ export const listActiveAgents = Effect.fn('listActiveAgents')(function* (
     conditions.push(gt(schema.agentSessions.lastHeartbeatAt, cutoff))
   }
 
-  if (Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId)) {
+  if (isNonEmptyText(issueId)) {
     conditions.push(eq(schema.agentSessions.issueId, issueId))
   }
   /*
    * PROJ-932: a session with no issue link has no project to check, so it's excluded
    * once a projectId filter is given (see the list_active_agents tool description).
    */
-  if (Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)) {
+  if (isNonEmptyText(projectId)) {
     conditions.push(eq(schema.issues.projectId, projectId))
   }
 
@@ -384,16 +388,13 @@ export const listActiveAgents = Effect.fn('listActiveAgents')(function* (
       .orderBy(desc(schema.agentSessions.startedAt)),
   )
 
-  const items = rows.map(({ projectKey, issueNumber, ...session }) =>
-    Object.assign(session, {
-      issueRef:
-        isNonEmptyText(session.issueId) && Predicate.isNotNullish(projectKey) && String.isNonEmpty(projectKey)
-          ? `${projectKey}-${issueNumber}`
-          : // oxlint-disable-next-line unicorn/no-null -- The session response includes issueRef even without a linked issue.
-            null,
-      live: session.lastHeartbeatAt > cutoff,
-    }),
-  )
+  const items = rows.map(({ projectKey, issueNumber, ...session }): ActiveAgent => {
+    const agent: ActiveAgent = Object.assign(readAgentSession(session), { live: session.lastHeartbeatAt > cutoff })
+    if (isNonEmptyText(projectKey) && Predicate.isNotNullish(issueNumber)) {
+      agent.issueRef = `${projectKey}-${issueNumber}`
+    }
+    return agent
+  })
 
   return { items }
 })

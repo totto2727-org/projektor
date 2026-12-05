@@ -28,7 +28,7 @@ export const groupsTools: MCPTool[] = [
     handler(_input, ctx) {
       return listGroups(ctx)
     },
-    inputSchema: objectInputSchema({}),
+    inputSchema: objectInputSchema(),
     name: 'list_groups',
   },
   {
@@ -48,7 +48,7 @@ export const groupsTools: MCPTool[] = [
     handler(_input, ctx) {
       return listMemberGroups(ctx)
     },
-    inputSchema: objectInputSchema({}),
+    inputSchema: objectInputSchema(),
     name: 'list_member_groups',
   },
   {
@@ -60,11 +60,7 @@ export const groupsTools: MCPTool[] = [
     },
     inputSchema: requiredObjectInputSchema(['name'], {
       name: describedInputProperty('string', 'Group name, unique per workspace (max 100)'),
-      description: {
-        type: 'string',
-        nullable: true,
-        description: 'Optional description (max 500; null means no description)',
-      },
+      description: describedInputProperty('string', 'Optional description (max 500 characters)'),
     }),
     name: 'create_group',
   },
@@ -78,7 +74,14 @@ export const groupsTools: MCPTool[] = [
     inputSchema: requiredObjectInputSchema(['id'], {
       id: describedInputProperty('string', 'Group ID'),
       name: describedInputProperty('string', 'New group name'),
-      description: { type: 'string', nullable: true, description: 'New description; null clears it' },
+      description: describedInputProperty('string', 'New description'),
+      clear: {
+        type: 'array',
+        items: { type: 'string', enum: ['description'] },
+        minItems: 1,
+        maxItems: 1,
+        description: 'Clear the existing description instead of setting a new one',
+      },
     }),
     name: 'update_group',
   },

@@ -62,9 +62,9 @@ const checkFeedbackRateLimit = async function checkFeedbackRateLimit(
 
 const parseFeedbackBody = async function parseFeedbackBody(httpContext: RequestInput): Promise<unknown> {
   try {
-    return await jsonBody(httpContext.request)
+    return (await jsonBody(httpContext.request)) ?? undefined
   } catch {
-    return {}
+    return undefined
   }
 }
 
@@ -109,7 +109,7 @@ export const feedbackPublicRoutes = [
     if (Predicate.isNullish(token)) {
       return jsonResponse({ error: 'Unauthorized' }, HTTP_UNAUTHORIZED)
     }
-    const origin = httpContext.request.headers.get('Origin')
+    const origin = httpContext.request.headers.get('Origin') ?? undefined
 
     const rateLimited = await checkFeedbackRateLimit(httpContext, token)
     if (rateLimited) {

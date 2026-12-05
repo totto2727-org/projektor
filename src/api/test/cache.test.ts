@@ -156,10 +156,7 @@ describe('workspace metadata cache (TTL 60s, write-through invalidation)', () =>
     const mcpUrl = `http://localhost/mcp/${workspaceId}`
 
     const mcpListProjects = async function mcpListProjects(): Promise<unknown[]> {
-      const res = await fetchNativeApi(
-        mcpUrl,
-        nativeMcpRequest('tools/call', { name: 'list_projects', arguments: {} }, hdrs),
-      )
+      const res = await fetchNativeApi(mcpUrl, nativeMcpRequest('tools/call', { name: 'list_projects' }, hdrs))
       const rpc = await readNativeJson(res, RpcTextResponse)
       return parseNativeMcpText(rpc.result.content[0].text, JsonListResponse)
     }
@@ -187,10 +184,7 @@ describe('workspace metadata invalidation', () => {
     const mcpUrl = `http://localhost/mcp/${workspaceId}`
 
     const mcpListProjects = async function mcpListProjects(): Promise<{ key: string }[]> {
-      const res = await fetchNativeApi(
-        mcpUrl,
-        nativeMcpRequest('tools/call', { name: 'list_projects', arguments: {} }, hdrs),
-      )
+      const res = await fetchNativeApi(mcpUrl, nativeMcpRequest('tools/call', { name: 'list_projects' }, hdrs))
       const rpc = await readNativeJson(res, RpcTextResponse)
       return parseNativeMcpText(rpc.result.content[0].text, KeyListResponse)
     }

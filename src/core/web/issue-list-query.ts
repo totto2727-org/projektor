@@ -31,9 +31,7 @@ const issueListQueryFields = {
   completedBefore: Schema.optional(NumericQuery),
   updatedAfter: Schema.optional(NumericQuery),
   updatedBefore: Schema.optional(NumericQuery),
-  cursor: Schema.optional(
-    Schema.String.check(Schema.isPattern(/^\d+(?::[A-Za-z0-9-]+)?$/u, { toJsonSchema: () => [{}, true] })),
-  ),
+  cursor: Schema.optional(Schema.String.check(Schema.makeFilter((value) => /^\d+(?::[A-Za-z0-9-]+)?$/u.test(value)))),
   limit: Schema.optional(NumericQuery.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 }))),
   cfKey: Schema.optional(Schema.String),
   cfValue: Schema.optional(Schema.String),

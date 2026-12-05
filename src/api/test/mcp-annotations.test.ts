@@ -75,7 +75,7 @@ describe('tools/list response carries annotations (PROJ-887)', () => {
     const headers = authHeaders(fixture.token, fixture.workspace.slug)
     const response = await fetchNativeApi(
       `http://localhost/mcp/${fixture.workspace.id}`,
-      nativeMcpRequest('tools/list', {}, headers),
+      nativeMcpRequest('tools/list', undefined, headers),
     )
     const res =
       await response.json<JsonRpcResult<{ tools: { name: string; annotations?: Record<string, unknown> }[] }>>()

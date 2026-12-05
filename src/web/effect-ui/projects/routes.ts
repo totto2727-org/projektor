@@ -55,16 +55,19 @@ const loadCatalog: Effect.Effect<typeof ProjectCatalogProps.Type, PageFailure, R
     const writable = scope.workspaces.filter(
       ({ role, id }) => (role === 'admin' || role === 'owner') && (!workspace || id === workspace.id),
     )
-    const projects = visible.map((project) => ({
-      id: project.id,
-      name: project.name,
-      key: project.key,
-      workspaceName: project.workspace_name,
-      href: projectHref({ id: project.id, slug: project.slug ?? undefined, workspaceSlug: project.workspace_slug }),
-      description: project.description ?? undefined,
-      archived: Predicate.isNotNullish(project.archived_at),
-      openIssues: project.open_issue_count,
-    }))
+    const projects = visible.map((project) => {
+      const card = {
+        id: project.id,
+        name: project.name,
+        key: project.key,
+        workspaceName: project.workspace_name,
+        href: projectHref({ id: project.id, slug: project.slug, workspaceSlug: project.workspace_slug }),
+        archived: Predicate.isNotNullish(project.archived_at),
+        openIssues: project.open_issue_count,
+      }
+      const { description } = project
+      return Predicate.isNullish(description) ? card : Object.assign(card, { description })
+    })
     const brand = yield* loadBrand(services.env, scope, services.request)
     const archivedHref = archivedQuery.size === EMPTY_QUERY ? '/' : `/?${archivedQuery}`
     return { brand, projects, writable, includeArchived, archivedHref }

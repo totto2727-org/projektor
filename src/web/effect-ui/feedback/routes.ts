@@ -80,7 +80,7 @@ const detail = (document: Document, sourceId: string): FeedbackHandler =>
         source: data.source,
         sources: data.sources,
         rows: data.rows,
-        summary: data.summary,
+        ...(data.summary ? { summary: data.summary } : undefined),
         status: data.status,
         canTriage,
       },

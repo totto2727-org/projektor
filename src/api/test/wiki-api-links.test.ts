@@ -189,7 +189,7 @@ const linkGraphCases: WikiCase[] = [
 
       const result = await mcpCall<{ content: { text: string }[] }>(
         fixture.workspace.id,
-        { arguments: {}, name: 'list_broken_wiki_links' },
+        { name: 'list_broken_wiki_links' },
         authHeaders(fixture.token, fixture.workspace.slug),
       )
       const broken = mcpData(result, Schema.Array(Schema.Struct({ targetTitle: Schema.String })).pipe(Schema.mutable))
@@ -430,11 +430,11 @@ const linkGraphCases: WikiCase[] = [
 
       const result = await mcpCall<{ content: { text: string }[] }>(
         owner.workspace.id,
-        { arguments: {}, name: 'backfill_wiki_links' },
+        { name: 'backfill_wiki_links' },
         authHeaders(owner.token, owner.workspace.slug),
       )
-      const backfillResult = mcpData(result, Schema.Struct({ pagesProcessed: Schema.Number }))
-      expect(backfillResult.pagesProcessed).toBeGreaterThanOrEqual(2)
+      const backfillResult = mcpData(result, Schema.Struct({ processed: Schema.Number }))
+      expect(backfillResult.processed).toBeGreaterThanOrEqual(2)
 
       const postBacklinks = await fetchNativeApi('http://localhost/api/wiki/legacy-target/backlinks', {
         headers: authHeaders(owner.token, owner.workspace.slug),
@@ -450,7 +450,7 @@ const linkGraphCases: WikiCase[] = [
       const member = await seedFixture({ role: 'member' })
       const result = await mcpCall(
         member.workspace.id,
-        { arguments: {}, name: 'backfill_wiki_links' },
+        { name: 'backfill_wiki_links' },
         authHeaders(member.token, member.workspace.slug),
       )
       expect(isMcpError(result)).toBe(false)

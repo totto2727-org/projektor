@@ -93,7 +93,7 @@ export const windowText = function windowText(text: string, opts: WindowOptions)
   return {
     text: text.slice(start, end),
     totalChars: text.length,
-    ...(end < text.length ? { next: globalThis.String(end) } : {}),
+    ...(end < text.length ? { next: globalThis.String(end) } : undefined),
   }
 }
 

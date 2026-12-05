@@ -99,7 +99,7 @@ export const expectClaimNotice = function expectClaimNotice(
 
 export const seedSession = async function seedSession(
   { token, workspaceId }: FileClaimSessionFixture,
-  opts: Readonly<{ status?: string; heartbeatAgeSecs?: number; name?: string }> = {},
+  opts?: Readonly<{ status?: string; heartbeatAgeSecs?: number; name?: string }>,
 ): Promise<string> {
   const id = await runTestEffect(fixtureUuid)
   const now = currentEpochSeconds()
@@ -112,10 +112,10 @@ export const seedSession = async function seedSession(
     .bind(
       id,
       workspaceId,
-      opts.name ?? 'crashed-agent',
-      opts.status ?? 'active',
+      opts?.name ?? 'crashed-agent',
+      opts?.status ?? 'active',
       now,
-      now - (opts.heartbeatAgeSecs ?? FRESH_HEARTBEAT_AGE_SECONDS),
+      now - (opts?.heartbeatAgeSecs ?? FRESH_HEARTBEAT_AGE_SECONDS),
     )
     .run()
   await env.DB.prepare(`UPDATE agent_sessions SET credential_id =

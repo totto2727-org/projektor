@@ -27,10 +27,10 @@ const failure = async function failure(cause: unknown): Promise<{ problem: CoreP
 describe('private Core browser command failure boundary', () => {
   test.each([
     {
-      cause: new ValidationError(validationIssues(['Name is required'], {})),
+      cause: new ValidationError(validationIssues(['Name is required'])),
       status: 400,
       message: 'Validation failed',
-      details: { formErrors: ['Name is required'], fieldErrors: {} },
+      details: { formErrors: ['Name is required'] },
     },
     {
       cause: new NotFoundError('Missing', { headings: ['Title'] }),

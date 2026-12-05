@@ -104,7 +104,6 @@ const createReaderSprints = async (
     }
     if (status === 'completed') {
       const completed = await request.post(`http://127.0.0.1:4392/api/sprints/${sprint.id}/complete`, {
-        data: {},
         headers,
       })
       expect(completed.status()).toBe(HTTP_OK)
@@ -215,7 +214,6 @@ export const createReaderFixtures = async function createReaderFixtures(
   const group = await readAcceptanceJson(createdGroup, 'group')
   const sprints = await createReaderSprints(request, project.id, suffix)
   const createdShare = await request.post(`http://127.0.0.1:4392/api/issues/${issue.id}/share`, {
-    data: {},
     headers,
   })
   expect(createdShare.status()).toBe(HTTP_CREATED)

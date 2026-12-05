@@ -32,10 +32,10 @@ const utcDate = (seconds: number | null | undefined): string =>
 const SprintEditor = Html.component({
   name: 'ProjektorSprintEditor',
   props: Schema.Struct({ target: PlanningScopeSchema, sprint: Schema.optional(SprintSchema) }),
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { target, sprint } = html.props
@@ -97,10 +97,10 @@ const SprintEditor = Html.component({
 const SprintStateForms = Html.component({
   name: 'ProjektorSprintStateForms',
   props: Schema.Struct({ target: PlanningScopeSchema, sprint: SprintSchema }),
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { sprint, target } = html.props
@@ -172,10 +172,10 @@ const SprintIssues = Html.component({
     issues: Schema.Array(SprintIssue),
     destinations: Schema.Array(SprintSchema),
   }),
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { target, sprint, issues, destinations } = html.props
@@ -243,10 +243,10 @@ export const SprintsPageProps = Schema.Struct({
 export const SprintsPage = Html.component({
   name: 'ProjektorSprints',
   props: SprintsPageProps,
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: ({ props }) => [Head.title(`Sprints · ${props.projectName} · Projektor`), HtmlHead.lang('en')],
   view: (html) => {

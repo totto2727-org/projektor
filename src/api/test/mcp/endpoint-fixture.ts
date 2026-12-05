@@ -27,7 +27,7 @@ export const seedTestData = async function seedTestData(): Promise<TestData> {
 
 export const mcpFetch = async function mcpFetch(
   { workspaceId, headers }: Pick<TestData, 'workspaceId' | 'headers'>,
-  { method, params }: Readonly<{ method: string; params: unknown }>,
+  { method, params }: Readonly<{ method: string; params?: unknown }>,
   query = '',
 ): Promise<Response> {
   return fetchNativeApi(`http://localhost/mcp/${workspaceId}${query}`, nativeMcpRequest(method, params, headers))
@@ -61,9 +61,8 @@ const scoreBreakdown = Schema.Struct({
 })
 const rankedIssueDetails = Schema.Struct({ ...rankedIssue.fields, _score_breakdown: scoreBreakdown })
 export const rankedDetails = Schema.Struct({ issues: Schema.Array(rankedIssueDetails) })
-const IssuePageCursor = Schema.Union([Schema.Number, Schema.Null])
 export const IssuePageResponse = Schema.Struct({
   ...RecordItemsResponse.fields,
   next: Schema.optional(Schema.String),
-  nextCursor: Schema.optional(IssuePageCursor),
+  nextCursor: Schema.optional(Schema.String),
 })

@@ -10,7 +10,7 @@ import { loadBrand } from '@/brand.ts'
 import { RequestServices } from '@/request.ts'
 
 const Workspace = Schema.Struct({ name: Schema.String, slug: Schema.String })
-const Guest = Schema.TaggedStruct('Guest', {})
+const Guest = Schema.Literal('Guest')
 const SignedIn = Schema.TaggedStruct('SignedIn', { label: Schema.String })
 const Account = Schema.Union([Guest, SignedIn])
 const isSignedIn = Schema.is(SignedIn)
@@ -51,10 +51,10 @@ const linksFor = (
 const AccountForm = Html.component({
   name: 'ProjektorSessionForm',
   props: Schema.Struct({ account: Account, returnTo: Schema.String }),
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { account, returnTo } = html.props
@@ -85,10 +85,10 @@ const AccountForm = Html.component({
 const WorkspaceForm = Html.component({
   name: 'ProjektorWorkspaceForm',
   props: Schema.Struct({ items: Schema.Array(Workspace), selected: Schema.optional(Schema.String) }),
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { items, selected } = html.props
@@ -114,10 +114,10 @@ const WorkspaceForm = Html.component({
 const Chrome = Html.component({
   name: 'ProjektorChrome',
   props: ChromeProps,
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { account, brand, links, returnTo, workspaces, workspace } = html.props
@@ -163,7 +163,7 @@ export const loadChrome: Effect.Effect<string, never, RequestServices> = Effect.
   const brand = scope ? yield* loadBrand(env, scope, request) : deploymentBrand(env)
   const account: typeof Account.Type = scope
     ? SignedIn.make({ label: isNonEmptyText(scope.user.name) ? scope.user.name : scope.user.email })
-    : Guest.make({})
+    : 'Guest'
   const props = {
     brand,
     account,

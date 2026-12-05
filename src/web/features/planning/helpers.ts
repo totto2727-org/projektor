@@ -79,7 +79,7 @@ export const rangeFromUrl = function rangeFromUrl(url: URL, now = DateTime.nowUn
     granularity: url.searchParams.get('granularity') === 'day' ? 'day' : 'week',
   }
 }
-export const formatDuration = function formatDuration(seconds: number | null): string {
+export const formatDuration = function formatDuration(seconds: number | undefined): string {
   if (Predicate.isNullish(seconds)) {
     return '\u2013'
   }
@@ -95,7 +95,7 @@ export const formatDuration = function formatDuration(seconds: number | null): s
   }
   return `${(seconds / SECONDS_PER_DAY).toFixed(DISPLAY_DECIMAL_PLACES)}d`
 }
-export const formatPercent = (value: number | null): string =>
+export const formatPercent = (value: number | undefined): string =>
   Predicate.isNullish(value) ? '\u2013' : `${Math.round(value * PERCENT_SCALE)}%`
-export const formatCount = (value: number | null): string =>
+export const formatCount = (value: number | undefined): string =>
   Predicate.isNullish(value) ? '\u2013' : value.toFixed(DISPLAY_DECIMAL_PLACES)

@@ -1,4 +1,4 @@
-import { Context, Effect, Layer } from 'effect'
+import { Context, Effect, Layer, Schema } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
 import { HtmlLocator, HtmlPlay } from 'effect/ui/html/testing'
@@ -6,8 +6,10 @@ import { Locator, TestHost } from 'effect/ui/testing'
 import { afterAll, describe, expect, test } from 'vite-plus/test'
 
 import { defaultBrand } from '#contracts/deployment-brand.ts'
-import { HTTP_FORBIDDEN, HTTP_OK } from '#contracts/http-status.ts'
+import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_OK } from '#contracts/http-status.ts'
+import { ProjectOverviewSchema, ProjectSummariesSchema } from '#contracts/web-schemas/projects.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
+import { browserRequest, coreResult } from '@/core.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
 import { testEnvironment } from '@/server/test/resources.ts'
 import { featureDatabase } from '@/test/feature-fixture.ts'
@@ -18,6 +20,7 @@ import { projectCatalogRoutes, projectOverviewRoutes } from './routes.ts'
 const ORIGIN = 'https://front.example'
 const REDIRECT_STATUS = 303
 const TEMPLATE = '<!doctype html><html><head></head><body><div id="app"><!--app-html--></div></body></html>'
+const decodeState = Schema.decodeEffect(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))
 
 const renderDocument = (page: Parameters<typeof HtmlServer.document>[1]): string => HtmlServer.document(TEMPLATE, page)
 const projectRoutes = Layer.merge(projectCatalogRoutes(renderDocument), projectOverviewRoutes(renderDocument))
@@ -56,7 +59,117 @@ const projectForm = (fields: Record<string, string>, origin = ORIGIN): RequestIn
   body: new URLSearchParams({ workspaceSlug: 'alpha', projectId: 'p1', ...fields }),
 })
 
+describe('project Core replies', () => {
+  test('omits absent catalog metadata but preserves archived entries and tenant visibility', async () => {
+    const { db, sqlite } = featureDatabase()
+    sqlite.exec(`
+      UPDATE projects SET slug = NULL WHERE id = 'p1';
+      UPDATE projects SET archived_at = 42, description = 'Stored description' WHERE id = 'other';
+    `)
+    const { CORE } = testEnvironment(db, 'owner@example.test')
+    const request = browserRequest(new Request(`${ORIGIN}/`))
+    const catalog = await runTestEffect(
+      coreResult(
+        ProjectSummariesSchema,
+        Effect.promise(async () => CORE.webProjectCatalog(request, true)),
+      ),
+    )
+    const base = {
+      workspace_id: 'w1',
+      workspace_name: 'Alpha',
+      workspace_slug: 'alpha',
+      open_issue_count: 0,
+      backlog_issue_count: 0,
+      created_at: 1,
+      updated_at: 1,
+    }
+    expect(catalog).toStrictEqual([
+      {
+        ...base,
+        id: 'other',
+        name: 'Other',
+        key: 'OTHER',
+        slug: 'other',
+        description: 'Stored description',
+        archived_at: 42,
+      },
+      { ...base, id: 'p1', name: 'Project', key: 'PROJ' },
+    ])
+  })
+
+  test('omits missing project and recent issue fields while retaining joined status data', async () => {
+    const { db, sqlite } = featureDatabase()
+    sqlite.exec(`
+      UPDATE projects SET slug = NULL WHERE id = 'p1';
+      INSERT INTO task_statuses (id,workspace_id,key,name,category,position,is_default)
+        VALUES ('review','w1','review','Review','in_progress',1,0);
+      INSERT INTO issues (id,workspace_id,project_id,number,title,created_by_id,created_at,updated_at,status_id)
+        VALUES ('old','w1','p1',1,'Without status','u1',1,1,NULL),
+          ('new','w1','p1',2,'In review','u1',1,2,'review');
+    `)
+    const { CORE } = testEnvironment(db, 'owner@example.test')
+    const request = browserRequest(new Request(`${ORIGIN}/projects/view?projectId=p1&workspace=alpha`))
+    const overview = await runTestEffect(
+      coreResult(
+        ProjectOverviewSchema,
+        Effect.promise(async () => CORE.webProjectOverview(request, 'w1', 'p1')),
+      ),
+    )
+    expect(overview.project).toStrictEqual({
+      id: 'p1',
+      name: 'Project',
+      key: 'PROJ',
+      workspaceId: 'w1',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    expect(overview.issues).toStrictEqual([
+      {
+        id: 'new',
+        number: 2,
+        title: 'In review',
+        project_key: 'PROJ',
+        status_name: 'Review',
+        status_key: 'review',
+        status_category: 'in_progress',
+        updated_at: 2,
+      },
+      { id: 'old', number: 1, title: 'Without status', project_key: 'PROJ', updated_at: 1 },
+    ])
+  })
+})
+
 describe('project catalog search', () => {
+  test('serializes the searchable catalog and its stateless children for hydration', async () => {
+    const state = await runTestEffect(
+      Effect.gen(function* () {
+        const rendered = yield* HtmlServer.renderToHtml(ProjectCatalog, {
+          brand: defaultBrand,
+          projects: [
+            {
+              id: 'p1',
+              name: 'Project',
+              key: 'PROJ',
+              href: '/projects/view/project',
+              workspaceName: 'Alpha',
+              archived: false,
+              openIssues: 0,
+            },
+          ],
+          writable: [{ id: 'alpha', slug: 'alpha', name: 'Alpha', role: 'owner' }],
+          archivedHref: '/?archived=true',
+          includeArchived: false,
+        })
+        return yield* decodeState(HtmlServer.serializeState(rendered.state))
+      }),
+    )
+    expect(state).toMatchObject({
+      '/ProjektorCatalog': { query: '' },
+      '/ProjektorCatalog/ProjektorCreateProject[]': 'Static',
+      '/ProjektorCatalog/ProjektorCatalogCard[p1]': 'Static',
+    })
+  })
+
   test('filters existing project links in place when the user edits the search', async () => {
     expect.hasAssertions()
     const common = { workspaceName: 'Alpha', archived: false, openIssues: 0 }
@@ -179,6 +292,15 @@ describe('project overview routes', () => {
     expect(restore.status).toBe(REDIRECT_STATUS)
     const restored = await request(overviewPath)
     await expect(restored.text()).resolves.toContain('Archive project')
+  })
+
+  test('requires an explicit archive operation rather than assuming restore', async () => {
+    const request = requestFixture()
+    await request('/projects/archive', projectForm({ operation: 'archive' }))
+    const missing = await request('/projects/archive', projectForm({ archived: 'false' }))
+    expect(missing.status).toBe(HTTP_BAD_REQUEST)
+    const stillArchived = await request(overviewPath)
+    await expect(stillArchived.text()).resolves.toContain('Unarchive project')
   })
 
   test('rejects a cross-origin change and hides details of a foreign project', async () => {

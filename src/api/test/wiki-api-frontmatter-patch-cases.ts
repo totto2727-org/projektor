@@ -75,15 +75,14 @@ export const removeFrontmatterKey = async (): Promise<void> => {
   )
   const res = await req(
     'http://localhost/api/wiki/patch-frontmatter-remove',
-    // oxlint-disable-next-line unicorn/no-null -- An explicit JSON null clears the frontmatter type.
-    patchWithoutRevision(authHeaders(token, slug), { op: 'set_frontmatter', values: { type: null } }),
+    patchWithoutRevision(authHeaders(token, slug), { op: 'set_frontmatter', remove: ['type'] }),
   )
   expect(res.status).toBe(HTTP_OK)
   const pageResponse = await req('http://localhost/api/wiki/patch-frontmatter-remove', {
     headers: authHeaders(token, slug),
   })
   const page = await readNativeJson(pageResponse, ApiResults.apiGetWikiPage)
-  expect(page.type).toBeNull()
+  expect(page).not.toHaveProperty('type')
   expect(page.status).toBe('draft')
 }
 
@@ -115,15 +114,18 @@ export const rejectEmptyValues = async (): Promise<void> => {
     patchWithoutRevision(authHeaders(token, slug), { op: 'set_frontmatter', values: {} }),
   )
   expect(res.status).toBe(HTTP_BAD_REQUEST)
+  const body = await readNativeJson(res, Schema.Struct({ error: Schema.Struct({ formErrors: FieldMessagesList }) }))
+  expect(body.error.formErrors).toContain('Provide at least one frontmatter field to set or remove')
 }
 
 export const demoteDeprecatedPage = async (): Promise<void> => {
   const { createPage, req, slug, token } = await seedWikiPatchFixture()
   await createPage('patch-frontmatter-demote', 'Patch Frontmatter Demote', `${TWO_SECTIONS}\nuniquedemotekeyword`)
-  await req(
+  const res = await req(
     'http://localhost/api/wiki/patch-frontmatter-demote',
     patchWithoutRevision(authHeaders(token, slug), { op: 'set_frontmatter', values: { status: 'deprecated' } }),
   )
+  expect(res.status).toBe(HTTP_OK)
   await createPage('patch-frontmatter-current', 'Patch Frontmatter Current', 'uniquedemotekeyword')
 
   const searchRes = await req('http://localhost/api/wiki/search?q=uniquedemotekeyword', {
@@ -136,7 +138,7 @@ export const demoteDeprecatedPage = async (): Promise<void> => {
 export const acceptStaleMetadataBase = async (): Promise<void> => {
   const { createPage, req, slug, token } = await seedWikiPatchFixture()
   await createPage('patch-frontmatter-stale-base', 'Patch Frontmatter Stale Base', TWO_SECTIONS)
-  await req(
+  const firstEdit = await req(
     'http://localhost/api/wiki/patch-frontmatter-stale-base',
     patchWithoutRevision(authHeaders(token, slug), {
       op: 'append_to_section',
@@ -144,6 +146,7 @@ export const acceptStaleMetadataBase = async (): Promise<void> => {
       text: 'First edit.',
     }),
   )
+  expect(firstEdit.status).toBe(HTTP_OK)
   const revisionsResponse = await req('http://localhost/api/wiki/patch-frontmatter-stale-base/revisions', {
     headers: authHeaders(token, slug),
   })
@@ -154,7 +157,11 @@ export const acceptStaleMetadataBase = async (): Promise<void> => {
     requestOptionsWithBody(
       'PATCH',
       authHeaders(token, slug),
-      JSON.stringify({ op: 'set_frontmatter', values: { status: 'current' }, baseRevisionId: revisions[0].id }),
+      JSON.stringify({
+        op: 'set_frontmatter',
+        values: { status: 'current' },
+        baseRevision: { kind: 'matches', revisionId: revisions[0].id },
+      }),
     ),
   )
   expect(res.status).toBe(HTTP_OK)
@@ -172,7 +179,7 @@ export const rejectForeignMetadataBase = async (): Promise<void> => {
       JSON.stringify({
         op: 'set_frontmatter',
         values: { status: 'current' },
-        baseRevisionId: unknownRevisionId,
+        baseRevision: { kind: 'matches', revisionId: unknownRevisionId },
       }),
     ),
   )
@@ -198,8 +205,7 @@ export const setFrontmatterViaMcp = async (): Promise<void> => {
       ['slug', created.slug],
       ['op', 'set_frontmatter'],
       ['values', { status: 'deprecated' }],
-      // oxlint-disable-next-line unicorn/no-null -- Wiki patch inputs require baseRevisionId and use JSON null when no base revision exists.
-      ['baseRevisionId', null],
+      ['baseRevision', { kind: 'no-revision' }],
     ]),
   )
   expect(isMcpError(ok)).toBe(false)
@@ -210,8 +216,7 @@ export const setFrontmatterViaMcp = async (): Promise<void> => {
       ['slug', created.slug],
       ['op', 'set_frontmatter'],
       ['values', { status: 'not-a-real-status' }],
-      // oxlint-disable-next-line unicorn/no-null -- Wiki patch inputs require baseRevisionId and use JSON null when no base revision exists.
-      ['baseRevisionId', null],
+      ['baseRevision', { kind: 'no-revision' }],
     ]),
   )
   expect(isMcpError(invalid)).toBe(false)

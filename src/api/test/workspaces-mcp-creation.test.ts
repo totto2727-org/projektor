@@ -43,7 +43,7 @@ describe('workspaces MCP', () => {
     const created = parseNativeMcpText(res.result.content[0].text, IdResponse)
 
     // Caller should be able to list it via list_workspaces
-    const listRes = await callMcpTool(workspaceId, { arguments: {}, name: 'list_workspaces' }, userHeaders)
+    const listRes = await callMcpTool(workspaceId, { name: 'list_workspaces' }, userHeaders)
     const workspaces = parseNativeMcpText(
       listRes.result.content[0].text,
       Schema.Array(Schema.Struct({ id: Schema.String, role: Schema.String })).pipe(Schema.mutable),

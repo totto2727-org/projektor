@@ -285,8 +285,10 @@ const isTraceableModule = (path: string, binary?: BinaryContext): boolean =>
 export const domainOperations = function domainOperations(
   module: SourceModule,
   node: ts.Node,
-  { binary, visited = new Set<string>() }: TraceContext = {},
+  context?: TraceContext,
 ): Set<string> {
+  const binary = context?.binary
+  const visited = context?.visited ?? new Set<string>()
   const keys = new Set<string>()
   const merge = (items: Iterable<string>): void => {
     Iterable.forEach(items, (key): void => {

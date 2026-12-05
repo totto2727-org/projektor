@@ -21,8 +21,11 @@ type FixtureEnvironment = ApiEnv &
 
 const isFixtureSetting = Schema.is(Schema.NullOr(Schema.String))
 
-const configuration = function configuration(value: string | undefined): FixtureConfiguration {
-  const parsed: unknown = Predicate.isNullish(value) ? {} : JSON.parse(value)
+const configuration = function configuration(value: string | undefined): FixtureConfiguration | undefined {
+  if (Predicate.isNullish(value)) {
+    return undefined
+  }
+  const parsed: unknown = JSON.parse(value)
   if (!Predicate.isObject(parsed)) {
     throw new FixturePolicyError({ message: 'Invalid native API fixture policy' })
   }

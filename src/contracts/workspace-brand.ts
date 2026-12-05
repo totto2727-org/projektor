@@ -1,16 +1,16 @@
 import { Schema } from 'effect'
 
-import { BrandOverride } from './brand-override.ts'
 import { structInOrder } from './ordered-schema.ts'
 
-const WorkspaceBrandCodec = structInOrder([
-  ['displayName', BrandOverride],
-  ['accent', BrandOverride],
-  ['onAccent', BrandOverride],
-  ['fontFamily', BrandOverride],
-  ['fontUrl', BrandOverride],
-  ['logoUrl', BrandOverride],
+const optionalText = Schema.optionalKey(Schema.String)
+
+export const WorkspaceBrandOverridesSchema = structInOrder([
+  ['displayName', optionalText],
+  ['accent', optionalText],
+  ['onAccent', optionalText],
+  ['fontFamily', optionalText],
+  ['fontUrl', optionalText],
+  ['logoUrl', optionalText],
 ])
 
-export type WorkspaceBrandOverrides = typeof WorkspaceBrandCodec.Type
-export const encodeWorkspaceBrand = Schema.encodeEffect(WorkspaceBrandCodec)
+export type WorkspaceBrandOverrides = typeof WorkspaceBrandOverridesSchema.Type

@@ -32,7 +32,7 @@ const get = async function get(
       ...authHeaders(token, slug),
       ...(Predicate.isNotNullish(ifNoneMatch) && String.isNonEmpty(ifNoneMatch)
         ? { 'If-None-Match': ifNoneMatch }
-        : {}),
+        : undefined),
     },
   })
 }

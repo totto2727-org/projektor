@@ -10,7 +10,7 @@ import { formatDuration, formatPercent } from '@/features/planning/helpers.ts'
 type HtmlBuilder = Html.H<never>
 type Node = View.Content<never>
 type Metrics = typeof MetricsSchema.Type
-type Samples = (number | null | undefined)[]
+type Samples = (number | undefined)[]
 type AxisFormat = (value: number) => string
 
 interface Series {
@@ -68,7 +68,7 @@ const plotWidth = right - left
 const abscissa = (position: number): number => left + position * plotWidth
 const at = (index: number, count: number): number => (index + half) / count
 const xy = (point: Vertex): string => `${point.x} ${point.y}`
-const bounded = (value: number | null | undefined): number | undefined =>
+const bounded = (value: number | undefined): number | undefined =>
   Predicate.isNotNullish(value) && Number.isFinite(value)
     ? Math.max(-Number.MAX_SAFE_INTEGER, Math.min(value, Number.MAX_SAFE_INTEGER))
     : undefined

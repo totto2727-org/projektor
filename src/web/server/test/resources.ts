@@ -27,7 +27,7 @@ const TEST_EPOCH = DateTime.makeUnsafe(0)
 
 const makeR2Object = function makeR2Object(
   key: string,
-  value: { bytes: Uint8Array<ArrayBuffer>; httpMetadata: R2HTTPMetadata },
+  value: { bytes: Uint8Array<ArrayBuffer>; httpMetadata?: R2HTTPMetadata },
 ): R2Object {
   return {
     key,
@@ -37,11 +37,10 @@ const makeR2Object = function makeR2Object(
     httpEtag: '"test"',
     uploaded: DateTime.toDateUtc(TEST_EPOCH),
     checksums: { toJSON: () => ({}) },
-    httpMetadata: value.httpMetadata,
-    customMetadata: {},
+    ...(Predicate.isNotNullish(value.httpMetadata) ? { httpMetadata: value.httpMetadata } : undefined),
     storageClass: 'Standard',
     writeHttpMetadata: (headers: Headers) => {
-      if (isNonEmptyText(value.httpMetadata.contentType)) {
+      if (isNonEmptyText(value.httpMetadata?.contentType)) {
         headers.set('content-type', value.httpMetadata.contentType)
       }
     },
@@ -99,7 +98,7 @@ export const inMemoryKV = function inMemoryKV(): KVNamespace {
 }
 
 export const inMemoryR2 = function inMemoryR2(): R2Bucket {
-  const values = new Map<string, { bytes: Uint8Array<ArrayBuffer>; httpMetadata: R2HTTPMetadata }>()
+  const values = new Map<string, { bytes: Uint8Array<ArrayBuffer>; httpMetadata?: R2HTTPMetadata }>()
   return {
     // oxlint-disable-next-line typescript/require-await -- R2 multipart upload is Promise-based; the test double rejects the unsupported method immediately.
     createMultipartUpload: async () => {
@@ -111,7 +110,7 @@ export const inMemoryR2 = function inMemoryR2(): R2Bucket {
     put: async (key: string, body: BodyInit | null, options?: { httpMetadata?: R2HTTPMetadata }) => {
       const value = {
         bytes: new Uint8Array(await new Response(body).arrayBuffer()),
-        httpMetadata: options?.httpMetadata ?? {},
+        httpMetadata: options?.httpMetadata,
       }
       values.set(key, value)
       return makeR2Object(key, value)
@@ -185,8 +184,6 @@ const makeTestCore = function makeTestCore(readEnvironment: () => TestEnvironmen
   return {
     webSettingsGroups: bindWebMethod((handlers) => handlers.webSettingsGroups),
     webSettingsTokens: bindWebMethod((handlers) => handlers.webSettingsTokens),
-    webSettingsConnectors: bindWebMethod((handlers) => handlers.webSettingsConnectors),
-    webSettingsMcp: bindWebMethod((handlers) => handlers.webSettingsMcp),
     webCreateGroup: bindWebMethod((handlers) => handlers.webCreateGroup),
     webUpdateGroup: bindWebMethod((handlers) => handlers.webUpdateGroup),
     webDeleteGroup: bindWebMethod((handlers) => handlers.webDeleteGroup),
@@ -271,7 +268,7 @@ const makeTestCore = function makeTestCore(readEnvironment: () => TestEnvironmen
 export const testEnvironment = function testEnvironment(
   db: D1Database,
   email = 'owner@example.test',
-  overrides: Partial<TestEnvironment> = {},
+  overrides?: Partial<TestEnvironment>,
 ): TestEnvironment {
   const resources = createTestResources()
   const env: Omit<TestEnvironment, 'CORE'> = {
@@ -287,7 +284,7 @@ export const testEnvironment = function testEnvironment(
   }
   const result: TestEnvironment = {
     ...env,
-    CORE: overrides.CORE ?? makeTestCore(() => result),
+    CORE: overrides?.CORE ?? makeTestCore(() => result),
   }
   return result
 }

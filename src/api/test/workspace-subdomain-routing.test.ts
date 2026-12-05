@@ -33,15 +33,11 @@ describe('workspace subdomain routing (WORKSPACE_SUBDOMAIN_ROUTING)', () => {
     const fixture = await seedFixture()
     const res = await fetchNativeApi(
       `http://localhost/mcp/${fixture.workspace.id}`,
-      nativeMcpRequest(
-        'tools/list',
-        {},
-        {
-          Authorization: `Bearer ${fixture.token}`,
-          'X-Workspace-Slug': fixture.workspace.slug,
-          'Content-Type': 'application/json',
-        },
-      ),
+      nativeMcpRequest('tools/list', undefined, {
+        Authorization: `Bearer ${fixture.token}`,
+        'X-Workspace-Slug': fixture.workspace.slug,
+        'Content-Type': 'application/json',
+      }),
     )
     expect(res.status).toBe(200)
   })
@@ -68,15 +64,11 @@ describe('workspace subdomain routing (WORKSPACE_SUBDOMAIN_ROUTING)', () => {
     env.WORKSPACE_SUBDOMAIN_ROUTING = 'true'
     const res = await fetchNativeApi(
       `http://localhost/mcp/${fixture.workspace.id}`,
-      nativeMcpRequest(
-        'tools/list',
-        {},
-        {
-          Authorization: `Bearer ${fixture.token}`,
-          Host: `${fixture.workspace.slug}.example.com`,
-          'Content-Type': 'application/json',
-        },
-      ),
+      nativeMcpRequest('tools/list', undefined, {
+        Authorization: `Bearer ${fixture.token}`,
+        Host: `${fixture.workspace.slug}.example.com`,
+        'Content-Type': 'application/json',
+      }),
     )
     expect(res.status).toBe(200)
   })
@@ -86,15 +78,11 @@ describe('workspace subdomain routing (WORKSPACE_SUBDOMAIN_ROUTING)', () => {
     env.WORKSPACE_SUBDOMAIN_ROUTING = '1'
     const res = await fetchNativeApi(
       `http://localhost/mcp/${fixture.workspace.id}`,
-      nativeMcpRequest(
-        'tools/list',
-        {},
-        {
-          Authorization: `Bearer ${fixture.token}`,
-          Host: `${fixture.workspace.slug}.example.com`,
-          'Content-Type': 'application/json',
-        },
-      ),
+      nativeMcpRequest('tools/list', undefined, {
+        Authorization: `Bearer ${fixture.token}`,
+        Host: `${fixture.workspace.slug}.example.com`,
+        'Content-Type': 'application/json',
+      }),
     )
     expect(res.status).toBe(200)
   })

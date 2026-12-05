@@ -77,7 +77,7 @@ export const feedbackTools: MCPTool[] = [
   {
     annotations: IDEMPOTENT_WRITE,
     description:
-      "Update a feedback source's name, description, or active state. Setting isActive to false " +
+      "Update a feedback source's name, description, or active state. Use clearDescription to remove its description. Setting isActive to false " +
       "is a kill switch: submissions against the source's token are immediately rejected (this is " +
       'reversible — set it back to true to resume; contrast with revoke_feedback_source, which is ' +
       'permanent). Admin/owner only.',
@@ -87,7 +87,8 @@ export const feedbackTools: MCPTool[] = [
     inputSchema: requiredObjectInputSchema(['sourceId'], {
       sourceId: { type: 'string' },
       name: { type: 'string', minLength: MIN_SOURCE_NAME_LENGTH, maxLength: MAX_SOURCE_NAME_LENGTH },
-      description: { type: 'string', nullable: true, maxLength: MAX_SOURCE_DESCRIPTION_LENGTH },
+      description: { type: 'string', maxLength: MAX_SOURCE_DESCRIPTION_LENGTH },
+      clearDescription: { type: 'boolean', const: true },
       isActive: { type: 'boolean' },
     }),
     name: 'update_feedback_source',

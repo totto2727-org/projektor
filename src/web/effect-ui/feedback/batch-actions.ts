@@ -93,7 +93,11 @@ export const convertSelected = (sourceId: string): FeedbackHandler =>
             { workspace: selection.workspace, identifier: id, projectId: project.projectId },
           ).pipe(
             Effect.map((issue) =>
-              issueHref({ ...issue, project_key: selection.project.slug, workspaceSlug: project.workspaceSlug }),
+              issueHref({
+                ...issue,
+                project_key: selection.project.slug ?? undefined,
+                workspaceSlug: project.workspaceSlug,
+              }),
             ),
             // The conversion already committed. A failed lookup must not suggest resubmitting it.
             Effect.orElseSucceed(() => linkedIssueHref(project, id)),

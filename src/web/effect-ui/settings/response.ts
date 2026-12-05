@@ -21,7 +21,7 @@ export const renderOptions = { includeProps: false }
 export const renderPage = (
   document: Document,
   page: HtmlServer.Rendered<unknown>,
-  { status = HTTP_OK, kind = 'read-only' }: { status?: number; kind?: 'form' | 'read-only' } = {},
+  options?: { status?: number; kind?: 'form' | 'read-only' },
 ): HttpServerResponse.HttpServerResponse => {
   if (Array.isReadonlyArrayNonEmpty(page.failures)) {
     return HttpServerResponse.text('Unable to render settings.', {
@@ -29,8 +29,12 @@ export const renderPage = (
       headers: privateHeaders,
     })
   }
-  const headers = kind === 'form' ? formHeaders : privateHeaders
-  return HttpServerResponse.text(document(page), { status, contentType: 'text/html', headers })
+  const headers = options?.kind === 'form' ? formHeaders : privateHeaders
+  return HttpServerResponse.text(document(page), {
+    status: options?.status ?? HTTP_OK,
+    contentType: 'text/html',
+    headers,
+  })
 }
 
 export const afterMutation = (destination: string): HttpServerResponse.HttpServerResponse =>

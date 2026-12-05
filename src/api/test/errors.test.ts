@@ -11,7 +11,7 @@ describe('covers ValidationError', () => {
     const err = new ValidationError(issues)
     expect(err.kind).toBe('validation')
     expect(err.message).toBe('Validation failed')
-    expect(err.issues).toBe(issues)
+    expect(err.issues).toStrictEqual(issues)
     expect(err).toBeInstanceOf(ServiceError)
   })
 })
@@ -100,7 +100,7 @@ describe('mcp/error-adapter: toMcpError', () => {
    * JSON-RPC 2.0 `error.data` member instead.
    */
   test('maps ValidationError to -32602 with the issues in error.data and a message summary', () => {
-    const issues = { formErrors: ['ambiguous heading'], fieldErrors: {} }
+    const issues = { formErrors: ['ambiguous heading'] }
     const result = toMcpError(new ValidationError(issues), 'req-1')
     expect(result).toStrictEqual({
       code: -32_602,

@@ -49,9 +49,9 @@ const requestActor = function requestActor({ request, executionCtx }: ApiRequest
   return {
     requestUrl: request.url,
     method: request.method,
-    ...(Predicate.isNotNullish(accessJwt) ? { accessJwt } : {}),
-    ...(Predicate.isNotNullish(bearer) ? { bearer } : {}),
-    ...(Option.isSome(verified) ? { verifiedOauthGrant: verified.value } : {}),
+    ...(Predicate.isNotNullish(accessJwt) ? { accessJwt } : undefined),
+    ...(Predicate.isNotNullish(bearer) ? { bearer } : undefined),
+    ...(Option.isSome(verified) ? { verifiedOauthGrant: verified.value } : undefined),
   }
 }
 

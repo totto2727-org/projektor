@@ -1,7 +1,8 @@
-import { ByteSize, DateTime, Effect, Predicate, Schema } from 'effect'
+import { Array, ByteSize, DateTime, Effect, Predicate, Schema } from 'effect'
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 
 import { HTTP_BAD_GATEWAY, HTTP_BAD_REQUEST, HTTP_NOT_FOUND } from '#contracts/http-status.ts'
+import { SPRINT_CLEAR_FIELDS } from '#contracts/inputs/sprints.ts'
 import { MAX_ISSUE_BODY_LENGTH } from '#contracts/issue-limits.ts'
 import { formatUtcDatePrefix, MILLISECONDS_PER_SECOND } from '#contracts/time.ts'
 import type { SprintSchema } from '#contracts/web-schemas/planning.ts'
@@ -113,7 +114,7 @@ const targetSprint = (
     return { ...selection, sprint, client }
   })
 
-const editDate = (date: string, previous: number | null): number | undefined => {
+const editDate = (date: string, previous: number | undefined): number | undefined => {
   if (
     Predicate.isNotNullish(previous) &&
     date === formatUtcDatePrefix(DateTime.makeUnsafe(previous * MILLISECONDS_PER_SECOND))
@@ -126,14 +127,16 @@ const editDate = (date: string, previous: number | null): number | undefined => 
 const edit = Effect.gen(function* () {
   const input = yield* form(EditSprint)
   const { context, target, sprint } = yield* targetSprint(input)
+  const values = {
+    goal: input.goal.trim() || undefined,
+    startDate: editDate(input.start, sprint.startDate),
+    endDate: editDate(input.end, sprint.endDate),
+  }
+  const clear = SPRINT_CLEAR_FIELDS.filter((field) => Predicate.isNullish(values[field]))
   const patch = {
+    ...values,
     name: input.name.trim(),
-    // oxlint-disable-next-line unicorn/no-null -- The Core sprint update uses null to clear the stored field.
-    goal: input.goal.trim() || null,
-    // oxlint-disable-next-line unicorn/no-null -- The Core sprint update uses null to clear the stored field.
-    startDate: editDate(input.start, sprint.startDate) ?? null,
-    // oxlint-disable-next-line unicorn/no-null -- The Core sprint update uses null to clear the stored field.
-    endDate: editDate(input.end, sprint.endDate) ?? null,
+    clear: Array.isArrayNonEmpty(clear) ? clear : undefined,
   }
   yield* runBrowserCommand(context, ({ core, proof }) =>
     coreResult(CommandOkSchema, core.webUpdateSprint(proof, sprint.id, patch)),

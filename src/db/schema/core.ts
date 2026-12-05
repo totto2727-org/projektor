@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
 export interface WorkspaceBrand {
@@ -17,7 +18,7 @@ const workspacesColumns = {
   brand: text('brand', { mode: 'json' })
     .$type<WorkspaceBrand>()
     .notNull()
-    .$defaultFn(() => ({})),
+    .default(sql`'{}'`),
 }
 
 export const workspaces = sqliteTable('workspaces', workspacesColumns)
@@ -92,7 +93,7 @@ const enabledPluginsColumns = {
   config: text('config', { mode: 'json' })
     .$type<Record<string, unknown>>()
     .notNull()
-    .$defaultFn(() => ({})),
+    .default(sql`'{}'`),
   enabledAt: integer('enabled_at').notNull(),
 }
 

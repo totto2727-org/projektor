@@ -47,7 +47,7 @@ const callApi = function callApi(
   expect(apiEnv).not.toHaveProperty('DB')
   expect(apiEnv).not.toHaveProperty('KV')
   const executionCtx = {
-    props: {},
+    props: undefined,
     waitUntil: vi.fn<ExecutionContext['waitUntil']>(),
     passThroughOnException: vi.fn<ExecutionContext['passThroughOnException']>(),
   } as unknown as ExecutionContext
@@ -94,7 +94,7 @@ const generateSigningKeys = async function generateSigningKeys(): Promise<Signin
   // oxlint-disable-next-line rules/no-raw-crypto -- The rotated JWKS publishes the replacement public key in JWK format.
   const otherKey = await crypto.subtle.exportKey('jwk', otherPair.publicKey)
   const token = async function token(
-    overrides: Record<string, unknown> = {},
+    overrides?: Record<string, unknown>,
     signingPair = pair,
     algorithm = 'RS256',
   ): Promise<string> {
@@ -194,7 +194,7 @@ describe('shared browser authentication and provisioning', () => {
     await expect(verifyJwtPayload(await token(), [key], audience, issuer)).resolves.toStrictEqual({
       email: 'person@example.test',
     })
-    await expect(verifyJwtPayload(await token({}, otherPair), [key], audience, issuer)).resolves.toBeUndefined()
+    await expect(verifyJwtPayload(await token(undefined, otherPair), [key], audience, issuer)).resolves.toBeUndefined()
     await expect(
       verifyJwtPayload(await token({ aud: ['wrong-audience'] }), [key], audience, issuer),
     ).resolves.toBeUndefined()
@@ -275,7 +275,7 @@ describe('signed claim validation and signing key refresh', () => {
 
   test('rejects an unsupported signing algorithm before JWKS IO', async () => {
     const { env, externalFetch, token, pair } = await createAuthFixture(await keys.promise)
-    const jwt = await token({}, pair, 'HS256')
+    const jwt = await token(undefined, pair, 'HS256')
     await expect(authenticateBrowser(browser(jwt), env)).rejects.toMatchObject({
       status: 401,
     })
@@ -286,7 +286,7 @@ describe('signed claim validation and signing key refresh', () => {
     const { database, env, token, otherPair } = await createAuthFixture(await keys.promise)
     const prepare = vi.spyOn(database.db, 'prepare')
     await expect(authenticateBrowser(browser('not-a-jwt'), env)).rejects.toMatchObject({ status: 401 })
-    const jwt = await token({}, otherPair)
+    const jwt = await token(undefined, otherPair)
     await expect(authenticateBrowser(browser(jwt), env)).rejects.toMatchObject({
       message: 'Invalid Access token',
       status: 401,
@@ -338,7 +338,7 @@ describe('key refresh and browser fallback', () => {
     const { env, cache, externalFetch, token, otherPair, otherKey } = await createAuthFixture(await keys.promise)
     vi.spyOn(Date, 'now').mockReturnValue(currentEpochMilliseconds() + 120_000)
     externalFetch.mockResolvedValue(Response.json({ keys: [otherKey] }))
-    const jwt = await token({}, otherPair)
+    const jwt = await token(undefined, otherPair)
     await expect(authenticateBrowser(browser(jwt), env)).resolves.toMatchObject({
       auth: { kind: 'human', method: 'access' },
     })

@@ -1,4 +1,4 @@
-import { Schema, Array, Iterable, Predicate } from 'effect'
+import { Schema, Array, Predicate } from 'effect'
 import { beforeAll, describe, expect, test, assert } from 'vite-plus/test'
 
 import { validateToolArgs } from '#api/mcp/validate-args.ts'
@@ -74,17 +74,18 @@ const catalog = Schema.Struct({ result: Schema.Struct({ tools: Schema.Array(cata
 const invalidArgumentCase = function invalidArgumentCase(
   tool: typeof catalogTool.Type,
 ): { name: string; target: string; args: Record<string, unknown> }[] {
-  const props = tool.inputSchema.properties ?? {}
+  const props = tool.inputSchema.properties
+  if (Predicate.isNullish(props)) {
+    return []
+  }
   const required = (tool.inputSchema.required ?? []).filter((key) => Object.hasOwn(props, key))
   const target = required.find((key) => Predicate.isNotNullish(wrongValue(props[key])))
   if (!isNonEmptyText(target)) {
     return []
   }
-  const args: Record<string, unknown> = {}
-  Iterable.forEach(required, (key) => {
-    args[key] = validValue(props[key])
-  })
-  args[target] = wrongValue(props[target])
+  const args = Object.fromEntries(
+    required.map((key) => [key, key === target ? wrongValue(props[key]) : validValue(props[key])]),
+  )
   return [{ name: tool.name, target, args }]
 }
 
@@ -97,7 +98,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
     const response = await fetchNativeApi(
       `http://localhost/mcp/${testFixture.workspace.id}`,
-      nativeMcpRequest('tools/list', {}, headers),
+      nativeMcpRequest('tools/list', undefined, headers),
     )
     const {
       result: { tools },

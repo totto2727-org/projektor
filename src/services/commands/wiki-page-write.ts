@@ -1,9 +1,10 @@
 import { BrowserCrypto } from '@effect/platform-browser'
 import { sql } from 'drizzle-orm'
-import { Data, Effect, Option, Predicate } from 'effect'
+import { Data, Effect, Predicate } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 
 import { asciiCaseInsensitiveSource } from '#contracts/ascii-case.ts'
+import type { ParentMove } from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { schema } from '#db'
 import type { drizzle } from '#db'
@@ -29,7 +30,7 @@ export const buildWikiPageUpdateSet = function buildWikiPageUpdateSet(
   fields: Readonly<{
     title?: string
     content?: string
-    parentId?: string | null
+    parent?: ParentMove
     slug?: string
     meta?: WikiFrontmatterMeta
   }>,
@@ -48,9 +49,8 @@ export const buildWikiPageUpdateSet = function buildWikiPageUpdateSet(
   if (Predicate.isNotNullish(fields.content)) {
     setData.content = fields.content
   }
-  const parent = Option.fromUndefinedOr(fields.parentId)
-  if (Option.isSome(parent)) {
-    setData.parentId = parent.value
+  if (Predicate.isNotNullish(fields.parent)) {
+    setData.parentId = fields.parent.kind === 'root' ? sql`NULL` : fields.parent.parentId
   }
   if (Predicate.isNotNullish(fields.slug)) {
     setData.slug = fields.slug
@@ -61,13 +61,13 @@ export const buildWikiPageUpdateSet = function buildWikiPageUpdateSet(
    */
   if (Predicate.isNotNullish(fields.meta)) {
     Object.assign(setData, {
-      type: fields.meta.type,
+      type: fields.meta.type ?? sql`NULL`,
       tags: fields.meta.tags,
-      status: fields.meta.status,
-      verifiedAt: fields.meta.verifiedAt,
-      verifiedBy: fields.meta.verifiedBy,
+      status: fields.meta.status ?? sql`NULL`,
+      verifiedAt: fields.meta.verifiedAt ?? sql`NULL`,
+      verifiedBy: fields.meta.verifiedBy ?? sql`NULL`,
       owners: fields.meta.owners,
-      verifyInterval: fields.meta.verifyInterval,
+      verifyInterval: fields.meta.verifyInterval ?? sql`NULL`,
       isTemplate: fields.meta.isTemplate,
     })
   }
@@ -82,20 +82,15 @@ export const buildWikiPageUpdateSet = function buildWikiPageUpdateSet(
  * "deleted" events use `diff` at all (services/wiki-watchers.ts). Record just that
  * content changed; the actual before/after text lives in wiki_revisions.
  */
-export const buildWikiPageUpdateDiff = function buildWikiPageUpdateDiff(
-  fields: Readonly<{
-    title?: string
-    content?: string
-  }>,
-): Record<string, unknown> {
-  const diff: Record<string, unknown> = {}
-  if (Predicate.isNotNullish(fields.title)) {
-    diff.title = fields.title
-  }
-  if (Predicate.isNotNullish(fields.content)) {
-    diff.contentChanged = true
-  }
-  return diff
+export const buildWikiPageUpdateDiff = function buildWikiPageUpdateDiff({
+  title,
+  content,
+}: Readonly<{
+  title?: string
+  content?: string
+}>): Record<string, unknown> | undefined {
+  const contentChanged = Predicate.isNotNullish(content) ? true : undefined
+  return Predicate.isNotNullish(title) || contentChanged ? { title, contentChanged } : undefined
 }
 
 /*
@@ -120,7 +115,7 @@ export type GuardedPage = Readonly<{ id: string; content: string; version: numbe
 export class StaleWikiWriteError extends Data.TaggedError('StaleWikiWriteError') {}
 
 /*
- * PROJ-484: id of the most recently created revision for a page, or null if the page
+ * PROJ-484: id of the most recently created revision for a page, absent if the page
  * has never been edited (no revision row exists yet). This is the "current revision"
  * pointer optimistic-locking compares a caller's baseRevisionId against — each content
  * edit inserts a new revision snapshotting the pre-edit state, which moves this
@@ -138,13 +133,12 @@ export class StaleWikiWriteError extends Data.TaggedError('StaleWikiWriteError')
 export const getLatestRevisionId = async function getLatestRevisionId(
   db: D1Database,
   pageId: string,
-): Promise<string | null> {
+): Promise<string | undefined> {
   const row = await db
     .prepare('SELECT id FROM wiki_revisions WHERE page_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1')
     .bind(pageId)
     .first<{ id: string }>()
-  // oxlint-disable-next-line unicorn/no-null -- Verification submits null as the baseRevisionId precondition when this read finds no revision.
-  return row?.id ?? null
+  return row?.id
 }
 const staleWriteGuard = function staleWriteGuard(ctx: ServiceCtx, page: GuardedPage): D1PreparedStatement {
   return ctx.db
@@ -174,7 +168,7 @@ export const batchGuarded = async function batchGuarded(
   }
 }
 
-export const staleConflict = function staleConflict(currentRevisionId: string | null): ConflictError {
+export const staleConflict = function staleConflict(currentRevisionId: string | undefined): ConflictError {
   return new ConflictError('Wiki page was modified by another write; re-read and retry', { currentRevisionId })
 }
 
@@ -183,7 +177,7 @@ export const staleConflict = function staleConflict(currentRevisionId: string | 
  * PRE-edit content, so the content the caller actually had for revision pointer R is
  * held by the NEXT-newer revision's snapshot (R's own `content` column is the state
  * *before* R, i.e. one edit further back) — falling back to the page's live content
- * when R is the latest revision. `null` means the caller read the page before it had
+ * when R is the latest revision. An absent revision ID means the caller read the page before it had
  * ever been revised, so the oldest revision's snapshot (the first edit's pre-change
  * content) is the base. An unknown/garbage baseRevisionId doesn't belong to this page
  * and can't be resolved to any content, so it's rejected rather than silently diffed
@@ -192,7 +186,7 @@ export const staleConflict = function staleConflict(currentRevisionId: string | 
 export const resolveBaseContent = async function resolveBaseContent(
   db: D1Database,
   page: GuardedPage,
-  baseRevisionId?: string | null,
+  baseRevisionId?: string,
 ): Promise<string> {
   if (Predicate.isNullish(baseRevisionId)) {
     const row = await db
@@ -206,7 +200,7 @@ export const resolveBaseContent = async function resolveBaseContent(
     .bind(baseRevisionId, page.id)
     .first<{ createdAt: number; rowid: number }>()
   if (!baseRow) {
-    throw new ValidationError(validationIssues(['baseRevisionId does not belong to this page'], {}))
+    throw new ValidationError(validationIssues(['baseRevisionId does not belong to this page']))
   }
   const nextRow = await db
     .prepare(
@@ -222,7 +216,7 @@ export const resolveBaseContent = async function resolveBaseContent(
 /*
  * PROJ-524: append_to_page skips the section-conflict check entirely (there's no
  * section to compare against — see patchWikiPage's comment for the actual, unresolved
- * race this leaves), but a non-null baseRevisionId
+ * race this leaves), but a supplied revision id
  * still needs to actually belong to this page, same as the section ops' base-content
  * lookup (resolveBaseContent) rejects a foreign/garbage id. Unlike resolveBaseContent,
  * this never needs the base content itself (append never diffs against it), so it's a
@@ -231,7 +225,7 @@ export const resolveBaseContent = async function resolveBaseContent(
 export const assertRevisionBelongsToPage = async function assertRevisionBelongsToPage(
   db: D1Database,
   pageId: string,
-  baseRevisionId: string | null,
+  baseRevisionId: string | undefined,
 ): Promise<void> {
   if (Predicate.isNullish(baseRevisionId)) {
     return
@@ -241,7 +235,7 @@ export const assertRevisionBelongsToPage = async function assertRevisionBelongsT
     .bind(baseRevisionId, pageId)
     .first<{ id: string }>()
   if (!baseRow) {
-    throw new ValidationError(validationIssues(['baseRevisionId does not belong to this page'], {}))
+    throw new ValidationError(validationIssues(['baseRevisionId does not belong to this page']))
   }
 }
 

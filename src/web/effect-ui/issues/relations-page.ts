@@ -21,14 +21,13 @@ import {
 } from './relations-contract.ts'
 import { issueControl, issueSubmit } from './styles.ts'
 
-const Model = Schema.Struct({})
 const IssueRelationForm = Html.component({
   name: 'ProjektorIssueRelationForm',
   props: RelationDraft,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { workspaceSlug, projectId, issueId, target, type } = html.props
@@ -72,10 +71,10 @@ const IssueRelationForm = Html.component({
 export const IssueRelations = Html.component({
   name: 'ProjektorIssueRelations',
   props: Schema.Struct({ ...RelationTarget.fields, links: LinksSchema, canEdit: Schema.Boolean }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { workspaceSlug, projectId, issueId, links, canEdit } = html.props
@@ -126,10 +125,10 @@ export const IssueRelations = Html.component({
 export const IssueRelationFailurePage = Html.component({
   name: 'ProjektorIssueRelationFailurePage',
   props: Schema.Struct({ message: Schema.String, back: Schema.String, draft: Schema.optional(RelationDraft) }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: () => [Head.title('Issue relation not changed · Projektor'), HtmlHead.lang('en')],
   view: (html) =>

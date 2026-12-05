@@ -31,7 +31,7 @@ const decodeFunctionSelector = Schema.decodeEffect(FunctionSelectorSchema)
 const authorizedFunctionContext = function authorizedFunctionContext(
   scope: RequestScope,
   input: FunctionSelector,
-  options: FunctionOptions,
+  options: FunctionOptions | undefined,
 ): Effect.Effect<FunctionContext, ScopeError> {
   return Effect.gen(function* () {
     const { selection } = scope
@@ -48,16 +48,16 @@ const authorizedFunctionContext = function authorizedFunctionContext(
     if (workspace && !scope.workspaces.some((member) => member.id === workspace.id && member.slug === workspace.slug)) {
       return yield* new ScopeError(HTTP_FORBIDDEN, 'Selected workspace is not accessible.')
     }
-    if (options.requireWorkspace === true && !workspace) {
+    if (options?.requireWorkspace === true && !workspace) {
       return yield* new ScopeError(HTTP_FORBIDDEN, 'Selected workspace is not accessible.')
     }
-    if (options.requireProject === true && selection.kind !== 'project') {
+    if (options?.requireProject === true && selection.kind !== 'project') {
       return yield* new ScopeError(HTTP_NOT_FOUND, 'Selected project is not accessible.')
     }
     return {
       scope,
-      ...(workspace ? { workspaceSlug: workspace.slug } : {}),
-      ...(selection.kind === 'project' ? { projectId: selection.project.id } : {}),
+      ...(workspace ? { workspaceSlug: workspace.slug } : undefined),
+      ...(selection.kind === 'project' ? { projectId: selection.project.id } : undefined),
     }
   })
 }
@@ -71,7 +71,7 @@ const authorizedFunctionContext = function authorizedFunctionContext(
  */
 export const resolveFunctionContext = function resolveFunctionContext(
   selector: FunctionSelector,
-  options: FunctionOptions = {},
+  options?: FunctionOptions,
 ): Effect.Effect<FunctionContext, ApiError | ScopeError, RequestServices> {
   return Effect.gen(function* () {
     const services = yield* RequestServices
@@ -85,13 +85,17 @@ export const resolveFunctionContext = function resolveFunctionContext(
        */
       workspaceHint: input.workspaceSlug ?? '',
       projectHint: input.projectId ?? '',
-      requireWorkspace: options.requireWorkspace,
-      requireProject: options.requireProject,
+      requireWorkspace: options?.requireWorkspace,
+      requireProject: options?.requireProject,
     })
-    if (options.requireProject === true && !isNonEmptyText(input.projectId)) {
+    if (options?.requireProject === true && !isNonEmptyText(input.projectId)) {
       return yield* new ScopeError(HTTP_BAD_REQUEST, 'Select a project for this operation.')
     }
-    if (options.requireWorkspace === true && !isNonEmptyText(input.workspaceSlug) && !isNonEmptyText(input.projectId)) {
+    if (
+      options?.requireWorkspace === true &&
+      !isNonEmptyText(input.workspaceSlug) &&
+      !isNonEmptyText(input.projectId)
+    ) {
       return yield* new ScopeError(HTTP_BAD_REQUEST, 'Select a workspace for this operation.')
     }
     return yield* authorizedFunctionContext(scope, input, options)

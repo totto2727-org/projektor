@@ -37,7 +37,6 @@ import * as workspaces from '#commands/workspaces.ts'
 import { ApiResults } from '#contracts/api-results.ts'
 import { HTTP_FORBIDDEN } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import { encodeWorkspaceBrand } from '#contracts/workspace-brand.ts'
 import { requireCoreCapability, resolveCorePrincipal, resolveCoreServiceCtx } from '#core/authorization.ts'
 import type { CoreActor } from '#core/authorization.ts'
 import { coreFailure, coreReply } from '#core/contract.ts'
@@ -308,7 +307,7 @@ const makeWikiHandlers = function makeWikiHandlers<R>(factory: DomainFactory<R>)
     ['apiListWikiRevisions', factory.effectOperation('apiListWikiRevisions', 'read', wiki.listWikiRevisions)],
     ['apiGetWikiRevision', factory.effectOperation('apiGetWikiRevision', 'read', wiki.getWikiRevision)],
     ['apiGetWikiRevisionDiff', factory.effectOperation('apiGetWikiRevisionDiff', 'read', wiki.getWikiRevisionDiff)],
-    ['apiGetWikiDraft', operation('apiGetWikiDraft', 'read', drafts.getWikiDraft)],
+    ['apiGetWikiDraft', factory.effectOperation('apiGetWikiDraft', 'read', drafts.getWikiDraft)],
     ['apiSaveWikiDraft', factory.effectOperation('apiSaveWikiDraft', 'write', drafts.saveWikiDraft)],
     ['apiDiscardWikiDraft', factory.effectOperation('apiDiscardWikiDraft', 'write', drafts.discardWikiDraft)],
     ['apiWatchWikiPage', factory.effectOperation('apiWatchWikiPage', 'write', watchers.watchWikiPage)],
@@ -362,17 +361,10 @@ const makeWorkspaceHandlers = function makeWorkspaceHandlers<R>(factory: DomainF
     ],
     ['apiDeleteWorkspace', operation('apiDeleteWorkspace', 'write', workspaces.deleteWorkspace)],
     ['apiGetWorkspaceMcpInfo', operation('apiGetWorkspaceMcpInfo', 'read', workspaces.getWorkspaceMcpInfo)],
-    [
-      'apiGetWorkspaceBrand',
-      factory.effectOperation('apiGetWorkspaceBrand', 'read', (ctx, slug: string) =>
-        workspaces.getWorkspaceBrand(ctx, slug).pipe(Effect.flatMap(encodeWorkspaceBrand)),
-      ),
-    ],
+    ['apiGetWorkspaceBrand', factory.effectOperation('apiGetWorkspaceBrand', 'read', workspaces.getWorkspaceBrand)],
     [
       'apiUpdateWorkspaceBrand',
-      factory.effectOperation('apiUpdateWorkspaceBrand', 'write', (ctx, slug: string, input: unknown) =>
-        workspaces.updateWorkspaceBrand(ctx, slug, input).pipe(Effect.flatMap(encodeWorkspaceBrand)),
-      ),
+      factory.effectOperation('apiUpdateWorkspaceBrand', 'write', workspaces.updateWorkspaceBrand),
     ],
     [
       'apiDeleteWorkspaceLogo',

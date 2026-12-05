@@ -126,16 +126,20 @@ describe('issues MCP — list_issues filter parity (PROJ-243)', () => {
     const { slug, token, workspaceId } = await seedOwnerMcpFixture()
     const res = await fetchNativeApi(
       `http://localhost/mcp/${workspaceId}`,
-      nativeMcpRequest('tools/list', {}, { ...authHeaders(token, slug), 'Content-Type': 'application/json' }),
+      nativeMcpRequest('tools/list', undefined, { ...authHeaders(token, slug), 'Content-Type': 'application/json' }),
     )
-    const inputSchema = Schema.Struct({ properties: JsonRecordResponse })
+    const inputSchema = Schema.Struct({
+      type: Schema.Literal('object'),
+      properties: Schema.optional(JsonRecordResponse),
+    })
     const catalogTool = Schema.Struct({ name: Schema.String, inputSchema })
     const result = Schema.Struct({ tools: Schema.Array(catalogTool) })
     const bodyShape = Schema.Struct({ result })
     const body = await readNativeJson(res, bodyShape)
     const listIssuesTool = body.result.tools.find((tool) => tool.name === 'list_issues')
-    assert.isDefined(listIssuesTool)
-    const advertised = Object.keys(listIssuesTool.inputSchema.properties)
+    const properties = listIssuesTool?.inputSchema.properties
+    assert.isDefined(properties)
+    const advertised = Object.keys(properties)
     Iterable.forEach(Object.keys(ListIssuesSchema.shape), (key) => {
       expect(advertised).toContain(key)
     })

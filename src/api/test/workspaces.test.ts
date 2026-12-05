@@ -15,7 +15,7 @@ describe('workspaces MCP', () => {
   test<WorkspaceMcpTestContext>('list_workspaces returns the single workspace the user belongs to', async ({
     workspaceFixture: { userHeaders, workspaceId },
   }) => {
-    const res = await callMcpTool(workspaceId, { arguments: {}, name: 'list_workspaces' }, userHeaders)
+    const res = await callMcpTool(workspaceId, { name: 'list_workspaces' }, userHeaders)
 
     expect('error' in res).toBe(false)
     const data = parseNativeMcpText(
@@ -37,7 +37,7 @@ describe('workspaces MCP', () => {
     await seedToken(ws2.id, userId)
 
     // Call using either workspace as the path param — should still return both
-    const res = await callMcpTool(workspaceId, { arguments: {}, name: 'list_workspaces' }, userHeaders)
+    const res = await callMcpTool(workspaceId, { name: 'list_workspaces' }, userHeaders)
 
     expect('error' in res).toBe(false)
     const data = parseNativeMcpText(res.result.content[0].text, IdListResponse)
@@ -53,7 +53,7 @@ describe('workspaces MCP', () => {
     // Create a second user with their own workspace
     const other = await seedFixture({ role: 'owner' })
 
-    const res = await callMcpTool(workspaceId, { arguments: {}, name: 'list_workspaces' }, userHeaders)
+    const res = await callMcpTool(workspaceId, { name: 'list_workspaces' }, userHeaders)
 
     expect('error' in res).toBe(false)
     const data = parseNativeMcpText(res.result.content[0].text, IdListResponse)
@@ -64,7 +64,7 @@ describe('workspaces MCP', () => {
   test<WorkspaceMcpTestContext>('list_workspaces returns workspace id, name, slug, role fields', async ({
     workspaceFixture: { userHeaders, workspaceId },
   }) => {
-    const res = await callMcpTool(workspaceId, { arguments: {}, name: 'list_workspaces' }, userHeaders)
+    const res = await callMcpTool(workspaceId, { name: 'list_workspaces' }, userHeaders)
 
     expect('error' in res).toBe(false)
     const data = parseNativeMcpText(

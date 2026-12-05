@@ -18,15 +18,14 @@ import {
 } from './comments-contract.ts'
 import { issueControl, issueSubmit } from './styles.ts'
 
-const Model = Schema.Struct({})
 export const commentBodySlot = (index: number): string => `projektor-markdown-comment-${index}`
 const CommentEditForm = Html.component({
   name: 'ProjektorCommentEditForm',
   props: CommentDraft,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { workspaceSlug, projectId, issueId, commentId, body } = html.props
@@ -53,10 +52,10 @@ const CommentEditForm = Html.component({
 const CommentDeleteForm = Html.component({
   name: 'ProjektorCommentDeleteForm',
   props: CommentTarget,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const identity = Object.entries(html.props).map(([name, value]) =>
@@ -78,10 +77,10 @@ const CommentDeleteForm = Html.component({
 const IssueCommentControls = Html.component({
   name: 'ProjektorIssueCommentControls',
   props: Schema.Struct({ target: CommentDraft, ownComment: Schema.Boolean, mayModerate: Schema.Boolean }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { target, ownComment, mayModerate } = html.props
@@ -116,10 +115,10 @@ export const IssueDiscussion = Html.component({
     comments: CommentsSchema,
     access: CommentAccess,
   }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { workspaceSlug, projectId, issueId, comments, access } = html.props
@@ -138,7 +137,7 @@ export const IssueDiscussion = Html.component({
               },
             })
           : undefined
-      const author = html.p.class('font-semibold').children(comment.author_name ?? 'Unknown user')
+      const author = html.p.class('font-semibold').children(comment.author_name)
       const body = html.div.attr('id', commentBodySlot(index)).children()
       return html.li.key(comment.id).class('rounded-md border border-border p-3').children(author, body, controls)
     })
@@ -152,10 +151,10 @@ export const IssueDiscussion = Html.component({
 export const IssueCommentFailurePage = Html.component({
   name: 'ProjektorIssueCommentFailurePage',
   props: Schema.Struct({ message: Schema.String, back: Schema.String, draft: Schema.optional(CommentDraft) }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: () => [Head.title('Comment not changed · Projektor'), HtmlHead.lang('en')],
   view: (html) =>

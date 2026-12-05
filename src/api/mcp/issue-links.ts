@@ -32,7 +32,7 @@ export const issueLinksTools: MCPTool[] = [
     async handler(input, ctx) {
       const { id } = input
       if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required'], {}))
+        throw new ValidationError(validationIssues(['id is required']))
       }
       return deleteLink(ctx, { id })
     },

@@ -48,10 +48,10 @@ const pagePath = (slug: string): string => `/wiki/${encodeURIComponent(slug)}`
 export const WikiHistory = Html.component({
   name: 'WikiHistory',
   props: HistoryProps,
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: (page) => page.model,
   view: (html) => {
     const { seed } = html.props
@@ -83,10 +83,10 @@ const DiffProps = Schema.Struct({
 export const WikiRevision = Html.component({
   name: 'WikiRevision',
   props: DiffProps,
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: (page) => page.model,
   head: () => [Head.title('Wiki revision · Projektor'), HtmlHead.lang('en')],
   view: (html) => {
@@ -124,10 +124,10 @@ const PreviewProps = Schema.Struct({ seed: WikiSeedDataSchema, title: Schema.Str
 export const WikiDraftPreview = Html.component({
   name: 'WikiDraftPreview',
   props: PreviewProps,
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: (page) => page.model,
   head: () => [Head.title('Draft preview · Projektor'), HtmlHead.lang('en')],
   view: (html) => {

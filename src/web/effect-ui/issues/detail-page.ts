@@ -27,7 +27,6 @@ import { IssueRelations } from './relations-page.ts'
 import { ReviewTargets } from './review-page.ts'
 import { issueControl, issueSubmit } from './styles.ts'
 
-const Model = Schema.Struct({})
 const DetailProps = Schema.Struct({
   brandName: Schema.String,
   workspaceSlug: Schema.String,
@@ -50,10 +49,10 @@ export const ISSUE_BODY_SLOT = 'projektor-markdown-issue'
 const IssueDescription = Html.component({
   name: 'ProjektorIssueDescription',
   props: DetailProps.mapFields(Struct.pick(['issue', 'canEdit', 'workspaceSlug', 'projectId'])),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { issue, canEdit, workspaceSlug, projectId } = html.props
@@ -77,10 +76,10 @@ const IssueDescription = Html.component({
 const IssueCommands = Html.component({
   name: 'ProjektorIssueCommands',
   props: DetailProps,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { workspaceSlug, projectId, issue, statuses, members } = html.props
@@ -115,7 +114,7 @@ const IssueCommands = Html.component({
         .key(member.id)
         .attr('value', member.id)
         .selected(issue.assignee_id === member.id)
-        .children(member.name ?? member.email),
+        .children(member.name),
     )
     const unassigned = html.option.attr('value', '').children('Unassigned')
     const assigneeSelect = html.select
@@ -152,10 +151,10 @@ const IssueCommands = Html.component({
 export const IssueDetailPage = Html.component({
   name: 'ProjektorIssueDetailPage',
   props: DetailProps,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: ({ props: { issue, brandName } }) => [Head.title(`${issue.title} · ${brandName}`), HtmlHead.lang('en')],
   view: (html) => {
@@ -226,10 +225,10 @@ export const IssueDetailPage = Html.component({
 export const IssueProblemPage = Html.component({
   name: 'ProjektorIssueProblemPage',
   props: Schema.Struct({ message: Schema.String, back: Schema.String }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: () => [Head.title('Issue request not completed · Projektor'), HtmlHead.lang('en')],
   view: (html) =>

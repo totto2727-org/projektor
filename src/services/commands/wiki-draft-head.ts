@@ -1,16 +1,11 @@
 import { Predicate } from 'effect'
 
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
-import type { schema } from '#db'
+import type { WikiDraft } from '#services/wiki.ts'
 
 import { ConflictError } from './errors.ts'
 
-type WikiDraft = Pick<typeof schema.wikiDrafts.$inferSelect, 'title' | 'content' | 'baseRevisionId' | 'updatedAt'>
-
-interface DraftState {
-  revision: string | null
-  draft: WikiDraft | null
-}
+type DraftState = { kind: 'found'; draft: WikiDraft; revision?: string } | { kind: 'missing'; revision?: string }
 
 interface DraftIdentity {
   workspaceId: string
@@ -42,25 +37,22 @@ export const readWikiDraftState = async function readWikiDraftState(
       baseRevisionId: string | null
       updatedAt: number | null
     }>()
-  return fieldsInOrder([
-    // oxlint-disable-next-line unicorn/no-null -- The draft-state response distinguishes a missing head from a discarded draft.
-    ['revision', row?.revision ?? null],
-    [
-      'draft',
-      row &&
-      Predicate.isNotNullish(row.title) &&
-      Predicate.isNotNullish(row.content) &&
-      Predicate.isNotNullish(row.updatedAt)
-        ? fieldsInOrder([
-            ['title', row.title],
-            ['content', row.content],
-            ['baseRevisionId', row.baseRevisionId],
-            ['updatedAt', row.updatedAt],
-          ])
-        : // oxlint-disable-next-line unicorn/no-null -- The draft-state response distinguishes a missing head from a discarded draft.
-          null,
-    ],
-  ])
+  const revision = row?.revision ?? undefined
+  if (
+    row &&
+    Predicate.isNotNullish(row.title) &&
+    Predicate.isNotNullish(row.content) &&
+    Predicate.isNotNullish(row.updatedAt)
+  ) {
+    const draft = fieldsInOrder([
+      ['title', row.title],
+      ['content', row.content],
+      ['baseRevisionId', row.baseRevisionId ?? undefined],
+      ['updatedAt', row.updatedAt],
+    ])
+    return { kind: 'found', draft, revision }
+  }
+  return { kind: 'missing', revision }
 }
 
 export const requireAdvanced = function requireAdvanced(result: D1Result, revision: string): void {

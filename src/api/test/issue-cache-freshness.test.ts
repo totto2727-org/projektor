@@ -131,7 +131,7 @@ describe('fresh status, project and sprint data', () => {
     const del = await call('DELETE', `/api/sprints/${sprint.id}`)
     expect({ status: del.status, body: await del.text() }).toMatchObject({ status: 200 })
     const after = await get(fixture.issueId)
-    expect(after.sprint_id).toBeNull()
+    expect(after).not.toHaveProperty('sprint_id')
   })
 })
 

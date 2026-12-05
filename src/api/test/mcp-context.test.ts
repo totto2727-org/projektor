@@ -53,12 +53,12 @@ describe('covers PROJ-889: MCP mutations broadcast like REST', () => {
   })
 })
 
-const whoami = async function whoami(headers: Record<string, string> = {}): Promise<typeof ApiAuthInfo.Type> {
+const whoami = async function whoami(headers?: Record<string, string>): Promise<typeof ApiAuthInfo.Type> {
   const request = new Request('http://localhost/whoami', { headers })
   const executionCtx = {
     waitUntil: vi.fn<ExecutionContext['waitUntil']>(),
     passThroughOnException: vi.fn<ExecutionContext['passThroughOnException']>(),
-    props: {},
+    props: undefined,
   } as unknown as ExecutionContext
   const handler = ApiIdentity.pipe(
     Effect.map(({ principal }) => HttpServerResponse.jsonUnsafe(principal.auth)),

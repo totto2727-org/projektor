@@ -120,8 +120,7 @@ const patchOperationsCases: WikiCase[] = [
             op: 'append_to_section',
             heading: 'Alpha',
             text: 'More alpha.',
-            // oxlint-disable-next-line unicorn/no-null -- Wiki patch inputs require baseRevisionId and use JSON null when no base revision exists.
-            baseRevisionId: null,
+            baseRevision: { kind: 'no-revision' },
             summary: 'added alpha detail',
           }),
         ),
@@ -130,7 +129,7 @@ const patchOperationsCases: WikiCase[] = [
         headers: authHeaders(token, slug),
       })
       const revisionsShape = Schema.Array(
-        Schema.Struct({ id: Schema.String, summary: Schema.Union([Schema.String, Schema.Null]) }),
+        Schema.Struct({ id: Schema.String, summary: Schema.optional(Schema.String) }),
       ).pipe(Schema.mutable)
       const revisions = await readNativeJson(revRes, revisionsShape)
       expect(revisions).toHaveLength(1)
@@ -158,14 +157,14 @@ const patchOperationsCases: WikiCase[] = [
     },
   ],
   [
-    'covers REST: disjoint-section writes never conflict — two patches vs. a stale baseRevisionId both succeed',
+    'covers REST: disjoint-section writes never conflict when both start before the first revision',
     async (): Promise<void> => {
       const { createPage, getPage, req, slug, token } = await seedWikiPatchFixture()
       await createPage('patch-disjoint', 'Patch Disjoint', TWO_SECTIONS)
       const revRes = await req('http://localhost/api/wiki/patch-disjoint/revisions', {
         headers: authHeaders(token, slug),
       })
-      // No revisions yet (page just created) — base is null.
+      // No revisions yet (page just created) and the base declares no revision.
       await expect(readNativeJson(revRes, JsonListResponse)).resolves.toHaveLength(0)
 
       // Agent A patches Alpha.
@@ -180,7 +179,7 @@ const patchOperationsCases: WikiCase[] = [
       expect(resA.status).toBe(200)
 
       /*
-       * Agent B still holds the same stale baseRevisionId (null — pre-A's edit) but
+       * Agent B still holds the same stale base (before any revision) but
        * targets the disjoint Beta section. This must succeed, not conflict, even
        * though the page's overall revision has advanced since A's write.
        */
@@ -205,7 +204,7 @@ const patchOperationsCases: WikiCase[] = [
       const { createPage, req, slug, token } = await seedWikiPatchFixture()
       await createPage('patch-conflict', 'Patch Conflict', TWO_SECTIONS)
 
-      // Agent A patches Alpha from the null base.
+      // Agent A patches Alpha from the unrevised base.
       await req(
         'http://localhost/api/wiki/patch-conflict',
         patchWithoutRevision(authHeaders(token, slug), {
@@ -216,7 +215,7 @@ const patchOperationsCases: WikiCase[] = [
       )
 
       /*
-       * Agent B still holds the stale null base but targets the SAME Alpha section —
+       * Agent B still holds the stale no-revision base but targets the SAME Alpha section —
        * this must conflict.
        */
       const res = await req(
@@ -237,7 +236,7 @@ const patchOperationsCases: WikiCase[] = [
     },
   ],
   [
-    'covers REST: a section deleted since baseRevisionId surfaces as a not-found error, not a silent conflict',
+    'covers REST: a section deleted since the base revision surfaces as not found, not a silent conflict',
     async (): Promise<void> => {
       const { createPage, req, slug, token } = await seedWikiPatchFixture()
       await createPage('patch-deleted-section', 'Patch Deleted Section', TWO_SECTIONS)
@@ -307,8 +306,7 @@ const patchOperationsCases: WikiCase[] = [
           'PATCH',
           authHeaders(roles.viewer.token, roles.workspace.slug),
           JSON.stringify({
-            // oxlint-disable-next-line unicorn/no-null -- Wiki patch inputs require baseRevisionId and use JSON null when no base revision exists.
-            baseRevisionId: null,
+            baseRevision: { kind: 'no-revision' },
             heading: 'Alpha',
             op: 'append_to_section',
             text: 'x',
@@ -319,7 +317,7 @@ const patchOperationsCases: WikiCase[] = [
     },
   ],
   [
-    "covers REST: baseRevisionId that doesn't belong to the page is rejected with a validation error",
+    "covers REST: a base revision that doesn't belong to the page is rejected with a validation error",
     async (): Promise<void> => {
       const { createPage, req, slug, token } = await seedWikiPatchFixture()
       await createPage('patch-garbage-base', 'Patch Garbage Base', TWO_SECTIONS)
@@ -333,7 +331,7 @@ const patchOperationsCases: WikiCase[] = [
             op: 'append_to_section',
             heading: 'Alpha',
             text: 'x',
-            baseRevisionId: unknownRevisionId,
+            baseRevision: { kind: 'matches', revisionId: unknownRevisionId },
           }),
         ),
       )
@@ -341,13 +339,13 @@ const patchOperationsCases: WikiCase[] = [
     },
   ],
   /*
-   * PROJ-524: append_to_page skips the *conflict* check for baseRevisionId (append is
+   * PROJ-524: append_to_page skips the *conflict* check for the base revision (append is
    * commutative), but still must validate the id belongs to the page — same as the
    * section-addressed ops above — so a caller confused about which page it's targeting
    * gets a signal instead of silent acceptance.
    */
   [
-    "covers REST: append_to_page rejects a baseRevisionId that doesn't belong to the page",
+    "covers REST: append_to_page rejects a base revision that doesn't belong to the page",
     async (): Promise<void> => {
       const { createPage, req, slug, token } = await seedWikiPatchFixture()
       await createPage('patch-append-garbage-base', 'Patch Append Garbage Base', TWO_SECTIONS)
@@ -357,14 +355,18 @@ const patchOperationsCases: WikiCase[] = [
         requestOptionsWithBody(
           'PATCH',
           authHeaders(token, slug),
-          JSON.stringify({ op: 'append_to_page', text: 'Gamma body.', baseRevisionId: unknownRevisionId }),
+          JSON.stringify({
+            op: 'append_to_page',
+            text: 'Gamma body.',
+            baseRevision: { kind: 'matches', revisionId: unknownRevisionId },
+          }),
         ),
       )
       expect(res.status).toBe(400)
     },
   ],
   [
-    'covers REST: append_to_page accepts a stale baseRevisionId belonging to the page (staleness ignored here)',
+    'covers REST: append_to_page accepts a stale base revision belonging to the page (staleness ignored here)',
     async (): Promise<void> => {
       const { createPage, getPage, req, slug, token } = await seedWikiPatchFixture()
       await createPage('patch-append-stale-base', 'Patch Append Stale Base', TWO_SECTIONS)
@@ -387,7 +389,11 @@ const patchOperationsCases: WikiCase[] = [
         requestOptionsWithBody(
           'PATCH',
           authHeaders(token, slug),
-          JSON.stringify({ op: 'append_to_page', text: 'Appended after stale base.', baseRevisionId: revisions[0].id }),
+          JSON.stringify({
+            op: 'append_to_page',
+            text: 'Appended after stale base.',
+            baseRevision: { kind: 'matches', revisionId: revisions[0].id },
+          }),
         ),
       )
       expect(res.status).toBe(200)
@@ -397,12 +403,12 @@ const patchOperationsCases: WikiCase[] = [
   ],
   ['covers REST: set_frontmatter adds a frontmatter block to a page that had none', addFrontmatter],
   ['covers REST: set_frontmatter preserves other existing frontmatter keys', preserveOtherKeys],
-  ['covers REST: set_frontmatter with a null value removes that key', removeFrontmatterKey],
+  ['covers REST: set_frontmatter removes the keys listed in remove', removeFrontmatterKey],
   ['covers REST: set_frontmatter rejects an invalid value with a structured validation error', rejectInvalidValue],
   ['covers REST: set_frontmatter rejects an empty values map', rejectEmptyValues],
   ['covers REST: set_frontmatter flips status to deprecated in one call and search demotes it', demoteDeprecatedPage],
-  ['covers REST: set_frontmatter accepts a stale baseRevisionId belonging to the page', acceptStaleMetadataBase],
-  ["covers REST: set_frontmatter rejects a baseRevisionId that doesn't belong to the page", rejectForeignMetadataBase],
+  ['covers REST: set_frontmatter accepts a stale base revision belonging to the page', acceptStaleMetadataBase],
+  ["covers REST: set_frontmatter rejects a base revision that doesn't belong to the page", rejectForeignMetadataBase],
   ['covers MCP: set_frontmatter parity — sets a key, preserves others, over MCP', setFrontmatterViaMcp],
   [
     "covers MCP: patch_wiki_page parity — disjoint sections don't conflict, same section does",
@@ -418,8 +424,7 @@ const patchOperationsCases: WikiCase[] = [
         op: 'append_to_section',
         heading: 'Alpha',
         text: 'From MCP agent A.',
-        // oxlint-disable-next-line unicorn/no-null -- Wiki patch inputs require baseRevisionId and use JSON null when no base revision exists.
-        baseRevisionId: null,
+        baseRevision: { kind: 'no-revision' },
       })
       expect(isMcpError(okA)).toBe(false)
 
@@ -428,8 +433,7 @@ const patchOperationsCases: WikiCase[] = [
         op: 'append_to_section',
         heading: 'Beta',
         text: 'From MCP agent B.',
-        // oxlint-disable-next-line unicorn/no-null -- Wiki patch inputs require baseRevisionId and use JSON null when no base revision exists.
-        baseRevisionId: null,
+        baseRevision: { kind: 'no-revision' },
       })
       expect(isMcpError(okB)).toBe(false)
 
@@ -438,8 +442,7 @@ const patchOperationsCases: WikiCase[] = [
         op: 'append_to_section',
         heading: 'Alpha',
         text: 'From MCP agent C.',
-        // oxlint-disable-next-line unicorn/no-null -- Wiki patch inputs require baseRevisionId and use JSON null when no base revision exists.
-        baseRevisionId: null,
+        baseRevision: { kind: 'no-revision' },
       })
       const conflictError = toolError(conflict)
       expect({
@@ -453,8 +456,7 @@ const patchOperationsCases: WikiCase[] = [
         op: 'replace_section',
         heading: 'Nope',
         text: 'x',
-        // oxlint-disable-next-line unicorn/no-null -- Wiki patch inputs require baseRevisionId and use JSON null when no base revision exists.
-        baseRevisionId: null,
+        baseRevision: { kind: 'no-revision' },
       })
       const missingErr = toolError(missingHeading)
       expect({
@@ -492,7 +494,7 @@ const patchOperationsCases: WikiCase[] = [
 
 /*
  * PROJ-490: section-addressed patch operations (R8). Disjoint-section writes must
- * never conflict — that's the headline behavior a naive whole-page baseRevisionId
+ * never conflict — that's the headline behavior a naive whole-page base revision
  * check would break.
  */
 describe('wiki patch operations (PROJ-490)', () => {

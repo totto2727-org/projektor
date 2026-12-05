@@ -34,10 +34,9 @@ export const makeApiCoreHandlers = function makeApiCoreHandlers<R>(
     apiMaintenance: (): CoreReply<R> =>
       coreReply(
         'apiMaintenance',
-        Schema.Null,
+        Schema.Literal(true),
         Effect.flatMap(envSource, (env) =>
-          // oxlint-disable-next-line unicorn/no-null -- The maintenance RPC encodes success with Schema.Null.
-          runMaintenance(env).pipe(Effect.mapError(publicDomainFailure), Effect.as(null)),
+          runMaintenance(env).pipe(Effect.mapError(publicDomainFailure), Effect.as(true)),
         ),
       ),
   }

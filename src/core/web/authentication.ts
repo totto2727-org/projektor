@@ -1,5 +1,6 @@
 import { String, Predicate, Effect, Schema } from 'effect'
 
+import { listProjectsAcrossWorkspaces } from '#commands/projects.ts'
 import { getUserWorkspaces } from '#commands/user-tokens.ts'
 import { ApiError, ScopeError } from '#contracts/errors.ts'
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN } from '#contracts/http-status.ts'
@@ -8,7 +9,6 @@ import { coreFailure, coreFailureFromStatus } from '#core/contract.ts'
 import type { CoreEnvironment } from '#core/environment.ts'
 import { authenticateBrowser, BrowserAuthenticationError } from '#services/authentication.ts'
 import type { BrowserPrincipal } from '#services/authentication.ts'
-import { listProjectSummaries, projectSummaryVisibility } from '#services/projects.ts'
 
 import {
   decodeAuthSession,
@@ -24,7 +24,7 @@ import {
 import type { WebRequest, ScopeOptions, ProjectSummary, RequestScope, AuthSession } from './scope.ts'
 
 const decodeWebRequest = Schema.decodeEffect(WebRequestSchema)
-const decodeScopeOptions = Schema.decodeEffect(ScopeOptionsSchema)
+const decodeScopeOptions = Schema.decodeEffect(Schema.UndefinedOr(ScopeOptionsSchema))
 
 export const nativeRequest = function nativeRequest(input: WebRequest): Request<unknown, CfProperties> {
   const { url } = input
@@ -43,16 +43,15 @@ export const publicWebFailure = function publicWebFailure(error: unknown): unkno
 }
 
 type AuthenticatedRequestScope = Omit<RequestScope, 'auth'> & { auth: BrowserPrincipal['auth'] }
-type CatalogError = Effect.Error<ReturnType<typeof listProjectSummaries>>
 
 interface BrowserScopeRequest {
   request: Request<unknown, CfProperties>
-  selected: ScopeOptions
+  selected: ScopeOptions | undefined
 }
 
 const validateBrowserScopeRequest = function validateBrowserScopeRequest(
   input: WebRequest,
-  options: ScopeOptions,
+  options: ScopeOptions | undefined,
 ): Effect.Effect<BrowserScopeRequest, ReturnType<typeof coreFailure>> {
   return Effect.gen(function* () {
     const decoded = yield* decodeWebRequest(input).pipe(
@@ -111,14 +110,13 @@ const withBrowserAuth = function withBrowserAuth(
 export const loadBrowserScope = function loadBrowserScope(
   env: CoreEnvironment,
   input: WebRequest,
-  options: ScopeOptions = {},
+  options?: ScopeOptions,
 ): Effect.Effect<AuthenticatedRequestScope, unknown> {
   return Effect.gen(function* () {
     const { request, selected } = yield* validateBrowserScopeRequest(input, options)
     const { principal, session } = yield* readBrowserIdentity(env, request)
-    const visibility = projectSummaryVisibility(session.user.id)
-    const catalog = (archived = false): Effect.Effect<ProjectSummary[], CatalogError> =>
-      listProjectSummaries(env.DB, session.user.id, { visibility, includeArchived: archived }).pipe(
+    const catalog = (archived = false): Effect.Effect<ProjectSummary[], unknown> =>
+      listProjectsAcrossWorkspaces(session.user.id, env.DB, archived).pipe(
         Effect.map((rows) =>
           decodeProjectCatalog(rows).filter((project) =>
             session.workspaces.some(
@@ -132,8 +130,8 @@ export const loadBrowserScope = function loadBrowserScope(
     const { hint, workspace } = yield* Effect.try({
       catch: publicWebFailure,
       try: () => ({
-        hint: selected.projectHint ?? readProjectHint(url),
-        workspace: selectedWorkspace(session.workspaces, selected.workspaceHint ?? queryHint(url, 'workspace')),
+        hint: selected?.projectHint ?? readProjectHint(url),
+        workspace: selectedWorkspace(session.workspaces, selected?.workspaceHint ?? queryHint(url, 'workspace')),
       }),
     })
     const active = projects.some(

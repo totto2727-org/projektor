@@ -1,4 +1,4 @@
-import { Schema, Effect } from 'effect'
+import { Effect, Predicate, Schema } from 'effect'
 import { describe, expect, test } from 'vite-plus/test'
 
 import { env } from '#api/test/fixture-api.ts'
@@ -158,18 +158,27 @@ describe('issues KV cache', () => {
   })
 })
 describe('covers MCP endpoint', () => {
-  test('covers MCP list_issues returns { items, next } (PROJ-891); REST keeps { items, nextCursor }', async () => {
-    const { headers, workspaceId } = await seedTestData()
-    const mcpRes = await callMcpTool(workspaceId, { arguments: {}, name: 'list_issues' }, headers)
+  test('covers MCP and REST cursor field names when another issue page exists (PROJ-891)', async () => {
+    const { projectId, slug, token, userId, workspaceId } = await seedScenarioFixture()
+    const headers = authHeaders(token, slug)
+    await seedIssue(workspaceId, projectId, userId, { title: 'Earlier issue', createdAt: 1 })
+    await seedIssue(workspaceId, projectId, userId, { title: 'Later issue', createdAt: 2 })
+    const mcpRes = await callMcpTool(workspaceId, { arguments: { limit: 1 }, name: 'list_issues' }, headers)
     const mcpData = parseNativeMcpText(mcpRes.result.content[0].text, IssuePageResponse)
 
-    const restRes = await fetchNativeApi('http://localhost/api/issues', { headers })
+    const restRes = await fetchNativeApi('http://localhost/api/issues?limit=1', { headers })
     const restData = await readNativeJson(restRes, IssuePageResponse)
 
-    expect(Array.isArray(mcpData.items)).toBe(true)
-    expect('nextCursor' in mcpData).toBe(false)
-    expect(Array.isArray(restData.items)).toBe(true)
-    expect('nextCursor' in restData).toBe(true)
+    expect([mcpData.items.length, Predicate.isString(mcpData.next), 'nextCursor' in mcpData]).toStrictEqual([
+      1,
+      true,
+      false,
+    ])
+    expect([restData.items.length, Predicate.isString(restData.nextCursor), 'next' in restData]).toStrictEqual([
+      1,
+      true,
+      false,
+    ])
   })
 
   test('covers MCP get_issue by ref returns issue', async () => {

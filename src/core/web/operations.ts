@@ -42,7 +42,7 @@ export const makeWebCoreHandlers = <R>(envSource: Effect.Effect<CoreEnvironment,
   ...makeWikiCommandHandlers(envSource),
   ...makeSettingsHandlers(envSource),
   ...makeShareHandlers(envSource),
-  browserScope: (request: WebRequest, options: ScopeOptions = {}) =>
+  browserScope: (request: WebRequest, options?: ScopeOptions) =>
     Effect.flatMap(envSource, (env) =>
       coreReply('browserScope', RequestScopeSchema, loadBrowserScope(env, request, options)),
     ),

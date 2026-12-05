@@ -1,4 +1,4 @@
-import { and, eq, or } from 'drizzle-orm'
+import { and, eq, or, sql } from 'drizzle-orm'
 import { Effect, Iterable } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
@@ -99,7 +99,7 @@ const readIssueForDeletion = Effect.fn('readIssueForDeletion')(function* (
   const id = yield* resolveIssueReference(ctx, rawId, 'Issue not found')
   const idCheck = IdSchema.safeParse(id)
   if (!idCheck.success) {
-    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors, {}))
+    throw new ValidationError(validationIssues(z.flattenError(idCheck.error).formErrors))
   }
   const existing = yield* Effect.promise(async () =>
     orm
@@ -166,8 +166,11 @@ const buildIssueDeletionStatements = function buildIssueDeletionStatements(
     // ON DELETE SET NULL rows — null the referencing column instead.
     prepareQuery(
       ctx.db,
-      // oxlint-disable-next-line unicorn/no-null -- Deleting the issue must detach its surviving references.
-      orm.update(schema.agentSessions).set({ issueId: null }).where(issueSessionsInWorkspace(ctx, id)).toSQL(),
+      orm
+        .update(schema.agentSessions)
+        .set({ issueId: sql`NULL` })
+        .where(issueSessionsInWorkspace(ctx, id))
+        .toSQL(),
     ),
     ctx.db
       .prepare('UPDATE feedback SET linked_issue_id = NULL WHERE linked_issue_id = ? AND workspace_id = ?')
@@ -178,8 +181,11 @@ const buildIssueDeletionStatements = function buildIssueDeletionStatements(
      */
     prepareQuery(
       ctx.db,
-      // oxlint-disable-next-line unicorn/no-null -- Deleting the issue must detach its surviving references.
-      orm.update(schema.issues).set({ parentId: null }).where(issueChildrenInWorkspace(ctx, id)).toSQL(),
+      orm
+        .update(schema.issues)
+        .set({ parentId: sql`NULL` })
+        .where(issueChildrenInWorkspace(ctx, id))
+        .toSQL(),
     ),
   ]
 }
@@ -273,7 +279,7 @@ export const getIssuesBatch = Effect.fn('getIssuesBatch')(function* (
   }
   Iterable.forEach(result.data.refs ?? [], (ref) => {
     if (!ISSUE_REF_PATTERN.test(ref)) {
-      throw new ValidationError(validationIssues([`Invalid ref: ${ref} (expected KEY-NUMBER)`], {}))
+      throw new ValidationError(validationIssues([`Invalid ref: ${ref} (expected KEY-NUMBER)`]))
     }
   })
   const page = yield* issueQueries.getIssuesBatch(ctx.db, ctx.workspaceId, {

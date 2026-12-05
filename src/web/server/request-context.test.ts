@@ -30,15 +30,11 @@ const project: ProjectSummary = {
   key: 'ALPHA',
   slug: 'alpha-project',
   name: 'Project A',
-  // oxlint-disable-next-line unicorn/no-null -- The project DTO explicitly lacks a description.
-  description: null,
   workspace_id: 'workspace-a',
   workspace_slug: 'alpha',
   workspace_name: 'Alpha',
   open_issue_count: 3,
   backlog_issue_count: 1,
-  // oxlint-disable-next-line unicorn/no-null -- A non-archived project has a null archive time.
-  archived_at: null,
   created_at: 1,
   updated_at: 2,
 }
@@ -335,6 +331,17 @@ describe('browser catalog loading', () => {
     const scope = await load(new Request(page('/issues?projectId=project-a')))
     expect(scope.selection).toMatchObject({ kind: 'project', project: { archived_at: 42, id: 'project-a' } })
     expect(catalogReads()).toBe(2)
+  })
+
+  test<ScopeLoaderTestContext>('omits unstored project metadata from both catalog and selected scope', async ({
+    scopeFixture: { load, sqlite },
+  }) => {
+    sqlite.exec("UPDATE projects SET slug = NULL WHERE id = 'project-a'")
+    const scope = await load(new Request(page('/issues?projectId=project-a')))
+    const { slug: _slug, ...summary } = project
+    const actual = { ...summary, open_issue_count: 0, backlog_issue_count: 0 }
+    expect(scope.projects).toStrictEqual([actual])
+    expect(scope.selection).toStrictEqual({ kind: 'project', project: actual, workspace: session.workspaces[0] })
   })
 })
 

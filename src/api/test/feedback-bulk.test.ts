@@ -23,14 +23,14 @@ const mintSource = async function mintSource(
 const seedFeedbackRow = async function seedFeedbackRow(
   sourceId: string,
   { workspaceId, projectId }: Readonly<{ workspaceId: string; projectId: string }>,
-  opts: Readonly<{
+  opts?: Readonly<{
     rating?: number
     ratingScale?: string
     body?: string
     submitterLabel?: string
     status?: string
     linkedIssueId?: string
-  }> = {},
+  }>,
 ): Promise<string> {
   const id = await runTestEffect(fixtureUuid)
   await drizzle(env.DB)
@@ -40,12 +40,12 @@ const seedFeedbackRow = async function seedFeedbackRow(
       sourceId,
       workspaceId,
       projectId,
-      rating: opts.rating,
-      ratingScale: opts.ratingScale,
-      body: opts.body,
-      submitterLabel: opts.submitterLabel,
-      status: opts.status ?? 'new',
-      linkedIssueId: opts.linkedIssueId,
+      rating: opts?.rating,
+      ratingScale: opts?.ratingScale,
+      body: opts?.body,
+      submitterLabel: opts?.submitterLabel,
+      status: opts?.status ?? 'new',
+      linkedIssueId: opts?.linkedIssueId,
       createdAt: 100,
     })
     .run()

@@ -43,7 +43,7 @@ const seedPrioritizedApiFixture = async function seedPrioritizedApiFixture(): Pr
   })
 
   const getPrioritized = async function getPrioritized(
-    query: Record<string, string> = {},
+    query?: Record<string, string>,
   ): Promise<{ res: Response; body: { issues: { title: string }[] } }> {
     const qs = new URLSearchParams(query).toString()
     const res = await fetchNativeApi(`http://localhost/api/issues/prioritized${qs ? `?${qs}` : ''}`, {

@@ -29,10 +29,7 @@ const createLogoWorkspace = async function createLogoWorkspace(
     }),
     'issue',
   )
-  const share = await readAcceptanceJson(
-    await request.post(`${api}/issues/${issue.id}/share`, { data: {}, headers }),
-    'share',
-  )
+  const share = await readAcceptanceJson(await request.post(`${api}/issues/${issue.id}/share`, { headers }), 'share')
   return share.token
 }
 

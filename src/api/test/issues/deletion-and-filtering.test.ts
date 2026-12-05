@@ -132,7 +132,7 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
     expect(toolError(res)?.fields?.assigneeId).toBeDefined()
   })
 
-  test('covers MCP update_issue null clears the assignee without a membership check', async () => {
+  test('covers MCP update_issue explicitly clearing the assignee without a membership check', async () => {
     const { mcpCall, projectId, slug, token, workspaceId } = await seedOwnerMcpFixture()
     const assignee = await seedUser('proj785-mcp-clear@example.com')
     await seedMember(workspaceId, assignee.id)
@@ -143,8 +143,7 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
     const { id } = parseNativeMcpText(readNativeMcpResultText(createResp.result), IdResponse)
 
     const res = await mcpCall({
-      // oxlint-disable-next-line unicorn/no-null -- An explicit MCP clear bypasses assignee membership validation.
-      arguments: { assigneeId: null, id },
+      arguments: { clear: ['assigneeId'], id },
       name: 'update_issue',
     })
     expect(res.error).toBeUndefined()
@@ -152,17 +151,14 @@ describe('issues — assignee workspace membership (PROJ-785)', () => {
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
     })
-    const issue = await readNativeJson(
-      getRes,
-      Schema.Struct({ assignee_id: Schema.Union([Schema.String, Schema.Null]) }),
-    )
-    expect(issue.assignee_id).toBeNull()
+    const issue = await readNativeJson(getRes, Schema.Struct({ assignee_id: Schema.optionalKey(Schema.String) }))
+    expect(issue).not.toHaveProperty('assignee_id')
   })
 })
 describe('covers PROJ-920: MCP tool arguments are type-checked before the handler runs', () => {
   beforeAll(raiseCatalogRateLimit)
 
-  test('keeps group and project clear values flowing through MCP', async () => {
+  test('explicitly clears group descriptions and project WIP overrides through MCP', async () => {
     const testFixture = await seedFixture({ role: 'owner' })
     const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
     const project = await seedProject(testFixture.workspace.id)
@@ -175,8 +171,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     expect(toolError(setDescription)).toBeUndefined()
     const clearDescription = await rpc(testFixture.workspace.id, headers, {
       name: 'update_group',
-      // oxlint-disable-next-line unicorn/no-null -- An explicit update clears the persisted group description.
-      arguments: { description: null, id: groupId },
+      arguments: { clear: ['description'], id: groupId },
     })
     expect(toolError(clearDescription)).toBeUndefined()
     const group = await env.DB.prepare('SELECT description FROM user_groups WHERE id = ?')
@@ -191,8 +186,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
 
     const projectClear = await rpc(testFixture.workspace.id, headers, {
       name: 'update_project',
-      // oxlint-disable-next-line unicorn/no-null -- An explicit update clears the stored project work-in-progress limit.
-      arguments: { agentWipLimit: null, id: project.id },
+      arguments: { clear: ['agentWipLimit'], id: project.id },
     })
 
     const projectRow = await env.DB.prepare('SELECT agent_wip_limit FROM projects WHERE id = ?')
@@ -202,7 +196,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
     expect(projectRow?.agent_wip_limit).toBeNull()
   })
 
-  test('accepts nullable create_issue fields declared by the MCP schema', async () => {
+  test('accepts create_issue without optional issue references', async () => {
     const testFixture = await seedFixture({ role: 'owner' })
     const headers = authHeaders(testFixture.token, testFixture.workspace.slug)
     const project = await seedProject(testFixture.workspace.id)
@@ -210,13 +204,7 @@ describe('covers PROJ-920: MCP tool arguments are type-checked before the handle
       name: 'create_issue',
       arguments: {
         projectId: project.id,
-        title: 'Nullable create inputs',
-        // oxlint-disable-next-line unicorn/no-null -- The create tool declares the supplied status ID nullable.
-        statusId: null,
-        // oxlint-disable-next-line unicorn/no-null -- The create tool declares the supplied parent ID nullable.
-        parentId: null,
-        // oxlint-disable-next-line unicorn/no-null -- The create tool declares the supplied type ID nullable.
-        typeId: null,
+        title: 'Without optional references',
       },
     })
     expect(toolError(res)).toBeUndefined()

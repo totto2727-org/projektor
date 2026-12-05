@@ -17,7 +17,7 @@ const wikiOutlineWindow = z.object({
   totalChars: z.number(),
   outline: z.array(z.string()),
   next: z.string().optional(),
-  revisionId: z.string().nullable(),
+  revisionId: z.string().optional(),
 })
 const missingSection = z.object({
   sectionFound: z.boolean(),
@@ -80,7 +80,7 @@ interface McpWindowFixture {
 const call = async function call(
   scenario: McpWindowFixture,
   name: string,
-  args: Record<string, unknown> = {},
+  args?: Record<string, unknown>,
 ): Promise<Rpc> {
   const res = await fetchNativeApi(
     `http://localhost/mcp/${scenario.fixture.workspaceId}`,
@@ -292,7 +292,7 @@ describe('wiki MCP windows', () => {
     expect(first.content).toHaveLength(40)
     expect(first.totalChars).toBe(content.length)
     expect(first.outline).toStrictEqual(['# Intro', '## Details'])
-    expect(first).toHaveProperty('revisionId')
+    expect(first).not.toHaveProperty('revisionId')
 
     await expect(readWikiTail(scenario, slug, first)).resolves.toBe(content)
   })

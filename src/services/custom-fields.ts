@@ -1,6 +1,6 @@
-import { and, asc, eq, getTableColumns, inArray, isNull, or, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
-import { Iterable, Predicate, Option } from 'effect'
+import { Iterable, Predicate } from 'effect'
 import type { Effect } from 'effect'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
@@ -17,17 +17,22 @@ export interface CustomFieldValue {
   value: string
 }
 
-type CustomFieldDefinition = Omit<typeof schema.customFieldDefinitions.$inferSelect, 'options'> & {
-  options: unknown
+type CustomFieldDefinition = Omit<typeof schema.customFieldDefinitions.$inferSelect, 'projectId' | 'options'> & {
+  projectId?: string
+  options?: unknown
 }
 
-const definitionColumns = getTableColumns(schema.customFieldDefinitions)
-const selectedDefinition = {
-  ...definitionColumns,
-  options: sql`${definitionColumns.options}`.mapWith((value: string): unknown =>
-    // oxlint-disable-next-line unicorn/no-null -- Custom field definitions expose null options for legacy empty values.
-    isNonEmptyText(value) ? JSON.parse(value) : null,
-  ),
+const readDefinition = function readDefinition({
+  projectId,
+  options,
+  ...definition
+}: typeof schema.customFieldDefinitions.$inferSelect): CustomFieldDefinition {
+  const parsedOptions: unknown = isNonEmptyText(options) ? JSON.parse(options) : undefined
+  return {
+    ...definition,
+    ...(Predicate.isNotNullish(projectId) ? { projectId } : undefined),
+    ...(Predicate.isNotNullish(parsedOptions) ? { options: parsedOptions } : undefined),
+  }
 }
 
 export { inChunks } from './commands/sql.ts'
@@ -35,30 +40,27 @@ export { inChunks } from './commands/sql.ts'
 export const listCustomFieldDefs = function listCustomFieldDefs(
   db: D1Database,
   workspaceId: string,
-  { projectId, visibility }: { projectId?: string | null; visibility?: SQL } = {},
+  options?: { projectId?: string; visibility?: SQL },
 ): Effect.Effect<CustomFieldDefinition[], DataQueryError> {
   return queryEffect('listCustomFieldDefs', async () => {
+    const projectId = options?.projectId
+    const visibility = options?.visibility
     const orm = drizzle(db, { schema })
     const conditions: (SQL | undefined)[] = [eq(schema.customFieldDefinitions.workspaceId, workspaceId)]
     if (visibility) {
       conditions.push(or(isNull(schema.customFieldDefinitions.projectId), visibility))
     }
-    const projectFilter = Option.fromUndefinedOr(projectId)
-    if (Option.isSome(projectFilter)) {
+    if (Predicate.isNotNullish(projectId)) {
       conditions.push(
-        Predicate.isNullish(projectFilter.value)
-          ? isNull(schema.customFieldDefinitions.projectId)
-          : or(
-              isNull(schema.customFieldDefinitions.projectId),
-              eq(schema.customFieldDefinitions.projectId, projectFilter.value),
-            ),
+        or(isNull(schema.customFieldDefinitions.projectId), eq(schema.customFieldDefinitions.projectId, projectId)),
       )
     }
-    return orm
-      .select(selectedDefinition)
+    const rows = await orm
+      .select()
       .from(schema.customFieldDefinitions)
       .where(and(...conditions))
       .orderBy(asc(schema.customFieldDefinitions.createdAt))
+    return rows.map((row) => readDefinition(row))
   })
 }
 
@@ -90,15 +92,21 @@ export const batchLoadCustomFields = function batchLoadCustomFields(
           ),
         ),
     )
-    const byIssue: Record<string, CustomFieldValue[]> = {}
+    const byIssue = new Map<string, CustomFieldValue[]>()
     Iterable.forEach(rows, (row) => {
-      ;(byIssue[row.issueId] ??= []).push({
+      const field = {
         key: row.key,
         label: row.label,
         type: row.type,
         value: row.value,
-      })
+      }
+      const fields = byIssue.get(row.issueId)
+      if (Predicate.isNullish(fields)) {
+        byIssue.set(row.issueId, [field])
+      } else {
+        fields.push(field)
+      }
     })
-    return byIssue
+    return Object.fromEntries(byIssue)
   })
 }

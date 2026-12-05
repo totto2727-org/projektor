@@ -42,8 +42,13 @@ export const GetAttachmentSchema = z.object({ id: z.string().nonempty() })
 
 export const DeleteAttachmentSchema = z.object({ id: z.string().nonempty() })
 
+const AttachmentReviewAction = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('set'), status: z.enum(REVIEW_STATUSES) }),
+  z.strictObject({ kind: z.literal('clear') }),
+])
+
 export const SetAttachmentReviewStatusSchema = objectInOrder([
   ['issueId', z.string().nonempty()],
   ['attachmentId', z.string().nonempty()],
-  ['status', z.enum(REVIEW_STATUSES).nullable()],
+  ['action', AttachmentReviewAction],
 ])

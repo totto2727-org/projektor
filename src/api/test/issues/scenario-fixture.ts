@@ -130,9 +130,7 @@ export const seedPrioritizedMcpFixture = async function seedPrioritizedMcpFixtur
     role: 'owner',
   })
 
-  const callPrioritized = async function callPrioritized(
-    args: Record<string, unknown> = {},
-  ): Promise<PrioritizedMcpReply> {
+  const callPrioritized = async function callPrioritized(args?: Record<string, unknown>): Promise<PrioritizedMcpReply> {
     const res = await fetchNativeApi(
       `http://localhost/mcp/${workspaceId}`,
       nativeMcpRequest('tools/call', { arguments: args, name: 'get_prioritized_issues' }, authHeaders(token, slug)),

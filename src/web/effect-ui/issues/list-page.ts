@@ -8,7 +8,7 @@ import { Button } from 'effect/ui/kit'
 import { MAX_ISSUE_BODY_LENGTH, MAX_ISSUE_TITLE_LENGTH } from '#contracts/issue-limits.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { ReviewTargetSchema } from '#contracts/review-targets.ts'
-import { StatusesSchema } from '#contracts/web-schemas/issues.ts'
+import { IssueSchema, StatusesSchema } from '#contracts/web-schemas/issues.ts'
 import { ProjectCatalogSchema, WorkspaceMembershipSchema } from '#core/web/scope.ts'
 import {
   ReviewQueueNavigation,
@@ -24,16 +24,10 @@ import { issueControl, issueSubmit } from './styles.ts'
 import { IssueWorkflow, WorkflowRows } from './workflow-page.ts'
 import { workflowLocation, WorkflowSort, workflowSortOptions } from './workflow.ts'
 
-const Model = Schema.Struct({})
 const ListRow = Schema.Struct({
-  id: Schema.String,
+  ...Struct.pick(IssueSchema.fields, ['id', 'number', 'title', 'project_key', 'priority', 'status_name']),
   workspaceSlug: Schema.String,
-  number: Schema.Number,
-  title: Schema.String,
-  project_key: Schema.NullOr(Schema.String),
-  priority: Schema.String,
-  status_name: Schema.NullOr(Schema.String),
-  reviewTargets: Schema.optional(Schema.Array(ReviewTargetSchema)),
+  reviewTargets: Schema.optionalKey(Schema.Array(ReviewTargetSchema)),
 })
 const ListProps = Schema.Struct({
   brandName: Schema.String,
@@ -53,7 +47,7 @@ const ListProps = Schema.Struct({
   statuses: StatusesSchema,
   status: Schema.optional(Schema.String),
   priority: Schema.optional(Schema.String),
-  next: Schema.optional(Schema.String),
+  next: Schema.optionalKey(Schema.String),
   reviewQueue: Schema.optional(ReviewQueueProps),
 })
 export type IssueListProps = typeof ListProps.Type
@@ -63,10 +57,10 @@ const viewName = { list: 'List', board: 'Board', backlog: 'Backlog' }
 const IssueNavigation = Html.component({
   name: 'ProjektorIssueNavigation',
   props: Schema.Struct({ workspaceSlug: Schema.optional(Schema.String), current: ListProps.fields.current }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { workspaceSlug, current } = html.props
@@ -89,10 +83,10 @@ const IssueNavigation = Html.component({
 const IssueTable = Html.component({
   name: 'ProjektorIssueTable',
   props: Schema.Struct({ title: Schema.String, issues: Schema.Array(ListRow) }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const headings = ['Reference', 'Title', 'Priority', 'Status'].map((name) =>
@@ -135,10 +129,10 @@ const IssueFilter = Html.component({
     current: Schema.optional(Schema.String),
     options: FilterOptions,
   }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { name, label, all, current, options } = html.props
@@ -173,10 +167,10 @@ const IssueFilters = Html.component({
       'reviewQueue',
     ]),
   ),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { workspaceSlug, projectId, projects, statuses, status, priority, view, sort, reviewQueue } = html.props
@@ -232,10 +226,10 @@ const IssueFilters = Html.component({
 const IssueViews = Html.component({
   name: 'ProjektorIssueViews',
   props: ListProps.mapFields(Struct.pick(['views', 'view'])),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { view, views } = html.props
@@ -253,10 +247,10 @@ const IssueViews = Html.component({
 const IssueResults = Html.component({
   name: 'ProjektorIssueResults',
   props: ListProps,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { workspaceSlug, projectId, current, title, issues, view, workflowRows, statuses } = html.props
@@ -276,10 +270,10 @@ const IssueResults = Html.component({
 const IssueCreate = Html.component({
   name: 'ProjektorIssueCreate',
   props: ListProps.mapFields(Struct.pick(['workspaceSlug', 'projectId', 'projects'])),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { workspaceSlug, projectId, projects } = html.props
@@ -324,10 +318,10 @@ const IssueCreate = Html.component({
 const PickIssueProject = Html.component({
   name: 'ProjektorPickIssueProject',
   props: Schema.Struct({ choices: ProjectCatalogSchema, view: IssueViewSchema }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const options = html.props.choices.map(({ id, name, workspace_name }) =>
@@ -358,10 +352,10 @@ const PickIssueProject = Html.component({
 export const IssueListPage = Html.component({
   name: 'ProjektorIssueListPage',
   props: ListProps,
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: ({ props }) => [Head.title(`${props.title} · ${props.brandName}`), HtmlHead.lang('en')],
   view: (html) => {

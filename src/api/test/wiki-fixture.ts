@@ -1,4 +1,4 @@
-import { String } from 'effect'
+import { Predicate, String } from 'effect'
 import { assert, expect } from 'vite-plus/test'
 
 import { HTTP_CREATED } from '#contracts/http-status.ts'
@@ -16,7 +16,7 @@ const fixtureEpochSeconds = 1000
 type WikiPageRowFixtureInput = Readonly<{
   pageSlug: string
   pageWorkspaceId: string
-  projectId: string | null
+  projectId?: string
   title: string
 }>
 
@@ -35,13 +35,14 @@ export const seedWikiApiFixture = async function seedWikiApiFixture(): Promise<
     pageSlug,
     title,
   }: WikiPageRowFixtureInput): Promise<void> {
+    const projectIdParams = Predicate.isNotNullish(projectId) ? [projectId] : []
     await env.DB.prepare(
-      "INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content, created_by_id, updated_by_id, created_at, updated_at, tags, owners, is_template) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', 0)",
+      `INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content, created_by_id, updated_by_id, created_at, updated_at, tags, owners, is_template) VALUES (?, ?, ${projectIdParams.length ? '?' : 'NULL'}, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', 0)`,
     )
       .bind(
         pageSlug,
         pageWorkspaceId,
-        projectId,
+        ...projectIdParams,
         pageSlug,
         title,
         'body',

@@ -15,7 +15,12 @@ import { readNativeJson, IdResponse, IdAndSlugResponse } from './response-json.t
 
 const LinkedWikiPage = Schema.Struct({ id: Schema.String, title: Schema.String, url: Schema.String })
 
-const WikiAttachment = Schema.Struct({ wikiPage: Schema.Unknown })
+const WikiAttachment = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.String,
+  wikiPage: Schema.optionalKey(LinkedWikiPage),
+})
+const WikiAttachments = Schema.Array(WikiAttachment)
 
 const createWikiPage = async function createWikiPage(headers: Record<string, string>): Promise<string> {
   const res = await fetchNativeApi(
@@ -276,12 +281,10 @@ const wikiReferenceLifecycle: [title: string, run: () => Promise<void>][] = [
       const listRes = await fetchNativeApi(`http://localhost/api/files?entityType=issue&entityId=${entityId}`, {
         headers: authHeaders(token, slug),
       })
-      const list = await readNativeJson(
-        listRes,
-        Schema.Array(Schema.Struct({ kind: Schema.String, wikiPage: Schema.Unknown })).pipe(Schema.mutable),
-      )
+      const list = await readNativeJson(listRes, WikiAttachments)
       const entry = list.find((link) => link.kind === 'wiki_ref')
-      expect(entry?.wikiPage).toBeNull()
+      assert.isDefined(entry)
+      expect(entry).not.toHaveProperty('wikiPage')
     },
   ],
 
@@ -316,12 +319,7 @@ const wikiReferenceLifecycle: [title: string, run: () => Promise<void>][] = [
       const listRes = await fetchNativeApi(`http://localhost/api/files?entityType=issue&entityId=${entityId}`, {
         headers: adminHeaders,
       })
-      const list = await readNativeJson(
-        listRes,
-        Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String, wikiPage: Schema.Unknown })).pipe(
-          Schema.mutable,
-        ),
-      )
+      const list = await readNativeJson(listRes, WikiAttachments)
       const trashedEntry = list.find((link) => link.kind === 'wiki_ref')
       assert.isDefined(trashedEntry)
       /*
@@ -329,7 +327,7 @@ const wikiReferenceLifecycle: [title: string, run: () => Promise<void>][] = [
        * existing "unavailable ref" case (a non-visible/deleted page), not resolve full
        * title/url details for a page the user can no longer see live.
        */
-      expect(trashedEntry.wikiPage).toBeNull()
+      expect(trashedEntry).not.toHaveProperty('wikiPage')
 
       await resetRateLimits()
       const metadata = await mcpToolResult(
@@ -337,7 +335,7 @@ const wikiReferenceLifecycle: [title: string, run: () => Promise<void>][] = [
         { name: 'get_attachment', arguments: { id: trashedEntry.id } },
         WikiAttachment,
       )
-      expect(metadata.wikiPage).toBeNull()
+      expect(metadata).not.toHaveProperty('wikiPage')
 
       await purgeExpiredWikiPage(wikiPageId, adminHeaders)
 

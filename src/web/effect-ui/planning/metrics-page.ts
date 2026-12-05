@@ -33,10 +33,10 @@ const textOrMissing = (value: number | undefined): string => (Predicate.isNullis
 const DataTable = Html.component({
   name: 'ProjektorMetricsTable',
   props: TableProps,
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { title, columns, rows } = html.props
@@ -70,7 +70,7 @@ const DataTable = Html.component({
 
 type Metrics = typeof MetricsSchema.Type
 type Distribution = Metrics['leadTime']
-const distribution = (label: string, data: Distribution, format: (value: number | null) => string): string[] => [
+const distribution = (label: string, data: Distribution, format: (value: number | undefined) => string): string[] => [
   label,
   String(data.count),
   format(data.avg),
@@ -187,10 +187,10 @@ export const MetricsPage = Html.component({
       }),
     ),
   }),
-  model: Schema.Struct({}),
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   head: ({ props }) => [Head.title(`Metrics · ${props.projectName} · Projektor`), HtmlHead.lang('en')],
   view: (html) => {

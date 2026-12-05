@@ -27,21 +27,20 @@ export {
  * @param {D1Database} db Database that stores workspaces and memberships.
  * @param {string} userId User requesting consent.
  * @param {string} workspaceId Workspace selected for the grant.
- * @returns {Promise<ConsentWorkspace | null>} The workspace and member role, or null when either is missing.
+ * @returns {Promise<ConsentWorkspace | undefined>} The workspace and member role, if both exist.
  */
 export const lookupConsentWorkspace = async function lookupConsentWorkspace(
   db: D1Database,
   userId: string,
   workspaceId: string,
-): Promise<ConsentWorkspace | null> {
+): Promise<ConsentWorkspace | undefined> {
   const row = await db
     .prepare(`SELECT w.id, w.name, w.slug, m.role
     FROM workspaces w LEFT JOIN workspace_members m ON m.workspace_id = w.id AND m.user_id = ? WHERE w.id = ?`)
     .bind(userId, workspaceId)
     .first<{ id: string; name: string; slug: string; role: string | null }>()
   if (!isNonEmptyText(row?.role)) {
-    // oxlint-disable-next-line unicorn/no-null -- Core consent replies encode missing membership as JSON null.
-    return null
+    return undefined
   }
   return fieldsInOrder([
     ['id', row.id],

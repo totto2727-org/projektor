@@ -77,13 +77,13 @@ const fixture = function fixture(): ReturnType<typeof createTestDatabase> & Rate
   }
   return { ...database, env, apiEnv, handlers, increment, idFromName }
 }
-const request = (headers: HeadersInit = {}): Request<unknown, CfProperties> =>
+const request = (headers?: HeadersInit): Request<unknown, CfProperties> =>
   new Request('https://example.test/api/issues', { headers })
 
 const callApi = async (incoming: Request, env: ApiEnv): Promise<Response> => {
   const handler = Effect.succeed(HttpServerResponse.jsonUnsafe({ ok: true })).pipe(
     rateLimitMiddleware,
-    Effect.provideService(ApiRequest, { request: incoming, env, executionCtx: { props: {} } }),
+    Effect.provideService(ApiRequest, { request: incoming, env, executionCtx: { props: undefined } }),
   )
   const handle = HttpEffect.toWebHandler(handler)
   return handle(incoming)
@@ -280,8 +280,8 @@ describe('rate limits through the API binding', () => {
       decodeCoreReply(RateLimitResult, testFixture.handlers.apiCheckRateLimit(input))
     const allowedReply = await runTestEffect(testFixture.handlers.apiCheckRateLimit(input))
     const received = Effect.succeed(allowedReply)
-    const originalWire = Schema.NullOr(Schema.Struct({ retryAfter: Schema.Number }))
-    await expect(runTestEffect(decodeCoreReply(originalWire, received))).resolves.toBeNull()
+    const wireValue = decodeCoreReply(Schema.Unknown, received)
+    await expect(runTestEffect(wireValue)).resolves.toHaveProperty('_tag', 'None')
     await expect(runTestEffect(decodeCoreReply(RateLimitResult, received))).resolves.toStrictEqual(Option.none())
     await expect(runTestEffect(checkLimit())).resolves.toStrictEqual(Option.some({ retryAfter: 55 }))
     expect(testFixture.increment).toHaveBeenCalledWith('ip:127.0.0.1', 60, 185)

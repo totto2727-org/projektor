@@ -72,13 +72,13 @@ const createIssueSeeder =
         body,
         priority: values.priority ?? 'medium',
         // SQLite treats unbound parameters as SQL NULL.
-        ...(Predicate.isNotNullish(assigneeId) ? { assigneeId } : {}),
-        ...(Predicate.isNotNullish(parentId) ? { parentId } : {}),
-        ...(Predicate.isNotNullish(typeId) ? { typeId } : {}),
-        ...(Predicate.isNotNullish(statusId) ? { statusId } : {}),
+        ...(Predicate.isNotNullish(assigneeId) ? { assigneeId } : undefined),
+        ...(Predicate.isNotNullish(parentId) ? { parentId } : undefined),
+        ...(Predicate.isNotNullish(typeId) ? { typeId } : undefined),
+        ...(Predicate.isNotNullish(statusId) ? { statusId } : undefined),
         createdAt: values.createdAt ?? DEFAULT_ISSUE_TIMESTAMP,
         updatedAt: values.updatedAt ?? DEFAULT_ISSUE_TIMESTAMP,
-        ...(Predicate.isNotNullish(completedAt) ? { completedAt } : {}),
+        ...(Predicate.isNotNullish(completedAt) ? { completedAt } : undefined),
       })
     sqlite
       .prepare('INSERT INTO issues_fts (issue_id,workspace_id,title,body) VALUES (?,?,?,?)')

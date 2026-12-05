@@ -5,6 +5,7 @@ import { Iterable, Effect, Schema, String, Predicate } from 'effect'
 
 import { sanitizeFtsQuery } from '#commands/sql.ts'
 import { readWikiDraftState } from '#commands/wiki-drafts.ts'
+import { wikiRowFreshness as freshness } from '#commands/wiki-freshness.ts'
 import { ApiError, ScopeError } from '#contracts/errors.ts'
 import { HTTP_FORBIDDEN, HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -35,10 +36,9 @@ import {
   visibleProjectPredicate,
 } from './data-context.ts'
 import type { RequestScope } from './scope.ts'
-import { pageFreshness as freshness, readAuthorizedWikiPage } from './wiki-policy.ts'
+import { readAuthorizedWikiPage } from './wiki-policy.ts'
 
 type Seed = typeof WikiSeedDataSchema.Type
-type WikiPageData = Seed & Required<Pick<Seed, 'draftRevision'>>
 
 const wikiFilterStatus = Schema.String.pipe(
   Schema.decodeTo(Schema.Literals(['draft', 'current', 'stale', 'deprecated'])),
@@ -87,8 +87,8 @@ const readWikiFilters = function readWikiFilters({
   filterTags,
 }: ReturnType<typeof wikiRouteInput>): Effect.Effect<Effect.Success<ReturnType<typeof decodeWikiFilters>>, ApiError> {
   return decodeWikiFilters({
-    ...(filterType ? { type: filterType } : {}),
-    ...(filterStatus ? { status: filterStatus } : {}),
+    ...(filterType ? { type: filterType } : undefined),
+    ...(filterStatus ? { status: filterStatus } : undefined),
     ...(filterTags
       ? {
           tags: filterTags
@@ -96,7 +96,7 @@ const readWikiFilters = function readWikiFilters({
             .map((tag) => tag.trim())
             .filter(Boolean),
         }
-      : {}),
+      : undefined),
   }).pipe(
     Effect.mapError(() => new ApiError({ kind: 'http', status: HTTP_BAD_REQUEST, message: 'Invalid wiki filters.' })),
   )
@@ -128,7 +128,7 @@ const wikiQueryVisibility = function wikiQueryVisibility(
 const wikiTree = function wikiTree(
   treeRows: Effect.Success<ReturnType<typeof wikiData.listWikiTreeRows>>,
 ): Seed['tree'] {
-  const nodes = new Map<string, { node: Seed['tree'][number]; parentId: string | null }>()
+  const nodes = new Map<string, { node: Seed['tree'][number]; parentId: string | undefined }>()
   Iterable.forEach(treeRows, (item) => {
     nodes.set(item.id, {
       parentId: item.parentId,
@@ -157,7 +157,7 @@ const wikiTree = function wikiTree(
 const wikiPageSnapshot = function wikiPageSnapshot(
   { db, workspace, page }: Effect.Success<ReturnType<typeof readAuthorizedWikiPage>>,
   now: number,
-): Effect.Effect<WikiPageData['page'], ApiError> {
+): Effect.Effect<typeof Page.Type, ApiError> {
   return Effect.gen(function* () {
     const revisionId = yield* wikiData
       .getLatestWikiRevisionId(db, workspace.id, page.id)
@@ -215,7 +215,7 @@ const readPersonalDraft = function readPersonalDraft(
 const searchWikiPages = function searchWikiPages(
   search: ReturnType<typeof wikiData.searchWiki>,
   now: number,
-): Effect.Effect<WikiPageData['searchResults'], ApiError> {
+): Effect.Effect<Seed['searchResults'], ApiError> {
   return search.pipe(
     Effect.map((rows) =>
       rows.map((item: wikiData.WikiSearchResult) => ({
@@ -231,7 +231,7 @@ const searchWikiPages = function searchWikiPages(
 const wikiProjectOptions = function wikiProjectOptions(
   projects: RequestScope['projects'],
   workspaceSlug: string,
-): WikiPageData['projects'] {
+): Seed['projects'] {
   return projects
     .filter((project) => project.workspace_slug === workspaceSlug)
     .map((project) => ({
@@ -268,7 +268,7 @@ const wikiReadContext = function wikiReadContext(
     const visibility = yield* wikiPageVisibility(scope, workspaceId, projectId)
     const now = currentEpochSeconds()
     const options = {
-      ...(projectId ? { projectId, includeWorkspacePages: true } : {}),
+      ...(projectId ? { projectId, includeWorkspacePages: true } : undefined),
       visibility,
     }
 
@@ -288,7 +288,7 @@ export const loadWikiData = function loadWikiData(
   env: CoreEnvironment,
   scope: RequestScope,
   { url, slug }: { url: URL; slug?: string },
-): Effect.Effect<WikiPageData, ApiError | ScopeError> {
+): Effect.Effect<Seed, ApiError | ScopeError> {
   return Effect.gen(function* () {
     const { workspaceId, workspaceSlug, db, route, projectId, visibility, now, options, filters } =
       yield* wikiReadContext(env, scope, { url, slug })
@@ -354,13 +354,10 @@ export const loadWikiData = function loadWikiData(
       { concurrency: 4 },
     )
     return {
-      // oxlint-disable-next-line unicorn/no-null -- The wiki index RPC includes a null page when no slug was requested.
-      page: page ?? null,
+      page,
       ...collections,
-      // oxlint-disable-next-line unicorn/no-null -- The wiki RPC includes a null draft when no personal draft is available.
-      draft: draftResult.state?.draft ?? null,
-      // oxlint-disable-next-line unicorn/no-null -- The wiki RPC includes a null revision when no draft head is available.
-      draftRevision: draftResult.state?.revision ?? null,
+      draft: draftResult.state?.kind === 'found' ? draftResult.state.draft : undefined,
+      draftRevision: draftResult.state?.revision,
       draftStatus: draftResult.status,
       projects: wikiProjectOptions(scope.projects, workspaceSlug),
       workspaceSlug,

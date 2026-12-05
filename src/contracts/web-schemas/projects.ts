@@ -7,7 +7,11 @@ const MIN_NON_EMPTY_LENGTH = 1
 
 const NonEmptyString = Schema.String.check(Schema.isMinLength(MIN_NON_EMPTY_LENGTH))
 // Keep the project-key check at runtime and preserve the existing schema output.
-const ProjectKey = Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9]{0,9}$/u, { toJsonSchema: () => [{}, true] }))
+const ProjectKey = Schema.String.check(
+  Schema.makeFilter((key) => /^[A-Z][A-Z0-9]{0,9}$/u.test(key), {
+    expected: 'a string matching the RegExp ^[A-Z][A-Z0-9]{0,9}$',
+  }),
+)
 const ProjectName = Schema.String.check(
   Schema.isMinLength(MIN_NON_EMPTY_LENGTH),
   Schema.isMaxLength(MAX_PROJECT_NAME_LENGTH),
@@ -34,9 +38,8 @@ export type UpdateDescriptionInput = typeof UpdateDescriptionInputSchema.Type
 export const ArchiveProjectInputSchema = structInOrder([
   ['workspaceSlug', NonEmptyString],
   ['projectId', NonEmptyString],
-  ['archived', Schema.Boolean],
+  ['operation', Schema.Literals(['archive', 'restore'])],
 ])
-export type ArchiveProjectInput = typeof ArchiveProjectInputSchema.Type
 
 export const CreatedProjectSchema = structInOrder([
   ['id', NonEmptyString],
@@ -52,14 +55,14 @@ export const ProjectSummarySchema = structInOrder([
   ['id', NonEmptyString],
   ['name', Schema.String],
   ['key', NonEmptyString],
-  ['slug', Schema.NullOr(Schema.String)],
-  ['description', Schema.NullOr(Schema.String)],
+  ['slug', Schema.optionalKey(Schema.String)],
+  ['description', Schema.optionalKey(Schema.String)],
   ['workspace_id', NonEmptyString],
   ['workspace_name', Schema.String],
   ['workspace_slug', NonEmptyString],
   ['open_issue_count', Schema.Number],
   ['backlog_issue_count', Schema.Number],
-  ['archived_at', Schema.NullOr(Schema.Number)],
+  ['archived_at', Schema.optionalKey(Schema.Number)],
   ['created_at', Schema.Number],
   ['updated_at', Schema.Number],
 ])
@@ -70,9 +73,9 @@ export const ProjectSchema = structInOrder([
   ['id', NonEmptyString],
   ['name', Schema.String],
   ['key', NonEmptyString],
-  ['slug', Schema.NullOr(Schema.String)],
-  ['description', Schema.NullOr(Schema.String)],
-  ['archivedAt', Schema.NullOr(Schema.Number)],
+  ['slug', Schema.optionalKey(Schema.String)],
+  ['description', Schema.optionalKey(Schema.String)],
+  ['archivedAt', Schema.optionalKey(Schema.Number)],
   ['workspaceId', NonEmptyString],
   ['createdAt', Schema.Number],
   ['updatedAt', Schema.Number],
@@ -83,10 +86,10 @@ export const RecentIssueSchema = structInOrder([
   ['id', NonEmptyString],
   ['number', Schema.Number],
   ['title', Schema.String],
-  ['project_key', Schema.NullOr(Schema.String)],
-  ['status_name', Schema.NullOr(Schema.String)],
-  ['status_key', Schema.NullOr(Schema.String)],
-  ['status_category', Schema.NullOr(Schema.String)],
+  ['project_key', Schema.optionalKey(Schema.String)],
+  ['status_name', Schema.optionalKey(Schema.String)],
+  ['status_key', Schema.optionalKey(Schema.String)],
+  ['status_category', Schema.optionalKey(Schema.String)],
   ['updated_at', Schema.Number],
 ])
 export type RecentIssue = typeof RecentIssueSchema.Type

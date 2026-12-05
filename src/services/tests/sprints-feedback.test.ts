@@ -42,15 +42,9 @@ describe('sprint and feedback database read models', () => {
     expect(rows.map((row) => row.id)).toStrictEqual(['s1', 's2'])
     expect(rows[0]).toStrictEqual({
       createdAt: 10,
-      // oxlint-disable-next-line unicorn/no-null -- The planned sprint has no persisted end date.
-      endDate: null,
-      // oxlint-disable-next-line unicorn/no-null -- The sprint row includes its unset goal.
-      goal: null,
       id: 's1',
       name: 'Earlier',
       projectId: 'pa',
-      // oxlint-disable-next-line unicorn/no-null -- The planned sprint has no persisted start date.
-      startDate: null,
       status: 'planned',
       updatedAt: 11,
       workspaceId: 'wa',

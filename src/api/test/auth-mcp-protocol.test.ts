@@ -65,14 +65,10 @@ const rejectUnknownWorkspace = async (): Promise<void> => {
   const missingSlug = `nonexistent-${String.takeLeft(await runTestEffect(fixtureUuid), 8)}`
   const res = await fetchNativeApi(
     `http://localhost/mcp/${missingId}`,
-    nativeMcpRequest(
-      'tools/list',
-      {},
-      {
-        Authorization: `Bearer ${fixture.token}`,
-        'X-Workspace-Slug': missingSlug,
-      },
-    ),
+    nativeMcpRequest('tools/list', undefined, {
+      Authorization: `Bearer ${fixture.token}`,
+      'X-Workspace-Slug': missingSlug,
+    }),
   )
   expect(res.status).toBe(404)
 }
@@ -132,13 +128,16 @@ describe('authentication before MCP decoding', () => {
     const url = `http://localhost/mcp/${workspaceId}`
     const body = '{malformed'
 
-    const unauthenticated = await fetchNativeApi(url, { ...nativeMcpRequest('tools/list', {}), body })
+    const unauthenticated = await fetchNativeApi(url, { ...nativeMcpRequest('tools/list'), body })
     expect(unauthenticated.status).toBe(401)
     expect(unauthenticated.headers.get('WWW-Authenticate')).toContain(
       `resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp/${workspaceId}"`,
     )
 
-    const authenticated = await fetchNativeApi(url, { ...nativeMcpRequest('tools/list', {}, ownerHeaders), body })
+    const authenticated = await fetchNativeApi(url, {
+      ...nativeMcpRequest('tools/list', undefined, ownerHeaders),
+      body,
+    })
     expect(authenticated.status).toBe(200)
     const errorResponse = Schema.Struct({ error: Schema.Struct({ code: Schema.Number }) })
     const parsed = await readNativeJson(authenticated, errorResponse)

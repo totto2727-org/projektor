@@ -27,14 +27,14 @@ const mcpUrl = function mcpUrl(workspaceId: string): string {
  * Parse `Bearer k="v", k2="v2"` into a map, so tests assert on values not substrings.
  *
  * @param {string | null} header The authentication challenge header returned by the MCP endpoint.
- * @returns {Record<string, string>} The decoded Bearer challenge parameters by name.
+ * @returns {Map<string, string>} The decoded Bearer challenge parameters by name.
  */
-const parseChallenge = function parseChallenge(header: string | null): Record<string, string> {
+const parseChallenge = function parseChallenge(header: string | null): Map<string, string> {
   assert(isNonEmptyText(header))
   expect(header.startsWith('Bearer ')).toBe(true)
-  const out: Record<string, string> = {}
+  const out = new Map<string, string>()
   Iterable.forEach(header.slice(7).matchAll(/(?<key>[a-z_]+)="(?<value>(?:[^"\\]|\\.)*)"/gu), ([, key, value]) => {
-    out[key] = value.replaceAll(/\\(?<character>.)/gu, '$<character>')
+    out.set(key, value.replaceAll(/\\(?<character>.)/gu, '$<character>'))
   })
   return out
 }
@@ -44,14 +44,14 @@ describe('covers MCP 401 carries an RFC 9728 challenge', () => {
     const {
       workspace: { id: workspaceId },
     } = await seedFixture()
-    const res = await fetchNativeApi(mcpUrl(workspaceId), nativeMcpRequest('server/discover', {}))
+    const res = await fetchNativeApi(mcpUrl(workspaceId), nativeMcpRequest('server/discover'))
 
     expect(res.status).toBe(401)
     const challenge = parseChallenge(res.headers.get('WWW-Authenticate'))
     // Per-workspace, not origin-level: Claude matches the PRM document's
     // `resource` against the URL the user typed, path component included.
-    expect(challenge.resource_metadata).toBe(`${HOST}/.well-known/oauth-protected-resource/mcp/${workspaceId}`)
-    expect(challenge.scope).toBe('projektor:read projektor:write')
+    expect(challenge.get('resource_metadata')).toBe(`${HOST}/.well-known/oauth-protected-resource/mcp/${workspaceId}`)
+    expect(challenge.get('scope')).toBe('projektor:read projektor:write')
   })
 
   test('derives resource_metadata from the request host, not a fixed origin', async () => {
@@ -59,10 +59,10 @@ describe('covers MCP 401 carries an RFC 9728 challenge', () => {
       workspace: { id: workspaceId },
     } = await seedFixture()
     const other = 'https://tenant.projektor.dev'
-    const res = await fetchNativeApi(`${other}/mcp/${workspaceId}`, nativeMcpRequest('server/discover', {}))
+    const res = await fetchNativeApi(`${other}/mcp/${workspaceId}`, nativeMcpRequest('server/discover'))
 
     const challenge = parseChallenge(res.headers.get('WWW-Authenticate'))
-    expect(challenge.resource_metadata).toBe(`${other}/.well-known/oauth-protected-resource/mcp/${workspaceId}`)
+    expect(challenge.get('resource_metadata')).toBe(`${other}/.well-known/oauth-protected-resource/mcp/${workspaceId}`)
   })
 
   test('challenges GET transport probes before the official transport returns method not allowed', async () => {
@@ -75,7 +75,7 @@ describe('covers MCP 401 carries an RFC 9728 challenge', () => {
     const res = await fetchNativeApi(url, { headers })
 
     expect(res.status).toBe(401)
-    expect(parseChallenge(res.headers.get('WWW-Authenticate')).resource_metadata).toBe(
+    expect(parseChallenge(res.headers.get('WWW-Authenticate')).get('resource_metadata')).toBe(
       `${HOST}/.well-known/oauth-protected-resource/mcp/${workspaceId}`,
     )
 
@@ -91,13 +91,9 @@ describe('covers MCP 401 carries an RFC 9728 challenge', () => {
     } = await seedFixture()
     const res = await fetchNativeApi(
       mcpUrl(workspaceId),
-      nativeMcpRequest(
-        'server/discover',
-        {},
-        {
-          Authorization: 'Bearer tok_not_a_real_token',
-        },
-      ),
+      nativeMcpRequest('server/discover', undefined, {
+        Authorization: 'Bearer tok_not_a_real_token',
+      }),
     )
 
     expect(res.status).toBe(401)
@@ -163,13 +159,13 @@ describe('insufficient scope is a 403 challenge, not a 200 with a JSON-RPC error
     expect(res.status).toBe(403)
 
     const challenge = parseChallenge(res.headers.get('WWW-Authenticate'))
-    expect(challenge.error).toBe('insufficient_scope')
-    expect(challenge.resource_metadata).toBe(`${HOST}/.well-known/oauth-protected-resource/mcp/${workspaceId}`)
+    expect(challenge.get('error')).toBe('insufficient_scope')
+    expect(challenge.get('resource_metadata')).toBe(`${HOST}/.well-known/oauth-protected-resource/mcp/${workspaceId}`)
     /*
      * All scopes in one go — challenging incrementally would force a second
      * consent round-trip the moment the client touched another operation.
      */
-    expect(challenge.scope).toBe('projektor:read projektor:write')
+    expect(challenge.get('scope')).toBe('projektor:read projektor:write')
   })
 
   test('reports the required capability in the official MCP error body', async () => {
@@ -189,14 +185,13 @@ describe('insufficient scope is a 403 challenge, not a 200 with a JSON-RPC error
     const res = await callAsReadToken('prompts/get', { name: 'epic-goal', arguments: {} })
 
     expect(res.status).toBe(403)
-    expect(parseChallenge(res.headers.get('WWW-Authenticate')).error).toBe('insufficient_scope')
+    expect(parseChallenge(res.headers.get('WWW-Authenticate')).get('error')).toBe('insufficient_scope')
   })
 
   test('still allows a read tool through on 200 with no challenge', async () => {
     const { callAsReadToken } = await seedReadChallenge()
     const res = await callAsReadToken('tools/call', {
       name: 'list_projects',
-      arguments: {},
     })
 
     expect(res.status).toBe(200)

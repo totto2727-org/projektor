@@ -89,7 +89,7 @@ describe('active and ended sessions', () => {
 describe('session issue references and project access', () => {
   beforeEach<AgentApiTestContext>(seedAgentContext)
 
-  test<AgentApiTestContext>("carries the linked issue's issueRef; null when unlinked", async ({
+  test<AgentApiTestContext>('includes the issue reference only for a linked session', async ({
     projectFixture: { projectId, slug, token, userId, workspaceId },
   }) => {
     const issue = await seedIssue(workspaceId, projectId, userId, { title: 'Linked' })
@@ -99,14 +99,15 @@ describe('session issue references and project access', () => {
     const unlinkedSession = await readNativeJson(unlinked, IdResponse)
 
     const res = await listAgents({ slug, token })
-    const sessionRef = Schema.Struct({ id: Schema.String, issueRef: Schema.NullOr(Schema.String) })
+    const sessionRef = Schema.Struct({ id: Schema.String, issueRef: Schema.optionalKey(Schema.String) })
     const bodyShape = Schema.Struct({
       items: Schema.Array(sessionRef).pipe(Schema.mutable),
     })
     const body = await readNativeJson(res, bodyShape)
-    const byId = new Map(body.items.map((item) => [item.id, item.issueRef]))
-    expect(byId.get(linkedSession.id)).toBe(`${projectKey}-${issue.number}`)
-    expect(byId.get(unlinkedSession.id)).toBeNull()
+    const byId = new Map(body.items.map((item) => [item.id, item]))
+    expect(byId.get(linkedSession.id)?.issueRef).toBe(`${projectKey}-${issue.number}`)
+    expect(byId.get(unlinkedSession.id)).toBeDefined()
+    expect(byId.get(unlinkedSession.id)).not.toHaveProperty('issueRef')
   })
 
   /*

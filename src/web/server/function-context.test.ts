@@ -23,22 +23,18 @@ const project: ProjectSummary = {
   name: 'Project A',
   key: 'ALPHA',
   slug: 'alpha-project',
-  // oxlint-disable-next-line unicorn/no-null -- Project DTOs represent absent descriptions as null.
-  description: null,
   workspace_id: 'workspace-a',
   workspace_name: 'Alpha',
   workspace_slug: 'alpha',
   open_issue_count: 0,
   backlog_issue_count: 0,
-  // oxlint-disable-next-line unicorn/no-null -- A current project has no archive timestamp.
-  archived_at: null,
   created_at: 1,
   updated_at: 2,
 }
 
 const databases: ReturnType<typeof createTestDatabase>[] = []
 
-class ProgrammerDefect extends Data.TaggedError('ProgrammerDefect')<Record<string, never>> {}
+class ProgrammerDefect extends Data.TaggedError('ProgrammerDefect') {}
 
 const cleanupDatabases = function cleanupDatabases(): void {
   resetAuthCachesForTests()
@@ -85,11 +81,14 @@ const fixture = function fixture(
         item.workspace_id,
         item.name,
         item.key,
-        item.slug,
-        item.description,
+        // oxlint-disable-next-line unicorn/no-null -- SQLite requires SQL NULL for an absent bound project slug.
+        item.slug ?? null,
+        // oxlint-disable-next-line unicorn/no-null -- SQLite requires SQL NULL for an absent bound description.
+        item.description ?? null,
         item.created_at,
         item.updated_at,
-        item.archived_at,
+        // oxlint-disable-next-line unicorn/no-null -- SQLite requires SQL NULL for an absent bound archive timestamp.
+        item.archived_at ?? null,
       )
     database.sqlite
       .prepare('INSERT INTO user_groups(id,workspace_id,name,created_at) VALUES(?,?,?,1)')
@@ -238,7 +237,7 @@ describe('serverfn failure propagation', () => {
 
   test('does not catch defects or transform interruption into a result abstraction', async () => {
     const { run } = fixture()
-    const failure = new ProgrammerDefect({})
+    const failure = new ProgrammerDefect()
     const defect = await run(
       Effect.gen(function* () {
         const services = yield* RequestServices

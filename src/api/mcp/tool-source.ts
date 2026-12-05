@@ -2,7 +2,7 @@ import { Array, Cause, Effect, Iterable, Predicate, Schema } from 'effect'
 import { McpSchema, McpServer } from 'effect/ai'
 
 import { pluginRegistry } from '#api/plugins/registry.ts'
-import { ValidationError, validationIssues } from '#contracts/errors.ts'
+import { ValidationError } from '#contracts/errors.ts'
 
 import { TOOL_DOMAIN_SLUGS, toolNamesForDomains } from './catalog.ts'
 import { coreMCPTools } from './core-tools.ts'
@@ -39,18 +39,28 @@ const list = Effect.gen(function* () {
   const allowed = toolNamesForDomains(requested)
   const selected = Array.isArrayNonEmpty(requested) ? tools.filter((tool) => allowed.has(tool.name)) : tools
   return yield* Effect.forEach(selected, ({ name, description, inputSchema, annotations }) =>
-    decodeTool({ name, description, inputSchema, ...(Predicate.isNotNullish(annotations) ? { annotations } : {}) }),
+    decodeTool({
+      name,
+      description,
+      inputSchema,
+      ...(Predicate.isNotNullish(annotations) ? { annotations } : undefined),
+    }),
   ).pipe(Effect.mapError((error) => new McpSchema.McpErrorBase(publicMcpFailure(error))))
 })
 
-const argumentFailure = (issues: ArgIssue[]): ToolErrorResult => {
-  const fieldErrors: Record<string, string[]> = {}
+const argumentFailure = (issues: Array.NonEmptyArray<ArgIssue>): ToolErrorResult => {
+  const fieldErrors = new Map<string, string[]>()
   Iterable.forEach(issues, ({ path, message }) => {
-    fieldErrors[path] = [...(fieldErrors[path] ?? []), message]
+    const messages = fieldErrors.get(path)
+    if (Predicate.isNotNullish(messages)) {
+      messages.push(message)
+    } else {
+      fieldErrors.set(path, [message])
+    }
   })
   const missing = issues.filter((issue) => issue.message === 'is required').map((issue) => issue.path)
   const formErrors = missing.length === issues.length ? [`Missing required argument(s): ${missing.join(', ')}`] : []
-  return toValidationToolError(new ValidationError(validationIssues(formErrors, fieldErrors)))
+  return toValidationToolError(new ValidationError({ formErrors, fieldErrors: Object.fromEntries(fieldErrors) }))
 }
 
 const safeFailureDetails = (error: unknown): { message: string; data?: unknown } => {

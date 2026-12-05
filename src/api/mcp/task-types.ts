@@ -2,6 +2,7 @@ import { String, Predicate } from 'effect'
 
 import { createTaskType, deleteTaskType, listTaskTypes, updateTaskType } from '#api/services/task-types.ts'
 import { ValidationError, validationIssues } from '#contracts/errors.ts'
+import { TASK_TYPE_CLEAR_FIELDS } from '#contracts/inputs/task-types.ts'
 
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, READ } from './annotations.ts'
 import { objectInputSchema, requiredObjectInputSchema, describedInputProperty } from './input-schema.ts'
@@ -14,7 +15,7 @@ export const taskTypesTools: MCPTool[] = [
     async handler(_input, ctx) {
       return listTaskTypes(ctx)
     },
-    inputSchema: objectInputSchema({}),
+    inputSchema: objectInputSchema(),
     name: 'list_task_types',
   },
   {
@@ -39,17 +40,24 @@ export const taskTypesTools: MCPTool[] = [
     async handler(input, ctx) {
       const { id, ...fields } = input
       if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required'], {}))
+        throw new ValidationError(validationIssues(['id is required']))
       }
       return updateTaskType(ctx, id, fields)
     },
     inputSchema: requiredObjectInputSchema(['id'], {
       id: { type: 'string' },
       name: { type: 'string' },
-      color: { type: 'string', nullable: true },
-      icon: { type: 'string', nullable: true },
+      color: { type: 'string' },
+      icon: { type: 'string' },
       position: { type: 'number' },
       isDefault: describedInputProperty('boolean', 'Set as the default type for new issues'),
+      clear: {
+        type: 'array',
+        items: { type: 'string', enum: TASK_TYPE_CLEAR_FIELDS },
+        minItems: 1,
+        maxItems: TASK_TYPE_CLEAR_FIELDS.length,
+        description: 'Optional fields to remove instead of setting them',
+      },
     }),
     name: 'update_task_type',
   },
@@ -59,7 +67,7 @@ export const taskTypesTools: MCPTool[] = [
     async handler(input, ctx) {
       const { id } = input
       if (!Predicate.isString(id) || String.isEmpty(id)) {
-        throw new ValidationError(validationIssues(['id is required'], {}))
+        throw new ValidationError(validationIssues(['id is required']))
       }
       return deleteTaskType(ctx, id)
     },

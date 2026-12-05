@@ -33,7 +33,7 @@ import { getWorkspaceBrandLogoR2Key } from './workspace-brand.ts'
 
 export const listWorkspaces = Effect.fn('listWorkspaces')(function* (
   db: D1Database,
-  principal: { user: { id: string }; tokenWorkspaceId: string | null | undefined },
+  principal: { user: { id: string }; tokenWorkspaceId?: string },
 ) {
   const memberships = yield* data.listWorkspaces(db, principal.user.id)
   return Predicate.isNotNullish(principal.tokenWorkspaceId)
@@ -48,7 +48,7 @@ interface WorkspaceIdentity {
 }
 
 interface WorkspaceWithMembers extends WorkspaceIdentity {
-  members: data.WorkspaceMember[]
+  members: (Omit<data.WorkspaceMember, 'avatarUrl'> & { avatarUrl?: string })[]
   currentUserRole: ServiceCtx['role']
 }
 
@@ -110,7 +110,16 @@ export const getWorkspaceWithMembers = Effect.fn('getWorkspaceWithMembers')(func
   return {
     ...workspace,
     ...fieldsInOrder([
-      ['members', members],
+      [
+        'members',
+        members.map(({ avatarUrl, ...row }) => {
+          const member: WorkspaceWithMembers['members'][number] = row
+          if (Predicate.isNotNullish(avatarUrl)) {
+            member.avatarUrl = avatarUrl
+          }
+          return member
+        }),
+      ],
       ['currentUserRole', ctx.role],
     ]),
   }
@@ -194,13 +203,13 @@ export const removeMember = async function removeMember(
 ): Promise<{ ok: boolean }> {
   const idCheck = IdSchema.safeParse(targetUserId)
   if (!idCheck.success) {
-    throw new ValidationError(validationIssues(flattenError(idCheck.error).formErrors, {}))
+    throw new ValidationError(validationIssues(flattenError(idCheck.error).formErrors))
   }
   if (ctx.role !== 'owner') {
     throw new ForbiddenError()
   }
   if (ctx.userId === targetUserId) {
-    throw new ValidationError(validationIssues(['Cannot remove yourself as owner'], {}))
+    throw new ValidationError(validationIssues(['Cannot remove yourself as owner']))
   }
   const orm = drizzle(ctx.db, { schema })
   await orm
@@ -256,7 +265,7 @@ interface CreatedWorkspaceToken {
   token: string
   name: string
   scopes: ReturnType<typeof CreateTokenSchema.parse>['scopes']
-  expiresAt: number | null
+  expiresAt?: number
 }
 
 export const createToken = Effect.fn('createToken')(function* (
@@ -296,8 +305,7 @@ export const createToken = Effect.fn('createToken')(function* (
     ),
   )
 
-  // oxlint-disable-next-line unicorn/no-null -- Nonexpiring tokens include expiresAt as null in the creation response.
-  return { id, token, name, scopes, expiresAt: expiresAt ?? null }
+  return { id, token, name, scopes, ...(Predicate.isNullish(expiresAt) ? undefined : { expiresAt }) }
 }, Effect.uninterruptible)
 
 export const listTokens = Effect.fn('listTokens')(function* (
@@ -420,7 +428,7 @@ export const deleteWorkspace = async function deleteWorkspace(
   }
 
   if (ws.slug === defaultWorkspaceSlug) {
-    throw new ValidationError(validationIssues(['Cannot delete the default workspace'], {}))
+    throw new ValidationError(validationIssues(['Cannot delete the default workspace']))
   }
 
   const projectCount = await orm.$count(schema.projects, eq(schema.projects.workspaceId, ctx.workspaceId))
@@ -440,6 +448,8 @@ export const deleteWorkspace = async function deleteWorkspace(
   return { ok: true }
 }
 
+export const workspaceMcpUrl = (origin: string, workspaceId: string): string => `${origin}/mcp/${workspaceId}`
+
 export const getWorkspaceMcpInfo = function getWorkspaceMcpInfo(
   _ctx: ServiceCtx,
   workspace: Readonly<{ id: string; slug: string }>,
@@ -450,7 +460,7 @@ export const getWorkspaceMcpInfo = function getWorkspaceMcpInfo(
   workspaceSlug: string
   mcpAddCommandTemplate: string
 } {
-  const mcpUrl = `${origin}/mcp/${workspace.id}`
+  const mcpUrl = workspaceMcpUrl(origin, workspace.id)
   const mcpAddCommandTemplate = buildMcpAddCommand({
     workspaceSlug: workspace.slug,
     mcpUrl,

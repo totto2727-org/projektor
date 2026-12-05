@@ -192,7 +192,7 @@ describe('covers PROJ-17: MCP scope enforcement', () => {
     const token = await seedToken(workspaceId, userId, { scopes: ['read'] })
     const headers = authHeaders(token, slug)
 
-    const listed = await mcpCall(workspaceId, { name: 'list_issues', arguments: {} }, headers)
+    const listed = await mcpCall(workspaceId, { name: 'list_issues' }, headers)
     expect(isMcpError(listed)).toBe(false)
 
     const created = await mcpCall(

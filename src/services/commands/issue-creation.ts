@@ -41,7 +41,7 @@ export const validateParent = async function validateParent(
   issueId?: string,
 ): Promise<void> {
   if (Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId) && parentId === issueId) {
-    throw new ValidationError(validationIssues(['An issue cannot be its own parent'], {}))
+    throw new ValidationError(validationIssues(['An issue cannot be its own parent']))
   }
 
   /*
@@ -82,12 +82,12 @@ export const validateParent = async function validateParent(
    */
   Iterable.forEach(chain.slice(FIRST_ANCESTOR_INDEX), ({ id: ancestorId }, index) => {
     if (Predicate.isNotNullish(issueId) && String.isNonEmpty(issueId) && ancestorId === issueId) {
-      throw new ValidationError(validationIssues(['Setting this parent would create a cycle'], {}))
+      throw new ValidationError(validationIssues(['Setting this parent would create a cycle']))
     }
 
     const ancestorCount = Number.increment(index)
     if (ancestorCount >= MAX_ISSUE_NESTING_DEPTH) {
-      throw new ValidationError(validationIssues(['Maximum nesting depth (5) exceeded'], {}))
+      throw new ValidationError(validationIssues(['Maximum nesting depth (5) exceeded']))
     }
   })
 }
@@ -97,26 +97,26 @@ interface CreatedIssue {
   number: number | undefined
 }
 
-export const resolveTypeId = async function resolveTypeId(
+export const resolveTypeId = async function resolveTypeId(ctx: ServiceCtx, typeId: string): Promise<string> {
+  const found = await drizzle(ctx.db, { schema })
+    .select({ id: schema.taskTypes.id })
+    .from(schema.taskTypes)
+    .where(and(eq(schema.taskTypes.id, typeId), eq(schema.taskTypes.workspaceId, ctx.workspaceId)))
+    .get()
+  if (!found) {
+    throw new ValidationError(validationIssues(['Task type not found in this workspace']))
+  }
+  return found.id
+}
+
+const resolveCreateTypeId = async function resolveCreateTypeId(
   ctx: ServiceCtx,
-  typeId: string | null | undefined,
+  typeId: string | undefined,
 ): Promise<string | undefined> {
-  if (Option.isNone(Option.fromNullOr(typeId))) {
-    return undefined
+  if (isNonEmptyText(typeId)) {
+    return resolveTypeId(ctx, typeId)
   }
-  const orm = drizzle(ctx.db, { schema })
-  if (Predicate.isNotNullish(typeId) && String.isNonEmpty(typeId)) {
-    const found = await orm
-      .select({ id: schema.taskTypes.id })
-      .from(schema.taskTypes)
-      .where(and(eq(schema.taskTypes.id, typeId), eq(schema.taskTypes.workspaceId, ctx.workspaceId)))
-      .get()
-    if (!found) {
-      throw new ValidationError(validationIssues(['Task type not found in this workspace'], {}))
-    }
-    return typeId
-  }
-  const def = await orm
+  const def = await drizzle(ctx.db, { schema })
     .select({ id: schema.taskTypes.id })
     .from(schema.taskTypes)
     .where(and(eq(schema.taskTypes.workspaceId, ctx.workspaceId), eq(schema.taskTypes.isDefault, SQLITE_TRUE)))
@@ -132,7 +132,7 @@ type IssueInsertValues = Readonly<{
   title: string
   resolvedBody: string
   resolvedStatusKey: string
-  resolvedStatusId: string | null
+  resolvedStatusId: string | undefined
   resolvedStatusCategory: string | undefined
   priority: CreateIssueData['priority']
   assigneeId: CreateIssueData['assigneeId']
@@ -224,7 +224,7 @@ const buildFtsInsertStatement = function buildFtsInsertStatement(
 
 interface IssueCreationDependencies {
   resolvedTypeId: string | undefined
-  resolvedStatusId: string | null
+  resolvedStatusId: string | undefined
   resolvedStatusKey: string
   resolvedStatusCategory: string | undefined
   cfWrites: Awaited<ReturnType<typeof validateCustomFields>>
@@ -238,12 +238,12 @@ const resolveCreateIssueDeps = async function resolveCreateIssueDeps(
     await validateParent(ctx, data.parentId)
   }
 
-  const resolvedTypeId = await resolveTypeId(ctx, data.typeId)
+  const resolvedTypeId = await resolveCreateTypeId(ctx, data.typeId)
   const {
     id: resolvedStatusId,
     key: resolvedStatusKey,
     category: resolvedStatusCategory,
-  } = await resolveStatus(ctx, data.statusId, data.status)
+  } = await resolveStatus(ctx, { statusId: data.statusId, legacyStatus: data.status })
   const cfWrites = data.customFields ? await validateCustomFields(ctx.db, ctx.workspaceId, data.customFields) : []
 
   return fieldsInOrder([
@@ -306,7 +306,6 @@ const buildIssueCreationStatements = Effect.fn('buildIssueCreationStatements')(f
     buildFtsInsertStatement(ctx, issueValues),
     ...buildCustomFieldUpsertStatements(ctx.db, id, cfWrites),
     yield* buildActivityInsertStatement(ctx, orm, {
-      entityType: 'issue',
       entityId: id,
       action: 'created',
       requireExistingIssue: Predicate.isNotNullish(feedbackIds),
@@ -417,7 +416,7 @@ export const createIssueFromFeedback = async function createIssueFromFeedback(
     feedbackIds.length > MAX_BULK_FEEDBACK_COUNT ||
     new Set(feedbackIds).size !== feedbackIds.length
   ) {
-    throw new ValidationError(validationIssues(['Invalid feedback selection'], {}))
+    throw new ValidationError(validationIssues(['Invalid feedback selection']))
   }
   const { projectId, title, body, priority } = input
   // oxlint-disable-next-line rules/no-effect-runtime-run -- The feedback conversion service awaits the guarded issue and feedback transaction before assembling its result.

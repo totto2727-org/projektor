@@ -3,18 +3,16 @@ import { z } from 'zod'
 
 import { ValidationError } from '#contracts/errors.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import type { FieldEntries } from '#contracts/ordered-fields.ts'
 
 /*
  * PROJ-891 (builds on PROJ-931): MCP-only response shaping. Applied in the MCP layer, not
- * the service, so REST keeps returning the full shape — the service is the single source
- * of truth for the data, this is presentation for the token-metered MCP surface.
- * Conventions: apps/docs/src/content/docs/agents/response-conventions.md.
+ * the service. This is presentation for the token-metered MCP surface.
  */
 
-export const RESPONSE_CONVENTIONS_DOC = '/projektor/agents/response-conventions/'
-
 /** Every tool description that shapes results says this, so a caller sees the contract. */
-export const OMISSION_NOTE = `Omitted keys are null/empty/false; pass verbose:true for the raw shape. See ${RESPONSE_CONVENTIONS_DOC}.`
+export const OMISSION_NOTE =
+  'Missing values are omitted. Pass verbose:true to include present empty/default/internal fields.'
 
 /** Per-result size ceiling (characters of serialized JSON). */
 export const MAX_RESULT_CHARS = 20_000
@@ -25,7 +23,7 @@ const MCP_NUMERIC_FALSE = 0
 /*
  * Every key any issue-returning tool can emit (get_issue's full shape ∪ list items ∪ the
  * derived `ref`/`type`/`updated`). `fields` is checked against this so a typo is a
- * validation error, not a silent `null`.
+ * validation error rather than an omitted field.
  */
 export const ISSUE_FIELD_NAMES = [
   'ref',
@@ -77,8 +75,7 @@ export const VIEW_FIELDS_PROPS = {
           'description',
           [
             'summary = {ref,title,status,priority,type,parent?,assignee?,updated} per issue; ',
-            'full (default) = every non-empty field. See ',
-            RESPONSE_CONVENTIONS_DOC,
+            'full (default) = the compact detailed view.',
           ].join(''),
         ],
       ]),
@@ -97,9 +94,8 @@ export const VIEW_FIELDS_PROPS = {
         ['items', { type: 'string' }],
         [
           'description',
-          'Return only these fields (array, or comma-separated string), with their real values ' +
-            '(null if the issue has no such value). Every named field is always present. Unknown ' +
-            `names are rejected. See ${RESPONSE_CONVENTIONS_DOC}`,
+          'Return only these fields (array, or comma-separated string). Missing values are omitted; ' +
+            'present empty values, false, and zero are returned. Unknown names are rejected.',
         ],
       ]),
     ],
@@ -172,11 +168,7 @@ const isZeroRollup = function isZeroRollup(value: unknown): boolean {
   return Predicate.isObjectOrArray(value) && Reflect.get(value, 'total') === EMPTY_ROLLUP_TOTAL
 }
 
-/*
- * Dropped when null/unset: a caller checks the id, and the key/name pair only exists to
- * save a lookup, so it is noise once the id is gone.
- */
-const NULLABLE_DEFAULT_KEYS = ['sprint_id', 'parent_id', 'completed_at', 'author_kind', 'status_category'] as const
+const EMPTY_TEXT_DEFAULT_KEYS = ['sprint_id', 'parent_id', 'completed_at', 'author_kind', 'status_category'] as const
 
 /*
  * Internal ids a caller never needs: the workspace is the URL, the project is in `ref`,
@@ -200,20 +192,8 @@ const refOf = function refOf(issue: Record<string, unknown>): string | undefined
     : undefined
 }
 
-const appendSummaryPreview = function appendSummaryPreview(
-  issue: Record<string, unknown>,
-  out: Record<string, unknown>,
-): void {
-  out.updated = issue.updated_at
-  // PROJ-892: present only when the caller asked for a body preview (bodyChars).
-  if (Predicate.isString(issue.body)) {
-    out.body = issue.body
-  }
-  const bodyTruncated = Boolean(issue.bodyTruncated)
-  if (bodyTruncated) {
-    out.bodyTruncated = bodyTruncated
-  }
-}
+const presentFields = (entries: FieldEntries): Record<string, unknown> =>
+  Object.fromEntries(entries.filter(([, value]) => Predicate.isNotNullish(value)))
 
 /**
  * Select the fields needed to triage and address an issue in the summary view.
@@ -222,29 +202,22 @@ const appendSummaryPreview = function appendSummaryPreview(
  * @returns {Record<string, unknown>} The summary fields, including a reference or ID when available.
  */
 const summarize = function summarize(issue: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
   const ref = refOf(issue)
-  if (Predicate.isNotNullish(ref) && String.isNonEmpty(ref)) {
-    out.ref = ref
-  } else if (Predicate.isNotNullish(issue.id)) {
-    out.id = issue.id
-  }
-  out.title = issue.title
-  out.status = issue.status
-  out.priority = issue.priority
-  if (Predicate.isNotNullish(issue.type_key)) {
-    out.type = issue.type_key
-  }
-  // Until refs are available on parents (PROJ-890) this is the parent's id.
-  if (Predicate.isNotNullish(issue.parent_id)) {
-    out.parent = issue.parent_id
-  }
-  const assignee = issue.assignee_name ?? issue.assignee_id
-  if (Predicate.isNotNullish(assignee)) {
-    out.assignee = assignee
-  }
-  appendSummaryPreview(issue, out)
-  return out
+  const bodyTruncated = Boolean(issue.bodyTruncated)
+  return presentFields([
+    Predicate.isNotNullish(ref) && String.isNonEmpty(ref) ? ['ref', ref] : ['id', issue.id],
+    ['title', issue.title],
+    ['status', issue.status],
+    ['priority', issue.priority],
+    ['type', issue.type_key],
+    // Until refs are available on parents (PROJ-890) this is the parent's id.
+    ['parent', issue.parent_id],
+    ['assignee', issue.assignee_name ?? issue.assignee_id],
+    ['updated', issue.updated_at],
+    // PROJ-892: present only when the caller asked for a body preview (bodyChars).
+    ['body', Predicate.isString(issue.body) ? issue.body : undefined],
+    ['bodyTruncated', bodyTruncated || undefined],
+  ])
 }
 
 const selectIssueFields = function selectIssueFields(
@@ -258,13 +231,12 @@ const selectIssueFields = function selectIssueFields(
     type: issue.type_key,
     updated: issue.updated_at,
   }
-  const picked: Record<string, unknown> = {}
-  Iterable.forEach(fields, (field) => {
-    // oxlint-disable-next-line unicorn/no-null -- MCP field selection includes every requested key, including missing values.
-    picked[field] = (Object.hasOwn(source, field) ? source[field] : undefined) ?? null
-  })
-  return picked
+  const entries = fields.map((field) => [field, Object.hasOwn(source, field) ? source[field] : undefined] as const)
+  return presentFields(entries)
 }
+
+const withoutMissingFields = (issue: Record<string, unknown>): Record<string, unknown> =>
+  presentFields(Object.entries(issue))
 
 const omitEmptyIssueFields = function omitEmptyIssueFields(out: Record<string, unknown>): void {
   if (isEmptyArray(out.links)) {
@@ -289,7 +261,7 @@ const shapeFullIssue = function shapeFullIssue(
   issue: Record<string, unknown>,
   ref: string | undefined,
 ): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...issue }
+  const out = withoutMissingFields(issue)
   if (Predicate.isNotNullish(ref) && String.isNonEmpty(ref)) {
     out.ref = ref
   }
@@ -303,9 +275,9 @@ const shapeFullIssue = function shapeFullIssue(
     delete out.labels
   }
   omitEmptyIssueFields(out)
-  const emptyDefaults = NULLABLE_DEFAULT_KEYS.filter((key) => {
+  const emptyDefaults = EMPTY_TEXT_DEFAULT_KEYS.filter((key) => {
     const value = out[key]
-    return Predicate.isNullish(value) || (Predicate.isString(value) && String.isEmpty(value))
+    return Predicate.isString(value) && String.isEmpty(value)
   })
   const compacted = Struct.omit(out, [...INTERNAL_ID_KEYS, ...DUPLICATE_KEYS, ...emptyDefaults])
   /*
@@ -321,11 +293,10 @@ const shapeFullIssue = function shapeFullIssue(
 /**
  * One serializer for every issue the MCP surface returns.
  *
- * - `fields`: an allowlist. Every named key is present with its real value (null only when
- *   the issue has no such value) so `fields:["assignee_id"]` never returns `{}`.
- * - `verbose`: the raw service shape, untouched.
+ * - `fields`: an allowlist, excluding requested keys with no value.
+ * - `verbose`: the full service shape, excluding missing values.
  * - `view:"summary"`: the compact triage shape.
- * - otherwise (`full`, the default): drops null/empty/false defaults and internal ids,
+ * - otherwise (`full`, the default): drops missing/empty/false defaults and internal ids,
  *   parses `labels` to an array, and adds `ref` and `type`.
  *
  * @param {Record<string, unknown>} issue The raw issue result from the service.
@@ -334,16 +305,16 @@ const shapeFullIssue = function shapeFullIssue(
  */
 export const shapeIssue = function shapeIssue(
   issue: Record<string, unknown>,
-  opts: ShapeOpts = {},
+  opts?: ShapeOpts,
 ): Record<string, unknown> {
   const ref = refOf(issue)
-  if (opts.fields && Array.isArrayNonEmpty(opts.fields)) {
+  if (opts?.fields && Array.isArrayNonEmpty(opts.fields)) {
     return selectIssueFields(issue, opts.fields, ref)
   }
-  if (opts.verbose === true) {
-    return issue
+  if (opts?.verbose === true) {
+    return withoutMissingFields(issue)
   }
-  if (opts.view === 'summary') {
+  if (opts?.view === 'summary') {
     return summarize(issue)
   }
 
@@ -356,16 +327,12 @@ type Page<Item> = { items: Item[]; next?: string } & Record<string, unknown>
  * Assemble the shared MCP list response shape.
  *
  * @param {T[]} items The rows on this page.
- * @param {string | number | null} [next] The cursor for the following page, when available.
+ * @param {string | number} [next] The cursor for the following page, when available.
  * @param {Record<string, unknown>} [extra] Additional fields supplied by the tool.
  * @returns {Page<T>} The list response with a string cursor when present.
  */
-export const toPage = function toPage<T>(
-  items: T[],
-  next?: string | number | null,
-  extra: Record<string, unknown> = {},
-): Page<T> {
-  return { items, ...(Predicate.isNotNullish(next) ? { next: globalThis.String(next) } : {}), ...extra }
+export const toPage = function toPage<T>(items: T[], next?: string | number, extra?: Record<string, unknown>): Page<T> {
+  return { items, ...(Predicate.isNotNullish(next) ? { next: globalThis.String(next) } : undefined), ...extra }
 }
 
 const largestFittingCount = function largestFittingCount(
@@ -425,28 +392,28 @@ type CappedPage<P extends CapInput> =
  */
 export const capPage = function capPage<P extends CapInput>(
   page: P,
-  opts: {
+  opts?: {
     max?: number
     cursorOf?: (index: number) => string | undefined
     /** Whether the page may end after `kept` items (e.g. not mid-way through one timestamp). */
     canCutAt?: (kept: number) => boolean
-  } = {},
+  },
 ): CappedPage<P> {
-  const max = opts.max ?? MAX_RESULT_CHARS
+  const max = opts?.max ?? MAX_RESULT_CHARS
   if (Array.isArrayEmpty(page.items) || JSON.stringify(page).length <= max) {
     return page
   }
 
   const build = (keptCount: number): CappedPage<P> => {
     const { items, next: _next, truncated: _truncated, hint, ...metadata } = page
-    const cursor = opts.cursorOf?.(Number.decrement(keptCount))
-    const priorHint = Object.hasOwn(page, 'hint') ? { hint } : {}
+    const cursor = opts?.cursorOf?.(Number.decrement(keptCount))
+    const priorHint = Object.hasOwn(page, 'hint') && Predicate.isNotNullish(hint) ? { hint } : undefined
     return {
       items: Array.take<P['items'][number]>(items, keptCount),
       ...metadata,
       truncated: true,
-      ...(Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) ? { next: cursor } : {}),
-      ...(opts.cursorOf ? priorHint : { hint: `Result capped at ${max} chars; lower limit or narrow the filters.` }),
+      ...(Predicate.isNotNullish(cursor) && String.isNonEmpty(cursor) ? { next: cursor } : undefined),
+      ...(opts?.cursorOf ? priorHint : { hint: `Result capped at ${max} chars; lower limit or narrow the filters.` }),
     }
   }
 
@@ -460,8 +427,8 @@ export const capPage = function capPage<P extends CapInput>(
    * Back off to a cut the tool says is resumable. If none exists (e.g. every event shares
    * one second), an over-cap page is better than a cursor that silently skips items.
    */
-  const keptCount = largestResumableCount(fittingCount, (count) => !opts.canCutAt || opts.canCutAt(count))
-  if (opts.canCutAt && !opts.canCutAt(keptCount)) {
+  const keptCount = largestResumableCount(fittingCount, (count) => !opts?.canCutAt || opts.canCutAt(count))
+  if (opts?.canCutAt && !opts.canCutAt(keptCount)) {
     return page
   }
   return build(keptCount)

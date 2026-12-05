@@ -119,11 +119,27 @@ interface SharedIssueRow {
   workspace_slug: string
 }
 
+type PublicIssueFields = Pick<SharedIssueRow, 'title' | 'priority' | 'created_at' | 'expires_at'> &
+  Partial<Record<'body' | 'status_name' | 'status_category' | 'project_key' | 'project_name' | 'assignee_name', string>>
+
+const publicIssueFields = (row: SharedIssueRow): PublicIssueFields => ({
+  title: row.title,
+  ...(Predicate.isNotNullish(row.body) ? { body: row.body } : undefined),
+  priority: row.priority,
+  ...(Predicate.isNotNullish(row.status_name) ? { status_name: row.status_name } : undefined),
+  ...(Predicate.isNotNullish(row.status_category) ? { status_category: row.status_category } : undefined),
+  ...(Predicate.isNotNullish(row.project_key) ? { project_key: row.project_key } : undefined),
+  ...(Predicate.isNotNullish(row.project_name) ? { project_name: row.project_name } : undefined),
+  ...(Predicate.isNotNullish(row.assignee_name) ? { assignee_name: row.assignee_name } : undefined),
+  created_at: row.created_at,
+  expires_at: row.expires_at,
+})
+
 export const getSharedIssue = async function getSharedIssue(
   db: D1Database,
   token: string,
 ): Promise<
-  Omit<SharedIssueRow, 'workspace_id' | 'workspace_slug'> & {
+  PublicIssueFields & {
     customFields: { key: string; label: string; type: string; value: string }[]
     brand: WorkspaceBrandOverrides
   }
@@ -171,10 +187,9 @@ export const getSharedIssue = async function getSharedIssue(
 
   const overrides = await getWorkspaceBrandForShare(db, row.workspace_id, row.workspace_slug)
   const brand = isNonEmptyText(overrides.logoUrl) ? { ...overrides, logoUrl: `/api/share/${token}/logo` } : overrides
-  const { workspace_id: _workspaceId, workspace_slug: _workspaceSlug, ...rest } = row
 
   return {
-    ...rest,
+    ...publicIssueFields(row),
     ...fieldsInOrder([
       ['customFields', cfRows.results],
       ['brand', brand],

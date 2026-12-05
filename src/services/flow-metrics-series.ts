@@ -157,15 +157,15 @@ export const buildThroughputOverTime = function buildThroughputOverTime(
 
 /*
  * PROJ-331: bug share of throughput, bucketed the same way as throughput. Untyped issues
- * (typeKey null) count toward the bucket total (so they aren't silently dropped from the
+ * count toward the bucket total (so they aren't silently dropped from the
  * denominator) but never toward bugCount — "untyped" is treated as "not a bug", the same
- * as any other non-bug type. bugSharePercent is null (not 0) when a bucket completed
+ * as any other non-bug type. bugSharePercent is absent when a bucket completed
  * nothing, so an empty bucket reads as "no data" rather than "zero defects".
  */
 export const buildBugShareOverTime = function buildBugShareOverTime(
   issues: Readonly<FlowIssueRow[]>,
   window: MetricBucketWindow,
-): { bucketStart: string; total: number; bugCount: number; bugSharePercent: number | null }[] {
+): { bucketStart: string; total: number; bugCount: number; bugSharePercent?: number }[] {
   const { ranges, starts } = metricBuckets(window)
   const completed = Array.filterMap(issues, (issue) => {
     const { doneAt } = issue
@@ -175,13 +175,12 @@ export const buildBugShareOverTime = function buildBugShareOverTime(
   return starts.map((bucketStart, idx) => {
     const group = groups[idx]
     const bugCount = group.filter((issue) => issue.typeKey === 'bug').length
-    return fieldsInOrder([
+    const bucket = fieldsInOrder([
       ['bucketStart', dateLabel(bucketStart)],
       ['total', group.length],
       ['bugCount', bugCount],
-      // oxlint-disable-next-line unicorn/no-null -- An empty bucket has no computable bug share percentage.
-      ['bugSharePercent', Array.isArrayNonEmpty(group) ? bugCount / group.length : null],
     ])
+    return Array.isArrayNonEmpty(group) ? Object.assign(bucket, { bugSharePercent: bugCount / group.length }) : bucket
   })
 }
 
@@ -192,7 +191,7 @@ export const buildBugShareOverTime = function buildBugShareOverTime(
 export const buildReviewLatencyOverTime = function buildReviewLatencyOverTime(
   issues: Readonly<FlowIssueRow[]>,
   window: MetricBucketWindow,
-): { bucketStart: string; p50: number | null }[] {
+): { bucketStart: string; p50?: number }[] {
   const { ranges, starts } = metricBuckets(window)
   const reviewed = Array.filterMap(issues, (issue) => {
     const { doneAt } = issue
@@ -203,10 +202,11 @@ export const buildReviewLatencyOverTime = function buildReviewLatencyOverTime(
     return Predicate.isNotNullish(inReviewAt) ? Result.succeed({ doneAt, inReviewAt }) : Result.failVoid
   })
   const groups = groupBySortedRanges(reviewed, (issue) => issue.doneAt, ranges)
-  return starts.map((bucketStart, idx) => ({
-    bucketStart: dateLabel(bucketStart),
-    p50: summarize(groups[idx].map((issue) => issue.doneAt - issue.inReviewAt)).p50,
-  }))
+  return starts.map((bucketStart, idx) => {
+    const bucket = { bucketStart: dateLabel(bucketStart) }
+    const { p50 } = summarize(groups[idx].map((issue) => issue.doneAt - issue.inReviewAt))
+    return Predicate.isNullish(p50) ? bucket : Object.assign(bucket, { p50 })
+  })
 }
 
 /*

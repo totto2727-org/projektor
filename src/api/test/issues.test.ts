@@ -25,11 +25,13 @@ const expectOmittedIssueFields = async function expectOmittedIssueFields(
   expect(issue.status).toBe(200)
   const response = Schema.Struct({
     id: Schema.String,
-    assignee_id: Schema.Null,
-    parent_id: Schema.Null,
-    type_id: Schema.Null,
+    assignee_id: Schema.optionalKey(Schema.String),
+    parent_id: Schema.optionalKey(Schema.String),
+    type_id: Schema.optionalKey(Schema.String),
   })
-  await expect(readNativeJson(issue, response)).resolves.toHaveProperty('id', id)
+  const body = await readNativeJson(issue, response)
+  expect(body.id).toBe(id)
+  expect(['assignee_id', 'parent_id', 'type_id'].filter((key) => Object.hasOwn(body, key))).toStrictEqual([])
 }
 
 describe('issues API', () => {
@@ -39,10 +41,10 @@ describe('issues API', () => {
     expect(res.status).toBe(200)
     expect(Array.isArray(page.items)).toBe(true)
     expect(page.items).toHaveLength(0)
-    expect(page.nextCursor).toBeNull()
+    expect(page).not.toHaveProperty('nextCursor')
   })
 
-  test('handles POST /api/issues and retains null for omitted fields in D1 and the GET response', async () => {
+  test('stores missing issue references as SQL NULL and omits them from GET', async () => {
     const { projectId, slug, token } = await seedScenarioFixture()
     const headers = authHeaders(token, slug)
     const res = await fetchNativeApi('http://localhost/api/issues', {
@@ -274,7 +276,7 @@ describe('issues MCP — typeId', () => {
     expect(issue.type_id).toBe(typeId)
   })
 
-  test('covers MCP update_issue clears typeId with null', async () => {
+  test('covers MCP update_issue explicitly clearing typeId', async () => {
     const { mcpCall, projectId, slug, token, workspaceId } = await seedOwnerMcpFixture()
     const { id: typeId } = await seedTaskType(workspaceId, { key: 'bug', name: 'Bug' })
 
@@ -284,13 +286,12 @@ describe('issues MCP — typeId', () => {
     })
     const { id } = parseNativeMcpText(readNativeMcpResultText(createResp.result), IdResponse)
 
-    // oxlint-disable-next-line unicorn/no-null -- The tool must clear the persisted type when its argument is explicitly null.
-    await mcpCall({ arguments: { id, typeId: null }, name: 'update_issue' })
+    await mcpCall({ arguments: { id, clear: ['typeId'] }, name: 'update_issue' })
 
     const getRes = await fetchNativeApi(`http://localhost/api/issues/${id}`, {
       headers: authHeaders(token, slug),
     })
-    const issue = await readNativeJson(getRes, Schema.Struct({ type_id: Schema.Union([Schema.String, Schema.Null]) }))
-    expect(issue.type_id).toBeNull()
+    const issue = await readNativeJson(getRes, Schema.Struct({ type_id: Schema.optionalKey(Schema.String) }))
+    expect(issue).not.toHaveProperty('type_id')
   })
 })

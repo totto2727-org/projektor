@@ -28,6 +28,15 @@ const coordinationUuid = SecureRandom.SecureRandom.use((service) => service.uuid
 const DEFAULT_AGENT_WIP_LIMIT = 3
 const NO_ROWS_INSERTED = 0
 
+type IssueLeaseRow = typeof schema.issueLeases.$inferSelect
+type IssueLease = Omit<IssueLeaseRow, 'releasedAt' | 'releaseReason'> & { releasedAt?: number; releaseReason?: string }
+
+const readIssueLease = ({ releasedAt, releaseReason, ...lease }: IssueLeaseRow): IssueLease => ({
+  ...lease,
+  ...(Predicate.isNotNullish(releasedAt) && { releasedAt }),
+  ...(Predicate.isNotNullish(releaseReason) && { releaseReason }),
+})
+
 // The project's agent WIP cap (its own agent_wip_limit, else the default).
 export const fetchAgentWipCap = async function fetchAgentWipCap(
   orm: ReturnType<typeof drizzle>,
@@ -95,7 +104,7 @@ const assertLiveAndTouchAgentSession = async function assertLiveAndTouchAgentSes
     throw new NotFoundError('Agent session not found')
   }
   if (session.status !== 'active' || session.heartbeat <= cutoff) {
-    throw new ValidationError(validationIssues(['Agent session is not live — heartbeat before claiming'], {}))
+    throw new ValidationError(validationIssues(['Agent session is not live — heartbeat before claiming']))
   }
   await orm
     .update(schema.agentSessions)
@@ -219,17 +228,12 @@ const recordWipDenial = Effect.fn('recordWipDenial')(function* (
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
  * @param {unknown} raw The input containing the issue ID and optional agent session ID.
- * @returns {Effect.Effect<IssueLease | undefined, unknown>} The newly claimed lease.
+ * @returns {Effect.Effect<IssueLease, unknown>} The newly claimed lease.
  */
-type IssueLease = Pick<
-  typeof schema.issueLeases.$inferSelect,
-  'id' | 'workspaceId' | 'issueId' | 'claimedAt' | 'releasedAt' | 'releaseReason' | 'agentSessionId'
->
-
 export const claimIssue = Effect.fn('claimIssue')(function* (
   ctx: ServiceCtx,
   raw: unknown,
-): Effect.fn.Return<IssueLease | undefined, unknown> {
+): Effect.fn.Return<IssueLease, unknown> {
   const result = ClaimIssueSchema.safeParse(raw)
   if (!result.success) {
     return yield* Effect.fail(new ValidationError(flattenError(result.error)))
@@ -237,7 +241,9 @@ export const claimIssue = Effect.fn('claimIssue')(function* (
   const { issueId } = result.data
   const projectId = yield* Effect.promise(async () => assertIssueAccess(ctx, issueId, 'edit'))
   // PROJ-894: an omitted agentId resolves to the credential's single live session.
-  const agentId = yield* Effect.promise(async () => resolveAgentSessionId(ctx, result.data.agentId))
+  const agentId = yield* Effect.promise(async () =>
+    resolveAgentSessionId(ctx, result.data.agentId, { idField: 'agentId' }),
+  )
 
   const orm = drizzle(ctx.db, { schema })
   /*
@@ -257,8 +263,8 @@ export const claimIssue = Effect.fn('claimIssue')(function* (
     try {
       return await ctx.db
         .prepare(
-          `INSERT INTO issue_leases (id, workspace_id, issue_id, agent_session_id, claimed_at, released_at, release_reason)
-				 SELECT ?, ?, ?, ?, ?, NULL, NULL
+          `INSERT INTO issue_leases (id, workspace_id, issue_id, agent_session_id, claimed_at)
+				 SELECT ?, ?, ?, ?, ?
 				 WHERE (
 				   SELECT COUNT(*) FROM issue_leases il
 				   JOIN issues i ON i.id = il.issue_id
@@ -292,15 +298,19 @@ export const claimIssue = Effect.fn('claimIssue')(function* (
     return yield* recordWipDenial(ctx, orm, { projectId, issueId, agentId, now, cutoff, cap })
   }
 
-  const row = yield* Effect.promise(async () =>
-    orm.select().from(schema.issueLeases).where(eq(schema.issueLeases.id, id)).get(),
-  )
+  const lease = yield* Effect.promise(async () => {
+    const row = await orm.select().from(schema.issueLeases).where(eq(schema.issueLeases.id, id)).get()
+    if (!row) {
+      throw new NotFoundError('Issue lease not found')
+    }
+    return readIssueLease(row)
+  })
 
   yield* Effect.promise(async () =>
     broadcastWorkspaceEvent(ctx, { type: 'lease.claimed', projectId, data: { issueId, agentId, id } }),
   )
 
-  return row
+  return lease
 }, Effect.uninterruptible)
 
 /**
@@ -439,14 +449,8 @@ export const liveLeasedIssueIds = async function liveLeasedIssueIds(ctx: Service
 }
 
 /**
- * Is there a LIVE lease on this issue, held by any session regardless of its
- * self-declared kind? This is the authoritative "an agent is actively working
- * this issue" signal used by the review/done gate (PROJ-287), replacing the
- * spoofable caller-supplied agentSessionId/kind. Gating deliberately ignores
- * agentSessions.kind — a session's kind is self-declared at register_agent
- * time with no privilege check, so a caller could register kind:"human",
- * claim the issue, and mark it done directly if the gate trusted that label.
- * Holding a lease at all is what triggers the gate, not the declared kind.
+ * The review and done gate checks for a live lease, not session metadata or a
+ * caller-supplied session identifier (PROJ-287).
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
  * @param {string} issueId The issue ID in the caller's workspace.
@@ -474,11 +478,8 @@ export const issueHasLiveAgentLease = async function issueHasLiveAgentLease(
 }
 
 /**
- * Has this issue EVER been leased by any session (live, released, or stale),
- * regardless of its self-declared kind — see issueHasLiveAgentLease for why
- * kind is ignored. Scopes the human-done completion-report requirement to
- * agent-worked issues (PROJ-289) so closing ordinary human/duplicate/won't-fix
- * issues isn't blocked for a report no agent was ever going to write.
+ * The completion-report requirement applies only to issues that have been leased
+ * by a session, even if the lease is now released or stale (PROJ-289).
  *
  * @param {ServiceCtx} ctx The caller and workspace database.
  * @param {string} issueId The issue ID in the caller's workspace.

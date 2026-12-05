@@ -25,7 +25,7 @@ export const renderOptions = { includeProps: false }
 export const render = (
   document: Document,
   page: HtmlServer.Rendered<unknown>,
-  { status = HTTP_OK, nativeForms = false }: Readonly<{ status?: number; nativeForms?: boolean }> = {},
+  options?: Readonly<{ status?: number; nativeForms?: boolean }>,
 ): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
   if (Array.isReadonlyArrayNonEmpty(page.failures)) {
     return Effect.logError('Unable to render Feedback.', { failures: page.failures.length }).pipe(
@@ -36,9 +36,9 @@ export const render = (
   }
   return Effect.succeed(
     HttpServerResponse.text(document(page), {
-      status,
+      status: options?.status ?? HTTP_OK,
       contentType: 'text/html',
-      headers: nativeForms ? FORM_HEADERS : HEADERS,
+      headers: options?.nativeForms === true ? FORM_HEADERS : HEADERS,
     }),
   )
 }

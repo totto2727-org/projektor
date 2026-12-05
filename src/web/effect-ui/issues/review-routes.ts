@@ -1,9 +1,8 @@
-import { ByteSize, Effect, Layer, Option, Predicate } from 'effect'
+import { ByteSize, Effect, Layer, Predicate } from 'effect'
 import type { Schema } from 'effect'
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 
 import { HTTP_BAD_GATEWAY, HTTP_BAD_REQUEST, HTTP_FORBIDDEN } from '#contracts/http-status.ts'
-import type { ReviewStatus } from '#contracts/review-targets.ts'
 import { CommandIdSchema, CommandOkSchema } from '#core/web/command-contract.ts'
 import { browserRequest, coreResult } from '@/core.ts'
 import { RequestServices } from '@/request.ts'
@@ -70,8 +69,8 @@ const writeReview = <Input extends ReviewTarget, Output>(
   })
 
 const updateStatus = writeReview(readStatus, ({ core, proof }, { issueId, attachmentId, status }) => {
-  const selected = status === 'clear' ? Option.none<ReviewStatus>() : Option.some(status)
-  const result = core.webSetAttachmentReviewStatus(proof, { issueId, attachmentId, status: Option.getOrNull(selected) })
+  const action = status === 'clear' ? { kind: 'clear' } : { kind: 'set', status }
+  const result = core.webSetAttachmentReviewStatus(proof, { issueId, attachmentId, action })
   return coreResult(CommandOkSchema, result).pipe(
     Effect.filterOrFail(
       ({ ok }) => ok,

@@ -7,7 +7,6 @@ import { GrantRoleSchema } from '@/features/settings/input-schemas.ts'
 
 import { ADD_MEMBER_PATH, REMOVE_GRANT_PATH, REMOVE_MEMBER_PATH, SET_GRANT_PATH } from './groups-contract.ts'
 
-const Model = Schema.Struct({})
 const groupFields = { group: GroupDetailSchema, workspaceSlug: Schema.String }
 const fieldStyle = 'rounded-md border border-border bg-surface px-3 py-2'
 const buttonStyle = 'rounded-md border border-border px-3 py-2 font-medium hover:bg-surface'
@@ -15,10 +14,10 @@ const buttonStyle = 'rounded-md border border-border px-3 py-2 font-medium hover
 export const GroupMembers = Html.component({
   name: 'ProjektorGroupMembers',
   props: Schema.Struct({ ...groupFields, members: SettingsGroupsSchema.fields.members }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { group, workspaceSlug, members } = html.props
@@ -64,10 +63,10 @@ export const GroupMembers = Html.component({
 export const GroupGrants = Html.component({
   name: 'ProjektorGroupGrants',
   props: Schema.Struct({ ...groupFields, projects: SettingsGroupsSchema.fields.projects }),
-  model: Model,
+  model: Schema.Literal('Static'),
   message: Schema.Never,
 }).make({
-  init: () => ({}),
+  init: () => 'Static',
   update: ({ model }) => model,
   view: (html) => {
     const { group, workspaceSlug, projects } = html.props

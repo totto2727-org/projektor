@@ -62,7 +62,7 @@ describe('playbooks', () => {
 
     const mcpRes = await fetchNativeApi(
       `http://localhost/mcp/${workspaceId}`,
-      nativeMcpRequest('tools/call', { arguments: {}, name: 'list_playbooks' }, authHeaders(token, slug)),
+      nativeMcpRequest('tools/call', { name: 'list_playbooks' }, authHeaders(token, slug)),
     )
     const mcpJson = await readNativeJson(mcpRes, RpcTextResponse)
     const text = readNativeMcpResultText(mcpJson.result)

@@ -44,7 +44,7 @@ export const runBrowserCommand = function runBrowserCommand<A, E, R>(
       proof: {
         request: browserRequest(services.request),
         workspaceSlug: context.workspaceSlug ?? workspace.slug,
-        ...(isNonEmptyText(context.projectId) ? { projectId: context.projectId } : {}),
+        ...(isNonEmptyText(context.projectId) ? { projectId: context.projectId } : undefined),
       },
       core: services.core,
     })

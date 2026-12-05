@@ -1,4 +1,4 @@
-import { CreatedGroupSchema, NewTokenSchema, SettingsOkSchema } from '#contracts/web-schemas/settings.ts'
+import { CreatedGroupSchema, SettingsOkSchema } from '#contracts/web-schemas/settings.ts'
 import { coreResult } from '@/core.ts'
 import type { CoreResult } from '@/core.ts'
 import type { BrowserCommandClient } from '@/server/browser-command.ts'
@@ -35,14 +35,3 @@ export const groupCommands = {
   ): CoreResult<typeof SettingsOkSchema.Type> =>
     coreResult(SettingsOkSchema, ctx.core.webRemoveGroupGrant(ctx.proof, groupId, projectId)),
 }
-export const workspaceCommands = {
-  createToken: (ctx: BrowserCommandClient, input: unknown): CoreResult<typeof NewTokenSchema.Type> =>
-    coreResult(NewTokenSchema, ctx.core.webCreateToken(ctx.proof, input)),
-  revokeToken: (ctx: BrowserCommandClient, tokenId: string): CoreResult<typeof SettingsOkSchema.Type> =>
-    coreResult(SettingsOkSchema, ctx.core.webRevokeToken(ctx.proof, tokenId)),
-}
-export const revokeConnectorGrant = (
-  ctx: BrowserCommandClient,
-  connectorId: string,
-): CoreResult<typeof SettingsOkSchema.Type> =>
-  coreResult(SettingsOkSchema, ctx.core.webDisconnectConnector(ctx.proof, connectorId))

@@ -40,7 +40,6 @@ const seedWatcherFixture = async function seedWatcherFixture(): Promise<WatcherF
 
   const watch = async function watch(pageId: string): Promise<void> {
     const res = await fetchNativeApi(`http://localhost/api/wiki/${pageId}/watch`, {
-      body: JSON.stringify({}),
       headers: authHeaders(watcherToken, slug),
       method: 'POST',
     })

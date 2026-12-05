@@ -12,6 +12,8 @@ import {
 } from './input-schema.ts'
 import type { MCPTool } from './types.ts'
 
+const agentWipLimit = { type: 'integer', description: 'Project override for the agent work-in-progress limit (1-100)' }
+
 export const projectsTools: MCPTool[] = [
   {
     annotations: READ,
@@ -38,6 +40,7 @@ export const projectsTools: MCPTool[] = [
         ['name', describedInputProperty('string', 'Project name, max 100 characters')],
         ['key', describedInputProperty('string', 'Short uppercase identifier, e.g. PROJ (max 10 chars, A-Z0-9)')],
         ['description', describedInputProperty('string', 'Optional description, max 500 characters')],
+        ['agentWipLimit', agentWipLimit],
       ]),
     ),
     name: 'create_project',
@@ -54,7 +57,7 @@ export const projectsTools: MCPTool[] = [
   {
     annotations: IDEMPOTENT_WRITE,
     description:
-      'Update a project name, description, or archived state (owner/admin only). Set archived: true to hide it from the default project list, false to restore it.',
+      'Update a project name, description, agent WIP limit, or archived state (owner/admin only). Set archived: true to hide it from the default project list, false to restore it.',
     async handler(input, ctx) {
       const { id, ...fields } = input
       return updateProject(ctx, requireStringArgument(id, 'id'), fields)
@@ -65,7 +68,18 @@ export const projectsTools: MCPTool[] = [
         ['id', describedInputProperty('string', 'Project ID')],
         ['name', describedInputProperty('string', 'New project name')],
         ['description', describedInputProperty('string', 'New description')],
+        ['agentWipLimit', agentWipLimit],
         ['archived', describedInputProperty('boolean', 'Archive (true) or unarchive (false)')],
+        [
+          'clear',
+          {
+            type: 'array',
+            items: { type: 'string', enum: ['agentWipLimit'] },
+            minItems: 1,
+            maxItems: 1,
+            description: 'Restore the default agent WIP limit instead of setting an override',
+          },
+        ],
       ]),
     ),
     name: 'update_project',

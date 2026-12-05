@@ -18,8 +18,11 @@ export const patchWithoutRevision = function patchWithoutRevision(
   headers: Record<string, string>,
   operation: { op: string } & Record<string, unknown>,
 ): RequestInit {
-  // oxlint-disable-next-line unicorn/no-null -- Wiki patch inputs require baseRevisionId and use JSON null when no base revision exists.
-  return requestOptionsWithBody('PATCH', headers, JSON.stringify({ ...operation, baseRevisionId: null }))
+  return requestOptionsWithBody(
+    'PATCH',
+    headers,
+    JSON.stringify({ ...operation, baseRevision: { kind: 'no-revision' } }),
+  )
 }
 
 export const seedWikiPatchFixture = async function seedWikiPatchFixture(): Promise<

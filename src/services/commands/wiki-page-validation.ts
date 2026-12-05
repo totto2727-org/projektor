@@ -1,8 +1,8 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import { String, Predicate, Number } from 'effect'
 
+import type { PageRevision, ParentMove } from '#contracts/inputs/wiki.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
-import { decodeWikiRevisionPrecondition } from '#contracts/wiki-revision.ts'
 import { drizzle, schema } from '#db'
 
 import { assertProjectAccess } from './access.ts'
@@ -99,7 +99,7 @@ export const assertSlugAvailable = async function assertSlugAvailable(
   { slug, excludePageId }: { slug: string; excludePageId?: string },
 ): Promise<void> {
   if (RESERVED_WIKI_SLUGS.has(slug)) {
-    throw new ValidationError(validationIssues([`Slug '${slug}' is reserved and cannot be used`], {}))
+    throw new ValidationError(validationIssues([`Slug '${slug}' is reserved and cannot be used`]))
   }
   const existing = await orm
     .select({ id: schema.wikiPages.id })
@@ -167,7 +167,7 @@ const validateParentDepth = async function validateParentDepth(
   forbidPageId?: string,
 ): Promise<void> {
   if (Predicate.isNotNullish(forbidPageId) && String.isNonEmpty(forbidPageId) && parentId === forbidPageId) {
-    throw new ValidationError(validationIssues(['A page cannot be its own parent'], {}))
+    throw new ValidationError(validationIssues(['A page cannot be its own parent']))
   }
   const seen = new Set<string>([parentId])
   // oxlint-disable-next-line rules/no-for-loops -- Follow one parent chain until it ends, repeats, or violates the nesting limit.
@@ -186,14 +186,10 @@ const validateParentDepth = async function validateParentDepth(
     }
     seen.add(pid)
     if (Predicate.isNotNullish(forbidPageId) && String.isNonEmpty(forbidPageId) && pid === forbidPageId) {
-      throw new ValidationError(
-        validationIssues(['Setting this parent would create a cycle in the page hierarchy'], {}),
-      )
+      throw new ValidationError(validationIssues(['Setting this parent would create a cycle in the page hierarchy']))
     }
     if (seen.size >= WIKI_MAX_NESTING_DEPTH) {
-      throw new ValidationError(
-        validationIssues([`Maximum wiki nesting depth (${WIKI_MAX_NESTING_DEPTH}) exceeded`], {}),
-      )
+      throw new ValidationError(validationIssues([`Maximum wiki nesting depth (${WIKI_MAX_NESTING_DEPTH}) exceeded`]))
     }
   }
   /* The forbidPageId flag is only passed when moving an existing page (validateUpdatedPageParent) —
@@ -203,7 +199,7 @@ const validateParentDepth = async function validateParentDepth(
       ? await getSubtreeHeight(ctx.db, forbidPageId, ctx.workspaceId)
       : EMPTY_SUBTREE_HEIGHT
   if (seen.size + subtreeHeight > Number.decrement(WIKI_MAX_NESTING_DEPTH)) {
-    throw new ValidationError(validationIssues([`Maximum wiki nesting depth (${WIKI_MAX_NESTING_DEPTH}) exceeded`], {}))
+    throw new ValidationError(validationIssues([`Maximum wiki nesting depth (${WIKI_MAX_NESTING_DEPTH}) exceeded`]))
   }
 }
 
@@ -232,10 +228,10 @@ const validateNewPageParent = async function validateNewPageParent(
     )
     .get()
   if (!parentPage) {
-    throw new ValidationError(validationIssues(['Parent page not found in this workspace'], {}))
+    throw new ValidationError(validationIssues(['Parent page not found in this workspace']))
   }
   if (!sameWikiProject(projectId, parentPage.projectId)) {
-    throw new ValidationError(validationIssues(['Parent page must belong to the same project'], {}))
+    throw new ValidationError(validationIssues(['Parent page must belong to the same project']))
   }
   await validateParentDepth(ctx, parentId)
 }
@@ -258,10 +254,10 @@ const validateUpdatedPageParent = async function validateUpdatedPageParent(
     )
     .get()
   if (!parentPage) {
-    throw new ValidationError(validationIssues(['Parent page not found in this workspace'], {}))
+    throw new ValidationError(validationIssues(['Parent page not found in this workspace']))
   }
   if (!sameWikiProject(page.projectId, parentPage.projectId)) {
-    throw new ValidationError(validationIssues(['Parent page must belong to the same project'], {}))
+    throw new ValidationError(validationIssues(['Parent page must belong to the same project']))
   }
   await validateParentDepth(ctx, parentId, page.id)
 }
@@ -279,15 +275,14 @@ export const authorizeWikiPageCreate = async function authorizeWikiPageCreate(
 export const authorizeWikiPageUpdate = async function authorizeWikiPageUpdate(
   ctx: ServiceCtx,
   page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
-  input: { baseRevisionId?: string | null | undefined; parentId?: string | null | undefined },
+  { baseRevision, parent }: { baseRevision?: PageRevision; parent?: ParentMove },
 ): Promise<{ now: number; orm: ReturnType<typeof drizzle<typeof schema>> }> {
   await requireWikiWrite(ctx, page.projectId)
   const now = currentEpochSeconds()
   const orm = drizzle(ctx.db, { schema })
-  await assertNoUpdateConflict(ctx.db, page, decodeWikiRevisionPrecondition(input, 'baseRevisionId'))
-  const { parentId } = input
-  if (Predicate.isNotNullish(parentId)) {
-    await validateUpdatedPageParent(ctx, parentId, page)
+  await assertNoUpdateConflict(ctx.db, page, baseRevision)
+  if (parent?.kind === 'page') {
+    await validateUpdatedPageParent(ctx, parent.parentId, page)
   }
   return { now, orm }
 }

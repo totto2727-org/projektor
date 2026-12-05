@@ -57,6 +57,7 @@ import type { ReportRelationFailure } from './relations-commands.ts'
 import { IssueRelationFailurePage } from './relations-page.ts'
 import { REVIEW_FOCUS } from './review-contract.ts'
 import { reviewRoutes } from './review-routes.ts'
+import { workflowRow } from './workflow-page.ts'
 import { defaultSort, orderedWorkflow, parseWorkflowSort, readIssueView, viewLinks } from './workflow.ts'
 
 const staticSsr = { includeProps: false }
@@ -150,12 +151,9 @@ const issueViewResults = (
     ? readIssuePage(input, data.workspace, data.query)
     : Effect.map(readIssueAggregate(input, data.workspace, data.query), (items) => ({ items }))
 
-const nextIssuePageHref = (url: URL, workspaceSlug: string, cursor: IssuePage['nextCursor']): string | undefined => {
-  if (Predicate.isNullish(cursor)) {
-    return undefined
-  }
+const nextIssuePageHref = (url: URL, workspaceSlug: string, cursor: string): string => {
   const query = new URLSearchParams(url.searchParams)
-  query.set('cursor', `${cursor}`)
+  query.set('cursor', cursor)
   query.set('workspace', workspaceSlug)
   return `${ISSUES_PATH}?${query}`
 }
@@ -167,21 +165,9 @@ const projectWorkflowRows = (
 ): IssueListProps['workflowRows'] =>
   view.view === 'list'
     ? []
-    : orderedWorkflow(page.items, view.sort).map((issue) => ({
-        id: issue.id,
-        project_id: issue.project_id,
-        project_key: issue.project_key,
-        number: issue.number,
-        title: issue.title,
-        priority: issue.priority,
-        status_id: issue.status_id,
-        status_key: issue.status_key,
-        status_name: issue.status_name,
-        status_category: issue.status_category,
-        assignee_name: issue.assignee_name,
-        reviewTargets: issue.reviewTargets,
-        canEdit: access.interactive && isNonEmptyText(issue.project_id) && access.activeProjects.has(issue.project_id),
-      }))
+    : orderedWorkflow(page.items, view.sort).map((issue) =>
+        workflowRow(issue, access.interactive && access.activeProjects.has(issue.project_id)),
+      )
 
 const ambiguousProjects = (scope: RequestScope, url: URL): IssueListProps['projectChoices'] => {
   if (scope.selection.kind !== 'selection-required' || scope.selection.target !== 'project') {
@@ -257,12 +243,14 @@ const workspaceList = Effect.gen(function* () {
       project: project ? { key: project.key, name: project.name } : undefined,
       params: services.url.searchParams.toString(),
       review: queueQuery.review,
-      nextCursor: page.nextCursor ?? undefined,
+      ...(Predicate.isNotNullish(page.nextCursor) ? { nextCursor: page.nextCursor } : undefined),
     },
     issues: view === 'list' ? (search ?? page.items.map((issue) => ({ ...issue, workspaceSlug: workspace.slug }))) : [],
     workflowRows: projectWorkflowRows(page, props, { interactive, activeProjects }),
     canCreate: interactive && Predicate.isTruthy(activeProjects.size),
-    next: nextIssuePageHref(services.url, workspace.slug, page.nextCursor),
+    ...(Predicate.isNotNullish(page.nextCursor)
+      ? { next: nextIssuePageHref(services.url, workspace.slug, page.nextCursor) }
+      : undefined),
   }
 })
 
@@ -312,7 +300,7 @@ const readDetail: Effect.Effect<IssueDetailProps, PageFailure, RequestServices |
     }
     const input = { core: services.core, request: browserRequest(services.request) }
     const issue = yield* readIssue(input, { workspace, identifier, projectId })
-    const project = yield* checkedPageRead(() => requireDataProject(scope, issue.project_id ?? '', workspace.id))
+    const project = yield* checkedPageRead(() => requireDataProject(scope, issue.project_id, workspace.id))
     const { attachments, comments, links, lookups, members } = yield* readIssueConversation(input, {
       workspace,
       issue,

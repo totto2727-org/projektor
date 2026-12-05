@@ -118,7 +118,7 @@ const createShare = async (request: APIRequestContext, slug: string, title: stri
   const stored: unknown = await saved.json()
   const { customFields } = await runTestEffect(readSavedFields(stored))
   expect(customFields.find(({ key }) => key === 'private_notes')?.value).toBe(internalValue)
-  const shared = await request.post(`${api}/issues/${issue.id}/share`, { data: {}, headers })
+  const shared = await request.post(`${api}/issues/${issue.id}/share`, { headers })
   const { token } = await readAcceptanceJson(shared, 'share')
   return token
 }
