@@ -95,18 +95,18 @@ const WorkspaceForm = Html.component({
     const options = items.map(({ slug, name }) => html.option.key(slug).attr('value', slug).children(name))
     const all = html.option.attr('value', '').children('All workspaces')
     const select = html.select
-      .class('min-w-0 rounded-md border border-border px-2 py-2 focus-visible:outline-2')
+      .class('min-w-0 max-w-full rounded-md border border-border px-2 py-2 focus-visible:outline-2')
       .attr('name', 'workspace')
       .value(selected ?? '')
       .children(all, options)
-    const label = html.label.class('flex min-w-0 items-center gap-2').children('Workspace', select)
+    const label = html.label.class('flex min-w-0 max-w-full items-center gap-2').children('Workspace', select)
     const submit = Button(html, { props: { type: 'submit' } })
       .class(submitStyle)
       .children('Open workspace')
     return html.form
       .attr('method', 'GET')
       .attr('action', '/')
-      .class('flex min-w-0 basis-full flex-wrap items-center gap-2 md:basis-auto')
+      .class('flex min-w-0 max-w-full basis-full flex-wrap items-center gap-2 md:basis-auto')
       .children(label, submit)
   },
 })
@@ -121,6 +121,7 @@ const Chrome = Html.component({
   update: ({ model }) => model,
   view: (html) => {
     const { account, brand, links, returnTo, workspaces, workspace } = html.props
+    const skip = html.a.class('skip-link').attr('href', '#projektor-app').children('Skip to content')
     const app = html.a.attr('href', '/').class('min-w-0 self-start py-2 font-bold wrap-anywhere').children(brand.name)
     const items = links.map(({ href, label, current }) => {
       const link = html.a
@@ -142,7 +143,7 @@ const Chrome = Html.component({
     const session = AccountForm(html, { props: { account, returnTo } })
     return html.header
       .class('flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-2')
-      .children(app, navigation, work, session)
+      .children(skip, app, navigation, work, session)
   },
 })
 

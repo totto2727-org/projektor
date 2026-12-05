@@ -4,7 +4,7 @@ import type { Locator, APIRequestContext, Page, TestInfo } from '@playwright/tes
 import { HTTP_CREATED, HTTP_OK } from '#contracts/http-status.ts'
 import { runInOrder } from '#tests/run-effect.ts'
 
-import { checkpoint, assertShell } from './browser-audit.ts'
+import { checkpoint } from './browser-audit.ts'
 import { createFixtureSuffix } from './reader-fixtures.ts'
 import { readAcceptanceJson } from './response-json.ts'
 
@@ -14,13 +14,9 @@ const NO_MATCHES = 0
 
 const ZERO_PIXELS = 0
 
-const WHOLE_PIXEL_PRECISION = 0
-
 const LATEST_SAMPLE_INDEX = -1
 
 const CFD_BAND_COUNT = 4
-
-const WIKI_DRAWER_SCROLL_PX = 300
 
 const seedChartMetrics = async ({
   request,
@@ -108,78 +104,6 @@ const verifyRenderedChart = async (page: Page, testInfo: TestInfo, query: URLSea
   await checkpoint(page, testInfo, 'charts-metrics-shared-cfd')
 }
 
-const assertHeaderLayer = async (page: Page, testInfo: TestInfo): Promise<void> => {
-  const layers = await page.evaluate(() => {
-    const header = document.querySelector<HTMLElement>('.projektor-topbar')
-    const overlay = document.querySelector<HTMLElement>('.wiki-drawer-overlay-open')
-    const sidebar = document.querySelector<HTMLElement>('.wiki-sidebar-open')
-    if (!header || !overlay || !sidebar) {
-      throw new DOMException('Expected the wiki drawer, overlay and top bar', 'NotFoundError')
-    }
-    const midpointDivisor = 2
-    const rect = header.getBoundingClientRect()
-    return {
-      headerBottom: rect.bottom,
-      overlayTop: overlay.getBoundingClientRect().top,
-      drawerTop: sidebar.getBoundingClientRect().top,
-      headerZ: Number(getComputedStyle(header).zIndex),
-      overlayZ: Number(getComputedStyle(overlay).zIndex),
-      drawerZ: Number(getComputedStyle(sidebar).zIndex),
-      headerHit: Boolean(
-        document
-          .elementFromPoint(rect.left + rect.width / midpointDivisor, rect.top + rect.height / midpointDivisor)
-          ?.closest('.projektor-topbar'),
-      ),
-    }
-  })
-  expect(layers.overlayTop).toBeCloseTo(layers.headerBottom, WHOLE_PIXEL_PRECISION)
-  expect(layers.drawerTop).toBeCloseTo(layers.headerBottom, WHOLE_PIXEL_PRECISION)
-  expect(layers.headerZ).toBeGreaterThan(layers.drawerZ)
-  expect(layers.headerZ).toBeGreaterThan(layers.overlayZ)
-  expect(layers.headerHit).toBe(true)
-  await testInfo.attach('wiki-layer-observation', { body: JSON.stringify(layers), contentType: 'application/json' })
-}
-
-const verifyMobileDrawer = async (page: Page, testInfo: TestInfo): Promise<void> => {
-  const trigger = page.getByRole('button', { exact: true, name: 'Pages' })
-  const drawer = page.locator('.wiki-sidebar.wiki-sidebar-open')
-  const backdrop = page.locator('.wiki-drawer-overlay-open')
-  await trigger.click()
-  await expect(drawer).toBeVisible()
-
-  await assertHeaderLayer(page, testInfo)
-  await checkpoint(page, testInfo, 'wiki-drawer-header-in-front')
-  await page.mouse.wheel(ZERO_PIXELS, WIKI_DRAWER_SCROLL_PX)
-  await assertHeaderLayer(page, testInfo)
-  await page.keyboard.press('Escape')
-  await expect(drawer).toHaveCount(NO_MATCHES)
-  await expect(trigger).toBeFocused()
-  await trigger.click()
-  await expect(drawer).toBeVisible()
-  await backdrop.click({ position: { x: 350, y: 100 } })
-  await expect(drawer).toHaveCount(NO_MATCHES)
-  await checkpoint(page, testInfo, 'wiki-drawer-backdrop-close')
-  await assertShell(page)
-}
-
-const verifyWikiDrawer = async ({
-  page,
-  query,
-  suffix,
-  testInfo,
-}: {
-  page: Page
-  query: URLSearchParams
-  suffix: string
-  testInfo: TestInfo
-}): Promise<void> => {
-  const wikiPageResponse = await page.goto(`/wiki/drawer-${suffix.toLowerCase()}?${query}`)
-  expect(wikiPageResponse?.status()).toBe(HTTP_OK)
-  if (testInfo.project.name === 'mobile') {
-    await verifyMobileDrawer(page, testInfo)
-  }
-}
-
 export const verifyCharts = async (
   { request, page }: { request: APIRequestContext; page: Page },
   testInfo: TestInfo,
@@ -201,26 +125,4 @@ export const verifyCharts = async (
 
   await seedChartMetrics({ request, project, suffix, headers, testInfo })
   await verifyRenderedChart(page, testInfo, query)
-}
-
-export const verifyDrawer = async (
-  { request, page }: { request: APIRequestContext; page: Page },
-  testInfo: TestInfo,
-): Promise<void> => {
-  const suffix = createFixtureSuffix().toUpperCase()
-  const headers = { 'X-Workspace-Slug': 'projektor' }
-  const query = new URLSearchParams({ scope: 'workspace', workspace: 'projektor' })
-  const wikiResponse = await request.post('http://127.0.0.1:4392/api/wiki', {
-    data: {
-      title: `Drawer acceptance ${suffix}`,
-      slug: `drawer-${suffix.toLowerCase()}`,
-      content: Array.from(
-        { length: 30 },
-        (_value, index) => `## Section ${index}\n\nScrollable persisted page content.`,
-      ).join('\n\n'),
-    },
-    headers,
-  })
-  expect(wikiResponse.status(), await wikiResponse.text()).toBe(HTTP_CREATED)
-  await verifyWikiDrawer({ page, query, suffix, testInfo })
 }

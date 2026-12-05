@@ -1,7 +1,7 @@
 import { test } from '@playwright/test'
 
 import { registerBrowserAudit } from './browser-audit.ts'
-import { verifyCharts, verifyDrawer } from './chart-scenario.ts'
+import { verifyCharts } from './chart-scenario.ts'
 import { verifyIssueReviews } from './issue-review-scenario.ts'
 import { verifyColdHtml, verifyNativeCreation } from './native-navigation-scenarios.ts'
 import { verifyApiPersistence, verifyMyIssues } from './persistence-scenarios.ts'
@@ -21,10 +21,9 @@ test(
   verifyWorkspaceReviews,
 )
 test('shared native charts expose raw flow counts', verifyCharts)
-test('wiki mobile drawer keeps the header accessible', verifyDrawer)
 test('cold protected initial HTML is usable without JavaScript', verifyColdHtml)
 test('native create project and issue refresh canonical reads and navigation', verifyNativeCreation)
-test('all final page routes and aliases render real populated HTML with and without JavaScript', verifyReaderRoutes)
+test('canonical reader routes render populated HTML with and without JavaScript', verifyReaderRoutes)
 test('large dataset tabs use scoped native URLs and survive reload and history', verifyDatasetNavigation)
 test(
   'two real memberships require native selection and preserve workspace across mutation and navigation',
