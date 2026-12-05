@@ -25,7 +25,7 @@ const memoryNamespace = function memoryNamespace(): MemoryNamespace {
   const faults: { readKey?: string; put: boolean } = { put: false }
   const namespace = {
     async get(key: string, options?: string | { type?: string }) {
-      return Promise.try(() => {
+      const result = await Promise.try(() => {
         if (key === faults.readKey) {
           throw new KvFault({ message: 'Injected KV read failure' })
         }
@@ -37,9 +37,10 @@ const memoryNamespace = function memoryNamespace(): MemoryNamespace {
         const type = Predicate.isString(options) ? options : options?.type
         return type === 'json' ? parseStoredJson(value) : value
       })
+      return result
     },
     async put(key: string, value: string) {
-      return Promise.try(() => {
+      await Promise.try(() => {
         if (faults.put) {
           throw new KvFault({ message: 'Injected KV checkpoint failure' })
         }
@@ -47,12 +48,12 @@ const memoryNamespace = function memoryNamespace(): MemoryNamespace {
       })
     },
     async delete(key: string) {
-      return Promise.try(() => {
+      await Promise.try(() => {
         values.delete(key)
       })
     },
     async list(options?: KVNamespaceListOptions) {
-      return Promise.try(() => {
+      const page = await Promise.try(() => {
         const prefix = options?.prefix ?? ''
         scans.push({ prefix, cursor: options?.cursor ?? undefined })
         const cursor = options?.cursor ?? ''
@@ -69,6 +70,7 @@ const memoryNamespace = function memoryNamespace(): MemoryNamespace {
           cacheStatus: null,
         }
       })
+      return page
     },
   }
   const providerNamespace = namespace as unknown as KVNamespace

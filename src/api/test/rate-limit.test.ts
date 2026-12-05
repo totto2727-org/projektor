@@ -20,7 +20,7 @@ const API_LIMIT = 5
 // RATE_LIMIT_WINDOW_SECS in vite.config.ts
 const WINDOW_SECS = 60
 
-const exhaustedToken = { raw: 'tok_fixture_rate_limit_exhausted', bucket: 'tok:520b0b5953b4de59c' }
+const exhaustedToken = { raw: 'tok_fixture_rate_limit_exhausted', bucket: 'tok:520b0b5953b4de59' }
 const isolatedToken = { raw: 'tok_fixture_rate_limit_isolated', bucket: 'tok:351f78dbf8e76d90' }
 
 // Put a key at `count` hits in the current window (RateLimiter Durable Object).
