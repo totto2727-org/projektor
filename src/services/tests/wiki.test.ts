@@ -2,6 +2,8 @@ import { eq, isNull, or } from 'drizzle-orm'
 import { onTestFinished, describe, expect, test } from 'vite-plus/test'
 
 import type { ServiceCtx } from '#commands/types.ts'
+import { listValidatedWikiChanges } from '#commands/wiki-changes.ts'
+import { parseWikiFrontmatter } from '#commands/wiki-frontmatter.ts'
 import * as apiWiki from '#commands/wiki.ts'
 import { schema } from '#db'
 import type { MigratedDatabase } from '#db/test/helpers.ts'
@@ -98,6 +100,46 @@ describe('pure wiki reads', () => {
     sqlite.exec("UPDATE wiki_pages SET slug='old-root' WHERE id='child';")
     const page = await runTestEffect(wiki.findWikiPage(db, 'wa', 'old-root'))
     expect(page?.id).toBe('child')
+  })
+})
+
+describe('wiki absence contracts', () => {
+  test('treats an explicit null verification timestamp like an omitted timestamp', () => {
+    const omitted = parseWikiFrontmatter('---\ntype: guide\n---\nBody')
+    const explicit = parseWikiFrontmatter('---\ntype: guide\nverified_at: null\n---\nBody')
+    expect(explicit).toStrictEqual(omitted)
+    expect(explicit.verifiedAt).toBeNull()
+  })
+
+  test('preserves change-feed null fields without taking deleted metadata from the live page', async () => {
+    const { sqlite, db } = wikiReadFixture()
+    const ctx: ServiceCtx = { db, kv: inMemoryKV(), r2: inMemoryR2(), workspaceId: 'wa', userId: 'u', role: 'owner' }
+    sqlite.exec(`INSERT INTO activity(id,workspace_id,entity_type,entity_id,actor_id,action,diff,created_at) VALUES
+      ('live','wa','wiki_page','root','u','updated',NULL,10),
+      ('trashed','wa','wiki_page','trash','u','updated',NULL,20),
+      ('historical','wa','wiki_page','child','u','deleted','{"slug":"old-child"}',30)`)
+
+    const { changes } = await listValidatedWikiChanges(ctx, { since: 0, limit: 10, watchedOnly: false })
+    expect(changes.map(({ id, slug }) => [id, slug])).toStrictEqual([
+      ['live', 'root'],
+      ['historical', 'old-child'],
+    ])
+    expect(changes[0]?.projectId).toBeNull()
+    expect(changes[0]?.deletedPageIds).toBeNull()
+    expect(changes[1]?.projectId).toBeNull()
+    expect(changes[1]?.title).toBeNull()
+  })
+
+  test('starts link backfills with either an omitted or null cursor and returns null at the end', async () => {
+    const { db } = wikiReadFixture()
+    const ctx: ServiceCtx = { db, kv: inMemoryKV(), r2: inMemoryR2(), workspaceId: 'wa', userId: 'u', role: 'owner' }
+    const start = await apiWiki.backfillWikiLinks(ctx, { pageBudget: 2 })
+    expect(start.nextCursor).toStrictEqual({ id: 'child', updatedAt: 20 })
+    // oxlint-disable-next-line unicorn/no-null -- The backfill request contract accepts an explicit null start cursor.
+    await expect(apiWiki.backfillWikiLinks(ctx, { cursor: null, pageBudget: 2 })).resolves.toStrictEqual(start)
+    const end = await apiWiki.backfillWikiLinks(ctx, { cursor: start.nextCursor, pageBudget: 2 })
+    expect(end.processed).toBe(1)
+    expect(end.nextCursor).toBeNull()
   })
 })
 

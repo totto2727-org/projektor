@@ -1,5 +1,7 @@
 import { BrowserCrypto } from '@effect/platform-browser'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
+import type { SQL } from 'drizzle-orm'
+import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
 import { Effect, Array, Iterable, Number, Option, Predicate, String } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 import { z } from 'zod'
@@ -25,6 +27,7 @@ import {
 } from './issue-write-context.ts'
 import { resolveProjectKey } from './projects.ts'
 import { broadcastWorkspaceEvent } from './realtime.ts'
+import { prepareQuery } from './sql.ts'
 import { resolveStatus } from './task-statuses.ts'
 import type { ServiceCtx } from './types.ts'
 
@@ -142,77 +145,64 @@ type IssueInsertValues = Readonly<{
   feedbackIds?: Readonly<string[]>
 }>
 
-/*
- * PROJ-870: build (without executing) the single INSERT that creates the issue row.
- * status_category is bound directly from the category resolveStatus already read (no
- * separate post-insert UPDATE re-looking it up), and RETURNING number hands back the
- * atomically-allocated number without a follow-up SELECT. Kept as a raw ctx.db.prepare
- * (like the pre-PROJ-870 version) since the number subquery isn't expressible through
- * drizzle's insert builder.
- */
 const buildInsertIssueStatement = function buildInsertIssueStatement(
   ctx: ServiceCtx,
   params: IssueInsertValues,
 ): D1PreparedStatement {
+  const { issues } = schema
   /*
-   * Atomic number allocation: the subquery for MAX(number) and the INSERT run as
-   * a single SQLite statement, eliminating the read-then-write race that existed
-   * when they were two separate operations. The UNIQUE index on (project_id, number)
-   * is a hard safety net — see migration 0002_issue_number_unique.sql.
-   * The feedback guard runs at the write boundary, not at the earlier display-data read.
-   * json_each keeps a 500-item selection to one bound parameter under D1's 100-bind cap.
+   * Drizzle's SQLite INSERT SELECT requires every column. List only the columns we write
+   * so absent optional fields retain their implicit SQL NULL, while allocating the issue
+   * number and checking feedback eligibility in the same statement.
    */
-  return ctx.db
-    .prepare(
-      `INSERT INTO issues
-			   (id, workspace_id, project_id, number, title, body, status, status_id,
-			    status_category, priority, assignee_id, labels, parent_id, type_id,
-			    created_by_id, author_kind, created_at, updated_at, dor_ready, dor_missing, ready_at)
-			 SELECT
-			   ?, ?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM issues WHERE project_id = ?),
-			    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-       ${
-         params.feedbackIds
-           ? `WHERE (SELECT COUNT(*) FROM feedback WHERE workspace_id = ? AND project_id = ?
-         AND linked_issue_id IS NULL AND id IN (SELECT value FROM json_each(?))) = ?`
-           : ''
-       }
-			 RETURNING number`,
-    )
-    .bind(
-      params.id,
-      ctx.workspaceId,
-      params.projectId,
-      params.projectId,
-      params.title,
-      params.resolvedBody,
-      params.resolvedStatusKey,
-      params.resolvedStatusId,
-      params.resolvedStatusCategory ?? '',
-      params.priority ?? 'none',
-      // oxlint-disable-next-line unicorn/no-null -- The issue INSERT requires a D1 binding for each optional column.
-      params.assigneeId ?? null,
-      JSON.stringify(params.labels),
-      // oxlint-disable-next-line unicorn/no-null -- The issue INSERT requires a D1 binding for each optional column.
-      params.parentId ?? null,
-      // oxlint-disable-next-line unicorn/no-null -- The issue INSERT requires a D1 binding for each optional column.
-      params.resolvedTypeId ?? null,
-      ctx.userId,
-      /*
-       * PROJ-396: stamped from the authenticated principal type, not a caller-supplied
-       * field — see ServiceCtx.authKind and the issueComments.authorKind precedent (PROJ-328).
-       */
-      // oxlint-disable-next-line unicorn/no-null -- The issue INSERT requires a D1 binding for each optional column.
-      ctx.authKind ?? null,
-      params.now,
-      params.now,
-      ...dorColumns(params.resolvedBody),
-      // oxlint-disable-next-line unicorn/no-null -- The issue INSERT requires a D1 binding for each optional column.
-      params.readyAt ?? null,
-      ...(params.feedbackIds
-        ? [ctx.workspaceId, params.projectId, JSON.stringify(params.feedbackIds), params.feedbackIds.length]
-        : []),
-    )
+  const [dorReady, dorMissing] = dorColumns(params.resolvedBody)
+  const entries: [column: string, value: SQL | string | number | null | undefined][] = [
+    [issues.id.name, params.id],
+    [issues.workspaceId.name, ctx.workspaceId],
+    [issues.projectId.name, params.projectId],
+    [
+      issues.number.name,
+      sql`(SELECT COALESCE(MAX(number), 0) + 1 FROM ${issues} WHERE project_id = ${params.projectId})`,
+    ],
+    [issues.title.name, params.title],
+    [issues.body.name, params.resolvedBody],
+    [issues.status.name, params.resolvedStatusKey],
+    [issues.statusId.name, params.resolvedStatusId],
+    [issues.statusCategory.name, params.resolvedStatusCategory ?? ''],
+    [issues.priority.name, params.priority ?? 'none'],
+    [issues.assigneeId.name, params.assigneeId],
+    [issues.labels.name, JSON.stringify(params.labels)],
+    [issues.parentId.name, params.parentId],
+    [issues.typeId.name, params.resolvedTypeId],
+    [issues.createdById.name, ctx.userId],
+    [issues.authorKind.name, ctx.authKind],
+    [issues.createdAt.name, params.now],
+    [issues.updatedAt.name, params.now],
+    [issues.dorReady.name, dorReady],
+    [issues.dorMissing.name, dorMissing],
+    [issues.readyAt.name, params.readyAt],
+  ]
+  const present = entries.filter(([, value]) => Predicate.isNotNullish(value))
+  const columns = sql.join(
+    present.map(([column]) => sql.identifier(column)),
+    sql`, `,
+  )
+  const values = sql.join(
+    present.map(([, value]) => sql`${value}`),
+    sql`, `,
+  )
+  const { feedbackIds } = params
+  const guard = feedbackIds
+    ? sql`WHERE (SELECT COUNT(*) FROM feedback WHERE workspace_id = ${ctx.workspaceId} AND project_id = ${params.projectId}
+      AND linked_issue_id IS NULL AND id IN (SELECT value FROM json_each(${JSON.stringify(feedbackIds)}))) = ${feedbackIds.length}`
+    : undefined
+
+  return prepareQuery(
+    ctx.db,
+    new SQLiteSyncDialect().sqlToQuery(
+      sql`INSERT INTO ${issues} (${columns}) SELECT ${values} ${guard} RETURNING number`,
+    ),
+  )
 }
 
 const buildFtsInsertStatement = function buildFtsInsertStatement(

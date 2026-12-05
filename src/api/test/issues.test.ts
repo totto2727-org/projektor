@@ -10,6 +10,28 @@ import { seedTestData, mcpCall as callEndpoint, callMcpTool, IssuePageResponse }
 import { fetchNativeApi } from './native-fetch.ts'
 import { IdResponse, readNativeJson, parseNativeMcpText, readNativeMcpResultText } from './response-json.ts'
 
+const expectOmittedIssueFields = async function expectOmittedIssueFields(
+  id: string,
+  headers: ReturnType<typeof authHeaders>,
+): Promise<void> {
+  const absent = await env.DB.prepare(
+    'SELECT id FROM issues WHERE id = ? AND assignee_id IS NULL AND parent_id IS NULL AND type_id IS NULL AND ready_at IS NULL',
+  )
+    .bind(id)
+    .first('id')
+  expect(absent).toBe(id)
+
+  const issue = await fetchNativeApi(`http://localhost/api/issues/${id}`, { headers })
+  expect(issue.status).toBe(200)
+  const response = Schema.Struct({
+    id: Schema.String,
+    assignee_id: Schema.Null,
+    parent_id: Schema.Null,
+    type_id: Schema.Null,
+  })
+  await expect(readNativeJson(issue, response)).resolves.toHaveProperty('id', id)
+}
+
 describe('issues API', () => {
   test('handles GET /api/issues returns empty list initially', async () => {
     const { listIssues } = await seedScenarioFixture()
@@ -20,16 +42,18 @@ describe('issues API', () => {
     expect(page.nextCursor).toBeNull()
   })
 
-  test('handles POST /api/issues creates an issue', async () => {
+  test('handles POST /api/issues and retains null for omitted fields in D1 and the GET response', async () => {
     const { projectId, slug, token } = await seedScenarioFixture()
+    const headers = authHeaders(token, slug)
     const res = await fetchNativeApi('http://localhost/api/issues', {
       body: JSON.stringify({ priority: 'high', projectId, title: 'First issue' }),
-      headers: authHeaders(token, slug),
+      headers,
       method: 'POST',
     })
     expect(res.status).toBe(201)
-    const body = await readNativeJson(res, IdResponse)
-    expect(body.id).toMatch(/./su)
+    const { id } = await readNativeJson(res, IdResponse)
+    expect(id).toMatch(/./su)
+    await expectOmittedIssueFields(id, headers)
   })
 
   /*

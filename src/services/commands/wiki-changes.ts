@@ -111,23 +111,23 @@ const eventFieldsFor = function eventFieldsFor(
   action: string,
   row: WikiActivityRow,
 ): {
-  slug: string | null | undefined
-  title: string | null | undefined
-  eventProjectId: string | null | undefined
+  slug: string | undefined
+  title: string | undefined
+  eventProjectId: string | undefined
   deleted: ReturnType<typeof extractDeletedPageInfo> | undefined
 } {
   const deleted = action === 'deleted' ? extractDeletedPageInfo(row.diff) : undefined
   return {
-    slug: deleted ? deleted.slug : row.pageSlug,
-    title: deleted ? deleted.title : row.pageTitle,
-    eventProjectId: deleted ? deleted.projectId : row.pageProjectId,
+    slug: deleted ? deleted.slug : (row.pageSlug ?? undefined),
+    title: deleted ? deleted.title : (row.pageTitle ?? undefined),
+    eventProjectId: deleted ? deleted.projectId : (row.pageProjectId ?? undefined),
     deleted,
   }
 }
 
 const isEventVisible = async function isEventVisible(
   projectId: string | undefined,
-  eventProjectId: string | null | undefined,
+  eventProjectId: string | undefined,
   canSeeProject: (id: string) => Promise<boolean>,
 ): Promise<boolean> {
   if (Predicate.isNotNullish(projectId) && String.isNonEmpty(projectId)) {
@@ -149,7 +149,7 @@ const toWikiChangeEvent = async function toWikiChangeEvent(
   canSeeProject: (id: string) => Promise<boolean>,
 ): Promise<WikiChangeEvent | undefined> {
   const { action } = row
-  if (action !== 'deleted' && Predicate.isNotNullish(row.pageDeletedAt) && Predicate.isNotNullish(row.pageDeletedAt)) {
+  if (action !== 'deleted' && Predicate.isNotNullish(row.pageDeletedAt)) {
     return undefined
   }
 

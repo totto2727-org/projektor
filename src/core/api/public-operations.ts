@@ -13,6 +13,7 @@ import {
 } from '#contracts/api-public.ts'
 import { HTTP_FORBIDDEN } from '#contracts/http-status.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import { encodeWorkspaceBrand } from '#contracts/workspace-brand.ts'
 import { requireCoreCapability, resolveCorePrincipal, resolveCoreServiceCtx } from '#core/authorization.ts'
 import type { CoreActor } from '#core/authorization.ts'
 import type { CoreReply } from '#core/contract.ts'
@@ -70,7 +71,11 @@ export const makeApiPublicHandlers = function makeApiPublicHandlers<R>(
       coreReply(
         'apiGetSharedIssue',
         ApiSharedIssue,
-        attempt(async (env) => getSharedIssue(env.DB, token)),
+        attempt(async (env) => getSharedIssue(env.DB, token)).pipe(
+          Effect.flatMap(({ brand: overrides, ...issue }) =>
+            encodeWorkspaceBrand(overrides).pipe(Effect.map((brand) => Object.assign(issue, { brand }))),
+          ),
+        ),
       ),
     apiRealtimeSnapshot: (actor: CoreActor, workspaceId: string): CoreReply<R> =>
       coreReply(

@@ -4,13 +4,13 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
 import { SECONDS_PER_DAY, currentEpochSeconds } from '#contracts/time.ts'
+import type { WorkspaceBrandOverrides } from '#contracts/workspace-brand.ts'
 import { randomHexToken } from '#services/random-token.ts'
 
 import { assertProjectAccess, usersWithProjectReadAccess } from './access.ts'
 import { NotFoundError } from './errors.ts'
 import type { ServiceCtx } from './types.ts'
 import { getWorkspaceBrandForShare, getWorkspaceBrandLogoR2Key } from './workspaces.ts'
-import type { WorkspaceBrandDto } from './workspaces.ts'
 
 /**
  * PROJ-792: creating or revoking a public link needs *edit* access to the
@@ -125,7 +125,7 @@ export const getSharedIssue = async function getSharedIssue(
 ): Promise<
   Omit<SharedIssueRow, 'workspace_id' | 'workspace_slug'> & {
     customFields: { key: string; label: string; type: string; value: string }[]
-    brand: WorkspaceBrandDto
+    brand: WorkspaceBrandOverrides
   }
 > {
   const id = await sha256Hex(token)
@@ -169,8 +169,8 @@ export const getSharedIssue = async function getSharedIssue(
     .bind(live.issueId)
     .all<{ key: string; label: string; type: string; value: string }>()
 
-  const brandDto = await getWorkspaceBrandForShare(db, row.workspace_id, row.workspace_slug)
-  const brand = isNonEmptyText(brandDto.logoUrl) ? { ...brandDto, logoUrl: `/api/share/${token}/logo` } : brandDto
+  const overrides = await getWorkspaceBrandForShare(db, row.workspace_id, row.workspace_slug)
+  const brand = isNonEmptyText(overrides.logoUrl) ? { ...overrides, logoUrl: `/api/share/${token}/logo` } : overrides
   const { workspace_id: _workspaceId, workspace_slug: _workspaceSlug, ...rest } = row
 
   return {

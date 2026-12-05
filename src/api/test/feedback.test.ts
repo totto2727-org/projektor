@@ -2,12 +2,13 @@ import { Schema } from 'effect'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { currentEpochSeconds } from '#contracts/time.ts'
 
 import { mintSource, seedFeedbackRow } from './feedback-source-fixture.ts'
 import { env } from './fixture-api.ts'
 import { authHeaders, seedProject, seedProjectFixture, seedWorkspaceRoles } from './helpers.ts'
 import { stringifyOrderedFields, fetchNativeApi, requestOptionsWithBody } from './native-fetch.ts'
-import { IdResponse, TokenResponse, readNativeJson } from './response-json.ts'
+import { IdResponse, readNativeJson } from './response-json.ts'
 
 const seedTwoProjectsSameWorkspace = async function seedTwoProjectsSameWorkspace(): Promise<{
   roles: Awaited<ReturnType<typeof seedWorkspaceRoles>>
@@ -88,26 +89,52 @@ describe('feedback sources REST — source creation and listings', () => {
     expect(res.status).toBe(403)
   })
 
-  test('lists sources with a truncated token preview, never the raw token', async () => {
+  test.each([
+    { configuration: 'omitted', fields: {}, description: Schema.Null, allowedOrigins: Schema.Null },
+    {
+      configuration: 'explicitly empty',
+      fields: { description: '', allowedOrigins: [] },
+      description: Schema.Literal(''),
+      allowedOrigins: Schema.Tuple([]),
+    },
+  ])('lists sources with $configuration configuration and never exposes the raw token', async (entry) => {
     const testFixture = await seedProjectFixture({ role: 'owner' })
+    const url = `http://localhost/api/projects/${testFixture.projectId}/feedback-sources`
+    const headers = authHeaders(testFixture.token, testFixture.slug)
+    const start = currentEpochSeconds()
     const created = await fetchNativeApi(
-      `http://localhost/api/projects/${testFixture.projectId}/feedback-sources`,
-      requestOptionsWithBody('POST', authHeaders(testFixture.token, testFixture.slug), JSON.stringify({ name: 'NPS' })),
+      url,
+      requestOptionsWithBody(
+        'POST',
+        headers,
+        JSON.stringify({
+          name: 'NPS',
+          ...entry.fields,
+        }),
+      ),
     )
-    const { token } = await readNativeJson(created, TokenResponse)
+    expect(created.status).toBe(201)
+    const { id, token } = await readNativeJson(created, Schema.Struct({ id: Schema.String, token: Schema.String }))
+    const createdAt = Schema.Int.check(Schema.isBetween({ minimum: start, maximum: currentEpochSeconds() }))
 
-    const res = await fetchNativeApi(`http://localhost/api/projects/${testFixture.projectId}/feedback-sources`, {
-      headers: authHeaders(testFixture.token, testFixture.slug),
-    })
+    const res = await fetchNativeApi(url, { headers })
     expect(res.status).toBe(200)
     const list = await readNativeJson(
       res,
-      Schema.Array(Schema.Struct({ isActive: Schema.Boolean, name: Schema.String, tokenPreview: Schema.String })).pipe(
-        Schema.mutable,
-      ),
+      Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          name: Schema.String,
+          description: entry.description,
+          allowedOrigins: entry.allowedOrigins,
+          isActive: Schema.Boolean,
+          tokenPreview: Schema.String,
+          createdAt,
+          revokedAt: Schema.Null,
+        }),
+      ).pipe(Schema.mutable),
     )
-    expect(list).toHaveLength(1)
-    expect(list[0]).toMatchObject({ isActive: true, name: 'NPS' })
+    expect(list).toMatchObject([{ id, isActive: true, name: 'NPS' }])
     expect(list[0].tokenPreview.length).toBeLessThan(token.length)
     expect(JSON.stringify(list)).not.toContain(token)
   })

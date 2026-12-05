@@ -49,7 +49,7 @@ type BackfillWikiPage = Pick<typeof schema.wikiPages.$inferSelect, 'id' | 'conte
 const backfillPageConditions = function backfillPageConditions(
   workspaceId: string,
   updatedSince: number | undefined,
-  cursor: BackfillWikiLinksCursor | null | undefined,
+  cursor: BackfillWikiLinksCursor | undefined,
 ): SQL[] {
   const conditions: SQL[] = [
     eq(schema.wikiPages.workspaceId, workspaceId),
@@ -139,7 +139,7 @@ export const backfillWikiLinks = async function backfillWikiLinks(
   await healPendingTitleFolds(ctx, MAX_TITLE_HEAL_ROUNDS)
 
   const orm = drizzle(ctx.db, { schema })
-  const conditions = backfillPageConditions(ctx.workspaceId, updatedSince, cursor)
+  const conditions = backfillPageConditions(ctx.workspaceId, updatedSince, cursor ?? undefined)
 
   const pages = await orm
     .select({

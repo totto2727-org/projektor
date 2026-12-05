@@ -1,15 +1,10 @@
 import { Schema } from 'effect'
 
 import { structInOrder } from '#contracts/ordered-schema.ts'
+import { WikiFreshnessWire } from '#contracts/wiki-freshness.ts'
 
 const strings = Schema.mutable(Schema.Array(Schema.String))
 const nullable = Schema.NullOr(Schema.String)
-export const Freshness = Schema.NullOr(
-  structInOrder([
-    ['state', Schema.Literals(['fresh', 'stale', 'unverified'])],
-    ['staleSince', Schema.NullOr(Schema.Number)],
-  ]),
-)
 export const ListItem = structInOrder([
   ['id', Schema.String],
   ['slug', Schema.String],
@@ -34,7 +29,7 @@ export const Page = structInOrder([
   ['verified_by', nullable],
   ['owners', strings],
   ['verify_interval', Schema.NullOr(Schema.Number)],
-  ['freshness', Freshness],
+  ['freshness', WikiFreshnessWire],
 ])
 export const Revision = structInOrder([
   ['id', Schema.String],
@@ -59,7 +54,7 @@ export const StalePage = structInOrder([
   ['id', Schema.String],
   ['slug', Schema.String],
   ['title', Schema.String],
-  ['freshness', Freshness],
+  ['freshness', WikiFreshnessWire],
 ])
 export const SearchResult = structInOrder([
   ['id', Schema.String],
@@ -70,7 +65,7 @@ export const SearchResult = structInOrder([
   ['type', nullable],
   ['tags', strings],
   ['status', nullable],
-  ['freshness', Freshness],
+  ['freshness', WikiFreshnessWire],
 ])
 export const Draft = Schema.NullOr(
   structInOrder([
@@ -153,5 +148,5 @@ export const Verified = structInOrder([
   ['ok', Schema.Literal(true)],
   ['verifiedAt', Schema.NullOr(Schema.Number)],
   ['verifiedBy', nullable],
-  ['freshness', Freshness],
+  ['freshness', WikiFreshnessWire],
 ])

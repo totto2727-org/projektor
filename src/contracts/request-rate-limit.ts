@@ -16,7 +16,7 @@ export const RateLimitRequest = Schema.Struct({
   ip: Schema.optional(Schema.String),
   testPolicy: Schema.optional(RateLimitTestPolicy),
 })
-export const RateLimitResult = Schema.NullOr(Schema.Struct({ retryAfter: Schema.Number }))
+export const RateLimitResult = Schema.OptionFromNullOr(Schema.Struct({ retryAfter: Schema.Number }))
 const MIN_RATE_COUNTER_KEY_LENGTH = 1
 const MAX_RATE_COUNTER_KEY_LENGTH = 1024
 const MIN_RATE_COUNTER_WINDOW_SECONDS = 1

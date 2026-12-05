@@ -9,6 +9,7 @@ import { DeploymentBrand, deploymentBrand } from '#contracts/deployment-brand.ts
 export { deriveBrandMark } from '#contracts/deployment-brand.ts'
 
 const Health = Schema.Struct({ ok: Schema.Literal(true) })
+const encodeDeploymentBrand = Schema.encodeEffect(DeploymentBrand)
 
 export const PublicApi = HttpApi.make('Projektor').add(
   HttpApiGroup.make('status').add(
@@ -24,11 +25,13 @@ const StatusHandlers = HttpApiBuilder.group(PublicApi, 'status', (handlers) =>
     .handle('apiHealth', () => Effect.succeed({ ok: true }))
     .handleRaw('brand', () =>
       ApiRequest.pipe(
-        Effect.map(({ env }) =>
-          HttpServerResponse.jsonUnsafe(deploymentBrand(env), {
+        Effect.flatMap(({ env }) => encodeDeploymentBrand(deploymentBrand(env))),
+        Effect.map((brand) =>
+          HttpServerResponse.jsonUnsafe(brand, {
             headers: { 'Cache-Control': CacheControl.format({ public: true, maxAge: 300 }) },
           }),
         ),
+        Effect.orDie,
       ),
     ),
 )

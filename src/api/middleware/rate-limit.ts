@@ -37,10 +37,7 @@ export const bumpRateCounter = async (env: ApiEnv, key: string, windowSecs: numb
   // oxlint-disable-next-line rules/no-effect-runtime-run -- The OAuth provider's native Worker entrypoint awaits this operation outside the Effect HTTP router.
   Effect.runPromise(bumpRateCounterEffect(env, key, windowSecs))
 
-const checkRateLimit = ({
-  request,
-  env,
-}: ApiRequest['Service']): Effect.Effect<Option.Option<typeof RateLimitResult.Type>> =>
+const checkRateLimit = ({ request, env }: ApiRequest['Service']): Effect.Effect<typeof RateLimitResult.Type> =>
   decodeCoreReply(
     RateLimitResult,
     makeCoreClient(env.CORE).apiCheckRateLimit({
@@ -55,7 +52,7 @@ const checkRateLimit = ({
         hostDiagnostics.error('Core rate-limit service unavailable, failing open')
       }),
     ),
-    Effect.option,
+    Effect.orElseSucceed(Option.none),
   )
 
 // HTTP response shaping stays at the API boundary. Policy and storage stay in Core.

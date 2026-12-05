@@ -464,7 +464,6 @@ export const getWorkspaceMcpInfo = function getWorkspaceMcpInfo(
   ])
 }
 
-export type { WorkspaceBrandDto } from './workspace-brand.ts'
 export {
   deleteWorkspaceLogo,
   getWorkspaceBrand,

@@ -12,6 +12,8 @@ import {
 } from '#contracts/inputs/feedback.ts'
 import { sha256Hex } from '#contracts/sha256.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
+import { drizzle } from '#db'
+import { feedbackSources } from '#db/schema/feedback.ts'
 import * as feedbackQueries from '#services/feedback.ts'
 
 import { assertProjectAccess, isWorkspaceAdmin, requireProjectInWorkspace } from './access.ts'
@@ -115,26 +117,20 @@ export const createFeedbackSource = async function createFeedbackSource(
       const now = currentEpochSeconds()
 
       yield* Effect.promise(async () =>
-        ctx.db
-          .prepare(
-            `INSERT INTO feedback_sources
-       (id, token_hash, workspace_id, project_id, name, description, is_active,
-        allowed_origins, created_by, created_at, revoked_at)
-       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, NULL)`,
-          )
-          .bind(
+        drizzle(ctx.db)
+          .insert(feedbackSources)
+          .values({
             id,
             tokenHash,
-            ctx.workspaceId,
+            workspaceId: ctx.workspaceId,
             projectId,
             name,
-            // oxlint-disable-next-line unicorn/no-null -- The source INSERT requires a D1 binding for its optional configuration.
-            description ?? null,
-            // oxlint-disable-next-line unicorn/no-null -- The source INSERT requires a D1 binding for its optional configuration.
-            allowedOrigins ? JSON.stringify(allowedOrigins) : null,
-            ctx.userId,
-            now,
-          )
+            description,
+            isActive: ACTIVE_SOURCE_FLAG,
+            allowedOrigins: Predicate.isNotNullish(allowedOrigins) ? JSON.stringify(allowedOrigins) : undefined,
+            createdBy: ctx.userId,
+            createdAt: now,
+          })
           .run(),
       )
 

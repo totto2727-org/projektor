@@ -1,4 +1,4 @@
-import { Iterable, Predicate, Effect, Schema, Function } from 'effect'
+import { Iterable, Predicate, Effect, Option, Schema, Function } from 'effect'
 import { HttpEffect, HttpServerResponse } from 'effect/http'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
@@ -278,8 +278,12 @@ describe('rate limits through the API binding', () => {
     const input = { testPolicy: { authMax: '9999', epoch: 'untrusted', nowMs: '0', windowSecs: '1' } }
     const checkLimit = (): Effect.Effect<typeof RateLimitResult.Type, CorePublicError> =>
       decodeCoreReply(RateLimitResult, testFixture.handlers.apiCheckRateLimit(input))
-    await expect(runTestEffect(checkLimit())).resolves.toBeNull()
-    await expect(runTestEffect(checkLimit())).resolves.toStrictEqual({ retryAfter: 55 })
+    const allowedReply = await runTestEffect(testFixture.handlers.apiCheckRateLimit(input))
+    const received = Effect.succeed(allowedReply)
+    const originalWire = Schema.NullOr(Schema.Struct({ retryAfter: Schema.Number }))
+    await expect(runTestEffect(decodeCoreReply(originalWire, received))).resolves.toBeNull()
+    await expect(runTestEffect(decodeCoreReply(RateLimitResult, received))).resolves.toStrictEqual(Option.none())
+    await expect(runTestEffect(checkLimit())).resolves.toStrictEqual(Option.some({ retryAfter: 55 }))
     expect(testFixture.increment).toHaveBeenCalledWith('ip:127.0.0.1', 60, 185)
     expect(testFixture.idFromName).not.toHaveBeenCalledWith(expect.stringContaining('untrusted'))
   })

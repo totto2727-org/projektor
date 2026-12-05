@@ -1,6 +1,7 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { String, Array, Iterable, Predicate, Effect } from 'effect'
+import type { Schema } from 'effect'
 import { flattenError } from 'zod'
 
 import {
@@ -15,6 +16,8 @@ import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { wikiPagePath, withWikiPageUrl } from '#contracts/urls.ts'
+import { encodeWikiFreshness } from '#contracts/wiki-freshness.ts'
+import type { WikiFreshnessWire } from '#contracts/wiki-freshness.ts'
 import { drizzle, schema } from '#db'
 import * as wikiData from '#services/wiki.ts'
 
@@ -23,7 +26,6 @@ import { NotFoundError, ValidationError } from './errors.ts'
 import { sanitizeFtsQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 import { computeFreshness } from './wiki-freshness.ts'
-import type { ComputeFreshnessInput, WikiFreshness } from './wiki-freshness.ts'
 import { backlinksForResolvedPage } from './wiki-links.ts'
 import type { WikiBacklink } from './wiki-links.ts'
 import { idFirst, idOrSlugMatch } from './wiki-lookup.ts'
@@ -43,18 +45,18 @@ interface TreeNode {
 type WikiPageListItem = Effect.Success<ReturnType<typeof wikiData.listWikiPages>>[number] & { url: string }
 
 type WikiSearchItem = Effect.Success<ReturnType<typeof wikiData.searchWiki>>[number] & {
-  freshness: WikiFreshness | null
+  freshness: typeof WikiFreshnessWire.Type
 }
 
 type WikiPageRead = NonNullable<Effect.Success<ReturnType<typeof wikiData.findWikiPage>>> & {
   revisionId: string | null
   url: string
-  freshness: WikiFreshness | null
+  freshness: typeof WikiFreshnessWire.Type
 }
 
 type StaleWikiPageItem = Effect.Success<ReturnType<typeof wikiData.listStaleWikiPages>>[number] & {
   url: string
-  freshness: WikiFreshness | null
+  freshness: typeof WikiFreshnessWire.Type
 }
 
 type WikiTemplateItem = Effect.Success<ReturnType<typeof wikiData.listWikiTemplates>>[number] & { url: string }
@@ -63,9 +65,9 @@ type WikiRevisionList = Effect.Success<ReturnType<typeof wikiData.listWikiRevisi
 
 type WikiRevisionRead = NonNullable<Effect.Success<ReturnType<typeof wikiData.getWikiRevision>>>
 interface WikiFreshnessRow {
-  status: ComputeFreshnessInput['status']
-  verified_at: ComputeFreshnessInput['verifiedAt']
-  verify_interval: ComputeFreshnessInput['verifyInterval']
+  status: string | null
+  verified_at: number | null
+  verify_interval: number | null
 }
 // The app composes its authorization policy, including workspace-level pages.
 export const wikiReadVisibility = function wikiReadVisibility(ctx: ServiceCtx): SQL | undefined {
@@ -87,22 +89,23 @@ export const listWikiPages = Effect.fn('listWikiPages')(function* (
   return rows.map((row) => withWikiPageUrl(row))
 })
 
-const freshnessForWikiRow = function freshnessForWikiRow(row: WikiFreshnessRow, now?: number): WikiFreshness | null {
+const freshnessForWikiRow = function freshnessForWikiRow(
+  row: WikiFreshnessRow,
+  now?: number,
+): ReturnType<typeof encodeWikiFreshness> {
   const metadata = fieldsInOrder([
-    ['verifiedAt', row.verified_at],
-    ['verifyInterval', row.verify_interval],
-    ['status', row.status],
+    ['verifiedAt', row.verified_at ?? undefined],
+    ['verifyInterval', row.verify_interval ?? undefined],
+    ['status', row.status ?? undefined],
   ])
-  return computeFreshness(Predicate.isNullish(now) ? metadata : { ...metadata, now })
+  return encodeWikiFreshness(computeFreshness(Predicate.isNullish(now) ? metadata : { ...metadata, now }))
 }
 
 const withWikiFreshness = <Row extends WikiFreshnessRow>(
   row: Row,
   now: number,
-): Row & { freshness: WikiFreshness | null } => ({
-  ...row,
-  freshness: freshnessForWikiRow(row, now),
-})
+): Effect.Effect<Row & { freshness: typeof WikiFreshnessWire.Type }, Schema.SchemaError> =>
+  freshnessForWikiRow(row, now).pipe(Effect.map((freshness) => ({ ...row, freshness })))
 
 const restrictedWikiProject = function restrictedWikiProject(
   projectId: string | null | undefined,
@@ -148,7 +151,7 @@ export const searchWiki = Effect.fn('searchWiki')(function* (
       : undefined,
   }
   const rows = yield* wikiData.searchWiki(db, workspaceId, options)
-  return rows.map((row) => withWikiFreshness(row, now))
+  return yield* Effect.forEach(rows, (row) => withWikiFreshness(row, now))
 })
 
 export const readWikiPage = Effect.fn('getWikiPage')(function* (
@@ -171,7 +174,7 @@ export const readWikiPage = Effect.fn('getWikiPage')(function* (
       ['revisionId', yield* wikiData.getLatestWikiRevisionId(ctx.db, ctx.workspaceId, page.id)],
       ['url', wikiPagePath(page.slug)],
       // PROJ-489 (R7): computed/derived, not a stored column — surfaced for the page header.
-      ['freshness', freshnessForWikiRow(page)],
+      ['freshness', yield* freshnessForWikiRow(page)],
     ]),
   }
 })
@@ -237,7 +240,7 @@ export const listStaleWikiPages = Effect.fn('listStaleWikiPages')(function* (
     now,
     visibility: Predicate.isNullish(restrictedProject) ? wikiReadVisibility(ctx) : undefined,
   })
-  return rows.map((row) => withWikiFreshness(withWikiPageUrl(row), now))
+  return yield* Effect.forEach(rows, (row) => withWikiFreshness(withWikiPageUrl(row), now))
 })
 
 /*

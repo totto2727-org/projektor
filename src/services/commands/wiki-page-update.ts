@@ -6,6 +6,8 @@ import { UpdatePageSchema } from '#contracts/inputs/wiki.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
 import { currentEpochSeconds } from '#contracts/time.ts'
 import { wikiPagePath } from '#contracts/urls.ts'
+import { encodeWikiFreshness } from '#contracts/wiki-freshness.ts'
+import type { WikiFreshnessWire } from '#contracts/wiki-freshness.ts'
 import { drizzle, schema } from '#db'
 import { isUniqueConstraintError } from '#services/errors.ts'
 
@@ -14,7 +16,6 @@ import { ConflictError, NotFoundError, ValidationError } from './errors.ts'
 import { prepareQuery } from './sql.ts'
 import type { ServiceCtx } from './types.ts'
 import { computeFreshness } from './wiki-freshness.ts'
-import type { WikiFreshness } from './wiki-freshness.ts'
 import { parseWikiFrontmatter, stampWikiFrontmatterVerification } from './wiki-frontmatter.ts'
 import type { WikiFrontmatterMeta } from './wiki-frontmatter.ts'
 import {
@@ -356,29 +357,34 @@ export const updateWikiPage = Effect.fn('updateWikiPage')(function* (
 }, Effect.uninterruptible)
 
 interface WikiVerificationReply {
-  freshness: WikiFreshness | null
+  freshness: typeof WikiFreshnessWire.Type
   ok: true
   url: string
   verifiedAt: WikiFrontmatterMeta['verifiedAt']
   verifiedBy: WikiFrontmatterMeta['verifiedBy']
 }
 
-const wikiVerificationReply = function wikiVerificationReply(
+const wikiVerificationReply = Effect.fn('wikiVerificationReply')(function* (
   meta: WikiFrontmatterMeta,
   page: Pick<Awaited<ReturnType<typeof resolvePageByIdOrSlug>>, 'slug'>,
   now: number,
-): WikiVerificationReply {
+): Effect.fn.Return<WikiVerificationReply, unknown> {
+  const freshness = yield* encodeWikiFreshness(
+    computeFreshness({
+      verifiedAt: meta.verifiedAt ?? undefined,
+      verifyInterval: meta.verifyInterval ?? undefined,
+      status: meta.status ?? undefined,
+      now,
+    }),
+  )
   return fieldsInOrder([
     ['ok', true],
     ['verifiedAt', meta.verifiedAt],
     ['verifiedBy', meta.verifiedBy],
     ['url', wikiPagePath(page.slug)],
-    [
-      'freshness',
-      computeFreshness({ verifiedAt: meta.verifiedAt, verifyInterval: meta.verifyInterval, status: meta.status, now }),
-    ],
+    ['freshness', freshness],
   ])
-}
+})
 
 /*
  * PROJ-489 (R7): stamps verified_at/verified_by using the CALLING user's identity —
@@ -434,5 +440,5 @@ export const verifyWikiPage = Effect.fn('verifyWikiPage')(function* (
    * what a subsequent read would parse back out (rather than re-fetching the page).
    */
   const meta = parseWikiFrontmatter(newContent)
-  return wikiVerificationReply(meta, page, now)
+  return yield* wikiVerificationReply(meta, page, now)
 }, Effect.uninterruptible)

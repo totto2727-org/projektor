@@ -2,13 +2,7 @@ import { Schema } from 'effect'
 
 import { BooleanSchema, NN, NS, NumberSchema, Ok, StringSchema, array } from './api-result-codecs.ts'
 import { extendStructInOrder, structInOrder } from './ordered-schema.ts'
-
-const Freshness = Schema.NullOr(
-  structInOrder([
-    ['state', Schema.Literals(['fresh', 'stale', 'unverified'])],
-    ['staleSince', NN],
-  ]),
-)
+import { WikiFreshnessWire as Freshness } from './wiki-freshness.ts'
 
 const WikiMetadataFields = {
   type: NS,

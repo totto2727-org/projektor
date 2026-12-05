@@ -7,6 +7,7 @@ import { flattenError } from 'zod'
 import { BYTES_PER_MEBIBYTE } from '#contracts/file-limits.ts'
 import { UpdateWorkspaceBrandSchema } from '#contracts/inputs/workspaces.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
+import type { WorkspaceBrandOverrides } from '#contracts/workspace-brand.ts'
 import type { WorkspaceBrand } from '#db'
 import { drizzle, schema } from '#db'
 import * as data from '#services'
@@ -17,15 +18,6 @@ import type { ServiceCtx } from './types.ts'
 const readBrand = async function readBrand(db: D1Database, workspaceId: string): Promise<WorkspaceBrand> {
   // oxlint-disable-next-line rules/no-effect-runtime-run -- Promise-based brand and logo operations need the stored workspace brand before their conditional writes or reads.
   return Effect.runPromise(data.readWorkspaceBrand(db, workspaceId))
-}
-
-export interface WorkspaceBrandDto {
-  displayName: string | null
-  accent: string | null
-  onAccent: string | null
-  fontFamily: string | null
-  fontUrl: string | null
-  logoUrl: string | null
 }
 
 const requireBrandWrite = function requireBrandWrite(ctx: ServiceCtx): void {
@@ -39,20 +31,14 @@ const writeBrand = async function writeBrand(ctx: ServiceCtx, brand: WorkspaceBr
   await orm.update(schema.workspaces).set({ brand }).where(eq(schema.workspaces.id, ctx.workspaceId))
 }
 
-const toBrandDto = function toBrandDto(brand: WorkspaceBrand, workspaceSlug: string): WorkspaceBrandDto {
+const brandOverrides = function brandOverrides(brand: WorkspaceBrand, workspaceSlug: string): WorkspaceBrandOverrides {
   return fieldsInOrder([
-    // oxlint-disable-next-line unicorn/no-null -- The workspace brand response includes unset properties as null.
-    ['displayName', brand.displayName ?? null],
-    // oxlint-disable-next-line unicorn/no-null -- The workspace brand response includes unset properties as null.
-    ['accent', brand.accent ?? null],
-    // oxlint-disable-next-line unicorn/no-null -- The workspace brand response includes unset properties as null.
-    ['onAccent', brand.onAccent ?? null],
-    // oxlint-disable-next-line unicorn/no-null -- The workspace brand response includes unset properties as null.
-    ['fontFamily', brand.fontFamily ?? null],
-    // oxlint-disable-next-line unicorn/no-null -- The workspace brand response includes unset properties as null.
-    ['fontUrl', brand.fontUrl ?? null],
-    // oxlint-disable-next-line unicorn/no-null -- The workspace brand response includes unset properties as null.
-    ['logoUrl', Predicate.isTruthy(brand.logoR2Key) ? `/api/workspaces/${workspaceSlug}/brand/logo` : null],
+    ['displayName', brand.displayName ?? undefined],
+    ['accent', brand.accent ?? undefined],
+    ['onAccent', brand.onAccent ?? undefined],
+    ['fontFamily', brand.fontFamily ?? undefined],
+    ['fontUrl', brand.fontUrl ?? undefined],
+    ['logoUrl', Predicate.isTruthy(brand.logoR2Key) ? `/api/workspaces/${workspaceSlug}/brand/logo` : undefined],
   ])
 }
 
@@ -60,15 +46,15 @@ export const getWorkspaceBrand = Effect.fn('getWorkspaceBrand')(function* (
   ctx: Pick<ServiceCtx, 'db' | 'workspaceId'>,
   workspaceSlug: string,
 ) {
-  return toBrandDto(yield* data.readWorkspaceBrand(ctx.db, ctx.workspaceId), workspaceSlug)
+  return brandOverrides(yield* data.readWorkspaceBrand(ctx.db, ctx.workspaceId), workspaceSlug)
 })
 
 export const getWorkspaceBrandForShare = async function getWorkspaceBrandForShare(
   db: D1Database,
   workspaceId: string,
   workspaceSlug: string,
-): Promise<WorkspaceBrandDto> {
-  return toBrandDto(await readBrand(db, workspaceId), workspaceSlug)
+): Promise<WorkspaceBrandOverrides> {
+  return brandOverrides(await readBrand(db, workspaceId), workspaceSlug)
 }
 
 export const getWorkspaceBrandLogoR2Key = async function getWorkspaceBrandLogoR2Key(
@@ -85,7 +71,7 @@ export const updateWorkspaceBrand = Effect.fn('updateWorkspaceBrand')(function* 
   ctx: ServiceCtx,
   workspaceSlug: string,
   input: unknown,
-): Effect.fn.Return<WorkspaceBrandDto, unknown> {
+): Effect.fn.Return<WorkspaceBrandOverrides, unknown> {
   requireBrandWrite(ctx)
   const parsed = UpdateWorkspaceBrandSchema.safeParse(input)
   if (!parsed.success) {
@@ -103,7 +89,7 @@ export const updateWorkspaceBrand = Effect.fn('updateWorkspaceBrand')(function* 
   })
 
   yield* Effect.promise(async () => writeBrand(ctx, next))
-  return toBrandDto(next, workspaceSlug)
+  return brandOverrides(next, workspaceSlug)
 }, Effect.uninterruptible)
 
 const MAX_LOGO_MEBIBYTES = 2

@@ -34,11 +34,9 @@ export interface WikiFrontmatterMeta {
  * already-unix-seconds value (matching this repo's timestamp convention); a string is
  * parsed as an ISO date. The caller reports unsupported values and unparseable strings as validation issues.
  */
-const normalizeVerifiedAt = function normalizeVerifiedAt(
-  value: unknown,
-): number | null | undefined | { issue: string } {
+const normalizeVerifiedAt = function normalizeVerifiedAt(value: unknown): number | undefined | { issue: string } {
   if (Predicate.isNullish(value)) {
-    return value
+    return undefined
   }
   if (value instanceof Date) {
     return Math.floor(value.getTime() / MILLISECONDS_PER_SECOND)
@@ -179,12 +177,12 @@ export const stripTemplateFlag = function stripTemplateFlag(content: string): st
 }
 
 const editableFrontmatterRecord = function editableFrontmatterRecord(
-  match: RegExpExecArray | null,
+  yamlBlock: string | undefined,
 ): Record<string, unknown> {
-  if (Predicate.isNullish(match?.groups)) {
+  if (Predicate.isNullish(yamlBlock)) {
     return {}
   }
-  const parsed: unknown = parseYaml(match.groups.yaml)
+  const parsed: unknown = parseYaml(yamlBlock)
   return Predicate.isObject(parsed) ? { ...parsed } : {}
 }
 
@@ -195,7 +193,7 @@ export const setWikiFrontmatterFields = function setWikiFrontmatterFields(
   const match = FRONTMATTER_RE.exec(content)
   const rest = match ? content.slice(match[0].length) : content
 
-  const fields = new Map(Object.entries(editableFrontmatterRecord(match)))
+  const fields = new Map(Object.entries(editableFrontmatterRecord(match?.groups?.yaml)))
   Iterable.forEach(Object.entries(values), ([key, value]) => {
     if (Predicate.isNullish(value)) {
       fields.delete(key)
@@ -221,7 +219,7 @@ export const stampWikiFrontmatterVerification = function stampWikiFrontmatterVer
   const match = FRONTMATTER_RE.exec(content)
   const rest = match ? content.slice(match[0].length) : content
 
-  const raw = editableFrontmatterRecord(match)
+  const raw = editableFrontmatterRecord(match?.groups?.yaml)
   raw.verified_at = DateTime.formatIso(DateTime.fromEpochSeconds(verifiedAtSeconds))
   raw.verified_by = verifiedBy
 

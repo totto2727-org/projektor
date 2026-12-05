@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 
+import { BrandOverride } from './brand-override.ts'
 import { firstCodePoint, trimNonEmptyText } from './non-empty-text.ts'
 import { fieldsInOrder } from './ordered-fields.ts'
 
@@ -7,9 +8,9 @@ export const DeploymentBrand = Schema.Struct(
   fieldsInOrder([
     ['name', Schema.String],
     ['mark', Schema.String],
-    ['accent', Schema.NullOr(Schema.String)],
-    ['onAccent', Schema.NullOr(Schema.String)],
-    ['logoUrl', Schema.NullOr(Schema.String)],
+    ['accent', BrandOverride],
+    ['onAccent', BrandOverride],
+    ['logoUrl', BrandOverride],
   ]),
 )
 
@@ -18,12 +19,9 @@ export type BrandConfig = Schema.Schema.Type<typeof DeploymentBrand>
 export const defaultBrand: BrandConfig = fieldsInOrder([
   ['name', 'Projektor'],
   ['mark', 'P'],
-  // oxlint-disable-next-line unicorn/no-null -- The serialized brand includes this nullable property when no override is configured.
-  ['accent', null],
-  // oxlint-disable-next-line unicorn/no-null -- The serialized brand includes this nullable property when no override is configured.
-  ['onAccent', null],
-  // oxlint-disable-next-line unicorn/no-null -- The serialized brand includes this nullable property when no override is configured.
-  ['logoUrl', null],
+  ['accent', undefined],
+  ['onAccent', undefined],
+  ['logoUrl', undefined],
 ])
 
 interface BrandEnvironment {
@@ -43,11 +41,8 @@ export const deploymentBrand = function deploymentBrand(env: BrandEnvironment): 
   return fieldsInOrder([
     ['name', name],
     ['mark', firstCodePoint(env.BRAND_MARK?.trim() ?? '') ?? deriveBrandMark(name)],
-    // oxlint-disable-next-line unicorn/no-null -- The serialized brand includes this nullable property when no override is configured.
-    ['accent', trimNonEmptyText(env.BRAND_ACCENT) ?? null],
-    // oxlint-disable-next-line unicorn/no-null -- The serialized brand includes this nullable property when no override is configured.
-    ['onAccent', trimNonEmptyText(env.BRAND_ON_ACCENT) ?? null],
-    // oxlint-disable-next-line unicorn/no-null -- The serialized brand includes this nullable property when no override is configured.
-    ['logoUrl', trimNonEmptyText(env.BRAND_LOGO_URL) ?? null],
+    ['accent', trimNonEmptyText(env.BRAND_ACCENT)],
+    ['onAccent', trimNonEmptyText(env.BRAND_ON_ACCENT)],
+    ['logoUrl', trimNonEmptyText(env.BRAND_LOGO_URL)],
   ])
 }
