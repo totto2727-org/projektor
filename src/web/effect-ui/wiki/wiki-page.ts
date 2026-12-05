@@ -31,15 +31,29 @@ const Navigation = Html.component({
   update: (page) => page.model,
   view: (html) => {
     const { seed } = html.props
-    const pages = flatten(seed.tree).map((node) => {
+    const nodes = seed.searchQuery ? seed.searchResults : flatten(seed.tree)
+    const pages = nodes.map((node) => {
       const link = wikiHref(seed, pagePath(node.slug))
       return html.li.key(node.id).children(html.a.attr('href', link).children(node.title))
     })
     const create = wikiHref(seed, '/wiki/new')
+    const search = html.form
+      .attr('action', '/wiki')
+      .attr('method', 'get')
+      .children(
+        html.label.attr('for', 'wiki-search').children('Search wiki pages'),
+        html.input.attr('id', 'wiki-search').attr('type', 'search').attr('name', 'q').value(seed.searchQuery),
+        html.input.attr('type', 'hidden').attr('name', 'workspace').attr('value', seed.workspaceSlug),
+        seed.projectId
+          ? html.input.attr('type', 'hidden').attr('name', 'projectId').attr('value', seed.projectId)
+          : html.input.attr('type', 'hidden').attr('name', 'scope').attr('value', 'workspace'),
+        html.button.attr('type', 'submit').children('Search'),
+      )
     return html.nav
       .attr('aria-label', 'Wiki pages')
       .children(
         html.h2.children('Pages'),
+        search,
         html.ul.children(pages),
         seed.publicViewer ? undefined : html.a.attr('href', create).children('Create page'),
       )

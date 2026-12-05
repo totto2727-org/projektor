@@ -68,11 +68,21 @@ describe('native wiki router', () => {
     expect(document.querySelector('nav a')?.getAttribute('href')).toContain('/wiki/guide?workspace=team')
   })
 
+  test('searches within the selected workspace with a native GET form', async () => {
+    const { request } = fixture()
+    const document = await page(await request('/wiki?workspace=team&scope=workspace&q=Guide'))
+    expect({
+      method: document.querySelector('nav form')?.getAttribute('method'),
+      workspace: document.querySelector<HTMLInputElement>('nav input[name="workspace"]')?.value,
+      result: document.querySelector('nav li a')?.textContent,
+    }).toStrictEqual({ method: 'get', workspace: 'team', result: 'Guide' })
+  })
+
   test('serves a native create form and rejects cross-origin writes', async () => {
     const { request } = fixture()
     const path = '/wiki/new?workspace=team&scope=workspace'
     const createPage = await page(await request(path))
-    expect(createPage.querySelector('form')?.getAttribute('method')).toBe('post')
+    expect(createPage.querySelector('main form')?.getAttribute('method')).toBe('post')
     expect(createPage.querySelector('input[name="slug"]')).not.toBeNull()
     const form = new URLSearchParams({ title: 'New page', slug: 'new-page', content: 'Hello' })
     const rejected = await request(path, { method: 'POST', headers: { origin: 'https://evil.test' }, body: form })
