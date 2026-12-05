@@ -3,6 +3,10 @@ import type { Scope } from 'effect'
 import type { Renderer } from 'effect/ui'
 import { HtmlHydrate } from 'effect/ui/html'
 
+import { enhanceIssueSearch } from './reviews/search.client.ts'
+
+enhanceIssueSearch()
+
 const decodeState = Schema.decodeEffect(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))
 
 type AdoptPage = (target: Element, state: Renderer.State) => Effect.Effect<void, unknown, Scope.Scope>

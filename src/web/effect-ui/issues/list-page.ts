@@ -7,8 +7,15 @@ import { Button } from 'effect/ui/kit'
 
 import { MAX_ISSUE_BODY_LENGTH, MAX_ISSUE_TITLE_LENGTH } from '#contracts/issue-limits.ts'
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { ReviewTargetSchema } from '#contracts/review-targets.ts'
 import { StatusesSchema } from '#contracts/web-schemas/issues.ts'
 import { ProjectCatalogSchema, WorkspaceMembershipSchema } from '#core/web/scope.ts'
+import {
+  ReviewQueueNavigation,
+  ReviewQueuePagination,
+  ReviewQueueProps,
+  ReviewTargetsSummary,
+} from '@/effect-ui/reviews/queue-ui.ts'
 import { formatIssueRef } from '@/features/issues/lib/issue-ref.ts'
 
 import { CREATE_ISSUE_PATH, IssuePriority, IssueViewSchema, ISSUES_PATH, MY_ISSUES_PATH } from './contract.ts'
@@ -26,6 +33,7 @@ const ListRow = Schema.Struct({
   project_key: Schema.NullOr(Schema.String),
   priority: Schema.String,
   status_name: Schema.NullOr(Schema.String),
+  reviewTargets: Schema.optional(Schema.Array(ReviewTargetSchema)),
 })
 const ListProps = Schema.Struct({
   brandName: Schema.String,
@@ -46,6 +54,7 @@ const ListProps = Schema.Struct({
   status: Schema.optional(Schema.String),
   priority: Schema.optional(Schema.String),
   next: Schema.optional(Schema.String),
+  reviewQueue: Schema.optional(ReviewQueueProps),
 })
 export type IssueListProps = typeof ListProps.Type
 
@@ -93,12 +102,16 @@ const IssueTable = Html.component({
       const reference = formatIssueRef(issue.project_key, issue.number)
       const href = issueHref(issue)
       const title = html.a.class('underline').attr('href', href).children(issue.title)
+      const review = ReviewTargetsSummary(html, {
+        key: `${issue.workspaceSlug}:${issue.id}`,
+        props: { ...issue, reviewTargets: issue.reviewTargets ?? [] },
+      })
       return html.tr
         .key(`${issue.workspaceSlug}:${issue.id}`)
         .class('border-b border-border')
         .children(
           html.td.class('whitespace-nowrap px-3 py-2').children(reference),
-          html.td.class('break-words px-3 py-2').children(title),
+          html.td.class('break-words px-3 py-2').children(title, review),
           html.td.class('px-3 py-2 capitalize').children(issue.priority),
           html.td.class('px-3 py-2').children(issue.status_name ?? 'No status'),
         )
@@ -148,7 +161,17 @@ const IssueFilter = Html.component({
 const IssueFilters = Html.component({
   name: 'ProjektorIssueFilters',
   props: ListProps.mapFields(
-    Struct.pick(['workspaceSlug', 'projectId', 'projects', 'statuses', 'status', 'priority', 'view', 'sort']),
+    Struct.pick([
+      'workspaceSlug',
+      'projectId',
+      'projects',
+      'statuses',
+      'status',
+      'priority',
+      'view',
+      'sort',
+      'reviewQueue',
+    ]),
   ),
   model: Model,
   message: Schema.Never,
@@ -156,9 +179,14 @@ const IssueFilters = Html.component({
   init: () => ({}),
   update: ({ model }) => model,
   view: (html) => {
-    const { workspaceSlug, projectId, projects, statuses, status, priority, view, sort } = html.props
+    const { workspaceSlug, projectId, projects, statuses, status, priority, view, sort, reviewQueue } = html.props
     const workspace = html.input.attrs({ type: 'hidden', name: 'workspace', value: workspaceSlug })
     const mode = view === 'list' ? undefined : html.input.attrs({ type: 'hidden', name: 'view', value: view })
+    const query = new URLSearchParams(reviewQueue?.params)
+    const preserved = ['review', 'q', 'limit'].flatMap((name) => {
+      const value = query.get(name)
+      return isNonEmptyText(value) ? [html.input.key(name).attrs({ type: 'hidden', name, value })] : []
+    })
     const projectFilter = IssueFilter(html, {
       key: 'project',
       props: { name: 'project', label: 'Project', all: 'All projects', current: projectId, options: projects },
@@ -197,7 +225,7 @@ const IssueFilters = Html.component({
     return html.form
       .class('flex flex-wrap items-end gap-3')
       .attrs({ method: 'get', action: ISSUES_PATH })
-      .children(workspace, mode, projectFilter, statusFilter, priorityFilter, sortFilter, submit)
+      .children(workspace, mode, preserved, projectFilter, statusFilter, priorityFilter, sortFilter, submit)
   },
 })
 
@@ -306,15 +334,24 @@ const PickIssueProject = Html.component({
       html.option.key(id).attr('value', id).children(`${name} · ${workspace_name}`),
     )
     const prompt = html.option.attr('value', '').children('Select a project')
-    const select = html.select.attr('name', 'projectId').attr('required', '').children(prompt, options)
+    const select = html.select
+      .class('min-w-0 max-w-full')
+      .attr('name', 'projectId')
+      .attr('required', '')
+      .children(prompt, options)
     const view = html.input.attrs({ type: 'hidden', name: 'view', value: html.props.view })
     const submit = Button(html, { props: { type: 'submit' } })
       .class(issueSubmit)
       .children('Continue')
     return html.form
       .attrs({ method: 'get', action: ISSUES_PATH })
-      .class('grid gap-2')
-      .children(html.h2.children('Select a project'), html.label.children('Project', select), view, submit)
+      .class('grid min-w-0 gap-2')
+      .children(
+        html.h2.children('Select a project'),
+        html.label.class('min-w-0').children('Project', select),
+        view,
+        submit,
+      )
   },
 })
 
@@ -329,7 +366,7 @@ export const IssueListPage = Html.component({
   head: ({ props }) => [Head.title(`${props.title} · ${props.brandName}`), HtmlHead.lang('en')],
   view: (html) => {
     const { props } = html
-    const { workspaceSlug, current, title, workspaces, view, next } = props
+    const { workspaceSlug, current, title, workspaces, view, next, reviewQueue } = props
     const workspaceList = current === 'workspace'
     const selectedWorkspace = isNonEmptyText(workspaceSlug)
     const choices = props.projectChoices
@@ -352,15 +389,30 @@ export const IssueListPage = Html.component({
       workspaceList && Array.isReadonlyArrayNonEmpty(workspaces)
         ? html.nav.attr('aria-label', 'Issue workspaces').children(links)
         : undefined
+    const reviewNavigation = reviewQueue ? ReviewQueueNavigation(html, { props: reviewQueue }) : undefined
     const filters = selectedWorkspace ? IssueFilters(html, { props }) : undefined
     const create = props.canCreate ? IssueCreate(html, { props }) : undefined
     const views = workspaceList ? IssueViews(html, { props }) : undefined
     const rows = IssueResults(html, { props })
     const nextLink = html.a.class('underline').attr('href', next).children('Next page')
-    const pagination = isNonEmptyText(next) ? html.nav.attr('aria-label', 'Issue pages').children(nextLink) : undefined
+    const listPagination = isNonEmptyText(next)
+      ? html.nav.attr('aria-label', 'Issue pages').children(nextLink)
+      : undefined
+    const pagination = reviewQueue?.review ? ReviewQueuePagination(html, { props: reviewQueue }) : listPagination
     return html.main
       .class('page-container space-y-5')
       .attr('id', 'main-content')
-      .children(navigation, heading, workspaceNavigation, pickProject, views, filters, create, rows, pagination)
+      .children(
+        navigation,
+        heading,
+        workspaceNavigation,
+        pickProject,
+        views,
+        reviewNavigation,
+        filters,
+        create,
+        rows,
+        pagination,
+      )
   },
 })

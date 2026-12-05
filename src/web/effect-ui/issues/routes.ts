@@ -22,6 +22,7 @@ import type { RequestScope, WorkspaceMembership } from '#core/web/scope.ts'
 import { renderMarkdownEffect } from '@/components/markdown/effect.ts'
 import type { RenderedMarkdown } from '@/components/markdown/render.ts'
 import { browserRequest } from '@/core.ts'
+import { readReviewQueueQuery, readReviewQueueSearch } from '@/effect-ui/reviews/queue.ts'
 import { RequestServices } from '@/request.ts'
 import type { PageFailure } from '@/request.ts'
 import { checkedPageRead, requireAuthenticatedDataSession, requireDataProject } from '@/server/data-context.ts'
@@ -202,7 +203,8 @@ const workspaceList = Effect.gen(function* () {
     requireAuthenticatedDataSession(scope)
   })
   const selection = workspaceSelection(scope)
-  const view = readIssueView(services.url.searchParams)
+  const queueQuery = yield* readReviewQueueQuery(services.url.searchParams)
+  const view = isNonEmptyText(queueQuery.q?.trim()) ? 'list' : readIssueView(services.url.searchParams)
   const sort = parseWorkflowSort(services.url.searchParams.get('sort'))
   const props: IssueListProps = {
     brandName: deploymentBrand(services.env).name,
@@ -226,9 +228,12 @@ const workspaceList = Effect.gen(function* () {
   const project = selection.kind === 'project' ? selection.project : undefined
   const input = { core: services.core, request: browserRequest(services.request) }
   const query = listFilters(services.url, project)
-  const { page, lookups } = yield* Effect.all(
+  const { page, search, lookups } = yield* Effect.all(
     {
-      page: issueViewResults(input, { workspace, query, view }),
+      page: isNonEmptyText(queueQuery.q?.trim())
+        ? Effect.succeed<IssuePage>({ items: [] })
+        : issueViewResults(input, { workspace, query, view }),
+      search: readReviewQueueSearch(input, { workspace, project, query: queueQuery }),
       lookups: readIssueLookups(input, workspace),
     },
     { concurrency: 'unbounded' },
@@ -246,7 +251,14 @@ const workspaceList = Effect.gen(function* () {
     statuses: lookups.statuses,
     status: services.url.searchParams.get('status') ?? undefined,
     priority: services.url.searchParams.get('priority') ?? undefined,
-    issues: view === 'list' ? page.items.map((issue) => ({ ...issue, workspaceSlug: workspace.slug })) : [],
+    reviewQueue: {
+      workspaceSlug: workspace.slug,
+      project: project ? { key: project.key, name: project.name } : undefined,
+      params: services.url.searchParams.toString(),
+      review: queueQuery.review,
+      nextCursor: page.nextCursor ?? undefined,
+    },
+    issues: view === 'list' ? (search ?? page.items.map((issue) => ({ ...issue, workspaceSlug: workspace.slug }))) : [],
     workflowRows: projectWorkflowRows(page, props, { interactive, activeProjects }),
     canCreate: interactive && Predicate.isTruthy(activeProjects.size),
     next: nextIssuePageHref(services.url, workspace.slug, page.nextCursor),
@@ -310,6 +322,7 @@ const readDetail: Effect.Effect<IssueDetailProps, PageFailure, RequestServices |
       brandName: deploymentBrand(services.env).name,
       workspaceSlug: workspace.slug,
       projectId: project.id,
+      projectName: project.name,
       issue,
       attachments,
       comments,

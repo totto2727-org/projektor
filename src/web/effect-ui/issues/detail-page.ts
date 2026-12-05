@@ -32,6 +32,7 @@ const DetailProps = Schema.Struct({
   brandName: Schema.String,
   workspaceSlug: Schema.String,
   projectId: Schema.String,
+  projectName: Schema.String,
   issue: IssueSchema,
   statuses: StatusesSchema,
   members: Schema.Array(MemberSchema),
@@ -158,7 +159,7 @@ export const IssueDetailPage = Html.component({
   update: ({ model }) => model,
   head: ({ props: { issue, brandName } }) => [Head.title(`${issue.title} · ${brandName}`), HtmlHead.lang('en')],
   view: (html) => {
-    const { comments, issue, workspaceSlug, projectId, members, canEdit } = html.props
+    const { comments, issue, workspaceSlug, projectId, projectName, members, canEdit } = html.props
     const assignee = members.find((member) => member.id === issue.assignee_id)
     const reference = formatIssueRef(issue.project_key, issue.number)
     const listHref = issuesHref(workspaceSlug, projectId)
@@ -170,6 +171,8 @@ export const IssueDetailPage = Html.component({
     const metadata = html.dl
       .class('grid grid-cols-2 gap-x-2 gap-y-1')
       .children(
+        html.dt.children('Project'),
+        html.dd.class('wrap-anywhere').children(projectName),
         html.dt.children('Status'),
         html.dd.children(issue.status_name ?? 'No status'),
         html.dt.children('Priority'),
