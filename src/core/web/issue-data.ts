@@ -28,6 +28,7 @@ import {
   authorizeDataEntity,
   checkedPageRead,
   dataError,
+  listedProjectPredicate,
   requireDataProject,
   requireDataWorkspace,
   visibleProjectPredicate,
@@ -102,7 +103,10 @@ export const readDataIssuePage = function readDataIssuePage(
       options.customField = { id: field.id, op: cfOp ?? 'eq', value: cfValue ?? '' }
     }
     const visibility = yield* checkedPageRead(() =>
-      visibleProjectPredicate(scope, workspaceId, schema.issues.projectId),
+      listedProjectPredicate(scope, workspaceId, {
+        column: schema.issues.projectId,
+        selectedProjectId: options.projectId,
+      }),
     )
     const page = yield* issueQueries
       .listIssues(db, workspaceId, { ...options, visibility })
@@ -135,8 +139,10 @@ export const searchDataIssues = function searchDataIssues(
     if (!query.length) {
       return yield* new ScopeError(HTTP_BAD_REQUEST, 'A search query is required.')
     }
-    const predicate = yield* checkedPageRead(() => visibleProjectPredicate(scope, workspaceId, sql`i.project_id`))
-    const visibility = predicate ? new SQLiteSyncDialect().sqlToQuery(predicate) : undefined
+    const predicate = yield* checkedPageRead(() =>
+      listedProjectPredicate(scope, workspaceId, { column: sql`i.project_id`, selectedProjectId: projectId }),
+    )
+    const visibility = new SQLiteSyncDialect().sqlToQuery(predicate)
     const rows = yield* issueQueries
       .searchIssues(db, workspaceId, { query, projectId, review: reviewFilter, limit: 20, visibility })
       .pipe(Effect.mapError(dataError))
@@ -208,10 +214,10 @@ export const searchDataWikiAttachments = function searchDataWikiAttachments(
     if (!ftsQuery) {
       return []
     }
-    const predicate = yield* checkedPageRead(() => visibleProjectPredicate(scope, workspaceId, sql`p.project_id`))
-    const visibilitySql = predicate
-      ? new SQLiteSyncDialect().sqlToQuery(sql`p.project_id IS NULL OR ${predicate}`)
-      : undefined
+    const predicate = yield* checkedPageRead(() =>
+      listedProjectPredicate(scope, workspaceId, { column: sql`p.project_id` }),
+    )
+    const visibilitySql = new SQLiteSyncDialect().sqlToQuery(sql`p.project_id IS NULL OR ${predicate}`)
     const rows = yield* searchWiki(db, workspaceId, {
       limit: 10,
       offset: 0,

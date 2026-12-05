@@ -136,13 +136,14 @@ export const loadBrowserScope = function loadBrowserScope(
         workspace: selectedWorkspace(session.workspaces, selected.workspaceHint ?? queryHint(url, 'workspace')),
       }),
     })
-    const active = projects.some(
-      (project) =>
-        Predicate.isNotNullish(hint) &&
-        matchesProject(project, hint) &&
-        (!workspace || workspace.id === project.workspace_id),
-    )
-    const visible = Predicate.isNotNullish(hint) && String.isNonEmpty(hint) && !active ? yield* catalog(true) : projects
+    const matchesHint = (project: ProjectSummary): boolean =>
+      Predicate.isNotNullish(hint) &&
+      matchesProject(project, hint) &&
+      (!workspace || workspace.id === project.workspace_id)
+    const visible =
+      Predicate.isNotNullish(hint) && String.isNonEmpty(hint) && !projects.some((project) => matchesHint(project))
+        ? (yield* catalog(true)).filter((project) => Predicate.isNullish(project.archived_at) || matchesHint(project))
+        : projects
     return yield* Effect.try({
       catch: publicWebFailure,
       try: () => resolveScope(session, visible, { url, options: selected }),
