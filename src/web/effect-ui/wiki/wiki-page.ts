@@ -47,7 +47,7 @@ const Editor = Html.component({
               .attr('name', 'slug')
               .attr('value', createSlug(seed.createTitle))
               .attr('required', '')
-              .attr('pattern', '[a-z0-9-]+')
+              .attr('pattern', String.raw`[a-z0-9\-]+`)
           : undefined,
         html.label.attr('for', 'wiki-content').children('Content (Markdown)'),
         html.textarea.attr('id', 'wiki-content').attr('name', 'content').attr('rows', '24').value(body),
