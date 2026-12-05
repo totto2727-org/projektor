@@ -17,6 +17,8 @@ export const FEEDBACK_DETAIL_PATH = '/feedback/:sourceId'
 export const FEEDBACK_REVIEW_PATH = '/feedback/:sourceId/review'
 export const FEEDBACK_BATCH_REVIEW_PATH = '/feedback/:sourceId/review-selected'
 export const BATCH_REVIEW_FORM_ID = 'feedback-batch-review'
+export const FEEDBACK_BATCH_CONVERT_PATH = '/feedback/:sourceId/convert-selected'
+export const BATCH_CONVERT_FORM_ID = 'feedback-batch-convert'
 export const FEEDBACK_CREATE_SOURCE_PATH = '/feedback/new'
 export const FEEDBACK_MANAGE_SOURCE_PATH = '/feedback/:sourceId/manage'
 export const FEEDBACK_CONVERT_PATH = '/feedback/:sourceId/convert'
@@ -43,18 +45,20 @@ export const FeedbackDetailProps = Schema.Struct({
   canTriage: Schema.Boolean,
 })
 const MAX_FEEDBACK_ID_LENGTH = 200
-const MIN_BATCH_COUNT = 1
+const MIN_REVIEW_COUNT = 1
+export const MIN_CONVERT_COUNT = 2
 const BoundedFeedbackId = FeedbackIdentifier.check(Schema.isMaxLength(MAX_FEEDBACK_ID_LENGTH))
+const SelectedIds = Schema.ArrayEnsure(BoundedFeedbackId).check(
+  Schema.isMaxLength(MAX_BULK_FEEDBACK_COUNT),
+  Schema.isUnique(),
+)
 export const NO_SUBMISSIONS = 0
 export const FeedbackForm = Schema.Struct({ feedbackId: BoundedFeedbackId })
 export const BatchReviewForm = Schema.Struct({
-  feedbackIds: Schema.ArrayEnsure(BoundedFeedbackId).check(
-    Schema.isMinLength(MIN_BATCH_COUNT),
-    Schema.isMaxLength(MAX_BULK_FEEDBACK_COUNT),
-    Schema.isUnique(),
-  ),
+  feedbackIds: SelectedIds.check(Schema.isMinLength(MIN_REVIEW_COUNT)),
   status: FeedbackStatusSchema,
 })
+export const BatchConvertForm = Schema.Struct({ feedbackIds: SelectedIds.check(Schema.isMinLength(MIN_CONVERT_COUNT)) })
 export const EMPTY_MODEL = Schema.Struct({})
 export const PAGE_LAYOUT = 'page-container max-w-4xl space-y-6'
 export const OUTLINE_CONTROL = 'rounded-md border border-border px-3 py-2 font-medium hover:bg-surface'
@@ -71,6 +75,9 @@ export const sourcePath = (sourceId: string): string => `${FEEDBACK_PATH}/${enco
 
 export const batchReviewHref = (project: FeedbackProject, sourceId: string): string =>
   feedbackHref(project, `${sourcePath(sourceId)}/review-selected`)
+
+export const batchConvertHref = (project: FeedbackProject, sourceId: string): string =>
+  feedbackHref(project, `${sourcePath(sourceId)}/convert-selected`)
 
 export const linkedIssueHref = (project: FeedbackProject, issueId: string): string =>
   issueUrl({ id: issueId, number: 0, title: '' }, project.workspaceSlug)

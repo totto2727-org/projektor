@@ -40,7 +40,9 @@ describe('feedback batch review in native HTTP', () => {
     const { request, sqlite, batchCalls } = fixture()
     addFeedback(sqlite)
     const page = await parseHtml(await request(DETAIL_NEW))
-    const controls = [...page.querySelectorAll<HTMLInputElement>('input[name="feedbackIds"][type="checkbox"]')]
+    const controls = [
+      ...page.querySelectorAll<HTMLInputElement>('input[form="feedback-batch-review"][type="checkbox"]'),
+    ]
     expect(controls.map((control) => control.value).toSorted()).toStrictEqual(['fresh', 'fresh2'])
     const form = controls[0]?.form
     assert(form instanceof HTMLFormElement)

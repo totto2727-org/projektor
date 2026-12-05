@@ -1,16 +1,19 @@
-import { Context, Data } from 'effect'
+import { Context, Data, Effect, Layer, Semaphore } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { HtmlServer } from 'effect/ui/html'
 
 import { runTestEffect } from '#tests/run-effect.ts'
+import { issueRoutes } from '@/effect-ui/issues/routes.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
 import { testEnvironment } from '@/server/test/resources.ts'
 import { createTestDatabase } from '@/test/database.ts'
 
+import type { Document as RenderDocument } from './response.ts'
 import { feedbackRoutes } from './routes.ts'
 
 export const ORIGIN = 'https://front.example'
 const TEMPLATE = '<!doctype html><html><head></head><body><div id="app"><!--app-html--></div></body></html>'
+const document: RenderDocument = (page) => HtmlServer.document(TEMPLATE, page)
 export const SCOPE = 'workspace=alpha&projectId=p1'
 export const UNTRUSTED_BODY = '<img src=x onerror="alert(1)"> Please improve search'
 type FeedbackFixture = Readonly<{
@@ -21,15 +24,39 @@ type FeedbackFixture = Readonly<{
 class FeedbackFixtureLostReply extends Data.TaggedError('FeedbackFixtureLostReply')<{ message: string }> {}
 
 const cleanup = new Set<() => Promise<void>>()
+const SQLITE_BATCH_CONCURRENCY = 1
+
+const installAtomicBatches = ({ db, sqlite }: ReturnType<typeof createTestDatabase>): void => {
+  const serial = Semaphore.makeUnsafe(SQLITE_BATCH_CONCURRENCY)
+  // The shared SQLite fixture does not model D1's serialized batch transaction.
+  db.batch = async function batch<T>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]> {
+    return runTestEffect(
+      serial.withPermit(
+        Effect.promise(async () => {
+          sqlite.exec('BEGIN')
+          try {
+            const results = await Array.fromAsync(statements, async (statement) => statement.all<T>())
+            sqlite.exec('COMMIT')
+            return results
+          } catch (error) {
+            sqlite.exec('ROLLBACK')
+            throw error
+          }
+        }),
+      ),
+    )
+  }
+}
 
 export const fixture = (role: 'owner' | 'viewer' = 'owner', reply: 'normal' | 'lost' = 'normal'): FeedbackFixture => {
   const { handler, dispose } = HttpRouter.toWebHandler(
-    feedbackRoutes((page) => HtmlServer.document(TEMPLATE, page)),
+    Layer.mergeAll(feedbackRoutes(document), issueRoutes(document)),
     {
       disableLogger: true,
     },
   )
   const database = createTestDatabase()
+  installAtomicBatches(database)
   cleanup.add(async () => {
     await dispose()
     database.close()
@@ -64,6 +91,10 @@ export const fixture = (role: 'owner' | 'viewer' = 'owner', reply: 'normal' | 'l
     ...env,
     CORE: {
       ...core,
+      webBulkConvertFeedback: async (...input: Parameters<typeof core.webBulkConvertFeedback>): Promise<string> => {
+        batchCalls.push('webBulkConvertFeedback')
+        return core.webBulkConvertFeedback(...input)
+      },
       webBulkReviewFeedback: async (...input: Parameters<typeof core.webBulkReviewFeedback>): Promise<string> => {
         batchCalls.push('webBulkReviewFeedback')
         const result = await core.webBulkReviewFeedback(...input)

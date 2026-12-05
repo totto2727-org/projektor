@@ -9,13 +9,16 @@ import { Feedback } from '#contracts/web-schemas/feedback.ts'
 import { formatTimestamp } from '@/features/timestamp.ts'
 
 import {
+  BATCH_CONVERT_FORM_ID,
   BATCH_REVIEW_FORM_ID,
   EMPTY_MODEL,
   FeedbackDetailProps,
   FeedbackProjectSchema,
+  MIN_CONVERT_COUNT,
   NO_SUBMISSIONS,
   OUTLINE_CONTROL,
   PAGE_LAYOUT,
+  batchConvertHref,
   batchReviewHref,
   feedbackHref,
   linkedIssueHref,
@@ -30,17 +33,24 @@ const labels = { '': 'All', new: 'New', reviewed: 'Reviewed', actioned: 'Actione
 >
 const RATING_DECIMAL_PLACES = 1
 const filterStatuses = ['', 'new', 'reviewed', 'actioned'] satisfies FeedbackStatus[]
+const isConvertible = (row: typeof Feedback.Type): boolean =>
+  (row.status === 'new' || row.status === 'reviewed') && !isNonEmptyText(row.linkedIssueId)
 
 const FeedbackRow = Html.component({
   name: 'ProjektorFeedbackRow',
-  props: Schema.Struct({ row: Feedback, project: FeedbackProjectSchema, canTriage: Schema.Boolean }),
+  props: Schema.Struct({
+    row: Feedback,
+    project: FeedbackProjectSchema,
+    canTriage: Schema.Boolean,
+    canBatchConvert: Schema.Boolean,
+  }),
   model: EMPTY_MODEL,
   message: Schema.Never,
 }).make({
   init: () => ({}),
   update: ({ model }) => model,
   view: (html) => {
-    const { row, project, canTriage } = html.props
+    const { row, project, canTriage, canBatchConvert } = html.props
     const metadata = [
       row.submitterLabel,
       isNonEmptyText(row.appVersion) ? `Version ${row.appVersion}` : undefined,
@@ -73,20 +83,20 @@ const FeedbackRow = Html.component({
     const sourceUrl = isNonEmptyText(row.sourceUrl)
       ? html.p.class('break-all text-sm text-text-muted').children(`Page: ${row.sourceUrl}`)
       : undefined
-    const canReview = canTriage && row.status === 'new' && !isNonEmptyText(row.linkedIssueId)
+    const canConvert = canTriage && isConvertible(row)
+    const canReview = canConvert && row.status === 'new'
     const review = canReview ? form('review', 'Mark reviewed') : undefined
-    const checkbox = html.input
-      .attr('type', 'checkbox')
-      .attr('form', BATCH_REVIEW_FORM_ID)
-      .attr('name', 'feedbackIds')
-      .attr('value', row.id)
-    const selection = canReview
-      ? html.label.class('flex items-center gap-2').children(checkbox, 'Select for batch review')
-      : undefined
-    const convert =
-      canTriage && (row.status === 'new' || row.status === 'reviewed') && !isNonEmptyText(row.linkedIssueId)
-        ? form('convert', 'Convert to issue')
-        : undefined
+    const selection = (
+      formId: string,
+      label: string,
+    ): Html.Element<never, never, Html.EventsOf<'label'>, HTMLLabelElement, 'label'> =>
+      html.label
+        .class('flex items-center gap-2')
+        .children(
+          html.input.attr('type', 'checkbox').attr('form', formId).attr('name', 'feedbackIds').attr('value', row.id),
+          label,
+        )
+    const convert = canConvert ? form('convert', 'Convert to issue') : undefined
     const actions = html.div.class('flex flex-wrap gap-2').children(issue, review, convert)
     const body = html.p.class('break-words whitespace-pre-wrap').children(row.body ?? 'No written feedback.')
     const article = html.article
@@ -96,31 +106,43 @@ const FeedbackRow = Html.component({
         html.p.class('text-sm text-text-muted').children(metadata),
         body,
         sourceUrl,
-        selection,
+        canReview ? selection(BATCH_REVIEW_FORM_ID, 'Select for batch review') : undefined,
+        canConvert && canBatchConvert ? selection(BATCH_CONVERT_FORM_ID, 'Select for batch conversion') : undefined,
         actions,
       )
     return html.li.class('space-y-3 rounded-md border border-border p-4').children(article)
   },
 })
 
-const BatchReview = Html.component({
-  name: 'ProjektorFeedbackBatchReview',
-  props: Schema.Struct({ action: Schema.String, status: Schema.String }),
+const BatchForm = Html.component({
+  name: 'ProjektorFeedbackBatchForm',
+  props: Schema.Struct({ action: Schema.String, status: Schema.optionalKey(Schema.String) }),
   model: EMPTY_MODEL,
   message: Schema.Never,
 }).make({
   init: () => ({}),
   update: ({ model }) => model,
   view: (html) => {
-    const status = html.input.attr('type', 'hidden').attr('name', 'status').attr('value', html.props.status)
+    const { status } = html.props
+    const reviewing = Predicate.isNotNullish(status)
+    const label = reviewing ? 'Mark selected as reviewed' : 'Convert selected to one issue'
+    const filter = reviewing
+      ? html.input.attr('type', 'hidden').attr('name', 'status').attr('value', status)
+      : undefined
     const submit = Button(html, { props: { type: 'submit' } })
       .class(OUTLINE_CONTROL)
-      .children('Mark selected as reviewed')
+      .children(label)
     return html.form
-      .attr('id', BATCH_REVIEW_FORM_ID)
+      .attr('id', reviewing ? BATCH_REVIEW_FORM_ID : BATCH_CONVERT_FORM_ID)
+      .attr('aria-label', label)
       .attr('method', 'post')
       .attr('action', html.props.action)
-      .children(status, submit)
+      .class('space-y-2')
+      .children(
+        filter,
+        reviewing ? undefined : html.p.children('Select at least two submissions to combine them into one issue.'),
+        submit,
+      )
   },
 })
 
@@ -162,10 +184,16 @@ export const FeedbackDetailPage = Html.component({
           )
       : undefined
     const canBatchReview = canTriage && rows.some((row) => row.status === 'new' && !isNonEmptyText(row.linkedIssueId))
-    const batch = canBatchReview
-      ? BatchReview(html, { props: { action: batchReviewHref(project, source.id), status } })
+    const canBatchConvert = canTriage && rows.filter((row) => isConvertible(row)).length >= MIN_CONVERT_COUNT
+    const review = canBatchReview
+      ? BatchForm(html, { key: BATCH_REVIEW_FORM_ID, props: { action: batchReviewHref(project, source.id), status } })
       : undefined
-    const items = rows.map((row) => FeedbackRow(html, { key: row.id, props: { row, project, canTriage } }))
+    const convert = canBatchConvert
+      ? BatchForm(html, { key: BATCH_CONVERT_FORM_ID, props: { action: batchConvertHref(project, source.id) } })
+      : undefined
+    const items = rows.map((row) =>
+      FeedbackRow(html, { key: row.id, props: { row, project, canTriage, canBatchConvert } }),
+    )
     const versions = (summary?.versions ?? []).map((version) => {
       const thumbs = Predicate.isNullish(version.thumbsUpPct)
         ? undefined
@@ -210,7 +238,13 @@ export const FeedbackDetailPage = Html.component({
         versionSummary,
         html.section
           .class('space-y-3')
-          .children(html.h2.class('text-lg font-semibold').children('Submissions'), filter, submissions, batch),
+          .children(
+            html.h2.class('text-lg font-semibold').children('Submissions'),
+            filter,
+            submissions,
+            review,
+            convert,
+          ),
       )
   },
 })

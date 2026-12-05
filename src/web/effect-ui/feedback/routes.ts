@@ -12,8 +12,9 @@ import { runBrowserCommand } from '@/server/browser-command.ts'
 import { ApiError, ScopeError } from '@/server/errors.ts'
 import { resolveFunctionContext } from '@/server/function-context.ts'
 
-import { reviewSelected } from './batch-review.ts'
+import { convertSelected, reviewSelected } from './batch-actions.ts'
 import {
+  FEEDBACK_BATCH_CONVERT_PATH,
   FEEDBACK_BATCH_REVIEW_PATH,
   FEEDBACK_CONVERT_PATH,
   FEEDBACK_DETAIL_PATH,
@@ -162,6 +163,11 @@ export const feedbackRoutes = (
       'POST',
       FEEDBACK_BATCH_REVIEW_PATH,
       Effect.flatMap(HttpRouter.params, ({ sourceId }) => withReport(document, reviewSelected(sourceId ?? ''))),
+    ),
+    HttpRouter.route(
+      'POST',
+      FEEDBACK_BATCH_CONVERT_PATH,
+      Effect.flatMap(HttpRouter.params, ({ sourceId }) => withReport(document, convertSelected(sourceId ?? ''))),
     ),
     HttpRouter.route(
       'POST',
