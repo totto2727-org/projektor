@@ -1,16 +1,22 @@
 import { Schema } from 'effect'
 import { Head } from 'effect/ui'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- Effect publishes its native HTML and Markdown APIs at this entry point.
-import { Html, HtmlHead, Markdown, MarkdownParser } from 'effect/ui/html'
+// oxlint-disable-next-line rules/no-effect-subpath-import -- Effect publishes native HTML and metadata at this entry point.
+import { Html, HtmlHead } from 'effect/ui/html'
 
 import { WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
 
-import { WikiHistory } from './wiki-history.ts'
+import { WikiHistory, WikiToc, wikiMarkdown } from './wiki-history.ts'
 import { wikiNavigation, wikiPagePath } from './wiki-navigation.ts'
 import { wikiHref } from './wiki-paths.ts'
 
 const Props = Schema.Struct({ seed: WikiSeedDataSchema })
 type Seed = typeof WikiSeedDataSchema.Type
+
+const createSlug = (title: string): string =>
+  title
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/gu, '-')
+    .replaceAll(/^-|-$/gu, '')
 
 const Editor = Html.component({
   name: 'WikiEditor',
@@ -36,7 +42,12 @@ const Editor = Html.component({
         html.input.attr('id', 'wiki-title').attr('name', 'title').attr('value', title).attr('required', ''),
         create ? html.label.attr('for', 'wiki-slug').children('Slug (required)') : undefined,
         create
-          ? html.input.attr('id', 'wiki-slug').attr('name', 'slug').attr('required', '').attr('pattern', '[a-z0-9-]+')
+          ? html.input
+              .attr('id', 'wiki-slug')
+              .attr('name', 'slug')
+              .attr('value', createSlug(seed.createTitle))
+              .attr('required', '')
+              .attr('pattern', '[a-z0-9-]+')
           : undefined,
         html.label.attr('for', 'wiki-content').children('Content (Markdown)'),
         html.textarea.attr('id', 'wiki-content').attr('name', 'content').attr('rows', '24').value(body),
@@ -113,7 +124,7 @@ export const WikiRecovery = Html.component({
 
 export const WikiPage = Html.component({
   name: 'ProjektorWiki',
-  props: Props,
+  props: Schema.Struct({ seed: WikiSeedDataSchema, toc: WikiToc }),
   model: Schema.Struct({}),
   message: Schema.Never,
 }).make({
@@ -121,13 +132,11 @@ export const WikiPage = Html.component({
   update: (page) => page.model,
   head: ({ props: { seed } }) => [Head.title(`${seed.page?.title ?? 'Wiki'} · Projektor`), HtmlHead.lang('en')],
   view: (html) => {
-    const { seed } = html.props
+    const { seed, toc } = html.props
     const { page } = seed
     const editing = seed.mode !== 'read'
     const canEdit = editing && !seed.publicViewer && (seed.mode !== 'edit' || seed.draftStatus === 'ready')
     const editPath = page ? wikiHref(seed, `${wikiPagePath(page.slug)}/edit`) : ''
-    const body =
-      page && !editing ? Markdown.view(html, MarkdownParser.parseMarkdownLenient(page.content).document) : undefined
     const warning = editing && seed.mode === 'edit' && seed.draftStatus === 'failed'
     const content = html.main
       .attr('id', 'main-content')
@@ -135,7 +144,7 @@ export const WikiPage = Html.component({
         html.h1.children(heading(seed)),
         page && !editing && !seed.publicViewer ? html.a.attr('href', editPath).children('Edit page') : undefined,
         canEdit ? Editor(html, { props: { seed } }) : undefined,
-        body,
+        page && !editing ? wikiMarkdown(html, toc) : undefined,
         page && !editing ? WikiHistory(html, { props: { seed } }) : undefined,
         warning
           ? html.p.attr('role', 'alert').children('Your draft could not be loaded. Reload this page before publishing.')

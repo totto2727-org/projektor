@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { Context } from 'effect'
+import { Context, Predicate } from 'effect'
 import { HttpRouter } from 'effect/http'
 // oxlint-disable-next-line rules/no-effect-subpath-import -- Exercise the official native SSR document renderer.
 import { HtmlServer } from 'effect/ui/html'
@@ -15,12 +15,36 @@ import { wikiRoutes } from './wiki-routes.ts'
 
 const ORIGIN = 'https://app.test'
 const TEMPLATE = '<!doctype html><html><head></head><body><!--app-html--></body></html>'
+const WIKI_MARKDOWN = [
+  '---',
+  'metadata: omit from reading view',
+  '---',
+  '## **Hello**',
+  '## Hello',
+  '### 日本語',
+  '',
+  '[[Child|Read the child]] [[Missing page]] [[Hidden]] `[[Child]]`',
+  '',
+  '| Option | Value |',
+  '| --- | --- |',
+  '| Draft | Yes |',
+  '',
+  '```ts',
+  'const answer = 42',
+  '```',
+  '',
+  '$x^2$',
+  '',
+  '<script>alert(1)</script><img src="/image" onerror="alert(1)">',
+].join('\n')
 const { dispose, handler } = HttpRouter.toWebHandler(
   wikiRoutes((page) => HtmlServer.document(TEMPLATE, page)),
   { disableLogger: true },
 )
 const databases: ReturnType<typeof createTestDatabase>[] = []
-const fixture = (): {
+const fixture = (
+  email = 'alice@example.test',
+): {
   db: ReturnType<typeof createTestDatabase>
   request: (path: string, init?: RequestInit) => Promise<Response>
 } => {
@@ -48,7 +72,7 @@ const fixture = (): {
     CREATE VIRTUAL TABLE wiki_fts USING fts5(page_id UNINDEXED,workspace_id UNINDEXED,title,content,tags);
     INSERT INTO wiki_fts (page_id,workspace_id,title,content,tags) SELECT id,workspace_id,title,content,tags FROM wiki_pages;
   `)
-  const env = testEnvironment(db.db, 'alice@example.test')
+  const env = testEnvironment(db.db, email)
   const request = async (path: string, init?: RequestInit): Promise<Response> => {
     const incoming = new Request(`${ORIGIN}${path}`, init)
     const services = await runTestEffect(makeRequestServices(incoming, env))
@@ -74,12 +98,14 @@ const revisionFields = (document: Document): { baseRevisionId: string; expectedD
   return { baseRevisionId: base.value, expectedDraftRevision: draft.value }
 }
 
-describe('native wiki router', () => {
-  afterEach(() => {
-    databases.splice(0).forEach((database) => {
-      database.close()
-    })
+const closeDatabases = (): void => {
+  databases.splice(0).forEach((database) => {
+    database.close()
   })
+}
+
+describe('native wiki router', () => {
+  afterEach(closeDatabases)
 
   test('renders authorized wiki Markdown and navigation without scripts', async () => {
     const { request } = fixture()
@@ -147,12 +173,96 @@ describe('native wiki router', () => {
   })
 })
 
-describe('wiki history and mutations', () => {
-  afterEach(() => {
-    databases.splice(0).forEach((database) => {
-      database.close()
+describe('wiki Markdown SSR', () => {
+  afterEach(closeDatabases)
+
+  test('renders scoped Wiki links and tables, highlights code and typesets math without scripts', async () => {
+    const { db, request } = fixture()
+    db.sqlite.prepare("UPDATE wiki_pages SET content = ? WHERE id = 'page'").run(WIKI_MARKDOWN)
+    const response = await request('/wiki/guide?workspace=team&scope=workspace')
+    const document = await page(response)
+    expect(response.status).toBe(200)
+    const body = document.querySelector('main .markdown-content')
+    assert(body)
+    expect(body.textContent).not.toContain('metadata: omit')
+    expect({
+      child: body.querySelector('a[href="/wiki/child?workspace=team&scope=workspace"]')?.textContent,
+      missing: body.querySelector('.wiki-link-broken a')?.getAttribute('href'),
+      hidden: Boolean(body.querySelector('a[href*="hidden-guide"]')),
+      literal: body.querySelector('p > code')?.textContent,
+      table: body.querySelector('table tbody td')?.textContent,
+      highlight: Boolean(body.querySelector('pre.shiki span[style*="--shiki-dark"]')),
+      math: Boolean(body.querySelector('.katex')),
+      unsafe: Boolean(body.querySelector('script, [onerror]')),
+    }).toStrictEqual({
+      child: 'Read the child',
+      missing: '/wiki?createTitle=Missing+page&workspace=team&scope=workspace',
+      hidden: false,
+      literal: '[[Child]]',
+      table: 'Draft',
+      highlight: true,
+      math: true,
+      unsafe: false,
+    })
+    expect(document.body.textContent).not.toContain('Draft **content**')
+  })
+
+  test('links the native table of contents to distinct and international heading anchors', async () => {
+    const { db, request } = fixture()
+    db.sqlite.prepare("UPDATE wiki_pages SET content = ? WHERE id = 'page'").run(WIKI_MARKDOWN)
+    const document = await page(await request('/wiki/guide?workspace=team&scope=workspace'))
+    const links = [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Table of contents"] a')]
+    const headings = [...document.querySelectorAll('.markdown-content :is(h2, h3)[id]')]
+    const labels = ['Hello', 'Hello', '日本語']
+    expect(links.map((link) => link.textContent)).toStrictEqual(labels)
+    const ids = links.map(({ hash }) => decodeURIComponent(hash.slice(1)))
+    expect(new Set(ids).size).toBe(links.length)
+    expect(ids.map((id) => headings.find((heading) => heading.id === id)?.textContent)).toStrictEqual(labels)
+  })
+
+  test('retains the selected project in resolved and unresolved Wiki links', async () => {
+    const { db, request } = fixture()
+    db.sqlite.exec(`
+      UPDATE workspace_members SET role = 'admin' WHERE workspace_id = 'workspace';
+      UPDATE wiki_pages SET project_id = 'hidden' WHERE id IN ('page', 'child');
+    `)
+    db.sqlite.prepare("UPDATE wiki_pages SET content = ? WHERE id = 'page'").run('[[Child]] [[Missing page]]')
+    const response = await request('/wiki/guide?workspace=team&projectId=hidden')
+    const document = await page(response)
+    expect(response.status).toBe(200)
+    const links = [...document.querySelectorAll('.markdown-content a')].map((link) => link.getAttribute('href'))
+    expect(links).toStrictEqual([
+      '/wiki/child?workspace=team&projectId=hidden',
+      '/wiki?createTitle=Missing+page&workspace=team&projectId=hidden',
+    ])
+    const missing = links.at(-1)
+    assert(Predicate.isString(missing))
+    const create = await page(await request(missing))
+    expect({
+      action: create.querySelector('main form')?.getAttribute('action'),
+      title: create.querySelector<HTMLInputElement>('main input[name="title"]')?.value,
+      slug: create.querySelector<HTMLInputElement>('main input[name="slug"]')?.value,
+    }).toStrictEqual({
+      action: '/wiki/new?workspace=team&projectId=hidden',
+      title: 'Missing page',
+      slug: 'missing-page',
     })
   })
+
+  test('keeps the anonymous public-viewer identity outside the private wiki', async () => {
+    const { request } = fixture('public-viewer@projektor.local')
+    const scope = '?workspace=team&scope=workspace'
+    const responses = await Promise.all([
+      request(`/wiki/guide${scope}`),
+      request(`/wiki/guide/edit${scope}`),
+      request(`/wiki/guide/preview${scope}`),
+    ])
+    expect(responses.map((response) => response.status)).toStrictEqual([403, 403, 403])
+  })
+})
+
+describe('wiki history and mutations', () => {
+  afterEach(closeDatabases)
 
   afterAll(dispose)
 
@@ -182,7 +292,10 @@ describe('wiki history and mutations', () => {
   })
 
   test('previews only the current user saved draft', async () => {
-    const { request } = fixture()
+    const { db, request } = fixture()
+    db.sqlite
+      .prepare("UPDATE wiki_drafts SET content = ? WHERE id = 'draft'")
+      .run('Draft **content** with [[Child]] and $x^2$.\n\n<img src="/image" onerror="alert(1)">')
     const response = await request('/wiki/guide/preview?workspace=team&scope=workspace')
     const document = await page(response)
     expect({
@@ -194,6 +307,13 @@ describe('wiki history and mutations', () => {
       title: 'My draft',
       content: 'content',
     })
+    const body = document.querySelector('main .markdown-content')
+    assert(body)
+    expect({
+      link: body.querySelector('a')?.getAttribute('href'),
+      math: Boolean(body.querySelector('.katex')),
+      unsafe: Boolean(body.querySelector('[onerror]')),
+    }).toStrictEqual({ link: '/wiki/child?workspace=team&scope=workspace', math: true, unsafe: false })
     expect(document.body.textContent).not.toContain('Secret other draft')
     const missing = await request('/wiki/child/preview?workspace=team&scope=workspace')
     expect(missing.status).toBe(404)

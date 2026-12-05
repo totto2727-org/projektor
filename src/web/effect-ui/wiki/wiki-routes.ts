@@ -17,6 +17,9 @@ import {
   WikiSeedDataSchema,
 } from '#contracts/web-schemas/wiki.ts'
 import { MAX_PAGE_CONTENT_LENGTH, MAX_PAGE_TITLE_LENGTH, MAX_SLUG_LENGTH } from '#contracts/wiki-limits.ts'
+import { renderMarkdownEffect } from '@/components/markdown/effect.ts'
+import type { MarkdownRenderError } from '@/components/markdown/effect.ts'
+import type { RenderedMarkdown } from '@/components/markdown/render.ts'
 import { browserRequest, coreResult } from '@/core.ts'
 import { RequestServices } from '@/request.ts'
 import { runBrowserCommand } from '@/server/browser-command.ts'
@@ -24,11 +27,15 @@ import { ApiError, ScopeError } from '@/server/errors.ts'
 import { resolveFunctionContext } from '@/server/function-context.ts'
 import { checkSameOriginMutation } from '@/server/mutation.ts'
 
-import { WikiDraftPreview, WikiRevision } from './wiki-history.ts'
+import { WIKI_MARKDOWN_ID, WikiDraftPreview, WikiRevision } from './wiki-history.ts'
 import { WikiPage, WikiRecovery } from './wiki-page.ts'
 import { wikiHref } from './wiki-paths.ts'
 
 const HEADERS = { 'cache-control': 'private, no-store' }
+const STATIC_SSR = { includeProps: false }
+const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/u
+const MARKDOWN_SLOT = `<div id="${WIKI_MARKDOWN_ID}"></div>`
+type Seed = typeof WikiSeedDataSchema.Type
 const title = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(MAX_PAGE_TITLE_LENGTH))
 const content = Schema.String.check(Schema.isMaxLength(MAX_PAGE_CONTENT_LENGTH))
 const slug = Schema.String.check(
@@ -54,6 +61,46 @@ const formText = (form: FormData, name: string): string => {
 
 const errorResponse = (status: number, message: string): HttpServerResponse.HttpServerResponse =>
   HttpServerResponse.text(message, { status, headers: HEADERS })
+
+const wikiPages = (nodes: Seed['tree']): { title: string; slug: string }[] =>
+  nodes.flatMap((node) => [{ title: node.title, slug: node.slug }, ...wikiPages(node.children)])
+
+const markdownFailure = (error: MarkdownRenderError): Effect.Effect<never, ApiError> =>
+  Effect.andThen(
+    Effect.logError('Wiki Markdown failed to render.', error),
+    new ApiError({ kind: 'request', status: HTTP_INTERNAL_SERVER_ERROR, message: 'Unable to render wiki.' }),
+  )
+
+const renderWikiMarkdown = (seed: Seed, source: string): Effect.Effect<RenderedMarkdown, ApiError> =>
+  renderMarkdownEffect(source.replace(FRONTMATTER, ''), {
+    pages: wikiPages(seed.tree),
+    workspaceSlug: seed.workspaceSlug,
+    projectId: seed.projectId,
+  }).pipe(Effect.catchTag('MarkdownRenderError', markdownFailure))
+
+const wikiResponse = (
+  document: typeof viteDocument,
+  rendered: HtmlServer.Rendered<unknown>,
+  markdown?: RenderedMarkdown,
+): Effect.Effect<HttpServerResponse.HttpServerResponse> =>
+  Effect.gen(function* () {
+    if (Array.isReadonlyArrayNonEmpty(rendered.failures)) {
+      yield* Effect.logError('Wiki page failed to render.', rendered.failures)
+      return errorResponse(HTTP_INTERNAL_SERVER_ERROR, 'Unable to render wiki.')
+    }
+    if (markdown && !rendered.html.includes(MARKDOWN_SLOT)) {
+      yield* Effect.logError('Wiki page is missing its Markdown slot.')
+      return errorResponse(HTTP_INTERNAL_SERVER_ERROR, 'Unable to render wiki.')
+    }
+    const html = markdown
+      ? rendered.html.replace(
+          MARKDOWN_SLOT,
+          () =>
+            `<div id="${WIKI_MARKDOWN_ID}" class="markdown-content prose prose-sm max-w-none">${markdown.html}</div>`,
+        )
+      : rendered.html
+    return HttpServerResponse.text(document({ ...rendered, html }), { contentType: 'text/html', headers: HEADERS })
+  })
 
 const loadSeed = (
   slugValue?: string,
@@ -87,12 +134,9 @@ const readPage = (
 ): Effect.Effect<HttpServerResponse.HttpServerResponse, never, RequestServices> =>
   Effect.gen(function* () {
     const seed = yield* loadSeed(slugValue)
-    const rendered = yield* HtmlServer.renderToHtml(WikiPage, { seed })
-    if (Array.isReadonlyArrayNonEmpty(rendered.failures)) {
-      yield* Effect.logError('Wiki page failed to render.', rendered.failures)
-      return errorResponse(HTTP_INTERNAL_SERVER_ERROR, 'Unable to render wiki.')
-    }
-    return HttpServerResponse.text(document(rendered), { contentType: 'text/html', headers: HEADERS })
+    const markdown = seed.mode === 'read' && seed.page ? yield* renderWikiMarkdown(seed, seed.page.content) : undefined
+    const rendered = yield* HtmlServer.renderToHtml(WikiPage, { seed, toc: markdown?.toc ?? [] }, STATIC_SSR)
+    return yield* wikiResponse(document, rendered, markdown)
   }).pipe(
     Effect.match({
       onFailure: (error) => errorResponse(error.status, error.message),
@@ -114,27 +158,30 @@ const supplementalPage = (
       },
       { requireWorkspace: true },
     )
-    const rendered = yield* view.kind === 'revision'
-      ? Effect.gen(function* () {
-          const { diff } = yield* runBrowserCommand(context, ({ core, proof }) =>
-            coreResult(Schema.Struct({ diff: Schema.String }), core.webWikiDiff(proof, slugValue, view.revisionId)),
-          )
-          return yield* HtmlServer.renderToHtml(WikiRevision, { seed, diff, revisionId: view.revisionId })
-        })
-      : Effect.gen(function* () {
-          const { draft } = yield* runBrowserCommand(context, ({ core, proof }) =>
-            coreResult(DraftState, core.webWikiDraft(proof, slugValue)),
-          )
-          if (Predicate.isNullish(draft)) {
-            return yield* new ScopeError(HTTP_NOT_FOUND, 'No saved draft found.')
-          }
-          return yield* HtmlServer.renderToHtml(WikiDraftPreview, { seed, draft })
-        })
-    if (Array.isReadonlyArrayNonEmpty(rendered.failures)) {
-      yield* Effect.logError('Wiki supplemental page failed to render.', rendered.failures)
-      return errorResponse(HTTP_INTERNAL_SERVER_ERROR, 'Unable to render wiki page.')
+    if (view.kind === 'revision') {
+      const { diff } = yield* runBrowserCommand(context, ({ core, proof }) =>
+        coreResult(Schema.Struct({ diff: Schema.String }), core.webWikiDiff(proof, slugValue, view.revisionId)),
+      )
+      const rendered = yield* HtmlServer.renderToHtml(
+        WikiRevision,
+        { seed, diff, revisionId: view.revisionId },
+        STATIC_SSR,
+      )
+      return yield* wikiResponse(document, rendered)
     }
-    return HttpServerResponse.text(document(rendered), { contentType: 'text/html', headers: HEADERS })
+    const { draft } = yield* runBrowserCommand(context, ({ core, proof }) =>
+      coreResult(DraftState, core.webWikiDraft(proof, slugValue)),
+    )
+    if (Predicate.isNullish(draft)) {
+      return yield* new ScopeError(HTTP_NOT_FOUND, 'No saved draft found.')
+    }
+    const markdown = yield* renderWikiMarkdown(seed, draft.content)
+    const rendered = yield* HtmlServer.renderToHtml(
+      WikiDraftPreview,
+      { seed, title: draft.title, toc: markdown.toc },
+      STATIC_SSR,
+    )
+    return yield* wikiResponse(document, rendered, markdown)
   }).pipe(
     Effect.match({
       onFailure: (error) => errorResponse(error.status, error.message),

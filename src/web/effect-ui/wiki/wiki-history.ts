@@ -1,12 +1,43 @@
 import { Array, Predicate, Schema } from 'effect'
 import { Head } from 'effect/ui'
-// oxlint-disable-next-line rules/no-effect-subpath-import -- Native HTML, head and safe Markdown are published through Effect's HTML entry point.
-import { Html, HtmlHead, Markdown, MarkdownParser } from 'effect/ui/html'
+import type { View } from 'effect/ui'
+// oxlint-disable-next-line rules/no-effect-subpath-import -- Native HTML and document metadata are published through Effect's HTML entry point.
+import { Html, HtmlHead } from 'effect/ui/html'
 
-import { Draft, WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
+import { WikiSeedDataSchema } from '#contracts/web-schemas/wiki.ts'
+import type { RenderedMarkdown } from '@/components/markdown/render.ts'
 import { formatTimestamp } from '@/features/timestamp.ts'
 
 import { wikiHref } from './wiki-paths.ts'
+
+export const WIKI_MARKDOWN_ID = 'projektor-wiki-markdown'
+export const WikiToc = Schema.Array(Schema.Struct({ id: Schema.String, level: Schema.Number, text: Schema.String }))
+const MIN_TOC_ENTRIES = 3
+const FIRST_HEADING_LEVEL = 1
+const INDENT_PER_LEVEL_REM = 0.75
+
+// oxlint-disable-next-line eslint/id-length -- H is Effect UI's native HTML builder type.
+type HtmlBuilder = Html.H<never>
+
+const tocNavigation = (html: HtmlBuilder, toc: RenderedMarkdown['toc']): View.Content<never> | undefined => {
+  if (toc.length < MIN_TOC_ENTRIES) {
+    return undefined
+  }
+  const links = toc.map(({ id, level, text }) => {
+    const link = html.a.attr('href', `#${encodeURIComponent(id)}`).children(text)
+    return html.li
+      .key(id)
+      .style({ paddingInlineStart: `${(level - FIRST_HEADING_LEVEL) * INDENT_PER_LEVEL_REM}rem` })
+      .children(link)
+  })
+  const contents = html.details
+    .attr('open', '')
+    .children(html.summary.children(`Contents (${toc.length})`), html.ol.children(links))
+  return html.nav.attr('aria-label', 'Table of contents').children(contents)
+}
+
+export const wikiMarkdown = (html: HtmlBuilder, toc: RenderedMarkdown['toc']): View.Content<never> =>
+  html.article.class('min-w-0').children(tocNavigation(html, toc), html.div.id(WIKI_MARKDOWN_ID))
 
 const HistoryProps = Schema.Struct({ seed: WikiSeedDataSchema })
 const diffPath = (slug: string, revisionId: string): string =>
@@ -69,7 +100,7 @@ export const WikiRevision = Html.component({
   },
 })
 
-const PreviewProps = Schema.Struct({ seed: WikiSeedDataSchema, draft: Draft })
+const PreviewProps = Schema.Struct({ seed: WikiSeedDataSchema, title: Schema.String, toc: WikiToc })
 export const WikiDraftPreview = Html.component({
   name: 'WikiDraftPreview',
   props: PreviewProps,
@@ -80,14 +111,13 @@ export const WikiDraftPreview = Html.component({
   update: (page) => page.model,
   head: () => [Head.title('Draft preview · Projektor'), HtmlHead.lang('en')],
   view: (html) => {
-    const { seed, draft } = html.props
+    const { seed, title, toc } = html.props
     const edit = wikiHref(seed, `${pagePath(seed.slug)}/edit`)
-    const body = MarkdownParser.parseMarkdownLenient(draft?.content ?? '').document
     return html.main.children(
       html.a.attr('href', edit).children('Back to editing'),
       html.p.children('Saved personal draft preview. This content is not published.'),
-      html.h1.children(draft?.title ?? 'Draft'),
-      Markdown.view(html, body),
+      html.h1.children(title),
+      wikiMarkdown(html, toc),
     )
   },
 })
