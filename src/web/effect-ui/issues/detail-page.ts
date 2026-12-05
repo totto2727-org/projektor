@@ -11,6 +11,7 @@ import {
   AttachmentsSchema,
   CommentsSchema,
   IssueSchema,
+  LinksSchema,
   MemberSchema,
   StatusesSchema,
 } from '#contracts/web-schemas/issues.ts'
@@ -20,6 +21,7 @@ import { IssueAttachments } from './attachments-page.ts'
 import { ADD_COMMENT_PATH, UPDATE_ASSIGNEE_PATH, UPDATE_STATUS_PATH } from './contract.ts'
 import { issuesHref } from './data.ts'
 import { IssueContentForm } from './edit-page.ts'
+import { IssueRelations } from './relations-page.ts'
 import { issueControl, issueSubmit } from './styles.ts'
 
 const Model = Schema.Struct({})
@@ -31,6 +33,7 @@ const DetailProps = Schema.Struct({
   statuses: StatusesSchema,
   members: Schema.Array(MemberSchema),
   comments: CommentsSchema,
+  links: LinksSchema,
   attachments: AttachmentsSchema,
   canEdit: Schema.Boolean,
 })
@@ -189,7 +192,18 @@ export const IssueDetailPage = Html.component({
     return html.main
       .class('page-container max-w-4xl space-y-6')
       .attr('id', 'main-content')
-      .children(nav, header, metadata, description, attachments, discussion, commands)
+      .children(
+        nav,
+        header,
+        metadata,
+        description,
+        IssueRelations(html, {
+          props: { workspaceSlug, projectId, issueId: issue.id, links: html.props.links, canEdit },
+        }),
+        attachments,
+        discussion,
+        commands,
+      )
   },
 })
 

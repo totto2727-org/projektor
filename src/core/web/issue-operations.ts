@@ -142,7 +142,7 @@ export const makeIssueReadHandlers = <R>(envSource: Effect.Effect<CoreEnvironmen
     webIssueLinks: makeRelatedIssueHandler(reply, {
       name: 'webIssueLinks',
       schema: LinksSchema,
-      read: (scope, issue) => data.readDataLinks(scope.selection.workspace.id, issue),
+      read: (scope, issue) => data.readDataLinks(scope, scope.selection.workspace.id, issue),
     }),
     webIssueAttachments: makeRelatedIssueHandler(reply, {
       name: 'webIssueAttachments',

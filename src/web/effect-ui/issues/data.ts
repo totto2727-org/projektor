@@ -9,6 +9,7 @@ import {
   CommentsSchema,
   IssuePageSchema,
   IssueSchema,
+  LinksSchema,
   MemberSchema,
   StatusesSchema,
   TaskTypesSchema,
@@ -92,6 +93,7 @@ export const readIssueConversation = (
   {
     attachments: typeof AttachmentsSchema.Type
     comments: typeof CommentsSchema.Type
+    links: typeof LinksSchema.Type
     lookups: typeof IssueLookupsSchema.Type
     members: typeof IssueMembersSchema.Type
   },
@@ -108,6 +110,7 @@ export const readIssueConversation = (
         CommentsSchema,
         input.core.webIssueComments(input.request, workspace.id, issue.id, project.id),
       ),
+      links: coreResult(LinksSchema, input.core.webIssueLinks(input.request, workspace.id, issue.id, project.id)),
       lookups: readIssueLookups(input, workspace),
       members: coreResult(IssueMembersSchema, input.core.webIssueMembers(input.request, workspace.id)),
     },

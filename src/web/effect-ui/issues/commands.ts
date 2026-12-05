@@ -62,7 +62,7 @@ const formRequest = Effect.gen(function* () {
 })
 const MAX_ENCODED_FORM_KIB = 600
 const formSize = ByteSize.kibibytes(MAX_ENCODED_FORM_KIB)
-const decodeForm = <A, I extends Readonly<Record<string, string | undefined>>>(
+export const decodeIssueForm = <A, I extends Readonly<Record<string, string | undefined>>>(
   schema: Schema.Codec<A, I>,
 ): Effect.Effect<A, PageFailure, RequestServices | HttpServerRequest.HttpServerRequest> => {
   const read = HttpServerRequest.schemaBodyUrlParams(schema).pipe(
@@ -72,12 +72,12 @@ const decodeForm = <A, I extends Readonly<Record<string, string | undefined>>>(
   return Effect.andThen(formRequest, read)
 }
 
-const createForm = decodeForm(CreateIssueForm)
-const editForm = decodeForm(EditIssueForm)
-const statusForm = decodeForm(UpdateStatusForm)
-const priorityForm = decodeForm(UpdatePriorityForm)
-const assigneeForm = decodeForm(UpdateAssigneeForm)
-const commentForm = decodeForm(AddCommentForm)
+const createForm = decodeIssueForm(CreateIssueForm)
+const editForm = decodeIssueForm(EditIssueForm)
+const statusForm = decodeIssueForm(UpdateStatusForm)
+const priorityForm = decodeIssueForm(UpdatePriorityForm)
+const assigneeForm = decodeIssueForm(UpdateAssigneeForm)
+const commentForm = decodeIssueForm(AddCommentForm)
 
 const resolvedProject = (input: { workspaceSlug: string; projectId: string }): IssueCommand<ProjectTarget> =>
   resolveFunctionContext(input, { requireWorkspace: true, requireProject: true }).pipe(
@@ -111,7 +111,7 @@ const create = Effect.gen(function* () {
   return issueRedirect({ id, number, project_key: project.key, title: form.title, workspaceSlug: workspace.slug })
 })
 
-const authorizedIssue = (input: IssueFormTarget): IssueCommand<AuthorizedIssue> =>
+export const authorizedIssue = (input: IssueFormTarget): IssueCommand<AuthorizedIssue> =>
   Effect.gen(function* () {
     const { context, project, workspace } = yield* resolvedProject(input)
     const { core, request } = yield* RequestServices

@@ -154,10 +154,19 @@ export const readDataComments = function readDataComments(workspaceId: string, i
     return normalizeComments(yield* listComments(db, workspaceId, issue.id).pipe(Effect.mapError(dataError)))
   })
 }
-export const readDataLinks = function readDataLinks(workspaceId: string, issue: Issue): IssueRead<IssueLink[]> {
+export const readDataLinks = function readDataLinks(
+  scope: RequestScope,
+  workspaceId: string,
+  issue: Issue,
+): IssueRead<IssueLink[]> {
   return Effect.gen(function* () {
     const { db } = yield* RequestServices
-    return normalizeLinks(yield* listLinksForIssue({ db, workspaceId }, issue.id).pipe(Effect.mapError(dataError)))
+    const visibility = yield* checkedPageRead(() =>
+      visibleProjectPredicate(scope, workspaceId, schema.issues.projectId),
+    )
+    return normalizeLinks(
+      yield* listLinksForIssue({ db, workspaceId }, issue.id, visibility).pipe(Effect.mapError(dataError)),
+    )
   })
 }
 export const readDataAttachments = function readDataAttachments(

@@ -47,6 +47,9 @@ import type { IssueDetailProps } from './detail-page.ts'
 import { IssueEditFailurePage } from './edit-page.ts'
 import { IssueListPage } from './list-page.ts'
 import type { IssueListProps } from './list-page.ts'
+import { relationCommandRoutes } from './relations-commands.ts'
+import type { ReportRelationFailure } from './relations-commands.ts'
+import { IssueRelationFailurePage } from './relations-page.ts'
 import { defaultSort, orderedWorkflow, parseWorkflowSort, readIssueView, viewLinks } from './workflow.ts'
 
 const staticSsr = { includeProps: false }
@@ -99,6 +102,21 @@ const retainDraft =
   (document: Document) =>
   (failure: PageFailure, draft: IssueEditDraft, back: string): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
     const page = HtmlServer.renderToHtml(IssueEditFailurePage, { error: problemText(failure), draft, back }, staticSsr)
+    return Effect.flatMap(page, (value) => renderPage(document, value, failure.status))
+  }
+
+const reportRelationFailure =
+  (document: Document): ReportRelationFailure =>
+  (failure, recovery) => {
+    if (!recovery) {
+      return report(document)(failure)
+    }
+    const draft = failure.status === HTTP_UNAUTHORIZED || failure.status === HTTP_FORBIDDEN ? undefined : recovery.draft
+    const page = HtmlServer.renderToHtml(
+      IssueRelationFailurePage,
+      { message: problemText(failure), back: recovery.back, draft },
+      staticSsr,
+    )
     return Effect.flatMap(page, (value) => renderPage(document, value, failure.status))
   }
 
@@ -246,7 +264,7 @@ const readDetail: Effect.Effect<IssueDetailProps, PageFailure, RequestServices |
     const input = { core: services.core, request: browserRequest(services.request) }
     const issue = yield* readIssue(input, { workspace, identifier, projectId })
     const project = yield* checkedPageRead(() => requireDataProject(scope, issue.project_id ?? '', workspace.id))
-    const { attachments, comments, lookups, members } = yield* readIssueConversation(input, {
+    const { attachments, comments, links, lookups, members } = yield* readIssueConversation(input, {
       workspace,
       issue,
       project,
@@ -258,6 +276,7 @@ const readDetail: Effect.Effect<IssueDetailProps, PageFailure, RequestServices |
       issue,
       attachments,
       comments,
+      links,
       members,
       statuses: lookups.statuses,
       canEdit: isInteractiveBrowserSession(scope.auth) && Predicate.isNullish(project.archived_at),
@@ -324,5 +343,6 @@ export const issueRoutes = (
     HttpRouter.add('GET', ISSUE_BY_ID_PATH, detailPage),
     HttpRouter.add('GET', ISSUE_DETAIL_PATH, detailPage),
     issueCommandRoutes(onFailure, retainDraft(document)),
+    relationCommandRoutes(reportRelationFailure(document)),
   )
 }
