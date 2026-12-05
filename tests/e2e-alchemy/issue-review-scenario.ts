@@ -9,9 +9,7 @@ import { createFixtureSuffix, textAttachment } from './reader-fixtures.ts'
 import { readAcceptanceJson } from './response-json.ts'
 
 const NO_MATCHES = 0
-
 const SINGLE_MATCH = 1
-
 const EXTENDED_SCENARIO_TIMEOUT_MS = 120_000
 
 const createReviewIssues = async (
@@ -100,11 +98,67 @@ const seedReviewAttachments = async ({
 type ReviewFixture = Awaited<ReturnType<typeof createReviewIssues>> &
   Awaited<ReturnType<typeof seedReviewAttachments>> & {
     page: Page
+    browser: Browser
+    baseURL: string | undefined
     request: APIRequestContext
     testInfo: TestInfo
     scope: string
     emptyIssueUrl: string
   }
+
+interface ReviewControls {
+  targets: Locator
+  candidates: Locator
+  openPicker: () => Promise<void>
+  selection: (name: string) => Locator
+  selectTarget: (name: string) => Locator
+  removeTarget: (name: string) => Locator
+  status: (name: string) => Locator
+  state: (name: string, label: string) => Locator
+  saveStatus: (name: string) => Locator
+}
+
+const reviewControls = (page: Page): ReviewControls => {
+  const targets = page.getByRole('region', { exact: true, name: 'レビュー対象' })
+  const candidates = targets.getByRole('list', { exact: true, name: '選択できる添付ファイルとURL' })
+  const picker = targets.getByText(/^レビュー対象を選択 \(\d+\)$/u)
+  const openPicker = async (): Promise<void> => {
+    if (!(await candidates.isVisible())) {
+      await picker.click()
+    }
+    await expect(candidates).toBeVisible()
+  }
+  const selection = (name: string): Locator =>
+    targets.getByRole('form', { exact: true, name: `Review target selection: ${name}` })
+  const selectTarget = (name: string): Locator =>
+    selection(name).getByRole('button', { exact: true, name: 'Select for review' })
+  const removeTarget = (name: string): Locator =>
+    selection(name).getByRole('button', { exact: true, name: 'Remove from review' })
+  const status = (name: string): Locator =>
+    targets.getByRole('combobox', { exact: true, name: `${name}のレビューステータス` })
+  const state = (name: string, label: string): Locator =>
+    targets
+      .getByRole('list', { exact: true, name: '選択済みのレビュー対象' })
+      .getByRole('listitem')
+      .filter({ has: page.getByRole('link', { exact: true, name }) })
+      .getByText(label, { exact: true })
+      .filter({ visible: true })
+  const saveStatus = (name: string): Locator =>
+    targets
+      .getByRole('form', { exact: true, name: `Review status: ${name}` })
+      .getByRole('button', { exact: true, name: 'Save status' })
+  return { targets, candidates, openPicker, selection, selectTarget, removeTarget, status, state, saveStatus }
+}
+
+const expectFocusedReview = async (page: Page): Promise<void> => {
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get('tab') === 'review-targets' && url.searchParams.get('workspace') === 'projektor',
+  )
+  await expect(page.getByRole('link', { exact: true, name: '課題全体に戻る' })).toBeVisible()
+  await expect(page.getByRole('region', { exact: true, name: 'Issue attachments' })).toHaveCount(NO_MATCHES)
+  await expect(page.getByRole('heading', { exact: true, name: 'Description' })).toHaveCount(NO_MATCHES)
+  await expect(page.getByRole('heading', { exact: true, name: 'Update issue' })).toHaveCount(NO_MATCHES)
+}
 
 const openReviewControls = async ({
   page,
@@ -115,54 +169,45 @@ const openReviewControls = async ({
   urlLabel,
   ordinaryLabel,
   testInfo,
-}: ReviewFixture): Promise<{
-  selected: (name: string) => Locator
-  status: (name: string) => Locator
-  issueUrl: string
-  targets: Locator
-}> => {
+}: ReviewFixture): Promise<ReviewControls & { issueUrl: string }> => {
   await page.goto(`/issues/view?id=${issue.id}&${scope}`)
   await expect(page.getByRole('heading', { exact: true, name: title })).toBeVisible()
   const issueUrl = page.url()
-  const targets = page.getByRole('region', { exact: true, name: 'レビュー対象' })
-  const selected = (name: string): Locator =>
-    targets.getByRole('checkbox', { exact: true, name: `${name}をレビュー対象にする` })
-  const status = (name: string): Locator =>
-    targets.getByRole('combobox', { exact: true, name: `${name}のレビューステータス` })
+  const controls = reviewControls(page)
+  const { targets, candidates, selectTarget, status } = controls
+  await expect(candidates).toBeVisible()
+  await expect(targets.getByRole('link', { exact: true, name: 'レビュー対象に集中' })).toBeVisible()
   await runInOrder([filename, urlLabel, ordinaryLabel], async (name): Promise<void> => {
-    await expect(selected(name)).not.toBeChecked()
+    await expect(selectTarget(name)).toBeEnabled()
     await expect(status(name)).toHaveCount(NO_MATCHES)
   })
   await expect(targets.getByText('表示するレビュー対象はありません。', { exact: true })).toBeVisible()
   await checkpoint(page, testInfo, 'review-targets-default-optional')
-  return { selected, status, issueUrl, targets }
+  return { ...controls, issueUrl }
 }
 
 type ReviewScreen = ReviewFixture & Awaited<ReturnType<typeof openReviewControls>>
 
-const verifyBrowserAttachment = async ({
-  page,
-  emptyIssueUrl,
-  suffix,
-  request,
-  emptyIssue,
-  headers,
-  testInfo,
-}: ReviewFixture): Promise<void> => {
-  await page.goto(emptyIssueUrl)
-  await page.getByRole('button', { name: /Add URL/u }).click()
-  const urlInput = page.getByPlaceholder('https://example.com/…', { exact: true })
-  await urlInput.fill('https://[broken')
-  await page.getByRole('button', { exact: true, name: 'Add' }).click()
-  await expect(page.getByRole('alert')).toHaveText('Enter a valid URL.')
-  const browserUrl = `http://example.com/${suffix}/browser`
-  const browserLabel = `Browser reference ${suffix}`
-  await urlInput.fill(browserUrl)
-  await page.getByPlaceholder('Label (optional)', { exact: true }).fill(browserLabel)
-  await page.getByRole('button', { exact: true, name: 'Add' }).click()
-  await expect(page.getByRole('link', { exact: true, name: browserLabel })).toHaveAttribute('href', browserUrl)
-  await page.reload()
-  await expect(page.getByRole('link', { exact: true, name: browserLabel })).toBeVisible()
+const issueAttachments = (page: Page): Locator => page.getByRole('region', { exact: true, name: 'Issue attachments' })
+
+const withColdPage = async (
+  { page, browser, baseURL, testInfo }: ReviewFixture,
+  verify: (cold: Page) => Promise<void>,
+): Promise<void> => {
+  const context = await browser.newContext({ baseURL, javaScriptEnabled: false, viewport: page.viewportSize() })
+  try {
+    const cold = await context.newPage()
+    observeBrowser(cold, testInfo)
+    await verify(cold)
+  } finally {
+    await context.close()
+  }
+}
+
+const verifyBrowserAttachmentMetadata = async (
+  { request, emptyIssue, headers }: Pick<ReviewFixture, 'request' | 'emptyIssue' | 'headers'>,
+  browserUrl: string,
+): Promise<void> => {
   const browserAttachments = await request.get(
     `http://127.0.0.1:4392/api/files?entityType=issue&entityId=${emptyIssue.id}`,
     { headers },
@@ -170,26 +215,67 @@ const verifyBrowserAttachment = async ({
   expect(browserAttachments.status(), await browserAttachments.text()).toBe(HTTP_OK)
   // oxlint-disable-next-line unicorn/no-null -- The HTTP attachment payload includes a nullable reviewStatus before selection.
   expect(await browserAttachments.json()).toMatchObject([{ url: browserUrl, reviewStatus: null }])
+}
+
+const assertInvalidUrl = async (input: Locator, submit: Locator): Promise<void> => {
+  await input.fill('https://[broken')
+  await submit.press('Enter')
+  await expect(input).toBeFocused()
+  await expect(input.and(input.page().locator(':invalid'))).toBeVisible()
+}
+
+const verifyBrowserAttachment = async ({
+  page,
+  emptyIssueUrl,
+  suffix,
+  testInfo,
+  ...fixture
+}: ReviewFixture): Promise<void> => {
+  const response = await page.goto(emptyIssueUrl)
+  expect(response?.status()).toBe(HTTP_OK)
+  const attachments = issueAttachments(page)
+  const urlInput = attachments.getByRole('textbox', { exact: true, name: 'URL' })
+  const submitUrl = attachments.getByRole('button', { exact: true, name: 'Add URL' })
+  await expect(urlInput).toBeVisible()
+  await assertInvalidUrl(urlInput, submitUrl)
+  await expect(attachments.getByText('No attachments.', { exact: true })).toBeVisible()
+  const browserUrl = `http://example.com/${suffix}/browser`
+  const browserLabel = `Browser reference ${suffix}`
+  await urlInput.fill(browserUrl)
+  await attachments.getByRole('textbox', { exact: true, name: 'Label (optional)' }).fill(browserLabel)
+  await submitUrl.press('Enter')
+  const attachmentLink = attachments.getByRole('link', { exact: true, name: browserLabel })
+  await expect(attachmentLink).toHaveAttribute('href', browserUrl)
+  await page.reload()
+  await expect(attachmentLink).toBeVisible()
+  await verifyBrowserAttachmentMetadata(fixture, browserUrl)
   await checkpoint(page, testInfo, 'review-targets-browser-url-standard-validation')
 }
 
 const verifyReviewSelectionControls = async ({
-  selected,
+  selectTarget,
+  removeTarget,
+  openPicker,
   filename,
   status,
+  state,
+  saveStatus,
   page,
   scope,
   issueUrl,
-  targets,
   testInfo,
 }: ReviewScreen): Promise<void> => {
-  // These writes use the real browser ServerFn and private Core, not fixture SQL or API mutations.
-  await selected(filename).click()
+  await selectTarget(filename).click()
+  await expectFocusedReview(page)
   await expect(status(filename)).toHaveValue('fixing')
   await expect(status(filename)).toBeEnabled()
   await expect(status(filename).locator('option')).toHaveText(['修正中', 'レビュー中', '要修正', '完了'])
+  const values = await status(filename)
+    .locator('option')
+    .evaluateAll((options) => options.map((option) => option.getAttribute('value')))
+  expect(values).toStrictEqual(['fixing', 'in_review', 'changes_requested', 'done'])
   await page.reload()
-  await expect(selected(filename)).toBeChecked()
+  await expect(removeTarget(filename)).toBeEnabled()
   await expect(status(filename)).toHaveValue('fixing')
   await page.goto(`/issues?${scope}&view=list`)
   await expect(
@@ -198,54 +284,59 @@ const verifyReviewSelectionControls = async ({
   await page.goto(issueUrl)
   await runInOrder(
     [
-      ['in_review', 'レビュー中'],
-      ['changes_requested', '要修正'],
-    ],
-    async ([value, label]): Promise<void> => {
+      { value: 'in_review', label: 'レビュー中', previous: '修正中' },
+      { value: 'changes_requested', label: '要修正', previous: 'レビュー中' },
+    ] as const,
+    async ({ value, label, previous }): Promise<void> => {
       await status(filename).selectOption(value)
       await expect(status(filename)).toHaveValue(value)
       await expect(status(filename)).toBeEnabled()
-      await expect(
-        targets
-          .getByRole('listitem')
-          .filter({ has: page.getByRole('checkbox', { exact: true, name: `${filename}をレビュー対象にする` }) })
-          .locator('span')
-          .filter({ hasText: new RegExp(`^${label}$`, 'u') }),
-      ).toBeVisible()
+      await expect(state(filename, previous)).toBeVisible()
+      await saveStatus(filename).click()
+      await expect(state(filename, label)).toBeVisible()
       await page.reload()
       await expect(status(filename)).toHaveValue(value)
       await checkpoint(page, testInfo, `review-targets-persisted-${value}`)
     },
   )
-  await selected(filename).click()
+  await removeTarget(filename).click()
   await expect(status(filename)).toHaveCount(NO_MATCHES)
   await page.reload()
-  await expect(selected(filename)).not.toBeChecked()
+  await openPicker()
+  await expect(selectTarget(filename)).toBeEnabled()
 }
 
 const selectReviewAttachments = async ({
   page,
+  issueUrl,
   filename,
   ordinaryLabel,
-  selected,
+  selectTarget,
+  openPicker,
+  saveStatus,
+  state,
   status,
   urlLabel,
-}: ReviewScreen): Promise<Locator> => {
-  const attachments = page.locator('section').filter({ has: page.getByText('Attachments (3)', { exact: true }) })
+}: ReviewScreen): Promise<void> => {
+  const attachments = issueAttachments(page)
+  await page.goto(issueUrl)
   await expect(attachments.getByRole('link', { exact: true, name: filename })).toBeVisible()
   await expect(attachments.getByRole('link', { exact: true, name: ordinaryLabel })).toBeVisible()
 
-  await selected(filename).click()
+  await selectTarget(filename).click()
   await expect(status(filename)).toBeEnabled()
-  await selected(urlLabel).click()
+  await openPicker()
+  await selectTarget(urlLabel).click()
   await expect(status(urlLabel)).toBeEnabled()
   await status(urlLabel).selectOption('in_review')
   await expect(status(urlLabel)).toBeEnabled()
+  await saveStatus(urlLabel).click()
+  await expect(state(urlLabel, 'レビュー中')).toBeVisible()
   await page.reload()
   await expect(status(filename)).toHaveValue('fixing')
   await expect(status(urlLabel)).toHaveValue('in_review')
-  await expect(selected(ordinaryLabel)).not.toBeChecked()
-  return attachments
+  await openPicker()
+  await expect(selectTarget(ordinaryLabel)).toBeEnabled()
 }
 
 const verifyIssueReviewSummaries = async ({
@@ -259,6 +350,7 @@ const verifyIssueReviewSummaries = async ({
   page,
   testInfo,
   targets,
+  candidates,
   status,
 }: ReviewScreen): Promise<void> => {
   const prioritySummary = `Review targets: ${urlLabel} +1 (レビュー中)`
@@ -294,73 +386,99 @@ const verifyIssueReviewSummaries = async ({
     await checkpoint(page, testInfo, `review-targets-summary-${route.name}`)
     // Both the priority target and +N share a native focused-view link.
     await summary.getByText('+1', { exact: true }).click()
-    await expect(page).toHaveURL(
-      (url) => url.searchParams.get('tab') === 'review-targets' && url.searchParams.get('workspace') === 'projektor',
-    )
+    await expectFocusedReview(page)
+    await expect(candidates).toBeHidden()
     await expect(targets.getByRole('heading', { exact: true, name: 'レビュー対象 (2)' })).toBeVisible()
     await expect(status(urlLabel)).toHaveValue('in_review')
   })
 }
 
-const verifyFocusedReviewCount = async ({ status, filename, page, targets, testInfo }: ReviewScreen): Promise<void> => {
+const verifyFocusedReviewCount = async ({
+  status,
+  saveStatus,
+  filename,
+  page,
+  targets,
+  testInfo,
+}: ReviewScreen): Promise<void> => {
   await status(filename).selectOption('in_review')
   await expect(status(filename)).toBeEnabled()
+  await saveStatus(filename).click()
+  await expect(targets.getByText('レビュー待ち: 2件', { exact: true })).toBeVisible()
   await page.reload()
   await expect(targets.getByText('レビュー待ち: 2件', { exact: true })).toBeVisible()
   await checkpoint(page, testInfo, 'review-targets-focused-multiple-in-review')
 }
 
-const verifyColdIssueReview = async ({
-  page,
-  browser,
-  baseURL,
-  testInfo,
-  filename,
-  urlLabel,
-  emptyIssueUrl,
-}: ReviewScreen & { browser: Browser; baseURL: string | undefined }): Promise<void> => {
+const verifyColdReviewSelection = async (cold: Page, ordinaryLabel: string): Promise<void> => {
+  const { openPicker, removeTarget, selectTarget, status, state, saveStatus } = reviewControls(cold)
+  await openPicker()
+  await selectTarget(ordinaryLabel).press('Enter')
+  await expect(status(ordinaryLabel)).toHaveValue('fixing')
+  await status(ordinaryLabel).selectOption('changes_requested')
+  await saveStatus(ordinaryLabel).press('Enter')
+  await expect(state(ordinaryLabel, '要修正')).toBeVisible()
+  await cold.reload()
+  await expect(status(ordinaryLabel)).toHaveValue('changes_requested')
+  await removeTarget(ordinaryLabel).press('Enter')
+  await expect(status(ordinaryLabel)).toHaveCount(NO_MATCHES)
+  await openPicker()
+  await expect(selectTarget(ordinaryLabel)).toBeEnabled()
+}
+
+const verifyColdReviewNote = async (cold: Page, targets: Locator, suffix: string): Promise<void> => {
+  const note = `Please check both attachments before release ${suffix}.`
+  await targets.getByRole('textbox', { exact: true, name: 'Review note' }).fill(note)
+  await targets.getByRole('button', { exact: true, name: 'Add review note' }).press('Enter')
+  await expectFocusedReview(cold)
+  await cold.getByRole('link', { exact: true, name: '課題全体に戻る' }).click()
+  await expect(cold.getByRole('heading', { exact: true, name: 'Description' })).toBeVisible()
+  const persistedNote = cold
+    .locator('#issue-comments')
+    .getByRole('paragraph')
+    .and(cold.getByText(note, { exact: true }))
+  await expect(persistedNote).toHaveCount(SINGLE_MATCH)
+  await cold.reload()
+  await expect(persistedNote).toHaveCount(SINGLE_MATCH)
+}
+
+const verifyColdIssueReview = async (screen: ReviewScreen): Promise<void> => {
+  const { page, testInfo, filename, urlLabel, ordinaryLabel, suffix } = screen
   const focusedUrl = page.url()
-  const coldContext = await browser.newContext({ baseURL, javaScriptEnabled: false, viewport: page.viewportSize() })
-  try {
-    const cold = await coldContext.newPage()
-    observeBrowser(cold, testInfo)
+  await withColdPage(screen, async (cold) => {
     const focusedPageResponse = await cold.goto(focusedUrl)
     expect(focusedPageResponse?.status()).toBe(HTTP_OK)
-    const coldTargets = cold.getByRole('region', { exact: true, name: 'レビュー対象' })
+    await expectFocusedReview(cold)
+    const { targets: coldTargets } = reviewControls(cold)
     await expect(coldTargets.getByRole('heading', { exact: true, name: 'レビュー対象 (2)' })).toBeVisible()
     await expect(coldTargets.getByText('レビュー待ち: 2件', { exact: true })).toBeVisible()
     await expect(coldTargets.getByRole('link', { exact: true, name: filename })).toBeVisible()
     await expect(coldTargets.getByRole('link', { exact: true, name: urlLabel })).toBeVisible()
-    await expect(
-      coldTargets.getByText('対象とステータスの変更にはJavaScriptが必要です。リンクから対象を開けます。', {
-        exact: true,
-      }),
-    ).toBeVisible()
     await checkpoint(cold, testInfo, 'review-targets-cold-focused-no-js')
-    const emptyIssueResponse = await cold.goto(emptyIssueUrl)
-    expect(emptyIssueResponse?.status()).toBe(HTTP_OK)
-    await expect(cold.getByRole('button', { name: /Add URL/u })).toBeDisabled()
-  } finally {
-    await coldContext.close()
-  }
+    await verifyColdReviewSelection(cold, ordinaryLabel)
+    await verifyColdReviewNote(cold, coldTargets, suffix)
+    await checkpoint(cold, testInfo, 'review-targets-cold-note-persisted')
+  })
 }
 
 const verifyCompletedAttachments = async ({
   filename,
   urlLabel,
   status,
+  saveStatus,
   page,
   scope,
   title,
   issueUrl,
-  selected,
+  selection,
+  selectTarget,
   targets,
   ordinaryLabel,
-  attachments,
   testInfo,
-}: ReviewScreen & { attachments: Locator }): Promise<void> => {
+}: ReviewScreen): Promise<void> => {
   await runInOrder([filename, urlLabel], async (name): Promise<void> => {
     await status(name).selectOption('done')
+    await saveStatus(name).click()
     await expect(status(name)).toHaveCount(NO_MATCHES)
   })
   await page.goto(`/issues?${scope}&view=list`)
@@ -374,11 +492,13 @@ const verifyCompletedAttachments = async ({
   await page.goto(issueUrl)
   await expect(status(filename)).toHaveCount(NO_MATCHES)
   await expect(status(urlLabel)).toHaveCount(NO_MATCHES)
-  await expect(selected(filename)).toHaveCount(NO_MATCHES)
-  await expect(selected(urlLabel)).toHaveCount(NO_MATCHES)
+  await expect(selection(filename)).toHaveCount(NO_MATCHES)
+  await expect(selection(urlLabel)).toHaveCount(NO_MATCHES)
   await expect(targets.getByText('表示するレビュー対象はありません。', { exact: true })).toBeVisible()
-  await expect(selected(ordinaryLabel)).not.toBeChecked()
-  await expect(attachments.getByRole('link', { exact: true, name: ordinaryLabel })).toBeVisible()
+  await expect(selectTarget(ordinaryLabel)).toBeEnabled()
+  await runInOrder([filename, urlLabel, ordinaryLabel], async (name): Promise<void> => {
+    await expect(issueAttachments(page).getByRole('link', { exact: true, name })).toBeVisible()
+  })
   await checkpoint(page, testInfo, 'review-targets-complete-normal-attachments-preserved')
 }
 
@@ -393,59 +513,63 @@ const verifyTerminalIssueTransitions = async ({
   filename,
   urlLabel,
   targets,
-  attachments,
-  selected,
+  selection,
+  selectTarget,
   testInfo,
-}: ReviewScreen & { attachments: Locator }): Promise<void> => {
-  /*
-   * Completed targets are intentionally hidden in Web. The supported external
-   * review API reopens them before each owning-issue terminal transition.
-   */
-  await runInOrder(['done', 'cancelled'], async (terminal): Promise<void> => {
-    const reopened = await request.patch(`http://127.0.0.1:4392/api/issues/${issue.id}`, {
-      data: { status: 'backlog' },
-      headers,
-    })
-    expect(reopened.status(), await reopened.text()).toBe(HTTP_OK)
-    await runInOrder(
-      attachmentFixtures.filter((entry) => entry.filename !== ordinaryLabel),
-      async (attachment): Promise<void> => {
-        const review = await request.patch(`http://127.0.0.1:4392/api/files/${attachment.id}/review-status`, {
-          data: { issueId: issue.id, status: 'in_review' },
-          headers,
-        })
-        expect(review.status(), await review.text()).toBe(HTTP_OK)
-      },
-    )
-    await page.reload()
-    await expect(status(filename)).toHaveValue('in_review')
-    await expect(status(urlLabel)).toHaveValue('in_review')
-    const closed = await request.patch(`http://127.0.0.1:4392/api/issues/${issue.id}`, {
-      data: { status: terminal },
-      headers,
-    })
-    expect(closed.status(), await closed.text()).toBe(HTTP_OK)
-    await page.reload()
-    await expect(targets.getByText('表示するレビュー対象はありません。', { exact: true })).toBeVisible()
-    await runInOrder(attachmentFixtures, async (attachment): Promise<void> => {
-      const metadata = await request.get(`http://127.0.0.1:4392/api/files/${attachment.id}/metadata`, { headers })
-      expect(metadata.status(), await metadata.text()).toBe(HTTP_OK)
-      expect(await metadata.json()).toMatchObject({
-        id: attachment.id,
-        filename: attachment.filename,
-        // oxlint-disable-next-line unicorn/no-null -- Cancellation and ordinary attachments retain an explicit cleared reviewStatus on the API.
-        reviewStatus: terminal === 'done' && attachment.filename !== ordinaryLabel ? 'done' : null,
+}: ReviewScreen): Promise<void> => {
+  // Completed targets are intentionally hidden in Web, so reopen them through the supported API.
+  await runInOrder(
+    [
+      { key: 'done', label: 'Done' },
+      { key: 'cancelled', label: 'Cancelled' },
+    ],
+    async (terminal): Promise<void> => {
+      const reopened = await request.patch(`http://127.0.0.1:4392/api/issues/${issue.id}`, {
+        data: { status: 'backlog' },
+        headers,
       })
-      await expect(attachments.getByRole('link', { exact: true, name: attachment.filename })).toBeVisible()
-      await expect(status(attachment.filename)).toHaveCount(NO_MATCHES)
-      const assertion =
-        terminal === 'cancelled' || attachment.filename === ordinaryLabel
-          ? expect(selected(attachment.filename)).not.toBeChecked()
-          : expect(selected(attachment.filename)).toHaveCount(NO_MATCHES)
-      await assertion
-    })
-    await checkpoint(page, testInfo, `review-targets-owner-${terminal}-attachments-preserved`)
-  })
+      expect(reopened.status(), await reopened.text()).toBe(HTTP_OK)
+      await runInOrder(
+        attachmentFixtures.filter((entry) => entry.filename !== ordinaryLabel),
+        async (attachment): Promise<void> => {
+          const review = await request.patch(`http://127.0.0.1:4392/api/files/${attachment.id}/review-status`, {
+            data: { issueId: issue.id, status: 'in_review' },
+            headers,
+          })
+          expect(review.status(), await review.text()).toBe(HTTP_OK)
+        },
+      )
+      await page.reload()
+      await expect(status(filename)).toHaveValue('in_review')
+      await expect(status(urlLabel)).toHaveValue('in_review')
+      const issueStatus = page.getByRole('combobox', { exact: true, name: 'Status' })
+      const selectedStatusId = await issueStatus.selectOption({ label: terminal.label })
+      await page.getByRole('button', { exact: true, name: 'Update status' }).click()
+      await expect(issueStatus).toHaveValue(selectedStatusId[0])
+      await expect(targets.getByText('表示するレビュー対象はありません。', { exact: true })).toBeVisible()
+      await page.reload()
+      await expect(issueStatus).toHaveValue(selectedStatusId[0])
+      await expect(targets.getByText('表示するレビュー対象はありません。', { exact: true })).toBeVisible()
+      await runInOrder(attachmentFixtures, async (attachment): Promise<void> => {
+        const metadata = await request.get(`http://127.0.0.1:4392/api/files/${attachment.id}/metadata`, { headers })
+        expect(metadata.status(), await metadata.text()).toBe(HTTP_OK)
+        expect(await metadata.json()).toMatchObject({
+          id: attachment.id,
+          filename: attachment.filename,
+          // oxlint-disable-next-line unicorn/no-null -- Cancellation and ordinary attachments retain an explicit cleared reviewStatus on the API.
+          reviewStatus: terminal.key === 'done' && attachment.filename !== ordinaryLabel ? 'done' : null,
+        })
+        await expect(issueAttachments(page).getByRole('link', { exact: true, name: attachment.filename })).toBeVisible()
+        await expect(status(attachment.filename)).toHaveCount(NO_MATCHES)
+        const assertion =
+          terminal.key === 'cancelled' || attachment.filename === ordinaryLabel
+            ? expect(selectTarget(attachment.filename)).toBeEnabled()
+            : expect(selection(attachment.filename)).toHaveCount(NO_MATCHES)
+        await assertion
+      })
+      await checkpoint(page, testInfo, `review-targets-owner-${terminal.key}-attachments-preserved`)
+    },
+  )
 }
 
 export const verifyIssueReviews = async (
@@ -462,16 +586,15 @@ export const verifyIssueReviews = async (
   const files = await seedReviewAttachments({ request, ...issues })
   const scope = new URLSearchParams({ workspace: 'projektor', projectId: issues.project.id }).toString()
   const emptyIssueUrl = `/issues/view?id=${issues.emptyIssue.id}&${scope}`
-  const fixture = { ...issues, ...files, page, request, testInfo, scope, emptyIssueUrl }
-  await verifyBrowserAttachment(fixture)
+  const fixture = { ...issues, ...files, page, browser, baseURL, request, testInfo, scope, emptyIssueUrl }
   const controls = await openReviewControls(fixture)
   const screen = { ...fixture, ...controls }
   await verifyReviewSelectionControls(screen)
-  const attachments = await selectReviewAttachments(screen)
+  await selectReviewAttachments(screen)
   await verifyIssueReviewSummaries(screen)
   await verifyFocusedReviewCount(screen)
-  await verifyColdIssueReview({ ...screen, browser, baseURL })
-  const review = { ...screen, attachments }
-  await verifyCompletedAttachments(review)
-  await verifyTerminalIssueTransitions(review)
+  await verifyColdIssueReview(screen)
+  await verifyCompletedAttachments(screen)
+  await verifyTerminalIssueTransitions(screen)
+  await withColdPage(fixture, async (cold) => verifyBrowserAttachment({ ...fixture, page: cold }))
 }
