@@ -1,7 +1,10 @@
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Locator, Page, Response } from '@playwright/test'
+import { Schema } from 'effect'
 
+import { ApiResults } from '#contracts/api-results.ts'
 import { HTTP_CREATED, HTTP_OK } from '#contracts/http-status.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
 
 import { createFixtureSuffix } from './reader-fixtures.ts'
 import { readAcceptanceJson } from './response-json.ts'
@@ -9,6 +12,11 @@ import { readAcceptanceJson } from './response-json.ts'
 const HTTP_SEE_OTHER = 303
 const NO_MATCHES = 0
 const api = 'http://127.0.0.1:4392/api'
+const internalValue = 'Internal share fixture'
+// oxlint-disable-next-line rules/prefer-non-unknown-decode -- The HTTP response JSON has no trusted input type.
+const readSavedFields = Schema.decodeUnknownEffect(
+  Schema.Struct({ customFields: ApiResults.apiGetIssue.fields.customFields }),
+)
 
 test.use({ javaScriptEnabled: false })
 
@@ -89,23 +97,33 @@ const createShare = async (request: APIRequestContext, slug: string, title: stri
   })
   expect(branded.status(), await branded.text()).toBe(HTTP_OK)
   const field = await request.post(`${api}/custom-fields`, {
-    data: { key: 'environment', label: 'Environment', type: 'text' },
+    data: { key: 'private_notes', label: 'Private notes', type: 'text' },
     headers,
   })
   expect(field.status(), await field.text()).toBe(HTTP_CREATED)
   const projectResponse = await request.post(`${api}/projects`, { data: { name: 'Demo', key: 'DEMO' }, headers })
   const project = await readAcceptanceJson(projectResponse, 'project')
   const issueResponse = await request.post(`${api}/issues`, {
-    data: { projectId: project.id, title, body: shareBody, customFields: { environment: 'Production' } },
+    data: {
+      projectId: project.id,
+      title,
+      body: shareBody,
+      customFields: { private_notes: internalValue },
+    },
     headers,
   })
   const issue = await readAcceptanceJson(issueResponse, 'issue')
+  const saved = await request.get(`${api}/issues/${issue.id}`, { headers })
+  expect(saved.status(), await saved.text()).toBe(HTTP_OK)
+  const stored: unknown = await saved.json()
+  const { customFields } = await runTestEffect(readSavedFields(stored))
+  expect(customFields.find(({ key }) => key === 'private_notes')?.value).toBe(internalValue)
   const shared = await request.post(`${api}/issues/${issue.id}/share`, { data: {}, headers })
   const { token } = await readAcceptanceJson(shared, 'share')
   return token
 }
 
-test('renders shared markdown, public fields and branding without active resources', async ({ page, request }) => {
+test('renders shared markdown and branding without disclosing internal fields', async ({ page, request }) => {
   const slug = await createWorkspace(request, 'share')
   const title = 'Public acceptance issue'
   const token = await createShare(request, slug, title)
@@ -118,7 +136,8 @@ test('renders shared markdown, public fields and branding without active resourc
   await expect(description.locator('strong')).toHaveText('SSR body')
   await expect(description.locator('table tbody td:last-child')).toHaveText('Two')
   await expect(description.locator('.mermaid')).toBeVisible()
-  await expect(page.locator('dl dd')).toHaveText('Production')
+  await expect(page.locator('dl dd')).toHaveCount(NO_MATCHES)
+  await expect(page.locator('body')).not.toContainText(internalValue)
   await expect(page.getByRole('link', { name: 'Sign in to collaborate →' })).toHaveAttribute('href', '/')
   await expect(page.getByRole('main')).toHaveAttribute('style', /#123456/u)
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow')
