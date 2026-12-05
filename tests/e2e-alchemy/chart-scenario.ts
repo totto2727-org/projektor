@@ -71,6 +71,7 @@ const seedChartMetrics = async ({
 const chartBands = (chart: Locator): Locator => chart.locator('g[data-series] polygon')
 
 const verifyRenderedBands = async (chart: Locator): Promise<void> => {
+  expect(await chart.evaluate((element) => element.namespaceURI)).toBe('http://www.w3.org/2000/svg')
   const bands = chartBands(chart)
   await expect(bands).toHaveCount(CFD_BAND_COUNT)
   await runInOrder(await bands.all(), async (band): Promise<void> => {

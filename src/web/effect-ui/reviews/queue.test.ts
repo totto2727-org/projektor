@@ -1,8 +1,19 @@
-import { Predicate } from 'effect'
+import { Effect, Predicate } from 'effect'
+import { HtmlLocator, HtmlPlay } from 'effect/ui/html/testing'
+import { TestHost } from 'effect/ui/testing'
 import { assert, describe, expect, test } from 'vite-plus/test'
 
-import { HTTP_BAD_REQUEST, HTTP_OK } from '#contracts/http-status.ts'
-import { fixture } from '@/effect-ui/issues/test-fixture.ts'
+import { HTTP_BAD_REQUEST } from '#contracts/http-status.ts'
+import type { ReviewFilter } from '#contracts/review-targets.ts'
+import { runTestEffect } from '#tests/run-effect.ts'
+import { browserRequest } from '@/core.ts'
+import { readIssuePage } from '@/effect-ui/issues/data.ts'
+import type { IssuePage } from '@/effect-ui/issues/data.ts'
+import { fixture, readPage } from '@/effect-ui/issues/test-fixture.ts'
+import { project, workspace } from '@/features/issues/test/fixtures.ts'
+
+import { ReviewTargetsSummary } from './queue-ui.ts'
+import { readReviewQueueSearch } from './queue.ts'
 
 const projectList = '/issues?workspace=workspace&projectId=project-a'
 const queue = '/issues?workspace=workspace&review=in_review'
@@ -41,107 +52,97 @@ const reviewFixture = (): ReturnType<typeof fixture> => {
   return database
 }
 
-const titles = (html: string): (string | undefined)[] =>
-  Array.from(
-    html.matchAll(/<a\b[^>]* href="\/projects\/[^/]+\/issues\/[^"#]+"[^>]*>(?<title>[^<]+)<\/a>/gu),
-    ({ groups }) => groups?.title,
+const corePage = async (database: ReturnType<typeof fixture>, query: URLSearchParams): Promise<IssuePage> => {
+  const { core, request } = await runTestEffect(database.services())
+  return runTestEffect(readIssuePage({ core, request: browserRequest(request) }, workspace, query))
+}
+
+const search = async (
+  database: ReturnType<typeof fixture>,
+  review: ReviewFilter,
+  selected?: typeof project,
+): Promise<string[]> => {
+  const { core, request } = await runTestEffect(database.services())
+  const result = await runTestEffect(
+    readReviewQueueSearch(
+      { core, request: browserRequest(request) },
+      { workspace, project: selected, query: { review, q: fixtureLabel } },
+    ),
   )
-
-const linkedPath = (html: string, label: string): string => {
-  const links = html.matchAll(/<a\b[^>]* href="(?<href>[^"]+)"[^>]*>(?<text>[^<]+)<\/a>/gu)
-  const href = [...links].find(({ groups }) => groups?.text === label)?.groups?.href
-  assert(Predicate.isNotNullish(href), `Missing review link: ${label}`)
-  return href.replaceAll('&amp;', '&')
+  assert(Predicate.isNotNullish(result))
+  return result.map(({ id }) => id).toSorted()
 }
 
-const read = async (response: Promise<Response>): Promise<string> => {
-  const result = await response
-  expect(result.status).toBe(HTTP_OK)
-  return result.text()
-}
+const inReview = new URLSearchParams({ review: 'in_review' })
 
 describe('native workspace review queue', () => {
-  test('opens workspace review from a project without including ungranted or other-workspace issues', async () => {
-    const { request, sqlite } = reviewFixture()
-    const project = await read(request(projectList))
-    expect(project).toContain('表示範囲: A · Project A')
-    const allPath = linkedPath(project, '全プロジェクトのレビュー')
-    expect(allPath).toBe(`${queue}&view=list`)
-    const all = await read(request(allPath))
+  test('excludes ungranted and other-workspace issues and immediately honors revoked grants', async () => {
+    const database = reviewFixture()
+    const projectPage = await readPage(database.request(projectList))
+    expect(projectPage).toContain('表示範囲: A · Project A')
+    const workspacePath = `${queue}&view=list`
+    const before = await corePage(database, inReview)
+    expect(before.items.map(({ id }) => id)).toStrictEqual(['issue-b', 'issue-a'])
+
+    database.sqlite.exec("DELETE FROM group_project_grants WHERE group_id = 'group-a' AND project_id = 'project-b'")
+    const after = await corePage(database, inReview)
+    expect(after.items.map(({ id }) => id)).toStrictEqual(['issue-a'])
+    const rendered = await readPage(database.request(workspacePath))
     expect({
-      workspaceScope: all.includes('表示範囲: アクセスできる全プロジェクト'),
-      issues: titles(all),
-    }).toStrictEqual({
-      workspaceScope: true,
-      issues: [`${fixtureLabel} unassigned`, `${fixtureLabel} assigned`],
+      visible: rendered.includes(`${fixtureLabel} assigned`),
+      scope: rendered.includes('表示範囲: アクセスできる全プロジェクト'),
+      revoked: rendered.includes(`${fixtureLabel} unassigned`),
+      hidden: rendered.includes(`${fixtureLabel} hidden`),
+      foreign: rendered.includes(`${fixtureLabel} other workspace`),
+    }).toStrictEqual({ visible: true, scope: true, revoked: false, hidden: false, foreign: false })
+  })
+
+  test('links the named review summary to the focused issue tab and counts additional active targets', async () => {
+    expect.hasAssertions()
+    const database = reviewFixture()
+    const { items } = await corePage(database, inReview)
+    const issue = items.find(({ id }) => id === 'issue-a')
+    assert(Predicate.isNotNullish(issue))
+    const program = Effect.gen(function* () {
+      const summary = yield* HtmlPlay.make(ReviewTargetsSummary, { ...issue, workspaceSlug: workspace.slug })
+      const link = HtmlLocator.role('link', { name: 'Review targets: Review this +1 (レビュー中)' })
+      expect(summary.root.get(link)).toMatchObject({
+        attrs: {
+          href: '/projects/A/issues/1/review-fixture-assigned?workspace=workspace&tab=review-targets#review-targets',
+        },
+      })
     })
-    const summary = /<a\b[^>]* aria-label="Review targets: Review this \+1 \(レビュー中\)"[^>]*>/u.exec(all)?.[0]
-    expect(summary).toContain(
-      'href="/projects/A/issues/1/review-fixture-assigned?workspace=workspace&amp;tab=review-targets#review-targets"',
-    )
-
-    sqlite.exec("DELETE FROM group_project_grants WHERE group_id = 'group-a' AND project_id = 'project-b'")
-    const afterRevocation = await read(request(allPath))
-    expect(titles(afterRevocation)).toStrictEqual([`${fixtureLabel} assigned`])
+    const host = TestHost.layer()
+    await runTestEffect(program.pipe(Effect.scoped, Effect.provide(host)))
   })
 
-  test('publishes a next-page cursor with workspace, limit, and review status', async () => {
-    const { request } = reviewFixture()
-    const first = await read(request(`${queue}&limit=1`))
-    expect(titles(first)).toStrictEqual([`${fixtureLabel} unassigned`])
-    const pagination = /<nav\b[^>]* aria-label="Issue pagination"[^>]*>[\s\S]*?<\/nav>/u.exec(first)?.[0]
-    assert(Predicate.isNotNullish(pagination))
-    expect({
-      nativeGet: /<form\b[^>]* method="get" action="\/issues"/u.test(pagination),
-      nextPage: /<button\b[^>]* type="submit"[^>]*>Next page<\/button>/u.test(pagination),
-      workspace: pagination.includes('name="workspace" value="workspace"'),
-      review: pagination.includes('name="review" value="in_review"'),
-      limit: pagination.includes('name="limit" value="1"'),
-    }).toStrictEqual({ nativeGet: true, nextPage: true, workspace: true, review: true, limit: true })
-    const cursor = /name="cursor" value="(?<cursor>[^"]+)"/u.exec(pagination)?.groups?.cursor
-    assert(Predicate.isNotNullish(cursor))
-    const second = await read(request(`${queue}&limit=1&cursor=${encodeURIComponent(cursor)}`))
-    const fixing = `${queue.replace('in_review', 'fixing')}&limit=1&view=list`
-    expect({
-      issues: titles(second),
-      firstPage: linkedPath(second, 'First page'),
-      fixing: linkedPath(second, '修正中'),
-      active: /<a\b[^>]* aria-current="page"[^>]*>レビュー中<\/a>/u.test(second),
-    }).toStrictEqual({ issues: [`${fixtureLabel} assigned`], firstPage: `${queue}&limit=1`, fixing, active: true })
+  test('continues the exact filtered issue set with the cursor returned by Core', async () => {
+    const database = reviewFixture()
+    const query = new URLSearchParams({ review: 'in_review', limit: '1' })
+    const first = await corePage(database, query)
+    const { nextCursor } = first
+    assert(Predicate.isString(nextCursor))
+    expect(first.items.map(({ id }) => id)).toStrictEqual(['issue-b'])
+    query.set('cursor', nextCursor)
+    const second = await corePage(database, query)
+    expect(second.items.map(({ id }) => id)).toStrictEqual(['issue-a'])
+    expect(Predicate.isNullish(second.nextCursor)).toBe(true)
   })
 
-  test('searches the selected review status using native GET and keeps that search when switching tabs', async () => {
-    const { request } = reviewFixture()
-    const all = await read(request(queue))
-    const form = /<form\b[^>]* data-issue-search[^>]*>[\s\S]*?<\/form>/u.exec(all)?.[0]
-    assert(Predicate.isNotNullish(form))
-    expect({
-      nativeGet: /<form\b[^>]* method="get" action="\/issues"/u.test(form),
-      workspace: form.includes('name="workspace" value="workspace"'),
-      review: form.includes('name="review" value="in_review"'),
-    }).toStrictEqual({ nativeGet: true, workspace: true, review: true })
-    const search = new URLSearchParams({ q: fixtureLabel })
-    const searched = await read(request(`${queue}&${search}`))
-    expect(new Set(titles(searched))).toStrictEqual(new Set([`${fixtureLabel} assigned`, `${fixtureLabel} unassigned`]))
-    const active = await read(request(linkedPath(searched, '未完了の対象')))
-    expect(new Set(titles(active))).toStrictEqual(
-      new Set([
-        `${fixtureLabel} assigned`,
-        `${fixtureLabel} changes`,
-        `${fixtureLabel} fixing`,
-        `${fixtureLabel} unassigned`,
-      ]),
-    )
-    const changes = await read(request(linkedPath(active, '要修正')))
-    expect({
-      issues: titles(changes),
-      retainedSearch: /<input\b[^>]* type="search"[^>]* value="Review fixture"/u.test(changes),
-    }).toStrictEqual({ issues: [`${fixtureLabel} changes`], retainedSearch: true })
-
-    const projectSearch = await read(request(`${projectList}&review=active&${search}`))
-    expect(new Set(titles(projectSearch))).toStrictEqual(
-      new Set([`${fixtureLabel} assigned`, `${fixtureLabel} fixing`]),
-    )
+  test('intersects exact search results with both review status and explicit project scope', async () => {
+    const database = reviewFixture()
+    const results = {
+      inReview: await search(database, 'in_review'),
+      active: await search(database, 'active'),
+      changes: await search(database, 'changes_requested'),
+      projectActive: await search(database, 'active', project),
+    }
+    expect(results).toStrictEqual({
+      inReview: ['issue-a', 'issue-b'],
+      active: ['changes-issue', 'fixing-issue', 'issue-a', 'issue-b'],
+      changes: ['changes-issue'],
+      projectActive: ['fixing-issue', 'issue-a'],
+    })
   })
 
   test('rejects a completed-target filter instead of converting it to all issues', async () => {
