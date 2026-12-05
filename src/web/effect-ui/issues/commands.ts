@@ -1,0 +1,164 @@
+import { ByteSize, Effect, Layer, Predicate } from 'effect'
+import type { Schema } from 'effect'
+import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import type { HttpRouter } from 'effect/http'
+import { HttpApiBuilder } from 'effect/http-api'
+
+import { HTTP_BAD_GATEWAY, HTTP_BAD_REQUEST, HTTP_FORBIDDEN } from '#contracts/http-status.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { CommandIdSchema, CommandOkSchema, CreatedIssueSchema } from '#core/web/command-contract.ts'
+import type { ProjectSummary, WorkspaceMembership } from '#core/web/scope.ts'
+import { browserRequest, coreResult } from '@/core.ts'
+import { RequestServices } from '@/request.ts'
+import type { PageFailure } from '@/request.ts'
+import { runBrowserCommand } from '@/server/browser-command.ts'
+import { ApiError, ScopeError } from '@/server/errors.ts'
+import { resolveFunctionContext } from '@/server/function-context.ts'
+import type { FunctionContext } from '@/server/function-context.ts'
+import { checkSameOriginMutation } from '@/server/mutation.ts'
+
+import {
+  AddCommentForm,
+  CreateIssueForm,
+  HTTP_SEE_OTHER,
+  issueWrites,
+  UpdateAssigneeForm,
+  UpdateStatusForm,
+} from './contract.ts'
+import { issueHref, readIssue } from './data.ts'
+import type { Issue, IssueLinkIdentity } from './data.ts'
+
+export const issueHeaders = { 'cache-control': 'private, no-store', 'referrer-policy': 'same-origin' }
+type IssueCommand<A> = Effect.Effect<A, PageFailure, RequestServices>
+type IssueFormTarget = Omit<typeof UpdateStatusForm.Type, 'statusId'>
+type EditableField = { statusId: string } | { assigneeId: string | null }
+interface ProjectTarget {
+  context: FunctionContext
+  project: ProjectSummary
+  workspace: WorkspaceMembership
+}
+type AuthorizedIssue = Omit<ProjectTarget, 'project'> & { issue: Issue }
+
+const formRequest = Effect.gen(function* () {
+  const { request } = yield* RequestServices
+  yield* checkSameOriginMutation(request)
+  const contentType = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()
+  if (contentType !== 'application/x-www-form-urlencoded') {
+    yield* new ScopeError(HTTP_BAD_REQUEST, 'Submit the issue form from its page.')
+  }
+})
+const MAX_ENCODED_FORM_KIB = 600
+const formSize = ByteSize.kibibytes(MAX_ENCODED_FORM_KIB)
+const decodeForm = <A, I extends Readonly<Record<string, string | undefined>>>(
+  schema: Schema.Codec<A, I>,
+): Effect.Effect<A, PageFailure, RequestServices | HttpServerRequest.HttpServerRequest> => {
+  const read = HttpServerRequest.schemaBodyUrlParams(schema).pipe(
+    Effect.provideService(HttpServerRequest.MaxBodySize, formSize),
+    Effect.mapError(() => new ScopeError(HTTP_BAD_REQUEST, 'Check the required issue form values and try again.')),
+  )
+  return Effect.andThen(formRequest, read)
+}
+
+const createForm = decodeForm(CreateIssueForm)
+const statusForm = decodeForm(UpdateStatusForm)
+const assigneeForm = decodeForm(UpdateAssigneeForm)
+const commentForm = decodeForm(AddCommentForm)
+
+const resolvedProject = (input: { workspaceSlug: string; projectId: string }): IssueCommand<ProjectTarget> =>
+  resolveFunctionContext(input, { requireWorkspace: true, requireProject: true }).pipe(
+    Effect.flatMap((context) =>
+      context.scope.selection.kind === 'project' && Predicate.isNullish(context.scope.selection.project.archived_at)
+        ? Effect.succeed({
+            context,
+            project: context.scope.selection.project,
+            workspace: context.scope.selection.workspace,
+          })
+        : Effect.fail(new ScopeError(HTTP_FORBIDDEN, 'Archived projects cannot be changed.')),
+    ),
+  )
+
+const issueRedirect = (target: IssueLinkIdentity): HttpServerResponse.HttpServerResponse =>
+  HttpServerResponse.redirect(issueHref(target), { status: HTTP_SEE_OTHER, headers: issueHeaders })
+
+const create = Effect.gen(function* () {
+  const form = yield* createForm
+  const { context, project, workspace } = yield* resolvedProject(form)
+  const { id, number } = yield* runBrowserCommand(context, ({ core, proof }) =>
+    coreResult(
+      CreatedIssueSchema,
+      core.webCreateIssue(proof, {
+        projectId: project.id,
+        title: form.title,
+        body: isNonEmptyText(form.body) ? form.body : undefined,
+      }),
+    ),
+  )
+  return issueRedirect({ id, number, project_key: project.key, title: form.title, workspaceSlug: workspace.slug })
+})
+
+const authorizedIssue = (input: IssueFormTarget): IssueCommand<AuthorizedIssue> =>
+  Effect.gen(function* () {
+    const { context, project, workspace } = yield* resolvedProject(input)
+    const { core, request } = yield* RequestServices
+    const issue = yield* readIssue(
+      { core, request: browserRequest(request) },
+      { workspace, projectId: project.id, identifier: input.issueId },
+    )
+    return { context, issue, workspace }
+  })
+
+const updateIssue = (
+  input: IssueFormTarget,
+  patch: EditableField,
+): IssueCommand<HttpServerResponse.HttpServerResponse> =>
+  Effect.gen(function* () {
+    const { context, issue, workspace } = yield* authorizedIssue(input)
+    const result = yield* runBrowserCommand(context, ({ core, proof }) =>
+      coreResult(CommandOkSchema, core.webUpdateIssue(proof, issue.id, patch)),
+    )
+    if (!result.ok) {
+      return yield* new ApiError({
+        kind: 'schema',
+        status: HTTP_BAD_GATEWAY,
+        message: 'The issue change was not confirmed.',
+      })
+    }
+    return issueRedirect({ ...issue, workspaceSlug: workspace.slug })
+  })
+
+const updateStatus = statusForm.pipe(Effect.flatMap((form) => updateIssue(form, { statusId: form.statusId })))
+const updateAssignee = assigneeForm.pipe(
+  Effect.flatMap((form) =>
+    updateIssue(form, {
+      // oxlint-disable-next-line unicorn/no-null -- Core's UpdateIssue schema requires null to clear an assignee, not undefined.
+      assigneeId: form.assigneeId || null,
+    }),
+  ),
+)
+const addComment = Effect.gen(function* () {
+  const form = yield* commentForm
+  const { context, issue, workspace } = yield* authorizedIssue(form)
+  yield* runBrowserCommand(context, ({ core, proof }) =>
+    coreResult(CommandIdSchema, core.webAddComment(proof, { issueId: issue.id, body: form.body })),
+  )
+  return issueRedirect({ ...issue, workspaceSlug: workspace.slug })
+})
+
+export const issueCommandRoutes = (
+  report: (failure: PageFailure) => Effect.Effect<HttpServerResponse.HttpServerResponse>,
+): Layer.Layer<never, never, HttpRouter.HttpRouter | HttpRouter.Request<'Requires', RequestServices>> => {
+  const outcome = {
+    onFailure: report,
+    onSuccess: (
+      response: HttpServerResponse.HttpServerResponse,
+    ): Effect.Effect<HttpServerResponse.HttpServerResponse> => Effect.succeed(response),
+  }
+  const handlers = HttpApiBuilder.group(issueWrites, 'issueWrites', (group) =>
+    group
+      .handleRaw('create', () => Effect.matchEffect(create, outcome))
+      .handleRaw('status', () => Effect.matchEffect(updateStatus, outcome))
+      .handleRaw('assignee', () => Effect.matchEffect(updateAssignee, outcome))
+      .handleRaw('comment', () => Effect.matchEffect(addComment, outcome)),
+  )
+  return HttpApiBuilder.layer(issueWrites).pipe(Layer.provide([handlers, HttpServer.layerServices]))
+}

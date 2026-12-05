@@ -1,0 +1,259 @@
+/// <reference types="effect/ui/html/HtmlServerViteDocument" />
+
+import { Array, Effect, Layer, Predicate } from 'effect'
+import { HttpRouter, HttpServerResponse } from 'effect/http'
+// oxlint-disable-next-line rules/no-effect-subpath-import -- Effect publishes the native document renderer in its HTML entry point.
+import { HtmlServer } from 'effect/ui/html'
+import type { document as viteDocument } from 'virtual:effect/ui/document'
+
+import { isInteractiveBrowserSession } from '#contracts/api-auth.ts'
+import { deploymentBrand } from '#contracts/deployment-brand.ts'
+import {
+  HTTP_BAD_GATEWAY,
+  HTTP_FORBIDDEN,
+  HTTP_INTERNAL_SERVER_ERROR,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+  HTTP_UNAUTHORIZED,
+} from '#contracts/http-status.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { renderMarkdownEffect } from '@/components/markdown/effect.ts'
+import type { RenderedMarkdown } from '@/components/markdown/render.ts'
+import { browserRequest } from '@/core.ts'
+import { RequestServices } from '@/request.ts'
+import type { PageFailure } from '@/request.ts'
+import { checkedPageRead, requireAuthenticatedDataSession, requireDataProject } from '@/server/data-context.ts'
+import { ApiError, ScopeError } from '@/server/errors.ts'
+
+import { issueCommandRoutes, issueHeaders } from './commands.ts'
+import { ISSUE_BY_ID_PATH, ISSUE_DETAIL_PATH, ISSUES_PATH, MY_ISSUES_PATH } from './contract.ts'
+import {
+  issueIdentifier,
+  listFilters,
+  readIssue,
+  readIssueConversation,
+  readIssueLookups,
+  readIssuePage,
+  readMyIssues,
+  workspaceSelection,
+} from './data.ts'
+import { commentBodySlot, ISSUE_BODY_SLOT, IssueDetailPage, IssueProblemPage } from './detail-page.ts'
+import type { IssueDetailProps } from './detail-page.ts'
+import { IssueListPage } from './list-page.ts'
+import type { IssueListProps } from './list-page.ts'
+
+const staticSsr = { includeProps: false }
+type Document = typeof viteDocument
+type IssueRead<A> = Effect.Effect<A, PageFailure, RequestServices>
+
+const renderPage = (
+  document: Document,
+  rendered: HtmlServer.Rendered<unknown>,
+  status = HTTP_OK,
+): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
+  if (Array.isReadonlyArrayNonEmpty(rendered.failures)) {
+    return Effect.logError('Projektor issue page failed to render.', rendered.failures).pipe(
+      Effect.as(
+        HttpServerResponse.text('Unable to render the issue page.', {
+          status: HTTP_INTERNAL_SERVER_ERROR,
+          headers: issueHeaders,
+        }),
+      ),
+    )
+  }
+  return Effect.succeed(
+    HttpServerResponse.text(document(rendered), { status, contentType: 'text/html', headers: issueHeaders }),
+  )
+}
+
+const problemText = (failure: PageFailure): string => {
+  switch (failure.status) {
+    case HTTP_UNAUTHORIZED: {
+      return 'Log in to view or change issues.'
+    }
+    case HTTP_FORBIDDEN: {
+      return 'This issue request is not permitted.'
+    }
+    default: {
+      return failure.status >= HTTP_INTERNAL_SERVER_ERROR ? 'Issue data is temporarily unavailable.' : failure.message
+    }
+  }
+}
+
+const report =
+  (document: Document) =>
+  (failure: PageFailure): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
+    const message = problemText(failure)
+    const page = HtmlServer.renderToHtml(IssueProblemPage, { message, back: ISSUES_PATH }, staticSsr)
+    return Effect.flatMap(page, (value) => renderPage(document, value, failure.status))
+  }
+
+const workspaceList = Effect.gen(function* () {
+  const services = yield* RequestServices
+  const scope = yield* services.scope({ requireWorkspace: true })
+  yield* checkedPageRead(() => {
+    requireAuthenticatedDataSession(scope)
+  })
+  const selection = workspaceSelection(scope)
+  const props: IssueListProps = {
+    brandName: deploymentBrand(services.env).name,
+    title: 'Issues',
+    current: 'workspace',
+    workspaces: scope.workspaces,
+    issues: [],
+    projects: [],
+    statuses: [],
+    canCreate: false,
+  }
+  if (!selection) {
+    return props
+  }
+  const { workspace } = selection
+  const project = selection.kind === 'project' ? selection.project : undefined
+  const input = { core: services.core, request: browserRequest(services.request) }
+  const { page, lookups } = yield* Effect.all(
+    {
+      page: readIssuePage(input, workspace, listFilters(services.url, project)),
+      lookups: readIssueLookups(input, workspace),
+    },
+    { concurrency: 'unbounded' },
+  )
+  const next = new URLSearchParams(services.url.searchParams)
+  if (Predicate.isNotNullish(page.nextCursor)) {
+    next.set('cursor', `${page.nextCursor}`)
+    next.set('workspace', workspace.slug)
+  }
+  const projects = scope.projects.filter((entry) => entry.workspace_id === workspace.id)
+  return {
+    ...props,
+    projects,
+    workspaceSlug: workspace.slug,
+    projectId: project?.id,
+    statuses: lookups.statuses,
+    status: services.url.searchParams.get('status') ?? undefined,
+    priority: services.url.searchParams.get('priority') ?? undefined,
+    issues: page.items.map((issue) => ({ ...issue, workspaceSlug: workspace.slug })),
+    canCreate:
+      isInteractiveBrowserSession(scope.auth) && projects.some((entry) => Predicate.isNullish(entry.archived_at)),
+    next: Predicate.isNotNullish(page.nextCursor) ? `${ISSUES_PATH}?${next}` : undefined,
+  }
+})
+
+const assignedList = Effect.gen(function* () {
+  const services = yield* RequestServices
+  const scope = yield* services.scope({ workspaceHint: '', projectHint: '' })
+  yield* checkedPageRead(() => {
+    requireAuthenticatedDataSession(scope)
+  })
+  const issues = yield* readMyIssues({ core: services.core, request: browserRequest(services.request) }, scope)
+  return {
+    brandName: deploymentBrand(services.env).name,
+    title: 'My Issues',
+    current: 'assigned',
+    workspaces: scope.workspaces,
+    issues,
+    projects: [],
+    statuses: [],
+    canCreate: false,
+  } satisfies IssueListProps
+})
+
+const readDetail: Effect.Effect<IssueDetailProps, PageFailure, RequestServices | HttpRouter.RouteContext> = Effect.gen(
+  function* () {
+    const services = yield* RequestServices
+    const params = yield* HttpRouter.params
+    const scope = yield* services.scope({ requireWorkspace: true, projectHint: params.projectSlug })
+    yield* checkedPageRead(() => {
+      requireAuthenticatedDataSession(scope)
+    })
+    const selection = workspaceSelection(scope)
+    if (!selection) {
+      return yield* new ScopeError(HTTP_NOT_FOUND, 'Select a workspace to view this issue.')
+    }
+    const { workspace } = selection
+    const projectId = selection.kind === 'project' ? selection.project.id : undefined
+    const identifier =
+      isNonEmptyText(params.issueNumber) && selection.kind === 'project'
+        ? yield* issueIdentifier(selection.project, params.issueNumber)
+        : services.url.searchParams.get('id')
+    if (!isNonEmptyText(identifier)) {
+      return yield* new ScopeError(HTTP_NOT_FOUND, 'Issue not found.')
+    }
+    const input = { core: services.core, request: browserRequest(services.request) }
+    const issue = yield* readIssue(input, { workspace, identifier, projectId })
+    const project = yield* checkedPageRead(() => requireDataProject(scope, issue.project_id ?? '', workspace.id))
+    const { comments, lookups, members } = yield* readIssueConversation(input, { workspace, issue, project })
+    return {
+      brandName: deploymentBrand(services.env).name,
+      workspaceSlug: workspace.slug,
+      projectId: project.id,
+      issue,
+      comments,
+      members,
+      statuses: lookups.statuses,
+      canEdit: isInteractiveBrowserSession(scope.auth) && Predicate.isNullish(project.archived_at),
+    }
+  },
+)
+
+const insertMarkdown = (html: string, slots: ReadonlyMap<string, RenderedMarkdown>): string =>
+  html.replaceAll(/<div id="(?<id>projektor-markdown-(?:issue|comment-\d+))"><\/div>/gu, (slot, id: string) => {
+    const markdown = slots.get(id)
+    return markdown ? `<div id="${id}" class="rendered-markdown">${markdown.html}</div>` : slot
+  })
+
+const composeDetail = (props: IssueDetailProps): Effect.Effect<HtmlServer.Rendered<unknown>, ApiError> =>
+  Effect.gen(function* () {
+    const rendered = yield* HtmlServer.renderToHtml(IssueDetailPage, props, staticSsr)
+    const sources = props.comments.map((comment, index) => [commentBodySlot(index), comment.body] as const)
+    if (isNonEmptyText(props.issue.body)) {
+      sources.push([ISSUE_BODY_SLOT, props.issue.body])
+    }
+    const markdowns = yield* Effect.forEach(
+      sources,
+      ([id, source]) => Effect.map(renderMarkdownEffect(source), (markdown) => [id, markdown] as const),
+      { concurrency: 4 },
+    )
+    const slots = new Map(markdowns)
+    return { ...rendered, html: insertMarkdown(rendered.html, slots) }
+  }).pipe(
+    Effect.mapError(
+      (cause) =>
+        new ApiError({
+          kind: 'schema',
+          status: HTTP_BAD_GATEWAY,
+          message: 'Issue Markdown could not be rendered.',
+          cause,
+        }),
+    ),
+  )
+
+/**
+ * Register authenticated issue reads and writes using the Web host's request services.
+ * @param {Document} document The native Vite HTML document renderer.
+ * @returns {Layer.Layer} Native HTTP routes consuming request-local Web services.
+ */
+export const issueRoutes = (
+  document: Document,
+): Layer.Layer<never, never, HttpRouter.HttpRouter | HttpRouter.Request<'Requires', RequestServices>> => {
+  const onFailure = report(document)
+  const respond = (page: HtmlServer.Rendered<unknown>): Effect.Effect<HttpServerResponse.HttpServerResponse> =>
+    renderPage(document, page)
+  const list = (
+    props: IssueRead<IssueListProps>,
+  ): Effect.Effect<HttpServerResponse.HttpServerResponse, never, RequestServices> => {
+    const page = Effect.flatMap(props, (value) => HtmlServer.renderToHtml(IssueListPage, value, staticSsr))
+    const response = Effect.flatMap(page, respond)
+    return Effect.matchEffect(response, { onFailure, onSuccess: Effect.succeed })
+  }
+  const renderedDetail = Effect.flatMap(readDetail, composeDetail)
+  const detailResponse = Effect.flatMap(renderedDetail, respond)
+  const detailPage = Effect.matchEffect(detailResponse, { onFailure, onSuccess: Effect.succeed })
+  return Layer.mergeAll(
+    HttpRouter.add('GET', ISSUES_PATH, list(workspaceList)),
+    HttpRouter.add('GET', MY_ISSUES_PATH, list(assignedList)),
+    HttpRouter.add('GET', ISSUE_BY_ID_PATH, detailPage),
+    HttpRouter.add('GET', ISSUE_DETAIL_PATH, detailPage),
+    issueCommandRoutes(onFailure),
+  )
+}

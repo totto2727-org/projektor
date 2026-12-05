@@ -1,0 +1,178 @@
+import { Array, Schema } from 'effect'
+import { Head } from 'effect/ui'
+// oxlint-disable-next-line rules/no-effect-subpath-import -- Native Effect UI SSR is published separately from host-neutral UI.
+import { Html, HtmlHead } from 'effect/ui/html'
+// oxlint-disable-next-line rules/no-effect-subpath-import -- Effect supplies the native button in its Kit entry point.
+import { Button } from 'effect/ui/kit'
+
+import { MAX_ISSUE_COMMENT_LENGTH } from '#contracts/issue-limits.ts'
+import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { CommentsSchema, IssueSchema, MemberSchema, StatusesSchema } from '#contracts/web-schemas/issues.ts'
+import { formatIssueRef } from '@/features/issues/lib/issue-ref.ts'
+
+import { ADD_COMMENT_PATH, UPDATE_ASSIGNEE_PATH, UPDATE_STATUS_PATH } from './contract.ts'
+import { issuesHref } from './data.ts'
+import { issueControl, issueSubmit } from './list-page.ts'
+
+const Model = Schema.Struct({})
+const DetailProps = Schema.Struct({
+  brandName: Schema.String,
+  workspaceSlug: Schema.String,
+  projectId: Schema.String,
+  issue: IssueSchema,
+  statuses: StatusesSchema,
+  members: Schema.Array(MemberSchema),
+  comments: CommentsSchema,
+  canEdit: Schema.Boolean,
+})
+export type IssueDetailProps = typeof DetailProps.Type
+
+export const ISSUE_BODY_SLOT = 'projektor-markdown-issue'
+export const commentBodySlot = (index: number): string => `projektor-markdown-comment-${index}`
+
+const IssueCommands = Html.component({
+  name: 'ProjektorIssueCommands',
+  props: DetailProps,
+  model: Model,
+  message: Schema.Never,
+}).make({
+  init: () => ({}),
+  update: ({ model }) => model,
+  view: (html) => {
+    const { workspaceSlug, projectId, issue, statuses, members } = html.props
+    const identity = [
+      html.input.attrs({ type: 'hidden', name: 'workspaceSlug', value: workspaceSlug }),
+      html.input.attrs({ type: 'hidden', name: 'projectId', value: projectId }),
+      html.input.attrs({ type: 'hidden', name: 'issueId', value: issue.id }),
+    ]
+    const statusOptions = statuses.map((status) =>
+      html.option
+        .key(status.id)
+        .attr('value', status.id)
+        .selected(issue.status_id === status.id)
+        .children(status.name),
+    )
+    const statusPlaceholder = html.option.attr('value', '').children('Choose a status')
+    const statusSelect = html.select
+      .class(issueControl)
+      .attrs({ name: 'statusId', required: '' })
+      .children(statusPlaceholder, statusOptions)
+    const statusLabel = html.label.class('grid gap-1').children('Status', statusSelect)
+    const statusSubmit = Button(html, { props: { type: 'submit' } })
+      .class(issueSubmit)
+      .children('Update status')
+    const statusForm = html.form
+      .class('flex flex-wrap items-end gap-3')
+      .attrs({ method: 'post', action: UPDATE_STATUS_PATH })
+      .children(identity, statusLabel, statusSubmit)
+
+    const assigneeOptions = members.map((member) =>
+      html.option
+        .key(member.id)
+        .attr('value', member.id)
+        .selected(issue.assignee_id === member.id)
+        .children(member.name ?? member.email),
+    )
+    const unassigned = html.option.attr('value', '').children('Unassigned')
+    const assigneeSelect = html.select
+      .class(issueControl)
+      .attr('name', 'assigneeId')
+      .children(unassigned, assigneeOptions)
+    const assigneeLabel = html.label.class('grid gap-1').children('Assignee', assigneeSelect)
+    const assigneeSubmit = Button(html, { props: { type: 'submit' } })
+      .class(issueSubmit)
+      .children('Update assignee')
+    const assigneeForm = html.form
+      .class('flex flex-wrap items-end gap-3')
+      .attrs({ method: 'post', action: UPDATE_ASSIGNEE_PATH })
+      .children(identity, assigneeLabel, assigneeSubmit)
+
+    const commentInput = html.textarea
+      .class(issueControl)
+      .attrs({ name: 'body', rows: '5', maxlength: `${MAX_ISSUE_COMMENT_LENGTH}`, required: '' })
+    const commentLabel = html.label.class('grid gap-1').children('New comment', commentInput)
+    const commentSubmit = Button(html, { props: { type: 'submit' } })
+      .class(`${issueSubmit} justify-self-start`)
+      .children('Add comment')
+    const commentForm = html.form
+      .class('grid gap-3')
+      .attrs({ method: 'post', action: ADD_COMMENT_PATH })
+      .children(identity, commentLabel, commentSubmit)
+    const heading = html.h2.class('text-lg font-semibold').children('Update issue')
+    return html.section
+      .class('grid gap-3')
+      .children(heading, Array.isReadonlyArrayNonEmpty(statuses) ? statusForm : undefined, assigneeForm, commentForm)
+  },
+})
+
+export const IssueDetailPage = Html.component({
+  name: 'ProjektorIssueDetailPage',
+  props: DetailProps,
+  model: Model,
+  message: Schema.Never,
+}).make({
+  init: () => ({}),
+  update: ({ model }) => model,
+  head: ({ props: { issue, brandName } }) => [Head.title(`${issue.title} · ${brandName}`), HtmlHead.lang('en')],
+  view: (html) => {
+    const { comments, issue, workspaceSlug, projectId, members, canEdit } = html.props
+    const assignee = members.find((member) => member.id === issue.assignee_id)
+    const reference = formatIssueRef(issue.project_key, issue.number)
+    const listHref = issuesHref(workspaceSlug, projectId)
+    const back = html.a.class('underline').attr('href', listHref).children('Back to issues')
+    const nav = html.nav.attr('aria-label', 'Issue navigation').children(back)
+    const ref = html.p.class('text-text-muted').children(reference)
+    const title = html.h1.class('break-words text-2xl font-bold').children(issue.title)
+    const header = html.header.class('space-y-2').children(ref, title)
+    const metadata = html.dl
+      .class('grid grid-cols-2 gap-x-2 gap-y-1')
+      .children(
+        html.dt.children('Status'),
+        html.dd.children(issue.status_name ?? 'No status'),
+        html.dt.children('Priority'),
+        html.dd.class('capitalize').children(issue.priority),
+        html.dt.children('Assignee'),
+        html.dd.children(assignee?.name ?? assignee?.email ?? 'Unassigned'),
+      )
+    const descriptionHeading = html.h2.class('text-lg font-semibold').children('Description')
+    const body = isNonEmptyText(issue.body)
+      ? html.div.attr('id', ISSUE_BODY_SLOT).children()
+      : html.p.children('No description.')
+    const description = html.section.class('space-y-2').children(descriptionHeading, body)
+    const commentHeading = html.h2.class('text-lg font-semibold').children('Comments')
+    const entries = comments.map((comment, index) => {
+      const author = html.p.class('font-semibold').children(comment.author_name ?? 'Unknown user')
+      const slot = commentBodySlot(index)
+      const bodySlot = html.div.attr('id', slot).children()
+      return html.li.key(comment.id).class('rounded-md border border-border p-3').children(author, bodySlot)
+    })
+    const conversation = Array.isReadonlyArrayNonEmpty(entries)
+      ? html.ol.class('grid gap-3').children(entries)
+      : html.p.children('No comments yet.')
+    const discussion = html.section.class('space-y-3').children(commentHeading, conversation)
+    const commands = canEdit ? IssueCommands(html, { props: html.props }) : undefined
+    return html.main
+      .class('page-container max-w-4xl space-y-6')
+      .attr('id', 'main-content')
+      .children(nav, header, metadata, description, discussion, commands)
+  },
+})
+
+export const IssueProblemPage = Html.component({
+  name: 'ProjektorIssueProblemPage',
+  props: Schema.Struct({ message: Schema.String, back: Schema.String }),
+  model: Model,
+  message: Schema.Never,
+}).make({
+  init: () => ({}),
+  update: ({ model }) => model,
+  head: () => [Head.title('Issue request not completed · Projektor'), HtmlHead.lang('en')],
+  view: (html) =>
+    html.main
+      .class('page-container space-y-4')
+      .children(
+        html.h1.class('text-2xl font-bold').children('Issue request not completed'),
+        html.p.children(html.props.message),
+        html.a.class('underline').attr('href', html.props.back).children('Back to issues'),
+      ),
+})
