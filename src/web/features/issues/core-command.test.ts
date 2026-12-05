@@ -26,7 +26,7 @@ const fixture = function fixture(): {
   const handlers = makeWebCoreHandlers(Effect.succeed(env))
   const proof: BrowserCommand = {
     request: browserRequest(
-      new Request('https://front.test/_effront/query', { method: 'POST', headers: { origin: 'https://front.test' } }),
+      new Request('https://front.test/issues', { method: 'POST', headers: { origin: 'https://front.test' } }),
     ),
     workspaceSlug: 'workspace',
     projectId: 'project-a',

@@ -21,7 +21,7 @@ const fixture = function fixture(): {
   const database = issueDataFixture()
   databases.push(database)
   const env = testEnvironment(database.db, 'user@example.test')
-  const request = new Request('https://front.test/_effront/mutation', {
+  const request = new Request('https://front.test/issues', {
     method: 'POST',
     headers: { origin: 'https://front.test' },
   })

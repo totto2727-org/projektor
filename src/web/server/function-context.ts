@@ -8,7 +8,7 @@ import { RequestServices } from '@/request.ts'
 import { ScopeError } from './errors.ts'
 import type { ApiError } from './errors.ts'
 
-/** Semantic selectors only. Each feature owns its individual Effront ServerFns. */
+/** Scope selectors supplied explicitly by each Web feature. */
 export const FunctionSelectorSchema = Schema.Struct({
   workspaceSlug: Schema.optional(Schema.NonEmptyString),
   projectId: Schema.optional(Schema.NonEmptyString),
@@ -80,8 +80,8 @@ export const resolveFunctionContext = function resolveFunctionContext(
     )
     const scope = yield* services.scope({
       /*
-       * Empty hints explicitly suppress page-URL inference. /_effront/query
-       * and a function invoked from an unrelated page resolve identically.
+       * Empty hints suppress page-URL inference. The same selectors resolve
+       * identically regardless of the URL that invoked the operation.
        */
       workspaceHint: input.workspaceSlug ?? '',
       projectHint: input.projectId ?? '',

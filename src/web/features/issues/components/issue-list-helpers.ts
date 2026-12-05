@@ -160,7 +160,7 @@ const URL_SYNC_KEYS = [
 ] as const satisfies Readonly<[string, (filters: UrlSyncFilters) => string | undefined][]>
 
 // Build canonical filter navigation while retaining unrelated scoped query parameters.
-// Effront owns navigation through ordinary anchors, not a parallel history router.
+// Ordinary anchors and forms own browser navigation.
 export const buildFilterUrlQueryString = function buildFilterUrlQueryString(
   currentSearch: string,
   filters: UrlSyncFilters,

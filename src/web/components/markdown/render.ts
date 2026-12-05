@@ -256,7 +256,7 @@ const wikiLinks = function wikiLinks(options: MarkdownOptions): ComarkPlugin {
 }
 
 /**
- * Runtime rendering, not an Effront build-time Markdown resource. Parser defaults stay enabled.
+ * Render stored Wiki Markdown at request time with the default parser settings.
  *
  * @param {string} markdown The Markdown document to parse and render.
  * @param {MarkdownOptions} options The optional Wiki page catalog and scope used for links.

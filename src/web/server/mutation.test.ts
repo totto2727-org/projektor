@@ -4,7 +4,7 @@ import { runTestEffect } from '#tests/run-effect.ts'
 
 import { assertSameOriginMutation, checkSameOriginMutation } from './mutation.ts'
 
-const url = 'https://front.example.test/_effront/mutation'
+const url = 'https://front.example.test/issues'
 
 describe('native browser mutation origin policy', () => {
   test.each(['POST', 'PUT', 'PATCH', 'DELETE'])('allows explicit same-origin %s requests', async (method) => {

@@ -55,7 +55,7 @@ interface FunctionContextFixture {
 }
 
 const fixture = function fixture(
-  path = '/_effront/query',
+  path = '/issues',
   auth: AuthSession = session,
   catalog: Readonly<ProjectSummary[]> = [project],
 ): FunctionContextFixture {
@@ -174,7 +174,7 @@ describe('invalid and unauthorized selectors', () => {
   ] satisfies Readonly<Readonly<[FunctionOptions, string]>[]>)(
     'rejects missing explicit selectors even with a unique catalog: %o',
     async (options, message) => {
-      const { run } = fixture('/_effront/query', {
+      const { run } = fixture('/issues', {
         ...session,
         workspaces: [session.workspaces[0]],
       })
@@ -217,7 +217,7 @@ describe('invalid and unauthorized selectors', () => {
   })
 
   test('rejects catalog entities whose membership has been revoked', async () => {
-    const { run } = fixture('/_effront/query', { ...session, workspaces: [] })
+    const { run } = fixture('/issues', { ...session, workspaces: [] })
     const operation = run(resolveFunctionContext({ projectId: 'project-a' }))
     await expect(operation).rejects.toHaveProperty('_tag', 'ScopeError')
     await expect(operation).rejects.toMatchObject({ status: 404 })
