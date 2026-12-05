@@ -116,15 +116,13 @@ const createIssueFromForm = async (page: Page, issueTitle: string, testInfo: Tes
 
 const verifyIssueBodyUpdate = async (suffix: string, page: Page, testInfo: TestInfo): Promise<void> => {
   const issueBody = `Native Core-backed update ${suffix}`
-  await page.getByTitle('Edit description', { exact: true }).click()
-  await page.getByRole('textbox', { exact: true, name: 'Markdown editor' }).fill(issueBody)
-  await page.getByRole('button', { exact: true, name: 'Save' }).click()
-  await expect(page.getByText(issueBody, { exact: true })).toBeVisible()
-  await expect(page.locator('.markdown-content').getByText(issueBody, { exact: true })).toBeVisible()
+  await page.getByText('Edit title and description', { exact: true }).click()
+  await page.getByRole('textbox', { exact: true, name: 'Description (Markdown)' }).fill(issueBody)
+  await page.getByRole('button', { exact: true, name: 'Save changes' }).click()
+  await expect(page.locator('#projektor-markdown-issue').getByText(issueBody, { exact: true })).toBeVisible()
   await checkpoint(page, testInfo, 'issue-updated-canonical-body')
   await page.reload()
-  await expect(page.getByText(issueBody, { exact: true })).toBeVisible()
-  await expect(page.locator('.markdown-content').getByText(issueBody, { exact: true })).toBeVisible()
+  await expect(page.locator('#projektor-markdown-issue').getByText(issueBody, { exact: true })).toBeVisible()
   await checkpoint(page, testInfo, 'issue-updated-body-reload')
 }
 
