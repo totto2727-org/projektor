@@ -201,18 +201,18 @@ const verifyGroupTabs = async ({
   group: Readonly<{ name: string }>
 }): Promise<void> => {
   await page.goto('/settings/groups?workspace=projektor')
-  await page.getByRole('tab', { exact: true, name: 'Members' }).click()
+  await page.getByRole('link', { exact: true, name: 'Members' }).click()
   await expect(page).toHaveURL(
     (url) => url.searchParams.get('view') === 'members' && url.searchParams.get('workspace') === 'projektor',
   )
-  await expect(page.getByRole('tab', { exact: true, name: 'Members' })).toHaveAttribute('aria-selected', 'true')
-  await expect(page.getByRole('tabpanel')).toContainText(user.email)
+  await expect(page.getByRole('link', { exact: true, name: 'Members' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('main')).toContainText(user.email)
   await checkpoint(page, testInfo, 'groups-members-tab')
   await page.reload()
-  await expect(page.getByRole('tab', { exact: true, name: 'Members' })).toHaveAttribute('aria-selected', 'true')
-  await page.getByRole('tab', { exact: true, name: 'Groups' }).click()
+  await expect(page.getByRole('link', { exact: true, name: 'Members' })).toHaveAttribute('aria-current', 'page')
+  await page.getByRole('link', { exact: true, name: 'Groups' }).click()
   await expect(page).toHaveURL((url) => url.searchParams.get('view') === 'groups')
-  await expect(page.getByRole('tabpanel')).toContainText(group.name)
+  await expect(page.getByRole('main')).toContainText(group.name)
   await checkpoint(page, testInfo, 'groups-groups-tab')
 }
 
