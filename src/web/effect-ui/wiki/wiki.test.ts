@@ -32,6 +32,8 @@ const fixture = (): {
     INSERT INTO workspace_members (workspace_id,user_id,role,joined_at) VALUES ('workspace','user','member',1);
     INSERT INTO wiki_pages (id,workspace_id,slug,title,content,created_by_id,updated_by_id,created_at,updated_at,tags) VALUES
       ('page','workspace','guide','Guide','## Hello\n\n**Server** <script>alert(1)</script>','user','user',1,1,'[]');
+    INSERT INTO wiki_pages (id,workspace_id,slug,title,content,parent_id,created_by_id,updated_by_id,created_at,updated_at,tags) VALUES
+      ('child','workspace','child','Child','Child body','page','user','user',1,1,'[]');
     INSERT INTO wiki_revisions (id,page_id,content,author_id,created_at) VALUES ('rev','page','Initial','user',1);
     CREATE VIRTUAL TABLE wiki_fts USING fts5(page_id UNINDEXED,workspace_id UNINDEXED,title,content,tags);
     INSERT INTO wiki_fts (page_id,workspace_id,title,content,tags) SELECT id,workspace_id,title,content,tags FROM wiki_pages;
@@ -76,6 +78,16 @@ describe('native wiki router', () => {
       workspace: document.querySelector<HTMLInputElement>('nav input[name="workspace"]')?.value,
       result: document.querySelector('nav li a')?.textContent,
     }).toStrictEqual({ method: 'get', workspace: 'team', result: 'Guide' })
+  })
+
+  test('preserves the page tree hierarchy and marks the current page', async () => {
+    const { request } = fixture()
+    const document = await page(await request('/wiki/child?workspace=team&scope=workspace'))
+    const nested = document.querySelector('nav > ul > li > ul > li > a')
+    expect({ title: nested?.textContent, current: nested?.getAttribute('aria-current') }).toStrictEqual({
+      title: 'Child',
+      current: 'page',
+    })
   })
 
   test('serves a native create form and rejects cross-origin writes', async () => {
