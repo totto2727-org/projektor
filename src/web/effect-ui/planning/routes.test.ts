@@ -9,6 +9,7 @@ import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_OK } from '#cont
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
 import { runTestEffect } from '#tests/run-effect.ts'
 import { featureDatabase, planningIds } from '@/features/planning/action-test-fixture.ts'
+import { dateEpochStart } from '@/features/planning/helpers.ts'
 import { makeRequestServices, RequestServices } from '@/request.ts'
 import { testEnvironment } from '@/server/test/resources.ts'
 
@@ -18,6 +19,7 @@ import {
   DELETE_SPRINT,
   EDIT_SPRINT,
   EPICS,
+  METRICS,
   MOVE_SPRINT_ISSUES,
   planningHref,
   SEE_OTHER,
@@ -111,6 +113,43 @@ const pageTests = (): void => {
       })
       expect(page.querySelector('main')?.textContent).toContain('Scoped task')
       expect(page.querySelector('main')?.textContent).not.toContain('Private sprint')
+    })
+
+    test('renders Core flow metrics and heatmap with the selected native GET filters', async () => {
+      const { get, sqlite } = fixture()
+      const day = '2026-10-04'
+      sqlite
+        .prepare("UPDATE issues SET status_category = 'done', done_at = ? WHERE id = ?")
+        .run(dateEpochStart(day), SPRINT_ISSUE)
+      const result = await get(METRICS, { since: day, until: day, granularity: 'day', prefix: 'src' })
+      const page = await html(result)
+      const throughput = [...page.querySelectorAll('table')].find(
+        (table) => table.caption?.textContent === 'Throughput',
+      )
+      expect({
+        status: result.status,
+        title: page.title,
+        since: page.querySelector('input[name="since"]')?.getAttribute('value'),
+        firstBucket: throughput?.querySelector('tbody th')?.textContent,
+        completed: throughput?.querySelector('tbody td')?.textContent,
+      }).toStrictEqual({
+        status: HTTP_OK,
+        title: 'Metrics · Planning · Projektor',
+        since: day,
+        firstBucket: day,
+        completed: '1',
+      })
+      expect(page.querySelector('main')?.textContent).toContain('0 distinct issues in this view.')
+    })
+
+    test('rejects invalid metrics windows without returning project data', async () => {
+      const { get } = fixture()
+      const result = await get(METRICS, { since: '2026-11-05', until: '2026-10-04' })
+      const page = await html(result)
+      expect({ status: result.status, table: Boolean(page.querySelector('table')) }).toStrictEqual({
+        status: HTTP_BAD_REQUEST,
+        table: false,
+      })
     })
   })
 }

@@ -13,10 +13,11 @@ import type { PageFailure, RequestServices } from '@/request.ts'
 import { ScopeError } from '@/server/errors.ts'
 
 import { planningCommands } from './commands.ts'
-import { EPICS, PLANNING_PAGE_SIZE, planningHref, SPRINTS } from './contract.ts'
+import { EPICS, METRICS, PLANNING_PAGE_SIZE, planningHref, SPRINTS } from './contract.ts'
 import { EpicsPage } from './epics-page.ts'
 import { planningPicker, render, reportPlanning, staticSsr } from './frame.ts'
 import type { NativeDocument, PlanningMarkup, PlanningPath, PlanningResponse, RouteLayer } from './frame.ts'
+import { metrics } from './metrics.ts'
 import type { ProjectFrame } from './navigation.ts'
 import { epicLookups, readSprints } from './reads.ts'
 import { planningProjects, planningRead, projectTarget } from './scope.ts'
@@ -165,6 +166,7 @@ export const planningRoutes = (document: NativeDocument): RouteLayer => {
   const reads = HttpRouter.addAll([
     HttpRouter.route('GET', SPRINTS, pageResponse(document, SPRINTS, sprints)),
     HttpRouter.route('GET', EPICS, pageResponse(document, EPICS, epics)),
+    HttpRouter.route('GET', METRICS, pageResponse(document, METRICS, metrics)),
   ])
   return Layer.merge(reads, planningCommands(document))
 }
