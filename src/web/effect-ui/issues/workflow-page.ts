@@ -5,7 +5,9 @@ import { Html } from 'effect/ui/html'
 import { Button } from 'effect/ui/kit'
 
 import { isNonEmptyText } from '#contracts/non-empty-text.ts'
+import { ReviewTargetSchema } from '#contracts/review-targets.ts'
 import { StatusesSchema } from '#contracts/web-schemas/issues.ts'
+import { ReviewTargetsSummary } from '@/effect-ui/reviews/queue-ui.ts'
 import { BOARD_COLUMNS } from '@/features/issues/components/board-utils.ts'
 import { formatIssueRef } from '@/features/issues/lib/issue-ref.ts'
 
@@ -28,6 +30,7 @@ const WorkflowRow = Schema.Struct({
   status_name: NullableText,
   status_category: NullableText,
   assignee_name: Schema.optional(NullableText),
+  reviewTargets: Schema.Array(ReviewTargetSchema),
   canEdit: Schema.Boolean,
 })
 export const WorkflowRows = Schema.Array(WorkflowRow)
@@ -115,6 +118,7 @@ const Board = Html.component({
         const metadata = html.p
           .class('my-2 text-sm text-text-muted')
           .children(`${issue.priority} · ${issue.assignee_name ?? 'Unassigned'}`)
+        const review = ReviewTargetsSummary(html, { key: issue.id, props: { ...issue, workspaceSlug } })
         const form =
           issue.canEdit && Array.isReadonlyArrayNonEmpty(statuses)
             ? WorkflowChange(html, { key: issue.id, props: { ...props, issue, field: 'statusId' } })
@@ -122,7 +126,7 @@ const Board = Html.component({
         return html.li
           .key(issue.id)
           .class('rounded-md border border-border bg-surface p-3')
-          .children(link, metadata, form)
+          .children(link, review, metadata, form)
       })
       const heading = html.h2.class('font-semibold').children(`${label} (${issues.length})`)
       const content = Array.isReadonlyArrayNonEmpty(entries)
@@ -162,6 +166,7 @@ const Backlog = Html.component({
         .class('underline')
         .attr('href', issueHref({ ...issue, workspaceSlug }))
         .children(`${reference} ${issue.title}`)
+      const review = ReviewTargetsSummary(html, { key: issue.id, props: { ...issue, workspaceSlug } })
       const priority = issue.canEdit
         ? WorkflowChange(html, { key: `priority-${issue.id}`, props: { ...props, issue, field: 'priority' } })
         : issue.priority
@@ -173,7 +178,7 @@ const Backlog = Html.component({
         .key(issue.id)
         .class('border-b border-border')
         .children(
-          html.th.class('min-w-36 px-3 py-2 text-left').attr('scope', 'row').children(link),
+          html.th.class('min-w-36 px-3 py-2 text-left').attr('scope', 'row').children(link, review),
           html.td.class('min-w-36 px-3 py-2').children(priority),
           html.td.class('px-3 py-2').children(issue.assignee_name ?? 'Unassigned'),
           html.td.class('min-w-36 px-3 py-2').children(status),

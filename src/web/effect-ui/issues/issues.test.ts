@@ -23,6 +23,10 @@ const REVIEW_STATUS = '2123456789abcdef0123456789abcdef'
 const projectBoard = '/issues?workspace=workspace&view=board&project=project-a'
 const projectBacklog = '/issues?workspace=workspace&view=backlog&project=project-a'
 
+const issueMetadata = (page: Document, term: string): string | undefined =>
+  [...page.querySelectorAll('main dl dt')].find((label) => label.textContent === term)?.nextElementSibling
+    ?.textContent ?? undefined
+
 const seedWorkflow = ({ sqlite, insertIssue }: Fixture): void => {
   sqlite.exec(`
     INSERT INTO task_statuses (id,workspace_id,key,name,category,position,is_default) VALUES
@@ -326,10 +330,11 @@ describe('native authenticated issue writes', () => {
     expect(issue.querySelector('h1 b')).toBeNull()
     expect(afterAssignment.querySelector('main dl')?.textContent).toContain('Alice')
     expect({
-      status: saved.querySelector('main dl dd:first-of-type')?.textContent,
-      assignee: saved.querySelector('main dl dd:last-of-type')?.textContent,
+      status: issueMetadata(saved, 'Status'),
+      assignee: issueMetadata(saved, 'Assignee'),
+      project: issueMetadata(saved, 'Project'),
       comment: saved.querySelector('main ol strong')?.textContent,
-    }).toMatchObject({ status: 'Triage', assignee: 'Unassigned', comment: 'Native comment' })
+    }).toMatchObject({ status: 'Triage', assignee: 'Unassigned', project: 'Project A', comment: 'Native comment' })
   })
 
   test('denies cross-origin, wrong-project, revoked-grant, and invalid form submissions without writes', async () => {

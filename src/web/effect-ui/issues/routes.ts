@@ -179,6 +179,7 @@ const projectWorkflowRows = (
         status_name: issue.status_name,
         status_category: issue.status_category,
         assignee_name: issue.assignee_name,
+        reviewTargets: issue.reviewTargets,
         canEdit: access.interactive && isNonEmptyText(issue.project_id) && access.activeProjects.has(issue.project_id),
       }))
 

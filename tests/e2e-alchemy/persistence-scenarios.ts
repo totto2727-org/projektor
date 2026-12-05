@@ -122,7 +122,7 @@ export const verifyMyIssues = async (
   await page.goto('/my-issues?workspace=projektor')
   await expect(page.getByRole('heading', { exact: true, name: 'My Issues' })).toBeVisible()
   await expect(page.locator('table')).toHaveCount(SINGLE_MATCH)
-  await expect(page.locator('table th')).toHaveText(['#', 'Title', 'Priority', 'Status'])
+  await expect(page.getByRole('columnheader')).toHaveText(['Reference', 'Title', 'Priority', 'Status'])
   await runInOrder(projects, async (project): Promise<void> => {
     await expect(page.getByRole('heading', { name: project.name })).toHaveCount(NO_MATCHES)
   })
