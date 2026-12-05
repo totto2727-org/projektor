@@ -1,7 +1,5 @@
 // oxlint-disable-next-line rules/no-node-imports -- Each backend reads modules sequentially, decoding by extension, before the host creates Durable Object storage.
 import { mkdir, readdir, readFile } from 'node:fs/promises'
-// oxlint-disable-next-line rules/no-node-imports -- Workerd identifies its entry and imports by slash-separated names relative to each backend’s build directory.
-import nodePath from 'node:path'
 
 import * as Plugin from '@alchemy.run/cloudflare-runtime/core/Plugin'
 import * as PluginContext from '@alchemy.run/cloudflare-runtime/core/PluginContext'
@@ -12,6 +10,7 @@ import { Data, Iterable, Predicate, Effect, Layer } from 'effect'
 import { deployment } from '#worker-graph'
 
 import { apiWorkerOptions, coreServiceBinding, coreWorkerOptions, fixtureServices } from './api-host.ts'
+import { hostPaths } from './host-paths.ts'
 
 const apiStorage = 'projektor-e2e-api-do-storage'
 const InlineWorkerGraphError = Data.TaggedError('InlineWorkerGraphError')<Readonly<{ message: string }>>
@@ -40,11 +39,11 @@ const readWorkerModules = async function readWorkerModules(
   entryName: string,
 ): Promise<WorkerdConfig.Worker_Module[]> {
   const files = await readdir(directory, { recursive: true, withFileTypes: true })
-  const artifacts = files.filter((file) => file.isFile() && nodePath.extname(file.name) !== '.map')
+  const artifacts = files.filter((file) => file.isFile() && hostPaths.extname(file.name) !== '.map')
   const modules = await Array.fromAsync(artifacts, async (entry): Promise<WorkerdConfig.Worker_Module> => {
-    const file = nodePath.join(entry.parentPath, entry.name)
-    const name = nodePath.relative(directory, file).replaceAll('\\', '/')
-    const extension = nodePath.extname(file)
+    const file = hostPaths.join(entry.parentPath, entry.name)
+    const name = hostPaths.relative(directory, file).replaceAll('\\', '/')
+    const extension = hostPaths.extname(file)
     if (extension === '.js' || extension === '.mjs') {
       return { name, esModule: await readFile(file, 'utf8') }
     }
@@ -74,10 +73,10 @@ export const makeInlineApiLayer = async function makeInlineApiLayer(
   directory: string,
 ): Promise<Layer.Layer<InlineApi>> {
   const [apiModules, coreModules] = await Promise.all([
-    readWorkerModules(nodePath.join(import.meta.dirname, 'dist/ssr/'), 'index.js'),
-    readWorkerModules(nodePath.join(import.meta.dirname, 'core-dist/ssr/'), 'index.js'),
+    readWorkerModules(hostPaths.join(import.meta.dirname, 'dist/ssr/'), 'index.js'),
+    readWorkerModules(hostPaths.join(import.meta.dirname, 'core-dist/ssr/'), 'index.js'),
   ])
-  const doDirectory = nodePath.join(directory, 'api-do')
+  const doDirectory = hostPaths.join(directory, 'api-do')
   await mkdir(doDirectory, { recursive: true })
   const bindings: { api?: WorkerdConfig.Worker_Binding[]; core?: WorkerdConfig.Worker_Binding[] } = {}
   return Layer.succeed(

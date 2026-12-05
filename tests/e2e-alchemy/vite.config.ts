@@ -1,6 +1,3 @@
-// oxlint-disable-next-line rules/no-node-imports -- Vite requires the frontend root as a native filesystem path.
-import { fileURLToPath } from 'node:url'
-
 import { local as localAssets } from '@alchemy.run/cloudflare-runtime/core/bindings/assets/Assets'
 import cloudflare from '@alchemy.run/cloudflare-runtime/vite'
 import { defineConfig } from 'vite-plus'
@@ -9,11 +6,12 @@ import applicationConfig from '#vite-config'
 import { deployment, frontendAssets } from '#worker-graph'
 
 import { applicationTextBindings, foreignRateLimiterBinding } from './api-host.ts'
+import { hostPaths, repositoryRoot } from './host-paths.ts'
 import { inlineCoreBinding } from './inline-api.ts'
 import { makePreviewContext } from './runtime-context.ts'
 
 const { frontend } = deployment
-const clientDirectory = fileURLToPath(new URL('dist/client/', import.meta.url))
+const clientDirectory = hostPaths.join(import.meta.dirname, 'dist/client')
 
 // The official test-only host uses the exact native Worker and client entrypoints from deployment.
 // Web and API use native bindings to the same private Core artifact.
@@ -23,10 +21,10 @@ export default defineConfig(async (environment) => {
   const preview = await makePreviewContext(environment.isPreview)
   return {
     ...applicationConfig,
-    root: fileURLToPath(new URL('../../', import.meta.url)),
+    root: repositoryRoot,
     environments: {
       client: { build: { outDir: clientDirectory } },
-      [frontend.viteEnvironment]: { build: { outDir: fileURLToPath(new URL('dist/worker/', import.meta.url)) } },
+      [frontend.viteEnvironment]: { build: { outDir: hostPaths.join(import.meta.dirname, 'dist/worker') } },
     },
     plugins: [
       preview?.lifecycle,
