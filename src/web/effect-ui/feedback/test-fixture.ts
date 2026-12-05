@@ -113,9 +113,6 @@ export const fixture = (role: 'owner' | 'viewer' = 'owner', reply: 'normal' | 'l
   return { request, sqlite, batchCalls }
 }
 
-export const parseHtml = async (response: Response): Promise<Document> =>
-  new DOMParser().parseFromString(await response.text(), 'text/html')
-
 export const closeFixtures = async (): Promise<void> => {
   await Promise.all(Array.from(cleanup, async (close) => close()))
   cleanup.clear()

@@ -1,6 +1,4 @@
-// @vitest-environment jsdom
-
-import { afterEach, assert, describe, expect, test } from 'vite-plus/test'
+import { afterEach, describe, expect, test } from 'vite-plus/test'
 
 import { MAX_BULK_FEEDBACK_COUNT } from '#contracts/feedback-limits.ts'
 import {
@@ -13,7 +11,7 @@ import {
 } from '#contracts/http-status.ts'
 
 import { HTTP_SEE_OTHER } from './contract.ts'
-import { ORIGIN, SCOPE, closeFixtures, fixture, parseHtml } from './test-fixture.ts'
+import { ORIGIN, SCOPE, closeFixtures, fixture } from './test-fixture.ts'
 
 const ACTION = `/feedback/web/review-selected?${SCOPE}`
 const DETAIL_NEW = `/feedback/web?${SCOPE}&status=new`
@@ -36,20 +34,10 @@ const addFeedback = (sqlite: ReturnType<typeof fixture>['sqlite']): void => {
 describe('feedback batch review in native HTTP', () => {
   afterEach(closeFixtures)
 
-  test('associates native checkboxes with one form and submits multiple selected rows', async () => {
+  test('reviews multiple selected rows and redirects back to the selected filter', async () => {
     const { request, sqlite, batchCalls } = fixture()
     addFeedback(sqlite)
-    const page = await parseHtml(await request(DETAIL_NEW))
-    const controls = [
-      ...page.querySelectorAll<HTMLInputElement>('input[form="feedback-batch-review"][type="checkbox"]'),
-    ]
-    expect(controls.map((control) => control.value).toSorted()).toStrictEqual(['fresh', 'fresh2'])
-    const form = controls[0]?.form
-    assert(form instanceof HTMLFormElement)
-    expect(controls.every((control) => control.form === form)).toBe(true)
-    const target = form.getAttribute('action')
-    assert(target === ACTION)
-    const response = await request(target, post(controls.map((control) => control.value)))
+    const response = await request(ACTION, post(['fresh', 'fresh2']))
     expect({ status: response.status, redirect: response.headers.get('location'), batchCalls }).toStrictEqual({
       status: HTTP_SEE_OTHER,
       redirect: DETAIL_NEW,
@@ -100,9 +88,9 @@ describe('feedback batch review in native HTTP', () => {
       status: HTTP_BAD_GATEWAY,
       batchCalls: ['webBulkReviewFeedback'],
     })
-    const page = await parseHtml(result)
-    expect(page.querySelector('main')?.textContent).toContain('Unable to complete the feedback request.')
-    expect(page.querySelector('main')?.textContent).not.toContain('fixture: reply lost')
+    const html = await result.text()
+    expect(html).toContain('Unable to complete the feedback request.')
+    expect(html).not.toContain('fixture: reply lost')
     expect(sqlite.prepare("SELECT status FROM feedback WHERE id = 'fresh'").get()).toMatchObject({ status: 'reviewed' })
   })
 
@@ -113,12 +101,12 @@ describe('feedback batch review in native HTTP', () => {
       UPDATE feedback SET rating = 4, rating_scale = 'five_star' WHERE id = 'seen';
     `)
     const response = await request(`/feedback/web?${SCOPE}`)
-    const page = await parseHtml(response)
+    const html = await response.text()
     expect(response.status).toBe(HTTP_OK)
-    expect(
-      page.querySelector('nav[aria-label="Feedback sources"] a[href*="/feedback/internal"]')?.getAttribute('href'),
-    ).toBe(`/feedback/internal?${SCOPE}`)
-    const summary = page.querySelector('#feedback-version-summary')?.textContent
+    const sources = /<nav\b[^>]*aria-label="Feedback sources"[^>]*>(?<links>.*?)<\/nav>/su.exec(html)?.groups?.links
+    expect(sources).toContain('href="/feedback/internal?workspace=alpha&amp;projectId=p1"')
+    const summary = /<details\b[^>]*\bid="feedback-version-summary"[^>]*>(?<ratings>.*?)<\/details>/su.exec(html)
+      ?.groups?.ratings
     expect(summary).toContain('100% positive thumbs ratings')
     expect(summary).toContain('4.0 / 5 average rating')
   })

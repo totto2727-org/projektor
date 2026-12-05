@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-
 import { Predicate } from 'effect'
 import { afterEach, assert, describe, expect, test } from 'vite-plus/test'
 
@@ -13,12 +11,15 @@ import {
 } from '#contracts/http-status.ts'
 
 import { HTTP_SEE_OTHER } from './contract.ts'
-import { ORIGIN, SCOPE, UNTRUSTED_BODY, closeFixtures, fixture, parseHtml } from './test-fixture.ts'
+import { ORIGIN, SCOPE, UNTRUSTED_BODY, closeFixtures, fixture } from './test-fixture.ts'
 
 const INDEX = `/feedback?${SCOPE}`
 const DETAIL = `/feedback/web?${SCOPE}`
 const REVIEW = `/feedback/web/review?${SCOPE}`
 const CONVERT = `/feedback/web/convert?${SCOPE}`
+const ESCAPED_BODY = '&lt;img src=x onerror="alert(1)"&gt; Please improve search'
+const STATE_SCRIPT = /<script\b[^>]*\bid="state"[^>]*>(?<json>.*?)<\/script>/su
+const FEEDBACK_ERROR_TITLE = /<title\b[^>]*>Feedback request not completed · Projektor<\/title>/u
 
 const post = (feedbackId: string, origin: string = ORIGIN): RequestInit => ({
   method: 'POST',
@@ -32,38 +33,43 @@ describe('feedback native read routes', () => {
   test('server-renders only the selected project sources and their summary', async () => {
     const { request } = fixture()
     const response = await request(INDEX)
-    const page = await parseHtml(response)
     expect({
       status: response.status,
       cache: response.headers.get('cache-control'),
-      title: page.title,
     }).toStrictEqual({
       status: HTTP_OK,
       cache: 'private, no-store',
-      title: 'Feedback · Projektor',
     })
-    const web = page.querySelector<HTMLAnchorElement>(`a[href="${DETAIL}"]`)
-    expect(web?.textContent).toBe('Web widget')
-    expect(web?.closest('li')?.textContent).toContain('2 submissions')
-    expect(page.querySelector('a[href*="/feedback/other"],a[href*="/feedback/foreign"]')).toBeNull()
+    const html = await response.text()
+    expect(html).toMatch(/<title\b[^>]*>Feedback · Projektor<\/title>/u)
+    expect(html).toMatch(
+      /<a\b[^>]*href="\/feedback\/web\?workspace=alpha&amp;projectId=p1"[^>]*>Web widget<\/a>(?:(?!<\/li>).)*2 submissions/su,
+    )
+    expect(html).not.toMatch(/href="[^"]*\/feedback\/(?:other|foreign)[^"]*"/u)
   })
 
   test('filters server-side and renders untrusted submissions as inert text', async () => {
     const { request } = fixture()
     const response = await request(`${DETAIL}&status=new`)
-    const page = await parseHtml(response)
+    const html = await response.text()
+    const filters = /<nav\b[^>]*aria-label="Filter feedback by status"[^>]*>(?<links>.*?)<\/nav>/su.exec(html)?.groups
+      ?.links
+    assert(Predicate.isString(filters))
     expect({
       status: response.status,
-      active: page.querySelector('nav[aria-label="Filter feedback by status"] [aria-current="page"]')?.textContent,
+      newFilterActive: /<a\b[^>]*aria-current="page"[^>]*>New<\/a>/u.test(filters),
     }).toStrictEqual({
       status: HTTP_OK,
-      active: 'New',
+      newFilterActive: true,
     })
-    expect(page.querySelector('article')?.textContent).toContain(UNTRUSTED_BODY)
-    expect(page.querySelector('article img, script:not([type="application/json"])')).toBeNull()
-    expect(page.querySelector('#state')?.textContent).not.toMatch(/Please improve search|~props|web-hash/u)
-    expect(page.querySelector(`form[method="post"][action="${REVIEW}"] button[type="submit"]`)?.textContent).toBe(
-      'Mark reviewed',
+    const submission = /<article\b[^>]*>(?<body>.*?)<\/article>/su.exec(html)?.groups?.body
+    expect(submission).toContain(ESCAPED_BODY)
+    expect(html).not.toMatch(/<img\b|<script\b(?![^>]*\btype="application\/json")/iu)
+    const state = STATE_SCRIPT.exec(html)?.groups?.json
+    assert(Predicate.isString(state))
+    expect(state).not.toMatch(/Please improve search|~props|web-hash/u)
+    expect(html).toMatch(
+      /<form method="post" action="\/feedback\/web\/review\?workspace=alpha&amp;projectId=p1">(?:(?!<\/form>).)*<button\b[^>]*type="submit"[^>]*>Mark reviewed<\/button>/su,
     )
   })
 
@@ -76,18 +82,15 @@ describe('feedback native read routes', () => {
       viewer(DETAIL),
     ])
     expect(responses.map(({ status }) => status)).toStrictEqual([HTTP_NOT_FOUND, HTTP_NOT_FOUND, HTTP_FORBIDDEN])
-    const pages = await Promise.all(responses.map(async (response) => parseHtml(response)))
-    expect(pages.map(({ title }) => title)).toStrictEqual(
-      Array.from({ length: responses.length }, () => 'Feedback request not completed · Projektor'),
-    )
+    const pages = await Promise.all(responses.map(async (response) => response.text()))
+    expect(pages.every((html) => FEEDBACK_ERROR_TITLE.test(html))).toBe(true)
   })
 
   test('validates the status query instead of broadening the selected filter', async () => {
     const { request } = fixture()
     const result = await request(`${DETAIL}&status=broken`)
     expect(result.status).toBe(HTTP_BAD_REQUEST)
-    const page = await parseHtml(result)
-    expect(page.querySelector('article')).toBeNull()
+    await expect(result.text()).resolves.not.toMatch(/<article\b/u)
   })
 })
 
@@ -102,8 +105,7 @@ describe('feedback native form commands', () => {
       location: DETAIL,
     })
     const reviewed = await request(`${DETAIL}&status=reviewed`)
-    const page = await parseHtml(reviewed)
-    expect(page.querySelector('main')?.textContent).toContain(UNTRUSTED_BODY)
+    await expect(reviewed.text()).resolves.toContain(ESCAPED_BODY)
     expect(sqlite.prepare("SELECT status FROM feedback WHERE id='fresh'").get()).toMatchObject({ status: 'reviewed' })
   })
 
@@ -158,6 +160,7 @@ describe('feedback native form commands', () => {
 
 const CREATE_SOURCE = `/feedback/new?${SCOPE}`
 const MANAGE_SOURCE = `/feedback/web/manage?${SCOPE}`
+const TOKEN_CODE = /<pre\b[^>]*><code>(?<token>fbk_[^<]+)<\/code><\/pre>/u
 const sourcePost = (operation: 'pause' | 'resume' | 'rotate' | 'revoke', confirmed = false): RequestInit => ({
   method: 'POST',
   headers: { Origin: ORIGIN },
@@ -169,10 +172,10 @@ describe('feedback native source management', () => {
 
   test('creates a source via the native form and reveals its credential only there', async () => {
     const { request, sqlite } = fixture()
-    const listing = await parseHtml(await request(INDEX))
-    expect(
-      listing.querySelector(`form[method="post"][action="${CREATE_SOURCE}"] label[for="source-name"]`)?.textContent,
-    ).toContain('Source name')
+    const listing = await request(INDEX)
+    await expect(listing.text()).resolves.toMatch(
+      /<form\b[^>]*method="post" action="\/feedback\/new\?workspace=alpha&amp;projectId=p1"[^>]*><label for="source-name">Source name/u,
+    )
     const result = await request(CREATE_SOURCE, {
       method: 'POST',
       headers: { Origin: ORIGIN },
@@ -182,8 +185,8 @@ describe('feedback native source management', () => {
         origins: 'https://client.example\nhttps://another.example',
       }),
     })
-    const page = await parseHtml(result)
-    const token = page.querySelector('main pre code')?.textContent
+    const html = await result.text()
+    const token = TOKEN_CODE.exec(html)?.groups?.token
     assert(Predicate.isString(token))
     expect({
       status: result.status,
@@ -195,25 +198,28 @@ describe('feedback native source management', () => {
       referrer: 'no-referrer',
     })
     const stored = sqlite
-      .prepare("SELECT name,description,token_hash,allowed_origins FROM feedback_sources WHERE name='Native form'")
+      .prepare("SELECT id,name,description,token_hash,allowed_origins FROM feedback_sources WHERE name='Native form'")
       .get()
     expect(stored).toMatchObject({
       name: 'Native form',
       description: 'New source',
       allowed_origins: '["https://client.example","https://another.example"]',
     })
-    const sourceLink = page.querySelector('main a')?.getAttribute('href')
-    assert(Predicate.isString(sourceLink))
+    assert(Predicate.isString(stored?.id))
+    const state = STATE_SCRIPT.exec(html)?.groups?.json
+    assert(Predicate.isString(state))
     expect({
       hasToken: token.startsWith('fbk_'),
-      hashLeaksToken: stored?.token_hash === token,
-      tokenInState: page.querySelector('#state')?.textContent.includes(token),
+      hasSourceLink: html.includes(`href="/feedback/${stored.id}?workspace=alpha&amp;projectId=p1"`),
+      hashLeaksToken: stored.token_hash === token,
+      tokenInState: state.includes(token),
     }).toStrictEqual({
       hasToken: true,
+      hasSourceLink: true,
       hashLeaksToken: false,
       tokenInState: false,
     })
-    const source = await request(sourceLink)
+    const source = await request(`/feedback/${stored.id}?${SCOPE}`)
     const sourceDetail = await source.text()
     expect({ status: source.status, revealsToken: sourceDetail.includes(token) }).toStrictEqual({
       status: HTTP_OK,
@@ -223,11 +229,10 @@ describe('feedback native source management', () => {
 
   test('allows pause and resume without disabling the token', async () => {
     const { request, sqlite } = fixture()
-    const page = await parseHtml(await request(DETAIL))
-    const pauseButton = page.querySelector(
-      `form[method="post"][action="${MANAGE_SOURCE}"] button[name="operation"][value="pause"]`,
+    const response = await request(DETAIL)
+    await expect(response.text()).resolves.toMatch(
+      /<form method="post" action="\/feedback\/web\/manage\?workspace=alpha&amp;projectId=p1"><button\b[^>]*name="operation" value="pause"[^>]*>Pause source<\/button>/u,
     )
-    expect(pauseButton?.textContent).toBe('Pause source')
     const pause = await request(MANAGE_SOURCE, sourcePost('pause'))
     const paused = sqlite.prepare("SELECT is_active, token_hash FROM feedback_sources WHERE id='web'").get()
     const resume = await request(MANAGE_SOURCE, sourcePost('resume'))
@@ -242,8 +247,7 @@ describe('feedback native source management', () => {
     const missingConfirmation = await request(MANAGE_SOURCE, sourcePost('rotate'))
     const wrongProject = await request('/feedback/web/manage?workspace=alpha&projectId=p2', sourcePost('revoke', true))
     const rotation = await request(MANAGE_SOURCE, sourcePost('rotate', true))
-    const rotationPage = await parseHtml(rotation)
-    const token = rotationPage.querySelector('main pre code')?.textContent
+    const token = TOKEN_CODE.exec(await rotation.text())?.groups?.token
     const revoke = await request(MANAGE_SOURCE, sourcePost('revoke', true))
     const resumeRevoked = await request(MANAGE_SOURCE, sourcePost('resume'))
     expect([
@@ -255,8 +259,8 @@ describe('feedback native source management', () => {
     ]).toStrictEqual([HTTP_BAD_REQUEST, HTTP_NOT_FOUND, HTTP_OK, HTTP_SEE_OTHER, HTTP_CONFLICT])
     expect(token).toMatch(/^fbk_/u)
     const stored = sqlite.prepare("SELECT is_active, token_hash, revoked_at FROM feedback_sources WHERE id='web'").get()
-    const detail = await parseHtml(await request(DETAIL))
-    expect(detail.querySelector('main')?.textContent).toContain('This feedback source is revoked.')
+    const detail = await request(DETAIL)
+    await expect(detail.text()).resolves.toContain('This feedback source is revoked.')
     expect(stored?.revoked_at).toStrictEqual(expect.any(Number))
     expect(stored?.token_hash).not.toBe('web-hash')
   })

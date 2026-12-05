@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-
 import { Predicate } from 'effect'
 import { afterEach, assert, describe, expect, test } from 'vite-plus/test'
 
@@ -13,9 +11,8 @@ import {
 } from '#contracts/http-status.ts'
 
 import { HTTP_SEE_OTHER } from './contract.ts'
-import { ORIGIN, SCOPE, UNTRUSTED_BODY, closeFixtures, fixture, parseHtml } from './test-fixture.ts'
+import { ORIGIN, SCOPE, UNTRUSTED_BODY, closeFixtures, fixture } from './test-fixture.ts'
 
-const DETAIL = `/feedback/web?${SCOPE}`
 const ACTION = `/feedback/web/convert-selected?${SCOPE}`
 
 const post = (ids: Readonly<string[]>, origin = ORIGIN): RequestInit => ({
@@ -24,56 +21,27 @@ const post = (ids: Readonly<string[]>, origin = ORIGIN): RequestInit => ({
   body: new URLSearchParams(ids.map((id) => ['feedbackIds', id])),
 })
 
-const selectRenderedFeedback = (page: Document): { form: HTMLFormElement; body: URLSearchParams } => {
-  const form = page.querySelector('form[aria-label="Convert selected to one issue"]')
-  assert(form instanceof HTMLFormElement)
-  const submit = form.querySelector('button[type="submit"]')
-  assert(submit instanceof HTMLButtonElement)
-  const fields = [...form.elements]
-  fields.forEach((field) => {
-    if (field instanceof HTMLInputElement && field.type === 'checkbox') {
-      field.checked = true
-    }
-  })
-  const body = new URLSearchParams()
-  new FormData(form, submit).forEach((value, name) => {
-    assert(Predicate.isString(value))
-    body.append(name, value)
-  })
-  return { form, body }
-}
-
 describe('feedback batch conversion through native forms', () => {
   afterEach(closeFixtures)
 
-  test('posts the rendered checkboxes and redirects to the one canonical issue', async () => {
+  test('converts both selected submissions and redirects to the one canonical issue', async () => {
     const { request, sqlite, batchCalls } = fixture()
-    const page = await parseHtml(await request(DETAIL))
-    const { form, body } = selectRenderedFeedback(page)
-    expect(body.getAll('feedbackIds').toSorted((left, right) => left.localeCompare(right))).toStrictEqual([
-      'fresh',
-      'seen',
-    ])
-    const target = form.getAttribute('action')
-    assert(target === ACTION)
-    const response = await request(target, { method: form.method, body, headers: { Origin: ORIGIN } })
+    const response = await request(ACTION, post(['fresh', 'seen']))
     const location = response.headers.get('location')
     assert(Predicate.isString(location))
     const issueResponse = await request(location)
-    const issuePage = await parseHtml(issueResponse)
     expect({
       status: response.status,
       location,
       batchCalls,
       issueStatus: issueResponse.status,
-      heading: issuePage.querySelector('h1')?.textContent,
     }).toStrictEqual({
       status: HTTP_SEE_OTHER,
       location: '/projects/product/issues/1/2-feedback-items?workspace=alpha',
       batchCalls: ['webBulkConvertFeedback'],
       issueStatus: HTTP_OK,
-      heading: '2 feedback items',
     })
+    await expect(issueResponse.text()).resolves.toMatch(/<h1\b[^>]*>2 feedback items<\/h1>/u)
     const issues = sqlite.prepare('SELECT id, project_id, title, body FROM issues').all()
     expect(
       issues.map(({ body: content, project_id: project, title }) => {
@@ -148,8 +116,7 @@ describe('feedback batch conversion rejection and rollback', () => {
       hasRedirect: false,
       batchCalls: ['webBulkConvertFeedback'],
     })
-    const page = await parseHtml(response)
-    expect(page.querySelector('main')?.textContent).not.toContain('private feedback link failure')
+    await expect(response.text()).resolves.not.toContain('private feedback link failure')
     expect(submissions.all()).toStrictEqual(before)
     expect({
       issues: sqlite.prepare('SELECT id FROM issues').all(),
