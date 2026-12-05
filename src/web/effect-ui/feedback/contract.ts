@@ -14,6 +14,8 @@ import { issueUrl } from '@/features/issues/utils/issue-url.ts'
 export const FEEDBACK_PATH = '/feedback'
 export const FEEDBACK_DETAIL_PATH = '/feedback/:sourceId'
 export const FEEDBACK_REVIEW_PATH = '/feedback/:sourceId/review'
+export const FEEDBACK_CREATE_SOURCE_PATH = '/feedback/new'
+export const FEEDBACK_MANAGE_SOURCE_PATH = '/feedback/:sourceId/manage'
 export const FEEDBACK_CONVERT_PATH = '/feedback/:sourceId/convert'
 export const HTTP_SEE_OTHER = 303
 
@@ -26,6 +28,7 @@ export const FeedbackIndexProps = Schema.Struct({
   project: FeedbackProjectSchema,
   sources: Sources,
   summaries: Summaries,
+  canManage: Schema.Boolean,
 })
 export const FeedbackDetailProps = Schema.Struct({
   project: FeedbackProjectSchema,

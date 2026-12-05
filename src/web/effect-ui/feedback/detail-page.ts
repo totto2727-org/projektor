@@ -19,6 +19,7 @@ import {
   sourcePath,
 } from './contract.ts'
 import type { FeedbackStatus } from './contract.ts'
+import { ManageSource } from './source-page.ts'
 
 const labels = { '': 'All', new: 'New', reviewed: 'Reviewed', actioned: 'Actioned' } satisfies Record<
   FeedbackStatus,
@@ -142,6 +143,7 @@ export const FeedbackDetailPage = Html.component({
       .children(
         html.a.attr('href', feedbackHref(project)).class('underline').children('Back to feedback sources'),
         heading,
+        canTriage ? ManageSource(html, { props: { project, source } }) : undefined,
         versionSummary,
         html.section
           .class('space-y-3')

@@ -13,6 +13,7 @@ import {
   feedbackHref,
   sourcePath,
 } from './contract.ts'
+import { CreateSourceForm } from './source-page.ts'
 
 export const FeedbackIndexPage = Html.component({
   name: 'ProjektorFeedbackIndex',
@@ -24,7 +25,7 @@ export const FeedbackIndexPage = Html.component({
   update: ({ model }) => model,
   head: () => [Head.title('Feedback · Projektor'), HtmlHead.lang('en')],
   view: (html) => {
-    const { project, sources, summaries } = html.props
+    const { project, sources, summaries, canManage } = html.props
     const cards = sources.map((source) => {
       const total = summaries.find((summary) => summary.sourceId === source.id)?.totalCount ?? NO_SUBMISSIONS
       const label = html.a
@@ -47,6 +48,7 @@ export const FeedbackIndexPage = Html.component({
       .children(
         html.h1.class('text-2xl font-bold').children('Feedback'),
         html.p.children('Choose a feedback source to review submissions for this project.'),
+        canManage ? CreateSourceForm(html, { props: project }) : undefined,
         Array.isReadonlyArrayNonEmpty(cards)
           ? html.ul.class('grid gap-3 sm:grid-cols-2').children(cards)
           : html.p.children('No feedback sources yet.'),
