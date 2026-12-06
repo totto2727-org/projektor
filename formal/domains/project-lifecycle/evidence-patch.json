@@ -1,0 +1,50 @@
+{
+  "invocation": "sh formal/domains/project-lifecycle/check.sh \"$log\"",
+  "evidence": {
+    "project-lifecycle": {
+      "model": "formal/domains/project-lifecycle/projects.fsl",
+      "requirements": [
+        "REQ-PROJ-001",
+        "REQ-PROJ-002",
+        "REQ-PROJ-003",
+        "REQ-PROJ-004",
+        "REQ-PROJ-005",
+        "REQ-PROJ-006",
+        "REQ-PROJ-007",
+        "REQ-PROJ-008",
+        "REQ-PROJ-009",
+        "REQ-PROJ-010",
+        "REQ-PROJ-011",
+        "INV-PROJ-001",
+        "INV-PROJ-002",
+        "INV-PROJ-003",
+        "INV-PROJ-004"
+      ],
+      "reference": "formal/domains/project-lifecycle/projects.replay.ts",
+      "oracle": "formal/domains/project-lifecycle/traces.ndjson",
+      "targetEvidence": "model-selected-native",
+      "meaning": "Project CRUD lifecycle (admin/owner creation, duplicate key conflict, UUID and slug lookup with default-deny visibility, archived filtering, owner-only cascading delete) and Web catalog, overview, my-issues, settings groups/tokens, and connector disconnect boundaries across REST, private Core API, Core-Web, and Effect-UI SQLite.",
+      "interfaces": {
+        "api": ["POST /api/projects", "GET /api/projects/:id", "DELETE /api/projects/:id"],
+        "core-api": [
+          "apiCreateProject",
+          "apiGetProject",
+          "apiGetProjectBySlug",
+          "apiListProjects",
+          "apiListProjectsInWorkspace",
+          "apiUpdateProject",
+          "apiDeleteProject"
+        ],
+        "core-web": [
+          "webCreateProject",
+          "webUpdateProject",
+          "webProjectCatalog",
+          "webProjectOverview",
+          "webSettingsTokens",
+          "webDisconnectConnector"
+        ],
+        "web": ["GET /projects/view", "GET /my-issues", "GET /settings/groups", "GET /settings/tokens"]
+      }
+    }
+  }
+}
