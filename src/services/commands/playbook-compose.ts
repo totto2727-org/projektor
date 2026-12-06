@@ -1,5 +1,4 @@
-import { Effect, Function } from 'effect'
-import { flattenError } from 'zod'
+import { Effect, Function, Iterable, Predicate, Schema, SchemaIssue } from 'effect'
 
 import { ComposePlaybookSchema } from '#contracts/inputs/playbooks.ts'
 import { fieldsInOrder } from '#contracts/ordered-fields.ts'
@@ -16,6 +15,25 @@ const DEFAULT_VARIANT = 'bounded'
 const DEFAULT_REVIEW_MODEL = 'opus'
 const DEFAULT_CADENCE = 2
 const DEFAULT_CHECKPOINT_INTERVAL = 10
+
+const formatComposeIssues = SchemaIssue.makeFormatterStandardSchemaV1()
+// oxlint-disable-next-line rules/prefer-non-unknown-decode -- Core must validate untrusted compose arguments before executing the command.
+const decodeComposeInput = Schema.decodeUnknownEffect(ComposePlaybookSchema, { errors: 'all' })
+
+const invalidComposeInput = (error: Schema.SchemaError): ValidationError => {
+  const formErrors: string[] = []
+  const fieldErrors = new Map<string, string[]>()
+  Iterable.forEach(formatComposeIssues(error.issue).issues, ({ message, path }) => {
+    const segment = path?.[0]
+    const field = Predicate.isObject(segment) ? segment.key : segment
+    if (Predicate.isString(field)) {
+      fieldErrors.set(field, [...(fieldErrors.get(field) ?? []), message])
+    } else {
+      formErrors.push(message)
+    }
+  })
+  return new ValidationError({ formErrors, fieldErrors: Object.fromEntries(fieldErrors) })
+}
 
 /*
  * Plain split/join instead of String.replace: replace's *replacement* string
@@ -67,11 +85,7 @@ export const composePlaybook = Effect.fn('composePlaybook')(function* (
   ctx: ServiceCtx,
   raw: unknown,
 ): Effect.fn.Return<{ name: string; variant: 'full' | 'bounded'; directive: string }, unknown> {
-  const result = ComposePlaybookSchema.safeParse(raw)
-  if (!result.success) {
-    return yield* Effect.fail(new ValidationError(flattenError(result.error)))
-  }
-  const { name, params } = result.data
+  const { name, params } = yield* decodeComposeInput(raw).pipe(Effect.mapError(invalidComposeInput))
 
   /* Epic-goal is the only composable playbook today; a future second playbook
    * needs its own composer branch here rather than a generic dispatch table —

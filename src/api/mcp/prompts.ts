@@ -26,12 +26,15 @@ export const epicGoalPrompt = McpServer.prompt({
       const { service } = yield* McpInvocation
       return yield* Effect.tryPromise({
         try: async () => {
+          const { cadence: cadenceText, checkpointInterval: checkpointText, ...params } = args
+          const cadence = optionalCount(cadenceText)
+          const checkpointInterval = optionalCount(checkpointText)
           const { directive } = await composePlaybook(service, {
             name: 'epic-goal',
             params: {
-              ...args,
-              cadence: optionalCount(args.cadence),
-              checkpointInterval: optionalCount(args.checkpointInterval),
+              ...params,
+              ...(Predicate.isNotNullish(cadence) ? { cadence } : undefined),
+              ...(Predicate.isNotNullish(checkpointInterval) ? { checkpointInterval } : undefined),
             },
           })
           return directive

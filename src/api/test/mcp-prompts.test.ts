@@ -94,6 +94,19 @@ describe('covers MCP prompts', () => {
     expect(text).toContain('every 3 completed tickets')
   })
 
+  test('prompts/get treats empty count arguments as omitted', async () => {
+    const { epicNumber, mcpCall } = await seedPromptFixture()
+    const json = promptMessages.parse(
+      await mcpCall('prompts/get', {
+        name: 'epic-goal',
+        arguments: { epicRef: `PROJ-${epicNumber}`, cadence: '', checkpointInterval: '' },
+      }),
+    )
+    const { text } = json.result.messages[0].content
+    expect(text).toContain('every 2 completed tickets')
+    expect(text).toContain('every 10 completed tickets')
+  })
+
   test('prompts/get on an unresolvable epicRef surfaces the compose error', async () => {
     const { mcpCall } = await seedPromptFixture()
     const json = promptError.parse(
